@@ -125,6 +125,46 @@ export async function materializeEntries(venueId: string): Promise<{ created: nu
   return { created }
 }
 
+export type ComisionDeLaVenta = { estado: 'AVAILABLE' | 'WITHDRAWN' | 'CLAWED_BACK'; importe: number } | { ganaria: number } | null
+
+/**
+ * hz:39ee10e9:D9 · La comisión que ya tiene una venta, o la que ganaría si hoy estuviera aprobada; `null`: no le toca. Sólo LEE, con las
+ * mismas reglas de `materializeEntries` y `reconcileClawbacks`, que son quienes la dan y la quitan después.
+ */
+export async function comisionDeLaVenta(venta: {
+  id: string
+  venueId: string
+  staffId: string
+  isPortabilidad: boolean
+  createdAt: Date
+  registradaAMano: boolean
+}): Promise<ComisionDeLaVenta> {
+  const { venueId, staffId } = venta
+  if (!(await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY))) return null
+  const entrada = await prisma.promoterCommissionEntry.findUnique({ where: { saleVerificationId: venta.id } })
+  if (entrada) return { estado: entrada.status, importe: Number(entrada.amount) }
+  if (venta.registradaAMano) return null
+  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+  const dia = venueBusinessDate(venta.createdAt, timezone)
+  if (!(await resolveActiveDaysForVenue(venueId)).includes(dia)) return null
+  const deLaSemana = { staffId, weekStart: dbDate(weekStartMonday(dia)), status: { not: 'CLAWED_BACK' as const } }
+  try {
+    const { amount } = buildCommissionEntry({
+      saleVerificationId: venta.id,
+      venueId,
+      staffId,
+      isPortabilidad: venta.isPortabilidad,
+      saleAt: venta.createdAt,
+      timeZone: timezone,
+      rates: await resolveRatesForVenue(venueId),
+      priorWeekCount: await prisma.promoterCommissionEntry.count({ where: deLaSemana }),
+    })
+    return { ganaria: amount }
+  } catch {
+    return null // sin tarifa que le toque, `materializeEntries` también la salta
+  }
+}
+
 /** Promoter's available saldo = Σ AVAILABLE entries (pesos). Gated. */
 export async function getSaldo(venueId: string, staffId: string): Promise<Prisma.Decimal> {
   await assertCashOutEnabled(venueId)

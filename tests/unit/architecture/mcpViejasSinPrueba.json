@@ -518,25 +518,6 @@
     "address.longitude",
     "address.timezone"
   ],
-  "edit_sale_verification": [
-    "saleVerificationId",
-    "amount",
-    "paymentForm=CASH",
-    "paymentForm=CARD",
-    "paymentForm=OTHER",
-    "isPortabilidad=true",
-    "isPortabilidad=false",
-    "status=PENDING",
-    "status=COMPLETED",
-    "status=FAILED",
-    "status=REJECTED",
-    "reason",
-    "reviewNotes",
-    "linkingNumber",
-    "portedNumber",
-    "allowNineDigits=true",
-    "allowNineDigits=false"
-  ],
   "emit_refund_credit_note": [
     "venueId",
     "refundPaymentId",
@@ -866,7 +847,6 @@
   ],
   "remove_fingerprint": ["venueId", "staffVenueId", "revision", "expectedSourceFingerprint"],
   "reopen_accounting_period": ["venueId", "period", "reason"],
-  "reopen_sale_verification": ["saleVerificationId", "reason"],
   "request_catalog_override": [
     "phase=PREVIEW",
     "phase=CONFIRM",
