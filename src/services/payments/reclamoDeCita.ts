@@ -22,6 +22,7 @@ import {
   crearAvisos,
   emitirAvisos,
   faltaAvisar,
+  leVuelvenAPedir,
   terminoBien,
 } from '@/services/payments/reclamoDeVenta'
 import { depositoSinDecidir, descontadoEnSusCuentas, enPesos, palabraDelDeposito } from '@/services/reservation/preguntaDelAnticipo'
@@ -42,10 +43,15 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
  *
  * Si lo ganó y todavía hay que decidir qué se hace con ese dinero, nace otro caso (`reclamo-ganado:<id>`): el del reclamo pudo cerrarse
  * meses antes, y uno cerrado no se reabre ni vuelve a sonar.
+ *
+ * Con más de un reclamo del mismo pago (extremadamente raro) la cita puede no quedar como el dinero: perdido uno, abierto otro y luego
+ * ganado el primero, o dos por partes que juntos cubren todo. Ahí no se adivina: un caso (`reclamos-del-mismo-pago:<pago>`) lo coteja una
+ * persona con Stripe enfrente.
  */
 export const CATEGORIA_RECLAMO_DE_CITA = 'DEPOSIT_DISPUTED'
 const llave = (disputeId: string) => `reclamo:${disputeId}`
 const GANADO_POR_DECIDIR = 'reclamo-ganado:'
+const PARA_COTEJAR = 'reclamos-del-mismo-pago:'
 /** Los estados del banco en que el negocio no tiene ese dinero. */
 const SIGUE_FUERA: Array<string | null> = ['needs_response', 'under_review', 'lost']
 
@@ -168,6 +174,7 @@ async function loQueFaltaDecidir(
   cita: Cita,
   r: DisputeState,
   ahora: Date,
+  leDijoQueLoCobrara: boolean,
 ): Promise<{ motivo: string; amount: Prisma.Decimal } | null> {
   const { id: reservationId, status, classSession, refundStatus, depositAmount: amount } = cita
   // Su devolución sigue sola; y si Stripe dice que ya se le regresó todo, la marca `devolucionesPorFuera.ts`, si tiene menos de 75 días.
@@ -184,7 +191,14 @@ async function loQueFaltaDecidir(
   })
   if (status === 'CHECKED_IN' || status === 'COMPLETED') {
     const descontado = await descontadoEnSusCuentas(tx, { venueId, reservationId })
-    if (descontado.gte(amount)) return null
+    // Al retirárselo, el aviso le dijo al negocio que se los cobrara aparte: si lo hizo, el cliente pagó dos veces.
+    if (descontado.gte(amount))
+      return leDijoQueLoCobrara
+        ? {
+            motivo: `El banco le dio la razón al negocio y regresa ${enPesos(amount)} que su cuenta ya traía descontados: pregunta si mientras tanto se los cobraron aparte al cliente. Si sí, que se los regresen; si no, cierra este caso`,
+            amount,
+          }
+        : null
     if (descontado.isZero()) return falta('ya vino y su cuenta no se los descontó')
     return { motivo: motivoDelSobrante(cita, amount, descontado), amount: amount.minus(descontado) }
   }
@@ -263,7 +277,11 @@ async function aplicar(
               resolvedAt: null,
               OR: [
                 { category: { in: SE_CIERRAN } },
-                { category: CATEGORIA_RECLAMO_DE_CITA, stripeEventId: { startsWith: GANADO_POR_DECIDIR } },
+                // El de ESTE reclamo no: si lo que llegó es una lectura vieja, al volver a ganar ya no nacería.
+                {
+                  category: CATEGORIA_RECLAMO_DE_CITA,
+                  stripeEventId: { startsWith: GANADO_POR_DECIDIR, not: GANADO_POR_DECIDIR + r.id },
+                },
               ],
             },
             data: casoCerrado(ahora, YA_NO_SE_RESUELVE_AQUI),
@@ -273,30 +291,50 @@ async function aplicar(
         }
       }
       // Por lo que dice el banco y no por `etapa`: el que espera a otro también se avisa, y no se repite cuando toma la cita.
-      const toca = cita && faltaAvisar(delBanco, antes.avisada)
+      const toca = cita && (faltaAvisar(delBanco, antes.avisada) || leVuelvenAPedir(r, antes.estado))
       // Sólo si ESTE reclamo la dejó en disputa, ahora o en otra vuelta, el aviso dice qué cobrarle.
       const laMovio = 'comoEstaba' in expectedState
       // Los otros reclamos del mismo pago se miran en su caso: el que retiró o perdió sólo una parte no cambia la cita.
-      const otros =
-        cita && (delBanco === 'CONSULTA_CERRADA' || delBanco === 'GANADO')
-          ? await tx.moneyAnomaly.findMany({
-              where: {
-                venueId,
-                category: CATEGORIA_RECLAMO_DE_CITA,
-                id: { not: caso.id },
-                expectedState: { path: ['paymentIntentId'], equals: r.paymentIntentId! },
-              },
-              select: { expectedState: true, observedState: true },
-              take: 100,
-            })
-          : []
+      const otros = cita
+        ? await tx.moneyAnomaly.findMany({
+            where: {
+              venueId,
+              category: CATEGORIA_RECLAMO_DE_CITA,
+              id: { not: caso.id },
+              expectedState: { path: ['paymentIntentId'], equals: r.paymentIntentId! },
+            },
+            select: { expectedState: true, observedState: true },
+            take: 100,
+          })
+        : []
+      if (cita && otros.length > 0)
+        await abrirCasos(tx, [
+          {
+            category: CATEGORIA_RECLAMO_DE_CITA,
+            key: PARA_COTEJAR + r.paymentIntentId,
+            venueId,
+            reservationId,
+            amount: new Prisma.Decimal(r.chargeAmountCents).div(100),
+            // Sin `paymentIntentId`: con él se contaría como otro reclamo.
+            expectedState: {
+              venueId,
+              reservationId,
+              confirmationCode: cita.confirmationCode,
+              pago: r.paymentIntentId,
+              motivo:
+                'Este pago tiene más de un reclamo al banco: revisa en Stripe cuánto le retiraron y cuánto le regresaron al negocio, y que su reserva diga lo mismo. Ciérralo cuando los dos terminen',
+            },
+            observedState: { estado: cita.status, deposito: cita.depositAmount?.toFixed(2) ?? null },
+          },
+        ])
       const retiradoPorOtro = otros.some(o => SIGUE_FUERA.includes((o.observedState as unknown as Visto).estado))
       // Con otro todavía abierto el banco sigue teniendo ese dinero, así que le toca al último que se gana. Ése pudo no mover la cita: la
       // regresó el que la tenía. Por eso basta con que alguno la haya movido.
       const seMovio = laMovio || otros.some(o => 'comoEstaba' in (o.expectedState as Prisma.JsonObject))
       if (cita && etapa === 'GANADO' && antes.etapa !== etapa && seMovio && !retiradoPorOtro) {
         const queda = { ...cita, ...cambio }
-        const falta = await loQueFaltaDecidir(tx, venueId, queda, r, ahora)
+        const leDijoQueLoCobrara = antes.avisada === 'RETIRADO' || antes.avisada === 'PERDIDO'
+        const falta = await loQueFaltaDecidir(tx, venueId, queda, r, ahora, leDijoQueLoCobrara)
         if (falta)
           await abrirCasos(tx, [
             {

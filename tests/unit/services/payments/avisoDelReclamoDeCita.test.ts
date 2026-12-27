@@ -138,11 +138,16 @@ describe('avisoDelReclamoDeCita', () => {
   it.each([
     ['es por una parte', { importeCents: 10_000 }],
     ['la devolución ya va en camino', { devolucion: 'PENDING' }],
+    // «Devolver» regresa los $300 completos.
+    ['es por casi todo', { importeCents: 27_000 }],
   ] as const)('consulta que %s: no le ofrece regresárselo', (_, extra) =>
     expect(mensaje('CONSULTA', extra)).toBe(
       `Todavía no te quitan el dinero. ${CONTESTA} Si no contestas, lo más probable es que te lo quite.`,
     ),
   )
+
+  it('consulta de un pago que otro reclamo ya retiró: sólo pide contestar', () =>
+    expect(mensaje('CONSULTA', { retiradoPorOtro: true })).toBe(CONTESTA))
 
   it('consulta por todo con la devolución fallida: sí le ofrece regresárselo', () =>
     expect(mensaje('CONSULTA', { devolucion: 'FAILED' })).toContain(DEVUELVE))
@@ -161,10 +166,14 @@ describe('avisoDelReclamoDeCita', () => {
     expect(mensaje('GANADO', { porDecidir: true })).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
     // Ahí la ficha no sirve: «Devolver» regresaría los $300 completos, o ya no está.
     expect(mensaje('GANADO', { porDecidir: true, descontadoCents: 20_000 })).toBe(
-      `${GANO} Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia.`,
+      `${GANO} Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia. Si mientras tanto le cobraste esos $300 aparte, regrésaselos.`,
     )
     expect(mensaje('GANADO', { porDecidir: true, devolucion: 'FAILED' })).toBe(
       `${GANO} La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.`,
+    )
+    // El aviso de «te retiró» le dijo que los cobrara aparte.
+    expect(mensaje('GANADO', { porDecidir: true, descontadoCents: 30_000 })).toBe(
+      `${GANO} Si mientras tanto le cobraste esos $300 aparte, regrésaselos.`,
     )
     expect(mensaje('GANADO', { descontadoCents: 30_000 })).toBe(GANO)
     expect(mensaje('GANADO', { devolucion: 'PENDING' })).toBe(`${GANO} Seguimos con la devolución que ya se había pedido.`)

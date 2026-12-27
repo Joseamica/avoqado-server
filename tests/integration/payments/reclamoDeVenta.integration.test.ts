@@ -229,6 +229,15 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     await prisma.organization.delete({ where: { id: orgId } })
   })
 
+  it('ya había contestado y el banco le vuelve a pedir: se avisa otra vez (hz:0e9fdf20:D5)', async () => {
+    const n = await negocio()
+    const { pi } = await paquete(n)
+    const r = reclamo(pi)
+    for (const status of ['warning_needs_response', 'warning_under_review', 'warning_needs_response', 'warning_needs_response'])
+      await pasa(n, { ...r, status })
+    expect(await avisos(n)).toHaveLength(4)
+  })
+
   it('consulta por un paquete: avisa al dueño y al gerente (no al mesero), en vivo, y el caso queda guardado sin pendiente', async () => {
     const n = await negocio()
     const { pi, id } = await paquete(n)
@@ -237,7 +246,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     const filas = await avisos(n)
     expect(filas.map(f => f.recipientId).sort()).toEqual(n.gente)
     expect(filas[0]).toMatchObject({
-      type: 'PAYMENT_RECEIVED',
+      type: 'ALERT',
       priority: 'HIGH',
       title: 'Reclamaron al banco los $1,200 del paquete «8 clases» de Ana',
       message: expect.stringContaining('Le quedan 5 clases: puede seguir usándolas'),
@@ -494,7 +503,7 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
       const filas = await avisos(n)
       expect(filas.map(f => f.recipientId).sort()).toEqual(n.gente)
       expect(filas[0]).toMatchObject({
-        type: 'PAYMENT_RECEIVED',
+        type: 'ALERT',
         priority: 'HIGH',
         title: 'Se reembolsaron en Stripe los $1,200 del paquete «8 clases» de Ana',
         message: expect.stringMatching(

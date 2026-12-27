@@ -26,7 +26,7 @@ export interface DatosDelAvisoDeCita {
   porVenir: boolean
   /** Ganado, y todavía hay que decidir qué se hace con ese dinero. */
   porDecidir: boolean
-  /** Otro reclamo del mismo pago ya retiró dinero: de una consulta cerrada ya no se puede decir «te quedas con él». */
+  /** Otro reclamo del mismo pago ya retiró dinero: de una consulta no se puede decir «todavía no te lo quitan» ni «te quedas con él». */
   retiradoPorOtro: boolean
 }
 
@@ -54,13 +54,15 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
       return {
         title: `${alEmpezar} reclamó a su banco los ${pesos} de su ${d.palabra}`,
         message: junta(
-          yaDevuelto ? comprobante : 'Todavía no te quitan el dinero.',
+          yaDevuelto ? comprobante : !d.retiradoPorOtro && 'Todavía no te quitan el dinero.',
           comoSeContesta(d),
-          !d.contestado && `Si no contestas, lo más probable es que te lo quite${yaDevuelto ? ' otra vez' : ''}.`,
+          !d.contestado && !d.retiradoPorOtro && `Si no contestas, lo más probable es que te lo quite${yaDevuelto ? ' otra vez' : ''}.`,
           !yaDevuelto &&
             d.devolucion !== 'PENDING' &&
-            // «Devolver» regresa el pago completo: por una parte le haría devolver de más.
-            reclamaTodo(d) &&
+            !d.retiradoPorOtro &&
+            // «Devolver» regresa el pago completo: por una parte, aunque sea casi todo, le haría devolver de más.
+            d.moneda === 'MXN' &&
+            d.devueltoCents + d.importeCents >= d.cargoCents &&
             'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.',
         ),
       }
@@ -104,7 +106,11 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
             (d.devolucion === 'FAILED'
               ? 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
               : d.descontadoCents > 0
-                ? `Su cuenta sólo le descontó ${importeConMoneda(d.descontadoCents, 'MXN')} de los ${cargo}: revisa si le debes la diferencia.`
+                ? junta(
+                    d.descontadoCents < d.cargoCents &&
+                      `Su cuenta sólo le descontó ${importeConMoneda(d.descontadoCents, 'MXN')} de los ${cargo}: revisa si le debes la diferencia.`,
+                    `Si mientras tanto le cobraste esos ${cargo} aparte, regrésaselos.`,
+                  )
                 : 'Abre su cita y decide qué se hace con él.'),
           d.devolucion === 'PENDING' && 'Seguimos con la devolución que ya se había pedido.',
         ),

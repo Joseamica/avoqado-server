@@ -104,6 +104,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - El cliente reclama a su banco lo que pagó en línea por su cita (hz:0e9fdf20:D5, SERVIDOR): mientras el banco decide, la reserva queda en
   `depositStatus = DISPUTED` y ese dinero no se descuenta, no se devuelve ni se retiene. Si gana el negocio, vuelve a como estaba; si el banco se
   lo regresó al cliente, queda en `REFUNDED` sin `refundStatus`. El dueño y los gerentes reciben un aviso, y el caso queda en «Casos de dinero».
+  - Dos reclamos del mismo pago abren un caso para cotejarlos a mano (`reclamos-del-mismo-pago:`). Si gana el negocio y su cuenta ya se lo
+    descontaba, otro: pudo cobrárselo aparte. Los avisos de reclamos, también los de ventas, son de tipo `ALERT` y ya no `PAYMENT_RECEIVED`.
   - Lo que se rechaza por eso ahora lo dice, con los mismos códigos de antes: devolver, quedárselo, contestar qué pasó en la caja, cambiar de
     clase (un texto para el personal y otro para el cliente), pedir otro anticipo y eliminar al cliente. Llegar, cancelar y «No asistió» se
     pueden igual, sin tocar ese dinero.

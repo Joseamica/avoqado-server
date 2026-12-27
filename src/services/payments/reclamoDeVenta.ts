@@ -58,6 +58,9 @@ const mandadoPorAvoqado = (v: Venta) =>
 
 export const faltaAvisar = (etapa: Etapa, avisada: Etapa | null) =>
   etapa !== 'REVISAR' && etapa !== avisada && (avisada !== null || !terminoBien(etapa))
+/** Ya había contestado y el banco le vuelve a pedir, sin cambiar de etapa: tiene otra fecha límite. */
+export const leVuelvenAPedir = (r: Pick<DisputeState, 'status'>, antes: string | null) =>
+  r.status.endsWith('needs_response') && !!antes?.endsWith('under_review')
 const alDia = (r: DisputeState, visto: Visto | undefined) => {
   const etapa = etapaDelReclamo(r.status)
   return visto ? visto.estado === r.status && !faltaAvisar(etapa, visto.avisada) : terminoBien(etapa)
@@ -264,7 +267,8 @@ async function aplicar(p: {
       if (alDia(r, antes)) return []
 
       // Sin nadie a quién avisar no hay «ya se avisó»: se vuelve a probar a la hora.
-      const filas = texto && faltaAvisar(etapa, antes.avisada) ? await crearAvisos(tx, { venueId, venta, texto, a: p.destinatarios }) : []
+      const toca = faltaAvisar(etapa, antes.avisada) || leVuelvenAPedir(r, antes.estado)
+      const filas = texto && toca ? await crearAvisos(tx, { venueId, venta, texto, a: p.destinatarios }) : []
       const observedState = {
         estado: r.status,
         etapa,
@@ -300,8 +304,9 @@ export async function crearAvisos(
         data: {
           recipientId,
           venueId: i.venueId,
-          // Uno que ya existe: con uno nuevo, el POS de iOS pierde toda su lista de avisos.
-          type: NotificationType.PAYMENT_RECEIVED,
+          // Uno que ya existe: con uno nuevo, el POS de iOS pierde toda su lista de avisos. No PAYMENT_RECEIVED: el panel le pone la
+          // etiqueta «Pago Recibido» a un dinero que se fue.
+          type: NotificationType.ALERT,
           priority: NotificationPriority.HIGH,
           ...i.texto,
           entityType: i.venta.entityType,
