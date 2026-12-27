@@ -17,6 +17,9 @@ jest.mock('@/communication/sockets', () => ({
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
 }))
 
+// El registro de verdad: de ahí sale si al cliente ya se le avisó.
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 // Un lunes a futuro, en la hora de México (UTC-6).
 const a = (hhmm: string) => new Date(`2031-01-06T${hhmm}:00-06:00`)
@@ -165,6 +168,21 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     expect(r.map(x => x.status).sort()).toEqual(['fulfilled', 'rejected', 'rejected'])
     expect(await horario(id)).toEqual([a('12:00'), a('13:00'), 60])
     expect(correo).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex r3 #3: el aviso se anota al terminar de mandarlo. Con el de B en camino, el último anotado era el de A, igual al de C, y el de C se saltaba.
+  it('🔴 A la alarga, B la acorta y C la vuelve a alargar mientras sale el aviso de B: al cliente le llega el de C', async () => {
+    const { id } = await reserva()
+    await reagendar(id, ['10:00', '11:30'], ['10:00', '11:00'])
+    while (!(await prisma.activityLog.count({ where: { entityId: id } }))) await new Promise(r => setTimeout(r, 20))
+    let sale = (_ok: boolean) => {}
+    correo.mockImplementationOnce(() => new Promise(r => (sale = r)))
+    const deB = reagendar(id, ['10:00', '11:00'], ['10:00', '11:30'])
+    while (correo.mock.calls.length < 2) await new Promise(r => setTimeout(r, 20))
+    await reagendar(id, ['10:00', '11:30'], ['10:00', '11:00'])
+    sale(true)
+    await deB
+    expect(correo).toHaveBeenCalledTimes(3)
   })
 
   it('nadie la movió: se guarda como siempre', async () => {

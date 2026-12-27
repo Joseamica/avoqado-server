@@ -5062,6 +5062,7 @@ describe('rescheduleAppointmentReservation', () => {
       partySize: reservation.partySize,
       classSessionId: reservation.classSessionId,
       status: reservation.status,
+      updatedAt: reservation.startsAt,
     }
   }
 

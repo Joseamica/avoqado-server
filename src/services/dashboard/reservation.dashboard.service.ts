@@ -2647,10 +2647,10 @@ export async function rescheduleReservation(
   // Reenvío de la cola sin red de ANDROID/iOS (repite el mismo cuerpo si se perdió la respuesta): si la cita
   // ya empieza a esa hora y el último reagendar de ESTE mismo movimiento (mismo inicio y fin pedidos) ya le
   // avisó al cliente, no se vuelve a avisar. Si aquel aviso no salió, si fue «Sin notificación» o si cambia
-  // el fin, sí se avisa. Dos peticiones simultáneas al mismo horario aún pueden avisar dos veces (raro); con `expectedStartsAt`, no: la segunda
-  // no pasa de `revisarHorarioVisto`.
+  // el fin, sí se avisa. Dos peticiones simultáneas al mismo horario aún pueden avisar dos veces (raro). Quien manda lo que veía no pasa por
+  // aquí: su reenvío se queda en `revisarHorarioVisto`, y lo que llega hasta acá es un cambio nuevo (hz:4088e050:D6).
   let notificationSkipped: 'ALREADY_NOTIFIED' | null = null
-  if (channel && channel !== 'none' && originalStartsAt.getTime() === newStartsAt.getTime()) {
+  if (channel && channel !== 'none' && !data.expectedStartsAt && originalStartsAt.getTime() === newStartsAt.getTime()) {
     if (await yaSeAvisoEsteMovimiento(venueId, reservationId, newStartsAt, newEndsAt)) {
       notificationSkipped = 'ALREADY_NOTIFIED'
       logger.info(`[RESERVATION] Reschedule of ${rescheduled.confirmationCode} already notified for this time — not sent again`)
