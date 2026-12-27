@@ -1,11 +1,9 @@
-import type { Request } from 'express'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../../utils/tokenDeLaApi'
 import { AuthenticatedSocket, SocketAuthenticationError, SocketAuthorizationError, SocketAuthContext } from '../types'
 import { AvoqadoJwtPayload } from '../../../security'
 import logger from '../../../config/logger'
 import { v4 as uuidv4 } from 'uuid'
-import { ipDelCliente } from '../../../utils/clientIp'
 import prisma from '../../../utils/prismaClient'
 import { OPERATIONAL_VENUE_STATUSES } from '../../../lib/venueStatus.constants'
 import { isSessionAliveCached } from '../../../services/auth/sessionCache'
@@ -467,9 +465,7 @@ const rateLimitMap = new Map<string, { count: number; resetTime: number }>()
 export const socketRateLimitMiddleware = (config: RateLimitConfig) => {
   return (socket: AuthenticatedSocket, next: (err?: Error) => void): void => {
     const correlationId = socket.correlationId || uuidv4()
-    // La del visitante: `handshake.address` es el proxy de Render, y un negocio que lo llenara dejaba sin conectar a los demás.
-    const { headers, address } = socket.handshake
-    const identifier = socket.authContext?.userId || ipDelCliente({ headers, ip: address } as Request) || address
+    const identifier = socket.authContext?.userId || socket.handshake.address
     const now = Date.now()
 
     // Clean up expired entries periodically
