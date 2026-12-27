@@ -62,7 +62,7 @@ ensena(
     c: mundo.c,
     interno: interno(await ficha()),
     conocidos: conocidos(),
-    pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Sólo martes' }),
+    pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Antes $0.00 «oferta' }),
     mensaje: [
       {
         dice: 'Se crea el descuento «Martes»: quita el 12.5 % de la cuenta',
@@ -71,8 +71,8 @@ ensena(
       { dice: `${SIN_COMBOS},`, regla: COMBOS },
       { dice: 'en cuentas de $200.00 o más.', guarda: descuento({ minPurchaseAmount: 200 }) },
       {
-        dice: 'Su descripción será «Sólo martes»: es sólo texto, no cambia cuándo se aplica.',
-        guarda: descuento({ description: 'Sólo martes' }),
+        dice: 'Su descripción será «Antes $0.00 «oferta»: es sólo texto, no cambia cuándo se aplica.',
+        guarda: descuento({ description: 'Antes $0.00 «oferta' }),
       },
       { dice: ACTIVO, guarda: activo() },
       {
@@ -85,7 +85,7 @@ ensena(
         name: 'Martes',
         type: 'PERCENTAGE',
         value: 12.5,
-        description: 'Sólo martes',
+        description: 'Antes $0.00 «oferta',
         automatic: true,
         minPurchase: 200,
         maxDiscount: null,

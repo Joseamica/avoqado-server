@@ -266,7 +266,6 @@ export async function comoQuedaronLasExistencias(
   venueId: string,
   orderId: string,
 ) {
-  // Prisma lee el estado y después los movimientos: si se aplica en medio, sobra un «falta confirmar» y nunca un «no salió nada» falso.
   const vale = await db.inventoryPosting.findUnique({
     where: valeDeVenta(venueId, orderId),
     select: {

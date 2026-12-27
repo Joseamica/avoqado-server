@@ -340,6 +340,7 @@ async function venta(o: {
           ...(o.fichaDeLaTienda
             ? [cambia(o.fichaDeLaTienda, { status: 'AVAILABLE' }, { status: 'SOLD' })]
             : [cambia(item.id, { status: 'AVAILABLE', sellingVenueId: null }, { status: 'SOLD', sellingVenueId: mundo.m.venueId })]),
+          ...(o.estado === 'REJECTED' && o.monto ? [{ tabla: 'Payment', es: de, a: { amount: o.monto, status: 'COMPLETED' } }] : []),
           {
             tabla: 'SaleVerification',
             es: de,
