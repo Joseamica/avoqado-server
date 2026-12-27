@@ -222,11 +222,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt": [
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -240,7 +240,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -248,7 +248,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -258,11 +258,27 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt": [
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/TecladoDePantalla.kt": [
+      {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/UsoDeLaCaja.kt": [
+      {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
@@ -1160,7 +1176,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -1300,7 +1316,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -1742,7 +1758,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -1760,7 +1776,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -1794,7 +1810,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -1970,7 +1986,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -1986,7 +2002,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -3268,7 +3284,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -3324,7 +3340,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -3444,7 +3460,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -3604,7 +3620,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -3704,7 +3720,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -3760,7 +3776,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -4570,7 +4586,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4594,7 +4610,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -4788,7 +4804,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -4880,7 +4896,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -5320,11 +5336,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CambiosDeVales.kt": [
@@ -5394,7 +5410,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5458,7 +5474,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5492,7 +5508,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5512,7 +5528,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -5536,7 +5552,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5556,7 +5572,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -5640,7 +5656,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5724,7 +5740,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5766,11 +5782,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CuentaDelAtajo.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt": [
@@ -5842,7 +5858,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -5850,7 +5866,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -7028,7 +7044,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -7172,7 +7188,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -7281,6 +7297,10 @@
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+      },
+      {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
@@ -7294,7 +7314,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -7331,6 +7351,10 @@
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+      },
+      {
         "pagina": "windows/ayuda/actualizar-la-app",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
@@ -7360,7 +7384,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -7428,7 +7452,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -7448,7 +7472,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -7664,7 +7688,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -7672,7 +7696,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
@@ -7858,11 +7882,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt": [
@@ -7916,7 +7940,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -7972,7 +7996,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -8030,7 +8054,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -8074,7 +8098,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -8104,7 +8128,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -8140,7 +8164,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -8238,7 +8262,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -8246,7 +8270,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt": [
@@ -8676,7 +8700,7 @@
     "avoqado-android:avoqado-server/src/routes/dashboard.routes.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/reservas/anticipo-sin-usar",
@@ -8700,7 +8724,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
@@ -8966,7 +8990,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -9010,7 +9034,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -9182,7 +9206,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -9238,7 +9262,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -9628,7 +9652,7 @@
     "avoqado-android:avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -9688,11 +9712,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/loyalty.mobile.service.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/order.mobile.service.ts": [
@@ -9702,7 +9726,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -9726,7 +9750,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -10340,11 +10364,11 @@
     "avoqado-android:avoqado-server/src/services/terminal-payment.service.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
@@ -10608,7 +10632,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
@@ -10702,7 +10726,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "2f041deef165b915f75f75fa4f81a1aff4b0bf9f"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -10834,7 +10858,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/teclado/LectorDePistola.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "4a6294cd43344f9d73d2fa4b9a6fd0ccc66b86f1"
+        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
