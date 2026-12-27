@@ -35,8 +35,8 @@ const RETIRADO = `Ana reclamó ese pago. ${CONTESTA} Si te da la razón, el dine
 const YA_DEVUELTO = 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.'
 const YA_PEDIDA = 'Ya se había pedido su devolución: no se lo regreses por otro lado.'
 const NO_SALIO = 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
-const EN_SU_CUENTA = 'Su cuenta no cambia. Si todavía no le cobras, cóbrale esos $300 aparte.'
-const POR_VENIR = 'Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta.'
+const EN_SU_CUENTA = 'Su cuenta no cambia: sigue con ese pago descontado.'
+const POR_VENIR = 'Si viene, su cuenta sale completa: ese pago ya no se descuenta.'
 
 describe('avisoDelReclamoDeCita', () => {
   it.each<[string, Etapa, string, string]>([
@@ -68,12 +68,11 @@ describe('avisoDelReclamoDeCita', () => {
     expect(mensaje('RETIRADO', { porVenir: true })).toBe(`${RETIRADO} ${POR_VENIR}`)
   })
 
-  it('lo que se le cobra aparte es lo que su cuenta sí le descontó, y nunca más de lo que reclama', () => {
-    const cobra = (cuanto: string) => `${RETIRADO} Su cuenta no cambia. Si todavía no le cobras, cóbrale esos ${cuanto} aparte.`
-    expect(mensaje('RETIRADO', { yaEnSuCuenta: true, descontadoCents: 20_000 })).toBe(cobra('$200'))
-    expect(mensaje('RETIRADO', { yaEnSuCuenta: true, descontadoCents: 30_000, importeCents: 27_000 })).toBe(cobra('$270'))
-    // En otra moneda no se comparan: su cuenta siempre está en pesos.
-    expect(mensaje('RETIRADO', { yaEnSuCuenta: true, descontadoCents: 30_000, importeCents: 1_700, moneda: 'USD' })).toBe(cobra('$300'))
+  // Un aviso ya mandado no cambia, y su cuenta sí (se deshace la llegada, se cobra en otra caja): cuenta qué pasó y no pide cobrar una cantidad.
+  it('retirado: nunca dice cuánto cobrar, tampoco por una parte, en otra moneda o con menos descontado', () => {
+    for (const base of [{ yaEnSuCuenta: true }, { porVenir: true }])
+      for (const extra of [{}, { descontadoCents: 20_000 }, { importeCents: 27_000 }, { importeCents: 500, moneda: 'USD' }])
+        expect(mensaje('RETIRADO', { ...base, ...extra })).toBe(`${RETIRADO} ${'porVenir' in base ? POR_VENIR : EN_SU_CUENTA}`)
   })
 
   it('devuelta en Stripe pero todavía en camino: todavía puede fallar, así que no dice «Tú ya se lo habías devuelto»', () => {
@@ -121,7 +120,7 @@ describe('avisoDelReclamoDeCita', () => {
     expect(mensaje('PERDIDO', { importeCents: 10_000, devueltoCents: 5_000 })).toBe(DICE('$150'))
   })
 
-  it('retirado por una parte: la cita no cambió, así que no dice «cóbrale su cita completa» ni «Ya se había pedido su devolución»', () => {
+  it('retirado por una parte: la cita no cambió, así que no dice «su cuenta sale completa» ni «Ya se había pedido su devolución»', () => {
     const parte = { importeCents: 10_000, porVenir: true, yaEnSuCuenta: true, descontadoCents: 30_000 }
     for (const devolucion of [null, 'PENDING', 'FAILED'] as const) expect(mensaje('RETIRADO', { ...parte, devolucion })).toBe(RETIRADO)
     expect(mensaje('RETIRADO', { ...parte, devolucion: 'SUCCEEDED' })).toBe(`${RETIRADO} ${YA_DEVUELTO}`)

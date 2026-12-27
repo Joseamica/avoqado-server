@@ -60,7 +60,7 @@
     {
       "ruta": "Paso 1: el aviso, a quién y hasta qué día",
       "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
-      "linea": 87
+      "linea": 86
     },
     {
       "ruta": "Paso 2: el enlace llega al correo de los cobros en línea",
@@ -85,12 +85,12 @@
     {
       "ruta": "Devolución pausada",
       "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
-      "linea": 82
+      "linea": 81
     },
     {
       "ruta": "Ganó: «Abre su cita y decide»",
       "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
-      "linea": 126
+      "linea": 125
     },
     {
       "ruta": "Lo que ve el cliente",

@@ -74,15 +74,14 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
         ),
       }
     case 'RETIRADO': {
-      // Lo que su cuenta sí le descontó, y no más de lo que se llevó el banco.
-      const enSuCuenta = importeConMoneda(d.moneda === 'MXN' ? Math.min(d.descontadoCents, d.importeCents) : d.descontadoCents, 'MXN')
+      // Sólo qué pasó, nunca cuánto cobrar: este aviso ya no cambia y su cuenta sí.
       const suCita =
         reclamaTodo(d) &&
         (d.devolucion
           ? 'Ya se había pedido su devolución: no se lo regreses por otro lado.'
           : d.yaEnSuCuenta
-            ? `Su cuenta no cambia. Si todavía no le cobras, cóbrale esos ${enSuCuenta} aparte.`
-            : d.porVenir && 'Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta.')
+            ? 'Su cuenta no cambia: sigue con ese pago descontado.'
+            : d.porVenir && 'Si viene, su cuenta sale completa: ese pago ya no se descuenta.')
       return {
         title: `El banco te retiró los ${pesos} del ${d.palabra} de ${quien}`,
         message: junta(

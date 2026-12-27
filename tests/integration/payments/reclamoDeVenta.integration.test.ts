@@ -185,12 +185,8 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     ...extra,
   })
   const pasa = (n: Negocio, ...r: DisputeState[]) => aplicarReclamosDeVentas(n, r, AHORA)
-  /** Una revisión que empezó a leer a Stripe a los `s` segundos y tardó 2. */
-  const pasaA = (s: number, n: Negocio, r: DisputeState) =>
-    aplicarReclamosDeVentas(n, [r], AHORA, {
-      empezo: new Date(AHORA.getTime() + s * 1_000),
-      termino: new Date(AHORA.getTime() + (s + 2) * 1_000),
-    })
+  /** Una revisión que empezó a leer a Stripe a los `s` segundos. */
+  const pasaA = (s: number, n: Negocio, r: DisputeState) => aplicarReclamosDeVentas(n, [r], AHORA, new Date(AHORA.getTime() + s * 1_000))
   const avisos = (n: Negocio) => prisma.notification.findMany({ where: { venueId: n.venueId }, orderBy: { createdAt: 'asc' } })
   const titulos = async (n: Negocio) => [...new Set((await avisos(n)).map(a => a.title))]
   const casoDe = (r: DisputeState) =>
@@ -239,7 +235,8 @@ describe('aplicarReclamosDeVentas (integration, real DB)', () => {
     const n = await negocio()
     const { pi } = await paquete(n)
     const r = reclamo(pi)
-    await pasaA(0, n, r)
+    await pasaA(3_600, n, r)
+    // Empezó un segundo después, aunque la otra todavía no acabara: sí cuenta.
     const nueva = { ...r, status: 'needs_response', dueBy: en(5) }
     await pasaA(3_601, n, nueva)
     for (const vieja of [r, { ...r, status: 'warning_closed' }, { ...nueva, dueBy: en(9) }]) await pasaA(3_600, n, vieja)

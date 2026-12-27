@@ -35,7 +35,6 @@ import {
 import { CATEGORIA_DEVUELTO_POR_FUERA, registrarDevolucionesPorFuera } from '@/services/payments/devolucionesPorFuera'
 import type { DisputeState } from '@/services/payments/providers/provider.interface'
 import { aplicarReclamosDeCitas, CATEGORIA_RECLAMO_DE_CITA } from '@/services/payments/reclamoDeCita'
-import type { Lectura } from '@/services/payments/reclamoDeVenta'
 import {
   anticipoEnLaFicha,
   cobradoSoloLoQueFaltaba,
@@ -186,10 +185,10 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   const cambiar = (id: string, data: Prisma.ReservationUncheckedUpdateInput) => prisma.reservation.update({ where: { id }, data })
   /** La revisión de una hora: los reclamos de la cuenta, como los dice HOY el banco. */
-  const pasa = (r: DisputeState, status = r.status, ahora = AHORA, de: Negocio = n, lectura?: Lectura) =>
-    aplicarReclamosDeCitas(de, [{ ...r, status }], ahora, lectura)
-  /** Dos revisiones encimadas: `s` = a qué segundo empezó a leer a Stripe; tardó 2. */
-  const leyo = (s: number) => ({ empezo: new Date(AHORA.getTime() + s * 1_000), termino: new Date(AHORA.getTime() + (s + 2) * 1_000) })
+  const pasa = (r: DisputeState, status = r.status, ahora = AHORA, de: Negocio = n, leido?: Date) =>
+    aplicarReclamosDeCitas(de, [{ ...r, status }], ahora, leido)
+  /** Dos revisiones encimadas: a qué segundo empezó cada una a leer a Stripe. */
+  const leyo = (s: number) => new Date(AHORA.getTime() + s * 1_000)
   const casoDe = (r: DisputeState) =>
     prisma.moneyAnomaly.findUnique({
       where: { stripeEventId_category: { stripeEventId: `reclamo:${r.id}`, category: CATEGORIA_RECLAMO_DE_CITA } },
@@ -722,8 +721,8 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       GANADO: 'Recuperaste los $300 del depósito de Ana',
       CONSULTA_CERRADA: 'El banco cerró el reclamo de Ana',
     }
-    const POR_VENIR = 'Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta.'
-    const EN_SU_CUENTA = 'Su cuenta no cambia. Si todavía no le cobras, cóbrale esos $300 aparte.'
+    const POR_VENIR = 'Si viene, su cuenta sale completa: ese pago ya no se descuenta.'
+    const EN_SU_CUENTA = 'Su cuenta no cambia: sigue con ese pago descontado.'
     /** Los de una cita, en el orden en que salieron: cada uno va dos veces, al dueño y al gerente. */
     const avisos = (c: Pick<Reservation, 'id'>) =>
       prisma.notification.findMany({ where: { entityType: 'ReservationDepositDispute', entityId: c.id }, orderBy: { createdAt: 'asc' } })
@@ -744,9 +743,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(filas.map(f => f.recipientId).sort()).toEqual(n.gente)
       const dice = {
         title: 'El banco te retiró los $300 del anticipo de Ana',
-        message: expect.stringMatching(
-          /^Ana reclamó ese pago\. .* Mientras tanto, cóbrale su cita completa: ese pago ya no se descuenta\.$/,
-        ),
+        message: expect.stringMatching(/^Ana reclamó ese pago\. .* Si viene, su cuenta sale completa: ese pago ya no se descuenta\.$/),
         type: 'ALERT', // no «Pago Recibido»
         priority: 'HIGH',
         venueId: n.venueId,
@@ -829,7 +826,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       expect(message).not.toContain('Contéstale')
     })
 
-    it('a una cita que ya empezó no le dice «cóbrale su cita completa»', async () => {
+    it('a una cita que ya empezó no le dice «Si viene, su cuenta sale completa»', async () => {
       // Sigue «Confirmada»: nadie marcó la llegada y con depósito sin decidir no pasa sola a «No asistió».
       const c = await mk({ ...EN_LINEA(), startsAt: new Date(AHORA.getTime() - 86_400_000) })
       await pasa(RECLAMO(c))
@@ -1484,7 +1481,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
       await pasa(r, r.status, AHORA, n, leyo(0))
       await pasa(adelantada, r.status, AHORA, n, leyo(3_601))
       expect(await ultimo()).toContain('antes del 14 de enero')
-      await pasa(r, r.status, AHORA, n, leyo(3_600)) // empezó antes de que la otra acabara de leer
+      await pasa(r, r.status, AHORA, n, leyo(3_600)) // empezó a leer antes que la otra
       expect(await ultimo()).toContain('antes del 14 de enero')
       expect((await casoDe(r))!.observedState).toMatchObject({ limite: adelantada.dueBy.toISOString() })
       // La de la siguiente hora sí cuenta, diga lo que diga.

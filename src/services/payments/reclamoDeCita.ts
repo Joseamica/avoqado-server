@@ -22,7 +22,6 @@ import {
   crearAvisos,
   emitirAvisos,
   esLecturaVieja,
-  type Lectura,
   laPedida,
   tocaAvisar,
   terminoBien,
@@ -85,9 +84,9 @@ const SE_CIERRAN = [
 const YA_NO_SE_RESUELVE_AQUI =
   'El cliente reclamó este pago a su banco: ya no se devuelve ni se descuenta desde aquí. Si el banco le da la razón al negocio, se abre otro caso.'
 
-const alDia = (r: DisputeState, visto: Visto | undefined, lectura: Lectura) =>
+const alDia = (r: DisputeState, visto: Visto | undefined, leido: Date) =>
   visto
-    ? esLecturaVieja(lectura, visto.leida) || (visto.estado === r.status && visto.etapa !== null && !tocaAvisar(r, visto))
+    ? esLecturaVieja(leido, visto.leida) || (visto.estado === r.status && visto.etapa !== null && !tocaAvisar(r, visto))
     : terminoBien(etapaDelReclamo(r.status))
 
 /** Los reclamos de citas y clases de UNA cuenta. Uno que truena no frena a los demás, pero al final lanza (como `aplicarReclamosDeVentas`). */
@@ -95,7 +94,7 @@ export async function aplicarReclamosDeCitas(
   cuenta: { id: string; venueId: string },
   reclamos: DisputeState[],
   ahora: Date,
-  lectura: Lectura = { empezo: ahora, termino: ahora },
+  leido: Date = ahora,
 ): Promise<void> {
   if (reclamos.length === 0) return
   const casos = await prisma.moneyAnomaly.findMany({
@@ -104,13 +103,13 @@ export async function aplicarReclamosDeCitas(
     take: reclamos.length,
   })
   const vistos = new Map(casos.map(c => [c.stripeEventId, c.observedState as unknown as Visto]))
-  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llave(r.id)), lectura))
+  const porVer = reclamos.filter(r => !alDia(r, vistos.get(llave(r.id)), leido))
   if (porVer.length === 0) return
   const aQuien = await aQuienSeAvisa(cuenta.venueId)
   const fallas: unknown[] = []
   for (const reclamo of porVer) {
     try {
-      await aplicar(cuenta, reclamo, aQuien, ahora, lectura)
+      await aplicar(cuenta, reclamo, aQuien, ahora, leido)
     } catch (error) {
       logger.error('❌ [RECLAMOS] No se pudo aplicar el reclamo de una cita', { disputeId: reclamo.id, venueId: cuenta.venueId, error })
       fallas.push(error)
@@ -244,7 +243,7 @@ async function aplicar(
   r: DisputeState,
   { destinatarios, zona }: Awaited<ReturnType<typeof aQuienSeAvisa>>,
   ahora: Date,
-  lectura: Lectura,
+  leido: Date,
 ): Promise<void> {
   const { venueId } = cuenta
   const hecho = await withDeadlockRetry(
@@ -271,7 +270,7 @@ async function aplicar(
         WHERE "stripeEventId" = ${llave(r.id)} AND category = ${CATEGORIA_RECLAMO_DE_CITA}
         FOR UPDATE`
       const antes = caso.observedState
-      if (alDia(r, antes, lectura)) return null
+      if (alDia(r, antes, leido)) return null
 
       const { comoEstaba } = caso.expectedState
       const delBanco = etapaDelReclamo(r.status)
@@ -399,7 +398,7 @@ async function aplicar(
         pedida: laPedida(r, antes, avisos.length > 0),
         limite: r.dueBy?.toISOString() ?? null,
         razon: r.reason,
-        leida: lectura.termino.toISOString(),
+        leida: leido.toISOString(),
       } satisfies Visto
       const queda = etapa ? comoQuedaElCaso(etapa, caso.loCerroAlguien, ahora) : casoAbierto(ahora)
       await tx.moneyAnomaly.update({

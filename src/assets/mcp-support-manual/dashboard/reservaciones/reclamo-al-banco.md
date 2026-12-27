@@ -43,7 +43,7 @@ Es para lo que un cliente pagó en línea por una cita o una clase: el depósito
 - *¿Cómo sé que está reclamado?* En su cita, abajo de *Anticipo* o *Depósito*, dice «El cliente reclamó este pago a su banco y el banco ya retiró el dinero.».
 - *Quiero devolvérselo y no me deja*. Mientras el banco decide no se devuelve desde aquí: el banco ya le quitó ese dinero a tu cuenta y lo pagarías dos veces.
 - *Dice «Todavía no te quitan el dinero»*. Es sólo una consulta del banco: contéstala. Su cita sigue «Pagado» y se le descuenta como siempre. Si el aviso te propone regresárselo, puedes usar *Devolver anticipo* o *Devolver depósito*: se le devuelve completo y así se cierra. Si no te lo propone, no lo hagas: puede que sólo reclame una parte o que ya se lo hayas regresado.
-- *Ya le había descontado el anticipo*. Su cuenta no cambia. Si hay que cobrarle algo aparte, el aviso te dice cuánto; si no lo dice, no le cobres de más.
+- *Ya le había descontado el anticipo*. Su cuenta no cambia: sigue con ese pago descontado, aunque el banco te lo haya retirado. Tú decides si se lo cobras aparte. Si lo haces y ganas, regrésale justo eso.
 - *Ya había pedido la devolución*: se pausa sola. No se lo regreses por otro lado. Si ganas, sigue sola.
 - *Gané*: su cita vuelve a «Pagado». Si mientras tanto se lo cobraste aparte, regrésale justo eso. Si el aviso dice «Abre su cita y decide qué se hace con él.», contesta ahí la pregunta sobre su dinero; si no te sale, y se lo vas a regresar, usa *Devolver anticipo* o *Devolver depósito*.
 - *Perdí*: su cita dice «El banco le regresó este pago al cliente.» y ese dinero ya no regresa. Si ya recibió su servicio y no se lo cobraste completo, acuerda con él cómo te lo paga.

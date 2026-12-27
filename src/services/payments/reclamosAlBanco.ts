@@ -38,15 +38,14 @@ export async function revisarReclamos(ahora = new Date()): Promise<void> {
     // Una cita en disputa se sigue mirando aunque su pago ya salga de la ventana: si no, nadie la sacaría de ahí.
     where: { OR: [cuentasConCobros(desde), { venue: { reservations: { some: { depositStatus: 'DISPUTED' } } } }] },
     porCuenta: async cuenta => {
-      const empezo = new Date()
+      const leido = new Date()
       const reclamos = await getProvider(cuenta).listDisputes(cuenta, { createdSince: desde }, LIMITES)
-      const lectura = { empezo, termino: new Date() }
       const deCitas = reclamos.filter(r => r.metadata.reservationId)
       const deVentas = reclamos.filter(r => !r.metadata.reservationId)
       // Una falla de un lado no frena al otro; después sale, y la cuenta queda «sin revisar».
       const partes = await Promise.allSettled([
-        aplicarReclamosDeVentas(cuenta, deVentas, ahora, lectura),
-        aplicarReclamosDeCitas(cuenta, deCitas, ahora, lectura),
+        aplicarReclamosDeVentas(cuenta, deVentas, ahora, leido),
+        aplicarReclamosDeCitas(cuenta, deCitas, ahora, leido),
       ])
       const falla = partes.find(p => p.status === 'rejected')
       if (falla) throw falla.reason
