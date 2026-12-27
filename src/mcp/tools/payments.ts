@@ -1004,7 +1004,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           )
             throw errorDePaquete('PACK_MONEY_RESERVED')
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
-          siSeRepite()
+          siSeRepite({ sin: ['devolucionesVistas'] }) // la lista que agrega hz:9bf53679:D4 dice qué se vio, no qué se pide
           return text({
             ok: false,
             requiresConfirmation: true,
