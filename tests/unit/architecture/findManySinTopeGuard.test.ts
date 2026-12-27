@@ -160,7 +160,10 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/activity-log.service.ts': 9,
   'src/services/dashboard/ai-learning.service.ts': 1,
   'src/services/dashboard/alert.service.ts': 4,
-  'src/services/dashboard/appointmentStaffAssignment.service.ts': 24,
+  // 2026-12-27 (hz:dfe25992:D38): de 24 a 25 sin ninguna lectura nueva. La de reservas de `findLegacyStaffAvailabilityForDayWindows` ya
+  // existía, partida en dos renglones (`db.reservation⏎.findMany`), y este candado no la veía. Va acotada al día y a las personas pedidas;
+  // un `take` ofrecería como libre a quien está ocupado.
+  'src/services/dashboard/appointmentStaffAssignment.service.ts': 25,
   'src/services/dashboard/areaTicket.dashboard.service.ts': 4,
   'src/services/dashboard/assistant.dashboard.service.ts': 6,
   'src/services/dashboard/attendance.dashboard.service.ts': 4,
