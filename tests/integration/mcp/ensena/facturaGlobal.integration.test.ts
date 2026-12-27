@@ -184,7 +184,7 @@ const terminada = (es: Record<string, unknown>, de: Record<string, unknown> = {}
   a: { status: 'STAMPED', folio: '1', facturapiId: expect.any(String), ...a },
 })
 /** Las ventas que ampara, una por una. */
-const ampara = (...ventas: Array<{ id: string }>): Efecto[] => ventas.map(v => ({ tabla: 'CfdiGlobalOrden', a: { orderId: v.id } }))
+const ampara = (...ventas: Array<{ id: string }>): Efecto[] => ventas.map(v => ({ tabla: 'CfdiGlobalOrden', es: {}, a: { orderId: v.id } }))
 const conocidos = (...ventas: Array<{ id: string; items: Array<{ id: string }> }>) => [
   1, // el primer intento
   mundo.m.venueId,

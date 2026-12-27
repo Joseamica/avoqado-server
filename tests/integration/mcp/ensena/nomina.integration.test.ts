@@ -158,7 +158,10 @@ ensena('payroll_run', 'quincenal, con impuesto sobre nómina', ['venueId', 'fech
         },
       },
       { dice: POLIZA, guarda: poliza(20600, '2026-07-15T12:00:00') },
-      { dice: 'Aparte, al negocio le tocan $600.00 de impuesto sobre nómina.', guarda: { tabla: 'JournalLine', a: { debitCents: 60000 } } },
+      {
+        dice: 'Aparte, al negocio le tocan $600.00 de impuesto sobre nómina.',
+        guarda: { tabla: 'JournalLine', es: {}, a: { debitCents: 60000 } },
+      },
       { dice: FINAL, regla: 'una corrida por periodo: el caso «ya corrida»' },
     ],
     datos: {
@@ -201,7 +204,7 @@ ensena('payroll_run', 'ya corrida, sólo le falta su póliza', ['venueId', 'fech
         guarda: [
           poliza(6907.89, '2026-07-31T12:00:00'),
           { tabla: 'PayrollRun', es: { rfc, totalNetoCents: 570312 }, de: { posted: false }, a: { posted: true } },
-          ...[570312, 104071, 16406].map(creditCents => ({ tabla: 'JournalLine', a: { creditCents } })),
+          ...[570312, 104071, 16406].map(creditCents => ({ tabla: 'JournalLine', es: {}, a: { creditCents } })),
         ],
       },
       { dice: 'No se calcula otra vez.', sigueIgual: { tabla: 'Employee', es: { rfc } } },

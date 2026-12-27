@@ -451,7 +451,7 @@ describe('lo que hace después la revisión de comisiones', () => {
   it.each([
     ['AVAILABLE', 'la comisión que se quita no regresa'],
     ['WITHDRAWN', 'la comisión ya retirada'],
-  ] as const)('%s · %s', async estado => {
+  ] as const)('%s · %s', async (estado, _porque) => {
     const v = await venta(aprobada(), { comision: estado })
     await pedirYConfirmar('reopen_sale_verification', { saleVerificationId: v.sv.id, reason: 'documento incorrecto' })
     await reconcileClawbacks(mundo.m.venueId)
