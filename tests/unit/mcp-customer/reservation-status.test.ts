@@ -40,8 +40,11 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValu
 const handlers = new Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (status: string) => handlers.get('set_reservation_status')!({ venueId: 'v1', confirmationCode: 'RES-1', status }, {})
-const reschedule = () =>
-  handlers.get('reschedule_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', newStartsAt: '2026-08-21T15:00:00.000Z' }, {})
+const reschedule = (extra = {}) =>
+  handlers.get('reschedule_reservation')!(
+    { venueId: 'v1', confirmationCode: 'RES-1', newStartsAt: '2026-08-21T15:00:00.000Z', ...extra },
+    {},
+  )
 
 beforeAll(() => {
   const srv = { tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) }
@@ -59,6 +62,11 @@ describe('set_reservation_status dispatch', () => {
       rescheduledBy: 's1',
       writeOrigin: 'MCP',
     })
+  })
+  // hz:4088e050:D3
+  it('reschedule_reservation pasa la duración que pidió la persona', async () => {
+    await reschedule({ newDurationMinutes: 90 })
+    expect(mockReschedule).toHaveBeenCalledWith(expect.objectContaining({ newDurationMin: 90 }))
   })
   // hz:00e03653:D9: quien pide el cambio es la persona de la conexión; con 'SYSTEM' la Bitácora la borraba.
   it('cancel_reservation firma la persona de la conexión', async () => {

@@ -405,7 +405,7 @@ const fechaHoraDeReagendar = (requerido: string) =>
 const horaDeLaClaseVista = z.string().datetime({ offset: true, message: 'La hora de la clase no es válida' }).optional()
 
 // hz:0e9fdf20:D4: la hora de la cita que enseñaba la pantalla (la que mandó el SERVIDOR, tal cual) cuando una persona dijo qué se hace con su
-// depósito. La lee el controlador, no la ruta: cancelar y «No se presentó» aceptan cualquier cuerpo.
+// depósito. La lee el controlador, no la ruta: cancelar y «No se presentó» aceptan cualquier cuerpo. También la usa «Reagendar» (hz:4088e050:D6).
 export const horaDeLaCitaVista = z
   .string({ invalid_type_error: 'La hora de la cita no es válida' })
   .datetime({ offset: true, message: 'La hora de la cita no es válida' })
@@ -434,6 +434,12 @@ export const rescheduleBodySchema = z
     notificationChannel: rescheduleNotificationChannelSchema.optional(),
     customMessage: z.string().max(500).optional(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
+    // hz:4088e050:D3: la duración que eligió la persona. Sin ella (apps ya instaladas), una cita por profesionista dura lo mismo.
+    duration: z.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
+    // hz:4088e050:D6: el horario del que partió la pantalla. Si alguien ya se lo cambió, 409 APPOINTMENT_TIME_CHANGED y no se guarda.
+    // Opcionales: las apps ya instaladas no los mandan.
+    expectedStartsAt: horaDeLaCitaVista.optional(),
+    expectedEndsAt: horaDeLaCitaVista.optional(),
   })
   // Sólo se comparan dos horas del mismo tipo (las dos sin zona, o las dos con zona): mezcladas, el
   // orden depende de la zona del negocio y lo revisa el servicio.
@@ -446,6 +452,11 @@ export const rescheduleBodySchema = z
       path: ['endsAt'],
     },
   )
+  // Con media hora vista no se sabe si alguien ya le cambió la otra media.
+  .refine(data => (data.expectedStartsAt === undefined) === (data.expectedEndsAt === undefined), {
+    message: 'El horario que se veía va completo: inicio y fin',
+    path: ['expectedEndsAt'],
+  })
 
 // hz:ea4f509b:D2 (7-dic): el código de la reserva que la página tiene en pantalla. Sin él, el SERVIDOR toma la reserva dueña de la liga
 // (página vieja). Si el validador lo tirara, una página al día recibiría 409 «tu reserva cambió» para siempre.

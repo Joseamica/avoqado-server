@@ -25,8 +25,12 @@ import {
   issueRefund,
   reembolsoEnCaminoALaTarjeta,
   type RefundReason,
+  devolucionesDeLaCuentaEnTx,
+  exigirDevolucionesVistasEnTx,
 } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
+import { rechazarSiLaTerminalEstaDevolviendo } from '@/services/storeCredit/terminalRefundMarker'
+import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
@@ -1135,15 +1139,33 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .max(50)
         .optional()
         .describe('refundPaymentId of the terminal refunds the user CONFIRMED were for these products (from `terminalCards`). Never guess'),
+      devolucionesVistas: z
+        .array(z.string().max(64))
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
+        .optional()
+        .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
     },
-    async ({ venueId, idempotencyKey, paymentId, items, includeTip, restockOrderItemIds, reason, note, parts, covers, confirm }) => {
+    async ({
+      venueId,
+      idempotencyKey,
+      paymentId,
+      items,
+      includeTip,
+      restockOrderItemIds,
+      reason,
+      note,
+      parts,
+      covers,
+      devolucionesVistas,
+      confirm,
+    }) => {
       const base = guard.venueFilter(venueId)
       guard.requirePermission('payments:refund', venueId)
       const motivo = REFUND_REASON_MAP[reason]
       try {
-        if (!(await prisma.payment.findFirst({ where: { id: paymentId, ...base }, select: { id: true } })))
-          return text({ ok: false, error: 'No encontré ese pago en tus locales.' })
+        const cobro = await prisma.payment.findFirst({ where: { id: paymentId, ...base }, select: { id: true, orderId: true } })
+        if (!cobro) return text({ ok: false, error: 'No encontré ese pago en tus locales.' })
         if (confirm && !parts)
           return text({ ok: false, needsInput: true, field: 'parts', instruction: 'Pide primero la vista previa y manda sus `parts`.' })
 
@@ -1160,6 +1182,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           })
 
         const cubiertas = cubiertasDeLaPeticion(covers)
+        // ANTES de la vista previa: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
+        const yaDevueltas = !confirm && cobro.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, cobro.orderId) : []
         const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers: cubiertas })
         const terminalCards = vista?.terminalCards.map(({ saleCents, tipCents, ...tarjeta }) => ({
           ...tarjeta,
@@ -1207,12 +1231,15 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          const vistas = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
           return text({
             ok: false,
             requiresConfirmation: true,
+            parts: vistas, // arriba: el catálogo sólo copia a la confirmación lo de primer nivel (hz:39ee10e9:D7)
+            devolucionesVistas: yaDevueltas,
             preview: {
               total: vista.totalCents / 100,
-              parts: vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents })),
+              parts: vistas,
               detail: vista.parts!.map(parte => ({
                 paymentId: parte.paymentId,
                 method: parte.label ?? parte.method,
@@ -1239,12 +1266,21 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           reason: motivo,
           staffId: scope.staffId,
           ...(note ? { note } : {}),
-          reglasBajoCandado: (tx, cobro) =>
-            exigirSoloSaldoFueraDelPos(tx, {
+          reglasBajoCandado: async (tx, { original }) => {
+            // Las partes pueden salir iguales aunque alguien acabe de devolver ese dinero (hz:39ee10e9:D7). Entra una vez por cobro: se mira en
+            // el primero, antes de escribir. Sin la lista es como no haber visto ninguna: ante la duda no devuelve.
+            if (original.id === partes[0].paymentId && original.orderId) {
+              const { orderId } = original
+              await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+              // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
+              await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+            }
+            await exigirSoloSaldoFueraDelPos(tx, {
               venueId,
               reason: motivo,
-              pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD',
-            }),
+              pagadoConSaldo: original.tenderSystemKind === 'GIFT_CARD',
+            })
+          },
         })
         await auditMcpWrite(scope, {
           action: 'REFUND_ISSUED',

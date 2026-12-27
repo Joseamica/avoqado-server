@@ -5,6 +5,7 @@ import { IMPERSONATION_ERROR_CODES } from '../types/impersonation'
 import * as liveDemoService from '../services/liveDemo.service'
 import { isJtiRevoked } from '../utils/tokenRevocation'
 import { esTokenDeLaApi } from '../utils/tokenDeLaApi'
+import { loFirmoLaAnterior } from '../utils/llavesParaLeer'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '../utils/passwordChangeGuard'
 import { enforceImpersonationRules } from './impersonationGuard.middleware'
 import { revisarCandadoDemo } from '../services/demo/candadoDemo'
@@ -271,6 +272,13 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
 
     next()
   } catch (error) {
+    // hz:1122f93f:D4: la caja renovó con la instancia que se apaga y repite la petición con ésta, que ya firma con otra llave. Ese acceso no
+    // vale, pero un segundo 401 le borra la sesión (ANDROID/WINDOWS); con 503 la conserva y renueva en la siguiente petición.
+    if (req.headers['x-retry-after-refresh'] && loFirmoLaAnterior(extraerToken(req) ?? '')) {
+      res.status(503).json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+      return
+    }
+
     // Limpiar cookie si existe
     if (req.cookies?.accessToken) {
       res.clearCookie('accessToken')
