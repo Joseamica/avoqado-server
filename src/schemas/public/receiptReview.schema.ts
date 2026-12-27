@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PREGUNTAS_EXTRA_MAX } from '../../utils/calificacion'
 
 const ESTRELLAS = 'Elige de 1 a 5 estrellas.'
 const estrellas = z.number({ required_error: ESTRELLAS, invalid_type_error: ESTRELLAS }).int(ESTRELLAS).min(1, ESTRELLAS).max(5, ESTRELLAS)
@@ -17,5 +18,7 @@ export const receiptReviewSchema = z.object({
     customerEmail: texto(200, 'El correo'),
     customerPhone: texto(30, 'El teléfono'),
     fromDevice: z.boolean().optional(),
+    asked: z.string().max(2048).nullish(),
+    answers: z.array(estrellas.nullable()).max(PREGUNTAS_EXTRA_MAX).nullish(),
   }),
 })

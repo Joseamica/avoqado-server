@@ -116,7 +116,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "03517b40fda857e25a553c47b1a9c461cca1db1e7bb66a86c9c127aed8e1e2a9",
+      "sha256": "61533a8a5337e0860dea37856ff54cd45f37d44aa238b2e44dcc2ab0becc4a6d",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -825,7 +825,7 @@
       ]
     },
     "dashboard/clientes/revisar-resenas": {
-      "sha256": "36c055b0f5130a9826c364099027b0d2dd84d7b1e8e8c1358c97d4dc0b8d4b71",
+      "sha256": "7cff152cbc5a61a2228cf7efc6d1dbfd10a8a3072ed465d7003f1061080b1e1d",
       "requiredPermissions": [
         "reviews:read"
       ]
@@ -1432,7 +1432,7 @@
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "17589dc46692658f43f27e6022e681821e17f08a3a0bc7594bd296f701b449ec",
+      "sha256": "da522bf595796ac208d273738b531e48ee06c25204a6a8a5bb6663f38769b688",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1811,19 +1811,19 @@
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-nexgo": {
-      "sha256": "8af064512a9100e410c937a2c707642bff6af3a1093fb2a3965e15b258546c23",
+      "sha256": "bc8cff198da5e30b2e2662d87b49a96bd092d75a49a7ae94232dbe1d32740b21",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-pax": {
-      "sha256": "88a27f16b14b53d1bb993a5d7586a26a4e5384e3baed39639c941b2f1ac2dee9",
+      "sha256": "704e472275de03c8cfb5ed2cf03104351ae4a64cf5fd28652391c3fe79e91f65",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "tpv/cobro/cobrar-en-efectivo": {
-      "sha256": "d0b5727a484d67bc38d651a225e13a99c6581c193e9296a3744e07c0c8f21e3b",
+      "sha256": "b8584f6469144ddafdea26af413a106aaaa05bf37f0cd2573a21ad3c50b46874",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2126,7 +2126,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "6d24890dc45323fa4c929b1fc4aeed67bc80cfd1023f30ac7eb8cb6f58fcff00",
+      "sha256": "2cfca8a3df764d756fe8fcd9f1a29b8d04d81be44bf80d8a8dccd5ef1a7d4bcd",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {

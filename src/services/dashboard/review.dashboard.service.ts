@@ -14,7 +14,7 @@ import { getContext } from '@/observability/executionContext'
 type Estrellas = 1 | 2 | 3 | 4 | 5
 
 export interface ReviewsPage {
-  reviews: Review[]
+  reviews: (Review & { answers: { question: string; rating: number }[] })[]
   /** `total`: las del rango que pasan los filtros. */
   pagination: { page: number; pageSize: number; total: number; totalPages: number }
   /** De todas las que pasan los filtros, no de la página. `totalInRange`: las del rango, sin filtros. */
@@ -25,6 +25,8 @@ export interface ReviewsPage {
     sentiment: { positive: number; neutral: number; negative: number }
     /** % que cambió el promedio de los últimos 7 días contra los 7 anteriores; 0 si el rango no trae completas las dos semanas. */
     trend: number
+    /** Las preguntas que agregó el dueño, con el texto que leyó cada cliente: las 20 más contestadas. */
+    questions: { question: string; average: number; count: number }[]
   }
 }
 
@@ -85,7 +87,7 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
     >
   >`
     WITH rango AS (
-      SELECT id, "createdAt", "overallRating", comment, "customerName", "responseText" FROM "Review"
+      SELECT id, "createdAt", "overallRating", question, comment, "customerName", "responseText" FROM "Review"
       WHERE "venueId" = ${venueId} AND "createdAt" BETWEEN ${utcTs(from)} AND ${utcTs(to)}
     ), filtradas AS (SELECT * FROM rango WHERE ${filtros})
     SELECT ARRAY(SELECT id FROM filtradas ORDER BY ${ORDEN[sort]} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}) AS ids,
@@ -100,11 +102,26 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
         'positive', count(*) FILTER (WHERE ${SENTIMIENTO.positive}), 'neutral', count(*) FILTER (WHERE ${SENTIMIENTO.neutral}),
         'negative', count(*) FILTER (WHERE ${SENTIMIENTO.negative})) AS sentiment,
       avg("overallRating") FILTER (WHERE "createdAt" >= ${utcTs(haceUnaSemana)})::float AS "ultimaSemana",
-      avg("overallRating") FILTER (WHERE "createdAt" >= ${utcTs(haceDosSemanas)} AND "createdAt" < ${utcTs(haceUnaSemana)})::float AS "semanaAnterior"
+      avg("overallRating") FILTER (WHERE "createdAt" >= ${utcTs(haceDosSemanas)} AND "createdAt" < ${utcTs(haceUnaSemana)})::float AS "semanaAnterior",
+      (SELECT COALESCE(json_agg(q), '[]') FROM (
+        SELECT question, avg(rating)::float AS average, count(*)::int AS count
+        FROM (
+          SELECT a.question, a.rating FROM "ReviewAnswer" a JOIN filtradas f ON f.id = a."reviewId"
+          -- La principal que escribió el dueño también: puede haber sido una de las otras (Codex del código r2 #4).
+          UNION ALL SELECT question, "overallRating" FROM filtradas WHERE question IS NOT NULL
+        ) contestadas
+        GROUP BY question
+        -- Primero las que hoy pregunta: una recién puesta no se queda fuera del tope (hz:736a17d8:D1, Codex r2 #6).
+        ORDER BY COALESCE(question = ANY((SELECT "reviewExtraQuestions" || "reviewQuestion" FROM "VenueSettings" WHERE "venueId" = ${venueId})::text[]), FALSE) DESC,
+          count(*) DESC, question LIMIT 100) q) AS questions
     FROM filtradas
   `
 
-  const filas = await prisma.review.findMany({ where: { venueId, id: { in: ids } }, take: ids.length })
+  const filas = await prisma.review.findMany({
+    where: { venueId, id: { in: ids } },
+    take: ids.length,
+    include: { answers: { select: { question: true, rating: true }, orderBy: { id: 'asc' } } },
+  })
   const porId = new Map(filas.map(r => [r.id, r]))
   return {
     // Una borrada entre las dos consultas no está: se salta.
