@@ -1885,25 +1885,28 @@ interface UpdateReservationOptions {
 type HorarioVisto = { expectedStartsAt?: Date; expectedEndsAt?: Date }
 
 /**
- * hz:4088e050:D6, con la reserva tomada: si alguien le cambió el horario mientras esta persona la reagendaba, no se guarda encima. La que ya
- * está justo como se pide no choca (`true`): es el mismo cambio, repetido porque se perdió la respuesta o elegido por dos personas.
+ * hz:4088e050:D6, con la reserva tomada: si ya no tiene el horario que veía la persona, no se guarda ni se avisa al cliente, y se le dice cómo
+ * está. También si ya está justo como se pide (se perdió la respuesta, o alguien más eligió lo mismo): contestar «listo» dejaba sin saber si
+ * al cliente ya se le había avisado.
  */
 async function revisarHorarioVisto(
   tx: Prisma.TransactionClient,
-  hoy: { id: string; venueId: string; startsAt: Date; endsAt: Date },
+  hoy: Pick<Reservation, 'id' | 'venueId' | 'startsAt' | 'endsAt' | 'updatedAt'>,
   visto: HorarioVisto | undefined,
   pedido: Pick<UpdateReservationInput, 'startsAt' | 'endsAt'>,
-): Promise<boolean> {
+): Promise<void> {
   const es = (guardada: Date, otra?: Date) => !otra || guardada.getTime() === otra.getTime()
-  if (es(hoy.startsAt, visto?.expectedStartsAt) && es(hoy.endsAt, visto?.expectedEndsAt)) return false
-  if (es(hoy.startsAt, pedido.startsAt) && es(hoy.endsAt, pedido.endsAt)) return true
+  if (es(hoy.startsAt, visto?.expectedStartsAt) && es(hoy.endsAt, visto?.expectedEndsAt)) return
   const venue = await tx.venue.findUnique({ where: { id: hoy.venueId }, select: { timezone: true } })
   const en = (hora: Date, formato: string) =>
     formatInTimeZone(hora, venue?.timezone || 'America/Mexico_City', formato, { locale: esLocale })
+  const horario = `${en(hoy.startsAt, "EEE d 'de' MMM, HH:mm")} a ${en(hoy.endsAt, 'HH:mm')}`
   throw new ConflictError(
-    `Ya la habían movido: ahora es ${en(hoy.startsAt, "EEE d 'de' MMM, HH:mm")} a ${en(hoy.endsAt, 'HH:mm')}. Revisa el horario y vuelve a intentarlo.`,
+    es(hoy.startsAt, pedido.startsAt) && es(hoy.endsAt, pedido.endsAt)
+      ? `Ya estaba en ese horario: ${horario}. Esta vez no se le avisó al cliente.`
+      : `Ya la habían movido: ahora es ${horario}. Revisa el horario y vuelve a intentarlo.`,
     'APPOINTMENT_TIME_CHANGED',
-    { reservationId: hoy.id, startsAt: hoy.startsAt, endsAt: hoy.endsAt },
+    { reservationId: hoy.id, startsAt: hoy.startsAt, endsAt: hoy.endsAt, updatedAt: hoy.updatedAt },
   )
 }
 
@@ -2019,10 +2022,7 @@ export async function updateReservation(
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
-    if (await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)) {
-      const comoEsta = await tx.reservation.findUniqueOrThrow({ where: { id: reservationId }, include: RESERVATION_INCLUDE })
-      return { updated: comoEsta, pushRowIds: [], overCapacity: false, yaEstaba: true }
-    }
+    await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
 
     // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
@@ -2490,10 +2490,8 @@ export async function updateReservation(
       }
     }
 
-    return { updated, pushRowIds, overCapacity, yaEstaba: false }
+    return { updated, pushRowIds, overCapacity }
   }, SI_SE_TRABA_SE_REPITE)
-
-  if (updated.yaEstaba) return { ...updated.updated, yaEstaba: true as const }
 
   logger.info(`✅ [RESERVATION] Updated ${updated.updated.confirmationCode} by=${updatedById} origin=${context.writeOrigin}`)
 
@@ -2578,14 +2576,7 @@ function finQueCambia(
   return { antes: ` a ${hora(antes.endsAt)}`, ahora: ` a ${hora(ahora.endsAt)}`, nota: `Ahora termina a las ${hora(ahora.endsAt)}.` }
 }
 
-/** `recienGuardado`: otra petición acaba de guardar este mismo movimiento. Si todavía no lo registra, es que está mandando su aviso. */
-async function yaSeAvisoEsteMovimiento(
-  venueId: string,
-  reservationId: string,
-  startsAt: Date,
-  endsAt: Date,
-  recienGuardado: boolean,
-): Promise<boolean> {
+async function yaSeAvisoEsteMovimiento(venueId: string, reservationId: string, startsAt: Date, endsAt: Date): Promise<boolean> {
   const ultimo = await prisma.activityLog.findFirst({
     where: { venueId, entity: 'Reservation', entityId: reservationId, action: 'RESERVATION_RESCHEDULED' },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -2600,9 +2591,8 @@ async function yaSeAvisoEsteMovimiento(
   // Un reenvío que ya se saltó el aviso hereda la evidencia del aviso original: sin esto el 3.er reenvío
   // idéntico (1 avisa, 2 se salta, 3 leía «no avisó») volvía a mandarlo.
   const yaAvisado = Boolean(d?.notificationSentVia) || d?.notificationSkipped === 'ALREADY_NOTIFIED'
-  const esEste =
-    d?.startsAt && d.endsAt && new Date(d.startsAt).getTime() === startsAt.getTime() && new Date(d.endsAt).getTime() === endsAt.getTime()
-  return esEste ? yaAvisado : recienGuardado
+  if (!d || !yaAvisado || !d.startsAt || !d.endsAt) return false
+  return new Date(d.startsAt).getTime() === startsAt.getTime() && new Date(d.endsAt).getTime() === endsAt.getTime()
 }
 
 export async function rescheduleReservation(
@@ -2638,26 +2628,30 @@ export async function rescheduleReservation(
   }
   if (newEndsAt <= newStartsAt) throw new BadRequestError('La fecha de fin debe ser posterior a la fecha de inicio')
   const duration = Math.round((newEndsAt.getTime() - newStartsAt.getTime()) / 60000)
-  if (data.duration !== undefined && data.duration !== duration) throw new BadRequestError('La duración no coincide con el rango de fechas')
-
-  const { yaEstaba, ...rescheduled } = {
-    yaEstaba: false,
-    ...(await updateReservation(venueId, reservationId, { startsAt: newStartsAt, endsAt: newEndsAt, duration }, context, rescheduledBy, {
-      fixedDuration: data.duration === undefined ? 'staff-aware-appointments' : undefined,
-      horarioVisto: data,
-    })),
+  // Exacta: con un minuto o unos segundos de diferencia quedaban guardadas dos duraciones distintas.
+  if (data.duration !== undefined && data.duration * 60000 !== newEndsAt.getTime() - newStartsAt.getTime()) {
+    throw new BadRequestError('La duración no coincide con el rango de fechas')
   }
+
+  const rescheduled = await updateReservation(
+    venueId,
+    reservationId,
+    { startsAt: newStartsAt, endsAt: newEndsAt, duration },
+    context,
+    rescheduledBy,
+    { fixedDuration: data.duration === undefined ? 'staff-aware-appointments' : undefined, horarioVisto: data },
+  )
 
   const channel = data.notificationChannel
   let notificationSentVia: CanalDeAviso | null = null
   // Reenvío de la cola sin red de ANDROID/iOS (repite el mismo cuerpo si se perdió la respuesta): si la cita
   // ya empieza a esa hora y el último reagendar de ESTE mismo movimiento (mismo inicio y fin pedidos) ya le
   // avisó al cliente, no se vuelve a avisar. Si aquel aviso no salió, si fue «Sin notificación» o si cambia
-  // el fin, sí se avisa.
+  // el fin, sí se avisa. Dos peticiones simultáneas al mismo horario aún pueden avisar dos veces (raro); con `expectedStartsAt`, no: la segunda
+  // no pasa de `revisarHorarioVisto`.
   let notificationSkipped: 'ALREADY_NOTIFIED' | null = null
-  if (channel && channel !== 'none' && (yaEstaba || originalStartsAt.getTime() === newStartsAt.getTime())) {
-    const recienGuardado = yaEstaba && Date.now() - rescheduled.updatedAt.getTime() < 60_000
-    if (await yaSeAvisoEsteMovimiento(venueId, reservationId, newStartsAt, newEndsAt, recienGuardado)) {
+  if (channel && channel !== 'none' && originalStartsAt.getTime() === newStartsAt.getTime()) {
+    if (await yaSeAvisoEsteMovimiento(venueId, reservationId, newStartsAt, newEndsAt)) {
       notificationSkipped = 'ALREADY_NOTIFIED'
       logger.info(`[RESERVATION] Reschedule of ${rescheduled.confirmationCode} already notified for this time — not sent again`)
     }
@@ -2673,9 +2667,7 @@ export async function rescheduleReservation(
       new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: tz }).format(d)
     const formatTime = (d: Date) =>
       new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(d)
-    // El horario del que partió la pantalla; sin él (apps viejas), el que se leyó al empezar.
-    const antes = { startsAt: data.expectedStartsAt ?? originalStartsAt, endsAt: data.expectedEndsAt ?? original.endsAt }
-    const fin = finQueCambia(antes, rescheduled, formatTime)
+    const fin = finQueCambia(original, rescheduled, formatTime)
 
     if (channel === 'sms') {
       logger.warn(`[RESERVATION] SMS reschedule requested for ${rescheduled.confirmationCode} but SMS infra is not configured — skipped`)
@@ -2716,7 +2708,7 @@ export async function rescheduleReservation(
             customerName,
             venueName,
             serviceName: original.product?.name,
-            oldDateTime: `${formatDate(antes.startsAt)}, ${formatTime(antes.startsAt)}${fin.antes}`,
+            oldDateTime: `${formatDate(originalStartsAt)}, ${formatTime(originalStartsAt)}${fin.antes}`,
             newDateTime: `${formatDate(newStartsAt)}, ${formatTime(newStartsAt)}${fin.ahora}`,
             confirmationCode: rescheduled.confirmationCode,
             customMessage: data.customMessage,
@@ -2735,9 +2727,6 @@ export async function rescheduleReservation(
       }
     }
   }
-
-  // Ya la habían guardado así y no se avisó nada: no pasó nada nuevo que anotar.
-  if (yaEstaba && !notificationSentVia) return rescheduled
 
   logAction({
     staffId: rescheduledBy,

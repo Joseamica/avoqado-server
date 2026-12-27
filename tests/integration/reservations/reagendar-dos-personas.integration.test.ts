@@ -17,9 +17,6 @@ jest.mock('@/communication/sockets', () => ({
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
 }))
 
-// El registro de verdad: con él, el segundo intento sabe que ya se avisó.
-jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
-
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 // Un lunes a futuro, en la hora de México (UTC-6).
 const a = (hhmm: string) => new Date(`2031-01-06T${hhmm}:00-06:00`)
@@ -48,22 +45,23 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     })
 
   type Horario = [string, string]
-  const reagendar = (id: string, [inicio, fin]: Horario, visto?: Horario, notificationChannel: 'email' | 'none' = 'email') =>
+  const reagendar = (id: string, [inicio, fin]: Horario, visto?: Horario) =>
     rescheduleReservation(
       venueId!,
       id,
       {
         startsAt: a(inicio),
         endsAt: a(fin),
-        notificationChannel,
+        notificationChannel: 'email',
         ...(visto && { expectedStartsAt: a(visto[0]), expectedEndsAt: a(visto[1]) }),
       },
       { writeOrigin: 'DASHBOARD' },
       staffId!,
     )
 
+  const actual = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   const horario = async (id: string) => {
-    const r = await prisma.reservation.findUniqueOrThrow({ where: { id } })
+    const r = await actual(id)
     return [r.startsAt, r.endsAt, r.duration]
   }
 
@@ -121,7 +119,8 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     await expect(deA).rejects.toMatchObject({
       statusCode: 409,
       code: 'APPOINTMENT_TIME_CHANGED',
-      details: { reservationId: id, startsAt: a('10:15'), endsAt: a('11:15') },
+      // Con cuándo cambió: la pantalla no pone este horario sobre uno más nuevo (Codex r2 #4).
+      details: { reservationId: id, startsAt: a('10:15'), endsAt: a('11:15'), updatedAt: (await actual(id)).updatedAt },
     })
     await expect(deA).rejects.toThrow(/^Ya la habían movido: ahora es lun 6 de ene, 10:15 a 11:15\./)
     expect(await horario(id)).toEqual([a('10:15'), a('11:15'), 60])
@@ -148,35 +147,24 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     expect(correo).toHaveBeenCalledTimes(1)
   })
 
-  it('repetir el mismo cambio (se perdió la respuesta) contesta que quedó, sin un segundo aviso', async () => {
+  // Codex r2 #1, #2 y #8: contestar «listo» obligaba a adivinar si el otro ya le había avisado al cliente. Aquí se dice cómo está y ya.
+  it('🔴 ya está justo como se pide (se perdió la respuesta, u otra persona eligió lo mismo): lo dice, y no avisa otra vez', async () => {
     const { id } = await reserva()
     await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])
-    await esperaElRegistro(id)
-    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])
+    const otraVez = reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])
+    await expect(otraVez).rejects.toMatchObject({ code: 'APPOINTMENT_TIME_CHANGED', details: { startsAt: a('12:00'), endsAt: a('13:00') } })
+    await expect(otraVez).rejects.toThrow('Ya estaba en ese horario: lun 6 de ene, 12:00 a 13:00. Esta vez no se le avisó al cliente.')
     expect(await horario(id)).toEqual([a('12:00'), a('13:00'), 60])
     expect(correo).toHaveBeenCalledTimes(1)
   })
 
-  // Codex r1 #2: el correo del primero todavía va en camino, así que su registro aún no existe.
-  it('🔴 A y B eligen la misma hora al mismo tiempo: las dos quedan bien y al cliente le llega un solo aviso', async () => {
-    correo.mockImplementation(() => new Promise(r => setTimeout(() => r(true), 500)))
+  it('🔴 tres personas eligen la misma hora al mismo tiempo: la guarda una y al cliente le llega un solo aviso', async () => {
     const { id } = await reserva()
     const visto: Horario = ['10:00', '11:00']
-    await Promise.all([reagendar(id, ['12:00', '13:00'], visto), reagendar(id, ['12:00', '13:00'], visto)])
-    correo.mockResolvedValue(true)
+    const r = await Promise.allSettled([1, 2, 3].map(() => reagendar(id, ['12:00', '13:00'], visto)))
+    expect(r.map(x => x.status).sort()).toEqual(['fulfilled', 'rejected', 'rejected'])
     expect(await horario(id)).toEqual([a('12:00'), a('13:00'), 60])
     expect(correo).toHaveBeenCalledTimes(1)
-    await esperaElRegistro(id)
-    expect(await prisma.activityLog.count({ where: { entityId: id, action: 'RESERVATION_RESCHEDULED' } })).toBe(1)
-  })
-
-  it('si la primera la movió «Sin notificación», la segunda sí le avisa al cliente', async () => {
-    const { id } = await reserva()
-    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'], 'none')
-    await esperaElRegistro(id)
-    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])
-    expect(correo).toHaveBeenCalledTimes(1)
-    expect(correo.mock.calls[0][1]).toMatchObject({ oldDateTime: '6 de enero de 2031, 10:00', newDateTime: '6 de enero de 2031, 12:00' })
   })
 
   it('nadie la movió: se guarda como siempre', async () => {
@@ -197,13 +185,4 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     await prisma.reservation.update({ where: { id }, data: { status: 'CANCELLED', startsAt: a('10:15') } })
     await expect(reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'])).rejects.toThrow(/^No se puede cambiar/)
   })
-
-  /** `logAction` no se espera: el segundo intento lee ese registro para no avisar dos veces. */
-  async function esperaElRegistro(id: string) {
-    for (let i = 0; i < 50; i++) {
-      if (await prisma.activityLog.count({ where: { entityId: id, action: 'RESERVATION_RESCHEDULED' } })) return
-      await new Promise(r => setTimeout(r, 100))
-    }
-    throw new Error('El registro del reagendar no llegó')
-  }
 })

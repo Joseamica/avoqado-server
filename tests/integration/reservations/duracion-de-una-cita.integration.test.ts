@@ -17,7 +17,7 @@ jest.mock('@/communication/sockets', () => ({
 
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 // Un lunes a futuro, en la hora de México (UTC-6).
-const a = (hhmm: string) => new Date(`2031-01-06T${hhmm}:00-06:00`)
+const a = (hora: string) => new Date(`2031-01-06T${`${hora}:00`.slice(0, 8)}-06:00`)
 
 describe('hz:4088e050:D3 — la duración de una cita (integration, real DB)', () => {
   let orgId: string | undefined
@@ -172,6 +172,8 @@ describe('hz:4088e050:D3 — la duración de una cita (integration, real DB)', (
     await expect(reagendar(id, '10:00', '11:30', 45)).rejects.toMatchObject({ statusCode: 400 })
     // Codex r1 #6: un solo minuto de diferencia dejaba guardadas las dos cosas, y al moverla después duraba 89.
     await expect(reagendar(id, '10:00', '11:30', 89)).rejects.toMatchObject({ statusCode: 400 })
+    // Codex r2 #7: tampoco por segundos.
+    await expect(reagendar(id, '10:00', '11:29:45', 90)).rejects.toMatchObject({ statusCode: 400 })
     expect(await horario(id)).toEqual(quedo('10:00', '11:00', 60))
   })
 })
