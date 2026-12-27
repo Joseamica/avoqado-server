@@ -217,6 +217,18 @@ describe('runPayroll — atomicidad y recuperación', () => {
     expect(lines.reduce((n: number, l: any) => n + l.debitCents, 0)).toBe(lines.reduce((n: number, l: any) => n + l.creditCents, 0))
   })
 
+  // hz:9bf53679:D2 (Codex r1 #1): sin el subsidio de más, un sueldo capturado por día (en vez de por mes) deja el neto en negativo.
+  it('un neto negativo NO se guarda ni se postea: dice de quién es y qué revisar', async () => {
+    p.payrollRun.findUnique.mockResolvedValue(null)
+    p.employee.findMany.mockResolvedValue([
+      { id: 'e1', nombre: 'Ana', rfcEmpleado: 'XAXX010101000', salarioMensualBrutoCents: 5_000_00, sbcMensualCents: null },
+      { id: 'e2', nombre: 'Beto', rfcEmpleado: 'XAXX010101001', salarioMensualBrutoCents: 200_00, sbcMensualCents: 10_000_00 },
+    ])
+    await expect(runPayroll('v1', '2026-06', 'MENSUAL', '2026-06-28', { staffId: 's' })).rejects.toThrow(/Beto.*salario/)
+    expect(p.payrollRun.create).not.toHaveBeenCalled()
+    expect(mPost).not.toHaveBeenCalled()
+  })
+
   it('corrida previa YA posteada → no re-postea (idempotente)', async () => {
     p.payrollRun.findUnique.mockResolvedValue(existingRun({ posted: true, journalEntryId: 'je-old', status: 'POSTED' }))
     const r = await runPayroll('v1', '2026-06', 'MENSUAL', '2026-06-28', { staffId: 's' })

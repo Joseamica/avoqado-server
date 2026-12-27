@@ -571,6 +571,12 @@ export async function runPayroll(
 
   const preview = await computePayrollPreview(venueId, period, periodicidad, fechaPago)
   if (preview.lines.length === 0) return base // sin empleados activos
+  // Un neto negativo descuadra la póliza y dejaría la corrida guardada sin poder postearse: se detiene antes de guardar.
+  const negativo = preview.lines.find(l => l.netoCents < 0)
+  if (negativo)
+    throw new BadRequestError(
+      `A ${negativo.nombre} le sale un neto negativo. Revisa su salario mensual y su salario base de cotización: no se guardó nada.`,
+    )
   base.totals = preview.totals
   base.isnCents = isnFor(preview.totals.percepcionesCents)
 

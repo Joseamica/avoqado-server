@@ -100,9 +100,10 @@ describe('assembleReadiness (puro)', () => {
     expect(r.capabilities.puedeFacturar).toBe(true)
   })
 
-  it('sin código postal → warn (nómina usa 00000)', () => {
+  it('sin código postal → warn, sin hablar de recibos de nómina', () => {
     const r = assembleReadiness(baseInput({ venueZipCode: null }), NOW)
     expect(find(r, 'cp').status).toBe('warn')
+    expect(find(r, 'cp').detail).not.toMatch(/n[oó]mina/i)
   })
 
   it('catálogo sin sembrar → catalogo+mapeos missing; contabilidad electrónica NO lista', () => {

@@ -934,7 +934,7 @@ router.post(
 
 /**
  * POST /accounting/payroll/:payrollRunId/stamp — timbra los recibos de nómina (CFDI) de la corrida.
- * Ninguna pantalla la llama: timbrar nómina no se ofrece hasta construirlo completo (founder, 26-dic; hz:9bf53679:D2).
+ * Hoy contesta que no se ofrece: timbrar nómina espera a construirse completo (founder, 26-dic; hz:9bf53679:D2).
  */
 router.post(
   '/payroll/:payrollRunId/stamp',
