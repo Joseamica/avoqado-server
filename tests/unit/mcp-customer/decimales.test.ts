@@ -1,17 +1,24 @@
 /**
- * hz:39ee10e9:D4. El asistente manda el resultado de sus cuentas: el ruido de coma flotante no se rechaza, y lo que de verdad trae más
- * decimales, sí. Barrido en vez de ejemplos: cuatro arreglos seguidos pasaron con su ejemplo y fallaron con otro (Codex r12 a r14).
+ * hz:39ee10e9:D4. El asistente manda el resultado de sus cuentas. Si redondear casi no lo cambia, ése es el número que se enseña y se
+ * guarda; si lo cambia, se rechaza. Barrido en vez de ejemplos: cuatro márgenes pasaron con su ejemplo y fallaron con otro (Codex r12 a r15).
  */
 import { hastaDecimales, sinRuido } from '@/mcp/decimales'
 
 it.each([
   ['5,000 paquetes de 2.4 kg, en gramos', 3, 11999999.999998912, 12000000],
-  ['100 registros de 10,000.1 g', 3, 1000009.9999999984, 1000010],
-  ['12 envases de 1.1 kg, en mg', 6, 13200000.000000002, 13200000],
+  ['5,000 paquetes de 12.4 kg, en gramos', 3, 62000000.000005014, 62000000],
+  ['100 registros de 10.1 kg menos 1,009.9 kg, en gramos', 3, 100.00000000161435, 100],
+  ['24 envases de 2.4 kg, en mg', 6, 57599999.99999999, 57600000],
+  ['10 - 9.9', 3, 10 - 9.9, 0.1],
   ['275 de 500, en %', 0, (275 / 500) * 100, 55],
-  ['$99.99 × 3 menos 33.33 %', 2, 199.989999, null],
-  ['un tercio de 100', 4, 100 / 3, null],
+  ['$99.99 × 3 menos 33.33 %', 2, 199.989999, 199.99],
+  ['$999,999.99 × 3 menos 33.33 %', 2, 2000099.979999, 2000099.98],
+  ['un tercio de 100', 4, 100 / 3, 33.3333],
+  ['0.005 puntos por peso sería el doble', 2, 0.005, null],
   ['media milésima', 3, 0.0005, null],
+  ['0.0015 kg sería un tercio más', 3, 0.0015, null],
+  ['54.6 % sin decimales', 0, 54.6, null],
+  ['casi nada no se vuelve cero', 2, 1e-10, null],
 ])('%s', (_, n, cuenta, queda) => {
   expect(sinRuido(n)(cuenta)).toBe(queda ?? cuenta)
   expect(hastaDecimales(n)[0](sinRuido(n)(cuenta))).toBe(queda !== null)
@@ -20,7 +27,6 @@ it.each([
 describe.each([0, 2, 3, 4, 6])('con %i decimales', n => {
   const unidad = 10 ** -n
   const exacto = (k: number) => Number((k * unidad).toFixed(n))
-  const pasa = (v: number) => hastaDecimales(n)[0](v)
 
   it('las restas, sumas largas y porcentajes quedan en el número que son', () => {
     let semilla = 7
@@ -38,15 +44,16 @@ describe.each([0, 2, 3, 4, 6])('con %i decimales', n => {
     for (let k = 1; k <= 100; k++) expect(sinRuido(n)((k / 100) * 100)).toBe(k)
   })
 
-  it('lo que trae más decimales de verdad se queda igual y se rechaza, también casi cero', () => {
+  it('lo que acepta cabe en la columna, cambió menos de 1 en 1,000 y ya no se mueve; lo demás se queda igual', () => {
     for (const base of [0, 1, 12, 999, 123_456]) {
-      for (const sobra of [0.5, 0.1, 0.25, 0.01]) {
+      for (const sobra of [0, 0.5, 0.1, 0.25, 0.01, 0.99]) {
         const v = base + sobra * unidad
-        expect(sinRuido(n)(v)).toBe(v)
-        expect(pasa(sinRuido(n)(v))).toBe(false)
+        const queda = sinRuido(n)(v)
+        if (hastaDecimales(n)[0](queda)) {
+          expect(Math.abs(queda - v)).toBeLessThanOrEqual(v / 1000)
+          expect(sinRuido(n)(queda)).toBe(queda)
+        } else expect(queda).toBe(v)
       }
     }
-    expect(pasa(sinRuido(n)(1e-10))).toBe(false)
-    expect(sinRuido(n)(0)).toBe(0)
   })
 })

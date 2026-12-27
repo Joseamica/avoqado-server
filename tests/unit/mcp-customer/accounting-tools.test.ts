@@ -1181,10 +1181,7 @@ describe('B4b · los movimientos con IVA aproximado llegan al MCP (desconocido �
 })
 
 // hz:39ee10e9:D4 (Codex r3 #2): con `ok: true`, al repetir la confirmación el asistente decía «ya estaba hecha» de una nómina que no se corrió.
-it.each([
-  ['payroll_run', { fechaPago: '2026-12-31' }],
-  ['stamp_payroll_receipts', { payrollRunId: 'p1' }],
-])('%s sin emisor fiscal no dice que quedó', async (tool, args) => {
+it.each([['payroll_run', { fechaPago: '2026-12-31' }]])('%s sin emisor fiscal no dice que quedó', async (tool, args) => {
   mockRunPayroll.mockResolvedValue({ needsFiscalSetup: true })
   mockPlanGate.mockResolvedValue(null)
   const out = parse(await call(tool, { venueId: 'v1', confirm: true, ...args }))

@@ -1049,13 +1049,17 @@ describe('perdió la respuesta y pide otra vista previa', () => {
   })
 
   it.each(['create_payment_link', 'create_customer_payment_link'])(
-    '%s no acepta fracciones de centavo: enseñaría $10.07 y guardaría $10.08 (Codex r10 #3)',
+    '%s enseña y guarda el mismo número aunque traiga fracciones de centavo (Codex r10 #3 y r15)',
     async tool => {
       const { id: customerId } = await clienta()
       const title = unico('Mitad')
       const pedido = { venueId, title, ...(tool === 'create_customer_payment_link' ? { customerId } : {}) }
-      expect((await asistente(tool, { ...pedido, amount: 10.075 })).lanzado).toContain('Hasta 2 decimales')
-      expect(await asistente(tool, { ...pedido, amount: 10.07 })).toMatchObject({ requiresConfirmation: true })
+      expect((await asistente(tool, { ...pedido, amount: 0.075 })).lanzado).toContain('Hasta 2 decimales')
+      const vista = await asistente(tool, { ...pedido, amount: 10.075 })
+      expect(vista.message).toContain('$10.07')
+      expect(vista.confirmationArguments.amount).toBe(10.07)
+      expect(await confirmar(asistente, tool, vista)).toMatchObject({ ok: true })
+      expect(Number((await prisma.paymentLink.findFirstOrThrow({ where: { venueId, title } })).amount)).toBe(10.07)
     },
   )
 
@@ -1164,20 +1168,20 @@ describe('perdió la respuesta y pide otra vista previa', () => {
   it.each([
     ['configure_loyalty', { pointsPerDollar: 0.005 }, { pointsPerDollar: 0.01 }],
     ['configure_loyalty', { redemptionRate: 0.00015 }, { redemptionRate: 0.0015 }],
-    ['configure_loyalty', { stampRewardValue: 10.075 }, { stampRewardValue: 10.07 }],
-    ['configure_reservations', { depositFixedAmount: 10.075 }, { depositFixedAmount: 1.1 }],
+    ['configure_loyalty', { stampRewardValue: 0.075 }, { stampRewardValue: 10.07 }],
+    ['configure_reservations', { depositFixedAmount: 0.075 }, { depositFixedAmount: 1.1 }],
     ['configure_reservations', { depositPercentage: 12.5 }, { depositPercentage: 12 }],
     ['configure_reservations', { noShowFeePercent: 12.5 }, { noShowFeePercent: 12 }],
     ['configure_reservations', { creditLateRefundPercent: 12.5 }, { creditLateRefundPercent: 12 }],
-    ['configure_referral', { newCustomerDiscountPercent: 12.345 }, { newCustomerDiscountPercent: 12.34 }],
-    ['configure_referral', { tiers: [{ tier: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 12.345 }] }, null],
-    ['create_discount', { name: 'Tercio', type: 'percentage', value: 100 / 3, automatic: true }, { value: 33.3333 }],
+    ['configure_referral', { newCustomerDiscountPercent: 0.015 }, { newCustomerDiscountPercent: 12.34 }],
+    ['configure_referral', { tiers: [{ tier: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 0.015 }] }, null],
+    ['create_discount', { name: 'Tercio', type: 'percentage', value: 0.00015, automatic: true }, { value: 100 / 3 }],
     ['adjust_stock', { name: 'Pan', delta: 0.0015 }, { delta: 0.001 }],
     ['create_recipe', { product: 'x', lines: [{ ingredient: 'x', quantity: 0.0015, unit: 'KILOGRAM' }] }, null],
-    ['set_raw_material_presentations', { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 0.1234567 }] }, null],
+    ['set_raw_material_presentations', { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 0.0000015 }] }, null],
     [
       'set_raw_material_presentations',
-      { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 1, tareWeight: 0.1234567 }] },
+      { rawMaterialId: 'x', presentations: [{ name: 'Caja', factorToBase: 1, tareWeight: 0.0000015 }] },
       null,
     ],
   ])('%s no ofrece confirmar %j: la base guardaría otro número (Codex r11 #3 y #4)', async (tool, mal, bien) => {
@@ -1215,7 +1219,7 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(vista.confirmationArguments).toMatchObject({ depositPercentage: 55, noShowFeePercent: 7, creditLateRefundPercent: 28 })
   })
 
-  it.each([0.0005, -0.0015, 1e-10])('%s sí se rechaza: no es ruido, y no se vuelve cero en silencio', async delta => {
+  it.each([0.0005, -0.0015, 1e-10])('%s sí se rechaza: al redondear sería otro número', async delta => {
     const { name } = await producto()
     expect((await asistente('adjust_stock', { venueId, name, delta })).lanzado).toContain('decimales')
   })

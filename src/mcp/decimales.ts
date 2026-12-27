@@ -1,17 +1,16 @@
 import { Prisma } from '@prisma/client'
 
 /**
- * El asistente manda el resultado de sus cuentas: 10 - 9.9 llega como 0.09999999999999964 y es 0.1; 5,000 paquetes de 2.4 kg, en gramos,
- * suman 11999999.999998912 y son 12000000. El ruido crece con el tamaño del número, así que el margen también: con uno fijo, o fallaban las
- * sumas largas, o $199.989999 pasaba por $199.99 (Codex r12 a r14). Lo que queda fuera (0.0015 con 3) no se toca y `hastaDecimales` lo
- * rechaza. Nunca vuelve cero lo que no lo es.
+ * Lo que se redondea es lo que se enseña, se confirma y se guarda (hz:39ee10e9:D4). El asistente manda el resultado de sus cuentas:
+ * 11999999.999998912 gramos o $199.989999. No se intenta adivinar si eso es ruido o de verdad (Codex r12 a r15 tumbó cuatro márgenes): si
+ * al redondear cambia menos de 1 en 1,000, da igual y queda redondeado; si cambia más (0.0015 a 0.002, 0.005 a 0.01), se deja como llegó y
+ * `hastaDecimales` lo rechaza para que la persona elija.
  */
 export const sinRuido =
   (n: number) =>
   (v: number): number => {
     const cerca = Number(v.toFixed(n))
-    const margen = Math.min(1e-9 + Math.abs(v) * 1e-12, 0.5 * 10 ** -(n + 2))
-    return Math.abs(v - cerca) < margen && cerca !== 0 ? cerca : v
+    return Math.abs(v - cerca) <= Math.abs(v) / 1000 ? cerca : v
   }
 
 /**
