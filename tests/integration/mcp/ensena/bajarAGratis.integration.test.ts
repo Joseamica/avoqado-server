@@ -197,7 +197,7 @@ ensena(
           dice: 'Si al terminar no tienes otro plan, pasa a Gratis, de 2 usuarios: cabe todo tu equipo de hoy (owner QA y ana QA). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios.',
           regla: AL_TERMINAR,
         },
-        { dice: 'Las invitaciones pendientes que ya no quepan se cancelan.', regla: AL_TERMINAR },
+        { dice: 'Las invitaciones pendientes que ya no quepan se cancelan: hoy sería 1 de 1.', regla: AL_TERMINAR },
       ],
       datos: {
         change: {
@@ -235,6 +235,17 @@ describe('lo que anunció es lo que pasa', () => {
     expect(await prisma.invitation.findMany({ where: { venueId: mundo.m.venueId }, select: { status: true } })).toEqual([
       { status: 'REVOKED' },
     ])
+  })
+
+  it('dice cuántas invitaciones se cancelarían hoy, y si caben todas', async () => {
+    await invitar()
+    await invitar()
+    expect((await pedir([ids.owner, ids.bea])).message).toMatch(/se cancelan: hoy serían 2 de 2\.$/)
+    await prisma.staffVenue.updateMany({ where: { id: { in: [ids.ana, ids.bea] } }, data: { active: false } })
+    await prisma.invitation.deleteMany({ where: { venueId: mundo.m.venueId } })
+    await invitar()
+    const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [] })
+    expect(vista.message).toMatch(/se cancelan: hoy caben todas\.$/)
   })
 
   it('con dos propietarios, a quien se eligió además no le queda lugar: lo dice', async () => {

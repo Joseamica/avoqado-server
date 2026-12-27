@@ -4857,8 +4857,6 @@ async function leerVentaBajoCandado(
 ): Promise<{ paymentStatus: PaymentStatus | null; cobrada: boolean }> {
   // R3-2: `FOR NO KEY UPDATE` (ver `bloquearVentaParaLiga`): serializa contra el cobro sin interbloquearse con sus métricas.
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }, 'ATRIBUCION'))) throw new NotFoundError('Order not found')
-  // Quien toma este candado cambia a las personas de la venta sin escribirla: que un cobro que la esperaba se entere.
-  await marcarLaCuenta(tx, { venueId, orderId })
   // «Ya cobrada» para la decisión A: la regla compartida (pagada —también con su lealtad pendiente— o reembolsada; R11-2: o con
   // cobros capturados que ya la cubren aunque su estado se haya atrasado).
   const vigente = await ventaYaCobradaBajoCandado(tx, { venueId, orderId })
@@ -4916,6 +4914,8 @@ async function ligarClienteBajoCandado(
   } else {
     esPrimario = existente.isPrimary
   }
+  // Cambió de quién es la venta sin escribirla: que un cobro que la esperaba se entere. Ligar otra vez a la misma no la marca.
+  if (ligaNueva) await marcarLaCuenta(tx, { venueId, orderId })
 
   // 🔴 Auditoría A #1: misma transacción que la liga, y ÚLTIMA escritura (deja la MARCA de fila que detiene a un cierre «sin
   // cliente» que espere el candado). Sólo el primario, sólo sobre una venta YA pagada (F1: una cuenta abierta no tiene nada
@@ -5141,6 +5141,7 @@ export async function removeCustomerFromOrder(venueId: string, orderId: string, 
       await tx.orderCustomer.delete({
         where: { orderId_customerId: { orderId, customerId } },
       })
+      await marcarLaCuenta(tx, { venueId, orderId })
 
       // If removed customer was primary, promote the next oldest customer — en una venta cobrada, sólo con permiso.
       if (association.isPrimary) {

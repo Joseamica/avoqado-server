@@ -225,14 +225,14 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
             : 'Esta sucursal no tiene un plan base activo.',
         })
       const { seQuedan, seVan, elegidos, tope } = equipo
-      const hayInvitaciones = (await getPendingInvitationCount(venueId)) > 0
+      const invitaciones = await getPendingInvitationCount(venueId)
       const otro = cayoEnOtro([
         'CLASICO',
         [plan.stripeSubscriptionId, plan.state, plan.cancelAtPeriodEnd, hastaCuando(plan), plan.grandfathered],
         // Sin orden: que alguien cambie de puesto sin cambiar quién se queda no es otro resultado.
         seQuedan.map(p => p.id).sort(),
         seVan.map(p => p.id).sort(),
-        hayInvitaciones,
+        invitaciones > 0,
       ])
       if (otro) return otro
       if (!confirm) {
@@ -242,6 +242,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         const quedan = plan.grandfathered ? [...seQuedan, ...seVan] : seQuedan
         const van = plan.grandfathered ? [] : seVan
         const [stay, leave] = [lista(quedan), lista(van)]
+        const canceladas = Math.max(0, invitaciones - equipo.lugares)
         // Quién se va se decide el día que termina, con el equipo de entonces: se dice con el de hoy y la regla.
         const quienes = plan.grandfathered
           ? 'tu equipo no cambia, porque este negocio no tiene tope de usuarios'
@@ -265,7 +266,9 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
             comoTermina(plan, `${/^plan\b/i.test(nombre) ? '' : 'plan '}${nombre} de ${marca?.name}`, iso => dia.format(new Date(iso))),
             `Si al terminar no tienes otro plan, pasa a Gratis, de ${tope} usuarios: ${quienes}.`,
             leave.length ? 'Nadie se borra: con un plan que tenga lugar los vuelves a activar en Equipo.' : null,
-            hayInvitaciones && !plan.grandfathered ? 'Las invitaciones pendientes que ya no quepan se cancelan.' : null,
+            invitaciones && !plan.grandfathered
+              ? `Las invitaciones pendientes que ya no quepan se cancelan: hoy ${canceladas ? `${canceladas > 1 ? 'serían' : 'sería'} ${canceladas} de ${invitaciones}` : 'caben todas'}.`
+              : null,
           ]
             .filter(Boolean)
             .join(' '),

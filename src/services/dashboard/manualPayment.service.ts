@@ -387,7 +387,7 @@ export async function createManualPayment(
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
         }
 
-        // Con el candado de la cuenta: quien le cambie personas también la toma y la marca (`leerVentaBajoCandado`), así que `order` es la de hoy.
+        // Con el candado de la cuenta: quien le cambie personas también la toma y la marca (`marcarLaCuenta`), así que `order` es la de hoy.
         if (input.visto && loQueAutorizaElPago(order, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()
 
         // La regla común lee las ligas persistidas tras el commit; el respaldo es sólo el cliente heredado de ESTA orden.
@@ -681,6 +681,7 @@ export async function createManualPayment(
     },
     { etiqueta: 'createManualPayment', isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },
   ).catch(async error => {
+    // Sólo con llave: sin ella, el choque es lo único que impide que un doble clic guarde el mismo pago dos veces.
     if (input.idempotencyKey && (error?.code === 'P2002' || isRetryableDbError(error))) {
       const winner = await existingAttempt(prisma)
       if (winner) {

@@ -8,7 +8,7 @@ import { llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { orden } from '../../commission/_mundoComisiones'
-import { confirmarMientras, mundoDelAsistente } from './_mundo'
+import { confirmarMientras, laFila, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('serie', (s, scope) => {
   registerSerializedTools(s, scope)
@@ -362,14 +362,15 @@ async function venta(o: {
         ...o.cambio,
       },
     },
-    contesta: {
+    contesta: guardado => ({
       ok: true,
+      verificationId: laFila(guardado, 'SaleVerification').id,
       saleStatus: o.estado,
       message:
         o.estado === 'COMPLETED'
           ? `Venta registrada: SIM ${item.serialNumber} vendido por ${vendedor} en ${tienda.name}.`
           : `Venta RECHAZADA registrada: el SIM ${item.serialNumber} queda como vendido, y la venta de ${vendedor} en ${tienda.name} queda marcada como perdida.`,
-    },
+    }),
     llegaDespues: ['SerializedItemCustodyEvent'],
   }
 }

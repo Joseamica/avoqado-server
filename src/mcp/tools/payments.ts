@@ -72,6 +72,7 @@ import { isReservationPrepaymentTenderKind } from '@/services/reservation/reserv
 import { chainRefundSemanticsInTx } from '@/services/exchanges/exchangeTx'
 import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { idVigente } from '@/services/customer/fichaVigente'
 import AppError from '@/errors/AppError'
 import { assertCardRefundGoesThroughOnlineOrders, assertNotCardOnlineOrderInTx } from '@/services/online-ordering/card/guards'
 import { resolveReversedCardRefund, revisarStripeAntesDeOtroMedio } from '@/services/online-ordering/card/refund.service'
@@ -206,17 +207,17 @@ function aDondeVaElPedido(
 }
 
 type Existencia = Awaited<ReturnType<typeof existenciasQueSalen>>[number]
-/** «2 Vela», «los ingredientes de 1 Latte con sus extras», «Queso (0.750 kg)»: juntos los renglones de lo mismo. */
+/** «2 Vela», «los ingredientes de 1 Latte con Leche de almendra», «Queso (0.750 kg)»: juntos los renglones de lo mismo. */
 function comoSalen(existencias: Existencia[]): string[] {
   const juntas = new Map<string, Existencia>()
   for (const e of existencias) {
-    const de = [e.producto, e.peso, e.metodo, e.conExtras].join('|')
+    const de = [e.producto, e.peso, e.metodo, ...e.extras].join('|')
     juntas.set(de, { ...e, cantidad: e.cantidad.plus(juntas.get(de)?.cantidad ?? 0) })
   }
   return [...juntas.values()].map(e => {
     const cosa = e.peso ? nombreEnCocina(e.producto, e.cantidad, e.peso) : `${e.cantidad} ${e.producto}`
-    if (!e.metodo) return `los extras de ${cosa}`
-    return `${e.metodo === 'RECIPE' ? 'los ingredientes de ' : ''}${cosa}${e.conExtras ? ' con sus extras' : ''}`
+    if (!e.metodo) return `${enLista(e.extras)} de ${cosa}`
+    return `${e.metodo === 'RECIPE' ? 'los ingredientes de ' : ''}${cosa}${e.extras.length ? ` con ${enLista(e.extras)}` : ''}`
   })
 }
 
@@ -230,8 +231,13 @@ async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number;
 const MAX_EXISTENCIAS_EN_EL_MENSAJE = 5
 const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
-/** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9). */
-async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre) => string, esCuenta: boolean) {
+/** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9).
+ * `ibanASalir`: justo antes de guardar, algo iba a salir de existencias. */
+async function comoQuedo(
+  venueId: string,
+  orderId: string,
+  { quien, esCuenta, ibanASalir }: { quien: (p: ConNombre) => string; esCuenta: boolean; ibanASalir: boolean },
+) {
   const nombre = { select: { firstName: true, lastName: true } }
   const cuenta = await prisma.order.findFirstOrThrow({
     where: { id: orderId, venueId },
@@ -270,8 +276,10 @@ async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre)
       select: { id: true, status: true, referrerCustomer: nombre },
     }),
   ])
+  // El premio que de verdad se le dio: subir de nivel no siempre trae uno.
   const premio =
-    recomendada?.status === 'QUALIFIED' && (await prisma.referralTierUnlock.count({ where: { unlockedByReferralId: recomendada.id } })) > 0
+    recomendada?.status === 'QUALIFIED' &&
+    (await prisma.referralRewardGrant.count({ where: { venueId, referralId: recomendada.id, status: { not: 'REVOKED' } } })) > 0
   const ganado = [
     puntos._sum.points && cuantos(puntos._sum.points, 'punto', 'puntos'),
     sellos._sum.quantity && cuantos(sellos._sum.quantity, 'sello', 'sellos'),
@@ -304,14 +312,16 @@ async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre)
       pedido &&
         (aDondeVaElPedido(pedido, { anulada: false, pagada: paid, preparables: !cuenta.items.length || cuenta._count.items > 0 }) ??
           `Su pedido en línea está «${ESTADO_DEL_PEDIDO[pedido.status]}».`),
-      ganado.length
-        ? `Ganó ${enLista(ganado)}.`
-        : de &&
-          paid &&
-          cuenta.loyaltyEligibleAt &&
-          !cuenta.loyaltyProcessedAt &&
-          'Su visita y lo que gane se acreditan solos en unos minutos.',
+      ganado.length > 0 && `Ganó ${enLista(ganado)}.`,
+      de &&
+        paid &&
+        cuenta.loyaltyEligibleAt &&
+        !cuenta.loyaltyProcessedAt &&
+        (ganado.length
+          ? 'Lo demás que gane se acredita solo en unos minutos.'
+          : 'Su visita y lo que gane se acreditan solos en unos minutos.'),
       vale?.status === 'APPLIED' && 'Las existencias ya se descontaron.',
+      vale?.status === 'SKIPPED' && ibanASalir && 'No salió nada de existencias: esos productos cambiaron justo al guardar.',
       vale?.status === 'PARTIAL_FAILED' && 'Algunas existencias no se pudieron descontar: el sistema lo vuelve a intentar solo.',
       (vale?.status === 'PENDING' || vale?.status === 'APPLYING') && 'Las existencias se descuentan solas en unos minutos.',
       paid &&
@@ -1723,7 +1733,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       source,
       tipAmount,
       orderId,
-      customerId,
+      customerId: pedida,
       waiterId,
       externalSource,
       reason,
@@ -1732,6 +1742,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
     }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('payment:create-manual', venueId) // write gate — same permission as the dashboard endpoint
+      // Si su ficha se juntó con otra, la que quedó: ahí la guarda la base, y ésa es la que se enseña.
+      const customerId = await idVigente(venueId, pedida)
 
       if (!idempotencyKey)
         return text({
@@ -1809,6 +1821,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ? cuentaConEstePago(cuenta, { amount, tipAmount: tipAmount ?? 0 })
         : {}
 
+      // Lo que saldría de existencias, con la regla del vale. También al confirmar: si ya es otra cosa, se vuelve a enseñar.
+      const salen = orderId && conEste?.isFullyPaid ? comoSalen(await existenciasQueSalen(venueId, orderId)) : []
       // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió».
       const yaSeHizo =
         confirm &&
@@ -1816,7 +1830,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       if (!yaSeHizo) {
         // Con la recomendación que se cumpliría: capturada después de la vista previa, premiaría a alguien sin haberlo dicho.
         const cumple = (conEste?.isFullyPaid && recomendado?.id) || null
-        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, visto ?? null, cumple])
+        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, visto ?? null, cumple, salen])
         if (otra) return otra
       }
 
@@ -1883,18 +1897,15 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           'el corte',
           !deTarjetas && 'las comisiones', // vender tarjetas de regalo no comisiona
         ].filter(x => !!x) as string[]
-        // Los puntos, sobre la venta sin propina y con la misma regla que al acreditar; las existencias, con la del vale.
+        // Los puntos, sobre la venta sin propina y con la misma regla que al acreditar.
         const sinPropina = conEste ? conEste.total.minus(conEste.tipAmount).toNumber() : amount
         const conPaquete = !!cuenta?.items.some(i => i.creditPackId)
-        const [gana, salen] = await Promise.all([
-          conVisita
-            ? loQueGanaHoy(
-                venueId,
-                orderId ? await premioDeLaVenta(venueId, orderId, sinPropina, conPaquete) : { base: sinPropina, sinSello: false },
-              )
-            : { puntos: 0, sello: false },
-          salda && orderId ? existenciasQueSalen(venueId, orderId).then(comoSalen) : [],
-        ])
+        const gana = conVisita
+          ? await loQueGanaHoy(
+              venueId,
+              orderId ? await premioDeLaVenta(venueId, orderId, sinPropina, conPaquete) : { base: sinPropina, sinSello: false },
+            )
+          : { puntos: 0, sello: false }
         const titularDice = verClientes && queda ? queda[0].toUpperCase() + queda.slice(1) : 'El cliente'
         const pedidoEnLinea = aDondeVaElPedido(cuenta?.onlineOrder, {
           anulada: !!anulada,
@@ -2002,7 +2013,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           },
           // El pago ya quedó: que falle esta lectura no lo vuelve un error.
           ...(payment.orderId &&
-            (await comoQuedo(venueId, payment.orderId, quien, !!orderId).catch(err => {
+            (await comoQuedo(venueId, payment.orderId, { quien, esCuenta: !!orderId, ibanASalir: salen.length > 0 }).catch(err => {
               logger.warn('[MCP] El pago manual quedó y no se pudo leer su cuenta', {
                 venueId,
                 orderId: payment.orderId,
