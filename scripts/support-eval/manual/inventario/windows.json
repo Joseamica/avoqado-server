@@ -2218,7 +2218,7 @@
       "nombre": "Notificaciones",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:593",
       "quienLaVe": "Todos los que entran: se registra siempre (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:593; app/src/main/java/com/avoqado/pos/navigation/TerminalStartDestination.kt:43). Título «Notificaciones» (app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:142).",
-      "paginas": []
+      "paginas": ["windows/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "accion:nav:MainTab.NOTIFICATIONS.route/marcar-todo-como-leido",
@@ -2226,7 +2226,7 @@
       "nombre": "Marcar todo como leido",
       "origen": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:148",
       "quienLaVe": "Todos los que entran, cuando hay avisos sin leer (app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:146). Tocar un aviso lo marca leído y lleva a su pestaña o reserva (:242-252).",
-      "paginas": []
+      "paginas": ["windows/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "nav:MainTab.TABLES.route",
@@ -2669,7 +2669,7 @@
       "nombre": "Alertas",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt:48",
       "quienLaVe": "Todos los que entran (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:65). La barra muestra shortLabel «Alertas» (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:1290); el nombre largo es «Notificaciones» (app/src/main/java/com/avoqado/pos/navigation/MainTab.kt:50).",
-      "paginas": []
+      "paginas": ["windows/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "tab:TABLES",

@@ -24,6 +24,9 @@ export type CasoNuevo = {
 export const CATEGORIA_APROBADO_TARDIO = 'CARD_APPROVED_LATE'
 export const llaveDeCobroTrasLiberar = (solicitud: string) => `cobro-tras-liberar:${solicitud}`
 
+/** Se juntaron dos cuentas sólo porque el importe cobrado coincide con la de antes de separarlas (`juntarLoQueNoVio.ts`): uno por separación. */
+export const CATEGORIA_UNION_POR_IMPORTE = 'SPLIT_MERGED_BY_AMOUNT'
+
 /** Blumon cobró y en Avoqado no hay pago que lo explique: un caso por aviso (`ProviderEventLog`). Lo abren el vigilante y el motor propio, y
  *  lo lee el veto del cobro remoto (`avisoDelMotorSql.ts`): cerrado «Devuelto», ese aprobado ya no aparta la cuenta. */
 export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'

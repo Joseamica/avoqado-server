@@ -179,6 +179,13 @@ lado de las apps: §4.2 de la misma regla en avoqado-android / avoqado-ios.
 No "se nos olvidó": quitar descuento/cargo ya aplicado, cortesía de UN item ya enviado, canje de lealtad, pago con TARJETA (Blumon necesita
 red), turnos, login/logout.
 
+**El reloj checador SÍ funciona sin red** (hz:45c542ef:D4). No es un `SyncIntentType`: la caja sube cada checada a `POST
+/mobile/venues/:venueId/time-clock/registrar` (`checadorDelPos.service.ts`) con su llave, la hora del toque y la firma que recibió en
+`time-clock/identify` (`firmarChecador`, 60 días, persona + negocio + aparato dado de alta). La persona sale de la firma, nunca del cuerpo. Los
+códigos que la app reintenta 48 h y los definitivos están en ese archivo: agregar uno obliga a tocar `ColaDeChecadas` en ANDROID.
+Sólo «Iniciar descanso» pide internet, a propósito (founder, 26-dic): así, cuando sube un regreso, el SERVIDOR ya conoce todos los descansos
+y termina el de esa hora, sin importar qué aparato subió primero.
+
 ---
 
 ## 6. Cómo probar esto de verdad

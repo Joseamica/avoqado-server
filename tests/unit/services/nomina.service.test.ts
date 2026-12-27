@@ -3,13 +3,13 @@
  * runPayroll (atomicidad corrida+líneas, recuperación de corridas DRAFT atascadas, idempotencia).
  *  - ISR a retener = tarifa art-96 mensual − subsidio para el empleo (2026: $535.65 ≤ $11,492.66);
  *  - IMSS obrero = 2.375% del SBC;
- *  - subsidio ENTREGADO (sube el neto) cuando el subsidio excede al ISR (salario bajo);
+ *  - el subsidio que excede al ISR NO se entrega (DOF 1-may-2024, art. segundo);
  *  - escala por periodicidad (quincenal = mitad).
  */
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    employee: { findMany: jest.fn() },
+    employee: { findMany: jest.fn(), create: jest.fn() },
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
     payrollRun: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
@@ -22,7 +22,7 @@ jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMap
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
-import { computePayrollLine, computePayrollPreview, runPayroll } from '../../../src/services/fiscal/nomina.service'
+import { computePayrollLine, computePayrollPreview, createEmployee, runPayroll } from '../../../src/services/fiscal/nomina.service'
 import prisma from '../../../src/utils/prismaClient'
 import { postJournalEntry } from '../../../src/services/fiscal/journalEntry.service'
 import { getMappings } from '../../../src/services/fiscal/accountMapping.service'
@@ -39,22 +39,30 @@ describe('computePayrollLine', () => {
     expect(r.netoCents).toBe(16_921_00) // 20,000 − 2,604 − 475
   })
 
-  it('$5,000/mes (subsidio > ISR): isrRetenido 0 + subsidio ENTREGADO sube el neto', () => {
-    const r = computePayrollLine({ salarioMensualBrutoCents: 5_000_00, periodicidad: 'MENSUAL', anio: 2025 })
-    expect(r.subsidioCents).toBe(535_65)
-    expect(r.isrRetenidoCents).toBe(0) // ISR ($286.57) < subsidio ($535.65)
-    expect(r.subsidioEntregadoCents).toBe(535_65 - 286_57) // 249.08
-    expect(r.imssObreroCents).toBe(118_75) // 5,000 × 2.375%
-    // neto = 5000 − 0 − 118.75 + 249.08 = 5,130.33
-    expect(r.netoCents).toBe(5_130_33)
+  // hz:9bf53679:D2 · DOF 1-may-2024, artículo segundo: si el ISR es menor que el subsidio, «ni se entregará cantidad alguna».
+  it.each([
+    ['MENSUAL', 5_000_00, 118_75, 4_881_25],
+    ['QUINCENAL', 2_500_00, 59_38, 2_440_62],
+  ] as const)('$5,000/mes (subsidio > ISR), %s: no retiene ISR y NO entrega el sobrante', (periodicidad, percepcion, imss, neto) => {
+    const r = computePayrollLine({ salarioMensualBrutoCents: 5_000_00, periodicidad, anio: 2026 })
+    expect(r.totalPercepcionesCents).toBe(percepcion)
+    expect(r.isrRetenidoCents).toBe(0)
+    expect(r.subsidioEntregadoCents).toBe(0)
+    expect(r.imssObreroCents).toBe(imss)
+    expect(r.netoCents).toBe(neto)
   })
 
-  it('el asiento cuadra: percepciones + subsidioEntregado == isrRet + imss + neto', () => {
+  it('$10,000/mes (subsidio < ISR): el subsidio sólo baja la retención', () => {
+    const r = computePayrollLine({ salarioMensualBrutoCents: 10_000_00, periodicidad: 'MENSUAL', anio: 2026 })
+    expect(r.isrCausadoCents).toBe(729_02) // 420.95 + (10,000 − 7,168.52) × 10.88 %
+    expect(r.isrRetenidoCents).toBe(193_37) // 729.02 − 535.65
+    expect(r.netoCents).toBe(9_569_13) // 10,000 − 193.37 − 237.50
+  })
+
+  it('el asiento cuadra: percepciones == isrRet + imss + neto', () => {
     for (const salario of [3_000_00, 8_000_00, 12_000_00, 20_000_00, 50_000_00]) {
       const r = computePayrollLine({ salarioMensualBrutoCents: salario, periodicidad: 'MENSUAL', anio: 2025 })
-      const debe = r.totalPercepcionesCents + r.subsidioEntregadoCents
-      const haber = r.isrRetenidoCents + r.imssObreroCents + r.netoCents
-      expect(debe).toBe(haber)
+      expect(r.isrRetenidoCents + r.imssObreroCents + r.netoCents).toBe(r.totalPercepcionesCents)
     }
   })
 
@@ -78,7 +86,7 @@ describe('computePayrollLine', () => {
 })
 
 const p = prisma as unknown as {
-  employee: { findMany: jest.Mock }
+  employee: { findMany: jest.Mock; create: jest.Mock }
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
   payrollRun: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock }
@@ -136,6 +144,22 @@ describe('computePayrollPreview — filtra por periodicidad del empleado', () =>
     expect(p.employee.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ periodicidadPago: 'MENSUAL' }) }),
     )
+  })
+})
+
+// hz:9bf53679:D2 (Codex r2 #2): a un empleado no se le puede corregir el sueldo; si entra con un neto negativo, frena la nómina de todos.
+describe('createEmployee — un sueldo que deja el neto en negativo', () => {
+  it('no se da de alta y dice qué revisar', async () => {
+    jest.clearAllMocks()
+    mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'EKU9003173C9', venueType: 'AUTO_SERVICE' })
+    await expect(
+      createEmployee(
+        'v1',
+        { nombre: 'Beto', rfcEmpleado: 'XAXX010101001', salarioMensualBrutoCents: 200_00, sbcMensualCents: 10_000_00 },
+        { staffId: 's' },
+      ),
+    ).rejects.toThrow(/Beto.*salario/)
+    expect(p.employee.create).not.toHaveBeenCalled()
   })
 })
 
@@ -207,6 +231,18 @@ describe('runPayroll — atomicidad y recuperación', () => {
     expect(r.totals.subsidioEntregadoCents).toBe(249_08) // 5130.33 − 5000 + 0 + 118.75
     const lines = mPost.mock.calls[0][1].lines
     expect(lines.reduce((n: number, l: any) => n + l.debitCents, 0)).toBe(lines.reduce((n: number, l: any) => n + l.creditCents, 0))
+  })
+
+  // hz:9bf53679:D2 (Codex r1 #1): sin el subsidio de más, un sueldo capturado por día (en vez de por mes) deja el neto en negativo.
+  it('un neto negativo NO se guarda ni se postea: dice de quién es y qué revisar', async () => {
+    p.payrollRun.findUnique.mockResolvedValue(null)
+    p.employee.findMany.mockResolvedValue([
+      { id: 'e1', nombre: 'Ana', rfcEmpleado: 'XAXX010101000', salarioMensualBrutoCents: 5_000_00, sbcMensualCents: null },
+      { id: 'e2', nombre: 'Beto', rfcEmpleado: 'XAXX010101001', salarioMensualBrutoCents: 200_00, sbcMensualCents: 10_000_00 },
+    ])
+    await expect(runPayroll('v1', '2026-06', 'MENSUAL', '2026-06-28', { staffId: 's' })).rejects.toThrow(/Beto.*salario/)
+    expect(p.payrollRun.create).not.toHaveBeenCalled()
+    expect(mPost).not.toHaveBeenCalled()
   })
 
   it('corrida previa YA posteada → no re-postea (idempotente)', async () => {

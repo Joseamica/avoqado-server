@@ -16,6 +16,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   avoqado_help_context: 'read',
   review_pending_courtesy: 'write',
   cancel_unpaid_order: 'write',
+  correct_break: 'write', // hz:47a60776:D8: sólo modo libre
   correct_cash_count: 'write',
   venue_administration: 'read',
   update_venue_business_profile: 'write',
@@ -520,7 +521,6 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_earned_loyalty_use: 'write',
   change_reservation_class: 'write',
   stamp_card_status: 'read',
-  stamp_payroll_receipts: 'write',
   stock_batches: 'read',
   stock_counts: 'read',
   stock_value: 'read',
@@ -797,8 +797,6 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'devolucionesVistas',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',
-            // Quitar una checada agregada a mano (`remove_added_time_entry`, Codex r12 #5): con la revisión que se VIO.
-            'revision',
             // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas
             // que la vista previa nombró, aunque después se libere más lugar. Sólo esa herramienta lo devuelve arriba.
             'staffVenueIds',

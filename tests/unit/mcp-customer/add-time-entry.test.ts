@@ -156,11 +156,11 @@ it('quitar: enseña cuál es antes de quitarla, y no ofrece quitar la que marcó
   mockChecada.mockResolvedValue({ ...fila, agregadaAMano: true, validationStatus: 'REJECTED' })
   expect(await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true })).toMatchObject({
     requiresConfirmation: true,
-    preview: { revision: 'REJECTED' },
-    revision: 'REJECTED', // de aquí la ata el catálogo (hz:39ee10e9:D4)
+    expectedRevision: 'REJECTED',
+    message: expect.stringContaining("expectedRevision:'REJECTED'"),
   })
   expect(mockQuitar).not.toHaveBeenCalled()
-  await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true, revision: 'REJECTED' })
+  await pide('remove_added_time_entry', { venueId: 'v1', timeEntryId: 'te1', confirm: true, expectedRevision: 'REJECTED' })
   expect(mockQuitar).toHaveBeenCalledWith({
     venueId: 'v1',
     timeEntryId: 'te1',

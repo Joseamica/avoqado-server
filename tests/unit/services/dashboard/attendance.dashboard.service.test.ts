@@ -83,4 +83,14 @@ describe('getVenueTimeEntries — foto de entrada para ver', () => {
     expect(r.timeEntries[1].checkInPhotoUrl).toBe('https://firebasestorage.googleapis.com/a.jpg')
     expect(r.total).toBe(4)
   })
+
+  it('🔴 una checada RECHAZADA por el gerente no suma horas (hz:47a60776:D4): igual que el reporte y la nómina', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1' } as any)
+
+    await getVenueStaffTimeSummary(VENUE_ID, STAFF_ID, '2026-08-01', '2026-08-31')
+
+    expect(prismaMock.timeEntry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ validationStatus: { not: 'REJECTED' } }) }),
+    )
+  })
 })

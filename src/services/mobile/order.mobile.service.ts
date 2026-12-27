@@ -239,7 +239,7 @@ import {
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
-import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
+import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
 import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
@@ -730,6 +730,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -4260,7 +4261,7 @@ export async function getOrder(
     // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
     customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
-    covers: flattenedOrder.covers ?? null,
+    covers: comensalesParaLaApp(flattenedOrder.covers),
     orderType: flattenedOrder.type,
     // Applied ORDER-level discounts, for the check panel's Descuentos list.
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
@@ -4501,7 +4502,7 @@ export async function updateOrderDetailsInTransaction(
     data: {
       name: updated.customerName,
       notes: updated.specialRequests,
-      covers: updated.covers,
+      covers: comensalesParaLaApp(updated.covers),
       customerId: updated.customerId,
       orderType: updated.type,
     },
@@ -6227,6 +6228,7 @@ export async function mergeOrdersInTransaction(
         paidAmount: true,
         tipAmount: true,
         tableId: true,
+        total: true,
         // D3 (Codex r7 #1): el total del destino ANTES de juntar, para la puerta.
         subtotal: true,
         discountAmount: true,
@@ -6244,6 +6246,7 @@ export async function mergeOrdersInTransaction(
       select: {
         id: true,
         orderNumber: true,
+        total: true,
         status: true,
         paymentStatus: true,
         tableId: true,
@@ -6494,7 +6497,9 @@ export async function mergeOrdersInTransaction(
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
       cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
       // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
-      ...(cargosQuePasan.length > 0 ? { covers: Math.max(target.covers ?? 0, source.covers ?? 0) } : {}),
+      ...(cargosQuePasan.length > 0
+        ? { covers: (target.covers ?? source.covers) === null ? null : Math.max(target.covers ?? 0, source.covers ?? 0) }
+        : {}),
       // Si una de las dos era fiado, lo que queda es fiado: la deuda no se esconde al juntar (`shared/porCobrar.ts`).
       payLater: combinarPayLater(freshTarget.payLater, freshSource.payLater),
       ...(duenoQueQueda && !freshTarget.customerId ? { customerId: duenoQueQueda } : {}),
@@ -6654,7 +6659,10 @@ export async function publishMergedOrders(
   })
 }
 
-/** `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. */
+/**
+ * `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. `dentroDeLaTx`: lo que tiene que
+ * quedar escrito junto con la unión (recibe cómo estaban las dos cuentas bajo su candado); si falla, no se juntan.
+ */
 export async function mergeOrders(
   venueId: string,
   targetOrderId: string,
@@ -6662,11 +6670,16 @@ export async function mergeOrders(
   staffId?: string,
   unir?: PedidoDeUnir,
   motivo?: string,
+  dentroDeLaTx?: (tx: TxConReintento, union: Awaited<ReturnType<typeof mergeOrdersInTransaction>>) => Promise<unknown>,
 ) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
-    etiqueta: 'mergeOrders',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
+  const result = await withDeadlockRetry(
+    tx =>
+      mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir).then(async union => {
+        await dentroDeLaTx?.(tx, union)
+        return union
+      }),
+    { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
+  )
   await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }

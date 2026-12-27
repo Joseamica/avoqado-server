@@ -114,7 +114,6 @@
     "android accion:nav:MainTab.MORE.route/reintentar-movimiento-de-caja: sin página",
     "android accion:nav:MainTab.MORE.route/retirar-efectivo: sin página",
     "android accion:nav:MainTab.MORE.route/vender-paquete-a-cliente: sin página",
-    "android accion:nav:MainTab.NOTIFICATIONS.route/marcar-todo-como-leido: sin página",
     "android accion:nav:MainTab.TABLES.route/agregar-productos-a-la-mesa: sin página",
     "android accion:nav:MainTab.TABLES.route/anular-cuenta: sin página",
     "android accion:nav:MainTab.TABLES.route/anular-cuentas: sin página",
@@ -147,10 +146,8 @@
     "android nav:\"calendar/settings\": sin página",
     "android nav:\"class-sessions/{sessionId}/edit\": sin página",
     "android nav:\"my-class-now\": sin página",
-    "android nav:MainTab.NOTIFICATIONS.route: sin página",
     "android nav:route = \"class-sessions/create?date={date}&time={time}\": sin página",
     "android nav:route = \"reservations/edit/{editingId}\": sin página",
-    "android tab:NOTIFICATIONS: sin página",
     "dashboard accion:ruta:/auth/forgot-password/enviar-enlace: sin página",
     "dashboard accion:ruta:/auth/reset-password/:token/restablecer-contrasena: sin página",
     "dashboard accion:ruta:/auth/verify-email/reenviar-codigo: sin página",
@@ -277,7 +274,6 @@
     "dashboard accion:ruta:venue/contabilidad/libro-diario/generar-polizas: sin página",
     "dashboard accion:ruta:venue/contabilidad/nomina/correr-nomina: sin página",
     "dashboard accion:ruta:venue/contabilidad/nomina/crear-empleado: sin página",
-    "dashboard accion:ruta:venue/contabilidad/nomina/timbrar-recibos: sin página",
     "dashboard accion:ruta:venue/delivery/cambiar-modo-aceptacion: sin página",
     "dashboard accion:ruta:venue/delivery/conectar-rappi: sin página",
     "dashboard accion:ruta:venue/delivery/desconectar-rappi: sin página",
@@ -769,7 +765,6 @@
     "windows accion:nav:MainTab.MORE.route/reintentar-movimiento-de-caja: sin página",
     "windows accion:nav:MainTab.MORE.route/retirar-efectivo: sin página",
     "windows accion:nav:MainTab.MORE.route/vender-paquete-a-cliente: sin página",
-    "windows accion:nav:MainTab.NOTIFICATIONS.route/marcar-todo-como-leido: sin página",
     "windows accion:nav:MainTab.TABLES.route/agregar-productos-a-la-mesa: sin página",
     "windows accion:nav:MainTab.TABLES.route/anular-cuenta: sin página",
     "windows accion:nav:MainTab.TABLES.route/anular-cuentas: sin página",
@@ -804,9 +799,7 @@
     "windows nav:\"calendar/settings\": sin página",
     "windows nav:\"class-sessions/{sessionId}/edit\": sin página",
     "windows nav:\"my-class-now\": sin página",
-    "windows nav:MainTab.NOTIFICATIONS.route: sin página",
     "windows nav:route = \"class-sessions/create?date={date}&time={time}\": sin página",
-    "windows nav:route = \"reservations/edit/{editingId}\": sin página",
-    "windows tab:NOTIFICATIONS: sin página"
+    "windows nav:route = \"reservations/edit/{editingId}\": sin página"
   ]
 }

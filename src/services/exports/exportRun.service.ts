@@ -17,6 +17,7 @@ import { admitePorMemoria, decidirCarril, EXPORT_LIMITS, memoriaEstimadaMb } fro
 import { esperarTurno as esperarTurnoReal } from './exportSemaforo'
 import { EscritorCsv, abrirLibroXlsx, type LibroXlsx } from './exportEscritores'
 import { obtenerExportador } from './exportadores/registry'
+import { fechaEnElArchivo, zonaDelNegocio } from './horaDelNegocio'
 import type { Cursor, Exportador } from './exportadores/types'
 import type { CabeceraXlsx } from './xlsxDesdeMatriz'
 
@@ -305,7 +306,6 @@ export function crearExportRunService(overrides: Partial<DepsExportRun> = {}) {
     const filtros = run.params as unknown
     const cols = exp ? columnasPedidas(exp, run.columns) : []
     const ext = run.format === 'XLSX' ? 'xlsx' : 'csv'
-    const fileName = `${exp?.nombreArchivo ?? 'export'}-${run.corte.toISOString().slice(0, 10)}.${ext}`
     let path: string | null = null
     let escritor: EscritorCsv | null = null
     let libro: LibroXlsx | null = null
@@ -343,6 +343,9 @@ export function crearExportRunService(overrides: Partial<DepsExportRun> = {}) {
 
     try {
       if (!exp || !run.venueId) throw new Error('EXPORT_KIND_DESCONOCIDO')
+      // El día del negocio: con la fecha universal, uno pedido después de las 18:00 de México bajaba con la de mañana (hz:fe08a09c:D4).
+      const dia = fechaEnElArchivo(run.corte, await zonaDelNegocio(run.venueId, d.prisma)).slice(0, 10)
+      const fileName = `${exp.nombreArchivo}-${dia}.${ext}`
       if (run.filePath) await d.borrarArchivo(run.filePath) // parcial de un intento que murió; si falla, el catch conserva su ruta
       path = d.rutaDelArchivo(`${carpetaDe(run.id)}/${attempt}`, fileName) // Codex r2 R3: carpeta del pedido = `exports/<runId>/`, sin sucursal (puede volverse null)
       await latir({ filePath: path }) // 🔴 la ruta se anota ANTES del primer byte

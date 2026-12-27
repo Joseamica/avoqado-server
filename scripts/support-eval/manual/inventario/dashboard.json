@@ -3291,6 +3291,14 @@
       "paginas": ["dashboard/equipo/agregar-checada"]
     },
     {
+      "id": "accion:ruta:venue/asistencia/corregir-descanso",
+      "tipo": "accion",
+      "nombre": "Corregir descanso",
+      "origen": "src/pages/Attendance/Descansos.tsx:54",
+      "quienLaVe": "Permiso attendance:manage (src/pages/Attendance/Attendance.tsx:321); por omisión MANAGER, ADMIN y OWNER.",
+      "paginas": ["dashboard/equipo/corregir-descanso"]
+    },
+    {
       "id": "accion:ruta:venue/asistencia/crear-turno",
       "tipo": "accion",
       "nombre": "Nuevo turno",
@@ -3958,14 +3966,6 @@
       "nombre": "Nuevo empleado",
       "origen": "src/pages/Reports/Nomina.tsx:64",
       "quienLaVe": "Permiso accounting:manage y plan CFDI (src/pages/Reports/Nomina.tsx:31, src/pages/Reports/Nomina.tsx:61); por omisión ADMIN y OWNER.",
-      "paginas": []
-    },
-    {
-      "id": "accion:ruta:venue/contabilidad/nomina/timbrar-recibos",
-      "tipo": "accion",
-      "nombre": "Timbrar recibos",
-      "origen": "src/pages/Reports/Nomina.tsx:158",
-      "quienLaVe": "Permiso accounting:manage (src/pages/Reports/Nomina.tsx:153); por omisión ADMIN y OWNER.",
       "paginas": []
     },
     {

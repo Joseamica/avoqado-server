@@ -1263,7 +1263,7 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     try {
       const cambiada = await checada()
       const vista = await pedir(cambiada.id)
-      expect(vista.confirmationArguments).toMatchObject({ revision: 'PENDING' })
+      expect(vista.confirmationArguments).toMatchObject({ expectedRevision: 'PENDING' })
       await prisma.timeEntry.update({ where: { id: cambiada.id }, data: { validationStatus: 'REJECTED' } })
       expect((await confirmar(gerente, 'remove_added_time_entry', vista)).ok).toBe(false)
       expect(await queda(cambiada.id)).toBe(1)
