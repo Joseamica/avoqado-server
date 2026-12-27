@@ -14,8 +14,11 @@
  * Las herramientas que reconocen solas la repetición no pasan por aquí (ver `reconoceLaRepeticion` en catalog.ts).
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
+import cuid from 'cuid'
 import logger from '@/config/logger'
+import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
+import { conRecibo } from '@/utils/quedaHecho'
 import { pendingCancellation, runWithoutCancellation } from '@/utils/requestCancellation'
 import { loFirmado } from './confirmation'
 import { looksInternal } from './errors'
@@ -25,8 +28,10 @@ import type { McpScope } from './scope'
 
 /** Pasado este tiempo sin respuesta guardada, ya no se pide esperar: «no se sabe si quedó». */
 const EN_CURSO_MS = 2 * 60_000
-/** Cuánto atrás avisa una vista previa nueva que ese mismo cambio ya se confirmó. */
+/** Cuánto atrás avisa una vista previa nueva que ese mismo cambio ya se confirmó, y cuánto se reconoce lo creado sin confirmar. */
 const AVISO_MS = 3_600_000
+/** Más de lo que una petición puede tardar antes de buscar su recibo (fila, permisos, candado: `MCP_REQUEST_TIMEOUT_MS`): la hora es desde que LLEGA. */
+const TARDA_EN_LLEGAR_MS = 45_000
 const TOPE_DE_RESPUESTA = 512 * 1024 // cabe la lista de 500 códigos de `set_stock_by_code`
 
 type Resultado = {
@@ -157,6 +162,138 @@ async function aplicarYGuardar(token: string, tool: string, aplicar: () => Promi
   }
   await guardar(desenlaceDe(resultado), resultado)
   return resultado
+}
+
+/**
+ * Lo que se crea SIN pedir confirmación se crea una vez (hz:39ee10e9:D5). No hay firma de dónde agarrarse: si se pierde la respuesta, el
+ * asistente vuelve a llamar con los mismos datos. Se reconoce por quién lo pide, en qué herramienta y con TODOS sus datos, durante una hora.
+ *
+ * Manda lo ÚLTIMO que se creó con ese pedido: repetirlo no opina ni da por hecho que sea el mismo, contesta lo de esa vez y pregunta si
+ * quiere OTRO, como en las existencias y los canjes («¿Es otro?»). Sólo crea uno más quien trae `otroIgual`, el id de ese último, que nadie
+ * conoce sin haber visto la pregunta; cualquier otro id es una repetición. Se decide y se aparta bajo un candado por pedido.
+ *
+ * Si quedó lo dice la base, nunca el error (founder, 27-dic): el recibo se marca «hecho» en la misma transacción que crea (`quedaHecho`).
+ * Uno sin marca no guardó nada y se cancela borrándolo: si estaba por terminar, el borrado lo espera y ya lo encuentra hecho; si llega
+ * después, ya no encuentra su recibo y se deshace. Por eso repetir siempre es seguro y nunca hay que contestar «no se sabe».
+ */
+export async function crearUnaVez(
+  {
+    scope,
+    tool,
+    args,
+    otroIgual,
+    ofreceOtro,
+    filtrar,
+  }: {
+    scope: McpScope
+    tool: string
+    args: Record<string, unknown>
+    otroIgual?: string
+    /** El MCP certificado no tiene ese campo: ahí, para otro igual se agrega un dato que lo distinga. */
+    ofreceOtro: boolean
+    filtrar: (guardada: Resultado) => Resultado
+  },
+  aplicar: () => Promise<Resultado>,
+): Promise<Resultado> {
+  const cambio = operationHash(['sin confirmar', scope.staffId, scope.activeOrg, tool, sinLoVacio({ ...args, confirm: null })])
+  const changeHash = huellaDe(cambio) // sólo su huella: del `cambio` sale la llave con que se cifra la respuesta
+  const tokenDe = (recibo: string) => operationHash([cambio, recibo])
+  const id = cuid()
+  const desde = new Date(Date.now() - AVISO_MS - TARDA_EN_LLEGAR_MS)
+  const anterior = await runWithoutCancellation(() =>
+    prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-crear:${changeHash}`}, 0))::text`
+      for (;;) {
+        const ultimo = await tx.mcpConfirmationReceipt.findFirst({
+          where: { changeHash, createdAt: { gte: desde } },
+          orderBy: { createdAt: 'desc' },
+        })
+        if (!ultimo || ultimo.id === otroIgual) break
+        if (ultimo.outcome || Date.now() - ultimo.createdAt.getTime() < EN_CURSO_MS) return ultimo
+        await tx.mcpConfirmationReceipt.deleteMany({ where: { id: ultimo.id, outcome: null } }) // se quedó a medias: manda el anterior
+      }
+      await tx.mcpConfirmationReceipt.create({
+        data: { id, tokenHash: huellaDe(tokenDe(id)), staffId: scope.staffId, orgId: scope.activeOrg, toolName: tool, changeHash },
+      })
+      return null
+    }),
+  )
+  if (!anterior) return crearConRecibo(id, tokenDe(id), tool, aplicar)
+  if (!anterior.outcome)
+    return text({
+      ok: false,
+      outcomeUnknown: true,
+      error:
+        'Esto mismo se acaba de pedir y todavía no hay una respuesta guardada: puede seguir en curso. Espera unos segundos y pídelo igual para ver cómo quedó: no se hace dos veces.',
+    })
+  const guardada = anterior.response && descifrar(tokenDe(anterior.id), anterior.response)
+  return text({
+    ok: false,
+    needsInput: true,
+    yaSeHizo: true,
+    ...(ofreceOtro ? { lastSeenCreationId: anterior.id } : {}),
+    question:
+      `Esto mismo ya se hizo con el asistente (la última vez, hace ${haceCuanto(anterior.createdAt)}) y no se repitió. ` +
+      (guardada ? 'Lo que contestó esa última vez va en ultimaRespuesta. ' : 'El detalle de lo que contestó no se guardó: consúltalo. ') +
+      'Si lo pediste otra vez porque no llegó la respuesta, casi seguro es ése; si ya se habían pedido varios iguales, revisa cuál. ' +
+      'Si la persona quiere OTRO igual, pregúntale primero y ' +
+      (ofreceOtro
+        ? 'llama otra vez con este lastSeenCreationId.'
+        : 'agrega un dato que lo distinga (el nombre, la descripción o una nota).'),
+    ...(guardada ? { ultimaRespuesta: datosDe(filtrar(guardada)) } : {}),
+  })
+}
+
+async function crearConRecibo(id: string, token: string, tool: string, aplicar: () => Promise<Resultado>): Promise<Resultado> {
+  const recibos = prisma.mcpConfirmationReceipt
+  const conLaBase = async <T>(hacer: () => Promise<T>) =>
+    runWithoutCancellation(hacer).catch(err => {
+      // Sin la base no se cancela ni se guarda la respuesta: el recibo se queda como está y al repetir se resuelve.
+      logger.error('mcp.creation receipt not settled', { mcp: true, tool, error: (err as Error).message })
+      return null
+    })
+  let resultado: Resultado
+  let falla: unknown
+  try {
+    resultado = await conRecibo({ id, herramienta: tool }, aplicar)
+    falla = pendingCancellation()
+    if (!falla && resultado.structuredContent?.status === 'success') {
+      const response = cifrar(token, resultado)
+      const data = { outcome: 'ok', response: response && new Uint8Array(response) }
+      await conLaBase(() => recibos.updateMany({ where: { id }, data }))
+      return resultado
+    }
+  } catch (err) {
+    falla = err
+  }
+  const quedo = await conLaBase(async () => {
+    await recibos.deleteMany({ where: { id, outcome: null } })
+    return recibos.findUnique({ where: { id } })
+  })
+  if (quedo) {
+    logger.error('mcp.creation saved but its answer failed', { mcp: true, tool, error: String((falla as Error)?.message ?? falla) })
+    return text({
+      ok: true,
+      aviso: 'Sí quedó guardado, pero algo falló al terminar y el detalle no llegó. No lo pidas otra vez: consúltalo.',
+    })
+  }
+  if (falla) throw falla
+  return resultado!
+}
+
+/**
+ * Un dato vacío o un espacio de sobra no lo vuelve otro pedido, tampoco dentro de un renglón: al crear, estas herramientas los descartan
+ * (Codex r1 #5, r2 #3, r3 #4, r4 #2). Si junta dos que sí eran distintos, sólo pregunta; al revés, duplicaría.
+ */
+function sinLoVacio(v: unknown): unknown {
+  if (typeof v === 'string') return v.trim().replace(/\s+/g, ' ')
+  if (Array.isArray(v)) return v.map(sinLoVacio)
+  if (!v || typeof v !== 'object') return v
+  return Object.fromEntries(
+    Object.entries(v)
+      .map(([k, x]) => [k, sinLoVacio(x)])
+      .filter(([, x]) => x != null && x !== ''),
+  )
 }
 
 const SIN_RESPUESTA = /fetch failed|socket hang up|network|timed? ?out|aborted/i

@@ -9,6 +9,7 @@
  */
 
 import prisma from '@/utils/prismaClient'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
@@ -395,8 +396,8 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
   }
 
   const discount = await withDeadlockRetry(
-    tx =>
-      tx.discount.create({
+    async tx => {
+      const nuevo = await tx.discount.create({
         data: {
           venueId,
           name: data.name,
@@ -444,7 +445,10 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
             },
           },
         },
-      }),
+      })
+      await quedaHecho(tx, 'create_discount')
+      return nuevo
+    },
     { etiqueta: 'createDiscount' },
   )
 

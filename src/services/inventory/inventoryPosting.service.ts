@@ -278,7 +278,8 @@ export async function existenciasQueSalen(
         cantidad: l.expectedQuantityBase,
         peso: renglon?.weightQuantity != null ? (renglon.weightUnit ?? 'KILOGRAM') : null,
         metodo,
-        extras: extras.map(m => m.name ?? (m.modifier?.name as string | undefined) ?? 'un extra'),
+        // El mismo extra elegido dos veces se nombra una; cuánto salió se dice al terminar.
+        extras: [...new Set(extras.map(m => m.name ?? (m.modifier?.name as string | undefined) ?? 'un extra'))],
       },
     ]
   })

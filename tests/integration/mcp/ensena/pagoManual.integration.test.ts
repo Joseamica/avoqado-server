@@ -795,7 +795,9 @@ it('🔴 un extra ligado a un producto que no lleva existencias no se anuncia ni
     (await conProducto(id, 200)).conocidos[0] as string,
     (await conProducto((await cuenta(50)).id, 50, 'Galleta')).conocidos[0],
   ]
-  await conExtra(vela, 'Galleta', { linkedProductId: galleta as string })
+  const { extraId, renglonId } = await conExtra(vela, 'Galleta', { linkedProductId: galleta as string })
+  // Pedido dos veces: se nombra una.
+  await prisma.orderItemModifier.create({ data: { orderItemId: renglonId, modifierId: extraId, name: 'Galleta', price: 0 } })
   const con = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 200 }))
   expect(con.message).toContain('Salen de existencias 2 Vela con Galleta.')
   await prisma.product.update({ where: { id: galleta as string }, data: { trackInventory: false, inventoryMethod: null } })

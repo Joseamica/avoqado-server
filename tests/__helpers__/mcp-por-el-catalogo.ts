@@ -7,12 +7,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '../../src/mcp/catalog'
+import type { McpProfile } from '../../src/mcp/directory/catalog'
 import type { McpScope } from '../../src/mcp/scope'
 import type { z } from 'zod'
 
-export async function conectarPorElCatalogo(registrar: (server: McpServer) => void, scope: McpScope) {
+export async function conectarPorElCatalogo(registrar: (server: McpServer) => void, scope: McpScope, perfil?: McpProfile) {
   const server = new McpServer({ name: 'por-el-catalogo', version: '1' })
-  configureToolCatalog(server, { ...scope, scopes: ['mcp:read', 'mcp:write'] } as McpScope)
+  configureToolCatalog(server, { ...scope, scopes: ['mcp:read', 'mcp:write'] } as McpScope, perfil)
   registrar(server)
   const client = new Client({ name: 'prueba', version: '1' })
   const [a, b] = InMemoryTransport.createLinkedPair()
@@ -41,4 +42,15 @@ export async function pasoUnoYDos(c: Awaited<ReturnType<typeof conectarPorElCata
       ? await c.call(name, { ...vista.confirmationArgs, confirmationToken: vista.confirmationToken })
       : null
   return { vista, resultado }
+}
+
+/** Corre `hacer` como si ya hubieran pasado esos minutos: las confirmaciones duran 10. */
+export async function masTarde<T>(minutos: number, hacer: () => Promise<T>): Promise<T> {
+  const real = Date.now
+  const reloj = jest.spyOn(Date, 'now').mockImplementation(() => real() + minutos * 60_000)
+  try {
+    return await hacer()
+  } finally {
+    reloj.mockRestore()
+  }
 }
