@@ -38,7 +38,7 @@ afterAll(() => prisma.launchCampaign.deleteMany({ where: { vertical: 'HOSPITALIT
 
 const caso = (o: { code: string }, featured: boolean) => ({
   c: mundo.c,
-  interno: { 'LaunchCampaign.updatedById': 'quién lo pidió' },
+  interno: { 'LaunchCampaign.updatedById': [mundo.m.owner, 'quién lo pidió'] as [unknown, string] },
   conocidos: [mundo.m.owner],
   pedir: { code: o.code, featured },
   contesta: { ok: true, codigo: o.code, vitrina: featured },

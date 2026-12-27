@@ -1,7 +1,7 @@
 /** hz:39ee10e9:D9 · `record_manual_payment`: a quién le queda el pago y qué más mueve, dicho antes del «sí». */
 import prisma from '@/utils/prismaClient'
 import { registerPaymentTools } from '@/mcp/tools/payments'
-import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { type McpScope, resolveScope } from '@/mcp/scope'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
@@ -51,9 +51,9 @@ async function conProducto(orderId: string, total: number) {
   ]
   const interno = {
     InventoryPostingLine: 'esas dos piezas, en el vale de existencias',
-    'InventoryPostingLine.status': 'el descuento de existencias, ya hecho',
-    'InventoryPosting.status': 'el descuento de existencias, ya hecho',
-  }
+    'InventoryPostingLine.status': ['APPLIED', 'el descuento de existencias, ya hecho'],
+    'InventoryPosting.status': ['APPLIED', 'el descuento de existencias, ya hecho'],
+  } satisfies Caso['interno']
   return { baja, interno, conocidos: [producto.id, renglon.id, 2] }
 }
 const pedir = (args: Record<string, unknown>) => ({
@@ -69,25 +69,30 @@ const pago = (orderId: string, amount: number, mas: Record<string, unknown> = {}
 })
 
 /** Lo que el servicio llena por su cuenta con lo mismo que ya se dijo. */
-const interno = {
-  Payment: 'cómo se clasifica el pago por dentro; de dónde vino va en `preview.source`',
+const interno = (): NonNullable<Caso['interno']> => ({
+  'Payment.source': 'de dónde vino va en `preview.source`',
+  'Payment.fundsFlow': 'si el dinero entra a la caja o ya estaba fuera: lo dice la forma de pago',
+  'Payment.feePercentage': 'un pago a mano no cobra comisión de tarjeta',
+  'Payment.feeAmount': 'un pago a mano no cobra comisión de tarjeta',
+  'Payment.processorData': 'la marca de que se registró a mano',
+  'Payment.idempotencyKey': 'con qué se reconoce si se repite',
+  'Payment.processedById': [mundo.m.owner, 'quien lo registra es quien confirma'],
   PaymentAllocation: 'el mismo pago, repartido a su cuenta',
   VenueTransaction: 'el mismo pago, para el depósito',
   InventoryPosting: 'el vale de existencias de la cuenta',
-  PaymentEffect: 'la comisión del cobro, en la fila de pendientes',
-  CustomerOrderMetric: 'la misma visita',
-  OrderCustomer: 'su nombre en la cuenta',
-  'Order.status': 'pagada = terminada',
-  'Payment.processedById': 'quien lo registra es quien confirma',
-  'Order.loyaltyStaffId': 'quien lo registra es quien confirma',
-  'InventoryPosting.status': 'la cuenta no trae productos que descontar',
-  'CustomerOrderMetric.customerId': 'la misma visita',
+  'PaymentEffect.nextAttemptAt': 'cuándo se calcula',
+  'PaymentEffect.payload': 'la cuenta de esa comisión',
+  'PaymentEffect.dedupeKey': 'con qué se reconoce si se repite',
+  'OrderCustomer.addedAt': 'la hora en que quedó a su nombre',
+  'Order.status': ['COMPLETED', 'pagada = terminada'],
+  'Order.loyaltyStaffId': [mundo.m.owner, 'quien lo registra es quien confirma'],
+  'InventoryPosting.status': ['SKIPPED', 'la cuenta no trae productos que descontar'],
   'Order.completedAt': 'la hora en que se pagó',
   'Order.loyaltyEligibleAt': 'la hora en que se calcularon los puntos',
   'Order.loyaltyProcessedAt': 'la hora en que se calcularon los puntos',
   'Customer.lastVisitAt': 'la hora de la visita',
   'Customer.firstVisitAt': 'la hora de la visita',
-}
+})
 const quedaPagada = (id: string, total: number): Efecto => ({
   tabla: 'Order',
   es: { id },
@@ -95,19 +100,22 @@ const quedaPagada = (id: string, total: number): Efecto => ({
   a: { paymentStatus: 'PAID', remainingBalance: 0, paidAmount: total },
 })
 const comision = (orderId: string): Efecto => ({ tabla: 'PaymentEffect', es: { orderId }, a: { kind: 'COMMISSION' } })
-const visita = (id: string, total: number): Efecto => ({
-  tabla: 'Customer',
-  es: { id },
-  de: { totalVisits: 0, totalSpent: 0 },
-  a: { totalVisits: 1, totalSpent: total },
-})
+const visita = (id: string, total: number): Efecto[] => [
+  { tabla: 'Customer', es: { id }, de: { totalVisits: 0, totalSpent: 0 }, a: { totalVisits: 1, totalSpent: total } },
+  { tabla: 'CustomerOrderMetric', es: { customerId: id }, a: {} },
+]
 /** Una venta aparte: la orden nace con el pago y se dice quién atendió y a nombre de quién. */
-const internoAparte = {
-  ...interno,
-  Order: 'la venta que sostiene este pago',
-  'Order.paymentStatus': 'es el pago',
-  'Order.createdById': 'quien la registra es quien confirma',
-}
+const internoAparte = (): NonNullable<Caso['interno']> => ({
+  ...interno(),
+  'Order.orderNumber': 'su folio, que nace al guardarse',
+  'Order.type': 'la marca de venta registrada a mano',
+  'Order.source': 'la marca de venta registrada a mano',
+  'Order.posRawData': 'la marca de venta registrada a mano',
+  'Order.contratoDePrecio': 'no se sabe si el importe traía IVA',
+  'Order.taxAmount': 'no se sabe si el importe traía IVA',
+  'Order.paymentStatus': ['PAID', 'es el pago'],
+  'Order.createdById': [mundo.m.owner, 'quien la registra es quien confirma'],
+})
 const vista = (cambios: Record<string, unknown>) => ({
   preview: {
     amount: 100,
@@ -131,7 +139,7 @@ ensena(
     const { id, folio } = await cuenta(100, ana)
     return {
       c: mundo.c,
-      interno,
+      interno: interno(),
       conocidos: [mundo.m.venueId, mundo.m.owner],
       pedir: pedir({ orderId: id, customerId: beto.id, amount: 100 }),
       mensaje: [
@@ -143,7 +151,7 @@ ensena(
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(id, 100) },
         {
           dice: 'Cuenta para la visita y los puntos de Ana Prueba, el corte y las comisiones.',
-          guarda: [comision(id), visita(ana.id, 100)],
+          guarda: [comision(id), ...visita(ana.id, 100)],
         },
       ],
       datos: vista({ orderId: id, orderNumber: folio, customer: 'Ana Prueba', requestedCustomer: 'Beto Prueba' }),
@@ -167,7 +175,7 @@ ensena(
     const existencias = await conProducto(id, 100)
     return {
       c: mundo.c,
-      interno: { ...interno, ...existencias.interno },
+      interno: { ...interno(), ...existencias.interno },
       conocidos: [mundo.m.venueId, mundo.m.owner, ...existencias.conocidos],
       pedir: pedir({ orderId: id, customerId: beto.id, amount: 100 }),
       mensaje: [
@@ -178,7 +186,7 @@ ensena(
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(id, 100) },
         {
           dice: 'Cuenta para la visita y los puntos de Beto Prueba, el corte, las comisiones y las existencias.',
-          guarda: [comision(id), visita(beto.id, 100), ...existencias.baja],
+          guarda: [comision(id), ...visita(beto.id, 100), ...existencias.baja],
         },
       ],
       datos: vista({ orderId: id, orderNumber: folio, customer: 'Beto Prueba' }),
@@ -196,7 +204,7 @@ ensena(
     await prisma.order.update({ where: { id }, data: { servedById: mundo.m.ana } })
     return {
       c: mundo.c,
-      interno,
+      interno: interno(),
       conocidos: [mundo.m.venueId, mundo.m.owner],
       pedir: pedir({
         orderId: id,
@@ -264,7 +272,7 @@ ensena(
     const beto = await clienta('Beto')
     return {
       c: mundo.c,
-      interno: internoAparte,
+      interno: internoAparte(),
       conocidos: [mundo.m.venueId, mundo.m.owner],
       pedir: pedir({
         customerId: beto.id,
@@ -289,7 +297,7 @@ ensena(
         },
         {
           dice: 'Cuenta para la visita y los puntos de Beto Prueba, el corte y las comisiones.',
-          guarda: [{ tabla: 'PaymentEffect', es: { venueId: mundo.m.venueId }, a: { kind: 'COMMISSION' } }, visita(beto.id, 100)],
+          guarda: [{ tabla: 'PaymentEffect', es: { venueId: mundo.m.venueId }, a: { kind: 'COMMISSION' } }, ...visita(beto.id, 100)],
         },
       ],
       datos: vista({
@@ -310,7 +318,7 @@ ensena(
 /** Una venta aparte sin cliente: cambia cómo se pagó y de dónde vino. */
 const aparte = (method: string, frase: string, METHOD: string, source: string) => ({
   c: mundo.c,
-  interno: internoAparte,
+  interno: internoAparte(),
   conocidos: [mundo.m.venueId, mundo.m.owner],
   pedir: pedir({ amount: 80, method, source }),
   mensaje: [
@@ -423,13 +431,14 @@ ensena(
     return {
       c: mundo.c,
       interno: {
-        ...interno,
+        ...interno(),
         OnlineOrder: 'el pedido de esa cuenta',
         'CreditPack.soldInStoreAt': 'la primera vez que ese paquete se vende en la tienda',
-        CreditPackPurchase: 'el paquete entregado',
+        'CreditPackPurchase.purchasedAt': 'la hora en que se pagó',
+        'CreditPackPurchase.expiresAt': 'la vigencia con la que ya se había vendido',
         CreditItemBalance: 'las clases del paquete entregado',
         CreditTransaction: 'las clases del paquete entregado',
-        'CreditTransaction.customerId': 'de quien es el paquete',
+        'CreditTransaction.customerId': [ana.id, 'de quien es el paquete'],
         'Referral.qualifiedAt': 'la hora en que se cumplió',
       },
       conocidos: [mundo.m.venueId, mundo.m.owner, f.packId, f.renglonId, f.claseId, 10],
@@ -454,7 +463,7 @@ ensena(
         },
         {
           dice: 'Cuenta para la visita de Ana Prueba y Beto Prueba, los puntos de Ana Prueba, el corte y las comisiones.',
-          guarda: [comision(f.id), visita(ana.id, 1000), visita(beto.id, 1000)],
+          guarda: [comision(f.id), ...visita(ana.id, 1000), ...visita(beto.id, 1000)],
         },
       ],
       datos: vista({ amount: 1000, orderId: f.id, orderNumber: f.folio, customer: 'Ana Prueba' }),
@@ -651,7 +660,7 @@ ensena(
     return {
       c: mundo.c,
       interno: {
-        ...interno,
+        ...interno(),
         'OnlineOrder.completedAt': 'la hora en que se pagó',
         Notification: 'el aviso a los gerentes de que entró dinero en un pedido cancelado',
       },
@@ -669,7 +678,7 @@ ensena(
         { dice: 'Hoy debe $100.00: con este pago queda pagada.', guarda: quedaPagada(f.id, 100) },
         {
           dice: 'Cuenta para la visita y los puntos de Ana Prueba, el corte y las comisiones.',
-          guarda: [comision(f.id), visita(ana.id, 100)],
+          guarda: [comision(f.id), ...visita(ana.id, 100)],
         },
       ],
       datos: vista({ orderId: f.id, orderNumber: f.folio, customer: 'Ana Prueba' }),

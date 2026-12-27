@@ -9,10 +9,10 @@ import { mundoDelAsistente } from './_mundo'
 const mundo = mundoDelAsistente('descuento', registerDiscountTools)
 const pedir = (args: Record<string, unknown>) => ({ venueId: mundo.m.venueId, automatic: true, ...args })
 const conocidos = () => [mundo.m.venueId, mundo.m.owner]
-const interno = {
-  Discount: 'cómo se clasifica por dentro; nace sin horario, sin límite de usos y para toda la cuenta',
-  'Discount.createdById': 'quien lo crea es quien confirma',
-}
+const interno = (creadora: string) => ({
+  'Discount.scope': 'para toda la cuenta, que ya se dijo',
+  'Discount.createdById': [creadora, 'quien lo crea es quien confirma'] as [unknown, string],
+})
 const ACTIVO = 'Queda activo desde ahora.'
 /** hz:3d4be3d8:D3: ninguna caja ni terminal lo pone sola todavía. */
 const DONDE = 'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.'
@@ -31,8 +31,8 @@ const ficha = async () =>
 
 ensena('create_discount', 'cortesía', ['venueId', 'name', 'type=comp', 'value', 'maxDiscount', 'automatic=true'], async () => ({
   c: mundo.c,
-  interno,
-  conocidos: [...conocidos(), await ficha()],
+  interno: interno(await ficha()),
+  conocidos: conocidos(),
   pedir: pedir({ name: 'Cumpleaños', type: 'comp', value: 30, maxDiscount: 50 }),
   mensaje: [
     {
@@ -60,8 +60,8 @@ ensena(
   ['venueId', 'name', 'type=percentage', 'value', 'minPurchase', 'description', 'automatic=true'],
   async () => ({
     c: mundo.c,
-    interno,
-    conocidos: [...conocidos(), await ficha()],
+    interno: interno(await ficha()),
+    conocidos: conocidos(),
     pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Sólo martes' }),
     mensaje: [
       {
@@ -97,8 +97,8 @@ ensena(
 
 ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'value', 'automatic=true'], async () => ({
   c: mundo.c,
-  interno,
-  conocidos: [...conocidos(), await ficha()],
+  interno: interno(await ficha()),
+  conocidos: conocidos(),
   pedir: pedir({ name: 'Bienvenida', type: 'fixed_amount', value: 50 }),
   mensaje: [
     {
