@@ -31,7 +31,8 @@ interface AcceptInvitationResult {
     lastName: string
     organizationId: string | null
   }
-  tokens: {
+  /** No viene cuando la persona repite una invitación que ya aceptó: una liga usada no da sesión. */
+  tokens?: {
     accessToken: string | null
     refreshToken: string
   }
@@ -193,6 +194,33 @@ async function comprobarContrasenaDeQuienAcepta(token: string, contrasena: strin
     throw new AppError('Contraseña incorrecta', 401)
   }
   return staff.password
+}
+
+/**
+ * La persona repite una invitación que ELLA ya aceptó porque se perdió la respuesta (hz:dffff673:D3): se le contesta que sí, sin tocar
+ * nada. Tiene que demostrar que es ella, con su contraseña (cuenta los fallos, como arriba) o con su sesión si no mandó ninguna, y
+ * seguir HOY con esa sucursal. `null` = a quien pregunta no se le dice que se aceptó.
+ */
+async function repetirLaQueYaAcepto(token: string, contrasena?: string, sesionStaffId?: string): Promise<AcceptInvitationResult | null> {
+  const invitacion = await prisma.invitation.findFirst({
+    where: { token, status: InvitationStatus.ACCEPTED },
+    select: { organizationId: true, venueId: true, acceptedById: true },
+  })
+  if (!invitacion?.acceptedById || !invitacion.venueId) return null
+  const staff = await prisma.staff.findFirst({
+    where: { id: invitacion.acceptedById, active: true, venues: { some: { venueId: invitacion.venueId, active: true } } },
+    select: { id: true, email: true, firstName: true, lastName: true, password: true, lockedUntil: true },
+  })
+  if (!staff) return null
+  const { password, lockedUntil, ...persona } = staff
+  if (contrasena && password) {
+    if (!(await comprobarContrasena({ id: staff.id, password, lockedUntil }, contrasena, invitacion.venueId))) {
+      throw new AppError('Contraseña incorrecta', 401)
+    }
+  } else if (sesionStaffId !== staff.id) {
+    return null
+  }
+  return { user: { ...persona, organizationId: invitacion.organizationId } }
 }
 
 export async function acceptInvitation(
@@ -675,14 +703,21 @@ export async function acceptInvitation(
       maxWait: 10000, // wait up to 10s to acquire a pooled connection before giving up
       timeout: 30000, // allow the multi-venue (inviteToAllVenues) fan-out to finish; default was 5s
     },
-  ).catch((error: unknown) => {
+  ).catch(async (error: unknown) => {
+    // Ya no está pendiente: ¿la aceptó esta misma persona? Va después de la transacción para que cuente también el envío que
+    // esperó a que el primero terminara.
+    const yaAceptada =
+      error instanceof AppError && error.statusCode === 404
+        ? await repetirLaQueYaAcepto(token, userData.password, opciones.sesionStaffId)
+        : null
+    if (yaAceptada) return { ...yaAceptada, aceptada: null }
     // Dos personas eligen el mismo PIN casi al mismo tiempo: las dos pasan la consulta de arriba y la base frena a
     // la segunda (@@unique([venueId, pin])). Se le contesta lo mismo que a la consulta, no un 500.
     if (esChoqueDePin(error)) throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
     throw error
   })
 
-  if (aceptada.venueId) {
+  if (aceptada?.venueId) {
     logAction({
       staffId: aceptada.staffId,
       venueId: aceptada.venueId,
