@@ -83,17 +83,21 @@ describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
 })
 
 describe('exigirDevolucionesVistasEnTx: la lista cortada por el tope (hz:9bf53679:D4)', () => {
-  const comparar = async (cuantas: number) => {
+  const comparar = async (cuantas: number, origen?: string) => {
     const ids = Array.from({ length: cuantas }, (_, i) => `r-${i}`)
     prismaMock.payment.findMany.mockResolvedValueOnce(ids.map(id => ({ id })) as any)
-    await exigirDevolucionesVistasEnTx(prismaMock as any, { venueId: VENUE, orderId: 'o1', devolucionesDelFolioVistas: ids })
+    await exigirDevolucionesVistasEnTx(prismaMock as any, { venueId: VENUE, orderId: 'o1', origen, devolucionesDelFolioVistas: ids })
   }
 
   it('con las mismas de la vista previa pasa, hasta el tope', async () => {
-    await expect(comparar(TOPES_POR_ORDEN.movimientos)).resolves.toBeUndefined()
+    await expect(comparar(TOPES_POR_ORDEN.movimientos, 'pay-1')).resolves.toBeUndefined()
   })
 
-  it('🔴 pasado el tope una nueva puede quedar fuera de la lista: no se adivina', async () => {
-    await expect(comparar(TOPES_POR_ORDEN.movimientos + 1)).rejects.toMatchObject({ code: 'PACK_NEW_REFUND' })
+  it('🔴 por importe, pasado el tope una nueva puede quedar fuera de la lista: no se adivina', async () => {
+    await expect(comparar(TOPES_POR_ORDEN.movimientos + 1, 'pay-1')).rejects.toMatchObject({ code: 'PACK_NEW_REFUND' })
+  })
+
+  it('la hoja del panel («Devolver paquete», «Ya se devolvió por fuera») no gana ese tope', async () => {
+    await expect(comparar(TOPES_POR_ORDEN.movimientos + 1)).resolves.toBeUndefined()
   })
 })

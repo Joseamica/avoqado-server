@@ -498,8 +498,8 @@ export async function exigirDevolucionesVistasEnTx(
 ): Promise<void> {
   const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId, p.origen)
   const vistas = new Set(p.devolucionesDelFolioVistas)
-  // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: no se adivina.
-  const cortada = actuales.length > TOPES_POR_ORDEN.movimientos
+  // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: por importe no se adivina. Las otras hojas siguen como estaban.
+  const cortada = p.origen !== undefined && actuales.length > TOPES_POR_ORDEN.movimientos
   if (cortada || actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
 }
 
