@@ -189,6 +189,7 @@ const ENTRADA_SELECT = {
   venueId: true,
   clockInTime: true,
   status: true,
+  updatedAt: true,
   notes: true,
   breaks: { select: { id: true, startTime: true, endTime: true } },
   venue: {
@@ -417,9 +418,10 @@ async function cerrarSiOlvidada(db: Db, e: EntradaAbierta, ahora: Date, disparad
     : `${NOTA_SALIDA_OLVIDADA}: no marcó salida y no tiene horario ese día; quedó en 0 horas hasta que el gerente la corrija.`
 
   const { count } = await db.timeEntry.updateMany({
-    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer lo cambia. Y la nota: al corregir un descanso ya
-    // terminado el gerente no cambia el estado, pero siempre deja la suya (hz:47a60776:D8).
-    where: { id: e.id, clockOutTime: null, status: e.status, notes: e.notes },
+    // También el estado leído (Codex r2 #12): un descanso que empezó después de leer lo cambia. La nota: al corregir un descanso ya terminado
+    // el gerente siempre deja la suya (hz:47a60776:D8). Y su última escritura: un regreso que el POS sube tarde puede acortar un descanso sin
+    // cambiar ninguna de las dos (hz:45c542ef:D4, Codex c4 #5).
+    where: { id: e.id, clockOutTime: null, status: e.status, notes: e.notes, updatedAt: e.updatedAt },
     data: {
       clockOutTime: salida,
       status: TimeEntryStatus.CLOCKED_OUT,
@@ -637,7 +639,7 @@ export async function corregirSalidaOlvidada(params: {
         salidaOlvidada: true,
         llaveSalida: true,
         notes: true,
-        breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true } },
+        breaks: { select: { id: true, startTime: true, endTime: true, llaveFin: true, corregidoAt: true } },
         limiteOlvidada: true,
         venue: { select: { timezone: true } },
       },
@@ -679,12 +681,14 @@ export async function corregirSalidaOlvidada(params: {
     if (siguiente) throw new ConflictError('Esa salida cae después de su siguiente entrada.', 'SALIDA_SE_ENCIMA')
 
     // Un descanso que terminó el SISTEMA al cerrar (a la hora del cierre, o en su propio inicio si el cierre fue en 0 h) sigue
-    // abierto para la corrección: termina en la salida real (Codex r1 #12; antes, el descanso valía cero y sumaba horas).
+    // abierto para la corrección: termina en la salida real (Codex r1 #12; antes, el descanso valía cero y sumaba horas). Con
+    // `llaveFin` lo terminó la persona en el POS (hz:45c542ef:D4): no se toca, aunque las horas coincidan.
     const cierre = e.clockOutTime
     const descansos = e.breaks.map(b => {
       const delSistema =
         !b.corregidoAt && // el que corrigió el gerente no lo terminó el sistema, aunque coincida la hora
         b.endTime !== null &&
+        !b.llaveFin &&
         (b.endTime.getTime() === cierre.getTime() || (b.endTime.getTime() === b.startTime.getTime() && b.startTime >= cierre))
       const cambia = b.endTime === null || b.endTime > salida || delSistema
       const fin = cambia ? new Date(Math.max(b.startTime.getTime(), salida.getTime())) : b.endTime!
