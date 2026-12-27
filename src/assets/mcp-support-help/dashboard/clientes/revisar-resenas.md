@@ -55,7 +55,7 @@ Las estrellas salen cuando tu cliente ya pagó, nunca antes de cobrar, y no deti
 
 - **En la pantalla del cliente** de la caja, si tu caja tiene una segunda pantalla que el cliente puede tocar. Salen todas tus preguntas; si todavía no recibe lo que pagó (acaba de pedir su comida, es para llevar o recoge un pedido en línea), sólo la principal.
 - **En la terminal**, junto al QR del ticket, cuando paga con tarjeta. Ahí sólo sale «¿Cómo te atendimos?», y no sale si la caja ya se lo pregunta en su pantalla.
-- **En su ticket digital**, cuando lo abre en su celular: todas; si pagó en tu tienda en línea o con una liga de pago, sólo la principal, porque todavía no recibe lo suyo. Necesita el plan Pro o uno mayor.
+- **En su ticket digital**, cuando lo abre en su celular: todas. En los pedidos de tu tienda en línea, aunque los paguen al recoger, y en las ligas de pago sale sólo la principal. Necesita el plan Pro o uno mayor.
 
 Sólo se le pregunta a quien tiene la pantalla enfrente. Por eso no sale en la caja si cobras una mesa (tu cliente sigue sentado) o una entrega a domicilio, ni cuando alguien compra sólo un paquete de clases o paga su cita antes de que empiece. A todos les queda su ticket digital.
 

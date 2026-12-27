@@ -98,6 +98,7 @@ it('🔴 la terminal y el ticket contestan a la vez: una reseña, un aviso, y la
   expect((r.find(x => x.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({
     statusCode: 400,
     code: 'REVIEW_ALREADY_SUBMITTED',
+    details: { submittedRating: (await prisma.review.findUniqueOrThrow({ where: { paymentId: pago.id } })).overallRating },
   })
   expect(await prisma.review.count({ where: { paymentId: pago.id } })).toBe(1)
   expect(sendBadReviewNotifications).toHaveBeenCalledTimes(1)

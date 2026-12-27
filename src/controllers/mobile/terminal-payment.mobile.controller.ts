@@ -22,17 +22,24 @@ import { normalizeRequestedCustomerId } from '../../services/tpv/fastPaymentCust
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../../services/shared/inputCaps'
 import { GiftCardError } from '../../services/giftCards/giftCardErrors'
 import { esPosSinSoloSaldo } from '../../services/storeCredit/posSinSoloSaldo'
+import { reciboCanonicoDelPago } from '../../services/shared/reciboCanonico'
 import { getReceiptForPayment } from '../../services/shared/receiptForPayment.service'
+import prisma from '../../utils/prismaClient'
 
 /**
  * El ticket de un cobro confirmado. El cobro consta antes de que nazca su ticket, y la caja puede enterarse en ese hueco (respuesta perdida, o
- * el servidor le contesta antes que la terminal): aquí se crea o se reúsa el mismo (hz:736a17d8:D1). Sin ticket el cobro se contesta igual.
+ * el servidor le contesta antes que la terminal). El que ya existe se lee directo, sin esperar el candado del pago; si no, se crea aquí
+ * (hz:736a17d8:D1). Sin ticket el cobro se contesta igual.
  */
-const ticketDelCobro = (venueId: string, paymentId: string) =>
-  getReceiptForPayment(venueId, paymentId).catch(error => {
+async function llaveDelTicket(venueId: string, paymentId: string): Promise<string | null> {
+  try {
+    const existente = await reciboCanonicoDelPago(prisma, paymentId, { where: { payment: { venueId } }, select: { accessKey: true } })
+    return (existente ?? (await getReceiptForPayment(venueId, paymentId))).accessKey
+  } catch (error) {
     logger.warn('No se pudo leer el ticket de un cobro confirmado', { venueId, paymentId, error: String(error) })
     return null
-  })
+  }
+}
 
 /** Cota del id de cliente: la misma que `/fast` (`tpv.schema.ts`). */
 const MAX_CUSTOMER_ID_LENGTH = 64
@@ -177,15 +184,16 @@ export async function sendTerminalPayment(req: Request, res: Response) {
     // una falla del sistema: el log lo anota en info. Si el dinero se movió pese a la cancelación, su alerta 🚨 sale aparte.
     if (cancelRequested) res.locals.requestEndLevel = 'info'
 
-    const ticket =
+    const receiptAccessKey =
       result.status === 'success' && result.paymentId && !result.receipt?.receiptAccessKey
-        ? await ticketDelCobro(venueId, result.paymentId)
+        ? await llaveDelTicket(venueId, result.paymentId)
         : null
 
     return res.status(httpStatus).json({
       success: result.status === 'success',
       ...resultado,
-      ...(ticket && { receipt: { receiptUrl: ticket.receiptUrl, receiptAccessKey: ticket.accessKey } }),
+      // La caja arma la liga con la llave (`resolveReceiptUrl`).
+      ...(receiptAccessKey && { receipt: { receiptAccessKey } }),
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error desconocido'
@@ -666,8 +674,7 @@ export async function getTerminalPaymentStatus(req: Request, res: Response) {
       success: true,
       inProgress,
       ...status,
-      ...(status.outcome === 'CHARGED' &&
-        status.paymentId && { receiptAccessKey: (await ticketDelCobro(venueId, status.paymentId))?.accessKey ?? null }),
+      ...(status.outcome === 'CHARGED' && status.paymentId && { receiptAccessKey: await llaveDelTicket(venueId, status.paymentId) }),
     })
   } catch (error) {
     logger.error('Error in getTerminalPaymentStatus', {

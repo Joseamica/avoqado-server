@@ -7,8 +7,9 @@ import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { normalizeGoogleReviewUrl } from '../../utils/googleReviewLink'
 import { PREGUNTA_DE_FABRICA, firmarPreguntas, leerPreguntas, motivosDeCalificacion, queSePregunta } from '../../utils/calificacion'
 
-/** Una por pago. El aparato la reconoce por su código y la toma como hecha (su primer envío sí llegó). */
-const yaCalificada = () => new BadRequestError('A review has already been submitted for this payment', 'REVIEW_ALREADY_SUBMITTED')
+/** Una por pago. El aparato la reconoce por su código y la toma como hecha (su primer envío sí llegó), con las estrellas que quedaron. */
+const yaCalificada = (submittedRating?: number) =>
+  new BadRequestError('A review has already been submitted for this payment', 'REVIEW_ALREADY_SUBMITTED', { submittedRating })
 
 /**
  * Interface for review submission from receipt
@@ -91,7 +92,7 @@ export async function submitReceiptReview(reviewData: ReceiptReviewData) {
     })
 
     if (existingReview) {
-      throw yaCalificada()
+      throw yaCalificada(existingReview.overallRating)
     }
 
     // Los textos salen del comprobante, nunca de lo que mande la pantalla: esta ruta es pública.
@@ -121,9 +122,11 @@ export async function submitReceiptReview(reviewData: ReceiptReviewData) {
           servedById: receipt.payment.processedBy?.id, // Link to staff who processed payment
         },
       })
-      .catch(error => {
+      .catch(async error => {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error
         // Dos a la vez (la terminal y el ticket): la base deja una; la otra no es una falla.
-        throw error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' ? yaCalificada() : error
+        const quedo = await prisma.review.findUnique({ where: { paymentId: receipt.paymentId }, select: { overallRating: true } })
+        throw yaCalificada(quedo?.overallRating)
       })
 
     // Check if we should send bad review notification
