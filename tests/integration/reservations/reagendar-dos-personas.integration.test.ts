@@ -10,6 +10,7 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
+import { sendReservationRescheduleWhatsApp } from '@/services/whatsapp.service'
 import { rescheduleReservation } from '@/services/dashboard/reservation.dashboard.service'
 
 jest.mock('@/communication/sockets', () => ({
@@ -19,6 +20,12 @@ jest.mock('@/communication/sockets', () => ({
 
 // El registro de verdad: de ahí sale si al cliente ya se le avisó.
 jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+
+jest.mock('@/services/whatsapp.service', () => ({
+  ...jest.requireActual('@/services/whatsapp.service'),
+  sendReservationRescheduleWhatsApp: jest.fn().mockResolvedValue(undefined),
+}))
+const whatsapp = jest.mocked(sendReservationRescheduleWhatsApp)
 
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 // Un lunes a futuro, en la hora de México (UTC-6).
@@ -43,19 +50,20 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
         status: 'CONFIRMED',
         guestName: 'Ana',
         guestEmail: 'ana@test.com',
+        guestPhone: '+525500000000',
         statusLog: [{ status: 'CONFIRMED', at: new Date().toISOString(), by: null }],
       },
     })
 
   type Horario = [string, string]
-  const reagendar = (id: string, [inicio, fin]: Horario, visto?: Horario) =>
+  const reagendar = (id: string, [inicio, fin]: Horario, visto?: Horario, canal: 'email' | 'push' = 'email') =>
     rescheduleReservation(
       venueId!,
       id,
       {
         startsAt: a(inicio),
         endsAt: a(fin),
-        notificationChannel: 'email',
+        notificationChannel: canal,
         ...(visto && { expectedStartsAt: a(visto[0]), expectedEndsAt: a(visto[1]) }),
       },
       { writeOrigin: 'DASHBOARD' },
@@ -68,7 +76,10 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     return [r.startsAt, r.endsAt, r.duration]
   }
 
-  beforeEach(() => correo.mockClear())
+  beforeEach(() => {
+    correo.mockClear()
+    whatsapp.mockClear()
+  })
 
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: 'ITEST REA Org', email: `itest-rea-${RUN}@test.com`, phone: '5550000000' } }))
@@ -183,6 +194,50 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     sale(true)
     await deB
     expect(correo).toHaveBeenCalledTimes(3)
+  })
+
+  // Codex r4 #2: con lo que se veía igual a lo que hay Y a lo que se pide, no cambiaba nada y aun así salía otro correo.
+  it('🔴 pide justo el horario que ya tiene y que ya veía: lo dice, y no avisa', async () => {
+    const { id } = await reserva()
+    await expect(reagendar(id, ['10:00', '11:00'], ['10:00', '11:00'])).rejects.toThrow(/^Ya estaba en ese horario/)
+    expect(correo).not.toHaveBeenCalled()
+  })
+
+  // Codex r4 #5: el aviso se redactaba con la lectura de antes de tomar la reserva; si alguien la cambia en medio, no decía el fin nuevo.
+  it('🔴 A la alarga justo antes de que B la acorte: el aviso de B dice de qué hora a qué hora cambió de verdad', async () => {
+    const { id } = await reserva()
+    const leer = prisma.reservation.findFirst.bind(prisma.reservation)
+    const espia = jest.spyOn(prisma.reservation, 'findFirst').mockImplementationOnce((async (args: never) => {
+      const deAntes = await leer(args)
+      await reagendar(id, ['10:00', '11:30'], ['10:00', '11:00'])
+      return deAntes
+    }) as never)
+    await reagendar(id, ['10:00', '11:00'], ['10:00', '11:30'])
+    espia.mockRestore()
+    expect(correo.mock.calls.map(([, d]) => [d.oldDateTime.slice(-13), d.newDateTime.slice(-13)])).toEqual([
+      ['10:00 a 11:00', '10:00 a 11:30'],
+      ['10:00 a 11:30', '10:00 a 11:00'],
+    ])
+  })
+
+  // Codex r4 #4: el correo de respaldo de A salía después del de B, con la hora que ya no era.
+  it('🔴 el WhatsApp de A falla cuando B ya la movió otra vez: no sale el correo de respaldo con la hora vieja', async () => {
+    const { id } = await reserva()
+    let falla = (_e: Error) => {}
+    whatsapp.mockImplementationOnce(() => new Promise((_, no) => (falla = no)))
+    const deA = reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'], 'push')
+    while (!whatsapp.mock.calls.length) await new Promise(r => setTimeout(r, 20))
+    await reagendar(id, ['14:00', '15:00'], ['12:00', '13:00'])
+    falla(new Error('WhatsApp no contestó'))
+    await deA
+    expect(correo.mock.calls.map(([, d]) => d.newDateTime.slice(-5))).toEqual(['14:00'])
+  })
+
+  it('el WhatsApp falla y nadie más la movió: el correo de respaldo sí sale', async () => {
+    const { id } = await reserva()
+    whatsapp.mockRejectedValueOnce(new Error('WhatsApp no contestó'))
+    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'], 'push')
+    expect(correo.mock.calls.map(([, d]) => d.newDateTime.slice(-5))).toEqual(['12:00'])
   })
 
   it('nadie la movió: se guarda como siempre', async () => {

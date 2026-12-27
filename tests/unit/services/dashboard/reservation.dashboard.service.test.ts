@@ -3720,7 +3720,11 @@ describe('Reservation Dashboard Service', () => {
       })
       prismaMock.reservation.findFirst.mockResolvedValue(existing)
       prismaMock.$queryRaw.mockResolvedValue([])
-      prismaMock.reservation.update.mockImplementation(async (args: any) => ({ ...existing, ...args.data }))
+      prismaMock.reservation.update.mockImplementation(async (args: any) => {
+        const guardada = { ...existing, ...args.data }
+        prismaMock.reservation.findFirst.mockResolvedValue(guardada)
+        return guardada
+      })
       prismaMock.reservation.findUniqueOrThrow.mockImplementation(async () => existing)
       jest.spyOn(whatsappService, 'sendReservationRescheduleWhatsApp').mockResolvedValue(true)
       jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockResolvedValue(true)
