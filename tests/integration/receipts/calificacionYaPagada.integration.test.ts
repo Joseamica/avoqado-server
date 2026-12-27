@@ -146,10 +146,11 @@ describe('las preguntas que agrega el dueño (hz:736a17d8:D1)', () => {
     expect(await preguntas()).toEqual([
       { question: '¿La atención?', average: 4.5, count: 2 },
       { question: '¿El precio?', average: 2, count: 1 },
+      { question: '¿Encontraste todo?', average: 5, count: 1 },
     ])
     // La que hoy pregunta va primero: con muchas viejas no se queda fuera del tope.
     await updateVenueSettings(venueId, { reviewExtraQuestions: ['¿El precio?'] } as any)
-    expect((await preguntas())?.map(q => q.question)).toEqual(['¿El precio?', '¿La atención?'])
+    expect((await preguntas())?.map(q => q.question)).toEqual(['¿El precio?', '¿La atención?', '¿Encontraste todo?'])
     const { reviews } = await getReviewsPage(venueId, rango)
     expect(reviews.find(r => r.id === review.id)?.answers).toEqual([
       { question: '¿La atención?', rating: 4 },
@@ -158,9 +159,17 @@ describe('las preguntas que agrega el dueño (hz:736a17d8:D1)', () => {
 
     await deleteReview(venueId, review.id)
     expect(await preguntas()).toEqual([{ question: '¿La atención?', average: 5, count: 1 }])
+
+    // El dueño la vuelve su principal: sigue siendo la misma pregunta, con un solo promedio (Codex r2 #4).
+    await updateVenueSettings(venueId, { reviewQuestion: '¿La atención?', reviewExtraQuestions: [] } as any)
+    const tres = await venta()
+    await submitReceiptReview({ accessKey: tres.accessKey, overallRating: 1, asked: (await canSubmitReview(tres.accessKey)).asked })
+    expect(await preguntas()).toEqual([{ question: '¿La atención?', average: 3, count: 2 }])
+    await updateVenueSettings(venueId, { reviewQuestion: null } as any)
   })
 
   it('🔴 la caja y el ticket contestan a la vez: queda una, con SUS respuestas', async () => {
+    await updateVenueSettings(venueId, { reviewExtraQuestions: ['¿La atención?'] } as any)
     const { pago, accessKey } = await venta()
     const { asked } = await canSubmitReview(accessKey)
     await Promise.allSettled([4, 1].map(n => submitReceiptReview({ accessKey, overallRating: n, asked, answers: [n] })))

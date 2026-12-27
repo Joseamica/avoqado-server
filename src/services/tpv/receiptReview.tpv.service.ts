@@ -5,7 +5,7 @@ import { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { shouldNotifyBadReview, getReviewContext, sendBadReviewNotifications } from '../dashboard/badReviewNotification.service'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { normalizeGoogleReviewUrl } from '../../utils/googleReviewLink'
-import { firmarPreguntas, leerPreguntas, motivosDeCalificacion, queSePregunta } from '../../utils/calificacion'
+import { PREGUNTA_DE_FABRICA, firmarPreguntas, leerPreguntas, motivosDeCalificacion, queSePregunta } from '../../utils/calificacion'
 
 /** Una por pago. El aparato la reconoce por su código y la toma como hecha (su primer envío sí llegó). */
 const yaCalificada = () => new BadRequestError('A review has already been submitted for this payment', 'REVIEW_ALREADY_SUBMITTED')
@@ -276,7 +276,7 @@ export async function canSubmitReview(
     // La principal se guarda aparte: si el dueño la cambió por una de las otras, no se pregunta dos veces.
     const extraQuestions =
       reviewsEnabled && toca === 'TODAS'
-        ? (settings?.reviewExtraQuestions ?? []).filter(otra => otra.toLowerCase() !== question?.toLowerCase())
+        ? (settings?.reviewExtraQuestions ?? []).filter(otra => otra.toLowerCase() !== (question ?? PREGUNTA_DE_FABRICA).toLowerCase())
         : []
     const datos = {
       venue,

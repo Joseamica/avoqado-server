@@ -87,7 +87,7 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
     >
   >`
     WITH rango AS (
-      SELECT id, "createdAt", "overallRating", comment, "customerName", "responseText" FROM "Review"
+      SELECT id, "createdAt", "overallRating", question, comment, "customerName", "responseText" FROM "Review"
       WHERE "venueId" = ${venueId} AND "createdAt" BETWEEN ${utcTs(from)} AND ${utcTs(to)}
     ), filtradas AS (SELECT * FROM rango WHERE ${filtros})
     SELECT ARRAY(SELECT id FROM filtradas ORDER BY ${ORDEN[sort]} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}) AS ids,
@@ -104,12 +104,16 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
       avg("overallRating") FILTER (WHERE "createdAt" >= ${utcTs(haceUnaSemana)})::float AS "ultimaSemana",
       avg("overallRating") FILTER (WHERE "createdAt" >= ${utcTs(haceDosSemanas)} AND "createdAt" < ${utcTs(haceUnaSemana)})::float AS "semanaAnterior",
       (SELECT COALESCE(json_agg(q), '[]') FROM (
-        SELECT a.question, avg(a.rating)::float AS average, count(*)::int AS count
-        FROM "ReviewAnswer" a JOIN filtradas f ON f.id = a."reviewId"
-        GROUP BY a.question
+        SELECT question, avg(rating)::float AS average, count(*)::int AS count
+        FROM (
+          SELECT a.question, a.rating FROM "ReviewAnswer" a JOIN filtradas f ON f.id = a."reviewId"
+          -- La principal que escribió el dueño también: puede haber sido una de las otras (Codex del código r2 #4).
+          UNION ALL SELECT question, "overallRating" FROM filtradas WHERE question IS NOT NULL
+        ) contestadas
+        GROUP BY question
         -- Primero las que hoy pregunta: una recién puesta no se queda fuera del tope (hz:736a17d8:D1, Codex r2 #6).
-        ORDER BY a.question = ANY(COALESCE((SELECT "reviewExtraQuestions" FROM "VenueSettings" WHERE "venueId" = ${venueId}), '{}')) DESC,
-          count(*) DESC, a.question LIMIT 100) q) AS questions
+        ORDER BY COALESCE(question = ANY((SELECT "reviewExtraQuestions" || "reviewQuestion" FROM "VenueSettings" WHERE "venueId" = ${venueId})::text[]), FALSE) DESC,
+          count(*) DESC, question LIMIT 100) q) AS questions
     FROM filtradas
   `
 

@@ -6,6 +6,8 @@ import { categoryOfVenueType } from './venueTypeCategory'
 
 /** Tope de la pregunta que escribe el dueño: cabe en un renglón de la segunda pantalla y del ticket. */
 export const PREGUNTA_DE_CALIFICACION_MAX = 60
+/** La que se lee si el dueño no escribió la suya: la misma en la caja, la terminal y el ticket. */
+export const PREGUNTA_DE_FABRICA = '¿Cómo te atendimos?'
 /** Las que el dueño agrega a la principal (founder, 27-dic-2026: una sola pantalla; más preguntas la llenan). */
 export const PREGUNTAS_EXTRA_MAX = 2
 

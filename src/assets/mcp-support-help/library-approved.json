@@ -825,7 +825,7 @@
       ]
     },
     "dashboard/clientes/revisar-resenas": {
-      "sha256": "87694c5d73a27c36f2ae1882dfd415f2be05bac2ff1fb2c98eb6810300d8b495",
+      "sha256": "4abb4f0207f25965d977891a3ca856534b115f1936c6797cf6006db8d83a4d50",
       "requiredPermissions": [
         "reviews:read"
       ]

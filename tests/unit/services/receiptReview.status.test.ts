@@ -201,6 +201,16 @@ describe('canSubmitReview status extension', () => {
       expect(leerPreguntas(r.asked, 'key-1')).toEqual({ principal: '¿La Atención?', extra: ['¿El precio?'] })
     })
 
+    it('tampoco la de fábrica: con la principal vacía, quien lee ve «¿Cómo te atendimos?»', async () => {
+      ticket()
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue({
+        googleReviewLink: null,
+        reviewQuestion: null,
+        reviewExtraQuestions: ['¿Cómo te atendimos?', '¿El precio?'],
+      })
+      expect(await canSubmitReview('key-1', 'cliente')).toMatchObject({ question: null, extraQuestions: ['¿El precio?'] })
+    })
+
     it('sin Pro, las guardadas no salen', async () => {
       ticket()
       mockedFeature.mockResolvedValue(false)
