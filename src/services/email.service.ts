@@ -6775,6 +6775,7 @@ export async function sendReferralWelcomeEmail(input: SendReferralWelcomeEmailIn
   }
 }
 
+// Los dos textos de siempre se enseñan igual en el panel (`ReferralMessages.tsx` del DASHBOARD): si cambia uno, cambia el otro.
 function buildWelcomeReferralHtml(input: SendReferralWelcomeEmailInput): string {
   const entrada =
     mensajeDelNegocio(input.mensaje, { nombre: input.customerName, negocio: input.venueName, codigo: input.referralCode }) ??
