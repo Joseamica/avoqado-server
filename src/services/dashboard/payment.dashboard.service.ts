@@ -33,6 +33,7 @@ import {
   type PaymentClientFilters,
 } from './paymentSummary.dashboard.service'
 import type { WhereKeyset } from '../exports/exportadores/comun'
+import { conZona } from '../exports/horaDelNegocio'
 
 /** Los de `PaymentClientFilters` (importe, internacional, marca, pestaña) los aplican la lista y sus exportes en SQL: `llavesEnSql`. */
 export interface PaymentFilters extends PaymentClientFilters {
@@ -545,7 +546,7 @@ export async function fetchPaymentsForExport(venueId: string, filters: PaymentFi
     orderBy: llaves ? ORDEN_DE_LA_LISTA : { createdAt: 'desc' },
     take: limit,
   })
-  return conAparato(venueId, rows)
+  return conZona(venueId, conAparato(venueId, rows))
 }
 
 /** Lo que leen las 14 columnas del exporte de cobros, y nada más (el GET viejo trae la fila entera + su orden con mesa). */
@@ -599,7 +600,7 @@ export async function fetchPaymentsExportPage(
   const rows = enSql
     ? await prisma.$transaction(leer, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 })
     : await leer(prisma)
-  return conAparato(venueId, rows)
+  return conZona(venueId, conAparato(venueId, rows))
 }
 
 /**

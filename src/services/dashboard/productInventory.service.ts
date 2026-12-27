@@ -3,6 +3,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import AppError from '../../errors/AppError'
 import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
+import { conZona } from '../exports/horaDelNegocio'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { anotarAjusteAMano, type Visto } from '../inventory/esOtroAjuste'
 import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
@@ -630,7 +631,7 @@ export async function fetchGlobalMovementsExportPage(
   corte: Date,
   keyset: KeysetHistorial,
   limite: number,
-): Promise<Array<RenglonHistorial & { staffName: string | null }>> {
+): Promise<Array<RenglonHistorial & { staffName: string | null; zona: string }>> {
   const { producto, insumo } = wheresDelHistorial(venueId, f)
   const hasta = { createdAt: { lte: corte } }
   const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
@@ -652,7 +653,7 @@ export async function fetchGlobalMovementsExportPage(
 
   const pagina = [...productos.map(renglonDeProducto), ...insumos.map(renglonDeInsumo)].sort(masNuevoPrimero).slice(0, limite)
 
-  return conResponsable(venueId, pagina)
+  return conZona(venueId, conResponsable(venueId, pagina))
 }
 
 /**
