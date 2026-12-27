@@ -27,6 +27,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: async () => null,
       findMany: async () => [{ id: 'r9' }],
     },
+    orderItem: { findMany: async () => [{ id: 'i1', productName: 'Vela', weightQuantity: null, weightUnit: null }] },
     exchangeCreditLink: { findFirst: async () => null },
     venueSettings: { findUnique: async () => null },
   },
