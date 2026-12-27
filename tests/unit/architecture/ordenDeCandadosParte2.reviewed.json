@@ -559,6 +559,14 @@
     }
   },
   "aperturas": {
+    "src/services/mobile/auth.mobile.service.ts#verifyPasskeyRegistration": {
+      "etiqueta": "verifyPasskeyRegistration",
+      "cantidad": 1
+    },
+    "src/services/dashboard/auth.service.ts#resetPassword": {
+      "etiqueta": "resetPassword",
+      "cantidad": 1
+    },
     "src/services/invitation.service.ts#acceptInvitation": {
       "etiqueta": "acceptInvitation",
       "cantidad": 1,

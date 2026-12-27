@@ -55,6 +55,7 @@ it('🔴 cambiar la contraseña mueve el corte y cierra las demás sesiones', as
   const data = p.staff.update.mock.calls[0][0].data
   expect(data.password).toEqual(expect.any(String))
   expect(data.lastPasswordReset).toBeInstanceOf(Date)
+  expect(data.passkeys).toEqual({ deleteMany: {} })
   expect(olvidarCorte).toHaveBeenCalledWith('staff-1')
   expect(cerrarSesiones).toHaveBeenCalledWith('staff-1')
   expect(res.status).toHaveBeenCalledWith(200)
@@ -80,6 +81,7 @@ it('contraseña actual incorrecta: no toca nada (regresión)', async () => {
 it('cambiar sólo el nombre NO corta sesiones ni emite cookies (regresión)', async () => {
   await llamar({ firstName: 'Ana' })
   expect(p.staff.update.mock.calls[0][0].data).not.toHaveProperty('lastPasswordReset')
+  expect(p.staff.update.mock.calls[0][0].data).not.toHaveProperty('passkeys')
   expect(cerrarSesiones).not.toHaveBeenCalled()
   expect(switchVenue).not.toHaveBeenCalled()
 })

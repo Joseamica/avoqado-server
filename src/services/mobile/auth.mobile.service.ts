@@ -12,9 +12,10 @@ import { AuthMethod, type Prisma, type VenueStatus, type Session } from '@prisma
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
-import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
+import { AuthenticationError, BadRequestError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
 import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
+import { huellaDeContrasena } from '@/services/onboarding/boletoDeAlta'
 import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
@@ -64,9 +65,15 @@ export function refreshGrantExpiry(rememberMe?: boolean): Date {
 // PASSKEY (WebAuthn) AUTHENTICATION
 // ============================================================================
 
-// In-memory challenge store (use Redis in production for multi-instance)
-// Challenge expires after 5 minutes
-const challengeStore = new Map<string, { challenge: string; expiresAt: number }>()
+// Una autorización de alta no sirve para entrar ni para otra cuenta.
+const challengeStore = new Map<
+  string,
+  {
+    challenge: string
+    expiresAt: number
+    registration?: { staffId: string; huella: string }
+  }
+>()
 
 // Relying Party configuration.
 // Default MUST match the mobile apps' hardcoded RP (iOS PasskeyManager uses
@@ -141,7 +148,7 @@ export async function verifyPasskeyAssertion(
 
   if (challengeKey) {
     const storedChallenge = challengeStore.get(challengeKey)
-    if (!storedChallenge) {
+    if (!storedChallenge || storedChallenge.registration) {
       throw new AuthenticationError('Challenge expirado o inválido. Por favor intenta de nuevo.')
     }
     if (Date.now() > storedChallenge.expiresAt) {
@@ -156,7 +163,7 @@ export async function verifyPasskeyAssertion(
     // This is less secure but provides backward compatibility
     const now = Date.now()
     for (const [key, value] of challengeStore.entries()) {
-      if (value.expiresAt > now) {
+      if (!value.registration && value.expiresAt > now) {
         expectedChallenge = value.challenge
         challengeStore.delete(key)
         break
@@ -301,15 +308,19 @@ export async function verifyPasskeyAssertion(
   // "reutilizado" para toda sesión nacida de un passkey. Una familia nueva por sesión.
   await issueGrant(session.id, crypto.randomUUID(), refreshToken, refreshGrantExpiry(rememberMe))
 
-  // 8. Update last login
-  await prisma.staff.update({
-    where: { id: staff.id },
+  // Al terminar, la misma llave debe seguir vigente aunque se haya cambiado la contraseña en paralelo.
+  const login = await prisma.staff.updateMany({
+    where: { id: staff.id, active: true, passkeys: { some: { id: passkey.id } } },
     data: {
       lastLoginAt: new Date(),
       failedLoginAttempts: 0,
       lockedUntil: null,
     },
   })
+  if (!login.count) {
+    await revokeSession(session.id, 'passkey_revoked')
+    throw new AuthenticationError('Passkey no registrado. Por favor usa otro método de autenticación.')
+  }
 
   // 8.1. Owner-facing access log. `lastLoginAt` only keeps the most recent sign-in: there
   // is no history. Fire-and-forget write that does NOT touch the shape of the response, so
@@ -403,13 +414,23 @@ function cleanupExpiredChallenges() {
  * logged in (email/password) — a passkey is an additional credential, not
  * an account.
  */
-export async function generatePasskeyRegistrationOptions(staffId: string) {
+export async function generatePasskeyRegistrationOptions(staffId: string, password: unknown, venueId: string | null = null) {
+  if (typeof password !== 'string' || !password) {
+    throw new BadRequestError('Confirma tu contraseña para registrar la llave de acceso.')
+  }
   const staff = await prisma.staff.findUnique({
     where: { id: staffId },
-    select: { id: true, email: true, firstName: true, lastName: true, active: true },
+    select: { id: true, email: true, firstName: true, lastName: true, active: true, password: true, lockedUntil: true },
   })
   if (!staff || !staff.active) {
     throw new AuthenticationError('Cuenta no válida')
+  }
+
+  if (
+    !staff.password ||
+    !(await comprobarContrasena({ id: staffId, password: staff.password, lockedUntil: staff.lockedUntil }, password, venueId))
+  ) {
+    throw new BadRequestError('Verifica tu contraseña para registrar la llave de acceso.')
   }
 
   // Exclude already-registered credentials so the authenticator doesn't
@@ -441,6 +462,7 @@ export async function generatePasskeyRegistrationOptions(staffId: string) {
   const challengeKey = crypto.randomBytes(16).toString('hex')
   challengeStore.set(challengeKey, {
     challenge: options.challenge,
+    registration: { staffId, huella: huellaDeContrasena(staff.password) },
     expiresAt: Date.now() + 5 * 60 * 1000,
   })
   cleanupExpiredChallenges()
@@ -470,29 +492,12 @@ export async function verifyPasskeyRegistration(
 ) {
   logger.info(`🔐 [PASSKEY] Verifying registration for staff: ${staffId}`)
 
-  // Resolve the expected challenge (same lifecycle as authentication)
-  let expectedChallenge: string | undefined
-  if (challengeKey) {
-    const stored = challengeStore.get(challengeKey)
-    if (!stored || Date.now() > stored.expiresAt) {
-      challengeStore.delete(challengeKey)
-      throw new AuthenticationError('Challenge expirado o inválido. Por favor intenta de nuevo.')
-    }
-    expectedChallenge = stored.challenge
-    challengeStore.delete(challengeKey)
-  } else {
-    const now = Date.now()
-    for (const [key, value] of challengeStore.entries()) {
-      if (value.expiresAt > now) {
-        expectedChallenge = value.challenge
-        challengeStore.delete(key)
-        break
-      }
-    }
-    if (!expectedChallenge) {
-      throw new AuthenticationError('No se encontró un challenge válido. Por favor intenta de nuevo.')
-    }
+  const stored = challengeKey && challengeStore.get(challengeKey)
+  if (!challengeKey || !stored || stored.registration?.staffId !== staffId || Date.now() >= stored.expiresAt) {
+    throw new BadRequestError('Confirma tu contraseña de nuevo para registrar la llave de acceso.')
   }
+  challengeStore.delete(challengeKey)
+  const { challenge: expectedChallenge, registration } = stored
 
   let verification
   try {
@@ -512,27 +517,32 @@ export async function verifyPasskeyRegistration(
   }
 
   const info = verification.registrationInfo
-  const passkey = await prisma.staffPasskey.upsert({
-    where: { credentialId: info.credential.id },
-    create: {
-      staffId,
-      credentialId: info.credential.id,
-      publicKey: Buffer.from(info.credential.publicKey).toString('base64'),
-      counter: info.credential.counter,
-      credentialType: 'public-key',
-      deviceName: deviceName || null,
-      deviceType: info.credentialDeviceType === 'singleDevice' ? 'platform' : 'multiDevice',
-      aaguid: info.aaguid || null,
+  const passkey = await withDeadlockRetry(
+    async tx => {
+      // El cambio de contraseña y el alta se ordenan por la misma fila de Staff.
+      const [current] = await tx.$queryRaw<
+        { password: string | null }[]
+      >`SELECT password FROM "Staff" WHERE id = ${staffId} AND active FOR UPDATE`
+      if (!current?.password || huellaDeContrasena(current.password) !== registration.huella) {
+        throw new BadRequestError('Confirma tu contraseña de nuevo para registrar la llave de acceso.')
+      }
+      return tx.staffPasskey.create({
+        data: {
+          staffId,
+          credentialId: info.credential.id,
+          publicKey: Buffer.from(info.credential.publicKey).toString('base64'),
+          counter: info.credential.counter,
+          credentialType: 'public-key',
+          deviceName: deviceName || null,
+          deviceType: info.credentialDeviceType === 'singleDevice' ? 'platform' : 'multiDevice',
+          aaguid: info.aaguid || null,
+        },
+      })
     },
-    update: {
-      // Re-registration of the same credential (shouldn't happen with
-      // excludeCredentials, but harmless): refresh key material + counter.
-      publicKey: Buffer.from(info.credential.publicKey).toString('base64'),
-      counter: info.credential.counter,
-      deviceName: deviceName || null,
-    },
-  })
+    { etiqueta: 'verifyPasskeyRegistration' },
+  )
 
+  void logAction({ staffId, venueId: null, action: 'PASSKEY_REGISTERED', entity: 'Staff', entityId: staffId, data: {} })
   logger.info(`🔐 [PASSKEY] Registered credential ${passkey.credentialId.substring(0, 12)}… for staff ${staffId}`)
 
   return {
