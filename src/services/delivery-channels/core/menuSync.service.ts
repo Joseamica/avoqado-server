@@ -128,11 +128,12 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
     // con sus precios, sacados de la MISMA copia del catálogo (D1: un código cambiado o reusado no publica otro producto). Va
     // antes de la huella: cambiar la lista republica. Una lista mal escrita truena aquí y cae al catch (FAILED, sin publicar).
     const { snapshot, precios } = aplicarSeleccion(await buildMenuSnapshot(link.venueId), link.config)
-    // 🔴 Codex r1 #1: una lista válida puede no dejar NINGÚN producto (SKU que ya no existen o se archivaron). Un menú vacío
-    // BORRA el de Uber (reemplaza el menú entero): no se publica, y queda a la vista como FAILED.
-    const llave = idsDelCanal(link.config) ? 'productoIds' : productosDelCanal(link.config) ? 'productos' : null
-    if (llave && snapshot.categories.length === 0) {
-      throw new Error(`Ningún producto de la lista del canal (config.${llave}) está activo en el catálogo: no se publica un menú vacío`)
+    // 🔴 NUNCA se manda un menú sin productos, haya lista o no, ni con `force`: Uber reemplaza el menú entero, así que uno vacío
+    // BORRA la carta, y si la hizo el negocio a mano (conectó sin cargar productos) no se puede regresar. Tampoco cuando «ya es la
+    // nuestra»: `lastMenuHash` no lo prueba (respuesta perdida, permiso retirado a media pasada, menú manual). Para dejar de vender
+    // en la app se pausa el canal. Queda FAILED y se publica solo en cuanto haya un producto.
+    if (snapshot.categories.length === 0) {
+      throw new Error('El canal no tiene ningún producto activo que publicar: no se manda un menú vacío, borraría la carta del proveedor')
     }
 
     // 🔴 El horario va SIEMPRE, y entra en la huella: si el dueño cambia sus horas, el menú

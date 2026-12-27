@@ -46,6 +46,13 @@ const mockedAdapterFor = adapterFor as jest.Mock
 const mockedHasAdapter = hasAdapter as jest.Mock
 const mockedUpdate = (prisma as any).deliveryChannelLink.update as jest.Mock
 
+/** Un catálogo cualquiera con algo que vender: vacío ya no es un relleno neutro, tiene su propia regla. */
+const CON_UN_PRODUCTO = {
+  venueId: 'venue1',
+  generatedAt: 'x',
+  categories: [{ name: 'C', products: [{ plu: 'S1', name: 'P', price: 10, modifierGroups: [] }] }],
+} as any
+
 const link = (overrides: any = {}): any => ({
   id: 'link1',
   venueId: 'venue1',
@@ -71,7 +78,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockedHasAdapter.mockReturnValue(true)
-    mockedSnapshot.mockResolvedValue({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+    mockedSnapshot.mockResolvedValue(CON_UN_PRODUCTO)
     mockedUpdate.mockResolvedValue({})
   })
 
@@ -127,6 +134,34 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
 
     expect(r.outcome).toBe('PUBLISHED')
     expect(a.publishMenu).toHaveBeenCalledTimes(2)
+  })
+
+  it('🔴 catálogo VACÍO y sin lista: nunca se manda, borraría la carta que hay allá (ni la primera vez, ni ya publicada, ni con force)', async () => {
+    // hz:nube0000:na3c3139. Conectar la tienda la deja ACTIVE y esta pasada corre a los 5 min, aunque no haya productos cargados.
+    const a = adapter()
+    mockedAdapterFor.mockReturnValue(a)
+    mockedSnapshot.mockResolvedValue({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+
+    for (const lastMenuHash of [null, 'huella-vieja']) {
+      for (const opts of [{}, { force: true }]) {
+        const r = await syncChannelMenu(link({ lastMenuHash }), opts)
+        expect(r.outcome).toBe('FAILED')
+        expect(r.error).toContain('no se manda un menú vacío')
+      }
+    }
+    expect(a.publishMenu).not.toHaveBeenCalled()
+    expect(mockedUpdate).not.toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalled()
+  })
+
+  it('🔴 en cuanto hay un producto, se publica solo', async () => {
+    const a = adapter()
+    mockedAdapterFor.mockReturnValue(a)
+    mockedSnapshot.mockResolvedValueOnce({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+
+    expect((await syncChannelMenu(link())).outcome).toBe('FAILED')
+    expect((await syncChannelMenu(link())).outcome).toBe('PUBLISHED')
+    expect(a.publishMenu).toHaveBeenCalledTimes(1)
   })
 
   it('un proveedor que no sabe publicar menú no es un error', async () => {
@@ -224,7 +259,7 @@ describe('menú en revisión (menuConRevision): sin sellar ni republicar hasta e
   beforeEach(() => {
     jest.clearAllMocks()
     mockedHasAdapter.mockReturnValue(true)
-    mockedSnapshot.mockResolvedValue({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+    mockedSnapshot.mockResolvedValue(CON_UN_PRODUCTO)
     fila = { config: {}, lastMenuHash: null }
     mockedQueryRaw.mockReset().mockImplementation(async () => [structuredClone(fila)])
     mockedUpdate.mockReset().mockImplementation(async ({ data }: any) => {

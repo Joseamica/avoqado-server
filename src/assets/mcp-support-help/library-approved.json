@@ -1697,7 +1697,7 @@
       ]
     },
     "dashboard/ventas/problemas-con-pedidos-de-delivery": {
-      "sha256": "453954606ce775731525f66fce9b3e75c1087ebf9d4b34dc98a0fffc4ce29c7e",
+      "sha256": "53ed5aba0186727da2364f4568d249a0ee1ac683a1d419a3c7785a917a93bd76",
       "requiredPermissions": [],
       "featureCode": "DELIVERY_CHANNELS",
       "gateKind": "FEATURE"
