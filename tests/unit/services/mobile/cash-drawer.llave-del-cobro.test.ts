@@ -18,6 +18,7 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 jest.mock('@/services/shared/turnoDeCaja', () => ({
+  acotarOpenedAt: jest.requireActual('@/services/shared/turnoDeCaja').acotarOpenedAt,
   abrirTurnoDeCaja: jest.fn().mockResolvedValue({ cashDrawerSessionId: 'session-1', shiftId: null, cajaCreada: true, shiftCreado: false }),
   cerrarTurnoDeCaja: jest.fn().mockResolvedValue({ shiftCerradoId: null }),
   turnoAbiertoDeLaCaja: jest.fn().mockResolvedValue(null),
