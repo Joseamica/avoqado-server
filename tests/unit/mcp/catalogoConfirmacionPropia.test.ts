@@ -88,7 +88,7 @@ it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda 
   })
   expect(r).toMatchObject({ ok: true, emailState: 'SENT' })
   expect(mockResend).toHaveBeenCalledTimes(1)
-  expect(mockResend).toHaveBeenCalledWith(V1, PO, 'staff-1', preview.confirmationKey, { source: 'customer-mcp' })
+  expect(mockResend).toHaveBeenCalledWith(V1, PO, 'staff-1', preview.confirmationKey, { source: 'customer-mcp' }, 'pedidos@lacteos.mx')
 })
 
 it('«Reenviar correo» sigue negando la confirmación sin la vista previa (sin token, o de otra orden)', async () => {

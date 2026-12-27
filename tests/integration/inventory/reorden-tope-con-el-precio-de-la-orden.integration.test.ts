@@ -2341,6 +2341,11 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
 
       const send = (key: string) => resendAutoReorderEmail(n.venueId, id, staffId, key)
       await expect(resendAutoReorderEmail(n.venueId, id, 'viewer', randomUUID())).rejects.toMatchObject({ statusCode: 403 })
+      // Quien confirmó leyó otra dirección: no sale (hz:3d4be3d8:D2).
+      await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID(), undefined, 'viejo@example.invalid')).rejects.toMatchObject({
+        code: 'RESEND_REQUEST_CHANGED',
+      })
+      expect(mockResendSend).not.toHaveBeenCalled()
       const key = randomUUID()
       const otherKey = randomUUID()
       await send(key)

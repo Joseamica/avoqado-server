@@ -580,7 +580,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         const yaDecidido = customer.approvalStatus === decision && !!customer.approvalDecidedAt
         const correo = yaDecidido ? null : customer.email
         const aviso = yaDecidido
-          ? 'Ya estaba decidido así: no cambia nada ni sale correo.'
+          ? 'Ya estaba decidido así: no cambia nada, ni el motivo, ni sale correo.'
           : [
               pideAprobacion
                 ? `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea.`
@@ -594,9 +594,9 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
           preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null, correo },
           message:
             `Vas a ${etiqueta} a ${nombre}: ${customer.approvalStatus} → ${decision}` +
-            // La plantilla de aprobación no lleva el motivo; la de rechazo, sí.
-            (reason
-              ? `\nMotivo (${decision === 'REJECTED' ? 'lo verá el cliente' : 'sólo queda guardado, no va en el correo'}): ${reason}`
+            // La plantilla de aprobación no lleva el motivo; la de rechazo, sí. Si ya estaba decidido así, ni se guarda.
+            (reason && !yaDecidido
+              ? `\nMotivo (${decision === 'REJECTED' ? 'va en el correo de rechazo' : 'sólo queda guardado, no va en el correo'}): ${reason}`
               : '') +
             `\n\n${aviso}` +
             '\n\nConfirma con el operador que esto es lo que pidió; luego vuelve a llamar con confirm:true.',

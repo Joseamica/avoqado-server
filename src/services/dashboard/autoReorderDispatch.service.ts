@@ -428,6 +428,8 @@ export async function resendAutoReorderEmail(
   staffId: string,
   confirmationKey: string,
   provenance?: Record<string, string>,
+  /** El correo que leyó quien confirma: si el del proveedor cambió en ese instante, no se manda (hz:3d4be3d8:D2). */
+  correoVisto?: string | null,
 ) {
   const { retrying, ...mail } = await prisma.$transaction(async tx => {
     await dispatchOrderLock(tx, id, venueId)
@@ -441,6 +443,9 @@ export async function resendAutoReorderEmail(
 
     const payload = order.dispatch!.payload as DispatchPayload
     const recipient = { to: order.supplier.email!.trim(), tags: [] }
+    if (correoVisto !== undefined && correoVisto !== recipient.to) {
+      throw new ConflictError('Cambió el correo del proveedor. Si decides enviarlo, abre una nueva confirmación.', 'RESEND_REQUEST_CHANGED')
+    }
     const previousRequest = { ...payload.sealedRequest, ...recipient }
     const readableRequest = { ...withReadableUnits(payload), ...recipient }
     const audit = { venueId, entity: 'PurchaseOrder', entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' }

@@ -165,7 +165,7 @@ export function registerDeliveryChannelProductTools(server: McpServer, scope: Mc
         return text({
           ok: false,
           requiresConfirmation: true,
-          mensaje: `Vas a ${vender ? 'vender' : 'dejar de vender'} «${producto.name}» en ${link.provider}. Vuelve a llamar con confirm:true para guardarlo.`,
+          mensaje: `Vas a ${vender ? 'agregar' : 'quitar'} «${producto.name}» ${vender ? 'a' : 'de'} la lista de productos de ${link.provider}. Vuelve a llamar con confirm:true para guardarlo.`,
           venueId,
           linkId,
           productId,

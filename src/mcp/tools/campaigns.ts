@@ -172,7 +172,7 @@ export function registerCampaignTools(server: McpServer, scope: McpScope) {
             de: actual.status,
             a: activa ? 'ACTIVE' : 'PAUSED',
             efecto: activa
-              ? `Se empezará a mandar la felicitación sola, ${actual.daysBefore} días antes del cumpleaños de cada cliente que dio su permiso. Si de los últimos días quedó alguna sin mandar, también sale.`
+              ? `Se empezará a mandar la felicitación sola, ${actual.daysBefore} días antes del cumpleaños de cada cliente que dio su permiso.`
               : 'Dejará de mandarse la felicitación. Lo ya encolado que aún no ha salido se omite mientras siga en pausa.',
           },
           mensaje: activa

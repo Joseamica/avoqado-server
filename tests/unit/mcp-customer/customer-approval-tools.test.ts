@@ -153,7 +153,12 @@ describe('decide_customer_approval (write con confirm de dos pasos)', () => {
       'Rechazar le impide reservar en línea. Le llega un correo; hoy su ficha tiene ana@t.com.',
     ],
     ['APPROVED', { email: null }, null, 'Le llegaría un correo, pero hoy su ficha no tiene.'],
-    ['APPROVED', { email: 'ana@t.com', approvalStatus: 'APPROVED', approvalDecidedAt: new Date() }, null, 'no cambia nada ni sale correo'],
+    [
+      'APPROVED',
+      { email: 'ana@t.com', approvalStatus: 'APPROVED', approvalDecidedAt: new Date() },
+      null,
+      'no cambia nada, ni el motivo, ni sale correo',
+    ],
   ])('%s con %j dice a dónde sale el correo', async (decision, fila, correo, texto) => {
     mockCustomerFindMany.mockResolvedValueOnce([
       { id: 'c1', firstName: 'Ana', lastName: 'López', approvalStatus: 'PENDING', approvalVersion: 2, approvalDecidedAt: null, ...fila },

@@ -111,8 +111,9 @@ describe('decide_customer_approval', () => {
     ])
 
     // Pedir lo mismo otra vez: dice que no sale correo, y no deja otro aviso.
-    const otra = await c.call('decide_customer_approval', { ...deAqui(), customerId: id, decision: 'APPROVED' })
-    expect(otra.message).toContain('no cambia nada ni sale correo')
+    const otra = await c.call('decide_customer_approval', { ...deAqui(), customerId: id, decision: 'APPROVED', reason: 'Otro motivo' })
+    expect(otra.message).toContain('no cambia nada, ni el motivo, ni sale correo')
+    expect(otra.message).not.toContain('Otro motivo')
     await confirmar('decide_customer_approval', otra)
     expect(await prisma.customerApprovalOutbox.count({ where: { customerId: id } })).toBe(1)
   })
@@ -122,7 +123,7 @@ describe('decide_customer_approval', () => {
     const pedir = { ...deAqui(), customerId: id, decision: 'REJECTED', reason: 'Cupo lleno' }
     const vieja = await c.call('decide_customer_approval', pedir)
     expect(vieja.message).toContain('Rechazar le impide reservar en línea.')
-    expect(vieja.message).toContain('Motivo (lo verá el cliente): Cupo lleno')
+    expect(vieja.message).toContain('Motivo (va en el correo de rechazo): Cupo lleno')
     expect(vieja.message).toContain('hoy su ficha no tiene')
     await pideAprobacion(false)
     expect(await confirmar('decide_customer_approval', vieja)).toMatchObject({ ok: false, stale: true })
@@ -163,9 +164,6 @@ it('set_birthday_automation: al encender enseña el correo guardado; si alguien 
   await prisma.birthdayAutomation.update({ where: deAqui(), data: { subject: 'Otro asunto', daysBefore: 2 } })
   expect(await confirmar('set_birthday_automation', apagar)).toMatchObject({ ok: true, encendida: false })
   expect(apagar.preview.efecto).toContain('se omite mientras siga en pausa')
-  expect((await c.call('set_birthday_automation', pedir)).preview.efecto).toContain(
-    'Si de los últimos días quedó alguna sin mandar, también sale.',
-  )
 })
 
 it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre, no lo guarda', async () => {
@@ -173,7 +171,7 @@ it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre,
   const rappi = await canal('RAPPI', { productoIds: [otro.id] })
   const pedir = { ...deAqui(), productId: id, linkId: rappi.id, vender: true }
   const vieja = await c.call('set_delivery_channel_product', pedir)
-  expect(vieja.mensaje).toContain('Vas a vender «Croissant» en RAPPI.')
+  expect(vieja.mensaje).toContain('Vas a agregar «Croissant» a la lista de productos de RAPPI.')
   await prisma.product.update({ where: { id }, data: { name: 'Cuernito' } })
   expect(await confirmar('set_delivery_channel_product', vieja)).toMatchObject({ ok: false, stale: true })
 
@@ -214,7 +212,9 @@ it('create_loyalty_promotion: dice los productos por su nombre', async () => {
   )
   const vista = await c.call('create_loyalty_promotion', { ...promo, productIds: [a.id, b.id] })
   expect(vista.preview).toContain('alguno de estos 2 productos: «Americano» y «Latte», da')
-  expect(vista.message).toContain('si por sí sola no gana sello o puntos, la promoción tampoco se los da')
+  expect(vista.message).toContain(
+    'si por sí sola no gana sello o puntos, la promoción tampoco se los da, y un producto que salió en $0 no cuenta',
+  )
   expect(await confirmar('create_loyalty_promotion', vista)).toMatchObject({ ok: true })
   expect((await prisma.loyaltyPromotion.findFirstOrThrow({ where: deAqui() })).productIds.sort()).toEqual([a.id, b.id].sort())
 
@@ -392,6 +392,18 @@ it('configure_referral: dice qué producto se regala, cada cuándo, el prefijo y
   expect(await confirmar('configure_referral', primero)).toMatchObject({ ok: true })
   const cambio = await c.call('configure_referral', regalo(bolsa.id, 'MONTHLY'))
   expect(cambio.tierPreview).toEqual([{ tierLevel: 1, from: '«Café» gratis', to: '«Bolsa de café» gratis cada mes' }])
+  // Con el programa prendido también: si el producto ya se llama de otra manera, no es el premio que se leyó.
+  await prisma.product.update({ where: { id: bolsa.id }, data: { name: 'Camisa' } })
+  expect(await confirmar('configure_referral', cambio)).toMatchObject({ ok: false, stale: true })
+  // Dos premios del mismo nivel salen siempre en el mismo orden, y un cupón es de un solo uso.
+  const dos = await c.call('configure_referral', {
+    ...deAqui(),
+    tiers: [
+      { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 5, recurrence: 'MONTHLY' },
+      { tierLevel: 1, rewardType: 'FREE_PRODUCT', rewardProductId: cafe.id },
+    ],
+  })
+  expect(dos.tierPreview[0].to).toBe('cupón 5% + «Café» gratis')
 
   await prisma.referralProgramConfig.update({ where: deAqui(), data: { active: false } })
   const vista = await c.call('configure_referral', { ...deAqui(), active: true, codePrefix: 'AMIGA', welcomeMessageTemplate: 'Hola' })

@@ -340,7 +340,7 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
   })
   expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({ ok: true, emailState: 'SENT' })
   expect(mockResend).toHaveBeenCalledTimes(2)
-  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' })
+  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' }, preview.supplierEmail)
 })
 
 it('hz:3d4be3d8:D2: si el correo del proveedor cambió después de la vista previa, no se manda a la dirección nueva', async () => {

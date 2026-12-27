@@ -547,7 +547,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
               'La confirmación no corresponde a este folio y sucursal, el proveedor cambió de correo o ya venció. Solicita la vista previa.',
           })
         }
-        const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, await mcpProvenance(scope))
+        const provenance = await mcpProvenance(scope)
+        const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, provenance, to)
         return text({
           ok: result.state === 'SENT',
           purchaseOrderId,

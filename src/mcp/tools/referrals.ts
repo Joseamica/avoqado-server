@@ -72,7 +72,7 @@ type TierReward = {
 function formatTierReward(r: TierReward, productos: Map<string, string>): string {
   const percent = r.rewardPercent != null ? Number(r.rewardPercent) : null
   if (r.rewardType === ReferralRewardType.PERCENT_COUPON) {
-    return `cupón ${percent}%${r.recurrence === ReferralRewardRecurrence.MONTHLY ? ' mensual' : ''}`
+    return `cupón ${percent}%` // de un solo uso: `MONTHLY` sólo cuenta para el producto gratis (`emitTierRewards`)
   }
   if (r.rewardType === ReferralRewardType.PERMANENT_DISCOUNT) {
     return `${percent}% permanente`
@@ -91,7 +91,11 @@ function formatTierReward(r: TierReward, productos: Map<string, string>): string
 /** Joins every reward configured for one tier level into a single readable string (a level can carry >1 reward). */
 function formatTierGroup(rewards: TierReward[], productos: Map<string, string>): string {
   if (!rewards || rewards.length === 0) return 'sin premio'
-  return rewards.map(r => formatTierReward(r, productos)).join(' + ')
+  // Ordenados: la base los devuelve sin orden fijo y este texto se compara al confirmar.
+  return rewards
+    .map(r => formatTierReward(r, productos))
+    .sort()
+    .join(' + ')
 }
 
 /** Builds the "nivel N: actual → nuevo" preview rows for the tier levels present in the incoming `tiers` payload. */
@@ -407,13 +411,16 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
           return text({ ok: false, error: 'No pasaste ningún campo para configurar.' })
         }
 
+        const preview = Object.entries(patch).map(([key, to]) => ({
+          label: FIELD_LABELS[key] ?? key,
+          from: existing ? ((existing as unknown as Record<string, unknown>)[key] ?? null) : null,
+          to,
+        }))
+        const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
+        const otro = cayoEnOtro([preview, tierPreview])
+        if (otro) return otro
+
         if (!confirm) {
-          const preview = Object.entries(patch).map(([key, to]) => ({
-            label: FIELD_LABELS[key] ?? key,
-            from: existing ? ((existing as unknown as Record<string, unknown>)[key] ?? null) : null,
-            to,
-          }))
-          const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
           return text({
             ok: false,
             requiresConfirmation: true,
