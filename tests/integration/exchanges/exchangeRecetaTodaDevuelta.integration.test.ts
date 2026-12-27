@@ -178,19 +178,29 @@ describe('Cambio que deja la venta toda devuelta con un platillo de receta (hz:7
     expect(await cafeMolido()).toBe('10')
   })
 
-  // hz:f90179f7:D1: la venta se cobró con un centavo de menos, así que todo lo devuelto también suma un centavo de menos.
+  // hz:f90179f7:D1: la venta se cobró con un centavo de menos, así que todo lo devuelto también suma un centavo de menos. Con todo lo cobrado
+  // ya devuelto regresa todo, igual que en una devolución normal, también la pieza que costó ese centavo (decisión del founder, 27-dic-2026).
   it.each([
-    ['el café de $50 regresa aunque falte ese centavo', { cafe: 50, otro: 0 }, 4999, '10.2'],
-    ['lo que cuesta un centavo NO regresa: puede ser justo lo que el cliente se quedó', { cafe: 0.01, otro: 50 }, 5000, '10'],
-    ['un café de $1.00 rebajado a un centavo tampoco: cuenta lo que se cobró', { cafe: 1, rebaja: 0.99, otro: 50 }, 5000, '10'],
-    ['dos cafés que juntos costaron un centavo tampoco', { cafe: 1, cafes: 2, rebaja: 1.99, otro: 50 }, 5000, '10'],
-    ['un café de $1.00 rebajado a dos centavos sí regresa', { cafe: 1, rebaja: 0.98, otro: 50 }, 5001, '10.2'],
-  ])('venta cobrada con un centavo de menos, devolución por importe y Cambio: %s', async (_caso, precios, devueltoAntes, quedaDeCafe) => {
+    ['un café de $50', { cafe: 50, otro: 0 }, 4999, '10.2'],
+    ['un café de un centavo', { cafe: 0.01, otro: 50 }, 5000, '10.2'],
+    ['un café de $1.00 rebajado a un centavo', { cafe: 1, rebaja: 0.99, otro: 50 }, 5000, '10.2'],
+    ['un café de $1.00 rebajado a dos centavos', { cafe: 1, rebaja: 0.98, otro: 50 }, 5001, '10.2'],
+    ['dos cafés que juntos costaron un centavo', { cafe: 1, cafes: 2, rebaja: 1.99, otro: 50 }, 5000, '10.4'],
+    ['dos cafés que juntos costaron tres centavos', { cafe: 1, cafes: 2, rebaja: 1.97, otro: 50 }, 5002, '10.4'],
+  ])('venta cobrada con un centavo de menos, devolución por importe y Cambio: regresa %s', async (_caso, precios, antes, quedaDeCafe) => {
     const { s, cafeMolido } = await ventaConCafe({ ...precios, faltaAlCobrar: 0.01 })
-    await devolucionDeLaTerminal(s, devueltoAntes)
+    await devolucionDeLaTerminal(s, antes)
     const { exchange } = await createExchange(s.input())
     expect(exchange.status).toBe('COMPLETED')
     expect(await cafeMolido()).toBe(quedaDeCafe)
+  })
+
+  it('venta cobrada completa: si falta devolver un centavo, el café que lo costó sigue vendido', async () => {
+    const { s, cafeMolido } = await ventaConCafe({ cafe: 0.01, otro: 50 })
+    await devolucionDeLaTerminal(s, 5000)
+    const { exchange } = await createExchange(s.input())
+    expect(exchange.status).toBe('COMPLETED')
+    expect(await cafeMolido()).toBe('10')
   })
 
   it('la terminal que deja la venta toda devuelta regresa el café con su motivo en español (hz:79185340:D4)', async () => {

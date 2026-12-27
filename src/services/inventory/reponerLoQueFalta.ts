@@ -143,21 +143,18 @@ export async function faltaPorReponerEnTx(db: Db, venueId: string, orderId: stri
   return falta
 }
 
-/** `FALTA_UN_CENTAVO`: toda devuelta, menos el centavo que tampoco se cobró. */
-export type ComoQuedaDevuelta = 'NO' | 'TODA' | 'FALTA_UN_CENTAVO'
-
 /**
  * ¿Con esta devolución la venta queda toda devuelta? La misma suma de siempre (`crossedFullRefundThreshold` de la terminal), leída
  * dentro de la transacción y bajo el candado de la orden: lo devuelto de VENTA contra la mercancía (total sin propina).
  */
-export async function comoQuedaDevueltaEnTx(
+export async function quedaTodaDevueltaEnTx(
   db: Pick<Prisma.TransactionClient, 'order' | 'payment'>,
   venueId: string,
   orderId: string,
   estaVezPesos: number,
-): Promise<ComoQuedaDevuelta> {
+): Promise<boolean> {
   const orden = await db.order.findUnique({ where: { id: orderId }, select: { venueId: true, total: true, tipAmount: true } })
-  if (!orden || orden.venueId !== venueId) return 'NO'
+  if (!orden || orden.venueId !== venueId) return false
   // Misma lectura que hacía la terminal (venta de cada devolución COMPLETED), acotada: una venta no tiene mil devoluciones.
   const devoluciones = await db.payment.findMany({
     where: { venueId, orderId, type: 'REFUND', status: 'COMPLETED' },
@@ -166,18 +163,14 @@ export async function comoQuedaDevueltaEnTx(
   })
   if (devoluciones.length > TOPE) {
     logger.error('Venta con demasiadas devoluciones: no se repone el inventario de la devolución completa', { venueId, orderId })
-    return 'NO'
+    return false
   }
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
-  if (diferenciaEnCentavos(mercancia, 0) <= 0) return 'NO'
+  if (diferenciaEnCentavos(mercancia, 0) <= 0) return false
   const { devuelto, reabierto } = sumarDevuelto(devoluciones)
   const cubre = (importe: number) => devolucionCubreLaVenta(db, { venueId, orderId, mercancia, devuelto: importe, reabierto })
-  if (!(await cubre(devuelto)) || (await cubre(devuelto - estaVezPesos))) return 'NO'
-  return diferenciaEnCentavos(mercancia, devuelto) > 0 ? 'FALTA_UN_CENTAVO' : 'TODA'
+  return (await cubre(devuelto)) && !(await cubre(devuelto - estaVezPesos))
 }
-
-export const quedaTodaDevueltaEnTx = async (...args: Parameters<typeof comoQuedaDevueltaEnTx>): Promise<boolean> =>
-  (await comoQuedaDevueltaEnTx(...args)) !== 'NO'
 
 export interface Regreso {
   postingId: string | null
