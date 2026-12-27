@@ -1347,6 +1347,11 @@ export async function avanzarYContestar(id: string, replay: boolean): Promise<Ca
       error: errorText(error),
     })
   }
+  return comoVaLaDevolucion(id, replay)
+}
+
+/** Cómo va una devolución a la tarjeta. Sólo lee: no habla con Stripe ni la mueve. */
+export async function comoVaLaDevolucion(id: string, replay: boolean): Promise<CardRefundResult> {
   const row = (await load(id))!
   return {
     status: OUTCOME_OF[row.status],

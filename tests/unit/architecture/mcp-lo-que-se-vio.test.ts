@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { CONTESTAN_SU_RECIBO } from '../../../src/mcp/catalog'
 
 /**
  * hz:39ee10e9:D4. Una confirmación se aplica a lo que mostró la vista previa. La herramienta que busca por texto vuelve a buscar al confirmar:
@@ -63,4 +64,9 @@ it('lo que se deja fuera de la comparación está atado con lo que encontró o l
   const sin = herramientas.filter(h => h.codigo.includes('siSeRepite({ sin:'))
   expect(sin.length).toBeGreaterThan(3)
   for (const h of sin) expect([h.nombre, /cayoEnOtro\(|siSeRepite\(\{ sin: [^}]*, con: /.test(h.codigo)]).toEqual([h.nombre, true])
+})
+
+// Vencida, una confirmación sólo pasa para contestar lo que ya hizo. La que no lo revisara, lo haría otra vez (hz:39ee10e9:D3 y D6).
+it.each([...CONTESTAN_SU_RECIBO])('%s, con la confirmación vencida, sólo contesta', nombre => {
+  expect(herramientas.find(h => h.nombre === nombre)?.codigo).toContain("'confirmacionVencida' in delCatalogo")
 })

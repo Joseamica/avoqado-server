@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
@@ -257,7 +258,7 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
           ...base,
           ...personSearchWhere(search, { contact: true }),
         },
-        select: { id: true, firstName: true, lastName: true, notes: true },
+        select: { id: true, firstName: true, lastName: true },
         orderBy: { totalSpent: 'desc' },
         take: 5,
       })
@@ -274,15 +275,21 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       }
 
       const c = matches[0]
-      const newNotes = c.notes ? `${c.notes}\n${note}` : note // append — never overwrite existing context
       try {
         const updated = await withDeadlockRetry(
-          tx =>
-            tx.customer.update({
+          async tx => {
+            // Se agrega a lo que la ficha dice AHORA: leída antes, dos notas a la vez dejaban una.
+            const [ahora] = await tx.$queryRaw<
+              { notes: string | null }[]
+            >`SELECT notes FROM "Customer" WHERE id = ${c.id} FOR NO KEY UPDATE`
+            const ficha = await tx.customer.update({
               where: { id: c.id },
-              data: { notes: newNotes },
+              data: { notes: ahora?.notes ? `${ahora.notes}\n${note}` : note }, // append — never overwrite existing context
               select: { firstName: true, lastName: true, notes: true },
-            }),
+            })
+            await quedaHecho(tx, 'add_customer_note')
+            return ficha
+          },
           { etiqueta: 'registerCustomerTools' },
         )
         await auditMcpWrite(scope, {
