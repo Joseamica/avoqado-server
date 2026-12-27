@@ -2,7 +2,7 @@
 import prisma from '@/utils/prismaClient'
 import { registerSerializedTools } from '@/mcp/tools/serialized'
 import { registerManualSaleTools } from '@/mcp/tools/manualSale'
-import { comprobarQueSeDetiene, type Efecto, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
+import { type Caso, comprobarQueSeDetiene, type Efecto, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
 import { type McpScope, resolveScope } from '@/mcp/scope'
 import { llaveDeLaSim } from '@/services/dashboard/manualSale.service'
 import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
@@ -261,7 +261,7 @@ async function venta(o: {
   cambio: Record<string, unknown>
   item?: Awaited<ReturnType<typeof sim>>
   fichaDeLaTienda?: string
-}) {
+}): Promise<Caso & Pick<typeof mundo, 'c'>> {
   const item = o.item ?? (await sim())
   const vendedor = await nombreDe(mundo.m.bea)
   const tienda = await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId }, select: { name: true } })

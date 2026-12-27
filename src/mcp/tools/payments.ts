@@ -35,12 +35,11 @@ import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import {
   createManualPayment,
-  estaAnulada,
-  loQueAutorizaElPago,
+  cuentaConEstePago,
   MENSAJE_CUENTA_ANULADA,
   MENSAJE_VENTA_YA_COBRADA,
 } from '@/services/dashboard/manualPayment.service'
-import { estadoParaCobrar, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
+import { textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver } from '@/services/tpv/terminalRefundTarget'
 import {
@@ -76,7 +75,7 @@ import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEsp
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
-import { computeOrderBalance, esVentaCerrada, PAGO_PARA_SALDO_SELECT, summarizeRefunds } from '@/services/shared/orderBalance'
+import { esVentaCerrada, PAGO_PARA_SALDO_SELECT, summarizeRefunds } from '@/services/shared/orderBalance'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
@@ -1694,18 +1693,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
       const titular = cuenta?.orderCustomers.find(c => c.isPrimary)
       const duenaId = beneficiarioDeLaVenta(titular?.customerId, cuenta?.customerId)
       const duena = beneficiarioDeLaVenta(titular?.customer, cuenta?.customer)
-      const anulada = !!cuenta && estaAnulada(cuenta)
-      // La misma cuenta que hace el servicio con este pago adentro; la de un pedido en línea anulado se reabre al recibirlo.
-      const pagos = [...(cuenta?.payments ?? []), { amount, tipAmount: tipAmount ?? 0, type: 'REGULAR' as const }]
-      const alCobrar = cuenta && {
-        ...cuenta,
-        status: anulada
-          ? estadoParaCobrar(cuenta, amount + (tipAmount ?? 0), computeOrderBalance(cuenta, pagos).isFullyPaid)
-          : cuenta.status,
-      }
-      const debe = alCobrar && computeOrderBalance(alCobrar, alCobrar.payments).remainingBalance
-      const conEste = alCobrar && computeOrderBalance(alCobrar, pagos)
-      const visto = cuenta && conEste ? loQueAutorizaElPago(cuenta, conEste.isFullyPaid) : undefined
+      const { anulada, debe, conEste, visto }: Partial<ReturnType<typeof cuentaConEstePago>> = cuenta
+        ? cuentaConEstePago(cuenta, { amount, tipAmount: tipAmount ?? 0 })
+        : {}
 
       // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió».
       const yaSeHizo =

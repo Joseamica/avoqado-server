@@ -30,8 +30,8 @@ jest.mock('@/mcp/guard', () => ({
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/dashboard/manualPayment.service', () => ({
+  ...jest.requireActual('@/services/dashboard/manualPayment.service'),
   createManualPayment: (...a: unknown[]) => mockCreate(...(a as [])),
-  MENSAJE_VENTA_YA_COBRADA: 'Esta venta ya está cobrada. Para cobrar algo extra, registra una venta nueva.',
 }))
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: jest.fn() }))
 jest.mock('@/utils/prismaClient', () => ({

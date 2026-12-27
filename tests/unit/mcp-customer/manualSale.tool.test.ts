@@ -138,7 +138,7 @@ describe('record_serialized_sale — confirm:true executes + audits', () => {
     const [orgId, actorStaffId, row, opts] = mockCreateOneManualSale.mock.calls[0]
     expect(orgId).toBe('org-1')
     expect(actorStaffId).toBe('s1')
-    expect(opts).toEqual({ requireLinkingNumber: false })
+    expect(opts).toEqual({ requireLinkingNumber: false, fichaVista: 'sim1' })
     expect(mockLinkingFlag).toHaveBeenCalledWith('org-1')
     expect(row).toMatchObject({
       iccid: baseInput.iccid,
@@ -170,7 +170,7 @@ describe('record_serialized_sale — confirm:true executes + audits', () => {
     mockLinkingFlag.mockResolvedValue(true)
     mockCreateOneManualSale.mockResolvedValueOnce({ ok: true, orderId: 'ord-1', verificationId: 'ver-1', venueId: 'v1' })
     await call({ ...baseInput, linkingNumber: '5512345678', confirm: true })
-    expect(mockCreateOneManualSale.mock.calls[0][3]).toEqual({ requireLinkingNumber: true })
+    expect(mockCreateOneManualSale.mock.calls[0][3]).toEqual({ requireLinkingNumber: true, fichaVista: 'sim1' })
     // hz:39ee10e9:D9: sin el número se dice desde la vista previa, y confirmando tampoco llega al servicio.
     for (const confirm of [undefined, true])
       expect(parse(await call({ ...baseInput, confirm }))).toEqual({ ok: false, error: 'Falta el número de vinculación' })
@@ -279,7 +279,7 @@ describe('record_serialized_sale — número de vinculación', () => {
     const out = parse(await call({ ...numbered, confirm: true }))
     const [, , row, opts] = mockCreateOneManualSale.mock.calls[0]
     expect(row).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888', saleType: 'Portabilidad' })
-    expect(opts).toEqual({ requireLinkingNumber: true })
+    expect(opts).toEqual({ requireLinkingNumber: true, fichaVista: 'sim1' })
     expect(out.ok).toBe(true)
     expect(mockAudit.mock.calls[0][1].data).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888' })
   })
