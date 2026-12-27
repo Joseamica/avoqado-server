@@ -533,7 +533,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "82651f8a8e698a0ee51330b25b92c59322654e2fe99c5c98ffe4c00944ef80b1",
+      "sha256": "8a686f724081ae31c2180f6c160be852558b2bfb7dffac6d20b479fdef4a5abf",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2534,7 +2534,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "3edc8a5d95b17b6d73577c7138aeeda05da6a4207d7d7a9151ede8e2dd85c60a",
+      "sha256": "1871d2c274d47f56adb245ff2f95fd711d30960d3fdcf9af8dbbf3eb5bbda5ef",
       "requiredPermissions": [
         "reservations:read"
       ],
