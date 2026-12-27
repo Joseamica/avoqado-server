@@ -68,7 +68,7 @@ export async function superadminSinSesion(
     const suya = token.sid
       ? await prisma.session.findFirst({ where: { id: token.sid, staffId: quienActua }, select: { revokedAt: true } })
       : null
-    if (suya) return suya.revokedAt !== null // ya cerrada no abre, pero es la suya que llegó tarde: sin aviso
+    if (suya) return !!suya.revokedAt // ya cerrada no abre, pero es la suya que llegó tarde: sin aviso
   }
   avisarEntradaRechazada(quienActua, req)
   return true
