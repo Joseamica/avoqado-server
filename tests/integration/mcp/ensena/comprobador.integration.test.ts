@@ -89,8 +89,8 @@ describe('cae cuando enseña algo que no pasa', () => {
   })
   it('un dato suelto dice otra cosa', async () => {
     vista = () => ({ message: 'Ana gana 50 puntos.', preview: { clienta: 'Beto' } })
-    await expect(comprobar()).rejects.toThrow('datos sueltos')
-    await expect(comprobar({ preview: { clienta: 'Ana' } })).rejects.toThrow('Beto')
+    await expect(comprobar()).rejects.toThrow('Beto')
+    await expect(comprobar({ datos: { preview: { clienta: 'Ana' } } })).rejects.toThrow('Beto')
   })
   it('dice que algo sigue igual y cambia, o ni siquiera existe', async () => {
     vista = () => ({ message: 'Ana gana 50 puntos. Beto sigue igual.' })

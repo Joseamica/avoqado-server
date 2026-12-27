@@ -1,0 +1,94 @@
+/** hz:39ee10e9:D9 · `create_discount` automático: cuánto quita de verdad y que se aplica solo. El manual no pide confirmar. */
+import prisma from '@/utils/prismaClient'
+import { registerDiscountTools } from '@/mcp/tools/discounts'
+import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { mundoDelAsistente } from './_mundo'
+
+const mundo = mundoDelAsistente('descuento', registerDiscountTools)
+const pedir = (args: Record<string, unknown>) => ({ venueId: mundo.m.venueId, automatic: true, ...args })
+const conocidos = () => [mundo.m.venueId, mundo.m.owner]
+const interno = { Discount: 'cómo se clasifica por dentro; nace sin horario, sin límite de usos y para toda la cuenta' }
+const ACTIVO = 'Queda activo desde ahora.'
+/** hz:3d4be3d8:D3: ninguna caja ni terminal lo pone sola todavía. */
+const DONDE = 'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.'
+const descuento = (a: Record<string, unknown>) => ({ tabla: 'Discount', es: { venueId: mundo.m.venueId }, a })
+const activo = () => descuento({ isAutomatic: true, active: true })
+/** Quién lo creó es la ficha de la dueña en esa sucursal. */
+const ficha = async () =>
+  (
+    await prisma.staffVenue.findUniqueOrThrow({
+      where: { staffId_venueId: { staffId: mundo.m.owner, venueId: mundo.m.venueId } },
+      select: { id: true },
+    })
+  ).id
+
+ensena('create_discount', 'cortesía', ['venueId', 'name', 'type=comp', 'value', 'maxDiscount', 'automatic=true'], async () => ({
+  c: mundo.c,
+  interno,
+  conocidos: [...conocidos(), await ficha()],
+  pedir: pedir({ name: 'Cumpleaños', type: 'comp', value: 30, maxDiscount: 50 }),
+  mensaje: [
+    {
+      dice: 'Se crea la cortesía «Cumpleaños»: quita el 100 % de la cuenta, hasta $50.00.',
+      guarda: descuento({ name: 'Cumpleaños', type: 'COMP', value: 100, maxDiscountAmount: 50 }),
+    },
+    { dice: 'Pediste 30, pero una cortesía siempre es del 100 %.', guarda: descuento({ value: 100 }) },
+    { dice: ACTIVO, guarda: activo() },
+    { dice: DONDE, regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}' },
+  ],
+  datos: {
+    preview: { name: 'Cumpleaños', type: 'COMP', value: 100, requestedValue: 30, automatic: true, minPurchase: null, maxDiscount: 50 },
+  },
+  contesta: { ok: true, discount: { name: 'Cumpleaños', type: 'COMP', value: 100 } },
+}))
+
+ensena(
+  'create_discount',
+  'porcentaje con compra mínima',
+  ['venueId', 'name', 'type=percentage', 'value', 'minPurchase', 'description', 'automatic=true'],
+  async () => ({
+    c: mundo.c,
+    interno: { ...interno, 'Discount.description': 'la nota, tal como se pidió' },
+    conocidos: [...conocidos(), await ficha()],
+    pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Sólo martes' }),
+    mensaje: [
+      {
+        dice: 'Se crea el descuento «Martes»: quita el 12.5 % de la cuenta, en cuentas de $200.00 o más.',
+        guarda: descuento({ name: 'Martes', type: 'PERCENTAGE', value: 12.5, minPurchaseAmount: 200 }),
+      },
+      { dice: ACTIVO, guarda: activo() },
+      { dice: DONDE, regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}' },
+    ],
+    datos: { preview: { name: 'Martes', type: 'PERCENTAGE', value: 12.5, automatic: true, minPurchase: 200, maxDiscount: null } },
+    contesta: { ok: true, discount: { value: 12.5 } },
+  }),
+)
+
+ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'value', 'automatic=true'], async () => ({
+  c: mundo.c,
+  interno,
+  conocidos: [...conocidos(), await ficha()],
+  pedir: pedir({ name: 'Bienvenida', type: 'fixed_amount', value: 50 }),
+  mensaje: [
+    {
+      dice: 'Se crea el descuento «Bienvenida»: quita $50.00 de la cuenta.',
+      guarda: descuento({ name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50 }),
+    },
+    { dice: ACTIVO, guarda: activo() },
+    { dice: DONDE, regla: 'depende de cada compra: tests/integration/online-ordering/{cotizacion,canjeEnElFolio}' },
+  ],
+  datos: { preview: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50, automatic: true, minPurchase: null, maxDiscount: null } },
+  contesta: { ok: true, discount: { value: 50 } },
+}))
+
+it('una cortesía sin otro número pedido no trae el «Pediste»', async () => {
+  for (const value of [0, 100])
+    expect((await mundo.c.call('create_discount', pedir({ name: 'Todo', type: 'comp', value }))).message).toBe(
+      `Se crea la cortesía «Todo»: quita el 100 % de la cuenta. ${ACTIVO} ${DONDE}`,
+    )
+})
+
+it('🔴 el manual sigue igual: se crea sin confirmar y contesta el número que se pidió (así lo revisó el directorio)', async () => {
+  const r = await mundo.c.call('create_discount', { venueId: mundo.m.venueId, name: 'A mano', type: 'comp', value: 30 })
+  expect(r).toEqual({ ok: true, discount: { id: r.discount.id, name: 'A mano', type: 'COMP', value: 30 } })
+})

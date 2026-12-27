@@ -1,42 +1,20 @@
 /** hz:39ee10e9:D9 · `record_manual_payment`: a quién le queda el pago y qué más mueve, dicho antes del «sí». */
 import prisma from '@/utils/prismaClient'
-import { type McpScope, resolveScope } from '@/mcp/scope'
 import { registerPaymentTools } from '@/mcp/tools/payments'
-import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
-import {
-  asegurarBaseDePrueba,
-  borrarMundoComisiones,
-  crearMundoComisiones,
-  type MundoComisiones,
-  orden,
-} from '../../commission/_mundoComisiones'
+import { orden } from '../../commission/_mundoComisiones'
+import { mundoDelAsistente } from './_mundo'
 
-let m: MundoComisiones
-let c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
-
-beforeAll(async () => {
-  asegurarBaseDePrueba()
-  m = await crearMundoComisiones('ensena-pago-manual')
-  await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
-  await prisma.staffOrganization.create({ data: { staffId: m.owner, organizationId: m.orgId, role: 'OWNER', isPrimary: true } })
-  const scope = { ...(await resolveScope(m.owner, m.orgId)), scopes: ['mcp:read', 'mcp:write'] } as McpScope
-  c = await conectarPorElCatalogo(s => registerPaymentTools(s, scope), scope)
-})
-afterAll(async () => {
-  await c?.close()
-  if (m) await prisma.staffOrganization.deleteMany({ where: { organizationId: m.orgId } })
-  await borrarMundoComisiones(m)
-})
+const mundo = mundoDelAsistente('pago-manual', registerPaymentTools)
 
 const clienta = (firstName: string) =>
   prisma.customer.create({
-    data: { venueId: m.venueId, firstName, lastName: 'Prueba', phone: String(Date.now() + Math.random() * 1e6).slice(-10) },
+    data: { venueId: mundo.m.venueId, firstName, lastName: 'Prueba', phone: String(Date.now() + Math.random() * 1e6).slice(-10) },
   })
 
 /** Una cuenta abierta de $`total`, con su dueña si la tiene. */
 async function cuenta(total: number, duena?: { id: string }) {
-  const id = await orden(m, { subtotal: total })
+  const id = await orden(mundo.m, { subtotal: total })
   const { orderNumber } = await prisma.order.update({
     where: { id },
     data: { customerId: duena?.id, status: 'PENDING', paymentStatus: 'PENDING', paidAmount: 0, remainingBalance: total, completedAt: null },
@@ -45,14 +23,14 @@ async function cuenta(total: number, duena?: { id: string }) {
   return { id, folio: orderNumber }
 }
 const pedir = (args: Record<string, unknown>) => ({
-  venueId: m.venueId,
+  venueId: mundo.m.venueId,
   method: 'cash',
   idempotencyKey: `d9-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   ...args,
 })
 const pago = (orderId: string, amount: number, mas: Record<string, unknown> = {}): Efecto => ({
   tabla: 'Payment',
-  es: { orderId, venueId: m.venueId },
+  es: { orderId, venueId: mundo.m.venueId },
   a: { amount, method: 'CASH', status: 'COMPLETED', ...mas },
 })
 
@@ -86,15 +64,17 @@ const visita = (id: string, total: number): Efecto => ({
   a: { totalVisits: 1, totalSpent: total },
 })
 const vista = (cambios: Record<string, unknown>) => ({
-  amount: 100,
-  tip: 0,
-  method: 'CASH',
-  source: 'POS',
-  mode: 'attach-to-order',
-  externalSource: null,
-  customer: null,
-  servedBy: null,
-  ...cambios,
+  preview: {
+    amount: 100,
+    tip: 0,
+    method: 'CASH',
+    source: 'POS',
+    mode: 'attach-to-order',
+    externalSource: null,
+    customer: null,
+    servedBy: null,
+    ...cambios,
+  },
 })
 
 ensena(
@@ -105,9 +85,9 @@ ensena(
     const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]
     const { id, folio } = await cuenta(100, ana)
     return {
-      c,
+      c: mundo.c,
       interno,
-      conocidos: [m.venueId, m.owner],
+      conocidos: [mundo.m.venueId, mundo.m.owner],
       pedir: pedir({ orderId: id, customerId: beto.id, amount: 100 }),
       mensaje: [
         { dice: `Se registra un pago de $100.00 en efectivo en la cuenta ${folio} de Ana Prueba.`, guarda: pago(id, 100) },
@@ -121,7 +101,7 @@ ensena(
           guarda: [comision(id), visita(ana.id, 100)],
         },
       ],
-      preview: vista({ orderId: id, orderNumber: folio, customer: 'Ana Prueba', requestedCustomer: 'Beto Prueba' }),
+      datos: vista({ orderId: id, orderNumber: folio, customer: 'Ana Prueba', requestedCustomer: 'Beto Prueba' }),
       contesta: { ok: true, payment: { amount: 100, orderId: id } },
     }
   },
@@ -135,9 +115,9 @@ ensena(
     const beto = await clienta('Beto')
     const { id, folio } = await cuenta(100)
     return {
-      c,
+      c: mundo.c,
       interno,
-      conocidos: [m.venueId, m.owner],
+      conocidos: [mundo.m.venueId, mundo.m.owner],
       pedir: pedir({ orderId: id, customerId: beto.id, amount: 100 }),
       mensaje: [
         {
@@ -150,7 +130,7 @@ ensena(
           guarda: [comision(id), visita(beto.id, 100)],
         },
       ],
-      preview: vista({ orderId: id, orderNumber: folio, customer: 'Beto Prueba' }),
+      datos: vista({ orderId: id, orderNumber: folio, customer: 'Beto Prueba' }),
       contesta: { ok: true },
     }
   },
@@ -162,14 +142,14 @@ ensena(
   ['venueId', 'orderId', 'waiterId', 'amount', 'tipAmount', 'method=bank_transfer', 'source=phone', 'reason', 'idempotencyKey'],
   async () => {
     const { id, folio } = await cuenta(300)
-    await prisma.order.update({ where: { id }, data: { servedById: m.ana } })
+    await prisma.order.update({ where: { id }, data: { servedById: mundo.m.ana } })
     return {
-      c,
+      c: mundo.c,
       interno,
-      conocidos: [m.venueId, m.owner],
+      conocidos: [mundo.m.venueId, mundo.m.owner],
       pedir: pedir({
         orderId: id,
-        waiterId: m.bea,
+        waiterId: mundo.m.bea,
         amount: 100,
         tipAmount: 10,
         method: 'bank_transfer',
@@ -183,7 +163,7 @@ ensena(
         },
         {
           dice: 'Pediste anotar que atendió bea QA, pero en una cuenta que ya existe eso no cambia.',
-          sigueIgual: { tabla: 'Order', es: { id, servedById: m.ana } },
+          sigueIgual: { tabla: 'Order', es: { id, servedById: mundo.m.ana } },
         },
         {
           dice: 'Hoy debe $300.00: con este pago quedarían por pagar $200.00.',
@@ -197,7 +177,7 @@ ensena(
         },
         { dice: 'Cuenta como cualquier cobro para el corte, las comisiones y las existencias.', guarda: comision(id) },
       ],
-      preview: vista({
+      datos: vista({
         tip: 10,
         method: 'BANK_TRANSFER',
         source: 'PHONE',
@@ -217,25 +197,32 @@ ensena(
   async () => {
     const beto = await clienta('Beto')
     return {
-      c,
+      c: mundo.c,
       interno: { ...interno, Order: 'la venta que sostiene este pago' },
-      conocidos: [m.venueId, m.owner],
-      pedir: pedir({ customerId: beto.id, waiterId: m.bea, amount: 100, method: 'other', source: 'other', externalSource: 'Otra app' }),
+      conocidos: [mundo.m.venueId, mundo.m.owner],
+      pedir: pedir({
+        customerId: beto.id,
+        waiterId: mundo.m.bea,
+        amount: 100,
+        method: 'other',
+        source: 'other',
+        externalSource: 'Otra app',
+      }),
       mensaje: [
         {
           dice: 'Se registra un pago de $100.00 por otro medio, que entró por Otra app, como venta aparte, a nombre de Beto Prueba y atendida por bea QA.',
           guarda: [
-            { tabla: 'Payment', es: { venueId: m.venueId }, a: { amount: 100, method: 'OTHER', externalSource: 'Otra app' } },
-            { tabla: 'Order', es: { venueId: m.venueId }, a: { total: 100, customerId: beto.id, servedById: m.bea } },
+            { tabla: 'Payment', es: { venueId: mundo.m.venueId }, a: { amount: 100, method: 'OTHER', externalSource: 'Otra app' } },
+            { tabla: 'Order', es: { venueId: mundo.m.venueId }, a: { total: 100, customerId: beto.id, servedById: mundo.m.bea } },
             { tabla: 'OrderCustomer', es: { customerId: beto.id }, a: { isPrimary: true } },
           ],
         },
         {
           dice: 'Cuenta como cualquier cobro para la visita y los puntos de Beto Prueba, el corte y las comisiones.',
-          guarda: [{ tabla: 'PaymentEffect', es: { venueId: m.venueId }, a: { kind: 'COMMISSION' } }, visita(beto.id, 100)],
+          guarda: [{ tabla: 'PaymentEffect', es: { venueId: mundo.m.venueId }, a: { kind: 'COMMISSION' } }, visita(beto.id, 100)],
         },
       ],
-      preview: vista({
+      datos: vista({
         method: 'OTHER',
         source: 'OTHER',
         mode: 'standalone-bookkeeping-entry',
@@ -253,7 +240,7 @@ ensena(
 it('dos fichas con el mismo nombre: dice que es otra', async () => {
   const [ana, otraAna] = [await clienta('Ana'), await clienta('Ana')]
   const { id } = await cuenta(100, ana)
-  expect((await c.call('record_manual_payment', pedir({ orderId: id, customerId: otraAna.id, amount: 100 }))).message).toContain(
+  expect((await mundo.c.call('record_manual_payment', pedir({ orderId: id, customerId: otraAna.id, amount: 100 }))).message).toContain(
     'Pediste ponerlo a nombre de Ana Prueba (otra ficha con el mismo nombre), pero la cuenta ya es de Ana Prueba y así se queda.',
   )
 })
@@ -261,7 +248,7 @@ it('dos fichas con el mismo nombre: dice que es otra', async () => {
 it('la cuenta cambió de persona mientras se leía: no registra nada', async () => {
   const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]
   const { id } = await cuenta(100, ana)
-  await comprobarQueSeDetiene(c, 'record_manual_payment', {
+  await comprobarQueSeDetiene(mundo.c, 'record_manual_payment', {
     pedir: pedir({ orderId: id, amount: 100 }),
     entretanto: () => prisma.orderCustomer.updateMany({ where: { orderId: id }, data: { customerId: beto.id } }),
   })
@@ -270,8 +257,9 @@ it('la cuenta cambió de persona mientras se leía: no registra nada', async () 
 it('ya registrado, repetir contesta el mismo pago aunque después la cuenta cambie de persona', async () => {
   const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]
   const { id } = await cuenta(300, ana)
-  const v = await c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
-  const si = () => c.call('record_manual_payment', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  const si = () =>
+    mundo.c.call('record_manual_payment', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
   const primera = await si()
   await prisma.orderCustomer.updateMany({ where: { orderId: id }, data: { customerId: beto.id } })
   expect(await si()).toEqual(primera)
@@ -283,13 +271,13 @@ it.each([
   ['no existe el cliente', async () => ({ customerId: 'no-existe' }), 'El cliente seleccionado no pertenece a esta sucursal'],
   ['no existe el mesero', async () => ({ waiterId: 'no-existe' }), 'El mesero seleccionado no pertenece a esta sucursal'],
 ])('%s: lo dice en vez de pedir el sí', async (_, args, error) => {
-  expect(await c.call('record_manual_payment', pedir({ amount: 100, ...(await args()) }))).toEqual({ ok: false, error })
+  expect(await mundo.c.call('record_manual_payment', pedir({ amount: 100, ...(await args()) }))).toEqual({ ok: false, error })
 })
 
 it('una cuenta cancelada: dice la regla, porque todavía no se sabe si puede recibir dinero', async () => {
   const { id } = await cuenta(100)
   await prisma.order.update({ where: { id }, data: { status: 'CANCELLED' } })
-  const v = await c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
+  const v = await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 100 }))
   expect(v.message).toContain('La cuenta está cancelada: si todavía puede recibir dinero se reabre, y si no, el pago se rechaza.')
   expect(v.message).not.toContain('Hoy debe')
 })

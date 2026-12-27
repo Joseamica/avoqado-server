@@ -27,8 +27,8 @@ export type Parte = { dice: string } & (
 export interface Caso {
   pedir: Record<string, unknown>
   mensaje: Parte[]
-  /** Los datos sueltos de la vista previa, completos. Obligatorio si la vista los trae. */
-  preview?: Record<string, unknown>
+  /** Todo lo demás que trae la vista previa, completo: un dato suelto también puede mentir. */
+  datos?: Record<string, unknown>
   /** Cómo contesta al terminar. */
   contesta: Record<string, unknown>
   /** Personas y sucursales que ya se conocían antes de pedir (quien pide, la sucursal). */
@@ -40,6 +40,16 @@ export interface Caso {
 }
 type Conexion = Awaited<ReturnType<typeof conectarPorElCatalogo>>
 
+/** Lo que agrega el catálogo para confirmar: no es lo que se enseña. */
+const PROTOCOLO = new Set([
+  'ok',
+  'requiresConfirmation',
+  'confirmationArguments',
+  'confirmationToken',
+  'confirmationInstruction',
+  'expiresInSeconds',
+  'avisoDeRepeticion',
+])
 const TECNICAS = new Set(['id', 'createdAt', 'updatedAt', 'version'])
 /** La bitácora y el recibo de la confirmación: no son lo que la persona autoriza. */
 const APARTE = new Set(['ActivityLog', 'mcp_confirmation_receipts'])
@@ -49,6 +59,9 @@ const enLista = <T>(x: T | T[]) => (Array.isArray(x) ? x : [x])
 const cambiosDe = (a: Foto, b: Foto) => loQueCambio(a, b).filter(c => !APARTE.has(c.tabla))
 const enCorto = (cambios: Cambio[]) =>
   cambios.map(c => `  ${c.tabla} ${c.id} ${JSON.stringify(c.antes)} → ${JSON.stringify(c.despues)}`).join('\n')
+
+/** Los valores de un dato, también los de adentro. */
+const sueltos = (dato: unknown): unknown[] => (dato && typeof dato === 'object' ? Object.values(dato).flatMap(sueltos) : [dato])
 
 function exigir(cumple: boolean, falla: string): asserts cumple {
   if (!cumple) throw new Error(falla)
@@ -73,9 +86,9 @@ async function pedirVista(c: Conexion, herramienta: string, pedir: Record<string
 
 export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso: Caso): Promise<void> {
   const vista = await pedirVista(c, herramienta, caso.pedir)
-  expect(vista.message).toBe(caso.mensaje.map(p => p.dice).join(' '))
-  exigir(!vista.preview === !caso.preview, 'La vista previa trae datos sueltos (`preview`): escríbelos en el caso.')
-  if (caso.preview) expect(vista.preview).toEqual(caso.preview)
+  const { message, mensaje, ...datos } = Object.fromEntries(Object.entries(vista).filter(([k]) => !PROTOCOLO.has(k)))
+  expect(message ?? mensaje).toBe(caso.mensaje.map(p => p.dice).join(' '))
+  expect(datos).toEqual(caso.datos ?? {})
 
   const antes = await fotoDeLaBase()
   const resultado = await confirmar(c, herramienta, vista)
@@ -86,7 +99,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
 
   // 1. Lo anunciado pasó: cada efecto es UNA fila distinta, con su dueño, cómo estaba y cómo quedó.
   const ensenadas = new Map<Cambio, Set<string>>()
-  const conocidos = new Set(caso.conocidos.map(v => JSON.stringify(v)))
+  const conocidos = new Set([...caso.conocidos, ...sueltos(datos)].map(v => JSON.stringify(v)))
   const conocer = (f: Fila | null | undefined) => Object.values(f ?? {}).forEach(v => conocidos.add(JSON.stringify(v)))
   for (const parte of caso.mensaje) {
     if ('sigueIgual' in parte) {
@@ -94,6 +107,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
       const filas = (f: Foto) => [...f.values()].filter(x => x.tabla === tabla && tiene(x.fila, es)).map(x => x.id)
       exigir(filas(antes).length > 0, `«${parte.dice}»: antes de confirmar no hay ninguna fila de ${tabla} así.`)
       exigir(igual(filas(antes), filas(despues)), `«${parte.dice}»: sí cambió.`)
+      filas(antes).forEach(id => conocidos.add(JSON.stringify(id)))
     }
     if (!('guarda' in parte)) continue
     for (const e of enLista(parte.guarda)) {
@@ -127,7 +141,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
       const razon = caso.interno?.[donde] ?? (nueva ? caso.interno?.[x.tabla] : undefined)
       const delicada = typeof valor === 'number' || typeof valor === 'boolean' || /Id$/.test(columna)
       const yaDicho = conocidos.has(JSON.stringify(valor))
-      if (delicada ? !(yaDicho && (razon || vistas)) : !razon)
+      if (delicada ? !(yaDicho && (razon || vistas)) : !razon && !(yaDicho && vistas))
         callado.push(`  ${donde}: ${JSON.stringify(x.antes?.[columna])} → ${JSON.stringify(valor)} (${x.id})`)
     }
     // Una fila que ya existía y nadie anunció es de alguien: tiene que ser de quien ya se habló.
