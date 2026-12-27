@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 2a8ae9f7a10587aca037cfc2a211e244d1441804
+sourceRef: 6706354ff0df67589448fc51dbb2f09ec4df04bd
 deviceTested: 2026-12-26
 keywords:
   - cancelar cita
@@ -61,6 +61,7 @@ keywords:
 - Para alargar o acortar sólo esa cita, cambia el *Fin* (desde la versión 2.25.88). El precio no cambia. Si el *Fin* sale apagado y dice «Al reagendar, la cita dura lo mismo», o lo cambias y no se guarda, tu versión es anterior: actualiza la app.
 - Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. Elige otra hora o una cita más corta.
 - Si sale «Ya la habían movido: ahora es…», no se guardó: otra persona (otra tablet o la computadora) le cambió la hora mientras la tenías abierta. La cita ya se ve con su hora de hoy: si todavía quieres moverla, elige la hora otra vez. También sale al arrastrarla en *Calendario*.
+- Si sale «Ya estaba en ese horario: …», la cita ya tenía justo esa hora: otra persona eligió la misma, o tu primer intento sí se guardó. Esta vez no se le mandó otro aviso al cliente.
 - *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale. Si la llegada se marcó por error, toca *Deshacer llegada* (desde la versión 2.25.85) y vuelven a salir.
 - La reserva de una clase no se reagenda aquí: desde la versión 2.25.88, *Reagendar* ya no sale y la ficha dice «Es de una clase: se cambia a otra desde el panel, con «Reagendar» en esta reserva.». En *Editar*, su servicio y su hora tampoco se cambian. En una versión anterior sí sale, pero no se guarda nada: hay que moverla a otra clase en el panel.
 - *Editar* también sale sólo antes de marcar la llegada (desde la versión 2.25.88). En una versión anterior sí sale después, pero al tocar *Guardar* dice «No se puede cambiar: la cita ya está marcada como «Llegó».» y no se guarda nada. Si la llegada se marcó en otro aparato mientras tenías la cita abierta, al tocar *Editar* sale «Esta cita ya está como «Llegó» y no se puede editar.» («Esta reserva…» en restaurantes, bares y cafeterías). Si hay que corregir algo, toca *Deshacer llegada* (si sale), edítala y vuelve a marcar la llegada.

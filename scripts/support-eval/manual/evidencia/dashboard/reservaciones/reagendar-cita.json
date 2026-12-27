@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/reagendar-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "93d90c30ea92769faf4a2984ec78056f6b8f6914",
+  "sourceRef": "de2afd523447b74c7da433ee0ae46ce9786b0c7e",
   "version": "rama feat/hz4088e050-d3-duracion-de-una-cita (sin publicar)",
   "pasos": [
     {
@@ -31,97 +31,97 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 634,
+      "linea": 622,
       "cita": "{t('actions.reschedule')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 79,
+      "linea": 81,
       "cita": "\"reschedule\": \"Reagendar\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1132,
+      "linea": 1120,
       "cita": "<Label>{t('detail.reschedule.newStartTime')}</Label>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 335,
+      "linea": 340,
       "cita": "\"newStartTime\": \"Nueva hora de inicio\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1136,
+      "linea": 1124,
       "cita": "<Label>{t('detail.reschedule.newEndTime')}</Label>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 336,
+      "linea": 341,
       "cita": "\"newEndTime\": \"Nueva hora de fin\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 160,
+      "linea": 161,
       "cita": "if (inicio) setRescheduleEnd(horaDelNegocio(inicio, venueTimezone, rescheduleMinutes))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1141,
+      "linea": 1129,
       "cita": "<Label>{t('detail.reschedule.notificationLabel')}</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 338,
+      "linea": 343,
       "cita": "\"notificationLabel\": \"Notificar al cliente\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 343,
+      "linea": 348,
       "cita": "\"none\": \"Sin notificación\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1126,
+      "linea": 1114,
       "cita": "{rescheduleMutation.isPending ? tCommon('loading') : t('detail.reschedule.confirm')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 337,
+      "linea": 342,
       "cita": "\"confirm\": \"Confirmar Reagenda\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1001,
+      "linea": 1006,
       "cita": "\"rescheduleSuccess\": \"Reservación reagendada\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
-      "linea": 899,
+      "linea": 902,
       "cita": "const seMueve = puedeMover && (reservation.status === 'PENDING' || reservation.status === 'CONFIRMED')"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 394,
+      "linea": 399,
       "cita": "\"title\": \"¿Mover la cita?\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 396,
+      "linea": 401,
       "cita": "\"confirm\": \"Mover\""
     }
   ],
@@ -151,7 +151,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4860
+      "linea": 4861
     },
     {
       "featureCode": "RESERVATIONS",
@@ -164,7 +164,7 @@
     {
       "ruta": "Antes: una reserva de clase cambia de clase",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 621
+      "linea": 609
     },
     {
       "ruta": "Paso 5: arrastrar no cambia lo que dura",
@@ -174,12 +174,12 @@
     {
       "ruta": "Problema: apagado hasta que cambias algo",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1124
+      "linea": 1112
     },
     {
       "ruta": "Problema: el fin tiene que ir después del inicio",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 122
+      "linea": 125
     },
     {
       "ruta": "Problema: la profesionista ocupada",
@@ -189,7 +189,7 @@
     {
       "ruta": "Problema: «Ya la habían movido»; no se guardó",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1904
+      "linea": 1911
     },
     {
       "ruta": "Problema: la ficha queda con la hora de hoy",
@@ -199,7 +199,7 @@
     {
       "ruta": "Problema: se perdió la respuesta",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 310
+      "linea": 315
     }
   ],
   "aparato": {

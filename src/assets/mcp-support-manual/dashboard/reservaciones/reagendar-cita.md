@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 93d90c30ea92769faf4a2984ec78056f6b8f6914
+sourceRef: de2afd523447b74c7da433ee0ae46ce9786b0c7e
 browserTested: 2026-12-26
 keywords:
   - reagendar cita
@@ -44,5 +44,6 @@ Reservaciones es para los negocios que tienen incluida esa función. Para reagen
 - Cambiar cuánto dura no cambia el precio de la cita.
 - Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. Elige otra hora o una cita más corta.
 - Si sale «Ya la habían movido: ahora es…», no se guardó: otra persona (otra computadora o la tablet) le cambió la hora mientras la tenías abierta. La reservación ya se ve con su hora de hoy: si todavía quieres moverla, toca *Reagendar* otra vez.
+- Si sale «Ya estaba en ese horario: …», la reservación ya tenía justo esa hora: otra persona eligió la misma, o tu primer intento sí se guardó. Esta vez no se le mandó otro aviso al cliente.
 - Si sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.», se cortó la conexión. Espera unos segundos y mira la hora: si no cambió, hazlo otra vez.
 - Si la ventana abre con las horas vacías, tu panel es de una versión anterior: recarga la página.
