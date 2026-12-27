@@ -206,8 +206,14 @@
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "fotos": [
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-53-quitar-cargando.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-54-quitar.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-57-cancelar-clase.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-58-cancelando.jpg"
+    ],
+    "filasCreadas": [],
+    "nota": "27-dic (hz:0e9fdf20:D4), CPAD y SAMSUNG, copia de PRUEBA 2.25.87-dev compilada de 939deafcd (base.apk 8a9864c7a1aaef0504b715ab5d26aa0b7d6d92605f4ca13bc1795530c5ad02b4), SERVIDOR local, base desechable, Stripe simulado y Toxiproxy: *Quitar* a quien pagó en línea con «¿Qué hacemos con sus $…?» y *Cancelar sesión* con el total que se devuelve, con red lenta y respuesta perdida. Detalle: docs/audit/2026-12-24-deposito-en-linea/full-testing/caja.md (workspace)."
   },
   "codex": {
     "lote": 4,

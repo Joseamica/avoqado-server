@@ -206,8 +206,12 @@
   ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "fotos": [
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/win-31-cancelar-sesion.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/win-32-sesion-guardando.jpg"
+    ],
+    "filasCreadas": [],
+    "nota": "27-dic (hz:0e9fdf20:D4), POS de WINDOWS en la PC del laboratorio, copia de PRUEBA armada de 939deafcd (pos.jar 4c2f86f18bbbbb5a37d4ddee5f265a9d7f6afc37a656250a8eef105c800bd2b3), SERVIDOR local, base desechable, Stripe simulado y Toxiproxy: *Cancelar sesión* dice cuánto se devuelve en total, con red lenta. Detalle: docs/audit/2026-12-24-deposito-en-linea/full-testing/caja.md (workspace)."
   },
   "codex": {
     "lote": 4,
