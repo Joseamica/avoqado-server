@@ -531,7 +531,7 @@ function resolveVenueCalendarDate(
 
   const parsed = date instanceof Date ? date : new Date(date)
   if (Number.isNaN(parsed.getTime())) {
-    throw new BadRequestError('Fecha de disponibilidad invalida')
+    throw new BadRequestError('Fecha de disponibilidad inválida')
   }
 
   const venueDate = toZonedTime(parsed, venueTimezone)

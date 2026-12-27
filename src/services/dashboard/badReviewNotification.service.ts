@@ -227,8 +227,8 @@ export async function sendBadReviewNotifications(context: BadReviewContext): Pro
         type: NotificationType.BAD_REVIEW,
         title,
         message,
-        actionUrl: `/reviews?highlight=${context.reviewId}`,
-        actionLabel: 'Ver Review',
+        actionUrl: `reviews?highlight=${context.reviewId}`, // sin «/»: el DASHBOARD la abre en la sucursal del aviso (hz:dffff673:D2)
+        actionLabel: 'Ver reseña',
         entityType: 'Review',
         entityId: context.reviewId,
         metadata: {

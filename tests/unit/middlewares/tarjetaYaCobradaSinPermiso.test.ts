@@ -6,7 +6,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { StaffRole } from '@prisma/client'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
-import * as permissionsLib from '@/lib/permissions'
+import * as permisosDelRol from '@/lib/permisosDelRol'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -22,13 +22,15 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
-jest.mock('@/lib/permissions', () => ({ hasPermission: jest.fn(), evaluatePermissionList: jest.fn() }))
+jest.mock('@/lib/permissions', () => ({ evaluatePermissionList: jest.fn() }))
 jest.mock('@/lib/permisosDelRol', () => ({
-  SELECT_FILA_DE_ROL: { permissions: true, deniedPermissions: true, exactPermissions: true, exactSince: true },
-  filaConcede: (rol: string, fila: any, permiso: string) =>
-    jest.requireMock('@/lib/permissions').hasPermission(rol, fila?.permissions ?? null, permiso, fila?.deniedPermissions ?? null),
+  SELECT_FILA_DE_ROL: { exactPermissions: true },
+  filaConcede: jest.fn(),
 }))
-jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }))
+jest.mock('@/config/logger', () => ({
+  __esModule: true,
+  default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}))
 
 const TARJETA = {
   method: 'CREDIT_CARD',
@@ -60,11 +62,16 @@ describe('checkPermission con { tarjetaYaCobrada } (D8)', () => {
       authContext: { userId: 'cajera_1', venueId: 'venue_123', orgId: 'org_123', role: 'CASHIER', terminalSerialNumber: 'SERIAL-PAX-1' },
     }
     ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(null)
-    ;(prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue({ role: StaffRole.CASHIER, active: true, permissionSetId: null, permissionSet: null })
+    ;(prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue({
+      role: StaffRole.CASHIER,
+      active: true,
+      permissionSetId: null,
+      permissionSet: null,
+    })
     ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ organizationId: 'org_123' })
     ;(prisma.staffOrganization.findUnique as jest.Mock).mockResolvedValue(null)
     ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(null)
-    ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(false)
+    ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(false)
   })
 
   const correr = (opciones?: { tarjetaYaCobrada?: boolean }) =>
@@ -155,7 +162,7 @@ describe('checkPermission con { tarjetaYaCobrada } (D8)', () => {
   })
 
   it('quien SÍ tiene el permiso pasa sin marca (no hay aviso)', async () => {
-    ;(permissionsLib.hasPermission as jest.Mock).mockReturnValue(true)
+    ;(permisosDelRol.filaConcede as jest.Mock).mockReturnValue(true)
     await correr({ tarjetaYaCobrada: true })
     expect(next).toHaveBeenCalledWith()
     expect(req.cobroSinPermiso).toBeUndefined()

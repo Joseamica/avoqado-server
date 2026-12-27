@@ -198,8 +198,8 @@ const TIMEZONE = 'America/Mexico_City'
 const RECIPIENT = 'jose@avoqado.io'
 
 const CARD_TYPE_LABELS: Record<string, string> = {
-  DEBIT: 'Debito',
-  CREDIT: 'Credito',
+  DEBIT: 'Débito',
+  CREDIT: 'Crédito',
   AMEX: 'AMEX',
   INTERNATIONAL: 'Internacional',
   OTHER: 'Otro',
@@ -504,7 +504,7 @@ export class VenueCommissionSettlementJob {
         <p style="margin:4px 0 0;font-size:22px;font-weight:700;color:#805ad5">${fmt(grandTotals.aggregatorShare)}</p>
       </div>
       <div style="flex:1;background:#fff5f5;border:1px solid #fed7d7;border-radius:8px;padding:16px">
-        <p style="margin:0;font-size:12px;color:#718096">Comision MG Total (sin IVA)</p>
+        <p style="margin:0;font-size:12px;color:#718096">Comisión MG Total (sin IVA)</p>
         <p style="margin:4px 0 0;font-size:22px;font-weight:700;color:#e53e3e">${fmt(grandTotals.layer2Fee)}</p>
         <p style="margin:4px 0 0;font-size:11px;color:#718096">${grandTotals.txCount} txns | Bruto: ${fmt(grandTotals.grossAmount)}</p>
       </div>
@@ -525,11 +525,11 @@ export class VenueCommissionSettlementJob {
           <th style="padding:8px;text-align:center;border-bottom:2px solid #e2e8f0">#</th>
           <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">Bruto</th>
           <th style="padding:8px;text-align:center;border-bottom:2px solid #e2e8f0">Tasa Blumon</th>
-          <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">Comision Blumon</th>
+          <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">Comisión Blumon</th>
           <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">IVA (16%)</th>
           <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">Neto a MG</th>
           <th style="padding:8px;text-align:center;border-bottom:2px solid #e2e8f0">Tasa MG</th>
-          <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">Comision MG</th>
+          <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">Comisión MG</th>
           <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">A Dispersar</th>
           <th style="padding:8px;text-align:center;border-bottom:2px solid #e2e8f0">Split AVO/MG</th>
           <th style="padding:8px;text-align:right;border-bottom:2px solid #e2e8f0">AVO (70%)</th>
@@ -549,9 +549,9 @@ export class VenueCommissionSettlementJob {
           <th style="padding:8px 12px;text-align:center;border-bottom:2px solid #e2e8f0">Split AVO/MG</th>
           <th style="padding:8px 12px;text-align:center;border-bottom:2px solid #e2e8f0"># Txns</th>
           <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">Bruto</th>
-          <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">Comision Blumon</th>
+          <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">Comisión Blumon</th>
           <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">IVA (16%)</th>
-          <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">Comision MG</th>
+          <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">Comisión MG</th>
           <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">A Dispersar</th>
           <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">AVO (70%)</th>
           <th style="padding:8px 12px;text-align:right;border-bottom:2px solid #e2e8f0">MG (30%)</th>
@@ -561,7 +561,7 @@ export class VenueCommissionSettlementJob {
     </table>
 
     <p style="margin:24px 0 0;font-size:11px;color:#a0aec0;text-align:center">
-      Generado automaticamente por Avoqado | Split: AVO = Avoqado | EXT = Externo | Comision EXT no incluye IVA
+      Generado automáticamente por Avoqado | Split: AVO = Avoqado | EXT = Externo | Comisión EXT no incluye IVA
     </p>
   </div>
 </div>
@@ -607,7 +607,7 @@ export class VenueCommissionSettlementJob {
   <Table>
     <Column ss:Width="140"/><Column ss:Width="80"/><Column ss:Width="40"/><Column ss:Width="90"/><Column ss:Width="60"/><Column ss:Width="80"/><Column ss:Width="70"/><Column ss:Width="90"/><Column ss:Width="60"/><Column ss:Width="80"/><Column ss:Width="90"/><Column ss:Width="50"/><Column ss:Width="80"/><Column ss:Width="80"/>
     <Row ss:StyleID="Header">
-      ${strCell('Venue')}${strCell('TPV')}${strCell('Tipo')}${strCell('#')}${strCell('Bruto')}${strCell('Tasa Blumon')}${strCell('Comision Blumon')}${strCell('IVA (16%)')}${strCell('Neto a MG')}${strCell('Tasa MG')}${strCell('Comision MG')}${strCell('A Dispersar')}${strCell('Split AVO/MG')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
+      ${strCell('Venue')}${strCell('TPV')}${strCell('Tipo')}${strCell('#')}${strCell('Bruto')}${strCell('Tasa Blumon')}${strCell('Comisión Blumon')}${strCell('IVA (16%)')}${strCell('Neto a MG')}${strCell('Tasa MG')}${strCell('Comisión MG')}${strCell('A Dispersar')}${strCell('Split AVO/MG')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
     </Row>
     ${detailRows}
     ${totalRow}
@@ -617,7 +617,7 @@ export class VenueCommissionSettlementJob {
   <Table>
     <Column ss:Width="140"/><Column ss:Width="80"/><Column ss:Width="40"/><Column ss:Width="90"/><Column ss:Width="80"/><Column ss:Width="70"/><Column ss:Width="80"/><Column ss:Width="90"/><Column ss:Width="80"/><Column ss:Width="80"/>
     <Row ss:StyleID="Header">
-      ${strCell('Venue')}${strCell('TPV')}${strCell('Split AVO/MG')}${strCell('# Txns')}${strCell('Bruto')}${strCell('Comision Blumon')}${strCell('IVA (16%)')}${strCell('Comision MG')}${strCell('A Dispersar')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
+      ${strCell('Venue')}${strCell('TPV')}${strCell('Split AVO/MG')}${strCell('# Txns')}${strCell('Bruto')}${strCell('Comisión Blumon')}${strCell('IVA (16%)')}${strCell('Comisión MG')}${strCell('A Dispersar')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
     </Row>
     ${venueRows}
   </Table>

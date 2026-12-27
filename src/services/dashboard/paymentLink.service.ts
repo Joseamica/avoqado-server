@@ -612,6 +612,8 @@ export async function createPaymentLink(
   staffId: string,
   creationKey?: string,
   onCreated?: (link: { id: string; discount: Prisma.JsonValue }) => Promise<void>,
+  /** El descuento que la persona autorizó: si al guardar ya es otro, la liga no se crea (hz:39ee10e9:D4). */
+  descuentoVisto?: DescuentoDeLiga,
 ) {
   if (creationKey !== undefined && (!creationKey.trim() || creationKey.length > 128)) {
     throw new BadRequestError('La clave de creación debe tener entre 1 y 128 caracteres')
@@ -732,6 +734,9 @@ export async function createPaymentLink(
     isReusable: data.isReusable ?? false,
     base: createBase,
   })
+  if (descuentoVisto && canonicalJson(descuentoVisto) !== canonicalJson(discountFoto)) {
+    throw new ConflictError('El descuento cambió desde la vista previa: no se creó la liga. Pide otra vista previa.')
+  }
 
   // 3. Validate every attributedStaffId belongs to this venue and is active.
   // Prevents misattribution across organizations. Dedupe + drop falsy values
@@ -3342,9 +3347,6 @@ export async function createStripeCheckoutForPaymentLink(
     customerEmail?: string
     /** Custom field responses (validated against link.customFields). */
     customFieldResponses?: Record<string, string>
-    /** Base URL the customer returns to after Stripe checkout. Comes from the
-     *  public checkout site (avoqado-checkout / pay.avoqado.io). */
-    returnUrl?: string
   },
 ) {
   const paymentLink = await prisma.paymentLink.findUnique({
@@ -3413,11 +3415,10 @@ export async function createStripeCheckoutForPaymentLink(
 
   // 5. Build return URLs. Stripe substitutes {CHECKOUT_SESSION_ID} server-side
   //    so the success page can fetch session status from our API.
-  const checkoutBaseUrl = (input.returnUrl || process.env.CHECKOUT_BASE_URL || 'https://pay.avoqado.io').replace(/\/$/, '')
-  const sep = (u: string) => (u.includes('?') ? '&' : '?')
-  const baseReturn = `${checkoutBaseUrl}/${shortCode}`
-  const successUrl = `${baseReturn}${sep(baseReturn)}status=success&session_id={CHECKOUT_SESSION_ID}`
-  const cancelUrl = `${baseReturn}${sep(baseReturn)}status=cancelled`
+  //    hz:8c06746c:D1: la base la pone el SERVIDOR, nunca quien llama: la ruta es pública y podría mandar a un sitio falso a quien ya pagó.
+  const baseReturn = `${(process.env.CHECKOUT_BASE_URL || 'https://pay.avoqado.io').replace(/\/$/, '')}/${shortCode}`
+  const successUrl = `${baseReturn}?status=success&session_id={CHECKOUT_SESSION_ID}`
+  const cancelUrl = `${baseReturn}?status=cancelled`
 
   // 6. Create the Stripe checkout session via the provider
   const provider = getProvider(paymentLink.ecommerceMerchant)
@@ -4425,7 +4426,7 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
   const nombres =
     comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
 
-  await emailService.sendReceiptEmail(email, {
+  const enviado = await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
     receiptUrl,
     receiptNumber,
@@ -4446,6 +4447,8 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     paymentMethod,
     paymentDate: payment.createdAt.toISOString(),
   })
+  // 400 y no 500: la página de pago cambia los 500 por un texto genérico, y aquí el cliente sí puede corregir su correo (hz:828283a6:D10).
+  if (!enviado) throw new BadRequestError('No se pudo enviar el recibo. Revisa el correo e intenta de nuevo.')
 
   return { sent: true }
 }

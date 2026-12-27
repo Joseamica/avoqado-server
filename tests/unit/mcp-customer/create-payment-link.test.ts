@@ -58,6 +58,9 @@ describe('create_payment_link (write)', () => {
       'v1',
       expect.objectContaining({ title: 'Anticipo', amountType: 'FIXED', amount: 500, purpose: 'PAYMENT' }),
       's1',
+      undefined,
+      undefined,
+      undefined, // sin descuento, nada que cotejar
     )
     expect(out).toMatchObject({ ok: true, paymentLink: { id: 'pl-1', shortCode: 'AB12', amountType: 'FIXED', amount: 500 } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'PAYMENT_LINK_CREATED', entityId: 'pl-1' })
@@ -66,6 +69,13 @@ describe('create_payment_link (write)', () => {
   it('confirm:true creates an OPEN-amount link when no amount is given', async () => {
     mockCreate.mockResolvedValueOnce({ id: 'pl-2', shortCode: 'ZZ', title: 'Donativo', amountType: 'OPEN', amount: null, status: 'ACTIVE' })
     await call({ venueId: 'v1', title: 'Donativo', purpose: 'donation', confirm: true })
-    expect(mockCreate).toHaveBeenCalledWith('v1', expect.objectContaining({ amountType: 'OPEN', purpose: 'DONATION' }), 's1')
+    expect(mockCreate).toHaveBeenCalledWith(
+      'v1',
+      expect.objectContaining({ amountType: 'OPEN', purpose: 'DONATION' }),
+      's1',
+      undefined,
+      undefined,
+      undefined,
+    )
   })
 })

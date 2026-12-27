@@ -83,7 +83,7 @@
       "nombre": "Notificaciones",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt:48",
       "quienLaVe": "Todos los que entran: siempre en la barra (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:65; en teléfono su etiqueta corta es «Alertas», app/src/main/java/com/avoqado/pos/navigation/MainTab.kt:51).",
-      "paginas": []
+      "paginas": ["android/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "tab:MORE",
@@ -146,7 +146,7 @@
       "nombre": "Notificaciones",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:593",
       "quienLaVe": "Todos los que entran: siempre registrada (app/src/main/java/com/avoqado/pos/navigation/TerminalStartDestination.kt:43); si el rol no ve ninguna otra pestaña, la barra queda en Notificaciones y Más (app/src/main/java/com/avoqado/pos/navigation/TerminalStartDestination.kt:47-48).",
-      "paginas": []
+      "paginas": ["android/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "nav:MainTab.MORE.route",
@@ -2329,7 +2329,7 @@
       "nombre": "Marcar todo como leido",
       "origen": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:148",
       "quienLaVe": "Todos los que entran a Notificaciones.",
-      "paginas": []
+      "paginas": ["android/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "nav:\"calendar/settings\"",

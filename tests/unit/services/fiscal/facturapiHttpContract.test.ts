@@ -67,6 +67,28 @@ describe('contrato HTTP de timbrado', () => {
     expect(await new FacturapiProvider('sk_test_fake').createGlobalInvoice(globalParams)).toMatchObject({ status: 'pending', uuid: null })
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ type: 'I', external_id: 'global#1', idempotency_key: 'global#1' })
   })
+  it('🔴 nómina: el recibo viaja con la llave que impide timbrarlo dos veces, y conserva el code del 409 (hz:9bf53679:D1)', async () => {
+    const recibo = {
+      receptor: { rfc: 'XAXX010101000', nombre: 'QA', codigoPostal: '64000' },
+      fechaFinalPago: '2026-06-30',
+      percepciones: [],
+      deducciones: [],
+      otrosPagos: [],
+      idempotencyKey: 'payroll#1',
+    } as never
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'n1', status: 'valid', uuid: 'u1' }), { status: 200 }))
+    expect(await new FacturapiProvider('sk_test_fake').createPayrollReceipt(recibo)).toMatchObject({ status: 'valid', uuid: 'u1' })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      type: 'N',
+      external_id: 'payroll#1',
+      idempotency_key: 'payroll#1',
+    })
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'idempotency_key_in_use', message: 'x' }), { status: 409 }))
+    await expect(new FacturapiProvider('sk_test_fake').createPayrollReceipt(recibo)).rejects.toMatchObject({
+      status: 409,
+      code: 'idempotency_key_in_use',
+    })
+  })
   it('global legacy no inventa idempotency_key', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 'pending', status: 'pending' }), { status: 202 }))
     await new FacturapiProvider('sk_test_fake').createGlobalInvoice({

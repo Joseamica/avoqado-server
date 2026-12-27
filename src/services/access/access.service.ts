@@ -14,7 +14,7 @@
 import { StaffRole, OrgRole, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
-import { SELECT_FILA_DE_ROL, esListaExacta } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
 import { accesoPorFuncion, apagadosAlPuesto, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
@@ -33,14 +33,11 @@ export interface UserAccess {
   role: StaffRole
   /** Resolved core permissions (merged defaults + custom from VenueRolePermission) */
   corePermissions: string[]
-  /**
-   * Aditivo: true SÓLO cuando `corePermissions` salió de una fila exacta de `VenueRolePermission` (no de fábrica, fila heredada ni
-   * Conjunto de Permisos). Quien lo lee evalúa con `permissionListGrants` (sin volver a sumar dependencias).
-   */
+  /** Aditivo (respuesta de `/me/access`): `corePermissions` salió de la fila del puesto o de un Conjunto de Permisos, no de la fábrica. */
   listaExacta?: boolean
   /**
    * Aditivo, sólo con «Todos los permisos» (`*:*`) en una sucursal cuya marca blanca le apaga algo al puesto: lo apagado. Su lista
-   * abierta ya trae todo lo que concede; el asistente no le vuelve a sumar esto por dependencia (`concedeElAsistente`, hz:1d10e3f9:D5).
+   * abierta ya trae todo lo que concede (hz:1d10e3f9:D5).
    */
   apagadosPorMarcaBlanca?: string[]
   /** Whether WHITE_LABEL_DASHBOARD module is enabled for this venue */
@@ -254,10 +251,7 @@ export async function getUserAccess(
 
   // 🔴 Los permisos EFECTIVOS con la MISMA función que usa `checkPermission` para autorizar
   // (`resolveStaffVenuePermissions`): el Conjunto de Permisos si hay uno; si no, el rol con lo que el
-  // venue le agregó y le quitó, ya resuelto. Antes aquí se le volvía a pasar `resolvePermissions` al
-  // resultado, y esa segunda vuelta de dependencias devolvía lo que el recorte de exclusiones había
-  // quitado (VIEWER + `orders:*` excluyendo `orders:print` recuperaba `inventory:read`; auditoría de
-  // Codex, 15-oct). Esta lista la leen el dashboard, las apps y el guard del MCP: no se vuelve a
+  // venue le guardó. Esta lista la leen el dashboard, las apps y el guard del MCP: no se vuelve a
   // expandir. Fijado en tests/unit/services/access/getUserAccess.quitarNuncaConcede.test.ts.
   const customPerms = rolePermissions.find(rp => rp.role === role)
   const resolvedPermissions = resolveStaffVenuePermissions(
@@ -266,8 +260,7 @@ export async function getUserAccess(
   )
 
   const usaConjunto = !!(staffVenueData?.permissionSetId && staffVenueData?.permissionSet)
-  // Un Conjunto de Permisos también es lista exacta (hz:58b9ff48:D2): el asistente no le vuelve a sumar dependencias.
-  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || esListaExacta(customPerms))
+  const listaExacta = role !== StaffRole.SUPERADMIN && (usaConjunto || !!customPerms)
 
   // Resolve white-label module with organization-level inheritance
   // Priority: VenueModule (explicit override) → OrganizationModule (inherited) → disabled (`moduloDeMarcaBlanca`)

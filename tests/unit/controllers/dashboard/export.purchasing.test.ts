@@ -35,6 +35,7 @@ jest.mock('@/services/dashboard/export.helpers', () => ({
 
 import { exportPurchaseOrders, exportSuppliers } from '@/controllers/dashboard/inventory/export.controller'
 import { EXPORT_PDF_ROW_CAP } from '@/services/dashboard/export.helpers'
+import { prismaMock } from '@tests/__helpers__/setup'
 
 const res = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }) as unknown as Response
 const req = (query: Record<string, string> = {}) =>
@@ -97,6 +98,21 @@ beforeEach(() => {
 })
 
 describe('exportPurchaseOrders', () => {
+  // Las fechas de una orden son DÍAS: la misma regla que la lista del panel, el PDF y el correo (`fechaDeLaOrden`).
+  it.each([
+    ['la hora real que guarda el SERVIDOR (20:30 en México)', '2026-12-25T02:30:00.000Z', '2026-12-24'],
+    ['la medianoche del negocio (panel nuevo)', '2026-12-24T06:00:00.000Z', '2026-12-24'],
+    ['la medianoche universal (panel viejo): ya era un día', '2026-12-24T00:00:00.000Z', '2026-12-24'],
+  ])('🔴 «Fecha» y «Entrega esperada» dicen el día del negocio: %s (hz:fe08a09c:D4)', async (_caso, guardada, dia) => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    await exportPurchaseOrders(req(), res(), jest.fn())
+
+    const columna = (id: string) => encodeExport.mock.calls[0][1].allColumns.find((c: { id: string }) => c.id === id)
+    expect(columna('orderDate').value({ orderDate: new Date(guardada) })).toBe(dia)
+    expect(columna('expectedDeliveryDate').value({ expectedDeliveryDate: new Date(guardada) })).toBe(dia)
+    expect(columna('expectedDeliveryDate').value({ expectedDeliveryDate: null })).toBe('')
+  })
+
   it('🔴 one row per LINE, not per order', async () => {
     // A buyer reconciling against an invoice needs the line. An order-level export hides the
     // one thing being audited.

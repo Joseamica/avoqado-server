@@ -195,7 +195,15 @@ async function ultimaChecadaReciente(
       take: 1,
     })),
     ...(await db.timeEntry.findMany({
-      where: { staffId, venueId, status: TimeEntryStatus.CLOCKED_OUT, autoClockOut: false, clockOutTime: { gte: desde } },
+      // Sin las que agregó el gerente (hz:47a60776:D3): nadie las marcó en el aparato, y contarían como «ya checaste».
+      where: {
+        staffId,
+        venueId,
+        status: TimeEntryStatus.CLOCKED_OUT,
+        autoClockOut: false,
+        agregadaAMano: false,
+        clockOutTime: { gte: desde },
+      },
       select,
       orderBy: { clockOutTime: 'desc' },
       take: 1,

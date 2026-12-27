@@ -267,3 +267,21 @@ describe('restanteDeLaMesa — D4: una fila por escritor de la cuenta', () => {
     expect(restanteDeLaMesa(o, [pago('0.10', '0.00'), pago('0.10', '0.00')])).toBe(0.1)
   })
 })
+
+describe('cuenta ya pagada con un centavo de menos (hz:nube0000:na386bd5)', () => {
+  // La TPV pinta «Queda por pagar» y «Continuar pagando $0.01» con este número, sin mirar si la cuenta ya está pagada.
+  const deVeinte = (paymentStatus: string) => cuenta({ paymentStatus, subtotal: new Decimal('20.00'), total: new Decimal('20.00') })
+
+  it('PAID con $19.99 de $20.00: no falta nada', () => {
+    expect(restanteDeLaMesa(deVeinte('PAID'), [pago('19.99', '0.00')])).toBe(0)
+  })
+
+  it('PAID a la que le faltan dos centavos: se sigue viendo', () => {
+    expect(restanteDeLaMesa(deVeinte('PAID'), [pago('19.98', '0.00')])).toBe(0.02)
+  })
+
+  it('sin pagar y de $0.01: se cobra su centavo', () => {
+    const deUnCentavo = cuenta({ paymentStatus: 'PENDING', subtotal: new Decimal('0.01'), total: new Decimal('0.01') })
+    expect(restanteDeLaMesa(deUnCentavo, [])).toBe(0.01)
+  })
+})

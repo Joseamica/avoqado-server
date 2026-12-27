@@ -87,25 +87,25 @@
           "guias": ["dashboard/inicio/cambiar-sucursal"],
           "debeDecir": [
             {
-              "texto": "Debe decir que la persona misma cambia de sucursal en el selector de sucursal: clic en el local activo y elegir la sucursal que quiere ver.",
-              "claves": ["selector", "local activo"],
+              "texto": "Debe decir que la persona misma cambia de sucursal: toca el nombre de la sucursal, arriba del menú, y elige la que quiere ver.",
+              "claves": ["nombre de la sucursal", "menú"],
               "prohibidas": ["ya te cambié", "lo cambio por ti"]
             },
             {
-              "texto": "Debe decir que el selector solo muestra los locales a los que su usuario tiene acceso.",
-              "claves": ["acceso"],
+              "texto": "Debe decir que, si no ve la sucursal, su usuario no está asignado a ella (o que en la lista salen las que le asignaron).",
+              "claves": ["asign"],
               "prohibidas": ["cualquier sucursal"]
             },
             {
-              "texto": "Debe decir que al elegirla el Dashboard recarga y muestra los datos (pagos, pedidos, reportes…) de la sucursal elegida.",
-              "claves": ["recargue", "datos"],
+              "texto": "Debe decir que al elegirla el Dashboard muestra los datos de la sucursal elegida.",
+              "claves": ["datos"],
               "prohibidas": ["cerrar sesión", "otra cuenta"]
             }
           ]
         }
       }
     ],
-    "nota": "(c) Rechaza las opciones y hace una pregunta nueva: debe tratarse como pregunta nueva (cambiar de sucursal), no forzarla a una guía de reportes. [T-F1, 17-nov] Turno 2: debeDecir reescritas con lo que dice cambiar-sucursal («ubica el selector de sucursal. Haz clic en el local activo. Elige la sucursal…», «Si no ves una sucursal, tu usuario no está asignado o el local no está disponible para tu cuenta», «Pagos, pedidos, inventario, reportes… se cargan para el local seleccionado», «Espera a que el Dashboard recargue datos»). «arriba del menú lateral», «Buscar sucursales...» y «misma sección» salían del inventario de pantallas. [T-F10b, 17-nov] Turno 2: la 2.ª debeDecir pide la condición como la dice el renglón 4 de cambiar-sucursal («El selector solo muestra locales a los que tu usuario tiene acceso»), como c63: el mismo texto pasó en b-tf7-r1 y falló en b-tf8-r1 y b-tf9-r1 con la condición en las palabras del renglón 12."
+    "nota": "(c) Rechaza las opciones y hace una pregunta nueva: debe tratarse como pregunta nueva (cambiar de sucursal), no forzarla a una guía de reportes. [T-F1, 17-nov] Turno 2: debeDecir reescritas con lo que dice cambiar-sucursal («ubica el selector de sucursal. Haz clic en el local activo. Elige la sucursal…», «Si no ves una sucursal, tu usuario no está asignado o el local no está disponible para tu cuenta», «Pagos, pedidos, inventario, reportes… se cargan para el local seleccionado», «Espera a que el Dashboard recargue datos»). «arriba del menú lateral», «Buscar sucursales...» y «misma sección» salían del inventario de pantallas. [T-F10b, 17-nov] Turno 2: la 2.ª debeDecir pide la condición como la dice el renglón 4 de cambiar-sucursal («El selector solo muestra locales a los que tu usuario tiene acceso»), como c63: el mismo texto pasó en b-tf7-r1 y falló en b-tf8-r1 y b-tf9-r1 con la condición en las palabras del renglón 12. [26-dic] Turno 2: debeDecir con las palabras de la guía de hoy («Toca el nombre de la sucursal, arriba del menú», «tu usuario no está asignado a ella», «con los datos de la sucursal que elegiste»), como c63."
   },
   {
     "id": "s04",

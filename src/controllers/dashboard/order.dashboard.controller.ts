@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import * as orderDashboardService from '../../services/dashboard/order.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
+import { construirWhereKeyset } from '../../services/exports/exportadores/comun'
 import { ORDENES_COLUMNAS } from '../../services/exports/exportadores/ordenes.exportador'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import logger from '../../config/logger'
@@ -56,6 +57,13 @@ function orderFiltersFromQuery(q: Record<string, unknown>): orderDashboardServic
   }
 }
 
+/** Los mismos filtros más el importe y la propina: la lista y el archivo (el resumen los recibe aparte, para sus dos conteos). */
+const filtrosDeLaLista = (q: Record<string, unknown>): orderDashboardService.OrderFilters => ({
+  ...orderFiltersFromQuery(q),
+  total: amountFilterFromQuery(q, 'total'),
+  tip: amountFilterFromQuery(q, 'tip'),
+})
+
 export async function getOrdersData(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
@@ -67,7 +75,13 @@ export async function getOrdersData(req: Request<{ venueId: string }>, res: Resp
     // «Nueva factura»: el estado de la factura de cada venta sólo con el tope de 100 por página (nunca en el listado legado), y sólo
     // para quien puede ver facturas en un negocio con facturación: la ruta pide `orders:read`, no `cfdi:view` (Codex código r1 #3).
     const conFactura = boundedResponse && q.conFactura === '1' && (await puedeVerFacturas(req, venueId))
-    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, orderFiltersFromQuery(q), { conFactura })
+    // `<fecha ISO>_<id>`: el `nextCursor` de la página anterior (la ruta ya comprobó su forma).
+    const [, createdAt, id] = str(q.despuesDe)?.match(/^([^_]+)_(.+)$/) ?? []
+    const despuesDe = id ? construirWhereKeyset({ createdAt, id }) : undefined
+    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, filtrosDeLaLista(q), {
+      conFactura,
+      ...((q.orden === 'creacion' || despuesDe) && { porCreacion: true, despuesDe }),
+    })
 
     res.status(200).json({
       ...ordersData,
@@ -235,23 +249,7 @@ export async function settleOrder(
 // Streams a CSV / XLSX / PDF of orders matching the listing filters. Sync export — caps at 10k rows
 // (1k for PDF). Async job queue replaces this when we ship one for large tenants.
 export async function exportOrdersData(
-  req: Request<
-    { venueId: string },
-    {},
-    {},
-    {
-      format?: string
-      columns?: string
-      statuses?: string
-      types?: string
-      tableIds?: string
-      staffIds?: string
-      search?: string
-      startDate?: string
-      endDate?: string
-      withVoids?: string
-    }
-  >,
+  req: Request<{ venueId: string }, {}, {}, { format?: string; columns?: string; [filtro: string]: string | undefined }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
@@ -261,25 +259,7 @@ export async function exportOrdersData(
     const requestedColumnIds = parseColumnsParam(req.query.columns)
     const cap = getRowCapForFormat(format)
 
-    const parseList = (raw?: string): string[] | undefined => {
-      if (!raw) return undefined
-      const list = raw
-        .split(',')
-        .map(s => s.trim())
-        .filter(Boolean)
-      return list.length > 0 ? list : undefined
-    }
-
-    const filters: orderDashboardService.OrderFilters = {
-      statuses: parseList(req.query.statuses),
-      types: parseList(req.query.types),
-      tableIds: parseList(req.query.tableIds),
-      staffIds: parseList(req.query.staffIds),
-      search: req.query.search,
-      startDate: req.query.startDate,
-      endDate: req.query.endDate,
-      withVoids: aBooleanoWithVoids(req.query.withVoids),
-    }
+    const filters = filtrosDeLaLista(req.query)
 
     const total = await orderDashboardService.countOrdersForExport(venueId, filters)
     // Lo grande ya no se arma en esta petición (se pide en segundo plano). El PDF no cambia.

@@ -3,7 +3,9 @@ import { z } from 'zod'
 import { ReferralRewardType, ReferralRewardRecurrence } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
@@ -32,6 +34,8 @@ const tierRewardShape = {
     .number()
     .min(0)
     .max(100)
+    .transform(sinRuido(2))
+    .refine(...hastaDecimales(2))
     .optional()
     .describe('Porcentaje del premio (0-100). Requerido para PERCENT_COUPON / PERMANENT_DISCOUNT'),
   rewardProductId: z
@@ -209,6 +213,8 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .number()
         .min(0)
         .max(100)
+        .transform(sinRuido(2))
+        .refine(...hastaDecimales(2))
         .optional()
         .describe('% de descuento que recibe el nuevo cliente referido en su primera compra'),
       tier1ReferralsRequired: z.number().int().min(1).optional().describe('Referencias necesarias para desbloquear el tier 1'),
@@ -317,6 +323,9 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
                 'Para activar el programa por primera vez debes pasar: newCustomerDiscountPercent, tier1ReferralsRequired, tier2ReferralsRequired, tier3ReferralsRequired y rewardCouponExpiryDays.',
             })
           }
+
+          const otro = cayoEnOtro([resolvedDiscount, resolvedTier1, resolvedTier2, resolvedTier3, resolvedExpiry])
+          if (otro) return otro
 
           const activateInput: ActivateInput = {
             venueId,

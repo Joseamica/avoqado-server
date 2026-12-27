@@ -1,11 +1,12 @@
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { AuthenticationError, ForbiddenError, BadRequestError } from '../../errors/AppError'
 import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { StaffRole, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
-import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, efectivosDeFila } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
@@ -467,9 +468,9 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
         permissions = resolveStaffVenuePermissions(sv)
       } else {
         // No permission set: use role-based resolution
-        // Por el lector único: una lista exacta se lee como es; una fila heredada, como siempre (ver la función).
+        // Por el lector único (ver la función).
         const customPerms = customRolePermissions.find(crp => crp.venueId === sv.venueId && crp.role === sv.role)
-        permissions = efectivosDeFilaParaLaSesionDelPanel(sv.role, customPerms)
+        permissions = efectivosDeFila(sv.role, customPerms)
       }
 
       const roleDisplayName = roleDisplayNames.get(`${sv.venueId}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role]
@@ -812,32 +813,38 @@ export async function resetPassword(data: ResetPasswordDto) {
   // - Request A: Updates password to "pass1"
   // - Request B: Updates password to "pass2" (overwrites!)
   // Solution: Include the condition IN the update query itself
-  const updateResult = await prisma.staff.updateMany({
-    where: {
-      id: staff.id,
-      resetToken: hashedToken, // Verify token hasn't changed
-      resetTokenUsedAt: null, // CRITICAL: Only update if NOT already used
-    },
-    data: {
-      password: hashedPassword,
-      // El token llegó al correo de la cuenta: abrirlo PRUEBA ese correo. Misma escritura que la
-      // contraseña (atómica con el token), así no hay cuenta con contraseña y sin verificar.
-      emailVerified: true,
-      resetToken: null, // Clear token
-      resetTokenExpiry: null,
-      resetTokenUsedAt: new Date(), // Mark as used
-      lastPasswordReset: cambio,
-      // Reset failed login attempts (fresh start)
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-    },
-  })
+  await withDeadlockRetry(
+    async tx => {
+      const updateResult = await tx.staff.updateMany({
+        where: {
+          id: staff.id,
+          resetToken: hashedToken, // Verify token hasn't changed
+          resetTokenUsedAt: null, // CRITICAL: Only update if NOT already used
+        },
+        data: {
+          password: hashedPassword,
+          // El token llegó al correo de la cuenta: abrirlo PRUEBA ese correo. Misma escritura que la
+          // contraseña (atómica con el token), así no hay cuenta con contraseña y sin verificar.
+          emailVerified: true,
+          resetToken: null, // Clear token
+          resetTokenExpiry: null,
+          resetTokenUsedAt: new Date(), // Mark as used
+          lastPasswordReset: cambio,
+          // Reset failed login attempts (fresh start)
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      })
 
-  // 8. Check if update actually happened (race condition lost)
-  if (updateResult.count === 0) {
-    // Another request already used this token
-    throw new BadRequestError('Este enlace de restablecimiento ya fue utilizado. Por favor solicita uno nuevo.')
-  }
+      // 8. Check if update actually happened (race condition lost)
+      if (updateResult.count === 0) {
+        // Another request already used this token
+        throw new BadRequestError('Este enlace de restablecimiento ya fue utilizado. Por favor solicita uno nuevo.')
+      }
+      await tx.staffPasskey.deleteMany({ where: { staffId: staff.id } })
+    },
+    { etiqueta: 'resetPassword' },
+  )
 
   // 9. Every open session on every device is already dead: `lastPasswordReset`
   // above is the cutoff `passwordChangeGuard` compares each token's `iat`
@@ -849,6 +856,14 @@ export async function resetPassword(data: ResetPasswordDto) {
   // above and the Session rows stop agreeing. Best-effort, see
   // `cerrarSesionesNuevasPorCambioDeContrasena`.
   await cerrarSesionesNuevasPorCambioDeContrasena(staff.id)
+  void logAction({
+    staffId: staff.id,
+    venueId: null,
+    action: 'STAFF_PASSWORD_RESET',
+    entity: 'Staff',
+    entityId: staff.id,
+    data: { via: 'email' },
+  })
 
   logger.info(`Password reset successfully for staff: ${staff.email}`)
 

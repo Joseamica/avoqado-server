@@ -177,6 +177,15 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
     })
     expect(mockAudit).not.toHaveBeenCalled()
   })
+  it('si al confirmar ya no quedaban ventas, no dice que se emitió (hz:39ee10e9:D4, Codex r4 #9)', async () => {
+    mockEmitirComplementaria.mockResolvedValue({ status: 'NOTHING_TO_INVOICE', excluidas: {} })
+    expect(parse(await call({ venueId: 'v1', tipo: 'COMPLEMENTARIA', principalCfdiId: 'g1', confirm: true }))).toMatchObject({
+      ok: false,
+      status: 'NOTHING_TO_INVOICE',
+      motivo: 'No hay ventas por facturar en este periodo.',
+    })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
   it('🔴 COMPLEMENTARIA sin `principalCfdiId` o PRINCIPAL sin `desde` ⇒ error claro, sin consultar', async () => {
     expect(parse(await call({ venueId: 'v1', tipo: 'COMPLEMENTARIA' }))).toMatchObject({
       ok: false,

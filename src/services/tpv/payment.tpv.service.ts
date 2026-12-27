@@ -425,6 +425,7 @@ import {
   claseDeEstado,
   computeOrderBalance,
   computeStoredOrderTotal,
+  cubreElTotal,
   estadoDeCobroAlRecibirDinero,
   estadoParaCalcular,
   esVentaCerrada,
@@ -1869,7 +1870,7 @@ async function updateOrderTotalsForStandalonePayment(
   // ¿lo cobrado cubre lo que la cuenta debe tal como está? (Codex r13 #1). Con eso, el estado con el que la cuenta RECIBE este
   // dinero (`estadoParaCobrar`): una de Avoqado se reabre con cualquier dinero; una externa, sólo si cubre. Todo lo de abajo
   // —total, saldo, estado del pago, vale, lealtad y el cierre— se calcula con ESE estado, y la escritura lo persiste.
-  const cubreComoCancelada = Math.max(0, totalesDeLaOrden(totalTip, order.status) - totalPaid) <= 0.01
+  const cubreComoCancelada = cubreElTotal(totalesDeLaOrden(totalTip, order.status), totalPaid)
   // 🔴 R4-5 (Codex r3; la decisión de R3-2/R4-2 del cierre transaccional): recibir dinero nunca reabre una venta CERRADA (PAID/REFUNDED),
   // aunque esté cancelada: conserva su estado operativo y se calcula como cuando se cobró (base + IVA aparte, `estadoParaCalcular`). La
   // cancelada que DEBE se reabre como siempre. `estadoOperativo` decide el cierre; `estado`, los importes que se guardan Y los del aviso.
@@ -1889,8 +1890,8 @@ async function updateOrderTotalsForStandalonePayment(
   // $380, invisible 2 meses hasta que el watchdog lo pescó). La detección de abajo rompe
   // esa invisibilidad sin cambiar el contrato de la API.
   const remainingAmount = Math.max(0, newTotal - totalPaid)
-  // Account for floating point precision. Founder 3-oct: una cancelada nunca queda saldada (si cubría, ya salió de CANCELADA).
-  const isFullyPaid = remainingAmount <= 0.01 && cierreAutomaticoPermitido(estadoOperativo)
+  // Founder 3-oct: una cancelada nunca queda saldada (si cubría, ya salió de CANCELADA).
+  const isFullyPaid = cubreElTotal(newTotal, totalPaid) && cierreAutomaticoPermitido(estadoOperativo)
   const newPaymentStatus = isFullyPaid ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : order.paymentStatus
   // 🔴 R8-1 (Codex recheck-12 P2): un cobro que ENTRA nunca reabre una venta cerrada (PAID/REFUNDED). Sólo cuando ESTA función
   // escribe (con `committedSettlement` lo aplicó ya el cierre transaccional; con el vale finalizado no se escribe). El estado previo
@@ -1918,7 +1919,7 @@ async function updateOrderTotalsForStandalonePayment(
   const ventaCerrada = cobro.cerrada || options?.committedSettlement?.ventaCerrada === true || options?.ventaYaCerrada === true
   const settledBeforeThisPayment = options?.committedSettlement
     ? !options.committedSettlement.firstSettlement
-    : ventaCerrada || (order.payments.length > 0 && previousPayments >= totalesDeLaOrden(previousTips, estado) - 0.01)
+    : ventaCerrada || (order.payments.length > 0 && cubreElTotal(totalesDeLaOrden(previousTips, estado), previousPayments))
   // R10-3/R10-4: con el veredicto de la finalización del vale, ése decide los efectos de saldar (no los importes de esta pasada).
   const veredictoDelVale = options?.areaTicketAlreadyFinalized ? options.primerSaldado : undefined
   const correnEfectosDeSaldar = veredictoDelVale ?? (isFullyPaid && !settledBeforeThisPayment)
@@ -2955,9 +2956,10 @@ export async function getPayments(
             status: true,
             total: true,
             table: true,
-            // «Origen» en la TPV: `source` TPV + `type` TAKEOUT es una venta de «Cobrar»; sin ellos la app no lo sabe.
+            // «Origen» en la TPV: con esto reconoce una venta de «Cobrar» (`shared/ventaDeCobrar.ts`).
             source: true,
             type: true,
+            externalId: true,
           },
         },
         // Include allocations for tip information

@@ -7,6 +7,7 @@ import {
   fetchVenueActivityLogsForExport,
 } from '../../services/dashboard/activity-log.service'
 import { redactSensitive, summarizeLogData } from '../../services/dashboard/activityLog.format'
+import { fechaEnElArchivo, zonaDelNegocio } from '../../services/exports/horaDelNegocio'
 import {
   encodeExport,
   sendExport,
@@ -113,11 +114,14 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       return
     }
 
-    const { logs: rows, personas } = await fetchVenueActivityLogsForExport({ ...filters, cap })
+    const [{ logs: rows, personas }, zona] = await Promise.all([
+      fetchVenueActivityLogsForExport({ ...filters, cap }),
+      zonaDelNegocio(venueId),
+    ])
     type Row = (typeof rows)[number]
 
     const allColumns: ExportColumnDef<Row>[] = [
-      { id: 'createdAt', label: 'Fecha y hora', value: r => r.createdAt?.toISOString() ?? '' },
+      { id: 'createdAt', label: 'Fecha y hora', value: r => fechaEnElArchivo(r.createdAt, zona) },
       { id: 'action', label: 'Acción', value: r => r.action },
       {
         id: 'staffName',

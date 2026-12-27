@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import request from 'supertest'
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -128,10 +129,20 @@ const ORGANIZACION: Array<{ staffId: string; role: string; isActive: boolean }> 
 ]
 const DADOS_DE_BAJA = new Set(['baja', 'dueno-org-baja'])
 
+/** «Deshacer» un rechazo mira si otra checada ocupa esas horas: sin ellas la fila no se parece a la de la base. */
+const HORAS = { clockInTime: new Date('2026-10-16T15:00:00Z'), clockOutTime: new Date('2026-10-16T23:00:00Z'), breaks: [] }
+
 /** Checadas: id → de quién y de qué sucursal. */
 let ESTADO: Record<
   string,
-  { id: string; staffId: string; venueId: string; validationStatus: string; validatedAt: Date | null; validatedBy: string | null }
+  typeof HORAS & {
+    id: string
+    staffId: string
+    venueId: string
+    validationStatus: string
+    validatedAt: Date | null
+    validatedBy: string | null
+  }
 > = {}
 const CHECADAS: Record<string, { staffId: string; venueId: string }> = {
   'te-cajero': { staffId: 'cajero', venueId: VA },
@@ -181,7 +192,7 @@ const ROL_DEL_TOKEN: Record<string, string> = {
 }
 
 /** `VenueRolePermission` por `venueId:rol` (lo que el negocio personalizó); se cambia por prueba. */
-let PERSONALIZACION: Record<string, { permissions: string[]; deniedPermissions: string[] }> = {}
+let PERSONALIZACION: Record<string, { exactPermissions: string[] }> = {}
 
 function como(userId: string) {
   return { 'x-test-auth-context': JSON.stringify({ userId, orgId: ORG, venueId: VA, role: ROL_DEL_TOKEN[userId] ?? 'CASHIER' }) }
@@ -281,7 +292,7 @@ beforeEach(() => {
   ESTADO = Object.fromEntries(
     Object.entries(CHECADAS).map(([id, c]) => [
       id,
-      { id, ...c, validationStatus: 'PENDING', validatedAt: null as Date | null, validatedBy: null as string | null },
+      { ...HORAS, id, ...c, validationStatus: 'PENDING', validatedAt: null as Date | null, validatedBy: null as string | null },
     ]),
   )
   prismaMock.timeEntry.findFirst.mockImplementation((({ where }: any) => {
@@ -809,7 +820,7 @@ describe('el dueño de la organización que además es CAJERO en la tienda', () 
   })
 
   it('conserva las exclusiones del negocio para el rol OWNER: si la tienda le quitó attendance:manage al OWNER, 403', async () => {
-    PERSONALIZACION[`${VA}:OWNER`] = { permissions: [], deniedPermissions: ['attendance:manage'] }
+    PERSONALIZACION[`${VA}:OWNER`] = listaExacta('OWNER', [], ['attendance:manage'])
 
     const res = await validarEnSucursal('dueno-org-cajero', 'te-cajero')
 

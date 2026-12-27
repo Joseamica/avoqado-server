@@ -980,6 +980,8 @@ describe('hz:433063d4:D18 · «issue_refund» del MCP en una cuenta con paquete'
               amount,
               reason: 'accidental_charge',
               idempotencyKey: o.llave ?? randomUUID(),
+              // Quien confirma acaba de ver la vista previa: manda las devoluciones que hay (hz:9bf53679:D4).
+              ...(o.confirm ? { devolucionesVistas: (await devoluciones(f)).map(d => d.id) } : {}),
               confirm: o.confirm,
             },
             {},
@@ -1180,7 +1182,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const compra = (await compraDe(f.linea))!
     if (puerta.status === 201) {
       expect(uso.ok).toBe(false)
-      expect(uso.error!.message).toMatch(/ya no estan activos|No alcanza|no te alcanza|Solo te quedan|Sólo te quedan|credito/i)
+      expect(uso.error!.message).toMatch(/ya no están activos|No alcanza|no te alcanza|Solo te quedan|Sólo te quedan|crédito/i)
       expect(compra).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
     } else {
       rechazo(puerta, 409, 'PACK_CLASSES_CHANGED')

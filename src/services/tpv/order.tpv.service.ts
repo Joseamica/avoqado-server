@@ -58,7 +58,7 @@ import {
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
-import { computeStoredOrderTotal, impuestoQueSeCobraAparte, summarizeRefunds } from '../shared/orderBalance'
+import { computeStoredOrderTotal, diferenciaEnCentavos, impuestoQueSeCobraAparte, summarizeRefunds } from '../shared/orderBalance'
 import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { SE_LEE_COMO_AUTOMATICO } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
@@ -132,7 +132,7 @@ import {
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
 import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
-import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
+import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
   abonoDeLaCuentaEnTx,
@@ -163,6 +163,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -516,6 +517,11 @@ export async function getOrder(
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: SE_LEE_COMO_AUTOMATICO })),
     amount_left,
+    // Pagada con un centavo de menos (la tolerancia del cobro): la TPV pinta «Continuar pagando $0.01» con este campo, sin mirar si la
+    // cuenta ya está pagada (hz:nube0000:na386bd5). Sólo cambia la respuesta: lo guardado conserva el centavo (`computeOrderBalance`).
+    ...(order.paymentStatus === 'PAID' && diferenciaEnCentavos(Number(order.remainingBalance), 0) === 1
+      ? { remainingBalance: new Prisma.Decimal(0) }
+      : {}),
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
@@ -763,7 +769,7 @@ export async function createOrder(venueId: string, input: CreateOrderInput): Pro
       orderNumber: order.orderNumber,
       orderType: order.type,
       tableId: order.tableId,
-      covers: order.covers,
+      covers: comensalesParaLaApp(order.covers),
     })
   }
 
@@ -1132,10 +1138,27 @@ function decimalFromPesos(value: number): Prisma.Decimal {
   return new Prisma.Decimal(roundPesos(value))
 }
 
-function assertClosePesos(label: string, actual: number, expected: number): void {
-  if (Math.abs(actual - expected) > PESOS_TOLERANCE) {
-    throw new BadRequestError(`${label} mismatch. Expected ${expected.toFixed(2)} pesos, got ${actual.toFixed(2)} pesos`)
-  }
+/** Lo que manda la TPV contra lo que calcula el servidor, con un centavo de tolerancia. */
+function difiere(enviado: number, delServidor: number): boolean {
+  return Math.abs(diferenciaEnCentavos(enviado, delServidor)) > 1
+}
+
+/**
+ * Entre $0.00 y $0.01 no hay tolerancia: sin cupón, la TPV decide con SU total si la venta es cortesía (no cobra) o se cobra, y la
+ * cuenta quedaría pendiente sin que nadie lo vea, o cobrada después de cerrada.
+ */
+function cambiaSiSeCobra(enviado: number, delServidor: number): boolean {
+  return (roundPesos(enviado) === 0) !== (roundPesos(delServidor) === 0)
+}
+
+function noCuadra(importe: 'subtotal' | 'descuento' | 'total', enviado: number, delServidor: number): BadRequestError {
+  return new BadRequestError(
+    `La cuenta no cuadra con la terminal: el ${importe} es $${delServidor.toFixed(2)} y llegó $${enviado.toFixed(2)}. Vuelve a armarla.`,
+  )
+}
+
+function assertClosePesos(importe: 'subtotal' | 'descuento' | 'total', enviado: number, delServidor: number): void {
+  if (difiere(enviado, delServidor)) throw noCuadra(importe, enviado, delServidor)
 }
 
 async function fetchOrderForTpvResponse(orderId: string) {
@@ -1584,8 +1607,6 @@ export async function createOrderWithItems(
   const totalPesos = roundPesos(grossSubtotalPesos - discountAmountPesos)
 
   assertClosePesos('subtotal', input.subtotal, grossSubtotalPesos)
-  // En centavos enteros (restar pesos flotantes da 0.0100000002) y con un centavo de tolerancia, como `assertClosePesos`.
-  const difiere = (a: number, b: number) => Math.abs(Math.round(a * 100) - Math.round(b * 100)) > 1
   if (cupon) {
     // D5: si el cupón cambió entre validarlo y cobrar, la cajera lo tiene que ver: el total de pantalla ya no es el de la cuenta.
     if (difiere(input.discount || 0, orderDiscountPesos) || difiere(input.total, totalPesos))
@@ -1597,7 +1618,7 @@ export async function createOrderWithItems(
     if (difiere(input.discount || 0, orderDiscountPesos)) throw new BadRequestError(descuentoDeCatalogoCambio(orderDiscount.name))
     assertClosePesos('total', input.total, totalPesos)
   } else {
-    assertClosePesos('discount', input.discount || 0, orderDiscountPesos)
+    assertClosePesos('descuento', input.discount || 0, orderDiscountPesos)
     assertClosePesos('total', input.total, totalPesos)
   }
 
@@ -1613,6 +1634,8 @@ export async function createOrderWithItems(
     baseDeLaCuentaPesos > 0 &&
     Math.round(orderDiscountPesos * 100) >= Math.round(baseDeLaCuentaPesos * 100)
   if (descuentoLibreRegala && (input.canCompItems !== true || !input.performedBy)) throw new RegaloSinPermisoError()
+  // Después del permiso: a quien no puede regalar se le dice eso (403), no que la cuenta no cuadra. Con cupón, la TPV ya usa el total del servidor.
+  if (!cupon && cambiaSiSeCobra(input.total, totalPesos)) throw noCuadra('total', input.total, totalPesos)
 
   // Descuento del cliente: el de catálogo sin cupón que el negocio le asignó a ESTE cliente se marca automático y guarda al
   // gerente del PIN (leído sin gastar; si no sirve, `null`). Fuera de la transacción: dos lecturas, sólo si hay fila que marcar.
@@ -3275,7 +3298,7 @@ export async function updateGuestInfo(
       orderId: updatedOrder.id,
       orderNumber: updatedOrder.orderNumber,
       tableId: updatedOrder.tableId,
-      covers: updatedOrder.covers,
+      covers: comensalesParaLaApp(updatedOrder.covers),
       customerName: updatedOrder.customerName,
       guestInfoUpdated: true,
     })

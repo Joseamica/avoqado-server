@@ -13,9 +13,12 @@ roles:
   - WAITER
   - HOST
   - VIEWER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-26
 sourceRepo: avoqado-web-dashboard
 popular: true
+relatedArticles:
+  - ver-todas-tus-sucursales
+  - cambiar-sucursal
 keywords:
   - iniciar sesión
   - entrar al dashboard
@@ -37,8 +40,8 @@ También confirma que estás entrando al Dashboard Web, no a una herramienta int
 2. Escribe tu correo completo, sin espacios al inicio o al final.
 3. Escribe tu contraseña.
 4. Si el navegador ofrece guardar la contraseña, confirma que sea para el dominio correcto.
-5. Al entrar, revisa el nombre del local activo en el selector de sucursales.
-6. Si esperabas otra sucursal, cambia de local antes de revisar pagos, pedidos o reportes.
+5. Al entrar se abre tu sucursal. Si eres Propietario de varias, primero ves **Todos mis negocios** o **Todas mis sucursales**: toca una para abrirla.
+6. Revisa el nombre de la sucursal, arriba del menú. Si esperabas otra, tócalo y cámbiala antes de revisar pagos, pedidos o reportes.
 
 ## Problemas frecuentes
 

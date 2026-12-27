@@ -9,7 +9,8 @@
  *  - el resumen sale cuando la clase pasó su corte hace ≥ 5 min y no le quedan PENDING/CONFIRMED, con las NO_SHOW que
  *    siguen así, una vez por (destinatario, clase).
  */
-import { NotificationChannel, NotificationType, OrgRole, StaffRole } from '@prisma/client'
+import { NotificationChannel, NotificationType, OrgRole, Prisma, StaffRole } from '@prisma/client'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { verifyUnsubscribeToken } from '@/utils/unsubscribeToken'
 import { FRONTEND_URL } from '@/config/env'
@@ -23,12 +24,13 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({ getReserv
 
 import {
   afterNoShowCorrection,
+  entregar,
   flushPendingCorrectionNotices,
   notifyNoShowNeedsReview,
   sendClassNoShowSummaries,
   sendDepositQuestionNotices,
 } from '@/services/reservation/noShowNotices.service'
-import { whereTraeAnticipoSinUsar } from '@/services/reservation/preguntaDelAnticipo'
+import { whereDepositoSinDecidir } from '@/services/reservation/preguntaDelAnticipo'
 
 const P = prismaMock
 const MODELOS = [
@@ -104,7 +106,8 @@ beforeEach(() => {
 /** Corre `p` con el reloj falso hasta que termine (los reintentos del correo esperan segundos de verdad). */
 const conReloj = async <T>(p: Promise<T>): Promise<T> => {
   let fin = false
-  void p.then(() => (fin = true))
+  const listo = () => (fin = true)
+  void p.then(listo, listo) // si truena, falla la prueba en vez de colgarse
   while (!fin) await jest.advanceTimersByTimeAsync(500)
   return p
 }
@@ -140,24 +143,9 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
   })
 
   it('un MANAGER al que el negocio le quitó las reservaciones (rol personalizado) no recibe nada', async () => {
-    // Negar sólo `reservations:read` no basta: lo vuelven a dar los permisos que lo implican (`reservations:update`,
-    // `staffpay:read`…) — regla de `getEffectiveRolePermissions`. Se quitan todos, como lo haría la pantalla de roles.
     P.reservationNoShowCorrection.findUnique.mockResolvedValue(correccion())
     P.venueRolePermission.findUnique.mockImplementation(async ({ where }: any) =>
-      where.venueId_role.role === StaffRole.MANAGER
-        ? {
-            permissions: [],
-            deniedPermissions: [
-              'reservations:read',
-              'reservations:create',
-              'reservations:update',
-              'reservations:cancel',
-              'reservations:manage-passes',
-              'staffpay:read',
-              'staffpay:manage',
-            ],
-          }
-        : null,
+      where.venueId_role.role === StaffRole.MANAGER ? listaExacta(StaffRole.MANAGER, [], ['reservations:read']) : null,
     )
 
     await afterNoShowCorrection('corr1')
@@ -181,18 +169,7 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
           .map(d => ({ staffId: d.staffId, staff: { email: d.email, venues: d.fila ? [d.fila] : [] } })),
       )
     const quienes = () => campanitas().map((d: any) => d.recipientId)
-    const sinReservaciones = {
-      permissions: [],
-      deniedPermissions: [
-        'reservations:read',
-        'reservations:create',
-        'reservations:update',
-        'reservations:cancel',
-        'reservations:manage-passes',
-        'staffpay:read',
-        'staffpay:manage',
-      ],
-    }
+    const sinReservaciones = (role: StaffRole) => listaExacta(role, [], ['reservations:read'])
 
     beforeEach(() => P.reservationNoShowCorrection.findUnique.mockResolvedValue(correccion()))
 
@@ -213,7 +190,7 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
         { staffId: 's-org', email: 'carla.org@gmail.com', fila: { role: StaffRole.CASHIER, active: true, permissionSet: null } },
       ])
       P.venueRolePermission.findUnique.mockImplementation(async ({ where }: any) =>
-        where.venueId_role.role === StaffRole.CASHIER ? sinReservaciones : null,
+        where.venueId_role.role === StaffRole.CASHIER ? sinReservaciones(StaffRole.CASHIER) : null,
       )
 
       await afterNoShowCorrection('corr1')
@@ -236,12 +213,9 @@ describe('afterNoShowCorrection — a quién y por dónde', () => {
       await afterNoShowCorrection('corr1')
       expect(quienes()).toEqual(['s-org-a']) // el Conjunto de Permisos de su fila (aunque esté apagada) manda
 
-      // Al OWNER también hay que quitarle `staffpay:close`, que implica `reservations:read`.
       P.notification.create.mockClear()
       P.venueRolePermission.findUnique.mockImplementation(async ({ where }: any) =>
-        where.venueId_role.role === StaffRole.OWNER
-          ? { ...sinReservaciones, deniedPermissions: [...sinReservaciones.deniedPermissions, 'staffpay:close'] }
-          : null,
+        where.venueId_role.role === StaffRole.OWNER ? sinReservaciones(StaffRole.OWNER) : null,
       )
       await afterNoShowCorrection('corr1')
       expect(quienes()).toEqual([])
@@ -547,6 +521,67 @@ describe('notifyNoShowNeedsReview', () => {
   })
 })
 
+describe('entregar con `turno` (reserva de mesa en línea, hz:dfe25992:D34): la campanita no espera al correo', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+  const mandar = (turno: Promise<unknown> = Promise.resolve()) =>
+    entregar(
+      {
+        venueId: 'v1',
+        venueSlug: 'fonda',
+        type: 'RESERVATION_ONLINE_TABLE',
+        entityType: 'ReservationOnlineTable',
+        entityId: 'r1:NUEVA',
+        subject: 's',
+        title: 't',
+        message: 'm',
+        actionUrl: 'reservations/r1',
+        actionLabel: 'Ver reserva',
+        priority: 'HIGH',
+        metadata: {},
+        turno,
+      },
+      [DUENA, GERENTE].map(p => ({ staffId: p.staffId, email: p.staff.email })),
+      true,
+    )
+
+  it('primero la de todos y luego los correos, aunque el proveedor falle', async () => {
+    mockEmail.mockResolvedValue(false)
+    await conReloj(mandar())
+    expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
+    expect(P.notification.create.mock.invocationCallOrder[1]).toBeLessThan(mockEmail.mock.invocationCallOrder[0])
+  })
+
+  it('si falla guardar la de una persona, las demás reciben la suya y salen los correos', async () => {
+    P.notification.create.mockRejectedValueOnce(new Error('sin base'))
+    await conReloj(mandar())
+    expect(campanitas().map((d: any) => d.recipientId)).toEqual(['s-duena', 's-gerente'])
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+    expect(logger.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('un correo que no contesta se suelta a los 15 s, sin repetirlo, y siguen los demás: el lote siempre termina', async () => {
+    mockEmail.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(true)
+    let fin = false
+    void mandar().then(() => (fin = true))
+    await jest.advanceTimersByTimeAsync(14_000)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com'])
+    await jest.advanceTimersByTimeAsync(3_000)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+    expect(fin).toBe(true)
+  })
+
+  it('la campanita sale ya; el correo espera su turno y conserva completos sus reintentos', async () => {
+    mockEmail.mockResolvedValueOnce(false).mockResolvedValue(true)
+    const fin = mandar(new Promise(r => setTimeout(r, 40_000)))
+    await jest.advanceTimersByTimeAsync(39_000)
+    expect(campanitas()).toHaveLength(2)
+    expect(mockEmail).not.toHaveBeenCalled()
+    await conReloj(fin)
+    expect(emailsA()).toEqual(['ana.duena@gmail.com', 'ana.duena@gmail.com', 'luis.gerente@gmail.com'])
+  })
+})
+
 describe('sendClassNoShowSummaries', () => {
   const now = new Date('2026-10-28T17:00:00Z') // 11:00 CDMX
   const clase = (id: string, startsAt: string) => ({
@@ -573,8 +608,8 @@ describe('sendClassNoShowSummaries', () => {
     const where = P.classSession.findMany.mock.calls[0][0].where
     expect(where.reservations).toEqual({
       some: { status: 'NO_SHOW' },
-      // Quien trae su anticipo sin usar se queda así: no detiene el resumen de los demás (hz:0e9fdf20:D1).
-      none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereTraeAnticipoSinUsar() },
+      // Quien trae dinero sin decidir se queda así: no detiene el resumen de los demás (hz:0e9fdf20:D1 y D4).
+      none: { status: { in: ['PENDING', 'CONFIRMED'] }, NOT: whereDepositoSinDecidir() },
     })
     expect(where.startsAt.lte.getTime()).toBeLessThanOrEqual(now.getTime() - 5 * 60_000)
     expect(P.classSession.findMany.mock.calls[0][0].take).toBeGreaterThan(0)
@@ -879,5 +914,72 @@ describe('sendDepositQuestionNotices', () => {
     expect(await sendDepositQuestionNotices(new Date('2026-10-28T17:00:00Z'))).toBe(0)
 
     expect(warn).toHaveBeenCalledTimes(veces)
+  })
+
+  describe('dice qué falta según cómo quedó, y con su palabra (hz:0e9fdf20:D4)', () => {
+    const now = new Date('2026-10-28T17:00:00Z') // 11:00 CDMX
+    const trae = (id: string, nombre: string, over: Record<string, unknown> = {}) =>
+      reserva({
+        id,
+        status: 'CONFIRMED',
+        classSessionId: null,
+        classSession: null,
+        customer: null,
+        guestName: nombre,
+        depositAmount: new Prisma.Decimal(300),
+        depositRequestedAt: null,
+        venue: { ...VENUE, organizationId: 'org1' },
+        ...over,
+      })
+    const DEL_PERSONAL = { depositRequestedAt: new Date('2026-10-27T16:00:00Z') }
+    /** El aviso que sale: campanita y correo. */
+    const avisar = async (...rs: Array<ReturnType<typeof trae>>) => {
+      P.staffVenue.findMany.mockResolvedValue([DUENA])
+      P.reservation.findMany.mockResolvedValue(rs as any)
+      expect(await sendDepositQuestionNotices(now)).toBe(1)
+      const { title, message } = campanitas()[0]
+      return { title, message, correo: mockEmail.mock.calls[0][3] as string }
+    }
+
+    it.each([
+      ['viva', 'CONFIRMED', 'ya empezó', 'Abre su cita y di qué pasó en la caja.'],
+      ['Llegó', 'CHECKED_IN', 'ya empezó', 'Abre su cita y di qué pasó en la caja.'],
+      ['No asistió', 'NO_SHOW', 'ya empezó', 'Abre su cita y decide qué se hace con sus $300.'],
+      ['cancelada', 'CANCELLED', 'se canceló', 'Abre su cita y decide qué se hace con sus $300.'],
+    ])('una cita, %s', async (_caso, status, quePaso, message) => {
+      expect(await avisar(trae('r1', 'Ana Gómez', { status }))).toMatchObject({
+        title: `Ana G. trae $300 de depósito y su cita de las 10:00 ${quePaso}`,
+        message,
+      })
+    })
+
+    it('lo que pidió el personal sigue siendo un anticipo', async () => {
+      expect((await avisar(trae('r1', 'Ana Gómez', DEL_PERSONAL))).title).toBe(
+        'Ana G. trae $300 de anticipo y su cita de las 10:00 ya empezó',
+      )
+    })
+
+    const enClase = (id: string, nombre: string, over: Record<string, unknown> = {}) =>
+      trae(id, nombre, { classSessionId: 'cs1', classSession: reserva().classSession, ...over })
+    it('una sola persona de una clase, cancelada: se canceló su reserva, no la clase', async () => {
+      expect((await avisar(enClase('r1', 'Ana Gómez', { status: 'CANCELLED' }))).title).toBe(
+        'Ana G. trae $300 de depósito y su reserva de Yoga de las 10:00 se canceló',
+      )
+    })
+    const CAJA = 'di qué pasó en la caja'
+    const DINERO = 'decide qué se hace con su dinero'
+
+    it.each<[string, Array<Record<string, unknown>>, string, string]>([
+      ['las dos vivas', [{}, {}], 'depósito', CAJA],
+      ['las dos sin venir', [{ status: 'NO_SHOW' }, { status: 'CANCELLED' }], 'depósito', DINERO],
+      ['una de cada una', [{}, { status: 'NO_SHOW' }], 'depósito', `${CAJA} o ${DINERO}`],
+      ['las dos del personal', [DEL_PERSONAL, DEL_PERSONAL], 'anticipo', CAJA],
+      ['una del personal y otra en línea', [DEL_PERSONAL, {}], 'depósito o anticipo', CAJA],
+    ])('una clase, %s', async (_caso, [ana, beto], palabra, que) => {
+      const { title, message, correo } = await avisar(enClase('r1', 'Ana Gómez', ana), enClase('r2', 'Beto Ruiz', beto))
+      expect(title).toBe(`2 personas traen ${palabra} sin usar en Yoga de las 10:00`)
+      expect(message).toBe(`Ana G. ($300), Beto R. ($300). Abre cada reserva y ${que}.`)
+      expect(correo).toContain(`Abre cada reserva y ${que}:\n`)
+    })
   })
 })

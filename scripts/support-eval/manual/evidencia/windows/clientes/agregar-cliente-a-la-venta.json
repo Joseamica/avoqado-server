@@ -1,25 +1,25 @@
 {
   "pagina": "windows/clientes/agregar-cliente-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036",
+  "sourceRef": "d641d6489677f9b338a6282a731051757f1ce6e9",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 643,
+      "linea": 645,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 631,
+      "linea": 633,
       "cita": "if (customerName == null) onCustomerTap() else showCustomerMenu = true"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3846,
+      "linea": 3857,
       "cita": "text = \"Ver carrito\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2942,
+      "linea": 2952,
       "cita": "cartViewModel.setSelectedCustomer(customer.id, customer.fullName)"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2977,
+      "linea": 2987,
       "cita": "canCreateCustomer = roleManager?.canManageCustomers ?: true,"
     },
     {
@@ -79,19 +79,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 659,
+      "linea": 661,
       "cita": "contentDescription = \"Opciones del cliente\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 679,
+      "linea": 681,
       "cita": "text = { Text(\"Cambiar cliente\") },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 690,
+      "linea": 692,
       "cita": "\"Quitar cliente\","
     }
   ],
@@ -137,12 +137,12 @@
     {
       "afirmacion": "El aviso del anticipo no se pide sin internet; con el mismo cliente, el que ya estaba se queda",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 108
+      "linea": 114
     },
     {
       "afirmacion": "Al volver el internet se pide solo, y también al cerrar «Clientes»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 545
+      "linea": 547
     }
   ],
   "rutas": [
@@ -159,12 +159,12 @@
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 159
+      "linea": 160
     },
     {
       "ruta": "Problema: «Quitar cliente» apagado cuando la venta ya se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 695
+      "linea": 697
     },
     {
       "ruta": "Problema: «Crear» sólo con customers:create (canManageCustomers), desde la 2.25.81",
@@ -179,42 +179,52 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «… trae $… de anticipo de su cita de hoy…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 140
+      "linea": 149
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Abrir su cita» sólo con reservations:read; sin él, pide que marquen su llegada",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 162
+      "linea": 172
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cuenta de la cita de … ya está abierta, con su anticipo descontado: faltan $…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 147
+      "linea": 156
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cita de … ya se cobró…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 145
+      "linea": 154
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): dónde se cobra: en Más › Cuentas (con su folio), en Mesas o en un aparato que esté en ese modo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 130
+      "linea": 136
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): la ya cobrada sólo sale si la venta trae un producto de esa cita o un importe tecleado",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 68
+      "linea": 70
     },
     {
-      "ruta": "Problema (hz:0e9fdf20:D1): «trae … de anticipo» es sólo el que pidió el personal; el depósito de la reserva en línea no sale ahí",
-      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 17
+      "ruta": "Problema (hz:0e9fdf20:D4): el aviso también sale por lo que el cliente pagó al reservar; estas versiones le dicen «anticipo»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 876
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» lo regresa a la tarjeta y pide reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
       "linea": 51
+    },
+    {
+      "ruta": "Aviso de anticipo: «reserva» en restaurantes, bares y cafeterías",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 142
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): a quien pagó todo al reservar no se le avisa",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 26
     }
   ],
   "aparato": {
@@ -223,7 +233,9 @@
     "version": "2.25.87-escritorio, copia de PRUEBA compilada en el Alien de 7d6ae5220 (el commit de esta guía), contra un SERVIDOR local de la misma rama, base desechable y Stripe simulado",
     "apkSha256": "133153837e4af66601dab4c530c1f831cb5d5df67c2d1047bf1b67ab71d2b664",
     "fecha": "2026-12-25",
-    "fotos": ["docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-23-aviso-nora.jpg"],
+    "fotos": [
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-23-aviso-nora.jpg"
+    ],
     "filasCreadas": [],
     "nota": "apkSha256 es el de pos.jar (ZIP: 5121f5c6578fd512182d195f8306e47a4b5ff6b70bd54637be1e25d06c84fc50). La página completa no está probada. SÍ se vio el 25-dic-2026: el nombre del cliente arriba del carrito y el aviso «… trae $… de anticipo de su cita de hoy…» con *Abrir su cita*. NO PROBADO con este paquete: *Crear*, *Cambiar cliente*, *Quitar cliente*, los demás avisos y sin internet. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace), «WINDOWS, segunda vuelta con huella»."
   },

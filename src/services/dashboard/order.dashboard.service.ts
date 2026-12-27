@@ -17,8 +17,9 @@ import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 import logger from '../../config/logger'
 import { ActionType, Order, OrderStatus, PaymentType, Prisma } from '@prisma/client'
 import type { ValesSoltados } from '@/services/mobile/areaTicketV7.mobile.service'
+import { conZona } from '../exports/horaDelNegocio'
 import { logAction } from './activity-log.service'
-import { palabrasDeBusqueda } from './listSummary.shared'
+import { amountWhere, palabrasDeBusqueda, type AmountFilter } from './listSummary.shared'
 import { FUERA_LA_CUENTA_UNIDA } from '../shared/cuentaUnida'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
@@ -73,6 +74,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -132,6 +134,9 @@ export interface OrderFilters {
   endDate?: string
   /** «Con productos anulados» (hz:e9a77248:A): sólo las cuentas con al menos una acción VOID. Espejado en `ordersSqlScope`. */
   withVoids?: boolean
+  /** Importe y propina (hz:0dc01bdd:D7). El resumen NO los recibe aquí sino aparte, en `OrderClientFilters`: sus `groups` van sin ellos. */
+  total?: AmountFilter
+  tip?: AmountFilter
 }
 
 export interface OrderListOptions {
@@ -141,6 +146,14 @@ export interface OrderListOptions {
    * página (`paginated-v1`); el listado legado (hasta 10,000) y los demás llamadores no pagan la consulta extra.
    */
   conFactura?: boolean
+  /** Por la fecha que enseña la lista, en vez de la última modificación. La pide el panel nuevo: uno que ya estaba abierto al publicar
+   *  seguía con la página 2 de OTRO orden, y perdía una venta (hz:15ec4b14:D2, Codex r8 #7). */
+  porCreacion?: boolean
+  /**
+   * Lo que sigue después de la última venta que ya se tiene (`construirWhereKeyset`); con él, `page` no salta filas. Por número de
+   * página, una venta que entra mientras el dueño baja recorría a las demás: se repetían o no salían (hz:15ec4b14:D2).
+   */
+  despuesDe?: Prisma.OrderWhereInput
 }
 
 export async function getOrders(
@@ -154,8 +167,7 @@ export async function getOrders(
     throw new NotFoundError('El ID de la sucursal es requerido')
   }
 
-  const skip = (page - 1) * pageSize
-  const take = pageSize
+  const skip = options.despuesDe ? 0 : (page - 1) * pageSize
 
   // La cláusula 'where' es la MISMA para el listado, el conteo, el export y el resumen
   // (orderSummary.dashboard.service.ts espeja sus predicados en SQL).
@@ -163,7 +175,7 @@ export async function getOrders(
 
   const [orders, total] = await prisma.$transaction([
     prisma.order.findMany({
-      where: whereClause,
+      where: options.despuesDe ? { AND: [whereClause, options.despuesDe] } : whereClause,
       // Incluimos relaciones para obtener datos como el nombre del mesero y la mesa
       include: {
         createdBy: { select: STAFF_PUBLIC_SELECT }, // Quien creó la orden (equivale al mesero)
@@ -207,15 +219,20 @@ export async function getOrders(
         // una venta trae una o dos (con sustitución).
         ...(options.conFactura ? { cfdis: { where: FACTURAS_QUE_CUENTAN_DE_LA_VENTA, select: CAMPOS_DE_LA_REGLA } } : {}),
       },
-      // Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      // La fecha de creación no cambia, como en Pagos y el archivo: una venta no se mueve de lugar mientras se baja (por última
+      // modificación, sí). Desempate por id: con el tope de 100 el cliente pagina de verdad (ver payment.dashboard.service).
+      orderBy: [options.porCreacion ? { createdAt: 'desc' } : { updatedAt: 'desc' }, { id: 'desc' }],
       skip,
-      take,
+      take: pageSize + 1, // una de más: dice si hay más sin otra consulta
     }),
     prisma.order.count({
       where: whereClause,
     }),
   ])
+
+  const hayMas = orders.length > pageSize
+  if (hayMas) orders.pop()
+  const ultima = orders.at(-1)
 
   return {
     // 🔴 ADITIVO: la fila sale igual que siempre MÁS `refundState`/`refundedAmount` (y, sólo con `conFactura`, `facturada` y
@@ -236,6 +253,7 @@ export async function getOrders(
       page,
       pageSize,
       pageCount: Math.ceil(total / pageSize),
+      ...(options.porCreacion && { nextCursor: hayMas && ultima ? `${ultima.createdAt.toISOString()}_${ultima.id}` : null }),
     },
   }
 }
@@ -273,6 +291,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const realTypes = filters.types.filter(t => t !== FAST_TYPE_FILTER)
     if (realTypes.length === filters.types.length) {
       whereClause.type = { in: filters.types }
+      // hz:0dc01bdd:D2: un pago rápido se guarda TAKEOUT, pero la lista le dice «Venta sin productos»: «Para llevar» no lo trae.
+      whereClause.orderNumber = { not: { startsWith: FAST_ORDER_NUMBER_PREFIX } }
     } else {
       const orTypes: any[] = [{ orderNumber: { startsWith: FAST_ORDER_NUMBER_PREFIX } }]
       if (realTypes.length > 0) orTypes.push({ type: { in: realTypes } })
@@ -282,6 +302,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
   }
   if (filters.tableIds && filters.tableIds.length > 0) whereClause.tableId = { in: filters.tableIds }
   if (filters.staffIds && filters.staffIds.length > 0) whereClause.servedById = { in: filters.staffIds }
+  if (filters.total) whereClause.total = amountWhere(filters.total)
+  if (filters.tip) whereClause.tipAmount = amountWhere(filters.tip)
   if (filters.startDate || filters.endDate) {
     whereClause.createdAt = {}
     if (filters.startDate) whereClause.createdAt.gte = new Date(filters.startDate)
@@ -293,7 +315,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const palabras = palabrasDeBusqueda(searchTerm)
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
-      ...(isNaN(searchNumber) ? [] : [{ total: { gte: searchNumber, lt: searchNumber + 1 } }]),
+      // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
+      ...(isNaN(searchNumber) ? [] : [{ total: { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) } }]),
       ...porCliente({
         OR: [
           { firstName: { contains: searchTerm, mode: 'insensitive' } },
@@ -328,18 +351,20 @@ export async function countOrdersForExport(venueId: string, filters?: OrderFilte
  * Fetch all matching orders for export (caller caps the result with `limit`).
  */
 export async function fetchOrdersForExport(venueId: string, filters: OrderFilters | undefined, limit: number) {
-  return prisma.order.findMany({
+  const filas = prisma.order.findMany({
     where: buildOrdersWhereClause(venueId, filters),
     include: {
       createdBy: { select: { firstName: true, lastName: true } },
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
+      venue: { select: { type: true } },
       _count: { select: { items: true } },
       ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: { createdAt: 'desc' },
     take: limit,
   })
+  return conZona(venueId, filas)
 }
 
 /** Cuenta lo que el exporte en segundo plano va a recorrer: mismo filtro que el GET viejo, más el corte de la petición. */
@@ -355,18 +380,20 @@ export async function fetchOrdersExportPage(
   keyset: Prisma.OrderWhereInput,
   limit: number,
 ) {
-  return prisma.order.findMany({
+  const filas = prisma.order.findMany({
     where: { AND: [buildOrdersWhereClause(venueId, filters), { createdAt: { lte: corte } }, keyset] },
     include: {
       createdBy: { select: { firstName: true, lastName: true } },
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
+      venue: { select: { type: true } },
       _count: { select: { items: true } },
       ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
   })
+  return conZona(venueId, filas)
 }
 
 /**
@@ -848,6 +875,8 @@ export async function updateOrder(
     const corrigeLaFecha =
       camposEditados.createdAt !== undefined &&
       Math.floor(camposEditados.createdAt.getTime() / 60_000) !== Math.floor(currentOrder.createdAt.getTime() / 60_000)
+    // El archivo corta en «ahora»: una venta a futuro salía en la lista y no en él (hz:15ec4b14:D2, Codex r7 #7).
+    if (corrigeLaFecha && camposEditados.createdAt! > new Date()) throw new BadRequestError('La fecha de la venta no puede ser futura.')
     let valesSoltados: ValesSoltados | null = null
     const escribir = (client: Prisma.TransactionClient) =>
       client.order.update({
@@ -941,8 +970,9 @@ export async function updateOrder(
   })
   if (cambioDeClienta && descuentosQuitados.length > 0) {
     cambioDeClienta.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, opciones.staffId)
-    avisarQueCambioLaCuenta(venueId, orderId)
   }
+  // Las listas abiertas en otras pantallas la enseñan como quedó (hz:15ec4b14:D2, Codex r7 #3). Una anulada avisa abajo con lo suyo.
+  if (!cancelando) avisarQueCambioLaCuenta(venueId, orderId)
 
   // Cancelada por aquí, igual que por el DELETE: los referidos PENDING se anulan. Después del commit (abre su propia
   // transacción con `Order FOR UPDATE`). Nunca lanza.
@@ -1154,12 +1184,13 @@ export async function settleOrder(
     '@/services/mobile/areaTicketV7.mobile.service'
   )
   // R65 b: lo que el cuerpo deja para después del commit nace DENTRO de cada intento y sale en el retorno.
-  const { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada } = await withDeadlockRetry(
+  const { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada, tableId } = await withDeadlockRetry(
     async tx => {
       let postingId: string | null = null
       let settlementPaymentId: string | null = null
       let baseParaLealtad = 0
       let sesionDeValesCerrada = false
+      let tableId: string | null = null
       const settledAmount = await (async () => {
         // 🔴 R11-8: PRIMERA sentencia, la jerarquía de vales (sesión → vales → venta; `null` sin sesión), antes del candado de la venta:
         // el orden de la finalización y del registrador de la terminal.
@@ -1180,6 +1211,7 @@ export async function settleOrder(
             status: true,
             thirdPartyCashDue: true,
             mergedIntoOrderId: true,
+            tableId: true,
           },
         })
         if (!fresh) return null
@@ -1232,6 +1264,8 @@ export async function settleOrder(
             paidAmount: fresh.total,
             remainingBalance: 0,
             version: { increment: 1 },
+            // Queda cerrada, como al cobrarla en la caja (hz:15ec4b14:D2): el barrido de pagadas-abiertas no alcanza una de más de 30 días.
+            ...(fresh.status !== 'COMPLETED' && { status: 'COMPLETED' as const, completedAt: new Date() }),
             // 🔴 Liquidar ES el momento en que la orden queda PAGADA: marca la elegibilidad de lealtad
             // igual que la PAX y el efectivo móvil (revisión del 5-sep-2026). Sin esta columna el
             // reconciliador (`loyalty-reconciliation.job`) nunca vería esta orden, y si la acreditación
@@ -1329,6 +1363,7 @@ export async function settleOrder(
         // R8 / Review Focus 3: liquidar desde el dashboard activa los sobres de una cuenta de tarjetas en esta transacción.
         await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: actorStaffId, items: itemsParaPosting })
         settlementPaymentId = settlementPayment.id
+        tableId = fresh.tableId
         // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
         if (vales) sesionDeValesCerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId })
         // FT-GRAVES T2: el MISMO gancho de comisión que la terminal, con el dinero. El esquema decide a quién; sin persona, nada.
@@ -1336,7 +1371,7 @@ export async function settleOrder(
 
         return toSettle
       })()
-      return { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada }
+      return { settledAmount, postingId, settlementPaymentId, baseParaLealtad, sesionDeValesCerrada, tableId }
     },
     { etiqueta: 'settleOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
@@ -1387,6 +1422,11 @@ export async function settleOrder(
       settledAmount: 0,
       message: 'Order has no pending balance to settle',
     }
+  }
+
+  if (tableId) {
+    const { liberarMesasLiquidadas } = await import('../tpv/table.tpv.service')
+    await liberarMesasLiquidadas(venueId, [tableId])
   }
 
   // 🔴 Lealtad: la MISMA regla que todos los canales de cobro (`awardLoyaltyForPaidOrder`), después

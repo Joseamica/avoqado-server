@@ -14,6 +14,7 @@ import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middl
 import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '../mobile/permission-override.mobile.service'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
 import { llaveDeRegistrarMerma, WASTE_KEY_PATTERN } from './wasteKey'
+import { preguntarSiEsOtraMerma } from '../inventory/esOtroAjuste'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const Decimal = Prisma.Decimal.clone({
@@ -39,6 +40,8 @@ export interface WasteInput {
   clientOccurredAt?: Date
   /** Permisos 4e-4 (hz:1c2e2347:D7): el PIN del gerente atado a este folio. Sólo lo llena el POS y no entra a la huella. */
   autorizacion?: AutorizacionAtada
+  /** «¿Es otra?» (hz:5b427945:D1 y D2): lo que la ventana del panel ya enseñó. No entra a la huella; sin él no se pregunta. */
+  lastSeenMovementId?: string | null
 }
 
 export interface WasteSummary {
@@ -287,8 +290,7 @@ export async function getWasteAccess(staffId: string, venueId: string): Promise<
  * Los permisos que el rol o el Conjunto conceden en el local ANTES del filtro de activación
  * white-label: la misma lista que `getUserAccess` arma antes de filtrar
  * (access.service.ts), con la MISMA función: `resolveStaffVenuePermissions`, la que también usa
- * `checkPermission`. 🔴 Sin segunda vuelta de `resolvePermissions`: esa vuelta devolvía lo que las
- * exclusiones del venue habían quitado («quitar nunca concede», 16-oct). Una prueba de integración
+ * `checkPermission`. Una prueba de integración
  * compara las dos listas en un local sin white-label para que no se separen.
  */
 export async function grantedPermissionsBeforeActivation(staffId: string, venueId: string, role: StaffRole): Promise<string[]> {
@@ -567,6 +569,16 @@ export async function logWaste<T>(
           cost = new Decimal(deducted).mul(snapshot)
         }
       }
+
+      // Con el artículo ya tomado: la misma merma desde otra ventana (otro folio) se pregunta antes de escribir.
+      await preguntarSiEsOtraMerma(tx, {
+        venueId,
+        entity: raw ? 'RawMaterial' : 'Product',
+        entityId: payload.itemId,
+        nombre: (raw ?? product)!.name,
+        declarada: payload.quantity,
+        visto: payload.lastSeenMovementId,
+      })
 
       const unrecorded = payload.quantity.sub(deducted)
       const costImpact = valuedQuantity.gt(0) ? checkedMoney(cost, 17, 5) : null

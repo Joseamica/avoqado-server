@@ -673,7 +673,7 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
         const [gerente, clase] = primeroElRetiro ? r : [r[1], r[0]]
         if (primeroElRetiro) {
           contesta(gerente, 'RETIRADO')
-          expect(clase).toMatchObject({ ok: false, error: { message: 'No hay creditos disponibles para canjear' } })
+          expect(clase).toMatchObject({ ok: false, error: { message: 'No hay créditos disponibles para canjear' } })
           expect(await compraDe(a)).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
           expect(await compraDe(b)).toMatchObject(entregada)
           expect((await casoDe(f))!.resolvedAt).not.toBeNull()
@@ -1055,7 +1055,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const terminan = async (f: Folio, retiro: Awaited<ReturnType<typeof retirar>>, cita: Awaited<ReturnType<typeof asentar>>) => {
       if (retiro.status === 200) {
         contesta(retiro, 'RETIRADO')
-        expect(cita).toMatchObject({ ok: false, error: { message: 'Los creditos ya no estan activos' } })
+        expect(cita).toMatchObject({ ok: false, error: { message: 'Los créditos ya no están activos' } })
         expect([(await compraDe(f.linea))!.status, await quedan(f)]).toEqual(['REFUNDED', 0])
       } else {
         rechazo(retiro, 409, 'PACK_CLASSES_CHANGED')

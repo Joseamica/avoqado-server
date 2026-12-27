@@ -156,76 +156,25 @@ From `src/lib/permissions.ts`:
 ;['*:*'] // Full access to all resources and actions
 ```
 
-## Custom Permissions (Per-Venue Overrides)
+## Permisos de un puesto en una sucursal: una sola lista
 
-The system supports custom permissions via `StaffVenue.permissions` JSON field.
+Hay UN cálculo (`src/lib/permisosDelRol.ts`, `efectivosDeFila` / `filaConcede`):
 
-### Database Schema
+1. Si la sucursal tiene una fila `VenueRolePermission` para ese puesto, su `exactPermissions` es la lista **completa**. Lo que no está ahí
+   no se concede, sea el puesto que sea; nada se suma ni se resta al evaluar.
+2. Si no tiene fila, valen los permisos de fábrica del puesto, escritos completos en `DEFAULT_PERMISSIONS`.
 
-From `prisma/schema.prisma`:
-
-```prisma
-model StaffVenue {
-  id          String   @id @default(cuid())
-  staffId     String
-  venueId     String
-  role        StaffRole
-  permissions Json?    // Custom permissions array: ["feature:action", ...]
-  // ...
-}
-```
-
-### Override vs Merge Logic
-
-#### Override Mode (for wildcard roles: ADMIN, OWNER, SUPERADMIN)
-
-When a wildcard role has custom permissions, the custom permissions **completely replace** the default `*:*`:
+Un comodín (`tpv:*`, `*:*`) sólo cuenta si está escrito en la lista. `SUPERADMIN` siempre es `*:*`. Un Conjunto de Permisos asignado a la
+persona (`StaffVenue.permissionSetId`) reemplaza a la lista de su puesto y también es exacto.
 
 ```typescript
-// Example: OWNER in a specific venue
-Default permissions: ['*:*']  // All permissions
-Custom permissions:  ['orders:read', 'payments:read']  // Only these 2
-
-// Result: Uses ONLY custom (complete override)
-// ✅ OWNER can access orders and payments
-// ❌ OWNER CANNOT access menu (menu:read not in custom list)
+// Sucursal A: el puesto no tiene fila → fábrica del WAITER
+// Sucursal B: su lista; sólo esto, aunque la fábrica traiga más
+{ venueId: 'venue_B', role: 'WAITER', exactPermissions: ['menu:read', 'orders:read', 'inventory:read'] }
 ```
 
-**Use case**: Restrict a high-privilege role to specific actions in a particular venue.
-
-#### Merge Mode (for non-wildcard roles: WAITER, CASHIER, etc.)
-
-When a non-wildcard role has custom permissions, they are **added to** the default permissions:
-
-```typescript
-// Example: WAITER in a specific venue
-Default permissions: ['menu:read', 'orders:create', 'tpv:read']
-Custom permissions:  ['inventory:read', 'analytics:export']
-
-// Result: Default + Custom (additive merge)
-// ✅ WAITER has ALL default permissions PLUS the 2 custom ones
-Final: ['menu:read', 'orders:create', 'tpv:read', 'inventory:read', 'analytics:export']
-```
-
-**Use case**: Grant additional permissions to lower-privilege roles without removing their base permissions.
-
-### Per-Venue Customization
-
-The same user can have different permissions in different venues:
-
-```typescript
-// Venue A: WAITER has default permissions only
-VenueRolePermission: null
-
-// Venue B: WAITER has extra permissions
-VenueRolePermission: {
-  venueId: 'venue_B',
-  role: 'WAITER',
-  permissions: ['inventory:read', 'shifts:close']
-}
-
-// ✅ Same user, different permissions based on venue context
-```
+Las columnas viejas (`permissions`, `deniedPermissions`, `exactSince`) ya no se leen: la base las llena sola hasta que se borren
+(hz:a3cf9914:D29).
 
 ## `authorizeRole` vs `checkPermission` - Understanding the Paradigm Shift
 
@@ -276,12 +225,12 @@ checkPermission('menu:read')
 
 - Question: "Do you have this specific permission?"
 - Dynamic check - Queries `VenueRolePermission` table on each request
-- Granular control - Permissions calculated using override/merge logic
+- Granular control - The role's own list in that venue, or the factory list
 
 **Advantages:**
 
-1. **Override Mode** - Restrict high-privilege roles
-2. **Merge Mode** - Grant extra permissions to low-privilege roles
+1. **Restrict** high-privilege roles in one venue
+2. **Grant** extra permissions to low-privilege roles
 3. **Per-Venue Customization** - Same user, different permissions per venue
 
 ### Real-World Comparison
@@ -343,8 +292,8 @@ VenueRolePermission {
 | **Flexibility**             | Static, same for all venues | Dynamic, customizable per venue            |
 | **Granularity**             | Full role (all or nothing)  | Specific permission (resource:action)      |
 | **Customization**           | ❌ Impossible               | ✅ Via `VenueRolePermission` table         |
-| **Remove perms from OWNER** | ❌ Impossible               | ✅ Override mode                           |
-| **Add perms to WAITER**     | ❌ Impossible               | ✅ Merge mode                              |
+| **Remove perms from OWNER** | ❌ Impossible               | ✅ Its list simply does not have them      |
+| **Add perms to WAITER**     | ❌ Impossible               | ✅ Added to its list                       |
 | **Database queries**        | None                        | Queries `VenueRolePermission` each request |
 
 ### Migration Example

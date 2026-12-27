@@ -117,12 +117,15 @@ describe('GET /payments — paginated-v1 impone el tope sin romper bundles legac
 })
 
 describe('GET /orders — paginated-v1 impone el tope sin romper bundles legacy', () => {
-  it('paginated-v1: pageSize=10000 → take 100, meta.pageSize 100, maxPageSize 100', async () => {
+  // La lista de ventas pide una de más para saber si hay otra página; esa no se entrega.
+  it('paginated-v1: pageSize=10000 → entrega 100, meta.pageSize 100, maxPageSize 100', async () => {
+    prismaMock.order.findMany.mockResolvedValue(Array.from({ length: 101 }, (_, i) => ({ id: `venta-${i}`, payments: [] })))
     const res = await request(app)
       .get(`${BASE}/orders?pageSize=10000&responseMode=paginated-v1`)
       .set('Authorization', `Bearer ${makeToken('ADMIN')}`)
     expect(res.status).toBe(200)
-    expect(prismaMock.order.findMany.mock.calls[0][0]).toMatchObject({ take: 100, skip: 0 })
+    expect(prismaMock.order.findMany.mock.calls[0][0]).toMatchObject({ take: 101, skip: 0 })
+    expect(res.body.data).toHaveLength(100)
     expect(res.body.meta).toMatchObject({ pageSize: 100, maxPageSize: 100, total: 54321 })
   })
 
@@ -132,7 +135,7 @@ describe('GET /orders — paginated-v1 impone el tope sin romper bundles legacy'
       .set('Authorization', `Bearer ${makeToken('ADMIN')}`)
 
     expect(res.status).toBe(200)
-    expect(prismaMock.order.findMany.mock.calls[0][0]).toMatchObject({ take: 500, skip: 0 })
+    expect(prismaMock.order.findMany.mock.calls[0][0]).toMatchObject({ take: 501, skip: 0 })
     expect(res.body.meta).toMatchObject({ pageSize: 500, total: 54321 })
     expect(res.body.meta).not.toHaveProperty('maxPageSize')
   })
@@ -142,7 +145,7 @@ describe('GET /orders — paginated-v1 impone el tope sin romper bundles legacy'
       .get(`${BASE}/orders?pageSize=50&statuses=CANCELLED&types=DINE_IN,TAKEOUT`)
       .set('Authorization', `Bearer ${makeToken('MANAGER')}`)
     const args = prismaMock.order.findMany.mock.calls[0][0]
-    expect(args).toMatchObject({ take: 50 })
+    expect(args).toMatchObject({ take: 51 })
     expect(args.where).toMatchObject({ venueId: VENUE_ID, status: { in: ['CANCELLED'] }, type: { in: ['DINE_IN', 'TAKEOUT'] } })
   })
 })

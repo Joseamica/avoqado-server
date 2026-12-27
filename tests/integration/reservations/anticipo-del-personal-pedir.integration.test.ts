@@ -785,9 +785,12 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         expect((await laPagina((await pedida(extra)).cancelSecret)).depositForfeitHours).toBe(esperado)
       })
 
-      it('sin anticipo del personal, el campo no viaja', async () => {
+      // hz:0e9fdf20:D4: también lo que se paga al reservar en línea.
+      it('viaja con cualquier depósito; sin depósito, no', async () => {
         await politica({ forfeitDeposit: true, minHoursBeforeCancel: 24 })
-        expect(await laPagina((await pedida({ depositRequestedAt: null })).cancelSecret)).not.toHaveProperty('depositForfeitHours')
+        expect(await laPagina((await pedida({ depositRequestedAt: null })).cancelSecret)).toMatchObject({ depositForfeitHours: 24 })
+        const sin = await pedida({ depositRequestedAt: null, depositAmount: null, depositStatus: null })
+        expect(await laPagina(sin.cancelSecret)).not.toHaveProperty('depositForfeitHours')
       })
     })
 
@@ -814,6 +817,8 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         ['devuelto', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }],
         ['en devolución', { depositStatus: 'PAID', refundStatus: 'PENDING' }],
         ['con la devolución rechazada', { depositStatus: 'PAID', refundStatus: 'FAILED' }],
+        // hz:0e9fdf20:D4: ni con el depósito de una reserva en línea: cambiarla ya se negaba, y ahora su página lo dice antes.
+        ['devuelto, de una reserva en línea,', { depositRequestedAt: null, depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }],
       ] as const)('con el anticipo %s tampoco se ofrece', async (_caso, extra) => {
         expect(await enUnaClase(extra)).toMatchObject({ allowed: false, reason: 'DEPOSIT_REFUNDED', kind: 'class' })
       })
@@ -821,10 +826,6 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       it.each([
         ['ya pagado', { depositStatus: 'PAID' as const }],
         ['pendiente de una reserva en línea', { depositRequestedAt: null }],
-        [
-          'devuelto de una reserva en línea',
-          { depositRequestedAt: null, depositStatus: 'REFUNDED' as const, refundStatus: 'SUCCEEDED' as const },
-        ],
       ])('%s: como siempre', async (_caso, extra) => {
         const reschedule = await enUnaClase(extra)
         expect(reschedule.allowed).toBe(true)

@@ -1,0 +1,179 @@
+{
+  "pagina": "dashboard/equipo/agregar-checada",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "1ef56c1379d28800c4dd5262b2c9906c88b5db55",
+  "version": "develop (rama feat/hz47a60776-d3-agregar-checada, sin publicar; hz:47a60776:D3)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 718,
+      "cita": "title: t('rh:menu.attendance', { defaultValue: 'Asistencia y turnos' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 217,
+      "cita": "\"button\": \"Agregar checada\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Attendance/PunctualityReport.tsx",
+      "linea": 132,
+      "cita": "data-tour=\"attendance-add-missing-entry\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 227,
+      "cita": "\"day\": \"Día de la entrada\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 228,
+      "cita": "\"in\": \"Entrada\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 229,
+      "cita": "\"out\": \"Salida\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 230,
+      "cita": "\"overnight\": \"La salida es del día siguiente.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 232,
+      "cita": "\"reason\": \"Motivo\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 235,
+      "cita": "\"save\": \"Agregar\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 236,
+      "cita": "\"saved\": \"Checada de {{name}} agregada el {{date}}\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "attendance:manage",
+      "archivo": "src/pages/Attendance/Attendance.tsx",
+      "linea": 234
+    },
+    {
+      "permiso": "attendance:manage",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8991
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: «Agregar» no se prende",
+      "archivo": "src/pages/Attendance/AgregarChecada.tsx",
+      "linea": 150
+    },
+    {
+      "ruta": "Problema: se encima, agrega sólo las horas que faltan",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 172
+    },
+    {
+      "ruta": "Problema: ya tiene una «Salida olvidada»",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 170
+    },
+    {
+      "ruta": "Problema: la salida no puede estar en el futuro",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 98
+    },
+    {
+      "ruta": "Problema: hasta 30 días atrás",
+      "archivo": "src/pages/Attendance/AgregarChecada.tsx",
+      "linea": 97
+    },
+    {
+      "ruta": "Problema: no puede ver al equipo",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 226
+    },
+    {
+      "ruta": "Problema: una hora que no existió",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 231
+    },
+    {
+      "ruta": "Problema: dos iguales, una rechazada",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 39
+    },
+    {
+      "ruta": "Problema: ese día no puede tener checadas",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 120
+    },
+    {
+      "ruta": "Problema: no hubo respuesta",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 237
+    },
+    {
+      "ruta": "Problema: quitar la agregada por error",
+      "archivo": "src/locales/es/attendance.json",
+      "linea": 243
+    },
+    {
+      "ruta": "Problema: cambió mientras la veías",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 289
+    },
+    {
+      "ruta": "Problema: lo que marcó la persona no se quita",
+      "archivo": "avoqado-server/src/services/dashboard/checadaAgregada.service.ts",
+      "linea": 275
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "SERVIDOR de la rama en http://127.0.0.1:3063 sobre una copia de la base local; panel de la rama con Vite en el 5179",
+    "fecha": "2026-12-26",
+    "fotos": [
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-02-form.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-04-form-falta.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-05-agregada.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-07-checadas.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-08-encimada.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-14-perdida.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-16-quitar.png",
+      "docs/audit/2026-12-26-asistencia-nomina/fotos/d3-17-celular.png"
+    ],
+    "filasCreadas": [
+      "checadas de personas de prueba, en la copia de la base"
+    ],
+    "nota": "Se siguieron los pasos tal cual: desde una «Falta» y desde Checadas, un turno que cruza la medianoche, encimada, futura, la propia, respuesta perdida, 3 s de demora, quitar y teléfono."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

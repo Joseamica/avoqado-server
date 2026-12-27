@@ -555,6 +555,7 @@ describe('reschedule policy and locked hold identity', () => {
     partySize: 2,
     classSessionId: null,
     status: 'CONFIRMED',
+    updatedAt: startsAt,
   }
   const taggedHold = {
     id: 'hold-reschedule',

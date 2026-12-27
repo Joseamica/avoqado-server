@@ -650,6 +650,40 @@ describe('getStaffAttendance — efectivo por checada agregado en Postgres', () 
     expect(c.breakMinutes).toBe(450)
   })
 
+  it('D6: «Descanso» suma lo marcado con el botón, y un rango de dos días no cuenta la noche en su casa (hz:47a60776:D6)', async () => {
+    const deBeto = async (desde: string, hasta: string) => {
+      const { staff } = await svc.getStaffAttendance(orgId, undefined, undefined, undefined, desde, hasta)
+      return (staff as Array<any>).find(r => r.id === beto)!.breakMinutes
+    }
+    // 17 y 18 de marzo: ninguna otra prueba de este archivo los mira.
+    const lunes = await prisma.timeEntry.create({
+      data: {
+        staffId: beto,
+        venueId: v1,
+        clockInTime: new Date('2025-03-17T15:00:00.000Z'), // 09:00 local
+        clockOutTime: new Date('2025-03-18T00:00:00.000Z'), // 18:00 local
+        status: 'CLOCKED_OUT',
+        breaks: { create: { startTime: new Date('2025-03-17T20:00:00.000Z'), endTime: new Date('2025-03-17T20:30:00.000Z') } },
+      },
+    })
+    const martes = await prisma.timeEntry.create({
+      data: {
+        staffId: beto,
+        venueId: v1,
+        clockInTime: new Date('2025-03-18T15:00:00.000Z'),
+        clockOutTime: new Date('2025-03-19T00:00:00.000Z'),
+        status: 'CLOCKED_OUT',
+      },
+    })
+    try {
+      expect(await deBeto('2025-03-17', '2025-03-17')).toBe(30)
+      expect(await deBeto('2025-03-18', '2025-03-18')).toBe(0)
+      expect(await deBeto('2025-03-17', '2025-03-18')).toBe(30)
+    } finally {
+      await prisma.timeEntry.deleteMany({ where: { id: { in: [lunes.id, martes.id] } } })
+    }
+  })
+
   it('D2: una devolución cuenta en las VENTAS de quien hizo la venta, no de quien la opera; el efectivo sigue con quien lo entregó', async () => {
     const leer = async () => {
       const { staff } = await svc.getStaffAttendance(orgId, DIA)

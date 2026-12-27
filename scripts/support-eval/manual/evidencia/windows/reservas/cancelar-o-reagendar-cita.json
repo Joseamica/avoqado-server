@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reservas/cancelar-o-reagendar-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd",
-  "version": "sin publicar; sale en 2.25.85-escritorio o después",
+  "sourceRef": "6706354ff0df67589448fc51dbb2f09ec4df04bd",
+  "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
       "paso": 1,
@@ -13,79 +13,79 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 178,
+      "linea": 181,
       "cita": "onReservationClick = { onOpenReservation(it.id) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 315,
+      "linea": 358,
       "cita": "Triple(ReservationAction.RESCHEDULE, \"Reagendar\", onReschedule),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 176,
-      "cita": "Text(\"Reagendar reserva\", style = MaterialTheme.typography.headlineSmall)"
+      "linea": 211,
+      "cita": "Text(\"Reagendar ${viewModel.cosa}\", style = MaterialTheme.typography.headlineSmall)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 192,
-      "cita": "Text(\"Fecha: ${date.format(DateTimeFormatter.ofPattern(\"EEE, dd MMM yyyy\"))}\")"
+      "linea": 228,
+      "cita": "Text(\"Fecha: ${horario?.inicio?.format(DateTimeFormatter.ofPattern(\"EEE, dd MMM yyyy\")) ?: \"—\"}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 203,
-      "cita": "Text(\"Inicio: ${startTime.format(DateTimeFormatter.ofPattern(\"HH:mm\"))}\")"
+      "linea": 240,
+      "cita": "Text(\"Inicio: ${horario?.inicio?.format(DateTimeFormatter.ofPattern(\"HH:mm\")) ?: \"—\"}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 209,
-      "cita": "Text(\"Fin: ${endTime.format(DateTimeFormatter.ofPattern(\"HH:mm\"))}\")"
+      "linea": 248,
+      "cita": "Text(\"Fin: ${horario?.fin?.format(DateTimeFormatter.ofPattern(\"HH:mm\")) ?: \"—\"}${if (otroDia) \" (día siguiente)\" else \"\"}\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 230,
+      "linea": 264,
       "cita": "Text(\"Continuar\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 280,
+      "linea": 287,
       "cita": "\"Tipo de notificación\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 192,
+      "linea": 199,
       "cita": "label = { Text(\"Mensaje de notificación (opcional)\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 128,
-      "cita": "text = if (isSubmitting) GUARDANDO else \"Reprogramar cita\","
+      "linea": 134,
+      "cita": "text = if (isSubmitting) GUARDANDO else \"Reprogramar $cosa\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 317,
+      "linea": 360,
       "cita": "Triple(ReservationAction.CANCEL, \"Cancelar\", onCancel),"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt",
-      "linea": 68,
+      "linea": 70,
       "cita": "label = { Text(\"Motivo (opcional)\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt",
-      "linea": 97,
+      "linea": 100,
       "cita": "if (state.pendingAction == ReservationAction.CANCEL) GUARDANDO else \"Confirmar cancelación\","
     }
   ],
@@ -98,7 +98,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt",
-      "linea": 150
+      "linea": 177
     },
     {
       "permiso": "reservations:update",
@@ -108,7 +108,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt",
-      "linea": 192
+      "linea": 256
     },
     {
       "permiso": "reservations:cancel",
@@ -118,7 +118,7 @@
     {
       "permiso": "reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt",
-      "linea": 197
+      "linea": 261
     }
   ],
   "plan": [
@@ -130,104 +130,104 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4822
+      "linea": 4896
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Desde la 2.25.76 necesitan internet: sin red no se manda ni se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 228
+      "linea": 250
     },
     {
       "afirmacion": "Sale «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.», según la acción",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 437
+      "linea": 491
     },
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 344
+      "linea": 380
     },
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 214
+      "linea": 233
     },
     {
       "afirmacion": "Cada toque lleva su llave: el mismo toque sin respuesta lleva la misma, y Avoqado lo aplica una sola vez",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 191
+      "linea": 210
     },
     {
       "afirmacion": "Si la conexión falla a media espera: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 413
+      "linea": 465
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet ya no se manda solo y sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 423
+      "linea": 477
     },
     {
       "afirmacion": "Versión anterior: si se intentó sin respuesta final, «Pudo haber llegado al servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 591
+      "linea": 620
     },
     {
       "afirmacion": "«La cita ya está cancelada.» al reagendar una cita que cancelaron mientras tanto",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 411
+      "linea": 465
     },
     {
       "afirmacion": "«La cita no quedó en ese horario: así está ahora.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 412
+      "linea": 466
     },
     {
       "afirmacion": "Reagendar arrastrando en Calendario usa el mismo camino",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt",
-      "linea": 164
+      "linea": 222
     },
     {
       "afirmacion": "Si falla al arrastrar, la confirmación se queda abierta con el aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 203
+      "linea": 210
     },
     {
       "afirmacion": "Si la cita ya cambió, «Reprogramar cita» sale apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 205
+      "linea": 212
     },
     {
       "afirmacion": "«Confirmar cancelación» dice «Guardando…» mientras espera",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt",
-      "linea": 97
+      "linea": 100
     },
     {
       "afirmacion": "«Reprogramar cita» dice «Guardando…» mientras espera",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 128
+      "linea": 134
     },
     {
       "afirmacion": "Editar sin internet: «Sin conexión: para editar necesitas internet…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 435
+      "linea": 491
     },
     {
       "afirmacion": "Editar sin internet: dice por qué y ofrece «Reintentar»; no pinta un formulario vacío",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 179
+      "linea": 195
     },
     {
       "afirmacion": "Guardar sale apagado hasta que se lea la cita",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 149
+      "linea": 167
     },
     {
-      "afirmacion": "En Editar, sin respuesta: «… Aquí ves la reserva como está guardada ahora.»",
+      "afirmacion": "En Editar, sin respuesta: «No sabemos si se guardó» y el formulario vuelve a leer la cita antes de dejar guardar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 607
+      "linea": 636
     }
   ],
   "rutas": [
@@ -239,7 +239,7 @@
     {
       "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 203
+      "linea": 209
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -254,7 +254,7 @@
     {
       "ruta": "Antes: sin activar, «Más» ofrece «Reservaciones»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 748
+      "linea": 763
     },
     {
       "ruta": "Antes: el botón «Activar reservas»",
@@ -269,48 +269,132 @@
     {
       "ruta": "Problema: Reagendar sólo en cita pendiente o confirmada",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/ReservationStateMachine.kt",
-      "linea": 18
+      "linea": 23
     },
     {
       "ruta": "Problema: Cancelar sólo antes de la llegada",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/ReservationStateMachine.kt",
-      "linea": 17
+      "linea": 22
     },
     {
       "ruta": "Problema: Cancelar pide reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 56
+      "linea": 74
     },
     {
       "ruta": "Problema: cancelar no se deshace",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt",
-      "linea": 60
+      "linea": 62
     },
     {
       "ruta": "Problema: fin antes del inicio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
-      "linea": 215
+      "linea": 253
     },
     {
       "ruta": "Problema: cliente sin teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleConfirmSheet.kt",
-      "linea": 155
+      "linea": 161
     },
     {
       "ruta": "Problema: la cita ya tiene cuenta y se cambian las personas o el servicio",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1834
+      "linea": 1847
     },
     {
       "ruta": "Problema (hz:b7281909:D1): sólo salen los botones que aplican a como va la cita y al permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 318
+      "linea": 361
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): si hay algo que preguntar y nadie lo contestó, se cancela igual y queda sin decidir",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1747
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): a tiempo, se devuelve solo",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 73
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): ya empezada con el anticipo que pidió el personal, no se cancela",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1781
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): texto exacto de ese aviso",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 105
+    },
+    {
+      "ruta": "Paso 2: la hoja abre con la hora y la duración de la cita; el fin se mueve con el inicio",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 273
+    },
+    {
+      "ruta": "Paso 2: «Continuar» se prende cuando cambias algo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 260
+    },
+    {
+      "ruta": "Problema: «Esta cita ya está como «Llegó» y no se puede editar.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
+      "linea": 523
+    },
+    {
+      "ruta": "Problema: «No sabemos si se guardó» al editar",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
+      "linea": 118
+    },
+    {
+      "ruta": "Problema (hz:4088e050:D3): cambiar el «Fin» manda cuánto dura",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/RescheduleSheet.kt",
+      "linea": 164
+    },
+    {
+      "ruta": "Problema (hz:4088e050:D3): «El profesionista no está disponible en ese horario»",
+      "archivo": "avoqado-server/src/services/dashboard/appointmentStaffAssignment.service.ts",
+      "linea": 133
+    },
+    {
+      "ruta": "Problema (hz:4088e050:D6): «Ya la habían movido: ahora es…»; no se guardó nada",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1911
+    },
+    {
+      "ruta": "Problema (hz:4088e050:D6): la cita queda con su hora de hoy",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 431
+    },
+    {
+      "ruta": "Problema (hz:4088e050:D6): también al arrastrarla en Calendario",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 226
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alien (Windows 11, 1920×1080), manejado por el agente de la puerta",
+    "version": "ZIP de prueba armado de 6706354ff, contra un SERVIDOR de prueba (f62683b836) con base desechable y Toxiproxy delante",
+    "apkSha256": "94535d368fd85d64a12139666a6b0b49c18bf680e6a1164a6fa6dafd6c7a4c59",
+    "fecha": "2026-12-26",
+    "fotos": [
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-1-ya-la-movieron.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-2-fin-antes.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-3-choca.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-4-respuesta-perdida.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-5-repite.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-6-sin-conexion.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/windows-7-acortada.png",
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-windows/w20.png",
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-windows/w21.png",
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-windows/w23.png",
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-windows/w24.png",
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-windows/w25.png",
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-windows/w26.png"
+    ],
+    "filasCreadas": ["Reservas de prueba en la base desechable; ninguna fila en la base compartida"],
+    "nota": "hz:4088e050:D3 y D6, se vio: cambiar el «Fin» para alargar y acortar, chocar con otra cita, «Ya la habían movido…» con la hora de hoy, la respuesta perdida, sin conexión y el SERVIDOR sin contestar. Detalle: docs/audit/2026-12-26-reagendar-dos-personas/recorrido-temprano.md. De antes, el mismo día, con otra compilación (c2b595725d07…, e0323fe27): Se vio: «Reagendar» con su fecha y hora, «Continuar» apagado, «Editar» con la respuesta perdida («No sabemos si se guardó», «Reintentar» y la cita como quedó). No se tocó aquí: cancelar ni deshacer la llegada. Detalle: docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/windows.md."
   },
   "codex": {
     "lote": 4,

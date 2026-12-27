@@ -184,6 +184,50 @@ export const PublishWorkShiftAssignmentsSchema = z.object({
   }),
 })
 
+/** POST /venues/:venueId/time-entries — el gerente agrega una checada que faltó (hz:47a60776:D3). */
+export const AgregarChecadaSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  body: z.object({
+    staffId: z.string({ required_error: 'Elige a la persona' }).cuid('Elige a la persona'),
+    clockInTime: z
+      .string({ required_error: 'Falta la hora de entrada' })
+      .datetime({ message: 'La hora de entrada debe ser una fecha ISO', offset: true }),
+    clockOutTime: z
+      .string({ required_error: 'Falta la hora de salida' })
+      .datetime({ message: 'La hora de salida debe ser una fecha ISO', offset: true }),
+    motivo: z
+      .string({ required_error: 'Escribe el motivo' })
+      .trim()
+      .min(3, 'Escribe el motivo (al menos 3 letras)')
+      .max(200, 'El motivo no puede pasar de 200 letras'),
+  }),
+})
+
+/** DELETE /venues/:venueId/time-entries/:timeEntryId — quita una checada que se agregó a mano. */
+export const QuitarChecadaAgregadaSchema = z.object({
+  params: z.object({ venueId: z.string().cuid(), timeEntryId: z.string().cuid() }),
+  // Cómo estaba cuando la confirmó: si ya cambió, no se quita.
+  query: z.object({ vista: z.enum(['PENDING', 'APPROVED', 'REJECTED'], { message: 'La revisión no es válida' }).optional() }),
+})
+
+const horaDelDescanso = z.string().datetime({ message: 'La hora del descanso debe ser una fecha ISO', offset: true })
+
+/** PUT /venues/:venueId/time-entries/:timeEntryId/breaks/:breakId — el gerente corrige o quita un descanso (hz:47a60776:D8). */
+export const CorregirDescansoSchema = z.object({
+  params: z.object({ venueId: z.string().cuid(), timeEntryId: z.string().cuid(), breakId: z.string().cuid() }),
+  body: z.object({
+    /** La versión del descanso que tenía enfrente (su `updatedAt`): si ya cambió, no se pisa. */
+    visto: horaDelDescanso,
+    /** null = quitarlo. */
+    despues: z.object({ startTime: horaDelDescanso, endTime: horaDelDescanso }).nullable(),
+    motivo: z
+      .string({ required_error: 'Elige el motivo' })
+      .trim()
+      .min(3, 'Escribe el motivo (al menos 3 letras)')
+      .max(200, 'El motivo no puede pasar de 200 letras'),
+  }),
+})
+
 /** PUT /venues/:venueId/time-entries/:timeEntryId/salida-olvidada — el gerente corrige una «Salida olvidada · revisar». */
 export const CorregirSalidaOlvidadaSchema = z.object({
   params: z.object({ venueId: z.string().cuid(), timeEntryId: z.string().cuid() }),

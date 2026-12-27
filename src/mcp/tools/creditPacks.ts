@@ -7,6 +7,7 @@ import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
@@ -22,12 +23,14 @@ import {
   conNombreJunto,
   conTodasSusClases,
   enOrden,
+  otrasClases,
 } from '@/services/credits/coberturaDelSaldo'
 import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
 import { aceptaPaquetes, clasesQueNoAceptanPaquetes } from '@/services/credits/paqueteVendible'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 // Credit packs ("paquete de 10 clases / 10 masajes" — buy N, redeem over time): core to the
 // appointment-services ICP. Gated by creditPacks:read (mirrors the dashboard route). Money PESOS.
@@ -85,6 +88,18 @@ async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
     transactionId: tx.id,
   }
 }
+
+/** Lo que se vende, como lo guarda la venta del carrito. Lanza si no se puede armar (p. ej. Ilimitado sin vigencia): sin foto no se vende. */
+function fotoDelPaquete(pack: Omit<Parameters<typeof buildCreditPackSnapshot>[0], 'items'> & { items: PaqueteLeido[] }) {
+  const items = pack.items.map(i => ({
+    productId: i.product.id,
+    quantity: i.quantity,
+    unlimited: i.unlimited,
+    alsoProductIds: otrasClases(i),
+  }))
+  return buildCreditPackSnapshot({ ...pack, items: items.sort((a, b) => a.productId.localeCompare(b.productId)) })
+}
+type PaqueteLeido = { product: { id: string }; quantity: number; unlimited: boolean; alsoCovers: { productId: string }[] }
 
 export function registerCreditPackTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -569,6 +584,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           id: true,
           name: true,
           price: true,
+          currency: true,
           maxPerCustomer: true,
           validityDays: true,
           validityStartsOnFirstClass: true,
@@ -586,6 +602,20 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         })
       }
       const pack = packs[0]
+      // Las condiciones que se enseñaron (y ya se cobraron), en la misma foto con que se entrega: si el dueño las cambió, no se entregan otras.
+      let foto: ReturnType<typeof fotoDelPaquete>
+      try {
+        foto = fotoDelPaquete(pack)
+      } catch {
+        // Sin foto no hay con qué comprobar que se entrega lo que se enseñó (Codex r10 #1). La caja tampoco ofrece un paquete así.
+        return text({
+          ok: false,
+          notSellable: true,
+          error: `El paquete "${pack.name}" no se puede vender: revisa su moneda, sus clases y su vigencia en el panel. No cobres todavía.`,
+        })
+      }
+      const otro = cayoEnOtro([c.id, pack.id, foto])
+      if (otro) return otro
       const items = pack.items.map(i => conTodasSusClases(i, aceptaPaquetes))
       // hz:3a184f5b:D5: SÓLO en la vista previa: con ella la cajera cobra por fuera (Codex D5 r1 #4). Al confirmar ya cobró:
       // se entrega aunque la clase se haya apagado entre medias (Codex D5 r2 #1), como toda entrega de lo cobrado.
@@ -619,6 +649,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
         // hz:79185340:D6 (Codex código r1 H8): con el interruptor la compra nace sin estrenar; sus días corren desde su primera clase.
         const vigencia =
           pack.validityStartsOnFirstClass && pack.validityDays ? ` (vigencia: ${dias(pack.validityDays)} desde su ${primeraDe(items)})` : ''
+        siSeRepite({ sin: ['customerSearch', 'packSearch'] })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -637,7 +668,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       if (!sv) return text({ ok: false, error: 'No pude resolver tu asignación a este local para registrar la venta.' })
 
       try {
-        const purchase = await sellPackInPerson(venueId, pack.id, c.id, sv.id, { note })
+        const purchase = await sellPackInPerson(venueId, pack.id, c.id, sv.id, { note, foto })
         await auditMcpWrite(scope, {
           action: 'CREDIT_PACK_SOLD',
           entity: 'CreditPackPurchase',

@@ -270,7 +270,7 @@ describe('D7 · crearCitaPagada: idempotente (aviso, GET y barrido a la vez)', (
 
   it('A7: el alta falla (409) porque otro ya la resolvió → YA_RESUELTA, nunca la cancelada', async () => {
     prismaMock.reservationCheckout.findUnique.mockResolvedValueOnce(fila()).mockResolvedValueOnce({ status: 'CREADA' })
-    createReservation.mockRejectedValue(new ConflictError('Este horario ya esta reservado para este miembro del equipo'))
+    createReservation.mockRejectedValue(new ConflictError('Este horario ya está reservado para este miembro del equipo'))
 
     await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({ desenlace: 'YA_RESUELTA', reservationId: 'cita-d7' })
     expect(prismaMock.reservation.create).not.toHaveBeenCalled()
@@ -448,7 +448,7 @@ describe('D7 · crearCitaPagada: cancelada con su pago', () => {
   })
 
   it('horario tomado (ConflictError del alta) → CANCELADA_CON_SU_PAGO y apartado borrado', async () => {
-    createReservation.mockRejectedValue(new ConflictError('Este horario ya esta reservado para este miembro del equipo'))
+    createReservation.mockRejectedValue(new ConflictError('Este horario ya está reservado para este miembro del equipo'))
 
     await expect(crearCitaPagada(CITA_POR_PAGAR, lectura())).resolves.toEqual({
       desenlace: 'CANCELADA_CON_SU_PAGO',
@@ -461,7 +461,7 @@ describe('D7 · crearCitaPagada: cancelada con su pago', () => {
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'RESERVATION_PAID_AFTER_SLOT_LOST',
-        data: expect.objectContaining({ causa: 'Este horario ya esta reservado para este miembro del equipo' }),
+        data: expect.objectContaining({ causa: 'Este horario ya está reservado para este miembro del equipo' }),
       }),
     )
   })

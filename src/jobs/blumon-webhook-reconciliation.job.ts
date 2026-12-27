@@ -9,6 +9,7 @@ import {
   BLUMON_WEBHOOK_ERROR_REASONS,
   BLUMON_WEBHOOK_PENDING_TTL_MS,
   BlumonWebhookPayload,
+  EVENTO_SIN_FOLIO,
   REVERSAL_OPERATION_TYPES,
   reconcileBlumonEvent,
 } from '../services/tpv/blumon-webhook.service'
@@ -142,12 +143,16 @@ export class BlumonWebhookReconciliationJob {
     // keep being reconciled.
     // Own-engine sales are never matched here (hz:4583764e:D3): excluded in the
     // query, before the cap, so they don't use up the SDK sales' places.
+    // Without folio nor operation number only the bank's authorization is left,
+    // and another card's sale can carry the same one: never matched later, it
+    // waits for the 24 h alert and a person (hz:f90179f7:D1).
     const pending =
       (await retry(
         () => prisma.$queryRaw<{ id: string; payload: Prisma.JsonValue }[]>`
           SELECT e."id", e."payload" FROM "ProviderEventLog" e
           WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."status" = 'PENDING' AND e."createdAt" >= ${utcTs(cutoff)}
             AND e."eventId" LIKE 'blumon-tpv-%'
+            AND e."eventId" NOT LIKE ${`${EVENTO_SIN_FOLIO}%`}
             AND (e."type" IS NULL OR e."type" NOT IN (${Prisma.join([...REVERSAL_OPERATION_TYPES])}))
             AND ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} IS NOT TRUE
           ORDER BY e."createdAt"

@@ -22,6 +22,7 @@ const fila = {
   customerName: null,
   customer: null,
   orderCustomers: [],
+  venue: { type: 'RESTAURANT' },
 }
 const v = (id: string, f: object = fila) => ORDENES_COLUMNAS.find(c => c.id === id)!.value(f as never)
 
@@ -64,6 +65,29 @@ describe('exportador ordenes', () => {
     expect(v('customerName')).toBe('')
     expect(v('waiterName', { ...fila, servedBy: { firstName: 'Luis', lastName: null } })).toBe('Luis')
   })
+  // hz:0dc01bdd:D8: el archivo decía `TAKEOUT` y `COMPLETED` donde la pantalla dice «Para llevar» y «Completado».
+  it('«Tipo» y «Estatus» salen con el nombre de la pantalla, según el giro', () => {
+    const tipo = (type: string, giro = 'RESTAURANT', orderNumber = 'ORD-1') =>
+      v('type', { ...fila, type, orderNumber, venue: { type: giro } })
+    expect(tipo('DINE_IN')).toBe('En el local')
+    expect(tipo('TAKEOUT')).toBe('Para llevar')
+    expect(['DELIVERY', 'PICKUP'].map(type => tipo(type))).toEqual(['Entrega', 'Recoger'])
+    expect(tipo('TAKEOUT', 'RESTAURANT', 'FAST-1766')).toBe('Venta sin productos')
+    expect(['CLOTHING', 'SALON', 'HOTEL'].map(giro => tipo('TAKEOUT', giro))).toEqual(['Venta', 'Cita/Orden', 'Reservación'])
+    // Giros que sólo existen en `VenueType`: igual que `deriveBusinessCategory` del panel.
+    expect(['TELECOMUNICACIONES', 'FITNESS_STUDIO', 'HOTEL_RESTAURANT'].map(giro => tipo('TAKEOUT', giro))).toEqual([
+      'Venta',
+      'Cita/Orden',
+      'Para llevar',
+    ])
+    expect(tipo('MANUAL_ENTRY', 'SALON')).toBe('Registro directo')
+    expect(tipo('TIPO_NUEVO')).toBe('TIPO_NUEVO')
+    expect(['COMPLETED', 'CANCELLED', 'DELETED'].map(status => v('status', { ...fila, status }))).toEqual([
+      'Completado',
+      'Cancelado',
+      'DELETED',
+    ])
+  })
   it('parsearFiltros acepta CSV y arreglos, y su propia salida; no exige fechas', () => {
     const f = ordenes.parsearFiltros({
       statuses: 'COMPLETED,PENDING',
@@ -93,6 +117,13 @@ describe('exportador ordenes', () => {
     for (const raw of [{}, { withVoids: 'x' }, { withVoids: false }, { withVoids: 'no' }]) {
       expect(ordenes.parsearFiltros(raw).withVoids).toBeUndefined()
     }
+  })
+  // hz:0dc01bdd:D7: el archivo traía todas las ventas aunque en pantalla se filtrara por importe o propina.
+  it('parsearFiltros: importe y propina llegan de la petición como la lista, y el reintento lee lo ya guardado', () => {
+    const f = ordenes.parsearFiltros({ totalOp: 'between', totalValue: '100', totalValue2: '250.5', tipOp: 'gt' })
+    expect(f).toMatchObject({ total: { operator: 'between', value: 100, value2: 250.5 }, tip: { operator: 'gt' } })
+    expect(ordenes.parsearFiltros(JSON.parse(JSON.stringify(f)))).toEqual(f) // el reintento (run.params)
+    expect(ordenes.parsearFiltros({ total: 'x', totalOp: 'raro', tip: null })).toMatchObject({ total: undefined, tip: undefined })
   })
   it('autorizar: hoy no hay función de plan para órdenes', async () => {
     expect(await ordenes.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false }, {})).toBeNull()

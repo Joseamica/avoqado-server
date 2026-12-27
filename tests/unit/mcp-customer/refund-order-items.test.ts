@@ -1,4 +1,9 @@
 /** hz:801a9cf9:D2 · `refund_order_items`: la vista previa enseña de qué cobro sale cada peso y sólo se confirma eso mismo. */
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { configureToolCatalog } from '../../../src/mcp/catalog'
+import { cambioPedido, conVista } from '../../../src/mcp/loQueSeVio'
 import { registerPaymentTools } from '../../../src/mcp/tools/payments'
 import type { McpScope } from '../../../src/mcp/scope'
 import { ConflictError } from '../../../src/errors/AppError'
@@ -101,6 +106,81 @@ it('confirmar manda exactamente esas partes, con su llave, y queda en la auditor
     }),
   )
   expect(mockAudit).toHaveBeenCalledTimes(1)
+})
+
+it('🔴 por el catálogo se devuelve el reparto que se VIO, no uno anterior que siga en los argumentos (hz:39ee10e9:D4, Codex r9 #1)', async () => {
+  const scope = { staffId: 'dueño', activeOrg: 'org', scopes: ['mcp:read', 'mcp:write'] } as unknown as McpScope
+  const server = new McpServer({ name: 'd4', version: '1' })
+  configureToolCatalog(server, scope)
+  registerPaymentTools(server, scope)
+  const client = new Client({ name: 'd4', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  const llamar = async (args: Record<string, unknown>) =>
+    JSON.parse(((await client.callTool({ name: 'refund_order_items', arguments: { ...base, ...args } })) as any).content[0].text)
+  // Antes había visto el reparto con propina ($880) y ahora la quita: la vista previa dice $800.
+  const conPropina = parts.map(p => ({ ...p, tipCents: 4000 }))
+  for (const args of [{ includeTip: false, parts: conPropina }, {}]) {
+    const vista = await llamar(args)
+    expect(vista.message).toContain('$800.00')
+    const { confirmationArguments, confirmationToken } = vista
+    expect(await llamar({ ...confirmationArguments, confirm: true, confirmationToken })).toMatchObject({ ok: true })
+    expect(mockRefund).toHaveBeenLastCalledWith(expect.objectContaining({ parts }))
+  }
+  await Promise.all([client.close(), server.close()])
+})
+
+it('🔴 devolver $120 con propina y después $100 sin ella son dos cambios; el mismo total otra vez, el mismo (hz:39ee10e9:D4, Codex r10 #4)', async () => {
+  const pedido = { includeTip: true }
+  const cambio = async (args: Record<string, unknown>, totalCents: number) => {
+    mockPreview.mockResolvedValueOnce({
+      totalCents,
+      tipAvailableCents: 0,
+      tipDefault: false,
+      coveredCents: 0,
+      terminalCards: [],
+      parts: [{ paymentId: 'p1', saleCents: totalCents, tipCents: 0, method: 'CASH', label: null, refundToGiftCardBalance: false }],
+    })
+    const vista: Parameters<typeof conVista>[0] = {}
+    expect(await conVista(vista, () => correr(args))).toMatchObject({ requiresConfirmation: true })
+    return cambioPedido(vista, { ...base, ...args })
+  }
+  const primera = await cambio(pedido, 12000)
+  expect(primera).toBeDefined()
+  expect(await cambio(pedido, 10000)).not.toBe(primera)
+  // Con otra llave, otro motivo o un reparto anterior en los argumentos sigue siendo el mismo.
+  expect(await cambio({ ...pedido, parts, reason: 'other', idempotencyKey: 'llave-mcp-0002' }, 12000)).toBe(primera)
+})
+
+it('🔴 devolver $100 en efectivo y después $50 en efectivo y $50 por transferencia son dos devoluciones (hz:39ee10e9:D4, Codex r11 #5)', async () => {
+  const cambio = async (partes: Array<[string, number]>, args = {}) => {
+    mockPreview.mockResolvedValueOnce({
+      totalCents: 10000,
+      tipAvailableCents: 0,
+      tipDefault: false,
+      coveredCents: 0,
+      terminalCards: [],
+      parts: partes.map(([paymentId, saleCents]) => ({
+        paymentId,
+        saleCents,
+        tipCents: 0,
+        method: 'CASH',
+        label: null,
+        refundToGiftCardBalance: false,
+      })),
+    })
+    const vista: Parameters<typeof conVista>[0] = {}
+    expect(await conVista(vista, () => correr(args))).toMatchObject({ requiresConfirmation: true })
+    return cambioPedido(vista, { ...base, ...args })
+  }
+  const primera = await cambio([['p1', 10000]])
+  expect(await cambio([['p1', 10000]], { parts })).toBe(primera)
+  expect(
+    await cambio([
+      ['p1', 5000],
+      ['p2', 5000],
+    ]),
+  ).not.toBe(primera)
 })
 
 const tarjeta = (id: string, state: string, cents: number, fits: boolean) => ({

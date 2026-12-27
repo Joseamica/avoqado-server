@@ -495,6 +495,45 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     expect(result.amount_left).toBe(0)
   })
 
+  // La TPV (2.13 a 2.25.1) pinta «Queda por pagar» y «Continuar pagando $0.01» con `remainingBalance`, sin mirar si ya está pagada.
+  it('hz:nube0000:na386bd5: pagada con un centavo de menos, a la terminal no le falta nada', async () => {
+    findUniqueMock.mockResolvedValue(
+      cuentaD14({
+        paymentStatus: 'PAID',
+        subtotal: new Decimal('20.00'),
+        total: new Decimal('20.00'),
+        remainingBalance: new Decimal('0.01'),
+        payments: [pagoD14('19.99', '0.00', 'FULLPAYMENT')],
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(Number(result.remainingBalance)).toBe(0)
+    expect(result.amount_left).toBe(0)
+  })
+
+  it.each([
+    ['PARTIAL', '0.01'],
+    ['PENDING', '0.01'],
+    ['PAID', '0.02'],
+  ])('hz:nube0000:na386bd5: %s a la que le faltan $%s conserva su saldo', async (paymentStatus, falta) => {
+    findUniqueMock.mockResolvedValue(
+      cuentaD14({
+        paymentStatus,
+        subtotal: new Decimal('20.00'),
+        total: new Decimal('20.00'),
+        remainingBalance: new Decimal(falta),
+        payments: [pagoD14(new Decimal('20.00').minus(falta).toFixed(2), '0.00', 'EQUALPARTS')],
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(Number(result.remainingBalance)).toBe(Number(falta))
+    expect(result.amount_left).toBe(Number(falta))
+  })
+
   it('D14: cuenta de $200 con un abono de $50 + $10 de propina (total 210) → amount_left = 150 (antes 160)', async () => {
     findUniqueMock.mockResolvedValue(
       cuentaD14({

@@ -68,7 +68,7 @@ import {
   esCantidadNoNegativaEnCentavos,
   esCantidadPositivaEnCentavos,
 } from '../shared/devueltoDeUnCobro'
-import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole } from '../exchanges/exchangeMarks'
+import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole, whereDevolucionConOrigen } from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
@@ -466,11 +466,21 @@ export async function devueltoParaElDetalle(
 
 /**
  * hz:433063d4:D18: los ids de las devoluciones de TODA la cuenta (de todos sus cobros y de cualquier pantalla), con la cuenta ya
- * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`).
+ * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`). Con `origen` (hz:9bf53679:D4), también las que sacan el
+ * dinero de ese cobro desde OTRA cuenta: devolver lo pagado con el crédito de un Cambio nace en la cuenta nueva.
  */
-export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+export async function devolucionesDeLaCuentaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  origen?: string,
+): Promise<string[]> {
   const filas = await tx.payment.findMany({
-    where: { venueId, orderId, type: PaymentType.REFUND },
+    where: {
+      venueId,
+      type: PaymentType.REFUND,
+      ...(origen ? { OR: [{ orderId }, whereDevolucionConOrigen(origen)] } : { orderId }),
+    },
     select: { id: true },
     orderBy: { id: 'asc' },
     take: TOPES_POR_ORDEN.movimientos + 1,
@@ -490,11 +500,13 @@ export async function devolucionesDelFolioDelCobro(venueId: string, paymentId: s
  */
 export async function exigirDevolucionesVistasEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; devolucionesDelFolioVistas: string[] },
+  p: { venueId: string; orderId: string; origen?: string; devolucionesDelFolioVistas: string[] },
 ): Promise<void> {
-  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
+  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId, p.origen)
   const vistas = new Set(p.devolucionesDelFolioVistas)
-  if (actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
+  // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: por importe no se adivina. Las otras hojas siguen como estaban.
+  const cortada = p.origen !== undefined && actuales.length > TOPES_POR_ORDEN.movimientos
+  if (cortada || actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
 }
 
 export interface RefundableLine {

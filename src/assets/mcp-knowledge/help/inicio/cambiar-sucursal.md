@@ -1,6 +1,6 @@
 ---
 title: Cambiar de sucursal
-description: Cambia entre los locales asignados a tu usuario.
+description: Cambia de sucursal o de negocio desde el menú del Dashboard.
 product: dashboard
 category: inicio
 dashboardRoutes:
@@ -10,44 +10,43 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-26
 sourceRepo: avoqado-web-dashboard
 popular: true
+relatedArticles:
+  - ver-todas-tus-sucursales
+keywords:
+  - cambio de sucursal
 ---
 
 ## Antes de empezar
 
-Cambiar de sucursal cambia el contexto de todo el Dashboard. Pagos, pedidos, inventario, reportes, terminales y clientes se cargan para el
-local seleccionado. Antes de hacer cambios operativos, confirma que estas en la sucursal correcta, especialmente si administras varias
-ubicaciones.
+Casi todo lo que ves en el Dashboard (ventas, inventario, terminales, clientes y reportes) es de la sucursal que elegiste. Su nombre está arriba del menú, y ahí mismo la cambias.
 
-El selector solo muestra locales a los que tu usuario tiene acceso. Si tienes rol administrativo en una sucursal y rol limitado en otra,
-veras distintas secciones despues de cambiar.
+Lo que sale al tocarlo depende de tus sucursales:
+
+- **Eres Propietario de varias:** salen tus negocios con sus sucursales. El primer renglón, **Todos mis negocios** o **Todas mis sucursales**, las enseña juntas.
+- **Trabajas en varias con otro rol:** sale la lista de las que te asignaron.
+- **Tienes una sola:** sale sólo ésa. No hay nada que cambiar.
 
 ## Pasos
 
-1. Abre el Dashboard y ubica el selector de sucursal.
-2. Haz clic en el local activo.
-3. Elige la sucursal que quieres consultar.
-4. Espera a que el Dashboard recargue datos.
-5. Revisa el menu lateral: algunas opciones pueden aparecer o desaparecer segun permisos y configuracion del local.
-6. Antes de descargar reportes o cambiar configuracion, vuelve a validar el nombre de la sucursal.
+1. Toca el nombre de la sucursal, arriba del menú. En el teléfono, abre antes el menú.
+2. Búscala por nombre o ciudad, o elígela de la lista. Si tienes varios negocios, la flecha junto a cada uno enseña sus sucursales.
+3. Tócala. Te quedas en la misma sección, con los datos de la sucursal que elegiste. Desde **Todos mis negocios** o **Todas mis sucursales** se abre su Inicio.
+4. Antes de descargar un reporte o cambiar un ajuste, confirma el nombre de la sucursal y la fecha.
+
+Para verlas juntas otra vez, toca el nombre de la sucursal y elige **Todos mis negocios** o **Todas mis sucursales**. Si tocas el nombre de un negocio, ves juntas sólo las suyas.
 
 ## Problemas frecuentes
 
-Si no ves una sucursal, tu usuario no esta asignado o el local no esta disponible para tu cuenta. Si al cambiar de sucursal faltan ventas o
-pedidos, revisa el rango de fechas y confirma que el local activo sea el esperado. Si ves la sucursal pero no puedes editar, tu rol puede
-ser solo de lectura.
+- **No veo una sucursal:** tu usuario no está asignado a ella. Pide a un Propietario o Administrador que te agregue en el equipo de esa sucursal.
+- **No me sale «Todos mis negocios» ni «Todas mis sucursales»:** sale con el rol de Propietario en dos o más sucursales que ya vendieron y no están cerradas. Si otro de tus negocios todavía no vende, toca el nombre del que sí vende para ver juntas sus sucursales.
+- **Una sucursal dice «Cerrada»:** ya no se puede abrir.
+- **Una sucursal sale en «Otras sucursales»:** ahí no eres Propietario. La puedes abrir, pero no suma en **Todos mis negocios**.
+- **Faltan ventas o pedidos después de cambiar:** revisa la fecha y que el nombre de arriba sea el de la sucursal que buscas.
+- **Faltan secciones o no puedo editar:** tu rol, el plan y los ajustes pueden ser distintos en cada sucursal.
 
-## Que cambia al cambiar de sucursal
+## Cuándo pedir ayuda
 
-El cambio de sucursal afecta casi todo el Dashboard: datos visibles, permisos, inventario, terminales, reportes, clientes y configuracion.
-Algunas secciones pueden conservar filtros de fecha, por lo que conviene revisar local y periodo antes de comparar informacion.
-
-Si vas a hacer una accion irreversible o sensible, como editar configuracion, revisar saldo o cambiar inventario, detente un momento y
-confirma el nombre del local en el encabezado o selector. Este paso evita cambios en la ubicacion equivocada.
-
-## Cuando pedir ayuda
-
-Pide ayuda si el selector no carga, si una sucursal desaparece despues de haber tenido acceso o si el Dashboard vuelve a otro local
-automaticamente. Incluye correo del usuario, sucursal esperada y rol que deberia tener.
+Pide ayuda si la lista no carga, si desapareció una sucursal que antes veías o si el Dashboard te regresa a otra. Mándanos el correo del usuario, la sucursal y el rol que debería tener.

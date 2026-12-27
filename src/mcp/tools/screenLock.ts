@@ -3,15 +3,12 @@ import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { existingId } from '@/schemas/common/existingId.schema'
-import {
-  SCREEN_LOCK_ADMIN_ONLY_MESSAGE,
-  canChangeScreenLock,
-  setScreenLock,
-} from '@/services/devices/screenLock.service'
+import { SCREEN_LOCK_ADMIN_ONLY_MESSAGE, canChangeScreenLock, setScreenLock } from '@/services/devices/screenLock.service'
 import { SCREEN_LOCK_TERMINAL_TYPES } from '@/services/device-capabilities.service'
 import type { McpScope } from '../scope'
 import { ScopeError, createGuard } from '../guard'
 import { text } from '../respond'
+import { cayoEnOtro } from '../loQueSeVio'
 import { mcpProvenance } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 
@@ -70,6 +67,9 @@ export function registerScreenLockTools(server: McpServer, scope: McpScope) {
 
         const actual = { enabled: aparato.screenLockEnabled, minutes: aparato.screenLockMinutes }
         const nuevo = { enabled: enabled ?? actual.enabled, minutes: minutes ?? actual.minutes }
+        // Se enseña y se confirma cómo QUEDA: lo que no se pidió cambiar sale de hoy (hz:39ee10e9:D4, Codex r11 #2).
+        const otro = cayoEnOtro([aparato.name, nuevo])
+        if (otro) return otro
         if (!confirm) {
           const decir = (e: { enabled: boolean; minutes: number }) => (e.enabled ? `prendido, ${e.minutes} min` : 'apagado')
           return text({
