@@ -355,7 +355,7 @@ export class SerializedInventoryService {
       skipCustodyCheck?: boolean
       /** Override the sold timestamp (manual back-office sales backdate to the real sale day). */
       soldAt?: Date
-      /** Con `tx`: la ficha con la que se armó el renglón. Si hoy la serie cae en otra, nadie la revisó y no se vende. */
+      /** La ficha que ya se revisó y con la que se armó el renglón: se vende ésa, sin volver a buscarla por su serie. */
       fichaId?: string
     },
   ): Promise<{ item: SerializedItem; deprecationWarning: string | null }> {
@@ -363,10 +363,11 @@ export class SerializedInventoryService {
     const client = tx || this.db
 
     // 1. Locate item (venue-level first, org-level fallback)
-    const item =
-      (await client.serializedItem.findUnique({
-        where: { venueId_serialNumber: { venueId, serialNumber } },
-      })) ?? (await this.findOrgItem(venueId, serialNumber, client))
+    const item = opts?.fichaId
+      ? await client.serializedItem.findUniqueOrThrow({ where: { id: opts.fichaId } })
+      : ((await client.serializedItem.findUnique({
+          where: { venueId_serialNumber: { venueId, serialNumber } },
+        })) ?? (await this.findOrgItem(venueId, serialNumber, client)))
 
     if (!item) {
       // Preserve legacy error surface: attempt update to trigger Prisma's not-found.
@@ -395,13 +396,11 @@ export class SerializedInventoryService {
       orderItemId,
       ...(isOrgLevel ? { sellingVenueId: venueId } : {}),
     }
-    // Dentro de una transacción la venta todavía se puede deshacer: si alguien marcó dañada esta ficha después del escaneo, se rechaza en
-    // vez de pisar la marca. Sin ella (después del cobro) se termina de marcar: el dinero ya entró (hz:3d4be3d8:D4).
+    // Dentro de una transacción la venta todavía se puede deshacer: si alguien marcó dañada esta ficha u otra de la misma serie después de
+    // revisarla, se rechaza en vez de pisar la marca. Sin ella (después del cobro) se termina de marcar: el dinero ya entró (hz:3d4be3d8:D4).
     if (tx) {
       const { count } = await tx.serializedItem.updateMany({ where: { id: item.id, status: { not: 'DAMAGED' } }, data })
-      if (!count) throw articuloDanado(item.serialNumber)
-      if (opts?.fichaId && opts.fichaId !== item.id)
-        throw new ConflictError(`«${item.serialNumber}» cambió mientras lo agregabas. Escanéalo otra vez.`)
+      if (!count || (await danadoEnSuOtraFicha(tx, item))) throw articuloDanado(item.serialNumber)
       return { item: { ...item, ...data }, deprecationWarning }
     }
 
