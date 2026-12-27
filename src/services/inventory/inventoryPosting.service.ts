@@ -20,13 +20,12 @@
  *  - Un posting que no aplica lleva skipReason DURABLE — nunca silencio.
  */
 
-import { type InventoryMethod, Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { esInventarioDelExtra } from './inventarioDelExtra'
 import { deductInventoryForProduct, getProductInventoryMethods } from '../dashboard/productInventoryIntegration.service'
-import { metodoDeInventarioEfectivo } from '../shared/productoComprable'
 import { esValeRevendido } from '../shared/renglonDeVale'
 import { PostingFenceLostError } from './postingFence'
 import { valorDelRegreso } from './costoDelRegreso'
@@ -122,9 +121,13 @@ export function ordenDescuentaInventarioSql(alias = 'o'): string {
 export const baseQuantity = (item: Pick<SalePostingItem, 'quantity' | 'weightQuantity'>): Prisma.Decimal =>
   item.weightQuantity != null ? new Prisma.Decimal(item.weightQuantity as any) : new Prisma.Decimal(item.quantity)
 
+const valeDeVenta = (venueId: string, orderId: string) => ({
+  venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER' as const, sourceId: orderId, effectKind: 'SALE' as const },
+})
+
 /**
  * Qué renglones de la venta descuentan existencias, y con qué extras. Una sola regla: la usan el vale al cerrarse la venta y la vista previa
- * del asistente (`existenciasQueSalen`), para que lo que se anuncia sea lo que se descuenta.
+ * del asistente (`existenciasPorRevisar`).
  */
 async function renglonesQueDescuentan(
   db: Pick<Prisma.TransactionClient, 'areaTicketLine' | 'product'>,
@@ -214,120 +217,126 @@ async function renglonesQueDescuentan(
   return { items, lines, lineasPropias }
 }
 
-/** Lo que saldría de existencias si la cuenta se pagara ahora, sin escribir nada. Ya con su vale, nada: no se descuenta dos veces. */
-export async function existenciasQueSalen(
-  venueId: string,
-  orderId: string,
-): Promise<Array<{ producto: string; cantidad: Prisma.Decimal; peso: string | null; metodo: InventoryMethod | null; extras: string[] }>> {
+/** Un renglón de la venta como lo ve quien la cobra: el producto, cuánto y con qué extras de los que mueven existencias. */
+export type RenglonConExistencias = { producto: string; cantidad: Prisma.Decimal; peso: string | null; extras: string[] }
+
+const comoRenglon = (
+  item: { productName?: string | null; weightQuantity?: unknown; weightUnit?: string | null } | undefined,
+  cantidad: Prisma.Decimal,
+  extras: Array<string | null | undefined>,
+): RenglonConExistencias => ({
+  producto: item?.productName ?? 'un producto sin nombre',
+  cantidad,
+  peso: item?.weightQuantity != null ? (item.weightUnit ?? 'KILOGRAM') : null,
+  extras: [...new Set(extras.map(e => e ?? 'un extra'))],
+})
+
+/**
+ * Qué renglones de la cuenta pasarían HOY por el descuento de existencias al quedar pagada: los mismos que elegiría su vale. Qué sale de
+ * verdad (ingredientes, ligados) lo decide el descuento al correr y se lee después en `comoQuedaronLasExistencias` (hz:39ee10e9:D9).
+ */
+export async function existenciasPorRevisar(venueId: string, orderId: string) {
   const [vale, venta] = await Promise.all([
-    prisma.inventoryPosting.findUnique({
-      where: { venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER', sourceId: orderId, effectKind: 'SALE' } },
-      select: { id: true },
-    }),
+    prisma.inventoryPosting.findUnique({ where: valeDeVenta(venueId, orderId), select: { id: true } }),
     prisma.order.findFirst({
       where: { id: orderId, venueId },
       select: { items: { include: { modifiers: { include: { modifier: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
     }),
   ])
-  if (vale || !venta) return []
+  if (vale || !venta) return { yaPaso: !!vale, conProductos: false, renglones: [] }
   // `items` y no `venta.items`: los de un vale de área traen los extras como estaban al emitirse, que son los que se descuentan.
   const { items, lines } = await renglonesQueDescuentan(prisma, { venueId, items: venta.items })
-  const extrasDe = (id: string) => (items.find(i => i.id === id)?.modifiers ?? []).filter(mueveInventario)
-  const ligado = (m: { modifier: Record<string, unknown> | null }) => m.modifier?.linkedProductId as string | null | undefined
-  const ids = [...new Set(lines.flatMap(l => [l.productId, ...extrasDe(l.orderItemId).map(ligado)]).filter((id): id is string => !!id))]
-  const productos = new Map(
-    (
-      await prisma.product.findMany({
-        where: { id: { in: ids }, venueId },
-        select: {
-          id: true,
-          soldByWeight: true,
-          trackInventory: true,
-          inventoryMethod: true,
-          recipe: {
-            select: { id: true, lines: { where: { isOptional: false }, select: { isVariable: true, linkedModifierGroupId: true } } },
-          },
-        },
-        take: ids.length,
-      })
-    ).map(p => [p.id, p]),
-  )
-  /** Con qué se descuenta de verdad: una receta sin ingredientes no descuenta nada. */
-  const comoSale = (id: string) => {
-    const p = productos.get(id)
-    const metodo = p ? metodoDeInventarioEfectivo(p) : null
-    return metodo === 'RECIPE' && !p?.recipe?.lines.length ? null : metodo
+  return {
+    yaPaso: false,
+    conProductos: items.some(i => i.productId),
+    renglones: lines.map(l => {
+      const item = items.find(i => i.id === l.orderItemId)
+      const extras = (item?.modifiers ?? []).filter(mueveInventario).map(m => m.name ?? (m.modifier?.name as string | undefined))
+      return comoRenglon(item, l.expectedQuantityBase, extras)
+    }),
   }
-  return lines.flatMap(l => {
-    const renglon = items.find(i => i.id === l.orderItemId)
-    const metodo = comoSale(l.productId)
-    // Lo mismo que descuenta `deductInventoryForProduct`: el ligado, si lleva existencias y no va por kilo; el insumo que se agrega, siempre;
-    // y el que cambia un ingrediente, sólo si la receta deja cambiarlo.
-    const extras = extrasDe(l.orderItemId).filter(m => {
-      const otro = ligado(m)
-      if (otro && comoSale(otro) && !productos.get(otro)?.soldByWeight) return true
-      if (!m.modifier?.rawMaterialId || !m.modifier.quantityPerUnit) return false
-      if (m.modifier.inventoryMode === 'ADDITION') return true
-      const receta = metodo === 'RECIPE' ? productos.get(l.productId)?.recipe?.lines : undefined
-      return !!receta?.some(r => r.isVariable && !!r.linkedModifierGroupId && r.linkedModifierGroupId === m.modifier?.groupId)
-    })
-    if (!metodo && !extras.length) return []
-    return [
-      {
-        producto: renglon?.productName ?? 'un producto sin nombre',
-        cantidad: l.expectedQuantityBase,
-        peso: renglon?.weightQuantity != null ? (renglon.weightUnit ?? 'KILOGRAM') : null,
-        metodo,
-        // El mismo extra elegido dos veces se nombra una; cuánto salió se dice al terminar.
-        extras: [...new Set(extras.map(m => m.name ?? (m.modifier?.name as string | undefined) ?? 'un extra'))],
-      },
-    ]
-  })
 }
 
-/** Lo que de verdad salió de existencias por una venta, leído de sus movimientos: es lo que se dice al terminar. */
-export async function existenciasQueSalieron(
-  venueId: string,
-  orderId: string,
-): Promise<Array<{ nombre: string; cantidad: Prisma.Decimal; unidad: string | null }>> {
-  const deLaVenta = { postingLine: { posting: { venueId, sourceKind: 'ORDER' as const, sourceId: orderId, effectKind: 'SALE' as const } } }
-  const [piezas, insumos] = await Promise.all([
-    prisma.inventoryMovement.groupBy({ by: ['inventoryId'], where: deLaVenta, _sum: { quantity: true }, orderBy: { inventoryId: 'asc' } }),
-    prisma.rawMaterialMovement.groupBy({
-      by: ['rawMaterialId', 'unit'],
-      where: deLaVenta,
-      _sum: { quantity: true },
-      orderBy: { rawMaterialId: 'asc' },
-    }),
-  ])
-  const [deQue, deCual] = await Promise.all([
-    prisma.inventory.findMany({
-      where: { id: { in: piezas.map(p => p.inventoryId) } },
-      select: { id: true, product: { select: { name: true, soldByWeight: true, unit: true } } },
-      take: piezas.length,
-    }),
-    prisma.rawMaterial.findMany({
-      where: { id: { in: insumos.map(i => i.rawMaterialId) } },
-      select: { id: true, name: true },
-      take: insumos.length,
-    }),
-  ])
-  const salio = (suma: Prisma.Decimal | null) => new Prisma.Decimal(suma ?? 0).negated()
-  return [
-    ...piezas.map(p => {
-      const producto = deQue.find(q => q.id === p.inventoryId)?.product
+/**
+ * Cómo quedaron las existencias de una venta: lo que salió, leído de sus movimientos, y qué renglones siguen sin confirmarse o fallaron.
+ * Un renglón puede haber descontado una parte y no saberse cuál falta (producto y extra se guardan aparte): por eso no se dice «falta X».
+ */
+export async function comoQuedaronLasExistencias(venueId: string, orderId: string) {
+  // Prisma lee el estado y después los movimientos: si se aplica en medio, sobra un «falta confirmar» y nunca un «no salió nada» falso.
+  const vale = await prisma.inventoryPosting.findUnique({
+    where: valeDeVenta(venueId, orderId),
+    select: {
+      status: true,
+      skipReason: true,
+      createdAt: true,
+      payloadSnapshot: true,
+      lines: {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          status: true,
+          productId: true,
+          orderItemId: true,
+          expectedQuantityBase: true,
+          movements: { select: { quantity: true, inventory: { select: { product: { select: { id: true, name: true } } } } } },
+          rawMovements: { select: { quantity: true, unit: true, rawMaterial: { select: { name: true } } } },
+        },
+      },
+    },
+  })
+  if (!vale) return null
+  const ids = vale.lines.flatMap(l => l.orderItemId ?? [])
+  const items = await prisma.orderItem.findMany({
+    where: { id: { in: ids }, order: { venueId } },
+    select: { id: true, productName: true, weightQuantity: true, weightUnit: true },
+    take: ids.length,
+  })
+  const itemDe = (l: { orderItemId: string | null }) => items.find(i => i.id === l.orderItemId)
+
+  const salidas = vale.lines.flatMap(l => [
+    ...l.movements.map(m => {
+      const producto = m.inventory.product
+      const item = producto.id === l.productId ? itemDe(l) : undefined
+      // La unidad con que se vendió, no la del catálogo de hoy. Un producto ligado a un extra siempre sale por pieza.
       return {
-        nombre: producto?.name ?? 'un producto sin nombre',
-        cantidad: salio(p._sum.quantity),
-        unidad: producto?.soldByWeight ? (producto.unit ?? 'KILOGRAM') : null,
+        nombre: item?.productName ?? producto.name,
+        cantidad: m.quantity,
+        unidad: item ? comoRenglon(item, m.quantity, []).peso : null,
       }
     }),
-    ...insumos.map(i => ({
-      nombre: deCual.find(c => c.id === i.rawMaterialId)?.name ?? 'un insumo sin nombre',
-      cantidad: salio(i._sum.quantity),
-      unidad: i.unit as string,
-    })),
-  ].filter(s => s.cantidad.greaterThan(0))
+    ...l.rawMovements.map(m => ({ nombre: m.rawMaterial.name, cantidad: m.quantity, unidad: m.unit as string | null })),
+  ])
+  const juntas = new Map<string, (typeof salidas)[number]>()
+  for (const s of salidas) {
+    const de = `${s.nombre}|${s.unidad}`
+    juntas.set(de, { ...s, cantidad: (juntas.get(de)?.cantidad ?? new Prisma.Decimal(0)).minus(s.cantidad) })
+  }
+  const salieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
+
+  const congelados: SalePostingItem[] = (vale.payloadSnapshot as { items?: SalePostingItem[] } | null)?.items ?? []
+  const renglones = (estado: 'PENDING' | 'FAILED') =>
+    // Con el vale cerrado (la venta se canceló) ya nadie va a descontar lo que quedó.
+    vale.status === 'SKIPPED'
+      ? []
+      : vale.lines
+          .filter(l => l.status === estado)
+          .map(l => {
+            const extras = (congelados.find(i => i.id === l.orderItemId)?.modifiers ?? []).filter(mueveInventario)
+            return comoRenglon(
+              itemDe(l),
+              l.expectedQuantityBase,
+              extras.map(m => m.modifier?.name as string | undefined),
+            )
+          })
+  const porConfirmar = renglones('PENDING')
+  const conError = renglones('FAILED')
+  return {
+    desde: vale.createdAt,
+    salieron,
+    porConfirmar,
+    conError,
+    // Un vale que otro camino ya había descontado (o de puro importe) no dice nada de lo que salió.
+    nada: !salieron.length && !porConfirmar.length && !conError.length && (vale.lines.length > 0 || vale.skipReason === 'NO_TRACKED_ITEMS'),
+  }
 }
 
 /**

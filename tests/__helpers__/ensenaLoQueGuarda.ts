@@ -125,7 +125,8 @@ const dineroDe = (tabla: string, fila: Fila | null | undefined, tipo = fila?.typ
       /cents$/i.test(k) ||
       (decimales.has(`${tabla}.${k}`) &&
         !/quantity|stock|percent|rate|weight|units/i.test(k) &&
-        !(k === 'value' && /PERCENT/.test(String(tipo))))
+        // El valor de un descuento es dinero sólo si es de importe fijo: el de una cortesía es 100 %.
+        (k !== 'value' || /FIXED/.test(String(tipo))))
     return typeof v === 'number' && esDinero ? [enPesos(k, v)] : []
   })
 /** De qué tabla dice ser un id, por su nombre: `payment.id`, `payments.0.id` y `paymentId` son de `Payment`. */
@@ -264,8 +265,9 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   ])
   const numeros = new Set([...cambios.flatMap(x => [x.fila, x.antes]), caso.conocidos, caso.mensaje].flatMap(numerosDe))
   const enLaBase = (n: number) => numeros.has(n)
+  // Lo que va entre «» lo escribió una persona.
   for (const frase of [...caso.mensaje.map(p => p.dice), String(resultado.message ?? resultado.mensaje ?? '')])
-    for (const [importe] of frase.matchAll(/\$[\d,]+(\.\d+)?/g)) {
+    for (const [importe] of frase.replace(/«[^»]*»/g, '').matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.has(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
