@@ -6227,6 +6227,7 @@ export async function mergeOrdersInTransaction(
         paidAmount: true,
         tipAmount: true,
         tableId: true,
+        total: true,
         // D3 (Codex r7 #1): el total del destino ANTES de juntar, para la puerta.
         subtotal: true,
         discountAmount: true,
@@ -6244,6 +6245,7 @@ export async function mergeOrdersInTransaction(
       select: {
         id: true,
         orderNumber: true,
+        total: true,
         status: true,
         paymentStatus: true,
         tableId: true,
@@ -6654,7 +6656,10 @@ export async function publishMergedOrders(
   })
 }
 
-/** `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. */
+/**
+ * `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. `dentroDeLaTx`: lo que tiene que
+ * quedar escrito junto con la unión (recibe cómo estaban las dos cuentas bajo su candado); si falla, no se juntan.
+ */
 export async function mergeOrders(
   venueId: string,
   targetOrderId: string,
@@ -6662,11 +6667,16 @@ export async function mergeOrders(
   staffId?: string,
   unir?: PedidoDeUnir,
   motivo?: string,
+  dentroDeLaTx?: (tx: TxConReintento, union: Awaited<ReturnType<typeof mergeOrdersInTransaction>>) => Promise<unknown>,
 ) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
-    etiqueta: 'mergeOrders',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
+  const result = await withDeadlockRetry(
+    tx =>
+      mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir).then(async union => {
+        await dentroDeLaTx?.(tx, union)
+        return union
+      }),
+    { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
+  )
   await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }

@@ -42,6 +42,8 @@ export interface ExpectedDay {
   isDayOff: boolean
   /** Tipo de la excepción OFF ganadora (VACATION, SICK_LEAVE…). null = descanso sin más. */
   absenceType?: string | null
+  /** Sólo en horario partido: sus tramos reales. `start`/`end` son el primero y el último, y el hueco de en medio no es turno. */
+  tramos?: Array<{ open: string; close: string }>
 }
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
@@ -117,6 +119,7 @@ export function resolveExpectedDay(
     start: day.ranges[0].open,
     end: day.ranges[day.ranges.length - 1].close,
     isDayOff: false,
+    ...(day.ranges.length > 1 && { tramos: day.ranges }),
   }
 }
 
