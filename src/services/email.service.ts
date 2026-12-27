@@ -6752,7 +6752,7 @@ export async function sendReferralWelcomeEmail(input: SendReferralWelcomeEmailIn
     const result = await resend.emails.send({
       from: FROM_EMAIL,
       to: input.to,
-      subject: `¡Bienvenida a ${input.venueName}! Tu código de referido está listo`,
+      subject: `¡Te damos la bienvenida a ${input.venueName}! Tu código de referido está listo`,
       html: buildWelcomeReferralHtml(input),
       attachments: [
         {
@@ -6778,7 +6778,7 @@ export async function sendReferralWelcomeEmail(input: SendReferralWelcomeEmailIn
 function buildWelcomeReferralHtml(input: SendReferralWelcomeEmailInput): string {
   const entrada =
     mensajeDelNegocio(input.mensaje, { nombre: input.customerName, negocio: input.venueName, codigo: input.referralCode }) ??
-    `Ya eres parte de ${input.venueName}. Aquí tienes tu código de referido para compartir con amigas y familia.`
+    `Ya eres parte de ${input.venueName}. Aquí tienes tu código de referido para compartir con tus amistades y tu familia.`
   // Pre-compose the WhatsApp share message so the CTA can pre-fill it.
   // wa.me reads the `text` query param; URL-encoded UTF-8 ensures
   // accents survive across clients.
@@ -6792,7 +6792,7 @@ function buildWelcomeReferralHtml(input: SendReferralWelcomeEmailInput): string 
     <tr><td align="center">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;overflow:hidden;max-width:600px;">
         <tr><td style="padding:40px 40px 0 40px;text-align:center;">
-          <h1 style="margin:0 0 10px 0;font-size:28px;color:#10b981;">¡Bienvenida, ${escapeHtmlForReferralEmail(input.customerName)}!</h1>
+          <h1 style="margin:0 0 10px 0;font-size:28px;color:#10b981;">¡Te damos la bienvenida, ${escapeHtmlForReferralEmail(input.customerName)}!</h1>
           <p style="margin:0 0 30px 0;font-size:16px;line-height:1.5;color:#555;">${parrafoDeReferidos(entrada)}</p>
         </td></tr>
         <tr><td align="center" style="padding:0 40px;">
@@ -6897,7 +6897,7 @@ function buildTierUpReferralHtml(input: SendReferralTierUpEmailInput): string {
           <p style="margin:16px 0 0 0;font-size:14px;color:#888;">${input.rewardPercent}% de descuento · válido ${input.validDays} días</p>
         </td></tr>
         <tr><td style="padding:30px 40px 40px 40px;">
-          <p style="margin:0;font-size:14px;line-height:1.5;color:#888;text-align:center;">Menciónalo en tu próxima visita o úsalo en tu próxima reserva. ¡Gracias por confiar en nosotros y por traer a tus amigas!</p>
+          <p style="margin:0;font-size:14px;line-height:1.5;color:#888;text-align:center;">Menciónalo en tu próxima visita o úsalo en tu próxima reserva. ¡Gracias por confiar en nosotros y por recomendarnos!</p>
         </td></tr>
       </table>
     </td></tr>
