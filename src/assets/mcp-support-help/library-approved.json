@@ -529,7 +529,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "2a401fbc2d5fbc7b084b6d872cdb053994d6fa9d81b0d676cc83d0f4520575b3",
+      "sha256": "1c7ac819887845a5e6c3733003a484bf1f3867c4d00e63cc9b338371aaa737d4",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1571,6 +1571,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/reagendar-cita": {
+      "sha256": "9120640b3679c01baef3d8abec17a82268824f8d4217675c8784ac2aecbd788c",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/sucursal/poner-logo-en-el-ticket": {
       "sha256": "a7b7e581fea7fe49be6a95f4c3cbffc3101f30c5ec101e1072c63b582b66dbf1",
       "requiredPermissions": [
@@ -2511,7 +2520,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "624e4fc4ebfa1442ae1348d5ee837c1107138f76e6bba453c835971de69051d2",
+      "sha256": "58290c918411c9370853461100b4930ec52d1292b9e349409dce4a23782a5ac2",
       "requiredPermissions": [
         "reservations:read"
       ],

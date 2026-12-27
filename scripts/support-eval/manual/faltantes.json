@@ -386,7 +386,6 @@
     "dashboard accion:ruta:venue/reservations/:reservationId/si-llego: sin página",
     "dashboard accion:ruta:venue/reservations/branding/guardar-marca: sin página",
     "dashboard accion:ruta:venue/reservations/calendar/crear-cita: sin página",
-    "dashboard accion:ruta:venue/reservations/calendar/mover-cita: sin página",
     "dashboard accion:ruta:venue/reservations/crear-reservacion: sin página",
     "dashboard accion:ruta:venue/reservations/crear-servicio-desde-cita: sin página",
     "dashboard accion:ruta:venue/reservations/online-booking/copiar-liga: sin página",

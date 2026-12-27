@@ -1,0 +1,48 @@
+---
+title: Reagendar una cita en el panel
+description: Cambia el día, la hora o cuánto dura una cita ya agendada, desde Reservaciones o arrastrándola en el calendario del panel.
+product: dashboard
+category: reservaciones
+task: reagendar-cita
+requiredPermissions:
+  - reservations:read
+  - reservations:update
+featureCode: RESERVATIONS
+gateKind: FEATURE
+sourceRepo: avoqado-web-dashboard
+sourceRef: 93d90c30ea92769faf4a2984ec78056f6b8f6914
+browserTested: 2026-12-26
+keywords:
+  - reagendar cita
+  - cambiar la hora de la cita
+  - mover cita
+  - arrastrar la cita en el calendario
+  - alargar una cita
+  - acortar una cita
+  - cambiar cuánto dura la cita
+  - confirmar reagenda sale apagado
+  - ya la habían movido
+  - el profesionista no está disponible en ese horario
+  - no supimos si el cambio quedó
+---
+
+## Antes de empezar
+
+Reservaciones es para los negocios que tienen incluida esa función. Para reagendar necesitas permiso para editar reservaciones. *Reagendar* sale mientras la reservación está pendiente o confirmada. Si es de una clase, ese botón la cambia a otra clase.
+
+## Pasos
+
+1. En *Reservaciones* › *Resumen*, toca la reservación para abrirla y luego toca *Reagendar*.
+2. Cambia la *Nueva hora de inicio*: la *Nueva hora de fin* se mueve igual. Para alargar o acortar la cita, cambia la *Nueva hora de fin*.
+3. En *Notificar al cliente*, elige cómo avisarle o *Sin notificación*.
+4. Toca *Confirmar Reagenda*: sale «Reservación reagendada».
+5. También puedes moverla desde *Calendario*: arrástrala a su nueva hora y, en «¿Mover la cita?», elige el aviso y toca *Mover*. Así dura lo mismo.
+
+## Problemas frecuentes
+
+- *Confirmar Reagenda* se prende cuando cambias algo. Si dice «La hora de fin debe ser posterior a la hora de inicio», corrige el fin.
+- Cambiar cuánto dura no cambia el precio de la cita.
+- Si sale «El profesionista no está disponible en ese horario», no se guardó: a esa hora ya tiene otra cita, una clase o algo en su calendario, o no trabaja. Elige otra hora o una cita más corta.
+- Si sale «Ya la habían movido: ahora es…», no se guardó: otra persona (otra computadora o la tablet) le cambió la hora mientras la tenías abierta. La reservación ya se ve con su hora de hoy: si todavía quieres moverla, toca *Reagendar* otra vez.
+- Si sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.», se cortó la conexión. Espera unos segundos y mira la hora: si no cambió, hazlo otra vez.
+- Si la ventana abre con las horas vacías, tu panel es de una versión anterior: recarga la página.

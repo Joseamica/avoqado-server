@@ -1,0 +1,229 @@
+{
+  "pagina": "dashboard/reservaciones/reagendar-cita",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "93d90c30ea92769faf4a2984ec78056f6b8f6914",
+  "version": "rama feat/hz4088e050-d3-duracion-de-una-cita (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239,
+      "cita": "title: t('sidebar:routes.reservations'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 181,
+      "cita": "\"reservations\": \"Reservaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 630,
+      "cita": "{ title: t('sidebar:reservationsMenu.overview'), url: 'reservations', permission: 'reservations:read' },"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 252,
+      "cita": "\"overview\": \"Resumen\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 634,
+      "cita": "{t('actions.reschedule')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 79,
+      "cita": "\"reschedule\": \"Reagendar\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 1132,
+      "cita": "<Label>{t('detail.reschedule.newStartTime')}</Label>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 335,
+      "cita": "\"newStartTime\": \"Nueva hora de inicio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 1136,
+      "cita": "<Label>{t('detail.reschedule.newEndTime')}</Label>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 336,
+      "cita": "\"newEndTime\": \"Nueva hora de fin\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 160,
+      "cita": "if (inicio) setRescheduleEnd(horaDelNegocio(inicio, venueTimezone, rescheduleMinutes))"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 1141,
+      "cita": "<Label>{t('detail.reschedule.notificationLabel')}</Label>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 338,
+      "cita": "\"notificationLabel\": \"Notificar al cliente\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 343,
+      "cita": "\"none\": \"Sin notificación\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 1126,
+      "cita": "{rescheduleMutation.isPending ? tCommon('loading') : t('detail.reschedule.confirm')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 337,
+      "cita": "\"confirm\": \"Confirmar Reagenda\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 1001,
+      "cita": "\"rescheduleSuccess\": \"Reservación reagendada\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 899,
+      "cita": "const seMueve = puedeMover && (reservation.status === 'PENDING' || reservation.status === 'CONFIRMED')"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 394,
+      "cita": "\"title\": \"¿Mover la cita?\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 396,
+      "cita": "\"confirm\": \"Mover\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 663
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 174
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 271
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1239
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4860
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/pages/Reservations/Reservations.tsx",
+      "linea": 270
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: una reserva de clase cambia de clase",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 621
+    },
+    {
+      "ruta": "Paso 5: arrastrar no cambia lo que dura",
+      "archivo": "src/pages/Reservations/ReservationCalendar.tsx",
+      "linea": 654
+    },
+    {
+      "ruta": "Problema: apagado hasta que cambias algo",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 1124
+    },
+    {
+      "ruta": "Problema: el fin tiene que ir después del inicio",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 122
+    },
+    {
+      "ruta": "Problema: la profesionista ocupada",
+      "archivo": "avoqado-server/src/services/dashboard/appointmentStaffAssignment.service.ts",
+      "linea": 133
+    },
+    {
+      "ruta": "Problema: «Ya la habían movido»; no se guardó",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1904
+    },
+    {
+      "ruta": "Problema: la ficha queda con la hora de hoy",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 442
+    },
+    {
+      "ruta": "Problema: se perdió la respuesta",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 310
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR y panel de la rama feat/hz4088e050-d3-duracion-de-una-cita, en local sobre una base desechable",
+    "fecha": "2026-12-26",
+    "fotos": [
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-d3-2-guardada.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-2-aviso.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-6-calendario-pregunta.png",
+      "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-7-calendario-aviso.png"
+    ],
+    "filasCreadas": ["Dos citas de prueba en la base desechable"],
+    "nota": "Se vio: alargar y acortar, chocar con otra cita, fin antes del inicio, «Ya la habían movido» en la ficha y en el calendario, y la respuesta perdida."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
