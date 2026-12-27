@@ -1,3 +1,4 @@
+import type { Request } from 'express'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../../utils/tokenDeLaApi'
 import { AuthenticatedSocket, SocketAuthenticationError, SocketAuthorizationError, SocketAuthContext } from '../types'
@@ -468,7 +469,7 @@ export const socketRateLimitMiddleware = (config: RateLimitConfig) => {
     const correlationId = socket.correlationId || uuidv4()
     // La del visitante: `handshake.address` es el proxy de Render, y un negocio que lo llenara dejaba sin conectar a los demás.
     const { headers, address } = socket.handshake
-    const identifier = socket.authContext?.userId || ipDelCliente({ headers, ip: address }) || address
+    const identifier = socket.authContext?.userId || ipDelCliente({ headers, ip: address } as Request) || address
     const now = Date.now()
 
     // Clean up expired entries periodically

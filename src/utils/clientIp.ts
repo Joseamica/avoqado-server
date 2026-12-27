@@ -37,7 +37,7 @@
  */
 import { Request } from 'express'
 
-export function ipDelCliente(req: Pick<Request, 'headers' | 'ip'>): string | undefined {
+export function ipDelCliente(req: Request): string | undefined {
   const cf = req.headers?.['cf-connecting-ip']
   if (typeof cf === 'string' && cf.trim()) return cf.trim()
 
