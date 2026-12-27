@@ -45,6 +45,9 @@ const interno = {
   PayrollLine: 'el renglón de esa persona, por dentro',
   JournalEntry: 'la póliza, por dentro',
   JournalLine: 'los mismos importes, cada uno en su cuenta contable',
+  'PayrollRun.status': 'corrida y con su póliza, como se dijo',
+  'PayrollRun.createdById': 'quien la corre es quien confirma',
+  'JournalEntry.createdById': 'quien la corre es quien confirma',
 }
 const FINAL = 'Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.'
 const POLIZA = 'Se registra su póliza contable; aquí no se le paga a nadie ni se timbran recibos.'

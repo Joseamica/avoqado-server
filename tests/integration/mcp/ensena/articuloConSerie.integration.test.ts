@@ -3,6 +3,9 @@ import prisma from '@/utils/prismaClient'
 import { registerSerializedTools } from '@/mcp/tools/serialized'
 import { registerManualSaleTools } from '@/mcp/tools/manualSale'
 import { comprobarQueSeDetiene, type Efecto, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
+import { type McpScope, resolveScope } from '@/mcp/scope'
+import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
+import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { orden } from '../../commission/_mundoComisiones'
 import { mundoDelAsistente } from './_mundo'
 
@@ -184,6 +187,41 @@ it('🔴 si pasa a otra persona mientras se lee, no se marca', async () => {
   })
 })
 
+it('🔴 lo venden justo al guardar: no le quita la venta', async () => {
+  const item = await articulo()
+  const { renglon } = await vendido()
+  const visto = { id: item.id, status: item.status, orderItemId: null, custodyState: item.custodyState }
+  await prisma.serializedItem.updateMany({ where: { orderItemId: renglon.id }, data: { orderItemId: null } })
+  await prisma.serializedItem.update({ where: { id: item.id }, data: { status: 'SOLD', custodyState: 'SOLD', orderItemId: renglon.id } })
+  await expect(serializedInventoryService.markAsReturned(mundo.m.venueId, item.serialNumber, visto)).rejects.toMatchObject({
+    code: 'P2025',
+  })
+  expect(await prisma.serializedItem.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({
+    status: 'SOLD',
+    orderItemId: renglon.id,
+  })
+})
+
+it('con un puesto que no ve la custodia, no dice quién lo traía', async () => {
+  const { m } = mundo
+  const scope = { ...(await resolveScope(m.owner, m.orgId)), scopes: ['mcp:read', 'mcp:write'] } as McpScope
+  scope.perVenueAccess.set(m.venueId, {
+    ...scope.perVenueAccess.get(m.venueId)!,
+    role: 'CASHIER',
+    corePermissions: ['inventory:adjust'],
+  } as never)
+  const c = await conectarPorElCatalogo(s => registerSerializedTools(s, scope), scope)
+  try {
+    const { item } = await vendido()
+    const v = await c.call('mark_serialized_item', { venueId: m.venueId, serialNumber: item.serialNumber, action: 'returned' })
+    expect(v.change.heldBy).toEqual(['quien lo traía'])
+    expect(v.message).toContain('Ya no está a cargo de quien lo traía.')
+    expect(JSON.stringify(v)).not.toMatch(/bea|owner/)
+  } finally {
+    await c.close()
+  }
+})
+
 it('no existe en esa sucursal: lo dice en vez de pedir el sí', async () => {
   expect(await mundo.c.call('mark_serialized_item', { venueId: mundo.m.venueId, serialNumber: 'NO-EXISTE', action: 'returned' })).toEqual({
     ok: false,
@@ -220,9 +258,10 @@ async function venta(o: {
   estado: 'COMPLETED' | 'REJECTED'
   partes: Parte[]
   cambio: Record<string, unknown>
-  verificacion?: Record<string, unknown>
+  item?: Awaited<ReturnType<typeof sim>>
+  fichaDeLaTienda?: string
 }) {
-  const item = await sim()
+  const item = o.item ?? (await sim())
   const vendedor = await nombreDe(mundo.m.bea)
   const tienda = await prisma.venue.findUniqueOrThrow({ where: { id: mundo.m.venueId }, select: { name: true } })
   const de = { venueId: mundo.m.venueId }
@@ -234,7 +273,13 @@ async function venta(o: {
       OrderItem: 'el renglón de esa venta',
       Payment: 'cómo se clasifica ese pago',
       SaleVerification: 'quién la registró y cómo se clasifica',
+      'Order.createdById': 'quien la registra es quien confirma',
+      'Payment.processedById': 'quien la registra es quien confirma',
+      'Order.status': 'una venta ya hecha nace terminada',
+      'SaleVerification.reviewedById': 'quien la registra es quien confirma',
       SerializedItemCustodyEvent: 'el historial de por dónde pasó el SIM',
+      'SerializedItemCustodyEvent.fromStaffId': 'quien lo traía, ya dicho en la ficha',
+      'SerializedItemCustodyEvent.actorStaffId': 'quien la registra es quien confirma',
       'SerializedItem.soldAt': 'la fecha de la venta, que ya se dijo',
       'SerializedItem.custodyState': 'el mismo «vendido», en su otra columna',
     },
@@ -253,7 +298,7 @@ async function venta(o: {
           {
             tabla: 'SaleVerification',
             es: de,
-            a: { staffId: mundo.m.bea, serialNumbers: [item.serialNumber], isPortabilidad: o.tipo === 'Portabilidad' },
+            a: { staffId: mundo.m.bea, serialNumbers: [item.serialNumber], isPortabilidad: /portabilidad/i.test(o.tipo) },
           },
         ],
       },
@@ -261,9 +306,12 @@ async function venta(o: {
         dice:
           o.estado === 'COMPLETED'
             ? 'El SIM queda como vendido y la venta, aprobada.'
-            : 'El SIM queda como vendido, pero la venta queda RECHAZADA y no cuenta como buena. Motivo: «no se pudo vincular».',
+            : `El SIM queda como vendido${o.monto ? ` y el pago de $${o.monto.toFixed(2)}, registrado` : ''}, pero la venta queda RECHAZADA y no cuenta como buena. Motivo: «no se pudo vincular».`,
         guarda: [
-          cambia(item.id, { status: 'AVAILABLE', sellingVenueId: null }, { status: 'SOLD', sellingVenueId: mundo.m.venueId }),
+          ...(o.fichaDeLaTienda
+            ? [cambia(o.fichaDeLaTienda, { status: 'AVAILABLE' }, { status: 'SOLD' })]
+            : [cambia(item.id, { status: 'AVAILABLE', sellingVenueId: null }, { status: 'SOLD', sellingVenueId: mundo.m.venueId })]),
+          ...(o.monto ? [{ tabla: 'Payment', es: de, a: { amount: o.monto, status: 'COMPLETED' } }] : []),
           {
             tabla: 'SaleVerification',
             es: de,
@@ -309,7 +357,7 @@ ensena(
           guarda: { tabla: 'SaleVerification', es: { venueId: mundo.m.venueId }, a: { linkingNumber: null, portedNumber: null } },
         },
       ],
-      cambio: { requestedLinkingNumber: '4421234567' },
+      cambio: { linkingNumber: '4421234567', numbersSaved: false },
     })
   },
 )
@@ -396,6 +444,64 @@ ensena(
       estado: 'REJECTED',
       partes: [],
       cambio: { simType: 'Chip', requestedAmount: '250.00' },
+    })
+  },
+)
+
+ensena(
+  'record_serialized_sale',
+  'rechazada, pero sí se cobró, y dice «sin portabilidad»',
+  ['iccid', 'promoterName', 'storeName', 'saleDate', 'saleType', 'paymentForm', 'amount', 'saleStatus=Rechazada', 'rejectionNote'],
+  async () => {
+    await prenderNumero(false)
+    return venta({
+      pedir: {
+        saleType: 'Sin portabilidad',
+        paymentForm: 'Efectivo',
+        amount: 200,
+        saleStatus: 'Rechazada',
+        rejectionNote: 'no se pudo vincular',
+      },
+      monto: 200,
+      forma: '$200.00 (Efectivo)',
+      method: 'CASH',
+      tipo: 'Sin portabilidad',
+      estado: 'REJECTED',
+      partes: [
+        {
+          dice: 'Como dice «portabilidad», se guarda como una portabilidad.',
+          guarda: { tabla: 'SaleVerification', es: { venueId: mundo.m.venueId }, a: { isPortabilidad: true } },
+        },
+      ],
+      cambio: {},
+    })
+  },
+)
+
+ensena(
+  'record_serialized_sale',
+  'la misma serie dada de alta en la organización y en la tienda',
+  ['iccid', 'promoterName', 'storeName', 'saleDate', 'saleType', 'paymentForm', 'amount'],
+  async () => {
+    await prenderNumero(false)
+    const item = await sim()
+    const enLaTienda = await articulo({ serialNumber: item.serialNumber })
+    return venta({
+      pedir: { saleType: 'Línea nueva', paymentForm: 'Efectivo', amount: 250 },
+      item,
+      fichaDeLaTienda: enLaTienda.id,
+      monto: 250,
+      forma: '$250.00 (Efectivo)',
+      method: 'CASH',
+      tipo: 'Línea nueva',
+      estado: 'COMPLETED',
+      partes: [
+        {
+          dice: 'Esa serie está dada de alta dos veces: se vende la de la tienda, y la de la organización sigue contando como disponible.',
+          sigueIgual: { tabla: 'SerializedItem', es: { id: item.id, status: 'AVAILABLE' } },
+        },
+      ],
+      cambio: {},
     })
   },
 )

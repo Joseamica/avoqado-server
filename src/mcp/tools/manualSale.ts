@@ -7,7 +7,8 @@ import { ScopeError, enforceWriteScope } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { mapPaymentForm, parseAmount, resolveIccid, resolveStaffByCode, resolveVenue } from '@/services/dashboard/manualSale.resolvers'
-import { createOneManualSale, resolveRowNumbers } from '@/services/dashboard/manualSale.service'
+import { createOneManualSale, isPortabilidadSale, resolveRowNumbers } from '@/services/dashboard/manualSale.service'
+import { normalizeSerial } from '@/services/serialized-inventory/serializedInventory.service'
 import prisma from '@/utils/prismaClient'
 import { cayoEnOtro } from '../loQueSeVio'
 import { sinRuido } from '../decimales'
@@ -161,7 +162,12 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
       const requireLinkingNumber = await isLinkingNumberEnabledForOrg(scope.activeOrg)
       const numeros = resolveRowNumbers(row, requireLinkingNumber)
       if ('error' in numeros) return text({ ok: false, error: numeros.error })
-      const otro = cayoEnOtro([sim.item.id, vendedor.staff.id, tienda.venue.id, requireLinkingNumber])
+      // `markAsSold` vende la ficha de la tienda si existe; la de la organización, que es la que busca el ICCID, se queda como estaba.
+      const deLaTienda = await prisma.serializedItem.findUnique({
+        where: { venueId_serialNumber: { venueId: tienda.venue.id, serialNumber: normalizeSerial(sim.item.serialNumber) } },
+        select: { id: true },
+      })
+      const otro = cayoEnOtro([sim.item.id, deLaTienda?.id ?? null, vendedor.staff.id, tienda.venue.id, requireLinkingNumber])
       if (otro) return otro
 
       const seller = `${vendedor.staff.firstName} ${vendedor.staff.lastName}`.trim()
@@ -196,15 +202,22 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
             amount: row.amount,
             ...(!amountApplies && pedido > 0 ? { requestedAmount: pedido.toFixed(2) } : {}),
             saleStatus: isRejected ? 'RECHAZADA (venta perdida)' : 'Aprobada',
-            linkingNumber: numeros.linkingNumber ?? undefined,
-            portedNumber: numeros.portedNumber ?? undefined,
-            ...(requireLinkingNumber ? {} : { requestedLinkingNumber: linkingNumber, requestedPortedNumber: portedNumber }),
+            // Con la captura apagada van los que se pidieron, como siempre, y aparte se dice que no se guardan.
+            linkingNumber: requireLinkingNumber ? (numeros.linkingNumber ?? undefined) : linkingNumber,
+            portedNumber: requireLinkingNumber ? (numeros.portedNumber ?? undefined) : portedNumber,
+            ...(sinGuardar.length ? { numbersSaved: false } : {}),
           },
           message: [
             `Se registra la venta del SIM ${sim.item.serialNumber} a nombre de ${seller} en ${tienda.venue.name}, con fecha ${FECHA.format(dia)}: ${cobro}, ${saleType}.`,
             isRejected
-              ? `El SIM queda como vendido, pero la venta queda RECHAZADA y no cuenta como buena.${rejectionNote ? ` Motivo: «${rejectionNote}».` : ''}`
+              ? `El SIM queda como vendido${monto.isZero() ? '' : ` y el pago de ${pesos}, registrado`}, pero la venta queda RECHAZADA y no cuenta como buena.${rejectionNote ? ` Motivo: «${rejectionNote}».` : ''}`
               : 'El SIM queda como vendido y la venta, aprobada.',
+            deLaTienda
+              ? 'Esa serie está dada de alta dos veces: se vende la de la tienda, y la de la organización sigue contando como disponible.'
+              : null,
+            isPortabilidadSale(saleType) && !/^portabilidad$/i.test(saleType.trim())
+              ? 'Como dice «portabilidad», se guarda como una portabilidad.'
+              : null,
             !isRejected && rejectionNote ? 'El motivo de rechazo no se guarda, porque la venta va aprobada.' : null,
             numeros.linkingNumber
               ? `Número de vinculación: ${numeros.linkingNumber}.${numeros.portedNumber ? ` Número portado: ${numeros.portedNumber}.` : ''}`
@@ -240,7 +253,7 @@ export function registerManualSaleTools(server: McpServer, scope: McpScope) {
         venueId: result.venueId,
         saleStatus: result.saleStatus,
         message: isRejected
-          ? `Venta RECHAZADA registrada: el SIM ${iccid} ya no aparece en custodia, y la venta de ${seller} en ${tienda.venue.name} queda marcada como perdida.`
+          ? `Venta RECHAZADA registrada: el SIM ${iccid} queda como vendido, y la venta de ${seller} en ${tienda.venue.name} queda marcada como perdida.`
           : `Venta registrada: SIM ${iccid} vendido por ${seller} en ${tienda.venue.name}.`,
       })
     },

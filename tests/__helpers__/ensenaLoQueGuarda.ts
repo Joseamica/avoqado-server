@@ -5,6 +5,7 @@
  * son el mensaje completo, así que una frase de más no cabe sin comprobante; y todo lo que cambió en la base tiene que estar en alguna parte,
  * así que lo que se calla tampoco pasa.
  */
+import { Prisma } from '@prisma/client'
 import type { conectarPorElCatalogo } from './mcp-por-el-catalogo'
 import { type Cambio, type Fila, fotoDeLaBase, fotoQuieta, type Foto, loQueCambio } from './loQueCambio'
 
@@ -33,7 +34,11 @@ export interface Caso {
   contesta: Record<string, unknown>
   /** Personas y sucursales que ya se conocían antes de pedir (quien pide, la sucursal). */
   conocidos: unknown[]
-  /** 'Tabla' (fila nueva) o 'Tabla.columna' → por qué no se enseña. Un número, un id o un sí/no interno tiene que repetir algo ya enseñado. */
+  /**
+   * 'Tabla' (fila nueva) o 'Tabla.columna' → por qué no se enseña. Un número, un id o un sí/no interno tiene que repetir algo ya enseñado.
+   * De quién es (`servedById`, `customerId`…) y en qué estado queda (`status`) sólo se callan nombrando su columna: que el valor ya se
+   * conozca no dice que esté en la persona correcta (Codex r1 del código #14).
+   */
   interno?: Record<string, string>
   /** Lo que se le mandó a un proveedor (Stripe, la terminal): se revisa al confirmar y otra vez después de repetir. */
   mandado?: { leer: () => unknown; es: unknown }
@@ -50,26 +55,51 @@ const PROTOCOLO = new Set([
   'expiresInSeconds',
   'avisoDeRepeticion',
 ])
-const TECNICAS = new Set(['id', 'createdAt', 'updatedAt', 'version'])
+const TECNICAS = new Set(['id', 'updatedAt', 'version'])
+/** De quién es y en qué estado queda. */
+const DE_QUIEN_O_COMO =
+  /^(status|\w+Status|(\w*(staff|customer|waiter|promoter|supervisor)|served|processed|created|reviewed|updated|authorized|applied)(By)?Id)$/i
+/** Con qué nace cada columna si nadie dice nada: eso no hay que explicarlo; un «no» o un 0 que alguien escribió, sí. */
+const deFabrica = new Map<string, unknown>(
+  Prisma.dmmf.datamodel.models.flatMap(m => m.fields.map(f => [`${m.dbName ?? m.name}.${f.dbName ?? f.name}`, f.default] as const)),
+)
+const vacio = (v: unknown) => v === 0 || v === false || v === '' || igual(v, []) || igual(v, {})
+/** Una hora de ahora la pone el sistema; otra fecha la eligió alguien. */
+const esDeAhora = (v: unknown) => typeof v === 'string' && Math.abs(Date.parse(`${v}Z`) - Date.now()) < 5 * 60_000
 /** La bitácora y el recibo de la confirmación: no son lo que la persona autoriza. */
 const APARTE = new Set(['ActivityLog', 'mcp_confirmation_receipts'])
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const tiene = (fila: Fila | null, piezas: Fila | undefined) => Object.entries(piezas ?? {}).every(([k, v]) => !!fila && igual(fila[k], v))
+/** Igual, o como pida un comparador de jest (`expect.objectContaining(…)`), para un dato guardado adentro de otro. */
+const cumple = (valor: unknown, pedido: any) =>
+  typeof pedido?.asymmetricMatch === 'function' ? pedido.asymmetricMatch(valor) : igual(valor, pedido)
+const tiene = (fila: Fila | null, piezas: Fila | undefined) => Object.entries(piezas ?? {}).every(([k, v]) => !!fila && cumple(fila[k], v))
 const enLista = <T>(x: T | T[]) => (Array.isArray(x) ? x : [x])
 const cambiosDe = (a: Foto, b: Foto) => loQueCambio(a, b).filter(c => !APARTE.has(c.tabla))
 const enCorto = (cambios: Cambio[]) =>
   cambios.map(c => `  ${c.tabla} ${c.id} ${JSON.stringify(c.antes)} → ${JSON.stringify(c.despues)}`).join('\n')
 
-/** Los valores de un dato, también los de adentro. */
-const sueltos = (dato: unknown): unknown[] => (dato && typeof dato === 'object' ? Object.values(dato).flatMap(sueltos) : [dato])
+/** Los valores de un dato, también los de adentro. Lo que se pidió y NO se aplica (`requested…`) no cuenta como dicho. */
+const sueltos = (dato: unknown): unknown[] =>
+  dato && typeof dato === 'object'
+    ? Object.entries(dato)
+        .filter(([k]) => !k.startsWith('requested'))
+        .flatMap(([, v]) => sueltos(v))
+    : [dato]
 
 function exigir(cumple: boolean, falla: string): asserts cumple {
   if (!cumple) throw new Error(falla)
 }
 
-/** Nombre de cada dato que se pide, como lo cuenta la guardia: los que eligen entre opciones llevan su opción. */
-export const datosDe = (pedir: Record<string, unknown>, opciones: (dato: string) => boolean) =>
-  Object.entries(pedir).map(([dato, valor]) => (opciones(dato) ? `${dato}=${valor}` : dato))
+/** Nombre de cada dato que se pide, como lo cuenta la guardia: los de adentro con su camino y los que eligen entre opciones con su opción. */
+export function datosDe(pedir: Record<string, unknown>, opciones: (dato: string) => boolean, dentro = ''): string[] {
+  const todos = Object.entries(pedir).flatMap(([k, valor]) => {
+    const dato = `${dentro}${k}`
+    if (Array.isArray(valor) && valor.some(v => v && typeof v === 'object')) return valor.flatMap(v => datosDe(v, opciones, `${dato}[].`))
+    if (valor && typeof valor === 'object' && !Array.isArray(valor)) return datosDe(valor as Record<string, unknown>, opciones, `${dato}.`)
+    return [opciones(dato) ? `${dato}=${valor}` : dato]
+  })
+  return [...new Set(todos)]
+}
 
 const confirmar = (c: Conexion, herramienta: string, vista: any) =>
   c.call(herramienta, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
@@ -110,6 +140,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
       filas(antes).forEach(id => conocidos.add(JSON.stringify(id)))
     }
     if (!('guarda' in parte)) continue
+    const deEstaFrase = new Set<Cambio>()
     for (const e of enLista(parte.guarda)) {
       const casan = cambios.filter(
         x =>
@@ -120,6 +151,8 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
           (x.antes === null ? !e.de : x.despues === null || (!!e.de && tiene(x.antes, e.de))),
       )
       exigir(casan.length === 1, `«${parte.dice}» anuncia ${JSON.stringify(e)} y casan ${casan.length} filas de:\n${enCorto(cambios)}`)
+      exigir(!deEstaFrase.has(casan[0]), `«${parte.dice}» anuncia dos cosas y las dos son la misma fila: ${JSON.stringify(e)}`)
+      deEstaFrase.add(casan[0])
       const vistas = ensenadas.get(casan[0]) ?? new Set<string>()
       Object.keys({ ...e.es, ...e.a }).forEach(k => vistas.add(k))
       ensenadas.set(casan[0], vistas)
@@ -137,9 +170,20 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
     for (const [columna, valor] of Object.entries(x.despues ?? {})) {
       if (TECNICAS.has(columna) || vistas?.has(columna)) continue
       const nueva = x.antes === null
-      if (nueva && (valor === 0 || valor === false || valor === '' || igual(valor, []) || igual(valor, {}))) continue
       const donde = `${x.tabla}.${columna}`
-      const razon = caso.interno?.[donde] ?? (nueva ? caso.interno?.[x.tabla] : undefined)
+      const suRazon = caso.interno?.[donde]
+      const razon = suRazon ?? (nueva ? caso.interno?.[x.tabla] : undefined)
+      if (columna === 'createdAt' && esDeAhora(valor)) continue
+      if (nueva && igual(valor, deFabrica.get(donde))) continue
+      if (nueva && vacio(valor)) {
+        if (!razon && !vistas) callado.push(`  ${donde}: ${JSON.stringify(valor)} (${x.id})`)
+        continue
+      }
+      if (DE_QUIEN_O_COMO.test(columna)) {
+        if (!suRazon)
+          callado.push(`  ${donde}: ${JSON.stringify(x.antes?.[columna])} → ${JSON.stringify(valor)}: ¿de quién es o cómo queda?`)
+        continue
+      }
       const delicada = typeof valor === 'number' || typeof valor === 'boolean' || /Id$/.test(columna)
       const yaDicho = conocidos.has(JSON.stringify(valor))
       if (delicada ? !(yaDicho && (razon || vistas)) : !razon && !(yaDicho && vistas))
@@ -155,7 +199,9 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   const otraVez = cambiosDe(despues, await fotoQuieta())
   exigir(!otraVez.length, `Repetir la confirmación volvió a guardar:\n${enCorto(otraVez)}`)
   exigir(!repetida.stale && !repetida.needsInput, `Repetir la confirmación contestó: ${JSON.stringify(repetida)}`)
+  // Y contesta lo que ya se hizo: un error distinto también dejaría la base igual.
   if (repetida.primeraRespuesta) expect(repetida.primeraRespuesta).toEqual(resultado)
+  else expect(repetida).toMatchObject(caso.contesta)
   if (caso.mandado) expect(caso.mandado.leer()).toEqual(caso.mandado.es)
 }
 

@@ -259,7 +259,8 @@ export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: s
   }
   const elegidos = hayQueElegir ? keep : []
   const { seVan } = repartir(rows, DOWNGRADE_CAP, elegidos)
-  return { elegidos, currentActive, tope: DOWNGRADE_CAP, seQuedan: rows.filter(r => !seVan.includes(r)), seVan }
+  const fuera = new Set(seVan)
+  return { elegidos, currentActive, tope: DOWNGRADE_CAP, seQuedan: rows.filter(r => !fuera.has(r)), seVan }
 }
 
 /**

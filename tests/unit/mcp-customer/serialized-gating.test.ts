@@ -108,7 +108,7 @@ describe('mark_serialized_item (write) — module-gated', () => {
     mockIsEnabled.mockResolvedValue(true)
     mockReturned.mockResolvedValueOnce({ id: 'si1', serialNumber: 'ICC123', status: 'RETURNED', custodyState: 'IN_STOCK' })
     const out = parse(await call('mark_serialized_item', { ...base, confirm: true }))
-    expect(mockReturned).toHaveBeenCalledWith('v1', 'ICC123')
+    expect(mockReturned).toHaveBeenCalledWith('v1', 'ICC123', expect.objectContaining({ id: 'si1', status: 'SOLD', custodyState: 'SOLD' }))
     expect(out).toMatchObject({ ok: true, item: { status: 'RETURNED' } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'SERIALIZED_ITEM_MARKED', entityId: 'si1' })
   })

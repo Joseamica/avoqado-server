@@ -46,7 +46,11 @@ const mockVigente = jest.fn()
 jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ vigenteV2ParaMostrar: (...a: unknown[]) => mockVigente(...a) }))
 const mockVersiones = jest.fn()
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }), requirePermission: jest.fn() }),
+  createGuard: () => ({
+    venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }),
+    requirePermission: jest.fn(),
+    tienePermiso: () => true,
+  }),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -203,7 +207,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       expect(out.requiresConfirmation).toBe(true)
       expect(out.change).toMatchObject({ from: 'Básico', to: 'sin cobro automático' })
       expect(out.message).toBe(
-        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al terminar ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.',
+        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige quién se queda: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios. Nadie se borra: los vuelves a activar en Equipo.',
       )
       expect(mockQuitarTarjeta).not.toHaveBeenCalled()
       expect(mockSchedule).not.toHaveBeenCalled()

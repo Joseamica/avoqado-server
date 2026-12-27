@@ -18,7 +18,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 import viejas from './mcpViejasSinPrueba.json'
 
 /** Cuántos datos viejos siguen sin prueba. SÓLO BAJA: si te sale rojo por subirlo, falta escribir el caso. */
-const TOPE = 1212
+const TOPE = 1480
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
 /** Con qué se confirma: no es algo que se guarde ni que se enseñe. */
@@ -37,21 +37,36 @@ function datosDelEsquema(esquema: z.ZodRawShape): string[] {
       return t.options.map((o: any) => `${o.value}`)
     return []
   }
-  return Object.entries(esquema)
-    .filter(([dato]) => !CONFIRMAR.includes(dato))
-    .flatMap(([dato, t]) => (opciones(t).length ? opciones(t).map(o => `${dato}=${o}`) : [dato]))
+  /** Los campos de adentro de un objeto o de una lista de objetos: un dato nuevo ahí también se guarda. */
+  const deAdentro = (t: z.ZodTypeAny): [string, z.ZodRawShape] | null => {
+    const d = t._def
+    if (d.innerType ?? d.schema) return deAdentro(d.innerType ?? d.schema)
+    if (t instanceof z.ZodObject) return ['.', t.shape]
+    const dentro = t instanceof z.ZodArray ? deAdentro(t.element) : null
+    return dentro && [`[]${dentro[0]}`, dentro[1]]
+  }
+  const nombrar = (forma: z.ZodRawShape, antes = ''): string[] =>
+    Object.entries(forma).flatMap(([k, t]) => {
+      const dato = `${antes}${k}`
+      const dentro = deAdentro(t)
+      if (dentro) return nombrar(dentro[1], `${dato}${dentro[0]}`)
+      return opciones(t).length ? opciones(t).map(o => `${dato}=${o}`) : [dato]
+    })
+  return nombrar(Object.fromEntries(Object.entries(esquema).filter(([dato]) => !CONFIRMAR.includes(dato))))
 }
 
 /** Qué falta para que cada dato tenga su caso, o esté en la lista de lo viejo. */
 function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string[] {
   const falla: string[] = []
-  for (const [nombre, datos] of Object.entries(herramientas))
+  for (const [nombre, datos] of Object.entries(herramientas)) {
+    if (!casos[nombre] && !sinPrueba[nombre]) falla.push(`${nombre}: escribe su caso en tests/integration/mcp/ensena`)
     for (const dato of datos) {
       const probado = casos[nombre]?.includes(dato)
       const viejo = sinPrueba[nombre]?.includes(dato)
       if (!probado && !viejo) falla.push(`${nombre} · ${dato}: escribe su caso en tests/integration/mcp/ensena`)
       if (probado && viejo) falla.push(`${nombre} · ${dato}: ya tiene caso, quítalo de mcpViejasSinPrueba.json y baja TOPE`)
     }
+  }
   for (const [de, lista] of [['un caso', casos] as const, ['mcpViejasSinPrueba.json', sinPrueba] as const])
     for (const [nombre, datos] of Object.entries(lista))
       for (const dato of datos)
@@ -62,10 +77,13 @@ function loQueFalta(herramientas: Datos, casos: Datos, sinPrueba: Datos): string
 const herramientas: Datos = {}
 for (const isSuperAdmin of [true, false]) {
   const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map(), isSuperAdmin } as unknown as McpScope
-  const tool = (nombre: string, _descripcion: string, esquema: z.ZodRawShape) => {
-    if (CONFIRMAR.some(k => k in (esquema ?? {}))) herramientas[nombre] = datosDelEsquema(esquema)
-  }
+  const todas = new Map<string, z.ZodRawShape>()
+  const tool = (nombre: string, _descripcion: string, esquema: z.ZodRawShape) => todas.set(nombre, esquema ?? {})
   registerAllTools({ tool } as never, scope, { serializedEnabled: true, whiteLabelEnabled: true, catalogEnabled: true })
+  // La que prepara lo que otra confirma (`preview_x` → `confirm_x`) recibe los datos: también cuenta.
+  for (const [nombre, esquema] of todas)
+    if (CONFIRMAR.some(k => k in esquema) || (nombre.startsWith('preview_') && todas.has(nombre.replace('preview_', 'confirm_'))))
+      herramientas[nombre] = datosDelEsquema(esquema)
 }
 
 /** Lo que declara cada `ensena(…)`, leído del código: si no se puede leer tal cual, no cuenta. */
@@ -76,7 +94,9 @@ for (const archivo of readdirSync(CASOS).filter(f => f.endsWith('.test.ts'))) {
   const donde = (n: ts.Node) => `${archivo}:${fuente.getLineAndCharacterOfPosition(n.getStart()).line + 1}`
   const ver = (n: ts.Node): void => {
     if (ts.isIdentifier(n) && /^(xit|xdescribe|xtest|fit|fdescribe)$/.test(n.text)) ilegibles.push(`${donde(n)}: apagado`)
-    if (ts.isPropertyAccessExpression(n) && /^(skip|only|todo|failing)$/.test(n.name.text)) ilegibles.push(`${donde(n)}: apagado`)
+    // Sólo si es de una prueba: `pagination.skip` no apaga nada.
+    if (ts.isPropertyAccessExpression(n) && /^(it|test|describe)\b.*\.(skip|only|todo|failing)$/.test(n.getText()))
+      ilegibles.push(`${donde(n)}: apagado`)
     if (ts.isCallExpression(n) && n.expression.getText() === 'ensena') {
       const [nombre, , datos] = n.arguments
       if (n.parent.parent !== fuente) ilegibles.push(`${donde(n)}: va suelto en el archivo, no adentro de otra cosa`)
@@ -114,8 +134,18 @@ describe('la guardia misma', () => {
   it('cuenta aparte cada opción y cada sí/no', () => {
     expect(deHoy.x).toEqual(['venueId', 'accion=poner', 'accion=quitar', 'avisar=true', 'avisar=false'])
   })
-  it('una herramienta nueva sin caso no pasa', () => {
-    expect(loQueFalta(deHoy, {}, {})).toHaveLength(5)
+  it('cuenta también los datos de adentro de una lista', () => {
+    const renglon = z.object({ id: z.string(), tipo: z.enum(['a', 'b']).optional() })
+    expect(datosDelEsquema({ renglones: z.array(renglon).min(1), nota: z.string() })).toEqual([
+      'renglones[].id',
+      'renglones[].tipo=a',
+      'renglones[].tipo=b',
+      'nota',
+    ])
+  })
+  it('una herramienta nueva sin caso no pasa, aunque no pida ningún dato', () => {
+    expect(loQueFalta(deHoy, {}, {})).toHaveLength(6)
+    expect(loQueFalta({ z: [] }, {}, {})).toHaveLength(1)
   })
   it('una opción nueva en una vieja no pasa', () => {
     const probada = { x: deHoy.x.filter(d => d !== 'accion=quitar') }

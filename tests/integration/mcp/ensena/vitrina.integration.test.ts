@@ -1,6 +1,7 @@
 /** hz:39ee10e9:D9 · `set_launch_campaign_featured`: qué oferta queda destacada en un giro y si hoy se puede contratar. Sólo la usa Avoqado. */
 import prisma from '@/utils/prismaClient'
 import { registerLaunchCampaignTools } from '@/mcp/tools/launchCampaigns'
+import { updateLaunchCampaign } from '@/services/launchCampaigns/launchCampaign.service'
 import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { mundoDelAsistente } from './_mundo'
 
@@ -77,7 +78,7 @@ ensena('set_launch_campaign_featured', 'ponerla en pausa donde no había', ['cod
     mensaje: [
       { dice: `«Oferta B» (${b.code}) queda como ${DESTACADA}, que hoy no tiene ninguna.`, guarda: pasaA(b, true) },
       {
-        dice: 'Hoy nadie la puede contratar: está en pausa.',
+        dice: `Hoy nadie puede contratar «Oferta B» (${b.code}): está en pausa.`,
         sigueIgual: { tabla: 'LaunchCampaign', es: { id: b.id, status: 'PAUSED' } },
       },
     ],
@@ -107,12 +108,27 @@ ensena('set_launch_campaign_featured', 'quitar una que no estaba, con otra puest
       { dice: `«Oferta B» (${b.code}) no era ${DESTACADA}: no cambia nada`, sigueIgual: sigue(b, false) },
       { dice: `y sigue «Oferta A» (${a.code}).`, sigueIgual: sigue(a, true) },
       {
-        dice: 'Hoy nadie la puede contratar: está en pausa.',
+        dice: `Hoy nadie puede contratar «Oferta A» (${a.code}): está en pausa.`,
         sigueIgual: { tabla: 'LaunchCampaign', es: { id: a.id, status: 'PAUSED' } },
       },
     ],
     datos: datos(a.code, a.code),
   }
+})
+
+it('🔴 otra tomó el lugar justo antes de guardar: no quita a la que no se anunció', async () => {
+  const [a, b, c] = [
+    await oferta('Oferta A', { featuredForVertical: true }),
+    await oferta('Oferta B'),
+    await oferta('Oferta C', { featuredForVertical: false }),
+  ]
+  await prisma.launchCampaign.update({ where: { id: a.id }, data: { featuredForVertical: false } })
+  await prisma.launchCampaign.update({ where: { id: c.id }, data: { featuredForVertical: true } })
+  await expect(
+    updateLaunchCampaign(b.id, { featuredForVertical: true, expectedUpdatedAt: b.updatedAt } as never, mundo.m.owner, { desplazaA: a.id }),
+  ).rejects.toMatchObject({ code: 'LAUNCH_CAMPAIGN_STALE' })
+  expect((await prisma.launchCampaign.findUniqueOrThrow({ where: { id: c.id } })).featuredForVertical).toBe(true)
+  expect((await prisma.launchCampaign.findUniqueOrThrow({ where: { id: b.id } })).featuredForVertical).toBe(false)
 })
 
 it('ponerla cuando ya estaba, y quitarla cuando no hay ninguna: dice que no cambia nada', async () => {

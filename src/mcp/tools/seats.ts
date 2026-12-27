@@ -23,17 +23,23 @@ import { quitarTarjeta, YA_SE_HABIA_COBRADO } from '@/services/planesLibres/cobr
 import { nombresDeLasObligaciones } from '@/services/planesLibres/obligacionPublica'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
 
+/** Hasta cuándo conserva el plan clásico: debiendo un pago manda el plazo para pagarlo, aunque ya estuviera cancelado. Sin acceso, null. */
+function hastaCuando(p: PlanState): string | null {
+  if (p.state === 'suspended' || p.state === 'canceled') return null
+  return p.state === 'past_due' ? (p.trialEndsAt ?? p.gracePeriodEndsAt) : p.currentPeriodEnd
+}
+
 /** Cómo termina el plan clásico al bajarlo, según cómo esté hoy: lo que hace `cancelPlan` en cada caso. */
 function comoTermina(p: PlanState, plan: string, fecha: (iso: string) => string): string {
-  if (p.cancelAtPeriodEnd)
-    return `El ${plan} ya estaba cancelado y termina ${p.currentPeriodEnd ? `el ${fecha(p.currentPeriodEnd)}` : 'al acabar su periodo'}.`
+  const hasta = hastaCuando(p)
+  if (p.cancelAtPeriodEnd && (p.state === 'suspended' || p.state === 'canceled'))
+    return `El ${plan} ya estaba cancelado y hoy no está activo.`
+  if (p.cancelAtPeriodEnd) return `El ${plan} ya estaba cancelado y termina ${hasta ? `el ${fecha(hasta)}` : 'al acabar su periodo'}.`
   if (p.state === 'suspended') return `El ${plan} está suspendido por un pago pendiente: se cancela y ya no se intentará cobrarlo.`
   if (p.state === 'canceled') return `El ${plan} ya no está activo: se cancela su suscripción para que no se renueve.`
-  if (p.state === 'past_due') {
-    const fin = p.trialEndsAt ?? p.gracePeriodEndsAt
-    return `Se cancela el ${plan} y ya no se intentará cobrar el pago pendiente: lo conservas ${fin ? `hasta el ${fecha(fin)}` : 'hasta que acabe tu plazo para pagar'}.`
-  }
-  return `Se cancela el ${plan}: lo conservas ${p.currentPeriodEnd ? `hasta el ${fecha(p.currentPeriodEnd)}` : 'hasta que acabe el periodo'} y ya no se renueva.`
+  if (p.state === 'past_due')
+    return `Se cancela el ${plan} y ya no se intentará cobrar el pago pendiente: lo conservas ${hasta ? `hasta el ${fecha(hasta)}` : 'hasta que acabe tu plazo para pagar'}.`
+  return `Se cancela el ${plan}: lo conservas ${hasta ? `hasta el ${fecha(hasta)}` : 'hasta que acabe el periodo'} y ya no se renueva.`
 }
 
 /**
@@ -127,6 +133,9 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
             nothingToCancel: true,
             message: `El plan ${nuevo!.planName} no tiene un cobro automático que quitar. No se cambió nada.`,
           })
+        // También se detiene si la vista previa fue la del plan clásico y entretanto contrató uno nuevo.
+        const otro = cayoEnOtro(['TU_PLAN', ob.id, ob.revision])
+        if (otro) return otro
         if (!confirm) {
           // El nombre de la versión que ella autorizó, como «Tu plan».
           const nombres = await nombresDeLasObligaciones(new Map([[venueId, { ob, manda: estado.manda }]]))
@@ -135,7 +144,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
             ok: false,
             requiresConfirmation: true,
             change: { label: 'Plan', from: cobrado, to: 'sin cobro automático', ...why },
-            message: `Se detendrá el cobro del plan ${cobrado}; lo que ya pagó se respeta. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al terminar ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.`,
+            message: `Se detendrá el cobro del plan ${cobrado}; lo que ya pagó se respeta. Con este plan no se elige quién se queda${keepStaffVenueIds.length ? ', así que tu selección no se usa' : ''}: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios. Nadie se borra: los vuelves a activar en Equipo.`,
           })
         }
         try {
@@ -173,9 +182,11 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       const { seQuedan, seVan, elegidos, tope } = equipo
       const hayInvitaciones = (await getPendingInvitationCount(venueId)) > 0
       const otro = cayoEnOtro([
-        [plan.stripeSubscriptionId, plan.state, plan.cancelAtPeriodEnd, plan.currentPeriodEnd, plan.trialEndsAt, plan.grandfathered],
-        seQuedan.map(p => p.id),
-        seVan.map(p => p.id),
+        'CLASICO',
+        [plan.stripeSubscriptionId, plan.state, plan.cancelAtPeriodEnd, hastaCuando(plan), plan.grandfathered],
+        // Sin orden: que alguien cambie de puesto sin cambiar quién se queda no es otro resultado.
+        seQuedan.map(p => p.id).sort(),
+        seVan.map(p => p.id).sort(),
         hayInvitaciones,
       ])
       if (otro) return otro
@@ -183,17 +194,23 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         // High-impact (plan/billing + deactivates users) → never act on a vague request without confirmation.
         const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: marca?.timezone || 'America/Mexico_City' })
         const nombre = plan.planName ?? 'actual'
-        const nombres = (personas: typeof seVan) => personas.map(p => `${p.staff.firstName} ${p.staff.lastName}`.trim())
-        const stay = nombres(plan.grandfathered ? [...seQuedan, ...seVan] : seQuedan)
-        const leave = plan.grandfathered ? [] : nombres(seVan)
+        const quedan = plan.grandfathered ? [...seQuedan, ...seVan] : seQuedan
+        const van = plan.grandfathered ? [] : seVan
+        // Los nombres del equipo piden su propio permiso; sin él, cuántas personas.
+        const verEquipo = guard.tienePermiso('teams:read', venueId)
+        const lista = (personas: typeof seVan) =>
+          verEquipo
+            ? personas.map(p => `${p.staff.firstName} ${p.staff.lastName}`.trim())
+            : personas.length
+              ? [`${personas.length} ${personas.length > 1 ? 'personas' : 'persona'}`]
+              : []
+        const [stay, leave] = [lista(quedan), lista(van)]
         // Quién se va se decide el día que termina, con el equipo de entonces: se dice con el de hoy y la regla.
         const quienes = plan.grandfathered
           ? 'tu equipo no cambia, porque este negocio no tiene tope de usuarios'
-          : leave.length
-            ? `se ${stay.length > 1 ? 'quedan' : 'queda'} ${enLista(stay)}; ${leave.length > 1 || elegidos.length ? 'pierden' : 'pierde'} el acceso ${enLista(elegidos.length ? [...leave, 'quien agregues después'] : leave)}`
-            : elegidos.length
-              ? `se queda todo tu equipo de hoy (${enLista(stay)}) y pierde el acceso quien agregues después`
-              : `cabe todo tu equipo de hoy (${enLista(stay)}). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios`
+          : elegidos.length
+            ? `se ${quedan.length > 1 ? 'quedan' : 'queda'} ${enLista(stay)}; ${van.length ? 'pierden' : 'pierde'} el acceso ${enLista([...leave, 'quien agregues después'])}. Los propietarios siempre se quedan: uno nuevo ocuparía el lugar de otra persona`
+            : `cabe todo tu equipo de hoy (${enLista(stay)}). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios`
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -201,8 +218,8 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
             label: 'Plan',
             from: plan.planTier,
             to: 'FREE (al fin del periodo)',
-            until: plan.state === 'past_due' ? (plan.trialEndsAt ?? plan.gracePeriodEndsAt) : plan.currentPeriodEnd,
-            keepUsers: stay.length,
+            until: hastaCuando(plan),
+            keepUsers: quedan.length,
             stay,
             leave,
             ...why,

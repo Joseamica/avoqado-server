@@ -25,18 +25,21 @@ export function cayoEnOtro(visto: unknown) {
   return cambio && text(cambio)
 }
 
+/** También la contesta quien escribe con lo visto en su `where` y ya no lo encuentra. */
+export const YA_CAMBIO = {
+  ok: false,
+  stale: true,
+  needsInput: true,
+  error: 'Lo que mostró la vista previa ya cambió: no se aplicó nada. Pide otra vista previa y muéstrala.',
+}
+
 /** Lo mismo, para la herramienta que contesta el objeto y no el texto. */
 export function yaCambio(visto: unknown) {
   const vista = actual.getStore()
   if (!vista) return null
   vista.cae = operationHash([visto])
   if (vista.visto === undefined || vista.visto === vista.cae) return null
-  return {
-    ok: false,
-    stale: true,
-    needsInput: true,
-    error: 'Lo que mostró la vista previa ya cambió: no se aplicó nada. Pide otra vista previa y muéstrala.',
-  }
+  return YA_CAMBIO
 }
 
 /**

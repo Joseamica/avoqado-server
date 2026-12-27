@@ -151,6 +151,53 @@ const FORMA_DEL_PAGO: Record<string, string> = {
   digital_wallet: 'con cartera digital',
   other: 'por otro medio',
 }
+type ConNombre = { firstName: string | null; lastName: string | null } | null | undefined
+/** Cómo quedó la cuenta después del pago, y de quién: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9). */
+async function comoQuedo(venueId: string, orderId: string, quien: (p: ConNombre) => string) {
+  const nombre = { select: { firstName: true, lastName: true } }
+  const cuenta = await prisma.order.findFirstOrThrow({
+    where: { id: orderId, venueId },
+    select: {
+      orderNumber: true,
+      paymentStatus: true,
+      remainingBalance: true,
+      customer: nombre,
+      orderCustomers: { where: { isPrimary: true }, select: { customer: nombre }, take: 1 },
+      onlineOrder: { select: { requiresAcceptance: true } },
+      items: {
+        where: { OR: [{ creditPackId: { not: null } }, { giftCardId: { not: null } }] },
+        select: {
+          productName: true,
+          creditPackId: true,
+          creditPackPurchase: { select: { id: true } },
+          giftCard: { select: { status: true } },
+        },
+      },
+    },
+  })
+  const paid = esVentaCerrada(cuenta.paymentStatus)
+  const de = beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)
+  const paquetes = paid && cuenta.onlineOrder?.requiresAcceptance === false ? cuenta.items.filter(i => i.creditPackId) : []
+  const sobres = paid ? cuenta.items.filter(i => i.giftCard) : []
+  const sinActivar = sobres.filter(i => i.giftCard?.status === 'PENDING').length
+  return {
+    account: { orderNumber: cuenta.orderNumber, paid, remaining: num(cuenta.remainingBalance) },
+    message: [
+      `Pago registrado. La cuenta ${cuenta.orderNumber}${de ? ` de ${quien(de)}` : ''} ${paid ? 'quedó pagada' : `todavía debe ${formatoPesos(cuenta.remainingBalance)}`}.`,
+      ...paquetes.map(i =>
+        i.creditPackPurchase
+          ? `Se entregó el paquete «${i.productName}».`
+          : `El paquete «${i.productName}» no se entregó: quedó por revisar.`,
+      ),
+      sobres.length > 0 &&
+        (sinActivar
+          ? 'Las tarjetas de regalo no se activaron: quedaron por revisar.'
+          : `${sobres.length > 1 ? 'Las tarjetas' : 'La tarjeta'} de regalo ya se puede${sobres.length > 1 ? 'n' : ''} usar.`),
+    ]
+      .filter(Boolean)
+      .join(' '),
+  }
+}
 const money2 = (n: number): string => n.toFixed(2) // service expects Decimal-as-string, pesos 1:1
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -1570,7 +1617,11 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
       // hz:39ee10e9:D9: lo que se enseña sale de la cuenta como está, no de lo que se pidió: si ya tiene clienta, el servicio la conserva.
       const nombre = { select: { firstName: true, lastName: true } }
-      const [cuenta, cliente, atendio] = await Promise.all([
+      // Con otro puesto se dice qué pasa con el cliente, sin decir quién es (el equipo sí: este mismo permiso ya lo enlista en el panel).
+      const verClientes = guard.tienePermiso('customers:read', venueId)
+      const quien = (p: ConNombre) =>
+        verClientes ? (nombreDeLaClienta(p) ?? 'una ficha sin nombre') : 'un cliente (tu puesto no puede ver quién)'
+      const [cuenta, cliente, atendio, recomendado] = await Promise.all([
         orderId
           ? prisma.order.findFirst({
               where: { id: orderId, venueId },
@@ -1586,22 +1637,48 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 payments: { where: { status: TransactionStatus.COMPLETED }, select: PAGO_PARA_SALDO_SELECT },
                 customerId: true,
                 customer: nombre,
-                orderCustomers: { where: { isPrimary: true }, select: { customerId: true, customer: nombre }, take: 1 },
+                orderCustomers: { select: { customerId: true, isPrimary: true, customer: nombre }, orderBy: { addedAt: 'asc' } },
+                // Lo que una cuenta entrega al quedar pagada (`alQuedarPagadaEnTx`).
+                onlineOrder: { select: { requiresAcceptance: true } },
+                items: {
+                  where: { OR: [{ creditPackId: { not: null } }, { giftCardId: { not: null } }] },
+                  select: {
+                    productName: true,
+                    total: true,
+                    creditPackId: true,
+                    creditPackPurchase: { select: { id: true } },
+                    creditPackLineTitular: { select: { customerId: true } },
+                    giftCard: { select: { status: true } },
+                  },
+                },
               },
             })
           : null,
         customerId ? prisma.customer.findFirst({ where: { id: customerId, venueId }, ...nombre }) : null,
         waiterId ? prisma.staffVenue.findFirst({ where: { staffId: waiterId, venueId, active: true }, select: { staff: nombre } }) : null,
+        orderId
+          ? prisma.referral.findFirst({
+              where: { qualifyingOrderId: orderId, venueId, status: 'PENDING' },
+              select: { referrerCustomer: nombre },
+            })
+          : null,
       ])
-      const duenaId = beneficiarioDeLaVenta(cuenta?.orderCustomers[0]?.customerId, cuenta?.customerId)
-      const duena = beneficiarioDeLaVenta(cuenta?.orderCustomers[0]?.customer, cuenta?.customer)
+      const titular = cuenta?.orderCustomers.find(c => c.isPrimary)
+      const duenaId = beneficiarioDeLaVenta(titular?.customerId, cuenta?.customerId)
+      const duena = beneficiarioDeLaVenta(titular?.customer, cuenta?.customer)
+      const anulada = cuenta?.status === 'CANCELLED' || cuenta?.status === 'DELETED'
+      // La misma cuenta que hace el servicio con este pago adentro.
+      const debe = cuenta && !anulada ? computeOrderBalance(cuenta, cuenta.payments).remainingBalance : null
+      const conEste =
+        debe && cuenta && computeOrderBalance(cuenta, [...cuenta.payments, { amount, tipAmount: tipAmount ?? 0, type: 'REGULAR' }])
 
       // Con la llave ya usada el servicio contesta lo que hizo: que después cambie la clienta no lo vuelve «ya cambió».
       const yaSeHizo =
         confirm &&
         (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
       if (!yaSeHizo) {
-        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null])
+        // Que la salde o no cambia lo que se autoriza: entrega, puntos y existencias. Lo que debe hoy, no.
+        const otra = cayoEnOtro([orderId ?? null, duenaId ?? customerId ?? null, conEste?.isFullyPaid ?? null])
         if (otra) return otra
       }
 
@@ -1612,18 +1689,44 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (cuenta && esVentaCerrada(cuenta.paymentStatus)) return text({ ok: false, error: MENSAJE_VENTA_YA_COBRADA })
         if (orderId && !cuenta) return text({ ok: false, error: 'No encuentro esa cuenta en esta sucursal.' })
         if (customerId && !cliente) return text({ ok: false, error: 'El cliente seleccionado no pertenece a esta sucursal' })
-        if (waiterId && !atendio) return text({ ok: false, error: 'El mesero seleccionado no pertenece a esta sucursal' })
+        if (waiterId && !atendio) return text({ ok: false, error: 'La persona que atendió no pertenece a esta sucursal' })
 
-        const pedido = nombreDeLaClienta(cliente) ?? (customerId ? 'una ficha sin nombre' : null)
-        const queda = duenaId ? (nombreDeLaClienta(duena) ?? 'una ficha sin nombre') : pedido
+        const pedido = customerId ? quien(cliente) : null
+        const queda = duenaId ? quien(duena) : pedido
         const mesero = nombreDeLaClienta(atendio?.staff)
-        const anulada = cuenta?.status === 'CANCELLED' || cuenta?.status === 'DELETED'
-        // La misma cuenta que hace el servicio con este pago adentro.
-        const debe = cuenta && !anulada ? computeOrderBalance(cuenta, cuenta.payments).remainingBalance : null
-        const conEste =
-          debe && cuenta && computeOrderBalance(cuenta, [...cuenta.payments, { amount, tipAmount: tipAmount ?? 0, type: 'REGULAR' }])
+        // Una venta aparte sin nadie más queda como atendida por quien la registra.
+        const atiende =
+          mesero ??
+          (orderId ? null : nombreDeLaClienta(await prisma.staff.findUnique({ where: { id: scope.staffId }, ...nombre }))) ??
+          'quien la registra'
         if (debe && conEste && conEste.paidAmount.greaterThan(conEste.total))
           return text({ ok: false, error: `El pago excede el saldo pendiente. Pendiente: ${debe.toFixed(2)}` })
+
+        // Sólo al quedar pagada entrega, premia y descuenta; una cancelada puede quedar pagada si se reabre.
+        const salda = !orderId || !!conEste?.isFullyPaid
+        const paquetes =
+          cuenta?.onlineOrder?.requiresAcceptance === false ? cuenta.items.filter(i => i.creditPackId && !i.creditPackPurchase) : []
+        const titularDe = (i: (typeof paquetes)[number]) => i.creditPackLineTitular?.customerId ?? cuenta?.customerId ?? ''
+        const titulares = paquetes.length
+          ? await prisma.customer.findMany({
+              where: { venueId, id: { in: paquetes.map(titularDe) } },
+              select: { id: true, firstName: true, lastName: true },
+              take: paquetes.length,
+            })
+          : []
+        const sobres = cuenta?.items.filter(i => i.giftCard?.status === 'PENDING') ?? []
+        const entrega = [
+          ...paquetes.map(i => {
+            const para = titulares.find(t => t.id === titularDe(i))
+            return `se entrega el paquete «${i.productName}»${para ? ` a ${quien(para)}` : ''}`
+          }),
+          sobres.length &&
+            `${sobres.length > 1 ? `se activan ${sobres.length} tarjetas de regalo` : 'se activa una tarjeta de regalo'} por ${formatoPesos(sobres.reduce((t, i) => t.plus(i.total), new Prisma.Decimal(0)))}`,
+        ].filter(x => !!x) as string[]
+        // Los acompañantes cuentan su visita sólo si la cuenta tiene (o va a tener) un titular (`awardLoyaltyForPaidOrder`).
+        const acompanan = titular || (customerId && !duenaId) ? (cuenta?.orderCustomers.filter(c => c.customerId !== duenaId) ?? []) : []
+        const visitan = [...new Set([queda, ...acompanan.map(c => quien(c.customer))])] as string[]
+        const premia = salda && queda && !cuenta?.items.some(i => i.giftCard)
 
         siSeRepite()
         return text({
@@ -1640,7 +1743,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             externalSource: externalSource ?? null,
             customer: queda,
             // En una cuenta que ya existe, quien atendió no se toca.
-            servedBy: orderId ? null : mesero,
+            ...(orderId ? {} : { servedBy: atiende }),
+            ...(reason ? { reason } : {}),
             ...(duenaId && customerId && duenaId !== customerId ? { requestedCustomer: pedido } : {}),
             ...(orderId && mesero ? { requestedServedBy: mesero } : {}),
           },
@@ -1649,17 +1753,24 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               (externalSource ? `, que entró por ${externalSource},` : '') +
               (cuenta
                 ? ` en la cuenta ${cuenta.orderNumber}${duenaId ? ` de ${queda}` : queda ? `, que queda a nombre de ${queda}` : ''}.`
-                : ` como venta aparte${queda ? `, a nombre de ${queda}` : ''}${mesero ? `${queda ? ' y' : ','} atendida por ${mesero}` : ''}.`),
+                : ` como venta aparte${queda ? `, a nombre de ${queda} y` : ','} atendida por ${atiende}.`),
+            reason && `Motivo: «${reason}».`,
             duenaId &&
               customerId &&
               duenaId !== customerId &&
-              `Pediste ponerlo a nombre de ${pedido}${pedido === queda ? ' (otra ficha con el mismo nombre)' : ''}, pero la cuenta ya es de ${queda} y así se queda.`,
+              `Pediste ponerlo a nombre de ${pedido}${pedido === queda && verClientes ? ' (otra ficha con el mismo nombre)' : ''}, pero la cuenta ya es de ${queda} y así se queda.`,
             orderId && mesero && `Pediste anotar que atendió ${mesero}, pero en una cuenta que ya existe eso no cambia.`,
             anulada && 'La cuenta está cancelada: si todavía puede recibir dinero se reabre, y si no, el pago se rechaza.',
             debe &&
               conEste &&
               `Hoy debe ${formatoPesos(debe)}: con este pago ${conEste.isFullyPaid ? 'queda pagada' : `quedarían por pagar ${formatoPesos(conEste.remainingBalance)}`}.`,
-            `Cuenta como cualquier cobro para ${enLista([queda && `la visita y los puntos de ${queda}`, 'el corte', 'las comisiones', orderId && 'las existencias'].filter(x => !!x) as string[])}.`,
+            entrega.length &&
+              (salda || anulada) &&
+              `${anulada ? 'Si con esto queda pagada' : 'Al quedar pagada'}, ${enLista(entrega)}; si algo no cuadra, queda por revisar y te lo digo al terminar.`,
+            salda &&
+              recomendado &&
+              `También se cumple la recomendación de ${quien(recomendado.referrerCustomer)}, que puede ganar un premio.`,
+            `Cuenta para ${enLista([...(!premia ? [] : visitan.length > 1 ? [`la visita de ${enLista(visitan)}`, `los puntos de ${queda}`] : [`la visita y los puntos de ${queda}`]), 'el corte', 'las comisiones', orderId && salda && 'las existencias'].filter(x => !!x) as string[])}.`,
           ]
             .filter(Boolean)
             .join(' '),
@@ -1702,6 +1813,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             status: payment.status,
             orderId: payment.orderId,
           },
+          // El pago ya quedó: si esta lectura falla, se contesta sin ella.
+          ...(orderId && (await comoQuedo(venueId, orderId, quien).catch(() => null))),
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
