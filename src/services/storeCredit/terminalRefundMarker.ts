@@ -71,7 +71,7 @@ export async function rechazarSiLaTerminalEstaDevolviendo(
       })) > 0)
   )
     throw new ConflictError(
-      'La terminal está devolviendo este cobro. Espera a que termine y revisa cuánto queda por devolver.',
+      'La terminal está devolviendo un cobro de esta compra. Espera a que termine y revisa cuánto queda por devolver.',
       'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',
     )
 }

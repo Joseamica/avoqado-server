@@ -254,30 +254,40 @@ describe('Reembolso del POS a saldo a favor · HTTP + Postgres real', () => {
   it.each([
     ['el mismo cobro que pagó el Cambio', undefined, 0],
     ['OTRO cobro de la venta original', [500, 500], 1],
-  ])('🔴 hz:801a9cf9:D2: tras un Cambio, lo devuelto en la cuenta original también cuenta en la nueva: %s', async (_, payments, desde) => {
-    const s = await seed({ quantity: 2, payments })
-    const { exchange } = await createExchange(s.input())
-    const nueva = exchange.paymentIds[0]
-    const vistas = async () => (await GET(s, `/transactions/${nueva}`)).body.transaction.devolucionesDelFolio
-    const deAntes = await vistas()
-    const desdeLaNueva = (mas: object = {}) =>
-      POST(s, `/payments/${nueva}/refund`, {
-        amount: 10000,
-        reason: 'RETURNED_GOODS',
-        refundMethod: 'STORE_CREDIT',
-        customerId: s.hija.id,
-        idempotencyKey: llave(),
-        ...mas,
-      })
-    const enLaOriginal = { amount: 10000, reason: 'RETURNED_GOODS', refundMethod: 'CASH', idempotencyKey: llave() }
-    expect((await POST(s, `/payments/${s.payments[desde].id}/refund`, enLaOriginal)).status).toBe(201)
+    ['el cobro que dio el crédito, que soporte movió después a otra cuenta', undefined, 0],
+  ])(
+    '🔴 hz:801a9cf9:D2: tras un Cambio, lo devuelto en la cuenta original también cuenta en la nueva: %s',
+    async (caso, payments, desde) => {
+      const s = await seed({ quantity: 2, payments })
+      const { exchange } = await createExchange(s.input())
+      if (caso.includes('soporte')) {
+        const otra = await prisma.order.create({
+          data: { venueId: s.venueId, orderNumber: `OTRA-${Date.now()}`, subtotal: 1000, taxAmount: 0, total: 1000 },
+        })
+        await prisma.payment.update({ where: { id: s.payments[0].id }, data: { orderId: otra.id } })
+      }
+      const nueva = exchange.paymentIds[0]
+      const vistas = async () => (await GET(s, `/transactions/${nueva}`)).body.transaction.devolucionesDelFolio
+      const deAntes = await vistas()
+      const desdeLaNueva = (mas: object = {}) =>
+        POST(s, `/payments/${nueva}/refund`, {
+          amount: 10000,
+          reason: 'RETURNED_GOODS',
+          refundMethod: 'STORE_CREDIT',
+          customerId: s.hija.id,
+          idempotencyKey: llave(),
+          ...mas,
+        })
+      const enLaOriginal = { amount: 10000, reason: 'RETURNED_GOODS', refundMethod: 'CASH', idempotencyKey: llave() }
+      expect((await POST(s, `/payments/${s.payments[desde].id}/refund`, enLaOriginal)).status).toBe(201)
 
-    const sinLista = await desdeLaNueva()
-    expect([sinLista.status, sinLista.body.code]).toEqual([409, 'STORE_CREDIT_RECENT_REFUND'])
-    const conLaDeAntes = await desdeLaNueva({ devolucionesDelFolioVistas: deAntes })
-    expect([conLaDeAntes.status, conLaDeAntes.body.details?.originalCode ?? conLaDeAntes.body.code]).toEqual([409, 'PACK_NEW_REFUND'])
-    expect((await desdeLaNueva({ devolucionesDelFolioVistas: await vistas() })).status).toBe(201)
-  })
+      const sinLista = await desdeLaNueva()
+      expect([sinLista.status, sinLista.body.code]).toEqual([409, 'STORE_CREDIT_RECENT_REFUND'])
+      const conLaDeAntes = await desdeLaNueva({ devolucionesDelFolioVistas: deAntes })
+      expect([conLaDeAntes.status, conLaDeAntes.body.details?.originalCode ?? conLaDeAntes.body.code]).toEqual([409, 'PACK_NEW_REFUND'])
+      expect((await desdeLaNueva({ devolucionesDelFolioVistas: await vistas() })).status).toBe(201)
+    },
+  )
 
   it('🔴 hz:801a9cf9:D2: también si lo rehacen desde OTRO cobro de la cuenta (1 de 2 piezas iguales), completa o repartida → 409 sin escribir otro', async () => {
     const s = await seed({ list: 400, quantity: 2, payments: [400, 400] })

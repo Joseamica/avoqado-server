@@ -139,9 +139,10 @@ export function whereDevolucionConOrigen(paymentId: string): Prisma.PaymentWhere
 }
 
 /**
- * hz:801a9cf9:D2: todas las cuentas de una COMPRA: la suya y las que un «Cambio» ligó con ella, hacia atrás, hacia adelante y entre hermanas.
- * Se sigue el Cambio y no el cobro: una venta de dos cobros puede ligar sólo uno, y lo devuelto del otro también es de la compra.
- * Sin Cambios (casi siempre) es sólo la suya.
+ * hz:801a9cf9:D2: todas las cuentas de una COMPRA: la suya y las que comparten dinero con ella por el crédito de un «Cambio», hacia atrás,
+ * hacia adelante y entre hermanas. Sigue los MISMOS vínculos que el candado (`lockExistingOrderForPayment`): si siguiera otros, dos
+ * cuentas se compararían sin esperarse. Por eso va por el cobro que dio el crédito, esté hoy en la cuenta que esté (soporte pudo moverlo),
+ * y un Cambio que no pasó dinero (una pieza en $0) no une dos ventas. Sin créditos (casi siempre) es sólo la suya.
  */
 export async function cuentasDeLaCompra(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
@@ -152,9 +153,11 @@ export async function cuentasDeLaCompra(
     WITH RECURSIVE compra(id) AS (
       SELECT ${orderId}::text
       UNION
-      SELECT CASE WHEN e."newOrderId" = c.id THEN e."originalOrderId" ELSE e."newOrderId" END
+      SELECT otro."orderId"
       FROM compra c
-      JOIN "Exchange" e ON e."venueId" = ${venueId} AND (e."originalOrderId" = c.id OR e."newOrderId" = c.id)
+      JOIN "Payment" suyo ON suyo."orderId" = c.id AND suyo."venueId" = ${venueId}
+      JOIN "ExchangeCreditLink" l ON l."venueId" = ${venueId} AND (l."originPaymentId" = suyo.id OR l."creditPaymentId" = suyo.id)
+      JOIN "Payment" otro ON otro.id IN (l."originPaymentId", l."creditPaymentId") AND otro."venueId" = ${venueId} AND otro."orderId" IS NOT NULL
     )
     SELECT id FROM compra`
   return cuentas.map(c => c.id)

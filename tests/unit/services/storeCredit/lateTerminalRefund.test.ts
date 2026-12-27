@@ -177,7 +177,7 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
     await expect(issuePosRefund(pedir())).rejects.toMatchObject({
       statusCode: 409,
       code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',
-      message: expect.stringContaining('La terminal está devolviendo este cobro'),
+      message: expect.stringContaining('La terminal está devolviendo un cobro de esta compra'),
     })
     // S10 (I1): ya no rechaza afuera con una lectura sin candado; la regla la corre el núcleo, y su transacción no escribe nada.
     expect(issueRefundMock).toHaveBeenCalledTimes(1)
