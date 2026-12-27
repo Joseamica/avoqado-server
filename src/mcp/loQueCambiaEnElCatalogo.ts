@@ -244,7 +244,6 @@ export async function loQueImporta(organizationId: string, vista: CatalogImportP
   const deHoy = (where: { id: { in: string[] } }) => ({
     where: { organizationId, ...where },
     select: { id: true, name: true },
-    take: EN_LA_LISTA,
   })
   const [hoy, marcas, fabricantes, familias, propuestas, ligas] = await Promise.all([
     prisma.catalogItem.findMany({
@@ -252,9 +251,9 @@ export async function loQueImporta(organizationId: string, vista: CatalogImportP
       select: CATALOG_ITEM_DETAIL_SELECT,
       take: EN_LA_LISTA,
     }),
-    prisma.catalogBrand.findMany(deHoy({ id: { in: nuevos.map(i => i.brandId) } })),
-    prisma.catalogManufacturer.findMany(deHoy({ id: { in: nuevos.map(i => i.manufacturerId) } })),
-    prisma.catalogFamily.findMany(deHoy({ id: { in: nuevos.map(i => i.familyId) } })),
+    prisma.catalogBrand.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.brandId) } }), take: EN_LA_LISTA }),
+    prisma.catalogManufacturer.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.manufacturerId) } }), take: EN_LA_LISTA }),
+    prisma.catalogFamily.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.familyId) } }), take: EN_LA_LISTA }),
     prisma.$queryRaw<Array<{ tipo: string; nombre: string; total: number }>>`
       SELECT tipo, nombre, count(*) OVER ()::int AS total FROM (
         SELECT DISTINCT ON (p->>'capacityMarker') p->>'referenceType' AS tipo, p->>'name' AS nombre
