@@ -85,6 +85,8 @@ export interface CobroFoto {
    * dejar pasar un cobro con saldo de tarjeta de regalo.
    */
   tenderSystemKind: string | null
+  /** hz:801a9cf9:D2: es dinero de un cambio de producto (`exchangeProtectedPayments`). OBLIGATORIO por lo mismo que el de arriba. */
+  esDeUnCambio: boolean
 }
 
 // D19: `type` y no `interface … extends`: `CompletedPaymentForBalance` es una unión (con o sin lo reabierto).
@@ -170,6 +172,11 @@ export function validarReasignacion(caso: CasoReasignacion, cobro: CobroFoto, or
   // Cambio de producto (spec 2026-10-20 §6.2): el cobro con crédito de cambio sólo lo escribe la operación de Cambio, ligado a su raíz.
   if (isExchangeCreditTenderKind(cobro.tenderSystemKind)) {
     motivos.push(`el cobro ${cobro.id} es con crédito de cambio: no se reasigna`)
+  }
+  // hz:801a9cf9:D2: la tarjeta o el efectivo que dio ese crédito tampoco: el reembolso busca lo ya devuelto en las cuentas que comparten
+  // ese dinero, y sus devoluciones anteriores no viajan con él (Codex r23: la misma devolución salía dos veces).
+  else if (cobro.esDeUnCambio) {
+    motivos.push(`el cobro ${cobro.id} es parte de un cambio de producto: no se reasigna`)
   }
   // hz:fa9494ad:D14: el anticipo «Pagado en línea» lo escribe la llegada de SU reserva y se devuelve desde ella; en otra cuenta se perdería.
   if (isReservationPrepaymentTenderKind(cobro.tenderSystemKind)) {

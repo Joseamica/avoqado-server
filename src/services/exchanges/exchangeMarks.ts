@@ -141,7 +141,7 @@ export function whereDevolucionConOrigen(paymentId: string): Prisma.PaymentWhere
 /**
  * hz:801a9cf9:D2: todas las cuentas de una COMPRA: la suya y las que comparten dinero con ella por el crédito de un «Cambio», hacia atrás,
  * hacia adelante y entre hermanas. Sigue los MISMOS vínculos que el candado (`lockExistingOrderForPayment`): si siguiera otros, dos
- * cuentas se compararían sin esperarse. Por eso va por el cobro que dio el crédito, esté hoy en la cuenta que esté (soporte pudo moverlo),
+ * cuentas se compararían sin esperarse. Un cobro que dio crédito no cambia de cuenta (`reasignarCobro`),
  * y un Cambio que no pasó dinero (una pieza en $0) no une dos ventas. Sin créditos (casi siempre) es sólo la suya.
  */
 export async function cuentasDeLaCompra(
