@@ -10,7 +10,7 @@
  * todo rechazo del servicio lo trae (S10, I2: `comoRechazoDeSaldo`).
  */
 import { Prisma } from '@prisma/client'
-import AppError, { BadRequestError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import type { CobroBloqueado, IssueRefundInput } from '../dashboard/refund.dashboard.service'
 import { refundPayment, type RefundPaymentInput, type RefundPaymentResult } from '../dashboard/reembolsoEnVariosCobros.service'
@@ -21,7 +21,7 @@ import { GiftCardError } from '../giftCards/giftCardErrors'
 import { sinSaldoAFavorPorque, type CobroParaDevolver, type DevolverCon } from '../tpv/terminalRefundTarget'
 import { prepararMediosDeSaldoAFavor, storeCreditAvailable } from './storeCreditTender'
 import { saldosAFavorDeReembolsos, type StoreCreditDelReembolso } from './saldoAbonado'
-import { rechazarSiLaTerminalEstaDevolviendo } from './terminalRefundMarker'
+import { rechazarSiLaTerminalEstaDevolviendo, VIGENCIA_MS } from './terminalRefundMarker'
 import { comoRechazoDeSaldo } from './rechazoDeSaldo'
 import { soloSaldoEfectivo } from './soloSaldoEfectivo'
 
@@ -42,6 +42,8 @@ export type PosRefundInput = Omit<IssueRefundInput, 'refundMethod' | 'aSaldoAFav
   /** hz:801a9cf9:D2: la devolución repartida entre los cobros de la cuenta, como la enseñó la vista previa. */
   parts?: RefundPaymentInput['parts']
   covers?: RefundPaymentInput['covers']
+  /** hz:801a9cf9:D2: mandó las devoluciones de la cuenta que vio, y `reglasBajoCandado` (o la puerta del paquete) las compara. */
+  vioLasDevoluciones?: boolean
 }
 
 /** ¿Puede la cajera escoger «Saldo a favor» para este cobro? El POS lo pinta en gris con `reason` cuando no. */
@@ -124,7 +126,7 @@ export async function issuePosRefund(
 async function reembolsoDelPos(
   input: PosRefundInput,
 ): Promise<Omit<RefundPaymentResult, 'abono'> & { storeCredit?: StoreCreditDelReembolso }> {
-  const { refundMethod, customerId, defective, posSinSoloSaldo, ...base } = input
+  const { refundMethod, customerId, defective, posSinSoloSaldo, vioLasDevoluciones, ...base } = input
   const aSaldo = refundMethod === 'STORE_CREDIT'
   if (aSaldo && !input.idempotencyKey) {
     throw new BadRequestError(
@@ -160,7 +162,26 @@ async function reembolsoDelPos(
         input.venueId,
         input.parts ? { orderId: cobro.original.orderId } : { paymentId: input.paymentId },
         tx,
+        vioLasDevoluciones,
       )
+      // hz:801a9cf9:D2: otra persona acaba de devolver algo de la cuenta (el asistente a la tarjeta, el panel u otra caja) y esta app no dice
+      // si lo vio: la hoja pudo abrirse antes y daría el mismo dinero encima. Lo suyo propio sí lo vio.
+      const { orderId } = cobro.original
+      if (vioLasDevoluciones || !orderId) return
+      const recientes = await tx.payment.count({
+        where: {
+          venueId: input.venueId,
+          orderId,
+          type: 'REFUND',
+          createdAt: { gt: new Date(Date.now() - VIGENCIA_MS) },
+          OR: [{ processedById: null }, { processedById: { not: input.staffId } }],
+        },
+      })
+      if (recientes > 0)
+        throw new ConflictError(
+          'Otra persona acaba de devolver algo de esta venta. Revisa cuánto queda por devolver; si aún falta, inténtalo en 3 minutos.',
+          'STORE_CREDIT_RECENT_REFUND',
+        )
       return
     }
     // D1: un POS publicado que no sabe del interruptor (ANDROID/WINDOWS ≤ 95, iOS ≤ 41, o sin cabeceras) no ofrece saldo a favor ni

@@ -41,7 +41,11 @@ import { createExchangeSchema } from '@/schemas/mobile/exchange.mobile.schema'
 import { createExchange, type CreateExchangeBody } from '@/services/exchanges/exchange.service'
 import { prepareExchangeInTx } from '@/services/exchanges/exchangeTx'
 import { ExchangeError } from '@/services/exchanges/exchangeErrors'
-import { hayDevolucionEnTerminal, marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import {
+  hayDevolucionEnTerminal,
+  marcarDevolucionEnTerminal,
+  olvidarDevolucionEnTerminal,
+} from '@/services/storeCredit/terminalRefundMarker'
 
 const money = (over: Partial<MoneyShape> = {}): MoneyShape => ({
   method: 'CASH',
@@ -488,6 +492,9 @@ describe('prepareExchangeInTx (S10, I1): lo que cambia entre el envío y el reen
     // Los cobros de la venta original entre los marcados, contados con la transacción.
     expect(tx.payment.count).toHaveBeenCalledWith({ where: { venueId: 'v1', orderId: 'order-1', id: { in: ['pay-3'] } } })
     expect(global.payment.count).not.toHaveBeenCalled()
+    // Ya registrada también: el Cambio no dice qué devoluciones vio.
+    olvidarDevolucionEnTerminal('pay-3')
+    await expect(preparar()).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
   })
 
   it('con los cambios apagados → EXCHANGES_DISABLED (422), después de leer la llave', async () => {

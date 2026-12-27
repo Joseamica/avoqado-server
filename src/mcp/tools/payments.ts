@@ -1072,7 +1072,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             // ninguna: ante la duda no devuelve.
             await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, origen, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
             // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
-            await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+            await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx, true)
             await exigirSoloSaldoFueraDelPos(tx, {
               venueId,
               reason: REFUND_REASON_MAP[reason],
@@ -1294,7 +1294,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               const { orderId } = original
               await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
               // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
-              await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+              await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx, true)
             }
             await exigirSoloSaldoFueraDelPos(tx, {
               venueId,

@@ -94,7 +94,7 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
         if (vistasDelFolio && cobro.original.id === (partes?.[0]?.paymentId ?? paymentId)) {
           const { orderId } = cobro.original
           await refundService.exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: vistasDelFolio })
-          await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+          await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx, true)
         }
         // Es la lista de ESTE cobro.
         if (devolucionesVistas && cobro.original.id === paymentId) refundService.devolucionesVistasEnElCobro(cobro, devolucionesVistas)

@@ -198,6 +198,54 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
     })
   })
 
+  // La terminal devolvió $200 y avisó; la otra caja sigue con la hoja de antes y no puede decir que la vio (apps publicadas).
+  it('🔴 cuando la terminal ya la registró, quien no dice qué devoluciones vio espera los 3 minutos; quien ya la vio pasa', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00Z') })
+    try {
+      const paymentId = 'cobro-ya-registrado'
+      marcarDevolucionEnTerminal(paymentId, 'abc1')
+      await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).rejects.toMatchObject({ statusCode: 409 })
+      olvidarDevolucionEnTerminal(paymentId, 'abc1')
+
+      await expect(issuePosRefund(pedir({ paymentId }))).rejects.toMatchObject({ code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
+      await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).resolves.toBeDefined()
+      expect(issueRefundMock.mock.calls.at(-1)![0]).not.toHaveProperty('vioLasDevoluciones')
+      jest.advanceTimersByTime(3 * 60_000)
+      await expect(issuePosRefund(pedir({ paymentId }))).resolves.toBeDefined()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  // El dueño devolvió $100 a la tarjeta con el asistente; la cajera confirma los mismos $100 en una hoja que ya tenía abierta.
+  it('🔴 si OTRA persona devolvió algo de la cuenta hace menos de 3 minutos, quien no dice qué vio espera', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00Z') })
+    try {
+      issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
+        await input.reglasBajoCandado?.(prismaMock as never, { original: { orderId: 'venta-1', tenderSystemKind: null } } as never)
+        return resultado
+      })
+      prismaMock.payment.count.mockResolvedValue(1)
+      const paymentId = 'cobro-de-liga'
+      await expect(issuePosRefund(pedir({ paymentId }))).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_RECENT_REFUND' })
+      expect(prismaMock.payment.count).toHaveBeenCalledWith({
+        where: {
+          venueId: VENUE,
+          orderId: 'venta-1',
+          type: 'REFUND',
+          createdAt: { gt: new Date('2026-12-27T11:57:00Z') },
+          OR: [{ processedById: null }, { processedById: { not: 'cajera-1' } }],
+        },
+      })
+      await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).resolves.toBeDefined()
+      prismaMock.payment.count.mockResolvedValue(0)
+      await expect(issuePosRefund(pedir({ paymentId }))).resolves.toBeDefined()
+    } finally {
+      prismaMock.payment.count.mockReset()
+      jest.useRealTimers()
+    }
+  })
+
   it('sin marca de ese cobro pasa igual que hoy', async () => {
     marcarDevolucionEnTerminal('otro-cobro-con-marca')
 

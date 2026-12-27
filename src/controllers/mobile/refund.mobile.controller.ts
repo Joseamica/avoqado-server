@@ -148,6 +148,7 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
       parts: partes,
       covers: cubiertasDeLaPeticion(covers),
       posSinSoloSaldo: esPosSinSoloSaldo(req.headers),
+      vioLasDevoluciones: !vieneAusente(vistas),
       // hz:801a9cf9:D2: si el pedido se perdió y alguien ya lo rehízo (desde cualquier cobro de la cuenta), confirmarlo después no hace
       // otro; y con una tarjeta de la cuenta abierta en la terminal, lo demás espera. Repartida entra una vez por cobro: se mira en el
       // primero, antes de escribir ninguno.
@@ -155,7 +156,7 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
         if (!vistas || cobro.original.id !== (partes?.[0]?.paymentId ?? paymentId)) return
         const { orderId } = cobro.original
         await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: vistas })
-        await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+        await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx, true)
       },
     })
 
