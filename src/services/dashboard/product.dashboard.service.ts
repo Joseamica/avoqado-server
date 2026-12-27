@@ -29,6 +29,7 @@ import { normalizarIvaDeProducto, traducirErrorDeIva } from '../fiscal/normaliza
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { encenderBajoCandados, prepararEncendido, registrarCambioDeIva, type OrigenIva } from '../fiscal/encendidoIva.service'
 import type { IvaTratamiento } from '../fiscal/ivaTratamiento'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { isRetryableDbError } from '../../utils/serializableRetry'
 import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.store.service'
 import { productGroupInclude, withVariantFields } from '../product-variants/variantPayload'
@@ -775,6 +776,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
         }
 
         await ensureQuantityInventoryRow(tx, product)
+        await quedaHecho(tx, 'create_product')
         // Plan 6b (H14): un alta con IVA distinto de 16 % deja su rastro en la misma transacción (el alta nunca enciende).
         await registrarCambioDeIva(tx, {
           venueId,

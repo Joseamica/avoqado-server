@@ -55,6 +55,7 @@ import {
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { cancelPassBookingFromVenue } from '@/services/aggregators/core/venueCancellation'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
@@ -984,6 +985,7 @@ export async function createReservation(
       }
 
       if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation, modifierRows)
+      await quedaHecho(tx, 'create_reservation')
 
       return { reservation, pushRowIds, overCapacity }
     },

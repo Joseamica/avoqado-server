@@ -3,6 +3,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 
 const mockCustomerFind = jest.fn()
 const mockCustomerUpdate = jest.fn()
+const mockFichaAhora = jest.fn()
 const mockAudit = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
@@ -26,6 +27,7 @@ jest.mock('@/utils/prismaClient', () => {
     order: { findMany: jest.fn() }, // sibling customer tools register from this module
   }
   // S5b: las escrituras sueltas van por withDeadlockRetry (una $transaction de un paso): el tx es el mismo doble.
+  db.$queryRaw = (...a: unknown[]) => mockFichaAhora(...(a as [])) // la nota se agrega a lo que la ficha dice al guardar
   db.$transaction = (fn: (tx: unknown) => unknown) => fn(db)
   return { __esModule: true, default: db }
 })
@@ -52,7 +54,8 @@ describe('add_customer_note (safe T1 write)', () => {
   })
 
   it('appends to an existing note (never overwrites) and audits', async () => {
-    mockCustomerFind.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'Pérez', notes: 'Cliente frecuente' }])
+    mockCustomerFind.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockFichaAhora.mockResolvedValueOnce([{ notes: 'Cliente frecuente' }])
     mockCustomerUpdate.mockResolvedValueOnce({ firstName: 'Juan', lastName: 'Pérez', notes: 'Cliente frecuente\nPrefiere ventana' })
 
     const out = parse(await call({ venueId: 'v1', search: 'juan', note: 'Prefiere ventana' }))
@@ -71,7 +74,8 @@ describe('add_customer_note (safe T1 write)', () => {
   })
 
   it('sets the note directly when the customer had none', async () => {
-    mockCustomerFind.mockResolvedValueOnce([{ id: 'c2', firstName: 'Ana', lastName: 'Ruiz', notes: null }])
+    mockCustomerFind.mockResolvedValueOnce([{ id: 'c2', firstName: 'Ana', lastName: 'Ruiz' }])
+    mockFichaAhora.mockResolvedValueOnce([{ notes: null }])
     mockCustomerUpdate.mockResolvedValueOnce({ firstName: 'Ana', lastName: 'Ruiz', notes: 'Alérgica a mariscos' })
     await call({ venueId: 'v1', search: 'ana', note: 'Alérgica a mariscos' })
     expect(mockCustomerUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { notes: 'Alérgica a mariscos' } }))

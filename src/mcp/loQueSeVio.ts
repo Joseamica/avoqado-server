@@ -61,8 +61,8 @@ export function siSeRepite({ sin = [], con, en }: { sin?: string[]; con?: unknow
   if (vista) vista.repite = { sin, con, en }
 }
 
-/** El motivo y la nota se redactan distinto cada vez, y el aviso lo dice; la llave es nueva en cada intento. */
-const NO_ES_EL_CAMBIO = ['reason', 'note', 'notes', 'nota', ...LLAVES_PROPIAS]
+/** El motivo y la nota se redactan distinto cada vez, y el aviso lo dice; la llave es nueva en cada intento, y el id de otra creación no cambia nada. */
+const NO_ES_EL_CAMBIO = ['reason', 'note', 'notes', 'nota', 'lastSeenCreationId', ...LLAVES_PROPIAS]
 
 /**
  * Con qué se reconoce que piden lo mismo: TODO lo que se pidió, tal cual se escribió, y TODO lo que se vio. Escoger a mano qué comparar
