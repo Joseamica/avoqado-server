@@ -60,6 +60,7 @@ export async function sendTerminalPayment(req: Request, res: Response) {
       tipCents,
       rating,
       skipReview,
+      posHandlesReview,
       orderId,
       requestId,
       processedByStaffId,
@@ -145,6 +146,8 @@ export async function sendTerminalPayment(req: Request, res: Response) {
       tipCents,
       rating,
       skipReview: skipReview ?? true,
+      // No es dinero: mal formado se ignora y la terminal pregunta como siempre (hz:736a17d8:D1).
+      ...(typeof posHandlesReview === 'boolean' && { posHandlesReview }),
       orderId,
       venueId,
       requestedBy: userId,

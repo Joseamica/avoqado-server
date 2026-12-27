@@ -104,6 +104,8 @@ export interface TerminalPaymentRequest {
   tipCents?: number
   rating?: number
   skipReview?: boolean
+  /** La caja que cobra se encarga de la calificación. Sólo se guarda: ni viaja a la terminal ni distingue una réplica. */
+  posHandlesReview?: boolean
   orderId?: string
   venueId: string
   requestedBy: string // userId
@@ -2253,6 +2255,7 @@ class TerminalPaymentService {
           processedByStaffId: request.processedByStaffId ?? null,
           rating: request.rating ?? null,
           skipReview: request.skipReview ?? true,
+          posHandlesReview: request.posHandlesReview ?? null,
           expiresAt: new Date(Date.now() + PAYMENT_TIMEOUT_MS),
           // `[]` = creada y todavía no entregada a ningún socket (distinto de `null` = procedencia desconocida).
           deliveryProvenance: { deliveries: [] },
@@ -5497,7 +5500,9 @@ class TerminalPaymentService {
               (esFolioDelMotor(variante.attemptId)
                 ? 'Es del motor propio: a los 90 s del aviso se registra solo' +
                   // El aviso al dueño sale si lo soltó el SERVIDOR; con la declaración del cajero, no (`instanteDeLiberacionPorVentana`).
-                  (previousFailureCode === 'OPERATOR_RECONCILED_NO_CHARGE' ? '. Avísale al dueño: a él no le llega. ' : ' y se le avisa al dueño. ') +
+                  (previousFailureCode === 'OPERATOR_RECONCILED_NO_CHARGE'
+                    ? '. Avísale al dueño: a él no le llega. '
+                    : ' y se le avisa al dueño. ') +
                   'Si algo no cuadra, a los 30 min abre su caso en «Casos de dinero».'
                 : `Revisar el evento ${variante.eventLogId} y conciliar a mano.`),
           ],
@@ -9133,20 +9138,18 @@ class TerminalPaymentService {
         }
         if (preguntada === undefined || contestoActiva) {
           const socket = socketManager.getServer()?.sockets.sockets.get(entry.socketId)
-          socket
-            ?.timeout(PAYMENT_DELIVERY_ACK_TIMEOUT_MS)
-            .emit(
-              'terminal:payment_probe',
-              {
-                requestId: f.requestId,
-                terminalId: f.terminalId,
-                venueId: f.venueId,
-                amountCents: f.amountCents,
-                tipCents: f.tipCents,
-                timestamp: now.toISOString(),
-              },
-              () => undefined,
-            )
+          socket?.timeout(PAYMENT_DELIVERY_ACK_TIMEOUT_MS).emit(
+            'terminal:payment_probe',
+            {
+              requestId: f.requestId,
+              terminalId: f.terminalId,
+              venueId: f.venueId,
+              amountCents: f.amountCents,
+              tipCents: f.tipCents,
+              timestamp: now.toISOString(),
+            },
+            () => undefined,
+          )
           this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido, socketId: entry.socketId })
           preguntas += 1
         }

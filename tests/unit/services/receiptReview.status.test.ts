@@ -5,6 +5,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     digitalReceipt: { findUnique: jest.fn() },
     venueSettings: { findUnique: jest.fn() },
+    terminalPaymentRequest: { findUnique: jest.fn() },
   },
 }))
 jest.mock('../../../src/services/access/basePlan.service', () => ({
@@ -12,13 +13,18 @@ jest.mock('../../../src/services/access/basePlan.service', () => ({
 }))
 
 import prisma from '../../../src/utils/prismaClient'
+import { leerPreguntas } from '../../../src/utils/calificacion'
 import { venueHasFeatureAccess } from '../../../src/services/access/basePlan.service'
 
 const mockedPrisma = prisma as unknown as {
   digitalReceipt: { findUnique: jest.Mock }
   venueSettings: { findUnique: jest.Mock }
+  terminalPaymentRequest: { findUnique: jest.Mock }
 }
 const mockedFeature = venueHasFeatureAccess as jest.Mock
+
+const venta = { source: 'AVOQADO_ANDROID', type: 'DINE_IN', createdAt: new Date(), tableId: null, reservation: null, items: [] }
+const cobro = { method: 'CREDIT_CARD', terminalPaymentRequestId: null, order: venta }
 
 describe('canSubmitReview status extension', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -26,7 +32,7 @@ describe('canSubmitReview status extension', () => {
   it('returns reviewsEnabled=true + normalized googleReviewUrl for a PRO venue with a Place ID', async () => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
+      payment: { ...cobro, venue: { id: 'v1', name: 'Alberto' }, review: null },
     })
     mockedFeature.mockResolvedValue(true)
     mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: 'ChIJ12345abc' })
@@ -40,7 +46,7 @@ describe('canSubmitReview status extension', () => {
   it('returns reviewsEnabled=false + null url for a FREE venue', async () => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
+      payment: { ...cobro, venue: { id: 'v1', name: 'Alberto' }, review: null },
     })
     mockedFeature.mockResolvedValue(false)
     mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: 'ChIJ12345abc' })
@@ -57,7 +63,7 @@ describe('canSubmitReview status extension', () => {
   ])('un negocio Pro %s no manda a ningún Google', async (_caso, ajustes) => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto', type: 'RESTAURANT' }, review: null },
+      payment: { ...cobro, venue: { id: 'v1', name: 'Alberto', type: 'RESTAURANT' }, review: null },
     })
     mockedFeature.mockResolvedValue(true)
     mockedPrisma.venueSettings.findUnique.mockResolvedValue(ajustes)
@@ -70,7 +76,7 @@ describe('canSubmitReview status extension', () => {
   it('usa la liga del negocio', async () => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: null },
+      payment: { ...cobro, venue: { id: 'v1', name: 'Alberto' }, review: null },
     })
     mockedFeature.mockResolvedValue(true)
     mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: 'ChIJvenuepropio123' })
@@ -82,7 +88,7 @@ describe('canSubmitReview status extension', () => {
   it('keeps canSubmit=false when a review already exists', async () => {
     mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
       paymentId: 'p1',
-      payment: { venue: { id: 'v1', name: 'Alberto' }, review: { id: 'r1' } },
+      payment: { ...cobro, venue: { id: 'v1', name: 'Alberto' }, review: { id: 'r1' } },
     })
     mockedFeature.mockResolvedValue(true)
     mockedPrisma.venueSettings.findUnique.mockResolvedValue({ googleReviewLink: null })
@@ -97,7 +103,7 @@ describe('canSubmitReview status extension', () => {
     const ticket = (venue: object, review: object | null = null) =>
       mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
         paymentId: 'p1',
-        payment: { venue: { id: 'v1', name: 'Alberto', type: 'RESTAURANT', ...venue }, review },
+        payment: { ...cobro, venue: { id: 'v1', name: 'Alberto', type: 'RESTAURANT', ...venue }, review },
       })
 
     it('con Pro, la pregunta del dueño', async () => {
@@ -128,6 +134,62 @@ describe('canSubmitReview status extension', () => {
       const r = await canSubmitReview('key-1')
       expect(r.canSubmit).toBe(false)
       expect(r.submittedRating).toBe(5)
+    })
+  })
+
+  describe('según la pantalla que pregunta (hz:736a17d8:D1)', () => {
+    const ticket = (pago: object = {}, type = 'SALON') =>
+      mockedPrisma.digitalReceipt.findUnique.mockResolvedValue({
+        paymentId: 'p1',
+        payment: { ...cobro, ...pago, venue: { id: 'v1', name: 'Alberto', type }, review: null },
+      })
+    beforeEach(() => {
+      mockedFeature.mockResolvedValue(true)
+      mockedPrisma.venueSettings.findUnique.mockResolvedValue({
+        googleReviewLink: null,
+        reviewQuestion: '¿El resultado?',
+        reviewExtraQuestions: ['¿La atención?'],
+      })
+    })
+
+    it('la pantalla del cliente y el ticket traen todas, con el comprobante de lo que se mostró', async () => {
+      ticket()
+      for (const pantalla of ['cliente', undefined] as const) {
+        const r = await canSubmitReview('key-1', pantalla)
+        expect(r).toMatchObject({ canSubmit: true, question: '¿El resultado?', extraQuestions: ['¿La atención?'] })
+        expect(leerPreguntas(r.asked, 'key-1')).toEqual({ principal: '¿El resultado?', extra: ['¿La atención?'] })
+      }
+    })
+
+    it('la terminal, sólo la principal; y sin comprobante, porque ella no lee la del dueño', async () => {
+      ticket()
+      expect(await canSubmitReview('key-1', 'terminal')).toMatchObject({ canSubmit: true, extraQuestions: [], asked: null })
+    })
+
+    it('la terminal calla si la caja que cobró se encarga', async () => {
+      ticket({ terminalPaymentRequestId: 'req-1' })
+      mockedPrisma.terminalPaymentRequest.findUnique.mockResolvedValue({ posHandlesReview: true })
+      expect(await canSubmitReview('key-1', 'terminal')).toMatchObject({ canSubmit: false, reason: 'Not asked on this screen' })
+      expect(mockedPrisma.terminalPaymentRequest.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { requestId: 'req-1' } }),
+      )
+
+      mockedPrisma.terminalPaymentRequest.findUnique.mockResolvedValue({ posHandlesReview: null })
+      expect((await canSubmitReview('key-1', 'terminal')).canSubmit).toBe(true)
+    })
+
+    it('en la caja no se pregunta por una mesa; su ticket sí', async () => {
+      ticket({ order: { ...venta, tableId: 't1' } }, 'RESTAURANT')
+      expect((await canSubmitReview('key-1', 'cliente')).canSubmit).toBe(false)
+      expect((await canSubmitReview('key-1')).canSubmit).toBe(true)
+    })
+
+    it('sin Pro, las guardadas no salen', async () => {
+      ticket()
+      mockedFeature.mockResolvedValue(false)
+      const r = await canSubmitReview('key-1', 'cliente')
+      expect(r).toMatchObject({ canSubmit: true, question: null, extraQuestions: [] })
+      expect(leerPreguntas(r.asked, 'key-1')).toEqual({ principal: null, extra: [] })
     })
   })
 })

@@ -1,7 +1,14 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { VenueType } from '@prisma/client'
-import { calificacionAlNacer, motivosDeCalificacion } from '@/utils/calificacion'
+import {
+  calificacionAlNacer,
+  firmarPreguntas,
+  leerPreguntas,
+  motivosDeCalificacion,
+  queSePregunta,
+  type VentaPorCalificar,
+} from '@/utils/calificacion'
 
 const db = (type: VenueType | null) => ({ venue: { findUnique: jest.fn().mockResolvedValue(type ? { type } : null) } }) as any
 
@@ -66,5 +73,103 @@ describe('motivosDeCalificacion: las palabras son del giro', () => {
     ['OTHER', 'Servicio'],
   ] as [VenueType, string][])('%s → %s', (type, palabra) => {
     expect(motivosDeCalificacion(type)).toEqual(['Tiempo de espera', 'Atención', palabra, 'Otro'])
+  })
+})
+
+// docs/audit/2026-12-27-calificacion-fase-2/mapa-de-flujos.md (hz:736a17d8:D1): el número es el de su fila.
+describe('queSePregunta: sólo a quien tiene la pantalla enfrente, ya pagó y ya lo vivió', () => {
+  const ahora = new Date('2026-12-27T18:00:00Z')
+  const hace = (min: number) => new Date(ahora.getTime() - min * 60_000)
+  const venta = (v: Partial<VentaPorCalificar> = {}): VentaPorCalificar => ({
+    giro: 'RETAIL_STORE',
+    origen: 'AVOQADO_ANDROID',
+    tipo: 'DINE_IN',
+    abierta: hace(1),
+    enMesa: false,
+    metodo: 'CREDIT_CARD',
+    laCajaSeEncarga: false,
+    renglones: [{ creditPackId: null, giftCardId: null }],
+    cita: null,
+    ...v,
+  })
+  const cita = (min: number, status = 'CHECKED_IN') => ({ status, startsAt: hace(min) }) as VentaPorCalificar['cita']
+
+  it.each<[string, Partial<VentaPorCalificar>, string, string, string]>([
+    //                                                                                     cliente      terminal     ticket
+    ['1 · comida que se paga al pedir', { giro: 'CAFE' }, 'PRINCIPAL', 'PRINCIPAL', 'TODAS'],
+    [
+      '1 · comida para llevar, aunque haya esperado',
+      { giro: 'CAFE', tipo: 'TAKEOUT', abierta: hace(40) },
+      'PRINCIPAL',
+      'PRINCIPAL',
+      'TODAS',
+    ],
+    ['2 · ya comió y paga', { giro: 'RESTAURANT', abierta: hace(15) }, 'TODAS', 'PRINCIPAL', 'TODAS'],
+    ['2 · 14 min todavía no', { giro: 'HOTEL_RESTAURANT', abierta: hace(14) }, 'PRINCIPAL', 'PRINCIPAL', 'TODAS'],
+    ['3 · tienda', {}, 'TODAS', 'PRINCIPAL', 'TODAS'],
+    ['4 y 5 · mesa', { giro: 'RESTAURANT', enMesa: true, abierta: hace(90) }, 'NADA', 'PRINCIPAL', 'TODAS'],
+    [
+      '5 · mesa que la caja manda a la terminal',
+      { giro: 'BAR', enMesa: true, abierta: hace(90), laCajaSeEncarga: true },
+      'NADA',
+      'PRINCIPAL',
+      'TODAS',
+    ],
+    ['6 · mesa en efectivo', { giro: 'RESTAURANT', enMesa: true, abierta: hace(90), metodo: 'CASH' }, 'NADA', 'NADA', 'TODAS'],
+    ['7 · débito', { metodo: 'DEBIT_CARD' }, 'TODAS', 'PRINCIPAL', 'TODAS'],
+    ['8 · otra forma de pago', { metodo: 'OTHER' }, 'TODAS', 'NADA', 'TODAS'],
+    ['9 · la pantalla de la caja pregunta', { laCajaSeEncarga: true }, 'TODAS', 'NADA', 'TODAS'],
+    ['12 · cita que empezó hace 15 min', { giro: 'SALON', cita: cita(15) }, 'TODAS', 'PRINCIPAL', 'TODAS'],
+    ['12 · cita recién empezada', { giro: 'SALON', cita: cita(5) }, 'PRINCIPAL', 'PRINCIPAL', 'TODAS'],
+    ['12 · cita terminada antes de su hora', { giro: 'SALON', cita: cita(-10, 'COMPLETED') }, 'TODAS', 'PRINCIPAL', 'TODAS'],
+    ['13 · ya llegó, pero no empieza', { giro: 'SALON', cita: cita(-10) }, 'NADA', 'NADA', 'TODAS'],
+    ['13 · anticipo', { giro: 'SALON', cita: cita(-2000, 'CONFIRMED') }, 'NADA', 'NADA', 'TODAS'],
+    ['13 · cargo por no llegar', { giro: 'SALON', cita: cita(60, 'NO_SHOW') }, 'NADA', 'NADA', 'TODAS'],
+    ['14 · sólo un paquete', { giro: 'FITNESS', renglones: [{ creditPackId: 'p', giftCardId: null }] }, 'NADA', 'NADA', 'TODAS'],
+    ['14 · sólo una tarjeta de regalo', { renglones: [{ creditPackId: null, giftCardId: 'g' }] }, 'NADA', 'NADA', 'TODAS'],
+    [
+      '14 · paquete y además un producto',
+      {
+        renglones: [
+          { creditPackId: 'p', giftCardId: null },
+          { creditPackId: null, giftCardId: null },
+        ],
+      },
+      'TODAS',
+      'PRINCIPAL',
+      'TODAS',
+    ],
+    ['7 · importe sin productos', { renglones: [] }, 'TODAS', 'PRINCIPAL', 'TODAS'],
+    [
+      '18 · pedido en línea que se paga al recoger',
+      { giro: 'RESTAURANT', origen: 'WEB', tipo: 'PICKUP', abierta: hace(20) },
+      'PRINCIPAL',
+      'PRINCIPAL',
+      'PRINCIPAL',
+    ],
+    ['18 · liga de pago', { origen: 'PAYMENT_LINK' }, 'PRINCIPAL', 'PRINCIPAL', 'PRINCIPAL'],
+  ])('%s', (_fila, v, cliente, terminal, ticket) => {
+    expect({
+      cliente: queSePregunta('cliente', venta(v), ahora),
+      terminal: queSePregunta('terminal', venta(v), ahora),
+      ticket: queSePregunta(undefined, venta(v), ahora),
+    }).toEqual({ cliente, terminal, ticket })
+  })
+})
+
+describe('el comprobante de lo que se le mostró', () => {
+  const visto = { principal: '¿El resultado?', extra: ['¿La atención?', '¿La puntualidad?'] }
+
+  it('regresa los textos tal como salieron', () => {
+    expect(leerPreguntas(firmarPreguntas('ticket-1', visto), 'ticket-1')).toEqual(visto)
+    expect(leerPreguntas(firmarPreguntas('ticket-1', { principal: null, extra: [] }), 'ticket-1')).toEqual({ principal: null, extra: [] })
+  })
+
+  it('no vale el de otro ticket, uno alterado ni cualquier otra cosa', () => {
+    const bueno = firmarPreguntas('ticket-1', visto)
+    const [, firma] = bueno.split('.')
+    const otro = Buffer.from(JSON.stringify(['ticket-1', 'Texto ajeno'])).toString('base64url')
+    for (const malo of [`${otro}.${firma}`, `${bueno}x`, 'x', '.', '', undefined, 7]) expect(leerPreguntas(malo, 'ticket-1')).toBeNull()
+    expect(leerPreguntas(bueno, 'ticket-2')).toBeNull()
   })
 })
