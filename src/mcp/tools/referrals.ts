@@ -60,13 +60,16 @@ const FIELD_LABELS: Record<string, string> = {
   tierUpMessageTemplate: 'Mensaje de subida de nivel',
 }
 
-/** Formats a single reward row for a human preview, e.g. "cupón 25%" / "5% permanente" / "producto gratis x2". */
-function formatTierReward(r: {
+type TierReward = {
   rewardType: ReferralRewardType
   recurrence?: ReferralRewardRecurrence | null
   rewardPercent?: unknown
+  rewardProductId?: string | null
   rewardQuantity?: number | null
-}): string {
+}
+
+/** Formats a single reward row for a human preview, e.g. "cupón 25%" / "5% permanente" / "«Café» gratis x2 cada mes". */
+function formatTierReward(r: TierReward, productos: Map<string, string>): string {
   const percent = r.rewardPercent != null ? Number(r.rewardPercent) : null
   if (r.rewardType === ReferralRewardType.PERCENT_COUPON) {
     return `cupón ${percent}%${r.recurrence === ReferralRewardRecurrence.MONTHLY ? ' mensual' : ''}`
@@ -75,41 +78,45 @@ function formatTierReward(r: {
     return `${percent}% permanente`
   }
   if (r.rewardType === ReferralRewardType.FREE_PRODUCT) {
-    return `producto gratis${r.rewardQuantity && r.rewardQuantity > 1 ? ` x${r.rewardQuantity}` : ''}`
+    const nombre = productos.get(r.rewardProductId ?? '')
+    return (
+      `${nombre ? `«${nombre}»` : 'producto (ya no está en el catálogo)'} gratis` +
+      (r.rewardQuantity && r.rewardQuantity > 1 ? ` x${r.rewardQuantity}` : '') +
+      (r.recurrence === ReferralRewardRecurrence.MONTHLY ? ' cada mes' : '')
+    )
   }
   return String(r.rewardType)
 }
 
 /** Joins every reward configured for one tier level into a single readable string (a level can carry >1 reward). */
-function formatTierGroup(
-  rewards: Array<{
-    rewardType: ReferralRewardType
-    recurrence?: ReferralRewardRecurrence | null
-    rewardPercent?: unknown
-    rewardQuantity?: number | null
-  }>,
-): string {
+function formatTierGroup(rewards: TierReward[], productos: Map<string, string>): string {
   if (!rewards || rewards.length === 0) return 'sin premio'
-  return rewards.map(formatTierReward).join(' + ')
+  return rewards.map(r => formatTierReward(r, productos)).join(' + ')
 }
 
 /** Builds the "nivel N: actual → nuevo" preview rows for the tier levels present in the incoming `tiers` payload. */
-function buildTierPreview(
-  currentRewards: Array<{
-    tierLevel: number
-    rewardType: ReferralRewardType
-    recurrence?: ReferralRewardRecurrence | null
-    rewardPercent?: unknown
-    rewardQuantity?: number | null
-  }>,
+async function buildTierPreview(
+  venueId: string,
+  currentRewards: Array<TierReward & { tierLevel: number }>,
   incomingTiers: TierRewardInput[] | undefined,
-): Array<{ tierLevel: number; from: string; to: string }> {
+): Promise<Array<{ tierLevel: number; from: string; to: string }>> {
   if (!incomingTiers || incomingTiers.length === 0) return []
+  const ids = [...new Set([...currentRewards, ...incomingTiers].flatMap(r => r.rewardProductId ?? []))]
+  const filas = ids.length
+    ? await prisma.product.findMany({ where: { venueId, id: { in: ids } }, select: { id: true, name: true }, take: ids.length })
+    : []
+  const productos = new Map(filas.map(p => [p.id, p.name]))
   const levels = Array.from(new Set(incomingTiers.map(t => t.tierLevel))).sort((a, b) => a - b)
   return levels.map(tierLevel => ({
     tierLevel,
-    from: formatTierGroup((currentRewards ?? []).filter(r => r.tierLevel === tierLevel)),
-    to: formatTierGroup(incomingTiers.filter(t => t.tierLevel === tierLevel)),
+    from: formatTierGroup(
+      currentRewards.filter(r => r.tierLevel === tierLevel),
+      productos,
+    ),
+    to: formatTierGroup(
+      incomingTiers.filter(t => t.tierLevel === tierLevel),
+      productos,
+    ),
   }))
 }
 
@@ -352,8 +359,11 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
               { label: FIELD_LABELS.tier2ReferralsRequired, from: existing?.tier2ReferralsRequired ?? null, to: resolvedTier2 },
               { label: FIELD_LABELS.tier3ReferralsRequired, from: existing?.tier3ReferralsRequired ?? null, to: resolvedTier3 },
               { label: FIELD_LABELS.rewardCouponExpiryDays, from: existing?.rewardCouponExpiryDays ?? null, to: resolvedExpiry },
+              ...Object.entries({ codePrefix, welcomeMessageTemplate, tierUpMessageTemplate }).flatMap(([campo, to]) =>
+                to === undefined ? [] : [{ label: FIELD_LABELS[campo], from: existing?.[campo as 'codePrefix'] ?? null, to }],
+              ),
             ]
-            const tierPreview = buildTierPreview(existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
+            const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
             return text({
               ok: false,
               requiresConfirmation: true,
@@ -402,7 +412,7 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
             from: existing ? ((existing as unknown as Record<string, unknown>)[key] ?? null) : null,
             to,
           }))
-          const tierPreview = buildTierPreview(existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
+          const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
           return text({
             ok: false,
             requiresConfirmation: true,

@@ -61,24 +61,28 @@ function vistaPrevia(
   const np = i.productIds?.length ?? 0
   const nc = i.categoryIds?.length ?? 0
   const partes: string[] = []
+  const apagadas: string[] = [] // también se guarda: empezará a darlo el día que el negocio lo prenda
   if (i.kind === 'MULTIPLY') {
     const m = i.multiplier as number
-    if (sellos) partes.push(`${m} sellos en vez de 1`)
+    ;(sellos ? partes : apagadas).push(`${m} sellos en vez de 1`)
     // Como el panel: con productos o categorías sólo se multiplica la parte de la venta que califica.
     const alcance = np ? ' por esos productos' : nc ? ' en esas categorías' : ''
-    if (puntos) partes.push(`${m === 2 ? 'el doble de puntos' : `${m} veces los puntos`}${alcance}`)
+    ;(puntos ? partes : apagadas).push(`${m === 2 ? 'el doble de puntos' : `${m} veces los puntos`}${alcance}`)
   } else {
-    if (i.extraStamps != null && sellos) partes.push(`${i.extraStamps} ${i.extraStamps === 1 ? 'sello' : 'sellos'} de más`)
-    if (i.extraPoints != null && puntos) partes.push(`${i.extraPoints} puntos de más`)
+    if (i.extraStamps != null) (sellos ? partes : apagadas).push(`${i.extraStamps} ${i.extraStamps === 1 ? 'sello' : 'sellos'} de más`)
+    if (i.extraPoints != null) (puntos ? partes : apagadas).push(`${i.extraPoints} puntos de más`)
   }
   const lleva = np
     ? ` que lleve ${np === 1 ? elegidos : `alguno de estos ${np} productos: ${elegidos},`}`
     : nc
       ? ` que lleve algo de ${nc === 1 ? `la categoría ${elegidos}` : `estas ${nc} categorías: ${elegidos},`}`
       : ''
-  const que = partes.length
-    ? `cada visita${lleva} da ${partes.join(' y ')}`
-    : 'la promoción quedaría sin efecto: el negocio no tiene prendidos esos beneficios'
+  const que =
+    `cada visita${lleva} ${partes.length ? `da ${partes.join(' y ')}` : 'no da nada hoy'}` +
+    // El multiplicador es uno solo: con los sellos prendidos no hace falta nombrar los puntos apagados. Lo que se pidió por su nombre, sí.
+    (apagadas.length && (i.kind === 'ADD' || !partes.length)
+      ? `; queda guardado para cuando el negocio lo prenda: ${apagadas.join(' y ')}`
+      : '')
   const extras: string[] = []
   if (i.daysOfWeek?.length) extras.push(`sólo ${i.daysOfWeek.map(d => DIAS[d]).join(', ')}`)
   if (i.timeFrom && i.timeUntil) extras.push(`de ${i.timeFrom} a ${i.timeUntil}`)

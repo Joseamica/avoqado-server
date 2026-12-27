@@ -1,5 +1,6 @@
 /** hz:3d4be3d8:D2 · Antes del «sí», el asistente dice de quién es, a qué correo sale o qué más cambia; y eso es lo que pasa en la base. */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { DateTime } from 'luxon'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { type McpScope, resolveScope } from '@/mcp/scope'
@@ -13,6 +14,7 @@ import { registerLoyaltyPromotionTools } from '@/mcp/tools/loyaltyPromotions'
 import { registerReferralTools } from '@/mcp/tools/referrals'
 import { registerReservationTools } from '@/mcp/tools/reservations'
 import { registerSerializedTools } from '@/mcp/tools/serialized'
+import { expandPendingEvents } from '@/services/reservation/customerApprovalOutbox.service'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import {
   asegurarBaseDePrueba,
@@ -31,10 +33,15 @@ const clienta = (data: Record<string, unknown> = {}) =>
   prisma.customer.create({
     data: { ...deAqui(), firstName: 'Sofía', lastName: 'Ramos', email: `${m.key}-sofia@example.test`, ...data } as never,
   })
-const producto = async (name: string) => {
+const producto = async (name: string, active = true) => {
   const categoria = await prisma.menuCategory.create({ data: { ...deAqui(), name: `Cat ${name}`, slug: `${m.key}-${name}` } })
-  return prisma.product.create({ data: { ...deAqui(), name, sku: `${m.key}-${name}`, price: 50, categoryId: categoria.id } })
+  return prisma.product.create({ data: { ...deAqui(), name, sku: `${m.key}-${name}`, price: 50, categoryId: categoria.id, active } })
 }
+const canal = (provider: 'RAPPI' | 'UBER_EATS', config: object) =>
+  prisma.deliveryChannelLink.create({
+    data: { ...deAqui(), provider, externalLocationId: `${m.key}-${provider}`, webhookSecret: 'x', status: 'ACTIVE', config },
+  })
+const configDe = async (id: string) => (await prisma.deliveryChannelLink.findUniqueOrThrow({ where: { id } })).config
 
 beforeAll(async () => {
   asegurarBaseDePrueba()
@@ -75,13 +82,34 @@ afterAll(async () => {
 })
 
 describe('decide_customer_approval', () => {
-  it('al aprobar dice el correo, y es el de la ficha a la que se le deja el aviso', async () => {
+  const pideAprobacion = (si: boolean) =>
+    prisma.reservationSettings.upsert({
+      where: deAqui(),
+      create: { ...deAqui(), requireAccount: true, requireCustomerApproval: si },
+      update: { requireAccount: true, requireCustomerApproval: si },
+    })
+  beforeAll(() => pideAprobacion(true))
+
+  it('al aprobar dice el correo de hoy, y el aviso sale al que tenga la ficha en ese momento, como se dijo', async () => {
     const { id, email } = await clienta({ approvalStatus: 'PENDING' })
-    const vista = await c.call('decide_customer_approval', { ...deAqui(), customerId: id, decision: 'APPROVED' })
-    expect(vista.message).toContain(`le llega un correo a ${email}.`)
+    const vista = await c.call('decide_customer_approval', {
+      ...deAqui(),
+      customerId: id,
+      decision: 'APPROVED',
+      reason: 'Llega 10 min antes',
+    })
+    expect(vista.message).toContain('Aprobar le permite reservar en línea.')
+    expect(vista.message).toContain(`Le llega un correo a la dirección que tenga su ficha al salir (hoy, ${email}).`)
+    expect(vista.message).toContain('Motivo (sólo queda guardado, no va en el correo): Llega 10 min antes')
     expect(await confirmar('decide_customer_approval', vista)).toMatchObject({ ok: true })
-    expect(await prisma.customerApprovalOutbox.findMany({ where: { customerId: id }, select: { event: true } })).toEqual([
-      { event: 'APPROVED_CUSTOMER' },
+    const avisos = await prisma.customerApprovalOutbox.findMany({ where: { customerId: id } })
+    expect(avisos).toMatchObject([{ event: 'APPROVED_CUSTOMER' }])
+    expect(JSON.stringify(avisos[0].payload)).not.toContain('10 min')
+
+    await prisma.customer.update({ where: { id }, data: { email: `${m.key}-corregido@example.test` } }) // recepción corrige una letra
+    await expandPendingEvents({ now: new Date() })
+    expect(await prisma.customerApprovalDelivery.findMany({ where: { outboxId: avisos[0].id }, select: { recipient: true } })).toEqual([
+      { recipient: `${m.key}-corregido@example.test` },
     ])
 
     // Pedir lo mismo otra vez: dice que no sale correo, y no deja otro aviso.
@@ -89,6 +117,20 @@ describe('decide_customer_approval', () => {
     expect(otra.message).toContain('no cambia nada ni sale correo')
     await confirmar('decide_customer_approval', otra)
     expect(await prisma.customerApprovalOutbox.count({ where: { customerId: id } })).toBe(1)
+  })
+
+  it('al rechazar, el motivo sí va en el correo; y si el negocio no pide aprobación, no dice que ya no podrá reservar', async () => {
+    const { id } = await clienta({ approvalStatus: 'PENDING', email: `${m.key}-no@example.test` })
+    const pedir = { ...deAqui(), customerId: id, decision: 'REJECTED', reason: 'Cupo lleno' }
+    const vieja = await c.call('decide_customer_approval', pedir)
+    expect(vieja.message).toContain('Rechazar le impide reservar en línea.')
+    expect(vieja.message).toContain('Motivo (va en el correo): Cupo lleno')
+    await pideAprobacion(false)
+    expect(await confirmar('decide_customer_approval', vieja)).toMatchObject({ ok: false, stale: true })
+    const vista = await c.call('decide_customer_approval', pedir)
+    expect(vista.message).toContain('Hoy el negocio no pide aprobación: puede reservar en línea con esta decisión o sin ella.')
+    expect(vista.message).not.toContain('le impide')
+    await pideAprobacion(true)
   })
 
   it('si el correo de la ficha cambió mientras se leía, no decide', async () => {
@@ -116,21 +158,28 @@ it('set_birthday_automation: al encender enseña el correo guardado; si alguien 
   expect(vista.preview.texto).toBe('Hoy no hay café')
   expect(await confirmar('set_birthday_automation', vista)).toMatchObject({ ok: true })
   expect((await prisma.birthdayAutomation.findUniqueOrThrow({ where: deAqui() })).status).toBe('ACTIVE')
+
+  // Apagarla no enseña el asunto: que alguien lo cambie mientras tanto no la deja encendida.
+  const apagar = await c.call('set_birthday_automation', { ...deAqui(), activa: false })
+  await prisma.birthdayAutomation.update({ where: deAqui(), data: { subject: 'Otro asunto', daysBefore: 2 } })
+  expect(await confirmar('set_birthday_automation', apagar)).toMatchObject({ ok: true, encendida: false })
+  expect(apagar.preview.efecto).not.toContain('Al encenderla')
+
+  // Pausada unos días: al volver a encenderla salen de una vez las que quedaron pendientes, y lo dice.
+  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: m.venueId } })
+  const dia = (mas: number) => DateTime.now().setZone(timezone!).plus({ days: mas }).toFormat('yyyy-MM-dd')
+  await prisma.birthdayAutomation.update({ where: deAqui(), data: { lastEvaluatedLocalDate: dia(-9) } })
+  expect((await c.call('set_birthday_automation', pedir)).preview.efecto).toContain(
+    `Al encenderla salen de una vez las de quienes cumplen del ${dia(0)} al ${dia(2)}, si no se les mandó.`,
+  )
+  await prisma.birthdayAutomation.update({ where: deAqui(), data: { lastEvaluatedLocalDate: dia(-1) } }) // al día: sólo la de hoy
+  expect((await c.call('set_birthday_automation', pedir)).preview.efecto).not.toContain('de una vez')
 })
 
 it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre, no lo guarda', async () => {
   const [{ id }, otro] = [await producto('Croissant'), await producto('Baguette')]
-  const canal = await prisma.deliveryChannelLink.create({
-    data: {
-      ...deAqui(),
-      provider: 'RAPPI',
-      externalLocationId: m.key,
-      webhookSecret: 'x',
-      status: 'ACTIVE',
-      config: { productoIds: [otro.id] },
-    },
-  })
-  const pedir = { ...deAqui(), productId: id, linkId: canal.id, vender: true }
+  const rappi = await canal('RAPPI', { productoIds: [otro.id] })
+  const pedir = { ...deAqui(), productId: id, linkId: rappi.id, vender: true }
   const vieja = await c.call('set_delivery_channel_product', pedir)
   expect(vieja.mensaje).toContain('Vas a vender «Croissant» en RAPPI.')
   await prisma.product.update({ where: { id }, data: { name: 'Cuernito' } })
@@ -139,9 +188,31 @@ it('set_delivery_channel_product: dice qué producto; si le cambiaron el nombre,
   const vista = await c.call('set_delivery_channel_product', pedir)
   expect(vista.producto).toBe('Cuernito')
   expect(await confirmar('set_delivery_channel_product', vista)).toMatchObject({ ok: true })
-  expect((await prisma.deliveryChannelLink.findUniqueOrThrow({ where: { id: canal.id } })).config).toMatchObject({
-    productoIds: [otro.id, id],
-  })
+  expect(await configDe(rappi.id)).toMatchObject({ productoIds: [otro.id, id] })
+
+  // Mientras leía, otra persona puso el canal en «todo el catálogo»: quitar uno ya cierra la lista, y eso no se había dicho.
+  const quitar = { ...pedir, vender: false }
+  const deLista = await c.call('set_delivery_channel_product', quitar)
+  expect(deLista.aviso).toBeUndefined()
+  await prisma.deliveryChannelLink.update({ where: { id: rappi.id }, data: { config: {} } })
+  expect(await confirmar('set_delivery_channel_product', deLista)).toMatchObject({ ok: false, stale: true })
+  expect(await configDe(rappi.id)).toEqual({})
+  expect((await c.call('set_delivery_channel_product', quitar)).aviso).toContain('ya no entrarán solos')
+})
+
+it('set_delivery_channel_product: no deja un canal sólo con productos apagados, y dice si el que se agrega está apagado', async () => {
+  const [prendido, apagado, otroApagado] = [await producto('Torta'), await producto('Sope', false), await producto('Tamal', false)]
+  const uber = await canal('UBER_EATS', { productoIds: [prendido.id, apagado.id] })
+  const poner = (productId: string, vender: boolean) =>
+    c.call('set_delivery_channel_product', { ...deAqui(), productId, linkId: uber.id, vender })
+  // Sin nada prendido el menú no se publica y el cliente seguiría viendo la torta en Uber: se niega, no se dice «listo».
+  const quitar = await confirmar('set_delivery_channel_product', await poner(prendido.id, false))
+  expect(quitar).toMatchObject({ ok: false, error: expect.stringContaining('están apagados') })
+  expect(await configDe(uber.id)).toMatchObject({ productoIds: [prendido.id, apagado.id] })
+  // Quitar uno que ya estaba apagado sí se puede.
+  expect(await confirmar('set_delivery_channel_product', await poner(apagado.id, false))).toMatchObject({ ok: true })
+  expect((await poner(otroApagado.id, true)).aviso).toContain('está apagado: no saldrá en el canal hasta que lo prendas')
+  expect((await poner(prendido.id, true)).aviso).toBeUndefined()
 })
 
 it('create_loyalty_promotion: dice los productos por su nombre', async () => {
@@ -157,6 +228,13 @@ it('create_loyalty_promotion: dice los productos por su nombre', async () => {
   expect(vista.preview).toContain('alguno de estos 2 productos: «Americano» y «Latte», da')
   expect(await confirmar('create_loyalty_promotion', vista)).toMatchObject({ ok: true })
   expect((await prisma.loyaltyPromotion.findFirstOrThrow({ where: deAqui() })).productIds.sort()).toEqual([a.id, b.id].sort())
+
+  // Con los puntos apagados se guarda igual: dice qué producto, qué se guarda y que hoy no da nada.
+  await prisma.loyaltyConfig.update({ where: deAqui(), data: { pointsPerDollar: 0, pointsPerVisit: 0 } })
+  const extra = { ...promo, kind: 'ADD', multiplier: undefined, extraPoints: 10, productIds: [a.id] }
+  expect((await c.call('create_loyalty_promotion', extra)).preview).toContain(
+    'cada visita que lleve «Latte» no da nada hoy; queda guardado para cuando el negocio lo prenda: 10 puntos de más',
+  )
 })
 
 it('set_device_menus: dice antes qué aparatos seguirán mostrando todo, y son los mismos que contesta al guardar', async () => {
@@ -164,10 +242,26 @@ it('set_device_menus: dice antes qué aparatos seguirán mostrando todo, y son l
   const caja = (name: string, version: string) => prisma.terminal.create({ data: { ...deAqui(), name, type: 'POS_ANDROID', version } })
   const [vieja, nueva] = [await caja('Caja vieja', '2.20.0'), await caja('Caja nueva', '99.0.0')]
   const vista = await c.call('set_device_menus', { ...deAqui(), terminalIds: [vieja.id, nueva.id], menuIds: [menu.id] })
-  expect(vista.message).toContain('Hasta que se actualice su app, seguirán mostrando todo: «Caja vieja».')
   const faltan = (xs: any[]) => xs.filter(x => x.needsAppUpdate).map(x => x.id)
   expect(faltan(vista.preview)).toEqual([vieja.id])
-  expect(faltan((await confirmar('set_device_menus', vista)).updated)).toEqual([vieja.id])
+  // El menú no tiene productos: la caja al día tampoco filtra, y se dice antes con la misma cuenta que contesta al guardar.
+  expect(vista.message).toContain('Con esa elección no se esconde nada')
+  const ven = (xs: any[]) => xs.map(x => [x.id, x.sees, x.seesAfterUpdate])
+  const guardado = await confirmar('set_device_menus', vista)
+  expect(faltan(guardado.updated)).toEqual([vieja.id])
+  expect(ven(vista.preview)).toEqual(ven(guardado.updated))
+
+  const { categoryId } = await producto('Queso')
+  await producto('Jamón')
+  await prisma.menuCategoryAssignment.create({ data: { menuId: menu.id, categoryId } })
+  const filtra = await c.call('set_device_menus', { ...deAqui(), terminalIds: [vieja.id, nueva.id], menuIds: [menu.id] })
+  expect(filtra.message).not.toContain('no se esconde nada')
+  expect(filtra.message).toContain('Hasta que se actualice su app, seguirán mostrando todo: «Caja vieja».')
+  expect(ven(filtra.preview)).toEqual([
+    [nueva.id, { categories: 1, products: 1 }, null],
+    [vieja.id, expect.objectContaining({ products: expect.any(Number) }), { categories: 1, products: 1 }],
+  ])
+  expect(ven((await confirmar('set_device_menus', filtra)).updated)).toEqual(ven(filtra.preview))
 })
 
 it('set_staff_schedule: dice de quién es, y a esa persona se le guarda', async () => {
@@ -181,6 +275,14 @@ it('set_staff_schedule: dice de quién es, y a esa persona se le guarda', async 
   expect(vista.message).toContain('Vas a reemplazar el horario completo de ana QA, con sus días libres')
   expect(await confirmar('set_staff_schedule', vista)).toMatchObject({ ok: true })
   expect(await prisma.staffScheduleException.count({ where: { staffVenueId: id } })).toBe(1)
+
+  // La gerente le agrega un día libre mientras se lee la vista previa: confirmarla lo borraría sin haberlo enseñado.
+  const vieja = await c.call('set_staff_schedule', { ...deAqui(), staffVenueId: id, weekly: null, exceptions: [] })
+  await prisma.staffScheduleException.create({
+    data: { ...deAqui(), staffVenueId: id, startDate: '2027-04-01', endDate: '2027-04-01', kind: 'OFF' },
+  })
+  expect(await confirmar('set_staff_schedule', vieja)).toMatchObject({ ok: false, stale: true })
+  expect(await prisma.staffScheduleException.count({ where: { staffVenueId: id } })).toBe(2)
 })
 
 it('review_exchange: dice las dos ventas y quién hizo el cambio', async () => {
@@ -284,4 +386,28 @@ it('configure_referral: prenderlo le crea su código a quien ya era cliente, com
   const codigo = async () => (await prisma.customer.findUniqueOrThrow({ where: { id } })).referralCode
   for (let i = 0; i < 50 && !(await codigo()); i++) await new Promise(r => setTimeout(r, 100)) // corre aparte, sin que nadie lo espere
   expect(await codigo()).toEqual(expect.any(String))
+})
+
+it('configure_referral: dice qué producto se regala, cada cuándo, el prefijo y los mensajes; y al reactivar los guarda', async () => {
+  const [cafe, bolsa] = [await producto('Café'), await producto('Bolsa de café')]
+  const regalo = (rewardProductId: string, recurrence?: string) => ({
+    ...deAqui(),
+    tiers: [{ tierLevel: 1, rewardType: 'FREE_PRODUCT', rewardProductId, recurrence }],
+  })
+  const primero = await c.call('configure_referral', regalo(cafe.id))
+  expect(primero.tierPreview).toEqual([{ tierLevel: 1, from: 'sin premio', to: '«Café» gratis' }])
+  expect(await confirmar('configure_referral', primero)).toMatchObject({ ok: true })
+  const cambio = await c.call('configure_referral', regalo(bolsa.id, 'MONTHLY'))
+  expect(cambio.tierPreview).toEqual([{ tierLevel: 1, from: '«Café» gratis', to: '«Bolsa de café» gratis cada mes' }])
+
+  await prisma.referralProgramConfig.update({ where: deAqui(), data: { active: false } })
+  const vista = await c.call('configure_referral', { ...deAqui(), active: true, codePrefix: 'AMIGA', welcomeMessageTemplate: 'Hola' })
+  expect(vista.message).toContain('Prefijo de código: (sin definir) → AMIGA')
+  expect(vista.message).toContain('Mensaje de bienvenida: (sin definir) → Hola')
+  expect(await confirmar('configure_referral', vista)).toMatchObject({ ok: true })
+  expect(await prisma.referralProgramConfig.findUniqueOrThrow({ where: deAqui() })).toMatchObject({
+    active: true,
+    codePrefix: 'AMIGA',
+    welcomeMessageTemplate: 'Hola',
+  })
 })

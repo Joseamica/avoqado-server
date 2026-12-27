@@ -11,9 +11,9 @@ import {
   listDeviceMenuOptions,
   listDeviceMenus,
   listVenueMenuUsage,
+  previewTerminalMenus,
   setTerminalMenus,
 } from '@/services/devices/deviceMenus.service'
-import { appliesDeviceMenus } from '@/services/devices/deviceMenusAppVersion'
 import { MENU_SIN_USO_MESSAGE, updateMenu } from '@/services/dashboard/menu.dashboard.service'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from '../scope'
@@ -98,8 +98,6 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
           select: {
             id: true,
             name: true,
-            type: true,
-            version: true,
             // Como la regla: una fila hacia un menú de otro negocio (el aparato cambió de sucursal), apagado o sólo en línea no cuenta.
             menus: {
               where: { menu: { venueId, active: true, appliesToDevices: true } },
@@ -129,8 +127,18 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
         const fingerprint = operationHash({ terminalIds: idsAparatos, menuIds: idsMenus })
         if (!confirm) {
           const nuevo = lista(menus.map(m => m.name))
-          // La misma regla que el resultado (Ruling 11): una app vieja lo guarda, pero sigue mostrando todo. «Todos los menús» sí es inmediato.
-          const viejos = menus.length ? aparatos.filter(a => !appliesDeviceMenus(a.type, a.version)) : []
+          // La misma cuenta que el resultado: una app vieja lo guarda, pero sigue mostrando todo (Ruling 11), y unos menús sin productos
+          // prendidos no filtran en ninguna. «Todos los menús» sí es inmediato.
+          const { everything, filas } = await previewTerminalMenus(venueId, idsAparatos, menus)
+          const de = new Map(filas.map(f => [f.id, f]))
+          const viejos = menus.length ? filas.filter(f => f.needsAppUpdate) : []
+          const esconde = filas.some(f => (f.seesAfterUpdate ?? f.sees).products < everything.products)
+          const aviso =
+            menus.length && !esconde
+              ? ` Con esa elección no se esconde nada: ${filas.length === 1 ? 'ese aparato seguirá' : 'esos aparatos seguirán'} mostrando todo el catálogo.`
+              : viejos.length
+                ? ` Hasta que se actualice su app, seguirán mostrando todo: ${viejos.map(a => `«${a.name}»`).join(', ')}.`
+                : ''
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -140,9 +148,11 @@ export function registerDeviceMenuTools(server: McpServer, scope: McpScope) {
               device: a.name,
               current: lista(a.menus.map(m => m.menu.name)),
               new: nuevo,
-              needsAppUpdate: viejos.includes(a),
+              needsAppUpdate: menus.length > 0 && !!de.get(a.id)?.needsAppUpdate,
+              sees: de.get(a.id)?.sees,
+              seesAfterUpdate: de.get(a.id)?.seesAfterUpdate,
             })),
-            message: `Esto cambiará lo que muestran ${aparatos.length} aparato(s): quedarán con «${nuevo}».${viejos.length ? ` Hasta que se actualice su app, seguirán mostrando todo: ${viejos.map(a => `«${a.name}»`).join(', ')}.` : ''} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+            message: `Esto cambiará lo que muestran ${aparatos.length} aparato(s): quedarán con «${nuevo}».${aviso} Confirma con el operador; luego vuelve a llamar con confirm:true.`,
           })
         }
         if (expectedSourceFingerprint !== fingerprint)

@@ -16,6 +16,7 @@ import {
   decideCustomerApprovalFromDashboard,
   updateCustomer,
 } from '@/services/dashboard/customer.dashboard.service'
+import { venueRequiresApproval } from '@/services/public/customerBookingAccess.service'
 import { MobileUpdateCustomerSchema } from '@/schemas/dashboard/customer.schema'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
@@ -563,7 +564,8 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
 
       const nombre = [customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.email || customer.id
       const etiqueta = decision === 'APPROVED' ? 'APROBAR' : 'RECHAZAR'
-      const otro = cayoEnOtro([customer.id, customer.approvalVersion, customer.email])
+      const pideAprobacion = await venueRequiresApproval(prisma, venueId)
+      const otro = cayoEnOtro([customer.id, customer.approvalVersion, customer.email, pideAprobacion])
       if (otro) return otro
 
       if (!confirm) {
@@ -572,14 +574,23 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         const correo = yaDecidido ? null : customer.email
         const aviso = yaDecidido
           ? 'Ya estaba decidido así: no cambia nada ni sale correo.'
-          : `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea y ${correo ? `le llega un correo a ${correo}` : 'no le llega correo, porque su ficha no tiene'}.`
+          : [
+              pideAprobacion
+                ? `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea.`
+                : 'Hoy el negocio no pide aprobación: puede reservar en línea con esta decisión o sin ella.',
+              // El aviso sale después y lee la ficha en ese momento (`customerApprovalOutbox`): si recepción corrige una letra, va al bueno.
+              correo
+                ? `Le llega un correo a la dirección que tenga su ficha al salir (hoy, ${correo}).`
+                : 'Hoy su ficha no tiene correo: no le llega aviso.',
+            ].join(' ')
+        const vaEnElCorreo = decision === 'REJECTED' && correo // la plantilla de aprobación no lleva el motivo
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null, correo },
           message:
             `Vas a ${etiqueta} a ${nombre}: ${customer.approvalStatus} → ${decision}` +
-            (reason ? `\nMotivo (lo verá el cliente): ${reason}` : '') +
+            (reason ? `\nMotivo (${vaEnElCorreo ? 'va en el correo' : 'sólo queda guardado, no va en el correo'}): ${reason}` : '') +
             `\n\n${aviso}` +
             '\n\nConfirma con el operador que esto es lo que pidió; luego vuelve a llamar con confirm:true.',
         })

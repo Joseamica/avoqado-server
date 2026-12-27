@@ -1603,9 +1603,17 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const proposed = { staffVenueId, weekly, exceptions }
+      let current
+      try {
+        current = await getStaffSchedule(venueId, staffVenueId) // ya comprobó que es de esta sucursal
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+      // Reemplaza todo: un día libre que alguien agregó mientras se leía se borraría sin haberse enseñado.
+      const otro = cayoEnOtro([current])
+      if (otro) return otro
       if (!confirm) {
         try {
-          const current = await getStaffSchedule(venueId, staffVenueId) // ya comprobó que es de esta sucursal
           const de = await prisma.staffVenue.findFirst({
             where: { id: staffVenueId, venueId },
             select: { staff: { select: { firstName: true, lastName: true } } },

@@ -15,6 +15,7 @@ const mockAudit = jest.fn()
 const mockList = jest.fn()
 const mockOptions = jest.fn()
 const mockSet = jest.fn()
+const mockPreview = jest.fn()
 const mockUpdateMenu = jest.fn()
 const mockTerminals = jest.fn()
 const mockMenus = jest.fn()
@@ -34,6 +35,7 @@ jest.mock('@/services/devices/deviceMenus.service', () => ({
   listDeviceMenuOptions: (...a: unknown[]) => mockOptions(...a),
   listVenueMenuUsage: (...a: unknown[]) => mockUsage(...a),
   setTerminalMenus: (...a: unknown[]) => mockSet(...a),
+  previewTerminalMenus: (...a: unknown[]) => mockPreview(...a),
 }))
 jest.mock('@/services/dashboard/menu.dashboard.service', () => ({
   MENU_SIN_USO_MESSAGE:
@@ -89,9 +91,12 @@ beforeEach(async () => {
     page: 1,
     pageSize: 100,
   })
-  mockTerminals.mockResolvedValue([
-    { id: T1, name: 'Caja 1', type: 'TPV_ANDROID', version: null, menus: [{ menu: { name: 'Cafetería' } }] },
-  ])
+  mockTerminals.mockResolvedValue([{ id: T1, name: 'Caja 1', menus: [{ menu: { name: 'Cafetería' } }] }])
+  const todo = { categories: 3, products: 20 }
+  mockPreview.mockResolvedValue({
+    everything: todo,
+    filas: [{ id: T1, name: 'Caja 1', needsAppUpdate: true, sees: todo, seesAfterUpdate: { categories: 1, products: 4 } }],
+  })
   mockMenus.mockResolvedValue([{ id: M1, name: 'Cremería' }])
   mockSet.mockResolvedValue({})
   mockMenuOne.mockResolvedValue({ id: M1, name: 'Cremería', appliesToDevices: true, appliesToOnline: true })

@@ -138,18 +138,24 @@ export function registerDeliveryChannelProductTools(server: McpServer, scope: Mc
       })
       if (!link) return text({ ok: false, error: 'Canal de delivery no encontrado' })
 
-      const [producto] = await prisma.product.findMany({ where: { id: productId, venueId }, select: { name: true }, take: 1 })
+      const [producto] = await prisma.product.findMany({ where: { id: productId, venueId }, select: { name: true, active: true }, take: 1 })
       if (!producto) return text({ ok: false, error: 'Producto no encontrado' })
-      const otro = cayoEnOtro([producto.name])
+      let publicaTodo = false
+      try {
+        publicaTodo = !idsDelCanal(link.config) && !productosDelCanal(link.config)
+      } catch {
+        // lista dañada: el servicio lo dirá al guardar
+      }
+      const avisos = [
+        publicaTodo &&
+          !vender &&
+          'Este canal publica todo el catálogo: la lista se vuelve explícita (todos los productos menos éste) y los productos nuevos ya no entrarán solos.',
+        vender && !producto.active && `«${producto.name}» está apagado: no saldrá en el canal hasta que lo prendas.`,
+      ].filter(Boolean)
+      const otro = cayoEnOtro([producto.name, avisos])
       if (otro) return otro
 
       if (confirm !== true) {
-        let publicaTodo = false
-        try {
-          publicaTodo = !idsDelCanal(link.config) && !productosDelCanal(link.config)
-        } catch {
-          // lista dañada: el servicio lo dirá al guardar
-        }
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -159,11 +165,7 @@ export function registerDeliveryChannelProductTools(server: McpServer, scope: Mc
           productId,
           producto: producto.name,
           vender,
-          ...(publicaTodo &&
-            !vender && {
-              aviso:
-                'Este canal publica todo el catálogo: la lista se vuelve explícita (todos los productos menos éste) y los productos nuevos ya no entrarán solos.',
-            }),
+          ...(avisos.length > 0 && { aviso: avisos.join(' ') }),
         })
       }
 

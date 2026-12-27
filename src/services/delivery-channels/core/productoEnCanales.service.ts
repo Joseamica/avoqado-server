@@ -18,7 +18,7 @@ import prisma from '../../../utils/prismaClient'
 import { logAction } from '../../dashboard/activity-log.service'
 import { deliveryTenderLabel } from './deliveryTenderProvisioning.service'
 import { configComoObjeto } from './llavesDelSistema'
-import { idsDelCanal, LISTA_VACIA, MAX_PRODUCTOS, productosDelCanal } from './productosDelCanal'
+import { idsDelCanal, LISTA_VACIA, MAX_PRODUCTOS, productosDelCanal, SOLO_APAGADOS } from './productosDelCanal'
 import { normalizarSeleccion, sumarRevisados } from './seleccionDelCanal.service'
 
 /** Tope de canales por petición: el mismo que el esquema de la ruta (el MCP no pasa por él). */
@@ -46,7 +46,7 @@ export async function ponerProductoEnCanales(
   if (ids.length > MAX_CANALES) throw new ValidationError(`Envía de 1 a ${MAX_CANALES} canales`)
 
   const { resultado, codigosDescartados, idsDescartados } = await prisma.$transaction(async tx => {
-    const producto = await tx.product.findFirst({ where: { id: productId, venueId }, select: { deletedAt: true } })
+    const producto = await tx.product.findFirst({ where: { id: productId, venueId }, select: { deletedAt: true, active: true } })
     if (!producto) throw new NotFoundError('Producto no encontrado')
     if (producto.deletedAt) throw new ValidationError('Este producto está archivado; restáuralo para elegir en qué canales se vende')
 
@@ -117,6 +117,11 @@ export async function ponerProductoEnCanales(
         }
       }
       if (final.length === 0) throw new ValidationError(LISTA_VACIA)
+      // Un menú sin nada prendido no se publica (`menuSync`): el cliente seguiría viendo en la app el producto que se acaba de quitar.
+      if (!dentro && cambiaLista && producto.active) {
+        const prendidos = { venueId, id: { in: final }, active: true, deletedAt: null, category: { active: true } }
+        if (!(await tx.product.findFirst({ where: prendidos, select: { id: true } }))) throw new ValidationError(SOLO_APAGADOS)
+      }
       const revisados = sumarRevisados(config.productosRevisados, dentro ? [] : [productId], final)
       if (!cambiaLista && JSON.stringify(revisados) === JSON.stringify(config.productosRevisados ?? [])) continue
 

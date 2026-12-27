@@ -535,8 +535,14 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const tool = 'resend_purchase_order_email'
       if (confirm && (confirmationKey || previewToken)) {
         // El correo va firmado, como en send_purchase_order_email: si el proveedor cambió de dirección, no es lo que se confirmó.
-        const to = (await getPurchaseOrderWithReview(venueId, purchaseOrderId))?.autoReorderResend?.supplierEmail
-        if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey, to })) {
+        const orden = await prisma.purchaseOrder.findFirst({
+          where: { id: purchaseOrderId, venueId },
+          select: { supplier: { select: { email: true } } },
+        })
+        const firmado = { venueId, purchaseOrderId, confirmationKey }
+        const vale = (args: object) => validConfirmation(previewToken, scope, tool, args)
+        // La segunda es la vista previa que se dio antes de firmar el correo: su reintento sigue valiendo hasta que venza.
+        if (!confirmationKey || !(vale({ ...firmado, to: orden?.supplier.email?.trim() || null }) || vale(firmado))) {
           return text({
             ok: false,
             error:

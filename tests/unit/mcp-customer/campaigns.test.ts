@@ -49,6 +49,7 @@ jest.mock('@/utils/prismaClient', () => ({
       count: (...a: unknown[]) => mockCount(...(a as [])),
     },
     customerCampaignDelivery: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    venue: { findUnique: async () => ({ timezone: 'America/Mexico_City' }) },
   },
 }))
 
