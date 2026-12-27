@@ -495,7 +495,7 @@
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
-      "sha256": "34f4538908076898ae4d5621ea2155941f1849d09aa587098bc8857c50d59f57",
+      "sha256": "bbc4d1f8ec730c9228a9378277f2fb0a0a541a4a7cbbe0b4cdbe9498eaf983a3",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -1346,7 +1346,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
-      "sha256": "020488e84e11fa7d74e8f7595be57430f3692e0b544a8aa33f8c721713483baa",
+      "sha256": "8a04eb6b94c50af9022c828f56fc1903f7c44aa96c4c2c51095b50eb69bd6d95",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1360,7 +1360,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "a8c8aa7be5249ff54434c71923dfe618e0a03bd443921bf46e6f6186b459ffb8",
+      "sha256": "fbce749615f62ef254a1852e359c756dd9784ea11202ce9b826a8d4afb174778",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2497,7 +2497,7 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "62dfabd92545b9ff25330d936b36fc16496734b4eaea57a960159a8488b55642",
+      "sha256": "92cecb5e2e972daa8bf3eb0751203558ae32b7ca5429f85cb263c92b57173b82",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
