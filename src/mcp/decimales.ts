@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client'
 export const sinRuido =
   (n: number) =>
   (v: number): number => {
-    const cerca = Number(v.toFixed(n))
+    const cerca = new Prisma.Decimal(v).toDecimalPlaces(n).toNumber() // como la base: la mitad sube (toFixed deja 49.995 en 49.99)
     return Math.abs(v - cerca) <= Math.abs(v) / 1000 ? cerca : v
   }
 

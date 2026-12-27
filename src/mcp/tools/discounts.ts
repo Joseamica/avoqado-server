@@ -161,11 +161,12 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       automatic: z.boolean().optional().describe('Apply automatically when conditions are met'),
       confirm: z.boolean().optional().describe('Required to actually create an AUTOMATIC discount; without it you get a preview'),
     },
-    async ({ venueId, name, type, value, description, minPurchase, maxDiscount, automatic, confirm }) => {
+    async ({ venueId, name, type, value: pedido, description, minPurchase, maxDiscount, automatic, confirm }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('discounts:create', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, 'PROMOTIONS', 'Las promociones') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const value = type === 'fixed_amount' ? sinRuido(2)(pedido) : pedido // un monto va en centavos; un porcentaje, hasta 4 decimales
       // A percentage discount caps at 100% — nothing else enforces this (a 500% typo would zero out + overshoot the order).
       if (type === 'percentage' && value > 100) {
         return text({

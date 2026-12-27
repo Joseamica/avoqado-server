@@ -13,6 +13,8 @@ it.each([
   ['275 de 500, en %', 0, (275 / 500) * 100, 55],
   ['$99.99 × 3 menos 33.33 %', 2, 199.989999, 199.99],
   ['$999,999.99 × 3 menos 33.33 %', 2, 2000099.979999, 2000099.98],
+  ['la mitad de $99.99, como la redondea la base', 2, 99.99 / 2, 50],
+  ['la mitad de −$99.99', 2, -99.99 / 2, -50],
   ['un tercio de 100', 4, 100 / 3, 33.3333],
   ['0.005 puntos por peso sería el doble', 2, 0.005, null],
   ['media milésima', 3, 0.0005, null],

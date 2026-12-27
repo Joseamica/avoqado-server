@@ -1048,6 +1048,20 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     expect(await asistente('create_payment_link', { ...pedido, description: 'PEDIDO 101' })).not.toHaveProperty('avisoDeRepeticion')
   })
 
+  it('un descuento de la mitad de $99.99 se enseña y se guarda en $50.00; el de 33.3333 % conserva sus 4 decimales (Codex r16)', async () => {
+    const todas = await conectar([registerDiscountTools])
+    for (const [type, value, queda] of [
+      ['fixed_amount', 99.99 / 2, 50],
+      ['percentage', 100 / 3, 33.3333],
+    ] as const) {
+      const name = unico('Mitad')
+      const vista = await todas('create_discount', { venueId, name, type, value, automatic: true })
+      expect(vista.preview).toMatchObject({ value: queda })
+      expect(await confirmar(todas, 'create_discount', vista)).toMatchObject({ ok: true })
+      expect(Number((await prisma.discount.findFirstOrThrow({ where: { venueId, name } })).value)).toBe(queda)
+    }
+  })
+
   it.each(['create_payment_link', 'create_customer_payment_link'])(
     '%s enseña y guarda el mismo número aunque traiga fracciones de centavo (Codex r10 #3 y r15)',
     async tool => {
@@ -1056,10 +1070,10 @@ describe('perdió la respuesta y pide otra vista previa', () => {
       const pedido = { venueId, title, ...(tool === 'create_customer_payment_link' ? { customerId } : {}) }
       expect((await asistente(tool, { ...pedido, amount: 0.075 })).lanzado).toContain('Hasta 2 decimales')
       const vista = await asistente(tool, { ...pedido, amount: 10.075 })
-      expect(vista.message).toContain('$10.07')
-      expect(vista.confirmationArguments.amount).toBe(10.07)
+      expect(vista.message).toContain('$10.08')
+      expect(vista.confirmationArguments.amount).toBe(10.08)
       expect(await confirmar(asistente, tool, vista)).toMatchObject({ ok: true })
-      expect(Number((await prisma.paymentLink.findFirstOrThrow({ where: { venueId, title } })).amount)).toBe(10.07)
+      expect(Number((await prisma.paymentLink.findFirstOrThrow({ where: { venueId, title } })).amount)).toBe(10.08)
     },
   )
 
