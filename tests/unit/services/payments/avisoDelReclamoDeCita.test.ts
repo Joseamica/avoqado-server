@@ -30,7 +30,7 @@ const ETAPAS: Etapa[] = ['CONSULTA', 'RETIRADO', 'PERDIDO', 'GANADO', 'CONSULTA_
 const CONTESTA = 'Contéstale al banco antes del 14 de enero: el enlace llegó al correo con el que activaste tus cobros en línea.'
 const SIN_FECHA = 'Revisa si todavía se puede contestar: el enlace llegó al correo con el que activaste tus cobros en línea.'
 const DEVUELVE =
-  'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.'
+  'Si prefieres regresárselos, usa «Devolver» en su reserva; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.'
 const RETIRADO = `Ana reclamó ese pago. ${CONTESTA} Si te da la razón, el dinero regresa.`
 const YA_DEVUELTO = 'Tú ya se lo habías devuelto: mándale al banco ese comprobante.'
 const YA_PEDIDA = 'Ya se había pedido su devolución: no se lo regreses por otro lado.'
@@ -188,7 +188,7 @@ describe('avisoDelReclamoDeCita', () => {
 
   it('ganado: qué falta decidir, y si su devolución estaba en camino, sigue', () => {
     const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
-    expect(mensaje('GANADO', { porDecidir: true })).toBe(`${GANO} Abre su cita y decide qué se hace con él.`)
+    expect(mensaje('GANADO', { porDecidir: true })).toBe(`${GANO} Abre su reserva y decide qué se hace con él.`)
     // Ahí la ficha no sirve: «Devolver» regresaría los $300 completos, o ya no está.
     expect(mensaje('GANADO', { porDecidir: true, descontadoCents: 20_000 })).toBe(
       `${GANO} Su cuenta sólo le descontó $200 de los $300: revisa si le debes la diferencia. Si mientras tanto se lo cobraste aparte, regrésale justo eso.`,

@@ -88,7 +88,7 @@
       "linea": 81
     },
     {
-      "ruta": "Ganó: «Abre su cita y decide»",
+      "ruta": "Ganó: «Abre su reserva y decide»",
       "archivo": "avoqado-server/src/services/payments/avisoDelReclamoDeCita.ts",
       "linea": 127
     },

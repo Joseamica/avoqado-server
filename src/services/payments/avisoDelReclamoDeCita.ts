@@ -69,7 +69,7 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
             // «Devolver» regresa el pago completo: por una parte, aunque sea casi todo, le haría devolver de más.
             d.moneda === 'MXN' &&
             d.devueltoCents + d.importeCents >= d.cargoCents &&
-            'Si prefieres regresárselos, usa «Devolver» en su cita; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.',
+            'Si prefieres regresárselos, usa «Devolver» en su reserva; si ahí no te deja, hazlo desde tu cuenta de Stripe. Así se cierra el reclamo.',
           d.devolucion === 'FAILED' && noSalio,
         ),
       }
@@ -124,7 +124,7 @@ export function avisoDelReclamoDeCita(d: DatosDelAvisoDeCita): { title: string; 
                       `Su cuenta sólo le descontó ${importeConMoneda(d.descontadoCents, 'MXN')} de los ${cargo}: revisa si le debes la diferencia.`,
                     'Si mientras tanto se lo cobraste aparte, regrésale justo eso.',
                   )
-                : 'Abre su cita y decide qué se hace con él.'),
+                : 'Abre su reserva y decide qué se hace con él.'),
           d.devolucion === 'PENDING' && 'Seguimos con la devolución que ya se había pedido.',
         ),
       }

@@ -1591,7 +1591,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/reclamo-al-banco": {
-      "sha256": "010bf8e13b87721ddbd402ec1c7e1d96de0df83e5d0fccc3f5fa2a7405a99a16",
+      "sha256": "aceb5428c2ece652cba728431f73f24d4eef38d6bf5d5984ba033eb4a6d5e9b3",
       "requiredPermissions": [
         "reservations:read"
       ],

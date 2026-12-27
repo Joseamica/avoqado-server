@@ -957,7 +957,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
     it('el renglón de Retirado sale de la cita como estaba, y al ganar dice si su devolución sigue', async () => {
       const YA_PEDIDA = 'Ya se había pedido su devolución: no se lo regreses por otro lado.'
       const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
-      const DECIDE = 'Abre su cita y decide qué se hace con él.'
+      const DECIDE = 'Abre su reserva y decide qué se hace con él.'
       const NO_SALIO = 'La devolución que se había pedido no salió: revisa si ya se la regresaste por otra vía.'
       const REEMBOLSADA: Extra = { ...CANCELADA(), depositStatus: 'REFUNDED', depositRefundedAt: hace(DIA), refundStatus: 'SUCCEEDED' }
       for (const [caso, extra, dice, alGanar] of [
@@ -1023,7 +1023,7 @@ describe('D5 · el cliente reclama a su banco el pago de su cita (integration, r
 
   describe('T4 · ganó, y falta decidir', () => {
     const GANO = 'El banco te dio la razón y el dinero regresa a tu cuenta.'
-    const DECIDE = 'Abre su cita y decide qué se hace con él.'
+    const DECIDE = 'Abre su reserva y decide qué se hace con él.'
     const SIGUE = `${GANO} Seguimos con la devolución que ya se había pedido.`
     const ganadoDe = (r: DisputeState) =>
       prisma.moneyAnomaly.findUnique({
