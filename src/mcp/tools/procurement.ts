@@ -535,7 +535,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const tool = 'resend_purchase_order_email'
       if (confirm && (confirmationKey || previewToken)) {
         // El correo va firmado, como en send_purchase_order_email: si el proveedor cambió de dirección, no es lo que se confirmó.
-        const to = (await getPurchaseOrderWithReview(venueId, purchaseOrderId))?.supplier?.email?.trim()
+        const to = (await getPurchaseOrderWithReview(venueId, purchaseOrderId))?.autoReorderResend?.supplierEmail
         if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey, to })) {
           return text({
             ok: false,
@@ -556,7 +556,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (!order || !resend) return text({ ok: false, error: resendBlockMessages.NO_SUMMARY })
       if (resend.blockedReason) return text({ ok: false, error: resendBlockMessages[resend.blockedReason] })
       const key = randomUUID()
-      const to = order.supplier.email?.trim()
+      const to = resend.supplierEmail
       return text({
         ok: false,
         requiresConfirmation: true,

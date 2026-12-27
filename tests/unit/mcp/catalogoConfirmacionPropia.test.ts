@@ -69,8 +69,7 @@ it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda 
   await connect(s => registerProcurementTools(s, scope))
   mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-7',
-    supplier: { email: 'pedidos@lacteos.mx' },
-    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos', supplierEmail: 'pedidos@lacteos.mx' },
   })
   mockResend.mockResolvedValue({ state: 'SENT' })
 
@@ -94,8 +93,7 @@ it('«Reenviar correo» sigue negando la confirmación sin la vista previa (sin 
   await connect(s => registerProcurementTools(s, scope))
   mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-7',
-    supplier: { email: 'pedidos@lacteos.mx' },
-    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos', supplierEmail: 'pedidos@lacteos.mx' },
   })
   const preview = await call('resend_purchase_order_email', { venueId: V1, purchaseOrderId: PO })
 

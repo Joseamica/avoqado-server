@@ -318,8 +318,7 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
   const args = { venueId: 'v1', purchaseOrderId: 'po1' }
   mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-123',
-    supplier: { email: ' pedidos@proveedor.mx ' },
-    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor', supplierEmail: 'pedidos@proveedor.mx' },
     autoReorderReview: { state },
   })
   const preview = parse(await call('resend_purchase_order_email', { ...args, confirm: true }))
@@ -345,8 +344,7 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
 it('hz:3d4be3d8:D2: si el correo del proveedor cambió después de la vista previa, no se manda a la dirección nueva', async () => {
   const orden = (email: string) => ({
     orderNumber: 'OC-1',
-    supplier: { email },
-    autoReorderResend: { blockedReason: null, supplierName: 'P' },
+    autoReorderResend: { blockedReason: null, supplierName: 'P', supplierEmail: email },
   })
   const args = { venueId: 'v1', purchaseOrderId: 'po1' }
   mockEmailReview.mockResolvedValue(orden('viejo@proveedor.mx'))
@@ -371,8 +369,7 @@ it.each([
 ])('r31-3: refuses to execute a confirmation for another destination %j', async other => {
   mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-A',
-    supplier: { email: 'pedidos@proveedor.mx' },
-    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor', supplierEmail: 'pedidos@proveedor.mx' },
   })
   const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
   const result = parse(
