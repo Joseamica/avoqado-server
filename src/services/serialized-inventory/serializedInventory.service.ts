@@ -12,6 +12,7 @@ import prisma from '../../utils/prismaClient'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
 import { getMergedCategories } from '../dashboard/category-resolution.service'
 import logger from '@/config/logger'
+import { ConflictError } from '../../errors/AppError'
 import { SimCustodyError } from '../../lib/sim-custody-error-codes'
 import { buildCustodyDataForScanner } from './custodyAssignment.helper'
 import { parseDbDateRange } from '../../utils/datetime'
@@ -46,6 +47,17 @@ function normalizeSerials(serials: string[]): string[] {
 const MX_ICCID_REGEX = /^8952\d{15,16}F?$/
 export function isValidMxIccid(raw: string): boolean {
   return MX_ICCID_REGEX.test(normalizeSerial(raw))
+}
+
+/**
+ * El rechazo de un artículo marcado como dañado (hz:3d4be3d8:D4). Es un error y no un `ScanStatus` nuevo: un estado deja vender a
+ * quien olvide mirarlo, y las terminales de hoy leen uno desconocido como «no está dada de alta»; el `message` de un error sí lo pintan.
+ */
+export function articuloDanado(serialNumber: string): ConflictError {
+  return new ConflictError(
+    `El artículo ${serialNumber} está marcado como dañado y no se puede vender. Avísale a tu gerente.`,
+    'ITEM_DAMAGED',
+  )
 }
 
 // ==========================================
@@ -98,6 +110,7 @@ export class SerializedInventoryService {
    * - 'already_sold': Item exists but was already sold
    * - 'not_registered': Item doesn't exist in system
    * - 'module_disabled': Module is not enabled for this venue
+   * @throws ConflictError ITEM_DAMAGED: un dañado no se vende. Un devuelto (RETURNED) sí: regresó al inventario.
    */
   async scan(venueId: string, serialNumber: string): Promise<ScanResult> {
     serialNumber = normalizeSerial(serialNumber)
@@ -125,6 +138,7 @@ export class SerializedInventoryService {
     })
 
     if (item) {
+      if (item.status === 'DAMAGED') throw articuloDanado(item.serialNumber)
       if (item.status === 'SOLD') {
         return {
           found: true,
@@ -148,6 +162,7 @@ export class SerializedInventoryService {
     const orgItem = await this.findOrgItem(venueId, serialNumber)
 
     if (orgItem) {
+      if (orgItem.status === 'DAMAGED') throw articuloDanado(orgItem.serialNumber)
       if (orgItem.status === 'SOLD') {
         return {
           found: true,

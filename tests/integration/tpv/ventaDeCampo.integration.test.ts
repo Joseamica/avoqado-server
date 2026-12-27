@@ -21,6 +21,7 @@ import { crearCelularConSesion } from '../../helpers/celularDeCampo'
 import { moduleService } from '@/services/modules/module.service'
 import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import * as pagos from '@/services/tpv/payment.tpv.service'
+import { addSerializedItemToOrder } from '@/services/tpv/order.tpv.service'
 
 jest.setTimeout(120000)
 
@@ -615,5 +616,117 @@ describe('la venta de la PAX no cambia', () => {
     })
     expect(await prisma.saleVerification.count({ where: { paymentId: cobro.body.data.id, status: 'PENDING' } })).toBe(1)
     expect(await prisma.ventaDeCampo.count({ where: { venueId } })).toBe(fichasAntes)
+  })
+})
+
+/** hz:3d4be3d8:D4: el escaneo sólo reconocía lo vendido, y un artículo marcado como dañado se podía vender. */
+describe('un artículo dañado no se vende', () => {
+  const pax = (ruta: string, body: Record<string, unknown>) =>
+    request(server).post(`/api/v1/tpv/${ruta}`).set('Authorization', `Bearer ${token()}`).send(body)
+  const aviso = (serial: string) => `El artículo ${serial} está marcado como dañado y no se puede vender. Avísale a tu gerente.`
+  /** Como lo deja `markAsDamaged` en un artículo de la sucursal. */
+  const danada = async (categoryId = categoriaDeCaja) => {
+    const sim = await nuevaSim(categoryId)
+    await serializedInventoryService.markAsDamaged(venueId, sim.serialNumber)
+    return sim
+  }
+  const custodia = (modo: 'OFF' | 'WARN' | 'ENFORCE') =>
+    prisma.organization.update({ where: { id: orgId }, data: { simCustodyEnforcementMode: modo } })
+
+  afterEach(() => custodia('ENFORCE'))
+
+  it.each(['OFF', 'WARN', 'ENFORCE'] as const)(
+    'custodia en %s: la terminal lo dice al escanear y al vender, y no queda ninguna orden',
+    async modo => {
+      await custodia(modo)
+      const sim = await danada()
+
+      const escaneo = await pax('serialized-inventory/scan', { serialNumber: sim.serialNumber.toLowerCase() })
+      const venta = await pax('serialized-inventory/sell', { serialNumber: sim.serialNumber, price: 100, isPortabilidad: false })
+
+      for (const res of [escaneo, venta]) {
+        expect(res.status).toBe(409)
+        expect(res.body).toMatchObject({ code: 'ITEM_DAMAGED', message: aviso(sim.serialNumber) })
+      }
+      expect(await prisma.order.count({ where: { venueId, items: { some: { productSku: sim.serialNumber } } } })).toBe(0)
+      expect((await prisma.serializedItem.findUniqueOrThrow({ where: { id: sim.id } })).status).toBe('DAMAGED')
+    },
+  )
+
+  it('uno de toda la organización (sin sucursal) también', async () => {
+    await custodia('OFF')
+    const sim = await nuevaSim(categoriaDeCaja, { venueId: null, organizationId: orgId, status: 'DAMAGED' })
+    try {
+      const res = await pax('serialized-inventory/scan', { serialNumber: sim.serialNumber })
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe(aviso(sim.serialNumber))
+    } finally {
+      await prisma.serializedItem.delete({ where: { id: sim.id } })
+    }
+  })
+
+  it('no entra a una cuenta abierta, y la cuenta no cambia', async () => {
+    await custodia('OFF')
+    const sim = await danada()
+    const buena = await nuevaSim(categoriaDeCaja)
+    const cuenta = (await pax('serialized-inventory/sell', { serialNumber: buena.serialNumber, price: 50, isPortabilidad: false })).body
+    const antes = await prisma.order.findUniqueOrThrow({ where: { id: cuenta.id }, include: { items: true } })
+
+    await expect(
+      addSerializedItemToOrder(venueId, cuenta.id, { serialNumber: sim.serialNumber, price: 100 }, antes.version, promotorId),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ITEM_DAMAGED' })
+
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: cuenta.id }, include: { items: true } })).toEqual(antes)
+  })
+
+  it('la venta del celular se rechaza con el mismo aviso y ninguna fila', async () => {
+    await custodia('OFF')
+    const sim = await danada()
+    const cuerpo = ventaDe(sim.serialNumber)
+
+    const res = await vender(cuerpo)
+
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ code: 'ITEM_DAMAGED', message: aviso(sim.serialNumber) })
+    expect(await filas(sim.serialNumber, cuerpo.llave)).toEqual({ ordenes: [], cobros: [], fichas: [], evidencias: [] })
+  })
+
+  it('un devuelto se sigue vendiendo, y un vendido sigue diciendo «ya vendido»', async () => {
+    await custodia('OFF')
+    const sim = await nuevaSim(categoriaDeCaja)
+    await serializedInventoryService.markAsReturned(venueId, sim.serialNumber)
+    expect((await pax('serialized-inventory/scan', { serialNumber: sim.serialNumber })).body.status).toBe('available')
+    expect((await vender(ventaDe(sim.serialNumber))).status).toBe(201)
+
+    const otraVez = await pax('serialized-inventory/scan', { serialNumber: sim.serialNumber })
+    expect(otraVez.status).toBe(200)
+    expect(otraVez.body).toMatchObject({ found: true, status: 'already_sold' })
+  })
+
+  it('si lo marcan dañado con la venta ya abierta, el cobro lo deja vendido: el dinero ya entró', async () => {
+    await custodia('OFF')
+    const sim = await nuevaSim(categoriaDeCaja)
+    const venta = await pax('serialized-inventory/sell', { serialNumber: sim.serialNumber, price: 0, isPortabilidad: false })
+    await serializedInventoryService.markAsDamaged(venueId, sim.serialNumber)
+
+    const cobro = await pax(`venues/${venueId}/orders/${venta.body.id}`, {
+      venueId,
+      amount: 0,
+      tip: 0,
+      status: 'COMPLETED',
+      method: 'CASH',
+      source: 'TPV',
+      splitType: 'FULLPAYMENT',
+      staffId: promotorId,
+      idempotencyKey: randomUUID(),
+      serialNumbers: [sim.serialNumber],
+      isPortabilidad: false,
+    })
+
+    expect(cobro.status).toBe(201)
+    expect(await prisma.serializedItem.findUniqueOrThrow({ where: { id: sim.id } })).toMatchObject({
+      status: 'SOLD',
+      orderItemId: venta.body.items[0].id,
+    })
   })
 })

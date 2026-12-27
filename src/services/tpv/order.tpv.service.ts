@@ -34,7 +34,7 @@ import socketManager from '../../communication/sockets'
 import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
 import { retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 import { SocketEventType } from '../../communication/sockets/types'
-import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
+import { articuloDanado, serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
@@ -5427,6 +5427,7 @@ export async function addSerializedItemToOrder(
         })
         if (!serializedItemWithCategory) throw new NotFoundError('Serialized item not found')
         if (serializedItemWithCategory.status === 'SOLD') throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
+        if (serializedItemWithCategory.status === 'DAMAGED') throw articuloDanado(serializedItemWithCategory.serialNumber)
       } else {
         // Item doesn't exist - register it
         if (!input.categoryId) {
