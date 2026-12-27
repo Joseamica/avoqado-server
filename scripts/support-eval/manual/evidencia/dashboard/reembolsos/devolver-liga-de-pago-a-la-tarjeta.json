@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "05f311575f618111eb0b290d7abd9dca05282f01",
+  "sourceRef": "50b767468c24cd1bda1ab0923d0a580a10c21a41",
   "version": "develop (hz:866db0a4:D5)",
   "pasos": [
     {
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 375,
+      "linea": 376,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 399,
+      "linea": 400,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
@@ -106,7 +106,7 @@
     {
       "ruta": "En camino: no deja hacer otro",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 387
+      "linea": 388
     },
     {
       "ruta": "El banco lo regresó: el aviso del pago",
