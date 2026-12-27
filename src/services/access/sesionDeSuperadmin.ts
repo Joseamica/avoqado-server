@@ -8,6 +8,7 @@ import { StaffRole } from '@prisma/client'
 import type { Request } from 'express'
 import logger from '../../config/logger'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../../lib/authPrincipals'
+import { getContext } from '../../observability/executionContext'
 import { ipDelCliente } from '../../utils/clientIp'
 import prisma from '../../utils/prismaClient'
 import { sendOpsAlert } from '../alerts/opsAlert.service'
@@ -64,38 +65,44 @@ export async function superadminSinSesion(
     const deSuperadmin =
       (await esPersonaSuperadmin(quienActua)) || (token.act ? await esPersonaSuperadmin(token.sub) : token.role === StaffRole.SUPERADMIN)
     if (!deSuperadmin) return false
-    const suya =
-      token.sid &&
-      (await prisma.session.findFirst({ where: { id: token.sid, staffId: quienActua, revokedAt: null }, select: { id: true } }))
-    if (suya) return false
+    const suya = token.sid
+      ? await prisma.session.findFirst({ where: { id: token.sid, staffId: quienActua }, select: { revokedAt: true } })
+      : null
+    if (suya) return suya.revokedAt !== null // ya cerrada no abre, pero es la suya que llegó tarde: sin aviso
   }
   avisarEntradaRechazada(quienActua, req)
   return true
 }
 
-/** Un renglón en el registro por intento y un correo por persona y hora. Nunca detiene ni tira la petición. `pidio`: si no hay petición. */
+/**
+ * Un renglón en el registro por intento y un correo por persona y hora (la cuenta empieza otra vez si el SERVIDOR se reinicia). Nunca detiene
+ * ni tira la petición. `pidio`: si no hay petición a la mano; la dirección y el programa salen entonces del contexto que abrió `requestLogger`.
+ */
 export function avisarEntradaRechazada(staffId: string, req?: Request, pidio = 'renovar su entrada'): void {
   const ruta = req?.originalUrl?.split('?')[0] ?? pidio
-  const programa = req?.headers['user-agent']?.slice(0, 200)
-  const ip = req && ipDelCliente(req)
+  const programa = (req ? req.headers['user-agent'] : getContext()?.userAgent)?.slice(0, 200)
+  const ip = req ? ipDelCliente(req) : getContext()?.ip
   logger.warn('[AUTH] Entrada de SUPERADMIN sin su sesión guardada: rechazada', { staffId, ip, userAgent: programa, ruta })
 
   const ahora = Date.now()
   if (ahora - (ultimoAviso.get(staffId) ?? -Infinity) < UN_AVISO_CADA_MS) return
   ultimoAviso.set(staffId, ahora)
-  void (async () => {
-    const salio = await sendOpsAlert({
-      subject: 'Rechacé una entrada con tu cuenta de SUPERADMIN',
-      lines: [
-        `Alguien usó la cuenta de SUPERADMIN ${staffId} con una entrada que el SERVIDOR no tiene guardada. No se le abrió.`,
-        'Si eras tú (una terminal o un asistente de IA donde ya habías entrado antes de la última actualización), no pasa nada: la terminal te pide el PIN otra vez y el asistente se vuelve a conectar solo.',
-        'Si no eras tú, revísalo hoy mismo.',
-        `Desde: ${ip ?? 'sin dirección'} · Programa: ${programa ?? 'no lo dijo'} · Pidió: ${ruta}`,
-        'Sólo mando un correo por hora de cada cuenta; los demás intentos quedan en el registro.',
-      ],
-    })
-    if (!salio) ultimoAviso.set(staffId, ahora - UN_AVISO_CADA_MS + REPETIR_AVISO_MS) // no salió: el siguiente intento, en 5 min
-  })()
+  const aviso = {
+    subject: 'Rechacé una entrada con tu cuenta de SUPERADMIN',
+    lines: [
+      `Alguien usó la cuenta de SUPERADMIN ${staffId} con una entrada que el SERVIDOR no tiene guardada. No se le abrió.`,
+      'Si eras tú (una terminal o un asistente de IA donde ya habías entrado antes de la última actualización), no pasa nada: la terminal te pide el PIN otra vez y el asistente se vuelve a conectar solo.',
+      'Si no eras tú, revísalo hoy mismo.',
+      `Desde: ${ip ?? 'sin dirección'} · Programa: ${programa ?? 'no lo dijo'} · Pidió: ${ruta}`,
+      'Sólo mando un correo por hora de cada cuenta; los demás intentos quedan en el registro.',
+    ],
+  }
+  // Si no salió se repite solo durante esa hora, aunque nadie lo vuelva a intentar.
+  const mandar = async (quedan: number): Promise<void> => {
+    if ((await sendOpsAlert(aviso)) || quedan === 0) return
+    setTimeout(() => void mandar(quedan - 1), REPETIR_AVISO_MS).unref()
+  }
+  void mandar(UN_AVISO_CADA_MS / REPETIR_AVISO_MS - 1)
 }
 
 /** Sólo para pruebas: como recién arrancado. */

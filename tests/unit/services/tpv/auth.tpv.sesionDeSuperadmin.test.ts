@@ -2,8 +2,10 @@
  * hz:4c6cc82a:D1 · en la terminal, el PIN de un SUPERADMIN abre una sesión guardada y sus entradas la llevan; renovar la exige, la
  * conserva y NUNCA crea una. A los demás puestos no les cambia nada.
  */
-jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: jest.fn(async () => false) }))
-jest.mock('@/services/access/rolVigente', () => ({ esSuperadminReal: jest.fn() }))
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({
+  superadminSinSesion: jest.fn(async () => false),
+  esPersonaSuperadmin: jest.fn(),
+}))
 jest.mock('@/services/auth/session.service', () => ({ createSession: jest.fn(async () => ({ id: 's-nueva' })), revokeSession: jest.fn() }))
 jest.mock('@/services/auth/sessionCache', () => ({ invalidateSession: jest.fn() }))
 jest.mock('@/communication/sockets/managers/socketManager', () => ({ __esModule: true, default: { disconnectBySession: jest.fn() } }))
@@ -12,8 +14,7 @@ jest.mock('@/utils/passwordChangeGuard', () => ({ motivoDeSesionInvalidada: jest
 import jwt from 'jsonwebtoken'
 import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
-import { esSuperadminReal } from '@/services/access/rolVigente'
-import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
+import { esPersonaSuperadmin, superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 import { createSession, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import { refreshAccessToken, staffLogout, staffSignIn } from '@/services/tpv/auth.tpv.service'
@@ -41,7 +42,7 @@ beforeEach(() => {
   db.venueRoleConfig.findMany.mockResolvedValue([])
   db.venue.findMany.mockResolvedValue([])
   jest.mocked(superadminSinSesion).mockResolvedValue(false)
-  jest.mocked(esSuperadminReal).mockResolvedValue(true)
+  jest.mocked(esPersonaSuperadmin).mockResolvedValue(true)
 })
 
 describe('PIN', () => {
@@ -52,6 +53,11 @@ describe('PIN', () => {
     expect(leer(r.refreshToken)).toMatchObject({ type: 'refresh', sid: 's-nueva' })
   })
 
+  it('lo acaban de ascender y la lista de 60 s todavía no lo trae: también', async () => {
+    jest.mocked(esPersonaSuperadmin).mockResolvedValue(false)
+    expect(leer((await staffSignIn('v-1', '1234', 'AVQD-1')).accessToken).sid).toBe('s-nueva')
+  })
+
   it('es SUPERADMIN en otra sucursal y aquí tiene otro puesto: también', async () => {
     db.staffVenue.findFirst.mockResolvedValue(fila('WAITER'))
     expect(leer((await staffSignIn('v-1', '1234', 'AVQD-1')).accessToken).sid).toBe('s-nueva')
@@ -59,7 +65,7 @@ describe('PIN', () => {
 
   it('regresión: un mesero entra igual que siempre, sin sesión', async () => {
     db.staffVenue.findFirst.mockResolvedValue(fila('WAITER'))
-    jest.mocked(esSuperadminReal).mockResolvedValue(false)
+    jest.mocked(esPersonaSuperadmin).mockResolvedValue(false)
     const r = await staffSignIn('v-1', '1234', 'AVQD-1')
     expect(createSession).not.toHaveBeenCalled()
     expect(leer(r.accessToken)).not.toHaveProperty('sid')

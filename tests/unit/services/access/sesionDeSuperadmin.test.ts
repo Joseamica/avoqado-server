@@ -6,7 +6,8 @@ const mockSendOpsAlert = jest.fn()
 jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: (...a: unknown[]) => mockSendOpsAlert(...a) }))
 
 import prisma from '@/utils/prismaClient'
-import { _olvidarSuperadmins, esPersonaSuperadmin, superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
+import { runWithContext } from '@/observability/executionContext'
+import { _olvidarSuperadmins, avisarEntradaRechazada, esPersonaSuperadmin, superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 
 const personas = prisma.staff.findMany as jest.Mock
 const sesion = prisma.session.findFirst as jest.Mock
@@ -23,14 +24,20 @@ beforeEach(() => {
   _olvidarSuperadmins()
   mockSendOpsAlert.mockResolvedValue(true)
   personas.mockResolvedValue([{ id: 'sa1' }])
-  sesion.mockImplementation(async ({ where }: any) => (where.id === 's-sa1' && where.staffId === 'sa1' ? { id: 's-sa1' } : null))
+  sesion.mockImplementation(async ({ where }: any) => (where.id === 's-sa1' && where.staffId === 'sa1' ? { revokedAt: null } : null))
   delete process.env.TOTP_MASTER_SECRET
 })
 
 describe('superadminSinSesion', () => {
-  it('con su propia sesión viva pasa, y pregunta por ESA sesión, de ESA persona, sin cerrar', async () => {
+  it('con su propia sesión viva pasa, y pregunta por ESA sesión, de ESA persona', async () => {
     expect(await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN', sid: 's-sa1' }, peticion)).toBe(false)
-    expect(sesion).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 's-sa1', staffId: 'sa1', revokedAt: null } }))
+    expect(sesion).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 's-sa1', staffId: 'sa1' } }))
+    expect(mockSendOpsAlert).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con su sesión ya cerrada tampoco, pero sin aviso: es la suya, llegó tarde (salió con una renovación en camino)', async () => {
+    sesion.mockResolvedValue({ revokedAt: new Date() })
+    expect(await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN', sid: 's-sa1' }, peticion)).toBe(true)
     expect(mockSendOpsAlert).not.toHaveBeenCalled()
   })
 
@@ -132,18 +139,32 @@ describe('el aviso', () => {
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
   })
 
-  it('🔴 si el correo no salió, vuelve a intentarlo a los 5 minutos (y no en cada petición)', async () => {
+  it('🔴 si el correo no salió, lo vuelve a mandar solo cada 5 minutos, sin esperar a otro intento', async () => {
     jest.useFakeTimers()
-    mockSendOpsAlert.mockResolvedValueOnce(false)
-    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
-    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    mockSendOpsAlert.mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+    for (let i = 0; i < 5; i++) await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(1)
-    jest.advanceTimersByTime(5 * 60_000)
-    await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
+    await jest.advanceTimersByTimeAsync(5 * 60_000)
     expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
-    jest.advanceTimersByTime(5 * 60_000)
+    await jest.advanceTimersByTimeAsync(5 * 60_000)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(3)
+    expect(mockSendOpsAlert.mock.calls[2]).toEqual(mockSendOpsAlert.mock.calls[0])
+    await jest.advanceTimersByTimeAsync(60 * 60_000)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(3)
+  })
+
+  it('y si no sale en toda la hora, deja de insistir', async () => {
+    jest.useFakeTimers()
+    mockSendOpsAlert.mockResolvedValue(false)
     await superadminSinSesion({ sub: 'sa1', role: 'SUPERADMIN' }, peticion)
-    expect(mockSendOpsAlert).toHaveBeenCalledTimes(2)
+    await jest.advanceTimersByTimeAsync(3 * 60 * 60_000)
+    expect(mockSendOpsAlert).toHaveBeenCalledTimes(12)
+  })
+
+  it('🔴 sin la petición a la mano (asistente, renovar en la terminal), la dirección y el programa salen de su contexto', () => {
+    const contexto = { correlationId: 'c', source: 'http' as const, entrypoint: 'POST /mcp', ip: '203.0.113.7', userAgent: 'claude' }
+    runWithContext(contexto, () => avisarEntradaRechazada('sa1', undefined, 'usar el asistente'))
+    expect(JSON.stringify(mockSendOpsAlert.mock.calls[0][0])).toContain('Desde: 203.0.113.7 · Programa: claude · Pidió: usar el asistente')
   })
 
   it('que el correo falle o se cuelgue no detiene la petición', async () => {

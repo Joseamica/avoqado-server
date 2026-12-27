@@ -96,6 +96,18 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
   const frontend = process.env.FRONTEND_URL || 'http://localhost:3000'
   const enlace = `${frontend}/auth/confirm-email-change?token=${encodeURIComponent(token)}`
 
+  // Hallazgo del /full-testing (25-sep): pedir el cambio no dejaba rastro. Si el enlace nunca se abre,
+  // la bitácora era la única forma de saber que alguien intentó mover la cuenta a otro buzón.
+  // hz:4c6cc82a:D1: y se espera ANTES de mandar el enlace: al confirmar, a un SUPERADMIN se le exige este renglón.
+  await logAction({
+    staffId: staff.id,
+    organizationId: await organizacionPrincipal(staff.id),
+    action: 'STAFF_EMAIL_CHANGE_REQUESTED',
+    entity: 'Staff',
+    entityId: staff.id,
+    data: { correoAnterior: staff.email, correoNuevo, via: 'enlace-al-correo-nuevo' },
+  })
+
   const enviado = await emailService.sendEmail({
     to: correoNuevo,
     subject: 'Confirma tu nuevo correo en Avoqado',
@@ -109,16 +121,6 @@ export async function solicitarCambioDeCorreo(staffId: string, correoPedido: str
     throw new ServiceUnavailableError('No pudimos enviar el correo de confirmación. Intenta de nuevo en unos minutos.')
   }
   logger.info('Cambio de correo pedido: enlace enviado al correo nuevo', { staffId })
-  // Hallazgo del /full-testing (25-sep): pedir el cambio no dejaba rastro. Si el enlace nunca se abre,
-  // la bitácora era la única forma de saber que alguien intentó mover la cuenta a otro buzón.
-  void logAction({
-    staffId: staff.id,
-    organizationId: await organizacionPrincipal(staff.id),
-    action: 'STAFF_EMAIL_CHANGE_REQUESTED',
-    entity: 'Staff',
-    entityId: staff.id,
-    data: { correoAnterior: staff.email, correoNuevo, via: 'enlace-al-correo-nuevo' },
-  })
   return { correoNuevo }
 }
 

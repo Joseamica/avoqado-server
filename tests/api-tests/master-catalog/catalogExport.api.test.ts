@@ -16,7 +16,7 @@ const queryRaw = jest.fn()
 
 const db: Record<string, unknown> = {
   organization: { findUnique: organizationFindUnique },
-  staff: { findUnique: staffFindUnique },
+  staff: { findUnique: staffFindUnique, findMany: jest.fn(async () => []) },
   organizationEntitlement: { findUnique: entitlementFindUnique },
   module: { findUnique: moduleFindUnique },
   catalogValidationProfile: { findMany: profileFindMany },

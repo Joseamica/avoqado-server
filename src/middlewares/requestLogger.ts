@@ -100,6 +100,7 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
   }
   const reloj = Number(req.headers['x-device-time']) // repetido llega como «a, b»: NaN
   const relojDelAparato = Number.isFinite(reloj) && reloj > 0 ? reloj : undefined
+  const ip = ipDelCliente(req) // detrás de Cloudflare `req.ip` es el borde, no la persona
   runWithContext(
     {
       correlationId,
@@ -108,11 +109,12 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
       cliente,
       llegadaAt: Date.now(),
       relojDelAparato,
+      ip,
+      userAgent: req.headers['user-agent'],
     },
     () => {
       const start = process.hrtime()
       const { method } = req
-      const ip = ipDelCliente(req) // detrás de Cloudflare `req.ip` es el borde, no la persona
       // 🔴 NUNCA la URL cruda: el query string carga credenciales. El callback de OAuth recibe
       // `?code=…&state=…`, y ese código canjea un token si alguien lo lee del log antes de que
       // expire. Hallado por auditoría externa el 2026-08-20.

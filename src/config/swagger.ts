@@ -303,7 +303,10 @@ const swaggerAuthMiddleware = async (req: Request, res: Response, next: NextFunc
     // Verify the token
     const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET!, { algorithms: ['HS256'] })
     if (!esTokenDeLaApi(decoded)) throw new Error('Token no válido para esta API')
-    if (await superadminSinSesion(decoded as AvoqadoJwtPayload, req)) throw new Error('Sesión cerrada') // hz:4c6cc82a:D1
+    // hz:4c6cc82a:D1: si la base no contesta es 503 y conserva la cookie; sólo un «no» la cierra.
+    const rechazada = await superadminSinSesion(decoded as AvoqadoJwtPayload, req).catch(() => null)
+    if (rechazada === null) return res.status(503).send('No se pudo verificar tu sesión en este momento. Intenta de nuevo.')
+    if (rechazada) throw new Error('Sesión cerrada')
     next()
   } catch {
     // Clear cookie if it exists but is invalid

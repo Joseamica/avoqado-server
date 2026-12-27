@@ -383,7 +383,7 @@ async function guard(req: Request, res: Response, next: NextFunction): Promise<v
     venueId: summary.venueId,
     jsonRpcId: summary.id,
     ip: ipDelCliente(req),
-    userAgent: req.headers['user-agent'],
+    userAgent: req.headers['user-agent']?.slice(0, 200), // lo escribe el cliente: con tope
   }
 
   // The client may hang up while this request waits for its turn — even in the instant between being given the
@@ -524,7 +524,7 @@ async function guard(req: Request, res: Response, next: NextFunction): Promise<v
 
   runWithContext(
     {
-      correlationId: newCorrelationId(),
+      correlationId: req.correlationId ?? newCorrelationId(),
       source: 'http',
       entrypoint: `POST /mcp ${label}`,
       userId: staffId,

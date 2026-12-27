@@ -22,6 +22,13 @@ it('con su sesión abre; sin ella, 401', async () => {
   expect((await abrir()).status).toBe(401)
 })
 
+it('🔴 la base no contesta: 503 y conserva la entrada, no la da por cerrada', async () => {
+  jest.mocked(superadminSinSesion).mockRejectedValueOnce(new Error('db down'))
+  const r = await abrir()
+  expect(r.status).toBe(503)
+  expect(r.headers['set-cookie']).toBeUndefined()
+})
+
 it('la entrada de «Ver como» lleva la sesión de quien actúa; sin ella, el campo no viaja', () => {
   const act = { sub: 'sa', role: 'SUPERADMIN', mode: 'role', expiresAt: Math.floor(Date.now() / 1000) + 600, extensionsUsed: 0 } as never
   expect(verifyAccessToken(generateImpersonationAccessToken('sa', 'o', 'v', StaffRole.OWNER, act, 's-1'))).toMatchObject({

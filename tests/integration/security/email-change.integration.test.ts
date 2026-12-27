@@ -237,6 +237,21 @@ describe('D4: cambiar el correo conserva las llaves del CRM', () => {
   })
 })
 
+it('🔴 hz:4c6cc82a:D1: el pedido queda guardado ANTES de que salga el enlace: quien lo abre al instante ya lo encuentra', async () => {
+  const yo = await persona('orden')
+  let guardado = false
+  jest.mocked(logAction).mockImplementationOnce(async () => {
+    await new Promise(r => setTimeout(r, 50))
+    guardado = true
+  })
+  enviar.mockImplementationOnce(async () => {
+    expect(guardado).toBe(true)
+    return true
+  })
+  await solicitarCambioDeCorreo(yo.id, `orden-nuevo-${sufijo}@test.mx`)
+  expect(enviar).toHaveBeenCalledTimes(1)
+})
+
 describe('hz:4c6cc82a:D1 — la cuenta de un SUPERADMIN sólo cambia de correo si el SERVIDOR guardó que lo pidió', () => {
   async function superadmin(nombre: string) {
     const yo = await persona(nombre)

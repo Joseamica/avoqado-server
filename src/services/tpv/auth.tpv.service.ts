@@ -12,8 +12,7 @@ import { mensajeDeCorte, motivoDeSesionInvalidada } from '@/utils/passwordChange
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
 import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { ventasApagadasEn } from '../venueSalesGuard'
-import { esSuperadminReal } from '../access/rolVigente'
-import { superadminSinSesion } from '../access/sesionDeSuperadmin'
+import { esPersonaSuperadmin, superadminSinSesion } from '../access/sesionDeSuperadmin'
 import { createSession, revokeSession } from '../auth/session.service'
 import { invalidateSession } from '../auth/sessionCache'
 import socketManager from '../../communication/sockets/managers/socketManager'
@@ -162,9 +161,10 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     },
   })
   // hz:4c6cc82a:D1: la entrada de un SUPERADMIN sólo vale con su sesión guardada. Los demás puestos entran a la terminal como siempre.
-  const sesion = (await esSuperadminReal(staffVenue.staffId))
-    ? await createSession({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, authMethod: 'PIN' })
-    : null
+  const sesion =
+    staffVenue.role === StaffRole.SUPERADMIN || (await esPersonaSuperadmin(staffVenue.staffId))
+      ? await createSession({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, authMethod: 'PIN' })
+      : null
   const tokenPayload = {
     userId: staffVenue.staff.id,
     staffId: staffVenue.staffId,

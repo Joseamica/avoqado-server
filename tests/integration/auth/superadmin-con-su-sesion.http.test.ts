@@ -16,7 +16,7 @@ import { _olvidarSuperadmins } from '@/services/access/sesionDeSuperadmin'
 import { sendOpsAlert } from '@/services/alerts/opsAlert.service'
 import prisma from '@/utils/prismaClient'
 
-jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn(async () => undefined) }))
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn(async () => true) }))
 jest.setTimeout(60_000)
 
 const SUF = `sasesion${Date.now()}`
@@ -145,6 +145,7 @@ describe('terminal', () => {
     expect((await pedir(PERMISOS, renovada.body.accessToken)).status).toBe(401)
     expect((await renovar(login.body.refreshToken)).status).toBe(401)
     expect(await prisma.session.count({ where: { staffId: superId, authMethod: 'PIN' } })).toBe(1)
+    expect(sendOpsAlert).not.toHaveBeenCalled() // una renovación que llega después de salir no es de un desconocido
   })
 
   it('regresión: una mesera entra, renueva y no nace ninguna sesión', async () => {
@@ -180,5 +181,17 @@ describe('asistente', () => {
   it('🔴 sin permiso guardado no abre; a la mesera no se le pide', async () => {
     await expect(provider.verifyAccessToken(issueMcpToken(superId, orgId, 3600, `app-${SUF}`))).rejects.toThrow()
     await expect(provider.verifyAccessToken(issueMcpToken(meseraId, orgId, 3600, `app-${SUF}`))).resolves.toBeTruthy()
+  })
+
+  it('🔴 el aviso dice desde qué dirección y con qué programa se pidió', async () => {
+    const r = await request(server)
+      .post('/mcp')
+      .set({ Authorization: `Bearer ${issueMcpToken(superId, orgId, 3600, `app-${SUF}`)}`, 'CF-Connecting-IP': '203.0.113.7' })
+      .set({ 'User-Agent': 'asistente-de-prueba', Accept: 'application/json, text/event-stream' })
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    expect(r.status).toBe(401)
+    expect(r.headers['x-correlation-id']).toBeTruthy()
+    const texto = jest.mocked(sendOpsAlert).mock.calls[0][0].lines.join(' ')
+    expect(texto).toContain('Desde: 203.0.113.7 · Programa: asistente-de-prueba · Pidió: usar el asistente')
   })
 })
