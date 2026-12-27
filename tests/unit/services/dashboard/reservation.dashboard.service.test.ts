@@ -3723,6 +3723,7 @@ describe('Reservation Dashboard Service', () => {
       prismaMock.reservation.update.mockImplementation(async (args: any) => {
         const guardada = { ...existing, ...args.data }
         prismaMock.reservation.findFirst.mockResolvedValue(guardada)
+        prismaMock.reservation.count.mockResolvedValue(1) // sigue como la dejó este cambio
         return guardada
       })
       prismaMock.reservation.findUniqueOrThrow.mockImplementation(async () => existing)

@@ -2207,6 +2207,8 @@ export async function updateReservation(
     if (useLockedDuration) {
       finalDuration = reservation.duration
       newEndsAt = new Date(newStartsAt.getTime() + finalDuration * 60_000)
+      // Pidió otro fin sin decir cuánto dura: como dura lo mismo, puede quedar justo donde estaba.
+      await revisarHorarioVisto(tx, reservation, options.horarioVisto, { startsAt: newStartsAt, endsAt: newEndsAt })
     } else {
       const calculatedDuration = Math.round((newEndsAt.getTime() - newStartsAt.getTime()) / 60_000)
       finalDuration =
@@ -2568,16 +2570,16 @@ function canalesAIntentar(
 }
 
 /**
- * hz:4088e050:D3: si sólo cambia el fin, el cliente leería «cambió de horario» con la misma hora dos veces: el aviso dice a qué hora termina
- * ahora. Al moverla no se dice, como siempre.
+ * hz:4088e050:D3: si cambia cuánto dura, el aviso dice también a qué hora termina. Sin eso, al alargarla sin moverla el cliente leería «cambió
+ * de horario» con la misma hora dos veces. Si dura lo mismo no se dice, como siempre.
  */
 function finQueCambia(
   antes: Pick<Reservation, 'startsAt' | 'endsAt'>,
   ahora: Pick<Reservation, 'startsAt' | 'endsAt'>,
   hora: (d: Date) => string,
 ): { antes: string; ahora: string; nota?: string } {
-  const soloElFin = antes.startsAt.getTime() === ahora.startsAt.getTime() && antes.endsAt.getTime() !== ahora.endsAt.getTime()
-  if (!soloElFin) return { antes: '', ahora: '' }
+  const dura = (r: typeof antes) => r.endsAt.getTime() - r.startsAt.getTime()
+  if (dura(antes) === dura(ahora)) return { antes: '', ahora: '' }
   return { antes: ` a ${hora(antes.endsAt)}`, ahora: ` a ${hora(ahora.endsAt)}`, nota: `Ahora termina a las ${hora(ahora.endsAt)}.` }
 }
 
@@ -2654,13 +2656,13 @@ export async function rescheduleReservation(
   const channel = data.notificationChannel
   let notificationSentVia: CanalDeAviso | null = null
   // Reenvío de la cola sin red de ANDROID/iOS (repite el mismo cuerpo si se perdió la respuesta): si la cita
-  // ya empieza a esa hora y el último reagendar de ESTE mismo movimiento (mismo inicio y fin pedidos) ya le
+  // ya empieza a esa hora y el último reagendar de ESTE mismo movimiento (mismo inicio y fin guardados) ya le
   // avisó al cliente, no se vuelve a avisar. Si aquel aviso no salió, si fue «Sin notificación» o si cambia
   // el fin, sí se avisa. Dos peticiones simultáneas al mismo horario aún pueden avisar dos veces (raro). Quien manda lo que veía no pasa por
   // aquí: su reenvío se queda en `revisarHorarioVisto`, y lo que llega hasta acá es un cambio nuevo (hz:4088e050:D6).
   let notificationSkipped: 'ALREADY_NOTIFIED' | null = null
   if (channel && channel !== 'none' && !data.expectedStartsAt && antes.startsAt.getTime() === newStartsAt.getTime()) {
-    if (await yaSeAvisoEsteMovimiento(venueId, reservationId, newStartsAt, newEndsAt)) {
+    if (await yaSeAvisoEsteMovimiento(venueId, reservationId, rescheduled.startsAt, rescheduled.endsAt)) {
       notificationSkipped = 'ALREADY_NOTIFIED'
       logger.info(`[RESERVATION] Reschedule of ${rescheduled.confirmationCode} already notified for this time — not sent again`)
     }
@@ -2688,14 +2690,16 @@ export async function rescheduleReservation(
     }
 
     for (const canal of canales) {
-      // hz:4088e050:D6: el correo de respaldo sale cuando WhatsApp ya falló, y puede tardar. Si mientras la volvieron a mover, ese correo
-      // llegaría al último y con la hora que ya no es: el aviso que vale es el del otro cambio.
+      // hz:4088e050:D6: el correo de respaldo sale cuando WhatsApp ya falló, y puede tardar. Si mientras la volvieron a mover o la cancelaron,
+      // ese correo llegaría al último diciendo lo que ya no es: el aviso que vale es el del otro cambio. Si no se puede leer, sí sale: callar
+      // dejaría sin ningún aviso a casi todos, y casi nunca alguien la movió en esos segundos.
       if (canal !== canales[0]) {
-        const hoy = await prisma.reservation
-          .findFirst({ where: { id: reservationId, venueId }, select: { startsAt: true, endsAt: true } })
-          .catch(() => null)
-        if (hoy && (hoy.startsAt.getTime() !== rescheduled.startsAt.getTime() || hoy.endsAt.getTime() !== rescheduled.endsAt.getTime()))
-          break
+        const { startsAt, endsAt } = rescheduled
+        const siguen: ReservationStatus[] = ['PENDING', 'CONFIRMED']
+        const sigueAsi = await prisma.reservation
+          .count({ where: { id: reservationId, venueId, startsAt, endsAt, status: { in: siguen } } })
+          .catch(() => 1)
+        if (!sigueAsi) break
       }
       if (canal === 'whatsapp') {
         if (!phone) {
@@ -2753,8 +2757,9 @@ export async function rescheduleReservation(
     entity: 'Reservation',
     entityId: rescheduled.id,
     data: {
-      startsAt: newStartsAt,
-      endsAt: newEndsAt,
+      // Lo que quedó guardado: a una cita por profesionista se le conserva cuánto dura aunque la app pida otro fin.
+      startsAt: rescheduled.startsAt,
+      endsAt: rescheduled.endsAt,
       confirmationCode: rescheduled.confirmationCode,
       notificationChannel: channel ?? null,
       notificationSentVia,

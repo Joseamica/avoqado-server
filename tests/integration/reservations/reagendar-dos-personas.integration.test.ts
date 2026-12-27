@@ -233,6 +233,28 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     expect(correo.mock.calls.map(([, d]) => d.newDateTime.slice(-5))).toEqual(['14:00'])
   })
 
+  it('🔴 el WhatsApp de A falla cuando ya la cancelaron: no sale el correo de respaldo que la daría por vigente', async () => {
+    const { id } = await reserva()
+    whatsapp.mockImplementationOnce(async () => {
+      await prisma.reservation.update({ where: { id }, data: { status: 'CANCELLED' } })
+      throw new Error('WhatsApp no contestó')
+    })
+    await reagendar(id, ['12:00', '13:00'], ['10:00', '11:00'], 'push')
+    expect(correo).not.toHaveBeenCalled()
+  })
+
+  it('🔴 al moverla y alargarla a la vez, el aviso también dice a qué hora termina', async () => {
+    const { id } = await reserva()
+    await reagendar(id, ['12:00', '13:30'], ['10:00', '11:00'])
+    await reagendar(id, ['15:00', '16:30'], ['12:00', '13:30'])
+    const avisos = correo.mock.calls.map(([, d]) => [d.oldDateTime.split(', ')[1], d.newDateTime.split(', ')[1]])
+    // Mover sin cambiar cuánto dura sigue como siempre: sólo el inicio.
+    expect(avisos).toEqual([
+      ['10:00 a 11:00', '12:00 a 13:30'],
+      ['12:00', '15:00'],
+    ])
+  })
+
   it('el WhatsApp falla y nadie más la movió: el correo de respaldo sí sale', async () => {
     const { id } = await reserva()
     whatsapp.mockRejectedValueOnce(new Error('WhatsApp no contestó'))

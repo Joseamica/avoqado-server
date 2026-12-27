@@ -8,12 +8,15 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
 import '../../__helpers__/integration-setup'
 import prisma from '@/utils/prismaClient'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { rescheduleAppointmentReservation, rescheduleReservation } from '@/services/dashboard/reservation.dashboard.service'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
 }))
+
+const registro = jest.mocked(logAction)
 
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 // Un lunes a futuro, en la hora de México (UTC-6).
@@ -120,6 +123,29 @@ describe('hz:4088e050:D3 — la duración de una cita (integration, real DB)', (
     const { id } = await cita('10:00', '11:00')
     await reagendar(id, '12:00', '13:30')
     expect(await horario(id)).toEqual(quedo('12:00', '13:00', 60))
+  })
+
+  it('🔴 el historial dice el fin que quedó guardado, no el que pidió la app', async () => {
+    const { id } = await cita('10:00', '11:00')
+    registro.mockClear()
+    await reagendar(id, '12:00', '13:30')
+    expect(registro.mock.calls.map(([e]) => e).find(e => e.action === 'RESERVATION_RESCHEDULED')?.data).toMatchObject({
+      startsAt: a('12:00'),
+      endsAt: a('13:00'),
+    })
+  })
+
+  it('🔴 pide otro fin sin decir cuánto dura y queda igual que estaba: lo dice, no lo da por cambiado', async () => {
+    const { id } = await cita('10:00', '11:00')
+    await expect(
+      rescheduleReservation(
+        venueId!,
+        id,
+        { startsAt: a('10:00'), endsAt: a('11:30'), expectedStartsAt: a('10:00'), expectedEndsAt: a('11:00') },
+        { writeOrigin: 'DASHBOARD' },
+        staffId!,
+      ),
+    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('Ya estaba en ese horario') })
   })
 
   it('no se alarga encima de la siguiente cita de su profesionista, ni fuera de su horario', async () => {

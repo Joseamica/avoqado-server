@@ -126,6 +126,14 @@ describe('rescheduleBodySchema — la hora sin zona llega intacta al servicio (e
     })
   })
 
+  it('🔴 el horario que se veía va completo o no va: con media hora no se sabe si alguien ya la cambió (hz:4088e050:D6)', () => {
+    const cuerpo = { startsAt: '2026-11-12T21:00:00.000Z', endsAt: '2026-11-12T22:00:00.000Z' }
+    const visto = { expectedStartsAt: '2026-11-12T16:00:00.000Z', expectedEndsAt: '2026-11-12T17:00:00.000Z' }
+    expect(rescheduleBodySchema.safeParse({ ...cuerpo, ...visto }).success).toBe(true)
+    expect(rescheduleBodySchema.safeParse({ ...cuerpo, expectedStartsAt: visto.expectedStartsAt }).success).toBe(false)
+    expect(rescheduleBodySchema.safeParse({ ...cuerpo, expectedEndsAt: visto.expectedEndsAt }).success).toBe(false)
+  })
+
   it('rechaza una hora que no es fecha, en español', () => {
     const r = rescheduleBodySchema.safeParse({ startsAt: 'mañana', endsAt: '2026-11-12T16:00' })
     expect(r.success).toBe(false)

@@ -452,6 +452,11 @@ export const rescheduleBodySchema = z
       path: ['endsAt'],
     },
   )
+  // Con media hora vista no se sabe si alguien ya le cambió la otra media.
+  .refine(data => (data.expectedStartsAt === undefined) === (data.expectedEndsAt === undefined), {
+    message: 'El horario que se veía va completo: inicio y fin',
+    path: ['expectedEndsAt'],
+  })
 
 // hz:ea4f509b:D2 (7-dic): el código de la reserva que la página tiene en pantalla. Sin él, el SERVIDOR toma la reserva dueña de la liga
 // (página vieja). Si el validador lo tirara, una página al día recibiría 409 «tu reserva cambió» para siempre.
