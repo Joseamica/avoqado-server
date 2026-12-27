@@ -251,8 +251,11 @@ describe('Reembolso del POS a saldo a favor · HTTP + Postgres real', () => {
     expect(await reembolsos(s)).toHaveLength(3)
   })
 
-  it('🔴 hz:801a9cf9:D2: tras un Cambio, lo devuelto desde la cuenta original también cuenta en la nueva (sin lista, 409; con la lista de antes, 409; releída, 201)', async () => {
-    const s = await seed({ quantity: 2 })
+  it.each([
+    ['el mismo cobro que pagó el Cambio', undefined, 0],
+    ['OTRO cobro de la venta original', [500, 500], 1],
+  ])('🔴 hz:801a9cf9:D2: tras un Cambio, lo devuelto en la cuenta original también cuenta en la nueva: %s', async (_, payments, desde) => {
+    const s = await seed({ quantity: 2, payments })
     const { exchange } = await createExchange(s.input())
     const nueva = exchange.paymentIds[0]
     const vistas = async () => (await GET(s, `/transactions/${nueva}`)).body.transaction.devolucionesDelFolio
@@ -267,7 +270,7 @@ describe('Reembolso del POS a saldo a favor · HTTP + Postgres real', () => {
         ...mas,
       })
     const enLaOriginal = { amount: 10000, reason: 'RETURNED_GOODS', refundMethod: 'CASH', idempotencyKey: llave() }
-    expect((await POST(s, `/payments/${s.payments[0].id}/refund`, enLaOriginal)).status).toBe(201)
+    expect((await POST(s, `/payments/${s.payments[desde].id}/refund`, enLaOriginal)).status).toBe(201)
 
     const sinLista = await desdeLaNueva()
     expect([sinLista.status, sinLista.body.code]).toEqual([409, 'STORE_CREDIT_RECENT_REFUND'])

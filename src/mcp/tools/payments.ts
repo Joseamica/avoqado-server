@@ -26,7 +26,7 @@ import {
   issueRefund,
   reembolsoEnCaminoALaTarjeta,
   type RefundReason,
-  devolucionesDeLaCuentaEnTx,
+  devolucionesDeLaCompraEnTx,
   exigirDevolucionesVistasEnTx,
 } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
@@ -812,7 +812,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ),
       devolucionesVistas: z
         .array(z.string().max(64))
-        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCompraEnTx`
         .optional()
         .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
@@ -940,10 +940,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (amount > originalTotal) {
           return text({ ok: false, error: `El reembolso ($${amount}) excede el total original del pago ($${originalTotal}).` })
         }
-        // hz:9bf53679:D4: el cobro de donde sale el dinero (el original, si éste se pagó con el crédito de un Cambio).
-        const origen = chain?.rootPaymentId ?? paymentId
         // ANTES de medir: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
-        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, payment.orderId, origen) : []
+        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCompraEnTx(prisma, venueId, payment.orderId) : []
         // 🔴 hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro (lo ya devuelto y lo apartado para la tarjeta), con la misma
         // cuenta y el mismo texto que la confirmación, y lo dice. Sin esto decía «Esto DEVOLVERÁ $100» de un cobro al que sólo le
         // quedaban $50, y con efectivo alguien podía entregar los billetes antes del rechazo. Sólo lee (sin candado): al confirmar lo
@@ -1070,7 +1068,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             const { orderId } = original
             // Otra persona pudo devolver ese mismo dinero después de la vista previa (hz:9bf53679:D4). Sin la lista es como no haber visto
             // ninguna: ante la duda no devuelve.
-            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, origen, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, compra: true, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
             // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
             await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
             await exigirSoloSaldoFueraDelPos(tx, {
@@ -1160,7 +1158,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .describe('refundPaymentId of the terminal refunds the user CONFIRMED were for these products (from `terminalCards`). Never guess'),
       devolucionesVistas: z
         .array(z.string().max(64))
-        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCompraEnTx`
         .optional()
         .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
@@ -1202,7 +1200,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
         const cubiertas = cubiertasDeLaPeticion(covers)
         // ANTES de la vista previa: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
-        const yaDevueltas = !confirm && cobro.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, cobro.orderId) : []
+        const yaDevueltas = !confirm && cobro.orderId ? await devolucionesDeLaCompraEnTx(prisma, venueId, cobro.orderId) : []
         const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers: cubiertas })
         const terminalCards = vista?.terminalCards.map(({ saleCents, tipCents, ...tarjeta }) => ({
           ...tarjeta,
@@ -1292,7 +1290,12 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             // el primero, antes de escribir. Sin la lista es como no haber visto ninguna: ante la duda no devuelve.
             if (original.id === partes[0].paymentId && original.orderId) {
               const { orderId } = original
-              await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+              await exigirDevolucionesVistasEnTx(tx, {
+                venueId,
+                orderId,
+                compra: true,
+                devolucionesDelFolioVistas: devolucionesVistas ?? [],
+              })
               // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
               await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
             }

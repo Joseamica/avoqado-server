@@ -71,9 +71,8 @@ import {
 import {
   EXCHANGE_REFUND_ROLE,
   type ExchangeRefundRole,
-  raicesDeLosCambios,
+  cuentasDeLaCompra,
   WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT,
-  whereDevolucionConOrigen,
 } from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
@@ -472,21 +471,15 @@ export async function devueltoParaElDetalle(
 
 /**
  * hz:433063d4:D18: los ids de las devoluciones de TODA la cuenta (de todos sus cobros y de cualquier pantalla), con la cuenta ya
- * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`). Con `origen` (hz:9bf53679:D4), también las que sacan el
- * dinero de ese cobro desde OTRA cuenta: devolver lo pagado con el crédito de un Cambio nace en la cuenta nueva.
+ * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`).
  */
 export async function devolucionesDeLaCuentaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
-  orderId: string,
-  origen?: string | string[],
+  orderId: string | string[],
 ): Promise<string[]> {
   const filas = await tx.payment.findMany({
-    where: {
-      venueId,
-      type: PaymentType.REFUND,
-      ...(origen ? { OR: [{ orderId }, ...[origen].flat().map(whereDevolucionConOrigen)] } : { orderId }),
-    },
+    where: { venueId, type: PaymentType.REFUND, orderId: Array.isArray(orderId) ? { in: orderId } : orderId },
     select: { id: true },
     orderBy: { id: 'asc' },
     take: TOPES_POR_ORDEN.movimientos + 1,
@@ -500,10 +493,9 @@ export async function devolucionesDelFolioDelCobro(venueId: string, paymentId: s
   return cobro?.orderId ? devolucionesDeLaCompraEnTx(prisma, venueId, cobro.orderId) : []
 }
 
-/** hz:801a9cf9:D2: las de la cuenta y, si hubo un Cambio, las que sacan su dinero desde la otra. Es lo que ven y mandan el POS y el panel. */
+/** hz:801a9cf9:D2: las de la cuenta y, si hubo un Cambio, las de todas las cuentas de esa compra. Es lo que ven y mandan el POS, el panel y el asistente. */
 export async function devolucionesDeLaCompraEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
-  const raices = await raicesDeLosCambios(tx, venueId, orderId)
-  return devolucionesDeLaCuentaEnTx(tx, venueId, orderId, raices.length ? raices : undefined)
+  return devolucionesDeLaCuentaEnTx(tx, venueId, await cuentasDeLaCompra(tx, venueId, orderId))
 }
 
 const RECIENTE_MS = 3 * 60_000
@@ -514,14 +506,14 @@ const RECIENTE_MS = 3 * 60_000
  * confirma el envío de otra persona puede ser el mismo que ya lo rehízo. Se llama con la cuenta ya bloqueada y la llave ya reconocida.
  */
 export async function rechazarSiAcabaDeDevolverseEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<void> {
-  const raices = await raicesDeLosCambios(tx, venueId, orderId)
   const recientes = await tx.payment.count({
     where: {
       venueId,
       type: PaymentType.REFUND,
+      orderId: { in: await cuentasDeLaCompra(tx, venueId, orderId) },
       createdAt: { gt: new Date(Date.now() - RECIENTE_MS) },
       // El gemelo del crédito de un Cambio no saca dinero: sólo lo pasa a la venta nueva.
-      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, { OR: [{ orderId }, ...raices.map(whereDevolucionConOrigen)] }],
+      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
     },
   })
   if (recientes > 0)
@@ -537,14 +529,14 @@ export async function rechazarSiAcabaDeDevolverseEnTx(tx: Prisma.TransactionClie
  */
 export async function exigirDevolucionesVistasEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; origen?: string; compra?: true; devolucionesDelFolioVistas: string[] },
+  p: { venueId: string; orderId: string; compra?: true; devolucionesDelFolioVistas: string[] },
 ): Promise<void> {
   const actuales = p.compra
     ? await devolucionesDeLaCompraEnTx(tx, p.venueId, p.orderId)
-    : await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId, p.origen)
+    : await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
   const vistas = new Set(p.devolucionesDelFolioVistas)
-  // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: por importe no se adivina. Las otras hojas siguen como estaban.
-  const cortada = p.origen !== undefined && actuales.length > TOPES_POR_ORDEN.movimientos
+  // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: no se adivina. La puerta del paquete sigue como estaba.
+  const cortada = p.compra && actuales.length > TOPES_POR_ORDEN.movimientos
   if (cortada || actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
 }
 

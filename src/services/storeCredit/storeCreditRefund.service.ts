@@ -157,13 +157,9 @@ async function reembolsoDelPos(
     await input.reglasBajoCandado?.(tx, cobro)
     if (aSaldo) {
       if (!storeCreditAvailable()) throw new AppError(SIN_LLAVES, 422, true, 'STORE_CREDIT_UNAVAILABLE')
-      // S7: la terminal está devolviendo este cobro (o la raíz de su crédito) al banco → 409 sin escribir.
-      await rechazarSiLaTerminalEstaDevolviendo(
-        input.venueId,
-        input.parts ? { orderId: cobro.original.orderId } : { paymentId: input.paymentId },
-        tx,
-      )
       const { orderId, id } = cobro.original
+      // S7: la terminal está devolviendo al banco algo de esta compra → 409 sin escribir.
+      await rechazarSiLaTerminalEstaDevolviendo(input.venueId, { orderId, paymentId: input.paymentId }, tx)
       // Repartida entra una vez por cobro: se mira en el primero, antes de escribir ninguno.
       if (!vioLasDevoluciones && orderId && id === (input.parts?.[0]?.paymentId ?? input.paymentId))
         await rechazarSiAcabaDeDevolverseEnTx(tx, input.venueId, orderId)

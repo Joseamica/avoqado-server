@@ -26,7 +26,7 @@ import {
   olvidarDevolucionEnTerminal,
 } from '@/services/storeCredit/terminalRefundMarker'
 import { centavosQueNoPasaronPorElBanco, duplicadoCents } from '@/services/exchanges/exchangeTerminalRefund'
-import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, whereDevolucionConOrigen } from '@/services/exchanges/exchangeMarks'
+import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '@/services/exchanges/exchangeMarks'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'cmvixy2n100006kwa5fvmb7r7'
@@ -163,7 +163,6 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
       tenderCountsAsCash: null,
       tenderType: null,
     })
-    prismaMock.exchangeCreditLink.count.mockResolvedValue(0)
     // El núcleo corre `reglasBajoCandado` con el cobro bloqueado y DESPUÉS de reconocer la llave (S10, I1); aquí con la base de prueba.
     issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
       await input.reglasBajoCandado?.(prismaMock as never, { original: { tenderSystemKind: null } } as never)
@@ -185,18 +184,25 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
     expect(issueRefundMock.mock.calls[0][0].reglasBajoCandado).toEqual(expect.any(Function))
   })
 
-  it('también si la terminal está devolviendo la RAÍZ de un crédito de cambio', async () => {
+  it('🔴 también si la terminal está devolviendo OTRO cobro de la compra: el de la misma cuenta o el de una ligada por un «Cambio»', async () => {
     marcarDevolucionEnTerminal(RAIZ)
-    prismaMock.exchangeCreditLink.count.mockResolvedValue(1)
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'venta-1' }, { id: 'venta-original' }])
+    prismaMock.payment.count.mockResolvedValue(1)
+    issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
+      await input.reglasBajoCandado?.(
+        prismaMock as never,
+        { original: { id: CREDITO, orderId: 'venta-1', tenderSystemKind: null } } as never,
+      )
+      return resultado
+    })
 
-    await expect(issuePosRefund(pedir({ paymentId: CREDITO }))).rejects.toMatchObject({
-      code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',
+    await expect(issuePosRefund(pedir({ paymentId: CREDITO }))).rejects.toMatchObject({ code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
+    // Se busca entre los marcados (acotado por las marcas, no por la historia), con la transacción del núcleo.
+    expect(prismaMock.payment.count).toHaveBeenCalledWith({
+      where: { venueId: VENUE, orderId: { in: ['venta-1', 'venta-original'] }, id: { in: expect.arrayContaining([RAIZ]) } },
     })
-    // La raíz se busca entre los cobros marcados, por el vínculo del crédito (acotado por las marcas, no por la historia), con la
-    // transacción del núcleo.
-    expect(prismaMock.exchangeCreditLink.count).toHaveBeenCalledWith({
-      where: { venueId: VENUE, originPaymentId: { in: expect.arrayContaining([RAIZ]) }, creditPaymentId: CREDITO },
-    })
+    prismaMock.payment.count.mockReset()
+    prismaMock.$queryRaw.mockReset()
   })
 
   // Alguien (el dueño con el asistente, la terminal, otra caja) devolvió $100; una hoja abierta desde antes pide los mismos $100 a saldo.
@@ -210,27 +216,29 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
         )
         return resultado
       })
-      prismaMock.exchangeCreditLink.findMany.mockResolvedValue([{ originPaymentId: 'raiz-1' }])
-      prismaMock.payment.count.mockResolvedValue(1)
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'venta-1' }, { id: 'venta-original' }])
+      // Las marcas que dejaron las pruebas de arriba siguen vivas: sólo cuentan las devoluciones.
+      prismaMock.payment.count.mockImplementation((async (q: { where: { type?: string } }) => (q.where.type === 'REFUND' ? 1 : 0)) as never)
       const paymentId = 'cobro-de-liga'
       await expect(issuePosRefund(pedir({ paymentId }))).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_RECENT_REFUND' })
       expect(prismaMock.payment.count).toHaveBeenCalledWith({
         where: {
           venueId: VENUE,
           type: 'REFUND',
+          orderId: { in: ['venta-1', 'venta-original'] },
           createdAt: { gt: new Date('2026-12-27T11:57:00Z') },
-          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, { OR: [{ orderId: 'venta-1' }, whereDevolucionConOrigen('raiz-1')] }],
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
         },
       })
       prismaMock.payment.count.mockClear()
       await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).resolves.toBeDefined()
-      expect(prismaMock.payment.count).not.toHaveBeenCalled()
+      expect(prismaMock.payment.count).not.toHaveBeenCalledWith({ where: expect.objectContaining({ type: 'REFUND' }) })
       expect(issueRefundMock.mock.calls.at(-1)![0]).not.toHaveProperty('vioLasDevoluciones')
       prismaMock.payment.count.mockResolvedValue(0)
       await expect(issuePosRefund(pedir({ paymentId }))).resolves.toBeDefined()
     } finally {
       prismaMock.payment.count.mockReset()
-      prismaMock.exchangeCreditLink.findMany.mockReset()
+      prismaMock.$queryRaw.mockReset()
       jest.useRealTimers()
     }
   })

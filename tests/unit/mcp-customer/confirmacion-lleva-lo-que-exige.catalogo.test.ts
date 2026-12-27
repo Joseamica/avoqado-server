@@ -22,6 +22,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     deliveryChannelLink: { findFirst: (...a: unknown[]) => mockLink(...a) },
+    $queryRaw: async () => [{ id: 'o1' }], // las cuentas de la compra
     payment: {
       findFirst: async () => ({ id: 'p1', orderId: 'o1', method: 'CASH', cashMachineRef: null }),
       findUnique: async () => null,

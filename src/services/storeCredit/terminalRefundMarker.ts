@@ -11,8 +11,8 @@
  */
 import type { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
-import prisma from '@/utils/prismaClient'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
+import { cuentasDeLaCompra } from '../exchanges/exchangeMarks'
 
 const VIGENCIA_MS = 3 * 60_000
 /**
@@ -49,33 +49,27 @@ export function hayDevolucionEnTerminal(paymentId: string): boolean {
 }
 
 /**
- * Rechaza (409, sin escribir) si la terminal está devolviendo el cobro —o la RAÍZ de un crédito de cambio, de donde salió su dinero—.
- * `paymentId` para el Reembolso; `orderId` para el Cambio (sus cobros pagan la diferencia) y el reembolso repartido entre varios cobros. Sin marcas vivas, ni una consulta; con
- * marcas, dos conteos acotados por ellas.
+ * Rechaza (409, sin escribir) si la terminal está devolviendo este cobro o cualquier otro de la misma COMPRA (sus otros cobros y los de las
+ * cuentas que un «Cambio» ligó con ella, `cuentasDeLaCompra`): el dinero sale una vez de la compra, no de cada cobro (hz:801a9cf9:D2). Sin
+ * marcas vivas, ni una consulta.
  * 🔴 S10 (I1): se llama DENTRO de la transacción de dinero, bajo su candado y DESPUÉS de reconocer la llave (`db` = esa transacción):
  * una repetición contesta lo que la primera escribió, nunca este 409 mientras la primera todavía puede abonar.
  */
 export async function rechazarSiLaTerminalEstaDevolviendo(
   venueId: string,
-  de: { paymentId: string } | { orderId: string },
-  db: Pick<Prisma.TransactionClient, 'payment' | 'exchangeCreditLink'> = prisma,
+  de: { orderId: string | null; paymentId?: string },
+  db: Pick<Prisma.TransactionClient, 'payment' | '$queryRaw'>,
 ): Promise<void> {
   const marcados = marcadosVivos()
   if (marcados.length === 0) return
-  const directo =
-    'paymentId' in de
-      ? marcados.includes(de.paymentId)
-      : (await db.payment.count({ where: { venueId, orderId: de.orderId, id: { in: marcados } } })) > 0
-  const porLaRaiz =
-    !directo &&
-    (await db.exchangeCreditLink.count({
-      where: {
-        venueId,
-        originPaymentId: { in: marcados },
-        ...('paymentId' in de ? { creditPaymentId: de.paymentId } : { creditPayment: { orderId: de.orderId } }),
-      },
-    })) > 0
-  if (directo || porLaRaiz)
+  const directo = !!de.paymentId && marcados.includes(de.paymentId)
+  if (
+    directo ||
+    (de.orderId &&
+      (await db.payment.count({
+        where: { venueId, orderId: { in: await cuentasDeLaCompra(db, venueId, de.orderId) }, id: { in: marcados } },
+      })) > 0)
+  )
     throw new ConflictError(
       'La terminal está devolviendo este cobro. Espera a que termine y revisa cuánto queda por devolver.',
       'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',

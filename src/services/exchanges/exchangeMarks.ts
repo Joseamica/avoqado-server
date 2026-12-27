@@ -139,21 +139,25 @@ export function whereDevolucionConOrigen(paymentId: string): Prisma.PaymentWhere
 }
 
 /**
- * hz:801a9cf9:D2: los cobros de donde sale el dinero de esta cuenta cuando hubo un Cambio, sea la original o la nueva. Lo que se devuelve
- * desde una se anota en ELLA, así que mirar sólo las devoluciones de la otra no lo enseña. Sin Cambios (casi siempre), lista vacía.
+ * hz:801a9cf9:D2: todas las cuentas de una COMPRA: la suya y las que un «Cambio» ligó con ella, hacia atrás, hacia adelante y entre hermanas.
+ * Se sigue el Cambio y no el cobro: una venta de dos cobros puede ligar sólo uno, y lo devuelto del otro también es de la compra.
+ * Sin Cambios (casi siempre) es sólo la suya.
  */
-export async function raicesDeLosCambios(
-  db: Pick<Prisma.TransactionClient, 'exchangeCreditLink'>,
+export async function cuentasDeLaCompra(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   venueId: string,
   orderId: string,
 ): Promise<string[]> {
-  const ligas = await db.exchangeCreditLink.findMany({
-    where: { venueId, OR: [{ creditPayment: { orderId } }, { originPayment: { orderId } }] },
-    select: { originPaymentId: true },
-    distinct: ['originPaymentId'],
-    take: 100, // cobros de UNA cuenta que dieron crédito: nunca se acerca
-  })
-  return ligas.map(l => l.originPaymentId)
+  const cuentas = await db.$queryRaw<Array<{ id: string }>>`
+    WITH RECURSIVE compra(id) AS (
+      SELECT ${orderId}::text
+      UNION
+      SELECT CASE WHEN e."newOrderId" = c.id THEN e."originalOrderId" ELSE e."newOrderId" END
+      FROM compra c
+      JOIN "Exchange" e ON e."venueId" = ${venueId} AND (e."originalOrderId" = c.id OR e."newOrderId" = c.id)
+    )
+    SELECT id FROM compra`
+  return cuentas.map(c => c.id)
 }
 
 /**
