@@ -1,6 +1,7 @@
 import { StaffRole } from '@prisma/client'
 export { StaffRole } // Re-export StaffRole
 import jwt from 'jsonwebtoken'
+import { z } from 'zod'
 import { esTokenDeLaApi } from './utils/tokenDeLaApi'
 import { verificarJwtFirmadoAntes } from './utils/llavesParaLeer'
 import { Request, Response, NextFunction } from 'express'
@@ -504,6 +505,58 @@ export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date)
       clockTimestamp: Math.floor(hora.getTime() / 1000),
     }) as jwt.JwtPayload
     return de.type === 'checador-pos' && de.venueId === venueId && de.sub ? { staffId: de.sub, deviceUid: String(de.deviceUid) } : null
+  } catch {
+    return null
+  }
+}
+
+const AUDIENCIA_DE_LA_REGLA = 'avoqado-regla-caja'
+
+const fechaDeRegla = z.string().datetime().nullable()
+/** El mismo formato que acepta el panel: se compara como texto (`isWithinVenueSchedule`). */
+const horaDeRegla = z
+  .string()
+  .regex(/^\d{2}:\d{2}$/)
+  .nullable()
+
+/** Lo que se firma de un descuento que se pone solo en la caja. Al leer deja sólo estos campos, y no pasa nada raro. */
+export const reglaDeCaja = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  value: z.number().gt(0).lt(100), // %, con 2 decimales
+  validFrom: fechaDeRegla,
+  validUntil: fechaDeRegla,
+  daysOfWeek: z.array(z.number().int().min(0).max(6)), // 0 = domingo; vacío = todos
+  timeFrom: horaDeRegla,
+  timeUntil: horaDeRegla,
+})
+export type ReglaDeCaja = z.infer<typeof reglaDeCaja>
+
+/**
+ * hz:3d4be3d8:D3 — la firma de un descuento que la caja pone sola. Baja con el catálogo, la caja la guarda en el renglón y la regresa con la
+ * venta: así se respeta el % que vio el cliente aunque el dueño ya lo haya cambiado o borrado. Sin vencimiento: una venta sin red puede subir
+ * semanas después. No abre sesión (`type` y audiencia propios, como `firmarChecador`). `iat` va hacia abajo: nunca después de la lectura.
+ */
+export function firmarReglaDeCaja(venueId: string, regla: ReglaDeCaja, emitidaEn: Date): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign({ ...reglaDeCaja.parse(regla), venueId, type: 'regla-caja', iat: Math.floor(emitidaEn.getTime() / 1000) }, secret, {
+    algorithm: 'HS256',
+    issuer: 'avoqado-api',
+    audience: AUDIENCIA_DE_LA_REGLA,
+  })
+}
+
+/** La regla que entregó el SERVIDOR y cuándo, o `null` si la firma no es nuestra, no es de ESTE negocio o trae algo raro. Nunca lanza. */
+export function leerFirmaDeReglaDeCaja(firma: unknown, venueId: string): (ReglaDeCaja & { emitidaEn: Date }) | null {
+  if (typeof firma !== 'string') return null
+  try {
+    // hz:1122f93f:D4: también la firmada con la llave anterior: la guardó la cola sin red antes del cambio.
+    const de = verificarJwtFirmadoAntes(firma, { algorithms: ['HS256'], issuer: 'avoqado-api', audience: AUDIENCIA_DE_LA_REGLA })
+    const regla = reglaDeCaja.safeParse(de)
+    const emitidaEn = new Date(typeof de.iat === 'number' ? de.iat * 1000 : NaN)
+    const vale = de.type === 'regla-caja' && de.venueId === venueId && regla.success && !Number.isNaN(emitidaEn.getTime())
+    return vale ? { ...regla.data, emitidaEn } : null
   } catch {
     return null
   }
