@@ -31,7 +31,7 @@ keywords:
 ## Problemas frecuentes
 
 - En versiones anteriores de la terminal, *Forma de pago* se llama *Método de pago*.
-- Si dice «No hay terminales conectadas», toca *Reintentar*.
+- Si dice «No hay terminales conectadas», toca *Reintentar*. Desde la 2.25.88 el POS las busca solo durante 5 minutos: en cuanto una se conecta, ya puedes tocar *Cobrar con terminal*. Si pasa más tiempo, toca *Reintentar*.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, el cliente elige la propina en su pantalla; para seguir sin eso, a los 8 segundos sale *Continuar sin propina*. Desde la 2.25.88 las estrellas salen ya pagado y no detienen la venta; antes salían aquí, con *Continuar sin calificación*.
 
 ## Sin internet

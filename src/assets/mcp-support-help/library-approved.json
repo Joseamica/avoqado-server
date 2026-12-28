@@ -153,7 +153,7 @@
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "df2793804b4d374a082280f20c7059f9c32cfc9fc34ab5d4d7498d1b889d4e30",
+      "sha256": "a66916ef955b5357c2ad7c0a52f7c3d551b994abec915c697ebea872a77d5246",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2194,7 +2194,7 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "d65b82a17ed66150b3a0bd44959bfff5edcbbe1c3b46e119797d97901cd3f581",
+      "sha256": "135f86abc6f934807978533946248316ffab37f16208a6677b9cef7901fdd0d1",
       "requiredPermissions": [
         "payments:create"
       ]
