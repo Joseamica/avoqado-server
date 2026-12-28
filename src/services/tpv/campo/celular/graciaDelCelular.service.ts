@@ -761,9 +761,11 @@ export async function revisarRetenido(p: {
       ? await prisma.timeEntry.findFirst({
           where: { staffId: r.staffId, status: { in: ['CLOCKED_IN', 'ON_BREAK'] }, ...(entrada && { id: { not: entrada.id } }) },
           orderBy: { clockInTime: 'asc' },
-          select: { clockInTime: true },
+          select: { clockInTime: true, venueId: true },
         })
       : null
+  // La hora de un turno en una sucursal que quien pregunta no puede ver no se dice (Codex dinero r1 B16).
+  const fueraDelAlcance = !!abierto && !!p.venueIds && !p.venueIds.includes(abierto.venueId)
 
   if (!ya.hecho && r.estado !== 'APLICADO') {
     if (r.estado === 'DESCARTADO' && aplicar) throw new ConflictError('Este envío ya se descartó.', 'YA_RESUELTO')
@@ -796,8 +798,11 @@ export async function revisarRetenido(p: {
     mando,
     venta,
     entrada: entrada?.clockInTime ?? null,
-    turnoAbierto: abierto?.clockInTime ?? null,
+    turnoAbierto: fueraDelAlcance ? null : (abierto?.clockInTime ?? null),
+    turnoEnOtraSucursal: fueraDelAlcance,
     yaHecho: ya.hecho,
+    /** De una respuesta que ya se registró, las SIM de las que no consta (Codex dinero r1 B15). */
+    faltan: ((ya.hecho && (ya.resultado as { faltan?: string[] } | null)?.faltan) || []) as string[],
     aMedias: estaAMedias(ya),
   }
 }

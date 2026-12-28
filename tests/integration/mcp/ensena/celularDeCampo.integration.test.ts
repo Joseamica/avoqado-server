@@ -5,7 +5,8 @@ import { es } from 'date-fns/locale'
 import prisma from '@/utils/prismaClient'
 import { registerCelularesDeCampoTools } from '@/mcp/tools/celularesDeCampo'
 import { generarCodigos } from '@/services/tpv/campo/celular/codigoDeCelular.service'
-import { VENTANA_EN_VUELO_MS } from '@/services/tpv/campo/celular/graciaDelCelular.service'
+import { loQueSeAutoriza } from '@/mcp/envioRetenido'
+import { revisarRetenido, VENTANA_EN_VUELO_MS } from '@/services/tpv/campo/celular/graciaDelCelular.service'
 import type { TipoDeEnvio } from '@/services/tpv/campo/celular/envioDeCampo'
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
 import { type Caso, comprobarQueSeDetiene, ensena, type Parte } from '../../../__helpers__/ensenaLoQueGuarda'
@@ -842,6 +843,27 @@ for (const [accion, fin] of [
     expect(await prisma.payment.count({ where: { venueId: mundo.m.venueId } })).toBe(cobros)
   })
 
+it('🔴 de sus SIM sólo consta una: dice cuál falta, antes y al terminar', async () => {
+  const [a, b] = [await pendiente(), await pendiente()]
+  const sims = [a, b].map(s => ({ serialNumber: s.serialNumber, custodyVersion: 1 }))
+  const yaAplicado = await retenido('CUSTODIA_ACEPTAR', { sims: [sims[0]] })
+  const aplicar = async (r: Retenido) => {
+    const vista = await mundo.c.call('manage_promoter_phone', pide('APLICAR_RETENIDO', { retenidoId: r.id }))
+    const hecho = await mundo.c.call('manage_promoter_phone', {
+      ...{ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken },
+    })
+    return { vista, hecho }
+  }
+  await aplicar(yaAplicado)
+  const { vista, hecho } = await aplicar(await retenido('CUSTODIA_ACEPTAR', { sims }))
+  const falta = `Falta la SIM ${b.serialNumber}: no consta que la aceptara.`
+  expect(vista.message).toBe(
+    `La respuesta de ana QA: acepta 2 SIMs (${a.serialNumber}, ${b.serialNumber}): eso ya estaba registrado. ${falta} Sólo se marca como aplicado; no se registra otra vez.`,
+  )
+  expect(hecho.message).toBe(`Eso ya estaba registrado: sólo quedó marcado como aplicado. ${falta}`)
+  expect(await prisma.serializedItem.findUniqueOrThrow({ where: { id: b.id } })).toMatchObject({ custodyState: 'PROMOTER_PENDING' })
+})
+
 it('lo que ya se sabe que no se puede se dice antes de pedir el sí', async () => {
   const reciente = await retenido('ENTRADA', { llave: randomUUID() }, { createdAt: new Date() })
   const ilegible = await retenido('VENTA', { serialNumber: 'X' })
@@ -910,6 +932,25 @@ it('un turno de otro día que sigue abierto se dice, y se cierra al registrar la
     status: 'CLOCKED_OUT',
     salidaOlvidada: true,
   })
+})
+
+it('🔴 un turno abierto en una sucursal que quien pregunta no puede ver: se dice, sin su hora', async () => {
+  await prisma.timeEntry.deleteMany({ where: { staffId: mundo.m.ana } })
+  const { orgId, ana, venueId } = mundo.m
+  const r = await retenido('ENTRADA', { llave: randomUUID(), ocurrioAt: AYER.toISOString() })
+  const otra = await prisma.venue.create({ data: { organizationId: orgId, name: 'Otra', slug: `otra-${randomUUID()}` } })
+  try {
+    const { id } = await turno(new Date(AYER.getTime() - 48 * HORA))
+    await prisma.timeEntry.update({ where: { id }, data: { venueId: otra.id } })
+    const visto = await revisarRetenido({ retenidoId: r.id, organizationId: orgId, accion: 'APLICAR', venueIds: [venueId] })
+    expect(visto).toMatchObject({ turnoAbierto: null, turnoEnOtraSucursal: true })
+    expect(loQueSeAutoriza(visto, 'APLICAR')).toContain(
+      'Tiene un turno abierto en otra sucursal: si ya es de otro día, se cierra como salida olvidada.',
+    )
+  } finally {
+    await prisma.timeEntry.deleteMany({ where: { staffId: ana } })
+    await prisma.venue.delete({ where: { id: otra.id } })
+  }
 })
 
 it('una hora de hace más de 7 días ya no se acepta: lo dice antes', async () => {

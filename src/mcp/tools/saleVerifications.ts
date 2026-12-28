@@ -85,6 +85,12 @@ function queHaceLaComision(c: ComisionDeLaVenta, hoy: VentaComoEsta, queda: Pick
     : `${quien} ya retiró su comisión${de(c.importe)} por esta venta: si en la siguiente revisión de comisiones sigue sin aprobarse, queda marcada como quitada, pero no se le descuenta sola.`
 }
 
+/** Lo que ya le pasó a la comisión de ESA venta. Cuánto ganaría no va: lo mueve otra venta de la misma persona (Codex dinero r1 B14). */
+const enQueEsta = (c: ComisionDeLaVenta) => (c && 'estado' in c ? c.estado : null)
+/** Al terminar, si la vista previa anunció algo que hace después la revisión de comisiones. */
+const faltaSuComision = (dicho: string | null) =>
+  dicho?.includes('siguiente revisión') ? ' Su comisión se revisa después y aparte: aquí todavía no se confirma.' : ''
+
 /** Lo que cambia entre cómo está la venta y cómo quedaría, en frases. */
 function queCambia(hoy: VentaComoEsta, queda: VentaComoEsta): string[] {
   const [a, b] = [hoy.payment, queda.payment]
@@ -459,7 +465,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
 
   server.tool(
     'reopen_sale_verification',
-    'Reopen an APPROVED (COMPLETED) sale verification — revert it to PENDING so the back-office can re-evaluate it. Only COMPLETED sales can be reopened. The SIM stays SOLD and the sale keeps its payment, but if it is still not approved at the next commission review the promoter loses the Cash Out commission of that sale for good. reason is mandatory (≥5 chars). By DEFAULT this only PREVIEWS; call again with confirm:true. This WRITES — OWNER-only (requires sale-verifications:reopen).',
+    'Reopen an APPROVED (COMPLETED) sale verification — revert it to PENDING so the back-office can re-evaluate it. Only COMPLETED sales can be reopened. The SIM stays SOLD and the sale keeps its payment, but a commission the promoter already has for that sale is taken back at the next commission review if it is still not approved by then, and approving it later does not return it. reason is mandatory (≥5 chars). By DEFAULT this only PREVIEWS; call again with confirm:true. This WRITES — OWNER-only (requires sale-verifications:reopen).',
     {
       saleVerificationId: z.string().min(1).describe('The verification id (must currently be COMPLETED)'),
       reason: z.string().min(5).describe('Why you are reopening it (min 5 chars) — recorded in the audit log'),
@@ -472,7 +478,8 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
       if (sale.status !== 'COMPLETED')
         return text({ ok: false, error: `Sólo se reabre una venta «Aprobada»; ésta está en «${ESTADO[sale.status]}».` })
       const comision = await comisionDe(sale)
-      const otra = cayoEnOtro([sale, comision])
+      const deLaComision = queHaceLaComision(comision, sale, { status: 'PENDING' }, puedeEn(sale.venueId, 'cash-out:read'))
+      const otra = cayoEnOtro([sale, enQueEsta(comision)])
       if (otra) return otra
       if (!confirm) {
         return text({
@@ -484,7 +491,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
             sale.reviewedById && `Ya no dice que la revisó ${nombre(sale.reviewedBy)}.`,
             sale.reviewNotes && `Se borra el comentario que tenía: «${sale.reviewNotes}».`,
             'El SIM sigue vendido y el cobro no cambia.',
-            queHaceLaComision(comision, sale, { status: 'PENDING' }, puedeEn(sale.venueId, 'cash-out:read')),
+            deLaComision,
           ]
             .filter(Boolean)
             .join(' '),
@@ -504,7 +511,12 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
           venueId: sale.venueId,
           data: { reason },
         })
-        return text({ ok: true, saleVerificationId, status: (result as { status?: string })?.status ?? 'PENDING' })
+        return text({
+          ok: true,
+          saleVerificationId,
+          status: (result as { status?: string })?.status ?? 'PENDING',
+          message: `Quedó reabierta ${cualVenta(sale)}.${faltaSuComision(deLaComision)}`,
+        })
       } catch (err) {
         return text(porQueNo(err))
       }
@@ -513,7 +525,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
 
   server.tool(
     'edit_sale_verification',
-    'Correct a sale verification (OWNER back-office fix): amount (PESOS), paymentForm (CASH/CARD/OTHER), isPortabilidad, and/or status (PENDING/COMPLETED/FAILED/REJECTED). reason is mandatory (≥5 chars). The amount also moves the order of that sale. Does NOT recompute a commission already given. ⚠️ Changing status AWAY from COMPLETED makes the promoter lose the Cash Out commission at the next commission review. By DEFAULT this only PREVIEWS exactly what would be saved (or why it cannot be); call again with confirm:true. This WRITES — OWNER-only (requires sale-verifications:edit). Si status="FAILED" ("Revisar por promotor"), reviewNotes es obligatorio (mín. 5 caracteres). Cuando la organización tiene activado el número de vinculación, también corrige linkingNumber (número de vinculación) y/o portedNumber (número portado, sólo en una portabilidad): 10 dígitos, o 9 con allowNineDigits:true después de preguntarle al operador. Corrige el número en una edición aparte: si mandas un número junto con amount, paymentForm, isPortabilidad, status o reviewNotes, no se guarda nada.',
+    'Correct a sale verification (OWNER back-office fix): amount (PESOS), paymentForm (CASH/CARD/OTHER), isPortabilidad, and/or status (PENDING/COMPLETED/FAILED/REJECTED). reason is mandatory (≥5 chars). The amount also moves the order of that sale. Does NOT recompute a commission already given. ⚠️ Changing status AWAY from COMPLETED: a commission the promoter already has for that sale is taken back at the next commission review if it is still not approved by then. By DEFAULT this only PREVIEWS exactly what would be saved (or why it cannot be); call again with confirm:true. This WRITES — OWNER-only (requires sale-verifications:edit). Si status="FAILED" ("Revisar por promotor"), reviewNotes es obligatorio (mín. 5 caracteres). Cuando la organización tiene activado el número de vinculación, también corrige linkingNumber (número de vinculación) y/o portedNumber (número portado, sólo en una portabilidad): 10 dígitos, o 9 con allowNineDigits:true después de preguntarle al operador. Corrige el número en una edición aparte: si mandas un número junto con amount, paymentForm, isPortabilidad, status o reviewNotes, no se guarda nada.',
     {
       saleVerificationId: z.string().min(1).describe('The verification id'),
       amount: z
@@ -586,8 +598,9 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
         const ensayo = await ensayarEdicionDeVenta(scope.activeOrg, cambio)
         const { hoy, queda } = ensayo
         const comision = hoy.status !== queda.status || hoy.isPortabilidad !== queda.isPortabilidad ? await comisionDe(queda) : null
-        const otra = cayoEnOtro([hoy, queda, comision])
+        const otra = cayoEnOtro([hoy, queda, enQueEsta(comision)])
         if (otra) return otra
+        const deLaComision = queHaceLaComision(comision, hoy, queda, puedeEn(hoy.venueId, 'cash-out:read'))
         const frases = queCambia(hoy, queda)
         if (!frases.length) return text({ ok: false, error: 'Esa venta ya está así: no hay nada que cambiar.' })
         if (!confirm)
@@ -605,7 +618,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
               reviewNotes?.trim() &&
                 queda.reviewNotes !== reviewNotes.trim() &&
                 `El comentario «${reviewNotes.trim()}» no se guarda: sólo va en «${ESTADO.FAILED}» o «${ESTADO.REJECTED}».`,
-              queHaceLaComision(comision, hoy, queda, puedeEn(hoy.venueId, 'cash-out:read')),
+              deLaComision,
             ]
               .filter(Boolean)
               .join(' '),
@@ -623,6 +636,7 @@ export function registerSaleVerificationTools(server: McpServer, scope: McpScope
           saleVerificationId,
           updated: { amount, paymentForm, isPortabilidad, status },
           status: (result as { status?: string })?.status ?? null,
+          message: `Quedó corregida ${cualVenta(hoy)}.${faltaSuComision(deLaComision)}`,
         })
       } catch (err) {
         // Codex R13-3: un cobro del protocolo de costo no cambia de dinero desde aquí (409 `PAYMENT_PROTECTED_BY_COST_PROTOCOL`):

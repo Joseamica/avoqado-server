@@ -154,13 +154,17 @@ const change = (v: Venta, to: Record<string, unknown>) => ({
     to,
   },
 })
+const FALTA_LA_COMISION = ' Su comisión se revisa después y aparte: aquí todavía no se confirma.'
 const editar = async (v: Venta, to: Record<string, unknown>, partes: Parte[], extra: Partial<Caso> = {}) => ({
   c: mundo.c,
   conocidos: conocidos(),
   pedir: { saleVerificationId: v.sv.id, reason: 'corrección de la oficina', ...to },
   mensaje: [{ dice: `Se corrige ${await cual(v)}.`, sigueIgual: { tabla: 'Staff', es: { id: mundo.m.bea } } } as Parte, ...partes],
   datos: change(v, to),
-  contesta: { ok: true, saleVerificationId: v.sv.id, updated: to, status: to.status ?? v.sv.status },
+  contesta: {
+    ...{ ok: true, saleVerificationId: v.sv.id, updated: to, status: to.status ?? v.sv.status },
+    message: `Quedó corregida ${await cual(v)}.${partes.some(p => p.dice.includes('siguiente revisión')) ? FALTA_LA_COMISION : ''}`,
+  },
   ...extra,
 })
 
@@ -422,7 +426,10 @@ ensena('reopen_sale_verification', 'con su comisión', ['saleVerificationId', 'r
       },
     ],
     datos: { change: { saleVerificationId: v.sv.id, from: 'COMPLETED', to: 'PENDING' } },
-    contesta: { ok: true, saleVerificationId: v.sv.id, status: 'PENDING' },
+    contesta: {
+      ...{ ok: true, saleVerificationId: v.sv.id, status: 'PENDING' },
+      message: `Quedó reabierta ${await cual(v)}.${FALTA_LA_COMISION}`,
+    },
   }
 })
 
@@ -451,6 +458,34 @@ describe('lo que hace después la revisión de comisiones', () => {
     await materializeEntries(mundo.m.venueId)
     const dada = (await comisionDe(v))!
     expect({ ...dada, amount: Number(dada.amount) }).toEqual({ amount: 35, status: 'AVAILABLE' })
+  })
+
+  it('🔴 cuenta las de antes que ya se aprobaron y todavía no tienen comisión; y si otra venta la mueve, su «sí» sigue valiendo', async () => {
+    const { venueId, owner } = mundo.m
+    const [otroLunes, martes] = ['2026-07-13', '2026-07-14']
+    await prisma.cashOutScheduleDay.create({ data: { venueId, day: new Date(otroLunes), createdById: owner } })
+    const { id: nivel2 } = await prisma.cashOutCommissionRate.create({
+      data: { venueId, saleType: 'LINEA_NUEVA', minCount: 2, amount: 50, createdById: owner },
+    })
+    try {
+      const v = await venta({ createdAt: new Date(`${otroLunes}T20:00:00Z`) })
+      await venta({ ...aprobada(), createdAt: new Date(`${martes}T18:00:00Z`) }) // no es de antes, ni de un día activo
+      const pedir = { saleVerificationId: v.sv.id, status: 'COMPLETED', reason: 'ya se revisó' }
+      const sola = await mundo.c.call('edit_sale_verification', pedir)
+      expect(sola.message).toContain('bea QA gana la de esta venta, hoy $20.00.')
+      await venta({ ...aprobada(), createdAt: new Date(`${otroLunes}T18:00:00Z`) })
+      expect((await mundo.c.call('edit_sale_verification', pedir)).message).toContain('hoy $50.00.')
+      expect(
+        await mundo.c.call('edit_sale_verification', {
+          ...{ ...sola.confirmationArguments, confirm: true, confirmationToken: sola.confirmationToken },
+        }),
+      ).toMatchObject({ ok: true, status: 'COMPLETED' })
+      await materializeEntries(venueId)
+      expect(Number((await comisionDe(v))!.amount)).toBe(50)
+    } finally {
+      await prisma.cashOutCommissionRate.delete({ where: { id: nivel2 } })
+      await prisma.cashOutScheduleDay.deleteMany({ where: { venueId, day: new Date(otroLunes) } })
+    }
   })
 
   it.each([

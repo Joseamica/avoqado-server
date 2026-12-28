@@ -116,6 +116,7 @@ export function loQueSeAutoriza(v: RetenidoRevisado, accion: 'APLICAR' | 'DESCAR
       v.tipo === 'EVIDENCIA'
         ? `La venta${suVenta(v)} ya tiene ${laFoto(v.mando)} o una más nueva de ese celular: no se le agrega nada.`
         : `${Que}: eso ya estaba registrado.`,
+      ...lasQueFaltan(v.faltan),
       accion === 'APLICAR' ? 'Sólo se marca como aplicado; no se registra otra vez.' : 'No se puede descartar: queda como aplicado.',
       ...conNota,
     ].join(' ')
@@ -135,19 +136,31 @@ export function loQueSeAutoriza(v: RetenidoRevisado, accion: 'APLICAR' | 'DESCAR
     ...(v.turnoAbierto
       ? [`Tiene abierto el turno de ${aLas(v.turnoAbierto, v.sucursal.timezone)}: si ya es de otro día, se cierra como salida olvidada.`]
       : []),
+    ...(v.turnoEnOtraSucursal ? ['Tiene un turno abierto en otra sucursal: si ya es de otro día, se cierra como salida olvidada.'] : []),
     ...conNota,
   ].join(' ')
 }
+
+/** De lo que ya estaba registrado, las SIM de las que no consta la respuesta: marcarlo como aplicado no las acepta. */
+const lasQueFaltan = (faltan: string[] = []) =>
+  faltan.length
+    ? [
+        faltan.length === 1
+          ? `Falta la SIM ${faltan[0]}: no consta que la aceptara.`
+          : `Faltan las SIM ${enLista(faltan)}: no consta que las aceptara.`,
+      ]
+    : []
 
 /** Lo que de verdad pasó, leído de lo que contestó el servicio. */
 export function loQuePaso(v: RetenidoRevisado, r: Awaited<ReturnType<typeof resolverRetenido>>): string {
   const hecho = (r.resultado ?? {}) as any
   if (r.estado === 'DESCARTADO')
     return r.repetida ? 'Ese envío ya estaba descartado.' : `Quedó descartado: no se registró nada de ${v.persona}.`
-  if (r.yaEstabaHecho) return 'No se descartó: eso ya estaba registrado y quedó como aplicado.'
+  if (r.yaEstabaHecho) return ['No se descartó: eso ya estaba registrado y quedó como aplicado.', ...lasQueFaltan(hecho.faltan)].join(' ')
   if (r.repetida) return 'Ese envío ya estaba aplicado.'
   if (v.tipo === 'EVIDENCIA' && hecho.recuperado) return 'La venta ya tenía esa foto o una más nueva: no se le agregó nada.'
-  if (hecho.recuperado || hecho.recuperadoDeLaBitacora) return 'Eso ya estaba registrado: sólo quedó marcado como aplicado.'
+  if (hecho.recuperado || hecho.recuperadoDeLaBitacora)
+    return ['Eso ya estaba registrado: sólo quedó marcado como aplicado.', ...lasQueFaltan(hecho.faltan)].join(' ')
   const tz = v.sucursal.timezone
   switch (v.tipo) {
     case 'VENTA':

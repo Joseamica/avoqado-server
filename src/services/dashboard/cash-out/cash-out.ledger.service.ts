@@ -13,6 +13,7 @@
  * Money is PESOS, 1:1. Spec: Avoqado-HQ/specs/2026-06-25-cash-out-promoter-commissions.md
  */
 import { Prisma } from '@prisma/client'
+import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
@@ -146,8 +147,25 @@ export async function comisionDeLaVenta(venta: {
   if (venta.registradaAMano) return null
   const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
   const dia = venueBusinessDate(venta.createdAt, timezone)
-  if (!(await resolveActiveDaysForVenue(venueId)).includes(dia)) return null
-  const deLaSemana = { staffId, weekStart: dbDate(weekStartMonday(dia)), status: { not: 'CLAWED_BACK' as const } }
+  const diasActivos = await resolveActiveDaysForVenue(venueId)
+  if (!diasActivos.includes(dia)) return null
+  const lunes = weekStartMonday(dia)
+  // Las de antes en la semana que ya se aprobaron y todavía no tienen comisión se pagan primero y suben el nivel (Codex dinero r1 B13).
+  // ponytail: hasta 1,000 ventas de una persona en una semana; arriba de eso el nivel «de hoy» saldría corto.
+  const deAntes = await prisma.saleVerification.findMany({
+    where: {
+      ...{ venueId, staffId, status: 'COMPLETED', id: { not: venta.id }, NOT: { payment: { order: { type: 'MANUAL_ENTRY' } } } },
+      createdAt: { gte: fromZonedTime(`${lunes}T00:00:00.000`, timezone), lt: venta.createdAt },
+    },
+    select: { id: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+    take: 1000,
+  })
+  const pagables = deAntes.filter(s => diasActivos.includes(venueBusinessDate(s.createdAt, timezone))).map(s => s.id)
+  const [conComision, yaDadas] = await Promise.all([
+    prisma.promoterCommissionEntry.count({ where: { saleVerificationId: { in: pagables } } }),
+    prisma.promoterCommissionEntry.count({ where: { staffId, weekStart: dbDate(lunes), status: { not: 'CLAWED_BACK' } } }),
+  ])
   try {
     const { amount } = buildCommissionEntry({
       saleVerificationId: venta.id,
@@ -157,7 +175,7 @@ export async function comisionDeLaVenta(venta: {
       saleAt: venta.createdAt,
       timeZone: timezone,
       rates: await resolveRatesForVenue(venueId),
-      priorWeekCount: await prisma.promoterCommissionEntry.count({ where: deLaSemana }),
+      priorWeekCount: yaDadas + pagables.length - conComision,
     })
     return { ganaria: amount }
   } catch {
