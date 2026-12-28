@@ -339,10 +339,11 @@ describe('fullSetupAngelPayMerchant — la tarifa del negocio no puede empezar e
     taxRate: 0.16,
     effectiveFrom,
   })
-  const mockedPricing = prisma as unknown as { venuePricingStructure: { updateMany: jest.Mock; create: jest.Mock } }
+  const mockedPricing = prisma as unknown as { venuePricingStructure: { updateMany: jest.Mock; count: jest.Mock; create: jest.Mock } }
 
   beforeEach(() => {
-    mockedPricing.venuePricingStructure.updateMany.mockResolvedValue({ count: 1 })
+    mockedPricing.venuePricingStructure.updateMany.mockResolvedValue({ count: 0 })
+    mockedPricing.venuePricingStructure.count.mockResolvedValue(0)
     mockedPricing.venuePricingStructure.create.mockResolvedValue({ id: 'pricing-1' })
   })
 
@@ -396,6 +397,16 @@ describe('fullSetupAngelPayMerchant — la tarifa del negocio no puede empezar e
     // Un cobro de inmediato ya la encuentra (el lector pide effectiveFrom <= fecha del cobro).
     expect(guardada.getTime()).toBeLessThanOrEqual(despues)
     expect(guardada.getTime()).toBeLessThan(adelantado.getTime())
+  })
+
+  it('si queda viva una tarifa programada que la pantalla no avisó, 409 y no crea la nueva (hz:19df0a5a:D3)', async () => {
+    mockedPricing.venuePricingStructure.count.mockResolvedValue(1)
+
+    await expect(fullSetupAngelPayMerchant(baseInput({ pricing: pricing(new Date().toISOString()) }))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRICING_SCHEDULED_SINCE_REVIEW',
+    })
+    expect(mockedPricing.venuePricingStructure.create).not.toHaveBeenCalled()
   })
 
   it('sin tarifa: el alta sigue igual (la validación no estorba)', async () => {
