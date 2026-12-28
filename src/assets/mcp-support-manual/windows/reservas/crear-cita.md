@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: d641d6489677f9b338a6282a731051757f1ce6e9
+sourceRef: 1bf637d17bcfa5c1055bc16d7f3967bc705f4977
 deviceTested: 2026-12-26
 keywords:
   - crear cita
@@ -49,6 +49,11 @@ keywords:
   - no me deja poner la mesa en la reserva
   - no me sale la alumna al buscar
   - buscar cliente no lo encuentra
+  - no están entre los horarios disponibles
+  - no está libre a las
+  - no pudimos comprobar los horarios
+  - la persona ya está ocupada a esa hora
+  - el profesionista no está disponible en ese horario
 ---
 
 ## Antes de empezar
@@ -71,6 +76,8 @@ keywords:
 - «Sin conexión: buscando sólo entre los clientes guardados en este aparato» o «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»: que no salga no quiere decir que no exista. Búscalo otra vez cuando vuelva el internet.
 - Si *Crear* no se prende, arriba dice qué falta, por ejemplo «Elige el cliente y el servicio para crear la cita».
 - Reservar mesa sin elegir servicio: se puede desde la versión 2.25.88 en los giros de comida y bebida (restaurante, bar, cafetería, panadería, antro). En los demás giros se elige un servicio; si tu negocio es de comida y te lo sigue pidiendo, puede estar dado de alta con otro giro. La mesa se aparta el tiempo que dicen los ajustes de reservaciones; si al tocar *Crear* sale «No pudimos ver cuánto tiempo apartar. Toca «Crear» otra vez.», el internet está lento: tócalo otra vez. Si ya habías elegido un servicio, en *Servicio* toca *Sin servicio*. En una versión anterior *Crear* no se prende sin servicio: actualiza la app; mientras, haz la reserva desde el panel. En estéticas, spas, gimnasios y consultorios el servicio siempre es obligatorio.
+- Desde la versión 2.25.88, «Las 12:00 no están entre los horarios disponibles.» (con la hora que elegiste) avisa antes de guardar: casi siempre, la persona que elegiste en *Detalles* ya está ocupada a esa hora; también sale si es fuera de tu horario o ya está lleno. Elige otra hora u otra persona. Es sólo un aviso y *Crear* sigue prendido; si de verdad está ocupada, al tocarlo sale «El profesionista no está disponible en ese horario» y no se guarda. Al *Editar* una cita y pasársela a alguien ocupado dice «Ana no está libre a las 12:00.». En una versión anterior te enteras hasta guardar.
+- «Revisando qué horarios están libres…»: espera unos segundos; las horas que ves todavía no están revisadas. «No pudimos comprobar los horarios. Al guardar se revisa si la hora está libre.»: falló el internet; toca *Reintentar*.
 - Si sale «Horario lleno», *Sobre-agendar* la agenda de todos modos.
 - Elegir mesa, en *Detalles*: desde la versión 2.25.88 cada mesa dice para cuántas personas es («Mesa 3 · 4 personas»), y las que otra reserva necesita a esa hora salen al final con «Ocupada». Si eliges una de ésas sale «Mesa 5 la necesita otra reserva en ese horario. Elige otra o «Sin mesa».»: si ya está puesta en otra reserva, no se guarda. Sólo se miran reservas: una mesa con gente sentada que no reservó no sale «Ocupada». «No sabemos qué mesas están ocupadas a esa hora.» sale cuando no se pudo preguntar, por ejemplo sin internet: revísalo en el *Calendario*. Si en vez de las mesas sale «No pudimos cargar las mesas.», el internet falló al abrir la pantalla: toca *Reintentar*; también puedes guardar «Sin mesa» y ponérsela después en *Editar*. En una versión anterior salen todas las mesas sin decirlo: actualiza la app.
 - Si aparece «Este servicio no tiene profesionistas configurados…», asígnalos desde el panel antes de crear la cita.

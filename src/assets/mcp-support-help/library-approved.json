@@ -541,7 +541,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "ae87df4c2a0f03f8bc5414d0bb64a55ef96b64a41173ca4ff7ad95771155e8c9",
+      "sha256": "b4f80c2ce71d955b06c0e1ae8443627c7ec497d9e9ea2b03fd5d5967ef39e898",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -1582,7 +1582,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/reagendar-cita": {
-      "sha256": "78057ee3a1ce5d4cd427ad514b994142cb16a9a5b7bc17b78bafb1b7db233bcb",
+      "sha256": "cfed6773397f3643c4aba7ef3e24effa0f7251043d301db91074f4a673ef02b0",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2550,7 +2550,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "0df4305ee84e2bfb41c17826c0f736e9325867ae45046ee2ee842b435467b218",
+      "sha256": "0216c6d1965ac4dff2000c3fb47348c4ae1a2cb63688a79eab90d237fcaf93e5",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
