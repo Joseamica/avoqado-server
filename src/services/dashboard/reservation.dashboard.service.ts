@@ -79,6 +79,7 @@ import {
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { utcTs } from '@/utils/sqlDates'
 import {
+  exigirHorarioDelNegocio,
   llaveDelApartado,
   lockAndValidateNormalAppointmentHold,
   lockAndValidateRescheduleAppointmentHold,
@@ -635,6 +636,18 @@ export async function createReservation(
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
         finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
+      }
+
+      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta, hasta
+      // donde llega (con `base`, abajo se exige que el apartado termine exactamente en este fin).
+      const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
+      if (
+        context.writeOrigin === 'PUBLIC' &&
+        conCita &&
+        !nacePagada &&
+        (!context.appointmentHoldId || (context.windowSemantics !== 'base' && finalEndsAt > data.endsAt))
+      ) {
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }
 
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)
@@ -2347,6 +2360,11 @@ export async function updateReservation(
         checkedAt,
         excludeReservationId: reservation.id,
       })
+    }
+
+    // hz:7adb287b:D1: la clienta que cambia su cita sin apartado (con él, se revisó al apartar).
+    if (context.writeOrigin === 'PUBLIC' && isAppointmentReservation && windowChanged) {
+      await exigirHorarioDelNegocio(tx, { venueId, startsAt: newStartsAt, endsAt: newEndsAt, settings })
     }
 
     const pacingLimit = staffAware
