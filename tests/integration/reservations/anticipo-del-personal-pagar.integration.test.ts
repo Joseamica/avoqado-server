@@ -822,6 +822,28 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         expect((await leer(id)).depositLinkSentAt).not.toBeNull()
       })
 
+      it('D23 · dos personas corrigen su ficha a la vez y la liga sale entre las dos: gana el último teléfono, y a ése no se le envió', async () => {
+        const [viejo, nuevo] = [telefono(), telefono()]
+        const { id, customerId: suFicha } = await pedida({ customerId: await ficha(viejo) })
+        const guarda = prisma.$transaction.bind(prisma)
+        let sigue!: () => void
+        const espera = new Promise<void>(listo => (sigue = listo))
+        let leyo!: () => void
+        const yaLeyo = new Promise<void>(listo => (leyo = listo))
+        const base = jest
+          .spyOn(prisma, '$transaction')
+          .mockImplementationOnce(((f: any, o: any) => (leyo(), espera.then(() => guarda(f, o)))) as any)
+        const una = updateCustomer(venueId!, suFicha!, { phone: `+52${viejo}` }, staffId)
+        await yaLeyo
+        base.mockRestore()
+        await updateCustomer(venueId!, suFicha!, { phone: nuevo }, staffId)
+        await panel('post', `${id}/deposit-request/send`).expect(200)
+        expect((await leer(id)).depositLinkSentAt).not.toBeNull()
+        sigue()
+        await una
+        expect((await leer(id)).depositLinkSentAt).toBeNull()
+      })
+
       it('le ligan su ficha, con otro teléfono, mientras Meta contesta: no guarda que salió', async () => {
         const { id } = await pedida({ customerId: null, guestPhone: telefono() })
         const suFicha = await ficha()
