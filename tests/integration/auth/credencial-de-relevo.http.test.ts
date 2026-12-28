@@ -351,6 +351,24 @@ describe('lo de la caja queda a nombre de quien lo hizo, aunque lo entregue otra
     expect(await notaDelCierre(id)).toMatchObject({ staffId: anaId, data: { autor: betoId, subidoPor: anaId } })
   })
 
+  it('🔴 el día que cambian las llaves del SERVIDOR: su credencial ya no abre sesión, pero el cierre sigue siendo suyo', async () => {
+    const { ana, credencial } = await cajaQueConoceABeto()
+    const DE_ANTES = 'la-llave-de-antes-del-cambio'
+    const deAntes = jwt.sign(jwt.decode(credencial) as object, DE_ANTES)
+    await prisma.session.deleteMany({ where: { staffId: betoId } })
+    const id = await abrir(ana)
+    process.env.ACCESS_TOKEN_SECRET_ANTERIOR = DE_ANTES
+    try {
+      // Con una llave retirada no entra nadie.
+      expect((await post(ana, 'switch-user', { credencial: deAntes })).status).toBe(422)
+      const r = await caja(ana, 'close', { actualAmount: 100, sessionId: id, localId: llave(), staffId: betoId, firmaDelAutor: deAntes })
+      expect(r.status).toBe(200)
+    } finally {
+      delete process.env.ACCESS_TOKEN_SECRET_ANTERIOR
+    }
+    expect(await guardada(id)).toMatchObject({ status: 'CLOSED', closedByStaffId: betoId, closedByName: 'Beto Caja' })
+  })
+
   it('🔴 la apertura que hizo Beto la entrega la sesión de Ana y la caja queda abierta por Beto', async () => {
     const { ana, credencial } = await betoYaNoPuedeEntrar()
 

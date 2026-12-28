@@ -43,7 +43,7 @@ import {
   paymentIdDeLaVentaDelServidor,
 } from '../shared/cashDrawerPosting'
 import { getContext } from '@/observability/executionContext'
-import { leerCredencialDeRelevo } from '../../security'
+import { autorDeLaCredencialDeRelevo } from '../../security'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, PaymentMethod, Prisma } from '@prisma/client'
 import {
@@ -567,7 +567,7 @@ async function autorDelMovimiento(p: {
   if (!actual?.deviceId) return no('SESION_SIN_APARATO')
   if (
     typeof p.firma === 'string' &&
-    leerCredencialDeRelevo(p.firma, { venueId: p.venueId, deviceUid: actual.deviceId })?.staffId === declarado &&
+    autorDeLaCredencialDeRelevo(p.firma, { venueId: p.venueId, deviceUid: actual.deviceId }) === declarado &&
     (await prisma.staff.findUnique({ where: { id: declarado }, select: { id: true } }))
   ) {
     return { staffId: declarado }
