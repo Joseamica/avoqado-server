@@ -8,7 +8,7 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { otroDia } from '@/services/reservation/ratoAbierto'
-import { createReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { createReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 
@@ -22,6 +22,15 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   __esModule: true,
   publishPushNotification: jest.fn().mockResolvedValue(undefined),
 }))
+jest.mock('@/services/payments/provider-registry', () => ({
+  getProvider: () => ({
+    createCheckoutSession: async (_c: unknown, p: any) => ({
+      id: `cs_${p.idempotencyKey}`,
+      url: 'https://pagar.example.test',
+      expiresAt: p.expiresAt,
+    }),
+  }),
+}))
 
 const RUN = Date.now()
 const TZ = 'America/Mexico_City'
@@ -34,6 +43,7 @@ const semana = Object.fromEntries(
   ]),
 )
 const BASE = `/api/v1/public/venues/${slug}`
+const LLENO = [409, 'Este horario ya no está disponible. Por favor elige otro horario.']
 const SIN_LUGAR = [409, 'No hay espacio disponible para este servicio en el horario seleccionado']
 let orgId: string | undefined
 let venueId: string | undefined
@@ -70,6 +80,8 @@ const reservar = (ids: string[], hora: string, minutos = 60, mas: object = {}) =
     ...rato(hora, minutos),
     ...mas,
   })
+const apartar = (ids: string[], hora: string, minutos = 60, mas: object = {}) =>
+  publico('post', '/reservations/hold').send({ productIds: ids, partySize: 1, ...rato(hora, minutos), ...mas })
 const liga = (secreto: string) => `/reservations/${secreto}/reschedule`
 const apartarCambio = (secreto: string, hora: string, minutos = 60) => publico('post', `${liga(secreto)}/hold`).send(rato(hora, minutos))
 const mover = (secreto: string, hora: string, holdId?: string) =>
@@ -158,6 +170,7 @@ beforeAll(async () => {
 })
 afterEach(async () => {
   if (!venueId) return
+  await prisma.reservationCheckout.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
   await prisma.slotHold.deleteMany({ where: { venueId } })
   await prisma.table.deleteMany({ where: { venueId } })
@@ -273,5 +286,204 @@ describe('un servicio junto con un evento', () => {
     ]
     expect(await comoAlGuardar(enHoras(await deRecepcion(antes)), cabeParaRecepcion(antes))).toEqual(CUARTOS)
     expect(enHoras(await deRecepcion(alReves)).filter(h => h <= '13:00')).toEqual([...de('09:00', '09:30'), ...de('11:00', '13:00')])
+  })
+})
+
+describe('citas con dos lugares', () => {
+  /** Con 15 min de preparación: una ocupa de 10:00 a 11:15 y otra de 11:15 a 12:30. Nunca coinciden. */
+  const encadenadas = async () => {
+    const id = await cita(60, 15)
+    expect((await reservar([id], '10:00')).status).toBe(201)
+    expect((await reservar([id], '11:15')).status).toBe(201)
+    return id
+  }
+  // La tercera a las 11:00 llena de 11:00 a 12:15, y una cita ocupa 75 min con su preparación.
+  const CON_TRES = [...de('09:00', '09:45'), ...de('12:15', '13:00')]
+
+  it('🔴 una hasta las 11:00 con su preparación y otra a las 11:15: las 11:00 se ofrecen, se apartan y quedan', async () => {
+    const id = await encadenadas()
+    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual(CUARTOS)
+    const suyo = await apartar([id], '11:00')
+    expect(suyo.status).toBe(201)
+    expect((await reservar([id], '11:00', 60, { holdId: suyo.body.holdId })).status).toBe(201)
+  })
+
+  it('la tercera a la vez no cabe por ninguna puerta', async () => {
+    const id = await encadenadas()
+    const { body: mia } = await reservar([id], '16:00')
+    await delPersonal([id], '11:00')
+    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual(CON_TRES)
+    expect((await horasDeLaLiga(mia.cancelSecret)).filter(h => h <= '13:00')).toEqual(CON_TRES)
+    const conTaller = [id, await evento(5, 15)]
+    for (const hora of ['10:00', '11:00', '12:00']) {
+      expect(dijo(await apartar([id], hora))).toEqual(LLENO)
+      expect(dijo(await reservar(conTaller, hora, 75))).toEqual(LLENO)
+      expect(dijo(await apartarCambio(mia.cancelSecret, hora))).toEqual(LLENO)
+      expect(dijo(await mover(mia.cancelSecret, hora))).toEqual(LLENO)
+    }
+    // A la IA no le cuenta la preparación (hz:bea1acdf:D1): a las 12:00 la primera ya acabó y sólo coinciden dos hasta las 12:15.
+    await expect(delPersonal([id], '11:00', 60, {}, { writeOrigin: 'MCP' })).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('🔴 citas y apartados se cuentan juntos: uno después de la otra es un lugar; a la vez, dos', async () => {
+    const [una, doble] = [await cita(60), await cita(120)]
+    expect((await reservar([una], '10:00')).status).toBe(201)
+    expect((await apartar([una], '11:00')).status).toBe(201)
+    const larga = await apartar([doble], '10:00', 120)
+    expect(larga.status).toBe(201)
+    // Ya son dos todo el rato: una apartada y, primero, una cita; luego, otra apartada.
+    expect(dijo(await apartar([una], '10:00'))).toEqual(LLENO)
+    expect(dijo(await apartar([una], '11:00'))).toEqual(LLENO)
+    expect((await apartar([una], '12:00')).status).toBe(201)
+  })
+
+  it.each([
+    ['apartan', apartar],
+    ['reservan sin apartar', reservar],
+  ])('🔴 tres personas %s las 11:00 en el mismo segundo y queda un lugar: entra una', async (_caso, pedir) => {
+    const id = await encadenadas()
+    for (let i = 0; i < 4; i++) {
+      const tres = await Promise.all([1, 2, 3].map(() => pedir([id], '11:00')))
+      expect(tres.map(r => r.status).sort()).toEqual([201, 409, 409])
+      await prisma.slotHold.deleteMany({ where: { venueId } })
+      await prisma.reservation.deleteMany({ where: { venueId, startsAt: new Date(rato('11:00').startsAt) } })
+    }
+  })
+
+  it('🔴 cambiar de hora desde su liga: ve las 11:00 y sí se cambia, con apartado o sin él', async () => {
+    const id = await encadenadas()
+    const { body: mia } = await reservar([id], '16:00')
+    expect((await horasDeLaLiga(mia.cancelSecret)).filter(h => h <= '13:00')).toEqual(CUARTOS)
+    const cambio = await apartarCambio(mia.cancelSecret, '11:00')
+    expect((await mover(mia.cancelSecret, '11:00', cambio.body.holdId)).status).toBe(200)
+    expect((await mover(mia.cancelSecret, '10:45')).status).toBe(200)
+  })
+
+  it('🔴 con anticipo en línea: abre su pago a las 11:00, y ya con ella no cabe otra', async () => {
+    const id = await encadenadas()
+    await ajustar({ depositMode: 'deposit', depositPercentage: 50 })
+    const { id: providerId } = await prisma.paymentProvider.upsert({
+      where: { code: 'STRIPE_CONNECT' },
+      create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
+      update: {},
+    })
+    const comercio = await prisma.ecommerceMerchant.create({
+      data: {
+        ...{ venueId: venueId!, businessName: slug, contactEmail: `${slug}@example.test`, publicKey: `pk_test_${slug}` },
+        ...{ secretKeyHash: `hash-${slug}`, providerId, providerCredentials: {}, chargesEnabled: true },
+      },
+    })
+    try {
+      const vio = { aPagarHoyEsperado: 50, aPagarEnLaCitaEsperado: 50 }
+      const abierta = await reservar([id], '11:00', 60, vio)
+      expect([abierta.status, abierta.body.checkoutUrl]).toEqual([201, 'https://pagar.example.test'])
+      expect(dijo(await reservar([id], '11:00', 60, vio))).toEqual(LLENO)
+      expect((await horas([id])).filter(h => h <= '13:00')).toEqual(CON_TRES)
+    } finally {
+      await prisma.reservationCheckout.deleteMany({ where: { venueId } })
+      await ajustar({ depositMode: 'none', depositPercentage: null })
+      await prisma.ecommerceMerchant.delete({ where: { id: comercio.id } })
+    }
+  })
+
+  it('🔴 RECEPCIÓN, por ritmo del negocio: ve la hora que sí cabe; y como siempre, guarda aunque esté lleno', async () => {
+    const id = await encadenadas()
+    expect(enHoras(await deRecepcion([id])).filter(h => h <= '13:00')).toEqual(CUARTOS)
+    for (let i = 0; i < 3; i++) await expect(delPersonal([id], '11:00')).resolves.toMatchObject({ status: 'CONFIRMED' })
+    expect(enHoras(await deRecepcion([id]))).not.toContain('11:00')
+  })
+})
+
+describe('con un solo lugar no cambia nada', () => {
+  it.each([
+    ['puesto por el dueño', 1],
+    ['sin límite, como nace un negocio de citas', null],
+  ])('%s: cualquier cita que toque el rato lo ocupa', async (_caso, limite) => {
+    await ajustar({ pacingMaxPerSlot: limite })
+    const id = await cita(60, 15)
+    expect((await reservar([id], '10:00')).status).toBe(201)
+    expect((await reservar([id], '12:15')).status).toBe(201)
+    // Entre las 11:15 y las 12:15 queda una hora, y una cita ocupa 75 min con su preparación.
+    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual([])
+    expect((await horas([id]))[0]).toBe('13:30')
+  })
+})
+
+describe('con agenda por profesionista y límite de dos', () => {
+  const personal: string[] = []
+  let id: string
+  const persona = async () => {
+    const { id: staffId } = await prisma.staff.create({
+      data: { firstName: `S${++n}`, lastName: 'P', email: `s${n}-${RUN}@test.mx`, organizations: { create: { organizationId: orgId! } } },
+    })
+    const { id: staffVenueId } = await prisma.staffVenue.create({ data: { staffId, venueId: venueId!, role: 'WAITER' } })
+    await prisma.productStaff.create({ data: { venueId: venueId!, productId: id, staffVenueId } })
+    await prisma.staffSchedule.create({ data: { venueId: venueId!, staffVenueId, weekly: semana } })
+    personal.push(staffId)
+  }
+  const con = (i: number) => ({ assignedStaffId: personal[i] })
+  /** Cuatro profesionistas: una atiende de 10:00 a 11:00 y otra de 11:00 a 12:00. */
+  const encadenadas = async () => {
+    await delPersonal([id], '10:00', 60, con(0))
+    await delPersonal([id], '11:00', 60, con(1))
+  }
+  const estado = async (hora: string) => {
+    const slot = (await deRecepcion([id], 60, { includeFull: true })).find(s => enHora(s.startsAt) === hora)
+    return slot && (slot.available === false ? slot.reason : 'LIBRE')
+  }
+  const aviso = (occupancy: number) => ({
+    statusCode: 409,
+    code: 'OVER_CAPACITY_CONFIRMATION_REQUIRED',
+    details: { preview: { occupancy, limit: 2 } },
+  })
+
+  beforeAll(async () => {
+    await ajustar({ capacityMode: 'per_staff', showStaffPicker: true })
+    id = await cita()
+    for (let i = 0; i < 4; i++) await persona()
+  })
+  afterAll(async () => {
+    await ajustar({ capacityMode: 'pacing', showStaffPicker: false })
+    await prisma.reservation.deleteMany({ where: { venueId } })
+    await prisma.slotHold.deleteMany({ where: { venueId } })
+    await prisma.staff.deleteMany({ where: { id: { in: personal } } })
+  })
+
+  it('🔴 la CLIENTA ve las 10:30 y quedan con quien está libre; la tercera a la vez, no', async () => {
+    await encadenadas()
+    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual(CUARTOS)
+    expect((await reservar([id], '10:30', 60, { staffId: personal[2] })).status).toBe(201)
+    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual([...de('09:00', '09:30'), ...de('11:30', '13:00')])
+    expect(dijo(await reservar([id], '10:30', 60, { staffId: personal[3] }))).toEqual(LLENO)
+  })
+
+  it('🔴 RECEPCIÓN: donde su lista dice que hay, guarda sin confirmar; donde dice lleno, le pide confirmar con la cuenta de a la vez', async () => {
+    await encadenadas()
+    expect(await estado('10:30')).toBe('LIBRE')
+    await delPersonal([id], '10:30', 60, con(2))
+    expect(await estado('10:30')).toBe('FULL')
+    await expect(delPersonal([id], '10:30', 60, con(3))).rejects.toMatchObject(aviso(2))
+    await delPersonal([id], '10:30', 60, con(3), { allowOverCapacity: true })
+    // Confirmar pasa por encima del límite del negocio, nunca de una persona ocupada.
+    await expect(delPersonal([id], '10:30', 60, con(0), { allowOverCapacity: true })).rejects.toMatchObject({ statusCode: 409 })
+    await expect(delPersonal([id], '10:30', 60, con(3), { allowOverCapacity: true })).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('🔴 RECEPCIÓN mueve una cita: igual', async () => {
+    await encadenadas()
+    const muevela = async (staff: number, contexto: object = {}) => {
+      const { id: suya } = await delPersonal([id], '16:00', 60, con(staff))
+      const { startsAt, endsAt } = rato('10:30')
+      return updateReservation(
+        venueId!,
+        suya,
+        { startsAt: new Date(startsAt), endsAt: new Date(endsAt) },
+        { writeOrigin: 'DASHBOARD', ...contexto },
+        'recepcion',
+      )
+    }
+    await expect(muevela(2)).resolves.toMatchObject({ assignedStaffId: personal[2] })
+    await expect(muevela(3)).rejects.toMatchObject(aviso(2))
+    await expect(muevela(0, { allowOverCapacity: true })).rejects.toMatchObject({ statusCode: 409 })
   })
 })

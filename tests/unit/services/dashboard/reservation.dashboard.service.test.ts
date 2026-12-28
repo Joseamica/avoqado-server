@@ -5907,7 +5907,7 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
   beforeEach(() => {
     jest.restoreAllMocks()
     jest.resetAllMocks()
-    prismaMock.reservation.count.mockResolvedValue(0)
+    prismaMock.reservation.groupBy.mockResolvedValue([])
     prismaMock.slotHold.findMany.mockResolvedValue([])
   })
 
@@ -5918,7 +5918,7 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
       endsAt: new Date(Date.now() + 60_000),
       excludeReservationId: 'res-self',
     })
-    expect(prismaMock.reservation.count).toHaveBeenCalledWith(
+    expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: { not: 'res-self' } }) }),
     )
   })
@@ -5929,12 +5929,16 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
       startsAt: new Date(),
       endsAt: new Date(Date.now() + 60_000),
     })
-    const where = prismaMock.reservation.count.mock.calls[0][0].where
+    const where = prismaMock.reservation.groupBy.mock.calls[0][0].where
     expect(where.id).toBeUndefined()
   })
 
-  it('counts only active appointment-service reservations with conservative overlap predicates', async () => {
-    prismaMock.reservation.count.mockResolvedValue(2)
+  it('counts only active appointment-service reservations, the ones that coincide and not one after the other (hz:bea1acdf:D2)', async () => {
+    const hora = (hhmm: string) => new Date(`2026-07-21T${hhmm}:00.000Z`)
+    prismaMock.reservation.groupBy.mockResolvedValue([
+      { startsAt: hora('14:30'), endsAt: hora('15:30'), blockedEndsAt: hora('15:45'), _count: 1 },
+      { startsAt: hora('15:30'), endsAt: hora('16:30'), blockedEndsAt: hora('16:30'), _count: 2 },
+    ])
     const startsAt = new Date('2026-07-21T15:00:00.000Z')
     const endsAt = new Date('2026-07-21T16:00:00.000Z')
 
@@ -5943,7 +5947,9 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
       holds: 0,
     })
 
-    expect(prismaMock.reservation.count).toHaveBeenCalledWith({
+    expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith({
+      by: ['startsAt', 'endsAt', 'blockedEndsAt'],
+      _count: true,
       where: {
         venueId: 'v1',
         status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
@@ -5957,7 +5963,8 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
 
   it('classifies normal and reschedule holds with one captured checkedAt', async () => {
     const checkedAt = new Date('2026-07-21T14:00:00.000Z')
-    prismaMock.slotHold.findMany.mockResolvedValue([
+    const rato = { startsAt: new Date('2026-07-21T15:00:00.000Z'), endsAt: new Date('2026-07-21T16:00:00.000Z') }
+    const apartados = [
       {
         id: 'normal-live',
         expiresAt: new Date('2026-07-21T14:10:00.000Z'),
@@ -5988,16 +5995,13 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         heldForReservationId: null,
         heldForReservation: null,
       },
-    ])
+    ]
+    prismaMock.slotHold.findMany.mockResolvedValue(apartados.map(apartado => ({ ...apartado, ...rato })))
 
-    await expect(
-      countAppointmentOccupancy(prismaMock, {
-        venueId: 'v1',
-        startsAt: new Date('2026-07-21T15:00:00.000Z'),
-        endsAt: new Date('2026-07-21T16:00:00.000Z'),
-        checkedAt,
-      }),
-    ).resolves.toEqual({ reservations: 0, holds: 3 })
+    await expect(countAppointmentOccupancy(prismaMock, { venueId: 'v1', ...rato, checkedAt })).resolves.toEqual({
+      reservations: 0,
+      holds: 3,
+    })
   })
 
   it('retains hold exclusion and requests only the parent fields needed for liveness', async () => {

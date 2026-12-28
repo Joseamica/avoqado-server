@@ -115,6 +115,9 @@ async function apartadosVivos(
  * [startsAt, endsAt) window for the appointment product space (i.e. excludes
  * class sessions; those have their own per-session capacity check).
  *
+ * hz:bea1acdf:D2: cuenta los que coinciden A LA VEZ, no todos los que tocan el rato. `reservations + holds` es el máximo de citas y apartados
+ * JUNTOS (`holds` es lo que los apartados le agregan al de las citas): sumar dos máximos hechos por separado contaría de más.
+ *
  * Used by `createHold` and `createReservation` to enforce per-slot pacing
  * without duplicating the where-clause across files. Pass a transaction
  * client when running inside `prisma.$transaction(...)` so the count is
@@ -138,8 +141,10 @@ export async function countAppointmentOccupancy(
 ): Promise<{ reservations: number; holds: number }> {
   const checkedAt = args.checkedAt ?? new Date()
   const hasta = args.blockedEndsAt ?? args.endsAt
-  const [reservations, holds] = await Promise.all([
-    client.reservation.count({
+  const [filas, holds] = await Promise.all([
+    client.reservation.groupBy({
+      by: ['startsAt', 'endsAt', 'blockedEndsAt'],
+      _count: true,
       where: {
         venueId: args.venueId,
         status: { in: ACTIVE_RESERVATION_STATUSES },
@@ -154,7 +159,9 @@ export async function countAppointmentOccupancy(
     }),
     apartadosVivos(client, { ...args, desde: args.startsAt, hasta, checkedAt, conPreparacion: args.blockedEndsAt !== undefined }),
   ])
-  return { reservations, holds: holds.length }
+  const citas = filas.map(fila => ocupa({ ...fila, blockedEndsAt: args.blockedEndsAt && fila.blockedEndsAt }, fila._count))
+  const reservations = maximoALaVez(citas)
+  return { reservations, holds: maximoALaVez([...citas, ...holds.map(hold => ocupa(hold))]) - reservations }
 }
 
 export interface SlotOptions {
@@ -513,10 +520,10 @@ export async function getAvailableSlots(
       continue
     }
 
-    // Pacing check: total bookings + active holds in this slot
+    // Pacing check: bookings + active holds that coincide in this slot (hz:bea1acdf:D2), not every one that touches it
     const pacingOccupancy =
       isAppointment || staffAware
-        ? overlappingAppointments.length + overlappingHolds.length
+        ? maximoALaVez([...overlappingAppointments, ...overlappingHolds].map(r => ocupa(r)))
         : productType === 'EVENT'
           ? maximoALaVez(overlapping.map(r => ocupa(r)))
           : overlapping.length
