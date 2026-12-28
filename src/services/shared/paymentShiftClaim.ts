@@ -3,6 +3,7 @@ import { Prisma, ShiftStatus } from '@prisma/client'
 
 import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
+import { getContext } from '../../observability/executionContext'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
 import { cajaDelCobroDeLaPeticion, cajaDelPagoGuardado } from './cajaDelCobro'
 import { type Caja, sesionAbiertaWhere } from './cajaDelAparato'
@@ -69,7 +70,7 @@ interface ClaimCapturedPaymentShiftInput {
   /**
    * El turno en que se VENDIÓ (`shiftIdDeLaVenta`), sólo de la cola de la terminal. Nunca se estampa: si no es el turno vivo
    * OPEN, el cobro queda sin turno (`SALE_SHIFT_CLOSED`) sin tocar totales; si lo es, todo como hoy. Ausente/vacío, o un id que no
-   * es turno de este negocio = como hoy. Si la orden ya tiene turno del servidor, manda el de la orden (`turnoDeLaVentaQueSeRespeta`).
+   * es turno de este negocio = como hoy. Si la orden ya tiene turno del servidor, puede mandar el de la orden (`turnoDeLaVentaQueSeRespeta`).
    */
   /**
    * Varias cajas: el pago ya existe y guarda su caja (el aviso de B4Bit confirma un pago pendiente). El turno se busca en ESA caja, no en
@@ -413,8 +414,10 @@ export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shif
  * El turno en que se vendió, el que el cobro respeta (D4), o `null` = como si no viniera (el vivo, como hoy):
  *  · el que mandó la terminal es el vivo OPEN ⇒ ése (aunque la orden sea de un turno anterior: una cuenta abierta que se cobra hoy);
  *  · no es un turno de este negocio ⇒ `null` (Codex servidor r1 #1: un id inventado sacaba el efectivo del arqueo);
- *  · la orden ya tiene turno del servidor ⇒ el de la orden (Codex servidor r1 #2: la terminal la creó EN LÍNEA, el servidor la puso
- *    en su turno vivo y la respuesta se perdió; el turno que la terminal tenía guardado estaba viejo). Sin turno en la orden, el suyo.
+ *  · la orden ya tiene turno del servidor ⇒ el de la orden, si pudo recibir ESTE cobro (Codex servidor r1 #2: la terminal la creó EN
+ *    LÍNEA, el servidor la puso en su turno vivo y la respuesta se perdió; el turno que la terminal tenía guardado estaba viejo). Pudo si
+ *    es de la misma caja, empezó después del declarado y ya había empezado al cobrar. Si no, el declarado: la cuenta que nace al subir la
+ *    cola toma el turno de la LLEGADA y metía el efectivo de A en el corte de B (hz:4c6cc82a:D11). Sin turno en la orden, el suyo.
  */
 async function turnoDeLaVentaQueSeRespeta(
   tx: PaymentShiftTransaction,
@@ -429,10 +432,15 @@ async function turnoDeLaVentaQueSeRespeta(
   // suelta la liga de la caja). Se respeta igual ⇒ la venta queda aparte por ese turno; nunca vuelve al vivo.
   // Máquina de efectivo (Codex r1 #11): lo mismo con el turno que validó el servidor contra la hora del comprobante.
   if (input.cajaCapturada || input.turnoDelServidor) return pedido
-  if (!(await esTurnoDelNegocio(tx, input.venueId, pedido))) return null
+  const select = { id: true, startTime: true, cashRegisterId: true } as const
+  const declarado = await tx.shift.findFirst({ where: { id: pedido, venueId: input.venueId }, select })
+  if (!declarado) return null
   if (!input.orderId) return pedido
-  const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shiftId: true } })
-  return orden?.shiftId ?? pedido
+  const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shift: { select } } })
+  const suyo = orden?.shift
+  if (!suyo || suyo.cashRegisterId !== declarado.cashRegisterId || suyo.startTime <= declarado.startTime) return pedido
+  const cobrado = getContext()?.toque?.hora // corregida por el reloj del aparato; sin ella, manda el de la orden
+  return cobrado && cobrado < suyo.startTime ? pedido : suyo.id
 }
 
 /**

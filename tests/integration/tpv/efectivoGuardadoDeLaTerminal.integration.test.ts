@@ -97,10 +97,11 @@ const sesion = (n: Negocio, serial = n.serial) =>
   `Bearer ${generateAccessToken({ userId: n.staffId, staffId: n.staffId, venueId: n.venueId, orgId: n.orgId, role: 'OWNER', terminalSerialNumber: serial })}`
 
 /** Sube la cola como la terminal: su sesión y su serie como aparato. */
-const subir = (n: Negocio, intents: object[], serial = n.serial, sucursal = n.venueId) =>
+const subir = (n: Negocio, intents: object[], serial = n.serial, sucursal = n.venueId, reloj?: number) =>
   request(app)
     .post(`/api/v1/tpv/venues/${sucursal}/sync/intents`)
     .set('Authorization', sesion(n, serial))
+    .set(reloj === undefined ? {} : { 'x-device-time': String(reloj) })
     .send({ deviceId: serial, intents })
 const acuses = async (r: ReturnType<typeof subir>) => {
   const { status, body } = await r
@@ -370,5 +371,200 @@ describe('hz:4c6cc82a:D5 · lo de otro negocio se sigue rechazando', () => {
     const [n, otro] = [await negocio(), await negocio()]
     await poner(n, status)
     await rechazado(n, await cobro(n, await turno(otro)))
+  })
+})
+
+describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda en el turno en que se cobró', () => {
+  const MIN = 60_000
+  const hace = (min: number) => new Date(Date.now() - min * MIN)
+  const unTurno = async (n: Negocio, abrio: Date, cerro: Date | null) =>
+    (
+      await prisma.shift.create({
+        data: { venueId: n.venueId, staffId: n.staffId, status: cerro ? 'CLOSED' : 'OPEN', startTime: abrio, endTime: cerro },
+      })
+    ).id
+  /** El turno A ya lo firmó otro aparato y B es el que está abierto cuando la terminal vuelve a tener internet. */
+  async function dosTurnos({ desde = 120, abiertoB = true, desfase = 0 } = {}) {
+    const n = await negocio()
+    const mesa = await prisma.table.create({ data: { venueId: n.venueId, number: cuid(), capacity: 4, qrCode: cuid() } })
+    const categoria = await prisma.menuCategory.create({ data: { venueId: n.venueId, name: 'Cocina', slug: 'cocina' } })
+    const { id: productId } = await prisma.product.create({
+      data: { venueId: n.venueId, categoryId: categoria.id, name: 'Ensalada', sku: cuid(), price: 50 },
+    })
+    const a = await unTurno(n, hace(desde), hace(30))
+    const b = await unTurno(n, hace(20), abiertoB ? null : hace(1))
+    return { ...n, tableId: mesa.id, productId, a, b, desfase }
+  }
+  type Mundo = Awaited<ReturnType<typeof dosTurnos>>
+
+  let seq = 0
+  const paso = (min: number, type: string, payload: object) => ({
+    id: cuid(),
+    seq: ++seq,
+    type,
+    payload,
+    createdAtLocal: Date.now() - min * MIN,
+    ...(type === 'OPEN_TABLE' ? { edadMs: min * MIN } : {}),
+  })
+  const abrir = (m: Mundo, min: number, localOrderId: string) => paso(min, 'OPEN_TABLE', { tableId: m.tableId, covers: 2, localOrderId })
+  const pedir = (m: Mundo, min: number, cuenta: object, ...llaves: string[]) =>
+    paso(min, 'ADD_ITEMS', { ...cuenta, items: llaves.map(externalId => ({ productId: m.productId, quantity: 1, externalId })) })
+  const cobrar = (min: number, cuenta: object, shiftIdDeLaVenta: string | null) =>
+    paso(min, 'PAY_CASH', { ...cuenta, amountCents: 5000, tipCents: 0, method: 'CASH', ...(shiftIdDeLaVenta ? { shiftIdDeLaVenta } : {}) })
+  /** Sube la cola con el reloj de la terminal, que puede ir corrido (`desfase` minutos). */
+  const todoEntro = async (m: Mundo, ...pasos: { createdAtLocal: number }[]) => {
+    const corrido = m.desfase * MIN
+    const conSuReloj = pasos.map(p => ({ ...p, createdAtLocal: p.createdAtLocal + corrido }))
+    const r = await acuses(subir(m, conSuReloj, m.serial, m.venueId, Date.now() + corrido))
+    expect(r.map(a => [a.status, a.errorCode])).toEqual(pasos.map(() => ['ACKED', undefined]))
+    return r
+  }
+  const ventasDe = async (shiftId: string) => {
+    const t = await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })
+    return [Number(t.totalSales), t.totalOrders]
+  }
+  const avisos = (m: Mundo) => prisma.paymentEffect.count({ where: { venueId: m.venueId, kind: 'AVISO_TURNO_CERRADO' } })
+  /** Aparte, a nombre de `turnoId`, con su aviso; los turnos que siguieron no cambian. */
+  const quedoAparteDe = async (m: Mundo, turnoId: string, cuantos = 1) => {
+    const guardados = await pagos(m)
+    expect(guardados.map(p => [p.status, p.shiftId, p.posRawData])).toEqual(
+      Array.from({ length: cuantos }, () => ['COMPLETED', null, expect.objectContaining({ ventaDeTurnoCerrado: turnoId })]),
+    )
+    expect(await avisos(m)).toBe(cuantos)
+    expect(await ventasDe(m.b)).toEqual([0, 0])
+    expect(await ventasDe(m.a)).toEqual([0, 0])
+  }
+
+  it('la cola entera: abrir, ronda y cobro en A, y sube con B abierto', async () => {
+    const m = await dosTurnos()
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()), cobrar(50, { localOrderId }, m.a))
+    await quedoAparteDe(m, m.a)
+  })
+
+  it.each([180, -180])('el reloj de la terminal va corrido %s minutos', async desfase => {
+    const m = await dosTurnos({ desfase })
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()), cobrar(50, { localOrderId }, m.a))
+    await quedoAparteDe(m, m.a)
+  })
+
+  it('la terminal estuvo más de un día sin internet', async () => {
+    const m = await dosTurnos({ desde: 48 * 60 })
+    const localOrderId = cuid()
+    await todoEntro(
+      m,
+      abrir(m, 40 * 60, localOrderId),
+      pedir(m, 40 * 60 - 1, { localOrderId }, cuid()),
+      cobrar(39 * 60, { localOrderId }, m.a),
+    )
+    await quedoAparteDe(m, m.a)
+  })
+
+  it('la mesa sube en un envío y el cobro en otro', async () => {
+    const m = await dosTurnos()
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()))
+    await todoEntro(m, cobrar(50, { localOrderId }, m.a))
+    await quedoAparteDe(m, m.a)
+  })
+
+  it('la cuenta se separó sin internet: los dos cobros', async () => {
+    const m = await dosTurnos()
+    const [localOrderId, nueva, uno, otro] = [cuid(), cuid(), cuid(), cuid()]
+    await todoEntro(
+      m,
+      abrir(m, 60, localOrderId),
+      pedir(m, 59, { localOrderId }, uno, otro),
+      paso(55, 'SPLIT_ORDER', { localOrderId, itemRefs: [{ externalId: otro }], newLocalOrderId: nueva }),
+      cobrar(50, { localOrderId }, m.a),
+      cobrar(49, { localOrderId: nueva }, m.a),
+    )
+    await quedoAparteDe(m, m.a, 2)
+  })
+
+  it('la ronda tardía que cae en cuenta aparte y su cobro', async () => {
+    const m = await dosTurnos()
+    // La mesa se abrió en línea en A y otra caja ya la cobró.
+    const { id: orderId } = await prisma.order.create({
+      data: {
+        venueId: m.venueId,
+        orderNumber: cuid(),
+        type: 'DINE_IN',
+        shiftId: m.a,
+        tableId: m.tableId,
+        subtotal: 50,
+        taxAmount: 0,
+        total: 50,
+        paidAmount: 50,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        createdAt: hace(70),
+      },
+    })
+    await todoEntro(m, pedir(m, 50, { orderId }, cuid()), cobrar(45, { orderId }, m.a))
+    await quedoAparteDe(m, m.a)
+  })
+
+  it('al subir no hay ningún turno abierto', async () => {
+    const m = await dosTurnos({ abiertoB: false })
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()), cobrar(50, { localOrderId }, m.a))
+    await quedoAparteDe(m, m.a)
+  })
+
+  it('lo que no cambia: mesa y cobro en B, aunque la terminal todavía crea estar en A', async () => {
+    const m = await dosTurnos()
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 10, localOrderId), pedir(m, 9, { localOrderId }, cuid()), cobrar(8, { localOrderId }, m.a))
+    expect((await pagos(m)).map(p => [p.shiftId, p.posRawData])).toEqual([[m.b, null]])
+    expect([await ventasDe(m.b), await avisos(m)]).toEqual([[50, 1], 0])
+  })
+
+  it.each([
+    ['declarando B', (m: Mundo) => m.b],
+    ['sin declarar turno (terminal de antes)', () => null],
+  ])('lo que no cambia: mesa abierta sin internet en A y cobrada en B, %s', async (_caso, declarado) => {
+    const m = await dosTurnos()
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()), cobrar(5, { localOrderId }, declarado(m)))
+    expect((await pagos(m)).map(p => [p.shiftId, p.posRawData])).toEqual([[m.b, null]])
+    expect([await ventasDe(m.b), await avisos(m)]).toEqual([[50, 1], 0])
+  })
+
+  it('varias cajas: el turno de la cuenta es el de otra caja', async () => {
+    const m = await dosTurnos({ abiertoB: false })
+    const barra = await prisma.cashRegister.create({ data: { venueId: m.venueId, name: 'Barra' } })
+    const { id: deBarra } = await prisma.shift.create({
+      data: { venueId: m.venueId, staffId: m.staffId, status: 'OPEN', startTime: hace(15), cashRegisterId: barra.id },
+    })
+    const { id: orderId } = await prisma.order.create({
+      data: { venueId: m.venueId, orderNumber: cuid(), shiftId: deBarra, subtotal: 50, taxAmount: 0, total: 50, remainingBalance: 50 },
+    })
+    await todoEntro(m, cobrar(10, { orderId }, m.b))
+    await quedoAparteDe(m, m.b)
+    expect(await ventasDe(deBarra)).toEqual([0, 0])
+  })
+
+  it('mesa abierta EN LÍNEA en A, cobrada sin internet en B, y sube con C abierto: queda a nombre de B', async () => {
+    const m = await dosTurnos({ abiertoB: false })
+    const c = await unTurno(m, hace(0.5), null)
+    const { id: orderId } = await prisma.order.create({
+      data: {
+        venueId: m.venueId,
+        orderNumber: cuid(),
+        type: 'DINE_IN',
+        shiftId: m.a,
+        tableId: m.tableId,
+        subtotal: 50,
+        taxAmount: 0,
+        total: 50,
+        remainingBalance: 50,
+        createdAt: hace(60),
+      },
+    })
+    await todoEntro(m, cobrar(10, { orderId }, m.b))
+    await quedoAparteDe(m, m.b)
+    expect(await ventasDe(c)).toEqual([0, 0])
   })
 })

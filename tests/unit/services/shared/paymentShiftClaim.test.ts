@@ -10,10 +10,13 @@ import {
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
 } from '@/services/shared/paymentShiftClaim'
+import { type ExecutionContext, runWithContext } from '@/observability/executionContext'
 import { WHERE_RENGLON_DE_TARJETA } from '@/services/giftCards/giftCardMarks'
 
 const VENUE_ID = 'venue-1'
 const PAYMENT_ID = 'payment-1'
+/** turno-A empezó antes que turno-B, y B antes que C; todos de la caja principal. */
+const turno = (id: string) => ({ id, startTime: new Date(id.charCodeAt(id.length - 1) * 60_000), cashRegisterId: null })
 
 function makeTx(
   candidate: { id: string; status: string } | null,
@@ -21,7 +24,7 @@ function makeTx(
   settings: { enableShifts: boolean } | null = { enableShifts: true },
   /** Los turnos que EXISTEN en este negocio (la búsqueda por id + venueId). Sin lista, cualquier id existe. */
   turnosDelNegocio?: string[],
-  /** El `shiftId` que el servidor ya le puso a la orden (`order.findFirst`). */
+  /** El turno que el servidor ya le puso a la orden (`order.findFirst`). */
   turnoDeLaOrden: string | null = null,
 ) {
   return {
@@ -29,12 +32,12 @@ function makeTx(
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
         if (typeof where?.id !== 'string') return candidate
         if (where.venueId !== VENUE_ID) return null
-        return !turnosDelNegocio || turnosDelNegocio.includes(where.id) ? { id: where.id } : null
+        return !turnosDelNegocio || turnosDelNegocio.includes(where.id) ? turno(where.id) : null
       }),
       updateMany: jest.fn().mockResolvedValue({ count: claimedCount }),
     },
     order: {
-      findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }),
+      findFirst: jest.fn().mockResolvedValue({ shift: turnoDeLaOrden ? turno(turnoDeLaOrden) : null }),
     },
     activityLog: {
       create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
@@ -533,7 +536,7 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
     expect(claim).toEqual({ shiftId: 'turno-B', candidateShiftId: 'turno-B', observedStatus: 'OPEN', pendingReason: null })
     expect(tx.shift.updateMany).toHaveBeenCalledTimes(1)
     // La búsqueda va acotada al negocio: un id de otro negocio no existe aquí.
-    expect(tx.shift.findFirst).toHaveBeenCalledWith({ where: { id: pedido, venueId: VENUE_ID }, select: { id: true } })
+    expect(tx.shift.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: pedido, venueId: VENUE_ID } }))
   })
 
   it('turno de la venta inventado y ningún turno vivo ⇒ como hoy: NO_SHIFT, nunca SALE_SHIFT_CLOSED', async () => {
@@ -565,7 +568,30 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
 
       expect(claim).toEqual({ shiftId: 'turno-B', candidateShiftId: 'turno-B', observedStatus: 'OPEN', pendingReason: null })
       expect(tx.shift.updateMany).toHaveBeenCalledTimes(1)
-      expect(tx.order.findFirst).toHaveBeenCalledWith({ where: { id: 'order-1', venueId: VENUE_ID }, select: { shiftId: true } })
+      expect(tx.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'order-1', venueId: VENUE_ID } }))
+    })
+
+    // hz:4c6cc82a:D11: la cuenta que nace al subir la cola toma el turno de la LLEGADA; no puede recibir lo que se cobró antes de que empezara.
+    it.each([
+      ['antes de que empezara B', -1, { shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: 'turno-A' }],
+      ['ya en B', 1, { shiftId: 'turno-B', pendingReason: null }],
+    ])('orden en B, la terminal manda A y se cobró %s', async (_caso, minutos, esperado) => {
+      const tx = makeTx({ id: 'turno-B', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B'], 'turno-B')
+      const hora = new Date(turno('turno-B').startTime.getTime() + minutos * 1_000)
+
+      const claim = await runWithContext({ correlationId: 'd11', source: 'http', toque: { hora } } as ExecutionContext, () =>
+        claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'turno-A' }),
+      )
+
+      expect(claim).toMatchObject(esperado)
+    })
+
+    it('orden de A (abierta en línea), cobrada en B y sube con C vivo ⇒ SALE_SHIFT_CLOSED contra B, donde se cobró', async () => {
+      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B', 'turno-C'], 'turno-A')
+
+      const claim = await claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'turno-B' })
+
+      expect(claim).toMatchObject({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: 'turno-B' })
     })
 
     it('orden en B, que también se cerró (C es el vivo) ⇒ SALE_SHIFT_CLOSED contra B, el turno de la orden', async () => {
