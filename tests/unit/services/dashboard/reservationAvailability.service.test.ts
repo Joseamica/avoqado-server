@@ -575,8 +575,8 @@ describe('Reservation Availability Service', () => {
 
       it('🔴 con máximo 5 días de anticipación, la noche del último día no ofrece las horas que el alta rechazaría', async () => {
         // «Ahora» es domingo 10 a las 12:00; el viernes 15 a mediodía es el tope.
-        const config = bar({ friday: { enabled: true, ranges: [{ open: '11:00', close: '14:00' }] } })
-        config.scheduling = { ...config.scheduling, maxAdvanceDays: 5 }
+        const base = bar({ friday: { enabled: true, ranges: [{ open: '11:00', close: '14:00' }] } })
+        const config = { ...base, scheduling: { ...base.scheduling, maxAdvanceDays: 5 } }
         expect(await horas(VIERNES, {}, config)).toEqual(['2027-01-15T11:00', '2027-01-15T12:00'])
         expect(await horas(VIERNES, { ignoreMinNotice: true }, config)).toHaveLength(3)
       })
