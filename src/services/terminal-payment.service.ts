@@ -1849,11 +1849,16 @@ class TerminalPaymentService {
     return Date.now() - (this.ultimoUso.get(normalizeTerminalId(terminalId)) ?? 0) < TERMINAL_QUIETA_MS
   }
 
-  /** Las terminales con un cobro en vuelo, o que se movió hace poco (terminara como terminara). */
+  /**
+   * Las terminales con un cobro en vuelo, o que se movió hace poco (terminara como terminara). El que nunca le llegó no cuenta: si no, el
+   * «no está conectada» que le sale a la cajera en pleno relevo dejaría a esa terminal otros 90 s con el viejo.
+   */
   async terminalesUsadasHacePoco(): Promise<Set<string>> {
     const filas = await prisma.terminalPaymentRequest.groupBy({
       by: ['terminalId'],
-      where: { OR: [{ status: { in: IN_FLIGHT } }, { updatedAt: { gte: new Date(Date.now() - TERMINAL_QUIETA_MS) } }] },
+      where: {
+        OR: [{ status: { in: IN_FLIGHT } }, { deliveryAttempts: { gt: 0 }, updatedAt: { gte: new Date(Date.now() - TERMINAL_QUIETA_MS) } }],
+      },
     })
     return new Set(filas.map(f => f.terminalId))
   }

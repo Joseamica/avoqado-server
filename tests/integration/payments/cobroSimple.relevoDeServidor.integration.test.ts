@@ -123,10 +123,13 @@ describe('qué terminales se usaron hace poco (para no soltarlas al publicar)', 
     prisma.terminalPaymentRequest.update({ where: { requestId }, data: { updatedAt: hace(ms) } })
 
   it.each<[string, Record<string, unknown>, number, boolean]>([
-    ['cobrada hace 4 min', { status: 'COMPLETED' }, 4 * 60_000, true],
-    ['cobrada hace 6 min', { status: 'COMPLETED' }, 6 * 60_000, false],
-    ['en vuelo, aunque lleve 6 min sin moverse', { status: 'SENT' }, 6 * 60_000, true],
-    ['«no cobrado» hace 6 min', { status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' }, 6 * 60_000, false],
+    ['cobrada hace 4 min', { status: 'COMPLETED', deliveryAttempts: 1 }, 4 * 60_000, true],
+    ['cobrada hace 6 min', { status: 'COMPLETED', deliveryAttempts: 1 }, 6 * 60_000, false],
+    ['en vuelo, aunque lleve 6 min sin moverse', { status: 'SENT', deliveryAttempts: 1 }, 6 * 60_000, true],
+    ['en vuelo y todavía sin entregar', { status: 'PENDING', deliveryAttempts: 0 }, 0, true],
+    // Le sale a la cajera si cobra justo en el relevo: no puede dejar a la terminal otros 90 s con el viejo.
+    ['«no está conectada» hace un momento', { status: 'FAILED', deliveryAttempts: 0 }, 0, false],
+    ['«no cobrado» hace 6 min', { status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW', deliveryAttempts: 1 }, 6 * 60_000, false],
   ])('%s', async (_, cambios, ms, usada) => {
     const s = await f.solicitud(cambios as never)
     await tocadaHace(s.requestId, ms)
