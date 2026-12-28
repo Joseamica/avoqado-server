@@ -9,7 +9,7 @@ import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { cayoEnOtro, saleAparte, YA_CAMBIO } from '../loQueSeVio'
 import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_APARTE } from './payments'
 import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
@@ -35,6 +35,7 @@ import {
   updateReservation,
   type UpdateReservationInput,
   mesasReservadas,
+  exigirQueCambieDeClase,
 } from '@/services/dashboard/reservation.dashboard.service'
 import {
   dejaDepositoSinMonto,
@@ -42,6 +43,7 @@ import {
   MENSAJE_DEPOSITO_SIN_MONTO,
   prendeCobroEnLinea,
   updateReservationSettings,
+  exigirCuentaParaAprobar,
 } from '@/services/dashboard/reservationSettings.service'
 import {
   abrirCuentaDelAnticipo,
@@ -80,7 +82,7 @@ import { ClassSessionStatus, WaitlistStatus, type Reservation, type ReservationS
 import { isStaffAware } from '@/services/reservation/reservationStaffMode'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/staffSchedule.service'
-import { getProductStaff, replaceProductStaff } from '@/services/dashboard/productStaff.service'
+import { getProductStaff, replaceProductStaff, profesionistasActivos } from '@/services/dashboard/productStaff.service'
 import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
 import AppError, { NotFoundError } from '@/errors/AppError'
 import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
@@ -849,7 +851,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, classSessionId: true, startsAt: true, spotIds: true },
+        select: { id: true, venueId: true, status: true, classSessionId: true, startsAt: true, spotIds: true },
       })
       if (!reservation) return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       if (!reservation.classSessionId) {
@@ -866,6 +868,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       let guardando = false
       try {
         if (!confirmationToken?.trim()) {
+          await exigirQueCambieDeClase(prisma, reservation.venueId, reservation, classSessionId)
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -1827,6 +1830,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (dejaDepositoSinMonto(current, update)) return text({ ok: false, error: MENSAJE_DEPOSITO_SIN_MONTO })
 
       if (!confirm) {
+        const no = await noSePuede(() => exigirCuentaParaAprobar(current, update))
+        if (no) return no
         // Show each change as label + CURRENT → NEW so the operator can catch a
         // misread instruction before anything is written. Read the current row flat
         // (same column names as the update keys); null/absent → '(predeterminado)'.
@@ -2000,6 +2005,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       if (!confirm) {
         try {
           const current = await getProductStaff(venueId, productId)
+          await profesionistasActivos(venueId, staffVenueIds)
           return text({
             ok: false,
             requiresConfirmation: true,

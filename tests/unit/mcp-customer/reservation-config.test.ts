@@ -23,10 +23,12 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({
   // Y «¿queda un depósito que no cobra nada?» también (hz:0ce0cab8:D14).
   dejaDepositoSinMonto: jest.requireActual('@/services/dashboard/reservationSettings.service').dejaDepositoSinMonto,
   MENSAJE_DEPOSITO_SIN_MONTO: jest.requireActual('@/services/dashboard/reservationSettings.service').MENSAJE_DEPOSITO_SIN_MONTO,
+  exigirCuentaParaAprobar: jest.requireActual('@/services/dashboard/reservationSettings.service').exigirCuentaParaAprobar,
   getReservationSettings: (...a: unknown[]) => mockGet(...(a as [])),
   updateReservationSettings: (...a: unknown[]) => mockUpdate(...(a as [])),
 }))
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
+  exigirQueCambieDeClase: jest.fn(),
   createReservation: jest.fn(),
   rescheduleAppointmentReservation: jest.fn(),
   cancelReservation: jest.fn(),

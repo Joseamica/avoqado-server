@@ -6,6 +6,18 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
+const conexionActiva = (venueId: string) => ({ venueId, status: 'ACTIVE' as const, store: { status: 'ACTIVE' as const } })
+
+const sinConexionActiva = () =>
+  new ConflictError(
+    'La conexión con Shopify no está activa: el cuadre corre solo cuando termine de conectarse o vuelva el permiso.',
+    'SHOPIFY_NO_ACTIVA',
+  )
+
+export async function exigirConexionActiva(venueId: string): Promise<void> {
+  if (!(await prisma.shopifyLocationLink.findFirst({ where: conexionActiva(venueId), select: { id: true } }))) throw sinConexionActiva()
+}
+
 /**
  * «Cuadrar ahora»: el worker corre el cuadre de esta sucursal en su siguiente vuelta. Sólo ACTIVE y con la tienda vigente.
  * No usa `pedirCuadre` de B (store.service): ése no mira la tienda ni dice si hubo algo que pedir (el 409). Pide igual que él y
@@ -13,14 +25,11 @@ import { logAction } from '@/services/dashboard/activity-log.service'
  */
 export async function requestShopifyResync(i: { venueId: string; staffId: string }): Promise<{ programado: true }> {
   const r = await prisma.shopifyLocationLink.updateMany({
-    where: { venueId: i.venueId, status: 'ACTIVE', store: { status: 'ACTIVE' } },
+    where: conexionActiva(i.venueId),
     data: { needsReconcile: true, reconcileVersion: { increment: 1 } },
   })
   if (r.count === 0) {
-    throw new ConflictError(
-      'La conexión con Shopify no está activa: el cuadre corre solo cuando termine de conectarse o vuelva el permiso.',
-      'SHOPIFY_NO_ACTIVA',
-    )
+    throw sinConexionActiva()
   }
   // L17: el rastro cuelga de la conexión real; sin ella (desaparecida entre las dos lecturas) cuelga de la sucursal.
   const link = await prisma.shopifyLocationLink.findUnique({

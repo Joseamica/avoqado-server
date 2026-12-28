@@ -90,6 +90,7 @@ export interface LockedRescheduleReservation {
   assignedStaffId: string | null
   partySize: number
   classSessionId: string | null
+  customerId: string | null
   status: string
   updatedAt: Date
 }
@@ -210,7 +211,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", status, "updatedAt"
+           "assignedStaffId", "partySize", "classSessionId", "customerId", status, "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE

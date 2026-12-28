@@ -2006,6 +2006,8 @@ const LECTURA_DEL_DEPOSITO = {
 // ---- Update ----
 
 export interface UpdateReservationInput {
+  /** Sólo para comprobar que sigue siendo el mismo: no se escribe (hz:01434b10:D5). */
+  customerId?: string | null
   startsAt?: Date
   endsAt?: Date
   duration?: number
@@ -2028,6 +2030,8 @@ interface UpdateReservationOptions {
   horarioVisto?: HorarioVisto
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
+  /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
+  desdeLaApp?: boolean
 }
 
 /** hz:4088e050:D6: el horario que tenía enfrente quien reagenda. Sin él (apps ya instaladas) no se compara nada. */
@@ -2150,6 +2154,26 @@ const cambiaElContacto = (
   actual: { guestPhone?: string | null; guestEmail?: string | null } | null | undefined,
 ): boolean => (data.guestEmail !== undefined && !igualContacto(data.guestEmail, actual?.guestEmail)) || cambiaElTelefono(data, actual)
 
+/**
+ * hz:01434b10:D5: ¿la edición quiere pasar la reserva a otra persona? No se puede, como en Square: de su cliente son el paquete, el
+ * anticipo, la cuenta y la liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». La ficha juntada con la suya es la
+ * misma persona. «Continuar como invitado» en las apps ya instaladas también lo intenta (`desdeLaApp`): al conservar al cliente mandan su
+ * id y ningún nombre; al pasarla a invitado, el nombre y ningún id. La reserva seguía a nombre del cliente y su recordatorio podía irse
+ * al otro. Fuera de la app (MCP), un nombre es corregir los datos de esa cita y se puede.
+ */
+async function cambiaDePersona(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { customerId: string | null },
+  data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
+  desdeLaApp = false,
+): Promise<boolean> {
+  if (!data.customerId) return desdeLaApp && !!reservation.customerId && data.guestName != null
+  if (data.customerId === reservation.customerId) return false
+  const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
+  return !ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId
+}
+
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
 
@@ -2180,7 +2204,9 @@ export async function updateReservation(
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
+    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data, options.desdeLaApp)
     if (
+      otraPersona ||
       (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
       (data.productId !== undefined && data.productId !== reservation.productId)
     ) {
@@ -2192,9 +2218,18 @@ export async function updateReservation(
             select: { orderNumber: true },
           })
       if (unida || cuenta) {
+        const suCuenta = `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}`
         throw new BadRequestError(
-          `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
+          otraPersona
+            ? `${suCuenta}, a nombre de su cliente: no puede cambiar de cliente. Revisa esa cuenta antes de cancelarla.`
+            : `${suCuenta}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
           'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
+      if (otraPersona) {
+        throw new BadRequestError(
+          'Esta reserva no puede cambiar de cliente. Cancélala y agenda otra a nombre de la persona correcta.',
+          'RESERVATION_CUSTOMER_LOCKED',
         )
       }
       // hz:nube0000:na59c6c6 (Codex código r1 #1): sólo le quedan canceladas, y el efectivo cobrado sin red puede revivir una ahora mismo. Se
@@ -3371,6 +3406,22 @@ const CAMPOS_DEL_DEPOSITO = [
   'ecommerceMerchantId',
 ] as const
 
+/** Lo que impide cambiar esa reserva a esa clase por cómo está hoy. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function exigirQueCambieDeClase(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { id: string; status: ReservationStatus; classSessionId: string | null },
+  newClassSessionId: string,
+): Promise<void> {
+  if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservation.id, db)
+  if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
+    throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
+  }
+  if (reservation.classSessionId === newClassSessionId) {
+    throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
+  }
+}
+
 /**
  * Cambia una reserva de clase a otra clase del MISMO servicio: la cancela y reserva de nuevo en UN solo paso (dirección del founder,
  * 6-dic-2026, hz:ea4f509b:D2; como Mindbody). Una reserva vive en una sola clase para siempre.
@@ -3454,13 +3505,7 @@ export async function rescheduleClassReservation(args: {
       if (args.startsAtEsperado && newSession.startsAt.getTime() !== args.startsAtEsperado.getTime()) {
         throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
       }
-      if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservationId, tx)
-      if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
-        throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
-      }
-      if (reservation.classSessionId === newClassSessionId) {
-        throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
-      }
+      await exigirQueCambieDeClase(tx, venueId, reservation, newClassSessionId)
       // Un socio de pase (TotalPass, Wellhub) tiene su lugar en la app del agregador: cambiarlo aquí dejaría allá la clase vieja
       // (dos horarios distintos). Como en el resto del mercado, la cambia él desde esa app.
       const passBooking = await tx.aggregatorBooking.findFirst({ where: { reservationId, venueId }, select: { provider: true } })

@@ -3,7 +3,7 @@
  * desde Asistencia: cambia sus horas o lo quita, también con la persona en turno. Las horas trabajadas salen de los descansos,
  * con la misma cuenta que la salida (`cerrarEntrada`). El original, quién, cuándo y por qué quedan en la bitácora.
  */
-import { TimeEntryStatus } from '@prisma/client'
+import { type Prisma, TimeEntryStatus } from '@prisma/client'
 import { DateTime } from 'luxon'
 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -33,6 +33,88 @@ export interface DescansoCorregido {
   repetida: boolean
 }
 
+/** Todo lo que impide corregir o quitar ese descanso, sin escribir nada. La vista previa del asistente la corre sin candados (hz:3d4be3d8:D1). */
+export async function revisarDescanso(
+  tx: Prisma.TransactionClient,
+  p: {
+    venueId: string
+    timeEntryId: string
+    breakId: string
+    visto: Date
+    despues: { startTime: Date; endTime: Date } | null
+    actorStaffId: string
+    ahora: Date
+  },
+  conCandado = false,
+) {
+  const { venueId, timeEntryId, breakId, visto, despues, actorStaffId, ahora } = p
+  const duena = await tx.timeEntry.findFirst({ where: { id: timeEntryId, venueId }, select: { staffId: true } })
+  if (!duena) throw new NotFoundError('No encontramos esa checada.', 'ENTRADA_NO_ENCONTRADA')
+  if (duena.staffId === actorStaffId) {
+    throw new ForbiddenError('No puedes corregir tu propio descanso: tiene que hacerlo otra persona.', 'SELF_VALIDATION_FORBIDDEN')
+  }
+  // Los mismos candados de las checadas y los descansos de los aparatos: se lee y se escribe en fila.
+  if (conCandado) await candadosDeSusChecadas(tx, duena.staffId)
+  const e = await tx.timeEntry.findFirstOrThrow({
+    where: { id: timeEntryId, venueId },
+    select: {
+      clockInTime: true,
+      clockOutTime: true,
+      status: true,
+      totalHours: true,
+      breakMinutes: true,
+      notes: true,
+      salidaOlvidada: true,
+      breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true, updatedAt: true } },
+      venue: { select: { timezone: true } },
+    },
+  })
+  const horas = e.totalHours === null ? null : Number(e.totalHours)
+  const actual = e.breaks.find(b => b.id === breakId)
+  if (!actual) throw new NotFoundError('Ese descanso ya no está en la checada.', 'DESCANSO_NO_ENCONTRADO')
+
+  const hasta = e.clockOutTime ?? ahora
+  const otros = e.breaks.filter(b => b.id !== breakId)
+  // La pantalla no enseña los segundos, así que se guarda al minuto lo que el gerente ve: de 11:00 a 11:30 son 30. Si por eso pisa
+  // menos de un minuto la entrada o la orilla de otro descanso, empieza o termina ahí. Nunca se guardan dos encimados: Nómina
+  // restaría ese pedazo dos veces.
+  const nuevo = despues && { startTime: alMinuto(despues.startTime), endTime: alMinuto(despues.endTime) }
+  if (nuevo) {
+    if (nuevo.startTime < e.clockInTime && +e.clockInTime - +nuevo.startTime < MINUTO) nuevo.startTime = e.clockInTime
+    for (const b of otros) {
+      const fin = b.endTime ?? hasta
+      if (b.startTime <= nuevo.startTime && fin > nuevo.startTime && +fin - +nuevo.startTime < MINUTO) nuevo.startTime = fin
+      if (fin >= nuevo.endTime && b.startTime < nuevo.endTime && +nuevo.endTime - +b.startTime < MINUTO) nuevo.endTime = b.startTime
+    }
+  }
+  const yaEsta = nuevo ? +actual.startTime === +nuevo.startTime && +(actual.endTime ?? 0) === +nuevo.endTime : descansoQuitado(actual)
+  if (yaEsta) return { yaEsta: { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, repetida: true } }
+  if (+actual.updatedAt !== +visto) {
+    throw new ConflictError('Ese descanso cambió mientras lo veías. Revísalo otra vez antes de corregirlo.', 'DESCANSO_CAMBIO')
+  }
+  if (e.salidaOlvidada) {
+    throw new ConflictError('Primero corrige la salida de esta checada: su descanso depende de ella.', 'PRIMERO_LA_SALIDA')
+  }
+
+  const zone = e.venue.timezone || DEFAULT_TIMEZONE
+  const local = (d: Date, f = 'HH:mm') => DateTime.fromJSDate(d, { zone }).toFormat(f)
+  const texto = (t: Tramo) => `${local(t.startTime)}${t.endTime ? ` a ${local(t.endTime)}` : ', sin terminar'}`
+  if (nuevo) {
+    if (nuevo.endTime <= nuevo.startTime) {
+      throw new BadRequestError('El fin del descanso tiene que ser después de su inicio.', 'FIN_ANTES_DEL_INICIO')
+    }
+    if (nuevo.startTime < e.clockInTime || nuevo.endTime > hasta) {
+      throw new BadRequestError(
+        `El descanso tiene que quedar entre la entrada (${local(e.clockInTime)}) y ${e.clockOutTime ? `la salida (${local(hasta)})` : `la hora de ahora (${local(hasta)})`}.`,
+        'DESCANSO_FUERA_DEL_TURNO',
+      )
+    }
+    const encima = otros.find(b => Math.min(+nuevo.endTime, +(b.endTime ?? hasta)) > Math.max(+nuevo.startTime, +b.startTime))
+    if (encima) throw new ConflictError(`Se encima con otro descanso, de ${texto(encima)}.`, 'DESCANSO_SE_ENCIMA')
+  }
+  return { staffId: duena.staffId, e, horas, actual, otros, nuevo, hasta, local, texto }
+}
+
 export async function corregirDescanso(params: {
   venueId: string
   timeEntryId: string
@@ -47,75 +129,14 @@ export async function corregirDescanso(params: {
   source?: string
   ahora?: Date
 }): Promise<DescansoCorregido> {
-  const { venueId, timeEntryId, breakId, despues, actorStaffId } = params
+  const { venueId, timeEntryId, breakId, actorStaffId } = params
   const ahora = params.ahora ?? new Date()
   const motivo = params.motivo.replace(/\s+/g, ' ').trim()
 
   return prisma.$transaction(async tx => {
-    const duena = await tx.timeEntry.findFirst({ where: { id: timeEntryId, venueId }, select: { staffId: true } })
-    if (!duena) throw new NotFoundError('No encontramos esa checada.', 'ENTRADA_NO_ENCONTRADA')
-    if (duena.staffId === actorStaffId) {
-      throw new ForbiddenError('No puedes corregir tu propio descanso: tiene que hacerlo otra persona.', 'SELF_VALIDATION_FORBIDDEN')
-    }
-    // Los mismos candados de las checadas y los descansos de los aparatos: se lee y se escribe en fila.
-    await candadosDeSusChecadas(tx, duena.staffId)
-    const e = await tx.timeEntry.findFirstOrThrow({
-      where: { id: timeEntryId, venueId },
-      select: {
-        clockInTime: true,
-        clockOutTime: true,
-        status: true,
-        totalHours: true,
-        breakMinutes: true,
-        notes: true,
-        salidaOlvidada: true,
-        breaks: { select: { id: true, startTime: true, endTime: true, corregidoAt: true, updatedAt: true } },
-        venue: { select: { timezone: true } },
-      },
-    })
-    const horas = e.totalHours === null ? null : Number(e.totalHours)
-    const actual = e.breaks.find(b => b.id === breakId)
-    if (!actual) throw new NotFoundError('Ese descanso ya no está en la checada.', 'DESCANSO_NO_ENCONTRADO')
-
-    const hasta = e.clockOutTime ?? ahora
-    const otros = e.breaks.filter(b => b.id !== breakId)
-    // La pantalla no enseña los segundos, así que se guarda al minuto lo que el gerente ve: de 11:00 a 11:30 son 30. Si por eso pisa
-    // menos de un minuto la entrada o la orilla de otro descanso, empieza o termina ahí. Nunca se guardan dos encimados: Nómina
-    // restaría ese pedazo dos veces.
-    const nuevo = despues && { startTime: alMinuto(despues.startTime), endTime: alMinuto(despues.endTime) }
-    if (nuevo) {
-      if (nuevo.startTime < e.clockInTime && +e.clockInTime - +nuevo.startTime < MINUTO) nuevo.startTime = e.clockInTime
-      for (const b of otros) {
-        const fin = b.endTime ?? hasta
-        if (b.startTime <= nuevo.startTime && fin > nuevo.startTime && +fin - +nuevo.startTime < MINUTO) nuevo.startTime = fin
-        if (fin >= nuevo.endTime && b.startTime < nuevo.endTime && +nuevo.endTime - +b.startTime < MINUTO) nuevo.endTime = b.startTime
-      }
-    }
-    const yaEsta = nuevo ? +actual.startTime === +nuevo.startTime && +(actual.endTime ?? 0) === +nuevo.endTime : descansoQuitado(actual)
-    if (yaEsta) return { timeEntryId, totalHours: horas, breakMinutes: e.clockOutTime && e.breakMinutes, repetida: true }
-    if (+actual.updatedAt !== +params.visto) {
-      throw new ConflictError('Ese descanso cambió mientras lo veías. Revísalo otra vez antes de corregirlo.', 'DESCANSO_CAMBIO')
-    }
-    if (e.salidaOlvidada) {
-      throw new ConflictError('Primero corrige la salida de esta checada: su descanso depende de ella.', 'PRIMERO_LA_SALIDA')
-    }
-
-    const zone = e.venue.timezone || DEFAULT_TIMEZONE
-    const local = (d: Date, f = 'HH:mm') => DateTime.fromJSDate(d, { zone }).toFormat(f)
-    const texto = (t: Tramo) => `${local(t.startTime)}${t.endTime ? ` a ${local(t.endTime)}` : ', sin terminar'}`
-    if (nuevo) {
-      if (nuevo.endTime <= nuevo.startTime) {
-        throw new BadRequestError('El fin del descanso tiene que ser después de su inicio.', 'FIN_ANTES_DEL_INICIO')
-      }
-      if (nuevo.startTime < e.clockInTime || nuevo.endTime > hasta) {
-        throw new BadRequestError(
-          `El descanso tiene que quedar entre la entrada (${local(e.clockInTime)}) y ${e.clockOutTime ? `la salida (${local(hasta)})` : `la hora de ahora (${local(hasta)})`}.`,
-          'DESCANSO_FUERA_DEL_TURNO',
-        )
-      }
-      const encima = otros.find(b => Math.min(+nuevo.endTime, +(b.endTime ?? hasta)) > Math.max(+nuevo.startTime, +b.startTime))
-      if (encima) throw new ConflictError(`Se encima con otro descanso, de ${texto(encima)}.`, 'DESCANSO_SE_ENCIMA')
-    }
+    const r = await revisarDescanso(tx, { ...params, ahora }, true)
+    if (r.yaEsta) return r.yaEsta
+    const { staffId, e, horas, actual, otros, nuevo, hasta, local, texto } = r
 
     // Con el turno cerrado, la cuenta de `cerrarEntrada`: cada descanso cuenta sólo lo que cae dentro del turno. Abierto, la hace
     // su salida.
@@ -159,7 +180,7 @@ export async function corregirDescanso(params: {
         entity: 'TimeEntry',
         entityId: timeEntryId,
         data: {
-          staffId: duena.staffId,
+          staffId,
           breakId,
           antes: { ...asiento(actual), totalHours: horas },
           despues: { ...(nuevo && asiento(nuevo)), totalHours: cerrada ? cerrada.totalHours : null },

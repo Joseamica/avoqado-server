@@ -123,6 +123,15 @@ describe('asignaciones (spec RH §3.2)', () => {
       await cambiarAsignacion({ venueId: 'v1', assignmentId: 'a2', relation: 'ASIMILADO' as any, actorId: 'x' })
       expect(prismaMock.staffAssignment.create).not.toHaveBeenCalled()
     })
+    it('con el puesto y la fecha mal, dice primero lo del puesto (hz:3d4be3d8:D1: no cambió el orden)', async () => {
+      prismaMock.staffAssignment.findFirst.mockResolvedValue({
+        ...{ id: 'a1', staffId: 's1', venueId: 'v1', positionId: 'p1', relation: null, tracksAttendance: true, effectiveTo: null },
+        effectiveFrom: new Date('2026-10-05T00:00:00Z'),
+      } as any)
+      prismaMock.staffPosition.findFirst.mockResolvedValue(null)
+      const cambio = { venueId: 'v1', assignmentId: 'a1', positionId: 'no-existe', fecha: '2026-10-01', actorId: 'x' }
+      await expect(cambiarAsignacion(cambio)).rejects.toThrow(/puesto/i)
+    })
     describe('«Checa entrada y salida» se cambia en la asignación (Asana 1219720211947237, D2)', () => {
       const vigente = (over: Record<string, unknown> = {}) =>
         ({

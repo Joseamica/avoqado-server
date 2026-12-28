@@ -649,6 +649,67 @@ describe('Coupon Dashboard Service', () => {
     })
   })
 
+  // hz:2eb4740a:D4: el cupón hereda los días y horas de su descuento, en la hora del negocio.
+  describe('validateCouponCode · días y horas del descuento', () => {
+    const LUN_A_VIE_5_A_7 = { daysOfWeek: [1, 2, 3, 4, 5], timeFrom: '17:00', timeUntil: '19:00' }
+    const validar = (
+      enUtc: string,
+      horario: Record<string, unknown>,
+      timezone = 'America/Mexico_City',
+      opciones?: { yaPuesto: boolean },
+    ) => {
+      jest.useFakeTimers({ now: new Date(enUtc), doNotFake: ['nextTick', 'setImmediate'] })
+      prismaMock.couponCode.findFirst.mockResolvedValue({
+        ...createMockCoupon({ code: 'FELIZ' }),
+        discount: createMockDiscount({ ...horario, venue: { timezone } }),
+      })
+      return validateCouponCode('venue-123', 'FELIZ', 100, undefined, prismaMock as any, opciones)
+    }
+    afterEach(() => jest.useRealTimers())
+
+    it('lunes 9:00 pm con «lun a vie, de 5 a 7»: no entra y dice cuándo vale', async () => {
+      expect(await validar('2026-12-29T03:00:00Z', LUN_A_VIE_5_A_7)).toMatchObject({
+        valid: false,
+        errorCode: 'OUT_OF_SCHEDULE',
+        horario: 'lun a vie, de 5:00 pm a 7:00 pm',
+      })
+    })
+
+    it('lunes 6:00 pm: entra', async () => {
+      expect(await validar('2026-12-29T00:00:00Z', LUN_A_VIE_5_A_7)).toMatchObject({ valid: true })
+    })
+
+    it('sábado 6:00 pm: no entra aunque sea su hora', async () => {
+      expect(await validar('2026-12-27T00:00:00Z', LUN_A_VIE_5_A_7)).toMatchObject({ valid: false, errorCode: 'OUT_OF_SCHEDULE' })
+    })
+
+    it('manda la zona del negocio: a la misma hora entra en Tijuana (5:30 pm) y no en Cancún (8:30 pm)', async () => {
+      expect(await validar('2026-12-29T01:30:00Z', LUN_A_VIE_5_A_7, 'America/Tijuana')).toMatchObject({ valid: true })
+      expect(await validar('2026-12-29T01:30:00Z', LUN_A_VIE_5_A_7, 'America/Cancun')).toMatchObject({ valid: false })
+    })
+
+    it('viernes de 10 pm a 2 am: el sábado a la 1:00 am sigue valiendo', async () => {
+      const noche = { daysOfWeek: [5], timeFrom: '22:00', timeUntil: '02:00' }
+      expect(await validar('2026-12-26T07:00:00Z', noche)).toMatchObject({ valid: true })
+      expect(await validar('2026-12-26T09:00:00Z', noche)).toMatchObject({ valid: false })
+    })
+
+    it('lo ya puesto no se rechaza por la hora: se cobra después de que terminó', async () => {
+      expect(await validar('2026-12-29T01:10:00Z', LUN_A_VIE_5_A_7, undefined, { yaPuesto: true })).toMatchObject({ valid: true })
+    })
+
+    it('pide a la base los días, las horas y la zona (sin eso la regla no corre nunca)', async () => {
+      await validar('2026-12-29T00:00:00Z', LUN_A_VIE_5_A_7)
+      const consulta = prismaMock.couponCode.findFirst.mock.calls[0][0] as any
+      expect(consulta.include.discount.select).toMatchObject({
+        daysOfWeek: true,
+        timeFrom: true,
+        timeUntil: true,
+        venue: { select: { timezone: true } },
+      })
+    })
+  })
+
   // ==========================================
   // COUPON REDEMPTION
   // ==========================================

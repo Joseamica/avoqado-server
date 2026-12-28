@@ -659,6 +659,7 @@ describe('reschedule policy and locked hold identity', () => {
     assignedStaffId: 'staff-1',
     partySize: 2,
     classSessionId: null,
+    customerId: null,
     status: 'CONFIRMED',
     updatedAt: startsAt,
   }

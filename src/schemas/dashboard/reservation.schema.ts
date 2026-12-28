@@ -393,6 +393,8 @@ export const createReservationBodySchema = z
 
 export const updateReservationBodySchema = z
   .object({
+    // hz:01434b10:D5: las apps mandan aquí al cliente. No se cambia: si es otro, `updateReservation` lo rechaza en vez de callar.
+    customerId: z.string().nullish(),
     startsAt: z.coerce.date().optional(),
     endsAt: z.coerce.date().optional(),
     duration: z.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),

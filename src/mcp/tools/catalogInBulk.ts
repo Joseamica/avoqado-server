@@ -15,7 +15,8 @@ import { Prisma, ProductType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { text } from '../respond'
+import { revisarGobiernoDelCatalogo } from '@/services/master-catalog/catalogGovernance.service'
+import { noSePuede, text } from '../respond'
 import { normalizeSku } from '@/services/commerce-channels/shopify/shopify.catalog.service'
 import logger from '@/config/logger'
 import { operationHash } from '@/utils/operationHash'
@@ -711,7 +712,9 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           ...resueltos,
           error: 'Ningún renglón está listo para crearse: corrige los problemas de la lista.',
         })
-      if (!confirm)
+      if (!confirm) {
+        const no = await noSePuede(() => revisarGobiernoDelCatalogo(prisma, { venueId, operation: 'CREATE', willBeVendable: true, actor }))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -720,6 +723,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           ...resueltos,
           message: `Esto creará ${ready.length} producto(s)${invalid.length ? ` y dejará fuera ${invalid.length} con problema` : ''}. Muéstrale la lista al operador; con su autorización vuelve a llamar con confirm:true.`,
         })
+      }
       if (expectedSourceFingerprint !== fingerprint) return text({ ...VISTA_VIEJA, created: 0, ...resueltos })
       const created: Array<{ row: number; productId: string; sku: string; barcode: string | null; name: string; price: number }> = []
       const failed: Array<{ row: number; name: string; error: string }> = []

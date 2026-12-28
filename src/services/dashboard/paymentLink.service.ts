@@ -597,6 +597,10 @@ export function exigirImporteDentroDelTope(amountType: string | null | undefined
   }
 }
 
+export function exigirLigaEditable(status: string) {
+  if (status === 'ARCHIVED') throw new BadRequestError('No se puede editar una liga de pago archivada')
+}
+
 /** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
 export function mensajeLigasPorPrenda(venueId: string): Promise<string> {
   return fraseDelCandado('PRODUCT_VARIANTS', venueId, {
@@ -1131,9 +1135,7 @@ export async function updatePaymentLink(
     throw new UnauthorizedError('No tienes acceso a esta liga de pago')
   }
 
-  if (existing.status === 'ARCHIVED') {
-    throw new BadRequestError('No se puede editar una liga de pago archivada')
-  }
+  exigirLigaEditable(existing.status)
 
   // Liga por prenda: editar no la convierte en otra clase ni al revés.
   if (data.productGroupId !== undefined && data.productGroupId !== existing.productGroupId) {

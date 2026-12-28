@@ -23,6 +23,7 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 jest.mock('@/services/delivery-channels/providers/rappi/rappi.desconectar', () => ({
+  exigirDesconectable: jest.fn(),
   conexionIdDe: (l: { externalLocationId: string }) => `i1:${l.externalLocationId}`,
   contarPedidosEnCurso: async () => new Map([['l1', 0]]),
   desconectarTiendaRappi: (...a: unknown[]) => mockDesconectar(...a),

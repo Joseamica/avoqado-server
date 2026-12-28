@@ -26,7 +26,7 @@ const mockConnect = {
   saveConnectChoices: jest.fn(),
 }
 jest.mock('@/services/commerce-channels/shopify/shopify.connect.service', () => mockConnect)
-const mockPanel = { getShopifyReviewPreview: jest.fn(), requestShopifyResync: jest.fn() }
+const mockPanel = { getShopifyReviewPreview: jest.fn(), requestShopifyResync: jest.fn(), exigirConexionActiva: jest.fn() }
 jest.mock('@/services/commerce-channels/shopify/shopify.dashboard.service', () => mockPanel)
 
 import { configureToolCatalog } from '@/mcp/catalog'
