@@ -405,6 +405,23 @@ export const COBRO_SIN_MARCA_DE_TURNO_CERRADO: Prisma.PaymentWhereInput = {
   ],
 }
 
+/**
+ * Lo que el corte parcial de una caja enseña de su ventana: el efectivo apartado por la marca de OTRO turno u otra caja está en el cajón de
+ * ésos, no en éste (hz:4c6cc82a:D11). Lo que no es efectivo sale como siempre. El efectivo es el de `SQL_ES_EFECTIVO`.
+ */
+export function sinEfectivoDeOtroCorte(sesion: { id: string; shiftId: string | null }): Prisma.PaymentWhereInput {
+  const sinMarcaO = (marca: string, id: string | null): Prisma.PaymentWhereInput => ({
+    OR: [{ posRawData: { path: [marca], equals: Prisma.AnyNull } }, ...(id ? [{ posRawData: { path: [marca], equals: id } }] : [])],
+  })
+  return {
+    OR: [
+      { fundsFlow: { not: 'CASH_DRAWER' } },
+      { fundsFlow: null, method: { not: 'CASH' }, OR: [{ tenderCountsAsCash: null }, { tenderCountsAsCash: false }] },
+      { AND: [sinMarcaO(MARCA_VENTA_DE_TURNO_CERRADO, sesion.shiftId), sinMarcaO(MARCA_CAJA_DE_LA_VENTA_CERRADA, sesion.id)] },
+    ],
+  }
+}
+
 /** 🔴 Codex servidor r1 #1: ¿es un turno REAL de ESTE negocio? Un id inventado o ajeno no puede sacar una venta del turno vivo. */
 export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shift'>, venueId: string, shiftId: string): Promise<boolean> {
   return (await db.shift.findFirst({ where: { id: shiftId, venueId }, select: { id: true } })) !== null
@@ -414,10 +431,10 @@ export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shif
  * El turno en que se vendió, el que el cobro respeta (D4), o `null` = como si no viniera (el vivo, como hoy):
  *  · el que mandó la terminal es el vivo OPEN ⇒ ése (aunque la orden sea de un turno anterior: una cuenta abierta que se cobra hoy);
  *  · no es un turno de este negocio ⇒ `null` (Codex servidor r1 #1: un id inventado sacaba el efectivo del arqueo);
- *  · la orden ya tiene turno del servidor ⇒ el de la orden, si pudo recibir ESTE cobro (Codex servidor r1 #2: la terminal la creó EN
- *    LÍNEA, el servidor la puso en su turno vivo y la respuesta se perdió; el turno que la terminal tenía guardado estaba viejo). Pudo si
- *    es de la misma caja, empezó después del declarado y ya había empezado al cobrar. Si no, el declarado: la cuenta que nace al subir la
- *    cola toma el turno de la LLEGADA y metía el efectivo de A en el corte de B (hz:4c6cc82a:D11). Sin turno en la orden, el suyo.
+ *  · la orden tiene un turno posterior de la misma caja ⇒ el que estaba vigente al cobrar: el último que ya había empezado. Puede que la
+ *    terminal tuviera guardado uno viejo (Codex servidor r1 #2: creó la orden EN LÍNEA y se perdió la respuesta), pero la cuenta que nace
+ *    al subir la cola toma el turno de la LLEGADA y metía el efectivo de A en el corte de B (hz:4c6cc82a:D11). Sin la hora del cobro, el
+ *    de la orden. Si la orden no tiene turno, o es de otra caja o anterior, el declarado.
  */
 async function turnoDeLaVentaQueSeRespeta(
   tx: PaymentShiftTransaction,
@@ -439,8 +456,14 @@ async function turnoDeLaVentaQueSeRespeta(
   const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shift: { select } } })
   const suyo = orden?.shift
   if (!suyo || suyo.cashRegisterId !== declarado.cashRegisterId || suyo.startTime <= declarado.startTime) return pedido
-  const cobrado = getContext()?.toque?.hora // corregida por el reloj del aparato; sin ella, manda el de la orden
-  return cobrado && cobrado < suyo.startTime ? pedido : suyo.id
+  const cobrado = getContext()?.toque?.hora // corregida por el reloj del aparato
+  if (!cobrado) return suyo.id
+  const vigente = await tx.shift.findFirst({
+    where: { venueId: input.venueId, cashRegisterId: declarado.cashRegisterId, startTime: { gt: declarado.startTime, lte: cobrado } },
+    orderBy: { startTime: 'desc' },
+    select: { id: true },
+  })
+  return vigente?.id ?? pedido
 }
 
 /**

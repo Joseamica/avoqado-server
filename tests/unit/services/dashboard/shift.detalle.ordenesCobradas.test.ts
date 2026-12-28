@@ -2,6 +2,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
 import { contarOrdenesCobradas } from '@/services/tpv/shift.tpv.service'
 import { ORDEN_DE_TARJETAS_SELECT } from '@/services/giftCards/giftCardMarks'
+import { COBRO_SIN_MARCA_DE_TURNO_CERRADO } from '@/services/shared/paymentShiftClaim'
 
 /**
  * El detalle del turno cuenta las MISMAS órdenes que firma el cierre y enseña la lista: las cuentas COBRADAS en el turno
@@ -172,7 +173,10 @@ describe('detalle del turno · órdenes = cuentas cobradas en el turno', () => {
     // Tarjetas de regalo (R3): cada cobro trae sólo la marca de cuenta de tarjetas (un renglón con tarjeta, `take: 1`), que el
     // desglose y el «por empleado» necesitan para no contar la carga de tarjetas como venta. Nunca la orden completa.
     expect(args.include.payments.select.order).toEqual({ select: ORDEN_DE_TARJETAS_SELECT })
-    expect(args.include.orders.where).toEqual({ payments: { some: { status: 'COMPLETED', shiftId: null } } })
+    // hz:4c6cc82a:D11: sin las ventas que llegaron con su turno ya cerrado, como el cierre firmado.
+    expect(args.include.orders.where).toEqual({
+      payments: { some: { status: 'COMPLETED', shiftId: null, ...COBRO_SIN_MARCA_DE_TURNO_CERRADO } },
+    })
     expect(args.include.orders.select.items).toBeDefined()
   })
 })

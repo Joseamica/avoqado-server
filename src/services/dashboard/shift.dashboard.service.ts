@@ -14,6 +14,7 @@ import { ORDEN_DE_TARJETAS_SELECT } from '../giftCards/giftCardMarks'
 import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
+import { COBRO_SIN_MARCA_DE_TURNO_CERRADO } from '../shared/paymentShiftClaim'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { eventosDelCorte } from '../shared/eventosDelCorte'
 import { conNombreDelCobro } from '../shared/nombreDelPago'
@@ -202,7 +203,9 @@ export async function getShifts(
 // ambigua: elegir la más nueva firmaría dinero contra un libro arbitrario.
 type ShiftCashDrawerWindowStage = 'ANCHOR' | 'OVERLAP'
 type ShiftCashDrawerLegacySelection =
-  { kind: 'NONE' } | { kind: 'ONE'; id: string } | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
+  | { kind: 'NONE' }
+  | { kind: 'ONE'; id: string }
+  | { kind: 'AMBIGUOUS'; stage: ShiftCashDrawerWindowStage }
 
 class AmbiguousShiftCashDrawerError extends Error {
   readonly code = 'AMBIGUOUS_SHIFT_CASH_DRAWER'
@@ -448,7 +451,8 @@ function leerElTurnoDelDetalle(db: Prisma.TransactionClient, venueId: string, sh
       },
       // Sólo las órdenes del turno con un cobro SIN turno (Testarudo sincroniza así sus turnos de SoftRestaurant).
       orders: {
-        where: { payments: { some: { status: 'COMPLETED', shiftId: null } } },
+        // Una venta que llegó con su turno ya cerrado no es de éste, como en el cierre firmado (hz:4c6cc82a:D11).
+        where: { payments: { some: { status: 'COMPLETED', shiftId: null, ...COBRO_SIN_MARCA_DE_TURNO_CERRADO } } },
         select: ORDEN_DEL_DETALLE,
       },
     },

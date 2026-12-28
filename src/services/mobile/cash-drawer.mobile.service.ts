@@ -52,6 +52,7 @@ import {
   type FotoDelDesglose,
 } from '../shared/desgloseAlFirmar'
 import { enUnaFoto } from '../dashboard/staffPay/foto'
+import { sinEfectivoDeOtroCorte } from '../shared/paymentShiftClaim'
 import { porOrigenDe, type FilaConDinero, type RenglonPorOrigen } from '../shared/seccionDelCobro'
 
 /**
@@ -1320,7 +1321,7 @@ export async function alcanceDelDesglose(
   }
   const sesion = await prisma.cashDrawerSession.findFirst({
     where: { id: sesionId, venueId },
-    select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true },
+    select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true, shiftId: true },
   })
   if (!sesion) throw new NotFoundError('Esa sesión de caja no existe en este negocio', 'SESION_NO_EXISTE')
   const prefijoReembolso = cashRefundDrawerLocalId('')
@@ -1359,6 +1360,7 @@ export async function alcanceDelDesglose(
     ...(pagosPosteriores.length ? { id: { notIn: pagosPosteriores } } : {}),
     // Un cobro sin red hecho ANTES de abrir que esta sesión no adoptó no es suyo (aunque llegara con ella abierta), como en el conciliador.
     OR: [{ horaDelCobro: null }, { horaDelCobro: { gte: sesion.openedAt } }],
+    AND: [sinEfectivoDeOtroCorte(sesion)],
   }
   return {
     where: { ...base, ...(adoptados.length ? { OR: [enSuVentana, { id: { in: adoptados } }] } : enSuVentana) },
