@@ -1571,7 +1571,9 @@ describe('Reservation Dashboard Service', () => {
         price: new Prisma.Decimal(100),
         eventCapacity: 2,
       })
-      prismaMock.$queryRaw.mockResolvedValueOnce([{ partySize: 2 }]) // Already full
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        { partySize: 2, startsAt: new Date('2026-03-01T14:00:00Z'), blockedEndsAt: new Date('2026-03-01T15:00:00Z') },
+      ]) // Already full
 
       await expect(
         createReservation(

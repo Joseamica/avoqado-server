@@ -4,8 +4,7 @@ import { toPublicCancellationPolicy } from '@/services/public/publicCancellation
 import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
-import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
+import { getReservationSettings, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -1201,39 +1200,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       }
     }
 
-    // ---- Slot collision guard for APPOINTMENTS_SERVICE -------------------
-    // Tableless studios (Mindform pattern) have no resource model to gate
-    // concurrent reservations. The slot-hold endpoint (createHold) wraps its
-    // own check in a per-venue advisory lock + transaction, which is the
-    // strong serialization layer. This controller guard is the fallback for
-    // callers that bypass the hold flow (direct API, expired hold cleared,
-    // legacy embed). A small race window between count and insert remains
-    // here; for Mindform-scale concurrency it's acceptable, and the hold
-    // endpoint closes it for the standard widget path.
-    //
-    // Classes don't pass through here (handled by the classSessionId branch
-    // below) and their per-session capacity guard already prevents overlap.
-    if (!normalAppointmentHold && !legacyHold && !req.body.classSessionId && req.body.productId) {
-      const product = await prisma.product.findFirst({
-        where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true },
-      })
-      if (product?.type === 'APPOINTMENTS_SERVICE') {
-        const pacingMax = isStaffAware(settings)
-          ? (settings.scheduling?.pacingMaxPerSlot ?? null)
-          : effectiveAppointmentPacing(settings.scheduling?.pacingMaxPerSlot)
-        if (pacingMax !== null) {
-          const { reservations, holds } = await countAppointmentOccupancy(prisma, {
-            venueId: venue.id,
-            startsAt: new Date(req.body.startsAt),
-            endsAt: new Date(req.body.endsAt),
-          })
-          if (reservations + holds >= pacingMax) {
-            throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
-          }
-        }
-      }
-    }
+    // hz:390a177e:D1: el cupo de una cita se revisa sólo en el alta (o al abrir su pago), con candado y con lo que dura HOY. Revisarlo aquí,
+    // con el rato que mandó la página, decía «ya no está disponible» cuando lo que cambió fue la duración.
 
     // CLASS bookings use a dedicated code path with ClassSession capacity checks.
     // Pre-resolve whether the venue has a working Stripe merchant so the inner

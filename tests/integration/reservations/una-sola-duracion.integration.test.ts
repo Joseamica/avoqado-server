@@ -361,6 +361,15 @@ describe('B: servicio, evento y extra, sin que nadie cambie nada', () => {
     expect(formatInTimeZone(horas[horas.length - 1].startsAt, TZ, 'HH:mm')).toBe('21:30')
   })
 
+  it('🔴 si acortó el servicio y otra tomó el rato de sobra, dice que cambió la duración: con la de hoy sí cabe', async () => {
+    const [servicio, otro, evento] = [await producto(60), await producto(30), await producto(30, 'EVENT')]
+    await prisma.product.update({ where: { id: servicio }, data: { duration: 30 } })
+    expect((await reservar(pagina([otro], '11:00', 30))).status).toBe(201)
+    expect(dijo(await reservar(pagina([servicio, evento], '10:00', 90)))).toEqual(CAMBIO)
+    expect((await reservar(pagina([servicio, evento], '10:00', 60))).status).toBe(201)
+    expect((await reservar(pagina([servicio, evento], '10:30', 60))).body.message).toMatch(/ya no está disponible/)
+  })
+
   it('🔴 un evento para dos no se mueve por su liga a donde sólo queda un lugar', async () => {
     const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
     await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
