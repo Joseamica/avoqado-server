@@ -1,3 +1,4 @@
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
@@ -1311,6 +1312,13 @@ async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: st
   }
 }
 
+/** La venta que ya existía con esta llave, con lo último que eligió la cajera (el tipo y si es «Pagar después»). */
+async function recuperarPorSuLlave(venueId: string, orderId: string, input: Pick<TpvCreateOrderWithItemsInput, 'orderType' | 'payLater'>) {
+  if (input.orderType) await corregirElTipoDeCobrar(venueId, orderId, input.orderType)
+  if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, orderId)
+  return buildCreateOrderResponse(orderId)
+}
+
 /** El mismo código que el descuento de cuenta del POS: la TPV lee el texto tal cual. */
 const DESCUENTO_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
 
@@ -1396,11 +1404,10 @@ export async function createOrderWithItems(
       // carrito a «Pagar después» con la misma llave: se recupera esa venta y la intención más nueva, explícita, gana — si sigue
       // abierta y sin cobrar. Una sola sentencia condicional: nada se cruza con un cobro o una anulación. Al revés (un fiado que
       // después se cobra) no se toca: se cobra y deja de deber.
-      if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, existingOrder.id)
       // 🔴 MISMA forma que el camino normal (items/modifiers/pagos aplanados):
       // devolver solo los escalares de Order rompía a la TPV que lee los items
       // de la respuesta — un retry tras perder la respuesta cambiaba el shape.
-      return buildCreateOrderResponse(existingOrder.id)
+      return recuperarPorSuLlave(venueId, existingOrder.id, input)
     }
   }
 
@@ -1509,10 +1516,7 @@ export async function createOrderWithItems(
         },
         { timeout: 20_000, maxWait: 5_000 },
       )
-      if (yaCreada) {
-        if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, yaCreada.id)
-        return buildCreateOrderResponse(yaCreada.id)
-      }
+      if (yaCreada) return recuperarPorSuLlave(venueId, yaCreada.id, input)
     }
     throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
   }
@@ -1688,8 +1692,7 @@ export async function createOrderWithItems(
       if (winner) {
         logger.warn(`🔄 [WITH ITEMS] Carrera idempotente (P2002, externalId=${externalId}) — devuelvo la orden ganadora ${winner.id}`)
         // D36 (Codex r2 #2): la ganadora pudo ser la de «Cobrar» (`payLater=false`); un «Pagar después» perdedor la marca o falla.
-        if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, winner.id)
-        return buildCreateOrderResponse(winner.id)
+        return recuperarPorSuLlave(venueId, winner.id, input)
       }
     }
     throw err

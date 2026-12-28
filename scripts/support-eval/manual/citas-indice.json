@@ -11641,6 +11641,18 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/domain/PedidoParaMobile.kt": [
+      {
+        "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
+        "sourceRef": "a44bdff05110fa32b526552d9c6dd0f06ef160fd"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/domain/model/CartState.kt": [
+      {
+        "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
+        "sourceRef": "a44bdff05110fa32b526552d9c6dd0f06ef160fd"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt": [
       {
         "pagina": "tpv/clientes/agregar-cliente-a-la-venta",
@@ -11663,6 +11675,10 @@
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
         "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      },
+      {
+        "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
+        "sourceRef": "a44bdff05110fa32b526552d9c6dd0f06ef160fd"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
@@ -11709,6 +11725,10 @@
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
         "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+      },
+      {
+        "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
+        "sourceRef": "a44bdff05110fa32b526552d9c6dd0f06ef160fd"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
