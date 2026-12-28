@@ -1,10 +1,10 @@
 /**
  * Un guardado del panel se hace UNA vez (hz:dffff673:D9).
  *
- * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`). Si se pierde la respuesta, lo manda otra vez con el MISMO
- * número: si ya se había hecho, se contesta lo de la primera vez; si no había llegado, se hace. Cuando la pantalla ya no espera, pregunta en
- * `POST /envios/cerrar`, que nunca lo hace: «sí llegó, y esto contesté» o «no llegó, y ya no va a entrar». Antes se veía «Error, intenta de nuevo»,
- * la persona tocaba otra vez y quedaban dos iguales. Aquí nadie adivina por datos parecidos.
+ * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`). Si se pierde la respuesta, pregunta en `POST /envios/cerrar`,
+ * que nunca hace nada: «sí llegó, y esto contesté» o «no llegó, y ya no va a entrar». Un cambio que chocó con un corte antes lo repite una vez, al
+ * segundo, con el MISMO número: si ya se había hecho, se contesta lo de la primera vez; si no había llegado, se hace. Antes se veía «Error, intenta de
+ * nuevo», la persona tocaba otra vez y quedaban dos iguales. Aquí nadie adivina por datos parecidos.
  *
  * - `rutaDeUnaVez` va primero que todo: esos guardados llegan por `/dashboard/una-vez/…`, que una versión anterior no conoce y contesta 404. Así
  *   ningún número lo atiende quien no lo respetaría (al publicar o al regresar de versión).
