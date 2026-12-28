@@ -25,7 +25,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "70bdfe6276b5e0692d7c1e0ab808f8dc6045c5d7ac9377128649400c12e231b1",
+      "sha256": "a74a1eb663a9e3c86cfa27111ad8afe58ed75334ad7bea0710c0749ffc5e8585",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2047,7 +2047,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "162b29104dd740dcd7098b4e94e2a1f076ee0fe6bc2a5845bc355b6a26440f24",
+      "sha256": "0a756a4d7e7dc997038b7e7477b6c89e3cf04170f4f9fa4c643f4d0f62cfc44f",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
