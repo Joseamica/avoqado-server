@@ -44,12 +44,13 @@ Si se corta el internet justo al guardar, el panel averigua solo si tu cambio ll
 - «Está tardando más de lo normal.»: se está guardando, va lento o se cortó el internet. Espera; no hace falta tocar otra vez.
 - No puedo cerrar la ventana: mientras guarda no se cierra, para no perder lo que escribiste. En cuanto termina se cierra sola, o te deja cerrarla si no se pudo.
 - «No pudimos confirmar si tu cambio se guardó»: sale si recargaste y todavía no hay conexión. Se queda y cambia solo cuando se sabe.
-- «Lo que habías mandado antes sí llegó, así que esto no se mandó.»: tocaste *Guardar* otra vez y el primero ya estaba guardado. Revisa cómo quedó y, si todavía falta algo, hazlo otra vez.
-- Guardé varios cambios mientras no había internet: salen en el orden en que los hiciste, en cuanto vuelva la conexión. Si corregiste dos veces lo mismo, queda lo último.
+- Toqué *Guardar* otra vez mientras tardaba: si no cambiaste nada, el panel lo cuenta como el mismo toque y no se guarda dos veces.
+- Guardé varios cambios mientras no había internet: el panel los termina de guardar en cuanto vuelva la conexión. Si corregiste lo mismo dos veces, queda lo último.
 - Pasaron más de 5 minutos sin internet: el panel ya no lo manda solo, para no poner algo viejo encima. Si no alcanzó a llegar, te avisa y lo guardas otra vez.
 - «No sabemos si tu cambio se guardó»: revisa en la lista antes de repetirlo, para no tenerlo dos veces.
 - «Hubo un problema con tu cambio»: sí llegó, pero no quedó bien. El aviso puede decir por qué (por ejemplo, un nombre que ya existe). Corrígelo y guarda otra vez.
 - «2 cambios sí llegaron»: se cortó la conexión con varios guardados a la vez. El aviso los cuenta juntos y dice a qué horas fueron.
+- «Cambió la cuenta en este navegador antes de confirmar el último cambio.»: alguien entró con otra cuenta mientras se guardaba. Revisa en la lista si quedó antes de repetirlo.
 - Si se te cerró la sesión mientras guardabas, vuelve a entrar en esa misma pestaña: el panel te dice en qué quedó.
 - Si cerraste la pestaña antes de que avisara, revisa en la lista si quedó antes de repetirlo.
 - Al subir una foto, un archivo o importar clientes no sale este aviso: si falla, revisa cómo quedó antes de repetirlo.

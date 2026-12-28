@@ -8,8 +8,7 @@
  *
  * - `rutaDeUnaVez` va primero que todo: esos guardados llegan por `/dashboard/una-vez/…`, que una versión anterior no conoce y contesta 404. Así
  *   ningún número lo atiende quien no lo respetaría (al publicar o al regresar de versión).
- * - La repetición, y lo que esperó su turno en el panel, traen además la huella de la sesión de quien lo pidió (`envio_<uuid>_<huella>`): si entró
- *   otra persona, no se hace a su nombre.
+ * - La repetición trae además la huella de la sesión de quien lo pidió (`envio_<uuid>_<huella>`): si entró otra persona, no se hace a su nombre.
  * - `recibirEnvio` va antes que todo lo que mira `Idempotency-Key`: toma el número y quita el encabezado, para que las rutas que lo usan con otro
  *   sentido no lo vean. Y pone el aviso `X-Envio-Unico`, con el que el panel sabe que puede preguntar.
  * - `envioUnico` va al final de `authenticateTokenMiddleware`: aparta el número en la base ANTES de hacer nada y anota la respuesta ANTES de
