@@ -488,6 +488,19 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
         /* istanbul ignore if -- defensive only: claim.count === 1 guarantees this row exists */
         if (!referral) return null
 
+        // hz:0dc01bdd:D17: una clienta nueva cuenta UNA vez. El código viaja dentro de la venta, así que puede estar en varias cuentas
+        // suyas sin pagar («Pagar después»): la primera que se paga cuenta y las demás se anulan. Si dos se pagan a la vez, Postgres
+        // corta una y `withDeadlockRetry` la repite: ya encuentra su referido anulado.
+        await tx.referral.updateMany({
+          where: {
+            venueId: input.venueId,
+            referredCustomerId: referral.referredCustomerId,
+            status: 'PENDING',
+            qualifyingOrderId: { not: null },
+          },
+          data: { status: 'VOID', voidedAt: new Date(), voidReason: 'CUSTOMER_ALREADY_REFERRED' },
+        })
+
         // Step 3: increment the referrer's referralCount — safe from
         // double-counting because step 1 already ensured this is the only
         // execution that will reach this line for this order.

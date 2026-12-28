@@ -139,7 +139,10 @@ describe('onOrderPaid', () => {
   // ---- NEW FEATURE TESTS (Task 5) ----
 
   it('claims the referral by qualifyingOrderId; second run is a no-op', async () => {
-    prismaMock.referral.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
+    prismaMock.referral.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // reclama
+      .mockResolvedValueOnce({ count: 0 }) // hz:0dc01bdd:D17: anula los de sus otras cuentas sin pagar (aquí no hay)
+      .mockResolvedValueOnce({ count: 0 }) // la segunda corrida ya no reclama
     prismaMock.referral.findFirst.mockResolvedValue(claimedReferral)
     prismaMock.customer.update.mockResolvedValue({
       id: 'cust_ref',
@@ -153,7 +156,7 @@ describe('onOrderPaid', () => {
     await onOrderPaid({ orderId: 'o1', venueId: 'v1' }) // count 1 → processes
     await onOrderPaid({ orderId: 'o1', venueId: 'v1' }) // count 0 → aborts
 
-    expect(prismaMock.referral.updateMany).toHaveBeenCalledTimes(2)
+    expect(prismaMock.referral.updateMany).toHaveBeenCalledTimes(3)
     expect(prismaMock.referral.updateMany).toHaveBeenCalledWith({
       where: { qualifyingOrderId: 'o1', status: 'PENDING' },
       data: { status: 'QUALIFIED', qualifiedAt: expect.any(Date) },
