@@ -71,7 +71,7 @@ import AppError, {
 } from '../errors/AppError'
 import { resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from './storeCredit/soloSaldoEnTerminal'
-import { marcarDevolucionEnTerminal, olvidarAperturaRechazada } from './storeCredit/terminalRefundMarker'
+import { aperturaEnviada, marcarDevolucionEnTerminal, olvidarAperturaRechazada } from './storeCredit/terminalRefundMarker'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from './shared/paymentShiftClaim'
 import { esRappiEnEfectivo, MENSAJE_RAPPI_SOLO_EFECTIVO } from './shared/rappiEfectivoGuard'
 import { TECHO_DE_LA_RANURA_MS, techoCumplidoSql, TOPE_DEL_BARRIDO_DEL_TECHO, VENTANA_DE_EJECUCION_MS } from './tpv/techoDeEjecucionViva'
@@ -6880,7 +6880,7 @@ class TerminalPaymentService {
     // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
     // 🔴 El orden cuida el dinero (hz:801a9cf9:D2, Codex r27): primero la marca y luego, con la venta bloqueada, otra vez cuánto queda. Quien
     // pasa el cobro a saldo lee la marca con esa misma venta bloqueada: o la ve y no escribe, o ya escribió y aquí se nota.
-    marcarDevolucionEnTerminal(paymentId, terminalId, requestId)
+    marcarDevolucionEnTerminal(paymentId, terminalId, requestId, false)
     let maxRefundableCents: number
     try {
       const alFinal = await withDeadlockRetry(
@@ -6890,6 +6890,7 @@ class TerminalPaymentService {
         },
         { etiqueta: 'abrirDevolucionEnTerminal', ...ORDER_LOCK_WAIT_BUDGET },
       )
+      if (alFinal.orderId !== orderId) throw new BadRequestError('Este cobro acaba de cambiar de cuenta. Ábrelo otra vez.')
       maxRefundableCents = alFinal.remainingRefundableCents
     } catch (error) {
       olvidarAperturaRechazada(requestId)
@@ -6917,6 +6918,7 @@ class TerminalPaymentService {
         paymentId,
         createdAt: new Date(),
       })
+      aperturaEnviada(requestId)
       io.to(socketId).emit('terminal:refund_request', {
         requestId,
         terminalId,
