@@ -21,6 +21,7 @@ import {
   PROVIDER_DEVICE_COMPATIBILITY,
 } from '../../lib/providerDeviceCompatibility'
 import { credencialesDeBlumon } from './credencialesDeBlumon'
+import { crearCostoSiNoRigeNinguno } from './providerCostStructure.service'
 import { getBalanceForMerchant } from '../financial-connections/financialConnection.service'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { ACTIVATABLE_TERMINAL_TYPES } from '../device-capabilities.service'
@@ -1332,19 +1333,6 @@ export async function autoCreateProviderCostStructure(
   },
 ): Promise<{ costStructure: any; mccLookup: MCCLookupResult } | null> {
   try {
-    // Check if a ProviderCostStructure already exists for this merchant
-    const existing = await prisma.providerCostStructure.findFirst({
-      where: {
-        merchantAccountId,
-        active: true,
-      },
-    })
-
-    if (existing) {
-      logger.info(`⚡ ProviderCostStructure already exists for merchant ${merchantAccountId}, skipping auto-create`)
-      return null
-    }
-
     // Determine MCC lookup strategy
     // PRIORITY: venueType (from onboarding) → businessCategory (manual fallback)
     let mccLookup: MCCLookupResult
@@ -1391,21 +1379,21 @@ export async function autoCreateProviderCostStructure(
     }
 
     // Create ProviderCostStructure
-    const costStructure = await prisma.providerCostStructure.create({
-      data: {
-        providerId,
-        merchantAccountId,
-        debitRate: rates.debitRate,
-        creditRate: rates.creditRate,
-        amexRate: rates.amexRate,
-        internationalRate: rates.internationalRate,
-        fixedCostPerTransaction: 0, // Blumon typically doesn't have fixed fees
-        effectiveFrom: new Date(),
-        active: true,
-        proposalReference: `AUTO-MCC-${mccLookup.mcc || 'DEFAULT'}-${Date.now()}`,
-        notes: `Auto-creado via MCC lookup (${lookupSource}). Familia: ${mccLookup.familia || 'Otros'}, Match: ${mccLookup.matchType || 'default'}, Confidence: ${mccLookup.confidence}%`,
-      },
+    const costStructure = await crearCostoSiNoRigeNinguno({
+      providerId,
+      merchantAccountId,
+      debitRate: rates.debitRate,
+      creditRate: rates.creditRate,
+      amexRate: rates.amexRate,
+      internationalRate: rates.internationalRate,
+      fixedCostPerTransaction: 0, // Blumon typically doesn't have fixed fees
+      proposalReference: `AUTO-MCC-${mccLookup.mcc || 'DEFAULT'}-${Date.now()}`,
+      notes: `Auto-creado via MCC lookup (${lookupSource}). Familia: ${mccLookup.familia || 'Otros'}, Match: ${mccLookup.matchType || 'default'}, Confidence: ${mccLookup.confidence}%`,
     })
+    if (!costStructure) {
+      logger.info(`⚡ ProviderCostStructure already exists for merchant ${merchantAccountId}, skipping auto-create`)
+      return null
+    }
 
     logger.info(`✅ Auto-created ProviderCostStructure for merchant ${merchantAccountId}`, {
       costStructureId: costStructure.id,

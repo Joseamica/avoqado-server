@@ -19,10 +19,12 @@
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, ConflictError, NotFoundError, ValidationError } from '../../errors/AppError'
 import logger from '../../config/logger'
+import { inicioDeVigencia } from '@/utils/datetime'
 import { isNumericMerchantId } from '../../lib/angelpayValidators'
 import { angelPayIdentityConflict, lockAngelPayVenue } from '../../lib/angelpayIdentity'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
 import { encryptCredentials } from './merchantAccount.service'
+import { avisarFechaRepetida } from './versionesPorFecha'
 import { registrarAvisoAngelPay } from './angelpayWebhookRegistration.service'
 import type { FullSetupAngelPayInput } from '../../schemas/dashboard/angelpay-full-setup.schema'
 import { exigirConfirmacionDePosiciones, POSICION_DESACTUALIZADA, tomarCandado, type CambioDePosicion } from '../shared/candadoDePosiciones'
@@ -298,6 +300,10 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
         // ---- 5. Cost structure (processor → us) ----
         let costStructureId: string | undefined
         if (input.cost) {
+          const desde = new Date(input.cost.effectiveFrom)
+          const inicio = inicioDeVigencia(desde) // el mismo día pudo guardarse antes a medianoche UTC
+          const mismaFecha = { merchantAccountId: merchantAccount.id, effectiveFrom: { in: [inicio, desde] } }
+          avisarFechaRepetida('costo', await tx.providerCostStructure.findFirst({ where: mismaFecha, select: { id: true } }))
           const cost = await tx.providerCostStructure.create({
             data: {
               providerId: angelpayProvider.id,
@@ -310,7 +316,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
               taxRate: input.cost.taxRate,
               fixedCostPerTransaction: input.cost.fixedCostPerTransaction ?? null,
               monthlyFee: input.cost.monthlyFee ?? null,
-              effectiveFrom: new Date(input.cost.effectiveFrom),
+              effectiveFrom: inicio,
               active: true,
             },
           })
@@ -357,6 +363,10 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
         // si no hay, cae al scalar `settlementDays` (compat hacia atrás).
         const settlementIds: string[] = []
         if (input.settlement) {
+          const desde = new Date(input.settlement.effectiveFrom)
+          const inicio = inicioDeVigencia(desde)
+          const mismaFecha = { merchantAccountId: merchantAccount.id, effectiveFrom: { in: [inicio, desde] } }
+          avisarFechaRepetida('plazo', await tx.settlementConfiguration.findFirst({ where: mismaFecha, select: { id: true } }))
           const byCard = input.settlement.settlementDaysByCard ?? {}
           for (const cardType of SETTLEMENT_CARD_TYPES) {
             const daysForThisCard = byCard[cardType] ?? input.settlement.settlementDays
@@ -368,7 +378,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
                 settlementDayType: input.settlement.settlementDayType,
                 cutoffTime: input.settlement.cutoffTime,
                 cutoffTimezone: input.settlement.cutoffTimezone,
-                effectiveFrom: new Date(input.settlement.effectiveFrom),
+                effectiveFrom: inicio,
                 createdBy: createdBy ?? null,
               },
             })
