@@ -361,6 +361,35 @@ describe('B: servicio, evento y extra, sin que nadie cambie nada', () => {
     expect(formatInTimeZone(horas[horas.length - 1].startsAt, TZ, 'HH:mm')).toBe('21:30')
   })
 
+  it('🔴 un evento para dos no se mueve por su liga a donde sólo queda un lugar', async () => {
+    const [servicio, evento] = [await producto(30), await producto(30, 'EVENT')]
+    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
+    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
+    try {
+      expect((await reservar(pagina([servicio, evento], '10:00', 60))).status).toBe(201)
+      const { body: dos } = await reservar({ ...pagina([evento], '15:00', 30), partySize: 2 })
+      const liga = `/reservations/${dos.cancelSecret}/reschedule`
+      const { body: apartado } = await publico('post', `${liga}/hold`).send(rato('10:00', 30))
+      const mover = await publico('post', liga).send({ startsAt: rato('10:00', 30).startsAt, holdId: apartado.holdId })
+      expect(mover.status).toBe(409)
+    } finally {
+      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
+    }
+  })
+
+  it('🔴 el cupo es de personas a la vez: las mismas tres reservas caben en cualquier orden', async () => {
+    const [servicio, evento] = [await producto(45), await producto(30, 'EVENT')]
+    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
+    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
+    try {
+      for (const hora of ['10:00', '10:30']) expect((await reservar(pagina([evento], hora, 30))).status).toBe(201)
+      expect((await reservar(pagina([servicio, evento], '10:00', 75))).status).toBe(201)
+      expect((await reservar(pagina([evento], '10:30', 30))).status).toBe(409)
+    } finally {
+      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
+    }
+  })
+
   it('🔴 acortar una reserva con evento no pide cupo: sólo suelta lugar', async () => {
     const [servicio, evento] = [await producto(45), await producto(30, 'EVENT')]
     await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
@@ -372,7 +401,7 @@ describe('B: servicio, evento y extra, sin que nadie cambie nada', () => {
       const hasta = (minutos: number) =>
         updateReservation(venueId!, id, { endsAt: new Date(rato('10:00', minutos).endsAt) }, { writeOrigin: 'DASHBOARD' }, 'recepcion')
       await expect(hasta(60)).resolves.toMatchObject({ duration: 60 })
-      await expect(hasta(75)).rejects.toMatchObject({ statusCode: 409 })
+      await expect(hasta(75)).resolves.toMatchObject({ duration: 75 })
     } finally {
       await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
     }
