@@ -52,6 +52,7 @@ import {
   sinVetoDeDineroSql,
 } from './tpv/evidenciaPositivaSql'
 import { aprobadosDelMotorSql, cobradosDelMotorSql, esFolioDelMotor } from './tpv/avisoDelMotorSql'
+import { withDeadlockRetry } from '../utils/serializableRetry'
 import { utcTs, utcTsOrNull } from '../utils/sqlDates'
 import { getContext, runOutsideContext, runWithContext } from '../observability/executionContext'
 import { sondaReportoActiva } from './tpv/sondaActiva'
@@ -71,6 +72,7 @@ import AppError, {
 import { resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from './storeCredit/soloSaldoEnTerminal'
 import { marcarDevolucionEnTerminal, olvidarAperturaRechazada } from './storeCredit/terminalRefundMarker'
+import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from './shared/paymentShiftClaim'
 import { esRappiEnEfectivo, MENSAJE_RAPPI_SOLO_EFECTIVO } from './shared/rappiEfectivoGuard'
 import { TECHO_DE_LA_RANURA_MS, techoCumplidoSql, TOPE_DEL_BARRIDO_DEL_TECHO, VENTANA_DE_EJECUCION_MS } from './tpv/techoDeEjecucionViva'
 import { computeOrderBalance } from './shared/orderBalance'
@@ -6776,10 +6778,11 @@ class TerminalPaymentService {
     return respuesta
   }
 
-  private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
+  /** Cuánto le queda por devolver en la terminal a este cobro, o por qué no se puede. */
+  private async exigirDevolvibleEnTerminal(db: Pick<Prisma.TransactionClient, 'payment'>, request: TerminalRefundRequest) {
     const { terminalId, venueId, paymentId } = request
 
-    const payment = await prisma.payment.findUnique({
+    const payment = await db.payment.findUnique({
       where: { id: paymentId },
       select: {
         id: true,
@@ -6820,8 +6823,14 @@ class TerminalPaymentService {
       })
       throw new BadRequestError(target.message)
     }
+    return { orderId: payment?.orderId ?? null, remainingRefundableCents: target.remainingRefundableCents }
+  }
+
+  private async abrirDevolucionEnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
+    const { terminalId, venueId, paymentId } = request
+    const { orderId } = await this.exigirDevolvibleEnTerminal(prisma, request)
     // A2 (cierre): una venta de tarjetas de regalo pagada sólo se devuelve con su cancelación iniciada (R2), igual que en el panel.
-    if (payment?.orderId) await exigirCancelacionParaDevolverEnTerminal(venueId, payment.orderId)
+    if (orderId) await exigirCancelacionParaDevolverEnTerminal(venueId, orderId)
     // «Sólo saldo a favor» (spec §5.5, Codex plan r2 h6): sin la excepción se rechaza ANTES de mandar nada a la terminal. El registro de
     // lo que la terminal YA devolvió (`refund.tpv.service.ts`) no pasa por aquí y nunca se rechaza por esto: el banco ya devolvió. Lo que
     // una cajera devuelve desde el menú de la terminal, sin el POS, el interruptor no lo alcanza.
@@ -6867,6 +6876,26 @@ class TerminalPaymentService {
 
     const requestId = request.requestId || uuidv4()
 
+    // S7 (spec saldo a favor §5.5): la terminal devolverá al banco ANTES de avisar. Mientras tanto (3 min), el saldo a favor de este
+    // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
+    // 🔴 El orden cuida el dinero (hz:801a9cf9:D2, Codex r27): primero la marca y luego, con la venta bloqueada, otra vez cuánto queda. Quien
+    // pasa el cobro a saldo lee la marca con esa misma venta bloqueada: o la ve y no escribe, o ya escribió y aquí se nota.
+    marcarDevolucionEnTerminal(paymentId, terminalId, requestId)
+    let maxRefundableCents: number
+    try {
+      const alFinal = await withDeadlockRetry(
+        async tx => {
+          if (orderId) await lockExistingOrderForPayment(tx, { venueId, orderId })
+          return this.exigirDevolvibleEnTerminal(tx, request)
+        },
+        { etiqueta: 'abrirDevolucionEnTerminal', ...ORDER_LOCK_WAIT_BUDGET },
+      )
+      maxRefundableCents = alFinal.remainingRefundableCents
+    } catch (error) {
+      olvidarAperturaRechazada(requestId)
+      throw error
+    }
+
     return new Promise<TerminalRefundResult>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pendingRefundRequests.delete(requestId)
@@ -6879,7 +6908,7 @@ class TerminalPaymentService {
       }, REFUND_OPEN_TIMEOUT_MS)
 
       this.pendingRefundRequests.set(requestId, {
-        resolve: r => resolve({ ...r, maxRefundableCents: target.remainingRefundableCents }),
+        resolve: r => resolve({ ...r, maxRefundableCents }),
         reject,
         timeout,
         requestId,
@@ -6888,10 +6917,6 @@ class TerminalPaymentService {
         paymentId,
         createdAt: new Date(),
       })
-      // S7 (spec saldo a favor §5.5): la terminal devolverá al banco ANTES de avisar. Mientras tanto (3 min), el saldo a favor de este
-      // cobro se rechaza (`terminalRefundMarker.ts`); lo que se cuele igual lo congela el registro tardío.
-      marcarDevolucionEnTerminal(paymentId, terminalId, requestId)
-
       io.to(socketId).emit('terminal:refund_request', {
         requestId,
         terminalId,
@@ -6899,7 +6924,7 @@ class TerminalPaymentService {
         paymentId,
         // Informativo para la pantalla de la terminal: lo que manda al validar
         // es el servicio de reembolsos, no este número.
-        maxRefundableCents: target.remainingRefundableCents,
+        maxRefundableCents,
         reason: request.reason,
         requestedBy: request.requestedBy,
         timestamp: new Date().toISOString(),
