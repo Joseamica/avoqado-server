@@ -979,6 +979,11 @@ export class TpvCommandQueueService {
       throw new BadRequestError('Terminal is not locked')
     }
 
+    // Seguiría «Inactiva» para el servidor (`siElComandoPuede`), y el panel no ofrecería «Salir de mantenimiento» (hz:4c6cc82a:D2).
+    if (commandType === 'MAINTENANCE_MODE' && terminal.status === TerminalStatus.INACTIVE) {
+      throw new BadRequestError('Esta terminal está «Inactiva». Actívala primero y después ponla en mantenimiento.')
+    }
+
     // Can't exit maintenance if not in maintenance
     if (commandType === 'EXIT_MAINTENANCE' && terminal.status !== TerminalStatus.MAINTENANCE) {
       throw new BadRequestError('Terminal is not in maintenance mode')

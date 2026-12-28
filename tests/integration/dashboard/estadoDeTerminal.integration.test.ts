@@ -179,7 +179,9 @@ describe('el acuse de un comando no saca de RETIRED', () => {
     await tpvCommandQueueService.handleCommandResult(socket.c.id, socket.t.serialNumber!, 'SUCCESS')
     expect((await enLaBase(socket.t.id)).status).toBe('ACTIVE')
 
+    // Sólo se le puede pedir a una que nunca se ha activado (`sendRemoteActivation`).
     const remota = await comando('INACTIVE', 'REMOTE_ACTIVATE')
+    await prisma.terminal.update({ where: { id: remota.t.id }, data: { activatedAt: null } })
     await tpvHealthService.acknowledgeCommand(remota.c.id, remota.t.serialNumber!, 'SUCCESS')
     expect(await enLaBase(remota.t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: f.ana })
   })
@@ -284,6 +286,41 @@ describe('una terminal ya activada que alguien puso «Inactiva» no vuelve sola'
     const { t, c } = await comando('INACTIVE', tipo)
     await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'REJECTED')
     expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it('🔴 a una «Inactiva» no se le pide mantenimiento: se quedaría en él sin «Salir de mantenimiento» en el panel', async () => {
+    const t = await terminal('ACTIVE')
+    const pedir = (commandType: TpvCommandType) =>
+      tpvCommandQueueService.queueCommand({ terminalId: t.id, venueId: f.venueA, commandType, requestedBy: f.ana, source: 'DASHBOARD' })
+    const contestar = (commandId: string) => tpvHealthService.acknowledgeCommand(commandId, t.serialNumber!, 'SUCCESS')
+    const poner = (status: TerminalStatus) => prisma.terminal.update({ where: { id: t.id }, data: { status } })
+
+    // Se pidió con la terminal «Activa» y la ponen «Inactiva» antes de que conteste: manda lo «Inactiva».
+    const atrasado = await pedir('MAINTENANCE_MODE')
+    await poner('INACTIVE')
+    await contestar(atrasado.commandId)
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+
+    await expect(pedir('MAINTENANCE_MODE')).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('Esta terminal está «Inactiva»'),
+    })
+    expect(await prisma.tpvCommandQueue.count({ where: { terminalId: t.id } })).toBe(1)
+
+    // Y desde el panel sí hay salida: activarla, pedir mantenimiento y salir de él.
+    await poner('ACTIVE')
+    await contestar((await pedir('MAINTENANCE_MODE')).commandId)
+    expect((await enLaBase(t.id)).status).toBe('MAINTENANCE')
+    await contestar((await pedir('EXIT_MAINTENANCE')).commandId)
+    expect((await enLaBase(t.id)).status).toBe('ACTIVE')
+  })
+
+  it('🔴 «Activar a distancia» atrasado no activa a la que ya se había activado y después pusieron «Inactiva»', async () => {
+    const { t, c } = await comando('INACTIVE', 'REMOTE_ACTIVATE')
+    const antes = await enLaBase(t.id)
+    await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'SUCCESS')
+    expect(await enLaBase(t.id)).toEqual(antes)
+    expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('COMPLETED')
   })
 
   it('el vigilante de terminales sin conexión no pone «Inactiva» a una ya activada', async () => {

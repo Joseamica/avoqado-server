@@ -78,11 +78,13 @@ export const SI_NO_ESTA_RETIRADA = { status: { not: TerminalStatus.RETIRED } }
 
 /**
  * Desde qué estado puede moverla el acuse de un comando (hz:4c6cc82a:D2). El acuse puede llegar tarde: si entre tanto alguien la puso
- * «Inactiva», ni entrar a mantenimiento ni salir de él se lo quitan. «Reactivar» sí: es justo lo que pide.
+ * «Inactiva», ni entrar a mantenimiento ni salir de él se lo quitan. «Reactivar» sí: es justo lo que pide. «Activar a distancia» sólo
+ * mueve a la que nunca se ha activado, que es a la única a la que se le puede pedir.
  */
 export const siElComandoPuede = (comando: TpvCommandType) => {
   if (comando === 'EXIT_MAINTENANCE') return { status: TerminalStatus.MAINTENANCE }
   if (comando === 'MAINTENANCE_MODE') return { status: { notIn: [TerminalStatus.RETIRED, TerminalStatus.INACTIVE] } }
+  if (comando === 'REMOTE_ACTIVATE') return { ...SI_NO_ESTA_RETIRADA, activatedAt: null }
   return SI_NO_ESTA_RETIRADA
 }
 
