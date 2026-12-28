@@ -308,7 +308,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "e739e636282e9309d79fe4f0cfdfddba17108ff44669ef82a0959eb0a25ecd35",
+      "sha256": "8abc504971261dfefe915ba69868787269a9c71c21bbb98604a60da5f20882b4",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
