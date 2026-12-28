@@ -1280,7 +1280,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "960ecc5cfd5ee22a388297e13923ea07cd4eac2d3792e5bfd4390536f8b7d920",
+      "sha256": "9ee8415fb68eaeb462233c62729c9137fe395150c9cf9439ac2222d31422b622",
       "requiredPermissions": [
         "online-orders:manage"
       ],
