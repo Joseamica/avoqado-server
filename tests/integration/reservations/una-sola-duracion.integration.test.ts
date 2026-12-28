@@ -449,12 +449,14 @@ describe('lo que no cambia', () => {
     expect((await guardadas())[0][2]).toBe(minutos)
   })
 
-  it('un evento solo, y una mesa: la hora elegida; si la mesa no coincide con su duración, 400', async () => {
+  it('un evento solo, y una reserva sin servicio: la hora elegida; si ésa no coincide con su duración, 400', async () => {
+    // hz:dfe25992:D22: en un giro que recibe mesas, sin servicio es una mesa y la mide el SERVIDOR (`cupo-de-mesas`).
+    await prisma.venue.update({ where: { id: venueId! }, data: { type: 'SALON' } })
     const evento = await producto(60, 'EVENT')
     expect((await reservar(pagina([evento], '10:00', 60))).status).toBe(201)
-    const mesa = { ...pagina(['x'], '16:00', 90), productId: undefined }
-    expect((await reservar(mesa)).status).toBe(201)
-    expect((await reservar({ ...mesa, duration: 60 })).status).toBe(400)
+    const sinServicio = { ...pagina(['x'], '16:00', 90), productId: undefined }
+    expect((await reservar(sinServicio)).status).toBe(201)
+    expect((await reservar({ ...sinServicio, duration: 60 })).status).toBe(400)
     expect((await guardadas()).map(([, , d]) => d)).toEqual([60, 90])
   })
 })
