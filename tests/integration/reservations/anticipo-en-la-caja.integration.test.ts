@@ -260,6 +260,7 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
         depositPaidWith: 'CASH',
         depositAtRegister: { paidWith: 'CASH', receivedBy: 'Lupita Gómez', canPayBack: true, returnedBy: null, returnedAt: null },
         depositDecision: { onCancel: null, cancelOptions: [], noShowOptions: [] },
+        depositRefundable: false, // «Devolver anticipo» del panel es para lo pagado en línea
       })
       expect(await movimientos(c)).toEqual([{ tipo: 'PAY_IN', monto: 300, caja: cajaId, quien: personas.CAJERA.id }])
       expect(await bitacora(c.id)).toEqual(['RESERVATION_DEPOSIT_RECEIVED'])
