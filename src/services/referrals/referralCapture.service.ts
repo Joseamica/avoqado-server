@@ -154,7 +154,16 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
       AND: [WHERE_ORDEN_SIN_TARJETAS],
     },
   })
-  if (priorPaidOrderCount > 0) {
+  // hz:0dc01bdd:D17 (Codex r2 #2): una clienta nueva cuenta UNA vez, aunque después la hayan quitado de aquella venta en el panel.
+  const yaConto = await db.referral.count({
+    where: {
+      venueId: input.venueId,
+      referredCustomerId: input.newCustomerId,
+      status: 'QUALIFIED',
+      ...(intendedOrderId ? { NOT: { qualifyingOrderId: intendedOrderId } } : {}),
+    },
+  })
+  if (priorPaidOrderCount > 0 || yaConto > 0) {
     return rechazoDeValidacion('EXISTING_CUSTOMER')
   }
 
@@ -242,15 +251,13 @@ async function resolveIntendedOrderId(
  * `onOrderPaid` ya ve el referido o esta lectura ya ve el `PAID`; si pasan las dos cosas, `onOrderPaid` lo reclama una sola vez.
  * Nunca lanza: el referido ya quedó guardado y la captura contesta lo de siempre.
  */
-async function calificarSiYaSePago(referral: Referral): Promise<void> {
-  const { id: referralId, venueId, qualifyingOrderId: orderId } = referral
+export async function calificarSiYaSePago(venueId: string, orderId: string | null): Promise<void> {
   if (!orderId) return
   try {
     const order = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
     if (order?.paymentStatus === 'PAID') await onOrderPaid({ orderId, venueId })
   } catch (error) {
     logger.error('[referral] el referido de una venta ya cobrada se guardó pero no se pudo calificar', {
-      referralId,
       orderId,
       venueId,
       error: error instanceof Error ? error.message : String(error),
@@ -302,6 +309,14 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
       if (!referred) {
         throw new Error('CUSTOMER_NOT_FOUND')
       }
+      // hz:0dc01bdd:D17 (Codex r2 #1): UN referido por venta, y mientras no cuente manda el último código: si se perdió la respuesta y la
+      // cajera corrigió quién recomendó, la misma venta llega otra vez con el nuevo. Uno que ya contó no se toca.
+      if (qualifyingOrderId) {
+        await tx.referral.updateMany({
+          where: { venueId: input.venueId, qualifyingOrderId, status: 'PENDING', referrerCustomerId: { not: validation.referrer!.id } },
+          data: { status: 'VOID', voidedAt: new Date(), voidReason: 'REFERRER_CHANGED' },
+        })
+      }
       return tx.referral.create({
         data: {
           venueId: input.venueId,
@@ -315,7 +330,7 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
     },
     { etiqueta: 'captureReferral' },
   )
-  await calificarSiYaSePago(referral)
+  await calificarSiYaSePago(input.venueId, qualifyingOrderId)
   return referral
 }
 

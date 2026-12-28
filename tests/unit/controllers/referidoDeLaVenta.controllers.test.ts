@@ -6,19 +6,21 @@ import type { NextFunction, Request, Response } from 'express'
 
 import { createOrder } from '@/controllers/mobile/order.mobile.controller'
 import { createOrderWithItems } from '@/controllers/tpv/order.tpv.controller'
-import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
-import { captureReferral } from '@/services/referrals/referralCapture.service'
+import { calificarSiYaSePago, captureReferral } from '@/services/referrals/referralCapture.service'
 import * as orderTpvService from '@/services/tpv/order.tpv.service'
 
 jest.mock('@/services/referrals/referralCapture.service', () => ({
   ...jest.requireActual('@/services/referrals/referralCapture.service'),
   captureReferral: jest.fn(),
+  calificarSiYaSePago: jest.fn(),
 }))
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({
   ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
   tienePermisoEnVenue: jest.fn(),
+  tienePermisoEnElVenue: jest.fn(),
 }))
 jest.mock('@/services/access/basePlan.service', () => ({
   ...jest.requireActual('@/services/access/basePlan.service'),
@@ -27,6 +29,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 
 const capturar = captureReferral as jest.Mock
 const permiso = tienePermisoEnVenue as jest.Mock
+const permisoDeQuienVendio = tienePermisoEnElVenue as jest.Mock
 const plan = venueHasFeatureAccess as jest.Mock
 
 const CON_REFERIDO = { customerId: 'clienta', referralCode: ' ANA-1234 ' }
@@ -42,6 +45,7 @@ describe.each([
     crear = jest.spyOn(servicio as any, 'createOrderWithItems').mockResolvedValue({ id: 'orden-1' })
     capturar.mockResolvedValue({ id: 'referido-1' })
     permiso.mockResolvedValue(true)
+    permisoDeQuienVendio.mockResolvedValue(false)
     plan.mockResolvedValue(true)
   })
   afterEach(() => crear.mockRestore())
@@ -93,6 +97,21 @@ describe.each([
     expect(capturar).not.toHaveBeenCalled()
     expect(permiso).toHaveBeenCalledWith(expect.anything(), 'referral:read')
     expect(plan).toHaveBeenCalledWith('v1', 'REFERRAL_PROGRAM')
+  })
+
+  // Codex r2 #3: la venta se hizo sin red y la sube la siguiente persona, cuyo puesto no ve referidos.
+  it('sin el permiso de quien la sube vale el de quien la vendió', async () => {
+    permiso.mockResolvedValue(false)
+    permisoDeQuienVendio.mockResolvedValue(true)
+    await vender(CON_REFERIDO)
+    expect(capturar).toHaveBeenCalledTimes(1)
+    expect(permisoDeQuienVendio).toHaveBeenCalledWith({ authContext: { userId: 'vendedora' } }, 'v1', 'referral:read')
+  })
+
+  it('un reintento termina de calificar el que se quedó a medias', async () => {
+    capturar.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+    await vender(CON_REFERIDO)
+    expect(calificarSiYaSePago).toHaveBeenCalledWith('v1', 'orden-1')
   })
 
   it.each([

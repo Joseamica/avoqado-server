@@ -17,7 +17,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     referralProgramConfig: { findUnique: jest.fn() },
     customer: { findFirst: jest.fn() },
-    referral: { create: jest.fn() },
+    referral: { create: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
     staffVenue: { findFirst: jest.fn() },
     order: { count: jest.fn(), findFirst: jest.fn() },
     orderItem: { findFirst: jest.fn() },
@@ -37,6 +37,7 @@ describe('hz:f0195707:D1 · captureReferral sobre una venta ya cobrada', () => {
     db.referralProgramConfig.findUnique.mockResolvedValue({ active: true, newCustomerDiscountPercent: 10 })
     db.customer.findFirst.mockResolvedValue({ id: 'c_recomienda', firstName: 'Quien', lastName: 'Recomienda' })
     db.order.count.mockResolvedValue(0)
+    db.referral.count.mockResolvedValue(0)
     db.referral.create.mockImplementation(async ({ data }: any) => ({ id: 'ref_1', ...data }))
     db.order.findFirst.mockResolvedValue({ id: 'o1', paymentStatus: 'PAID' })
   })
@@ -66,7 +67,7 @@ describe('hz:f0195707:D1 · captureReferral sobre una venta ya cobrada', () => {
     await expect(capturar('o1')).resolves.toMatchObject(FILA)
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('[referral]'),
-      expect.objectContaining({ orderId: 'o1', venueId: 'v1', referralId: 'ref_1', error: 'la base no contestó' }),
+      expect.objectContaining({ orderId: 'o1', venueId: 'v1', error: 'la base no contestó' }),
     )
   })
 

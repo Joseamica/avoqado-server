@@ -5,6 +5,7 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 import logger from '@/config/logger'
 import { leerSiEsCuentaDeTarjetas } from '@/services/giftCards/giftCardMarks'
 import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
+import { conPlazo } from '@/utils/conPlazo'
 import { esVentaNuevaDeCambio } from '@/services/exchanges/exchangeMarks'
 import {
   Prisma,
@@ -641,7 +642,8 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
               couponCode: percentCouponReward.couponCode!.code,
               validDays: config.rewardCouponExpiryDays,
             })
-            await sendReferralTierUpEmail({
+            // hz:0dc01bdd:D17 (Codex r2 #6): el cobro espera a esta función. A los 2 s se deja de esperar y el correo sigue saliendo solo.
+            const correo = sendReferralTierUpEmail({
               to: fullReferrer.email,
               customerName: fullReferrer.firstName ?? 'Cliente',
               venueName: venue.name,
@@ -654,6 +656,7 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
               mensaje: config.tierUpMessageTemplate,
               cardPng,
             })
+            await conPlazo(correo, 2_000)
           }
         }
       }
