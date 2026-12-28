@@ -30,12 +30,15 @@ export function unaPorPosicion<T extends Omit<Version, 'id'>>(filas: T[], posici
 }
 
 /**
- * La fecha nueva al editar, o `undefined` si el día no cambió: se conserva el instante, también el de una vieja a medianoche UTC. El
- * panel devuelve la medianoche UTC del día guardado, y moverla retrasaría una que ya rigió.
+ * La fecha nueva al editar, o `undefined` si no cambia. De una que ya empezó se conserva el instante si el día es el mismo, también el de una
+ * vieja a medianoche UTC: el panel devuelve la medianoche UTC del día guardado, y moverla retrasaría una que ya rigió.
  */
-export function fechaQueCambia(guardada: Date, pedida?: Date): Date | undefined {
+export function fechaQueCambia(guardada: Date, pedida: Date | undefined, ahora: Date): Date | undefined {
+  if (!pedida) return undefined
   const desde = guardada.getTime()
-  return pedida && ![desde, desde - (desde % 86_400_000)].includes(pedida.getTime()) ? inicioDeVigencia(pedida) : undefined
+  if (guardada <= ahora && [desde, desde - (desde % 86_400_000)].includes(pedida.getTime())) return undefined
+  const inicio = inicioDeVigencia(pedida)
+  return inicio.getTime() === desde ? undefined : inicio
 }
 
 /** Con fecha de fin, al llegar ese día volvería uno viejo o no quedaría ninguno. Ninguna pantalla la manda; la tarjeta del panel tampoco la acepta. */

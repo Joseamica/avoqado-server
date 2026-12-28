@@ -295,6 +295,17 @@ describe.each(lineas)('$nombre: programar sin hueco', linea => {
     await expect(linea.mover(id, dia)).rejects.toThrow(/Ya hay un/)
   })
 
+  it('Codex r5 y r6 #8: una programada con hora (alta hecha desde Cancún) que se corrige a un día ocupado se rechaza', async () => {
+    const dia = new Date(enDias(10).toISOString().slice(0, 10))
+    const { id } = await linea.sembrar(2, mas(dia, 5 * 3_600_000)) // 0:00 de Cancún: todavía la víspera en CDMX
+    await linea.crear(4, dia)
+    await expect(linea.mover(id, dia)).rejects.toThrow(/Ya hay un/)
+    await linea.borrar((await linea.programadas()).find(p => p.id !== id)!.id)
+    await linea.mover(id, dia)
+
+    expect(await alrededorDe(dia)).toEqual([1, 1, 2, 2])
+  })
+
   it('corregir desde qué día aplicó la que rige: los días de antes son de la anterior', async () => {
     const { id } = await linea.sembrar(2, mas(new Date(), -20 * DIA))
     await linea.mover(id, mas(new Date(), -5 * DIA))

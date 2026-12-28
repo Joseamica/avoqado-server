@@ -338,7 +338,7 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
     const ahora = new Date()
     const esta = await tx.providerCostStructure.findUniqueOrThrow({ where: { id } })
     const rige = await findActiveProviderCostStructure(merchantAccountId, ahora, tx)
-    const effectiveFrom = fechaQueCambia(esta.effectiveFrom, data.effectiveFrom)
+    const effectiveFrom = fechaQueCambia(esta.effectiveFrom, data.effectiveFrom, ahora)
     exigirCorregible('costo', esta, rige, effectiveFrom, ahora)
     if (effectiveFrom) {
       const otros = { merchantAccountId, active: true, id: { not: id } }

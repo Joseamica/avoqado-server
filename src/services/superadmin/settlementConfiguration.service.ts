@@ -260,7 +260,7 @@ export async function updateSettlementConfiguration(id: string, data: UpdateSett
     const ahora = new Date()
     const esta = await tx.settlementConfiguration.findUniqueOrThrow({ where: { id } })
     const rige = await findActiveSettlementConfig(existing.merchantAccountId, existing.cardType, ahora, tx)
-    const effectiveFrom = fechaQueCambia(esta.effectiveFrom, data.effectiveFrom)
+    const effectiveFrom = fechaQueCambia(esta.effectiveFrom, data.effectiveFrom, ahora)
     exigirCorregible('plazo', esta, rige, effectiveFrom, ahora)
     if (effectiveFrom) await exigirFechaLibre(tx, existing.merchantAccountId, [existing.cardType], data.effectiveFrom!, ahora, id)
     return tx.settlementConfiguration.update({
