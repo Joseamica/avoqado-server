@@ -2,7 +2,7 @@
  * hz:39ee10e9:D9 · Qué cambió en la base entre dos momentos: así una prueba compara lo que el asistente ENSEÑÓ antes del «sí» con lo que ese
  * «sí» GUARDÓ, sin que nadie tenga que acordarse de qué tablas toca el servicio.
  */
-import prisma from '@/utils/prismaClient'
+import { Client } from 'pg'
 
 export type Fila = Record<string, unknown>
 export type Foto = Map<string, { tabla: string; id: string; fila: Fila }>
@@ -17,29 +17,57 @@ export interface Cambio {
   despues: Fila | null
 }
 
-let consulta: string | undefined
+/**
+ * Una sola conexión para todas las fotos. Cada conexión que lee las ~550 tablas se queda con unos 130 MB: repartidas entre las de Prisma, y
+ * con cuatro procesos a la vez, dejaban sin memoria a la máquina del CI.
+ */
+let conexion: Promise<Client> | undefined
+const conectada = () =>
+  (conexion ??= (async () => {
+    const c = new Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    return c
+  })())
+afterAll(async () => {
+  await (await conexion)?.end()
+  conexion = ultima = undefined
+})
 
-/** Una sola consulta con todas las tablas: cada fila con su nombre de tabla y su llave primaria (o la fila entera si no tiene). */
-async function consultaDeTodo(): Promise<string> {
-  const tablas = await prisma.$queryRaw<Array<{ tabla: string; llave: string[] | null }>>`
+/** La foto anterior: lo que no se ha escrito desde entonces se reusa y ni se vuelve a leer. */
+let ultima: { foto: Foto; tablas: Set<string>; desde: string } | undefined
+
+/**
+ * Todas las filas de la base, cada una con su tabla y su llave primaria (o la fila entera si no tiene). Una fila cuyo `xmin` es anterior a la
+ * foto pasada no ha cambiado: de ella sólo viaja su llave, para saber que sigue ahí.
+ * ponytail: compara `xmin` de 32 bits; en un Postgres con más de 4 mil millones de transacciones haría falta la época.
+ */
+export async function fotoDeLaBase(): Promise<Foto> {
+  const c = await conectada()
+  const { rows: tablas } = await c.query<{ tabla: string; llave: string[] | null }>(`
     SELECT c.relname AS tabla,
       (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_index i
         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (i.indkey)
         WHERE i.indrelid = c.oid AND i.indisprimary) AS llave
     FROM pg_class c
-    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relname <> '_prisma_migrations'`
-  return tablas
-    .map(({ tabla, llave }) => {
-      const id = llave ? `concat_ws('·', ${llave.map(k => `t."${k}"::text`).join(', ')})` : 'to_jsonb(t)::text'
-      return `SELECT '${tabla}' AS tabla, ${id} AS id, to_jsonb(t) AS fila FROM "${tabla}" t`
-    })
-    .join(' UNION ALL ')
-}
-
-export async function fotoDeLaBase(): Promise<Foto> {
-  consulta ??= await consultaDeTodo()
-  const filas = await prisma.$queryRawUnsafe<Array<{ tabla: string; id: string; fila: Fila }>>(consulta)
-  return new Map(filas.map(f => [`${f.tabla}|${f.id}`, f]))
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname <> '_prisma_migrations' AND pg_relation_size(c.oid) > 0
+    ORDER BY c.relname`)
+  const antes = ultima
+  const partes = tablas.map(({ tabla, llave }) => {
+    const id = llave ? `concat_ws('·', ${llave.map(k => `t."${k}"::text`).join(', ')})` : 'to_jsonb(t)::text'
+    const fila = antes?.tablas.has(tabla) ? `CASE WHEN t.xmin::text::bigint >= ${antes.desde} THEN to_jsonb(t) END` : 'to_jsonb(t)'
+    return `SELECT '${tabla}' AS tabla, ${id} AS id, ${fila} AS fila FROM "${tabla}" t`
+  })
+  // El corte va en la misma consulta: así es de la misma foto que las filas.
+  const corte = `SELECT NULL AS tabla, pg_snapshot_xmin(pg_current_snapshot())::text AS id, NULL::jsonb AS fila`
+  const { rows } = await c.query<{ tabla: string | null; id: string; fila: Fila | null }>([corte, ...partes].join(' UNION ALL '))
+  let desde = '0'
+  const foto: Foto = new Map()
+  for (const { tabla, id, fila } of rows) {
+    if (tabla === null) desde = id
+    else foto.set(`${tabla}|${id}`, fila ? { tabla, id, fila } : antes!.foto.get(`${tabla}|${id}`)!)
+  }
+  ultima = { foto, tablas: new Set(tablas.map(t => t.tabla)), desde }
+  return foto
 }
 
 /** Algunas bitácoras se escriben sin esperarlas (la custodia de un SIM): la foto que cuenta es la que lleva 0.2 s sin moverse. */
@@ -59,6 +87,7 @@ export function loQueCambio(antes: Foto, despues: Foto): Cambio[] {
   const cambios: Cambio[] = []
   for (const [llave, { tabla, id, fila }] of despues) {
     const vieja = antes.get(llave)?.fila ?? null
+    if (vieja === fila) continue
     const distintas = Object.keys(fila).filter(k => (vieja ? JSON.stringify(fila[k]) !== JSON.stringify(vieja[k]) : fila[k] !== null))
     if (!distintas.length) continue
     const solo = (f: Fila) => Object.fromEntries(distintas.map(k => [k, f[k]]))
