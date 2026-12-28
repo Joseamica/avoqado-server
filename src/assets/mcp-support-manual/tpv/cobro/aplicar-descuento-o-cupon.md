@@ -45,7 +45,7 @@ Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene e
 
 - Si al tocar *Descuento* o *Cupón* sale «Agrega items al carrito primero» (o «El carrito está vacío»), agrega productos primero.
 - Si no ves *Aplicar cupón*, desliza la pantalla: el botón queda más abajo (en la versión más nueva de la app).
-- Si el código del cupón no es válido, debajo sale por qué.
+- Si el código del cupón no es válido, debajo sale por qué. «Fuera de horario. Este cupón vale …»: su descuento tiene días u horas, y sólo entra en ese horario.
 - Si ya había un descuento, sale «Descuento actual: … Si aplicas uno manual, este será reemplazado.».
 - Si el gerente cancela el PIN, sale «Descuento sin autorizar» (o «Cupón sin autorizar») y la venta no se crea: vuelve a tocar *Cobrar* con un gerente, o quita el descuento o el cupón.
 - Si el descuento o el cupón cambió después del PIN, o el PIN ya se usó, la venta no se crea y dice por qué: quítalo y vuelve a ponerlo para que el gerente lo autorice otra vez.

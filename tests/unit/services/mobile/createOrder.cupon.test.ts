@@ -119,6 +119,18 @@ it('rechazo en línea: en español y sin crear nada', async () => {
   expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
 
+it('hz:2eb4740a:D4 · puesto a las 6:59 y cobrado a las 7:10: la venta entra con su cupón', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-29T01:10:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
+  try {
+    const horario = { daysOfWeek: [1, 2, 3, 4, 5], timeFrom: '17:00', timeUntil: '19:00', venue: { timezone: 'America/Mexico_City' } }
+    prismaMock.couponCode.findFirst.mockResolvedValue(cupon(descuento(horario)) as any)
+    expect(Number((await crear()).total)).toBe(90)
+    expect(filas[0]).toMatchObject({ couponCodeId: 'cup-1' })
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
 it('una venta de la cola nunca se rechaza por el cupón: ya ocurrió y queda como descuento libre, sin liga', async () => {
   const r = await crear({ discount: 1000, isOfflineReplay: true, createdAtLocal: Date.now() } as Partial<CreateOrderInput>)
   expect(prismaMock.couponCode.findFirst).not.toHaveBeenCalled()

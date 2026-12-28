@@ -134,7 +134,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "a10169ab7f84970b6aa6fce2b501bb0b4fd6b263a59a9ae43631190ba02220ab",
+      "sha256": "78258645331764ae71c2c32bf39c92a97ba00bb94836b1acf0056919412baec6",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1359,7 +1359,7 @@
       ]
     },
     "dashboard/promociones/crear-o-editar-cupon": {
-      "sha256": "4031b42f42bc6fda6df2a9ce4eae03acf68aee3f8ae3c2b9e6aa2d881aefdb0a",
+      "sha256": "9f16116b8e668d301b2c166a7b76668f5ecd13d6af81e67a800ac3b88dcfef52",
       "requiredPermissions": [
         "coupons:read"
       ],
@@ -1826,7 +1826,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "bcd0118c5613563f8b74c5461782d4f3e36500df4d5b48eac4b2b048cab9f2a8",
+      "sha256": "808f19232814c6bbfb3b18973aac4084ef4001155bc93b1b1c534d3f65a319fe",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2169,7 +2169,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "6ce85f2b3c94c2e2027846690df6d2352c206d1593e33fdc547aeb259fda5aaa",
+      "sha256": "29e454d80daa96e0bb18d7b2b0e73bd4508276d90341b5ff6268817b3ed9aae1",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
