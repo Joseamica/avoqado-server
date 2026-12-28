@@ -1,5 +1,6 @@
 import { AccountType, Payment } from '@prisma/client'
-import { determineTransactionCardType } from '../../payments/transactionCost.service' // read-only reuse (safe)
+import { determineTransactionCardType, findActiveProviderCostStructure } from '../../payments/transactionCost.service' // read-only reuse (safe)
+import { getActivePricingStructure } from '../venuePricing.service'
 import { recomputeEconomics, RateStructureLike, RecomputeResult } from './rateRecompute'
 import prisma from '@/utils/prismaClient'
 import { resolveMerchantAccountId, buildScopeWhere } from './rateCorrectionScope'
@@ -70,11 +71,9 @@ export async function previewRateCorrection(args: PreviewArgs): Promise<PreviewR
       where,
       select: { id: true, amount: true, tipAmount: true, method: true, cardBrand: true, processorData: true, feeAmount: true },
     }),
-    prisma.venuePricingStructure.findFirst({
-      where: { venueId: args.venueId, accountType: args.accountType, active: true },
-      orderBy: { effectiveFrom: 'desc' },
-    }),
-    prisma.providerCostStructure.findFirst({ where: { merchantAccountId, active: true }, orderBy: { effectiveFrom: 'desc' } }),
+    // Lo que rige HOY, con la regla del cobro: «la activa más nueva» podía ser una programada para otro día (hz:a2645786:D2).
+    getActivePricingStructure(args.venueId, args.accountType),
+    findActiveProviderCostStructure(merchantAccountId),
   ])
 
   const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)

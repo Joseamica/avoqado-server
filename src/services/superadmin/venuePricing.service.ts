@@ -642,7 +642,7 @@ export async function getActivePricingStructure(venueId: string, accountType: Ac
 
 /**
  * Create a new venue pricing structure
- * Automatically ends the previous pricing structure for the same account type if it exists
+ * Automatically ends the previous pricing structures for the same account type right before the new one starts
  *
  * @param data Pricing structure creation data
  * @returns Created pricing structure
@@ -691,6 +691,20 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
 
   // Wrap in transaction to prevent race conditions when creating multiple pricing structures simultaneously
   const pricingStructure = await prisma.$transaction(async tx => {
+    // La que rige sigue hasta 1 ms antes de la nueva (hz:a2645786:D3): el lector del cobro incluye los dos extremos. Se terminan todas
+    // las que empezaron antes, también una guardada hoy con hora si la nueva es de hoy; una programada para después no se toca.
+    const ended = await tx.venuePricingStructure.updateMany({
+      where: {
+        venueId: data.venueId,
+        accountType: data.accountType,
+        active: true,
+        effectiveFrom: { lte: new Date(Math.max(Date.now(), data.effectiveFrom.getTime())), not: data.effectiveFrom },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: data.effectiveFrom } }],
+      },
+      data: { effectiveTo: new Date(data.effectiveFrom.getTime() - 1) },
+    })
+    logger.info('Ended previous venue pricing structures', { venueId: data.venueId, accountType: data.accountType, count: ended.count })
+
     // Check if there's an existing structure with the EXACT same effectiveFrom date
     // This would violate the unique constraint (venueId, accountType, effectiveFrom)
     const existingWithSameDate = await tx.venuePricingStructure.findFirst({
@@ -731,34 +745,6 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
         include: {
           venue: true,
         },
-      })
-    }
-
-    // End any existing active pricing structure for this venue and account type
-    const existingActivePricingStructure = await tx.venuePricingStructure.findFirst({
-      where: {
-        venueId: data.venueId,
-        accountType: data.accountType,
-        active: true,
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: data.effectiveFrom } }],
-      },
-    })
-
-    if (existingActivePricingStructure) {
-      // Set effectiveTo to one day before the new pricing structure's effectiveFrom
-      const previousEndDate = new Date(data.effectiveFrom)
-      previousEndDate.setDate(previousEndDate.getDate() - 1)
-
-      await tx.venuePricingStructure.update({
-        where: { id: existingActivePricingStructure.id },
-        data: {
-          effectiveTo: previousEndDate,
-        },
-      })
-
-      logger.info('Ended previous venue pricing structure', {
-        previousPricingStructureId: existingActivePricingStructure.id,
-        endedOn: previousEndDate,
       })
     }
 
@@ -852,6 +838,15 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
   if (data.effectiveFrom && data.effectiveTo) {
     if (data.effectiveFrom >= data.effectiveTo) {
       throw new BadRequestError('effectiveFrom must be before effectiveTo')
+    }
+  }
+
+  if (data.effectiveFrom && data.effectiveFrom > new Date()) {
+    const { venueId, accountType } = existingPricingStructure
+    if ((await getActivePricingStructure(venueId, accountType))?.id === id) {
+      throw new BadRequestError(
+        'Esta tarifa ya rige: moverla dejaría al negocio sin ella hasta esa fecha. Para programar un cambio, guarda una tarifa nueva con esa fecha.',
+      )
     }
   }
 

@@ -136,10 +136,7 @@ describe('applyRateCorrection', () => {
 
   it('creates a new VenuePricingStructure when none exists yet (first-time retroactive correction on an unpriced venue)', async () => {
     // Alba Outlet de Muebles scenario (2026-07-06): a venue+accountType that never had
-    // pricing configured. previewRateCorrection reads venuePricingStructure.findFirst
-    // directly (not through getActivePricingStructure) to decide venuePricingAvailable —
-    // both must reflect "nothing exists yet" for this to reproduce the real bug path.
-    ;(prisma.venuePricingStructure.findFirst as jest.Mock).mockResolvedValue(null)
+    // pricing configured. Preview and apply read the same thing: getActivePricingStructure.
     ;(getActivePricingStructure as jest.Mock).mockResolvedValue(null)
 
     await applyRateCorrection(
