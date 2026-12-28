@@ -2490,15 +2490,18 @@ export async function updateReservation(
       }
     }
 
-    await exigirCupoDeEventos(tx, {
-      venueId,
-      productos: newProductIds.length > 1 ? await productosConCupo(tx, venueId, newProductIds) : product ? [product] : [],
-      startsAt: newStartsAt,
-      blockedEndsAt: effectiveBlockedEndsAt,
-      personas: newPartySize,
-      settings,
-      excludeReservationId: reservationId,
-    })
+    // Sólo si pide un lugar que no tenía: una nota se guarda aunque el dueño ya haya bajado el cupo.
+    if (windowChanged || productIdentity.changed || newPartySize > reservation.partySize) {
+      await exigirCupoDeEventos(tx, {
+        venueId,
+        productos: newProductIds.length > 1 ? await productosConCupo(tx, venueId, newProductIds) : product ? [product] : [],
+        startsAt: newStartsAt,
+        blockedEndsAt: effectiveBlockedEndsAt,
+        personas: newPartySize,
+        settings,
+        excludeReservationId: reservationId,
+      })
+    }
 
     if (identityChanged) {
       await tx.slotHold.deleteMany({

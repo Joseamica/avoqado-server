@@ -664,7 +664,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       const { productStaff: _productStaff, durationMinutes: _durationMinutes, ...publicProduct } = p
       return {
         ...publicProduct,
-        duration: p.type === 'APPOINTMENTS_SERVICE' ? duracionDelServicio(p, settings.scheduling.defaultDurationMin) : p.duration,
+        duration: p.type === 'CLASS' ? p.duration : duracionDelServicio(p, settings.scheduling.defaultDurationMin),
         upfrontPolicy: resolveUpfrontPolicy(
           { type: p.type, upfrontPolicy: p.upfrontPolicy },
           {
@@ -1150,11 +1150,11 @@ export async function createReservation(req: Request, res: Response, next: NextF
       if (leadProductType === 'CLASS') {
         throw new BadRequestError('classSessionId es requerido para reservar una clase')
       }
-      // hz:390a177e:D1: la liga vieja del panel (/book: un servicio, sin extras ni `cobroPorServicio`) no sabe traer el catálogo otra vez.
+      // hz:390a177e:D1: la liga vieja del panel (/book: un servicio o evento, sin extras ni `cobroPorServicio`) no sabe traer el catálogo otra vez.
       // Vale la hora que eligió de la lista y, si el negocio acortó el servicio, dura lo de hoy.
       const esLaLigaVieja =
         !req.body.cobroPorServicio && !req.body.productIds && !req.body.modifierSelections && req.body.windowSemantics !== 'base'
-      if (product && leadProductType === 'APPOINTMENTS_SERVICE' && esLaLigaVieja) {
+      if (product && (leadProductType === 'APPOINTMENTS_SERVICE' || leadProductType === 'EVENT') && esLaLigaVieja) {
         const inicio = new Date(req.body.startsAt).getTime()
         const elegida = Math.round((new Date(req.body.endsAt).getTime() - inicio) / 60_000)
         const hoy = duracionDelServicio(product, settings.scheduling.defaultDurationMin)
