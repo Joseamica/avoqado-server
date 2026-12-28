@@ -163,7 +163,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "0a2fca718e877ecf12564e09d6c457f1209d454aadffcc6a32ac126393435f55",
+      "sha256": "794b6c09139020256921439a468019ff665969f769e67b7c694d1f9563bc9619",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -489,7 +489,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "8bdc0eda77d1a870060194baf87d759747e79eb67271f886eb29eb2d11e4a6b4",
+      "sha256": "a17bf3bb63548bfeea0e1f97efe50afdcc40c3bfbf3a977b93d460923ee18b0a",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -724,7 +724,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "0eaa2cfce3409ed3521772b6ebf9d30789bba9af5cd06d793fa2e20679147af6",
+      "sha256": "50dd8e534411185b9b1b72ca43d602e78907194562e3f70f0f9491c6e967f263",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -766,7 +766,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/editar-clonar-o-eliminar-descuento": {
-      "sha256": "f8004d7279bbb93414b18e7697357ec8a04ad5a342d2918e8d162274f4c624dd",
+      "sha256": "29adf12a2615408bd5ec50d0cce527318c3fc0f9c2bfff7bd11348eedaaa673d",
       "requiredPermissions": [
         "discounts:read"
       ],
@@ -2181,7 +2181,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9a10db30a1cb8edc6c6078d090693eaba0673313f3024441338b413fdb4d15e4",
+      "sha256": "75bbbdf55fc5718a2edd4ff2408fb46d93b4193ba061fd6565abf74ea78c1f58",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2507,7 +2507,7 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "85aabbbd547a8e6686fc7f37477daacf7fd277e045e839f2da4cff0e0ca194b5",
+      "sha256": "5edc1ed5088b7c9b96f14439d61eff5e1a8bf522c04c5a85415ff57bf95fdb9f",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"

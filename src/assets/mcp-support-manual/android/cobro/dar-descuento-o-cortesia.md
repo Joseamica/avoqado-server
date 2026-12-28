@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
+sourceRef: b0e632cdf75090d5c714d279113cbe0f6400ae4e
 deviceTested: 2026-11-20
 keywords:
   - el descuento de la cuenta salió menos
@@ -59,6 +59,19 @@ keywords:
   - poner descuento después de cobrar una parte
   - la venta nueva ya trae descuento
   - se quedó el descuento de la venta anterior
+  - el descuento no se pone solo
+  - el descuento no entró solo
+  - cobró sin descuento
+  - hora feliz
+  - terminó la hora feliz y sigue el descuento
+  - se quitó el descuento
+  - volver a poner el descuento
+  - va aparte a precio completo
+  - falta actualizar
+  - fuera de horario
+  - descuento en gris fuera de su hora
+  - no me deja poner la hora feliz
+  - no sale un descuento que ya terminó
 ---
 
 ## Antes de empezar
@@ -76,8 +89,13 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 
 ## Problemas frecuentes
 
+- Un descuento que el dueño marcó para la caja (en el panel, *Caja*) se pone solo al agregar el producto, en su día y su hora. Debajo del producto dice, por ejemplo, «Hora feliz (20 %) −$10.00», y también sale en el ticket. No pide permiso, motivo ni PIN. Para quitarlo en *Cobrar*, toca el producto en el carrito y toca *Quitar*; *Volver a poner* lo regresa, aunque su hora ya haya pasado. En una cuenta de *Mesas* también entra solo al agregar el producto. En una venta hecha en la terminal todavía no: ahí se escoge.
+- Si un descuento no se pone solo, o se cobró sin él: sólo entra si el producto se agrega en su día y su hora. Si el producto ya estaba en el carrito, quítalo y agrégalo otra vez. No entra en combos, *Otro importe*, vales, los servicios con los que se abre la cuenta de una cita, ni donde pusiste a mano una cortesía, un ajuste de precio u otro descuento (eso lo sustituye; al quitarlo, vuelve). Tampoco en un aparato que emite vales. En cada producto entra uno solo: el de mayor prioridad y, si empatan, el de mayor porcentaje.
+- Si un descuento nunca se pone solo en esta caja: en el panel, en *Promociones* › *Descuentos*, revisa que esté *Activo* y con *Caja* prendido. Si lo acaban de cambiar, la caja lo toma sola en unos 5 minutos si tiene internet; para no esperar, toca ⟳ en *Cobrar*. Si el panel dice «Falta actualizar» con el nombre de esta caja, su versión todavía no lo hace: actualízala en *Más* › *Ajustes* › *Actualizar la app* y, mientras, escoge el descuento a mano (paso 5).
+- Si terminó la hora feliz y un producto del carrito sigue con su descuento, está bien: vale la hora en que se agregó, aunque se cobre después o el dueño cambie el descuento. Si luego subes su cantidad, las piezas de más van en otro renglón y sale «1 más va aparte, a precio completo: «Hora feliz» ya no aplica.». Si en ese producto tocaste *Quitar*, las piezas iguales que sumes van también sin descuento.
 - Si un descuento no aparece en «Disponibles» de una cuenta de *Mesas*, mira arriba en «Aplicados»: lo que ya está puesto en la cuenta no se vuelve a ofrecer, y si lo quitas regresa a la lista. Si ya están todos, dice «Todos los descuentos ya están en la cuenta.». Mientras se pone, dice «Aplicando…». En una versión anterior del POS el descuento ya puesto sigue en «Disponibles» y tocarlo no pone otro.
 - Si un descuento no sale en la lista (ni en *Descuentos predefinidos* de *Cobrar*, ni en los *Descuentos* de un producto, ni en «Disponibles» de una cuenta de *Mesas*) y el negocio le hizo un código de cupón, es a propósito: un descuento con cupón sólo se da tecleando su código, en *Atajos* › *Cupones* de *Cobrar*. En una cuenta de *Mesas* se teclea en *Descuentos* › *Cupón*. En una versión anterior del POS sí sale en la lista, pero en una cuenta de *Mesas* aparece «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».» y no se pone. Si la cuenta tiene a una clienta con ese descuento asignado a su nombre, en esa versión sí se pone al tocarlo.
+- Si un descuento sale al final de la lista, en gris y con «Fuera de horario · …» (por ejemplo, «lun a vie, de 5:00 pm a 7:00 pm»), no es su día o su hora: no se puede tocar hasta entonces, con o sin internet. Si dice «Empieza el …», todavía no llega su fecha; si ya pasó su última fecha, no sale en la lista. El que ya estaba puesto en la venta o en la cuenta se queda, se cobra igual y se puede quitar. Los días, las horas y las fechas se cambian en el panel, en *Promociones* › *Descuentos*. En una versión anterior del POS sale como los demás y se puede poner a cualquier hora.
 - Un premio de referidos no sale en ninguna lista de descuentos: es de un solo cliente. El permanente es el descuento que el negocio le asignó a ese cliente: en *Cobrar* se pone solo al elegirlo en *Agregar cliente* o al escanear su tarjeta digital (si tu puesto puede ver clientes), con el mismo permiso (o el PIN de un gerente) que cualquier descuento del cliente; si el cliente tiene otro descuento asignado con más prioridad, se pone ése. Si en esa venta tocaste *Quitar* en su descuento, vale para toda la venta: elegirlo o escanearlo otra vez no lo regresa; si la venta ya trae otro descuento o un premio, la caja ofrece «Usar el de …»; si tu puesto no puede aplicarlo, «Pedir autorización» (sólo si el negocio tiene prendido el PIN de gerente). El premio de un solo uso se da tecleando su código en *Atajos* › *Cupones*. En una cuenta de *Mesas* el premio de referidos no se pone. Si al escanear aparece «No se pudo consultar el descuento de …», el cliente quedó en la venta sin su descuento: toca su nombre arriba del carrito, *Cambiar cliente* y elígelo otra vez. En una versión anterior del POS, la tarjeta escaneada no pone el descuento del cliente: elígelo en *Agregar cliente*.
 - La venta lleva un solo descuento de toda la venta: elegir otro, o la cortesía de toda la venta, reemplaza al que tenía.
 - Si en *Cobrar* aparece «Esta venta ya tiene un cobro parcial: sus precios y descuentos ya no cambian. Cobra su saldo pendiente.», o *Descuento manual* sale en gris, ya se cobró una parte de esa venta: desde ahí no se pone, se cambia ni se quita un descuento, una cortesía ni un precio. Cobra lo que falta. El descuento va antes de cobrar la primera parte. Cambiar al cliente tampoco le quita a la venta el descuento que ya llevaba. En la versión 2.25.87 y anteriores sí dejaba ponerlo, pero la venta quedaba debiendo la diferencia: revísala en *Más* › *Cuentas* y actualiza la app.
@@ -113,6 +131,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 
 ## Sin internet
 
+- Sin internet, un descuento que se pone solo entra igual, con los descuentos que la caja bajó la última vez, y la venta sube con él. Lo que el dueño cambie en el panel llega a la caja cuando vuelve el internet.
 - Si aparece «Sin conexión: el PIN del gerente necesita internet. Quita el descuento o cobra cuando vuelva la red.», ese cobro no salió: quita el descuento o cobra cuando vuelva la conexión.
 - Si al tocar un descuento (en *Cobrar* o en una cuenta de *Mesas*) aparece «Sin conexión: este descuento necesita internet para que lo autorice un gerente. Aplícalo cuando vuelva la red.», el descuento no se puso: tu puesto no puede aplicar descuentos y el PIN del gerente necesita internet. Cobra sin él o espera a que vuelva la red.
 - Si el gerente escribió su PIN al poner un descuento de toda la cuenta y el internet se cae al cobrar en efectivo, la venta se guarda en el aparato con su descuento y sube sola al volver la red.
