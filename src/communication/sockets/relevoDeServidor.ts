@@ -28,8 +28,13 @@ async function soltarTerminalesQuietas(): Promise<void> {
   for (const t of quietas) {
     // Fuera del registro ANTES de cerrarle: a los 10 s de una desconexión se da por ida a la terminal, y ésta no se fue.
     terminalRegistry.unregisterBySocketId(t.socketId)
+    const conexion = socketManager.getServer()?.sockets.sockets.get(t.socketId)?.conn
+    // 🔴 Primero se le corta el cable, como cuando Render mata al proceso. El cierre amable de WebSocket no lo oye la app de la terminal
+    // (el cliente de Java no implementa `onClosing`): se enteraba a los 36 s, por su aviso de vida (N86, medido).
+    const cable = (conexion?.transport as unknown as { socket?: { terminate?: () => void } } | undefined)?.socket
+    cable?.terminate?.()
     // `conn.close()` y no `disconnect(true)`: con el segundo el cliente entiende «me sacaron» y no vuelve solo.
-    socketManager.getServer()?.sockets.sockets.get(t.socketId)?.conn.close()
+    conexion?.close()
   }
   logger.info(`[Publicación] Ya atiende otro servidor: ${quietas.length} terminales sueltas, ${conectadas.length - quietas.length} en uso`)
 }

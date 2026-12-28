@@ -116,6 +116,17 @@ describe('sólo suelta a la que nadie ha usado en 5 minutos', () => {
     expect(cerradas).toEqual(['s-otra', 's-libre'])
   })
 
+  // 🔴 N86 real, 28-dic: con sólo `conn.close()` tardó 36 s en volver. Ese «cierro» no lo oye la app de la terminal; el corte sí.
+  it('le corta el cable, no sólo se despide; a la que va por polling, sin cable propio, la cierra', async () => {
+    const cortadas: string[] = []
+    const cable = { terminate: () => cortadas.push('s-libre') }
+    const conn = (id: string) => ({ close: () => cerradas.push(id), transport: id === 's-libre' ? { socket: cable } : {} })
+    ;(socketManager.getServer as jest.Mock).mockReturnValue({ sockets: { sockets: { get: (id: string) => ({ conn: conn(id) }) } } })
+    await preguntarQuienAtiende(URL_PUBLICA)
+    expect(cortadas).toEqual(['s-libre'])
+    expect(cerradas).toEqual(['s-libre', 's-otra'])
+  })
+
   // 🔴 Codex: 10 s después de una desconexión se revisa «¿la terminal se fue?», y eso podía cancelar el cobro que el nuevo apenas preparaba.
   it('la que suelta sale del registro ANTES de cerrarle: nadie la da por ida', async () => {
     const conocida: unknown[] = []
