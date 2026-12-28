@@ -287,11 +287,12 @@ describe('pago de mobile — terminal del token', () => {
 describe('descuento de la venta de la cola — vigencia a la hora de la venta', () => {
   beforeEach(() => prismaMock.order.findUnique.mockResolvedValue(null))
 
-  // «validUntil 18:00» = hace 10 min; la venta «llega 18:10» = ahora.
+  // «validUntil 18:00» = hace 10 min; la venta «llega 18:10» = ahora. Esta sesión no trae permiso de descuentos: el rastro del de la
+  // cuenta es UNO y lo dice en su nombre.
   describe.each([
-    ['de la cuenta (orderDiscountId)', { orderDiscountId: 'cuenta10' }],
-    ['de línea (discountId)', { items: [{ productId: 'cafe', quantity: 1, discountId: 'linea5' }] }],
-  ] as const)('descuento %s', (_cual, conDescuento) => {
+    ['de la cuenta (orderDiscountId)', { orderDiscountId: 'cuenta10' }, 'DESCUENTO_SIN_PERMISO_SIN_RED'],
+    ['de línea (discountId)', { items: [{ productId: 'cafe', quantity: 1, discountId: 'linea5' }] }, 'DISCOUNT_APPLIED'],
+  ] as const)('descuento %s', (_cual, conDescuento, rastro) => {
     it('descuento con validUntil 18:00, venta de la cola a las 17:55 que llega 18:10 ⇒ se acepta', async () => {
       const r = await crear({ ...conDescuento, isOfflineReplay: true, createdAtLocal: hace(15).getTime() } as Partial<CreateOrderInput>)
 
@@ -306,7 +307,7 @@ describe('descuento de la venta de la cola — vigencia a la hora de la venta', 
       expect(Number(r.discountAmount)).toBeGreaterThan(0)
       expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          action: 'DISCOUNT_APPLIED',
+          action: rastro,
           data: expect.objectContaining({ sinRed: true, estado: 'fuera de fecha' }),
         }),
       })
