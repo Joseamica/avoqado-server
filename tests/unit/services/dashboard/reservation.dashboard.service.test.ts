@@ -2770,7 +2770,7 @@ describe('Reservation Dashboard Service', () => {
         ['fuera de la app, corregir su nombre ⇒ guarda', { guestName: 'Otra' }, undefined, false],
       ] as const)('con cliente, %s', async (_caso, datos, desdeLaApp, seNiega) => {
         const existing = deCliente('cust-ana')
-        const intento = updateReservation(VENUE_ID, existing.id, datos, DASHBOARD_WRITE, STAFF_ID, { desdeLaApp })
+        const intento = updateReservation(VENUE_ID, existing.id, datos as any, DASHBOARD_WRITE, STAFF_ID, { desdeLaApp })
         if (seNiega) await expect(intento).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_CUSTOMER_LOCKED' })
         else await intento
         expect(prismaMock.reservation.update).toHaveBeenCalledTimes(seNiega ? 0 : 1)
