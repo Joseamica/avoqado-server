@@ -1,4 +1,4 @@
-import { Payment, PaymentFundsFlow, Prisma, TransactionStatus } from '@prisma/client'
+import { type OrderStatus, Payment, PaymentFundsFlow, Prisma, TransactionStatus } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, NotFoundError, ConflictError } from '@/errors/AppError'
@@ -28,7 +28,12 @@ import {
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx, esCuentaDeFolioEnTx } from '@/services/online-ordering/card/guards'
-import { notarDineroEnFolioCerradoEnTx, reabrirSiRecibeDinero, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
+import {
+  estadoParaCobrar,
+  notarDineroEnFolioCerradoEnTx,
+  reabrirSiRecibeDinero,
+  textoDeCuentaAnulada,
+} from '@/services/shared/cuentaCancelada'
 import { contratoDePagoManual } from '@/services/fiscal/contratoDePrecio'
 import { operationHash } from '@/utils/operationHash'
 import { withDeadlockRetry, isRetryableDbError } from '@/utils/serializableRetry'
@@ -37,6 +42,8 @@ import type { FolioCambiado } from '@/services/online-ordering/constants'
 import { publicarFolioCambiado } from '@/services/online-ordering/traySocket'
 import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
 import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderBalance'
+import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 
 /**
  * 🔴 R7-1 (ronda 7 post-QA de sellos tardíos; decisión del founder del 16-oct, «como Square»): una venta cobrada queda CERRADA. El
@@ -45,6 +52,70 @@ import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderB
  */
 export const MENSAJE_VENTA_YA_COBRADA = 'Esta venta ya está cobrada. Para cobrar algo extra, registra una venta nueva.'
 export const CODIGO_VENTA_YA_COBRADA = 'ORDER_ALREADY_PAID'
+export const MENSAJE_CUENTA_ANULADA = 'No se puede registrar un pago en una orden cancelada o eliminada'
+export const estaAnulada = (cuenta: { status: OrderStatus }) => cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED'
+
+/**
+ * hz:39ee10e9:D9 · Lo que se autoriza al registrar un pago en una cuenta, además del importe: de quién es, a quiénes se les cuenta la visita,
+ * si este pago la deja pagada (entonces entrega, premia y descuenta) y si estaba anulada (la reabre). El saldo no: un abono sigue siendo
+ * bueno si pidieron algo más.
+ */
+export const loQueAutorizaElPago = (
+  cuenta: { status: OrderStatus; customerId: string | null; orderCustomers: Array<{ customerId: string; isPrimary: boolean }> },
+  quedaPagada: boolean,
+): string =>
+  operationHash([
+    estaAnulada(cuenta),
+    beneficiarioDeLaVenta(cuenta.orderCustomers.find(c => c.isPrimary)?.customerId, cuenta.customerId) ?? null,
+    cuenta.orderCustomers.map(c => c.customerId).sort(),
+    quedaPagada,
+  ])
+
+/** Lo que una cuenta debe hoy y cómo la deja este pago, con las cuentas de `createManualPayment` y sin escribir nada. */
+export function cuentaConEstePago(
+  cuenta: Parameters<typeof loQueAutorizaElPago>[0] &
+    Parameters<typeof computeOrderBalance>[0] & {
+      originSystem: string
+      source: string | null
+      payments: Parameters<typeof computeOrderBalance>[1]
+    },
+  pago: { amount: number; tipAmount: number },
+) {
+  const anulada = estaAnulada(cuenta)
+  const pagos = [...cuenta.payments, { ...pago, type: 'REGULAR' as const }]
+  // La de un pedido en línea anulado se reabre al recibirlo.
+  const cubre = computeOrderBalance(cuenta, pagos).isFullyPaid
+  const alCobrar = { ...cuenta, status: anulada ? estadoParaCobrar(cuenta, pago.amount + pago.tipAmount, cubre) : cuenta.status }
+  const conEste = computeOrderBalance(alCobrar, pagos)
+  const debe = computeOrderBalance(alCobrar, cuenta.payments).remainingBalance
+  return { anulada, debe, conEste, visto: loQueAutorizaElPago(cuenta, conEste.isFullyPaid) }
+}
+
+type PagoPedido = CreateManualPaymentInput & { idempotencyKey?: string; visto?: string }
+const huellaDelPago = (venueId: string, staffId: string, input: PagoPedido) =>
+  operationHash({
+    ...input,
+    idempotencyKey: undefined,
+    visto: undefined,
+    staffId,
+    venueId,
+    amount: new Prisma.Decimal(input.amount).toString(),
+    tipAmount: new Prisma.Decimal(input.tipAmount ?? '0').toString(),
+    taxAmount: new Prisma.Decimal(input.taxAmount ?? '0').toString(),
+    discountAmount: new Prisma.Decimal(input.discountAmount ?? '0').toString(),
+  })
+/** El pago que ya se guardó con esa llave. Si la llave es de otra operación, la rechaza. */
+export async function pagoYaRegistrado(db: Pick<Prisma.TransactionClient, 'payment'>, venueId: string, staffId: string, input: PagoPedido) {
+  if (!input.idempotencyKey) return null
+  const previous = await db.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: input.idempotencyKey } } })
+  if (
+    previous &&
+    (previous.processorData as Record<string, unknown> | null)?.manualPaymentRequestHash !== huellaDelPago(venueId, staffId, input)
+  ) {
+    throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
+  }
+  return previous
+}
 
 /**
  * Record a manual payment (admin-only). Two modes:
@@ -70,7 +141,8 @@ export const CODIGO_VENTA_YA_COBRADA = 'ORDER_ALREADY_PAID'
 export async function createManualPayment(
   venueId: string,
   staffId: string,
-  input: CreateManualPaymentInput & { idempotencyKey?: string },
+  /** `visto`: `loQueAutorizaElPago` como se enseñó. Si con el candado puesto ya es otra cosa, no se guarda nada. */
+  input: PagoPedido,
   retryAttempt = 0,
 ): Promise<Payment> {
   const amount = new Prisma.Decimal(input.amount)
@@ -85,26 +157,8 @@ export async function createManualPayment(
   if (input.idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(input.idempotencyKey)) {
     throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
   }
-  const requestHash = input.idempotencyKey
-    ? operationHash({
-        ...input,
-        idempotencyKey: undefined,
-        staffId,
-        venueId,
-        amount: amount.toString(),
-        tipAmount: tipAmount.toString(),
-        taxAmount: taxAmount.toString(),
-        discountAmount: discountAmount.toString(),
-      })
-    : null
-  const existingAttempt = async (db: Pick<Prisma.TransactionClient, 'payment'>) => {
-    if (!input.idempotencyKey) return null
-    const previous = await db.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: input.idempotencyKey } } })
-    if (previous && (previous.processorData as Record<string, unknown> | null)?.manualPaymentRequestHash !== requestHash) {
-      throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
-    }
-    return previous
-  }
+  const requestHash = input.idempotencyKey ? huellaDelPago(venueId, staffId, input) : null
+  const existingAttempt = (db: Pick<Prisma.TransactionClient, 'payment'>) => pagoYaRegistrado(db, venueId, staffId, input)
   const previous = await existingAttempt(prisma)
   if (previous) return previous
   if (!input.orderId) await assertVenueSalesEnabled(venueId)
@@ -293,11 +347,9 @@ export async function createManualPayment(
         // se revive en ESTA transacción con la regla de siempre (`reabrirSiRecibeDinero`, como el POS y la TPV) y se salda con la
         // aritmética de hoy. Las demás cuentas anuladas lo siguen rechazando.
         let estadoAlCobrar = order.status
-        if (order.status === 'CANCELLED' || order.status === 'DELETED') {
+        if (estaAnulada(order)) {
           if (!(await esCuentaDeFolioEnTx(tx, { venueId, orderId: order.id }))) {
-            throw new BadRequestError(
-              textoDeCuentaAnulada(order.mergedIntoOrderId, 'No se puede registrar un pago en una orden cancelada o eliminada'),
-            )
+            throw new BadRequestError(textoDeCuentaAnulada(order.mergedIntoOrderId, MENSAJE_CUENTA_ANULADA))
           }
           estadoAlCobrar = await reabrirSiRecibeDinero(tx, {
             venueId,
@@ -341,6 +393,9 @@ export async function createManualPayment(
         if (saldoCanonico.paidAmount.greaterThan(anchorOrderTotal)) {
           throw new BadRequestError(`El pago excede el saldo pendiente. Pendiente: ${saldoAntes.remainingBalance.toFixed(2)}`)
         }
+
+        // Con el candado de la cuenta: quien le cambie personas también la toma y la marca (`marcarLaCuenta`), así que `order` es la de hoy.
+        if (input.visto && loQueAutorizaElPago(order, saldoCanonico.isFullyPaid) !== input.visto) throw loVistoCambio()
 
         // La regla común lee las ligas persistidas tras el commit; el respaldo es sólo el cliente heredado de ESTA orden.
         if (saldoCanonico.isFullyPaid) {
@@ -633,6 +688,7 @@ export async function createManualPayment(
     },
     { etiqueta: 'createManualPayment', isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },
   ).catch(async error => {
+    // Sólo con llave: sin ella, el choque es lo único que impide que un doble clic guarde el mismo pago dos veces.
     if (input.idempotencyKey && (error?.code === 'P2002' || isRetryableDbError(error))) {
       const winner = await existingAttempt(prisma)
       if (winner) {
