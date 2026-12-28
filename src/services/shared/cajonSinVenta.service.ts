@@ -97,7 +97,7 @@ export async function registrarCajonSinVenta(params: {
       entity: 'CashDrawerNoSaleOpen',
       entityId: fila.id,
       data: {
-        openedAt: fila.openedAt.toISOString(),
+        [fila.openedAtIsArrival ? 'receivedAt' : 'openedAt']: fila.openedAt.toISOString(),
         result: fila.result,
         ...(fila.staffName === YA_NO_ESTA ? { staffName: YA_NO_ESTA } : {}),
         ...(fila.authorizedByName ? { authorizedByName: fila.authorizedByName } : {}),

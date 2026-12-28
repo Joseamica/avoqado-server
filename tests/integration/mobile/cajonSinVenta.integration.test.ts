@@ -158,6 +158,9 @@ describe('subir una apertura', () => {
     const [g] = await filas()
     expect(g.openedAtIsArrival).toBe(true)
     expect(Date.now() - g.openedAt.getTime()).toBeLessThan(10_000)
+    const enBitacora = (logAction as jest.Mock).mock.calls.map(([x]) => Object.keys(x.data))
+    expect(enBitacora).toEqual([expect.arrayContaining(['openedAt']), expect.arrayContaining(['receivedAt'])])
+    expect(enBitacora[1]).not.toContain('openedAt')
   })
 
   it('quien no es de la sucursal no escribe, y un cuerpo malo se rechaza', async () => {
