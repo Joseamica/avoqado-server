@@ -73,6 +73,10 @@ function lasCajas({ supporting, notSupporting }: ReceiptDevices): { cuantas: str
   }
 }
 
+/** Qué motivo decir: el que nadie escogió no es un descuento que alguien dio «sin motivo». */
+const motivoLegible = (d: { reason: string | null; isAutomatic: boolean }) =>
+  d.reason ?? (d.isAutomatic ? 'La puso sola la caja, la tienda en línea o una liga de pago' : 'Sin motivo')
+
 export function registerDiscountTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -127,12 +131,17 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_applied_discounts',
-    'Discounts that were actually GIVEN on sales in a venue you can access, for a period: totals and a breakdown by REASON (the reason the cashier picked at the POS when the venue requires one; "Sin motivo" when none), plus a page of the individual discounts with ticket number, discount name, amount (pesos), reason, comment, who applied it and who approved it. Answers "¿por qué se dieron descuentos esta semana?" / "¿cuánto se descontó por queja del cliente?". Dates are the venue\'s calendar days (YYYY-MM-DD); without dates, the last 30 days. Only live sales (not cancelled). Pass venueId.',
+    'Discounts that were actually GIVEN on sales in a venue you can access, for a period: totals and a breakdown by REASON (the reason the cashier picked at the POS when the venue requires one; "Sin motivo" when staff gave none; "La puso sola la caja…" when nobody picked it: the register, the online store or a payment link put it by itself), plus a page of the individual discounts with ticket number, discount name, amount (pesos), reason, comment, who applied it and who approved it. Answers "¿por qué se dieron descuentos esta semana?" / "¿cuánto se descontó por queja del cliente?". Dates are the venue\'s calendar days (YYYY-MM-DD); without dates, the last 30 days. Only live sales (not cancelled). Pass venueId.',
     {
       venueId: z.string().describe('Venue (must be in your scope)'),
       from: z.string().optional().describe('First day, YYYY-MM-DD (venue-local)'),
       to: z.string().optional().describe('Last day, YYYY-MM-DD (venue-local)'),
-      reason: z.string().optional().describe('Only this exact reason; use "__SIN_MOTIVO__" for discounts without a reason'),
+      reason: z
+        .string()
+        .optional()
+        .describe(
+          'Only this exact reason; use "__SIN_MOTIVO__" for the ones staff gave without a reason, "__AUTOMATICO__" for the ones nobody picked',
+        ),
       page: z.number().int().min(1).optional().describe('Page of the list (default 1)'),
       pageSize: z.number().int().min(1).max(100).optional().describe('Rows per page (default 50, max 100)'),
     },
@@ -146,14 +155,15 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           ok: true,
           periodo: { from: r.from.toISOString(), to: r.to.toISOString() },
           totales: r.totales,
-          porMotivo: r.porMotivo.map(m => ({ ...m, reason: m.reason ?? 'Sin motivo' })),
+          porMotivo: r.porMotivo.map(m => ({ ...m, reason: motivoLegible(m) })),
           motivosRecortados: r.motivosRecortados,
           descuentos: r.rows.map(d => ({
             fecha: d.createdAt.toISOString(),
             folio: d.orderNumber,
             descuento: d.name,
             monto: d.amount,
-            motivo: d.reason ?? 'Sin motivo',
+            motivo: motivoLegible(d),
+            automatico: d.isAutomatic,
             comentario: d.reasonComment,
             aplico: d.appliedBy,
             aprobo: d.authorizedBy,

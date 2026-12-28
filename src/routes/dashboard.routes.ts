@@ -12545,7 +12545,7 @@ router.get(
  *       - { name: venueId, in: path, required: true, schema: { type: string } }
  *       - { name: from, in: query, schema: { type: string }, description: 'AAAA-MM-DD (día del negocio). Sin fechas, los últimos 30 días' }
  *       - { name: to, in: query, schema: { type: string } }
- *       - { name: reason, in: query, schema: { type: string }, description: 'Un motivo exacto, o __SIN_MOTIVO__' }
+ *       - { name: reason, in: query, schema: { type: string }, description: 'Un motivo exacto, __SIN_MOTIVO__ (alguien lo dio sin motivo) o __AUTOMATICO__ (se puso solo)' }
  *       - { name: page, in: query, schema: { type: integer } }
  *       - { name: pageSize, in: query, schema: { type: integer, maximum: 100 } }
  *     responses:

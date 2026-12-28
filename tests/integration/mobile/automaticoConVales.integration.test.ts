@@ -13,7 +13,7 @@ import request from 'supertest'
 import { generateAccessToken } from '@/jwt.service'
 import mobileRoutes from '@/routes/mobile.routes'
 import { firmarReglaDeCaja, type ReglaDeCaja, StaffRole } from '@/security'
-import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
+import { AUTOMATICO, listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
 import { addTicketToCheckout, createAreaTicketCheckout, issueAreaTicket } from '@/services/mobile/areaTicketV7.mobile.service'
 import * as automatico from '@/services/shared/decidirAutomatico'
@@ -175,7 +175,9 @@ afterAll(async () => {
 
 describe('🔴 un vale y un producto suelto con su descuento automático', () => {
   it('vale de $90 y café de $50 con 20 %: $130, su fila, un uso, y sale en «Descuentos»', async () => {
-    const antes = (await listarDescuentosAplicados(venueId)).totales
+    const sinAutor = (r: Awaited<ReturnType<typeof listarDescuentosAplicados>>) => r.porMotivo.find(m => m.isAutomatic)?.amount ?? 0
+    const reporte = await listarDescuentosAplicados(venueId)
+    const antes = reporte.totales
     const o = await venta([suelto(cafe)])
     expect(dinero(o)).toEqual([150, 20, 130, 130])
 
@@ -203,8 +205,15 @@ describe('🔴 un vale y un producto suelto con su descuento automático', () =>
     expect([await usos(), await usos(d10)]).toEqual([1, 0])
     expect(await rastros(o.id)).toEqual([])
 
-    const { totales } = await listarDescuentosAplicados(venueId)
+    const despues = await listarDescuentosAplicados(venueId)
+    const { totales } = despues
     expect([totales.count - antes.count, totales.amount - antes.amount]).toEqual([2, 20])
+    // El que la caja puso sola va aparte de los que alguien dio sin motivo, y con su propio filtro.
+    expect(sinAutor(despues) - sinAutor(reporte)).toBe(10)
+    const solos = await listarDescuentosAplicados(venueId, { reason: AUTOMATICO })
+    expect(solos.rows.filter(f => f.orderId === o.id).map(f => [f.name, f.amount, f.isAutomatic, f.appliedBy])).toEqual([
+      ['Tardes', 10, true, null],
+    ])
   })
 
   it('dos renglones con la regla de hoy y uno con la de antes: dos filas que suman lo del renglón, un uso y un rastro', async () => {
