@@ -49,14 +49,12 @@ const CAMPOS = {
 } satisfies Prisma.DiscountSelect
 type DescuentoDeHoy = Prisma.DiscountGetPayload<{ select: typeof CAMPOS }>
 
-const noEsFecha = (hora: string | null | undefined) => hora == null || Number.isNaN(Date.parse(hora))
+/** `Date.parse(123)` sí es una fecha: por eso primero se pide que sea texto. */
+const noEsFecha = (hora: unknown) => typeof hora !== 'string' || Number.isNaN(Date.parse(hora))
 
-/** Sin hora, o con un texto que no es fecha, vale la de la venta: quien llama la pone antes de decidir. */
+/** Sin una hora que sirva, vale la de la venta: quien llama la pone antes de decidir. Una firma nuestra nunca se descarta por su hora. */
 export const conHoraDeLaVenta = (a: AutoDiscountDelRenglon, horaDeLaVenta: Date): AutoDiscountDelRenglon =>
-  a.addedAt == null || (typeof a.addedAt === 'string' && noEsFecha(a.addedAt)) ? { ...a, addedAt: horaDeLaVenta.toISOString() } : a
-
-const leerRegla = (a: AutoDiscountDelRenglon, venueId: string) =>
-  a.addedAt == null || typeof a.addedAt === 'string' ? leerFirmaDeReglaDeCaja(a.firma, venueId) : null
+  noEsFecha(a.addedAt) ? { ...a, addedAt: horaDeLaVenta.toISOString() } : a
 
 function participa(d: DescuentoDeHoy, producto: { id: string; categoryId: string | null }): boolean {
   if (d.scope === 'ITEM') return d.targetItemIds.length === 0 || d.targetItemIds.includes(producto.id)
@@ -73,7 +71,7 @@ export async function decidirAutomaticos(
   renglones: Array<{ llave: string; autoDiscount: AutoDiscountDelRenglon; producto: { id: string; categoryId: string | null } }>,
   llegada: Date,
 ): Promise<Map<string, DecisionAutomatica>> {
-  const leidos = renglones.map(r => ({ ...r, regla: leerRegla(r.autoDiscount, venueId) }))
+  const leidos = renglones.map(r => ({ ...r, regla: leerFirmaDeReglaDeCaja(r.autoDiscount.firma, venueId) }))
   const ids = [...new Set(leidos.flatMap(r => (r.regla ? [r.regla.id] : [])))]
   const deHoy = new Map(
     (ids.length > 0 ? await db.discount.findMany({ where: { id: { in: ids }, venueId }, select: CAMPOS, take: ids.length }) : []).map(d => [

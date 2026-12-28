@@ -181,14 +181,16 @@ describe('la hora en que se agregó, en la zona del negocio', () => {
     ['sin hora: la llegada', undefined, LLEGADA],
     ['hora vacía: la llegada', null, LLEGADA],
     ['un texto que no es fecha: la llegada', 'ayer', LLEGADA],
+    ['algo que no es texto, aunque parezca fecha: la llegada', 123, LLEGADA],
   ])('%s', async (_n, addedAt, esperada) => {
     expect((await decidir({ addedAt })).rastro).toMatchObject({ addedAt: esperada.toISOString() })
   })
 
   it('`conHoraDeLaVenta`: sólo la que falta o no es fecha toma la hora de la venta', () => {
     const venta = new Date('2026-12-28T20:00:00.000Z')
-    expect(conHoraDeLaVenta({ firma: 'f' }, venta)).toEqual({ firma: 'f', addedAt: venta.toISOString() })
-    expect(conHoraDeLaVenta({ firma: 'f', addedAt: 'ayer' }, venta)).toEqual({ firma: 'f', addedAt: venta.toISOString() })
+    for (const addedAt of [undefined, null, 'ayer', '', 123, {}, true] as any[]) {
+      expect(conHoraDeLaVenta({ firma: 'f', addedAt }, venta)).toEqual({ firma: 'f', addedAt: venta.toISOString() })
+    }
     const buena = { firma: 'f', addedAt: '2026-12-28T19:00:00.000Z' }
     expect(conHoraDeLaVenta(buena, venta)).toBe(buena)
   })
@@ -207,7 +209,6 @@ describe('🔴 lo que no firmamos no entra', () => {
     ['sin firma', {}],
     ['firma que no es texto', { firma: 1 }],
     ['firma alterada', { firma: 'a.b.c' }],
-    ['hora que no es texto', { firma: firmarReglaDeCaja('venue-1', REGLA, EMITIDA), addedAt: 123 }],
   ])('mal formado (%s) ⇒ FIRMA, sin lanzar', async (_n, autoDiscount: any) => {
     const renglon = { llave: 'r1', autoDiscount, producto: { id: 'p1', categoryId: null } }
     const decisiones = await decidirAutomaticos(prismaMock as any, 'venue-1', ZONA, [renglon], LLEGADA)

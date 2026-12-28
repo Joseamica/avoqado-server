@@ -225,6 +225,33 @@ describe('🔴 lo que se guarda', () => {
     expect(usos()).toHaveLength(1)
   })
 
+  it.each([
+    ['a mano', { discountId: 'auto-1' }],
+    ['automático', { autoDiscount: auto() }],
+  ])(
+    'de la cola, un importe libre con la etiqueta de un descuento que ya va %s en un renglón: su fila no la lleva, y es un solo uso',
+    async (_n, rebaja) => {
+      prismaMock.discount.findFirst.mockResolvedValue(deHoy())
+      await vender([{ productId: 'prod-1', quantity: 1, externalId: 'e1', ...rebaja }], {
+        isOfflineReplay: true,
+        discount: 500,
+        descuentoDeCatalogoId: 'auto-1',
+        descuentoConPermisoPropio: true,
+      })
+      expect(Number(orden().total)).toBe(35)
+      expect(filas().map(f => [f.discountId ?? null, f.name, Number(f.amount)])).toEqual([
+        ['auto-1', 'Tardes de café', 10],
+        [null, 'Descuento de la cuenta', 5],
+      ])
+      const aplicado = (prismaMock.activityLog.create as jest.Mock).mock.calls
+        .map(c => c[0].data)
+        .find(d => d.action === 'DISCOUNT_APPLIED')
+      expect(aplicado.data.discountId).toBeNull()
+      expect(usos()).toHaveLength(1)
+      expect(consultas().some((q: string) => q.includes('FROM "OrderDiscount"'))).toBe(false) // nadie le pone la etiqueta después
+    },
+  )
+
   it('el dueño lo borra entre que se decide y se guarda: la venta entra con el nombre de la firma, sin liga y sin uso', async () => {
     borrarAntesDeInsertar = ['auto-1']
     await vender([{ productId: 'prod-1', quantity: 1, externalId: 'e1', autoDiscount: auto() }])
@@ -252,7 +279,10 @@ describe('🔴 la firma que no es nuestra', () => {
   })
 
   it('de la cola: la venta entra completa, sin descuento y con rastro', async () => {
-    await vender([ajena(), { productId: 'prod-1', quantity: 1, externalId: 'e2', autoDiscount: auto() }], { isOfflineReplay: true })
+    await vender([ajena(), { productId: 'prod-1', quantity: 1, externalId: 'e2', autoDiscount: auto() }], {
+      isOfflineReplay: true,
+      performedBy: 'quien-subio',
+    })
     expect(renglones().map((r: any) => [Number(r.discountAmount), r.appliedDiscountId])).toEqual([
       [0, null],
       [10, 'auto-1'],
@@ -261,13 +291,20 @@ describe('🔴 la firma que no es nuestra', () => {
     expect(filas()).toHaveLength(1)
     expect(rastros()).toHaveLength(1)
     expect(rastros()[0]).toMatchObject({ entityId: 'order-1', venueId: 'venue-1', staffId: 'staff-1' })
-    expect(rastros()[0].data).toMatchObject({ enLaCola: true, renglones: [{ itemId: renglones()[0].id, motivo: 'FIRMA', pesos: 0 }] })
+    expect(rastros()[0].data).toMatchObject({
+      enLaCola: true,
+      subidaPor: 'quien-subio',
+      renglones: [{ itemId: renglones()[0].id, motivo: 'FIRMA', pesos: 0 }],
+    })
   })
 })
 
-it('sin hora, cuenta la de la venta: la que el aparato guardó al vender sin red', async () => {
+it.each([
+  ['sin hora', undefined],
+  ['con una hora que no es texto', 123],
+])('%s, cuenta la de la venta: la que el aparato guardó al vender sin red', async (_n, addedAt: any) => {
   const vendida = Date.now() - 30 * 60_000
-  const sinHora = { firma: auto().firma }
+  const sinHora = { firma: auto().firma, addedAt }
   enLaBase = [] // borrado: deja rastro, y el rastro dice la hora
   await vender([{ productId: 'prod-1', quantity: 1, externalId: 'e1', autoDiscount: sinHora }], {
     isOfflineReplay: true,

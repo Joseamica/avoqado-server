@@ -2832,12 +2832,14 @@ export async function crearVentaDeMostradorEnTx(
   // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
   const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
     d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
-  // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento, la fila de la cuenta es manual.
+  // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento (a mano o puesto solo), la fila
+  // de la cuenta es manual.
+  const yaEnUnRenglon = new Set([...discounts.map(d => d.id), ...idsDeAutomaticos(automaticos)])
   const etiquetaRegistrada =
     etiquetaDeCuenta != null &&
     input.descuentoDeCatalogoId &&
     (enLaCola || etiquetaDeCuenta.scope === 'ORDER') &&
-    !discounts.some(d => d.id === input.descuentoDeCatalogoId)
+    !yaEnUnRenglon.has(input.descuentoDeCatalogoId)
       ? input.descuentoDeCatalogoId
       : null
   const etiquetaDelJuicio = cupon
@@ -2970,7 +2972,7 @@ export async function crearVentaDeMostradorEnTx(
     (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
       ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
       : undefined
-  const etiquetaPedida = etiquetaQueSuma && !discounts.some(d => d.id === etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
+  const etiquetaPedida = etiquetaQueSuma && !yaEnUnRenglon.has(etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
   const usosDeLaVenta = (
     conDelCliente: boolean,
     importeLibreRegistrado: boolean,
@@ -3160,7 +3162,7 @@ export async function crearVentaDeMostradorEnTx(
     orderId: createdOrder.id,
     staffId: validatedStaffId ?? null,
     automaticos,
-    data: { orderNumber: createdOrder.orderNumber, source: fuente, enLaCola },
+    data: { orderNumber: createdOrder.orderNumber, source: fuente, enLaCola, subidaPor: input.performedBy ?? null },
   })
   // D12: UNA fila «Ajuste de precio» con todos los renglones ajustados (el descuento ya vive en cada uno ⇒ espejo).
   // Encargo 1afe04: pide aprobación como un descuento con «Requiere aprobación» ⇒ la sesión que lo aplicó y quién lo aprobó; de la

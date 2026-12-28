@@ -207,19 +207,34 @@ describe('🔴 la misma venta, en línea y desde la cola, aunque el dueño haya 
     ])
   })
 
-  it.each([
-    ['en línea', () => ({})],
-    ['de la cola', DE_LA_COLA],
-  ])('reenviada con la misma llave (%s): una venta, una fila, un uso', async (_n, cuerpo) => {
-    const p = await producto()
-    const externalId = randomUUID()
-    const lineas = [renglon(p.id)]
-    const [primera, segunda] = [await vender(lineas, { externalId, ...cuerpo() }), await vender(lineas, { externalId, ...cuerpo() })]
-    expect(segunda.id).toBe(primera.id)
-    expect(segunda.orderDiscounts).toHaveLength(1)
-    expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(1)
-    expect(await usos()).toBe(1)
-  })
+  // La primera ya deja rastro (el dueño le cambió el nombre): el reenvío no debe dejar otro, ni uno distinto.
+  const entreEnvios = [
+    ['sin tocarlo', async () => {}, true],
+    ['cambiado a 10 %', () => updateDiscount(venueId, descuento.id, { value: 10 }), true],
+    ['borrado', () => deleteDiscount(venueId, descuento.id), false],
+  ] as const
+  it.each(entreEnvios.flatMap(c => [[...c, 'en línea', () => ({})] as const, [...c, 'de la cola', DE_LA_COLA] as const]))(
+    'reenviada con la misma llave y el descuento %s en medio: una venta, una fila, un uso y un rastro',
+    async (_n, mover, sigue, _camino, cuerpo) => {
+      const p = await producto()
+      const externalId = randomUUID()
+      const lineas = [renglon(p.id)]
+      await updateDiscount(venueId, descuento.id, { name: 'Otro' })
+      const primera = await vender(lineas, { externalId, ...cuerpo() })
+      expect([await usos(), await motivos(primera.id)]).toEqual([1, ['DESCUENTO_CAMBIO']])
+      await mover()
+
+      const segunda = await vender(lineas, { externalId, ...cuerpo() })
+      expect(segunda.id).toBe(primera.id)
+      expect(dinero(segunda)).toEqual([50, 10, 40])
+      expect(segunda.orderDiscounts).toMatchObject([
+        { id: primera.orderDiscounts[0].id, discountId: sigue ? descuento.id : null, name: 'Tardes' },
+      ])
+      expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(1)
+      expect(await usos()).toBe(sigue ? 1 : undefined)
+      expect(await motivos(primera.id)).toEqual(['DESCUENTO_CAMBIO'])
+    },
+  )
 })
 
 describe('🔴 una firma que no es nuestra', () => {
