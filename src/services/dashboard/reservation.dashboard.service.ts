@@ -2490,8 +2490,9 @@ export async function updateReservation(
       }
     }
 
-    // Sólo si pide un lugar que no tenía: una nota se guarda aunque el dueño ya haya bajado el cupo.
-    if (windowChanged || productIdentity.changed || newPartySize > reservation.partySize) {
+    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno.
+    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
+    if (pideOtroRato || productIdentity.changed || newPartySize > reservation.partySize) {
       await exigirCupoDeEventos(tx, {
         venueId,
         productos: newProductIds.length > 1 ? await productosConCupo(tx, venueId, newProductIds) : product ? [product] : [],

@@ -231,10 +231,10 @@ export async function resolveCanonicalAppointmentDuration(
 }
 
 /**
- * La duración base canónica SOLO si cada id es un servicio de cita o un evento válido.
+ * La duración base canónica SOLO si cada id es un servicio de cita válido.
  *
  * Devuelve `null` —en vez de tirar— cuando la lista está vacía, es demasiado
- * larga, o incluye algo que no se vende por rato (una mesa, una clase,
+ * larga, o incluye algo que no es `APPOINTMENTS_SERVICE` (una mesa, un evento,
  * un producto de otro venue). Eso deja que la DISPONIBILIDAD la consulte en el
  * camino legacy sin romper los flujos que no son de citas, que sí pasan por
  * aquí con productos de otro tipo.
@@ -242,7 +242,7 @@ export async function resolveCanonicalAppointmentDuration(
  * Misma semántica de relleno que `resolveCanonicalAppointmentDuration`: un
  * servicio sin duración cuenta como `defaultDurationMin`, NUNCA como cero.
  */
-export async function resolveBaseDurationIfSoldByTime(
+export async function resolveAppointmentBaseDurationIfAllAppointments(
   db: ReservationDbClient,
   args: CanonicalAppointmentDurationArgs,
 ): Promise<number | null> {
@@ -250,7 +250,7 @@ export async function resolveBaseDurationIfSoldByTime(
   if (productIds.length === 0 || productIds.length > MAX_BOOKED_PRODUCTS) return null
 
   const products = await db.product.findMany({
-    where: { id: { in: productIds }, venueId: args.venueId, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
+    where: { id: { in: productIds }, venueId: args.venueId, type: 'APPOINTMENTS_SERVICE' },
     select: { id: true, duration: true, durationMinutes: true },
   })
   if (products.length !== productIds.length) return null

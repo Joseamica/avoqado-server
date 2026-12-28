@@ -7,6 +7,8 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import { getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
 import { otroDia } from '@/services/reservation/ratoAbierto'
 
 const mockCorreo = jest.fn(async () => true)
@@ -348,6 +350,29 @@ describe('B: servicio, evento y extra, sin que nadie cambie nada', () => {
       await expect(editar({ internalNotes: 'Trae a su hermana' })).resolves.toMatchObject({ internalNotes: 'Trae a su hermana' })
       await expect(editar({ partySize: 2 })).resolves.toMatchObject({ partySize: 2 })
       await expect(editar({ partySize: 3 })).rejects.toMatchObject({ statusCode: 409 })
+    } finally {
+      await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
+    }
+  })
+
+  it('RECEPCIÓN sigue pudiendo dejar un evento más corto: su lista no se estira', async () => {
+    const productId = await producto(60, 'EVENT')
+    const horas = await getAvailableSlots(venueId!, fecha, { duration: 30, productId }, await getReservationSettings(venueId!), TZ)
+    expect(formatInTimeZone(horas[horas.length - 1].startsAt, TZ, 'HH:mm')).toBe('21:30')
+  })
+
+  it('🔴 acortar una reserva con evento no pide cupo: sólo suelta lugar', async () => {
+    const [servicio, evento] = [await producto(45), await producto(30, 'EVENT')]
+    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 2 } })
+    await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 5, onlineCapacityPercent: 100 } })
+    try {
+      expect((await reservar(pagina([servicio, evento], '10:00', 75))).status).toBe(201)
+      const { id } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
+      for (const hora of ['10:00', '10:30']) expect((await reservar(pagina([evento], hora, 30))).status).toBe(201)
+      const hasta = (minutos: number) =>
+        updateReservation(venueId!, id, { endsAt: new Date(rato('10:00', minutos).endsAt) }, { writeOrigin: 'DASHBOARD' }, 'recepcion')
+      await expect(hasta(60)).resolves.toMatchObject({ duration: 60 })
+      await expect(hasta(75)).rejects.toMatchObject({ statusCode: 409 })
     } finally {
       await prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: 1 } })
     }
