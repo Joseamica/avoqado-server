@@ -15687,6 +15687,12 @@
         "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
+    "avoqado-web-dashboard:src/components/PausaAlGuardar.tsx": [
+      {
+        "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
+        "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe"
+      }
+    ],
     "avoqado-web-dashboard:src/components/Sidebar/app-sidebar.tsx": [
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
@@ -16185,6 +16191,12 @@
         "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
       }
     ],
+    "avoqado-web-dashboard:src/lib/avisosDeGuardado.ts": [
+      {
+        "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
+        "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe"
+      }
+    ],
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -16303,6 +16315,10 @@
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
+        "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
+        "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe"
       },
       {
         "pagina": "dashboard/caja/efectivo-sin-corte",

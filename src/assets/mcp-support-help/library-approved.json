@@ -640,6 +640,10 @@
         "tpv:create"
       ]
     },
+    "dashboard/ayuda/se-corto-el-internet-al-guardar": {
+      "sha256": "0a353eba9533b62e7f4ee5b30ccdc26ddfb9dd8edbd839cd0ddf9edfa0d2c0df",
+      "requiredPermissions": []
+    },
     "dashboard/caja/corregir-conteo-de-caja": {
       "sha256": "6d2e3ff78517e8c7e826cda0b5926f6980e92b62c7174cb4d31ee50ba042d70a",
       "requiredPermissions": [
