@@ -1219,7 +1219,9 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     const id = await saldoNuevo(5, de)
     await reservar(id)
     const previa = await llamar('Berta', {})
-    expect(previa.message).toMatch(/^Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. ¿Es otro\? .+ de Berta: hoy tiene 4 y quedarían 3\./)
+    expect(previa.message).toMatch(
+      /^Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. ¿Es otro\? .+ de Berta: hoy tiene 4 y quedarían 3\./,
+    )
     expect((await confirmar('Berta', previa)).redeemed).toMatchObject({ remaining: 3 })
 
     const deCarla = await saldoNuevo(5, enCamino)
