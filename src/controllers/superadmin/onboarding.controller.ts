@@ -30,11 +30,13 @@ import { normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 import { resolveInitialVenueState } from '@/utils/venueOnboarding'
 import { isValidIANATimezone } from '@/utils/sanitizeTimezone'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getRoleDisplayName } from '@/services/dashboard/venueRoleConfig.dashboard.service'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { calificacionAlNacer } from '@/utils/calificacion'
 import {
   Selection,
   parseSelection,
@@ -495,6 +497,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             type: 'TPV_ANDROID',
             sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, 'TPV_ANDROID')).sinCaja,
             status: 'ACTIVE',
+            ...(await calificacionAlNacer(prisma, venueId)),
             // If a merchant account was linked, attach it to the terminal
             ...(payload.pricing?.merchantAccountId ? { assignedMerchantIds: [payload.pricing.merchantAccountId] } : {}),
           },
@@ -703,6 +706,8 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               venueName: venue?.name || payload.venue.name,
               organizationName: org?.name || 'Avoqado',
               role: invite.role,
+              // Si no se pudo leer el nombre, el correo sale igual, con el del puesto.
+              roleDisplayName: await getRoleDisplayName(venueId!, invite.role as StaffRole).catch(() => undefined),
               inviteLink,
             })
           } catch (emailErr: any) {

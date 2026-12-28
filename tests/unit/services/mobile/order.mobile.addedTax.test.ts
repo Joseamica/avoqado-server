@@ -2,6 +2,7 @@
  * IVA por producto, plan 7 (r2 R2-13): el detalle de orden dice el IVA que la orden de verdad SUMA aparte. Con contrato
  * IVA_INCLUIDO y un `taxAmount` escrito (el contraejemplo de la Tarea 1) no hay IVA agregado.
  */
+import { NO_RETENIDA_HASTA_LLEGADA } from '@/services/online-ordering/alLlegar/visibilidad'
 import prisma from '@/utils/prismaClient'
 import { getOrder } from '@/services/mobile/order.mobile.service'
 
@@ -152,7 +153,9 @@ describe('getOrder — saldo aditivo para precuenta, sin cambiar los importes le
     expect(result).toMatchObject({ addedTaxAmount: addedTax, refundState, refundedAmount })
     expect(prismaMock.order.findUnique).toHaveBeenCalledTimes(1)
     expect(prismaMock.order.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'FULLTEST-prebill-order', venueId: 'FULLTEST-prebill-venue' } }),
+      expect.objectContaining({
+        where: { id: 'FULLTEST-prebill-order', venueId: 'FULLTEST-prebill-venue', ...NO_RETENIDA_HASTA_LLEGADA },
+      }),
     )
   })
 })
@@ -208,5 +211,57 @@ describe('getOrder — Rappi 2b: la precuenta de un pedido con repartidor propio
   it('una orden que no es de este carril no trae desglose', async () => {
     prismaMock.order.findUnique.mockResolvedValue(orden({ taxAmount: 0, contratoDePrecio: 'IVA_INCLUIDO' }))
     expect((await getOrder('v1', 'o1')).preBillBalance).not.toHaveProperty('deliveryCashBreakdown')
+  })
+})
+
+/**
+ * hz:c17d3715:D7 · En «Pedidos» un pedido de Uber decía Subtotal $200 y Total $240 sin decir los $40 de bolsa y envío. `deliveryFee` es el
+ * cargo VIGENTE (lo que el total trae encima de la comida), como en el DASHBOARD (`pedidoDeApp.ts`), no la columna del cobro original.
+ */
+describe('getOrder — los cargos de un pedido de app', () => {
+  const uber = (o: Record<string, unknown>) =>
+    orden({
+      type: 'DELIVERY',
+      source: 'UBER_EATS',
+      originSystem: 'DELIVERY_PLATFORM',
+      contratoDePrecio: 'IVA_INCLUIDO',
+      taxAmount: 0,
+      serviceChargeAmount: 0,
+      subtotal: 200,
+      deliveryFeeAmount: 40,
+      total: 240,
+      ...o,
+    })
+
+  it.each([
+    ['bolsa y envío', {}, 40],
+    ['con promoción de la app', { discountAmount: 30, total: 210 }, 40],
+    ['la promoción se come parte de los cargos', { discountAmount: 210, total: 30 }, 40],
+    ['propina aparte del total', { tipAmount: 25 }, 40],
+    ['🔴 propina aparte del MISMO importe que los cargos', { tipAmount: 40 }, 40],
+    ['🔴 tras un retiro de la app dice el cargo de hoy, no el del cobro original', { subtotal: 150, total: 153 }, 3],
+    ['centavos', { subtotal: 194.1, deliveryFeeAmount: 5.2, total: 199.3 }, 5.2],
+    ['llegó antes de que se guardara la columna', { deliveryFeeAmount: 0 }, 40],
+    [
+      'entró sin cargos y un retiro le puso uno igual a la propina (r1 #1)',
+      { subtotal: 50, deliveryFeeAmount: 0, tipAmount: 5, total: 55 },
+      5,
+    ],
+    ['un cargo por servicio de la casa no se cuenta aquí', { serviceChargeAmount: 20, total: 260 }, 40],
+    ['sin cargos', { deliveryFeeAmount: 0, total: 200 }, 0],
+    ['el total ya no los trae', { total: 200 }, 0],
+  ])('%s', async (_caso, datos, esperado) => {
+    prismaMock.order.findUnique.mockResolvedValue(uber(datos))
+    expect((await getOrder('v1', 'o1')).deliveryFee).toBe(esperado)
+  })
+
+  it('Rappi en efectivo ya cobrado: lo que el total trae de más es la propina, no un cargo', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(uber({ source: 'RAPPI', deliveryFeeAmount: 0, subtotal: 175, tipAmount: 20, total: 195 }))
+    expect((await getOrder('v1', 'o1')).deliveryFee).toBe(0)
+  })
+
+  it('una venta del negocio nunca lo trae, aunque su total no cuadre', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(uber({ source: 'TPV', originSystem: 'AVOQADO' }))
+    expect((await getOrder('v1', 'o1')).deliveryFee).toBe(0)
   })
 })

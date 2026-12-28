@@ -5,6 +5,7 @@ import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 import AppError from '@/errors/AppError'
 
 jest.mock('@/services/terminal-payment.service', () => ({
@@ -14,6 +15,7 @@ jest.mock('@/services/terminal-payment.service', () => ({
 }))
 // A2 del cierre (r1): la regla de la terminal para ventas de tarjetas de regalo; aquí se decide por prueba.
 jest.mock('@/services/giftCards/giftCardCancel.service', () => ({ exigirCancelacionParaDevolverEnTerminal: jest.fn() }))
+jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: jest.fn(async () => null) }))
 
 const NOW = new Date('2026-08-30T12:00:00.000Z')
 const OBSERVED_AT = new Date('2026-08-30T11:00:00.000Z')
@@ -259,6 +261,15 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
     requestRefundOnTerminal.mockResolvedValue({ status: 'opened', requestId: 'refund-request-1' })
   })
 
+  it('hz:f240839f:D1: la vista previa dice si lo pagado con su paquete regresa; sin paquete, ni lo menciona', async () => {
+    const dice = async () =>
+      parseBody(await captureRefundHandler()({ venueId: 'venue-1', paymentId: 'payment-1', terminalId: 'device-row-1' })).message
+    expect(await dice()).not.toContain('paquete')
+    jest.mocked(creditoAlDevolverEnCaja).mockResolvedValueOnce('NO_REGRESA')
+    expect(await dice()).toContain('Lo que pagó con su paquete NO regresa solo')
+    expect(creditoAlDevolverEnCaja).toHaveBeenCalledWith(expect.anything(), { venueId: 'venue-1', paymentId: 'payment-1' })
+  })
+
   it.each([
     {
       label: 'internal id',
@@ -293,6 +304,7 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
         }),
         select: {
           id: true,
+          name: true,
           serialNumber: true,
           type: true,
           customerDisplayPresent: true,
@@ -597,7 +609,7 @@ describe('S9 (I1 de S4): refund_card_on_terminal y «Sólo saldo a favor»', () 
     ;(prismaMock.venueSettings.findUnique as jest.Mock).mockResolvedValue({ storeCreditOnly: true })
     const body = parseBody(await captureRefundHandler()({ ...base, storeCreditOnlyException: 'DEFECTIVE' }))
     expect(body).toMatchObject({ requiresConfirmation: true, preview: { excepcionSoloSaldo: 'DEFECTIVE' } })
-    expect(body.message).toContain('DEFECTIVE')
+    expect(body.message).toContain('Sale a la tarjeta y no como saldo a favor porque el producto salió defectuoso.')
   })
 
   it('con el interruptor apagado la vista previa sigue como siempre', async () => {

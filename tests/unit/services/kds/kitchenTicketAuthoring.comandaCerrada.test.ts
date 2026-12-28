@@ -11,6 +11,7 @@ jest.mock('@/services/kds/kitchenDisplayStations', () => ({
     routing: { defaultStationId: 'cstation00000000000000001', activeStationIds: new Set(['cstation00000000000000001']) },
     screens: [{ id: 'cstation00000000000000001', since: new Date(0) }],
   })),
+  cocinaEnPantalla: jest.fn(async () => true),
 }))
 
 import { prismaMock } from '@tests/__helpers__/setup'

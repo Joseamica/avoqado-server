@@ -154,6 +154,7 @@ async function createReservationDepositCheckout(
     where: {
       id: reservation.id,
       checkoutSessionId: reservation.checkoutSessionId ?? null,
+      depositRequestedAt: null,
       status: { not: ReservationStatus.CANCELLED },
       OR: [{ depositStatus: null }, { depositStatus: { in: ['PENDING', 'EXPIRED', 'CARD_HOLD'] } }],
     },
@@ -484,6 +485,7 @@ export async function createDepositCheckoutForConsumer(consumerId: string, venue
       depositAmount: true,
       depositStatus: true,
       depositExpiresAt: true,
+      depositRequestedAt: true,
       checkoutSessionId: true,
       cobroAceptado: true,
     },
@@ -503,6 +505,10 @@ export async function createDepositCheckoutForConsumer(consumerId: string, venue
   }
   if (['REFUNDED', 'FORFEITED', 'DISPUTED'].includes(reservation.depositStatus ?? '')) {
     throw new BadRequestError('El deposito de esta reserva no se puede pagar desde la app')
+  }
+  // hz:0e9fdf20:D1: el anticipo que pidió el personal tiene UNA liga, la del negocio, y no lleva plazo; la app abriría otra con plazo.
+  if (reservation.depositRequestedAt) {
+    throw new BadRequestError('El anticipo de esta reserva se paga con la liga que te manda el negocio, no desde la app')
   }
   // hz:cf6cbc51:D1 (compatibilidad r3 #2): una cita de la página con saldo para el local (`cobroAceptado` sin anticipo en línea)
   // guarda TODO lo que se paga al llegar en `depositAmount`, también servicios que nunca se cobran en línea. La app vieja lo

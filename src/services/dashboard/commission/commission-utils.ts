@@ -597,8 +597,8 @@ function importeDelRenglon(it: RenglonGuardado, extrasAparte: boolean): number {
  *
  * «Sin IVA» le quita el IVA con la regla de la póliza (final-fix I1): `grossByRateFromOrder` sobre la MISMA orden ANTES de
  * descuentos —cada renglón con su importe de lista (`importeDelRenglon`) y la tasa de su sello o de su producto, los cargos
- * gravables con la mezcla y los no gravables al 0 %—. Antes pesaba `precio × cantidad` con la tasa del producto: con kilos,
- * extras, un sello o un cargo no gravable separaba un IVA que no existe.
+ * gravables con la tasa de la factura (`tasaDelCobroPorServicio`) y los no gravables al 0 %—. Antes pesaba `precio × cantidad`
+ * con la tasa del producto: con kilos, extras, un sello o un cargo no gravable separaba un IVA que no existe.
  */
 export function listaDeLaOrden(order: OrdenParaReparto, config: { includeTax: boolean }): number {
   const renglones = order.items ?? []

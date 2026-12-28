@@ -109,8 +109,9 @@ async function sendTemplateMessage(
    */
   languageCode: string = 'es_MX',
   /**
-   * Tope propio de la petición (ms). Sólo lo pasa la entrega de tarjetas de regalo (1b S3, I1): su reclamo en la fila dura
-   * 5 min y sin tope undici espera hasta 300 s. Los demás llamadores no lo pasan y siguen exactamente igual.
+   * Tope propio de la petición (ms). Sólo lo pasan la entrega de tarjetas de regalo (1b S3, I1): su reclamo en la fila dura
+   * 5 min y sin tope undici espera hasta 300 s; y la liga del anticipo de una cita (hz:0e9fdf20:D1), que espera RECEPCIÓN. Los
+   * demás llamadores no lo pasan y siguen exactamente igual.
    */
   timeoutMs?: number,
   /** Códigos de un solo uso (kiosco): los logs no llevan el teléfono completo (sólo `…65`), ni el mensaje de Meta, ni el resultado. */
@@ -126,7 +127,7 @@ async function sendTemplateMessage(
 
   if (!phoneNumberId || !accessToken) {
     logger.warn('WhatsApp Business API not configured. Set WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN.')
-    throw new Error('WhatsApp Business API no esta configurado')
+    throw new Error('WhatsApp Business API no está configurado')
   }
 
   const fullPhone = normalizePhone(phone)
@@ -257,13 +258,24 @@ export async function sendCfdiWhatsApp(phone: string, data: { venueName: string;
  * we can swap to a renamed/v2 template without a code change if Meta ever
  * asks us to.
  */
-export async function sendPaymentLinkShareWhatsApp(phone: string, data: WhatsAppPaymentLinkShareData): Promise<boolean> {
+export async function sendPaymentLinkShareWhatsApp(
+  phone: string,
+  data: WhatsAppPaymentLinkShareData,
+  timeoutMs?: number,
+): Promise<boolean> {
   const template = process.env.WHATSAPP_TEMPLATE_PAYMENT_LINK_SHARE || 'payment_link_share'
-  await sendTemplateMessage(phone, template, [
-    { type: 'text', text: data.venueName },
-    { type: 'text', text: data.concepto },
-    { type: 'text', text: data.paymentLinkUrl },
-  ])
+  await sendTemplateMessage(
+    phone,
+    template,
+    [
+      { type: 'text', text: data.venueName },
+      { type: 'text', text: data.concepto },
+      { type: 'text', text: data.paymentLinkUrl },
+    ],
+    undefined,
+    'es_MX',
+    timeoutMs,
+  )
   return true
 }
 
@@ -586,7 +598,7 @@ export async function sendServiceMessage(
   const phoneNumberId = options.safeSupportLogs ? supportPhoneNumberId() : process.env.WHATSAPP_PHONE_NUMBER_ID
   const accessToken = options.safeSupportLogs ? supportWhatsappAccessToken() : process.env.WHATSAPP_ACCESS_TOKEN
   if (!phoneNumberId || !accessToken) {
-    throw new Error('WhatsApp Business API no esta configurado')
+    throw new Error('WhatsApp Business API no está configurado')
   }
 
   const fullPhone = normalizePhone(phone)

@@ -17,7 +17,11 @@ jest.mock('@/utils/prismaClient', () => ({
     $queryRaw: jest.fn(),
   },
 }))
-jest.mock('@/services/dashboard/fifoBatch.service', () => ({ createStockBatch: jest.fn(), deductStockFIFO: jest.fn() }))
+jest.mock('@/services/dashboard/fifoBatch.service', () => ({
+  createStockBatch: jest.fn(),
+  deductStockFIFO: jest.fn(),
+  corregirLoQueHayEnTx: jest.fn(),
+}))
 jest.mock('@/services/dashboard/notification.service', () => ({ sendLowStockAlertNotification: jest.fn() }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/services/dashboard/recipe-cost-graph-lock', () => ({

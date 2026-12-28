@@ -152,7 +152,10 @@ describe('C1 · los días vendidos se protegen en el escritor', () => {
       for (const s of semanas.slice(9, 11)) await conservaSusDias(s)
       // Lo que esta prueba cuidaba sigue vivo con una PRUEBA: la que termina donde empieza la 1.ª se niega con la fecha de la 1.ª.
       const p = await crear(contrato(v, { tipo: 'PRUEBA', planId: 'BASICO_2', seatCap: 3, startsAt: dia('2027-12-20'), endsAt: inicio }))
-      await expect(corregir(v, p.id, new Date(inicio.getTime() + HORA))).rejects.toMatchObject(yaVendidos('3-ene'))
+      await expect(corregir(v, p.id, new Date(inicio.getTime() + HORA))).rejects.toMatchObject({
+        ...yaVendidos('3-ene'),
+        message: expect.stringMatching(/^Ya hay un periodo pagado desde el 3-ene(-2028)?$/), // Con su año mientras falten más de 6 meses.
+      })
       await conservaSusDias(semanas[0])
     }, 120_000)
 

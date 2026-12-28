@@ -13,6 +13,8 @@ import {
   costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
+  aceptaPrecioCero,
+  PRECIO_MAYOR_A_CERO,
 } from './quantityInventoryRow'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { piezasQueAlcanzan, porPorcion } from './recipe-cost-calculator'
@@ -27,6 +29,7 @@ import { normalizarIvaDeProducto, traducirErrorDeIva } from '../fiscal/normaliza
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { encenderBajoCandados, prepararEncendido, registrarCambioDeIva, type OrigenIva } from '../fiscal/encendidoIva.service'
 import type { IvaTratamiento } from '../fiscal/ivaTratamiento'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { isRetryableDbError } from '../../utils/serializableRetry'
 import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.store.service'
 import { productGroupInclude, withVariantFields } from '../product-variants/variantPayload'
@@ -500,7 +503,7 @@ export async function getProducts(
           include: {
             group: {
               include: {
-                modifiers: { where: { active: true } },
+                modifiers: { where: { active: true }, orderBy: { id: 'asc' as const } },
               },
             },
           },
@@ -573,7 +576,7 @@ export async function getProduct(venueId: string, productId: string): Promise<an
         include: {
           group: {
             include: {
-              modifiers: { where: { active: true } },
+              modifiers: { where: { active: true }, orderBy: { id: 'asc' as const } },
             },
           },
         },
@@ -773,6 +776,7 @@ export async function createProduct(venueId: string, productData: CreateProductD
         }
 
         await ensureQuantityInventoryRow(tx, product)
+        await quedaHecho(tx, 'create_product')
         // Plan 6b (H14): un alta con IVA distinto de 16 % deja su rastro en la misma transacción (el alta nunca enciende).
         await registrarCambioDeIva(tx, {
           venueId,
@@ -879,7 +883,14 @@ export async function createProduct(venueId: string, productData: CreateProductD
   }
 
   try {
-    logAction({ venueId, action: 'PRODUCT_CREATED', entity: 'Product', entityId: product.id, data: { name: product.name } })
+    logAction({
+      venueId,
+      staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
+      action: 'PRODUCT_CREATED',
+      entity: 'Product',
+      entityId: product.id,
+      data: { name: product.name },
+    })
   } catch (logError) {
     logger.warn('Failed to log PRODUCT_CREATED action', {
       venueId,
@@ -1110,6 +1121,9 @@ export async function updateProduct(
     }
     // Con el estado FINAL (el PATCH parcial puede no traer `type`): una cita o un evento no se inventaría. Revierte todo.
     if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+    // hz:99e19f75:D2: igual con $0, sólo en una clase o una cita. Un producto que ya estaba en $0 deja cambiar lo demás.
+    const cambiaPrecioOTipo = productData.price !== undefined || (productData.type !== undefined && productData.type !== fila?.type)
+    if (cambiaPrecioOTipo && Number(updated.price) === 0 && !aceptaPrecioCero(updated.type)) throw new AppError(PRECIO_MAYOR_A_CERO, 400)
     // hz:fadcb147:D29: pieza ↔ peso sin el costo nuevo ⇒ el costo viejo se vacía aquí mismo (nunca queda el de la pieza como el del kilo).
     costoVaciadoDe = costoViejoNoAplica(actual, updated, productData.cost !== undefined) ? Number(actual.cost) : null
     if (costoVaciadoDe != null) updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: incluir })
@@ -1143,7 +1157,8 @@ export async function updateProduct(
       const oldPrice = Number(existingProduct.price)
       const newPrice = productData.price!
       const priceChange = newPrice - oldPrice
-      const priceChangePercent = (priceChange / oldPrice) * 100
+      // Desde $0 no hay porcentaje (como en `catalogPublicationOutbox`).
+      const priceChangePercent = oldPrice === 0 ? null : (priceChange / oldPrice) * 100
 
       broadcastingService.broadcastProductPriceChanged(venueId, {
         productId: product.id,
@@ -1164,7 +1179,7 @@ export async function updateProduct(
         oldPrice,
         newPrice,
         priceChange: `${priceChange >= 0 ? '+' : ''}${priceChange.toFixed(2)}`,
-        priceChangePercent: `${priceChangePercent >= 0 ? '+' : ''}${priceChangePercent.toFixed(2)}%`,
+        priceChangePercent: priceChangePercent === null ? null : `${priceChangePercent >= 0 ? '+' : ''}${priceChangePercent.toFixed(2)}%`,
       })
     }
 
@@ -1527,7 +1542,7 @@ export async function getProductByBarcode(venueId: string, barcode: string): Pro
         include: {
           group: {
             include: {
-              modifiers: { where: { active: true } },
+              modifiers: { where: { active: true }, orderBy: { id: 'asc' as const } },
             },
           },
         },

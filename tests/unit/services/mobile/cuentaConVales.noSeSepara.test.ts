@@ -48,6 +48,7 @@ function cuenta(o: { sesion?: typeof SESION | null; items: Array<Record<string, 
     items: o.items,
     orderDiscounts: [],
     serviceCharges: [],
+    cobrosPorServicioQuitados: [],
   }
 }
 
@@ -62,6 +63,7 @@ beforeEach(() => {
     // D25: juntar toma el candado de comandas del origen y pasa sus comandas al destino; aquí no hay comandas.
     if (sql.includes('pg_advisory_xact_lock')) return []
     if (sql.includes('"KdsOrderItem"')) return []
+    if (sql.includes('FROM "OrderDiscount"')) return [] // T-S (hz:cf2c4372:D4): separar lee lo que cobró cada renglón; sin descuentos
     if (sql.includes('order_number_next()')) return [{ folio: 'ORD-0000000000077' }] // D30: el tronco de dividir por asiento
     throw new Error(`Unexpected raw statement: ${sql}`)
   })
@@ -77,6 +79,8 @@ beforeEach(() => {
   prismaMock.orderItem.findMany.mockResolvedValue([])
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  prismaMock.couponRedemption.findMany.mockResolvedValue([])
+  prismaMock.serviceCharge.findMany.mockResolvedValue([])
   prismaMock.order.findUnique.mockResolvedValue({ contratoDePrecio: 'IVA_INCLUIDO', taxAmount: new Decimal(0), status: 'CONFIRMED' })
   prismaMock.order.update.mockResolvedValue({ total: 0, version: 2 })
 })
@@ -164,6 +168,7 @@ describe('🔴 R14-1 juntar cuentas (`mergeOrdersInTransaction`)', () => {
       _count: { items: 1 },
       orderDiscounts: [],
       serviceCharges: [],
+      cobrosPorServicioQuitados: [],
     }
     prismaMock.order.findFirst.mockImplementation(async ({ where }: any) => {
       if (where.id === 'order-1') return { ...comun, id: 'order-1', orderNumber: 'ORD-1', ...vales(o.destino) }

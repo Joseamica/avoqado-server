@@ -4,6 +4,8 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { withSerializableRetry } from '../../utils/serializableRetry'
+import { ensayar } from '../../utils/ensayar'
+import { operationHash } from '../../utils/operationHash'
 import { BatchAllocationOrder, calculateFIFOAllocations, deductStockFIFOInTx, lockWasteBatchesInTx } from '../dashboard/fifoBatch.service'
 import { adjustInventoryStockInTx } from '../dashboard/productInventory.service'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
@@ -11,8 +13,11 @@ import { getUserAccess, hasPermission, UserAccess } from '../access/access.servi
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
+import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '../mobile/permission-override.mobile.service'
+import { loVistoCambio } from './loVistoCambio'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
-import { WASTE_KEY_PATTERN } from './wasteKey'
+import { llaveDeRegistrarMerma, WASTE_KEY_PATTERN } from './wasteKey'
+import { preguntarSiEsOtraMerma } from '../inventory/esOtroAjuste'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const Decimal = Prisma.Decimal.clone({
@@ -36,6 +41,10 @@ export interface WasteInput {
   unitCost?: string | number | Prisma.Decimal | null
   supplier?: string
   clientOccurredAt?: Date
+  /** Permisos 4e-4 (hz:1c2e2347:D7): el PIN del gerente atado a este folio. Sólo lo llena el POS y no entra a la huella. */
+  autorizacion?: AutorizacionAtada
+  /** «¿Es otra?» (hz:5b427945:D1 y D2): lo que la ventana del panel ya enseñó. No entra a la huella; sin él no se pregunta. */
+  lastSeenMovementId?: string | null
 }
 
 export interface WasteSummary {
@@ -284,8 +293,7 @@ export async function getWasteAccess(staffId: string, venueId: string): Promise<
  * Los permisos que el rol o el Conjunto conceden en el local ANTES del filtro de activación
  * white-label: la misma lista que `getUserAccess` arma antes de filtrar
  * (access.service.ts), con la MISMA función: `resolveStaffVenuePermissions`, la que también usa
- * `checkPermission`. 🔴 Sin segunda vuelta de `resolvePermissions`: esa vuelta devolvía lo que las
- * exclusiones del venue habían quitado («quitar nunca concede», 16-oct). Una prueba de integración
+ * `checkPermission`. Una prueba de integración
  * compara las dos listas en un local sin white-label para que no se separen.
  */
 export async function grantedPermissionsBeforeActivation(staffId: string, venueId: string, role: StaffRole): Promise<string[]> {
@@ -335,8 +343,8 @@ export function hasWastePermission(access: UserAccess, permission: string): bool
  * se monta ANTES de `checkPermission` para que estos rechazos de ACCESO no consuman el token de un
  * solo uso del PIN de gerente, y para que el permiso lo decida UNA sola autoridad que respeta ese
  * PIN. Un rechazo de negocio posterior (artículo que no existe, unidad que cambió) sí llega con el
- * PIN ya gastado: el PIN autoriza UN intento. Quien llama sin middleware (el MCP) usa
- * `requireWastePermission`, que evalúa las dos cosas.
+ * PIN suelto ya gastado: autoriza UN intento (el atado al folio lo gasta `logWaste` en su transacción).
+ * Quien llama sin middleware (el MCP) usa `requireWastePermission`, que evalúa las dos cosas.
  */
 export async function requireWasteActivation(staffId: string, venueId: string): Promise<UserAccess> {
   const access = await getWasteAccess(staffId, venueId)
@@ -565,6 +573,16 @@ export async function logWaste<T>(
         }
       }
 
+      // Con el artículo ya tomado: la misma merma desde otra ventana (otro folio) se pregunta antes de escribir.
+      await preguntarSiEsOtraMerma(tx, {
+        venueId,
+        entity: raw ? 'RawMaterial' : 'Product',
+        entityId: payload.itemId,
+        nombre: (raw ?? product)!.name,
+        declarada: payload.quantity,
+        visto: payload.lastSeenMovementId,
+      })
+
       const unrecorded = payload.quantity.sub(deducted)
       const costImpact = valuedQuantity.gt(0) ? checkedMoney(cost, 17, 5) : null
       const costState: WasteCostState = deducted.eq(0)
@@ -604,6 +622,9 @@ export async function logWaste<T>(
           createdAt,
         },
       })
+      // Permisos 4e-4 (hz:1c2e2347:D7): el PIN se gasta aquí, con el folio ya ganado (quien pierde la carrera no lo gasta) y en la misma
+      // transacción: si algo de lo que sigue falla, vuelve a quedar libre.
+      const autorizadoPor = payload.autorizacion?.requerido ? await exigirPinDeOperacionEnTx(tx, venueId, payload.autorizacion) : undefined
 
       const reason = `${WASTE_REASONS[payload.reasonCode].label}${payload.note ? `: ${payload.note}` : ''}`
 
@@ -673,7 +694,10 @@ export async function logWaste<T>(
       }
 
       // El nombre sale de la fila ya bloqueada: es el que tenía el artículo al mermarlo.
-      await audit(tx, report, 'INVENTORY_WASTE_LOGGED', { itemName: raw?.name ?? product?.name ?? null })
+      await audit(tx, report, 'INVENTORY_WASTE_LOGGED', {
+        itemName: raw?.name ?? product?.name ?? null,
+        ...(autorizadoPor && { autorizadoPor }),
+      })
       const summary = wasteSummary(report)
       return { summary, result: await respond(tx, summary), applied: true }
     }, WASTE_LOCK_RETRY)
@@ -700,6 +724,56 @@ export async function logWaste<T>(
   return outcome.result
 }
 
+/** hz:39ee10e9:D9 · Lo que hace una merma: se enseña antes de confirmar y se compara al guardar. */
+export interface LoQueHaceLaMerma {
+  articulo: string
+  exacto: { deducted: string; unrecorded: string; costImpact: string | null; costState: WasteCostState }
+  /** Con lo que hay hoy: cambia con cada venta, así que se enseña de referencia y no se compara. */
+  quedan: number
+  /** Queda en su mínimo o por debajo, y se enciende su aviso. */
+  aviso: { minimo: number; avisaAEncargados: boolean } | null
+}
+
+async function loQueHace(tx: Prisma.TransactionClient, { reportId, deducted, unrecorded }: WasteSummary): Promise<LoQueHaceLaMerma> {
+  const { costImpact, costState, rawMaterial, product } = await tx.inventoryWasteReport.findUniqueOrThrow({
+    where: { id: reportId },
+    select: {
+      ...{ costImpact: true, costState: true },
+      product: { select: { name: true, inventory: { select: { currentStock: true } } } },
+      rawMaterial: {
+        select: {
+          ...{ name: true, currentStock: true, reorderPoint: true, notifyOnLowStock: true },
+          lowStockAlerts: { where: { status: 'ACTIVE' }, select: { id: true }, take: 1 },
+        },
+      },
+    },
+  })
+  // La misma condición de `checkAndCreateLowStockAlert`, que corre después de guardar.
+  const seEnciende =
+    rawMaterial &&
+    new Decimal(deducted).gt(0) &&
+    rawMaterial.currentStock.lte(rawMaterial.reorderPoint) &&
+    rawMaterial.lowStockAlerts.length === 0
+  return {
+    articulo: (rawMaterial ?? product)!.name,
+    exacto: { deducted, unrecorded, costImpact: costImpact?.toString() ?? null, costState },
+    quedan: Number(rawMaterial?.currentStock ?? product?.inventory?.currentStock ?? 0),
+    aviso: seEnciende ? { minimo: Number(rawMaterial.reorderPoint), avisaAEncargados: rawMaterial.notifyOnLowStock } : null,
+  }
+}
+
+/** Lo que haría esta merma si se confirmara ahora: corre `logWaste` completo y lo deshace. */
+export const ensayarMerma = (venueId: string, actorStaffId: string, input: WasteInput): Promise<LoQueHaceLaMerma | null> =>
+  ensayar(terminar => logWaste(venueId, actorStaffId, input, async (tx, summary) => terminar(await loQueHace(tx, summary))))
+
+/** La registra. Con `visto` (`operationHash` de `exacto`), sólo si va a hacer lo mismo que se enseñó; si no, no guarda nada. */
+export const registrarLaMermaVista = (venueId: string, actorStaffId: string, input: WasteInput, visto: string | undefined) =>
+  logWaste(venueId, actorStaffId, input, async (tx, report) => {
+    const hizo = await loQueHace(tx, report)
+    if (visto && operationHash(hizo.exacto) !== visto) throw loVistoCambio()
+    return { report, hizo }
+  })
+
 function voidResult(report: InventoryWasteReport, actorStaffId: string, canAdjust: boolean): VoidWasteResult {
   if (report.status === 'VOIDED') {
     // La autoría CANÓNICA de la lápida: quien la creó y cuándo, aunque la repita otra persona.
@@ -714,6 +788,23 @@ function voidResult(report: InventoryWasteReport, actorStaffId: string, canAdjus
     return { outcome: 'ALREADY_APPLIED', report: wasteSummary(report) }
   }
   return { outcome: 'ALREADY_APPLIED' }
+}
+
+/**
+ * Permisos 4e-4 (hz:1c2e2347:D7): ¿esta persona pidió el PIN de gerente de ESTE folio? Basta para descartar lo suyo, aunque el PIN haya
+ * vencido o se haya gastado: anular no mueve existencia. Entra por `venueId` (la tabla no tiene índice por llave).
+ */
+async function pidioElPinDelFolio(venueId: string, staffId: string, folio: string): Promise<boolean> {
+  const sesion = await prisma.staffVenue.findUnique({
+    where: { staffId_venueId: { staffId, venueId } },
+    select: { id: true, active: true },
+  })
+  if (!sesion?.active) return false
+  const pin = await prisma.permissionOverride.findFirst({
+    where: { venueId, permission: 'inventory:log-waste', operationKey: llaveDeRegistrarMerma(folio), requestedById: sesion.id },
+    select: { id: true },
+  })
+  return !!pin
 }
 
 /**
@@ -732,7 +823,7 @@ export async function voidWasteKey(
   const idempotencyKey = normalizeWasteKey(key)
   const access = await getWasteVoidAccess(actorStaffId, venueId)
   const canAdjust = hasPermission(access, 'inventory:adjust')
-  if (!canAdjust && !hasPermission(access, 'inventory:log-waste')) {
+  if (!canAdjust && !hasPermission(access, 'inventory:log-waste') && !(await pidioElPinDelFolio(venueId, actorStaffId, idempotencyKey))) {
     throw new ForbiddenError('No tienes permiso para anular este folio.', 'WASTE_PERMISSION_DENIED')
   }
 

@@ -169,7 +169,7 @@ function validar(v: Valores): Valores {
   if (v.minSpend !== null && !(Number.isFinite(v.minSpend) && v.minSpend >= 0)) throw mal('El gasto mínimo no puede ser negativo')
   if (v.minSpend !== null && (v.minSpend > GASTO_MINIMO_MAX || !hastaDosDecimales(v.minSpend)))
     throw mal('El gasto mínimo va hasta $9,999,999.99, con hasta 2 decimales')
-  if (!LIMITES.includes(v.limit)) throw mal('El límite por clienta debe ser NONE, ONCE_PER_DAY u ONCE_PER_PROMOTION')
+  if (!LIMITES.includes(v.limit)) throw mal('El límite por cliente debe ser NONE, ONCE_PER_DAY u ONCE_PER_PROMOTION')
   return {
     ...v,
     name,

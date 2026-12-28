@@ -30,6 +30,8 @@ export interface AvoqadoSaleItemInput {
    */
   unitPriceDecimal?: string
   discountCents: number
+  /** hz:28d26371:D4: el descuento con fracción de centavo; ver `CfdiItemInput.discountDecimal`. */
+  discountDecimal?: string
   taxRate: number // 0.16 / 0.08 / 0
   taxExempt: boolean
   /** True when unitPriceCents already includes the IVA (gross). Defaults to false (NET) when omitted. */
@@ -84,6 +86,7 @@ function resolveItem(it: AvoqadoSaleItemInput, venueType: VenueType): CfdiItemIn
     unitPriceCents: it.unitPriceCents, // gross or net per taxIncluded — straight through
     ...(it.unitPriceDecimal ? { unitPriceDecimal: it.unitPriceDecimal } : {}),
     discountCents: it.discountCents,
+    ...(it.discountDecimal ? { discountDecimal: it.discountDecimal } : {}),
     objetoImp,
     taxes,
     taxIncluded: it.taxIncluded === true,

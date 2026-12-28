@@ -133,7 +133,7 @@ describe('add_to_waitlist (write, reservations:create + PRO)', () => {
 
   it('surfaces a service rejection (waitlist full) as ok:false', async () => {
     mockCustomerFind.mockResolvedValueOnce([{ id: 'c1', firstName: 'María', lastName: 'L' }])
-    mockAdd.mockRejectedValueOnce(new Error('La lista de espera esta llena'))
+    mockAdd.mockRejectedValueOnce(new Error('La lista de espera está llena'))
     const out = parse(await call({ venueId: 'v1', desiredStartAt: when, search: 'maria' }))
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/llena/)

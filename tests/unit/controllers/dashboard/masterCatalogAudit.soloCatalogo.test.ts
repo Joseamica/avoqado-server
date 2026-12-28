@@ -46,7 +46,9 @@ async function correr(handler: (q: Request, s: Response, n: (e?: unknown) => voi
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(authorizeCatalogRequest).mockResolvedValue({ organizationId: ORG_ID } as never)
-  jest.mocked(queryActivityLogs).mockResolvedValue({ logs: [], pagination: { page: 1, pageSize: 25, total: 0, totalPages: 0 } })
+  jest
+    .mocked(queryActivityLogs)
+    .mockResolvedValue({ logs: [], personas: {}, pagination: { page: 1, pageSize: 25, total: 0, totalPages: 0 } })
   jest.mocked(getDistinctActions).mockResolvedValue([])
 })
 

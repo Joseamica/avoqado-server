@@ -26,18 +26,19 @@ import {
   postConnection,
 } from '@/controllers/google-calendar.controller'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
+import { enLaSucursalDeLaPantalla } from '@/middlewares/sucursalDeLaPantalla.middleware'
 
 const router = Router()
 
-router.get('/oauth/init', authenticateTokenMiddleware, oauthInit)
+router.get('/oauth/init', authenticateTokenMiddleware, enLaSucursalDeLaPantalla, oauthInit)
 // ⚠️ NO auth middleware — Google's redirect lands without cookies. State JWT
 // is verified inside the handler.
 router.get('/oauth/callback', oauthCallback)
 router.get('/oauth/calendars', authenticateTokenMiddleware, listCalendars)
 
 router.post('/connections', authenticateTokenMiddleware, postConnection)
-router.get('/connections', authenticateTokenMiddleware, listConnections)
-router.get('/connections/:id', authenticateTokenMiddleware, getConnectionDetail)
-router.delete('/connections/:id', authenticateTokenMiddleware, disconnectConnection)
+router.get('/connections', authenticateTokenMiddleware, enLaSucursalDeLaPantalla, listConnections)
+router.get('/connections/:id', authenticateTokenMiddleware, enLaSucursalDeLaPantalla, getConnectionDetail)
+router.delete('/connections/:id', authenticateTokenMiddleware, enLaSucursalDeLaPantalla, disconnectConnection)
 
 export default router

@@ -247,6 +247,7 @@ export async function getTerminalConfig(req: Request, res: Response, next: NextF
           },
         },
       },
+      omit: { commandTokenHash: false },
     })
 
     if (!terminal) {

@@ -13,6 +13,7 @@ import {
   logAction,
   queryActivityLogs,
 } from '@/services/dashboard/activity-log.service'
+import { personSearchWhere } from '@/mcp/personSearch'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 
@@ -21,6 +22,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     activityLog: { findMany: jest.fn(), count: jest.fn(), create: jest.fn() },
     venue: { findMany: jest.fn(), findUnique: jest.fn() },
+    staffVenue: { findMany: jest.fn() },
   },
 }))
 
@@ -32,6 +34,7 @@ jest.mock('@/config/logger', () => ({
 const mockPrisma = prisma as unknown as {
   activityLog: { findMany: jest.Mock; count: jest.Mock; create: jest.Mock }
   venue: { findMany: jest.Mock; findUnique: jest.Mock }
+  staffVenue: { findMany: jest.Mock }
 }
 const mockLogger = logger as unknown as { error: jest.Mock }
 
@@ -76,6 +79,7 @@ describe('buildOrganizationActivityLogWhere', () => {
             { action: { contains: 'sku-001', mode: 'insensitive' } },
             { entity: { contains: 'sku-001', mode: 'insensitive' } },
             { entityId: { contains: 'sku-001', mode: 'insensitive' } },
+            { staff: personSearchWhere('sku-001') },
           ],
         },
         {
@@ -100,6 +104,17 @@ describe('buildOrganizationActivityLogWhere', () => {
 })
 
 describe('organization ActivityLog queries', () => {
+  it('la búsqueda por persona y por acción reconocida va dentro del candado de la organización (hz:a9657299:D5)', () => {
+    const where = buildOrganizationActivityLogWhere(
+      { organizationId: ORGANIZATION_ID, search: 'ana', searchActions: 'PRODUCT_UPDATED' },
+      [],
+    )
+    const [candado, busqueda] = where.AND as { OR: unknown[] }[]
+    expect(candado).toEqual({ OR: [{ organizationId: ORGANIZATION_ID }, { organizationId: null, venueId: { in: [] } }] })
+    expect(busqueda.OR).toContainEqual({ staff: personSearchWhere('ana') })
+    expect(busqueda.OR).toContainEqual({ action: { in: ['PRODUCT_UPDATED'] } })
+  })
+
   it('reuses one identical scoped where for count and page query with stable ordering', async () => {
     await queryActivityLogs({ organizationId: ORGANIZATION_ID, search: 'publish', page: 2, pageSize: 10 })
 
@@ -148,6 +163,34 @@ describe('organization ActivityLog queries', () => {
       distinct: ['action'],
       orderBy: { action: 'asc' },
     })
+  })
+})
+
+// Permisos 4e-3 (hz:1c2e2347:D7): el nombre de quien autorizó, nunca el de alguien de otra organización.
+describe('personas (quién autorizó)', () => {
+  it('la consulta va acotada a sus sucursales', async () => {
+    const GERENTE = `c${'g'.repeat(24)}`
+    mockPrisma.activityLog.findMany.mockResolvedValue([
+      {
+        id: 'activity-1',
+        action: 'GIFT_CARD_SALE_CREATED',
+        entity: 'Order',
+        entityId: 'order-1',
+        data: { autorizadoPor: GERENTE },
+        ipAddress: null,
+        createdAt: new Date('2026-12-21T18:00:00.000Z'),
+        staff: null,
+        venueId: 'venue-2',
+      },
+    ])
+    mockPrisma.staffVenue.findMany.mockResolvedValue([{ id: GERENTE, staff: { firstName: 'Gerente', lastName: 'Prueba' } }])
+
+    const result = await queryActivityLogs({ organizationId: ORGANIZATION_ID })
+
+    expect(mockPrisma.staffVenue.findMany).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.staffVenue.findMany.mock.calls[0][0].where).toEqual({ id: { in: [GERENTE] }, venueId: { in: VENUE_IDS } })
+    expect(result.personas).toEqual({ [GERENTE]: 'Gerente Prueba' })
+    expect(result.logs[0].data).toEqual({ autorizadoPor: GERENTE })
   })
 })
 

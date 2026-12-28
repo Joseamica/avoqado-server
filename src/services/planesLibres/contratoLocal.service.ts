@@ -8,11 +8,9 @@
  * exporta también desde aquí. Nadie vuelve solo cuando el tope sube (rumbo B de hz:4f44541a:D13, 13-dic): la dueña los regresa.
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
-import { formatInTimeZone } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { bajarLoAplicado } from '@/services/depositos/depositos.service'
-import { zonaValida } from '@/utils/datetime'
+import { bajarLoAplicado, fechaCorta } from '@/services/depositos/depositos.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { registrarAvisoDelDia } from './avisosDelPlan.service'
 import { GRACIA_DIAS, planQueManda, tierDeLasAppsViejas, type PlanQueManda } from './planQueManda'
@@ -245,13 +243,10 @@ export async function moverFinDelContratoLocal(
   return despues as ContratoLocal
 }
 
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
-
-/** «1-may» en la zona del negocio (lee su zona: sólo se llama para decir un rechazo). */
+/** `fechaCorta` en la zona del negocio (lee su zona: sólo se llama para decir un rechazo). */
 async function diaDelNegocio(tx: Prisma.TransactionClient, venueId: string, d: Date): Promise<string> {
   const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-  const [dia, mes] = formatInTimeZone(d, zonaValida(negocio?.timezone), 'd|M').split('|')
-  return `${dia}-${MESES[Number(mes) - 1]}`
+  return fechaCorta(d, negocio?.timezone)
 }
 
 /**

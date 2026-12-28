@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/registrar-huellas",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "rama feat/huella-dactilar-windows en 6202879f (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 834,
+      "linea": 868,
       "cita": "label = \"Ajustes\","
     },
     {
@@ -31,13 +31,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 165,
+      "linea": 190,
       "cita": "titulo = \"Lector de huellas\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 169,
+      "linea": 194,
       "cita": "palabras = listOf(\"huella\", \"dedo\", \"lector\", \"biometrico\") + TextosDelLector.fijos,"
     },
     {
@@ -222,7 +222,7 @@
     {
       "ruta": "Sólo en WINDOWS",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 170
+      "linea": 195
     },
     {
       "ruta": "Sin teams:update, activar, registrar y quitar piden la autorización de un encargado",

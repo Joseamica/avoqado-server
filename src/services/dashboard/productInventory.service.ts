@@ -3,8 +3,10 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import AppError from '../../errors/AppError'
 import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
-import { logAction } from './activity-log.service'
+import { conZona } from '../exports/horaDelNegocio'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { anotarAjusteAMano, type Visto } from '../inventory/esOtroAjuste'
+import { exigirLoQueSeVio } from '../inventory/loQueSeVio'
 
 /**
  * Product Inventory Service
@@ -26,6 +28,8 @@ export interface AdjustInventoryStockDto {
   reference?: string
   unitCost?: number // Cost per unit for this movement (for PURCHASE)
   supplier?: string // Supplier name for this movement (for PURCHASE)
+  lastSeenMovementId?: Visto // «¿Es otro?» (`esOtroAjuste.ts`): lo que la ventana ya enseñó
+  expectedStock?: number // Sólo un recuento: la existencia que enseñaba la pantalla (`loQueSeVio.ts`)
 }
 
 /**
@@ -79,6 +83,8 @@ export async function adjustInventoryStockInTx(
     )
   }
 
+  // A centavos, como lo guarda la columna: $0.004 queda en $0.00 y se trata como regalo (hz:5b427945:D3).
+  const unitCost = data.unitCost != null ? new Prisma.Decimal(data.unitCost).toDecimalPlaces(2) : undefined
   await tx.inventoryMovement.create({
     data: {
       inventoryId: inventory.id,
@@ -89,7 +95,7 @@ export async function adjustInventoryStockInTx(
       reason: data.reason,
       reference: data.reference,
       // El 0 es un dato (hz:b269897f:D10): una entrada sin costo (muestra, regalo) guarda $0, no «sin costo».
-      unitCost: waste ? waste.unitCostSnapshot : data.unitCost != null ? new Prisma.Decimal(data.unitCost) : undefined,
+      unitCost: waste ? waste.unitCostSnapshot : unitCost,
       supplier: data.supplier,
       createdBy: staffId,
       // Sólo la merma agrega estas llaves: sin `waste` el objeto queda idéntico
@@ -100,11 +106,12 @@ export async function adjustInventoryStockInTx(
 
   // Update Product.cost if this is a PURCHASE with unitCost. A propósito un costo de 0 NO pisa el costo del producto:
   // una muestra gratis dejaría sus márgenes en 100 %.
-  if (data.type === 'PURCHASE' && data.unitCost) {
+  // Sólo si entró algo: una cantidad que se redondeó a 0, o negativa, tampoco cambia el costo (hz:19f33a0b:D5).
+  if (data.type === 'PURCHASE' && unitCost?.gt(0) && newStock.gt(previousStock)) {
     await tx.product.update({
       where: { id: productId },
       data: {
-        cost: new Prisma.Decimal(data.unitCost),
+        cost: unitCost,
       },
     })
   }
@@ -157,9 +164,26 @@ export async function adjustInventoryStock(
   // reconstruye (nuevo − cantidad) sea el de verdad y la guardia anti-negativos no se engañe con lo que Postgres redondea.
   const ajuste = { ...data, quantity: new Prisma.Decimal(data.quantity).toDecimalPlaces(3) }
   // Un cruce con una devolución o una venta del mismo producto (40P01) repite la transacción completa (hz:a66e7173:D1, Codex r3 #1):
-  // sólo escribe en la base; la bitácora va después.
+  // sólo escribe en la base, también su renglón de la bitácora.
   const { previousStock, newStock } = await withDeadlockRetry(
     async tx => {
+      // Con su fila tomada, el gemelo que se estaba guardando ya se ve.
+      if (data.lastSeenMovementId !== undefined || data.expectedStock !== undefined)
+        await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${inventory.id} FOR UPDATE`
+      if (data.expectedStock !== undefined) {
+        const fila = await tx.inventory.findUnique({ where: { id: inventory.id }, select: { currentStock: true } })
+        if (fila) exigirLoQueSeVio(product.name, fila.currentStock, data.expectedStock)
+      }
+      await anotarAjusteAMano(tx, {
+        venueId,
+        staffId,
+        entity: 'Product',
+        entityId: productId,
+        nombre: product.name,
+        tipo: data.type,
+        cantidad: ajuste.quantity,
+        visto: data.lastSeenMovementId,
+      })
       // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
       // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
       const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {
@@ -187,15 +211,6 @@ export async function adjustInventoryStock(
     newStock: newStock.toNumber(),
     quantity: data.quantity,
     type: data.type,
-  })
-
-  logAction({
-    staffId,
-    venueId,
-    action: 'PRODUCT_STOCK_ADJUSTED',
-    entity: 'Product',
-    entityId: productId,
-    data: { name: product.name, quantity: data.quantity, type: data.type },
   })
 
   return {
@@ -241,7 +256,7 @@ export async function getInventoryMovements(venueId: string, productId: string) 
     movementCount: movements.length,
   })
 
-  return movements.map(m => ({
+  const filas = movements.map(m => ({
     id: m.id,
     type: m.type,
     quantity: m.quantity.toNumber(),
@@ -252,6 +267,8 @@ export async function getInventoryMovements(venueId: string, productId: string) 
     createdBy: m.createdBy,
     createdAt: m.createdAt,
   }))
+  // hz:a71fa74a:D6: con el nombre de quien lo hizo (`staffName`); `createdBy` se queda, lo leen paneles ya abiertos.
+  return conResponsable(venueId, filas)
 }
 
 /**
@@ -397,6 +414,9 @@ type RawMovementRow = Prisma.RawMaterialMovementGetPayload<{ include: typeof RAW
 
 /** Un renglón del Historial a partir de un movimiento de PRODUCTO. */
 function renglonDeProducto(m: ProductMovementRow) {
+  // Lo que entró se valúa a lo que costó esa entrada, no al costo de hoy: un regalo vale $0 aunque la ficha diga $25 (hz:5b427945:D3).
+  const costoDeLaEntrada = m.type === 'PURCHASE' ? m.unitCost : null
+  const costo = costoDeLaEntrada ?? m.inventory.product.cost
   return {
     id: m.id,
     createdAt: m.createdAt,
@@ -406,7 +426,9 @@ function renglonDeProducto(m: ProductMovementRow) {
     type: m.type as string,
     quantity: m.quantity.toNumber(),
     unit: (m.inventory.product.unit || 'UNIT') as string,
-    cost: m.inventory.product.cost?.toNumber() || 0,
+    cost: costo?.toNumber() || 0,
+    /** Lo que costó la entrada; `null` = no se guardó. Así la pantalla distingue «entró en $0» de «sin costo». */
+    unitCost: costoDeLaEntrada?.toNumber() ?? null,
     // CON SIGNO. Con `Math.abs` perder 10 cervezas y comprar 10 se veían
     // idénticos en la columna de costo — el historial no distinguía una
     // merma de una entrada.
@@ -417,7 +439,7 @@ function renglonDeProducto(m: ProductMovementRow) {
       ? m.unitCost === null
         ? null
         : m.unitCost.mul(m.quantity).toNumber() // en Decimal: 1.15 × −3 es −3.45, no −3.4499999999999997
-      : (m.inventory.product.cost?.toNumber() || 0) * m.quantity.toNumber()) as number | null,
+      : (costo?.mul(m.quantity).toNumber() ?? 0)) as number | null,
     ...wasteHistoryFields(m.id, m.wasteReportId, m.wasteReport, 'productMovements'),
     // Un movimiento de PRODUCTO no cuelga de una orden de compra, así que no
     // hay proveedor que mostrar. Se declara `null` en vez de omitirlo: la UI
@@ -433,11 +455,13 @@ function renglonDeProducto(m: ProductMovementRow) {
 
 /**
  * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, a los decimales del costo guardado), porque el
- * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre.
+ * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre. Una corrección
+ * de costo (cantidad 0 con pesos, hz:bda06625:D1) no tiene precio por unidad: 0, y no el de hoy, que cambiaría con la siguiente compra.
  */
 function costoUnitarioDelMovimiento(m: RawMovementRow): number {
   const impacto = m.costImpact?.toNumber()
   const cantidad = m.quantity.toNumber()
+  if (impacto && cantidad === 0) return 0
   if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
   // En decimal, no en punto flotante: $600.40 ÷ 128,000 = 0.004690625 justo y en flotante bajaba a 0.00469062 (Codex D1 código r12 #4).
   return new Prisma.Decimal(impacto).div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Prisma.Decimal.ROUND_HALF_UP).toNumber()
@@ -455,13 +479,14 @@ function renglonDeInsumo(m: RawMovementRow) {
     quantity: m.quantity.toNumber(),
     unit: m.unit as string,
     cost: costoUnitarioDelMovimiento(m),
+    unitCost: null as number | null, // el del insumo ya va en `cost`
     // `costImpact` ya viene firmado desde el movimiento; si falta, se deriva
     // de la cantidad (que también lleva signo). Una merma CON folio usa SÓLO
     // el costo del propio movimiento (su lote): el ajuste directo sin lotes no
     // tiene costo y sale `null` = «sin valorar», sin inventarle el costo actual.
     totalCost: (m.wasteReportId
       ? (m.costImpact?.toNumber() ?? null)
-      : (m.costImpact?.toNumber() ?? m.rawMaterial.costPerUnit.toNumber() * m.quantity.toNumber())) as number | null,
+      : (m.costImpact?.toNumber() ?? m.rawMaterial.costPerUnit.mul(m.quantity).toNumber())) as number | null,
     supplierName: (m as any).batch?.purchaseOrderItem?.purchaseOrder?.supplier?.name ?? null,
     reason: m.reason,
     reference: m.reference,
@@ -479,6 +504,32 @@ function masNuevoPrimero(a: { createdAt: Date; id: string }, b: { createdAt: Dat
   const dt = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   if (dt !== 0) return dt
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+}
+
+/** Agrega quién hizo cada movimiento: `createdBy` es un id suelto sin relación, así que sale de UNA consulta, acotada al negocio. */
+async function conResponsable<R extends { createdBy: string | null }>(
+  venueId: string,
+  pagina: R[],
+): Promise<Array<R & { staffName: string | null }>> {
+  const staffIds = Array.from(new Set(pagina.map(r => r.createdBy).filter((id): id is string => Boolean(id))))
+  const staff =
+    staffIds.length > 0
+      ? await prisma.staff.findMany({
+          // El dueño de la organización entra a todas sus sucursales sin estar dado de alta en cada una.
+          where: {
+            id: { in: staffIds },
+            OR: [
+              { venues: { some: { venueId } } },
+              { organizations: { some: { role: 'OWNER', organization: { venues: { some: { id: venueId } } } } } },
+            ],
+          },
+          select: { id: true, firstName: true, lastName: true },
+          take: staffIds.length,
+        })
+      : []
+  const nombres = new Map(staff.map(s => [s.id, `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim()]))
+
+  return pagina.map(r => ({ ...r, staffName: r.createdBy ? (nombres.get(r.createdBy) ?? null) : null }))
 }
 
 /**
@@ -540,7 +591,7 @@ export async function getGlobalMovements(
   const paginated = combined.slice(startIndex, startIndex + limit)
 
   return {
-    data: paginated,
+    data: await conResponsable(venueId, paginated),
     meta: {
       total: productCount + rawMaterialCount,
       page,
@@ -572,8 +623,7 @@ export async function countGlobalMovementsForExportHasta(venueId: string, f: Fil
  * del Historial y se cortan en `limite`. Lo que sobra de una tabla vuelve a salir en la página
  * siguiente, porque queda después del nuevo cursor: nada se repite ni se pierde.
  *
- * Por renglón agrega `staffName` (quién hizo el movimiento): `createdBy` es un id suelto sin
- * relación, así que los nombres salen de UNA consulta por página, acotada al negocio.
+ * Por renglón agrega `staffName`, quién hizo el movimiento (`conResponsable`).
  */
 export async function fetchGlobalMovementsExportPage(
   venueId: string,
@@ -581,7 +631,7 @@ export async function fetchGlobalMovementsExportPage(
   corte: Date,
   keyset: KeysetHistorial,
   limite: number,
-): Promise<Array<RenglonHistorial & { staffName: string | null }>> {
+): Promise<Array<RenglonHistorial & { staffName: string | null; zona: string }>> {
   const { producto, insumo } = wheresDelHistorial(venueId, f)
   const hasta = { createdAt: { lte: corte } }
   const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
@@ -603,18 +653,7 @@ export async function fetchGlobalMovementsExportPage(
 
   const pagina = [...productos.map(renglonDeProducto), ...insumos.map(renglonDeInsumo)].sort(masNuevoPrimero).slice(0, limite)
 
-  const staffIds = Array.from(new Set(pagina.map(r => r.createdBy).filter((id): id is string => Boolean(id))))
-  const staff =
-    staffIds.length > 0
-      ? await prisma.staff.findMany({
-          where: { id: { in: staffIds }, venues: { some: { venueId } } },
-          select: { id: true, firstName: true, lastName: true },
-          take: staffIds.length,
-        })
-      : []
-  const nombres = new Map(staff.map(s => [s.id, `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim()]))
-
-  return pagina.map(r => ({ ...r, staffName: r.createdBy ? (nombres.get(r.createdBy) ?? null) : null }))
+  return conZona(venueId, conResponsable(venueId, pagina))
 }
 
 /**

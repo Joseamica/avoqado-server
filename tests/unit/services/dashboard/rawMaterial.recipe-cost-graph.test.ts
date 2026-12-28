@@ -2,6 +2,7 @@ import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { MENSAJE_UNIDAD_FIJA, updateRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { corregirLoQueHayEnTx } from '@/services/dashboard/fifoBatch.service'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUpdateV1 } from '@/services/dashboard/recipe-cost-graph-lock'
 import prisma from '@/utils/prismaClient'
 
@@ -18,6 +19,7 @@ jest.mock('@/utils/prismaClient', () => ({
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({
   createStockBatch: jest.fn(),
   deductStockFIFO: jest.fn(),
+  corregirLoQueHayEnTx: jest.fn(),
 }))
 
 jest.mock('@/services/dashboard/notification.service', () => ({ sendLowStockAlertNotification: jest.fn() }))
@@ -85,6 +87,23 @@ describe('updateRawMaterial — locked recipe-cost graph', () => {
         data: expect.objectContaining({ trigger: 'raw_material_cost_or_unit_change', oldCost: 0.5, newCost: 0.8 }),
       }),
     )
+  })
+
+  it('[repetirNoDuplica:updateRawMaterial] un 40P01 al corregir lo que hay: la bitácora es sólo del intento que quedó (hz:bda06625:D1)', async () => {
+    // El primero ya recalculó la receta y choca; en el segundo, otra persona ya dejó ese mismo costo: no hay nada que recalcular.
+    ;(prisma.rawMaterial.findFirst as jest.Mock)
+      .mockResolvedValueOnce(rawMaterial(Unit.GRAM, '0.5'))
+      .mockResolvedValueOnce(rawMaterial(Unit.GRAM, '0.8'))
+    ;(prisma.rawMaterial.update as jest.Mock).mockResolvedValue(rawMaterial(Unit.GRAM, '0.8'))
+    ;(prisma.recipe.findMany as jest.Mock).mockResolvedValue([recipeUsing(Unit.GRAM, Unit.GRAM, '62', '0.8')])
+    ;(corregirLoQueHayEnTx as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+
+    const guardado = await updateRawMaterial(VENUE_ID, 'rm-protein', { costPerUnit: 0.8 } as any, 'staff-1')
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2)
+    expect(prisma.recipe.update).toHaveBeenCalledTimes(1) // el que chocó sí había recalculado
+    expect(guardado).not.toHaveProperty('stockCostCorrection')
+    expect((logAction as jest.Mock).mock.calls.map(([a]) => [a.action, a.data.costChanged])).toEqual([['RAW_MATERIAL_UPDATED', false]])
   })
 
   it('locks and then skips derived writes when a supplied cost equals the live value', async () => {

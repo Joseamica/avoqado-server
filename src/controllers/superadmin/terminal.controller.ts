@@ -55,7 +55,7 @@ export async function assignMerchantsToTerminal(req: Request, res: Response, nex
     logger.info('[Terminal Assignment] Starting merchant assignment', {
       terminalId,
       merchantAccountIds,
-      requestedBy: (req as any).user?.uid,
+      requestedBy: (req as any).authContext?.userId,
     })
 
     // Validate required fields

@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
-  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "version": "develop + rama feat/d18-paquete-en-el-folio y hz:cf6cbc51:D5 (sin publicar) y hz:05efe1a4:D3",
   "pasos": [
     {
       "paso": 1,
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 36,
+      "linea": 39,
       "cita": "\"maxPerCustomer\": \"Máximo por Cliente\","
     },
     {
@@ -37,13 +37,19 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 66,
+      "linea": 78,
       "cita": "function facturaUniforme(facturas: FacturaDelProducto[]): boolean {"
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 119,
+      "cita": "const facturas = pack.items.flatMap(i => [i.product, ...i.alsoCovers.map(o => o.product)]).map(p => facturaDe(p, venue.type))"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 630,
+      "linea": 635,
       "cita": "\"allowCreditRedemption\": \"Acepta paquetes de créditos\","
     },
     {
@@ -61,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 896,
+      "linea": 901,
       "cita": "\"activeLabel\": \"Disponible\","
     },
     {
@@ -75,6 +81,18 @@
       "archivo": "src/pages/Menu/Products/Products.tsx",
       "linea": 926,
       "cita": "header: t('products.columns.available'),"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 109,
+      "cita": "...alMenosUna(USABLE_CON_SUS_CREDITOS),"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 32,
+      "cita": "return aceptaPaquetes(p) && (p.active || !SE_RESERVA.includes(p.type))"
     },
     {
       "paso": 5,
@@ -97,13 +115,13 @@
     {
       "paso": 6,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 213,
+      "linea": 217,
       "cita": "\"payAtCounter\": \"Pagas en caja: tarjeta o efectivo.\","
     },
     {
       "paso": 6,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 208,
+      "linea": 212,
       "cita": "\"helperNadie\": \"Con tu nombre te encuentran en caja y te entregan tu pedido.\","
     },
     {
@@ -135,7 +153,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 307
+      "linea": 325
     }
   ],
   "plan": [
@@ -148,9 +166,9 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con todo lo que trae aceptando paquetes de créditos y sin archivar, sus clases, servicios y eventos disponibles, y con factura uniforme",
+      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con algo que se pueda usar en cada renglón (acepta paquetes de créditos, sin archivar y, si es clase, servicio o evento, disponible) y con factura uniforme de todo lo que trae",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 81
+      "linea": 94
     },
     {
       "ruta": "Qué ve la clienta: la tienda dice «Se agregaron tus sesiones a «Mi cuenta»» sólo con el folio pagado y TODOS sus paquetes entregados; uno retenido o devuelto no",
@@ -160,32 +178,42 @@
     {
       "ruta": "Qué ve la clienta: el texto «Se agregaron tus sesiones a «Mi cuenta».»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 300
+      "linea": 304
     },
     {
       "ruta": "Qué ve la clienta: el SERVIDOR dice que un paquete está entregado si su compra existe y no está devuelta (creditPackDelivered)",
       "archivo": "avoqado-server/src/services/online-ordering/order.service.ts",
-      "linea": 1641
+      "linea": 1642
     },
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 468
+      "linea": 478
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 487
+      "linea": 493
     },
     {
       "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 10356
+      "linea": 10424
     },
     {
       "ruta": "Permiso para abrir la venta: de fábrica, settings:manage lo traen administrador y dueño",
       "archivo": "avoqado-server/src/lib/permissions.ts",
-      "linea": 1333
+      "linea": 1337
+    },
+    {
+      "ruta": "Problema «Mi paquete no sale» (hz:cf6cbc51:D5): basta algo usable en cada renglón",
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 110
+    },
+    {
+      "ruta": "Problema «Mi paquete no sale»: se puede usar si acepta paquetes, no se borró y, si se reserva, está disponible",
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 33
     }
   ],
   "aparato": {
@@ -206,7 +234,7 @@
       "docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/capturas/ft2-mi-cuenta.png"
     ],
     "filasCreadas": [],
-    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Paso 5 y lo que ve la clienta, en la tienda: la carta trae «Paquetes»; sin entrar, agregar un paquete pide entrar; un folio pagado en dos cobros con la tienda abierta dijo solo «Se agregaron tus sesiones a «Mi cuenta».» y sus clases salen ahí. Paso 6 en aparatos del laboratorio, en efectivo: «Pedidos por pagar» en la N86 (TPV 2.24.1) y «Pedidos en línea» en la D3 (ANDROID 2.25.80); con tarjeta sin contacto, en la PAX. Pasos 1 y 2 sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): elegir «No, entran solos», encender la tienda y editar o apagar un paquete. 🔴 Los pasos 3 (mismo IVA) y 4 («Acepta paquetes de créditos» y «Disponible») NO se recorrieron en el navegador: salen del código y de sus pruebas."
+    "nota": "/full-testingv2 del 15-dic-2026 (docs/audit/2026-12-12-tienda-hibrida-fase-b/full-testing/report.md). Paso 5 y lo que ve la clienta, en la tienda: la carta trae «Paquetes»; sin entrar, agregar un paquete pide entrar; un folio pagado en dos cobros con la tienda abierta dijo solo «Se agregaron tus sesiones a «Mi cuenta».» y sus clases salen ahí. Paso 6 en aparatos del laboratorio, en efectivo: «Pedidos por pagar» en la N86 (TPV 2.24.1) y «Pedidos en línea» en la D3 (ANDROID 2.25.80); con tarjeta sin contacto, en la PAX. Pasos 1 y 2 sólo en el ensayo en navegador del mismo día con código anterior (SERVIDOR 74eac715f, DASHBOARD 2cf15ed2, WIDGET 57970b8): elegir «No, entran solos», encender la tienda y editar o apagar un paquete. 🔴 Los pasos 3 (mismo IVA) y 4 («Acepta paquetes de créditos» y «Disponible») NO se recorrieron en el navegador: salen del código y de sus pruebas. Lo de hz:cf6cbc51:D5 (un renglón para varias clases: pasos 3 y 4 y «Mi paquete no sale en la tienda») es posterior: se comprobó en el código, no en el navegador."
   },
   "codex": {
     "lote": 18,

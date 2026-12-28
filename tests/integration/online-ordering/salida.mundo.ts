@@ -135,14 +135,32 @@ export function mundoDeSalida(o: { clave: string }) {
 
   const ajustar = (data: Prisma.OnlineOrderingSettingsUncheckedUpdateInput) =>
     prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data })
-  /** Con el plan (exento) y una caja que sabe «Ya llegó» vista hace un momento; cada prueba la deja en `ADMITE_SALIDAS`. */
+  /** Con el plan (exento) y una caja que muestra lo que espera su salida, vista hace un momento; cada prueba la deja en `ADMITE_SALIDAS`. */
   const ponerTienda = async () => {
+    const vista = new Date()
     await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
     await prisma.onlineOrderingSettings.create({ data: { venueId: m.venueId } })
     await prisma.onlineOrderingCajaSignal.create({
-      data: { venueId: m.venueId, deviceKey: 'tpv-itest', staffId: 'staff-itest', ultimaCapazAt: new Date(), lastSeenAt: new Date() },
+      data: {
+        venueId: m.venueId,
+        deviceKey: 'tpv-itest',
+        staffId: 'staff-itest',
+        ultimaCapazAt: vista,
+        ultimaCapazSalidaAt: vista,
+        lastSeenAt: vista,
+      },
     })
   }
+  /** Lo último que se supo de esa caja. Sin `salida` ni `pagados`, sólo sabe «Ya llegó». */
+  const cajaVista = (capaz: Date | null, sabe: { salida?: boolean; pagados?: boolean } = { salida: true }) =>
+    prisma.onlineOrderingCajaSignal.updateMany({
+      where: { venueId: m.venueId },
+      data: {
+        ultimaCapazAt: capaz,
+        ultimaCapazSalidaAt: sabe.salida ? capaz : null,
+        ultimaCapazPagadosAt: sabe.pagados ? capaz : null,
+      },
+    })
   /** Algo de $100 que la barra vende en línea, en su propia categoría (con su horario, si lo tiene). */
   const bebida = async (name: string, horario: { availableFrom?: string; availableUntil?: string } = {}) => {
     const clave = `${name}-${RUN}`.toLowerCase()
@@ -180,6 +198,8 @@ export function mundoDeSalida(o: { clave: string }) {
       customerId?: string
       /** El teléfono probado: con el de su ficha, «Ya llegó» la reconoce. */
       telefono?: string
+      /** Un premio suyo que la deja en $0. */
+      premioId?: string
       valeHasta?: Date
       db?: Prisma.TransactionClient
     } = {},
@@ -199,14 +219,14 @@ export function mundoDeSalida(o: { clave: string }) {
           { productId: m.yogaId, quantity: Math.max(piezas - 1, 1) },
           ...(piezas > 1 ? [{ productId: m.yogaId, quantity: 1, modifiers: [{ modifierId: 'x', quantity: 9 }] }] : []),
         ],
-        expectedTotal: '100.00',
+        expectedTotal: g.premioId ? '0.00' : '100.00',
         customer: { name: 'Clienta ITEST', phone: telefono, email: null },
         note: g.nota ?? null,
         channel: null,
         whatsappConsent: false,
-        beneficios: null,
+        beneficios: g.premioId ? { premioId: g.premioId } : null,
       },
-      total: new Prisma.Decimal(100),
+      total: new Prisma.Decimal(g.premioId ? 0 : 100),
       verifiedPhone: telefono,
       customerId: g.customerId ?? m.clientaId,
       valeHasta: g.valeHasta ?? a('09:00', 60),
@@ -302,6 +322,9 @@ export function mundoDeSalida(o: { clave: string }) {
       if (!id) continue
       const v = { where: { venueId: id } }
       await paso(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${id}` } }))
+      await paso(() => prisma.permissionOverride.deleteMany(v))
+      await paso(() => prisma.exchangeCreditLink.deleteMany(v))
+      await paso(() => prisma.exchange.deleteMany(v))
       await paso(() => prisma.activityLog.deleteMany(v))
       await paso(() => prisma.onlineOrderGuardado.deleteMany(v))
       await paso(() => prisma.kdsOrder.deleteMany(v))
@@ -310,6 +333,9 @@ export function mundoDeSalida(o: { clave: string }) {
       await paso(() => prisma.venueTransaction.deleteMany(v))
       await paso(() => prisma.payment.deleteMany(v))
       await paso(() => prisma.terminalPaymentRequest.deleteMany(v))
+      await paso(() => prisma.terminal.deleteMany(v))
+      await paso(() => prisma.posSyncIntent.deleteMany(v))
+      await paso(() => prisma.cashDrawerSession.deleteMany(v))
       await paso(() => prisma.shift.deleteMany(v))
       await paso(() => prisma.onlineOrder.deleteMany(v))
       await paso(() => prisma.order.deleteMany(v))
@@ -330,5 +356,19 @@ export function mundoDeSalida(o: { clave: string }) {
     await prisma.$disconnect()
   })
 
-  return Object.assign(m, { producto, clienta, conTelefono, clase, reserva, cambiar, mover, ajustar, ponerTienda, bebida, apuntar, llegar })
+  return Object.assign(m, {
+    producto,
+    clienta,
+    conTelefono,
+    clase,
+    reserva,
+    cambiar,
+    mover,
+    ajustar,
+    ponerTienda,
+    cajaVista,
+    bebida,
+    apuntar,
+    llegar,
+  })
 }

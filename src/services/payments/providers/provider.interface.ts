@@ -57,6 +57,8 @@ export interface PaymentStatus {
   pagado?: boolean
   /** D7: cuándo se cobró (la hora del cargo exitoso). Sin definir si no está pagado o el cargo no vino exitoso. */
   pagadoEn?: Date
+  /** hz:0e9fdf20:D1: la dirección para pagar, mientras la sesión siga abierta. */
+  url?: string
 }
 
 export interface RefundParams {
@@ -89,6 +91,36 @@ export interface RefundState {
 export interface ChargeRefunds {
   amountRefundedCents: number
   refunds: Array<RefundState & { metadata: Record<string, string> }>
+}
+
+/** hz:0e9fdf20:D6: una devolución leída por cuenta, con lo que HOY dice su cargo. Centavos: sólo en la frontera. */
+export interface AccountRefund extends RefundState {
+  createdAt: Date
+  /** hz:866db0a4:D5: con ella se reconocen los que mandó Avoqado. */
+  metadata: Record<string, string>
+  paymentIntentId: string | null
+  chargeAmountCents: number
+  /** Lo devuelto del cargo entre todas sus devoluciones; cuenta también las pendientes y descuenta las que fallaron. */
+  chargeRefundedCents: number
+}
+
+/** hz:0e9fdf20:D7: un reclamo al banco (dispute) como lo dice HOY el proveedor. Centavos: sólo en la frontera. */
+export interface DisputeState {
+  id: string
+  /** Tal cual de Stripe: la API trae estados que los tipos del SDK no (`appeal_*`). */
+  status: string
+  reason: string
+  amountCents: number
+  /** ISO en mayúsculas («MXN»). */
+  currency: string
+  chargeAmountCents: number
+  /** Lo devuelto de ese cargo, también por fuera de Avoqado y aunque aquí siga «en camino». */
+  amountRefundedCents: number
+  /** `null`: sin fecha (vacío o 0). */
+  dueBy: Date | null
+  paymentIntentId: string | null
+  /** La del pago: el reclamo no trae la nuestra. */
+  metadata: Record<string, string>
 }
 
 export interface VerifiedWebhookEvent {
@@ -226,7 +258,11 @@ export interface IEcommerceProvider {
     limits?: ProviderRequestLimits,
   ): Promise<AuthorizationState>
   /** S5: vence una página de pago abierta (el comensal la abandonó). El error del proveedor sale tal cual. */
-  expireAuthorizationCheckout(merchant: EcommerceMerchantWithProvider, checkoutSessionId: string): Promise<void>
+  expireAuthorizationCheckout(
+    merchant: EcommerceMerchantWithProvider,
+    checkoutSessionId: string,
+    limits?: ProviderRequestLimits,
+  ): Promise<void>
 
   getRefund(merchant: EcommerceMerchantWithProvider, refundId: string, limits?: ProviderRequestLimits): Promise<RefundState>
   /** Todas las devoluciones del PaymentIntent (todas las páginas, con tope), con su metadata. */
@@ -243,4 +279,16 @@ export interface IEcommerceProvider {
   ): Promise<number>
   /** D661: el cargo del PaymentIntent con lo ya devuelto y TODAS sus devoluciones (también las pendientes). El error sale tal cual. */
   getChargeRefunds(merchant: EcommerceMerchantWithProvider, paymentIntentId: string): Promise<ChargeRefunds>
+  /** Las devoluciones de la cuenta creadas desde esa fecha, también las hechas fuera de Avoqado: las 1,000 más nuevas, y avisa en el log. */
+  listAccountRefunds(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<AccountRefund[]>
+  /** Los reclamos al banco de la cuenta creados desde esa fecha, todas las páginas. Con 1,000 lanza: nunca recorta en silencio. */
+  listDisputes(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<DisputeState[]>
 }

@@ -8,6 +8,7 @@ import { terminalRegistry } from '../../communication/sockets/terminal-registry'
 import { heartbeatSchema } from '../../schemas/tpv.schema'
 import { buildAudienceConditions } from '../../services/appUpdate/audienceTargeting'
 import { AppEnvironment, UpdateMode } from '@prisma/client'
+import { isVenueOperational } from '@/lib/venueStatus.constants'
 
 /**
  * Calculate config version for a terminal's merchant configuration
@@ -243,6 +244,10 @@ export async function processHeartbeat(req: Request<{}, {}, HeartbeatData>, res:
     // Process the heartbeat using the existing service
     await tpvHealthService.processHeartbeat(heartbeatData, clientIp)
 
+    // hz:77a30fe8:D2: si la sucursal opera, para que la terminal apague o prenda sus cobros. Sin saberlo el campo no va, y no cambia nada.
+    // Este endpoint es público: sólo sí o no, nunca el estado ni su motivo.
+    let venueState: { id: string; operational: boolean } | undefined
+
     // Register terminal in the terminal registry (for Socket.IO payment routing)
     // HTTP heartbeat doesn't have socketId, but we register anyway so the terminal
     // appears in GET /terminals/online. The socketId will be filled when the
@@ -256,10 +261,11 @@ export async function processHeartbeat(req: Request<{}, {}, HeartbeatData>, res:
             { id: heartbeatData.terminalId },
           ],
         },
-        select: { id: true, venueId: true, name: true, brand: true },
+        select: { id: true, venueId: true, name: true, brand: true, venue: { select: { status: true } } },
       })
       if (terminal) {
         updateTerminal = terminal
+        if (terminal.venue) venueState = { id: terminal.venueId, operational: isVenueOperational(terminal.venue.status) }
         terminalRegistry.register(heartbeatData.terminalId, null, terminal.venueId, terminal.name || undefined)
         logger.debug(`📡 [HTTP-Heartbeat] Terminal registered: ${heartbeatData.terminalId} (venue: ${terminal.venueId})`)
       }
@@ -316,6 +322,7 @@ export async function processHeartbeat(req: Request<{}, {}, HeartbeatData>, res:
       // 🚨 Backend Enforcement: Force update that cannot be bypassed
       // Terminal MUST install this update. Included in every heartbeat until installed.
       forceUpdate: forceUpdate || undefined,
+      venue: venueState,
     })
   } catch (error) {
     logger.error(`Failed to process unauthenticated heartbeat:`, error)

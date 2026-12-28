@@ -294,6 +294,43 @@ describe('el corte de un contrato v2 vencido por su periodo', () => {
     expect(s.subsCancel).not.toHaveBeenCalled()
   })
 
+  // Codex P5 r6 #1: con más de 100 facturas se paraba en cada pasada y el negocio nunca se cortaba.
+  describe('🔴 una suscripción con más de 100 facturas', () => {
+    /** Stripe da la primera página, de la más nueva a la más vieja; la base, sin un orden pedido, los periodos como se escribieron. */
+    const conHistoria = (entregadas: number, masNuevas: Row[] = []) => {
+      const id = (i: number) => `in_mes_${String(i).padStart(3, '0')}`
+      facturas = [...masNuevas, ...Array.from({ length: entregadas }, (_, i) => sinPagar(id(entregadas - 1 - i), 'paid'))]
+      const periodos = Array.from({ length: entregadas }, (_, i) => ({
+        id: `cper${i}`,
+        stripeInvoiceId: id(i),
+        endsAt: new Date(i * 30 * DIA),
+      }))
+      s.invoiceList.mockImplementation(async ({ limit }: { limit: number }) => ({
+        data: facturas.slice(0, limit).map(f => ({ ...f })),
+        has_more: facturas.length > limit,
+      }))
+      prismaMock.hybridPaymentPeriod.findMany.mockImplementation((async ({ orderBy, take }: Row) =>
+        (orderBy?.[0]?.endsAt === 'desc' ? [...periodos].reverse() : periodos).slice(0, take)) as never)
+    }
+
+    it('la más nueva sin pagar y 100 entregadas → se anula sólo la pendiente, se cancela UNA vez y se corta', async () => {
+      conHistoria(100, [sinPagar('in_abierta', 'open')])
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(s.invoiceVoid.mock.calls.map(c => c[0])).toEqual(['in_abierta'])
+      expect(s.subsCancel).toHaveBeenCalledTimes(1)
+      expect(reconcileHybridInvoice).not.toHaveBeenCalled()
+      expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { endedAt: FIN } }))
+    })
+
+    it('101 periodos, todos pagados y entregados → ninguno se vuelve a entregar: se cancela UNA vez y se corta', async () => {
+      conHistoria(101)
+      expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
+      expect(reconcileHybridInvoice).not.toHaveBeenCalled()
+      expect(s.invoiceVoid).not.toHaveBeenCalled()
+      expect(s.subsCancel).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('un borrador → se apaga, se finaliza sin avanzar y se anula, en ese orden; después se cancela', async () => {
     facturas = [sinPagar('in_vieja', 'paid'), sinPagar('in_borrador', 'draft')]
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
@@ -351,14 +388,14 @@ describe('las compras de un apunte (R36, R43, R45)', () => {
     ] as never)
     ops[`${APUNTE_COMPRA}:PAY_INVOICE`] = { id: 'copcobro', providerId: 'in_rechazada', status: 'OBSERVED', createdAt: AHORA }
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null)
+    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null, { venceSiDevuelta: true })
     expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
   })
 
   it('sin PAY_INVOICE → cerrarCompraDeApunte y sigue con el corte (R43)', async () => {
     conCompraDeApunte()
     expect(await barrerNegocio(V, AHORA)).toBe('A_GRATIS')
-    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null)
+    expect(cerrarCompraDeApunte).toHaveBeenCalledWith(V, APUNTE_COMPRA, null, { venceSiDevuelta: true })
     expect(s.subsCancel).toHaveBeenCalled()
   })
 
@@ -413,6 +450,41 @@ describe('las compras de un apunte (R36, R43, R45)', () => {
     expect(await barrerNegocio(V, AHORA)).toBe('SIGUE')
     expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
+  })
+})
+
+describe('🔴 una suscripción que vence entre la primera lectura y el candado (Codex P5 r5 #3)', () => {
+  const PRUEBA = {
+    id: 'cprueba00000000000000000a',
+    tipo: 'PRUEBA',
+    planId: 'PREMIUM',
+    startsAt: new Date(AHORA.getTime() - 34 * DIA),
+    endsAt: FIN_DEL_PERIODO,
+    inicioProcesadoEn: AHORA,
+  }
+  const terminaEn = (endsAt: Date) => [{ stripeSubscriptionId: 'sub_1', _max: { endsAt } }] as never
+  beforeEach(() => {
+    prismaMock.contratoLocal.findFirst.mockImplementation((async ({ where }: any) =>
+      where.tipo === 'PRORROGA' ? null : { id: PRUEBA.id }) as never)
+    prismaMock.cobroAlVencer.findMany.mockResolvedValue([{ id: 'capunte000000000000000001', estado: 'PENDIENTE', revision: 0 }] as never)
+    // Antes del candado todavía le queda gracia; bajo él, ya no.
+    prismaMock.hybridPaymentPeriod.groupBy.mockResolvedValueOnce(terminaEn(new Date(AHORA.getTime() - 3 * DIA + 1)))
+  })
+
+  it.each([
+    ['un plan local vencido', PRUEBA],
+    ['un inicio pendiente', { ...PRUEBA, startsAt: AHORA, endsAt: new Date(AHORA.getTime() + 30 * DIA), inicioProcesadoEn: null }],
+  ])('con %s: no se corta ni se escribe nada; queda para la siguiente pasada', async (_, local) => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([local] as never)
+    expect(await barrerNegocio(V, AHORA)).toBe('LECTURA_INCOMPLETA')
+    expect(terminarContratoLocal).not.toHaveBeenCalled()
+    expect(prismaMock.contratoLocal.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.hybridContract.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.cobroAlVencer.updateMany).not.toHaveBeenCalled()
+    expect(sincronizarTierDelNegocio).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    expect(prismaMock.avisoDelPlan.createMany).not.toHaveBeenCalled()
+    expect(s.subsCancel).not.toHaveBeenCalled()
   })
 })
 

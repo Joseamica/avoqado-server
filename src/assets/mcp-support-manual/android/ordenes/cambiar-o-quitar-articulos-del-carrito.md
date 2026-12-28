@@ -6,7 +6,7 @@ category: ordenes
 task: cambiar-o-quitar-articulos-del-carrito
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
 keywords:
   - cambiar cantidad
   - quitar producto del carrito
@@ -25,11 +25,19 @@ keywords:
   - no me deja cobrar el vale
   - error en el pago con vales
   - quitar un producto del vale
+  - quitar solo un producto del vale
+  - bajar piezas de un vale
+  - el cliente no quiso un producto del vale
   - se borró todo el vale
   - quitar el vale completo
   - quitar vale
   - eliminar artículo
   - anular artículos
+  - lo que falta por cobrar no se quita
+  - no me deja quitar el producto
+  - ya tiene un cobro parcial
+  - vaciar una venta con un pago
+  - no me deja restaurar el carrito guardado
 ---
 
 ## Antes de empezar
@@ -47,9 +55,20 @@ En *Cobrar*, con productos en el carrito. En el teléfono, toca antes *Ver carri
 ## Problemas frecuentes
 
 - Un producto de una promoción no se abre: deslízalo hacia la izquierda y toca *Quitar combo* para quitar el combo completo.
-- Un producto que llegó con un vale (con candado) no se abre: para quitarlo, deslízalo hacia la izquierda. Si el vale trae más productos sale «Quitar el vale completo»: quitar uno quita todo el vale. Toca *Quitar vale* para quitarlo, o cierra la ventana para dejarlo; si el cliente sí se lleva alguno, agrégalo a mano. Lo mismo pasa en *Atajos* › *Cancelar productos* si marcas sólo una parte de un vale. Un vale de un solo producto se quita sin preguntar. El vale quitado sigue sin cobrar: puedes volver a escanearlo. Esta ventana existe desde la versión 2.25.62; en una versión anterior, deslizar un producto del vale quita el vale completo sin preguntar (actualiza la app para tener el aviso).
+- Un producto que llegó con un vale (con candado) no se edita como los demás. Tócalo, o deslízalo hacia la izquierda, y elige:
+  - *Quitar sólo éste*: se va ese producto y los demás del vale se quedan.
+  - Con − y +, *Dejar N piezas*: el cliente se lleva menos piezas de las que trae el vale. No sube a más de las que mandó el área; las que falten agrégalas a mano. No sale en lo vendido por peso ni en un producto con descuento: ésos se quitan completos.
+  - *Quitar el vale completo*: se van todos sus productos, y ese vale se puede volver a escanear.
+  - Si te equivocaste, toca *Deshacer* abajo de los productos antes de hacer otro cambio en la cuenta. Después ya no sale: un producto que quitaste no regresa aunque vuelvas a escanear el vale; agrégalo a mano.
+  - Un vale de un solo producto y una pieza se quita sin preguntar. En *Atajos* › *Cancelar productos* se quita sólo lo que marcas.
+  - El papel del vale y lo que ya se imprimió en el área no cambian: avísales tú. El ticket del cliente sale sólo con lo que se cobró.
+  - Esto existe desde la versión 2.25.85. En una anterior, quitar un producto del vale quita el vale completo: quítalo y agrega a mano lo que el cliente sí se lleva, o actualiza la app.
+- Si al quitar algo de un vale dice «No hay conexión con Avoqado y no pudimos confirmar el cambio. Revisa la cuenta e inténtalo otra vez.», espera a que vuelva el internet y hazlo otra vez: repetirlo no quita de más. Los vales necesitan internet.
 - En un producto vendido por peso no sale *Cantidad*: quítalo y vuelve a pesarlo.
 - Si aparece «No se puede vaciar», la venta de vales ya tiene un abono: cobra su saldo pendiente para terminarla.
+- Si aparece «Esta venta ya tiene un cobro parcial: lo que falta por cobrar no se quita, sólo lo que agregaste después. Cobra su saldo pendiente.», ya se cobró una parte de esa venta: lo que falta no se quita ni se le baja la cantidad; lo que agregaste después, sí. Cobra lo que falta. En la versión 2.25.87 y anteriores sí se quitaba y la venta quedaba debiendo: revísala en *Más* › *Cuentas* y actualiza la app.
+- Si al vaciar el carrito dice «Esta venta ya tiene un cobro parcial y faltan $…», cobra primero lo que falta. Si la vacías, queda debiendo en *Más* › *Cuentas* y desde ahí no se puede cobrar el resto: hazlo sólo si el cliente ya no lo va a pagar.
+- Si al restaurar un carrito guardado dice «Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente y después restaura el carrito guardado.», termina de cobrar la venta que está en el carrito y luego toca *Restaurar* otra vez.
 - Si aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.» o «…no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», quita del carrito el producto que lleva ese descuento y agrégalo otra vez sin él: un descuento con tope de usos no entra en una venta con vales.
 - Una venta con vales se cobra aunque un producto marque 0 o menos en inventario: el inventario queda en negativo, como en cualquier venta. Pide a un encargado que registre la entrada cuando llegue la mercancía.
 - Si al emitir un vale aparece «No hay existencia suficiente de "…". Disponible: …; requerida: ….», tu negocio aparta la existencia al emitir el vale: baja la cantidad, o pide a un encargado que registre la entrada en el inventario y vuelve a emitirlo.

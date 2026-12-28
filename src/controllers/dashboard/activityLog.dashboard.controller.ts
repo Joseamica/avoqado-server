@@ -7,6 +7,7 @@ import {
   fetchVenueActivityLogsForExport,
 } from '../../services/dashboard/activity-log.service'
 import { redactSensitive, summarizeLogData } from '../../services/dashboard/activityLog.format'
+import { fechaEnElArchivo, zonaDelNegocio } from '../../services/exports/horaDelNegocio'
 import {
   encodeExport,
   sendExport,
@@ -39,6 +40,7 @@ export async function getActivityLog(req: Request, res: Response, next: NextFunc
       action: req.query.action as string | undefined,
       entity: req.query.entity as string | undefined,
       search: req.query.search as string | undefined,
+      searchActions: req.query.searchActions as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
     })
@@ -95,6 +97,7 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       action: req.query.action as string | undefined,
       entity: req.query.entity as string | undefined,
       search: req.query.search as string | undefined,
+      searchActions: req.query.searchActions as string | undefined,
       startDate: req.query.startDate as string | undefined,
       endDate: req.query.endDate as string | undefined,
     }
@@ -111,11 +114,14 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       return
     }
 
-    const rows = await fetchVenueActivityLogsForExport({ ...filters, cap })
+    const [{ logs: rows, personas }, zona] = await Promise.all([
+      fetchVenueActivityLogsForExport({ ...filters, cap }),
+      zonaDelNegocio(venueId),
+    ])
     type Row = (typeof rows)[number]
 
     const allColumns: ExportColumnDef<Row>[] = [
-      { id: 'createdAt', label: 'Fecha y hora', value: r => r.createdAt?.toISOString() ?? '' },
+      { id: 'createdAt', label: 'Fecha y hora', value: r => fechaEnElArchivo(r.createdAt, zona) },
       { id: 'action', label: 'Acción', value: r => r.action },
       {
         id: 'staffName',
@@ -124,7 +130,7 @@ export async function exportActivityLog(req: Request, res: Response, next: NextF
       },
       { id: 'entity', label: 'Entidad', value: r => r.entity ?? '' },
       { id: 'entityId', label: 'ID de entidad', value: r => r.entityId ?? '' },
-      { id: 'summary', label: 'Detalle', value: r => summarizeLogData(r.data) },
+      { id: 'summary', label: 'Detalle', value: r => summarizeLogData(r.data, undefined, personas) },
       { id: 'ipAddress', label: 'Dirección IP', value: r => r.ipAddress ?? '' },
       // Full payload last and off by default: it is what an investigation needs and what
       // makes the file unreadable for everyone else.

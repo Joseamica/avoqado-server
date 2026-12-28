@@ -151,6 +151,8 @@ describe('open_orders', () => {
       venueId: { in: ['v1'] },
       paymentStatus: { in: ['PENDING', 'PARTIAL'] },
       status: { notIn: ['CANCELLED', 'DELETED'] },
+      // hz:be9ff982:D1: lo único nuevo es dejar fuera el pedido con tarjeta que todavía no llega.
+      NOT: { onlineOrder: { is: { status: 'AWAITING_ARRIVAL', salidaDeReservaId: null } } },
     }
     expect(mockAggregate.mock.calls[0][0]).toEqual({
       where,

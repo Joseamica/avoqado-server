@@ -74,7 +74,7 @@ async function reservarIntento(celularId: string): Promise<number> {
   throw pinBloqueado(fila.pinBloqueadoHasta ?? despues, despues)
 }
 
-export async function entrarConPin(celular: CelularDeCampo, e: { pin: string; venueId?: string }) {
+export async function entrarConPin(celular: CelularDeCampo, e: { pin: string; venueId?: string }, ipAddress?: string) {
   const ahora = new Date()
   if (!celular.staffIdVinculado) throw desvinculado()
   if (celular.pinBloqueadoHasta && celular.pinBloqueadoHasta > ahora) throw pinBloqueado(celular.pinBloqueadoHasta, ahora)
@@ -113,6 +113,7 @@ export async function entrarConPin(celular: CelularDeCampo, e: { pin: string; ve
     entity: 'Staff',
     entityId: celular.staffId,
     data: { source: 'campo', method: 'pin', celularId: celular.id },
+    ipAddress,
   })
   return { sesion, sucursales: await sucursalesParaElCelular(celular), horaDelServidor: new Date().toISOString() }
 }

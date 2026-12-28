@@ -13,7 +13,9 @@ import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { fromZonedTime } from 'date-fns-tz'
+import { personSearchWhere } from '../../mcp/personSearch'
 import { normalizeLegacyActivityActor, preserveUnknownStaffId } from '../../lib/activityAuditActor'
+import { personasDeLaBitacora } from './activityLog.personas'
 
 export interface LogActionParams {
   staffId?: string | null
@@ -143,6 +145,8 @@ export interface QueryActivityLogsParams {
   action?: string
   entity?: string
   search?: string
+  /** Claves de acción, separadas por coma, cuyo nombre EN PANTALLA contiene `search`: los nombres viven en el panel (hz:a9657299:D5). */
+  searchActions?: string
   startDate?: string
   endDate?: string
   page?: number
@@ -168,6 +172,8 @@ export interface ActivityLogEntry {
 
 export interface PaginatedActivityLogs {
   logs: ActivityLogEntry[]
+  /** Permisos 4e-3 (hz:1c2e2347:D7): membresía de cada persona que viene en `data` → «Nombre Apellido». `data` conserva el id. */
+  personas: Record<string, string>
   pagination: {
     page: number
     pageSize: number
@@ -185,6 +191,19 @@ export function buildOrganizationActivityLogTenantScope(organizationId: string, 
   }
 }
 
+/** Lo que busca la caja «Buscar por acción, persona o dato…»: la clave, la entidad o su id, quién lo hizo y las acciones que el panel reconoció por su nombre. */
+function busquedaEnLaBitacora(search: string, searchActions?: string): Prisma.ActivityLogWhereInput[] {
+  // La ruta del exporte no valida su query: un parámetro repetido llega como arreglo y se ignora.
+  const acciones = typeof searchActions === 'string' ? searchActions.split(',').filter(Boolean) : []
+  return [
+    { action: { contains: search, mode: 'insensitive' } },
+    { entity: { contains: search, mode: 'insensitive' } },
+    { entityId: { contains: search, mode: 'insensitive' } },
+    { staff: personSearchWhere(search) },
+    ...(acciones.length > 0 ? [{ action: { in: acciones } }] : []),
+  ]
+}
+
 /** Build organization scope and user filters without allowing either OR to replace the other. */
 export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParams, venueIds: string[]): Prisma.ActivityLogWhereInput {
   const and: Prisma.ActivityLogWhereInput[] = [buildOrganizationActivityLogTenantScope(params.organizationId, venueIds)]
@@ -200,13 +219,7 @@ export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParam
   if (params.action) and.push({ action: params.action })
   if (params.entity) and.push({ entity: params.entity })
   if (params.search) {
-    and.push({
-      OR: [
-        { action: { contains: params.search, mode: 'insensitive' } },
-        { entity: { contains: params.search, mode: 'insensitive' } },
-        { entityId: { contains: params.search, mode: 'insensitive' } },
-      ],
-    })
+    and.push({ OR: busquedaEnLaBitacora(params.search, params.searchActions) })
   }
   if (params.startDate || params.endDate) {
     const createdAt: Prisma.DateTimeFilter = {}
@@ -269,6 +282,7 @@ export async function queryActivityLogs(params: QueryActivityLogsParams): Promis
 
   return {
     logs: enrichedLogs,
+    personas: await personasDeLaBitacora(logs, { venueId: { in: venueIds } }),
     pagination: {
       page,
       pageSize,
@@ -314,6 +328,8 @@ export interface QueryVenueActivityLogsParams {
   action?: string
   entity?: string
   search?: string
+  /** Claves de acción, separadas por coma, cuyo nombre EN PANTALLA contiene `search`: los nombres viven en el panel (hz:a9657299:D5). */
+  searchActions?: string
   startDate?: string
   endDate?: string
   page?: number
@@ -331,11 +347,7 @@ export function buildVenueActivityLogWhere(params: QueryVenueActivityLogsParams,
   if (params.action) where.action = params.action
   if (params.entity) where.entity = params.entity
   if (params.search) {
-    where.OR = [
-      { action: { contains: params.search, mode: 'insensitive' } },
-      { entity: { contains: params.search, mode: 'insensitive' } },
-      { entityId: { contains: params.search, mode: 'insensitive' } },
-    ]
+    where.OR = busquedaEnLaBitacora(params.search, params.searchActions)
   }
   if (params.startDate || params.endDate) {
     // Parse the bare YYYY-MM-DD in the VENUE timezone (pass a STRING, not new Date()) so a
@@ -355,7 +367,7 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true, name: true, timezone: true } })
   if (!venue) {
-    return { logs: [], pagination: { page, pageSize, total: 0, totalPages: 0 } }
+    return { logs: [], personas: {}, pagination: { page, pageSize, total: 0, totalPages: 0 } }
   }
 
   const where = buildVenueActivityLogWhere(params, venue.timezone)
@@ -384,7 +396,11 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
     venueName: venue.name,
   }))
 
-  return { logs: enrichedLogs, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } }
+  return {
+    logs: enrichedLogs,
+    personas: await personasDeLaBitacora(logs, { venueId }),
+    pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+  }
 }
 
 /**
@@ -396,9 +412,11 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
  * otherwise come back in arbitrary order, and a file whose row order changes between
  * downloads is indefensible in front of an auditor.
  */
-export async function fetchVenueActivityLogsForExport(params: QueryVenueActivityLogsParams & { cap: number }): Promise<ActivityLogEntry[]> {
+export async function fetchVenueActivityLogsForExport(
+  params: QueryVenueActivityLogsParams & { cap: number },
+): Promise<Pick<PaginatedActivityLogs, 'logs' | 'personas'>> {
   const venue = await prisma.venue.findUnique({ where: { id: params.venueId }, select: { name: true, timezone: true } })
-  if (!venue) return []
+  if (!venue) return { logs: [], personas: {} }
 
   const logs = await prisma.activityLog.findMany({
     where: buildVenueActivityLogWhere(params, venue.timezone),
@@ -407,7 +425,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     take: params.cap,
   })
 
-  return logs.map(log => ({
+  const entries = logs.map(log => ({
     id: log.id,
     action: log.action,
     entity: log.entity,
@@ -418,6 +436,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     staff: log.staff,
     venueName: venue.name,
   }))
+  return { logs: entries, personas: await personasDeLaBitacora(logs, { venueId: params.venueId }) }
 }
 
 /** Row count for the same filters, so the caller can refuse before building a huge file. */

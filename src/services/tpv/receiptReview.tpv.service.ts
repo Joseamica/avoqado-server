@@ -1,9 +1,15 @@
+import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { shouldNotifyBadReview, getReviewContext, sendBadReviewNotifications } from '../dashboard/badReviewNotification.service'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
-import { normalizeGoogleReviewUrl, DEFAULT_GOOGLE_PLACE_ID } from '../../utils/googleReviewLink'
+import { normalizeGoogleReviewUrl } from '../../utils/googleReviewLink'
+import { PREGUNTA_DE_FABRICA, firmarPreguntas, leerPreguntas, motivosDeCalificacion, queSePregunta } from '../../utils/calificacion'
+
+/** Una por pago. El aparato la reconoce por su código y la toma como hecha (su primer envío sí llegó), con las estrellas que quedaron. */
+const yaCalificada = (submittedRating?: number) =>
+  new BadRequestError('A review has already been submitted for this payment', 'REVIEW_ALREADY_SUBMITTED', { submittedRating })
 
 /**
  * Interface for review submission from receipt
@@ -11,13 +17,19 @@ import { normalizeGoogleReviewUrl, DEFAULT_GOOGLE_PLACE_ID } from '../../utils/g
 interface ReceiptReviewData {
   accessKey: string
   overallRating: number // 1-5
-  foodRating?: number // 1-5
-  serviceRating?: number // 1-5
-  ambienceRating?: number // 1-5
-  comment?: string
-  customerName?: string
-  customerEmail?: string
-  customerPhone?: string
+  foodRating?: number | null // 1-5
+  serviceRating?: number | null // 1-5
+  ambienceRating?: number | null // 1-5
+  comment?: string | null
+  customerName?: string | null
+  customerEmail?: string | null
+  customerPhone?: string | null
+  /** Contestada en la terminal o en la segunda pantalla de la caja, no en el celular del cliente. */
+  fromDevice?: boolean
+  /** El comprobante que dio `canSubmitReview` con las preguntas que vio el cliente. */
+  asked?: string | null
+  /** Las estrellas de las que agregó el dueño, en el orden en que salieron; null = no la contestó. */
+  answers?: (number | null)[] | null
 }
 
 /**
@@ -80,25 +92,42 @@ export async function submitReceiptReview(reviewData: ReceiptReviewData) {
     })
 
     if (existingReview) {
-      throw new BadRequestError('A review has already been submitted for this payment')
+      throw yaCalificada(existingReview.overallRating)
     }
 
+    // Los textos salen del comprobante, nunca de lo que mande la pantalla: esta ruta es pública.
+    const vistas = leerPreguntas(reviewData.asked, reviewData.accessKey)
+
     // Create the review
-    const review = await prisma.review.create({
-      data: {
-        venueId: receipt.payment.venue.id,
-        paymentId: receipt.paymentId,
-        overallRating: reviewData.overallRating,
-        foodRating: reviewData.foodRating,
-        serviceRating: reviewData.serviceRating,
-        ambienceRating: reviewData.ambienceRating,
-        comment: reviewData.comment,
-        customerName: reviewData.customerName,
-        customerEmail: reviewData.customerEmail,
-        source: 'AVOQADO', // Review from our digital receipt
-        servedById: receipt.payment.processedBy?.id, // Link to staff who processed payment
-      },
-    })
+    const review = await prisma.review
+      .create({
+        data: {
+          venueId: receipt.payment.venue.id,
+          paymentId: receipt.paymentId,
+          overallRating: reviewData.overallRating,
+          foodRating: reviewData.foodRating,
+          serviceRating: reviewData.serviceRating,
+          ambienceRating: reviewData.ambienceRating,
+          comment: reviewData.comment,
+          question: vistas?.principal,
+          answers: {
+            create: (vistas?.extra ?? []).flatMap((question, i) => {
+              const rating = reviewData.answers?.[i]
+              return rating ? [{ question, rating }] : []
+            }),
+          },
+          customerName: reviewData.customerName,
+          customerEmail: reviewData.customerEmail,
+          source: reviewData.fromDevice ? 'TPV' : 'AVOQADO',
+          servedById: receipt.payment.processedBy?.id, // Link to staff who processed payment
+        },
+      })
+      .catch(async error => {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error
+        // Dos a la vez (la terminal y el ticket): la base deja una; la otra no es una falla.
+        const quedo = await prisma.review.findUnique({ where: { paymentId: receipt.paymentId }, select: { overallRating: true } })
+        throw yaCalificada(quedo?.overallRating)
+      })
 
     // Check if we should send bad review notification
     const { shouldNotify } = await shouldNotifyBadReview(receipt.payment.venue.id, reviewData.overallRating)
@@ -156,52 +185,120 @@ export async function submitReceiptReview(reviewData: ReceiptReviewData) {
 /**
  * Check if a review can be submitted for a receipt
  * @param accessKey Receipt access key
+ * @param pantalla La que pregunta; sin ella, el ticket en el celular (o una app anterior)
  * @returns Boolean indicating if review can be submitted
  */
-export async function canSubmitReview(accessKey: string): Promise<{
+export async function canSubmitReview(
+  accessKey: string,
+  pantalla?: 'cliente' | 'terminal',
+): Promise<{
   canSubmit: boolean
   reason?: string
   venue?: { id: string; name: string }
+  /** Sólo dice si el TICKET trae estrellas (Pro). Los aparatos preguntan igual en Gratis. */
   reviewsEnabled: boolean
   googleReviewUrl: string | null
+  /** La pregunta del dueño; null = cada pantalla usa la suya. */
+  question: string | null
+  /** Las que agregó el dueño, para la misma pantalla. */
+  extraQuestions: string[]
+  /** Se regresa con las estrellas (`firmarPreguntas`). null en la terminal: tiene su propio texto. */
+  asked: string | null
+  /** Motivos que se ofrecen con 1 a 3 estrellas, con la palabra del giro. */
+  reasons: string[]
+  submittedRating: number | null
 }> {
+  const sinTicket = {
+    canSubmit: false,
+    reviewsEnabled: false,
+    googleReviewUrl: null,
+    question: null,
+    extraQuestions: [],
+    asked: null,
+    reasons: [],
+    submittedRating: null,
+  }
   try {
     const receipt = await prisma.digitalReceipt.findUnique({
       where: { accessKey },
       include: {
         payment: {
           include: {
-            venue: { select: { id: true, name: true } },
-            review: true, // Check if review already exists
+            venue: { select: { id: true, name: true, type: true } },
+            review: { select: { overallRating: true } }, // Check if review already exists
+            order: {
+              select: {
+                source: true,
+                type: true,
+                createdAt: true,
+                table: { select: { isTabSlot: true } },
+                reservation: { select: { status: true, startsAt: true } },
+                items: { select: { creditPackId: true, giftCardId: true } },
+              },
+            },
           },
         },
       },
     })
 
     if (!receipt) {
-      return { canSubmit: false, reason: 'Receipt not found', reviewsEnabled: false, googleReviewUrl: null }
+      return { ...sinTicket, reason: 'Receipt not found' }
     }
 
-    const venue = receipt.payment.venue
+    const { type, ...venue } = receipt.payment.venue
+    const { method, order, terminalPaymentRequestId } = receipt.payment
 
     // PRO gate (server-side source of truth) + normalized Google URL, computed in parallel.
-    const [reviewsEnabled, settings] = await Promise.all([
+    const [reviewsEnabled, settings, solicitud] = await Promise.all([
       venueHasFeatureAccess(venue.id, 'GOOGLE_REVIEW_REDIRECT'),
-      prisma.venueSettings.findUnique({ where: { venueId: venue.id }, select: { googleReviewLink: true } }),
+      prisma.venueSettings.findUnique({
+        where: { venueId: venue.id },
+        select: { googleReviewLink: true, reviewQuestion: true, reviewExtraQuestions: true },
+      }),
+      pantalla === 'terminal' && terminalPaymentRequestId
+        ? prisma.terminalPaymentRequest.findUnique({
+            where: { requestId: terminalPaymentRequestId },
+            select: { posHandlesReview: true },
+          })
+        : null,
     ])
-    // Founder decision (2026-07-06): if the venue is entitled but never configured
-    // its own link, fall back to Avoqado's own Google profile rather than showing
-    // no CTA at all — a happy customer still gets sent somewhere real.
-    const googleReviewUrl = reviewsEnabled ? normalizeGoogleReviewUrl(settings?.googleReviewLink || DEFAULT_GOOGLE_PLACE_ID) : null
-
-    if (receipt.payment.review) {
-      return { canSubmit: false, reason: 'Review already submitted', venue, reviewsEnabled, googleReviewUrl }
+    const toca = queSePregunta(pantalla, {
+      giro: type,
+      origen: order.source,
+      tipo: order.type,
+      abierta: order.createdAt,
+      // Una cuenta con nombre («Sin mesa») usa por dentro una ficha: no es una mesa del salón.
+      enMesa: !!order.table && !order.table.isTabSlot,
+      metodo: method,
+      laCajaSeEncarga: !!solicitud?.posHandlesReview,
+      renglones: order.items,
+      cita: order.reservation,
+    })
+    // Las preguntas del dueño son de Pro (founder, 25-dic-2026). Al bajar a Gratis se conservan guardadas y dejan de salir.
+    const question = reviewsEnabled ? (settings?.reviewQuestion ?? null) : null
+    // La principal se guarda aparte: si el dueño la cambió por una de las otras, no se pregunta dos veces.
+    const extraQuestions =
+      reviewsEnabled && toca === 'TODAS'
+        ? (settings?.reviewExtraQuestions ?? []).filter(otra => otra.toLowerCase() !== (question ?? PREGUNTA_DE_FABRICA).toLowerCase())
+        : []
+    const datos = {
+      venue,
+      reviewsEnabled,
+      // Sin liga propia no se manda a ningún Google (founder, 25-dic-2026; antes caía en la de Avoqado): docs/audit/2026-12-25-preguntas-de-calificacion.
+      googleReviewUrl: reviewsEnabled ? normalizeGoogleReviewUrl(settings?.googleReviewLink) : null,
+      question,
+      extraQuestions,
+      asked: pantalla === 'terminal' ? null : firmarPreguntas(accessKey, { principal: question, extra: extraQuestions }),
+      reasons: motivosDeCalificacion(type),
+      submittedRating: receipt.payment.review?.overallRating ?? null,
     }
 
-    return { canSubmit: true, venue, reviewsEnabled, googleReviewUrl }
+    if (receipt.payment.review) return { canSubmit: false, reason: 'Review already submitted', ...datos }
+    if (toca === 'NADA') return { canSubmit: false, reason: 'Not asked on this screen', ...datos }
+    return { canSubmit: true, ...datos }
   } catch (error) {
     logger.error('Error checking review eligibility', { accessKey, error })
-    return { canSubmit: false, reason: 'Error checking eligibility', reviewsEnabled: false, googleReviewUrl: null }
+    return { ...sinTicket, reason: 'Error checking eligibility' }
   }
 }
 

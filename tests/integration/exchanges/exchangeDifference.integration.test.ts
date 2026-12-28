@@ -108,6 +108,41 @@ describe('exchange difference without a terminal (RF2)', () => {
     expect(alRegistrarReembolsoEnTx).not.toHaveBeenCalled()
   })
 
+  it('🔴 hz:77a30fe8:D8 COLLECT CASH in a suspended venue: 422 with the reason, nothing written; it goes through once reactivated', async () => {
+    const s = await seed()
+    await prisma.venue.update({ where: { id: s.venueId }, data: { seatCapExempt: true, status: 'SUSPENDED' } })
+    const input = s.input(await difference(s, 600))
+    await expect(createExchange(input)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+      message: expect.stringMatching(/suspendida temporalmente/),
+    })
+    await expectNoExchange(s, s.payments.length)
+
+    await prisma.venue.update({ where: { id: s.venueId }, data: { status: 'ACTIVE' } })
+    const { exchange: e } = await createExchange(input)
+    expect(e).toMatchObject({ status: 'COMPLETED' })
+    // Suspendida otra vez: repetir lo ya escrito (respuesta perdida) contesta lo mismo, no lo niega.
+    await prisma.venue.update({ where: { id: s.venueId }, data: { status: 'SUSPENDED' } })
+    expect(await createExchange(input)).toEqual({ exchange: e, replay: true })
+  })
+
+  it('hz:77a30fe8:D8 EVEN, PAYOUT and money already collected outside Avoqado still complete in a suspended venue', async () => {
+    const parejo = await seed()
+    const devuelve = await seed()
+    const transferencia = await seed()
+    for (const s of [parejo, devuelve, transferencia])
+      await prisma.venue.update({ where: { id: s.venueId }, data: { seatCapExempt: true, status: 'SUSPENDED' } })
+
+    expect((await createExchange(parejo.input())).exchange).toMatchObject({ status: 'COMPLETED', settlement: { kind: 'EVEN' } })
+    expect((await createExchange(devuelve.input(await difference(devuelve, 400)))).exchange).toMatchObject({
+      status: 'COMPLETED',
+      settlement: { kind: 'PAYOUT' },
+    })
+    const { exchange: e } = await createExchange(transferencia.input(await difference(transferencia, 600, 'BANK_TRANSFER')))
+    expect(e).toMatchObject({ status: 'COMPLETED', settlement: { kind: 'COLLECT' } })
+  })
+
   it('COLLECT BANK_TRANSFER records external money without a drawer event', async () => {
     const s = await seed()
     const { exchange: e } = await createExchange(s.input(await difference(s, 600, 'BANK_TRANSFER')))

@@ -64,6 +64,7 @@ jest.mock('@/utils/prismaClient', () => {
     stampReward: { findFirst: jest.fn(async () => null) },
     orderServiceCharge: {
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
     },
     orderCustomer: {

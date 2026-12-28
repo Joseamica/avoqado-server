@@ -17,6 +17,7 @@ import logger from '../../config/logger'
 import { BadRequestError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 // B4Bit API base URL by environment. No loginUrl — auth is X-Device-Id header only.
 const isProduction = process.env.NODE_ENV === 'production'
@@ -40,6 +41,7 @@ export async function enableCryptoForVenue(venueId: string) {
       })
 
       logAction({
+        staffId: getContext()?.userId,
         venueId,
         action: 'CRYPTO_ENABLED',
         entity: 'VenueCryptoConfig',
@@ -73,6 +75,7 @@ export async function enableCryptoForVenue(venueId: string) {
   logger.info('✅ Crypto config created (PENDING_SETUP)', { venueId, deviceName })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CRYPTO_ENABLED',
     entity: 'VenueCryptoConfig',
@@ -152,6 +155,7 @@ export async function completeCryptoSetup(venueId: string, deviceId: string, sec
   logger.info('✅ Crypto config activated for venue', { venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CRYPTO_SETUP_COMPLETED',
     entity: 'VenueCryptoConfig',
@@ -185,6 +189,7 @@ export async function disableCrypto(venueId: string) {
   logger.info('🚫 Crypto disabled for venue', { venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CRYPTO_DISABLED',
     entity: 'VenueCryptoConfig',

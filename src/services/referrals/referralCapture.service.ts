@@ -3,6 +3,8 @@ import { Prisma, Referral } from '@prisma/client'
 import { leerSiEsCuentaDeTarjetas, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Why these six reasons and not Zod-style messages: callers (controllers
@@ -337,6 +339,7 @@ export async function forceOverrideReferral(input: ForceOverrideInput): Promise<
 
       await tx.activityLog.create({
         data: {
+          staffId: normalizeLegacyActivityActor(getContext()?.userId, undefined).staffId,
           venueId: input.venueId,
           action: 'REFERRAL_FORCE_OVERRIDE',
           entity: 'Referral',
@@ -390,6 +393,7 @@ export async function manualVoidReferral(input: ManualVoidInput): Promise<Referr
 
   await prisma.activityLog.create({
     data: {
+      staffId: normalizeLegacyActivityActor(getContext()?.userId, undefined).staffId,
       venueId: existing.venueId,
       action: 'REFERRAL_MANUAL_VOID',
       entity: 'Referral',

@@ -187,15 +187,16 @@ describe('hz:62375354:D3 — cambiar las personas de una reserva que ya tiene cu
     },
   )
 
-  it('🔴 «Deshacer llegada» deja viva su cuenta: editar las personas o el servicio se niega', async () => {
+  // hz:nube0000:na59c6c6: antes su cuenta se quedaba viva y editar se negaba hasta que alguien la cancelara a mano.
+  it('🔴 «Deshacer llegada» se lleva su cuenta: se edita a 3 y la llegada siguiente cobra por las 3', async () => {
     const r = await cita()
     const primera = await llegada(r.id)
     await deshacer(r.id)
 
-    await expect(editar(r.id, { partySize: 3 })).rejects.toMatchObject({ code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED' })
-    await expect(editar(r.id, { productId: otroServicioId })).rejects.toMatchObject({ code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED' })
-    expect(await personas(r.id)).toBe(1)
-    expect(Number((await cuentaDe(primera.orderId!)).total)).toBe(200)
+    await editar(r.id, { partySize: 3 })
+    const segunda = await llegada(r.id)
+    expect((await cuentaDe(primera.orderId!)).status).toBe('CANCELLED')
+    expect(Number((await cuentaDe(segunda.orderId!)).total)).toBe(600)
   })
 
   it('🔴 su cuenta se juntó con otra: se niega y nombra la cuenta donde hoy se cobra, aunque esa ya se haya cancelado', async () => {
@@ -214,8 +215,8 @@ describe('hz:62375354:D3 — cambiar las personas de una reserva que ya tiene cu
   it('cancelada la cuenta (la cancelación real del POS), se edita a 2 y la llegada abre otra por las 2', async () => {
     const r = await cita()
     const primera = await llegada(r.id)
-    await deshacer(r.id)
     await cancelOrder(venueId!, primera.orderId!, 'Se abrió por error', staffId!)
+    await deshacer(r.id)
 
     await editar(r.id, { partySize: 2 })
     const segunda = await llegada(r.id)

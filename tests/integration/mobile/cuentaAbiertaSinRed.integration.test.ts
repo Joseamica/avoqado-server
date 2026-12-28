@@ -5,7 +5,7 @@
  *   b · copia vieja: el primer envío de $100 sobre una cuenta que ya vale $300 ⇒ PARTIAL, saldo $200, sin 🚨
  *   c · cancelada: el efectivo capturado la REABRE (se documenta, no se cambia)
  *   d · D19 heredado (AJENO): un abono devuelto no vuelve a deberse
- *   e · juntar: el efectivo de la cuenta absorbida no se pierde
+ *   e · juntar: el efectivo de la cuenta absorbida se cobra donde quedaron sus productos (S7, hz:14c40593:D4)
  *   f · el primer envío con su caja ya cerrada queda APARTE (regla S3), no en la caja nueva
  */
 import { randomUUID } from 'crypto'
@@ -205,22 +205,26 @@ describe('D12 · lo que el servidor da por hecho', () => {
     expect((await filaDeLista(n, orderId))?.saldoPendienteCents).toBe(10000)
   })
 
-  it('(e) juntar: el efectivo sobre la cuenta ABSORBIDA se acepta y deja rastro (el dinero no se pierde)', async () => {
+  it('(e) juntar: el efectivo sobre la cuenta ABSORBIDA se cobra en la otra, donde están sus productos, y deja rastro', async () => {
     const n = await negocio()
     const destino = await cuentaDe100(n)
     const origen = await cuentaDe100(n)
     await mergeOrders(n.venueId, destino, origen, n.staffId)
 
-    const res = await request(app)
-      .post(rutaPay(n, origen))
-      .set(n.como)
-      .send({ amount: 10000, tip: 0, idempotencyKey: randomUUID(), isOfflineReplay: true })
+    const cobro = { amount: 10000, tip: 0, idempotencyKey: randomUUID(), isOfflineReplay: true }
+    // Dos veces: la segunda es el reenvío de la cola con la respuesta perdida.
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request(app).post(rutaPay(n, origen)).set(n.como).send(cobro)
+      expect(res.status).toBe(200)
+      // La app sólo confirma un cobro que contesta la cuenta que ella pidió; la otra va aparte, con lo que todavía debe.
+      expect(res.body.payment).toMatchObject({ orderId: origen, cuentaAparte: { orderId: destino }, remainingBalanceCents: 10000 })
+    }
 
-    expect(res.status).toBe(200)
-    expect(await prisma.payment.count({ where: { venueId: n.venueId, orderId: origen, status: 'COMPLETED' } })).toBe(1)
-    const avisos =
-      (await rastro(n, origen, 'SOBREPAGO_DETECTADO')).length + (await rastro(n, origen, 'ORDER_REOPENED_BY_CAPTURED_PAYMENT')).length
-    expect(avisos).toBeGreaterThan(0)
+    expect(await prisma.payment.findMany({ where: { venueId: n.venueId }, select: { orderId: true, status: true }, take: 5 })).toEqual([
+      { orderId: destino, status: 'COMPLETED' },
+    ])
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: origen } })).status).toBe('CANCELLED')
+    expect(await rastro(n, destino, 'COBRO_EN_CUENTA_JUNTADA')).toHaveLength(1)
   })
 
   it('(f) el primer envío con su caja C1 ya cerrada contada y C2 abierta ⇒ 200, queda APARTE (sin turno), C2 intacta', async () => {

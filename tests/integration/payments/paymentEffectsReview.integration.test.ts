@@ -74,6 +74,7 @@ afterEach(async () => {
   // Sin fixture no hay nada que limpiar: con `venueId` undefined, Prisma ignora el filtro y cada
   // deleteMany de abajo borra la TABLA ENTERA (8-oct-2026: pasó con la guarda de base del beforeAll en rojo).
   if (!venueId) return
+  await prisma.review.deleteMany({ where: { venueId } })
   await prisma.referralRewardGrant.deleteMany({ where: { venueId } })
   await prisma.referral.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
@@ -438,4 +439,24 @@ it('refund financial commit includes pending commission reversal and referral re
     release()
     await registration
   }
+})
+
+// hz:e37ffebf:D4 (auditoría r4 #2): quien cobró pudo salir del negocio antes de que suba un cobro sin red. La calificación es del
+// cliente: se guarda sin persona, en vez de quedarse para siempre en DEAD_LETTER sin que nadie se entere.
+it('guarda la calificación sin persona si quien cobró ya no es del negocio', async () => {
+  await prisma.$transaction(tx =>
+    enqueuePaymentEffect(tx, {
+      venueId,
+      paymentId,
+      orderId,
+      kind: 'REVIEW',
+      dedupeKey: `review:${paymentId}:v1`,
+      payload: { rating: 4, servedById: staffId },
+    }),
+  )
+  await prisma.staffVenue.deleteMany({ where: { venueId, staffId } })
+  await drain()
+
+  expect(await prisma.review.findMany({ where: { venueId } })).toMatchObject([{ paymentId, overallRating: 4, servedById: null }])
+  expect(await prisma.paymentEffect.findFirstOrThrow({ where: { venueId, kind: 'REVIEW' } })).toMatchObject({ status: 'DONE' })
 })

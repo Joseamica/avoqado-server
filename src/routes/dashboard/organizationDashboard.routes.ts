@@ -26,6 +26,7 @@ import * as orgTerminalsService from '../../services/organization-dashboard/orgT
 import * as orgVenueAccessService from '../../services/organization-dashboard/orgVenueAccess.service'
 import { grantVenueAccessSchema, listCandidatesSchema } from '../superadmin/venue-access.schemas'
 import * as orgMessagesService from '../../services/organization-dashboard/orgMessages.service'
+import { nombreDeQuienManda } from '../../services/tpv/tpv-message.service'
 import * as activityLogService from '../../services/dashboard/activity-log.service'
 import { orgActivityLogQuerySchema } from '../../schemas/dashboard/activityLog.schema'
 import { getOrgTerminalLocations } from '../../services/promoters/terminalLocation.service'
@@ -50,15 +51,18 @@ import prisma from '../../utils/prismaClient'
 import celularesDeCampoRouter from './celularesDeCampo.routes'
 import { duplicateVenueSchema, venueDuplicationOptionsSchema } from '../../schemas/dashboard/venueDuplication.schema'
 import * as venueDuplicationService from '../../services/organization-dashboard/venueDuplication.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 const router = Router()
 
 /**
- * Middleware to verify user has access to the organization
+ * Middleware to verify user has access to the organization: la de su sesión o, desde su propio panel, otra de la que
+ * es DUEÑO (el dueño de dos negocios no tiene que cambiar de sucursal para ver el segundo).
  */
 export async function checkOrgAccess(req: Request, res: Response, next: NextFunction) {
   try {
-    const { orgId, role, userId, isImpersonating, realUserId, impersonation } = (req as any).authContext
+    const authContext = (req as any).authContext
+    const { orgId, role, userId, isImpersonating, realUserId, impersonation } = authContext
     const requestedOrgId = req.params.orgId
 
     // SUPERADMIN has access to all organizations — si LO ES de verdad (H1, Codex): el token sólo
@@ -89,6 +93,11 @@ export async function checkOrgAccess(req: Request, res: Response, next: NextFunc
           })))
         : null
     if (!membresia) {
+      if (esSesionDelPanel(authContext)) {
+        // `esDuenoDeLaOrganizacion` no mira si la PERSONA sigue activa: se pide aquí, como en las dos consultas de arriba.
+        const persona = await prisma.staff.findUnique({ where: { id: userId }, select: { active: true } })
+        if (persona?.active && (await esDuenoDeLaOrganizacion(userId, requestedOrgId))) return next()
+      }
       return res.status(403).json({
         success: false,
         error: 'access_denied',
@@ -1086,6 +1095,9 @@ router.post(
  * modelo y ESTADO de cualquier terminal (`status: 'ACTIVE'` sobre una nunca activada la ACTIVA; `RETIRED` /
  * `INACTIVE` la sacan de servicio). Ahora: supervisor o más (`requireOrgManager`), el piso de `/command` y
  * `/bulk-command`. Fijado en tests/unit/routes/organizationDashboard.terminalEdit.routes.test.ts.
+ *
+ * Y desde hz:7d798c6d:D3, sacar de `RETIRED` o activar sin código es sólo del superadmin comprobado en la base: por eso
+ * viaja el puesto de la sesión (`updateTerminal`).
  */
 router.patch(
   '/:orgId/terminals/:terminalId',
@@ -1100,9 +1112,9 @@ router.patch(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, terminalId } = req.params
-      const { userId } = (req as any).authContext
+      const { userId, role } = (req as any).authContext
 
-      const terminal = await orgTerminalsService.updateTerminalForOrg(orgId, terminalId, req.body, userId)
+      const terminal = await orgTerminalsService.updateTerminalForOrg(orgId, terminalId, req.body, userId, role)
 
       res.json({
         success: true,
@@ -1173,7 +1185,7 @@ router.post(
 
 /**
  * POST /dashboard/organizations/:orgId/terminals/:terminalId/remote-activate
- * Sends remote activation command
+ * Activates the terminal remotely, without a code
  *
  * 🔴 Supervisor o más, igual que el PATCH y que `REMOTE_ACTIVATE` por `/command` (antes bastaba ser miembro de
  * la org). Fijado en tests/unit/routes/organizationDashboard.terminalEdit.routes.test.ts.
@@ -1375,7 +1387,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1437,7 +1449,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1474,7 +1486,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1534,7 +1546,7 @@ router.post(
 
       const actor = {
         staffId: authContext.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent') ?? undefined,
       }
 
@@ -1691,7 +1703,7 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
-      const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query as z.infer<
+      const { venueId, staffId, action, entity, search, searchActions, startDate, endDate, page, pageSize } = req.query as z.infer<
         typeof orgActivityLogQuerySchema
       >['query']
 
@@ -1702,6 +1714,7 @@ router.get(
         action,
         entity,
         search,
+        searchActions,
         startDate,
         endDate,
         page,
@@ -1783,11 +1796,8 @@ router.post(
         })
       }
 
-      // Get creator info from auth context (same pattern as tpv-message controller)
-      const createdBy = (req as any).user?.staffId || (req as any).user?.id || (req as any).authContext?.userId || 'unknown'
-      const createdByName = (req as any).user?.firstName
-        ? `${(req as any).user.firstName} ${(req as any).user.lastName || ''}`.trim()
-        : 'Admin'
+      const { userId: createdBy } = (req as any).authContext
+      const createdByName = await nombreDeQuienManda(createdBy)
 
       const result = await orgMessagesService.broadcastOrgMessage(orgId, {
         type,

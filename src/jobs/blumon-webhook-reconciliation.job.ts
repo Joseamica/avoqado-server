@@ -5,16 +5,27 @@ import { EventStatus, Prisma, ProviderType } from '@prisma/client'
 import prisma from '../utils/prismaClient'
 import logger from '../config/logger'
 import {
+  AVISO_DEL_MOTOR_SQL,
   BLUMON_WEBHOOK_ERROR_REASONS,
   BLUMON_WEBHOOK_PENDING_TTL_MS,
   BlumonWebhookPayload,
+  EVENTO_SIN_FOLIO,
   REVERSAL_OPERATION_TYPES,
   reconcileBlumonEvent,
 } from '../services/tpv/blumon-webhook.service'
 import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
-import { avisarAprobadosDelMotorSinPago } from '../services/tpv/avisoDelMotor'
+import { utcTs } from '../utils/sqlDates'
+import { conciliarAvisosDelMotor } from '../services/tpv/avisoDelMotor'
+import { esFolioDelMotor, folioReversadoSql } from '../services/tpv/avisoDelMotorSql'
+
+/** Una venta del motor propio cuyo reverso ya consta: el banco regresó ese dinero, no es un cargo sin cobro. */
+async function ventaDelMotorReversada(folio: unknown): Promise<boolean> {
+  if (!esFolioDelMotor(folio)) return false
+  const [fila] = await prisma.$queryRaw<{ reversada: boolean }[]>`SELECT ${folioReversadoSql(Prisma.sql`${folio}`)} AS reversada`
+  return fila.reversada
+}
 
 /**
  * Blumon TPV webhook async reconciliation job
@@ -29,7 +40,8 @@ import { avisarAprobadosDelMotorSinPago } from '../services/tpv/avisoDelMotor'
  *
  * Strategy
  * --------
- * 1. Every 30s pull up to 100 PENDING events younger than 24h, oldest first.
+ * 1. Every 30s pull up to 100 PENDING events younger than 24h, oldest first
+ *    (own-engine sales are left out before the cap: see 5).
  * 2. Try the same matching logic again — but with `skipRetries=true` since
  *    we're already on a periodic schedule.
  * 3. Update each event row inline (status=PROCESSED on match,
@@ -37,6 +49,10 @@ import { avisarAprobadosDelMotorSinPago } from '../services/tpv/avisoDelMotor'
  *    if still no match).
  * 4. Once per pass, sweep events older than 24h still PENDING → ERROR with
  *    errorReason=ORPHANED. Ops dashboards filter on that.
+ * 5. On its own, `conciliarAvisosDelMotor` handles the own-engine sales
+ *    (hz:4583764e:D3): links each one by exact reference (the only writer of
+ *    that link), opens a money case if nothing explains it after 30 min, and
+ *    closes that case once a matching payment or the reversal shows up.
  *
  * Pattern matches the existing `AbandonedOrdersCleanupJob` / `tpvHealthMonitorJob`
  * structure used elsewhere in the codebase. Singleton, registered in
@@ -96,14 +112,14 @@ export class BlumonWebhookReconciliationJob {
           stack: err instanceof Error ? err.stack : undefined,
         })
       }
-      // S-motor-2: aparte, para que una falla de la conciliación nunca calle un aviso de dinero (ni al revés).
+      // hz:4583764e:D3: aparte, para que una falla de la conciliación nunca detenga la vuelta del motor (ni al revés).
       try {
-        const aviso = await avisarAprobadosDelMotorSinPago()
-        if (aviso.avisados > 0 || aviso.corregidos > 0 || aviso.sinSucursal > 0) {
-          logger.info('🧾 [Motor] avisos al dueño de la vuelta', { ...aviso, elapsedMs: Date.now() - startedAt })
+        const vuelta = await conciliarAvisosDelMotor()
+        if (Object.values(vuelta).some(n => n > 0)) {
+          logger.info('🧾 [Motor] avisos de la vuelta', { ...vuelta, elapsedMs: Date.now() - startedAt })
         }
       } catch (err) {
-        logger.error('❌ [Motor] aviso al dueño falló', {
+        logger.error('❌ [Motor] la vuelta de avisos falló', {
           error: err instanceof Error ? err.message : err,
           stack: err instanceof Error ? err.stack : undefined,
         })
@@ -119,28 +135,30 @@ export class BlumonWebhookReconciliationJob {
    */
   private async reconcilePending(): Promise<number> {
     const cutoff = new Date(Date.now() - BLUMON_WEBHOOK_PENDING_TTL_MS)
-    const pending = await retry(
-      () =>
-        prisma.providerEventLog.findMany({
-          where: {
-            provider: ProviderType.PAYMENT_PROCESSOR,
-            status: EventStatus.PENDING,
-            createdAt: { gte: cutoff },
-            // Only Blumon TPV events have eventId starting with 'blumon-tpv-'.
-            // Use a startsWith to leave room for other providers in the same table.
-            eventId: { startsWith: 'blumon-tpv-' },
-            // Reversals are informational — they must never enter the sale
-            // reconciliation path. Written as an explicit exclusion (rather than
-            // `type: 'VENTA'`) so rows typed 'UNKNOWN' or null — which ARE sales —
-            // keep being reconciled.
-            OR: [{ type: null }, { type: { notIn: [...REVERSAL_OPERATION_TYPES] } }],
-          },
-          take: this.BATCH_SIZE,
-          orderBy: { createdAt: 'asc' },
-          select: { id: true, payload: true },
-        }),
-      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'blumon-webhook-reconciliation.findPending' },
-    )
+    // Only Blumon TPV events have eventId starting with 'blumon-tpv-' (other
+    // providers share the table).
+    // Reversals are informational — they must never enter the sale
+    // reconciliation path. Written as an explicit exclusion (rather than
+    // `type = 'VENTA'`) so rows typed 'UNKNOWN' or null — which ARE sales —
+    // keep being reconciled.
+    // Own-engine sales are never matched here (hz:4583764e:D3): excluded in the
+    // query, before the cap, so they don't use up the SDK sales' places.
+    // Without folio nor operation number only the bank's authorization is left,
+    // and another card's sale can carry the same one: never matched later, it
+    // waits for the 24 h alert and a person (hz:f90179f7:D1).
+    const pending =
+      (await retry(
+        () => prisma.$queryRaw<{ id: string; payload: Prisma.JsonValue }[]>`
+          SELECT e."id", e."payload" FROM "ProviderEventLog" e
+          WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."status" = 'PENDING' AND e."createdAt" >= ${utcTs(cutoff)}
+            AND e."eventId" LIKE 'blumon-tpv-%'
+            AND e."eventId" NOT LIKE ${`${EVENTO_SIN_FOLIO}%`}
+            AND (e."type" IS NULL OR e."type" NOT IN (${Prisma.join([...REVERSAL_OPERATION_TYPES])}))
+            AND ${Prisma.raw(AVISO_DEL_MOTOR_SQL)} IS NOT TRUE
+          ORDER BY e."createdAt"
+          LIMIT ${this.BATCH_SIZE}`,
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'blumon-webhook-reconciliation.findPending' },
+      )) ?? []
 
     if (pending.length === 0) return 0
 
@@ -196,6 +214,8 @@ export class BlumonWebhookReconciliationJob {
 
     for (const row of toOrphan) {
       const p = row.payload as unknown as BlumonWebhookPayload
+      // Si no se puede saber, la alarma suena: una falsa se revisa; un cargo callado, no.
+      if (await ventaDelMotorReversada(p?.reference).catch(() => false)) continue
       logger.error('🚨 [Blumon recon] ORPHANED webhook — Blumon charge with NO Avoqado payment', {
         eventLogId: row.id,
         venueId: row.venueId,

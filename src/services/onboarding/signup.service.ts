@@ -26,6 +26,7 @@ import { motivoDeConcesionInvalidada } from '@/utils/passwordChangeGuard'
 
 export interface SignupInput {
   hybridOfferSlug?: string
+  ligaDelPlan?: string
   email: string
   password: string
   firstName?: string
@@ -134,6 +135,7 @@ export async function esProspectoDeLanding(staffId: string, opts: { exigirSinCon
       id: staffId,
       active: true,
       googleId: null,
+      emailCodeLogin: false,
       ...(exigirSinContrasena ? { password: null } : {}),
       organizations: {
         some: { role: OrgRole.OWNER, isActive: true, isPrimary: true, organization: { onboardingCompletedAt: null } },
@@ -161,7 +163,7 @@ export async function tokensDeDuenoSinSucursal(staffId: string): Promise<{ acces
  */
 export async function signupUser(input: SignupInput): Promise<SignupResult> {
   const { email, password, firstName = '', lastName = '', organizationName = '', wizardVersion } = input
-  const { legalVersion, launchCampaignCode, hybridOfferSlug, utm, referrer, ipAddress } = input
+  const { legalVersion, launchCampaignCode, hybridOfferSlug, ligaDelPlan, utm, referrer, ipAddress } = input
 
   // 1. Check if email already exists
   const existingStaff = await prisma.staff.findUnique({
@@ -185,7 +187,7 @@ export async function signupUser(input: SignupInput): Promise<SignupResult> {
   // 🔴 Una versión legal DESCONOCIDA se ignora en silencio: el asistente vuelve a pedir la
   // casilla. Guardarla dejaría un consentimiento firmado contra un texto que nadie puede
   // identificar, que es peor que no tenerlo.
-  const atribucion = await resolverAtribucionDelAlta({ legalVersion, launchCampaignCode, hybridOfferSlug, utm, referrer })
+  const atribucion = await resolverAtribucionDelAlta({ legalVersion, launchCampaignCode, hybridOfferSlug, ligaDelPlan, utm, referrer })
 
   // 4. Create organization and staff in a transaction — la MISMA función que el alta con Google.
   const result = await prisma.$transaction(tx =>
@@ -458,7 +460,7 @@ export async function signupFromLanding(input: LandingSignupInput): Promise<Land
   // 1. Cuenta existente: hay DOS casos y tratarlos igual hace dano.
   const existing = await prisma.staff.findUnique({ where: { email: normalizedEmail } })
 
-  if (existing && existing.password !== null) {
+  if (existing && (existing.password !== null || existing.emailCodeLogin)) {
     // YA ES CLIENTE (tiene contrasena, su negocio opera). Aqui NO se le toca el
     // resetToken: sobrescribirlo invalidaria una recuperacion de contrasena
     // legitima en curso, y dejaria que cualquiera dispare correos a cualquier
@@ -702,7 +704,7 @@ const BOLETO_USADO = 'Este enlace ya se usó o venció. Inicia sesión con tu co
  * vencido, cuenta desactivada, contraseña restablecida o sesiones cerradas después de la emisión, segundo
  * canje— sale igual (410 `BOLETO_USADO`): no se le dan pistas a quien lo altere.
  */
-export async function canjearBoletoDeAlta(boleto: string): Promise<{ accessToken: string; refreshToken: string }> {
+export async function canjearBoletoDeAlta(boleto: string, ipAddress?: string): Promise<{ accessToken: string; refreshToken: string }> {
   const usado = () => new GoneError(BOLETO_USADO, 'BOLETO_USADO')
   let leido: ReturnType<typeof leerBoletoDeAlta>
   try {
@@ -756,6 +758,7 @@ export async function canjearBoletoDeAlta(boleto: string): Promise<{ accessToken
     action: 'LANDING_DIRECT_ENTRY',
     entity: 'Staff',
     entityId: staffId,
+    ipAddress,
   })
   const tokens = await tokensDeDuenoSinSucursal(staffId)
   // Los awaits de arriba dejan una ventana: un restablecimiento o «cerrar todas mis sesiones» que caiga ahí no debe

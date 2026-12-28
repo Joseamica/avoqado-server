@@ -10,12 +10,13 @@
 
 import bcrypt from 'bcryptjs'
 import { formatInTimeZone } from 'date-fns-tz'
-import { CreditPurchaseStatus, OnlineOrderPaymentMode, Prisma } from '@prisma/client'
+import { CreditPurchaseStatus, OnlineOrderPaymentMode, OnlineOrderStatus, Prisma, type PaymentStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/errors/AppError'
@@ -23,20 +24,32 @@ import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/gi
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
 import { revalidarSesionEnTx } from '@/services/giftCards/giftCardClaim.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
+import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
+import { premiosParaLaTienda } from '@/services/loyalty/loGanado.service'
+import { paraElla } from '@/services/online-ordering/salida/enEspera'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
+import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
 import {
   DEVOLUCIONES_PUBLICAS,
   PUBLIC_CARD_STATUS,
   devolucionPublica,
+  estadoPublicoDeAlLlegar,
+  sigueEnEspera,
+  type AlLlegarPublico,
   type DevolucionPublica,
   type PublicCardStatus,
 } from '@/services/online-ordering/card/estadoPublico'
+import { FOLIO_CERRADO } from '@/services/shared/cuentaCancelada'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { usosSeparadosDeLaClienta } from '@/services/shared/aplicacionDelDescuento'
 import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
+import { CLASE_CON_BANDERAS, comoSeOfrece, OTRAS_CLASES, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
 import { errorIlimitado } from '@/services/credits/ilimitado'
+import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
+import { aceptaPaquetes } from '@/services/credits/paqueteVendible'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
 import { mismoCorreo } from '@/utils/mismoNombre'
 import { apartarReto, consumirReto, requestOtp } from '@/services/public/otpAuth.public.service'
@@ -205,14 +218,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
       include: {
         creditPack: { select: { name: true } },
         itemBalances: {
-          where: {
-            remainingQuantity: { gt: 0 },
-            product: { allowCreditRedemption: true },
-          },
+          where: { remainingQuantity: { gt: 0 }, ...saldosQueCubren() },
           orderBy: { id: 'asc' },
-          include: {
-            product: { select: { id: true, name: true, type: true, imageUrl: true } },
-          },
+          include: { product: { select: { ...CLASE_CON_BANDERAS, imageUrl: true } }, ...OTRAS_CLASES },
         },
       },
       orderBy: { expiresAt: 'asc' },
@@ -264,7 +272,10 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
 
   // S13: UNA lectura de la configuración de lealtad para la cartilla, los puntos y el premio.
   const config = await seccion('lealtad', venueId, () =>
-    prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true, redemptionRate: true } }),
+    prisma.loyaltyConfig.findUnique({
+      where: { venueId },
+      select: { active: true, stampsEnabled: true, earnedRewardsOff: true, redemptionRate: true },
+    }),
   )
 
   // 🔴 De esto depende que el boton "Guardar mi tarjeta" aparezca en el widget. Se
@@ -281,6 +292,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
         stampsEarned: estado.stampsEarned,
         stampsRequired: estado.stampsRequired,
         rewardLabel: estado.rewardLabel,
+        // Sin lealtad en el plan, la ruta del pase contesta 403: el widget esconde sólo la liga, y lo que ella ya juntó se sigue
+        // viendo. Si no se pudo leer, `true`: esa ruta también deja pasar en ese caso (hz:39ee10e9:D1).
+        canSave: await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM').catch(() => true),
       }
     } catch {
       // El portal es donde el cliente ve sus reservaciones y sus creditos. Que no se
@@ -301,8 +315,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
     : null
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
   // Codex r1 #4 (hz:ca384958:D3): como el carrito de la tienda (S4), un combo no se anuncia ni tapa a uno de una parte.
-  const premio = config?.stampsEnabled
+  const premio = config
     ? await seccion('premio', venueId, async () => {
+        if (!(await premiosParaLaTienda(venueId, config))) return null
         const filas = await prisma.$queryRaw<Array<{ id: string; rewardLabel: string }>>`
           SELECT sr.id, sr."rewardLabel" FROM "StampReward" sr
           WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customer.id} AND sr.status = 'PENDING'
@@ -325,7 +340,7 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
 
   return {
     customer,
-    credits: { purchases },
+    credits: { purchases: purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => comoSeOfrece(b, aceptaPaquetes)) })) },
     reservations: {
       upcoming: upcomingReservations,
       past: pastReservations,
@@ -571,9 +586,18 @@ export interface MiPedido {
   refundRequestedAt?: string | null
   refundedAt?: string | null
   refund?: DevolucionPublica | null
+  /** Shake al salir (hz:a5bfc2b4:D1): como en el seguimiento, mientras el pedido no termina y sólo si la reserva es de esta ficha. */
+  salida?: SalidaALaVista
+  /** Ya está pagado y todavía no se prepara, como en el seguimiento: también si la reserva es de otra ficha. */
+  enEspera?: true
+  /** hz:be9ff982:D1: se pagó con tarjeta al pedirlo y se prepara cuando ella llegue, como en el seguimiento. Sólo mientras espera. */
+  alLlegar?: AlLlegarPublico
 }
 
-/** D661 (Ruling 55): lo del pago en línea de los pedidos de UNA página, en una sola lectura (sin N+1; la página ya está acotada). */
+/**
+ * D661 (Ruling 55): lo del pago en línea de los pedidos de UNA página y, si son para la salida de una clase, su reserva, en una sola lectura
+ * (sin N+1; la página ya está acotada).
+ */
 async function tarjetasDeLaPagina(venueId: string, ids: string[]) {
   if (ids.length === 0) return new Map<string, never>()
   const filas = await prisma.onlineOrder.findMany({
@@ -581,6 +605,10 @@ async function tarjetasDeLaPagina(venueId: string, ids: string[]) {
     take: ids.length,
     select: {
       id: true,
+      orderId: true,
+      salidaDeReservaId: true,
+      pickupDeadlineAt: true,
+      arrivedAt: true,
       paymentMode: true,
       notPickedUpAt: true,
       refundRequestedAt: true,
@@ -600,11 +628,11 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
       Array<{
         id: string
         createdAt: Date
-        status: string
+        status: OnlineOrderStatus
         trackingToken: string
         orderNumber: string
         total: Prisma.Decimal
-        paymentStatus: string
+        paymentStatus: PaymentStatus
       }>
     >(sqlDePedidos(venueId, customerId, d, tamano)),
     prisma.$queryRaw<Array<{ total: number }>>(sqlDeTotalDePedidos(venueId, customerId)),
@@ -614,13 +642,33 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
     venueId,
     pagina.map(f => f.id),
   )
+  // Sin ninguno de salida (los cerrados sin entregarse no cuentan), no se lee nada más.
+  const esperas = await esperasDeSalida(
+    prisma,
+    pagina.flatMap(f => {
+      const o = enLinea.get(f.id)
+      return o && !FOLIO_CERRADO.includes(f.status) ? [{ ...o, venueId }] : []
+    }),
+  )
+  const ahora = new Date()
   return {
     items: pagina.map(f => {
       const o = enLinea.get(f.id)
       const estado = o?.charge ? PUBLIC_CARD_STATUS[o.charge.status] : undefined
+      const espera = esperas.get(f.id)
+      const suyo = paraElla({ ...f, arrivedAt: o?.arrivedAt ?? null, refundedAt: o?.refundedAt ?? null }, espera, ahora)
+      const publico = estadoPublicoDeAlLlegar(
+        {
+          status: suyo.estado,
+          salidaDeReservaId: o?.salidaDeReservaId ?? null,
+          pickupDeadlineAt: o?.pickupDeadlineAt ?? null,
+          charge: o?.charge ?? null,
+        },
+        ahora,
+      )
       return {
         folio: f.orderNumber,
-        estado: f.status,
+        estado: publico.status,
         pagado: esVentaCerrada(f.paymentStatus),
         total: pesos(f.total),
         trackingToken: f.trackingToken,
@@ -629,8 +677,13 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
         tarjeta: estado ? TARJETA_DE_MI_PEDIDO[estado] : null,
         notPickedUpAt: o?.notPickedUpAt?.toISOString() ?? null,
         refundRequestedAt: o?.refundRequestedAt?.toISOString() ?? null,
-        refundedAt: o?.refundedAt?.toISOString() ?? null,
+        refundedAt: suyo.refundedAt?.toISOString() ?? null,
         refund: devolucionPublica(o?.charge?.cardRefunds ?? []) ?? null,
+        ...(suyo.salida && OPEN_ONLINE_STATUSES.includes(suyo.estado) && espera?.hoy?.customerId === customerId
+          ? { salida: suyo.salida }
+          : {}),
+        ...(suyo.enEspera && sigueEnEspera(publico.alLlegar, o) ? { enEspera: true } : {}),
+        ...(publico.alLlegar ? { alLlegar: publico.alLlegar } : {}),
       }
     }),
     total: cuenta?.total ?? 0,
@@ -811,16 +864,20 @@ const susUsos = Prisma.sql`COALESCE((SELECT u.n FROM usos u WHERE u."discountId"
  *    (una por cortesía sin tope dada en Mesas); si un negocio junta cientos de miles, el mismo contador lo resuelve.
  */
 function cteDeDescuentos(venueId: string, customerId: string, ahora: Date): Prisma.Sql {
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una aplicación separada es UN uso de su beneficiaria, en la cuenta donde nació, como el motor y el descuento asignado.
   return Prisma.sql`
     WITH usos AS MATERIALIZED (
       SELECT o."discountId", count(DISTINCT o.id)::int AS n FROM (
         SELECT o.id, x."discountId"
         FROM "Order" o
         CROSS JOIN LATERAL (
-          SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."discountId" IS NOT NULL
-            AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
+          SELECT od."discountId" FROM "OrderDiscount" od WHERE od."orderId" = o.id AND od."aplicacionId" IS NULL
+            AND od."discountId" IS NOT NULL AND (od."reparto"->>'deValeV7') IS DISTINCT FROM 'true' OFFSET 0
         ) x
         WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId} AND o.status::text NOT IN ('CANCELLED', 'DELETED')
+        UNION ALL
+        ${usosSeparadosDeLaClienta(venueId, customerId, Prisma.sql`od."discountId" IS NOT NULL`)}
         UNION ALL
         SELECT o.id, split_part(ir.endpoint, '/', 4)
         FROM "IdempotencyRequest" ir
@@ -965,6 +1022,7 @@ async function cambiarTelefonoEnTx(tx: TxConReintento, venueId: string, auth: Cu
   const deOtraFicha = () =>
     new ConflictError('Ese número ya está en otra ficha de este negocio.', 'TELEFONO_DE_OTRA_FICHA', { otraFicha: tapar(contacto) })
   if (await fichaConContacto(tx, venueId, contacto, ficha.id)) throw deOtraFicha()
+  await olvidarLigasEnviadas(tx, { venueId, customerId: ficha.id })
   const cambiada = await tx.customer.update({
     where: { id: ficha.id },
     data: { phone: nuevo, versionDeSesion: { increment: 1 } },

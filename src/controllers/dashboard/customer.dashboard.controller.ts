@@ -12,6 +12,7 @@
 import { NextFunction, Request, Response } from 'express'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
 import { previewEliminacion } from '@/services/customers/eliminarCliente'
+import { importarClientas, previsualizar } from '@/services/customers/importar/importarClientas'
 
 /**
  * GET /api/dashboard/:venueId/customers
@@ -83,6 +84,25 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
       customer: rest,
       ...(consentWarning ? { warning: consentWarning.code, reason: consentWarning.reason } : {}),
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** hz:c222f6db:D1 · Importar clientas con su paquete: qué pasaría con cada renglón del Excel. No escribe. */
+export async function previewCustomerImport(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.status(200).json({ rows: await previsualizar(req.params.venueId, req.body.rows) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Guarda una tanda. Contesta 200 con el resultado de cada renglón: uno que falla no detiene a los demás. */
+export async function importCustomers(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { userId } = (req as any).authContext
+    res.status(200).json({ rows: await importarClientas(req.params.venueId, req.body.rows, { staffId: userId, origen: 'PANEL' }) })
   } catch (error) {
     next(error)
   }

@@ -42,6 +42,7 @@ const LECTORES: Record<string, Decision> = {
   'jobs/nightly-sales-summary.job.ts': APARTE,
   'mcp/tools/orders.ts': APARTE,
   'mcp/tools/payments.ts': APARTE,
+  'mcp/tools/reservations.ts': APARTE,
   'mcp/tools/sales.ts': APARTE,
   'services/dashboard/accounting.dashboard.service.ts': APARTE,
   'services/dashboard/availableBalance.dashboard.service.ts': APARTE,
@@ -49,6 +50,7 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/generalStats.dashboard.service.ts': APARTE,
   'services/dashboard/order.dashboard.service.ts': APARTE,
   'services/dashboard/paymentSummary.dashboard.service.ts': APARTE,
+  'services/dashboard/reembolsoEnVariosCobros.service.ts': APARTE,
   'services/dashboard/refund.dashboard.service.ts': APARTE,
   'services/dashboard/refunds.dashboard.service.ts': APARTE,
   'services/dashboard/sales-summary.dashboard.service.ts': APARTE,
@@ -60,16 +62,21 @@ const LECTORES: Record<string, Decision> = {
   'services/legacy/mergedPayments.service.ts': APARTE,
   'services/mobile/transaction.mobile.service.ts': APARTE,
   'services/moneyCases/anticiposSinAplicar.ts': APARTE,
+  'services/negocios/ventasPorSucursal.ts': APARTE,
   'services/organization/organization.service.ts': APARTE,
   'services/reservation/checkIn.service.ts': APARTE,
+  'services/reservation/conQueEntro.ts': APARTE,
+  'services/reservation/preguntaDelAnticipo.ts': APARTE,
   'services/reservation/reservationPrepaymentMarks.ts': APARTE,
-  // Codex c4 #2: el filtro de «¿ya hubo cuenta?» deja fuera la cuenta que anuló el reverso del deshacer.
-  'services/reservation/reservationPrepaymentPredicates.ts': APARTE,
   'services/shared/destinoDelReembolso.ts': APARTE,
   'services/shared/reasignarCobro.ts': APARTE,
   'services/superadmin/creditAssessment.service.ts': APARTE,
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
+  'services/reservation/anticipoDelPersonal.service.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo baja el saldo y se dice aparte cuánto fue (hz:0e9fdf20:D1)',
+  'services/reservation/createOrderFromReservation.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
   // hz:433063d4:D18: los dos leen sólo cuentas con renglón de paquete, y ese renglón nace sólo en un folio de la tienda, que no lleva
   // reserva (el anticipo lo escribe sólo la llegada de SU reserva, y `reasignarCobro` no lo mueve a otra cuenta).
@@ -103,6 +110,7 @@ const LECTORES: Record<string, Decision> = {
   'services/crm/realVenueSql.ts': 'NO-SUMA: existencia de un cobro mayor a 0',
   'services/crm/sweep.service.ts': 'NO-SUMA: fecha del primer cobro del negocio',
   'services/dashboard/cost-management.service.ts': 'NO-SUMA: sólo cuenta filas sin costo de cobro',
+  'services/dashboard/ecommerceMerchant.service.ts': 'NO-SUMA: sólo si el canal tiene cobros, para no borrarlo',
   'services/dashboard/exchange.dashboard.service.ts': 'NO-SUMA: nombre del medio del cobro de un Cambio, por id',
   'services/dashboard/payment.dashboard.service.ts': 'NO-SUMA: listado y exporte de renglones; los totales los da paymentSummary',
   'services/dashboard/paymentByAmount.dashboard.service.ts': 'NO-SUMA: busca cobros por monto exacto; no suma',
@@ -125,20 +133,28 @@ const LECTORES: Record<string, Decision> = {
   'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
+  'services/kds/kitchenTicketAuthoring.service.ts': 'NO-SUMA: hora del primer cobro de una venta de la app pagada en partes',
   'services/liveDemo.service.ts': 'NO-SUMA: tope de cobros simulados de la demo',
   'services/marketing/metaConversions.service.ts': 'NO-SUMA: fecha del primer cobro del negocio (aviso «Primera venta» a Meta)',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',
   'services/mobile/cortesia-pendiente.mobile.service.ts': 'NO-SUMA: ¿la cuenta ya tiene pagos?',
+  'services/mobile/separarCuenta/huellaDeLaCuenta.ts':
+    'NO-SUMA: sólo cuenta cuántos cobros tiene la cuenta para su huella (Separar cuenta)',
   'services/mobile/stockCountBase.ts': 'NO-SUMA: hora del primer cobro de la venta para fechar el kardex',
   'services/mobile/sync-recovery.mobile.service.ts': 'NO-SUMA: ¿la cuenta tiene pagos?',
   'services/mobile/sync.mobile.service.ts': 'NO-SUMA: ¿el intento ya cobró esta cuenta? (idempotencia por llave)',
   'services/moneyCases/casosDelVigilante.ts':
     'NO-SUMA: id del último cobro como evidencia, existencia de REFUND, montos por id de cobros con tarjeta',
   'services/moneyCases/cobrosEnSucursalSinVentas.ts': 'NO-SUMA: monto por id del cobro del aviso; la llegada no escribe ese aviso',
+  'services/negocios/avisosDelPanel.ts':
+    'NO-SUMA: hora y número de cobros para saber si la sucursal se calló; la llegada de una reserva pagada también es estar atendiendo',
+  'services/onboarding/correosDeLaPrueba.service.ts': 'NO-SUMA: existencia de una venta y de un cobro con tarjeta por Avoqado',
   'services/online-ordering/beneficiosDeLaCuenta.ts': 'NO-SUMA: sólo lee la hora del último cobro de folios en línea',
   'services/online-ordering/card/guards.ts': 'NO-SUMA: lectura por id del PaymentIntent del pedido',
   'services/online-ordering/card/refund.service.ts': 'NO-SUMA: busca el cobro de Stripe del pedido por su PaymentIntent',
+  'services/online-ordering/card/refundDeLiga.service.ts': 'NO-SUMA: lee por id el cobro de una liga para saber si regresa a la tarjeta',
   'services/online-ordering/paidPickupSync.ts': 'NO-SUMA: existencia de REFUND en cuentas de pedidos para recoger',
+  'services/online-ordering/salida/enEspera.ts': 'NO-SUMA: busca el cobro por id para saber de qué pedido en línea es',
   'services/organization-dashboard/orgInventoryByResponsible.service.ts':
     'NO-SUMA: JOIN sólo para leer el estado de verificación de un SIM',
   'services/partner/partner.service.ts': 'NO-SUMA: método y estado del cobro principal, sin sumas',
@@ -151,12 +167,15 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/candadosDelLote.ts': 'NO-SUMA: sólo candados por id',
   'services/shared/cobroDelProtocolo.ts': 'NO-SUMA: pertenencia al protocolo y candados por id',
   'services/shared/cuentaCancelada.ts': 'NO-SUMA: busca por llave y cuenta cobros de un folio en línea',
+  'services/shared/cuentaUnida.ts': 'NO-SUMA: busca por llave en qué cuenta quedó un cobro',
   'services/shared/eventosDelCorte.ts': 'NO-SUMA: suma movimientos del cajón; el cobro sólo aporta hora y aparato',
+  'services/shared/nombreDelPago.ts': 'NO-SUMA: el nombre de un reembolso, por id',
   'services/shared/orderCancelGuard.ts': 'NO-SUMA: ¿la cuenta tiene cobros?',
   'services/shared/paymentShiftClaim.ts': 'NO-SUMA: escritor del turno y candados',
   'services/shared/priorCompletedPayments.ts': 'NO-SUMA: ¿es el primer cobro de la cuenta? (conteo)',
   'services/shared/receiptForPayment.service.ts': 'NO-SUMA: cobro por id para la liga del recibo',
   'services/shared/vendedorDelMovimiento.ts': 'NO-SUMA: fragmento de atribución por vendedor',
+  'services/shared/ventaDeCobrar.ts': 'NO-SUMA: sólo pide que no haya ningún cobro antes de corregir el tipo de pedido',
   'services/storeCredit/respaldoDeLaRaiz.ts': 'NO-SUMA: respaldo de la raíz de un crédito, por id',
   'services/storeCredit/storeCreditRefund.service.ts': 'NO-SUMA: lee un cobro por id; ya rechaza el anticipo',
   'services/storeCredit/terminalRefundMarker.ts': 'NO-SUMA: existencia contra marcas en memoria',
@@ -235,17 +254,19 @@ const LECTORES: Record<string, Decision> = {
   'services/inventory/reponerLoQueFalta.ts': 'IGUAL: ¿la venta quedó toda devuelta? para reponer inventario',
   'services/legacy/qrPayments.legacy.service.ts': 'IGUAL: legacy: base vieja de QR',
   'services/mobile/areaTicketV7.mobile.service.ts': 'IGUAL: saldo de UNA cuenta de vales por área',
+  'services/mobile/categoriasDelCorte.service.ts':
+    'IGUAL: ventas por categoría del corte: los mismos cobros que su desglose por método (la fila de abajo), para que sumen lo mismo',
   'services/mobile/cash-drawer.mobile.service.ts':
     'IGUAL: desglose por método del corte del POS: venta por método, como saldo de regalo y crédito de Cambio',
   'services/mobile/end-of-day.mobile.service.ts': 'IGUAL: cierre del día del POS: ventas por método; la venta cuenta el día de la llegada',
   // El saldo de UNA cuenta lo cuenta igual; en el detalle del POS viaja en `pagadoEnLineaCents`, fuera de `payments` (la caja instalada
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
+  'services/moneyCases/pagadosSinLlegada.ts': 'IGUAL: neto de la cuenta de un pedido en línea; una llegada nunca es folio',
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
-  'services/online-ordering/salida/lugarEnLaBarra.ts':
-    'IGUAL: neto de la cuenta de un folio en línea para saber si se devolvió completa; una llegada nunca es folio',
-  'services/online-ordering/salida/tocaPreparar.ts':
-    'IGUAL: ¿la cuenta de un folio en línea tiene una devolución? para avisarle a la barra; una llegada nunca es folio',
+  'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
+  'services/online-ordering/salida/ventaDevuelta.ts':
+    'IGUAL: ¿la cuenta de un folio en línea se devolvió, toda o en parte? por su neto y sus reembolsos; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',
   'services/organization-dashboard/organizationDashboard.service.ts':
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',
@@ -253,6 +274,8 @@ const LECTORES: Record<string, Decision> = {
   'services/payments/deferredTransactionCost.service.ts': 'IGUAL: EXTERNAL_RECORDED ya no genera obligación',
   'services/payments/transactionCost.service.ts':
     'IGUAL: costo de UN cobro por id; EXTERNAL_RECORDED no genera costo ni, sin él, su reverso',
+  'services/payments/reclamoDeVenta.ts': 'NO-SUMA: busca de qué venta es un cobro de Stripe, por su PaymentIntent',
+  'services/payments/reclamosAlBanco.ts': 'NO-SUMA: sólo si la cuenta de Stripe cobró algo en 540 días',
   'services/payments/settlementCalculation.service.ts': 'IGUAL: exige transacción y costo; el anticipo no tiene ninguno',
   'services/pos-sync/posSyncOrder.service.ts': 'IGUAL: legacy: SoftRestaurant',
   'services/referrals/referralReversalPolicy.service.ts': 'IGUAL: deshacer la llegada anula la cuenta y eso revierte el referido',
@@ -262,6 +285,7 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/cashDrawerPosting.ts': 'IGUAL: sólo efectivo del cajón; el anticipo es EXTERNAL_RECORDED',
   'services/shared/cuentaConAbono.ts': 'IGUAL: lo pagado de la cuenta decide si tiene abono',
   'services/shared/desgloseAlFirmar.ts': 'IGUAL: desglose por método del corte; sale como OTHER, como los medios hermanos',
+  'services/shared/devolucionCompleta.ts': 'IGUAL: ¿la venta quedó toda devuelta?; lo cobrado incluye el anticipo',
   'services/shared/efectivoSinCorte.ts': 'IGUAL: sólo efectivo; el anticipo no es del cajón',
   'services/shared/ligaDeClienteEnVenta.ts': 'IGUAL: lo cobrado decide «venta cobrada»',
   'services/shared/loyaltyOnLateCustomer.ts': 'IGUAL: lealtad tardía: el pago de la venta da puntos',
@@ -283,9 +307,13 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/angelpay-webhook.service.ts': 'IGUAL: empareja por llaves de AngelPay y comercio',
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
-  'services/tpv/avisoDelMotor.ts': 'IGUAL: busca por referencia o llave del aviso del banco',
+  'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
+  'services/tpv/cuentasPorCobrar.service.ts':
+    'IGUAL: lo que falta de cada cuenta en la lista de la terminal; el anticipo ya pagado lo baja',
+  'services/tpv/devolucionDelMotor.ts': 'IGUAL: busca la venta con tarjeta del motor por su folio o su autorización',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
+  'services/tpv/historical-reports.service.ts': 'IGUAL: lo que se vendió, igual que el Resumen de la terminal (shift.tpv.service.ts)',
   'services/tpv/merchantRouting.service.ts': 'IGUAL: volumen por comercio; el anticipo no tiene comercio',
   'services/tpv/order.tpv.service.ts': 'IGUAL: lo pagado de la cuenta; el anticipo paga la venta',
   'services/tpv/payment.tpv.service.ts': 'IGUAL: saldo de la cuenta e historial paginado',

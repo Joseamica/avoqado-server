@@ -1,12 +1,13 @@
 import { Prisma } from '@prisma/client'
+import { conPlazo } from '../../utils/conPlazo'
 import prisma from '../../utils/prismaClient'
 
 /**
  * «Se cobra el precio que vio el cliente» (spec docs/superpowers/specs/2026-10-17-precio-que-vio-el-cliente-design.md).
  * Si la tablet cobró con una lista vieja, el cliente paga el MÁS BAJO entre el precio que vio —si fue real en algún momento
  * de [catalogAt − holgura, hora de la venta] y el catálogo no tiene más de 72 h— y el precio vigente (`Product.price`, que
- * siempre pasa quien llama). Aquí vive la regla pura y la búsqueda en `ProductPriceHistory`; la orden la usa en
- * `order.mobile.service.ts`.
+ * siempre pasa quien llama). Aquí vive la regla pura, la búsqueda en `ProductPriceHistory` y la decisión de una venta entera
+ * (`decidirPrecios`), que usan Cobrar (`order.mobile.service.ts`) y las rondas de Mesas (`order.tpv.service.ts`).
  *
  * Relojes: `catalogAt` y la hora de la venta los sella Node; el historial, Postgres (máquinas distintas en producción).
  * Por eso la ventana se abre `HOLGURA_DE_RELOJ_MS` hacia atrás y nunca hacia adelante: jamás se reconoce un precio
@@ -172,6 +173,180 @@ async function fueronVigentes(
   return vigentes
 }
 
+/** Lo que una línea de catálogo dice que vio el cliente: los tres campos OPCIONALES del contrato (nombres EXACTOS en las apps). */
+export interface LineaConPrecioVisto {
+  productId: string
+  quantity: number
+  externalId?: string | null
+  modifierIds?: string[]
+  weightQuantity?: number | null
+  displayedUnitPrice?: number | null
+  catalogAt?: string | null
+  displayedModifierPrices?: Record<string, number> | null
+}
+
+/** El catálogo de HOY (pesos), ya leído por quien llama con la conexión de la venta. */
+export interface CatalogoDeHoy {
+  products: Array<{ id: string; name: string; price: Prisma.Decimal; soldByWeight: boolean }>
+  modifiers: Array<{ id: string; name: string; price: Prisma.Decimal }>
+}
+
+/** Lo que se cobra en una línea (pesos). `extras` sólo trae los respetados: los demás van a su precio de hoy. */
+export interface PrecioDecidido {
+  producto: Prisma.Decimal
+  productoRespetado: boolean
+  extras: Map<string, Prisma.Decimal>
+}
+
+/**
+ * Una línea (o un extra de ella, con `modifierId`) cobrada al precio MENOR que vio el cliente (rastro
+ * `ORDER_PREVIOUS_PRICE_HONORED`). Dinero en pesos; en un extra, por unidad del extra y `cantidad` = las que se cobraron.
+ */
+export type PrecioRespetado = {
+  externalId: string | null
+  productId: string
+  producto: string
+  modifierId?: string
+  extra?: string
+  cantidad: number
+  pesoKg: number | null
+  precioRespetado: number
+  precioActual: number
+  horaDelCatalogo: string
+}
+
+/**
+ * Decide el precio de cada línea y de cada extra suyo: el de hoy, salvo que la tableta haya mostrado uno MENOR que fue real en su
+ * ventana. Cada línea se decide sola (el mismo producto puede venir dos veces con precios distintos). Una consulta por historial, con la
+ * conexión de la venta. Es la ÚNICA decisión: la usan la venta de Cobrar y la ronda de Mesas.
+ *
+ * `cambios`: lo que se cobra distinto de lo mostrado (bajó, o subió y no se reconoció). `sinReconocer`: hay alguno de estos últimos;
+ * sólo Cobrar en línea lo rechaza (el cajero todavía no cobra). Una ronda de Mesas nunca: lo pedido ya se está preparando.
+ */
+export async function decidirPrecios(
+  venueId: string,
+  lineas: LineaConPrecioVisto[],
+  { products, modifiers }: CatalogoDeHoy,
+  { horaDeLaVenta, llegada }: { horaDeLaVenta: Date; llegada?: Date },
+  db: Pick<Prisma.TransactionClient, '$queryRaw'> = prisma,
+): Promise<{ decididas: PrecioDecidido[]; cambios: CambioDePrecio[]; sinReconocer: boolean }> {
+  const productoDe = (item: LineaConPrecioVisto) => products.find(p => p.id === item.productId)!
+  const decididas: PrecioDecidido[] = lineas.map(item => ({
+    producto: productoDe(item).price,
+    productoRespetado: false,
+    extras: new Map(),
+  }))
+  // Cada precio a decidir: el del producto (`modifierId` null) y, si la línea trae `catalogAt`, el de cada extra suyo.
+  const precios = lineas.flatMap((item, k) => {
+    const catalogAt = typeof item.catalogAt === 'string' ? new Date(item.catalogAt) : null
+    const precio = (modifierId: string | null, actual: Prisma.Decimal, mostradoCents: number | null) => {
+      const actualCents = Math.round(Number(actual) * 100)
+      const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada })
+      return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto }
+    }
+    const extras = catalogAt
+      ? [...new Set(Array.isArray(item.modifierIds) ? item.modifierIds : [])].flatMap(id => {
+          const extra = modifiers.find(m => m.id === id)
+          return extra ? [precio(id, extra.price, precioDeExtraMostrado(item.displayedModifierPrices, id))] : []
+        })
+      : []
+    return [precio(null, decididas[k].producto, precioMostradoValido(item.displayedUnitPrice)), ...extras]
+  })
+  const buscar = precios.filter(l => l.veredicto === 'BUSCAR')
+  const deProducto = buscar.filter(l => l.modifierId === null)
+  const deExtra = buscar.filter(l => l.modifierId !== null)
+  const ventana = (l: (typeof buscar)[number]) => ({
+    mostradoCents: l.mostradoCents!,
+    ...ventanaDeLaLinea(l.catalogAt!, horaDeLaVenta, llegada),
+  })
+  const vigentesDeProducto = deProducto.length
+    ? await preciosQueFueronVigentes(
+        venueId,
+        deProducto.map(l => ({ productId: l.item.productId, ...ventana(l) })),
+        db,
+      )
+    : []
+  const vigentesDeExtra = deExtra.length
+    ? await preciosDeExtrasQueFueronVigentes(
+        venueId,
+        deExtra.map(l => ({ modifierId: l.modifierId!, ...ventana(l) })),
+        db,
+      )
+    : []
+  const respetados = new Set([...deProducto.filter((_, j) => vigentesDeProducto[j]), ...deExtra.filter((_, j) => vigentesDeExtra[j])])
+  for (const l of respetados) {
+    const mostrado = new Prisma.Decimal(l.mostradoCents!).div(100)
+    if (l.modifierId !== null) decididas[l.k].extras.set(l.modifierId, mostrado)
+    else {
+      decididas[l.k].producto = mostrado
+      decididas[l.k].productoRespetado = true
+    }
+  }
+  const cambios: CambioDePrecio[] = []
+  let sinReconocer = false
+  for (const l of precios) {
+    if (l.mostradoCents === null || l.mostradoCents === l.actualCents || respetados.has(l)) continue
+    // Bajó ⇒ se cobra el actual y sólo se avisa. Subió sin reconocerse ⇒ el actual, y Cobrar en línea lo rechaza.
+    if (l.veredicto !== 'BAJO') sinReconocer = true
+    cambios.push({
+      externalId: typeof l.item.externalId === 'string' ? l.item.externalId : null,
+      productId: l.item.productId,
+      productName: productoDe(l.item).name,
+      ...(l.modifierId !== null ? { modifierId: l.modifierId } : {}),
+      catalogAt: typeof l.item.catalogAt === 'string' ? l.item.catalogAt : null,
+      displayedUnitPriceCents: l.mostradoCents,
+      unitPriceCents: l.actualCents,
+    })
+  }
+  return { decididas, cambios, sinReconocer }
+}
+
+/** Los renglones del rastro `ORDER_PREVIOUS_PRICE_HONORED`: cada precio respetado, con el de hoy a un lado. Vacío = no hay rastro. */
+export function rastroDePreciosRespetados(
+  lineas: LineaConPrecioVisto[],
+  decididas: PrecioDecidido[],
+  { products, modifiers }: CatalogoDeHoy,
+): PrecioRespetado[] {
+  return lineas.flatMap((item, k) => {
+    const { producto, productoRespetado, extras } = decididas[k]
+    if (!productoRespetado && extras.size === 0) return []
+    const product = products.find(p => p.id === item.productId)!
+    const comun = {
+      externalId: typeof item.externalId === 'string' ? item.externalId : null,
+      productId: product.id,
+      producto: product.name,
+    }
+    const horaDelCatalogo = new Date(item.catalogAt!).toISOString()
+    return [
+      ...(productoRespetado
+        ? [
+            {
+              ...comun,
+              cantidad: item.quantity,
+              pesoKg: product.soldByWeight ? Math.round(Number(item.weightQuantity) * 1000) / 1000 : null,
+              precioRespetado: Number(producto),
+              precioActual: Number(product.price),
+              horaDelCatalogo,
+            },
+          ]
+        : []),
+      ...[...extras].map(([modifierId, precioRespetado]) => {
+        const extra = modifiers.find(m => m.id === modifierId)!
+        return {
+          ...comun,
+          modifierId,
+          extra: extra.name,
+          cantidad: item.quantity * (item.modifierIds ?? []).filter(id => id === modifierId).length,
+          pesoKg: null,
+          precioRespetado: Number(precioRespetado),
+          precioActual: Number(extra.price),
+          horaDelCatalogo,
+        }
+      }),
+    ]
+  })
+}
+
 /** Decide por renglón y consulta el historial por bloques, con la misma conexión de la venta o del cambio. */
 export async function resolverPreciosDeLineas(
   venueId: string,
@@ -206,10 +381,33 @@ export async function resolverPreciosDeLineas(
 }
 
 /**
- * Reintento de una orden que ya existe (respuesta perdida): reconstruye `priceChanges` comparando cada línea que trae precio
- * mostrado con la línea guardada del MISMO `externalId`. Sin `externalId` o sin guardada ⇒ nada; nunca adivina por
- * `productId` (el mismo producto puede venir en dos líneas con precios distintos). `catalogAt` = el de ESTE reintento. Los
- * extras, igual que en la creación: sólo con `catalogAt`, contra el `price` GUARDADO de ese extra en esa línea.
+ * Lo GUARDADO de esos renglones de ronda, en la cuenta del negocio en que estén: separar y juntar los mueven con su llave, así que la
+ * cuenta a la que se mandaron puede ya no traerlos. Sólo sirve para avisar: se lee con la ronda YA guardada, y quien llama sigue sin él
+ * si falla o no contesta en 2 s (dentro de la transacción, o sin plazo, detenía el cobro que viene detrás; Codex código r4 #1 y r5 #1).
+ */
+export const renglonesPorLlave = (venueId: string, llaves: string[]) =>
+  conPlazo(
+    prisma.orderItem.findMany({
+      where: { externalId: { in: llaves }, order: { venueId } },
+      select: {
+        externalId: true,
+        productId: true,
+        productName: true,
+        unitPrice: true,
+        isCortesia: true,
+        modifiers: { select: { modifierId: true, price: true } },
+      },
+      take: llaves.length * 2,
+    }),
+    2_000,
+  )
+
+/**
+ * Reintento de una orden que ya existe (respuesta perdida), o una ronda de Mesas, nueva o reenviada: reconstruye `priceChanges`
+ * comparando cada línea que trae precio mostrado con la línea guardada del MISMO `externalId`. Sin `externalId` o sin guardada ⇒
+ * nada; nunca adivina por `productId` (el mismo producto puede venir en dos líneas con precios distintos). `catalogAt` = el de ESTE
+ * reintento. Los extras, igual que en la creación: sólo con `catalogAt`, contra el `price` GUARDADO de ese extra en esa línea. Una
+ * línea guardada como cortesía (al mandarla o después) no se cobra: no se anuncia.
  */
 export function cambiosDeOrdenExistente(
   items: Array<{
@@ -224,8 +422,9 @@ export function cambiosDeOrdenExistente(
     externalId: string | null
     productId: string | null
     productName: string | null
-    unitPrice: number /* pesos */
-    modifiers?: Array<{ modifierId: string | null; price: number /* pesos */ }>
+    unitPrice: number | Prisma.Decimal /* pesos */
+    isCortesia?: boolean
+    modifiers?: Array<{ modifierId: string | null; price: number | Prisma.Decimal /* pesos */ }>
   }>,
 ): CambioDePrecio[] {
   const porLinea = new Map(guardados.filter(g => g.externalId).map(g => [g.externalId as string, g]))
@@ -233,11 +432,11 @@ export function cambiosDeOrdenExistente(
   for (const item of items) {
     const guardado = item.externalId ? porLinea.get(item.externalId) : undefined
     // Sin producto guardado (importe libre) no es línea de catálogo; el productId del cliente no cuenta.
-    if (!guardado?.productId) continue
+    if (!guardado?.productId || guardado.isCortesia) continue
     const productId = guardado.productId
     const catalogAt = typeof item.catalogAt === 'string' ? item.catalogAt : null
-    const cambio = (mostrado: number | null, pesos: number, modifierId?: string) => {
-      const unitPriceCents = Math.round(pesos * 100)
+    const cambio = (mostrado: number | null, pesos: number | Prisma.Decimal, modifierId?: string) => {
+      const unitPriceCents = Math.round(Number(pesos) * 100)
       if (mostrado === null || unitPriceCents === mostrado) return
       cambios.push({
         externalId: item.externalId as string,

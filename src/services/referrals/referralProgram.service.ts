@@ -2,7 +2,10 @@ import { Prisma, ReferralRewardType, ReferralRewardRecurrence } from '@prisma/cl
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
+import { getContext } from '@/observability/executionContext'
 import { generateReferralCode } from './referralCode.service'
+import { validarMensajes } from './referralMessages'
 
 /**
  * One configured reward for one tier level. Several rewards per tier are
@@ -63,6 +66,7 @@ export interface ActivateInput {
  *     partial update is free to touch only one tier.
  */
 function validateConfig(input: Partial<ActivateInput>): void {
+  validarMensajes(input)
   const numericFields: (keyof ActivateInput)[] = [
     'newCustomerDiscountPercent',
     'tier1ReferralsRequired',
@@ -245,13 +249,14 @@ export async function activateReferralProgram(input: ActivateInput): Promise<voi
         tier3ReferralsRequired: input.tier3ReferralsRequired,
         rewardCouponExpiryDays: input.rewardCouponExpiryDays,
         codePrefix: input.codePrefix,
+        welcomeMessageTemplate: input.welcomeMessageTemplate, // sin mandarlo (`undefined`) se queda el guardado
+        tierUpMessageTemplate: input.tierUpMessageTemplate,
       },
     })
 
     await tx.activityLog.create({
       data: {
-        // `staffId` is intentionally null — activation is a venue-level event.
-        staffId: null,
+        staffId: normalizeLegacyActivityActor(getContext()?.userId, undefined).staffId,
         venueId: input.venueId,
         action: 'REFERRAL_PROGRAM_ACTIVATED',
         entity: 'ReferralProgramConfig',
@@ -345,8 +350,9 @@ export async function reactivateReferralProgram(input: { venueId: string; staffI
  * updates drop out of the next batch automatically. Safe to call repeatedly.
  *
  * Exported so it can be tested in isolation and re-run as a recovery step.
+ * `soloIds`: sólo a estas fichas (las recién importadas), no a todas las del negocio.
  */
-export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: string): Promise<number> {
+export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: string, soloIds?: string[]): Promise<number> {
   const BATCH_SIZE = 200
   let processed = 0
 
@@ -356,7 +362,7 @@ export async function backfillLegacyReferralCodes(venueId: string, venuePrefix: 
   while (true) {
     const batch = await prisma.customer.findMany({
       // hz:575c6f3a:D1: una ficha eliminada soltó su código a propósito; no se le da otro.
-      where: { venueId, referralCode: null, active: true },
+      where: { venueId, referralCode: null, active: true, ...(soloIds ? { id: { in: soloIds } } : {}) },
       select: { id: true, firstName: true, lastName: true },
       take: BATCH_SIZE,
     })
@@ -401,7 +407,7 @@ export async function deactivateReferralProgram(input: DeactivateInput): Promise
   })
   await prisma.activityLog.create({
     data: {
-      staffId: null,
+      staffId: normalizeLegacyActivityActor(getContext()?.userId, undefined).staffId,
       venueId: input.venueId,
       action: 'REFERRAL_PROGRAM_DEACTIVATED',
       entity: 'ReferralProgramConfig',

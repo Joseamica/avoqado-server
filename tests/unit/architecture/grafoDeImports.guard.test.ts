@@ -87,12 +87,7 @@ describe('N1: el script de reasignación no carga Prisma antes de elegir la base
 })
 
 describe('número de vinculación (A10): los scripts del lanzamiento eligen la base antes de cargar Prisma', () => {
-  it.each([
-    'scripts/importar-numeros-de-vinculacion.ts',
-    'scripts/negar-aprobar-a-supervisores.ts',
-    // «Permisos como Square», fase 3: el que pasa los puestos a lista exacta (se corre contra producción)
-    'scripts/permisos-f3-migrar-a-lista-exacta.ts',
-  ])('🔴 ningún import ESTÁTICO de %s alcanza src/utils/prismaClient', script => {
+  it.each(['scripts/importar-numeros-de-vinculacion.ts'])('🔴 ningún import ESTÁTICO de %s alcanza src/utils/prismaClient', script => {
     expect(caminoHasta(join(RAIZ, script), PRISMA)).toBeNull()
   })
 })
@@ -102,6 +97,19 @@ describe('cierre r1: sin ciclo entre los servicios de turnos', () => {
     expect(
       caminoHasta(join(RAIZ, 'src/services/dashboard/shift.dashboard.service.ts'), join(RAIZ, 'src/services/tpv/shift.tpv.service.ts')),
     ).toBeNull()
+  })
+})
+
+describe('shake al salir (hz:a5bfc2b4:D1): quien cancela una cuenta puede preguntar si ya toca prepararlo', () => {
+  const CANCELADA = join(RAIZ, 'src/services/shared/cuentaCancelada.ts')
+  const deSalida = (archivo: string) => join(RAIZ, 'src/services/online-ordering/salida', archivo)
+
+  it('🔴 tocaPreparar no alcanza cuentaCancelada: sería un ciclo', () => {
+    expect(caminoHasta(deSalida('tocaPreparar.ts'), CANCELADA)).toBeNull()
+  })
+
+  it('control: lugarEnLaBarra sí la alcanza', () => {
+    expect(caminoHasta(deSalida('lugarEnLaBarra.ts'), CANCELADA)).not.toBeNull()
   })
 })
 

@@ -25,6 +25,8 @@ import { confirmCardAuthorization } from '@/services/online-ordering/card/confir
 import { releaseCharge } from '@/services/online-ordering/card/release.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { createOnlineOrder, getTrackingByToken, type CreateOnlineOrderResult } from '@/services/online-ordering/order.service'
+import { listFolios } from '@/services/online-ordering/folios.service'
+import { claimOnlineOrderPrint, confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { acceptOnlineOrder, cancelOnlineOrderByStaff, rejectOnlineOrder } from '@/services/online-ordering/transitions.service'
 
 jest.mock('@/communication/sockets', () => ({
@@ -593,6 +595,28 @@ describe('S11 · el folio en $0 (E5, R6, R8)', () => {
     expect(await prisma.activityLog.count({ where: { entity: 'Order', entityId: r.orderId, action: 'ONLINE_ORDER_CLOSED_AT_ZERO' } })).toBe(
       1,
     )
+  })
+
+  it('🔴 hz:a5bfc2b4:D1 (N86, 24-dic): en $0 nadie lo cobra, así que la caja saca su comanda sola, una vez; el que se cobra en caja no sale ahí', async () => {
+    const c = await clienta(nadie, { premio: 100 })
+    const r = await pedir(nadie, { c, beneficios: { premioId: c.premioId }, expectedTotal: '0.00' })
+    const porCobrar = await pedir(nadie, { c, expectedTotal: '100.00' })
+    const papel = async () => (await listFolios({ venueId: nadie.venueId, now: new Date() })).comandasPorImprimir.map(x => x.orderId)
+    expect((await papel()).filter(id => id === r.orderId)).toHaveLength(1)
+    expect(await papel()).not.toContain(porCobrar.orderId)
+    expect(await claimOnlineOrderPrint(nadie.venueId, r.orderId, 'caja-1')).toEqual({ claimed: true })
+    expect(await papel()).not.toContain(r.orderId) // la está sacando esa caja
+    expect(await claimOnlineOrderPrint(nadie.venueId, r.orderId, 'caja-2')).toEqual({ claimed: false })
+    // Su reclamo venció sin confirmarse: se vuelve a pedir; a otra caja, sólo si marca «POSIBLE REPETIDA» (como la de tarjeta).
+    await prisma.onlineOrder.update({ where: { orderId: r.orderId }, data: { printClaimedAt: new Date(Date.now() - 10 * 60_000) } })
+    expect(await papel()).toContain(r.orderId)
+    expect(await claimOnlineOrderPrint(nadie.venueId, r.orderId, 'caja-2')).toEqual({ claimed: false })
+    expect(await claimOnlineOrderPrint(nadie.venueId, r.orderId, 'caja-2', new Date(), true)).toEqual({
+      claimed: true,
+      posibleRepetida: true,
+    })
+    expect(await confirmOnlineOrderPrinted(nadie.venueId, r.orderId, 'caja-2')).toEqual({ ok: true })
+    expect(await papel()).not.toContain(r.orderId)
   })
 
   it('🔴 D1 dirección A (Codex r3 #4): el cupón que el premio de producto gratis deja en $0 no se aplica ni gasta su último uso', async () => {

@@ -93,7 +93,7 @@ export async function updateProfile(req: Request, res: Response, next: NextFunct
 export async function requestPhoneChange(req: Request, res: Response, next: NextFunction) {
   try {
     const auth = (req as any).customerAuth as CustomerAuthContext
-    res.json(await customerPortalService.pedirCambioDeTelefono(auth.venueId, auth, req.body.phone, req.ip))
+    res.json(await customerPortalService.pedirCambioDeTelefono(auth.venueId, auth, req.body.phone, ipDelCliente(req)))
   } catch (error) {
     next(error)
   }

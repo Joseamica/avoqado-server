@@ -602,7 +602,7 @@ describe('Ronda 6 · regla 2: el efectivo de un Cambio nunca entra a un corte fi
     /** Lo que hace el controlador real con el `cajaDelCobro` del cuerpo (`marcarCobroDeLaPeticion`). */
     const conSuCaja = <T>(s: Seed, caja: string, fn: () => Promise<T>) =>
       enElPos(s, () => {
-        marcarCobroDeLaPeticion({ cajaDelCobro: caja, deLaCola: false })
+        marcarCobroDeLaPeticion({ cajaDelCobro: caja, deLaCola: false, createdAtLocal: undefined })
         return fn()
       })
     const sinId = (b: CreateExchangeBody): CreateExchangeBody => ({ ...b, settlement: { ...b.settlement, cashDrawerSessionId: null } })

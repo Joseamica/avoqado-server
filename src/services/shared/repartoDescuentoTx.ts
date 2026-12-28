@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
+import { repartirProporcional } from '../fiscal/ivaMath'
 import { buildItemDiscountRow } from './discount.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import {
@@ -14,6 +15,7 @@ import {
   impuestoQueSeLlevan,
   importesDeLasFilas,
   leerReparto,
+  loAgregado,
   mismoReparto,
   nuevoRepartoDirigido,
   recorteDeFila,
@@ -245,8 +247,44 @@ export async function sincronizarRepartos(
     if (orden.contratoDePrecio === 'IVA_APARTE') {
       const guardadaDe = (f: FilaParaReparto) => new Prisma.Decimal(String(f.taxReduction ?? 0))
       let disponible = participan.reduce((s, f) => s.plus(guardadaDe(f)), new Prisma.Decimal(orden.taxAmount))
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // Una parte de una aplicación ya separada guarda sus centavos de IVA por renglón: se suman los de sus renglones que siguen en la
+      // cuenta y nunca se recalculan (recalcular por parte redondea cada una por su lado y la suma ya no da la de antes: 1.93 + 1.92).
+      const vivos = new Set(renglones.map(r => r.id))
       for (const f of participan) {
-        const nueva = reduccionDeImpuestoCobrado(orden.contratoDePrecio, finales.get(f.id)!.renglones, renglones, disponible)
+        // Lo que llegó DESPUÉS de separar, o ya no vale lo mismo, resta el IVA cobrado de lo que recibió: un solo redondeo, y se anota por
+        // renglón junto a lo guardado (Σ = `taxReduction`). Cada pasada lo calcula otra vez.
+        const parte = finales.get(f.id)!
+        const nuevos = loAgregado(parte)
+        if (nuevos.length > 0) {
+          const guardado = Object.values(parte.reduccionPorRenglon ?? {}).reduce((s, c) => s + c, 0)
+          const resta = (de: Array<[string, number]>, tope?: Prisma.Decimal) =>
+            aCentavos(reduccionDeImpuestoCobrado(orden.contratoDePrecio, Object.fromEntries(de), renglones, tope))
+          const partes = repartirProporcional(
+            resta(nuevos, disponible.minus(new Prisma.Decimal(guardado).div(100))),
+            nuevos.map(n => resta([n])),
+          )
+          const reduccionPorRenglon = {
+            ...parte.reduccionPorRenglon,
+            ...Object.fromEntries(nuevos.map(([id], i) => [id, partes[i]] as const)),
+          }
+          finales.set(f.id, { ...parte, reduccionPorRenglon })
+        }
+        const final = finales.get(f.id)!
+        let nueva: number
+        if (final.reduccionPorRenglon) {
+          const guardada = Object.entries(final.reduccionPorRenglon).filter(([id]) => vivos.has(id))
+          const cents = guardada.map(([, c]) => c)
+          // Con casi todo rebajado, las filas juntas pueden restar por redondeo un centavo más que el IVA de la cuenta: también se le quita a
+          // su renglón (Σ = `taxReduction`), o volver a separar la cuenta truena (`partirDescuento`).
+          const cabe = Math.min(
+            cents.reduce((s, c) => s + c, 0),
+            Math.max(0, disponible.times(100).round().toNumber()),
+          )
+          const partes = repartirProporcional(cabe, cents)
+          finales.set(f.id, { ...final, reduccionPorRenglon: Object.fromEntries(guardada.map(([id], i) => [id, partes[i]] as const)) })
+          nueva = cabe / 100
+        } else nueva = reduccionDeImpuestoCobrado(orden.contratoDePrecio, final.renglones, renglones, disponible)
         disponible = disponible.minus(nueva)
         if (guardadaDe(f).equals(nueva)) continue
         nuevasReducciones.set(f.id, nueva)
@@ -268,6 +306,20 @@ export async function sincronizarRepartos(
 }
 
 /**
+ * El rechazo de una cuenta con un descuento que restó IVA con la regla anterior (`reduccionesQueNoVuelven`): su IVA no se sabe repartir
+ * por producto. Lo comparten quitar un producto y separar la cuenta, con el mismo texto y código.
+ */
+export function rechazarSiRestaronIvaConLaReglaAnterior(heredadas: Array<{ id: string; name?: string | null }>): void {
+  if (heredadas.length > 0) {
+    throw new BadRequestError(
+      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a intentarlo.',
+      'DESCUENTO_CON_IVA_ANTERIOR',
+      { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
+    )
+  }
+}
+
+/**
  * R9 (Codex r4 R4-1): baja `Order.taxAmount` por el IVA que se llevan los renglones que SALEN, en la transacción y bajo el
  * candado de quien llama, y devuelve lo retirado (≥ 0; ya escrito). Quien llama la corre ANTES de cualquier devolución o
  * re-reparto de reducciones (el recorte de B2c, `sincronizarRepartos`): así ninguno cuenta como disponible el IVA de lo que se
@@ -285,13 +337,7 @@ export async function retirarImpuestoDeRenglones(
   if (orden.contratoDePrecio === 'IVA_INCLUIDO') return cero
   const filas = await filasDeLaOrden(tx, orderId)
   const heredadas = reduccionesQueNoVuelven(orden.contratoDePrecio, filas)
-  if (heredadas.length > 0) {
-    throw new BadRequestError(
-      'Esta cuenta tiene un descuento que restó IVA con la regla anterior. Quita primero ese descuento (su IVA regresa a la cuenta) y vuelve a quitar el producto.',
-      'DESCUENTO_CON_IVA_ANTERIOR',
-      { descuentos: heredadas.map(f => ({ id: f.id, name: f.name })) },
-    )
-  }
+  rechazarSiRestaronIvaConLaReglaAnterior(heredadas)
   // Ya sin heredadas, toda reducción que quede vuelve en esta transacción (la sincronización o el recorte la recalculan).
   const retirado = impuestoQueSeLlevan(
     orden.contratoDePrecio,
@@ -322,7 +368,17 @@ export type ResultadoDeRecorte = {
 export async function recortarDescuentosDeRenglones(
   tx: TxConReintento,
   orderId: string,
-  o: { renglones: string[]; venueId: string; staffId?: string | null; captureBenefits?: boolean },
+  o: {
+    renglones: string[]
+    venueId: string
+    staffId?: string | null
+    captureBenefits?: boolean
+    /**
+     * Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+     * Los renglones SIGUEN en la cuenta (una cortesía, no una anulación): una parte separada conserva lo guardado (`recorteDeFila`).
+     */
+    seQuedanEnLaCuenta?: boolean
+  },
 ): Promise<ResultadoDeRecorte> {
   const resultado: ResultadoDeRecorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [] }
   if (o.captureBenefits) resultado.benefits = []
@@ -332,6 +388,7 @@ export async function recortarDescuentosDeRenglones(
     select: { id: true, appliedDiscountId: true, isCortesia: true, discountAmount: true },
     take: o.renglones.length,
   })
+  const renglonesQueCambian = o.seQuedanEnLaCuenta ? cambian.map(r => ({ ...r, seQueda: true })) : cambian
   // W7 A1, decisión (ii): los renglones y las filas de ANTES del cambio dicen si la cuenta está llena, si un % de ámbito estaba topado y
   // si le queda un renglón que valga algo.
   const vivos = await renglonesParaReparto(tx, orderId)
@@ -343,7 +400,7 @@ export async function recortarDescuentosDeRenglones(
     ambito: { capacidad: capacidadRestante(vivos, filas), fuera: regaladoPorRenglon(vivos, filas) },
   }
   const decisiones = filas
-    .map(fila => ({ fila, recorte: recorteDeFila(fila, cambian, contexto) }))
+    .map(fila => ({ fila, recorte: recorteDeFila(fila, renglonesQueCambian, contexto) }))
     .filter(d => d.recorte.accion !== 'NADA')
     .sort((a, b) => (a.fila.id < b.fila.id ? -1 : a.fila.id > b.fila.id ? 1 : 0))
   if (decisiones.length === 0) return resultado
@@ -387,7 +444,15 @@ export async function recortarDescuentosDeRenglones(
       }
       if (orden.contratoDePrecio === 'IVA_APARTE') {
         disponible = disponible.plus(guardada)
-        const nueva = reduccionDeImpuestoCobrado(orden.contratoDePrecio, recorte.reparto.renglones, vivos, disponible)
+        // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+        // Con su IVA guardado por renglón, se queda exactamente lo de los renglones que siguen (nunca se recalcula).
+        const porRenglon = recorte.reparto.reduccionPorRenglon
+        const nueva = porRenglon
+          ? Math.min(
+              Object.values(porRenglon).reduce((s, c) => s + c, 0),
+              Math.max(0, disponible.times(100).round().toNumber()),
+            ) / 100
+          : reduccionDeImpuestoCobrado(orden.contratoDePrecio, recorte.reparto.renglones, vivos, disponible)
         disponible = disponible.minus(nueva)
         data.taxReduction = nueva
         impuesto = impuesto.plus(guardada).minus(nueva)

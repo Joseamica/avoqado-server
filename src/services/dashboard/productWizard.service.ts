@@ -1,3 +1,4 @@
+import { getContext } from '@/observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { resolverMarca } from '../menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -58,6 +59,10 @@ export interface WizardStep1Data {
   allowCreditRedemption?: boolean
   requireCreditForBooking?: boolean
   upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
+  /** «Disponible» del alta de servicios y clases. Sin él (apps y pestañas viejas), nace activo. */
+  active?: boolean
+  /** Tiempo de limpieza después de la cita: aparta agenda, no mueve la hora del cliente. Sin él, ninguno. */
+  bufferAfterMin?: number | null
 }
 
 export interface WizardStep2Data {
@@ -105,10 +110,11 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
   const providedSku = data.sku?.trim()
   const providedGtin = data.gtin?.trim()
   const modifierGroupIds = [...new Set(data.modifierGroupIds ?? [])]
+  const active = data.active ?? true
   // Como el alta normal: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo).
   const traeIva = data.objetoImp !== undefined && data.objetoImp !== null
   if (traeIva) await bloquearParaCambiarIva(tx, { venueId })
-  await assertLegacyCatalogGovernanceForVenue(tx, { venueId, operation: 'CREATE', willBeVendable: true, actor })
+  await assertLegacyCatalogGovernanceForVenue(tx, { venueId, operation: 'CREATE', willBeVendable: active, actor })
   await assertLegacyProductReferencesForVenue(tx, {
     venueId,
     categoryId: data.categoryId,
@@ -136,9 +142,10 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       description: data.description,
       price: new Decimal(data.price),
       imageUrl: data.imageUrl && data.imageUrl.trim() !== '' ? data.imageUrl : undefined,
-      active: true,
+      active,
       ...(data.type && { type: data.type as any }),
       ...(data.duration && { duration: data.duration }),
+      bufferAfterMin: data.bufferAfterMin,
       ...(data.maxParticipants && { maxParticipants: data.maxParticipants }),
       ...(data.layoutConfig !== undefined && {
         layoutConfig: data.layoutConfig ? (data.layoutConfig as Prisma.InputJsonValue) : Prisma.JsonNull,
@@ -273,7 +280,7 @@ export async function configureInventoryStep2(venueId: string, productId: string
   }
 
   // Set inventory method (✅ WORLD-CLASS: Uses dedicated column)
-  await setProductInventoryMethod(venueId, productId, data.inventoryMethod)
+  await setProductInventoryMethod(venueId, productId, data.inventoryMethod, { staffId: getContext()?.userId })
 
   await prisma.product.update({
     where: { id: productId },
@@ -608,6 +615,7 @@ export async function createProductWithInventory(
 
     logAction({
       venueId,
+      staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
       action: 'PRODUCT_CREATED',
       entity: 'Product',
       entityId: productId,

@@ -227,7 +227,7 @@ export async function kioskReservationCheckIn(req: Request, res: Response, next:
     // La app nueva no registra por nombre sin código; su cola vieja (sin el encabezado) sigue como hoy.
     if (kioscoConCodigo(req.headers)) {
       const estado = await estadoDelCodigo(venueId, req.params.reservationId)
-      if (!estado) throw new NotFoundError('No encontramos esa reservación lista para check-in', CHECK_IN_NOT_FOUND)
+      if (!estado) throw new NotFoundError('No encontramos esa reservación lista para registrar su llegada', CHECK_IN_NOT_FOUND)
       throw codigoRequerido(estado)
     }
     const parsed = reservationCheckInBody.safeParse(req.body ?? {})
@@ -313,7 +313,7 @@ export async function consumeChallenge(req: Request, res: Response, next: NextFu
     harden(res)
     const auth = (req as any).customerAuth as { customerId: string; venueId: string } | null
     const venue = (req as any).publicVenue as { id: string } | undefined
-    if (!auth) throw new UnauthorizedError('Inicia sesión para hacer tu check-in', 'CUSTOMER_AUTH_REQUIRED')
+    if (!auth) throw new UnauthorizedError('Inicia sesión para registrar tu llegada', 'CUSTOMER_AUTH_REQUIRED')
     if (!venue) throw new BadRequestError('Local no resuelto')
 
     // El middleware ya compara token ↔ venue; esto es el cinturón del cinturón.
@@ -510,7 +510,7 @@ export async function consumeQr(req: Request, res: Response, next: NextFunction)
     harden(res)
     const auth = (req as any).customerAuth as { customerId: string; venueId: string; tipo: string; contactos?: any[] } | null
     const venue = (req as any).publicVenue as { id: string } | undefined
-    if (!auth) throw new UnauthorizedError('Inicia sesión para hacer tu check-in', 'CUSTOMER_AUTH_REQUIRED')
+    if (!auth) throw new UnauthorizedError('Inicia sesión para registrar tu llegada', 'CUSTOMER_AUTH_REQUIRED')
     if (!venue) throw new BadRequestError('Local no resuelto')
     if (auth.venueId !== venue.id) throw new UnauthorizedError('Tu sesión es de otra sucursal', 'CUSTOMER_TOKEN_VENUE_MISMATCH')
 

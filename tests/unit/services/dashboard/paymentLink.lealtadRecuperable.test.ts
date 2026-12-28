@@ -11,7 +11,11 @@
  *
  * También (Codex r3 #1): los renglones de una liga de productos guardan la categoría del producto, como los demás canales.
  */
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('nanoid', () => ({ nanoid: jest.fn(() => 'abc12345') }))
 const mockBlumonService = {
   tokenizeCard: jest.fn().mockResolvedValue({ token: 'tok_test_123', maskedPan: '424242******4242', cardBrand: 'VISA' }),

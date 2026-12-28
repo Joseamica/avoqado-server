@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: a0031b6f03b707081af8021371916ceee70ba4ee
+sourceRef: 8933f3e8857a66c8e16dcfd542217742c1cbe5b3
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -37,6 +37,8 @@ keywords:
   - pide código de gerente
   - se necesita autorización
   - PIN de gerente en pedidos en línea
+  - salen solos a su hora
+  - preparar ya
 ---
 
 ## Antes de empezar
@@ -66,28 +68,31 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece «No se pudo cobrar la tarjeta» en un pedido, quedó rechazado porque su tarjeta no se pudo cobrar.
 - Si aparece «Tarjeta cobrada: devuélvela desde el panel», ese pedido no se completó (se rechazó, se canceló o venció) y su tarjeta sí se cobró: la devolución se hace desde el panel.
 - Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar; si el negocio tiene prendido el PIN de gerente, sale aunque no lo tengas y un gerente pone su código al tocarlo («Cancelar el pedido …»).
+- Si tocas *Ver* mientras cobras una mesa y arriba dice «Se abre al terminar el cobro», no lo toques otra vez: termina o cancela ese cobro y la bandeja se abre sola. Desde la versión 2.25.87; en una versión anterior, termina primero el cobro y luego toca *Ver*.
 - Si aparece «Ese pedido ya no está disponible», el pedido ya cambió (por ejemplo, otro aparato lo atendió, el cliente lo canceló o, si era pagado en línea, se liberó sin cobrarse).
 - Si al aceptar, rechazar o abrir un pedido sale «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cobrar»), a tu usuario le falta ese permiso o se lo quitaron con la pantalla abierta. El pedido no cambió: toca *Entendido* y pídele a un administrador que lo active en el panel (Roles y permisos). Desde la versión 2.25.82; en versiones anteriores el mismo aviso sale como «Forbidden» y significa lo mismo.
 - Pausar pide el permiso de pausar pedidos en línea (de fábrica: gerente, administrador y dueño). Sin él, si el negocio tiene prendido el PIN de gerente, un gerente lo autoriza con su PIN.
 - Si al tocar aceptar, rechazar, *Listo*, *Entregado* o *Cancelar pedido* sale «Se necesita autorización» (con «Aceptar el pedido …», «Rechazar el pedido …», «Marcar listo el pedido …», «Marcar entregado el pedido …» o «Cancelar el pedido …»), el negocio tiene prendido el PIN de gerente y tu usuario no tiene el permiso de esa acción: pídele a un gerente que ponga su código en ese teclado. El código vale sólo para ese pedido y esa acción; si cierras el teclado, no pasa nada y el pedido sigue igual.
-- Si el teclado dice «Ese código no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cancelar una cuenta sin cobrar»), el código no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «Código incorrecto» (se tecleó mal) o «Demasiados intentos. Espera 15 minutos.».
+- Si el teclado dice «Ese PIN no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cancelar una cuenta sin cobrar»; en versiones anteriores, «Ese código no autoriza…»), el PIN no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «PIN incorrecto» (se tecleó mal; en versiones anteriores, «Código incorrecto») o «Demasiados intentos. Espera 15 minutos.».
 - Si sale «Necesitas conexión para pedir autorización», no hay internet: sin él no se puede pedir el código y no se guarda nada para después. Toca el botón otra vez cuando vuelva la conexión.
 - Si después de poner el código se pierde la respuesta y vuelves a tocar el mismo botón, no se pide otro código mientras siga en el aparato la misma persona. Si entra otra persona, se pide de nuevo.
 - Si aparece en *Más*, junto a *Pedidos en línea*, «Incluido en el Plan …», el plan del negocio no incluye los pedidos en línea.
 - Si la clienta ve «Este negocio no recibe pedidos en línea por el momento.» al pedir, la tienda está apagada en el panel o el plan del negocio no incluye los pedidos en línea.
-- Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina.
+- Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina. Los de la salida de una clase sí avisan: si llega su hora y su comanda no ha salido, arriba sale «La comanda del pedido … no salió en esta caja: prepáralo o avísale a quien lo prepara» con *Entendido*, aunque lo haya cobrado otra caja y este POS no tenga impresora.
+- Si en «Por entregar» un pedido está abajo, en «Salen solos a su hora», y dice «Pagado · sale sola a las …», es para la salida de una clase: su comanda sale sola a esa hora y todavía no tiene *Listo* ni *Entregado*. Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*. Desde la versión 2.25.87; para lo demás, ve la guía de pedidos para la salida de una clase.
 - Si en este POS no salen ni suenan los pagados en línea pero en otra caja sí: a tu usuario le falta el permiso de actualizar pedidos o el de cobrar (de fábrica, cocina no los ve). Si un pagado en línea dice «Pide a quien pueda atender pedidos que lo abra.», a tu usuario le falta el de actualizar pedidos.
 - Si su botón dice «Cobrándose en otra caja…», otra caja lo está abriendo: espera. Si al tocarlo sale «El pedido … ya está cerrado: no hay nada que abrir.», ya se entregó, se cerró o se devolvió.
 - El aviso de un pagado en línea suena con el sonido de notificaciones de Windows y no se silencia: suena hasta que una caja lo abre o hasta que se libera.
 - Si al tocar *Aceptar* en un pedido con tarjeta sale «Este pedido es con tarjeta en línea: se abre desde la caja (TPV o POS actualizados). No se aplicó nada.», tu POS no está actualizado: actualízalo o ábrelo desde otra caja actualizada.
 - Si un pedido dice «Devolviendo…», «Devuelto» o «No lo recogió», ya no se entrega: no salen *Listo* ni *Entregado*. «No lo recogió» quiere decir que al terminar el día nadie se lo llevó.
 - Si la clienta dice «me cobraron y no recogí» o cambió de opinión: no se le devuelve solo. Lo decide el negocio, y se devuelve desde el panel, a su tarjeta o como saldo a favor; el POS no devuelve estos pedidos.
-- Si la clienta dice que no le deja pagar en línea: la tienda sólo ofrece «Pagar ahora con tarjeta» mientras una caja actualizada esté avisando los pedidos pagados y la tienda esté abierta. El POS Windows avisa sólo si está abierto, sin minimizar y con su ventana al frente (no tapada por otro programa), con sesión e internet; minimizado sigue sonando, pero no cuenta. Si ninguna caja avisa, sólo se ofrece pagar en caja. En el panel, *Configuración* de *Pedidos en línea* dice si hoy se ofrece.
+- Si la clienta dice que no le deja pagar en línea: la tienda sólo ofrece «Pagar ahora con tarjeta» mientras una caja actualizada esté avisando los pedidos pagados y la tienda esté abierta. El POS Windows avisa sólo si está abierto, sin minimizar y con su ventana al frente (no tapada por otro programa), con sesión e internet; minimizado sigue sonando, pero no cuenta. Si ninguna caja avisa, sólo se ofrece pagar en caja. Si el negocio también prendió «Cobrar con tarjeta aunque no haya nadie en caja», sin caja también se ofrece la tarjeta: se cobra al pedir y el pedido se prepara cuando la clienta llega. Si tu POS no lo enseña, actualízalo; mientras, búscalo en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*, en «Pagados en espera». En el panel, *Configuración* de *Pedidos en línea* dice si hoy se ofrece.
 - Si la clienta dice que le salió un cargo pendiente en su banco: si el pedido sigue en «Pagados en línea · ábrelo para cobrar», su dinero está apartado y se cobra al tocar *Abrir y cobrar*. Si nadie lo abrió a tiempo, se liberó y no se le cobró; quitar el pendiente depende de su banco.
+- La nota «Pagado con paquete» en un producto quiere decir que la clienta lo pagó con los créditos de su paquete: cobra sólo el total del pedido, y nada si ya lo pagó con tarjeta en línea. En «Por pagar» la nota no sale en la tarjeta: guíate por el total. Si es $0.00, no hay nada que cobrar. Antes de aceptarlo lo puedes rechazar y su crédito regresa solo; ya en preparación cuenta como pagado y no trae *Cancelar pedido*: si ya no lo quiere, el gerente le regresa el crédito en el panel, en *Paquetes de Créditos* › *Compras* › *Ajustar Balance*. Si al agregar, quitar o regalar algo de ese pedido sale «Este pedido trae algo pagado con paquete: cóbralo o cancélalo completo.», cóbralo como está o cancélalo completo (su crédito regresa solo) y que lo pida otra vez.
 
 ## Sin internet
 
 - Si aparece «Sin conexión: no llegan pedidos nuevos», aceptar, rechazar, *Listo*, *Entregado*, *Cancelar pedido* y *Pausar pedidos* quedan apagados hasta que vuelva la conexión.
 - Sin red, el botón de un pagado en línea dice «Abrir y cobrar necesita conexión»: no se abre, no se cobra y nada queda guardado para después. Con lo que se leyó antes de quedarse sin red, el POS no suena.
 - Si la conexión se cae al tocarlo y sale «Sin conexión: no se pudo confirmar. Al volver la conexión la lista dice dónde quedó; nunca se cobra dos veces.», no hagas nada más: al volver la red, revisa si está en «Por entregar».
-- Si la red vuelve antes de los 10 minutos, el pedido vuelve a sonar y se abre normal; si no, se libera y no se cobra. Mientras ninguna caja tenga internet, la tienda deja de ofrecer «Pagar ahora con tarjeta» y sólo se puede pagar en caja.
+- Si la red vuelve antes de los 10 minutos, el pedido vuelve a sonar y se abre normal; si no, se libera y no se cobra. Mientras ninguna caja tenga internet, la tienda deja de ofrecer «Pagar ahora con tarjeta» y sólo se puede pagar en caja, salvo que el negocio haya prendido «Cobrar con tarjeta aunque no haya nadie en caja»: entonces se cobra al pedir y el pedido se prepara cuando la clienta llega.

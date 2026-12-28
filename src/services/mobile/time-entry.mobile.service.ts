@@ -15,6 +15,7 @@ import { deletePrivateFile } from '../privateStorage.service'
 import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
 import { logAction } from '../dashboard/activity-log.service'
+import { getRoleDisplayName } from '../dashboard/venueRoleConfig.dashboard.service'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -95,6 +96,12 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
   // «Foto de Entrada» del negocio: la app pide la selfie antes de marcar Entrada. Campo nuevo y opcional.
   const requireClockInPhoto = await negocioPideFotoDeEntrada(venueId)
 
+  // El puesto como lo llama el negocio (hz:2d212ea6:D3). Sólo se pinta: si no se pudo leer, la persona checa igual y la app dice el de siempre.
+  const roleDisplayName = await getRoleDisplayName(venueId, staffVenue.role).catch(error => {
+    logger.error('No se pudo leer el nombre del puesto para el checador', { venueId, error })
+    return undefined
+  })
+
   // «Salida olvidada» (hz:f0a89d19:D3): un turno de un día ya terminado no se ofrece como «salida».
   await cerrarOlvidadasAntesDeChecar(staffVenue.staffId, 'IDENTIFICAR')
 
@@ -167,6 +174,7 @@ export async function identifyByPin(venueId: string, pin: string, huella?: ParaL
       email: staffVenue.staff.email,
       photoUrl: staffVenue.staff.photoUrl,
       role: staffVenue.role,
+      roleDisplayName,
     },
     currentEntry: activeEntry
       ? {
@@ -416,6 +424,10 @@ export async function clockOut(params: ClockOutParams) {
   return updatedEntry
 }
 
+/** `TimeEntry.totalHours` es Decimal(5,2). */
+const MAX_HORAS = 999.99
+const DESCANSOS_POR_PAGINA = 1000
+
 /** Lo que se necesita de una entrada abierta para cerrarla. */
 export interface EntradaPorCerrar {
   id: string
@@ -469,21 +481,30 @@ export async function cerrarEntrada(
     const fin = b.startTime > clockOutTime ? b.startTime : clockOutTime
     await db.timeEntryBreak.updateMany({ where: { id: b.id, endTime: null }, data: { endTime: fin } })
   }
-  // 3. Las horas, con los descansos como quedaron.
-  // ponytail: un turno con más de 1,000 descansos no existe; si existiera, sus minutos de descanso saldrían cortos.
-  const breaks = await db.timeEntryBreak.findMany({
-    where: { timeEntryId: entrada.id },
-    select: { startTime: true, endTime: true },
-    take: 1000,
-  })
-  // Cada descanso cuenta hasta min(su fin, la salida): un fin que otro POS escribió después de la hora de salida no suma minutos
-  // (código r4 #31).
-  const breakMinutes = breaks.reduce((total, brk) => {
-    const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
-    return total + Math.max(0, fin - brk.startTime.getTime()) / 60_000
-  }, 0)
+  // 3. Las horas, con TODOS los descansos como quedaron (por páginas: ninguno se pierde en silencio). Cada uno cuenta sólo lo que cae
+  // dentro del turno: ni lo que otro POS escribió después de la hora de salida (código r4 #31) ni lo anterior a una entrada que un
+  // celular adelantado dejó más tarde (hz:47a60776:D1).
+  let breakMinutes = 0
+  for (let cursor: string | undefined; ; ) {
+    const pagina = await db.timeEntryBreak.findMany({
+      where: { timeEntryId: entrada.id },
+      select: { id: true, startTime: true, endTime: true },
+      orderBy: { id: 'asc' },
+      take: DESCANSOS_POR_PAGINA,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    })
+    for (const brk of pagina) {
+      const fin = Math.min((brk.endTime ?? clockOutTime).getTime(), clockOutTime.getTime())
+      const inicio = Math.max(brk.startTime.getTime(), entrada.clockInTime.getTime())
+      breakMinutes += Math.max(0, fin - inicio) / 60_000
+    }
+    if (pagina.length < DESCANSOS_POR_PAGINA) break
+    cursor = pagina[pagina.length - 1].id
+  }
   const totalMinutes = (clockOutTime.getTime() - entrada.clockInTime.getTime()) / 60_000
-  const totalHours = Number(((totalMinutes - breakMinutes) / 60).toFixed(2))
+  // Nunca negativas (un celular de campo puede mandar su entrada un poco adelantada) ni más de lo que cabe en la columna: un turno
+  // abierto hace más de 41 días también se tiene que poder cerrar.
+  const totalHours = Math.min(MAX_HORAS, Math.max(0, Number(((totalMinutes - breakMinutes) / 60).toFixed(2))))
   await db.timeEntry.update({ where: { id: entrada.id }, data: { totalHours, breakMinutes: Math.round(breakMinutes) } })
   return true
 }
@@ -493,7 +514,7 @@ export async function cerrarEntrada(
 /**
  * Start a break for a staff member (identified by PIN)
  */
-export async function startBreak(venueId: string, pin: string, _breakType?: string, huella?: ParaLaHuella | null) {
+export async function startBreak(venueId: string, pin: string, _breakType?: string, huella?: ParaLaHuella | null, llave?: string) {
   logger.info(`📱 [TIME-ENTRY.MOBILE] Start break request | venue=${venueId}`)
 
   // Find staff by PIN
@@ -510,6 +531,20 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
   if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
+  }
+
+  // El mismo toque otra vez, porque la caja no oyó la respuesta (hz:45c542ef:D4): no abre otro. Si ya regresó (o salió) en otro aparato, se
+  // rechaza para que la hoja relea: decir «iniciado» la dejaba en un turno que ya no es (Codex c6 #3).
+  const mismo =
+    llave &&
+    (await prisma.timeEntryBreak.findFirst({
+      where: { llaveInicio: llave, timeEntry: { staffId: staffVenue.staffId, venueId } },
+      include: { timeEntry: true },
+    }))
+  if (mismo) {
+    const { timeEntry, ...descanso } = mismo
+    if (descanso.endTime) throw new BadRequestError('Ese descanso ya terminó.')
+    return { ...timeEntry, activeBreak: descanso }
   }
 
   // Find active time entry
@@ -532,7 +567,7 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
       data: { status: TimeEntryStatus.ON_BREAK },
     })
     if (count !== 1) throw new BadRequestError('No tienes entrada registrada o ya estás en descanso')
-    return tx.timeEntryBreak.create({ data: { timeEntryId: activeEntry.id, startTime: new Date() } })
+    return tx.timeEntryBreak.create({ data: { timeEntryId: activeEntry.id, startTime: new Date(), llaveInicio: llave } })
   })
 
   logger.info(`✅ [TIME-ENTRY.MOBILE] Break started | entryId=${activeEntry.id}`)

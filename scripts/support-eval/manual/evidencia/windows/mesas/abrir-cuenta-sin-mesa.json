@@ -1,8 +1,8 @@
 {
   "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83",
+  "version": "2.25.87",
   "pasos": [
     {
       "paso": 1,
@@ -19,61 +19,61 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 748,
+      "linea": 780,
       "cita": "TEXTO_ABRIR_CUENTA"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
-      "linea": 76,
+      "linea": 120,
       "cita": "\"Nombre\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
-      "linea": 80,
+      "linea": 124,
       "cita": "MAX_NOMBRE_DE_CUENTA"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
-      "linea": 102,
+      "linea": 148,
       "cita": "\"Comensales\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
-      "linea": 107,
+      "linea": 153,
       "cita": "\"Abrir\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 588,
-      "cita": "onOpenTableOrder()"
+      "linea": 591,
+      "cita": "VentanaAbrirCuenta(viewModel, onAbierta = onOpenTableOrder)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1926,
+      "linea": 2040,
       "cita": "\"Enviar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1923,
+      "linea": 2037,
       "cita": "\"Pagar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2682,
+      "linea": 2869,
       "cita": "\"Mover\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 788,
+      "linea": 816,
       "cita": "\"Unir\""
     }
   ],
@@ -81,49 +81,94 @@
     {
       "permiso": "tables:update",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 212
+      "linea": 220
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 172
+      "linea": 177
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin internet la cuenta se abre por la cola (OPEN_TABLE con customerName y visitaNueva) y sube sola",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
-      "linea": 589
+      "linea": 636
     },
     {
       "afirmacion": "Sin lugares de barra libres y sin red: «No hay lugares de barra libres sin internet: usa una mesa o espera la conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
-      "linea": 45
+      "linea": 52
     },
     {
       "afirmacion": "Con red y sin lugares libres, pide más lugares al SERVIDOR una vez; la primera cuenta de un negocio necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
-      "linea": 662
+      "linea": 781
+    },
+    {
+      "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 276
     }
   ],
   "rutas": [
     {
       "ruta": "POST mobile/venues/{venueId}/tab-slots/ensure",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 370
+      "linea": 417
     },
     {
       "ruta": "Mover no ofrece lugares de barra como destino",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
-      "linea": 74
+      "linea": 93
+    },
+    {
+      "ruta": "Antes: «+ Abrir cuenta» sale con el permiso o con el PIN de gerente prendido",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
+      "linea": 688
+    },
+    {
+      "ruta": "Antes: al tocar «Abrir» se pide el PIN, uno por cuenta",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
+      "linea": 747
+    },
+    {
+      "ruta": "Antes: el teclado dice «Abrir la cuenta «…»»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt",
+      "linea": 20
+    },
+    {
+      "ruta": "Problema: al cerrar el teclado, la hoja se queda con lo escrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
+      "linea": 754
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "2.25.85-escritorio compilado en 5970d726c (rama feat/hz1c2e2347-d7-4e5-mesas), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "17e1889af5c6690077fb82f7323f5fd8d7e13ace44d90eabde9a8bf64f68946d",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w1-abrir-con-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w2-cobro-sin-conexion.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w3-cortesia-hecha.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w3-la-cuenta-cambio.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w4-dos-abonos-un-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w4-pin-que-no-autoriza.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w-cargo-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/w-cargo-respuesta-perdida.png"
+    ],
+    "filasCreadas": [
+      "PermissionOverride atado mesa:abrir:<id local>, gastado una vez",
+      "PermissionOverride atado cuenta:cobrar-ajena:<cuenta>: no se gasta, vale para todos los abonos de esa cuenta y esa persona, a propósito",
+      "PermissionOverride atado cuenta:cortesia:<cuenta>:<version>:<centavos>, gastado una vez; si la cuenta cambió, se queda sin gastar",
+      "PermissionOverride atado cuenta:cargo:<cuenta>:<cargo>:<centavos>, gastado una vez",
+      "ActivityLog de cada acción con quién autorizó"
+    ],
+    "nota": "Con un mesero sin los permisos y el PIN de gerente prendido: abrir una cuenta sin mesa y cobrarla; sin conexión después del PIN, dos rondas y el efectivo suben solos; dar de cortesía la cuenta ($0.00 y se cierra en $0), y «La cuenta cambió mientras se autorizaba…» si otra caja agrega algo; cobrar la mesa de otro mesero con dos abonos y un solo PIN, y «Ese PIN no autoriza «cobrar la mesa de otro mesero»» con el PIN de un mesero. Cobro por servicio en la computadora: 8.3333 % con doble toque y con la respuesta perdida, $6.25 puesto una sola vez; con una ronda en medio, «La cuenta cambió…» y no se pone. Detalle: docs/audit/2026-12-20-permisos-4e/full-testing-4e5/report.md (workspace).",
+    "fecha": "2026-12-23"
   },
   "codex": {
     "lote": 4,

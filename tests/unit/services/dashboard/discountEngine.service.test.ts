@@ -9,12 +9,13 @@ import {
   getOrderDiscountsSummary,
   applyAutomaticDiscounts,
   aplicarDescuentosDelMotorEnTx,
+  cotizarLaLista,
 } from '../../../../src/services/dashboard/discountEngine.service'
 import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
 import { NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
-import { DiscountType, DiscountScope } from '@prisma/client'
+import { DiscountType, DiscountScope, Prisma } from '@prisma/client'
 
 // D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
 beforeEach(() => {
@@ -230,8 +231,11 @@ describe('Discount Engine Service', () => {
       expect((await getEligibleDiscounts('venue-123')).map(d => d.id)).toEqual(['d2'])
       expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
-      expect((sql as unknown as string[]).join('?')).toMatch(/"CouponRedemption"/)
-      expect(valores).toContainEqual(['d1', 'd2'])
+      // T-S (hz:cf2c4372:D4): el «sin canje» y «la parte cuenta» van como fragmentos; se lee la consulta ya armada.
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
+      expect(armada.sql).toMatch(/"CouponRedemption"/)
+      expect(armada.sql).toMatch(/count\(DISTINCT COALESCE\(od\."aplicacionId", od\.id\)\)/)
+      expect(armada.values).toContainEqual(['d1', 'd2'])
     })
 
     it('D9 (Codex r3 #2): compara contra el tope del mismo instante en que contó, no contra el del catálogo leído antes', async () => {
@@ -423,14 +427,20 @@ describe('Discount Engine Service', () => {
 
       expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(0)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
       // Una por venta y sin las anuladas: el conteo real lo prueba la integración contra PostgreSQL.
-      expect(sql.join('?')).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      expect(armada.sql).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): sus cuentas sin separar y, aparte, las aplicaciones
+      // separadas cuya beneficiaria congelada es ella.
       // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (negocio, actor y texto por descuento).
       // Codex r12 / CI R5': la constancia se busca desde las del negocio (una lista de textos), no una por cuenta × descuento.
-      expect(valores).toEqual([
+      expect(armada.values).toEqual([
         ['discount-1'],
         'customer-123',
         'venue-123',
+        'customer-123',
+        'venue-123',
+        ['discount-1'],
         'venue-123',
         'pos-mesas',
         ['POST /mobile/discounts/discount-1/cortesia-de-mesa'],
@@ -655,6 +665,65 @@ describe('Discount Engine Service', () => {
       expect(
         calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 10 }), createMockOrderContext({ subtotal: 150 })).amount,
       ).toBe(15)
+    })
+  })
+
+  // hz:dffff673:D1: el arreglo del reporte (2 piezas regaladas con extra dejan $0) no mueve el motor. Lo esperado es lo que daba antes de él.
+  describe('renglón regalado desde el POS con un extra: el motor cotiza igual que antes del arreglo del reporte', () => {
+    const renglon = (id: string, quantity: number, unitPrice: number) => ({
+      id,
+      productId: id.replace('-regalado', ''),
+      product: { id: id.replace('-regalado', ''), categoryId: 'c1' },
+      quantity,
+      unitPrice,
+      total: quantity * unitPrice,
+      discountAmount: 0,
+      orderPromotionId: null as string | null,
+      taxAmount: 0,
+      isCortesia: false,
+      modifiers: [] as any[],
+    })
+    /** 2 flanes de $50 con su extra, ya regalados: total $0 y lo regalado en su descuento. */
+    const regalados = (extra: number) => ({
+      ...renglon('flan-regalado', 2, 50),
+      total: 0,
+      discountAmount: (50 + extra) * 2,
+      isCortesia: true,
+      modifiers: [{ price: extra, quantity: 1, modifier: { id: 'cajeta', groupId: 'extras' } }],
+    })
+    /** Un automático sobre el extra, con prioridad, y otro que elige la cajera; ninguno se acumula. */
+    const cotizar = (porCobrar: ReturnType<typeof renglon>[], extra: number, delExtra: number, elegido: Record<string, any>) => {
+      const subtotal = porCobrar.reduce((s, i) => s + i.total, 0)
+      const cuenta = {
+        id: 'o',
+        venueId: 'v',
+        customerId: null,
+        contratoDePrecio: 'IVA_INCLUIDO',
+        taxAmount: 0,
+        subtotal,
+        discountAmount: 0,
+        items: [regalados(extra), ...porCobrar],
+        orderDiscounts: [],
+      }
+      const reglas = [
+        createMockEngineDiscount({ id: 'del-extra', value: delExtra, scope: 'MODIFIER', targetModifierIds: ['cajeta'], priority: 9 }),
+        createMockEngineDiscount({ id: 'elegido', isAutomatic: false, priority: 1, ...elegido }),
+      ]
+      return subtotal - cotizarLaLista(cuenta as any, reglas as any, [])('elegido')
+    }
+
+    it('1 % sobre un extra de $0.40 y se elige $10 a la cuenta: entra y se cobran $90', () => {
+      expect(cotizar([renglon('otro', 1, 100)], 0.4, 1, { type: 'FIXED_AMOUNT', value: 10 })).toBe(90)
+    })
+
+    it('50 % sobre un extra de $20 y se elige un 2×1 de flanes: no entra y se cobran $200', () => {
+      const dosPorUno = { type: 'COMP', scope: 'QUANTITY', buyQuantity: 1, getQuantity: 1, buyItemIds: ['flan'], getItemIds: ['flan'] }
+      expect(cotizar([renglon('otro', 1, 200)], 20, 50, dosPorUno)).toBe(200)
+    })
+
+    it('50 % sobre un extra de $20 y se elige la cortesía de flanes, con un tercero sin regalar: no entra y se cobran $250', () => {
+      const cortesia = { type: 'COMP', scope: 'ITEM', targetItemIds: ['flan'] }
+      expect(cotizar([renglon('flan', 1, 50), renglon('otro', 1, 200)], 20, 50, cortesia)).toBe(250)
     })
   })
 
@@ -1227,6 +1296,110 @@ describe('Discount Engine Service', () => {
       expect(result).toHaveLength(1)
       expect(result[0].discountId).toBe('d1')
       expect(result[0].amount).toBe(10) // 10% of 100
+    })
+
+    // hz:a9657299:D2: «50 % en leches» sobre 2 cafés con leche bajaba una sola leche. Cuántas veces se cobró el extra lo dice el renglón.
+    describe('un descuento dirigido a un extra cuenta lo que el renglón cobró por él', () => {
+      const leche = (price: number, quantity = 1, id: string | null = 'leche') => ({
+        price: new Decimal(price),
+        quantity,
+        modifier: id ? { id, groupId: 'leches' } : null,
+      })
+      const evaluar = async (renglon: Record<string, any>, regla: Record<string, any> = {}) => {
+        prismaMock.order.findUnique.mockResolvedValue({
+          id: 'order-123',
+          venueId: 'venue-123',
+          customerId: null,
+          subtotal: new Decimal(renglon.total),
+          items: [
+            {
+              id: 'item-1',
+              productId: 'p1',
+              originSystem: 'AVOQADO',
+              unitPrice: new Decimal(15),
+              product: { id: 'p1', categoryId: 'c1', taxRate: new Decimal(0.16) },
+              ...renglon,
+              total: new Decimal(renglon.total),
+            },
+          ],
+          orderDiscounts: [],
+        } as any)
+        prismaMock.discount.findMany.mockResolvedValue([
+          createMockDbDiscount({ value: new Decimal(50), scope: 'MODIFIER', targetModifierIds: ['leche'], ...regla }),
+        ])
+        const [r] = await evaluateAutomaticDiscounts('order-123')
+        return { baja: r?.amount, pesos: r?.pesosPorRenglon }
+      }
+      const porGrupo = { scope: 'MODIFIER_GROUP', targetModifierIds: [], targetModifierGroupIds: ['leches'] }
+
+      it.each([
+        ['1 pieza', { quantity: 1, total: 30, modifiers: [leche(15)] }, {}, 7.5, 15],
+        ['2 piezas', { quantity: 2, total: 60, modifiers: [leche(15)] }, {}, 15, 30],
+        ['2 piezas, por grupo', { quantity: 2, total: 80, modifiers: [leche(15), leche(10, 1, 'coco')] }, porGrupo, 25, 50],
+        ['el extra guardado con cantidad 2, en 2 piezas', { quantity: 2, total: 90, modifiers: [leche(15, 2)] }, {}, 30, 60],
+        // El extra borrado del menú no lleva descuento, pero sí cuenta para saber que el renglón se cobró por pieza.
+        ['junto a un extra ya borrado', { quantity: 2, total: 70, modifiers: [leche(15), leche(5, 1, null)] }, {}, 15, 30],
+        ['delivery: por renglón', { quantity: 2, total: 60, originSystem: 'DELIVERY_PLATFORM', modifiers: [leche(15)] }, {}, 7.5, 15],
+        ['reserva: por renglón', { quantity: 2, total: 60, modifiers: [leche(30)] }, {}, 15, 30],
+        ['por peso', { quantity: 1, weightQuantity: new Decimal(0.5), total: 22.5, modifiers: [leche(15)] }, {}, 7.5, 15],
+      ])('%s', async (_caso, renglon, regla, baja, cobrado) => {
+        expect(await evaluar(renglon, regla)).toEqual({ baja, pesos: { 'item-1': cobrado } })
+      })
+    })
+
+    describe('hz:a5bfc2b4:D1: en un 2×1, lo que pagó un paquete cuenta como comprado y nunca es lo regalado', () => {
+      type Renglon = { externalId: string | null; sequence: number; quantity: number; unitPrice: number }
+      const evaluar = async (externalId: string | null, renglones: Renglon[]) => {
+        const items = renglones.map((r, i) => ({
+          ...r,
+          id: `item-${i}`,
+          productId: 'shake',
+          unitPrice: new Decimal(r.unitPrice),
+          total: new Decimal(r.unitPrice * r.quantity),
+          product: { id: 'shake', categoryId: 'c1', taxRate: new Decimal(0.16) },
+          modifiers: [],
+        }))
+        prismaMock.order.findUnique.mockResolvedValue({
+          id: 'order-123',
+          venueId: 'venue-123',
+          customerId: null,
+          externalId,
+          subtotal: new Decimal(renglones.reduce((s, r) => s + r.unitPrice * r.quantity, 0)),
+          items,
+          orderDiscounts: [],
+        } as any)
+        prismaMock.discount.findMany.mockResolvedValue([
+          createMockDbDiscount({ scope: 'QUANTITY', buyQuantity: 1, getQuantity: 1, getDiscountPercent: new Decimal(100) }),
+        ])
+        const [r] = await evaluateAutomaticDiscounts('order-123')
+        return { baja: r?.amount ?? 0, pesos: r?.pesosPorRenglon ?? {} }
+      }
+      const enCero = (externalId: string | null, quantity = 1): Renglon => ({ externalId, sequence: 0, quantity, unitPrice: 0 })
+      const de95 = (externalId: string | null, quantity = 1): Renglon => ({ externalId, sequence: 0, quantity, unitPrice: 95 })
+
+      it.each([
+        ['1 cubierto y 1 pagado: regala el pagado', 1, 1, 95],
+        ['2 y 2: regala los dos pagados', 2, 2, 190],
+        ['1 y 2: regala uno', 1, 2, 95],
+        ['3 cubiertos y 1 pagado: nunca más de los que paga', 3, 1, 95],
+      ])('%s', async (_caso, cubiertos, pagados, baja) => {
+        expect(await evaluar('web-1', [enCero('web-1-0p', cubiertos), de95('web-1-0', pagados)])).toEqual({
+          baja,
+          pesos: { 'item-1': baja },
+        })
+      })
+
+      it('todo cubierto: nada que regalar', async () => {
+        expect((await evaluar('web-1', [enCero('web-1-0p', 2)])).baja).toBe(0)
+      })
+
+      it.each([
+        ['de la caja', null, null],
+        ['de un pedido en línea, sin paquete', 'web-1', 'web-1-0'],
+        ['con la marca de otra cuenta', 'web-1', 'web-2-0p'],
+      ])('un producto normal de $0 sigue siendo el más barato, el que se regala · %s', async (_caso, cuenta, renglon) => {
+        expect((await evaluar(cuenta, [enCero(renglon), de95(null)])).baja).toBe(0)
+      })
     })
 
     it('should throw NotFoundError for non-existent order', async () => {

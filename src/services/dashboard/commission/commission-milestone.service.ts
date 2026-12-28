@@ -18,6 +18,7 @@ import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { decimalToNumber, getPeriodDateRange, getVenueTimezone } from './commission-utils'
 import { logAction } from '../activity-log.service'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
+import { getContext } from '@/observability/executionContext'
 
 // ============================================
 // Type Definitions
@@ -196,6 +197,7 @@ export async function createMilestone(configId: string, venueId: string, data: C
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_MILESTONE_CREATED',
     entity: 'CommissionMilestone',
@@ -256,6 +258,7 @@ export async function updateMilestone(milestoneId: string, venueId: string, data
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_MILESTONE_UPDATED',
     entity: 'CommissionMilestone',
@@ -296,6 +299,7 @@ export async function deactivateMilestone(milestoneId: string, venueId: string):
   logger.info('Commission milestone deactivated', { milestoneId, venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_MILESTONE_DEACTIVATED',
     entity: 'CommissionMilestone',

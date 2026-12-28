@@ -1,8 +1,8 @@
 /**
- * Negocio de prueba del motor del SDK propio (S-motor-1 y S-motor-2). NO es una suite: jest sólo corre `*.test.ts`.
+ * Negocio de prueba del motor del SDK propio (S-motor-1 y la conciliación de sus avisos). NO es una suite: jest sólo corre `*.test.ts`.
  *
  * La forma de producción de Blumon TPV: una terminal PAX (`AVQD-<serial>`) con su afiliación (el serial crudo en la cuenta y en la
- * configuración de pagos de la sucursal), un dueño y un gerente (los que reciben el aviso) y un cajero (la sesión de la terminal y
+ * configuración de pagos de la sucursal), un dueño, un gerente y un cajero (la sesión de la terminal y
  * de `/fast`). Los seriales salen al azar en cada corrida (`99` + 8 dígitos): nunca chocan con otra suite de la misma base. Todo lo
  * que la prueba crea se borra por su sucursal, sus folios y sus seriales.
  */
@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto'
 import jwt from 'jsonwebtoken'
 import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { llaveDeBlumonHuerfano } from '@/services/moneyCases/casosDelVigilante'
 import { buildBlumonEventId, processBlumonPaymentWebhook, type BlumonWebhookPayload } from '@/services/tpv/blumon-webhook.service'
 import { guardarResultadoDelReverso, type CuerpoDelReporte } from '@/services/tpv/reversoDelMotor.service'
 
@@ -203,7 +204,16 @@ export async function crearNegocioDelMotor(etiqueta: string) {
   /** Un cobro guardado con el folio: en `referenceNumber` (como `/fast`) o sólo en la llave de idempotencia. */
   const pago = async (
     folioDelPago: string,
-    o: { por?: 'referencia' | 'llave'; status?: 'COMPLETED' | 'PENDING'; type?: 'REGULAR' | 'FAST' | 'REFUND'; amount?: number } = {},
+    o: {
+      por?: 'referencia' | 'llave'
+      status?: 'COMPLETED' | 'PENDING'
+      type?: 'REGULAR' | 'FAST' | 'REFUND'
+      amount?: number
+      propina?: number
+      autorizacion?: string
+      operacion?: number | string
+      cuenta?: string
+    } = {},
   ) => {
     const amount = o.amount ?? 20
     const order = await prisma.order.create({
@@ -225,15 +235,17 @@ export async function crearNegocioDelMotor(etiqueta: string) {
         venueId,
         orderId: order.id,
         amount,
-        tipAmount: 0,
+        tipAmount: o.propina ?? 0,
         method: 'CREDIT_CARD',
         status: o.status ?? 'COMPLETED',
         type: o.type ?? 'REGULAR',
         feePercentage: 0,
         feeAmount: 0,
         netAmount: amount,
-        merchantAccountId: merchantId,
+        merchantAccountId: o.cuenta ?? merchantId,
         ...(o.por === 'llave' ? { idempotencyKey: folioDelPago } : { referenceNumber: folioDelPago }),
+        ...(o.autorizacion ? { authorizationNumber: o.autorizacion, cardBrand: 'VISA' as const } : {}),
+        ...(o.operacion === undefined ? {} : { processorData: { blumonOperationNumber: o.operacion } }),
       },
       select: { id: true },
     })
@@ -254,18 +266,26 @@ export async function crearNegocioDelMotor(etiqueta: string) {
     return { merchantId: id, serial }
   }
 
-  /** Borra lo que dejó una prueba: avisos, marcadores, reportes, notificaciones, cobros y cuentas. */
+  /**
+   * Borra lo que dejó una prueba: avisos (también los de un serial que no es de nadie, por su folio) y sus casos de dinero, reportes,
+   * notificaciones, cobros y cuentas.
+   */
   const limpiarEventos = async () => {
-    const llaves = [...folios].flatMap(f => [`aviso-motor-${f}`, `aviso-motor-correccion-${f}`, `motor-reverso-${f}`])
-    await prisma.providerEventLog.deleteMany({
+    const llaves = [...folios].map(f => `motor-reverso-${f}`)
+    const eventos = await prisma.providerEventLog.findMany({
       where: {
         OR: [
           { venueId },
           { eventId: { in: llaves } },
           ...[...seriales].map(serial => ({ payload: { path: ['serialNumber'], equals: serial } })),
+          ...[...folios].map(f => ({ payload: { path: ['reference'], equals: f } })),
         ],
       },
+      select: { id: true },
     })
+    const ids = eventos.map(e => e.id)
+    await prisma.moneyAnomaly.deleteMany({ where: { stripeEventId: { in: ids.map(llaveDeBlumonHuerfano) } } })
+    await prisma.providerEventLog.deleteMany({ where: { id: { in: ids } } })
     await prisma.notification.deleteMany({ where: { venueId } })
     // El orden de `webhookCheckpoint.fixture`: lo que un cobro por `/fast` puede dejar colgando de la venta.
     await prisma.payment.deleteMany({ where: { venueId } })
@@ -277,7 +297,8 @@ export async function crearNegocioDelMotor(etiqueta: string) {
   /** Todo lo del negocio. Si otra sucursal usa una de sus afiliaciones, se destruye esa primero. */
   const destruir = async () => {
     await limpiarEventos()
-    await prisma.activityLog.deleteMany({ where: { OR: [{ venueId }, { organizationId }] } })
+    // Por persona también: la bitácora de cerrar un caso de dinero no lleva sucursal.
+    await prisma.activityLog.deleteMany({ where: { OR: [{ venueId }, { organizationId }, { staffId: { in: personas } }] } })
     await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
     await prisma.venuePaymentConfig.deleteMany({ where: { venueId } })
     await prisma.terminal.deleteMany({ where: { venueId } })

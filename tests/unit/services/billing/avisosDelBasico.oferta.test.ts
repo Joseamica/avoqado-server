@@ -221,6 +221,7 @@ describe('«Tu Pro terminó» / «Tu prueba terminó» (avisarPlanTerminado)', (
       id: 'vf_t',
       venueId: 'venue-1',
       renewalReminderSentAt: null,
+      feature: { code: 'PLAN_PRO' },
       venue: { slug: 'negocio-de-prueba', status: 'ACTIVE' },
     } as never)
     prismaMock.activityLog.findFirst.mockResolvedValue(null as never)
@@ -269,6 +270,7 @@ describe('ola r8 · D: «Tu Pro terminó» con un plan nuevo que manda', () => {
       id: 'vf_t',
       venueId: 'venue-1',
       renewalReminderSentAt: null,
+      feature: { code: 'PLAN_PRO' },
       venue: { slug: 'negocio-de-prueba', status: 'ACTIVE', conContratosNuevos },
     } as never)
 
@@ -329,6 +331,7 @@ describe('B4 · el correo de fin de plan lleva el nombre del editor', () => {
       id: 'vf_t',
       venueId: 'venue-1',
       renewalReminderSentAt: null,
+      feature: { code: 'PLAN_PRO' },
       venue: { slug: 'negocio-de-prueba', status: 'ACTIVE' },
     } as never)
     prismaMock.activityLog.findFirst.mockResolvedValue(null as never)

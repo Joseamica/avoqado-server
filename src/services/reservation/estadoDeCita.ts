@@ -6,7 +6,7 @@
 const CITA: Record<string, string> = {
   PENDING: 'la cita está pendiente',
   CONFIRMED: 'la cita está confirmada',
-  CHECKED_IN: 'la cita ya está en curso',
+  CHECKED_IN: 'la cita ya está marcada como «Llegó»',
   COMPLETED: 'la cita ya está completada',
   CANCELLED: 'la cita ya está cancelada',
   NO_SHOW: 'la cita está marcada como «No se presentó»',

@@ -2264,6 +2264,7 @@ export async function activatePlan(
       .then(target =>
         target.email
           ? resendService.sendOnboardingWelcomeEmail({
+              venueId: venue.id,
               ownerEmail: target.email,
               ownerFirstName: target.ownerName ?? '',
               venueName: venueRecord?.name ?? target.venueName,

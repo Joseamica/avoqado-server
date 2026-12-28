@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
+  "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1178,
+      "linea": 1193,
       "cita": "title: term('menu'),"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 346,
+      "linea": 347,
       "cita": "title: t('menu:menumaker.nav.products'),"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/menu.json",
-      "linea": 491,
+      "linea": 496,
       "cita": "\"new\": \"Nuevo producto\","
     },
     {
@@ -67,49 +67,49 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 71,
+      "linea": 74,
       "cita": "\"next\": \"Siguiente\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1862,
+      "linea": 1867,
       "cita": "<FieldLabel htmlFor=\"name\" label={t('wizard.step1.name')} required />"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 669,
+      "linea": 736,
       "cita": "\"name\": \"Nombre del Producto\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1879,
+      "linea": 1884,
       "cita": "<FieldLabel htmlFor=\"price\" label={t('wizard.step1.price')} required />"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 674,
+      "linea": 741,
       "cita": "\"price\": \"Precio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1921,
+      "linea": 1926,
       "cita": "{!NO_CATEGORY_TYPES.includes(effectiveProductType as ProductType) && ("
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 676,
+      "linea": 743,
       "cita": "\"category\": \"Categoría\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 3008,
+      "linea": 3013,
       "cita": "<MarcaDelProductoField"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 692,
+      "linea": 697,
       "cita": "\"label\": \"Marca\","
     },
     {
@@ -133,91 +133,91 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 697,
+      "linea": 702,
       "cita": "\"newBrand\": \"+ Nueva marca «{{name}}»\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1831,
+      "linea": 1836,
       "cita": "<ProductOptionalSection id={isOpen ? id : opener} title={t(`wizard.optional.${copyId}.title`)} description={t(`wizard.optional.${copyId}.description`)}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 841,
+      "linea": 908,
       "cita": "\"title\": \"Inventario\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 3028,
+      "linea": 3033,
       "cita": "<h2 className=\"text-sm font-medium text-muted-foreground\">{t('wizard.optional.more')}</h2>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 829,
+      "linea": 896,
       "cita": "\"more\": \"Más opciones\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1725,
+      "linea": 1730,
       "cita": "step2Form.setValue('inventoryMethod', method)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2256,
+      "linea": 2261,
       "cita": "<p className=\"text-sm font-medium\">{t('wizard.step2.quantityTracking')}</p>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 754,
+      "linea": 821,
       "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2301,
+      "linea": 2306,
       "cita": "<Label htmlFor=\"initialStock\">{t('wizard.step3.initialStock')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 771,
+      "linea": 838,
       "cita": "\"initialStock\": \"Stock Inicial\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2326,
+      "linea": 2331,
       "cita": "<Label htmlFor=\"costPerUnit\">{t(step1Form.watch('soldByWeight') ? 'wizard.step3.costPerKg' : 'wizard.step3.costPerUnit')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 780,
+      "linea": 847,
       "cita": "\"costPerKg\": \"Costo por kilo\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 776,
+      "linea": 843,
       "cita": "\"costPerUnit\": \"Costo por Unidad\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1683,
+      "linea": 1688,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 659,
+      "linea": 726,
       "cita": "\"finish\": \"Finalizar\","
     }
   ],
@@ -225,7 +225,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 210
+      "linea": 213
     },
     {
       "permiso": "menu:create",
@@ -235,7 +235,7 @@
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 160
+      "linea": 170
     }
   ],
   "plan": [],
@@ -244,47 +244,47 @@
     {
       "ruta": "Antes: el alta llama a inventory/wizard/complete",
       "archivo": "src/services/inventory.service.ts",
-      "linea": 643
+      "linea": 766
     },
     {
       "ruta": "Antes: también el alta sin inventario",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1307
+      "linea": 1337
     },
     {
       "ruta": "Antes: wizard/complete pide inventory:update SIEMPRE, lleve o no piezas (primer candado de la ruta)",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 160
+      "linea": 170
     },
     {
       "ruta": "Antes: sin Premium pide además menu:create",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 144
+      "linea": 154
     },
     {
       "ruta": "Antes: sólo el alta por receta pide INVENTORY_TRACKING (piezas y sin inventario, todos los planes)",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 126
+      "linea": 136
     },
     {
       "ruta": "Antes: la opción de piezas está habilitada en todos los planes",
       "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
-      "linea": 709
+      "linea": 715
     },
     {
       "ruta": "Antes: la receta sólo con INVENTORY_TRACKING (Premium)",
       "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
-      "linea": 715
+      "linea": 721
     },
     {
       "ruta": "Antes: INVENTORY_TRACKING es de Premium",
       "archivo": "avoqado-server/src/services/access/basePlan.service.ts",
-      "linea": 43
+      "linea": 42
     },
     {
       "ruta": "Antes: la descripción dice sin variantes: con variantes es otra ruta (product-groups)",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 610
+      "linea": 615
     },
     {
       "ruta": "Paso 2: la lista no trae servicios (van en Servicios)",
@@ -294,52 +294,52 @@
     {
       "ruta": "Paso 3: «si aparece»: digital y donación no llevan categoría",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 123
+      "linea": 125
     },
     {
       "ruta": "Paso 4: digital y donación no llevan inventario (los servicios no entran al paso 2)",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 119
+      "linea": 121
     },
     {
       "ruta": "Paso 4: Inventario sale arriba o en Más opciones según el tipo",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1768
+      "linea": 1797
     },
     {
       "ruta": "Paso 4: abrir Inventario deja Seguimiento de Cantidad",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1691
+      "linea": 1730
     },
     {
       "ruta": "Problema: categoría requerida",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1565
+      "linea": 1604
     },
     {
       "ruta": "Problema: texto de categoría requerida",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 602
+      "linea": 745
     },
     {
       "ruta": "Problema: texto de nombre requerido",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 595
+      "linea": 738
     },
     {
       "ruta": "Problema: texto de precio requerido",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 599
+      "linea": 742
     },
     {
       "ruta": "Paso 4 y problema: el alta con piezas exige costo y punto de reorden (sin ellos, 400 de validación)",
       "archivo": "avoqado-server/src/schemas/dashboard/inventory.schema.ts",
-      "linea": 989
+      "linea": 1229
     },
     {
       "ruta": "Problema: texto «Error de validación: …»",
       "archivo": "avoqado-server/src/middlewares/validation.ts",
-      "linea": 43
+      "linea": 45
     },
     {
       "ruta": "Problema: texto «Se esperaba un número y llegó vacío»",
@@ -349,12 +349,12 @@
     {
       "ruta": "Problema: texto «Punto de Reorden»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 708
+      "linea": 851
     },
     {
       "ruta": "Problema: la ✕ sólo pregunta si la sección tiene datos",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1748
+      "linea": 1737
     },
     {
       "ruta": "Problema: sin permiso, la sección Inventario no se abre y enseña el porqué en lugar de su descripción",
@@ -364,12 +364,12 @@
     {
       "ruta": "Problema: al dar de alta, el porqué es el texto que manda el SERVIDOR",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1782
+      "linea": 1820
     },
     {
       "ruta": "Problema: el SERVIDOR manda «sin acceso» si no puede guardar con inventario",
       "archivo": "avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts",
-      "linea": 693
+      "linea": 699
     },
     {
       "ruta": "Problema: «puede guardar con inventario» = inventory:update con la función de marca blanca, y no «ver como»",
@@ -379,22 +379,22 @@
     {
       "ruta": "Problema: texto «Tu usuario no tiene acceso al inventario»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 650
+      "linea": 793
     },
     {
       "ruta": "Problema: «Ya no puedes contar las piezas» sale al tocar Finalizar y no manda nada",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1487
+      "linea": 1543
     },
     {
       "ruta": "Problema: texto «Ya no puedes contar las piezas»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 649
+      "linea": 792
     },
     {
       "ruta": "Problema: texto «No pudimos revisar tu plan»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 648
+      "linea": 791
     },
     {
       "ruta": "Problema: la ✕ de la sección",
@@ -404,22 +404,32 @@
     {
       "ruta": "Problema: confirmar con Quitar",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 757
+      "linea": 900
     },
     {
-      "ruta": "Problema: el error muestra el texto del SERVIDOR",
+      "ruta": "Problema: el error muestra `response.data.message`",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 581
+      "linea": 596
     },
     {
       "ruta": "Problema: título «Error»",
       "archivo": "src/locales/es/common.json",
-      "linea": 18
+      "linea": 54
     },
     {
-      "ruta": "Problema: texto del 403 de permiso",
+      "ruta": "Problema: el SERVIDOR manda el 403 de permiso en inglés, con `required`",
       "archivo": "avoqado-server/src/middlewares/checkPermission.middleware.ts",
-      "linea": 580
+      "linea": 696
+    },
+    {
+      "ruta": "Problema: el panel cambia ese texto por el suyo antes de que llegue a la pantalla",
+      "archivo": "src/api.ts",
+      "linea": 227
+    },
+    {
+      "ruta": "Problema: texto «No tienes permiso para hacer esto. Pídeselo a quien administra el negocio.»",
+      "archivo": "src/locales/es/common.json",
+      "linea": 251
     },
     {
       "ruta": "Problema: el aviso del catálogo maestro sólo intercepta respuestas con code",
@@ -429,37 +439,37 @@
     {
       "ruta": "Problema: desde D6 el panel ya no repite solo un POST sin llave: un 403 es del único intento (no se creó)",
       "archivo": "src/api.ts",
-      "linea": 133
+      "linea": 147
     },
     {
       "ruta": "Problema: otro error (de red, 5xx) no dice si la petición llegó: pudo quedar creado",
       "archivo": "src/api.ts",
-      "linea": 122
+      "linea": 138
     },
     {
       "ruta": "Paso 4: en un producto por peso el campo se llama Costo por kilo",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2294
+      "linea": 2331
     },
     {
       "ruta": "Problema: al guardar sin costo en un producto por peso sale «Escribe el costo por kilo»",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1372
+      "linea": 1409
     },
     {
       "ruta": "Problema: texto «Escribe el costo por kilo»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 706
+      "linea": 849
     },
     {
       "ruta": "Problema: al cambiar «Se vende por peso» el costo se vacía y sale el aviso ámbar",
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2313
+      "linea": 2350
     },
     {
       "ruta": "Problema: texto «Cambiaste cómo se vende…»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 707
+      "linea": 850
     }
   ],
   "aparato": {
@@ -480,7 +490,7 @@
     "filasCreadas": [
       "Product «Prueba guía 553f45 piezas» (QUANTITY, 12 piezas) en avoqado-full sin INVENTORY_TRACKING"
     ],
-    "nota": "Gratis: receta con candado Premium e Inventario en Más opciones (Comida y Bebida). Sólo Stock Inicial: 400 «Error de validación: Se esperaba un número y llegó vacío», sin fila (corrigió el paso 4). Con costo: 201 y la fila. Gerente con inventory:update quitado: Inventario cerrado con «Tu usuario no tiene acceso…» y Finalizar sin inventario: 403 «Permission 'inventory:update' required», sin fila. «Ya no puedes contar las piezas…» no se provocó (la recomendación no se volvió a pedir): sólo código. · 6-dic (hz:5fad4f26:D18): el paso 3 suma la «Marca»; esa parte sólo con código y pruebas (vitest), NO probada en el navegador."
+    "nota": "Gratis: receta con candado Premium e Inventario en Más opciones (Comida y Bebida). Sólo Stock Inicial: 400 «Error de validación: Se esperaba un número y llegó vacío», sin fila (corrigió el paso 4). Con costo: 201 y la fila. Gerente con inventory:update quitado: Inventario cerrado con «Tu usuario no tiene acceso…» y Finalizar sin inventario: 403 «Permission 'inventory:update' required», sin fila. «Ya no puedes contar las piezas…» no se provocó (la recomendación no se volvió a pedir): sólo código. · 6-dic (hz:5fad4f26:D18): el paso 3 suma la «Marca»; esa parte sólo con código y pruebas (vitest), NO probada en el navegador. · 23-dic (hz:10fba840:D1): visto en el navegador con una persona con «menu:create» y sin «inventory:update»: Finalizar da 403, sale «Error · No tienes permiso para hacer esto. Pídeselo a quien administra el negocio.», no crea fila y lo escrito sigue en la pantalla."
   },
   "codex": {
     "lote": 6,

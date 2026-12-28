@@ -126,6 +126,16 @@ describe('FacturapiProvider', () => {
     expect(mockCreate.mock.calls[0][0].items[0].product.price).toBe(44.996747)
   })
 
+  it('hz:28d26371:D4: con `discountDecimal` el descuento al PAC lleva sus 6 decimales; sin él, el JSON es el de siempre', async () => {
+    mockCreate.mockResolvedValue(MOCK_INVOICE_RESPONSE)
+    const provider = new FacturapiProvider('sk_test_x')
+    const con = (o: object) => ({ ...BASE_CREATE_PARAMS, items: [{ ...BASE_CREATE_PARAMS.items[0], taxIncluded: true, ...o }] })
+    await provider.createInvoice(con({ discountCents: 1276, discountDecimal: '12.756213' }))
+    expect(mockCreate.mock.calls[0][0].items[0].discount).toBe(12.756213)
+    await provider.createInvoice(con({ discountCents: 1275 }))
+    expect(mockCreate.mock.calls[1][0].items[0].discount).toBe(12.75)
+  })
+
   it('createInvoice envía `taxability` (ObjetoImp) por concepto: sin él facturapi asume 02 y un «no objeto» (01) se timbraría como objeto de impuesto', async () => {
     mockCreate.mockResolvedValue(MOCK_INVOICE_RESPONSE)
     const provider = new FacturapiProvider('sk_test_x')

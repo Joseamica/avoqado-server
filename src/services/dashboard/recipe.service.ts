@@ -22,6 +22,7 @@ import {
   lockRecipeCostProductForUpdateV1,
   lockRecipeCostRawMaterialsForShareV1,
 } from './recipe-cost-graph-lock'
+import { getContext } from '@/observability/executionContext'
 
 function calculateRecipeCostForMutationV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -283,7 +284,7 @@ export async function createRecipe(venueId: string, productId: string, data: Cre
     action: 'RECIPE_CREATED',
     entity: 'Recipe',
     entityId: recipe.id,
-    ...(actor?.staffId ? { staffId: actor.staffId } : {}),
+    staffId: actor?.staffId ?? getContext()?.userId,
     data: { productId, productName, ...(actor?.source ? { source: actor.source } : {}) },
   })
 
@@ -415,7 +416,14 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
         })
       })
 
-  logAction({ venueId, action: 'RECIPE_UPDATED', entity: 'Recipe', entityId: recipe.id, data: { productId } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'RECIPE_UPDATED',
+    entity: 'Recipe',
+    entityId: recipe.id,
+    data: { productId },
+  })
   return recipe as any
 }
 
@@ -435,6 +443,7 @@ export async function deleteRecipe(venueId: string, productId: string): Promise<
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'RECIPE_DELETED',
     entity: 'Recipe',
@@ -516,6 +525,7 @@ export async function addRecipeLine(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'RECIPE_LINE_ADDED',
     entity: 'RecipeLine',
@@ -661,6 +671,7 @@ export async function removeRecipeLine(venueId: string, productId: string, recip
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'RECIPE_LINE_REMOVED',
     entity: 'RecipeLine',

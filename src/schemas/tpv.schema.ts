@@ -42,6 +42,15 @@ export const venueIdParamSchema = z.object({
   }),
 })
 
+/** hz:0e9fdf20:D11 · «Cuentas por cobrar» de la terminal: `q` busca por nombre, teléfono o folio; `orderId` relee UNA antes de cobrarla. */
+export const cuentasPorCobrarSchema = z.object({
+  params: venueIdParamSchema.shape.params,
+  query: z.object({
+    q: z.string({ invalid_type_error: 'La búsqueda debe ser texto' }).trim().max(60, 'La búsqueda admite hasta 60 caracteres').optional(),
+    orderId: z.string({ invalid_type_error: 'Cuenta inválida' }).min(1, 'Cuenta inválida').max(64, 'Cuenta inválida').optional(),
+  }),
+})
+
 export const serialNumberParamSchema = z.object({
   params: z.object({
     serialNumber: z.string().min(1, { message: 'El número de serie es requerido.' }),
@@ -114,6 +123,7 @@ export const shiftsSummaryQuerySchema = z.object({
     staffId: z.string().optional(),
     startTime: z.string().datetime().optional(),
     endTime: z.string().datetime().optional(),
+    soloCompletadasAlCorte: z.enum(['true', 'false']).optional(),
   }),
 })
 
@@ -216,8 +226,11 @@ const recordPaymentBodyFields = z.object({
   // D7 (encargo a25cd7): cuántos ms pasaron, con el reloj del aparato, desde que se abrió el intento de tarjeta; lo manda la
   // recuperación de la libreta de la TPV (el «Aprobado» que se registra tarde). Sólo decide el aviso de Pago rápido
   // `LATE_CARD_RECORDED`. Sin declararlo, `validateRequest` lo borraría. El dinero ya se cobró: un valor ilegible se descarta
-  // (no hay aviso), nunca un 400.
+  // (no hay aviso), nunca un 400. La hora de la comanda (hz:nube0000:na45839e) la lee antes `cajaDelCobroDelCuerpo`, sin validar.
   edadDelIntentoMs: z.number().int().nonnegative().max(31_536_000_000).nullish().catch(undefined),
+  // hz:4583764e:D3: a cuántos meses sin intereses se cobró la tarjeta (ausente = de contado). Un valor raro se descarta: el dinero ya
+  // se cobró. Lo guardan Pago rápido y el pago de una cuenta (`mesesEnElRecibo`).
+  installments: z.number().int().min(2).max(60).nullish().catch(undefined),
   // Detalle legible del cobro declarado a mano ("Tarjeta (terminal externa)").
   // nullable() NO es cosmético: iOS manda `externalSource: null` explícito en los
   // cobros normales, así que exigir string|undefined rechazaría cada cobro en
@@ -377,6 +390,9 @@ const recordPaymentBodyFields = z.object({
   // correlation key's length. (idempotencyKey above KEEPS min(8): we generate
   // it and its length protects the double-charge dedup.)
   terminalPaymentRequestId: z.string().min(1).max(64).optional(),
+  // S11: la versión de la cuenta que leyó la terminal antes de cobrar. La revisa el servicio (`enteroQueVio`): el dinero ya se cobró y una
+  // mal formada se ignora, nunca lo rechaza.
+  versionVista: z.unknown().optional(),
 })
 
 /**
@@ -549,6 +565,11 @@ export const addOrderItemsSchema = z.object({
           // y ACTUALIZA en vez de insertar (order.tpv.service.ts:1438), que es la misma
           // ruta que usa el reducer de intents. Aquí sólo se destapa para la vía online.
           externalId: z.string().max(120, { message: 'El identificador externo es demasiado largo.' }).optional().nullable(),
+          // «Se cobra el precio que vio el cliente» (hz:nube0000:na9926fa): lo que mostró la terminal y la hora de su menú. Lo que no
+          // cuadre se ignora y se cobra el de hoy (`precioQueVioElCliente`): una ronda nunca se rechaza por su precio.
+          displayedUnitPrice: z.unknown().optional(),
+          displayedModifierPrices: z.unknown().optional(),
+          catalogAt: z.unknown().optional(),
         }),
       )
       .min(1, { message: 'Debe proporcionar al menos un producto.' }),
@@ -1157,5 +1178,10 @@ export const reportarResultadoDelReversoSchema = z.object({
       .string({ required_error: 'La hora del reverso es requerida.' })
       .min(1, { message: 'La hora del reverso es requerida.' })
       .max(64, { message: 'La hora del reverso es demasiado larga.' }),
+    operacion: z.literal('CANCELACION', { message: 'La operación no es válida.' }).nullish(),
+    folioOriginal: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, { message: 'El folio de la venta debe ser de 32 hexadecimales en minúsculas.' })
+      .nullish(),
   }),
 })

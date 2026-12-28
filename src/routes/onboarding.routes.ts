@@ -42,7 +42,12 @@ const isDevelopment = process.env.NODE_ENV !== 'production'
 const signupRateLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: isDevelopment ? 100 : 3, // Dev: 100/hour, Prod: 3/hour
-  message: 'Too many signup attempts from this IP. Please try again later.',
+  // Con `message` en JSON: en texto plano el panel sólo decía «No se pudo crear la cuenta»
+  message: {
+    success: false,
+    code: 'DEMASIADOS_INTENTOS',
+    message: 'Demasiados intentos de crear una cuenta con este correo. Espera una hora y vuelve a intentarlo.',
+  },
   standardHeaders: true,
   legacyHeaders: false,
   // 🔴 S14: era `req.ip`, que en producción es SIEMPRE un borde de Cloudflare compartido por

@@ -68,7 +68,7 @@ function makeReq(body: Record<string, any>): Request {
     params: {},
     query: {},
     body,
-    user: { uid: 'admin-staff-1' },
+    authContext: { userId: 'admin-staff-1' },
   } as unknown as Request
 }
 

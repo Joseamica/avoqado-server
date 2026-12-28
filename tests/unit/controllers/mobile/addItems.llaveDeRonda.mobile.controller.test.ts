@@ -42,7 +42,14 @@ describe('ronda con red: la llave de la ronda (decisión 1 de D7)', () => {
     )
     expect(next).not.toHaveBeenCalled()
     expect(addItemsMock.mock.calls[0][2].map((it: any) => it.externalId)).toEqual(['sync:abc:0', 'sync:abc:1', 'sync:abc:2'])
-    expect(addItemsMock.mock.calls[0].slice(3)).toEqual([3, true, undefined, undefined, { sincronizarCargosAutomaticos: true }])
+    expect(addItemsMock.mock.calls[0].slice(3)).toEqual([
+      3,
+      true,
+      undefined,
+      undefined,
+      // «El precio que vio el cliente» (hz:nube0000:na04be1d): con red, la hora es la de llegada y no viaja `llegada` (no viene de la cola).
+      { sincronizarCargosAutomaticos: true, precioMostrado: { horaDeLaVenta: expect.any(Date), staffId: 's' } },
+    ])
   })
 
   it('sin ninguna llave de Avoqado: una ronda nueva, con la misma forma', async () => {

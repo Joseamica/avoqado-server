@@ -118,6 +118,8 @@ describe('D661 · tarjeta en «Nadie»: marca, tope por clienta y cupo de la suc
         whatsappConsent: false,
         requiresAcceptance: false,
         channel: null,
+        paquete: 'GASTAR',
+        ahora: new Date(),
       })
       await tx.onlineOrderCharge.update({ where: { id: c.id }, data: { status: 'AUTHORIZED', onlineOrderId: created.onlineOrderId } })
     })
@@ -141,6 +143,8 @@ describe('D661 · tarjeta en «Nadie»: marca, tope por clienta y cupo de la suc
         whatsappConsent: false,
         requiresAcceptance: false,
         channel: 'QR',
+        paquete: 'GASTAR',
+        ahora: new Date(),
       }),
     )
   }

@@ -20,10 +20,12 @@ const line = {
   quantity: 2,
   preparation: initialPreparation(2, 'STANDARD'),
   preparationRevision: 0,
+  releasedTimes: [],
+  readyTimes: [],
   kdsOrder: { id: 'ticket-a', venueId: 'venue-a', orderId: 'order-a', printStationId: 'station-a', preparationVersion: 1 },
 }
 const input = { action: 'RELEASE', items: [{ id: 'line-a', expectedRevision: 0, quantity: 1 }] }
-const preparationIntent = { updateMany: jest.fn() }
+const preparationIntent = { updateMany: jest.fn(), findMany: jest.fn() }
 
 describe('persisted kitchen preparation', () => {
   beforeEach(() => {
@@ -34,11 +36,15 @@ describe('persisted kitchen preparation', () => {
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'venue-a' }])
     prismaMock.order.findFirst.mockResolvedValue({ id: 'order-a', status: 'PENDING' })
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([line])
+    prismaMock.orderItem.findMany.mockResolvedValue([{ id: 'item-a', orderId: 'order-a' }])
     prismaMock.kdsOrderItem.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.kdsOrder.updateMany.mockResolvedValue({ count: 1 })
     prismaMock.activityLog.create.mockResolvedValue({ id: 'audit-a' })
     prismaMock.kdsOrderItem.groupBy.mockResolvedValue([{ orderItemId: 'item-a', _count: { _all: 2 } }])
     prismaMock.kdsOrderItem.count.mockResolvedValue(0)
+    // hz:f9598584:D1: su ronda ni está rechazada ni se guardó todavía.
+    preparationIntent.findMany.mockResolvedValue([])
+    prismaMock.orderItem.findFirst.mockResolvedValue(null)
     prismaMock.activityLog.findFirst.mockResolvedValue(null) // el fallo de la base de «Codex r5 #5» no se queda para las demás
   })
   it('updates selected quantities using a revision CAS and audits the actor in the same transaction', async () => {
@@ -58,6 +64,16 @@ describe('persisted kitchen preparation', () => {
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ venueId: 'venue-a', staffId: 'staff-a', action: 'KITCHEN_RELEASE' }) }),
     )
+  })
+  it.each([
+    [null, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'],
+    ['order-b', 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'],
+  ])('una cuenta anulada (se juntó con: %s) dice qué pasó, al liberar y al terminar la comanda', async (mergedIntoOrderId, message) => {
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-a', status: 'CANCELLED', mergedIntoOrderId })
+    prismaMock.kdsOrder.findFirst.mockResolvedValue({ id: 'ticket-a', orderId: 'order-a', kitchenDoneAt: null, printStationId: null })
+    const dice = { statusCode: 409, code: 'PREPARATION_ORDER_CANCELLED', message }
+    await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')).rejects.toMatchObject(dice)
+    await expect(finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [])).rejects.toMatchObject(dice)
   })
   it('D15: lo anulado en la caja no regresa a la cocina (ni «Reabrir» ni ninguna acción), y no se reintenta', async () => {
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([
@@ -280,7 +296,10 @@ describe('persisted kitchen preparation', () => {
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
   })
   it('requires every station for floor actions, preventing premature delivery', async () => {
-    prismaMock.kdsOrderItem.findMany.mockResolvedValueOnce([line]).mockResolvedValueOnce([{ id: line.id }, { id: 'line-b' }])
+    prismaMock.kdsOrderItem.findMany
+      .mockResolvedValueOnce([line]) // de qué cuentas son sus comandas (candados)
+      .mockResolvedValueOnce([line])
+      .mockResolvedValueOnce([{ id: line.id }, { id: 'line-b' }])
     await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')).rejects.toMatchObject({
       code: 'PREPARATION_STATIONS_REQUIRED',
     })
@@ -321,6 +340,7 @@ describe('persisted kitchen preparation', () => {
   })
   it('uses server-clamped, stable pagination with a true total', async () => {
     prismaMock.kdsOrderItem.count.mockResolvedValue(120)
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'line-a' }])
     const result = await listKitchenPreparation('venue-a', { orderId: 'order-a', limit: 99999, cursor: 'previous' })
     expect(result).toMatchObject({ total: 120, limit: 100 })
     expect(result.items[0]).toMatchObject({ stationCount: 2 })
@@ -330,9 +350,21 @@ describe('persisted kitchen preparation', () => {
         orderBy: { id: 'asc' },
         cursor: { id: 'previous' },
         skip: 1,
-        where: expect.objectContaining({ kdsOrder: expect.objectContaining({ venueId: 'venue-a', orderId: 'order-a' }) }),
+        where: expect.objectContaining({
+          kdsOrder: expect.objectContaining({ venueId: 'venue-a' }),
+          id: { in: ['line-a'] },
+        }),
       }),
     )
+  })
+  it('hz:9a3fa1e1:D3: si la comanda cambió de cuenta mientras se esperaba el candado, no escribe y la cola lo reintenta', async () => {
+    prismaMock.kdsOrderItem.findMany
+      .mockResolvedValueOnce([line])
+      .mockResolvedValueOnce([{ ...line, kdsOrder: { ...line.kdsOrder, orderId: 'order-z' } }])
+    await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a', 'intent-a')).rejects.toMatchObject({
+      code: 'KDS_ORDER_OWNER_CHANGED',
+    })
+    expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
   })
   it('rejects malformed and oversized batches without silently dropping products', async () => {
     await expect(applyKitchenPreparation('venue-a', 'order-a', { action: 'RELEASE', items: [] }, 'staff-a')).rejects.toMatchObject({
@@ -454,6 +486,8 @@ describe('finishPreparationTicket', () => {
     preparation: p(prep),
     preparationRevision: 3,
     removedAt: null,
+    releasedTimes: [],
+    readyTimes: [],
     ...extra,
   })
   const vistas = (rows: Array<{ id: string; preparationRevision: number }>) =>
@@ -488,7 +522,13 @@ describe('finishPreparationTicket', () => {
     expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledTimes(101)
     expect(prismaMock.kdsOrderItem.updateMany).toHaveBeenCalledWith({
       where: { id: 'f000', preparationRevision: 3, removedAt: null, kdsOrder: { venueId: 'venue-a', orderId: 'order-a' } },
-      data: { preparation: p({ READY: 2 }), preparationRevision: { increment: 3 } },
+      data: {
+        preparation: p({ READY: 2 }),
+        preparationRevision: { increment: 3 },
+        // Ya tenía una pieza suelta sin hora guardada: la de la otra no toma su lugar.
+        releasedTimes: [],
+        readyTimes: [expect.any(Date), expect.any(Date)],
+      },
     })
     expect(prismaMock.kdsOrderItem.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { kdsOrderId: 'ticket-a', kdsOrder: { venueId: 'venue-a', orderId: 'order-a' } }, take: 5001 }),

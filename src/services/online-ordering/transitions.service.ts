@@ -12,6 +12,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
@@ -21,8 +22,10 @@ import { releaseCharge } from './card/release.service'
 import { announceCancelledElsewhere, syncOnlineOrdersOfCancelledOrders, type CancelledElsewhere } from './cancelledOrderSync'
 import { despertarPasesTrasCommit } from './cortesiaDeFolio'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
-import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado } from './constants'
+import { esperaLlegada } from './alLlegar/visibilidad'
+import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado, haciaAfuera } from './constants'
 import { notifyOrderEvent } from './notifications.service'
+import { esperasDeSalida, tocaAlPagar, tocaPreparar } from './salida/tocaPreparar'
 import { getSettings } from './settings.service'
 import { emitOnlineOrderUpdated } from './traySocket'
 import type { Reloj } from './types'
@@ -30,20 +33,33 @@ import type { Reloj } from './types'
 /**
  * D661 (Task 4): el estado real que «Entregado» no pisa: «No lo recogió» (`notPickedUpAt`, lo pone el corte del día), «Devolviendo…»
  * (`refundRequestedAt`) y «Devuelto» (`refundedAt`). Sólo viajan las puestas, y sólo en la respuesta de entregar y (Task 5) de «Listo».
+ * hz:be9ff982:D1: con la del corte viaja `arrivedAt`, si llegó: se lee «Llegó · nadie marcó Entregado» (`marcaDelCorte`).
+ * No excluye los de salida (ahí `arrivedAt` es cuando se soltaron a la barra): no llegan aquí, porque el corte sólo pone `notPickedUpAt` con la
+ * tarjeta ya capturada y ésos se pagan en caja.
  */
-type MarcasDeCierre<T> = { notPickedUpAt?: T; refundRequestedAt?: T; refundedAt?: T }
+type MarcasDeCierre<T> = { notPickedUpAt?: T; arrivedAt?: T; refundRequestedAt?: T; refundedAt?: T }
 type MarcasLeidas = MarcasDeCierre<Date | null>
 const marcasDeCierre = <T>(m: MarcasDeCierre<Date | null>, f: (d: Date) => T): MarcasDeCierre<T> => ({
-  ...(m.notPickedUpAt ? { notPickedUpAt: f(m.notPickedUpAt) } : {}),
+  ...(m.notPickedUpAt ? { notPickedUpAt: f(m.notPickedUpAt), ...(m.arrivedAt ? { arrivedAt: f(m.arrivedAt) } : {}) } : {}),
   ...(m.refundRequestedAt ? { refundRequestedAt: f(m.refundRequestedAt) } : {}),
   ...(m.refundedAt ? { refundedAt: f(m.refundedAt) } : {}),
 })
-const MARCAS_SELECT = { notPickedUpAt: true, refundRequestedAt: true, refundedAt: true } as const
+const MARCAS_SELECT = { notPickedUpAt: true, arrivedAt: true, refundRequestedAt: true, refundedAt: true } as const
 
 export type TransitionResult =
   /** `unchanged`: ya estaba en ese estado y no se escribió nada (A12: entregar lo ya entregado). */
   /** `aplicadoAqui` (permisos 4d-2): el reenvío del MISMO PIN tras una respuesta perdida; ese PIN ya lo había hecho. */
-  | { outcome: 'OK'; status: OnlineOrderStatus; estimatedReadyAt?: string | null; unchanged?: true; aplicadoAqui?: true }
+  /** `sale` (hz:a5bfc2b4:D1): ya pagado, espera a esa hora para prepararse; por eso no trae `estimatedReadyAt`. */
+  /** `refundedAt` (hz:a5bfc2b4:D1): se lo devolvieron completo antes de prepararlo; su `COMPLETED` es «Devuelto», no «Entregado». */
+  | {
+      outcome: 'OK'
+      status: OnlineOrderStatus
+      estimatedReadyAt?: string | null
+      sale?: string
+      refundedAt?: string
+      unchanged?: true
+      aplicadoAqui?: true
+    }
   /** D661 (Task 4): al entregar, las marcas ISO del estado real (opcionales: una app vieja sólo lee `status`). */
   | ({ outcome: 'STALE'; status: OnlineOrderStatus | null } & MarcasDeCierre<string>)
   | { outcome: 'NOT_FOUND' }
@@ -53,8 +69,10 @@ export type TransitionResult =
   | { outcome: 'CONFIRMING_PAYMENT' }
   /** D661: un apartado de tarjeta de «Nadie» se abre (= se cobra) sólo desde una caja actualizada; nada se escribió ni se cobró. */
   | { outcome: 'OPEN_FROM_CAJA' }
+  /** hz:be9ff982:D1: la captura registró el cobro de uno que espera a que ella llegue: pagado, sin aceptar. Nunca llega a una caja. */
+  | { outcome: 'AWAITING_ARRIVAL' }
 
-export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER'
+export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER' | 'ARRIVE' | 'DELIVER_LATE'
 
 const OPEN_ORDER = [...OPEN_ORDER_STATUSES] as OrderStatus[]
 
@@ -105,6 +123,21 @@ const RULES: Record<
     order: { when: OPEN_ORDER, to: OrderStatus.COMPLETED },
     cancels: false,
   },
+  // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta. Su venta quedó COMPLETED al cobrarse: se escribe igual para llevar la marca de
+  // cocina, y si el panel la reabrió en «Editar» vuelve a cerrarse (si no, la cocina se quedaría sin comanda).
+  ARRIVE: {
+    from: [OnlineOrderStatus.AWAITING_ARRIVAL],
+    to: OnlineOrderStatus.ACCEPTED,
+    order: { when: [OrderStatus.COMPLETED, ...OPEN_ORDER], to: OrderStatus.COMPLETED },
+    cancels: false,
+  },
+  // hz:be9ff982:D1: «Ya se entregó» del panel, de uno pagado con tarjeta que venció sin que nadie marcara la llegada.
+  DELIVER_LATE: {
+    from: [OnlineOrderStatus.AWAITING_ARRIVAL],
+    to: OnlineOrderStatus.COMPLETED,
+    order: { when: OPEN_ORDER, to: OrderStatus.COMPLETED },
+    cancels: false,
+  },
 }
 
 export type CasResult =
@@ -118,9 +151,12 @@ export type CasResult =
       orderStatus: OrderStatus | null
       /**
        * hz:433063d4:D18: el estado del pedido en línea que dejó la transición. Casi siempre es el de su regla; sólo la aceptación de un
-       * folio sin nada que preparar (sólo paquetes) lo deja «Entregado» en vez de «Por entregar».
+       * folio sin nada que preparar (sólo paquetes) lo deja «Entregado» en vez de «Por entregar». Uno de salida (hz:a5bfc2b4:D1) puede
+       * quedar esperando su hora (`AWAITING_ARRIVAL`, con `sale`) o «Devuelto» (`COMPLETED`, con `devueltoDesde`).
        */
       onlineStatus: OnlineOrderStatus
+      sale?: Date
+      devueltoDesde?: OnlineOrderStatus
       /**
        * Fase 2: esta transición canceló (o, D661, aceptó una cuenta ya pagada por otro camino) y pasó el cargo AUTHORIZED → RELEASING;
        * el llamador libera la tarjeta tras el commit (si no, el conciliador libera todo cargo RELEASING).
@@ -159,7 +195,10 @@ export interface CasArgs {
   /** R52: el reloj del trabajo; se lee aquí, DESPUÉS del candado. */
   reloj?: Reloj
   onlineData: (now: Date) => Prisma.OnlineOrderUncheckedUpdateManyInput
-  /** Campos extra de la `Order` (marca de cocina, `completedAt`); van en la MISMA escritura que mueve su estado. */
+  /**
+   * Campos extra de la `Order` (marca de cocina, `completedAt`); van en la MISMA escritura que mueve su estado. Al aceptar una cuenta que
+   * ya se cerró pagada, que no se reabre, van en una escritura aparte.
+   */
   orderExtra?: (now: Date) => Prisma.OrderUncheckedUpdateManyInput
   /** Condición extra del CAS; recibe si la cuenta ya tiene dinero (un pedido cobrado no vence). */
   extraWhere?: (now: Date, hasMoney: boolean) => Prisma.OnlineOrderWhereInput
@@ -181,6 +220,10 @@ export interface CasArgs {
    * ya se pagó no mueve la hora del primero).
    */
   toquePersona?: true
+  /** hz:00e03653:D9: quién rechazó; firma en la Bitácora los canjes que regresan. Sin él (venció, canceló la clienta) es del sistema. */
+  staffId?: string | null
+  /** Shake al salir (hz:a5bfc2b4:D1): «prepararlo ya»: un pagado de salida se suelta sin esperar su hora. */
+  yaMismo?: true
 }
 
 /**
@@ -203,6 +246,9 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       paymentMode: true,
       requiresAcceptance: true,
       acceptDeadlineAt: true,
+      salidaDeReservaId: true,
+      pickupDeadlineAt: true,
+      noArrivalAt: true,
       ...MARCAS_SELECT,
       order: { select: { orderNumber: true, status: true, paymentStatus: true, paidAmount: true } },
     },
@@ -217,7 +263,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     now,
     status: current,
     deadlinePassed,
-    ...(a.kind === 'DELIVER' || a.kind === 'READY' ? marcasDeCierre(marcas, d => d) : {}),
+    ...(a.kind === 'DELIVER' || a.kind === 'READY' || a.kind === 'DELIVER_LATE' ? marcasDeCierre(marcas, d => d) : {}),
   })
 
   // Fase 2: mientras el banco cobra la tarjeta, nada mueve el pedido (ni lo sincroniza con una cancelación de otra vía): el
@@ -233,11 +279,21 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     const after = await tx.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
     return { ...stale(after?.status ?? null), cancelledElsewhere }
   }
-  if (!rule.from.includes(row.status)) return stale(row.status)
+  // Shake al salir (hz:a5bfc2b4:D1): aceptar es también lo único que saca de la espera a uno de salida. Uno con tarjeta en línea que
+  // espera a que ella llegue tiene el mismo estado y no es de aquí.
+  const deSalida = a.kind === 'ACCEPT' && row.salidaDeReservaId != null
+  const esperaba = deSalida && row.status === OnlineOrderStatus.AWAITING_ARRIVAL
   // R46: un folio no se rechaza: se quita con «Cancelar folio» (§12, `orders:cancel-unpaid`). Un REJECTED de folio queda sólo por
   // datos que lo traigan. D661: la única excepción es el cobro fallido de un apartado de tarjeta, que lo pide el escritor del cargo.
   const rechazoPorCobro = a.porFalloDeCobro === true && row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
+  // hz:be9ff982:D1: el que espera a que ella llegue nació sin cobrar; sólo ese mismo cobro fallido lo cierra.
+  const falloEnEspera = a.kind === 'REJECT' && rechazoPorCobro && esperaLlegada(row)
+  if (!rule.from.includes(row.status) && !esperaba && !falloEnEspera) return stale(row.status)
   if (a.kind === 'REJECT' && row.requiresAcceptance === false && !rechazoPorCobro) return stale(row.status)
+  // hz:be9ff982:D1: «Ya llegó» es sólo del que pagó con tarjeta, y antes de su plazo; al de salida, con el mismo estado, lo suelta su clase.
+  if (a.kind === 'ARRIVE' && !(esperaLlegada(row) && row.pickupDeadlineAt && row.pickupDeadlineAt > now)) return stale(row.status)
+  // «Ya se entregó» es de ese mismo pedido cuando su plazo ya pasó y quedó marcado: antes, lo suelta «Ya llegó».
+  if (a.kind === 'DELIVER_LATE' && !(esperaLlegada(row) && row.noArrivalAt)) return stale(row.status)
 
   const hasMoney = row.order.paymentStatus !== PaymentStatus.PENDING || new Prisma.Decimal(row.order.paidAmount).gt(0)
   // R44: un folio cuyo abono se reembolsó completo (cuenta PARTIAL con dinero neto 0, leído aquí bajo el candado que también toman
@@ -255,10 +311,11 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     if (hasMoney && !venceSinCancelar) return { r: 'HAS_PAYMENTS' }
     if (await findLiveTerminalCharge(tx, { venueId: a.venueId, orderId: a.orderId })) return { r: 'HAS_PAYMENTS' }
   }
-  // D661 (Task 4 y 5): con la devolución reservada o hecha no se entrega ni se marca «Listo»: responde su estado real. Las escribe la
-  // devolución bajo ESTE candado de la orden, así que lo leído aquí vale hasta el CAS (el corte del día, que no lo toma, cambia el
-  // estado y el CAS lo ve).
-  if ((a.kind === 'DELIVER' || a.kind === 'READY') && (row.refundRequestedAt || row.refundedAt)) return stale(row.status)
+  // D661 (Task 4 y 5): con la devolución reservada o hecha no se entrega (ni tarde), ni se marca «Listo», ni «Ya llegó»: responde su estado
+  // real. Las escribe la devolución bajo ESTE candado de la orden, así que lo leído aquí vale hasta el CAS (el corte del día, que no lo
+  // toma, cambia el estado y el CAS lo ve).
+  const entregaOSuelta = a.kind === 'DELIVER' || a.kind === 'READY' || a.kind === 'ARRIVE' || a.kind === 'DELIVER_LATE'
+  if (entregaOSuelta && (row.refundRequestedAt || row.refundedAt)) return stale(row.status)
   // Se entrega cuando YA se cobró, leído bajo el candado (el cobro lo hace el flujo normal de caja). M-2: falla CERRADO: sólo
   // un modo ya cobrado de antemano (`PREPAID_MODES`: la tarjeta en línea, que se captura al aceptar) se libra de exigirlo.
   // D661 (Ruling 25): la excepción es sólo de «Mi equipo»; un pedido con tarjeta de «Nadie» pasa por la MISMA regla de los folios.
@@ -266,6 +323,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   if (a.kind === 'DELIVER' && !yaCobradoDeAntemano && row.order.paymentStatus !== PaymentStatus.PAID) {
     return { r: 'PAYMENT_REQUIRED' }
   }
+  if ((a.kind === 'ARRIVE' || a.kind === 'DELIVER_LATE') && row.order.paymentStatus !== PaymentStatus.PAID) return { r: 'PAYMENT_REQUIRED' }
 
   // Un folio (`requiresAcceptance:false`, QR o liga) no se prepara sin pago: aceptar exige la venta cobrada (`esVentaCerrada`).
   if (a.kind === 'ACCEPT' && row.requiresAcceptance === false && !esVentaCerrada(row.order.paymentStatus)) {
@@ -283,20 +341,35 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
           })
         )?.items ?? [])
       : null
-  const to = items ? estadoDeFolioPagado(items) : rule.to
-  const entregadoSinPreparar = to !== rule.to
+  const pagado = items ? estadoDeFolioPagado(items) : rule.to
+  const entregadoSinPreparar = pagado !== rule.to
+  // Shake al salir (hz:a5bfc2b4:D1): el pagado espera su hora sin tocar la cuenta ni la cocina, y el devuelto completo se cierra sin
+  // prepararse. La reserva sólo se lee: quien tiene la cuenta nunca espera por ella.
+  const espera =
+    deSalida && !entregadoSinPreparar
+      ? (await esperasDeSalida(tx, [{ id: row.id, venueId: a.venueId, orderId: a.orderId, salidaDeReservaId: row.salidaDeReservaId }])).get(
+          row.id,
+        )
+      : undefined
+  const devuelto = espera?.devuelta === true
+  const sigueEsperando = !!espera && !devuelto && a.yaMismo !== true && !(esperaba ? tocaPreparar(espera, now) : tocaAlPagar(espera, now))
+  if (esperaba && sigueEsperando) return stale(row.status)
+  const seAcepta = !devuelto && !sigueEsperando
+  const to = devuelto ? OnlineOrderStatus.COMPLETED : sigueEsperando ? OnlineOrderStatus.AWAITING_ARRIVAL : pagado
   const plazo = await a.plazoDeHoy?.(tx)
   if (plazo && plazo > now) return stale(row.status)
   const cas = await tx.onlineOrder.updateMany({
     where: {
       id: row.id,
-      status: { in: rule.from },
+      status: esperaba || falloEnEspera ? row.status : { in: rule.from },
       ...(a.extraWhere?.(now, hasMoney) ?? {}),
       ...(venceSinCancelar ? { requiresAcceptance: false } : {}),
     },
     data: {
       status: to,
-      ...a.onlineData(now),
+      ...(seAcepta ? a.onlineData(now) : {}),
+      ...(espera && seAcepta ? { arrivedAt: now } : {}),
+      ...(devuelto ? { completedAt: now, refundedAt: now } : {}),
       ...(entregadoSinPreparar ? { completedAt: now } : {}),
       ...(plazo ? { acceptDeadlineAt: plazo } : {}),
     },
@@ -319,23 +392,40 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   // S9 (P2-5): la cuenta es de folio, así que sus beneficios regresan y su fila se queda como cortesía. También con R44 (vence sin
   // cancelar su cuenta, decisión 15): la clienta no espera a que alguien la anule para recuperar su premio.
   const canjes = rule.cancels
-    ? await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, camino: `pedidoEnLinea:${a.kind}` })
-    : null
-  const orderData: Prisma.OrderUncheckedUpdateManyInput = {
-    status: rule.order.to,
-    ...(a.orderExtra?.(now) ?? {}),
-  }
-  // R44: vencer sin cancelar no escribe la cuenta (queda como la dejó el reembolso).
-  const written = venceSinCancelar
-    ? { count: 0 }
-    : await tx.order.updateMany({
-        where: { id: a.orderId, venueId: a.venueId, status: { in: rule.order.when } },
-        data: orderData,
+    ? await devolverCanjesDeVentaAnuladaEnTx(tx, {
+        venueId: a.venueId,
+        orderId: a.orderId,
+        staffId: a.staffId,
+        camino: `pedidoEnLinea:${a.kind}`,
       })
+    : null
+  // hz:a5bfc2b4:D1: la salida pagada en la barra y devuelta completa se cierra sin prepararse: nunca la recibió, su crédito regresa.
+  if (devuelto) {
+    const { venueId, orderId } = a
+    await regresarPaqueteEnTx(tx, { venueId, orderId, folio: row.order.orderNumber, porque: 'se devolvió' })
+  }
+  const extra: Prisma.OrderUncheckedUpdateManyInput = { ...(a.orderExtra?.(now) ?? {}) }
+  const orderData: Prisma.OrderUncheckedUpdateManyInput = { status: rule.order.to, ...extra }
+  // R44: vencer sin cancelar no escribe la cuenta (queda como la dejó el reembolso). Uno de salida que espera o que se devolvió, tampoco.
+  const written =
+    venceSinCancelar || !seAcepta
+      ? { count: 0 }
+      : await tx.order.updateMany({
+          where: { id: a.orderId, venueId: a.venueId, status: { in: rule.order.when } },
+          data: orderData,
+        })
   // M-1: rechazar, vencer o cancelar sin cancelar la cuenta le diría al comensal «rechazado» o «vencido» con la venta viva
   // (p. ej. una cortesía ya cerrada sin dinero). Se revierte todo y se responde el estado vigente.
   if (cancela && written.count !== 1) throw new OrderNotWritten(now)
   const orderWritten = written.count === 1
+  // La cuenta que ya se cerró pagada (la cobró la TPV, la liquidó el panel) no se reabre, pero el pedido aceptado sí se prepara: su marca
+  // de cocina va aparte (hz:15ec4b14:D2). Nunca duplica: el armado sólo toma renglones sin comanda (`kitchenTicketAuthoring`).
+  if (!orderWritten && to === OnlineOrderStatus.ACCEPTED && Object.keys(extra).length > 0) {
+    await tx.order.updateMany({
+      where: { id: a.orderId, venueId: a.venueId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } },
+      data: extra,
+    })
+  }
 
   // Fase 2: cancelar suelta la tarjeta apartada. Se marca aquí, en la MISMA transacción; la liberación con el banco la hace el
   // llamador después del commit, y sólo si esta transición fue la que movió el cargo. D661 (3A, fix 1): aceptar SIN cobrarla una cuenta
@@ -358,6 +448,8 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     orderWritten,
     orderStatus: orderWritten ? rule.order.to : null,
     onlineStatus: to,
+    ...(sigueEsperando && espera?.sale ? { sale: espera.sale } : {}),
+    ...(devuelto ? { devueltoDesde: row.status } : {}),
     ...(releaseChargeId ? { releaseChargeId } : {}),
     ...(canjes?.clientasConPremio.length ? { clientasConPremio: canjes.clientasConPremio } : {}),
   }
@@ -414,12 +506,29 @@ async function casTransition(a: CasArgs, afterCas?: AfterCasInTx, alConfirmar?: 
   return result
 }
 
+/**
+ * Lo que anota una aceptación: la que queda esperando dice a qué hora sale; «Preparar ya», que alguien no esperó esa hora; y la que encontró
+ * la venta devuelta, desde dónde se cerró.
+ */
+export const bitacoraDeAceptar = (r: Extract<CasResult, { r: 'OK' }>, minutes: number, yaMismo?: true) =>
+  r.devueltoDesde
+    ? { action: 'ONLINE_ORDER_CLOSED_AS_REFUNDED', data: { orderNumber: r.orderNumber, desde: r.devueltoDesde } }
+    : {
+        action: 'ONLINE_ORDER_ACCEPTED',
+        data: {
+          orderNumber: r.orderNumber,
+          estimatedMinutes: minutes,
+          ...(r.sale ? { sale: r.sale.toISOString() } : {}),
+          ...(yaMismo ? { yaMismo } : {}),
+        },
+      }
+
 export function settled(r: Exclude<CasResult, { r: 'OK' }>): TransitionResult {
   switch (r.r) {
     case 'STALE':
       return r.confirmingPayment
         ? { outcome: 'CONFIRMING_PAYMENT' }
-        : { outcome: 'STALE', status: r.status, ...marcasDeCierre(r, d => d.toISOString()) }
+        : { outcome: 'STALE', status: r.status && haciaAfuera(r.status), ...marcasDeCierre(r, d => d.toISOString()) }
     case 'NOT_FOUND':
       return { outcome: 'NOT_FOUND' }
     case 'HAS_PAYMENTS':
@@ -468,6 +577,15 @@ export async function acceptOnlineOrder(i: AcceptInput): Promise<TransitionResul
   return siYaLoAplicoReleyendo(i, await aceptarPorSuCamino(i), ESTADOS_DE_ACEPTADO)
 }
 
+/** Shake al salir (hz:a5bfc2b4:D1): «Preparar ya»: aceptar uno de salida sin esperar su hora. Uno que no es de salida no existe aquí. */
+export async function prepararYaMismo(i: AccionDePersona): Promise<TransitionResult> {
+  const deSalida = await prisma.onlineOrder.count({ where: { orderId: i.orderId, venueId: i.venueId, salidaDeReservaId: { not: null } } })
+  if (deSalida === 0) return { outcome: 'NOT_FOUND' }
+  // Dinámico: `folios.service` importa esta máquina de estados.
+  const { prepararFolioPagado } = await import('./folios.service')
+  return siYaLoAplicoReleyendo(i, await prepararFolioPagado({ ...i, yaMismo: true }), ESTADOS_DE_ACEPTADO)
+}
+
 async function aceptarPorSuCamino(i: AcceptInput): Promise<TransitionResult> {
   // Permisos 4e-1 (hz:1c2e2347:D7): «abrirPagadoEnLinea» con PIN lo rechaza el esquema de la ruta del POS (acceptConPinSchema), la única
   // puerta que trae «autorizacion»; un PIN de aceptar nunca abre ni cobra.
@@ -485,7 +603,8 @@ async function aceptarPorSuCamino(i: AcceptInput): Promise<TransitionResult> {
     const { acceptCardOnlineOrder } = await import('./card/capture.service')
     // D661 + D662: abrir un apartado de «Nadie» no es «el personal contestó»: esa marca y la pausa sola son sólo de «Mi equipo».
     const { porPersona: _toque, ...sinToque } = i
-    return acceptCardOnlineOrder(nadie ? sinToque : i)
+    const r = await acceptCardOnlineOrder(nadie ? sinToque : i)
+    return r.outcome === 'STALE' && r.status ? { ...r, status: haciaAfuera(r.status) } : r
   }
   // Tienda híbrida (decisión 18): aceptar un folio es pasarlo a «Por entregar» por el único camino (`prepararFolioPagado`).
   const folio = await prisma.onlineOrder.count({ where: { orderId: i.orderId, venueId: i.venueId, requiresAcceptance: false } })
@@ -564,19 +683,22 @@ export function announceAccepted(
     marcarCocina: boolean
     /** Permisos 4e-1 (hz:1c2e2347:D7): con el PIN de un gerente la bitácora ya se escribió en la transacción (con quién autorizó). */
     bitacoraEnTx?: boolean
+    /** Shake al salir (hz:a5bfc2b4:D1): fue «Preparar ya». */
+    yaMismo?: true
   },
   r: Extract<CasResult, { r: 'OK' }>,
 ): TransitionResult {
   // hz:433063d4:D18: un folio sólo de paquetes ya quedó «Entregado» (`r.onlineStatus`): sin comanda y sin el aviso de «Aceptado, lo
-  // estamos preparando» (mentiría; y su plantilla de WhatsApp necesitaría la aprobación de Meta).
+  // estamos preparando» (mentiría; y su plantilla de WhatsApp necesitaría la aprobación de Meta). Igual el que espera su hora: sólo el
+  // evento, para que las cajas relean.
   const estado = r.onlineStatus ?? OnlineOrderStatus.ACCEPTED
-  const sinPreparar = estado === OnlineOrderStatus.COMPLETED
-  if (i.marcarCocina && r.orderWritten && !sinPreparar) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
+  const sinPreparar = estado !== OnlineOrderStatus.ACCEPTED
+  if (i.marcarCocina && !sinPreparar) void armarComandasTrasCommit(i.venueId, i.orderId, 'ROUND')
   emitOnlineOrderUpdated({
     venueId: i.venueId,
     orderId: i.orderId,
     orderNumber: r.orderNumber,
-    onlineStatus: estado,
+    onlineStatus: haciaAfuera(estado),
     orderStatus: r.orderStatus,
     now: r.now,
   })
@@ -585,11 +707,12 @@ export function announceAccepted(
     void logAction({
       staffId: i.staffId,
       venueId: i.venueId,
-      action: 'ONLINE_ORDER_ACCEPTED',
       entity: 'OnlineOrder',
       entityId: r.onlineOrderId,
-      data: { orderNumber: r.orderNumber, estimatedMinutes: i.minutes },
+      ...bitacoraDeAceptar(r, i.minutes, i.yaMismo),
     })
+  if (r.sale) return { outcome: 'OK', status: haciaAfuera(estado), sale: r.sale.toISOString() }
+  if (r.devueltoDesde) return { outcome: 'OK', status: estado, refundedAt: r.now.toISOString() }
   return {
     outcome: 'OK',
     status: estado,
@@ -618,6 +741,8 @@ export async function rejectOnlineOrder(i: {
   autorizacion?: AutorizacionAtada
 }): Promise<TransitionResult> {
   const porFalloDeCobro = i.porFalloDeCobro === true && i.reason === 'PAYMENT_FAILED' && !!i.afterCas
+  // Si falló la tarjeta, lo rechazó el cobro y no quien tocó «Aceptar».
+  const staffId = i.reason === 'PAYMENT_FAILED' ? null : i.staffId
   // Permisos 4e-1 (hz:1c2e2347:D7): con el PIN, se gasta (con su bitácora) en la MISMA transacción del rechazo, antes de lo que escriba el
   // cargo; lo que éste devuelve sigue llegando igual a `alConfirmar`.
   const conPin = i.autorizacion?.requerido === true
@@ -637,6 +762,7 @@ export async function rejectOnlineOrder(i: {
       ...(porFalloDeCobro ? { porFalloDeCobro: true as const } : {}),
       onlineData: now => ({ rejectedAt: now, rejectReason: i.reason, rejectNote: i.note ?? null }),
       toquePersona: i.porPersona,
+      staffId,
     },
     afterCas,
     i.alConfirmar,
@@ -656,7 +782,7 @@ export async function rejectOnlineOrder(i: {
   void notifyOrderEvent(i.orderId, 'REJECTED')
   if (!conPin)
     void logAction({
-      staffId: i.staffId,
+      staffId,
       venueId: i.venueId,
       action: 'ONLINE_ORDER_REJECTED',
       entity: 'OnlineOrder',
@@ -752,12 +878,17 @@ async function siYaLoAplicoConElResultado(i: AccionDePersona, r: TransitionResul
 }
 
 /** Permisos 4e-1 (hz:1c2e2347:D7): lo que «aceptar» deja (o a donde sigue después sin dejar de haber sido aceptado). */
-const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.COMPLETED]
+const ESTADOS_DE_ACEPTADO: OnlineOrderStatus[] = [
+  OnlineOrderStatus.AWAITING_ARRIVAL,
+  OnlineOrderStatus.ACCEPTED,
+  OnlineOrderStatus.READY,
+  OnlineOrderStatus.COMPLETED,
+]
 
 /**
- * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar». No cambió nada (STALE) y el MISMO PIN ya gastó su llave: el éxito de la primera
- * vez, pero SÓLO si el pedido sigue en un estado de esa acción y sin «No lo recogió» ni devolución (se relee: con tarjeta la respuesta no
- * trae las marcas). Si no (la captura falló después, se venció, se devolvió), el 409 de hoy.
+ * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» (también «Preparar ya») y «Rechazar». No cambió nada (STALE) y el MISMO PIN ya gastó su llave:
+ * el éxito de la primera vez, pero SÓLO si el pedido sigue en un estado de esa acción y sin «No lo recogió» ni devolución (se relee: con
+ * tarjeta la respuesta no trae las marcas). Si no (la captura falló después, se venció, se devolvió), el 409 de hoy.
  */
 async function siYaLoAplicoReleyendo(i: AccionDePersona, r: TransitionResult, estados: OnlineOrderStatus[]): Promise<TransitionResult> {
   if (r.outcome !== 'STALE' || !i.autorizacion) return r
@@ -767,7 +898,7 @@ async function siYaLoAplicoReleyendo(i: AccionDePersona, r: TransitionResult, es
   })
   if (!hoy || !estados.includes(hoy.status) || hoy.notPickedUpAt || hoy.refundRequestedAt || hoy.refundedAt) return r
   if (!(await pinGastadoEnSuLlave(prisma, i.venueId, i.autorizacion))) return r
-  return { outcome: 'OK', status: hoy.status, aplicadoAqui: true }
+  return { outcome: 'OK', status: haciaAfuera(hoy.status), aplicadoAqui: true }
 }
 
 export async function markOnlineOrderReady(i: AccionDePersona): Promise<TransitionResult> {
@@ -908,12 +1039,14 @@ const STAFF_CANCELLABLE_WHERE = {
 export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<TransitionResult> {
   const row = await prisma.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
-    select: { id: true, status: true, requiresAcceptance: true, order: { select: { orderNumber: true } } },
+    select: { id: true, status: true, requiresAcceptance: true, salidaDeReservaId: true, order: { select: { orderNumber: true } } },
   })
   if (!row) return { outcome: 'NOT_FOUND' }
+  // Shake al salir (hz:a5bfc2b4:D1): el que espera su hora ya se pagó: se reembolsa, no se cancela.
+  if (row.status === OnlineOrderStatus.AWAITING_ARRIVAL && row.salidaDeReservaId) return { outcome: 'HAS_PAYMENTS' }
   const cancellable =
     STAFF_CANCELLABLE.includes(row.status) || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.requiresAcceptance === false)
-  if (!cancellable) return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: row.status })
+  if (!cancellable) return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: haciaAfuera(row.status) })
 
   const { cancelOrder } = await import('@/services/mobile/order.mobile.service')
   let cancelledAt = i.now ?? new Date()
@@ -931,7 +1064,7 @@ export async function cancelOnlineOrderByStaff(i: AccionDePersona): Promise<Tran
   } catch (error) {
     if (error instanceof OnlineOrderChangedDuringCancel) {
       const current = await prisma.onlineOrder.findFirst({ where: { id: row.id }, select: { status: true } })
-      return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: current?.status ?? null })
+      return siYaLoAplicoConElResultado(i, { outcome: 'STALE', status: current && haciaAfuera(current.status) })
     }
     // La guarda existente responde 400 cuando la cuenta ya tiene dinero: el camino es reembolsar y luego cancelar.
     if (error instanceof BadRequestError) return { outcome: 'HAS_PAYMENTS' }

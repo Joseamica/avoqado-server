@@ -145,5 +145,6 @@ describe('reglas de lugares para pases (integration, real DB)', () => {
       'America/Mexico_City',
     )
     expect(list.find(x => x.id === session.id)?.passes).toMatchObject({ taken: 2 })
+    expect(list.find(x => x.id === session.id)).toMatchObject({ enrolled: 0, available: 8, completedSeats: 2 }) // hz:2d212ea6:D4
   })
 })

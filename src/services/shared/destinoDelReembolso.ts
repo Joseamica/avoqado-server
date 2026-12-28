@@ -33,10 +33,7 @@ import type { Prisma } from '@prisma/client'
 import AppError, { BadRequestError } from '../../errors/AppError'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isGiftCardTenderKind } from '../giftCards/giftCardPredicados'
-import {
-  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
-  isReservationPrepaymentTenderKind,
-} from '../reservation/reservationPrepaymentPredicates'
+import { mensajeDelPagoEnLinea, isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import {
   devolverConEfectivo,
   sePuedeEscogerComoDevolver,
@@ -114,7 +111,7 @@ export function decidirDestinoDelReembolso(p: {
         mensaje: 'Lo pagado en línea al reservar se devuelve desde la reservación.',
         dondeIr: [],
       }
-    return noAdmitido(MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA, [])
+    return noAdmitido(mensajeDelPagoEnLinea(p.cobro?.processorData), [])
   }
   // Revisión de apps viejas (22-nov): a saldo a favor se contesta con el código de siempre del escritor (422 STORE_CREDIT_NOT_ALLOWED),
   // con el mismo motivo; sólo cambia que ahora sale antes y trae `dondeIr`.
@@ -211,6 +208,7 @@ export async function origenDelDinero(
       fundsFlow: true,
       tenderTypeId: true,
       tenderCountsAsCash: true,
+      processorData: true,
     },
   })
   if (!fila) return { origen: 'ORDINARIO', esCreditoDeCambio: false }
@@ -224,6 +222,7 @@ export async function origenDelDinero(
     tenderCountsAsCash: fila.tenderCountsAsCash ?? null,
     tenderSystemKind: fila.tenderType?.systemKind ?? null,
     cashMachineRef: fila.cashMachineRef ?? null,
+    processorData: fila.processorData,
   }
   const ordinario = { origen: 'ORDINARIO' as const, esCreditoDeCambio: false, cobro }
   if (fila.cashMachineRef) return { origen: 'MAQUINA', esCreditoDeCambio: false, cobro }
@@ -237,4 +236,27 @@ export async function origenDelDinero(
     ? await db.payment.findFirst({ where: { id: vinculo.originPaymentId, venueId }, select: { cashMachineRef: true } })
     : null
   return { origen: raiz?.cashMachineRef ? 'CADENA_DE_MAQUINA' : 'ORDINARIO', esCreditoDeCambio: true, cobro }
+}
+
+/**
+ * La decisión de una petición: la de su cobro o, repartida entre varios (hz:801a9cf9:D2), UNA sola para todos. Si uno no se admite, ése
+ * es el rechazo; si uno saca billetes de la gaveta por una venta de la máquina, ése es el permiso (el código del encargado autoriza uno y
+ * se consume una vez). Lo pagado con saldo regresa a su saldo aunque lo demás vaya a saldo a favor: ahí no se escoge medio.
+ */
+export async function destinoDeLosCobros(
+  db: Parameters<typeof origenDelDinero>[0],
+  p: { venueId: string | undefined; entrada: EntradaDelReembolso; paymentIds: unknown[]; medio: unknown; repartida: boolean },
+): Promise<DecisionDelReembolso> {
+  const decisiones: DecisionDelReembolso[] = []
+  for (const paymentId of p.paymentIds) {
+    const { origen, esCreditoDeCambio, esSaldo, cobro } = await origenDelDinero(db, p.venueId, paymentId)
+    const medio = p.repartida && esSaldo ? undefined : medioQueLlegaAlEscritor(p.entrada, p.medio)
+    // H7: con el cobro tal cual, lo admitido sale de las funciones de ruteo de los escritores.
+    decisiones.push(decidirDestinoDelReembolso({ entrada: p.entrada, origen, medio, esCreditoDeCambio, esSaldo, cobro }))
+  }
+  return (
+    decisiones.find(d => !d.admitido) ??
+    decisiones.find(d => d.admitido && d.permisoRequerido === 'payments:refund-to-cash') ??
+    decisiones[0]
+  )
 }

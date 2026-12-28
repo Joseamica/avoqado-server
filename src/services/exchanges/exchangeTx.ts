@@ -14,7 +14,12 @@ import { cajaAbiertaBloqueadaEnTx, cajaParaDevolverEnTx, salidaDelReembolsoEnTx 
 import { cajaDelPago } from '../shared/cajaDelAparato'
 import { keptMarkdownDiscountRow } from '../shared/discount.service'
 import { sincronizarRepartos } from '../shared/repartoDescuentoTx'
-import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
+import {
+  assertRefundableLines,
+  assertPromotionLineFullQuantity,
+  bloquearCobroParaReembolso,
+  reembolsoEnCaminoALaTarjeta,
+} from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
 import { writeRefundInTx } from '../shared/writeRefundInTx'
 import { anotarRegresoEnTx, enElAlmacen, faltaPorReponerEnTx, quedaTodaDevueltaEnTx } from '../inventory/reponerLoQueFalta'
@@ -35,6 +40,7 @@ import { rechazarSiLaTerminalEstaDevolviendo } from '../storeCredit/terminalRefu
 import { soloSaldoEfectivo } from '../storeCredit/soloSaldoEfectivo'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { validateStaffVenue } from '@/utils/staff-venue.util'
+import { NON_OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
 import { enqueueRefundPaymentEffectsInTx } from '../tpv/paymentEffects.service'
 import { loadSaleForExchange, MAX_EXCHANGE_SALE_PAYMENTS } from './exchangeSale'
 import { resolveChainRefund, type ChainRefundResolution } from './exchangeChainRefund'
@@ -157,11 +163,12 @@ export async function chainRefundSemanticsInTx(
 async function puertasTrasLaLlaveEnTx(
   tx: Prisma.TransactionClient,
   p: { venueId: string; actorStaffId: string; originalOrderId: string },
-  aSaldo: boolean,
+  body: Pick<ExchangeTxInput['body'], 'settlement'>,
 ): Promise<void> {
+  const aSaldo = body.settlement.method === 'STORE_CREDIT'
   const venue = await tx.venue.findUnique({
     where: { id: p.venueId },
-    select: { type: true, settings: { select: { exchangesEnabled: true } } },
+    select: { type: true, status: true, settings: { select: { exchangesEnabled: true } } },
   })
   if (!venue) throw new NotFoundError('No se encontró la sucursal.')
   if (!effectiveExchangesEnabled(venue.settings?.exchangesEnabled, venue.type))
@@ -170,6 +177,13 @@ async function puertasTrasLaLlaveEnTx(
       'Los cambios de producto están apagados en esta sucursal. Actívalos en el panel: Configuración › Cambios de producto.',
       422,
     )
+  // hz:77a30fe8:D8: suspendida o cerrada, no se COBRA una diferencia nueva: el efectivo se regresa y la terminal todavía no cobra. Lo
+  // demás sigue: el parejo, el que devuelve, y lo ya cobrado fuera de Avoqado, que negado se perdería. La tarjeta que la
+  // terminal ya cobró no pasa por aquí (`prepareCardSettlementInTx`). El código es uno que las apps publicadas toman como definitivo.
+  const { kind, method } = body.settlement
+  const porCobrar = kind === 'COLLECT' && (method === 'CASH' || method === 'CARD_TERMINAL')
+  if (porCobrar && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status))
+    throw new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', venueStatusMessage(venue.status), 422, { reason: 'VENUE_NOT_OPERATIONAL' })
   await assertVenueSalesEnabled(p.venueId, tx)
   await validateStaffVenue(p.actorStaffId, p.venueId, undefined, tx)
   if (!aSaldo) return
@@ -196,7 +210,7 @@ export async function prepareExchangeInTx(
     if (!existing.result) throw new Error('EXCHANGE_RESULT_MISSING')
     return { replay: existing.result as unknown as ExchangeResponse, resultRevision: existing.resultRevision }
   }
-  await puertasTrasLaLlaveEnTx(tx, { venueId, actorStaffId, originalOrderId }, aSaldo)
+  await puertasTrasLaLlaveEnTx(tx, { venueId, actorStaffId, originalOrderId }, body)
   if (!(await lockExistingOrderForPayment(tx, { venueId, orderId: originalOrderId }))) throw new NotFoundError('No se encontró la venta.')
   const accountingAt = await exchangeAccountingAt(tx, venueId, [originalOrderId])
   const sale = await loadSaleForExchange(tx, venueId, originalOrderId)
@@ -225,6 +239,7 @@ export async function prepareExchangeInTx(
       soldByWeight: line.product?.soldByWeight ?? false,
       remainingQtyOrder: left,
       serialized: line.serialized,
+      pagadoConPaquete: line.pagadoConPaquete,
     })
     if (reason) notReturnable(reason, line.id, left)
     if (!Number.isSafeInteger(r.quantity) || r.quantity < 1 || r.quantity > left) notReturnable('ALREADY_RETURNED', line.id, left)
@@ -491,6 +506,7 @@ export async function prepareExchangeInTx(
   for (const id of lockIds) {
     const p = await tx.payment.findFirst({ where: { venueId, id }, select: { orderId: true } })
     const locked = await bloquearCobroParaReembolso(tx, { venueId, paymentId: id, expectedOrderId: p?.orderId ?? null })
+    if (locked.enCaminoALaTarjeta) throw reembolsoEnCaminoALaTarjeta(locked.enCaminoALaTarjeta) // hz:866db0a4:D5
     const portion = slices.filter(s => s.paymentId === id).reduce((sum, s) => sum + s.cents, 0)
     if (
       slices.some(s => s.paymentId === id) &&

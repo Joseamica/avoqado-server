@@ -125,7 +125,12 @@ describe('autorizacionValeParaLeer (antes de contestar un camino que no escribe,
 
   it('ya gastada en SU llave por quien la pidió: sirve como aplicada, aunque luego se apague el interruptor o venza', async () => {
     const db = base({ fila: fila({ consumedAt: AHORA, consumedRoute: LLAVE, expiresAt: new Date('2026-12-01') }), switchOn: false })
-    await expect(autorizacionValeParaLeer(db, VENUE, a, AHORA)).resolves.toEqual({ vale: true, aplicada: true })
+    // Permisos 4e-3 (hz:1c2e2347:D7): y dice quién autorizó, para la bitácora de lo que se enseña con ella.
+    await expect(autorizacionValeParaLeer(db, VENUE, a, AHORA)).resolves.toEqual({
+      vale: true,
+      aplicada: true,
+      autorizadoPor: 'sv-gerente',
+    })
   })
 
   it.each([
@@ -135,6 +140,20 @@ describe('autorizacionValeParaLeer (antes de contestar un camino que no escribe,
     ['con el gerente sin el permiso', { rolPermite: [] }],
   ])('%s: no sirve', async (_n, o) => {
     await expect(autorizacionValeParaLeer(base(o as any), VENUE, a, AHORA)).resolves.toMatchObject({ vale: false })
+  })
+
+  // Permisos 4e-4 (hz:1c2e2347:D7): lo que se lee es de hoy, no el resultado de algo ya aplicado.
+  it('con vigente, un PIN gastado y vencido ya no sirve', async () => {
+    const leer = (expiresAt: string) =>
+      autorizacionValeParaLeer(
+        base({ fila: fila({ consumedAt: AHORA, consumedRoute: LLAVE, expiresAt: new Date(expiresAt) }) }),
+        VENUE,
+        a,
+        AHORA,
+        { vigente: true },
+      )
+    await expect(leer('2026-12-16T09:00:00Z')).resolves.toEqual({ vale: false, motivo: 'NO_SIRVE' })
+    await expect(leer('2026-12-16T11:00:00Z')).resolves.toEqual({ vale: true, aplicada: true, autorizadoPor: 'sv-gerente' })
   })
 })
 

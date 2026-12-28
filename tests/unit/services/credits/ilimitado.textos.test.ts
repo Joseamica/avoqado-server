@@ -52,7 +52,7 @@ describe('D687 · textos del Ilimitado', () => {
     it('a quien lo compró, el texto de siempre', () => {
       const error = errorIlimitado('CREDIT_UNLIMITED_ONE_SEAT')
       expect(error.code).toBe(CREDIT_UNLIMITED_ONE_SEAT)
-      expect(error.message).toBe('Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.')
+      expect(error.message).toBe('Tu Ilimitado es personal: cubre 1 lugar por reserva a tu nombre. Los demás lugares se pagan aparte.')
     })
 
     it('al personal: sin «tu», sin suponer «cliente» y con el mismo código', () => {
@@ -60,7 +60,7 @@ describe('D687 · textos del Ilimitado', () => {
       expect(error).toBeInstanceOf(BadRequestError)
       expect(error.code).toBe(CREDIT_UNLIMITED_ONE_SEAT)
       expect(error.message).toBe(
-        'El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
+        'El Ilimitado es personal: cubre 1 lugar por reserva, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
       )
       expect(error.message).not.toMatch(/\btu\b/i)
       expect(error.message).not.toMatch(/client/i)
@@ -76,14 +76,14 @@ describe('D687 · textos del Ilimitado', () => {
       expect(error.statusCode).toBe(400)
       expect(error.code).toBe(CREDIT_UNLIMITED_LEAVES_OUT)
       expect(error.message).toBe(
-        'Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero. Elige otra fecha o cancela tu última reserva.',
+        'Con lo que ya reservaste, tu Ilimitado cubre reservas desde el 13 de enero. Elige otra fecha o cancela tu última reserva.',
       )
     })
     it('al personal, sin posesivo y con el mismo código', () => {
       const error = errorDejaFuera(DESDE, TZ, 'PERSONAL')
       expect(error.code).toBe(CREDIT_UNLIMITED_LEAVES_OUT)
       expect(error.message).toBe(
-        'Con lo ya reservado, este Ilimitado cubre clases desde el 13 de enero. Elige otra fecha o cancela la última reserva.',
+        'Con lo ya reservado, este Ilimitado cubre reservas desde el 13 de enero. Elige otra fecha o cancela la última reserva.',
       )
     })
   })

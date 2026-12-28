@@ -14,6 +14,7 @@ import { MODULE_CODES } from '../../modules/module.service'
 import { NotFoundError, BadRequestError } from '../../../errors/AppError'
 import { logAction } from '../activity-log.service'
 import { calculateCurrentSales, type SalesGoal, type SalesGoalPeriod, type SalesGoalType } from './sales-goal.service'
+import { getContext } from '@/observability/executionContext'
 
 // ==========================================
 // TYPES
@@ -227,6 +228,7 @@ export async function createOrgGoal(venueId: string, input: OrgGoalInput): Promi
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_SALES_GOAL_CREATED',
     entity: 'OrganizationSalesGoalConfig',
@@ -276,6 +278,7 @@ export async function updateOrgGoal(venueId: string, goalId: string, input: OrgG
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_SALES_GOAL_UPDATED',
     entity: 'OrganizationSalesGoalConfig',
@@ -318,6 +321,7 @@ export async function deleteOrgGoal(venueId: string, goalId: string): Promise<vo
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_SALES_GOAL_DELETED',
     entity: 'OrganizationSalesGoalConfig',

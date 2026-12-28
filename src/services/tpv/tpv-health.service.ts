@@ -1,23 +1,25 @@
 // services/tpv/tpv-health.service.ts
 
-import { TerminalStatus, TerminalType, TpvCommandType } from '@prisma/client'
+import { Prisma, TerminalStatus, TerminalType, TpvCommandType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import { looksLikeAndroidIdFallback, sameTerminalSerial } from '../../utils/terminalSerial'
-import { broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
+import { broadcastSuperadminTerminalUpdate, broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
 // import { tpvCommandExecutionService } from './command-execution.service'
 import { tpvCommandQueueService } from './command-queue.service'
+import { SI_NO_ESTA_RETIRADA, serieBloqueada, siElComandoPuede } from '../shared/terminalScopedWrites'
 import type { BoundTpvCommandTarget } from '../../middlewares/bindTpvCommandTarget.middleware'
 
 /**
  * Map of command types to terminal status changes
  * Used to update terminal status after successful command execution
+ * SHUTDOWN no cambia el estado (hz:4c6cc82a:D2): «Inactiva» no deja entrar, y al prenderla nadie podría cobrar. Que está apagada lo dice su
+ * último contacto.
  */
 const COMMAND_STATUS_UPDATES: Partial<Record<TpvCommandType, TerminalStatus>> = {
   MAINTENANCE_MODE: TerminalStatus.MAINTENANCE,
   EXIT_MAINTENANCE: TerminalStatus.ACTIVE,
-  SHUTDOWN: TerminalStatus.INACTIVE,
   REACTIVATE: TerminalStatus.ACTIVE,
   REMOTE_ACTIVATE: TerminalStatus.ACTIVE, // Remote activation sets terminal to ACTIVE
 }
@@ -130,6 +132,13 @@ export class TpvHealthService {
         })
       }
 
+      // hz:7d798c6d:D7: la borraron estando retirada: recibe lo mismo que una RETIRED (la TPV borra sus datos al leer «retired»), no el 404
+      // que la dejaría trabajar diez latidos más.
+      if (!terminal && (await serieBloqueada(terminalId))) {
+        logger.error(`Heartbeat rejected from deleted RETIRED terminal ${terminalId} - possible stolen device`)
+        throw new UnauthorizedError('Terminal has been retired and cannot be used')
+      }
+
       if (!terminal) {
         // An unknown terminal id is the ONLY signal we get about a device that lost its
         // identity, so log every scrap of context the payload carries. Without this the
@@ -195,25 +204,7 @@ export class TpvHealthService {
       // Device clocks can drift; liveness is when the server receives contact.
       const heartbeatDate = new Date()
 
-      // Determine the status to set based on current terminal status and heartbeat
-      // **Design Decision (2025-12-01):**
-      // Heartbeat does NOT change terminal status EXCEPT for INACTIVE → ACTIVE transition.
-      // Status changes should ONLY happen via explicit commands (MAINTENANCE_MODE, EXIT_MAINTENANCE, etc.)
-      // This prevents race conditions where:
-      //   1. Dashboard sends MAINTENANCE_MODE command
-      //   2. TPV sends heartbeat with status=ACTIVE (before command is processed)
-      //   3. Server resets terminal to ACTIVE (BUG!)
-      //   4. Command arrives and sets maintenance locally, but server already reset it
-      let newStatus: TerminalStatus = terminal.status // Keep current status by default
-
-      if (terminal.status === TerminalStatus.INACTIVE && status === 'ACTIVE') {
-        // Only allow status change: INACTIVE → ACTIVE (terminal coming online after being inactive)
-        newStatus = TerminalStatus.ACTIVE
-        logger.info(`Terminal ${terminal.id} came online (INACTIVE → ACTIVE via heartbeat)`)
-      }
-      // MAINTENANCE status can ONLY be changed via EXIT_MAINTENANCE command
-      // ACTIVE → MAINTENANCE via MAINTENANCE_MODE command
-      // This prevents race conditions with heartbeat
+      // El latido NUNCA cambia el estado (hz:4c6cc82a:D2): lo cambian una persona o el acuse de un comando.
 
       // Task 7: merge authAttempts (if the batch sent any) into the SAME systemInfo Json
       // column that already stores platform/memory/uptime. Old TPVs that omit the field
@@ -223,20 +214,28 @@ export class TpvHealthService {
           ? {
               ...((systemInfo as any) || (terminal.systemInfo as any) || {}),
               ...(authAttempts ? { authAttempts } : {}),
+              // `lastHeartbeat` lo mueve cualquier petición suya: ésta es la hora en que ELLA dijo con cuál motor cobra.
+              ...((systemInfo as any)?.lectorDeTarjetas ? { lectorDeTarjetasEn: heartbeatDate.toISOString() } : {}),
             }
           : terminal.systemInfo
 
-      const updatedTerminal = await prisma.terminal.update({
-        where: { id: terminal.id },
-        data: {
-          status: newStatus,
-          lastHeartbeat: heartbeatDate,
-          version: version || terminal.version,
-          systemInfo: mergedSystemInfo as any,
-          ipAddress: clientIp || terminal.ipAddress,
-          updatedAt: new Date(),
-        },
-      })
+      // Si la retiraron mientras tanto, contesta como a una retirada (hz:7d798c6d:D3).
+      const updatedTerminal = await prisma.terminal
+        .update({
+          where: { id: terminal.id, ...SI_NO_ESTA_RETIRADA },
+          data: {
+            lastHeartbeat: heartbeatDate,
+            version: version || terminal.version,
+            systemInfo: mergedSystemInfo as any,
+            ipAddress: clientIp || terminal.ipAddress,
+            updatedAt: new Date(),
+          },
+        })
+        .catch(error => {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+            throw new UnauthorizedError('Terminal has been retired and cannot be used')
+          throw error
+        })
 
       // Broadcast status update to venue
       broadcastTpvStatusUpdate(terminal.id, terminal.venueId, {
@@ -246,6 +245,10 @@ export class TpvHealthService {
         ipAddress: updatedTerminal.ipAddress || undefined,
         systemInfo: updatedTerminal.systemInfo,
       })
+      // La ficha del SUPERADMIN dice con qué motor cobra la terminal AHORA: se refresca cuando eso cambia, nunca en cada latido.
+      if ((mergedSystemInfo as any)?.lectorDeTarjetas !== (terminal.systemInfo as any)?.lectorDeTarjetas) {
+        broadcastSuperadminTerminalUpdate(terminal.id)
+      }
 
       logger.debug(`Heartbeat processed for terminal ${terminalId}`, {
         terminalId,
@@ -799,12 +802,26 @@ export class TpvHealthService {
             logger.info(`Terminal ${command.terminal.id} remotely activated by ${command.requestedBy}`)
           }
 
-          if (shouldUpdate) {
-            await tx.terminal.update({
-              where: { id: command.terminal.id },
-              data: updateData,
-            })
-
+          // Una retirada no cambia de estado por contestar un comando que ya iba en camino (hz:7d798c6d:D3). `updateMany`, y no `update`:
+          // si no la encuentra no truena, el comando queda cerrado y la terminal no reintenta el acuse.
+          if (
+            shouldUpdate &&
+            (
+              await tx.terminal.updateMany({
+                where: {
+                  id: command.terminal.id,
+                  ...(updateData.status && siElComandoPuede(command.commandType)),
+                  // Activada por otra orden más nueva y después desactivada: contestar tarde ésta no la activa otra vez (hz:4c6cc82a:D6).
+                  ...(command.commandType === 'REMOTE_ACTIVATE' && {
+                    commandQueue: {
+                      none: { commandType: 'REMOTE_ACTIVATE', status: 'COMPLETED', createdAt: { gt: command.createdAt } },
+                    },
+                  }),
+                },
+                data: updateData,
+              })
+            ).count === 1
+          ) {
             logger.info(`Terminal ${command.terminal.id} state updated after ${command.commandType}`, {
               terminalId: command.terminal.id,
               commandType: command.commandType,
@@ -863,12 +880,15 @@ export class TpvHealthService {
             logger.info(`State sync: UNLOCK rejected, terminal ${command.terminal.id} is not locked → syncing isLocked=false`)
           }
 
-          if (shouldSyncState) {
-            await tx.terminal.update({
-              where: { id: command.terminal.id },
-              data: syncUpdateData,
-            })
-
+          if (
+            shouldSyncState &&
+            (
+              await tx.terminal.updateMany({
+                where: { id: command.terminal.id, ...(syncUpdateData.status && siElComandoPuede(command.commandType)) },
+                data: syncUpdateData,
+              })
+            ).count === 1
+          ) {
             // Broadcast the corrected state to dashboard
             notifications.push(() =>
               broadcastTpvStatusUpdate(command.terminal.id, command.terminal.venueId, {

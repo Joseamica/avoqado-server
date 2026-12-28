@@ -24,7 +24,7 @@ import {
   rolEfectivo,
 } from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
-import { retenerSucursales } from '../invitation.service'
+import { esChoqueDePin, retenerSucursales } from '../invitation.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
 import { AsignacionDto, asignacionesVigentes } from './rh/asignaciones.service'
@@ -196,6 +196,7 @@ export async function getTeamMembers(
   const [staffVenues, totalCount] = await prisma.$transaction([
     prisma.staffVenue.findMany({
       where: whereCondition,
+      omit: { pin: false },
       include: {
         staff: {
           select: {
@@ -339,6 +340,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
       id: teamMemberId,
       venueId,
     },
+    omit: { pin: false },
     include: {
       staff: true,
       venue: {
@@ -811,7 +813,9 @@ export async function inviteTeamMember(
         if (!alreadyAssigned) {
           await lockSeatCap(tx, [v.id])
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
-          await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
+          // Si la llena no es la sucursal abierta, el mensaje dice cuál (Codex P5 r2 #4).
+          const sucursal = v.id === venueId ? undefined : v.name
+          await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx, sucursal })
         }
         // Si trasladaron este negocio desde que se leyó, la persona queda como si la hubieran agregado justo antes: el traslado le da
         // membresía en la organización nueva a todo su personal, y a ésta no la alcanzó a ver (hz:f5c19a81:D1, Codex r1 #1 y r2).
@@ -969,6 +973,8 @@ export async function inviteTeamMember(
   }
 }
 
+const PIN_OCUPADO = 'PIN no disponible. Por favor, elige otro diferente.'
+
 /**
  * Update team member role or status
  */
@@ -984,6 +990,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       id: teamMemberId,
       venueId,
     },
+    omit: { pin: false },
     include: {
       staff: true,
     },
@@ -1066,18 +1073,17 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
         throw new BadRequestError(motivoPin)
       }
 
-      // Check if PIN is already used by another team member in this venue
+      // También las fichas apagadas: conservan su PIN y @@unique([venueId, pin]) las cuenta.
       const existingPinMember = await prisma.staffVenue.findFirst({
         where: {
           venueId,
-          active: true,
           pin: updates.pin,
           id: { not: teamMemberId },
         },
       })
 
       if (existingPinMember) {
-        throw new BadRequestError('PIN no disponible. Por favor, elige otro diferente.')
+        throw new BadRequestError(PIN_OCUPADO)
       }
 
       pinToStore = updates.pin
@@ -1122,6 +1128,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
           ...(updates.active !== undefined && { active: updates.active, deactivatedBySeatCap: false }),
           ...(pinToStore !== undefined && { pin: pinToStore }),
         },
+        omit: { pin: false },
         include: {
           staff: true,
           permissionSet: { select: { id: true, name: true } },
@@ -1132,6 +1139,8 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       if (updates.expectedState && error?.code === 'P2025')
         throw new ConflictError('El miembro cambió desde la vista previa. Revisa y confirma de nuevo.')
       if (updates.callerRole && error?.code === 'P2025') throw new ConflictError(CAMBIO_MIENTRAS_GUARDABAS)
+      // Otra persona ganó ese PIN entre la revisión y el guardado.
+      if (esChoqueDePin(error)) throw new BadRequestError(PIN_OCUPADO)
       throw error
     })
 
@@ -1361,7 +1370,7 @@ export async function removeTeamMember(venueId: string, teamMemberId: string, ca
  */
 const HARD_DELETE_PROTECTED_ROLE_MESSAGE =
   'No se puede eliminar permanentemente a un propietario. Cambia primero su rol si necesitas darlo de baja.'
-const HARD_DELETE_LAST_ADMIN_MESSAGE = 'No se puede eliminar permanentemente al ultimo administrador del negocio.'
+const HARD_DELETE_LAST_ADMIN_MESSAGE = 'No se puede eliminar permanentemente al último administrador del negocio.'
 
 export async function hardDeleteTeamMember(
   venueId: string,
@@ -1742,7 +1751,10 @@ export async function assignPermissionSet(
     if (callerRole) {
       const ungrantable = ungrantablePermissions(callerRole, permissionSet.permissions as string[])
       if (ungrantable.length > 0) {
-        throw new ForbiddenError(`No puedes asignar un conjunto con permisos que tu rol no tiene: ${ungrantable.join(', ')}`)
+        throw new ForbiddenError(
+          `No puedes asignar un conjunto con permisos que tu rol no tiene: ${ungrantable.join(', ')}`,
+          'TECHO_DE_PERMISOS',
+        )
       }
     }
   }

@@ -27,7 +27,7 @@ import { assertDeliveryMoneyInvariants } from './money'
 import { computeTenderCommission } from '../../dashboard/tenderType.dashboard.service'
 import { ensureDeliveryTenderType } from './deliveryTenderProvisioning.service'
 import { toKdsModifierLabels } from '../../mobile/kds.mobile.service'
-import { estacionDePantallaParaReparto } from '../../kds/kitchenDisplayStations'
+import { cocinaEnPantalla, estacionDePantallaParaReparto } from '../../kds/kitchenDisplayStations'
 import { withDeliveryOrderLock } from './deliveryOrderLock'
 import { lockExistingOrderForPayment } from '../../shared/paymentShiftClaim'
 import { marcarRetirosEnComandas } from './lineRemoval.service'
@@ -748,6 +748,7 @@ export async function ingestDeliveryOrder(
       // Etapa 3 del KDS: la estación se elige ANTES de tomar el candado (una consulta menos con el pedido bloqueado).
       // Nunca lanza: sin estación con pantalla, la comanda sale «Sin estación».
       const estacionReparto = await estacionDePantallaParaReparto(venue.id)
+      const hadDisplay = await cocinaEnPantalla(venue.id) // Para el historial de cocina; tampoco lanza.
       // 🔴 Bajo el candado del pedido [N-21]: si el proveedor retiró un renglón entre la venta
       // y esta comanda, `marcarRetirosEnComandas` la hace nacer con el renglón RETIRADO.
       // `true` sólo si la comanda nació en ESTA pasada (con la transacción del candado ya confirmada).
@@ -788,6 +789,7 @@ export async function ingestDeliveryOrder(
             orderType: 'DELIVERY',
             orderId: order.id,
             printStationId: estacionReparto,
+            hadDisplay,
             // KDS de Uber: la cocina lee esta pantalla, no el detalle de la orden — sin
             // nombre/contacto aquí no tiene forma de identificar el pedido de un vistazo.
             customerName: normalized.customer?.name ?? null,

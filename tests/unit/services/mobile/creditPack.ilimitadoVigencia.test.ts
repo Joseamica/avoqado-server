@@ -41,7 +41,7 @@ const vender = (tx: ReturnType<typeof makeTx>, validityDays: number | null, unli
       validityDays,
       ...(validityStartsOnFirstClass !== undefined ? { validityStartsOnFirstClass } : {}),
       maxPerCustomer: null,
-      items: [{ id: 'item-1', productId: 'prod-1', quantity: 99999, unlimited }],
+      items: [{ id: 'item-1', productId: 'prod-1', alsoProductIds: [], quantity: 99999, unlimited }],
     },
     venueId: 'venue-1',
     customerId: 'cust-1',

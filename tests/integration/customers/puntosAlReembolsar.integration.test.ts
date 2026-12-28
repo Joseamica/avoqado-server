@@ -22,7 +22,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
 }))
 
-import { Prisma } from '@prisma/client'
+import { Prisma, type PaymentEffect } from '@prisma/client'
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { PaymentEffectsJob } from '@/jobs/payment-effects.job'
@@ -69,13 +69,17 @@ const reembolsar = (paymentId: string, amount: number, tipRefundCents = 0, idemp
     ...(idempotencyKey ? { idempotencyKey } : {}),
   })
 
-/** El trabajador de verdad, hasta que el efecto de ESTE reembolso termine. */
-async function correrElEfecto(refundPaymentId: string) {
+/**
+ * El trabajador de verdad, hasta que el efecto de ESTE reembolso termine (o cumpla `listo`). Una sola vuelta no basta: toma 25, los más
+ * viejos primero, y lo que otra suite dejó en la misma base puede vencer justo ahora (el costo de un cobro de la terminal nace para un
+ * minuto después) y llenarla sin llegar a éste (corrida 43614103615, hz:nube0000:na25fc11).
+ */
+async function correrElEfecto(refundPaymentId: string, listo = (fila: PaymentEffect) => fila.status === 'DONE') {
   const job = new PaymentEffectsJob({ cron: { start: jest.fn(), stop: jest.fn() } })
   for (let i = 0; i < 20; i++) {
     await job.runNow()
     const fila = await prisma.paymentEffect.findFirstOrThrow({ where: { paymentId: refundPaymentId, kind: KIND } })
-    if (fila.status === 'DONE') return
+    if (listo(fila)) return fila
   }
   throw new Error('el efecto de puntos no terminó')
 }
@@ -300,13 +304,17 @@ describe('D6 · al reembolsar se quitan los puntos de esa venta', () => {
     const c = await cliente()
     const { pago } = await ventaConPuntos(c, 10000)
     const r = await reembolsar(pago.id, 10000)
-    const espia = jest.spyOn(puntosAlReembolsar, 'quitarPuntosPorReembolso').mockRejectedValueOnce(new Error('la base se cayó'))
-    await new PaymentEffectsJob({ cron: { start: jest.fn(), stop: jest.fn() } }).runNow()
+    // Falla la de ESTE reembolso, no la primera que pase: en la misma vuelta puede ir la de otro.
+    const real = puntosAlReembolsar.quitarPuntosPorReembolso
+    const espia = jest.spyOn(puntosAlReembolsar, 'quitarPuntosPorReembolso').mockImplementation(async (venue, refund) => {
+      if (refund === r.refundId) throw new Error('la base se cayó')
+      return real(venue, refund)
+    })
+    const fila = await correrElEfecto(r.refundId, efecto => efecto.attempts > 0)
     espia.mockRestore()
 
     expect(await prisma.payment.findUniqueOrThrow({ where: { id: r.refundId } })).toMatchObject({ status: 'COMPLETED', type: 'REFUND' })
     expect(await saldo(c)).toBe(100)
-    const fila = await prisma.paymentEffect.findFirstOrThrow({ where: { paymentId: r.refundId, kind: KIND } })
     expect(fila).toMatchObject({ status: 'PENDING', attempts: 1, lastError: 'PAYMENT_EFFECT_EXECUTION_FAILED' })
 
     await prisma.paymentEffect.update({ where: { id: fila.id }, data: { nextAttemptAt: new Date(Date.now() - 1000) } })

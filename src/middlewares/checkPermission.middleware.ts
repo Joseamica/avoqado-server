@@ -9,6 +9,7 @@ import { getVenueName } from '@/observability/venueNames'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { consumePermissionOverride, isManagerPinOverrideEnabled } from '@/services/mobile/permission-override.mobile.service'
 import { esDemoReiniciadoEnLaApp, RESPUESTA_DEMO_REINICIADO } from '@/services/demo/candadoDemo'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /** Métodos que no cambian nada: un rebote aquí no dejó daño que auditar. */
 const METODOS_DE_LECTURA = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -269,7 +270,7 @@ async function resolverRolEnLaBase(userId: string, targetVenueId: string, db: Pr
 /**
  * ¿Esta persona tiene el permiso EN ESTA sucursal? Para los servicios, que deciden contra la sucursal de la venta y no contra la de la
  * ruta (la ruta de organización sólo ve la org). Misma regla que `checkPermission`: SUPERADMIN activo pasa; si no, el rol de la persona
- * en la sucursal con su lista propia o los permisos del negocio (incluidos los negados). Sin suplantación: un servicio no la ve.
+ * en la sucursal con su lista propia o la que el negocio guardó para el puesto. Sin suplantación: un servicio no la ve.
  */
 export async function staffHasPermissionInVenue(
   p: { staffId: string; venueId: string; permission: string | readonly string[] },
@@ -297,7 +298,7 @@ export async function evaluateRolePermission(p: {
   permission: string | readonly string[]
   db?: Prisma.TransactionClient
 }): Promise<boolean> {
-  // La fila del rol en el venue, por el lector único (heredada o lista exacta). Con lista propia no hace falta.
+  // La fila del rol en el venue, por el lector único. Con lista propia no hace falta.
   const fila = p.permissionSet
     ? null
     : await (p.db ?? prisma).venueRolePermission.findUnique({
@@ -328,9 +329,8 @@ export function rolConcede(p: {
  * `avoqado-web-dashboard/src/hooks/usePermissions.ts`
  *
  * This middleware:
- * 1. Loads custom role permissions from VenueRolePermission table
- * 2. Uses override mode for wildcard roles (OWNER/ADMIN/SUPERADMIN)
- * 3. Uses merge mode for other roles
+ * 1. Loads the venue's saved list for the role (VenueRolePermission), if any
+ * 2. A saved role grants exactly that list; a role without a row grants the factory defaults
  *
  * Usage in routes:
  * ```typescript
@@ -396,8 +396,12 @@ export const checkPermission = (
      *  StaffVenue de la sesión, y sólo se gasta un token que pidió esa persona (`requestedById`); null = no gastar nada. */
     gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => string | null
     /** hz:1c2e2347:D5: si falta el permiso, `permiso` basta cuando `basta` lo confirma para ESTA petición (p. ej. la comanda de un
-     *  pedido ya pagado: basta poder cobrarlo). El permiso pedido sigue siendo el de la ruta: superadmin, PIN y bitácora, igual. */
-    otroPermiso?: { permiso: string; basta: (req: Request, venueId: string) => Promise<boolean> }
+     *  pedido ya pagado: basta poder cobrarlo). El permiso pedido sigue siendo el de la ruta: superadmin, PIN y bitácora, igual.
+     *  Varios en `permiso` = hacen falta TODOS juntos (hz:310453f8:D2). */
+    otroPermiso?: { permiso: string | readonly string[]; basta: (req: Request, venueId: string) => Promise<boolean> }
+    /** hz:14c40593:D7: lo hecho sin red lo sube la terminal con la sesión de quien está adentro. Si a ESA sesión le falta el permiso, basta
+     *  que lo tenga quien lo hizo, comprobado por la ruta (`firmaDeAutor.service.ts`). Un error al preguntarlo es 500, no un «no». */
+    loHizoQuienPuede?: (req: Request, venueId: string) => Promise<boolean>
   } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
@@ -473,7 +477,7 @@ export const checkPermission = (
                   method: req.method,
                   path: rutaSinQuery(req),
                 },
-                ipAddress: req.ip,
+                ipAddress: ipDelCliente(req),
                 userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
               })
             } catch (auditErr) {
@@ -497,7 +501,7 @@ export const checkPermission = (
               entity: 'permission',
               entityId: requiredPermission,
               data: { permission: requiredPermission, userRole, reason: 'token_invalido_o_consumido' },
-              ipAddress: req.ip,
+              ipAddress: ipDelCliente(req),
               userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
             })
           } catch (auditErr) {
@@ -572,7 +576,7 @@ export const checkPermission = (
               method: req.method,
               path: rutaSinQuery(req),
             },
-            ipAddress: req.ip,
+            ipAddress: ipDelCliente(req),
             userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
           })
         } catch (auditErr) {
@@ -636,6 +640,15 @@ export const checkPermission = (
           return next()
         }
 
+        if (await opciones.loHizoQuienPuede?.(req, venueId)) {
+          logger.info(`checkPermission: '${requiredPermission}' faltaba a la sesión, pero lo hizo sin red quien sí puede`, {
+            venueId,
+            staffId: authContext.userId,
+            userRole,
+          })
+          return next()
+        }
+
         logger.warn(
           `checkPermission: User ${authContext.userId} (${userRole}) denied access to '${requiredPermission}' in venue ${venueId}`,
         )
@@ -664,7 +677,7 @@ export const checkPermission = (
                 path: rutaSinQuery(req),
                 hasPermissionSet: !!permissionSet,
               },
-              ipAddress: req.ip,
+              ipAddress: ipDelCliente(req),
               userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
             })
           } catch (auditErr) {

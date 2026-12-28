@@ -248,9 +248,12 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
       seatsToMove: [2],
       results: [{ id: 'cnueva0000000000000000000', orderNumber: '2', seat: 2, total: 40 }],
     }
-    for (const separar of [() => splitOrderItems(VENUE, ORDEN, ['i1'], 'cstaff'), () => splitOrderBySeat(VENUE, ORDEN, 'cstaff')]) {
+    for (const [separar, guardado] of [
+      [() => splitOrderItems(VENUE, ORDEN, ['i1'], 'cstaff'), { hecha: partes }], // o { rechazo }: la cola guarda su desenlace
+      [() => splitOrderBySeat(VENUE, ORDEN, 'cstaff'), partes],
+    ] as const) {
       mockBroadcast.mockClear()
-      retryMock.mockResolvedValueOnce(partes)
+      retryMock.mockResolvedValueOnce(guardado)
       await separar()
       expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
 
@@ -289,7 +292,8 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
 
   it('cargo por servicio: poner y quitar avisan después de guardar; si falla, no', async () => {
     const tx = diferido<unknown>()
-    prismaMock.$transaction.mockReturnValueOnce(tx.promesa as any)
+    // hz:1c2e2347:D7: poner corre por `withDeadlockRetry`, como la cortesía; quitar sigue abriendo su transacción directo.
+    retryMock.mockReturnValueOnce(tx.promesa)
     const aplicado = applyServiceCharge(VENUE, ORDEN, 'csc', 'cstaff')
     await Promise.resolve()
     expect(mockBroadcast).not.toHaveBeenCalled()

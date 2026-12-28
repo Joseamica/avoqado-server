@@ -13,6 +13,7 @@ import { rechazarSiEsImportada } from '@/services/shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '@/services/giftCards/cuentaDeTarjetas'
 import { conservarDescuentoHistorico, recortarDescuentosDeRenglones } from '@/services/shared/repartoDescuentoTx'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getContext } from '@/observability/executionContext'
 import {
   parseServiceCourseSnapshot,
   legacyCourseForSnapshot,
@@ -64,7 +65,7 @@ export async function applyPromotionToOrder(
   params: ApplyPromotionParams,
   tx?: Prisma.TransactionClient,
   /** Internal: a mixed table round recalculates totals once, on its own tx. */
-  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; componentExternalIdPrefix?: string } = {},
+  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; sentAt?: Date | null; componentExternalIdPrefix?: string } = {},
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
   if (options.deferTotalsToCaller && !tx) throw new BadRequestError('El recálculo diferido requiere la transacción de la ronda')
   if (tx) return applyPromotionInTransaction(tx, params, options)
@@ -107,7 +108,7 @@ export function rechazarSiLaCuentaNoAceptaCombos(order: { paymentStatus: string;
 async function applyPromotionInTransaction(
   tx: Prisma.TransactionClient,
   params: ApplyPromotionParams,
-  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; componentExternalIdPrefix?: string },
+  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; sentAt?: Date | null; componentExternalIdPrefix?: string },
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
   const { venueId, orderId, promotionId, instanceId, selections, soldAt } = params
 
@@ -237,7 +238,17 @@ async function applyPromotionInTransaction(
       where: { productId: { in: productIds }, group: { venueId, active: true } },
       select: {
         productId: true,
-        group: { select: { id: true, name: true, required: true, allowMultiple: true, minSelections: true, maxSelections: true } },
+        group: {
+          select: {
+            id: true,
+            name: true,
+            required: true,
+            allowMultiple: true,
+            minSelections: true,
+            maxSelections: true,
+            _count: { select: { modifiers: { where: { active: true } } } },
+          },
+        },
       },
     })
     const modificadores = todosLosIds.length
@@ -324,7 +335,7 @@ async function applyPromotionInTransaction(
     total: line.totalCents / 100,
     course: selectedCourses[i].serviceCourse ? legacyCourseForSnapshot(selectedCourses[i].serviceCourse!) : null,
     ...(selectedCourses[i].serviceCourse ? { serviceCourse: selectedCourses[i].serviceCourse as Prisma.InputJsonValue } : {}),
-    ...(options.sentToKitchenAt ? { sentToKitchenAt: options.sentToKitchenAt } : {}),
+    ...(options.sentToKitchenAt ? { sentToKitchenAt: options.sentToKitchenAt, sentAt: options.sentAt } : {}),
     ...(options.componentExternalIdPrefix ? { externalId: `${options.componentExternalIdPrefix}:g:${selectedCourses[i].groupId}` } : {}),
   })
 
@@ -418,7 +429,7 @@ export async function removePromotionFromOrder(params: { venueId: string; orderI
 
   for (const r of recorte.retiradas) {
     void logAction({
-      staffId: null,
+      staffId: getContext()?.userId,
       venueId,
       action: 'DISCOUNT_REMOVED',
       entity: 'Order',

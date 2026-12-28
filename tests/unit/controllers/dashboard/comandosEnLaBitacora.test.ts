@@ -13,6 +13,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: (...args: unknown[]) => logActionMock(...args),
 }))
 jest.mock('@/services/tpv/command-queue.service', () => ({
+  ...jest.requireActual('@/services/tpv/command-queue.service'),
   tpvCommandQueueService: { queueCommand: (...a: unknown[]) => queueCommandMock(...a) },
 }))
 jest.mock('@/services/tpv/tpv-health.service', () => ({
@@ -167,20 +168,28 @@ describe('órdenes a terminales en la bitácora del dueño', () => {
     })
   })
 
-  it('activación a distancia (SUPERADMIN y panel de la organización): queda una fila; un reintento no escribe otra', async () => {
-    prismaMock.terminal.findUnique.mockResolvedValue({
+  it('activación a distancia (SUPERADMIN y panel de la organización): queda una fila; el segundo toque no escribe otra', async () => {
+    const sinActivar = {
       id: 'term-9',
       venueId: 'venue-1',
       name: 'Caja',
+      type: 'TPV_ANDROID',
       serialNumber: 'AVQD-1',
       activatedAt: null,
       lastHeartbeat: new Date(),
       status: 'INACTIVE',
-      venue: { id: 'venue-1', name: 'S', slug: 's', timezone: 'America/Mexico_City' },
-    } as any)
-    queueCommandMock.mockResolvedValueOnce(encolada()).mockResolvedValueOnce(encolada(true))
+      venue: { id: 'venue-1', name: 'S', slug: 's' },
+    } as any
+    // Los dos toques la leen sin activar; el segundo pierde al escribir y al releerla ya lo está.
+    prismaMock.terminal.findUnique
+      .mockResolvedValueOnce(sinActivar)
+      .mockResolvedValueOnce(sinActivar)
+      .mockResolvedValueOnce({ ...sinActivar, status: 'ACTIVE', activatedAt: new Date() })
+    prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
+    prismaMock.tpvCommandQueue.create.mockResolvedValue({ id: 'c1', correlationId: 'x1', status: 'COMPLETED' } as any)
+    prismaMock.terminal.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
     await sendRemoteActivation('term-9', 'staff-1')
-    await sendRemoteActivation('term-9', 'staff-1')
+    await expect(sendRemoteActivation('term-9', 'staff-1')).rejects.toThrow('Esta terminal ya está activada.')
     expect(logActionMock).toHaveBeenCalledTimes(1)
     expect(logActionMock).toHaveBeenCalledWith({
       staffId: 'staff-1',

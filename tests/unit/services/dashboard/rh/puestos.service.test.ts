@@ -66,13 +66,17 @@ describe('puestos (spec RH §3.1)', () => {
       expect(s.length).toBeGreaterThan(0)
       expect(prismaMock.staffPosition.create).not.toHaveBeenCalled()
     })
-    it('sugeridos: sin nombres repetidos aunque dos roles compartan nombre (gana el primer rol)', async () => {
+    it('sugeridos: quien cobra y quien sólo agenda salen como dos puestos distintos (hz:2d212ea6:D6)', async () => {
       prismaMock.staffPosition.findMany.mockResolvedValue([])
       const s = await puestosSugeridos('v1')
       const nombres = s.map(x => x.name)
       expect(new Set(nombres.map(n => n.toLowerCase())).size).toBe(nombres.length)
-      // SERVICES: CASHIER y HOST se llaman «Recepcionista»; sale una sola vez, con el primer rol (CASHIER).
-      expect(s.filter(x => x.name === 'Recepcionista')).toEqual([{ name: 'Recepcionista', suggestedRole: 'CASHIER' }])
+      expect(s).toEqual(
+        expect.arrayContaining([
+          { name: 'Recepción y caja', suggestedRole: 'CASHIER' },
+          { name: 'Recepcionista', suggestedRole: 'HOST' },
+        ]),
+      )
     })
     it('sugeridos: consulta exacta y acotada, y descarta los que ya existen como puesto activo', async () => {
       prismaMock.staffPosition.findMany.mockResolvedValue([{ name: 'ESPECIALISTA' }])

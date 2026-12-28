@@ -47,8 +47,9 @@ import { getPlanState } from '@/services/dashboard/planState.service'
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { MARGEN_OFERTA_MS } from '@/services/billing/cobroDiferido'
 import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
-import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
-import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA, sinConQueCobrarla } from '@/services/billing/tarjetaQueCobraria'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { avisarAlEquipoPruebaPorVencer, ligaDeWhatsApp, ofertaDelAnuncio } from '@/services/billing/anunciosConOferta'
 import {
   avisarPlanTerminado,
@@ -155,7 +156,7 @@ export class PlanRenewalReminderJob {
 
   /**
    * Plan Básico: respaldo de «Tu prueba terminó» / «Tu Pro terminó» cuando el webhook `customer.subscription.deleted` no
-   * lo entregó (revisión final #3). Aquí, las filas de `PLAN_PRO` que el webhook ya apagó: la prueba terminó en los últimos
+   * lo entregó (revisión final #3). Aquí, las filas de Pro o Premium que el webhook ya apagó: la prueba terminó en los últimos
    * `DIAS_RESPALDO_TERMINADO` días sin el sello, o la fila se apagó en esos días (el Pro pagado no tiene otra fecha de
    * fin en la fila). Las que el webhook nunca apagó (siguen `active`) las toma `run()` con el estado real de Stripe. La
    * suscripción REAL decide si terminó sin cobro; `avisarPlanTerminado` sella una sola vez.
@@ -172,7 +173,7 @@ export class PlanRenewalReminderJob {
             where: {
               active: false,
               stripeSubscriptionId: { not: null },
-              feature: { code: 'PLAN_PRO' },
+              feature: { code: { in: PLAN_CODES } },
               OR: [
                 {
                   trialEndDate: { gte: desde, lte: new Date(now) },
@@ -372,6 +373,8 @@ export class PlanRenewalReminderJob {
           }
 
           const nombres = await nombresDeLosPlanes()
+          // B4 P6: con los planes nuevos abiertos Facturación ya no trae ese botón: sólo «Elige tu plan», que cobra ese mismo día.
+          const abiertos = PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar())
           const sent = await emailService.sendPlanFreeTrialEndingEmail(target.email, {
             locale: target.locale,
             venueName: target.venueName,
@@ -383,7 +386,7 @@ export class PlanRenewalReminderJob {
             idempotencyKey: `prueba-regalada:${vf.id}:${fin.toISOString()}`,
             // D3: mientras Facturación ofrezca «Quedarme con mi plan» (≥ 72 h; la consulta ya garantiza prueba regalada
             // activa, sin Stripe ni suspender), el botón lleva ahí; si no, a hola@avoqado.io.
-            ...(fin.getTime() - now >= MARGEN_OFERTA_MS ? { billingUrl: billingPageUrl(vf.venue?.slug) } : {}),
+            ...(!abiertos && fin.getTime() - now >= MARGEN_OFERTA_MS ? { billingUrl: billingPageUrl(vf.venue?.slug) } : {}),
           })
           // Not delivered → no stamp, so the next daily run retries.
           if (!sent) continue
@@ -574,6 +577,7 @@ export class PlanRenewalReminderJob {
             // An empty or non-IANA zone ("GMT-6") makes toLocaleDateString throw: fall back to CDMX instead of never sending.
             timeZone: zonaValida(vf.venue?.timezone),
             ...(basicOffer ? { basicOffer } : {}),
+            ...((await sinConQueCobrarla(sub)) ? { sinTarjeta: true as const } : {}),
           })
         }
         // Not delivered → no stamp, so the next daily run retries.

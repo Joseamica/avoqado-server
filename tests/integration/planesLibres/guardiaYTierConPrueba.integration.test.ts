@@ -24,6 +24,7 @@ import {
 import { crearContratoLocal, terminarContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { diaLocal } from '@/services/planesLibres/avisosDelPlan.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { alas19 } from './reloj.fixture'
 
 const stamp = `${Date.now()}${process.pid}`
 const MIN = 60_000
@@ -141,6 +142,8 @@ describe('b) /plan-tier y «Tu plan» con una PRUEBA real de un plan v2', () => 
 })
 
 describe('c) ola 6b · el SUPERADMIN quita el clásico con un plan local vivo: tier y aviso del día en la misma transacción', () => {
+  beforeEach(() => void alas19())
+  afterEach(() => void jest.useRealTimers())
   /** Un Pro clásico sin Stripe (prueba con fin, o cortesía sin fin) y, si se pide, una cortesía local Básico que termina en 2 min. */
   async function conClasicoYLocal(o: { finDelClasico: Date | null; conLocal: boolean }) {
     const venueId = await negocio()
@@ -187,8 +190,9 @@ describe('c) ola 6b · el SUPERADMIN quita el clásico con un plan local vivo: t
 
       const { planTier, timezone } = await venue(venueId)
       expect(planTier).toBe('GRATIS')
-      const tipo = diaLocal(fin, timezone).getTime() === diaLocal(new Date(), timezone).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
-      expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, timezone), estado: 'PENDIENTE' })])
+      expect(await avisos(venueId)).toEqual([
+        expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, timezone), estado: 'PENDIENTE' }),
+      ])
     },
   )
 

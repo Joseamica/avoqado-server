@@ -153,7 +153,7 @@ const ajustes = (cancelacion: Record<string, unknown> = {}) => ({
   },
 })
 
-const noExiste = () => new NotFoundError('Reservacion no encontrada')
+const noExiste = () => new NotFoundError('Reservación no encontrada')
 
 function llamar(
   handler: (req: any, res: any, next: any) => Promise<unknown>,
@@ -220,9 +220,35 @@ afterEach(() => {
   cancelarLaReserva.mockRestore()
 })
 
+// Son los mismos rechazos de `rescheduleClassReservation` (`DEPOSIT_NOT_SETTLED`): la página no ofrece lo que al final se le niega.
+describe('hz:0f02ba7c:D9 · «Cambiar horario» de lo que se paga al reservar en línea', () => {
+  it.each([
+    [
+      'una clase sin pagar',
+      { classSessionId: 'clase-1', depositStatus: 'PENDING', status: 'PENDING' },
+      { allowed: false, reason: 'DEPOSIT_PENDING' },
+    ],
+    [
+      'una clase con el pago en disputa',
+      { classSessionId: 'clase-1', depositStatus: 'DISPUTED' },
+      { allowed: false, reason: 'DEPOSIT_DISPUTED' },
+    ],
+    ['una clase pagada', { classSessionId: 'clase-1', depositStatus: 'PAID' }, { allowed: true }],
+    ['una cita con el pago en disputa', { depositStatus: 'DISPUTED' }, { allowed: true }],
+  ])('%s', async (_caso, reserva, esperado) => {
+    leerLaReserva.mockResolvedValueOnce(reservaReal(reserva))
+    const { res, promesa } = llamar(publicController.getReservation)
+    await promesa
+    const { allowed, reason } = comoJson(res.json.mock.calls[0][0]).reschedule
+    expect({ allowed, ...(reason && { reason }) }).toEqual(esperado)
+  })
+})
+
 describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
   it('GET de una cita por pagar responde PENDING/PENDING con las llaves de hoy, sin reschedule y con cancellation.allowed', async () => {
     // La forma de hoy: la misma cita ya nacida, por el camino de siempre.
+    const seLoQueda = { forfeitDeposit: true, minHoursBeforeStart: 1 }
+    getReservationSettings.mockResolvedValue(ajustes(seLoQueda))
     leerLaReserva.mockResolvedValueOnce(reservaReal())
     const hoy = llamar(publicController.getReservation)
     await hoy.promesa
@@ -231,18 +257,25 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     delete deHoy.reschedule
 
     // La política no deja cancelar en línea: abandonar una liga sin pagar no depende de ella.
-    getReservationSettings.mockResolvedValue(ajustes({ allowCustomerCancel: false }))
+    getReservationSettings.mockResolvedValue(ajustes({ ...seLoQueda, allowCustomerCancel: false }))
     const { res, next, promesa } = llamar(publicController.getReservation)
     await promesa
     expect(next).not.toHaveBeenCalled()
     const pendiente = comoJson(res.json.mock.calls[0][0])
-    expect(firma(pendiente)).toEqual(firma(deHoy))
+    // hz:0f02ba7c:D5: por pagar se puede pagar desde aquí; ya nacida y pagada, no. Los dos valores ya existían.
+    expect([deHoy.depositPayable, pendiente.depositPayable]).toEqual([
+      { ok: false, motivo: 'NOT_REQUESTED' },
+      { ok: true, motivo: null },
+    ])
+    expect(firma({ ...pendiente, depositPayable: null })).toEqual(firma({ ...deHoy, depositPayable: null }))
     expect(pendiente).not.toHaveProperty('reschedule')
     expect(pendiente).toMatchObject({
       confirmationCode: 'RES-ABC123',
       status: 'PENDING',
       depositStatus: 'PENDING',
       depositAmount: '250',
+      depositForfeitHours: 1,
+      depositPendingDecision: false,
       startsAt: INICIO.toISOString(),
       endsAt: FIN.toISOString(),
       duration: 60,

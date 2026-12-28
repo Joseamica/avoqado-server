@@ -1,4 +1,5 @@
 import { rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { cobrosQueNoVuelvenEnTx } from '../shared/cargoPorRenglones'
 import type { HttpEnvelope } from '../mobile/http-operation.mobile.service'
 import { lockTableOrderScope, tableSelect, type LockedTableScope, type TableRow } from '../shared/tableOrderLock'
 import { TableStatus, TableShape, Order, PaymentStatus, Prisma } from '@prisma/client'
@@ -17,8 +18,9 @@ import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuenta
 import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
 import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
 import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
-import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
+import { asegurarFichasLibres, cederNumeroDeFicha, comensalesParaLaApp, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
+import { CUENTA_YA_EN_ESA_MESA } from '../mobile/yaEstabaHecho'
 
 /**
  * D51: margen sobre la hora de la apertura sin red. La apertura EN LÍNEA perdida de ese mismo aparato pudo nacer un poco DESPUÉS (el
@@ -217,7 +219,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
         ? {
             id: table.currentOrder.id,
             orderNumber: table.currentOrder.orderNumber,
-            covers: table.currentOrder.covers,
+            covers: comensalesParaLaApp(table.currentOrder.covers),
             total: Number(table.currentOrder.total),
             itemCount: table.currentOrder.items.length,
             version: table.currentOrder.version,
@@ -245,7 +247,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
     openOrders: (openByTable.get(table.id) ?? []).map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
-      covers: o.covers,
+      covers: comensalesParaLaApp(o.covers),
       total: Number(o.total),
       itemCount: o._count.items,
       version: o.version,
@@ -274,7 +276,7 @@ export async function assignTable(
   venueId: string,
   tableId: string,
   staffId: string,
-  covers: number,
+  covers: number, // 0 = «Sin comensales»
   terminalId?: string | null, // Terminal that created this order (for sales attribution)
   /**
    * Huella del reducer offline (plan 2026-10-13-sync-retoma-por-llave): corre DENTRO de esta transacción en sus tres
@@ -362,7 +364,7 @@ export async function assignTable(
 
     // Reserved tables can only be opened through reservation check-in flow
     if (table.status === TableStatus.RESERVED) {
-      throw new BadRequestError('Mesa reservada para una reservacion proxima')
+      throw new BadRequestError('Mesa reservada para una reservación próxima')
     }
 
     // D51: con la hora de la apertura sin red, sólo se adopta lo que ya estaba en la mesa (sin ella, cualquiera, como hoy). Que la
@@ -549,7 +551,7 @@ export async function assignTable(
     return { order: newOrder, isNewOrder: true, table, staffVenue }
   }, ORDER_LOCK_WAIT_BUDGET)
 
-  if (!result.isNewOrder) return { order: result.order, isNewOrder: false }
+  if (!result.isNewOrder) return { order: result.order.covers === 0 ? { ...result.order, covers: null } : result.order, isNewOrder: false }
   const { order: newOrder, table, staffVenue } = result
 
   void logAction({
@@ -558,7 +560,7 @@ export async function assignTable(
     entityId: table.id,
     staffId,
     venueId,
-    data: { orderId: newOrder.id, covers },
+    data: { orderId: newOrder.id, covers: comensalesParaLaApp(covers) },
   })
 
   // Ficha de barra ocupada: reponer el surtido de libres fuera de la transacción, sin esperar ni propagar su error.
@@ -575,7 +577,7 @@ export async function assignTable(
       status: 'OCCUPIED',
       orderId: newOrder.id,
       orderNumber: newOrder.orderNumber,
-      covers,
+      covers: comensalesParaLaApp(covers),
       waiter: {
         id: staffVenue.staffId,
         name: `${staffVenue.staff.firstName} ${staffVenue.staff.lastName}`,
@@ -584,7 +586,7 @@ export async function assignTable(
   }
 
   return {
-    order: newOrder,
+    order: covers === 0 ? { ...newOrder, covers: null } : newOrder,
     isNewOrder: true,
   }
 }
@@ -717,9 +719,11 @@ export async function cuentaAparteParaRondaTardia(p: {
     await assertVenueSalesEnabled(venueId, tx)
     // Ficha de barra: la cuenta aparte lleva el nombre de la cuenta de la que nace (la ronda es de la misma persona).
     const origen = ultima?.id ?? p.cuentaPedida
-    const customerName = table.isTabSlot
-      ? (await tx.order.findFirst({ where: { id: origen, venueId }, select: { customerName: true } }))?.customerName
-      : null
+    const cuentaDeOrigen = await tx.order.findFirst({
+      where: { id: origen, venueId },
+      select: { customerName: true, createdAt: true, clientCreatedAt: true, cobrosPorServicioQuitados: true },
+    })
+    const customerName = table.isTabSlot ? cuentaDeOrigen?.customerName : null
 
     const otrasCuentas = scope.orders.filter(o => o.tableId === table.id && cuentaQueDebe(o)).map(o => o.id)
     const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
@@ -731,6 +735,7 @@ export async function cuentaAparteParaRondaTardia(p: {
         shiftId: turnoVivo?.id ?? null,
         tableId: table.id,
         covers: p.covers,
+        cobrosPorServicioQuitados: cuentaDeOrigen ? await cobrosQueNoVuelvenEnTx(tx, venueId, cuentaDeOrigen) : [],
         ...(customerName ? { customerName } : {}),
         // D30: la cuenta aparte recibe su propio folio de la base (sin `orderNumber`).
         servedById: staffId,
@@ -773,7 +778,7 @@ export async function cuentaAparteParaRondaTardia(p: {
       status: 'OCCUPIED',
       orderId: result.orderId,
       orderNumber: result.orderNumber,
-      covers: p.covers,
+      covers: comensalesParaLaApp(p.covers),
       waiter: { id: staffId, name: result.staff ? `${result.staff.firstName} ${result.staff.lastName}`.trim() : '' },
     })
   }
@@ -784,14 +789,9 @@ export async function cuentaAparteParaRondaTardia(p: {
  * Clear table after payment is completed
  * Marks table as AVAILABLE and removes currentOrderId link
  *
- * `performedBy` (optional, additive) is the actor's `authContext.userId` —
- * threaded through by callers that have a request context (the online `/tpv`
- * controller). Callers without one (the offline sync reducer replaying
- * CLEAR_TABLE, and the frozen `/mobile` controller) still get an audited row,
- * just with `staffId: null` — visibility beats total blindness; "liberar
- * mesa" was previously NOT audited from any path at all (found 2026-07-27
- * while closing out Plan B Task 6 — comp/discount/cancel already logged via
- * their own services, this one didn't).
+ * `performedBy` is the actor (`authContext.userId`, or the author of the replayed CLEAR_TABLE intent): it signs the
+ * TABLE_CLEARED row. "Liberar mesa" was not audited from any path until 2026-07-27, and until hz:00e03653:D9 the POS paths
+ * (offline sync and `/mobile`) signed it as «Sistema».
  */
 export async function clearTableInTransaction(tx: Prisma.TransactionClient, venueId: string, tableId: string) {
   logger.info(`🧹 [TABLE SERVICE] Clearing table ${tableId}`)
@@ -873,14 +873,14 @@ export async function clearTable(venueId: string, tableId: string, performedBy?:
  * desaparece mientras se espera el candado, tampoco se libera nada.
  * @returns `false` = la cuenta ya no está en la mesa; no se escribió nada.
  */
-export async function clearTableDeLaCuenta(venueId: string, tableId: string, orderId: string): Promise<boolean> {
+export async function clearTableDeLaCuenta(venueId: string, tableId: string, orderId: string, performedBy?: string): Promise<boolean> {
   const result = await prisma.$transaction(async tx => {
     const scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], optionalOrderId: orderId, tableIds: [tableId] })
     if (scope.orders.find(order => order.id === orderId)?.tableId !== tableId) return null
     return clearTableInTransaction(tx, venueId, tableId)
   }, ORDER_LOCK_WAIT_BUDGET)
   if (!result) return false
-  await publishClearedTable(venueId, result)
+  await publishClearedTable(venueId, result, performedBy)
   return true
 }
 
@@ -952,6 +952,20 @@ export async function releaseTableIfSettled(venueId: string, tableId: string): P
   return true
 }
 
+/** Las mesas de cuentas liquidadas desde el panel, después del commit: un fallo aquí nunca desmiente el pago. */
+export async function liberarMesasLiquidadas(venueId: string, tableIds: string[]): Promise<void> {
+  for (const tableId of new Set(tableIds)) {
+    try {
+      await releaseTableIfSettled(venueId, tableId)
+    } catch (error) {
+      logger.error('⚠️ No se pudo liberar la mesa tras liquidar la cuenta (el pago NO se ve afectado)', {
+        tableId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+}
+
 /**
  * TABLE_SERVICE — move an OPEN check to another table (Square's "Mover").
  * The order keeps everything (items, courses, payments in flight are blocked
@@ -989,12 +1003,13 @@ export async function moveOrderToTableInTransaction(tx: Prisma.TransactionClient
     },
   })
   if (!order) throw new NotFoundError('Order not found or does not belong to this venue')
+  // Antes que «ya está cerrada»: la cola puede repetir el cambio cuando la cuenta ya se cobró en su mesa nueva (hz:dcc82294:D6).
+  if (order.tableId === targetTableId) throw new BadRequestError('La cuenta ya está en esa mesa', CUENTA_YA_EN_ESA_MESA)
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status))
     throw new BadRequestError('La cuenta ya está cerrada — no se puede mover')
   if (order.paymentStatus === PaymentStatus.PAID) throw new BadRequestError('La cuenta ya está pagada — no se puede mover')
   // Pedido en línea con la tarjeta apartada (sin cobrar): en una mesa se ofrecería el cobro de siempre ⇒ 409, antes de escribir.
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId: order.id })
-  if (order.tableId === targetTableId) throw new BadRequestError('La cuenta ya está en esa mesa')
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId: order.id }, { soloRebaja: true })
   const destination = scope.tables.find(table => table.id === targetTableId)!
   if (destination.currentOrderId || destination.status === 'OCCUPIED')
     throw new BadRequestError(`La mesa ${destination.number} ya tiene una cuenta abierta`)
@@ -1048,7 +1063,7 @@ export async function publishMovedOrder(
       status: 'OCCUPIED',
       orderId: order.id,
       orderNumber: order.orderNumber,
-      covers: order.covers,
+      covers: comensalesParaLaApp(order.covers),
       waiter,
     })
   }
@@ -1193,7 +1208,7 @@ export async function publishOrderWaiterAssignment(
           status: 'OCCUPIED',
           orderId: order.id,
           orderNumber: order.orderNumber,
-          covers: order.covers,
+          covers: comensalesParaLaApp(order.covers),
           waiter: { id: staff.id, name: staffName },
         })
       }
@@ -1493,7 +1508,7 @@ export async function updateTable(
       ? {
           id: updatedTable.currentOrder.id,
           orderNumber: updatedTable.currentOrder.orderNumber,
-          covers: updatedTable.currentOrder.covers,
+          covers: comensalesParaLaApp(updatedTable.currentOrder.covers),
           total: Number(updatedTable.currentOrder.total),
           itemCount: updatedTable.currentOrder.items.length,
           version: updatedTable.currentOrder.version,

@@ -138,6 +138,11 @@ describe('confirmarCambioDeTelefono', () => {
       where: { id: FICHA.consumerId, phone: '+5511110000' },
       data: { phone: NUEVO },
     })
+    // hz:0e9fdf20:D1 (R13): la liga de su anticipo salió al número de antes.
+    expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
+      where: { venueId: VENUE, customerId: FICHA.id, depositLinkSentAt: { not: null } },
+      data: { depositLinkSentAt: null },
+    })
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: 'CUSTOMER_PHONE_CHANGED_BY_CUSTOMER', entityId: FICHA.id, data: { de: VIEJO, a: NUEVO } }),
     })

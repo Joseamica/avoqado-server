@@ -111,6 +111,8 @@ describe('mergeOrders frees the source table even when the source order came fro
           tableId: null,
           specialRequests: null,
           contratoDePrecio: 'IVA_INCLUIDO',
+          cobrosPorServicioQuitados: [],
+          serviceCharges: [],
           originSystem: null,
         })
       }
@@ -124,6 +126,7 @@ describe('mergeOrders frees the source table even when the source order came fro
           customerName: null,
           specialRequests: null,
           contratoDePrecio: 'IVA_INCLUIDO',
+          cobrosPorServicioQuitados: [],
           originSystem: null,
           taxAmount: new Decimal(0),
           items: [{ id: 'item-1' }],

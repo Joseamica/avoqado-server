@@ -15,9 +15,11 @@ import {
   MOTIVO_SESION_VENCIDA,
   registrarCobroDelDeposito,
   resolverAlertaSiYaSeDevolvio,
+  vencerDepositoSinPagar,
 } from '@/services/payments/cobroDelDeposito'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { avisarMesaEnLinea } from '@/services/reservation/avisoDeMesaEnLinea'
 import {
   alertarCitaPorPagar,
   CATEGORIA_PAGO_SOBRE_CITA_POR_PAGAR_CERRADA,
@@ -354,7 +356,12 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
 
   // After the status flip commits, fire the booking confirmation email OUTSIDE the transaction: a slow Resend round-trip
   // doesn't hold the row lock, and email failures NEVER roll back a paid booking.
-  if (justConfirmedReservationId) await avisarCitaConfirmada(justConfirmedReservationId)
+  if (justConfirmedReservationId) {
+    // hz:dfe25992:D34: su mesa con depósito ya existe para el negocio. Antes del correo de ella y sin esperarlo.
+    void avisarMesaEnLinea(justConfirmedReservationId, { tipo: 'NUEVA' })
+    // Tampoco se espera: este mismo registro lo pide la clienta que vuelve a tocar, y su página se rinde a los 20 s (hz:0f02ba7c:D5).
+    void avisarCitaConfirmada(justConfirmedReservationId) // nunca lanza
+  }
 }
 
 /**
@@ -450,23 +457,20 @@ async function processCheckoutExpired(event: VerifiedWebhookEvent) {
         },
       })
 
-      const updated = await tx.reservation.updateMany({
+      const vencida = await vencerDepositoSinPagar(tx, { checkoutSessionId: session.id }, MOTIVO_SESION_VENCIDA)
+      if (vencida.canceladas + vencida.soloSuDeposito > 0) return
+
+      // hz:0e9fdf20:D1: el anticipo lo pidió el personal ⇒ la cita no se cancela por no pagarlo: sólo se suelta la liga y sigue pendiente.
+      const pedidoPorElPersonal = await tx.reservation.updateMany({
         where: {
           checkoutSessionId: session.id,
           depositStatus: 'PENDING',
-          // D20 0b (Codex 0-r2 #1): una reserva que una persona ya canceló conserva quién la canceló; sólo vence su depósito.
+          depositRequestedAt: { not: null },
           status: { not: ReservationStatus.CANCELLED },
         },
-        data: {
-          status: ReservationStatus.CANCELLED,
-          cancelledAt: new Date(),
-          cancelledBy: 'SYSTEM',
-          cancellationReason: MOTIVO_SESION_VENCIDA,
-          depositStatus: 'EXPIRED',
-        },
+        data: { checkoutSessionId: null },
       })
-
-      if (updated.count === 1) return
+      if (pedidoPorElPersonal.count === 1) return
 
       const yaCancelada = await tx.reservation.updateMany({
         where: { checkoutSessionId: session.id, depositStatus: 'PENDING', status: ReservationStatus.CANCELLED },

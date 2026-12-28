@@ -1,0 +1,83 @@
+{
+  "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "a44bdff05110fa32b526552d9c6dd0f06ef160fd",
+  "version": "2.25.4",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 317,
+      "cita": "else -> \"Cobrar ${cartState.totalDisplay}\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 343,
+      "cita": "text = \"Tipo de pedido\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 364,
+      "cita": "OrderType.entries.forEach { opcion ->"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 1664,
+      "cita": "orderType = current.tipoDelPedido,"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La venta guardada sin internet lleva el tipo elegido",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/domain/PedidoParaMobile.kt",
+      "linea": 43
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: no sale en giros sin comida",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 619
+    },
+    {
+      "ruta": "Problema: no sale con puros importes",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/domain/model/CartState.kt",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema: me equivoqué de tipo y todavía no cobro",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 1683
+    },
+    {
+      "ruta": "La siguiente venta empieza en «En el local»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 836
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PAX A910S y NEXGO N86",
+    "version": "2.25.1 sandbox .tipo (copia de prueba del código de sourceRef)",
+    "apkSha256": "7d0b64aab1dc0cd6246587912e4da92a1b65aa6aba9509a0e6abd7b079d24b38",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-25-para-llevar-a-la-vista/full-testing/terminal/final/pax-h1-llevar-hoja.png",
+      "docs/audit/2026-12-25-para-llevar-a-la-vista/full-testing/terminal/final/pax-h12-menu.png",
+      "docs/audit/2026-12-25-para-llevar-a-la-vista/full-testing/terminal/final/pax-h13-giro.png",
+      "docs/audit/2026-12-25-para-llevar-a-la-vista/full-testing/terminal/final/n86-i3-llevar-sinred-recibo.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Base local desechable. El código de la app es el de 8c9c46a6d; sourceRef sólo le agrega el CHANGELOG. La N86 es otro APK del mismo código."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

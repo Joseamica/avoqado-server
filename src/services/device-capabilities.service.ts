@@ -150,10 +150,9 @@ const POS_CONFIGURABLE_SETTINGS: TpvSettingsKey[] = ['showReviewScreen', 'showTi
  */
 export function resolveConfigurableSettings(type: TerminalType): DeviceSettingKey[] {
   if (type === TerminalType.TPV_ANDROID || type === TerminalType.TPV_IOS) return [...TPV_CONFIGURABLE_SETTINGS]
-  if (type === TerminalType.POS_ANDROID) return [...POS_CONFIGURABLE_SETTINGS, ...SCREEN_LOCK_SETTINGS]
+  // WINDOWS es la misma app que la tablet y su ficha en el panel no enseña estos ajustes: sin ellos no tendría dónde cambiarlos.
+  if (type === TerminalType.POS_ANDROID || type === TerminalType.POS_DESKTOP) return [...POS_CONFIGURABLE_SETTINGS, ...SCREEN_LOCK_SETTINGS]
   if (type === TerminalType.POS_IOS) return [...POS_CONFIGURABLE_SETTINGS]
-  // El POS de WINDOWS con ficha propia: sólo el bloqueo de pantalla (las pantallas del cobro no se midieron ahí).
-  if (type === TerminalType.POS_DESKTOP) return [...SCREEN_LOCK_SETTINGS]
   return []
 }
 

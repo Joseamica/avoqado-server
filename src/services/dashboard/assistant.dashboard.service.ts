@@ -9,6 +9,7 @@ import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../u
 import { addCivilDays } from '../../utils/venueDateKeys'
 import { subDays } from 'date-fns'
 import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
+import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
 
 interface AssistantQuery {
   message: string
@@ -872,6 +873,7 @@ ${JSON.stringify(liveData, null, 2)}`
           status: {
             in: ['PENDING', 'CONFIRMED', 'PREPARING'],
           },
+          ...NO_ESPERA_LLEGADA, // hz:be9ff982:D1: nadie tiene que atenderla hasta que llegue
         },
       })
 

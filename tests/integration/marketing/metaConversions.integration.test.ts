@@ -57,6 +57,7 @@ interface Alta {
   verificado?: boolean
   password?: string | null
   googleId?: string | null
+  emailCodeLogin?: boolean
   email?: string
   orgEmail?: string
   phone?: string
@@ -88,6 +89,7 @@ async function alta(a: Alta = {}) {
       emailVerified: a.verificado ?? true,
       password: a.password === undefined ? 'hash' : a.password,
       googleId: a.googleId ?? null,
+      emailCodeLogin: a.emailCodeLogin ?? false,
     },
   })
   ids.staff.push(staff.id)
@@ -199,12 +201,18 @@ afterAll(async () => {
   await borra(Prisma.sql`DELETE FROM "WebhookEvent" WHERE "id" IN (${Prisma.join([...extra.webhook, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Payment" WHERE "id" IN (${Prisma.join([...ids.payment, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Order" WHERE "id" IN (${Prisma.join([...ids.order, ''])})`)
-  await borra(Prisma.sql`DELETE FROM "HybridPurchase" WHERE "id" IN (${Prisma.join([...extra.compra, ''])})`)
+  // Un trigger no deja borrar la compra cotizada: sin apagarlo (sólo aquí) se quedan su sucursal y TODAS las organizaciones, en 2091,
+  // y las cuentan las pruebas de otros.
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+    await tx.hybridPurchase.deleteMany({ where: { id: { in: extra.compra } } })
+  })
   await borra(Prisma.sql`DELETE FROM "Venue" WHERE "id" IN (${Prisma.join([...ids.venue, ''])})`)
   await borra(Prisma.sql`DELETE FROM "CrmHiddenClient" WHERE "organizationId" IN (${Prisma.join([...ids.org, ''])})`)
   await borra(Prisma.sql`DELETE FROM "StaffOrganization" WHERE "organizationId" IN (${Prisma.join([...ids.org, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Staff" WHERE "id" IN (${Prisma.join([...ids.staff, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Organization" WHERE "id" IN (${Prisma.join([...ids.org, ''])})`)
+  expect(await prisma.organization.count({ where: { id: { in: ids.org } } })).toBe(0)
 })
 
 describe('qué altas salen y con qué', () => {
@@ -215,6 +223,8 @@ describe('qué altas salen y con qué', () => {
     // Cuenta creada por cada camino de alta propia que llegó de Meta.
     o.landing = await alta()
     o.google = await alta({ source: 'dashboard_signup_google', password: null, googleId: `g-${suffix}` })
+    o.codigo = await alta({ source: 'dashboard_signup', password: null, emailCodeLogin: true })
+    o.codigoSinVerificar = await alta({ source: 'dashboard_signup', password: null, emailCodeLogin: true, verificado: false })
     o.utmSinFbclid = await alta({ utm: { utm_source: 'facebook_ads' } })
     // Las que NO salen.
     o.sinVerificar = await alta({ verificado: false })
@@ -290,9 +300,14 @@ describe('qué altas salen y con qué', () => {
     for (const k of ['landing', 'google', 'utmSinFbclid']) expect(deLaOrg(meta.enviados, o[k])).toContain('CompleteRegistration')
   })
 
-  it('no salen: sin verificar, sin contraseña ni Google, otra fuente, prueba interna, oculta, antes de arrancar, hecha a mano, demo o con una sucursal movida', () => {
+  it('cuenta nueva del panel con código: una conversión sólo después de verificar el correo', () => {
+    expect(deLaOrg(meta.enviados, o.codigo)).toEqual(['CompleteRegistration'])
+  })
+
+  it('no salen: sin verificar, sin acceso al panel, otra fuente, prueba interna, oculta, antes de arrancar, hecha a mano, demo o con una sucursal movida', () => {
     for (const k of [
       'sinVerificar',
+      'codigoSinVerificar',
       'sinContrasena',
       'deGoogleAds',
       'metaverso',
@@ -424,6 +439,9 @@ describe('si Meta falla', () => {
     const nueva = await alta({ createdAt: hace(HORA) })
     await prisma.metaConversion.create({ data: { organizationId: nueva, event: 'CompleteRegistration', eventTime: NOW, attempts: 1 } })
     await prisma.$executeRaw`UPDATE "MetaConversion" SET "updatedAt" = "updatedAt" - interval '1 hour' WHERE "organizationId" = ${nueva}`
+    // Si el autovacuum midió estas tablas vacías (entre un archivo y otro), Postgres las cree en 0 filas, cruza todas contra todas y esta vuelta
+    // pasa de 0.2 a más de 60 s. Se miden ya sembradas, como `medirTablasDeVentas` (exchanges/seedExchange.ts).
+    await prisma.$executeRawUnsafe('ANALYZE "Organization", "OnboardingProgress", "Staff", "StaffOrganization", "MetaConversion"')
     const meta = metaFalsa()
     await runMetaConversions({ now: NOW, env, fetchImpl: meta.fetchImpl })
     expect(deLaOrg(meta.enviados, nueva)).toEqual(['CompleteRegistration'])

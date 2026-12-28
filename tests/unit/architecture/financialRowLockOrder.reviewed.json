@@ -130,6 +130,11 @@
       "loops": 0,
       "reason": "Varias Orders en UNA sentencia, createdAt DESC/id DESC; fiscal no toma sesiones después de Orders."
     },
+    "src/services/shared/tableOrderLock.ts#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: las Orders de UNA reserva ya tomada, en UNA sentencia, createdAt DESC/id DESC."
+    },
     "src/services/terminal-payment.service.ts#TerminalPaymentService.sendPaymentToTerminal": {
       "count": 1,
       "loops": 0,
@@ -150,10 +155,10 @@
       "loops": 0,
       "reason": "Unión completa de Payments o GiftCards por id ASC antes del primer candado; los reingresos no amplían el conjunto (R6)."
     },
-    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch": {
+    "src/services/tpv/blumon-webhook.service.ts#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Una sola sentencia fuera de transacción que aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData; no retiene ni espera otra fila, así que no hay cruce posible (hz:485ef8e6:D1)."
+      "reason": "Una sentencia aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData. Suelta (attemptPaymentMatch, hz:485ef8e6:D1): lo libera al terminar la sentencia. Dentro de la transacción de ligarAvisosDelMotor (hz:4583764e:D3): retiene ese Payment hasta el commit y después sólo aparta la fila de su propio aviso; nadie retiene ese aviso esperando ese Payment, así que no hay cruce posible."
     },
     "src/services/tpv/digitalReceipt.tpv.service.ts#generateDigitalReceipt": {
       "count": 1,
@@ -437,25 +442,25 @@
       "loops": 0,
       "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6). R8 sólo admite la fecha contable interna fijada por Cambio; no cambia el conjunto, orden ni duración de los candados."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#bloquearCobroParaReembolso": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#bloquearCobroParaReembolso": {
       "count": 1,
       "loops": 0,
-      "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6)."
+      "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6). hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#lockExistingOrderForPayment": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#lockExistingOrderForPayment": {
       "count": 2,
       "loops": 0,
-      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S3 (saldo a favor desde un crédito de cambio): la primera es la Order del crédito con su ascendencia ANTES de apartar la raíz; bloquearCobroParaReembolso la vuelve a tomar (reentrada) y la segunda es la de la raíz, ya poseída como ascendencia."
+      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S3 (saldo a favor desde un crédito de cambio): la primera es la Order del crédito con su ascendencia ANTES de apartar la raíz; bloquearCobroParaReembolso la vuelve a tomar (reentrada) y la segunda es la de la raíz, ya poseída como ascendencia. hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
       "count": 1,
       "loops": 0,
-      "reason": "Saldo a favor (S3): la PRIMERA sentencia de la transacción del reembolso a saldo, antes de Orders, Payments, sobres y turno («primer-sobre» → filas → turno)."
+      "reason": "Saldo a favor (S3): la PRIMERA sentencia de la transacción del reembolso a saldo, antes de Orders, Payments, sobres y turno («primer-sobre» → filas → turno). hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#issueRefund#respaldoVigenteDeLaRaiz": {
+    "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#respaldoVigenteDeLaRaiz": {
       "count": 2,
       "loops": 0,
-      "reason": "Saldo a favor (S3): la raíz de un crédito de cambio. Con la pista leída fuera de la transacción y la raíz de id menor, va tras las Orders y ANTES del cobro con crédito (Payments por id); sin pista en orden, la segunda llamada la aparta tras el crédito. Nunca después de sobres ni turno."
+      "reason": "Saldo a favor (S3): la raíz de un crédito de cambio. Con la pista leída fuera de la transacción y la raíz de id menor, va tras las Orders y ANTES del cobro con crédito (Payments por id); sin pista en orden, la segunda llamada la aparta tras el crédito. Nunca después de sobres ni turno. hz:801a9cf9:D2: el cuerpo de la transacción de `issueRefund` salió a esta función sin cambiar su orden; repartida, `refundPayment` ya posee primer-sobre, la Order, todos los cobros y los sobres: aquí sólo se reentran."
     },
     "src/services/dashboard/refund.dashboard.service.ts#writeRefundInTx#prepararSobreDeSaldoAFavorEnTx": {
       "count": 1,
@@ -747,6 +752,16 @@
       "loops": 0,
       "reason": "Unión completa de sobres por id ASC; si reentra después del turno son sobres ya poseídos (R6)."
     },
+    "src/services/dashboard/reservation.dashboard.service.ts#updateReservation#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: reserva → cuentas, y sólo si ninguna sigue viva; después no toma Payments, sobres ni sesiones. El cobro que revive una toma la reserva al guardar (FK): ese cruce se repite (reintentarInterbloqueo) y está probado en deshacer-llegada-cuenta.integration.test.ts."
+    },
+    "src/services/reservation/checkIn.service.ts#tomarCuentaDeLaLlegadaEnTx#lockOrdersForUpdate": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: una sola Order (la de la llegada) tras sus comandas y con la reserva ya tomada, antes de leer sus cobros; lo que la cancela después la reentra (lockTableOrderScope). Cruces con el cobro en deshacer-llegada-cuenta.integration.test.ts."
+    },
     "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#lockTableOrderScope": {
       "count": 1,
       "loops": 0,
@@ -776,6 +791,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Tienda híbrida T9 y R13 (S9 v5): el bucle (≤ 10 páginas de SYNC_BATCH_SIZE folios, con cursor por id) abre una transacción POR folio; dentro toma la Order de ese folio y sólo escribe su OnlineOrder (CAS), sin retener ventas previas."
+    },
+    "src/services/online-ordering/alLlegar/sinLlegada.ts#marcarSinLlegada#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:be9ff982:D1: el bucle (≤ SYNC_BATCH_SIZE pedidos) abre una transacción POR pedido; dentro toma la Order de ese pedido y sólo escribe su OnlineOrder (CAS) y la bitácora, sin retener ventas previas."
     },
     "src/services/online-ordering/cancelledOrderSync.ts#cerrarCanceladasReleyendo#lockExistingOrderForPayment": {
       "count": 1,
@@ -912,20 +932,15 @@
       "loops": 0,
       "reason": "Un Payment exacto por solicitud; reentrada del registrado en esa misma transacción, o transacción propia por fila."
     },
-    "src/services/tpv/angelpay-webhook.service.ts#reconciliarEventoPendiente#attemptPaymentMatch": {
+    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Homónimo: es el attemptPaymentMatch de AngelPay (mismo nombre que el de Blumon), que no aparta filas; se llama fuera de transacción."
+      "reason": "Fuera de transacción; aparta un solo Payment."
     },
-    "src/services/tpv/blumon-webhook.service.ts#processBlumonPaymentWebhook#attemptPaymentMatch": {
+    "src/services/tpv/avisoDelMotor.ts#ligarAvisosDelMotor#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
-    },
-    "src/services/tpv/blumon-webhook.service.ts#reconcileBlumonEvent#attemptPaymentMatch": {
-      "count": 1,
-      "loops": 0,
-      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
+      "reason": "Cada aviso abre y termina su propia transacción; el bucle externo no conserva filas de avisos anteriores."
     },
     "src/services/tpv/angelpay-webhook.service.ts#recuperarEventosDebilesPorVinculo#reabrirEventosDebiles": {
       "count": 2,
@@ -1026,6 +1041,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Una venta por efecto, o reentrada de las Orders ya tomadas por el escritor financiero; no amplía el conjunto entre porciones."
+    },
+    "src/services/tpv/avisoDelMotor.ts#deshacerReversado#recordRefund": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:4583764e:D4 (el reverso de Blumon que llega tarde): recordRefund abre y cierra su propia transacción por cobro (Order → Payment, como en su controlador); la vuelta del job los hace de uno en uno y no conserva candados entre cobros. PostgreSQL real: reversoDelMotor.integration.test.ts."
     },
     "src/services/tpv/refund.tpv.service.ts#recordRefund#lockExistingOrderForPayment": {
       "count": 1,
@@ -1186,6 +1206,11 @@
       "count": 1,
       "loops": 0,
       "reason": "D661 (ola final, C1): la vista previa del MCP lee lo que queda por devolver con el MISMO cálculo que exige la devolución. Transacción corta de sólo lectura: toma la Order del pedido y su Payment de Stripe (Order → Payment, el orden de issueRefund y de decidirDevolucionEnTx) y nada más; no escribe ni toma sobres, turno ni filas de devolución."
+    },
+    "src/services/online-ordering/card/refundDeLiga.service.ts#reembolsarLigaALaTarjeta#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:866db0a4:D5: guardar el reembolso a la tarjeta de una liga de pago. Transacción corta: toma la Order de la liga y su Payment (Order → Payment, el orden de issueRefund) y crea la fila de devolución; no toma sobres, clienta ni turno. Stripe se lee antes y se le escribe después, nunca con ella abierta."
     },
     "src/services/online-ordering/card/refund.service.ts#devolverASaldoAFavor#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
       "count": 1,
@@ -1357,6 +1382,11 @@
       "loops": 0,
       "reason": "Una Order por transacción FOR NO KEY UPDATE; no toma ventas de clientes/filas previas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
+    "src/services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:1c2e2347:D7 (4e-5): sólo con PIN; aparta la MISMA venta que luego reentra requireOpenOrder."
+    },
     "src/services/mobile/service-charge.mobile.service.ts#requireOpenOrder#bloquearCuentaParaEditar": {
       "count": 1,
       "loops": 0,
@@ -1466,6 +1496,36 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:6d7988af:D4 (un registro por toque): sólo el reenvío de la cola, dentro de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
+    },
+    "src/services/mobile/descuentoConRecibo.mobile.service.ts#aplicarDescuentoConRecibo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:a3cf9914:D23 (un registro por toque): sólo el reenvío de la cola de quien nada más toca sus mesas, al inicio de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyOrderDiscountInTransaction por bloquearCuentaParaEditar (mismo helper), antes de Discount y de los renglones. Una venta, nunca bucle ni Orders nuevas. PostgreSQL real: mobileWriters.atomic «una cortesía por toque» (POST y cola a la vez)."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#repartirEnTx#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. La única Order de la devolución, con su ascendencia, antes de cualquier Payment. En `previewRefund` es la primera sentencia; en `refundPayment`, reentrada."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#repartirEnTx#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 1,
+      "reason": "hz:801a9cf9:D2. Todos los cobros de ESA Order, ya poseída, por id ASC; en bucle no introduce Orders nuevas (reentra la misma)."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment#tomarCandadoPrimerSobreSiHaceFaltaEnTx": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. Saldo a favor: la PRIMERA sentencia de la transacción, antes de la Order, los cobros, los sobres y el turno."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. La única Order de la devolución, con su ascendencia, antes de buscar la repetición y de apartar los cobros."
+    },
+    "src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment#prepararSobreDeSaldoAFavorEnTx": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2. El sobre de la clienta, DESPUÉS de la Order, de todos los cobros y de los sobres de regalo que recuperan saldo, y ANTES del primer turno; `writeRefundInTx` lo reentra."
     }
   }
 }

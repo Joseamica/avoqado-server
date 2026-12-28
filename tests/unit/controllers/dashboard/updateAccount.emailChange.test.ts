@@ -52,3 +52,14 @@ it('un correo que ya usa otra persona se rechaza sin pedir nada (regresión)', a
   expect(res.status).toHaveBeenCalledWith(400)
   expect(solicitar).not.toHaveBeenCalled()
 })
+
+it('🔴 con el PIN de una ficha apagada no sale el enlace del correo ni se guarda nada (hz:adc7c2e8:D1)', async () => {
+  p.staffVenue.findFirst.mockReset().mockImplementation(({ where }: any) => {
+    if (where.staffId === 'staff-1') return Promise.resolve({ pin: '1111' })
+    return Promise.resolve(where.active ? null : { id: 'sv-apagada' }) // quien lo tiene está apagado
+  })
+  const { res } = await llamar({ email: 'nuevo@test.mx', firstName: 'Ana', pin: '4567' })
+  expect(res.status).toHaveBeenCalledWith(400)
+  expect(solicitar).not.toHaveBeenCalled()
+  expect(p.staff.update).not.toHaveBeenCalled()
+})

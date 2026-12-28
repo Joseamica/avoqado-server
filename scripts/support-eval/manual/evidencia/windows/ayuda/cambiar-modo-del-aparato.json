@@ -1,7 +1,7 @@
 {
   "pagina": "windows/ayuda/cambiar-modo-del-aparato",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 540,
+      "linea": 571,
       "cita": "label = \"Modo\","
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 52,
+      "linea": 92,
       "cita": "title: String = \"Se necesita autorización\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 145,
+      "linea": 190,
       "cita": "text = \"Autorizar\","
     },
     {
@@ -121,26 +121,26 @@
       "linea": 44
     },
     {
-      "afirmacion": "El código de un encargado necesita internet: «Necesitas conexión para pedir autorización» y el modo no cambia",
+      "afirmacion": "El PIN de quien autoriza necesita internet: «Necesitas conexión para pedir autorización» y el modo no cambia",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/PermissionOverrideRepository.kt",
       "linea": 174
     },
     {
       "afirmacion": "Cambiar usuario no funciona sin internet",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 283
+      "linea": 351
     }
   ],
   "rutas": [
     {
-      "ruta": "Problema: «Ese código no autoriza «cambiar los ajustes de esta terminal»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
+      "ruta": "Problema: «Ese PIN no autoriza «cambiar los ajustes de esta terminal»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 83
+      "linea": 128
     },
     {
       "ruta": "Problema: «cambiar los ajustes de esta terminal» es la etiqueta de ese permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
-      "linea": 49
+      "linea": 50
     }
   ],
   "aparato": {

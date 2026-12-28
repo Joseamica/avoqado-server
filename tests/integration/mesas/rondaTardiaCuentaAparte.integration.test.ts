@@ -48,7 +48,8 @@ const cobroSinRed = (orderId: string, amountCents: number) => ({
 })
 
 async function mesa(): Promise<string> {
-  return (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  // El número va completo: con 6 letras, dos de las ~26 mesas de una corrida sacaron el mismo y chocó (venueId, number) (CI del 20-dic).
+  return (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 
 /** La mesera abre la mesa con internet y manda Coca $25; la caja, con internet, la cobra completa y libera la mesa. */
@@ -446,7 +447,7 @@ describe('D7 · ronda sin red que llega a una cuenta que otra caja ya cobró', (
     expect(await prisma.order.findUniqueOrThrow({ where: { id: aparte } })).toMatchObject({ status: 'CANCELLED', rondaTardiaDeId: null })
   })
 
-  it('Codex r3 #1: la caja juntó la cuenta aparte con OTRA cuenta aparte: el cobro sigue a la cuenta del aparato y la cobrada no cambia', async () => {
+  it('Codex r3 #1: la caja juntó la cuenta aparte con OTRA cuenta aparte: el cobro sigue a sus productos (S7) y la cobrada no cambia', async () => {
     const primera = await mesaCobradaPorLaCaja()
     const segunda = await mesaCobradaPorLaCaja()
     const [a] = await replay([ronda(primera.cobrada)])
@@ -458,9 +459,12 @@ describe('D7 · ronda sin red que llega a una cuenta que otra caja ya cobró', (
     const [cobro] = await replay([cobroSinRed(primera.cobrada, 2000)])
 
     expect(cobro.status).toBe('ACKED')
-    expect((cobro.result as any).cuentaAparte?.orderId).toBe(aparteA)
+    // Una sola cuenta aparte, la última: donde están el agua que pidió y su dinero.
+    expect(cobro.result).toMatchObject({ orderId: primera.cobrada, cuentaAparte: { orderId: aparteB } })
     expect(await fotoDe(primera.cobrada)).toMatchObject({ pagos: 1, total: 25 })
-    expect(await fotoDe(aparteA)).toMatchObject({ pagos: 1 })
+    expect(await fotoDe(aparteA)).toMatchObject({ status: 'CANCELLED', pagos: 0 })
+    expect(await fotoDe(aparteB)).toMatchObject({ pagos: 1, total: 45 })
+    expect(await prisma.activityLog.count({ where: { venueId, entityId: aparteB, action: 'COBRO_EN_CUENTA_JUNTADA' } })).toBe(1)
   })
 
   it('una venta SIN mesa ya cobrada sigue rechazando la ronda tardía (no entra en este arreglo)', async () => {

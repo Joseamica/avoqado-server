@@ -2,7 +2,7 @@ import type { OnlineOrderStatus, OrderStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { SocketEventType } from '@/communication/sockets/types'
-import type { FolioCambiado } from './constants'
+import { haciaAfuera, type FolioCambiado } from './constants'
 
 /**
  * Aviso en vivo a la bandeja (hoy lo escucha el panel; las apps sondean). Lo usan las transiciones y las dos sincronizaciones
@@ -22,7 +22,7 @@ export function emitOnlineOrderUpdated(e: {
       orderId: e.orderId,
       orderNumber: e.orderNumber,
       venueId: e.venueId,
-      onlineStatus: e.onlineStatus,
+      onlineStatus: haciaAfuera(e.onlineStatus),
       ...(e.orderStatus ? { status: e.orderStatus } : {}),
       eventType: 'updated',
       timestamp: e.now.toISOString(),

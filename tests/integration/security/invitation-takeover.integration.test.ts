@@ -13,7 +13,7 @@
 import bcrypt from 'bcrypt'
 import { StaffRole } from '@prisma/client'
 import prisma from '../../../src/utils/prismaClient'
-import { acceptInvitation } from '../../../src/services/invitation.service'
+import { acceptInvitation, getInvitationByToken } from '../../../src/services/invitation.service'
 import { inviteTeamMember } from '../../../src/services/dashboard/team.dashboard.service'
 import { organizationDashboardService } from '../../../src/services/organization-dashboard/organizationDashboard.service'
 
@@ -41,13 +41,13 @@ async function persona(nombre: string, extra: Record<string, unknown> = {}) {
   ids.staff.push(s.id)
   return s
 }
-async function invitar(email: string) {
+async function invitar(email: string, sucursal: string | null = venueId) {
   const inv = await prisma.invitation.create({
     data: {
       email,
       role: StaffRole.WAITER,
       organizationId: orgId,
-      venueId,
+      venueId: sucursal,
       invitedById: invitador,
       expiresAt: new Date(Date.now() + 86_400_000),
     },
@@ -417,4 +417,15 @@ describe('la membresía nace al ACEPTAR, no al invitar', () => {
     const sv = await prisma.staffVenue.findFirstOrThrow({ where: { staffId: gerente.id, venueId } })
     expect(sv.role).toBe(StaffRole.MANAGER)
   })
+})
+
+it('los detalles de la invitación dicen de qué sucursal es: dos del mismo negocio pueden llamarse igual', async () => {
+  const { name } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })
+  const { id: homonima } = await prisma.venue.create({ data: { name, slug: `homonima-${sufijo}`, organizationId: orgId } })
+  ids.venues.push(homonima)
+  const detalles = async (sucursal: string | null) => getInvitationByToken(await invitar(`detalles-${sucursal}@test.mx`, sucursal))
+
+  expect(await detalles(venueId)).toMatchObject({ venueName: name, venueId })
+  expect(await detalles(homonima)).toMatchObject({ venueName: name, venueId: homonima })
+  expect(await detalles(null)).toMatchObject({ venueName: null, venueId: null })
 })

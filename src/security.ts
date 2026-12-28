@@ -2,6 +2,7 @@ import { StaffRole } from '@prisma/client'
 export { StaffRole } // Re-export StaffRole
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from './utils/tokenDeLaApi'
+import { verificarJwtFirmadoAntes } from './utils/llavesParaLeer'
 import { Request, Response, NextFunction } from 'express'
 import { IncomingHttpHeaders } from 'http'
 import logger from './config/logger'
@@ -129,6 +130,7 @@ export interface TokenPayload {
   permissions?: any
   correlationId?: string
   terminalSerialNumber?: string // Terminal serial for auto-attribution
+  sid?: string // `Session.id`: en la terminal sólo la lleva la entrada de un SUPERADMIN (hz:4c6cc82a:D1)
 }
 
 /**
@@ -382,6 +384,7 @@ export function generateAccessToken(payload: TokenPayload): string {
     venueId: payload.venueId,
     role: payload.role,
     ...(payload.terminalSerialNumber && { terminalSerialNumber: payload.terminalSerialNumber }),
+    ...(payload.sid && { sid: payload.sid }),
     iat: nowSeconds,
     exp: nowSeconds + TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
   }
@@ -410,6 +413,7 @@ export function generateRefreshToken(payload: TokenPayload): string {
     venueId: payload.venueId,
     type: 'refresh',
     ...(payload.terminalSerialNumber && { terminalSerialNumber: payload.terminalSerialNumber }),
+    ...(payload.sid && { sid: payload.sid }),
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7, // 7 days expiry
   }
@@ -424,6 +428,85 @@ export function generateRefreshToken(payload: TokenPayload): string {
     issuer: 'avoqado-api',
     audience: 'avoqado-clients',
   })
+}
+
+const AUDIENCIA_DEL_AUTOR_TPV = 'avoqado-autor-tpv'
+/** Lo más que dura una sesión de terminal sin volver a poner el PIN son 37 días (30 de acceso + 7 de renovación); lo demás es la espera en la cola. */
+const VIGENCIA_DEL_AUTOR_TPV = '60d'
+
+/**
+ * hz:14c40593:D7 — la firma de autor de la TPV. La terminal la recibe al entrar alguien con su PIN y la guarda en cada operación de su cola
+ * sin red: así, aunque la suba otra persona, el SERVIDOR sabe quién la hizo sin creerle a la app (aquí el autor SÍ decide el permiso, y un id
+ * suelto lo podría mandar cualquiera). No abre sesión: lleva `type` (lo rechaza `esTokenDeLaApi`) y su propia audiencia (la rechaza
+ * `verifyToken`). Quien la usa (`autorDeLaOperacion`) lee de la base si la persona cortó sus sesiones después, si sigue activa y qué puede hacer.
+ */
+export function firmarAutorTpv(autor: { staffId: string; venueId: string; terminalSerialNumber: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign(
+    { sub: autor.staffId, venueId: autor.venueId, terminalSerialNumber: autor.terminalSerialNumber, type: 'autor-tpv' },
+    secret,
+    { algorithm: 'HS256', issuer: 'avoqado-api', audience: AUDIENCIA_DEL_AUTOR_TPV, expiresIn: VIGENCIA_DEL_AUTOR_TPV },
+  )
+}
+
+/**
+ * Quién la recibió y cuándo (segundos), o `null` si no viene, no es válida, venció o no es de ESTA terminal y ESTE negocio. No mira si esa
+ * persona cortó sus sesiones después: para decidir algo se usa `autorDeLaOperacion`.
+ */
+export function leerFirmaDeAutorTpv(
+  firma: unknown,
+  sesion: { venueId: string; terminalSerialNumber?: string },
+): { staffId: string; emitida: number } | null {
+  if (typeof firma !== 'string' || !sesion.terminalSerialNumber) return null
+  try {
+    // hz:1122f93f:D4: también la firmada con la llave anterior: la guardó la cola sin red antes del cambio.
+    const autor = verificarJwtFirmadoAntes(firma, { algorithms: ['HS256'], issuer: 'avoqado-api', audience: AUDIENCIA_DEL_AUTOR_TPV })
+    const vale =
+      autor.type === 'autor-tpv' && autor.venueId === sesion.venueId && autor.terminalSerialNumber === sesion.terminalSerialNumber
+    return vale && autor.sub && autor.iat ? { staffId: autor.sub, emitida: autor.iat } : null
+  } catch {
+    return null
+  }
+}
+
+const AUDIENCIA_DEL_CHECADOR = 'avoqado-checador-pos'
+
+/**
+ * hz:45c542ef:D4 — la firma del reloj checador. La caja la recibe cuando alguien se identifica con su PIN o su huella y la guarda en cada
+ * checada: así sube días después, sin sesión y sin guardar el PIN, y la persona sale de aquí y no de lo que diga la app. No abre sesión
+ * (`type` y audiencia propios, como `firmarAutorTpv`) y sólo sirve para registrar checadas de ESA persona en ESE negocio.
+ */
+export function firmarChecador(de: { staffId: string; venueId: string; deviceUid: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign({ sub: de.staffId, venueId: de.venueId, deviceUid: de.deviceUid, type: 'checador-pos' }, secret, {
+    algorithm: 'HS256',
+    issuer: 'avoqado-api',
+    audience: AUDIENCIA_DEL_CHECADOR,
+    expiresIn: VIGENCIA_DEL_AUTOR_TPV,
+  })
+}
+
+/**
+ * De quién es y de qué aparato, o `null` si no es válida, no es de ESTE negocio o ya estaba vencida a la `hora` de la checada (la espera en
+ * la fila no la vence).
+ */
+export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date): { staffId: string; deviceUid: string } | null {
+  // 🔴 hz:1122f93f:D4: sólo con la vigente, nunca con la anterior. Esta ruta no pide sesión: con una llave retirada se podrían inventar checadas.
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) return null
+  try {
+    const de = jwt.verify(firma, secret, {
+      algorithms: ['HS256'],
+      issuer: 'avoqado-api',
+      audience: AUDIENCIA_DEL_CHECADOR,
+      clockTimestamp: Math.floor(hora.getTime() / 1000),
+    }) as jwt.JwtPayload
+    return de.type === 'checador-pos' && de.venueId === venueId && de.sub ? { staffId: de.sub, deviceUid: String(de.deviceUid) } : null
+  } catch {
+    return null
+  }
 }
 
 /**

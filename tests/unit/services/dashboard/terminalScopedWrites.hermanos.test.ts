@@ -4,7 +4,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { generateActivationCode } from '@/services/dashboard/terminal-activation.service'
-import { activateTerminal, deleteTpv } from '@/services/dashboard/tpv.dashboard.service'
+import { deleteTpv } from '@/services/dashboard/tpv.dashboard.service'
 
 // 🔴 Auditoría de Codex del spec «pantalla del cliente», 4ª ronda (2026-09-17), hallazgo C1 y el inventario que le
 // siguió: estas operaciones del dashboard leían la terminal dentro del negocio de la ruta y después la escribían sólo
@@ -17,40 +17,6 @@ const terminalId = 'terminal-1'
 const p2025 = () => new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' })
 
 const auditActions = () => (logAction as jest.Mock).mock.calls.map(([params]) => params?.action)
-
-describe('activateTerminal — registrar la serie escribe dentro del negocio', () => {
-  beforeEach(() => {
-    prismaMock.terminal.findFirst.mockResolvedValue({
-      id: terminalId,
-      venueId,
-      type: 'TPV_ANDROID',
-      status: 'PENDING_ACTIVATION',
-      serialNumber: null,
-    } as any)
-    prismaMock.terminal.findUnique.mockResolvedValue(null)
-  })
-
-  it('escribe la serie y el estado acotados al negocio de la ruta', async () => {
-    prismaMock.terminal.update.mockResolvedValue({ id: terminalId, name: 'Caja 1' } as any)
-
-    await activateTerminal(venueId, terminalId, '2841548417')
-
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: terminalId, venueId },
-        data: expect.objectContaining({ status: 'ACTIVE' }),
-      }),
-    )
-    expect(auditActions()).toContain('TPV_ACTIVATED')
-  })
-
-  it('si la terminal se mudó entre la lectura y la escritura, responde 404 y no deja bitácora de éxito', async () => {
-    prismaMock.terminal.update.mockRejectedValue(p2025())
-
-    await expect(activateTerminal(venueId, terminalId, '2841548417')).rejects.toBeInstanceOf(NotFoundError)
-    expect(auditActions()).not.toContain('TPV_ACTIVATED')
-  })
-})
 
 describe('deleteTpv — borrar una terminal borra dentro del negocio', () => {
   beforeEach(() => {
@@ -70,7 +36,7 @@ describe('deleteTpv — borrar una terminal borra dentro del negocio', () => {
 
     await deleteTpv(venueId, terminalId)
 
-    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: terminalId, venueId } })
+    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: terminalId, venueId, activatedAt: null } })
     expect(auditActions()).toContain('TPV_DELETED')
   })
 
@@ -98,7 +64,9 @@ describe('generateActivationCode — el código se escribe dentro del ámbito de
     const result = await generateActivationCode(terminalId, 'staff-1', { venueId })
 
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId, venueId } }))
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId, venueId } }))
+    expect(prismaMock.terminal.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: terminalId, venueId, activatedAt: null } }),
+    )
     expect(result.activationCode).toHaveLength(6)
   })
 
@@ -107,14 +75,14 @@ describe('generateActivationCode — el código se escribe dentro del ámbito de
 
     const scoped = { id: terminalId, venue: { organizationId: 'org-1' } }
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: scoped }))
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: scoped }))
+    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { ...scoped, activatedAt: null } }))
   })
 
   it('sin ámbito (superadmin y alta interna) sigue filtrando sólo por id', async () => {
     await generateActivationCode(terminalId, 'staff-1')
 
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId } }))
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId } }))
+    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId, activatedAt: null } }))
   })
 
   it('si la terminal se mudó entre la lectura y la escritura, responde 404 y no entrega un código', async () => {

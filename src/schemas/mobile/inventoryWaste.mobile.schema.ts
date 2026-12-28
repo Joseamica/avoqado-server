@@ -84,6 +84,8 @@ export const WasteBodySchema = z
           .string({ invalid_type_error: 'La fecha de la merma debe ser texto ISO 8601.' })
           .datetime({ offset: true, message: 'La fecha de la merma debe ser ISO 8601 con zona horaria.' }),
       ),
+      // Permisos 4e-4 (hz:1c2e2347:D7): el PIN del gerente atado a este folio (`conAutorizacionAtada`). Queda fuera de la huella del folio.
+      autorizacion: nullComoAusente(z.string({ invalid_type_error: 'Autorización inválida' }).uuid('Autorización inválida')),
     },
     {
       required_error: 'Falta el cuerpo de la merma.',

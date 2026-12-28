@@ -429,8 +429,8 @@ it('una receta cambiada después del preview no activa inventario; un insumo edi
           confirm: true,
           confirmationToken: preview.confirmationToken,
         })
-      ).result.isError,
-    ).toBe(true)
+      ).data,
+    ).toMatchObject({ ok: false, stale: true })
     expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).trackInventory).toBe(false)
     const edit = (
       await c.call('update_raw_material', { venueId, rawMaterialId: ingredient.id, costPerUnit: 22, name: 'FULLTEST-Leche entera' })
@@ -507,8 +507,8 @@ it('update_supplier pone la orden mínima sólo al confirmar la versión que se 
     expect((await stored()).minimumOrder).toBeNull()
     expect((await confirm(first)).ok).toBe(true)
     expect(Number((await stored()).minimumOrder)).toBe(1500.5)
-    // Repetir el mismo «sí» (respuesta perdida) no vuelve a escribir: la versión ya cambió.
-    expect((await confirm(first)).needsInput).toBe(true)
+    // Repetir el mismo «sí» (respuesta perdida) no vuelve a escribir y contesta que ya estaba hecho (hz:39ee10e9:D4).
+    expect(await confirm(first)).toMatchObject({ ok: true, alreadyConfirmed: true })
 
     // El panel lo cambia entre la vista previa y el «sí»: no se pisa.
     const stale = await preview(10)

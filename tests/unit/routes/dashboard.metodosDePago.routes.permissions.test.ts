@@ -14,7 +14,7 @@
 import { StaffRole } from '@prisma/client'
 import dashboardRouter from '@/routes/dashboard.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
 import { filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 
 function permisoDeLaRuta(method: string, routePath: string): { autenticada: boolean; permiso?: string } | undefined {
@@ -40,7 +40,7 @@ const RUTAS_QUE_CAMBIAN_LA_TARJETA: Array<[string, string]> = [
   ['delete', '/venues/:venueId/payment-methods/:paymentMethodId'],
 ]
 
-const exacta = (lista: string[]): FilaDeRol => ({ permissions: [], deniedPermissions: [], exactPermissions: lista, exactSince: new Date() })
+const exacta = (lista: string[]): FilaDeRol => ({ exactPermissions: lista })
 
 describe('Rutas que cambian la tarjeta del plan', () => {
   it.each(RUTAS_QUE_CAMBIAN_LA_TARJETA)('%s %s pide «Administrar métodos de pago»', (method, ruta) => {
@@ -68,6 +68,6 @@ describe('A quién le llega', () => {
 
   // Sin fila guardada (puesto de fábrica) los dos nombres siguen atados por el alias: el cambio de ruta no le cambia nada a nadie.
   it.each(Object.values(StaffRole))('%s de fábrica: el cambio de nombre no le cambia la respuesta', role => {
-    expect(hasPermission(role, null, ADMINISTRAR)).toBe(hasPermission(role, null, 'venues:manage'))
+    expect(fabricaConcede(role, ADMINISTRAR)).toBe(fabricaConcede(role, 'venues:manage'))
   })
 })

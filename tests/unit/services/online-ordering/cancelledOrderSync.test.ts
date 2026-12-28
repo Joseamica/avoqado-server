@@ -23,7 +23,7 @@ import {
 } from '@/services/online-ordering/cancelledOrderSync'
 
 const NOW = new Date('2026-10-14T18:30:00.000Z')
-const OPEN = ['PENDING_ACCEPTANCE', 'ACCEPTED', 'READY']
+const OPEN = ['PENDING_ACCEPTANCE', 'AWAITING_ARRIVAL', 'ACCEPTED', 'READY']
 const fila = (id: string, orderStatus = 'CANCELLED') => ({
   id: `oo-${id}`,
   orderId: `ord-${id}`,

@@ -50,6 +50,8 @@ const PRODUCT_REF_TABLES = [
   { table: 'PaymentLink', column: 'productId' },
   { table: 'CreditItemBalance', column: 'productId' },
   { table: 'CreditPackItem', column: 'productId' },
+  { table: 'CreditItemBalanceProduct', column: 'productId' },
+  { table: 'CreditPackItemProduct', column: 'productId' },
   { table: 'CommissionMilestone', column: 'productId' },
   { table: 'ClassSession', column: 'productId' },
 ] as const

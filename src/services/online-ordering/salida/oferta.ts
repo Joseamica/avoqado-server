@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import prisma from '@/utils/prismaClient'
-import { estadoDeCajas } from '../alLlegar/cajaSignal.service'
+import { hayCajaCapazDeSalidas } from '../alLlegar/cajaSignal.service'
 import { SALIDA_MAX_HORAS } from '../constants'
 import { getSettings } from '../settings.service'
 import type { OnlineOrderingConfig } from '../types'
@@ -94,8 +94,8 @@ async function siPuedePedir(db: Prisma.TransactionClient, p: Pregunta): Promise<
 
 /**
  * La decisión, sin la tienda. Todo sale de `db` (el cliente raíz o la transacción de quien ya tomó sus candados) y sólo lee.
- * La tienda la revisa quien llama: `ajustesAdmitenSalidas`, una caja capaz (`estadoDeCajas`) y el plan, que usa el cliente raíz y por eso
- * nunca entra aquí.
+ * La tienda la revisa quien llama: `ajustesAdmitenSalidas`, una caja que las muestre (`hayCajaCapazDeSalidas`) y el plan, que usa el cliente
+ * raíz y por eso nunca entra aquí.
  */
 export const ofertaDeSalida = async (db: Prisma.TransactionClient, p: Pregunta): Promise<OfertaDeSalida> =>
   (await siYaPidio(db, p)) ?? siPuedePedir(db, p)
@@ -125,7 +125,7 @@ export async function admitirSalida(
   db: Prisma.TransactionClient,
   p: Pregunta & { vista: string | undefined; piezas: number },
 ): Promise<Extract<OfertaDeSalida, { permitido: true }>> {
-  const conTienda = ajustesAdmitenSalidas(p.ajustes, p.now) && (await estadoDeCajas(p.venueId, p.now, db)).hayCapaz
+  const conTienda = ajustesAdmitenSalidas(p.ajustes, p.now) && (await hayCajaCapazDeSalidas(p.venueId, p.now, db))
   const oferta = conTienda ? await ofertaDeSalida(db, p) : ((await siYaPidio(db, p)) ?? no('NO_SE_OFRECE'))
   if (!oferta.permitido) throw rechazoDeSalida(oferta)
   if (oferta.salida.getTime() !== Date.parse(p.vista ?? '')) throw rechazo('SALIDA_CAMBIO', oferta)
@@ -157,7 +157,7 @@ export async function ofertaPublicaDeSalida(p: {
     if (error instanceof AppError && error.code === 'PLAN_REQUIRED') return no('NO_SE_OFRECE')
     throw error
   }
-  if (!(await estadoDeCajas(venueId, now)).hayCapaz) return no('NO_SE_OFRECE')
+  if (!(await hayCajaCapazDeSalidas(venueId, now))) return no('NO_SE_OFRECE')
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   return siPuedePedir(prisma, { venueId, salida, customerId, ajustes, timezone: venue?.timezone || 'America/Mexico_City', now })

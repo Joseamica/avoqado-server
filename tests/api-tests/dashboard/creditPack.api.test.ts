@@ -20,7 +20,7 @@ import jwt from 'jsonwebtoken'
 import type { Express } from 'express'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
-import { mirrorTokenRoleOnStaffVenue } from '@tests/__helpers__/venueRoleMock'
+import { mirrorTokenRoleOnStaffVenue, SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 
 let app: Express
 const TEST_SECRET = 'test-secret'
@@ -61,6 +61,7 @@ beforeAll(async () => {
     redeemItem: (_req: any, res: any) => res.status(200).json({ type: 'REDEEM' }),
     adjustBalance: (_req: any, res: any) => res.status(200).json({ type: 'ADJUST' }),
     refundPurchase: (_req: any, res: any) => res.status(200).json({ refunded: true }),
+    changeExpiration: (_req: any, res: any) => res.status(200).json({ reservationsAfter: 0 }),
   }))
 
   const mod = await import('@/app')
@@ -86,6 +87,7 @@ const makeToken = (role: string) => {
       orgId: 'test-org',
       venueId: VENUE_ID,
       role,
+      ...(role === 'SUPERADMIN' && { sid: SESION_DE_PRUEBA }), // hz:4c6cc82a:D1: su entrada va con sesión, como la real
     },
     process.env.ACCESS_TOKEN_SECRET || TEST_SECRET,
   )
@@ -97,9 +99,7 @@ const makeToken = (role: string) => {
  */
 const mockCustomPermissions = (permissions: string[]) => {
   prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-  prismaMock.venueRolePermission.findUnique.mockResolvedValue({
-    permissions,
-  })
+  prismaMock.venueRolePermission.findUnique.mockResolvedValue({ exactPermissions: permissions })
 }
 
 /**
@@ -889,7 +889,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       expect(res.body).toHaveProperty('error', 'Unauthorized')
     })
 
-    it('should return 403 when KITCHEN role has no creditPacks:update permission', async () => {
+    it('should return 403 when KITCHEN role has no creditPacks:redeem permission', async () => {
       clearCustomPermissions()
       const token = makeToken('KITCHEN')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
@@ -904,7 +904,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       expect(res.status).toBe(200)
     })
 
-    it('should return 403 when VIEWER role has no creditPacks:update permission', async () => {
+    it('should return 403 when VIEWER role has no creditPacks:redeem permission', async () => {
       clearCustomPermissions()
       const token = makeToken('VIEWER')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
@@ -919,16 +919,16 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       expect(res.status).toBe(200)
     })
 
-    it('should return 200 when OWNER role has creditPacks:update via custom permissions', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+    it('should return 200 when OWNER role has creditPacks:redeem via custom permissions', async () => {
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('OWNER')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
       expect(res.status).toBe(200)
       expect(res.body).toHaveProperty('type', 'REDEEM')
     })
 
-    it('should return 200 when ADMIN role has creditPacks:update via custom permissions', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+    it('should return 200 when ADMIN role has creditPacks:redeem via custom permissions', async () => {
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('ADMIN')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send(redeemBody)
       expect(res.status).toBe(200)
@@ -956,7 +956,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
 
     it('should work with cookie-based accessToken', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('OWNER')
       const res = await api()
         .post(`${BASE}/balances/${BALANCE_ID}/redeem`)
@@ -966,7 +966,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
 
     it('should return 200 with empty body (reason is optional for redeem)', async () => {
-      mockCustomPermissions(['creditPacks:update'])
+      mockCustomPermissions(['creditPacks:redeem'])
       const token = makeToken('OWNER')
       const res = await api().post(`${BASE}/balances/${BALANCE_ID}/redeem`).set('Authorization', `Bearer ${token}`).send({})
       expect(res.status).toBe(200)
@@ -1222,6 +1222,34 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
   })
 
+  describe('PUT /credit-packs/purchases/:purchaseId/expiration', () => {
+    const cuerpo = { expiresOn: '2027-01-08', reason: 'Lo compró antes', lastSeenUpdatedAt: '2026-12-22T15:00:00.000Z' }
+    const cambiar = (role: string, body: object = cuerpo) =>
+      api()
+        .put(`${BASE}/purchases/${PURCHASE_ID}/expiration`)
+        .set('Authorization', `Bearer ${makeToken(role)}`)
+        .send(body)
+
+    it('sin sesión: 401', async () => {
+      expect((await api().put(`${BASE}/purchases/${PURCHASE_ID}/expiration`).send(cuerpo)).status).toBe(401)
+    })
+
+    it.each(['KITCHEN', 'WAITER', 'VIEWER', 'CASHIER'])('%s, sin creditPacks:update: 403', async role => {
+      clearCustomPermissions()
+      expect((await cambiar(role)).status).toBe(403)
+    })
+
+    it('con creditPacks:update: 200', async () => {
+      mockCustomPermissions(['creditPacks:update'])
+      expect((await cambiar('MANAGER')).status).toBe(200)
+    })
+
+    it.each([{ expiresOn: '08/01/2027' }, { reason: '   ' }, { lastSeenUpdatedAt: undefined }])('un dato mal (%j): 400', async mal => {
+      mockCustomPermissions(['creditPacks:update'])
+      expect((await cambiar('MANAGER', { ...cuerpo, ...mal })).status).toBe(400)
+    })
+  })
+
   // ---- Route mounting and token edge cases ----
 
   describe('Route mounting and malformed tokens', () => {
@@ -1271,6 +1299,8 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
   // ---- SUPERADMIN bypass tests ----
 
   describe('SUPERADMIN role bypass', () => {
+    beforeEach(() => simularSuperadminReal())
+
     it('should grant access to GET /credit-packs for SUPERADMIN via DB lookup', async () => {
       // SUPERADMIN is detected via prisma.staffVenue.findFirst returning a record
       // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
@@ -1469,7 +1499,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
 
     rolesWithCustomWrite.forEach(role => {
       it(`should allow ${role} full CRUD access with all creditPacks permissions`, async () => {
-        mockCustomPermissions(['creditPacks:read', 'creditPacks:create', 'creditPacks:update', 'creditPacks:delete'])
+        mockCustomPermissions(['creditPacks:read', 'creditPacks:create', 'creditPacks:update', 'creditPacks:redeem', 'creditPacks:delete'])
         const token = makeToken(role)
 
         // GET list

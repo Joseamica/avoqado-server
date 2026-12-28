@@ -110,7 +110,7 @@ export async function abrirCasosDeClientesEliminadosConDineroEn(db: Pick<Prisma.
       venueId: f.venueId,
       // Lo que es de la clienta (saldo a favor); la deuda y las clases van en el detalle.
       amount: f.saldo && Number(f.saldo) > 0 ? f.saldo : null,
-      expectedState: { regla: 'Una ficha eliminada no guarda saldo a favor, clases por usar ni cuentas por cobrar' },
+      expectedState: { regla: 'Una ficha eliminada no guarda saldo a favor, paquetes por usar ni cuentas por cobrar' },
       observedState: {
         customerId: f.id,
         saldoAFavor: f.saldo?.toString() ?? '0',

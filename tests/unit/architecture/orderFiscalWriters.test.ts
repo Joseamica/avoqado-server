@@ -300,6 +300,11 @@ const WRITERS: Record<string, Writer> = {
     class: 'METADATA',
     reason: 'hz:e313e873:D1: only bumps Order.version (UPDATE … SET version = version + 1); its caller already holds the Order lock',
   },
+  'src/services/shared/versionDeLaCuenta.ts#marcarLaCuenta': {
+    class: 'METADATA',
+    reason:
+      'hz:39ee10e9:D9: marks the Order row (UPDATE … SET updatedAt = updatedAt, no value changes) under its own lock, so a payment holding an older snapshot conflicts and rereads who the sale belongs to',
+  },
   // ── TPV line and inline-discount writers (T2) ─────────────────────────────────────────────────
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder': {
     class: 'LOCKED',
@@ -427,6 +432,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',
       'src/services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+      // Permisos 4e-5 (hz:1c2e2347:D7): poner un cobro por servicio recalcula desde las filas; antes congela el resto histórico.
+      'src/services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
       'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
@@ -521,6 +528,41 @@ const WRITERS: Record<string, Writer> = {
       'tests/integration/payments/abonoDevueltoVuelveADeberse.integration.test.ts',
       'issueRefund',
       '🔴 el panel devuelve el abono de $50: la cuenta vuelve a deber $100, guardado y calculado',
+    ),
+  },
+  // hz:cf2c4372:D4 (Task 4): una parte de un cargo separado cobra la suma de sus renglones vivos; la escriben los dos recalculadores,
+  // con el tx y el candado de quien los llama.
+  'src/services/shared/cargoPorRenglones.ts#guardarCargoPorRenglonesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
+      'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio',
+    ],
+    proof: proof(
+      'tests/integration/mobile/separarCuentaDespues.int.test.ts',
+      'voidItems',
+      'anular el Pozole en «Mesa 4 - 2» queda $39.60 y su fila de servicio guarda amount 3.60',
+    ),
+  },
+  // hz:cf2c4372:D4 (T-S): el camino de regreso de una cuenta separada; las dos corren dentro de mergeOrders, con las dos cuentas tomadas.
+  'src/services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/deshacerSeparacion.int.test.ts',
+      'mergeOrders',
+      'juntar con IVA aparte vuelve a 3.85 y 34.65',
+      'juntar conserva el servicio: 10.80 + 11.70 = 22.50 en una fila con 3 renglones',
+    ),
+  },
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/deshacerSeparacion.int.test.ts',
+      'mergeOrders',
+      'con IVA aparte vuelve el IVA de antes, sin tocar un centavo',
+      'deshacer tras agregar un producto o borrar el descuento en el catálogo contesta 409 y no borra nada',
     ),
   },
   'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio': {
@@ -836,6 +878,14 @@ const WRITERS: Record<string, Writer> = {
     residual:
       'with soltarMarca runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA); without it (the empty-order sweep) it writes no OrderDiscount row',
   },
+  // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale pasa su marca a la hermana que sigue descontando, o la devuelve.
+  'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
+    class: 'EXCLUDED',
+    reason:
+      'only flips the bookkeeping flags usoContado / usoDevueltoAlAnular of the parts of one split discount application: amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
+    residual:
+      'runs with the Discount row already taken (tomarFilas), from the cancel/delete sweep of devolverUsosMarcadosEnTx and from removing one row (mobile and engine), all under the Order lock of their writer',
+  },
   // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
     class: 'EXCLUDED',
@@ -1069,11 +1119,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     markers: ['admitida.isNewOrder && horaRealDeLaMesa', 'data: { clientCreatedAt: horaRealDeLaMesa }'],
   },
   'src/services/kds/kitchenTicketAuthoring.service.ts#limpiarMarca': { class: 'METADATA', why: 'clears the kitchenPendingAt marker' },
-  // Tienda híbrida T9: un folio que el cobro ya dejó COMPLETED se marca para la cocina aparte (la cuenta no se reescribe).
+  // hz:433063d4:D18: un folio que no se prepara todavía (o nunca) pierde la marca de cocina que le puso el cobro.
   'src/services/online-ordering/folios.service.ts#prepararFolioPagadoEnTx': {
     class: 'METADATA',
-    why: 'sets the kitchenPendingAt marker of an already-settled folio, under the order lock taken by casTransitionInTx',
-    markers: ['data: { kitchenPendingAt: r.now }'],
+    why: 'clears the kitchenPendingAt marker of a folio with nothing to prepare yet, under the order lock taken by casTransitionInTx',
+    markers: ['data: { kitchenPendingAt: null }'],
   },
   // Regla C (founder, 10-nov): el folio cobrado en la caja antes de cerrarse se marca para la cocina al revivir.
   'src/services/shared/cuentaCancelada.ts#revivirFolioSaldadoEnTx': {
@@ -1166,6 +1216,12 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
   'src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder': CANCEL('assertNoLiveTerminalCharge'),
   // hz:fa9494ad:D14: «Deshacer llegada» anula el anticipo «Pagado en línea» y cancela la cuenta bajo su candado (molde de arriba).
   'src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx': CANCEL('assertNoLiveTerminalCharge'),
+  // hz:nube0000:na59c6c6: sólo la etiqueta de las cuentas ya canceladas de la llegada que se deshace (la cancela `cancelOrderInTransaction` o
+  // la de arriba; o una persona, antes).
+  'src/services/reservation/checkIn.service.ts#undoCheckIn': {
+    class: 'METADATA',
+    why: 'tags the already cancelled checks of the undone arrival (Order.tags), in the same transaction; no money columns',
+  },
   // Tarjetas de regalo (B1 r1, clasificada en B2): el reembolso que deja en $0 una venta de tarjetas SIN pagar la cancela dentro de
   // la tx del reembolso, que ya tiene la Order (issueRefund / recordRefund → lockExistingOrderForPayment); con un cobro de terminal
   // vivo no cancela. Sólo `status` + `version` (CAS); ninguna columna de dinero.
@@ -1190,6 +1246,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     class: 'METADATA',
     why: 'D36: an open, unpaid TPV order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
     markers: ['data: { payLater: true }'],
+  },
+  'src/services/shared/ventaDeCobrar.ts#corregirElTipoDeCobrar': {
+    class: 'METADATA',
+    why: 'hz:0dc01bdd:D3: an open, unpaid TPV order recovered by its key takes the newest order type (type only, conditional updateMany)',
+    markers: ['data: { type }'],
   },
   'src/services/online-ordering/order.service.ts#crearCuentaDelPedidoEnTx': {
     class: 'PRIVATE_CREATION',
@@ -1531,6 +1592,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeat': 1,
   'src/services/promotions/promotion.service.ts#applyPromotionToOrder': 1,
   'src/services/promotions/promotion.service.ts#removePromotionFromOrder': 1,
+  // hz:0e9fdf20:D1: «Devolver anticipo» anula la cuenta que sólo trae ese pago con `anularAnticipoDeLaLlegadaEnTx`, el de «Deshacer llegada».
+  'src/services/reservation/anticipoDelPersonal.service.ts#devolverAnticipo': 1,
   'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrder': 1,
   'src/services/wallet/redeemStampReward.service.ts#redeemStampReward': 1,
   // D1 (dirección A): la vista previa del MCP corre el MISMO canje en una transacción que siempre se deshace (ORDER_LOCK_WAIT_BUDGET).
@@ -1591,6 +1654,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption': 1,
   'src/services/b4bit/b4bit.service.ts#settleOrderForConfirmedCryptoPayment': 2,
   'src/services/dashboard/refund.dashboard.service.ts#issueRefund': 1,
+  'src/services/dashboard/reembolsoEnVariosCobros.service.ts#previewRefund': 1,
+  'src/services/dashboard/reembolsoEnVariosCobros.service.ts#refundPayment': 1,
   'src/services/tpv/refund.tpv.service.ts#recordRefund': 1,
   'src/services/delivery-channels/core/cancelDeliveryOrder.service.ts#cancelDeliveryOrder': 1,
   'src/services/delivery-channels/core/applyDeliveryRefund.service.ts#applyDeliveryRefund': 1,
@@ -1601,6 +1666,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/folios.service.ts#prepararFolioPagado': 1,
   'src/services/online-ordering/folios.service.ts#syncPaidClosedFolios': 1,
   'src/services/online-ordering/cancelledOrderSync.ts#cerrarCanceladasReleyendo': 1,
+  // hz:be9ff982:D1: el pagado que venció sin llegada: una transacción por pedido, sólo marca su OnlineOrder.
+  'src/services/online-ordering/alLlegar/sinLlegada.ts#marcarSinLlegada': 1,
   // S11: crear el folio (y el pedido de tarjeta) canjea en la misma transacción: el premio bloquea la cuenta NUEVA
   // (bloquearCuentaParaEditar) y el $0 de «Nadie» pasa a «Por entregar» (casTransitionInTx), con el presupuesto único.
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,
@@ -1609,6 +1676,10 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#convertir': 1,
   // F12 4c1: la prueba de CAMBIO_DE_TOTAL corre ese mismo cuerpo en su propia transacción (a lo más 4 vueltas) y la deshace siempre.
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal': 1,
+  // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta: el CAS de siempre (`casTransitionInTx`), el vale y la marca de cocina.
+  'src/services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado': 1,
+  // hz:be9ff982:D1: «Ya se entregó» del panel, de ese mismo pedido ya vencido: el mismo CAS y el vale, sin marca de cocina.
+  'src/services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,
   // D661 (3C): decide con el reloj real, bajo el candado de la cuenta, si un cobro en duda de «Nadie» se vuelve a mandar.
   'src/services/online-ordering/card/reconcile.service.ts#captureRetryStep': 1,
@@ -1630,6 +1701,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // D661 (ola final, C1): la vista previa del MCP lee lo que queda por devolver con el MISMO cálculo de la devolución
   // (`bloquearCobroParaReembolso`: la Order y su Payment), en una transacción corta que no escribe, con el presupuesto único.
   'src/services/online-ordering/card/refund.service.ts#porDevolverDeUnPedido': 1,
+  // hz:866db0a4:D5: guardar el reembolso a la tarjeta de una liga, con su Order y su Payment (`bloquearCobroParaReembolso`).
+  'src/services/online-ordering/card/refundDeLiga.service.ts#reembolsarLigaALaTarjeta': 1,
   // Tarjetas de regalo (B2): iniciar y liberar la cancelación de una venta toman la Order (abrirVentaDeTarjetasEnTx →
   // lockExistingOrderForPayment) y después sus sobres, con el presupuesto único.
   'src/services/giftCards/giftCardCancel.service.ts#iniciarCancelacionDeVenta': 1,
@@ -1650,14 +1723,10 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
 const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
-  'src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn': {
+  'src/services/reservation/checkIn.service.ts#deshacerLlegada': {
     options: 'PRESUPUESTO_DEL_SELLO',
     reason:
-      'hz:fa9494ad:D14: «Deshacer llegada» toma el candado de la cuenta sólo al anular el anticipo pagado en línea; abre con el presupuesto del sello (maxWait 10 s, timeout 15 s) porque antes espera el candado del cliente y el núcleo de reversa del sello (hz:ca384958:D4)',
-  },
-  'src/mcp/tools/reservations.ts#registerReservationTools': {
-    options: 'PRESUPUESTO_DEL_SELLO',
-    reason: 'hz:fa9494ad:D14: la misma transacción de «Deshacer llegada» que el panel (undoCheckInConSello), desde el MCP',
+      'hz:nube0000:na59c6c6 (antes hz:fa9494ad:D14): «Deshacer llegada» del panel, el POS y el MCP toma el candado de la cuenta para cancelarla (o anular su anticipo pagado en línea); abre con el presupuesto del sello (maxWait 10 s, timeout 15 s) porque antes espera el candado del cliente y el núcleo de reversa del sello (hz:ca384958:D4)',
   },
   'src/services/online-ordering/beneficios.service.ts#simularLaCadena': {
     options: 'SIMULACION.transaccion',
@@ -1688,6 +1757,16 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     options: "{ etiqueta: 'liberarComboNoCobrado', timeout: 5_000, maxWait: 5_000 }",
     reason:
       'S3 (hz:ca384958:D3): the combo-release sweep cancels ONE candidate per transaction with its own 5 s cap (plus SET LOCAL statement_timeout 5s); it never waits on the money locks (SKIP LOCKED / pg_try) and a candidate that runs out of time rolls back, warns and the cursor moves on, so it yields instead of holding the Order lock for the 15 s budget',
+  },
+  'src/services/billing/cobroDeSucursalSuspendida.ts#conciliarCobroDeLaSucursal': {
+    options: '{ maxWait: 15_000, timeout: 120_000 }',
+    reason:
+      'hz:627e2d60:D8: takes NO Order lock; it is matched by name (`stripe.subscriptions.cancel` vs the `cancel` handler of online orders). Its only lock is its own advisory one per venue, held while Stripe answers (15 s per call)',
+  },
+  'src/services/online-ordering/card/draft.service.ts#createCardOnlineDraft': {
+    options: 'TX_OPTIONS',
+    reason:
+      'hz:be9ff982:D1: takes NO Order lock (the draft has no Order yet); it is matched by name (`getSettings` of the online store vs the `getSettings` handler of the terminals panel). It locks its key, the admission and the store settings row; `TX_OPTIONS` is already 15 s / 5 s',
   },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
@@ -1758,6 +1837,13 @@ function hasVenueFenceBeforeOrderedOrderClaim(body: string): boolean {
   return fences.length === 1 && claims.length > 0 && claims.every(position => fences[0] < position)
 }
 
+/**
+ * hz:0f02ba7c:D5: an HTTP handler, never called with a transaction, that only shares its name with the service `createReservation`.
+ * It reads how the link of a repeated booking is doing (`estadoDeLaLiga`, which records a payment in its OWN transaction); matched by
+ * name it would turn every caller of the service into a lock holder. The service itself is still classified by its own code.
+ */
+const HANDLER_HOMONYMS = new Set(['src/controllers/public/reservation.public.controller.ts#createReservation'])
+
 function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string> {
   const calleesByOwner = new Map<string, Set<string>>()
   for (const c of calls) calleesByOwner.set(c.owner, (calleesByOwner.get(c.owner) ?? new Set()).add(c.callee))
@@ -1770,7 +1856,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]
-      if (helpers.has(name) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
+      if (helpers.has(name) || HANDLER_HOMONYMS.has(key) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
       if ([...(calleesByOwner.get(key) ?? [])].some(callee => helpers.has(callee))) {
         helpers.add(name)
         grew = true
@@ -1849,7 +1935,8 @@ describe('every transaction that takes the canonical Order lock waits on ONE bud
 
 describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglones rechaza las importadas', () => {
   const { calls, code } = scan()
-  const MARCAS = ['rechazarSiEsImportada(', 'esOrdenImportada(']
+  // La última (hz:14c40593:D4): la regla de separar salió a su función, que rechaza la importada (comprobado abajo).
+  const MARCAS = ['rechazarSiEsImportada(', 'esOrdenImportada(', 'exigirQueSePuedaSeparar(']
   // Nacen en Avoqado en la misma transacción (nunca son importadas), o son el ayudante mismo, cuyos llamadores ya pasan la red.
   const EXENTOS = new Set([
     'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx',
@@ -1879,6 +1966,9 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
   it.each([...rearman].sort())('%s rechaza (o, si es automático, salta) las órdenes importadas', key => {
     const cuerpo = code.get(key) ?? ''
     expect({ key, guarda: MARCAS.some(m => cuerpo.includes(m)) }).toEqual({ key, guarda: true })
+  })
+  it('la regla de separar (`exigirQueSePuedaSeparar`) rechaza las importadas', () => {
+    expect(code.get('src/services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar')).toContain('rechazarSiEsImportada(')
   })
 })
 

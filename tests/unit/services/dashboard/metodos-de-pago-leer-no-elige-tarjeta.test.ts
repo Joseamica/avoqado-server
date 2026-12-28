@@ -12,6 +12,8 @@ jest.mock('@/services/stripe.service', () => ({
   listPaymentMethods: (...a: unknown[]) => mockListPaymentMethods(...a),
   setDefaultPaymentMethod: (...a: unknown[]) => mockSetDefaultPaymentMethod(...a),
 }))
+const mockTarjetasDelPlan = jest.fn()
+jest.mock('@/services/billing/tarjetaDelPlan', () => ({ tarjetasDelPlan: (...a: unknown[]) => mockTarjetasDelPlan(...a) }))
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { listVenuePaymentMethods } from '@/services/dashboard/venue.dashboard.service'
@@ -19,6 +21,7 @@ import { listVenuePaymentMethods } from '@/services/dashboard/venue.dashboard.se
 beforeEach(() => {
   mockListPaymentMethods.mockReset().mockResolvedValue([{ id: 'pm_1' }, { id: 'pm_2' }])
   mockSetDefaultPaymentMethod.mockReset().mockResolvedValue(undefined)
+  mockTarjetasDelPlan.mockReset().mockResolvedValue(undefined)
   prismaMock.venue.update.mockReset()
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-b', stripeCustomerId: 'cus_b', stripePaymentMethodId: null } as never)
 })
@@ -50,5 +53,36 @@ describe('listar los métodos de pago de una sucursal sin predeterminada', () =>
     await listVenuePaymentMethods('org-a', 'venue-b', { puedeElegirPredeterminada: puede })
     expect(puede).not.toHaveBeenCalled()
     expect(mockSetDefaultPaymentMethod).not.toHaveBeenCalled()
+  })
+})
+
+describe('la tarjeta con la que se cobra el plan (hz:126035cb:D13)', () => {
+  const conPredeterminada = { id: 'venue-b', stripeCustomerId: 'cus_b', stripePaymentMethodId: 'pm_1', conContratosNuevos: true }
+  const fecha = '2027-01-23T06:00:00.000Z'
+
+  it('la marca por su id, y de las demás dice que no', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(conPredeterminada as never)
+    mockTarjetasDelPlan.mockResolvedValue(new Map([['pm_2', { fecha }]]))
+    expect(await listVenuePaymentMethods('org-a', 'venue-b')).toStrictEqual([
+      { id: 'pm_1', cobroDelPlan: null },
+      { id: 'pm_2', cobroDelPlan: { fecha } },
+    ])
+    expect(mockTarjetasDelPlan).toHaveBeenCalledWith('venue-b', true)
+  })
+
+  it('si no se sabe, la lista sale igual y sin el campo', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(conPredeterminada as never)
+    expect(await listVenuePaymentMethods('org-a', 'venue-b')).toStrictEqual([{ id: 'pm_1' }, { id: 'pm_2' }])
+  })
+
+  it('si acaba de elegirse la predeterminada, dice lo leído DESPUÉS de elegirla', async () => {
+    mockTarjetasDelPlan.mockImplementation(async () =>
+      mockSetDefaultPaymentMethod.mock.calls.length ? new Map([['pm_1', { fecha }]]) : new Map(),
+    )
+    const r = await listVenuePaymentMethods('org-a', 'venue-b', { puedeElegirPredeterminada: async () => true })
+    expect(r).toStrictEqual([
+      { id: 'pm_1', cobroDelPlan: { fecha } },
+      { id: 'pm_2', cobroDelPlan: null },
+    ])
   })
 })

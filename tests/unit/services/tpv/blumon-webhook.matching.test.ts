@@ -1,5 +1,7 @@
+import { VenueStatus } from '@prisma/client'
 import {
   buildBlumonEventId,
+  escribirEnlaceDelAviso,
   processBlumonPaymentWebhook,
   reconcileBlumonEvent,
   validateBlumonWebhookPayload,
@@ -105,7 +107,7 @@ const candidate = (id: string, amount: number, tip = 0) => ({
   amount,
   tipAmount: tip,
   processorData: null,
-  order: { id: 'o1', orderNumber: 1, venueId: 'venue_1', venue: { id: 'venue_1', name: 'V', status: 'ACTIVE' } },
+  order: { id: 'o1', orderNumber: 1, venueId: 'venue_1', venue: { id: 'venue_1', name: 'V', status: VenueStatus.ACTIVE } },
 })
 
 /**
@@ -391,6 +393,33 @@ describe('AUTH_CODE — llave débil acotada (incidente cross-time 2026-07-30)',
     expect(horas).toBeLessThan(72) // ni tan larga que alcance un auth reciclado (el caso real: 20 días)
   })
 
+  // hz:f90179f7:D1: sin número de operación, el importe es parte de la identidad y se compara en centavos enteros. Con un centavo de
+  // diferencia puede ser OTRO cobro (los códigos de autorización se reciclan) y el exacto puede registrarse un segundo después:
+  // el aviso sigue esperando y, si nadie llega en 24 h, sale como cobro sin venta para que una persona lo revise.
+  it.each([
+    ['10.00', 'MATCHED', 'pay_1c'],
+    ['10.01', 'NOT_FOUND', undefined],
+    ['9.99', 'NOT_FOUND', undefined],
+  ])('aviso de $%s contra una venta de $10.00 ⇒ %s', async (amount, accion, pago) => {
+    mockedFindMany.mockResolvedValue([{ ...candidate('pay_1c', 10), cardBrand: 'MASTERCARD' }])
+
+    const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount }, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.action).toBe(accion)
+    expect(result.paymentId).toBe(pago)
+  })
+
+  it('el cobro exacto gana al que difiere un centavo: no se vuelve ambiguo (hz:f90179f7:D1)', async () => {
+    mockedFindMany.mockResolvedValue([
+      { ...candidate('pay_casi', 10.01), cardBrand: 'MASTERCARD' },
+      { ...candidate('pay_exacto', 10), cardBrand: 'MASTERCARD' },
+    ])
+
+    const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount: '10.00' }, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.paymentId).toBe('pay_exacto')
+  })
+
   it('exige que cuadre la MARCA cuando el payload la trae — VISA nunca satisface un webhook MASTERCARD', async () => {
     // El caso real: el único candidato en ventana es de otra marca.
     mockedFindMany.mockResolvedValue([{ ...candidate('pay_visa_vieja', 110), cardBrand: 'VISA' }])
@@ -474,6 +503,22 @@ describe('Serial virtual (multi-merchant) — el gate acepta terminal O merchant
     )
   })
 
+  // hz:f90179f7:D1: el reintento, la alerta de las 24 h y los casos de dinero buscan `blumon-tpv-…`; con el identificador vacío, el
+  // aviso que no encontraba su venta se quedaba esperando sin que nadie se enterara.
+  it('un aviso que sólo trae código de autorización también lleva identificador, uno distinto cada vez', async () => {
+    mockedTerminalFindUnique.mockResolvedValue(null)
+    mockedMerchantFindFirst.mockResolvedValue({ id: 'merchant_goia' })
+    mockedVenueConfigFindMany.mockResolvedValue([{ venueId: 'venue_berthe' }])
+
+    mockedEventLogCreate.mockClear()
+    await processBlumonPaymentWebhook({ ...webhookSerialVirtual, operationNumber: undefined })
+    await processBlumonPaymentWebhook({ ...webhookSerialVirtual, operationNumber: undefined })
+
+    const ids = mockedEventLogCreate.mock.calls.map(([args]: any) => args.data.eventId)
+    expect(ids).toEqual([expect.stringMatching(/^blumon-tpv-sin-folio-/), expect.stringMatching(/^blumon-tpv-sin-folio-/)])
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
   it('un serial ajeno (ni Terminal ni MerchantAccount) SÍ sigue siendo UNKNOWN_TERMINAL', async () => {
     mockedTerminalFindUnique.mockResolvedValue(null)
     mockedMerchantFindFirst.mockResolvedValue(null) // de otro integrador
@@ -536,8 +581,8 @@ describe('Task 5 — reversals never run sale logic and get their own event id',
     )
   })
 
-  // REVERSO was observed in production; it carries the same (operationNumber,
-  // reference) as its sale, so without the namespace it collides with it.
+  // REVERSO was observed in production with its sale's reference and its own
+  // operationNumber. The namespace keeps them apart even with the same pair.
   it('REVERSO gets the reversal namespace, distinct from its own sale', () => {
     const sale = { operationNumber: 100001, reference: '20990101000000', operationType: 'VENTA' } as any
     const reverso = buildBlumonEventId({ ...sale, operationType: 'REVERSO' })
@@ -578,5 +623,71 @@ describe('Task 5 — reversals never run sale logic and get their own event id',
         data: expect.objectContaining({ status: 'PROCESSED', errorReason: 'REVERSAL_UNMATCHED' }),
       }),
     )
+  })
+})
+
+/** hz:4583764e:D3 — el enlace aviso–pago también se escribe desde una transacción: la función usa el cliente que recibe. */
+describe('escribirEnlaceDelAviso', () => {
+  beforeEach(() => {
+    ;(prisma.$queryRaw as jest.Mock).mockClear()
+    ;(prisma.$executeRaw as jest.Mock).mockClear()
+  })
+
+  it('escribe con el cliente que recibe, no con el global', async () => {
+    const db = { $queryRaw: jest.fn().mockResolvedValue([{ written: 1, op: null }]), $executeRaw: jest.fn() }
+
+    await expect(escribirEnlaceDelAviso(db, candidate('pay_1', 100), ventaPayload, 'corr_1')).resolves.toMatchObject({
+      success: true,
+      action: 'MATCHED',
+      paymentId: 'pay_1',
+    })
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1)
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
+
+    const distinto = await escribirEnlaceDelAviso(db, candidate('pay_1', 90), ventaPayload, 'corr_2')
+    expect(distinto.action).toBe('DISCREPANCY')
+    expect(distinto.details?.difference).toBe(10)
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1)
+    expect(prisma.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('si la escritura truena, el emparejador sigue contestando ERROR', async () => {
+    ;(prisma.$queryRaw as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+
+    const result = await reconcileBlumonEvent('evt_enlace_error', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.action).toBe('ERROR')
+    expect(mockedEventLogUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ errorReason: 'PROCESSING_ERROR' }) }),
+    )
+  })
+})
+
+/** hz:4583764e:D3 — el aviso de una venta del motor no busca pago ni aquí ni en el barrido: lo liga la vuelta de 30 s, por su folio. */
+describe('aviso de una venta del motor', () => {
+  const folio = '0123456789abcdef0123456789abcdef'
+  const delMotor = { ...ventaPayload, reference: folio, serialNumber: '2800000001' }
+
+  it('ni el barrido ni el receptor buscan pago', async () => {
+    mockedTerminalFindUnique.mockResolvedValue({ id: 'term_1', venueId: 'venue_1', serialNumber: 'AVQD-2800000001' })
+
+    const barrido = await reconcileBlumonEvent('evt_motor', delMotor, { scopeVenueIds: ['venue_1'] })
+    const receptor = await processBlumonPaymentWebhook(delMotor)
+
+    expect(barrido).toMatchObject({ success: true, action: 'PENDING' })
+    expect(receptor).toMatchObject({ success: true, action: 'PENDING', eventLogId: 'evt_row' })
+    expect(receptor.paymentId).toBeUndefined()
+    expect(mockedFindMany).not.toHaveBeenCalled()
+    expect(mockedEventLogUpdate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['en mayúsculas', folio.toUpperCase()],
+    ['con guiones', '01234567-89ab-cdef-0123-456789abcdef'],
+    ['de 31 caracteres', folio.slice(1)],
+  ])('una referencia %s no es del motor: sí busca', async (_, reference) => {
+    await reconcileBlumonEvent('evt_no_motor', { ...delMotor, reference }, { scopeVenueIds: ['venue_1'] })
+
+    expect(mockedFindMany).toHaveBeenCalled()
   })
 })

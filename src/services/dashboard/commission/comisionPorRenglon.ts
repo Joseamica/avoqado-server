@@ -81,7 +81,7 @@ async function sinLoDevuelto(
 ): Promise<Guardado> {
   const cobrado = dec(cobro.monto.plus(cobro.reabierto)).mul(100)
   const { porEsquema, dinero, enArticulos } = loQueSeVa(g, regresos ?? new Map())
-  const devuelto = sumaExacta([...(regresos?.values() ?? [])].flat().map(r => r.cents)).plus(dec(cobro.reabierto).mul(100))
+  const devuelto = sumaExacta([...(regresos?.values() ?? [])].flat().map(r => r.cents.plus(r.servicio))).plus(dec(cobro.reabierto).mul(100))
   const { queda, suelto } = loSuelto(cobrado, devuelto, enArticulos)
   const bajar = <T extends Parte | Dinero>(
     renglones: Record<string, T>,
@@ -401,8 +401,17 @@ export async function comisionarPorRenglon(
   )
 }
 
-/** Lo que regresó de un artículo en una devolución: sus centavos y sus piezas; y a cuánto estaba entonces el renglón entero (0 = no lo dice). */
-type Regreso = { cents: Prisma.Decimal; piezas: Prisma.Decimal; precioHoy: Prisma.Decimal; piezasHoy: Prisma.Decimal }
+/**
+ * Lo que regresó de un artículo en una devolución: sus centavos y sus piezas; y a cuánto estaba entonces el renglón entero (0 = no lo dice).
+ * `servicio`: su parte de los cobros por servicio (hz:28d26371:D3), que no es del producto ni comisiona.
+ */
+type Regreso = {
+  cents: Prisma.Decimal
+  servicio: Prisma.Decimal
+  piezas: Prisma.Decimal
+  precioHoy: Prisma.Decimal
+  piezasHoy: Prisma.Decimal
+}
 
 /** Los regresos de las devoluciones de UN cobro, por renglón. */
 type Regresos = Map<string, Regreso[]>
@@ -411,11 +420,11 @@ type Regresos = Map<string, Regreso[]>
 export type Fraccion = { num: Prisma.Decimal; den: Prisma.Decimal }
 
 /**
- * Centavos y piezas que regresaron de cada artículo en CADA devolución completada de estos cobros. Sólo cuentan las que sus artículos
- * suman exactamente la venta devuelta (un ajuste de la app de reparto los guarda en bruto, como registro). La diferencia de un cambio tampoco
- * dice qué regresó —el reparto la carga al primer renglón con dinero, y lo demás se fue a la venta nueva—: cuenta como importe. Un paquete de la
- * tienda se devuelve por importe, en partes, y su cantidad sólo lo cuenta una vez en los reportes: llega sin piezas. Un cobro del que no regresó
- * ningún artículo no aparece.
+ * Centavos y piezas que regresaron de cada artículo en CADA devolución completada de estos cobros. Sólo cuentan las que sus artículos,
+ * con su parte del servicio, suman exactamente la venta devuelta (un ajuste de la app de reparto los guarda en bruto, como registro).
+ * La diferencia de un cambio tampoco dice qué regresó —el reparto la carga al primer renglón con dinero, y lo demás se fue a la venta
+ * nueva—: cuenta como importe. Un paquete de la tienda se devuelve por importe, en partes, y su cantidad sólo lo cuenta una vez en los
+ * reportes: llega sin piezas. Un cobro del que no regresó ningún artículo no aparece.
  */
 async function devueltoPorArticulo(
   db: Prisma.TransactionClient,
@@ -427,6 +436,7 @@ async function devueltoPorArticulo(
     WITH articulos AS (
       SELECT p.id, ${sqlOrigenEconomico('p')} AS cobro, ROUND(-p.amount * 100) AS venta, a->>'orderItemId' AS "orderItemId",
              CASE WHEN jsonb_typeof(a->'amountCents') = 'number' THEN (a->>'amountCents')::numeric ELSE 0 END AS cents,
+             CASE WHEN jsonb_typeof(a->'serviceChargeCents') = 'number' THEN (a->>'serviceChargeCents')::numeric ELSE 0 END AS servicio,
              CASE WHEN jsonb_typeof(a->'quantity') = 'number' AND p."processorData"->>'dePaquete' IS NULL THEN (a->>'quantity')::numeric ELSE 0 END AS piezas,
              CASE WHEN jsonb_typeof(a->'lineChargedCents') = 'number' THEN (a->>'lineChargedCents')::numeric ELSE 0 END AS "precioHoy",
              CASE WHEN jsonb_typeof(a->'lineQuantity') = 'number' THEN (a->>'lineQuantity')::numeric ELSE 0 END AS "piezasHoy"
@@ -442,16 +452,16 @@ async function devueltoPorArticulo(
         AND ${sqlPaymentIsNotExchangeCredit('p')}
         AND p."processorData"->'exchange'->>'role' IS NULL
     )
-    SELECT cobro, "orderItemId", cents, piezas, "precioHoy", "piezasHoy"
+    SELECT cobro, "orderItemId", cents, servicio, piezas, "precioHoy", "piezasHoy"
     FROM articulos
-    WHERE "orderItemId" IS NOT NULL AND id IN (SELECT id FROM articulos GROUP BY id, venta HAVING SUM(cents) = venta)`)
+    WHERE "orderItemId" IS NOT NULL AND id IN (SELECT id FROM articulos GROUP BY id, venta HAVING SUM(cents + servicio) = venta)`)
   const porCobro = new Map<string, Regresos>()
-  for (const { cobro, orderItemId, cents, piezas, precioHoy, piezasHoy } of filas) {
+  for (const { cobro, orderItemId, cents, servicio, piezas, precioHoy, piezasHoy } of filas) {
     const regresos = porCobro.get(cobro) ?? new Map<string, Regreso[]>()
     porCobro.set(cobro, regresos)
     regresos.set(orderItemId, [
       ...(regresos.get(orderItemId) ?? []),
-      { cents: dec(cents), piezas: dec(piezas), precioHoy: dec(precioHoy), piezasHoy: dec(piezasHoy) },
+      { cents: dec(cents), servicio: dec(servicio), piezas: dec(piezas), precioHoy: dec(precioHoy), piezasHoy: dec(piezasHoy) },
     ])
   }
   return porCobro
@@ -493,8 +503,10 @@ function loQueSeVa(guardado: Guardado, regresaron: Regresos) {
     }
     return bases
   })
+  // hz:28d26371:D3: el servicio que regresó con un producto sale del cobro sin quitarle comisión a nadie: no es un importe suelto.
+  const servicio = sumaExacta([...regresaron.values()].flat().map(r => r.servicio))
   // Un tercio por tres vuelve a ser uno.
-  return { porEsquema, dinero, enArticulos: sumaExacta(dinero.values()).toDecimalPlaces(50) }
+  return { porEsquema, dinero, enArticulos: sumaExacta(dinero.values()).plus(servicio).toDecimalPlaces(50) }
 }
 
 /** Lo devuelto que no salió de esos artículos, y lo demás del cobro, de donde sale en proporción. En centavos. */

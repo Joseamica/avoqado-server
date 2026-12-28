@@ -9,7 +9,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.24.2
 sourceRepo: avoqado-tpv
-sourceRef: 7153b5ae0e23f76d62420e8bb4948ab03a8cff33
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 keywords:
   - mesa roja en la terminal
   - mesa naranja en la terminal

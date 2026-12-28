@@ -90,7 +90,7 @@ export interface SaleForExchange {
      * D661: el pedido en línea de la venta, o `null` (sólo lo que decide `saleBlockReason`). Obligatorio (D3): sin él, quitar el
      * `select` apagaría en silencio la regla de dinero de «Cambio».
      */
-    onlineOrder: { requiresAcceptance: boolean; paymentMode: string } | null
+    onlineOrder: { requiresAcceptance: boolean; paymentMode: string; status: string; salidaDeReservaId: string | null } | null
   }
   lines: Array<{
     id: string
@@ -102,6 +102,8 @@ export interface SaleForExchange {
     /** hz:433063d4:D18: el renglón de un paquete no se cambia (`PACK_NO_EXCHANGE`). */
     creditPackId: string | null
     serialized: boolean
+    /** hz:a5bfc2b4:D1: lo cubrió un paquete que ella ya tenía. */
+    pagadoConPaquete: boolean
     product: {
       type: string
       soldByWeight: boolean

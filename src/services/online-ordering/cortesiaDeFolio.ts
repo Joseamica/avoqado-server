@@ -64,7 +64,7 @@ export interface BeneficiosRegresados {
 /** Página de lectura: una venta real trae uno o dos beneficios; se lee hasta agotarlas (como `devolverCanjesDeVentaAnuladaEnTx`). */
 const PAGINA = 100
 
-interface FilaDevolvible {
+export interface FilaDevolvible {
   id: string
   amount: Prisma.Decimal
   discountId: string | null
@@ -77,19 +77,13 @@ interface FilaDevolvible {
 }
 
 /**
- * Corre con la orden YA bloqueada, dentro de la transacción de quien anula (abierta con `withDeadlockRetry`); no abre otra. Lee primero
- * TODAS las filas que se pueden devolver y las procesa por tipo, en el orden de la tabla «Orden de candados de la parte 2» (prevención):
- * (1) `Discount` en UNA pasada ascendente (`bloquearDescuentosEnOrdenEnTx`) con `currentUses − 1` de los que tienen `maxTotalUses`;
- * (2) premios por id ascendente (`refundStampRewardForOrderDiscount`, deja su fila en la bandeja de Wallet); (3) puntos
- * (`refundLoyaltyForOrderDiscount`, con la cuenta ya tomada); (4) la conversión de las filas. Las demás filas (descuentos sin límite,
- * de grupo, cortesías a mano) se quedan como historia. No escribe ni bloquea `WalletPass`. Idempotente: una fila convertida ya no
- * tiene enlaces y la siguiente llamada no la encuentra.
+ * Las filas que se pueden devolver, sin candados ni escrituras: la ÚNICA selección, para que lo que el asistente enseña antes del «sí»
+ * (`loQueRegresa`) sea lo que se devuelve (hz:39ee10e9:D9).
  */
-export async function convertirBeneficiosEnCortesiaEnTx(
-  tx: TxConReintento,
-  input: { venueId: string; orderId: string; staffId?: string | null; camino: string },
-): Promise<BeneficiosRegresados> {
-  const { venueId, orderId } = input
+export async function beneficiosPorRegresar(
+  db: Pick<Prisma.TransactionClient, 'orderDiscount' | 'stampReward'>,
+  { venueId, orderId }: { venueId: string; orderId: string },
+): Promise<FilaDevolvible[]> {
   const filas: FilaDevolvible[] = []
   for (let despues: string | null = null; ; ) {
     const pagina: Array<{
@@ -100,7 +94,7 @@ export async function convertirBeneficiosEnCortesiaEnTx(
       loyaltyTransactionId: string | null
       usoContado: boolean
       discount: { maxTotalUses: number | null; maxUsesPerCustomer: number | null } | null
-    }> = await tx.orderDiscount.findMany({
+    }> = await db.orderDiscount.findMany({
       where: { orderId, order: { venueId }, ...(despues ? { id: { gt: despues } } : {}) },
       select: {
         id: true,
@@ -115,7 +109,7 @@ export async function convertirBeneficiosEnCortesiaEnTx(
       take: PAGINA,
     })
     if (pagina.length === 0) break
-    const premios = await tx.stampReward.findMany({
+    const premios = await db.stampReward.findMany({
       where: { venueId, orderDiscountId: { in: pagina.map(f => f.id) } },
       select: { id: true, orderDiscountId: true },
       take: pagina.length,
@@ -139,6 +133,24 @@ export async function convertirBeneficiosEnCortesiaEnTx(
     if (pagina.length < PAGINA) break
     despues = pagina[pagina.length - 1].id
   }
+  return filas
+}
+
+/**
+ * Corre con la orden YA bloqueada, dentro de la transacción de quien anula (abierta con `withDeadlockRetry`); no abre otra. Lee primero
+ * TODAS las filas que se pueden devolver y las procesa por tipo, en el orden de la tabla «Orden de candados de la parte 2» (prevención):
+ * (1) `Discount` en UNA pasada ascendente (`bloquearDescuentosEnOrdenEnTx`) con `currentUses − 1` de los que tienen `maxTotalUses`;
+ * (2) premios por id ascendente (`refundStampRewardForOrderDiscount`, deja su fila en la bandeja de Wallet); (3) puntos
+ * (`refundLoyaltyForOrderDiscount`, con la cuenta ya tomada); (4) la conversión de las filas. Las demás filas (descuentos sin límite,
+ * de grupo, cortesías a mano) se quedan como historia. No escribe ni bloquea `WalletPass`. Idempotente: una fila convertida ya no
+ * tiene enlaces y la siguiente llamada no la encuentra.
+ */
+export async function convertirBeneficiosEnCortesiaEnTx(
+  tx: TxConReintento,
+  input: { venueId: string; orderId: string; staffId?: string | null; camino: string },
+): Promise<BeneficiosRegresados> {
+  const { venueId, orderId } = input
+  const filas = await beneficiosPorRegresar(tx, input)
   const regresado: BeneficiosRegresados = {
     filas: 0,
     montoRegresado: new Prisma.Decimal(0),

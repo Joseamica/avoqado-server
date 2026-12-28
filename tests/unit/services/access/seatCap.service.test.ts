@@ -260,6 +260,49 @@ describe('assertCanAddSeat', () => {
   })
 })
 
+// Codex P5 r2 #4: quien da acceso a todas las sucursales a la vez necesita saber CUÁL está llena.
+describe('assertCanAddSeat con el nombre de la sucursal: el mensaje la nombra; sin él, el de hoy letra por letra', () => {
+  const mandan = contratosNuevosQueMandan as jest.Mock
+  const basicos = (prisma as any).hybridContract.findMany as jest.Mock
+  afterEach(() => {
+    mandan.mockReset().mockResolvedValue(new Map())
+    basicos.mockReset().mockResolvedValue([])
+  })
+
+  it.each([
+    [
+      'Gratis',
+      2,
+      () => undefined,
+      'Llegaste al límite de 2 usuarios del plan Gratis (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
+      '«Centro» llegó al límite de 2 usuarios del plan Gratis (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
+    ],
+    [
+      'el Plan Básico de hoy',
+      5,
+      () => basicos.mockResolvedValue([{ venueId: 'v', publication: { definition: { basicPlan: true, seatCap: 5 } } }]),
+      'Llegaste al límite de 5 usuarios de tu Plan Básico (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
+      '«Centro» llegó al límite de 5 usuarios de su Plan Básico (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.',
+    ],
+    [
+      'un contrato nuevo',
+      3,
+      () => {
+        findUnique.mockResolvedValue({ seatCapExempt: false, conContratosNuevos: true })
+        mandan.mockResolvedValue(new Map([['v', { fuente: 'HIBRIDO', contratoId: 'cc', seatCap: 3, planName: 'Crece' }]]))
+      },
+      'Llegaste al límite de 3 usuarios de tu plan Crece (incluye invitaciones pendientes). Mejora tu plan para agregar más usuarios.',
+      '«Centro» llegó al límite de 3 usuarios de su plan Crece (incluye invitaciones pendientes). Mejora tu plan para agregar más usuarios.',
+    ],
+  ])('%s', async (_plan, seats, preparar, deHoy, conNombre) => {
+    setup({ exempt: false, tier: null, seats })
+    preparar()
+    const lleno = { statusCode: 403, code: SEAT_CAP_REACHED_CODE }
+    await expect(assertCanAddSeat('v', { db: prisma })).rejects.toMatchObject({ ...lleno, message: deHoy })
+    await expect(assertCanAddSeat('v', { db: prisma, sucursal: 'Centro' })).rejects.toMatchObject({ ...lleno, message: conNombre })
+  })
+})
+
 describe('topeYContrato (C1, r9 #6): el tope y el contrato nuevo que lo dio, sin otra consulta', () => {
   const nuevo = { fuente: 'LOCAL', contratoId: 'ccontrato', seatCap: 3, planName: 'Crece' }
   const mandan = contratosNuevosQueMandan as jest.Mock

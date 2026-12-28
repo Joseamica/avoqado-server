@@ -30,6 +30,7 @@ jest.mock('@/controllers/public/venueChat.public.controller', () => mockProxy())
 jest.mock('@/controllers/public/walletPass.public.controller', () => mockProxy())
 jest.mock('@/controllers/public/walletStamps.public.controller', () => mockProxy())
 
+import http from 'http'
 import express from 'express'
 import request from 'supertest'
 import { crearLimiteDeGuardadoDeTarjeta, giftCardClaimRateLimiters } from '@/middlewares/gift-card-lookup-rate-limit.middleware'
@@ -125,8 +126,14 @@ describe('R2 · la PILA REAL de la ruta del claim (router de verdad, prisma de p
   const real = express()
   real.use(express.json())
   real.use('/api/v1/public', routes)
+  // Un solo servidor y 100 conexiones que se reúsan. Con `request(real)` cada una de las ~4,000 peticiones abría su propio puerto: en una
+  // Mac se acababan (16,384) y otras caían en el puerto de otro programa, que contestaba 407 (hz:a001a134:D16).
+  const servidor = http.createServer(real)
+  const agente = new http.Agent({ keepAlive: true, maxSockets: 100 })
+  const alClaim = (slug: string) => request(servidor).post(`/api/v1/public/venues/${slug}/customer/gift-cards/claim`).agent(agente)
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await new Promise<void>(listo => servidor.listen(0, '127.0.0.1', listo))
     prismaMock.venue.findFirst.mockImplementation(async (q: any) => VENUES[q?.where?.slug] ?? null)
     prismaMock.customer.findFirst.mockImplementation(async (q: any) => ({
       id: q.where.id,
@@ -138,12 +145,15 @@ describe('R2 · la PILA REAL de la ruta del claim (router de verdad, prisma de p
       accountActivatedAt: new Date(),
     }))
   })
+  afterAll(async () => {
+    agente.destroy()
+    await new Promise(listo => servidor.close(listo))
+  })
 
   const sesionDe = (clienta: string, venue: string) =>
     generateCustomerSession({ sub: clienta, venueId: VENUES[venue].id, v: 0, contactos: [] })
   const guardar = (venue: string, clienta: string, ip: string) =>
-    request(real)
-      .post(`/api/v1/public/venues/${venue}/customer/gift-cards/claim`)
+    alClaim(venue)
       .set('authorization', `Bearer ${sesionDe(clienta, venue)}`)
       .set('cf-connecting-ip', ip)
       .send({ code: 'AAAA-BBBB-CCCC-DDDD-E' })
@@ -173,11 +183,7 @@ describe('R2 · la PILA REAL de la ruta del claim (router de verdad, prisma de p
     expect((await guardar('norte', 'cnorte0000000000000000001', ip)).status).toBe(200)
   })
 
-  const aUnSlugInventado = (slug: string, ip: string) =>
-    request(real)
-      .post(`/api/v1/public/venues/${slug}/customer/gift-cards/claim`)
-      .set('cf-connecting-ip', ip)
-      .send({ code: 'AAAA-BBBB-CCCC-DDDD-E' })
+  const aUnSlugInventado = (slug: string, ip: string) => alClaim(slug).set('cf-connecting-ip', ip).send({ code: 'AAAA-BBBB-CCCC-DDDD-E' })
 
   it('codex-s13-r3 #2: una IP que prueba slugs inventados agota su cupo COMÚN de fallos ⇒ 429 en español sin tocar la base', async () => {
     const ip = '192.0.2.10'

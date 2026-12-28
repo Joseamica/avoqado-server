@@ -1,0 +1,119 @@
+{
+  "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7",
+  "version": "2.25.87 + hz:99e19f75:D14 en el SERVIDOR (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 64,
+      "cita": "label = \"Calendario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 186,
+      "cita": "Text(\"Asistentes (${s.asistentes}/${s.capacity})\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 373,
+      "cita": "attendee.status?.let { ReservationStatusBadge(it) }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 374,
+      "cita": "UndoNoShowTexts.hhmm(attendee.arrivedAt, zone.id)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
+      "linea": 122,
+      "cita": "\"PAID_ORDER\" -> \"Clase pagada\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
+      "linea": 123,
+      "cita": "\"PARTIAL_ORDER\" -> \"Con abono, falta el resto\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
+      "linea": 128,
+      "cita": "\"NONE\" -> \"Sin pago registrado\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 416,
+      "cita": "Text(UndoNoShowTexts.NO_SHOW"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "avoqado-server/src/routes/dashboard/classSession.routes.ts",
+      "linea": 27
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 42
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "«Sin conexión. Esta lista es de las…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 114
+    },
+    {
+      "afirmacion": "Al volver el internet se pone al día sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 161
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: «Sin pago registrado» y el descuento a mano",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 391
+    },
+    {
+      "ruta": "Problema: cubre 1 de 2 lugares",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt",
+      "linea": 121
+    },
+    {
+      "ruta": "Problema: a una Completada no se le quita",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 376
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "D3",
+    "version": "2.25.86-dev (rama de hz:2d212ea6:D7)",
+    "apkSha256": "97f5bf9c5e478dcf9999966d110aea0ba307ac46f1ad9512379376c750e00bbd",
+    "fecha": "2026-12-24",
+    "fotos": [
+      "docs/audit/2026-12-24-clases-y-puestos/fotos-d7/04-lista.png",
+      "docs/audit/2026-12-24-clases-y-puestos/fotos-d7/05-lista-abajo.png",
+      "docs/audit/2026-12-24-clases-y-puestos/fotos-d7/06-sin-red.png",
+      "docs/audit/2026-12-24-clases-y-puestos/fotos-d7/11-calendario.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Pasos 1 a 3 y «Sin internet» en el aparato; «Sí llegó» sólo se vio, no se tocó."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

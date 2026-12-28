@@ -25,6 +25,7 @@ jest.mock('@/services/stripe.service', () => ({
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { addServicePayToLivePlanContracts } from '@/services/launchCampaigns/hybridPlanCatchUp'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { masGracia } from '@/services/planesLibres/planQueManda'
 
 const DIA = 86400
 const stamp = `${Date.now()}${process.pid}`
@@ -237,7 +238,7 @@ describe('C1b — contratos comerciales vivos (spec fase 3 §10, Review Focus 5)
         contractId: f.contract.id,
         paymentPeriodId: f.period.id,
         startsAt: f.period.startsAt,
-        endsAt: f.period.endsAt,
+        endsAt: masGracia(f.period.endsAt), // mientras se cobra la renovación conserva 3 días (hz:126035cb:D20)
         revokedAt: null,
       })
       // La selección que leen las renovaciones: desde el próximo periodo sin entregar, sin mover la revisión.
@@ -432,7 +433,7 @@ describe('C1b — contratos comerciales vivos (spec fase 3 §10, Review Focus 5)
       sourceId: `${p2.id}:${f.contract.id}`,
       contractId: f.contract.id,
       startsAt: p2.startsAt,
-      endsAt: p2.endsAt,
+      endsAt: masGracia(p2.endsAt),
       revokedAt: expect.any(Date),
     })
     await expect(venueHasFeatureAccess(f.venueId, 'SERVICE_PAY')).resolves.toBe(false)

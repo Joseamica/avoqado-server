@@ -39,6 +39,9 @@ const mockTxStaffVenueCreate = jest.fn()
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    // Antes de la transacción se busca la contraseña por comprobar (hz:99e19f75:D13): es una persona nueva, no hay.
+    invitation: { findFirst: jest.fn().mockResolvedValue({ email: 'newuser@test.com' }) },
+    staff: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (cb: any) => {
       const tx = {
         $queryRaw: mockTxQueryRaw,

@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import { Request, Response } from 'express'
 import logger from '@/config/logger'
 import { adapterFor, hasAdapter } from '@/services/aggregators/core/adapterRegistry'
-import { persistInboundEvent, resolveConnectionByToken } from '@/services/aggregators/core/inboundEvent.service'
+import { persistInboundEvent, receivesEvents, resolveConnectionByToken } from '@/services/aggregators/core/inboundEvent.service'
 import { processInboundEvent } from '@/services/aggregators/core/eventProcessor.service'
 import { PassAdapter, Provider } from '@/services/aggregators/core/types'
 
@@ -40,7 +40,7 @@ export async function handlePassWebhook(req: Request, res: Response): Promise<vo
     res.status(404).end()
     return
   }
-  if (conn.status === 'PAUSED' || conn.status === 'REVOKED') {
+  if (!receivesEvents(conn)) {
     logger.info(`[PASES] webhook ignorado: conexión ${conn.id} en ${conn.status}`)
     res.status(200).end()
     return

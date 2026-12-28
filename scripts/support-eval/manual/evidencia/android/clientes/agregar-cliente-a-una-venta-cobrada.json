@@ -1,7 +1,7 @@
 {
   "pagina": "android/clientes/agregar-cliente-a-una-venta-cobrada",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
   "pasos": [
     {
@@ -13,19 +13,19 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1135,
+      "linea": 1137,
       "cita": "Text(\"Cliente\", fontSize = metrics.sectionTitleSize, fontWeight = FontWeight.Bold,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1154,
+      "linea": 1156,
       "cita": "canTap -> \"Agregar cliente\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1189,
+      "linea": 1191,
       "cita": "if (createSearch != null && viewModel.crearClienteParaAsignar != ActionVisibility.HIDDEN) {"
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1214,
+      "linea": 1216,
       "cita": "title = \"Confirmar cliente\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1228,
+      "linea": 1230,
       "cita": "Text(\"Agregar a ${candidate!!.fullName}\", style = MaterialTheme.typography.titleMedium)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1220,
+      "linea": 1222,
       "cita": "text = if (message != null) \"Reintentar\" else \"Agregar cliente\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1235,
+      "linea": 1237,
       "cita": "AvoqadoSuccessToast(message = \"Cliente asignado\", onDismiss = viewModel::clearCustomerAssignmentSuccess)"
     }
   ],
@@ -63,7 +63,7 @@
     {
       "permiso": "customers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 216
+      "linea": 217
     },
     {
       "permiso": "orders:attach-customer",
@@ -73,17 +73,17 @@
     {
       "permiso": "customers:create",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 220
+      "linea": 221
     },
     {
       "permiso": "customers:create",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 230
+      "linea": 231
     },
     {
       "permiso": "customers:create",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 291
+      "linea": 329
     }
   ],
   "plan": [],
@@ -91,7 +91,7 @@
     {
       "afirmacion": "Sin red: necesitas conexión para asignar el cliente",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1171
+      "linea": 1173
     },
     {
       "afirmacion": "Si en el teclado del código sale «Necesitas conexión para pedir autorización»: la autorización necesita red y no se encola",
@@ -103,17 +103,17 @@
     {
       "ruta": "Sólo si la venta no tiene cliente",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 217
+      "linea": 218
     },
     {
       "ruta": "Antes: «Crear» del selector de la venta sale con candado sin `customers:create` y con «PIN de gerente» prendido (crearClienteParaAsignar)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt",
-      "linea": 225
+      "linea": 226
     },
     {
       "ruta": "Antes: sin el permiso y sin «PIN de gerente», «Crear» sigue escondido (visibilityOf)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 561
+      "linea": 598
     },
     {
       "ruta": "Antes: «Crear» con candado lleva ícono de candado",
@@ -123,37 +123,37 @@
     {
       "ruta": "Antes: al tocar «Crear» con candado se pide el código (abrirAltaConPin) y sólo con él se abre el formulario",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 272
+      "linea": 275
     },
     {
-      "ruta": "Antes: el teclado dice «Para dar de alta un cliente. Pide a un encargado su código.»",
+      "ruta": "Antes: el teclado dice «Para dar de alta un cliente. Pide a un gerente su PIN.»",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
-      "linea": 130
+      "linea": 131
     },
     {
       "ruta": "Problema: «Se necesita autorización» en gris dentro del formulario si cancelan el teclado o el código renovado no sirvió",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 263
+      "linea": 294
     },
     {
       "ruta": "Problema: «Guardar» del alta con candado pasa por guardarConCandado (renueva el código si venció)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 303
+      "linea": 320
     },
     {
       "ruta": "Antes: sin red «Crear» no sale en el selector de la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1206
+      "linea": 1208
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «dar de alta un cliente»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
+      "ruta": "Problema: «Ese PIN no autoriza «dar de alta un cliente»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 83
+      "linea": 128
     },
     {
       "ruta": "Problema: «dar de alta un cliente» es la etiqueta de ese permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
-      "linea": 130
+      "linea": 131
     },
     {
       "ruta": "Problema: el código autoriza UNA vez y vale 45 s (PREAUTH_TTL_MS)",

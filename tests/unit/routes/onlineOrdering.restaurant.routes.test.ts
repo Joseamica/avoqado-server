@@ -26,16 +26,15 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     (perm: string, opciones: any = {}) =>
     async (req: any, res: any, next: any) => {
       req.perms = [...(req.perms ?? []), perm]
-      // Con `x-test-permisos` decide el `hasPermission` REAL para un rol a la medida (VIEWER + esa lista): 403 si no alcanza.
+      // Con `x-test-permisos` decide la evaluación REAL de un puesto guardado con la fábrica de VIEWER más esa lista: 403 si no alcanza.
       const lista = req.headers['x-test-permisos']
       if (typeof lista === 'string') {
-        const { hasPermission } = jest.requireActual('@/lib/permissions')
-        const permisos = lista.split(',').filter(Boolean)
+        const { permissionListGrants, permisosDeFabrica } = jest.requireActual('@/lib/permissions')
+        const permisos = [...permisosDeFabrica('VIEWER'), ...lista.split(',').filter(Boolean)]
         // hz:1c2e2347:D5: el `otroPermiso` de la ruta, como el middleware real (su `basta` es el de la ruta, sin simular).
         const otro = opciones.otroPermiso
-        const bastaOtro = async () =>
-          !!otro && hasPermission('VIEWER', permisos, otro.permiso) && (await otro.basta(req, req.params.venueId))
-        if (!hasPermission('VIEWER', permisos, perm) && !(await bastaOtro()))
+        const bastaOtro = async () => !!otro && permissionListGrants(permisos, otro.permiso) && (await otro.basta(req, req.params.venueId))
+        if (!permissionListGrants(permisos, perm) && !(await bastaOtro()))
           return res.status(403).json({ error: 'Forbidden', required: perm })
       }
       next()
@@ -57,19 +56,23 @@ jest.mock('@/controllers/mobile/onlineOrders.mobile.controller', () => {
   return {
     __esModule: true,
     inbox: respond,
+    inboxPanel: respond,
     toPay: respond,
     toPayPanel: respond,
     deliveryCash: respond,
     accept: respond,
     // D661: el panel acepta con su propio manejador (nunca abre un pedido pagado con tarjeta en «Nadie»).
     acceptPanel: respond,
+    prepararYa: respond,
     reject: respond,
     ready: respond,
     delivered: respond,
+    entregadoSinLlegadaPanel: respond,
     cancel: respond,
     printClaim: respond,
     printConfirm: respond,
     yaLlego: respond,
+    yaLlegoDePagado: respond,
     // Pedir sin caja prendida: la caja y el panel cancelan un guardado con manejadores distintos (la bitácora dice la puerta).
     cancelarGuardado: (req: any, res: any) => respond(req, { json: (b: object) => res.json({ ...b, puerta: 'CAJA' }) }),
     cancelarGuardadoPanel: (req: any, res: any) => respond(req, { json: (b: object) => res.json({ ...b, puerta: 'PANEL' }) }),
@@ -124,6 +127,10 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     const casos: Array<[string, string]> = [
       ['ord1/accept', 'acceptConPinSchema'],
       ['ord1/reject', 'rejectConPinSchema'],
+      // Shake al salir (hz:a5bfc2b4:D1): «Preparar ya» un pedido de salida que espera.
+      ['ord1/preparar-ya', 'accionConPinSchema'],
+      // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta: no cobra, así que no pide `payments:create`.
+      ['ord1/ya-llego', 'accionConPinSchema'],
       ['ord1/ready', 'accionConPinSchema'],
       ['ord1/delivered', 'accionConPinSchema'],
       ['ord1/print/claim', 'accionConPinSchema'],
@@ -191,7 +198,9 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     const casos: Array<['get' | 'post', string, string, string]> = [
       ['get', 'to-pay', 'orders:read', 'toPaySchema'],
       ['post', 'ord1/accept', 'orders:update', 'acceptSchema'],
-      // 4d-2: los tres aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
+      // 4d-2: los tres (y «Preparar ya», hz:a5bfc2b4:D1) aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
+      ['post', 'ord1/preparar-ya', 'orders:update', 'accionConPinSchema'],
+      ['post', 'ord1/ya-llego', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/ready', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/delivered', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'accionConPinSchema'],
@@ -310,6 +319,7 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
       ['post', 'orders/ord1/reject', 'orders:update', 'rejectSchema'],
       ['post', 'orders/ord1/ready', 'orders:update', 'orderActionSchema'],
       ['post', 'orders/ord1/delivered', 'orders:update', 'orderActionSchema'],
+      ['post', 'orders/ord1/entregado-sin-llegada', 'orders:update', 'orderActionSchema'],
       ['post', 'orders/ord1/cancel', 'orders:cancel-unpaid', 'orderActionSchema'],
     ]
     for (const [method, path, perm, schema] of casos) {
@@ -321,6 +331,16 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
   it('S3 (clientes): el panel lee UN pedido por su cuenta con orders:read y su esquema, sin plan (devolver después de 24 h)', async () => {
     const r = await request(app).get(`${P}/orders/ord1`)
     expect(r.body).toEqual({ perms: ['orders:read'], plans: [], schemas: ['orderActionSchema'] })
+  })
+
+  it('«Preparar ya» (hz:a5bfc2b4:D1) es de la caja: el panel no lo lleva', async () => {
+    expect((await request(app).post(`${P}/orders/ord1/preparar-ya`)).status).toBe(404)
+  })
+
+  it('«Ya se entregó» (hz:be9ff982:D1) es del panel: ni el POS ni la TPV lo llevan', async () => {
+    for (const base of [M, '/t/venues/v1/online-orders']) {
+      expect((await request(app).post(`${base}/ord1/entregado-sin-llegada`)).status).toBe(404)
+    }
   })
 
   it('no existe «soltar la impresión» (R20)', async () => {

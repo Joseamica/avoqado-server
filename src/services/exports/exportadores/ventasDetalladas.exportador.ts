@@ -10,7 +10,7 @@ import {
   type SalesSummaryExportFilters,
 } from '@/services/dashboard/sales-summary.dashboard.service'
 import { MENSAJE_COMERCIO_UNO_SOLO, exigirComercioDelNegocio } from '@/services/venuePaymentConfig.service'
-import { relojDelNegocio } from '@/utils/datetime'
+import { fechaEnElArchivo } from '../horaDelNegocio'
 import { construirWhereKeyset, fecha, lista, sinFuncion, str } from './comun'
 import type { Exportador } from './types'
 
@@ -18,14 +18,11 @@ export type FilaVentaDetallada = Awaited<ReturnType<typeof fetchSalesSummaryDeta
 
 /**
  * D13.3: la hora REAL del cobro (la del aparato si se cobró sin red, si no la de llegada), en la zona del negocio y legible
- * («2026-11-21 20:30:00»). Antes salía `toISOString()`: una venta de las 20:30 se leía como las 02:30 del día siguiente.
+ * («2026-11-21 20:30:00»).
  */
 export function fechaDelCobro(r: Pick<FilaVentaDetallada, 'createdAt' | 'clientCreatedAt' | 'zona'>): string {
   const real = r.clientCreatedAt ?? r.createdAt
-  if (!real) return ''
-  // `zona` ya viene normalizada una vez por página (`conZona`): la misma del cálculo, y nunca una que lance `RangeError`.
-  const h = relojDelNegocio(real, r.zona)
-  return `${h.anio}-${h.mes}-${h.dia} ${h.hora}:${h.minuto}:${h.segundo}`
+  return real ? fechaEnElArchivo(real, r.zona) : ''
 }
 
 // Mismo registro de columnas que el GET viejo (sales-summary.dashboard.controller.ts); ahora vive aquí y el controller lo importa.
@@ -99,7 +96,8 @@ export const ventasDetalladas: Exportador<SalesSummaryExportFilters, FilaVentaDe
   async autorizar(ctx, f) {
     if (await rangoBloqueadoPorPlan(ctx.venueId, f.startDate, f.endDate))
       return { status: 403, body: await respuestaRangoFueraDelPlan(ctx.venueId) }
-    if (!ctx.esSuperadmin && !(await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT'))) return sinFuncion('TRANSACTION_EXPORT')
+    if (!ctx.esSuperadmin && !(await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT')))
+      return sinFuncion('TRANSACTION_EXPORT', ctx.venueId)
     await exigirComercioDelNegocio(ctx.venueId, f.merchantAccountId) // el mismo 400 que el GET y el exporte directo
     return null
   },

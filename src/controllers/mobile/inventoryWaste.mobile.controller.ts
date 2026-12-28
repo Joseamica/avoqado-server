@@ -18,9 +18,13 @@
  * de `logWaste` (artículo que no existe, unidad que cambió) sí llega con el PIN ya gastado: el PIN
  * autoriza UN intento. Por eso estos manejadores ya no llaman `requireWastePermission` (ése es el
  * camino completo del MCP).
+ *
+ * Permisos 4e-4 (hz:1c2e2347:D7): eso es del PIN SUELTO. El que viene en el cuerpo (`autorizacion`) va atado al folio y lo gasta
+ * `logWaste` en su transacción: un rechazo de negocio lo deja libre para ese mismo folio.
  */
 import { NextFunction, Request, Response } from 'express'
 import { ForbiddenError, UnauthorizedError } from '../../errors/AppError'
+import { autorizacionDelRequest } from '../../middlewares/conAutorizacionAtada.middleware'
 import { IMPERSONATION_ERROR_CODES } from '../../types/impersonation'
 import {
   hasWastePermission,
@@ -50,6 +54,8 @@ function actor(req: Request, write = false): string {
  */
 function wasteInput(req: Request): WasteInput {
   const body = parseWasteSchema(WasteBodySchema, req.body)
+  // Permisos 4e-4 (hz:1c2e2347:D7): existe sólo después del candado del permiso; en `recover` va ausente y la huella es la misma.
+  const autorizacion = autorizacionDelRequest(req)
   return {
     itemType: body.itemType,
     itemId: body.itemId,
@@ -60,6 +66,7 @@ function wasteInput(req: Request): WasteInput {
     source: 'POS',
     ...(body.note !== undefined && { note: body.note }),
     ...(body.clientOccurredAt !== undefined && { clientOccurredAt: new Date(body.clientOccurredAt) }),
+    ...(autorizacion && { autorizacion }),
   }
 }
 
@@ -100,8 +107,9 @@ export async function requireActivation(req: Request, res: Response, next: NextF
 }
 
 /**
- * Paso 2 del POST, tras plan, activación y permiso (este último puede venir del PIN de gerente):
- * registra la merma. El cuerpo ya se validó en `recover`, antes de `checkPermission`.
+ * Paso 2 del POST, tras plan, activación y permiso (este último puede venir del PIN de gerente, suelto
+ * o atado al folio): registra la merma y, si hizo falta el atado, lo gasta con ella. El cuerpo ya se
+ * validó en `recover`, antes del permiso.
  */
 export async function create(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -115,8 +123,8 @@ export async function create(req: Request, res: Response, next: NextFunction): P
 /**
  * Anula un folio (spec §4.3). Sin candado de plan ni `checkPermission` en la ruta, a propósito
  * (Ruling 12): la autorización la hace `voidWasteKey` — membresía vigente y
- * (`inventory:log-waste` O `inventory:adjust`) — para que perder el plan o el permiso de registrar
- * nunca deje en el aparato un folio imposible de cerrar.
+ * (`inventory:log-waste`, `inventory:adjust` O haber pedido el PIN de ese folio) — para que perder el
+ * plan o el permiso de registrar nunca deje en el aparato un folio imposible de cerrar.
  */
 export async function voidKey(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

@@ -625,7 +625,8 @@ export async function getOperations(venueId: string) {
       take: 100,
       include: {
         fulfillmentArea: { select: { id: true, name: true } },
-        lines: { select: { productNameSnapshot: true, quantity: true, weightKg: true, total: true } },
+        // Sin los que la caja quitó del vale (hz:310453f8:D2): quedan en 0 y no se entregan.
+        lines: { where: { quantity: { gt: 0 } }, select: { productNameSnapshot: true, quantity: true, weightKg: true, total: true } },
         order: { select: { id: true, orderNumber: true, areaDeliveryCode: true } },
       },
     }),

@@ -33,20 +33,30 @@ import {
   updateFixedAsset,
 } from '@/services/fiscal/fixedAsset.service'
 import { generateDepreciationForVenue } from '@/services/fiscal/fixedAssetDepreciation.service'
-import { computePayrollPreview, createEmployee, listEmployees, runPayroll } from '@/services/fiscal/nomina.service'
-import { stampPayrollReceipts } from '@/services/fiscal/nominaCfdi.service'
+import {
+  corridaConSuPoliza,
+  createEmployee,
+  listEmployees,
+  type NominaPorGuardar,
+  runPayroll,
+  type RunPayrollResult,
+} from '@/services/fiscal/nomina.service'
 import { getFiscalReadiness } from '@/services/fiscal/fiscalReadiness.service'
 import { contabilidadPausada, MOTIVO_CONTABILIDAD_IVA_MIXTO } from '@/services/fiscal/exclusionContable'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
 import { listarExcluidasDeLaGlobal } from '@/services/fiscal/cfdiGlobal.service'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { listStatements } from '@/services/dashboard/bankReconciliation.service'
-import { closePeriod, listPeriodLocks, reopenPeriod } from '@/services/fiscal/accountingPeriodLock.service'
+import { closePeriod, isPeriodLocked, listPeriodLocks, reopenPeriod } from '@/services/fiscal/accountingPeriodLock.service'
 import type { McpScope } from '../scope'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
+import { isUserFacingError } from '../instrument'
 import { planGateMessage } from '../planGate'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 
 /**
@@ -68,6 +78,12 @@ async function ventasFueraDeLaGlobal(venueId: string) {
 
 /** Centavos enteros → pesos con 2 decimales (para lectura humana/LLM). */
 const pesos = (cents: number): number => Math.round(cents) / 100
+const alMediodia = (dia: string) => new Date(`${dia}T12:00:00Z`)
+const esFecha = (dia: string) => !isNaN(alMediodia(dia).getTime()) && alMediodia(dia).toISOString().startsWith(dia)
+const diaLargo = (dia: string) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: 'UTC' }).format(alMediodia(dia))
+const mesLargo = (mes: string) =>
+  new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(alMediodia(`${mes}-01`))
+const cuantas = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`
 
 /**
  * Mapa de IVA por tasa (clave = tasa string "0.16"/"0.08", valor en centavos) → objeto legible
@@ -90,6 +106,17 @@ const basesAparte = (r: {
   baseNoObjeto: pesos(r.noObjetoBaseCents ?? 0),
   ingresoSinIva: pesos(r.ingresosSinIvaCents ?? r.taxableBaseCents),
 })
+
+/** A cuántas personas nombra el mensaje de la nómina; todas van siempre en `preview.personas`. */
+const EN_EL_MENSAJE_DE_NOMINA = 10
+/** Lo que hoy impide registrar la póliza de una nómina, en llano; `null` si nada. */
+async function porQueNoEntraLaPoliza({ organizationId, rfc, fechaPago }: NominaPorGuardar): Promise<string | null> {
+  if (await contabilidadPausada(organizationId)) return MOTIVO_CONTABILIDAD_IVA_MIXTO
+  const mes = fechaPago.slice(0, 7)
+  return (await isPeriodLocked(organizationId, rfc, mes))
+    ? `La contabilidad de ${mesLargo(mes)} está cerrada: primero hay que abrirla.`
+    : null
+}
 
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -1673,30 +1700,129 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('accounting:manage', venueId)
       const gate = await planGateMessage(venueId, 'CFDI', 'La nómina')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
-      // Confirm-gate (M3): a payroll run computes withholdings for every active employee and POSTS an
-      // accounting journal entry. Idempotent by period, but the first run is a real financial write.
-      if (!confirm) {
-        const per = period || currentPeriod()
+      const per = period || currentPeriod()
+      const cada = periodicidad ?? 'MENSUAL'
+      if (!esFecha(fechaPago)) return text({ ok: false, error: `La fecha de pago ${fechaPago} no existe.` })
+      // Se compara el cálculo que se va a guardar, justo antes de guardarlo: con otro sueldo u otra persona se detiene (hz:39ee10e9:D9).
+      let v: NominaPorGuardar | undefined
+      let otro: ReturnType<typeof cayoEnOtro> = null
+      let faltaLaPoliza: string | undefined
+      let faltaMarcarla = false
+      let r: RunPayrollResult
+      try {
+        r = await runPayroll(venueId, per, cada, fechaPago, { staffId: scope.staffId }, porGuardar => {
+          v = porGuardar
+          otro = cayoEnOtro([per, porGuardar])
+          return !confirm || !!otro
+        })
+      } catch (err) {
+        // La nómina y su póliza se guardan por separado: si sólo falló la póliza, la nómina ya quedó y se dice (Codex dinero r1 B11).
+        const laQueSeIbaAGuardar = v as NominaPorGuardar | undefined
+        if (!laQueSeIbaAGuardar) throw err
+        const { soloPoliza, totals, isnCents } = laQueSeIbaAGuardar
+        const quedo = await corridaConSuPoliza(laQueSeIbaAGuardar, per, cada).catch(() => null)
+        if (!quedo || quedo.posted || (soloPoliza && !quedo.conPoliza)) throw err
+        // Pudo registrarse y fallar sólo su marca: entonces no falta la póliza, falta terminarla, y se dice (Codex dinero r2 B11 y r3 #2).
+        faltaMarcarla = quedo.conPoliza
+        if (!quedo.conPoliza)
+          faltaLaPoliza =
+            (await porQueNoEntraLaPoliza(laQueSeIbaAGuardar).catch(() => null)) ??
+            (isUserFacingError(err) ? (err as Error).message : 'No se pudo registrar en este momento.')
+        logger.warn('[MCP] payroll_run: la nómina quedó guardada y no se terminó de marcar', {
+          ...{ venueId, conPoliza: quedo.conPoliza, error: (err as Error).message },
+        })
+        r = {
+          ...{ needsFiscalSetup: false, missingMappings: [], alreadyExists: soloPoliza, payrollRunId: quedo.id, posted: quedo.conPoliza },
+          ...{ totals, isnCents },
+        }
+      }
+      if (!v) otro = cayoEnOtro([per, r]) // el mes que se VIO, aunque se confirme pasada la medianoche
+      if (otro) return otro
+      if (v && !confirm) {
+        const { soloPoliza, rfc, lines, totals: t, isnCents } = v
+        const $ = (cents: number) => formatoPesos(cents / 100)
+        const nomina = `nómina ${cada.toLowerCase()} de ${mesLargo(per)}`
+        const faltan = lines.length - EN_EL_MENSAJE_DE_NOMINA
+        // Con el mes cerrado o la contabilidad en pausa la nómina sí se guarda, pero su póliza no: se dice antes, no al fallar.
+        const yaTienePoliza = soloPoliza && !!(await corridaConSuPoliza(v, per, cada))?.conPoliza
+        const sinPoliza = yaTienePoliza ? null : await porQueNoEntraLaPoliza(v)
+        if (soloPoliza && sinPoliza)
+          return text({
+            ok: false,
+            error: `La ${nomina} ya está corrida, pero su póliza contable todavía no se puede registrar. ${sinPoliza}`,
+          })
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { periodo: per, fechaPago, periodicidad: periodicidad ?? 'MENSUAL' },
-          message: `Vas a correr la NÓMINA de ${per} (pago ${fechaPago}, ${periodicidad ?? 'MENSUAL'}): calcula percepción/ISR/IMSS/neto de cada empleado activo y postea su póliza contable. Es idempotente (no duplica). Confirma con confirm:true.`,
+          preview: {
+            periodo: per,
+            fechaPago: v.fechaPago,
+            ...(v.fechaPago !== fechaPago ? { requestedFechaPago: fechaPago } : {}),
+            periodicidad: cada,
+            rfc,
+            empleados: t.empleados,
+            personas: lines.map(l => ({
+              nombre: l.nombre,
+              percepciones: pesos(l.totalPercepcionesCents),
+              subsidio: pesos(l.subsidioCents),
+              isrRetenido: pesos(l.isrRetenidoCents),
+              imssObrero: pesos(l.imssObreroCents),
+              neto: pesos(l.netoCents),
+            })),
+            percepciones: pesos(t.percepcionesCents),
+            subsidio: pesos(t.subsidioCents),
+            isrRetenido: pesos(t.isrCents),
+            imssObrero: pesos(t.imssCents),
+            neto: pesos(t.netoCents),
+            isn: pesos(isnCents),
+            ...(sinPoliza ? { polizaPendiente: sinPoliza } : {}),
+          },
+          message: soloPoliza
+            ? `La ${nomina} ya se había corrido (${cuantas(t.empleados)}, ${$(t.netoCents)} a pagar)` +
+              (yaTienePoliza
+                ? ' y su póliza contable ya está registrada: sólo falta marcarla como terminada. No se calcula ni se registra otra vez.'
+                : `, pero le faltó su póliza contable: se registra ahora con esos mismos importes y fecha del ${diaLargo(v.fechaPago)}. No se calcula otra vez.`)
+            : `Se corre la ${nomina}, con fecha de pago ${diaLargo(fechaPago)}, para ${cuantas(t.empleados)} de tu RFC ${rfc}: ${enLista([...lines.slice(0, EN_EL_MENSAJE_DE_NOMINA).map(l => `${l.nombre} (${$(l.netoCents)})`), ...(faltan > 0 ? [`${cuantas(faltan)} más`] : [])])}. ` +
+              (faltan > 0 ? 'Antes de confirmar te puedo decir cuánto le toca a cada una. ' : '') +
+              `Son ${$(t.percepcionesCents)} de sueldos, menos ${$(t.isrCents)} de ISR${t.subsidioCents ? ` (ya con ${$(t.subsidioCents)} de subsidio para el empleo)` : ''} y ${$(t.imssCents)} del IMSS: quedan ${$(t.netoCents)} a pagar. ` +
+              (sinPoliza
+                ? `Se guarda la nómina, pero su póliza contable queda pendiente. ${sinPoliza} `
+                : `Se registra su póliza contable. `) +
+              `Aquí no se le paga a nadie ni se timbran recibos. ` +
+              (isnCents ? `Aparte, al negocio le tocan ${$(isnCents)} de impuesto sobre nómina. ` : '') +
+              `Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.`,
         })
       }
-      const r = await runPayroll(
-        venueId,
-        period || currentPeriod(),
-        periodicidad === 'SEMANAL' || periodicidad === 'QUINCENAL' ? periodicidad : 'MENSUAL',
-        fechaPago,
-        { staffId: scope.staffId },
-      )
-      if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
+      if (r.needsFiscalSetup)
+        return text({
+          ok: false,
+          needsFiscalSetup: true,
+          error: 'No se corrió la nómina: este local aún no tiene RFC/emisor fiscal configurado.',
+        })
       if (r.missingMappings.length > 0)
         return text({ ok: false, faltanMapeos: r.missingMappings, error: 'Faltan cuentas de nómina en Configuración contable.' })
+      if (!r.payrollRunId)
+        return text({
+          ok: false,
+          empleados: 0,
+          polizaPosteada: false,
+          error: `No se corrió la nómina: no hay empleados activos con pago ${periodicidad ?? 'MENSUAL'}.`,
+        })
       return text({
         ok: true,
         yaExistia: r.alreadyExists,
+        ...(v ? {} : { mensaje: 'Esta nómina ya estaba corrida y con su póliza: no se calculó ni se registró otra vez.' }),
+        ...(faltaLaPoliza
+          ? {
+              mensaje: `La nómina quedó guardada, pero falta su póliza contable. ${faltaLaPoliza} Cuando se pueda, pide otra vez esta misma nómina: sólo se registra la póliza, no se calcula de nuevo.`,
+            }
+          : {}),
+        ...(faltaMarcarla
+          ? {
+              mensaje:
+                'La nómina está guardada y su póliza contable está registrada, pero no se pudo marcar como terminada. Pide otra vez esta misma nómina para terminarla: no se calcula ni se registra de nuevo.',
+            }
+          : {}),
         polizaPosteada: r.posted,
         empleados: r.totals.empleados,
         percepciones: pesos(r.totals.percepcionesCents),
@@ -1704,55 +1830,15 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         imssObrero: pesos(r.totals.imssCents),
         neto: pesos(r.totals.netoCents),
         isn: pesos(r.isnCents), // Impuesto sobre nómina (patrón) = percepciones × tasa estatal del emisor
-        nota: 'ESTIMACIÓN — el ISN usa la tasa estatal configurada en el emisor (0 si no la pusiste). Falta el cálculo fino de IMSS por SBC y el timbrado del CFDI de nómina. Confírmalo con tu nominista.',
+        nota: 'ESTIMACIÓN — el ISN usa la tasa estatal configurada en el emisor (0 si no la pusiste). Falta el cálculo fino del IMSS con el salario base de cotización y timbrar los recibos de nómina. Confírmalo con tu nominista.',
       })
     },
   )
 
-  server.tool(
-    'stamp_payroll_receipts',
-    'Timbra los RECIBOS DE NÓMINA (CFDI 4.0 + complemento Nómina 1.2) de una corrida de nómina ya posteada (Capa B, PREMIUM, escritura). Por cada empleado genera y timbra su recibo con el PAC del emisor; guarda el folio fiscal (UUID). Idempotente (salta los ya timbrados). Requiere el CSD del emisor ACTIVO y la clave de entidad federativa del empleado. Escritura: requiere accounting:manage + feature CFDI. Pasa venueId y payrollRunId.',
-    {
-      venueId: z.string().describe('Local (debe estar en tu alcance)'),
-      payrollRunId: z.string().describe('Id de la corrida de nómina (PayrollRun) ya posteada'),
-      confirm: z.boolean().optional().describe('Requerido para timbrar; sin él obtienes un preview (el timbrado consume timbres del PAC)'),
-    },
-    async ({ venueId, payrollRunId, confirm }) => {
-      guard.venueFilter(venueId)
-      guard.requirePermission('accounting:manage', venueId)
-      const gate = await planGateMessage(venueId, 'CFDI', 'El timbrado de recibos de nómina')
-      if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
-      // Confirm-gate (M3): stamping generates LEGAL fiscal receipts (CFDI) and CONSUMES PAC stamps —
-      // not reversible and it costs money. Idempotent (skips already-stamped), but gate the first run.
-      if (!confirm) {
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          preview: { payrollRunId },
-          message: `Vas a TIMBRAR los recibos de nómina (CFDI) de la corrida ${payrollRunId}: genera comprobantes fiscales legales y CONSUME timbres del PAC (no reversible). Idempotente (salta los ya timbrados). Confirma con confirm:true.`,
-        })
-      }
-      const r = await stampPayrollReceipts(venueId, payrollRunId, { staffId: scope.staffId })
-      if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
-      if (r.needsCsd)
-        return text({
-          ok: false,
-          needsCsd: true,
-          error: 'El emisor no tiene su CSD (sello digital) activo; súbelo en Facturación para poder timbrar nómina.',
-        })
-      return text({
-        ok: r.errors.length === 0,
-        recibosTimbrados: r.stamped,
-        yaTimbrados: r.alreadyStamped,
-        errores: r.errors.length > 0 ? r.errors : undefined,
-        nota: 'Idempotente: re-correr no re-timbra. Requiere el CSD activo y la clave de entidad federativa de cada empleado.',
-      })
-    },
-  )
-
+  // Timbrar recibos de nómina no se ofrece hasta construirlo completo (founder, 26-dic): hz:9bf53679:D2.
   server.tool(
     'fiscal_readiness',
-    'Diagnóstico de PREPARACIÓN FISCAL (onboarding) de un local (Capa B, PREMIUM): "¿qué le falta para empezar a operar la contabilidad fiscal?". Revisa RFC, emisor (régimen + lugar de expedición), CSD (sello digital) activo/por vencer, código postal, catálogo de cuentas sembrado, configuración contable (movimientos con cuenta asignada) y empleados con sus datos para timbrar nómina. Devuelve un checklist con estatus (ok/warn/missing + qué hacer), las CAPACIDADES desbloqueadas (puede facturar / timbrar nómina / contabilidad electrónica) y si la contabilidad (pólizas y cierre de periodo) está PAUSADA porque la organización ya tuvo productos con IVA distinto de 16 %, con el motivo para el cliente. Incluye el estado del IVA por producto (encendido, bloqueos, avisos de aparatos) y cuántas ventas quedaron fuera de la factura global (con varios RFC emisores, usa global_invoice_excluded_sales). Sólo lectura. Pasa venueId.',
+    'Diagnóstico de PREPARACIÓN FISCAL (onboarding) de un local (Capa B, PREMIUM): "¿qué le falta para empezar a operar la contabilidad fiscal?". Revisa RFC, emisor (régimen + lugar de expedición), CSD (sello digital) activo/por vencer, código postal, catálogo de cuentas sembrado, configuración contable (movimientos con cuenta asignada) y empleados activos. Devuelve un checklist con estatus (ok/warn/missing + qué hacer), las CAPACIDADES desbloqueadas (puede facturar / contabilidad electrónica) y si la contabilidad (pólizas y cierre de periodo) está PAUSADA porque la organización ya tuvo productos con IVA distinto de 16 %, con el motivo para el cliente. Incluye el estado del IVA por producto (encendido, bloqueos, avisos de aparatos) y cuántas ventas quedaron fuera de la factura global (con varios RFC emisores, usa global_invoice_excluded_sales). Sólo lectura. Pasa venueId.',
     {
       venueId: z.string().describe('Local a diagnosticar (debe estar en tu alcance)'),
     },

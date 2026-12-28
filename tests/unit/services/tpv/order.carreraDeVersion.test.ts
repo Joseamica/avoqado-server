@@ -40,7 +40,7 @@ jest.mock('@/utils/prismaClient', () => {
     // «Anular producto» (Codex r2 #7): `ITEM_VOIDED` va dentro de la transacción de la anulación.
     activityLog: { create: jest.fn(async () => ({})) },
     orderDiscount: { findMany: jest.fn(async () => []), create: jest.fn(async () => ({})), update: jest.fn(), delete: jest.fn() },
-    orderServiceCharge: { findMany: jest.fn(), update: jest.fn() },
+    orderServiceCharge: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     orderCustomer: { deleteMany: jest.fn() },
     staff: { findUnique: jest.fn() },
     // B2c T4 (P5): la cortesía de la terminal crea su fila espejo con quien la otorga (StaffVenue) y el recorte puede retirar filas.

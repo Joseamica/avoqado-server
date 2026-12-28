@@ -219,7 +219,7 @@ it.each([
     'post',
     '/venues/:venueSlug/reservations',
     [
-      'writeLimit',
+      'reservaLimit',
       'resolveVenueBySlug',
       'authenticateCustomerOptional',
       'activarReservasSiFalta',
@@ -232,7 +232,7 @@ it.each([
     'post',
     '/venues/:venueSlug/reservations/hold',
     [
-      'writeLimit',
+      'reservaLimit',
       'resolveVenueBySlug',
       'authenticateCustomerOptional',
       'activarReservasSiFalta',

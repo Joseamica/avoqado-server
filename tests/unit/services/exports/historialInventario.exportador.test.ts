@@ -3,6 +3,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
   venueIsExemptFromPlanGating: jest.fn(async () => false),
 }))
 
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '@/services/access/basePlan.service'
 import { historialInventario, HISTORIAL_INVENTARIO_COLUMNAS } from '@/services/exports/exportadores/historialInventario.exportador'
@@ -16,7 +17,7 @@ import { construirWhereKeyset } from '@/services/exports/exportadores/comun'
  * repite ni pierde renglones, y que lo cuida el mismo candado de plan de la pantalla.
  */
 
-const dec = (n: number) => ({ toNumber: () => n })
+const dec = (n: number) => new Prisma.Decimal(n)
 
 const movProducto = (id: string, iso: string, over: Partial<any> = {}) => ({
   id,
@@ -75,6 +76,7 @@ const fila = (over: Partial<any> = {}) => ({
   wasteReportId: null,
   wasteReasonCode: null,
   wasteUnrecorded: null,
+  zona: 'America/Mexico_City',
   ...over,
 })
 const v = (id: string, f: object = fila()) => HISTORIAL_INVENTARIO_COLUMNAS.find(c => c.id === id)!.value(f as never)
@@ -111,7 +113,6 @@ describe('exportador historial-inventario', () => {
     expect(v('totalCost', fila({ totalCost: null }))).toBe('Sin valorar')
     expect(v('staffName')).toBe('Ana Ruiz')
     expect(v('supplierName')).toBe('')
-    expect(v('createdAt')).toBe('2026-11-01T18:00:00.000Z')
   })
 
   it('parsearFiltros: búsqueda, fechas y UN tipo; acepta su propia salida', () => {
@@ -199,7 +200,14 @@ describe('exportador historial-inventario', () => {
     expect(p[0]).toMatchObject({ staffName: 'Ana Ruiz', category: 'PRODUCT', totalCost: -20 })
     expect(p[1]).toMatchObject({ staffName: null, category: 'INGREDIENT', supplierName: 'Molinos', totalCost: 50 })
     const staffWhere = prismaMock.staff.findMany.mock.calls[0][0]!.where as any
-    expect(staffWhere).toEqual({ id: { in: ['staff-1'] }, venues: { some: { venueId: 'v1' } } })
+    // Sólo gente de ESTE negocio: dada de alta en la sucursal, o el dueño de su organización.
+    expect(staffWhere).toEqual({
+      id: { in: ['staff-1'] },
+      OR: [
+        { venues: { some: { venueId: 'v1' } } },
+        { organizations: { some: { role: 'OWNER', organization: { venues: { some: { id: 'v1' } } } } } },
+      ],
+    })
   })
 
   it('🔴 recorrer todas las páginas no repite ni pierde renglones (mezcla de dos tablas, con empates de fecha)', async () => {

@@ -10,6 +10,7 @@
  */
 import { registerAllTools } from '../../../src/mcp/server'
 import type { McpScope } from '../../../src/mcp/scope'
+import { registerReservationDepositTools } from '../../../src/mcp/tools/reservationDeposits'
 import { DIRECTORY_TOOLS } from '../../../src/mcp/directory/catalog'
 import { directoryInputSchema } from '../../../src/mcp/directory/input'
 
@@ -30,8 +31,19 @@ const FORBIDDEN: Array<[string, RegExp]> = [
 ]
 
 function catalogFor(scope: Partial<McpScope>) {
-  const tools: Array<{ name: string; desc: string }> = []
-  const server = { tool: (...a: unknown[]) => tools.push({ name: a[0] as string, desc: typeof a[1] === 'string' ? a[1] : '' }) } as never
+  const tools: Array<{ name: string; desc: string; params: string }> = []
+  const server = {
+    tool: (...a: unknown[]) =>
+      tools.push({
+        name: a[0] as string,
+        desc: typeof a[1] === 'string' ? a[1] : '',
+        params: a
+          .slice(1, -1)
+          .flatMap(x => (x && typeof x === 'object' ? Object.values(x as Record<string, { description?: string }>) : []))
+          .map(p => p?.description ?? '')
+          .join('\n'),
+      }),
+  } as never
   registerAllTools(server, { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map(), ...scope } as McpScope, {
     serializedEnabled: true,
     whiteLabelEnabled: true,
@@ -59,9 +71,46 @@ describe('customer tool catalog', () => {
     expect(DIRECTORY_TOOLS.has('attach_customer_to_sale')).toBe(false)
   })
 
+  it('las dos del anticipo que pide el personal no se ofrecen todavía: se prenden con la pantalla del panel (hz:0e9fdf20:D1, fase 1c)', () => {
+    for (const name of ['request_reservation_deposit', 'answer_reservation_deposit']) {
+      expect(customer.some(t => t.name === name)).toBe(false)
+      expect(DIRECTORY_TOOLS.has(name)).toBe(false)
+    }
+  })
+
+  it('las del anticipo no suponen que el cliente es mujer (hz:24d26862:D2)', () => {
+    const descs = new Map(customer.map(t => [t.name, t.desc]))
+    registerReservationDepositTools({ tool: (name: string, desc: string) => descs.set(name, desc) } as never, {} as McpScope)
+    for (const name of ['request_reservation_deposit', 'answer_reservation_deposit', 'undo_no_show']) {
+      expect(descs.get(name)).toMatch(/^(?!.*\b(she|her)\b)/i)
+    }
+  })
+
+  it('ninguna manda a las del anticipo mientras no se ofrezcan (hz:0e9fdf20:D4)', () => {
+    for (const name of ['request_reservation_deposit', 'answer_reservation_deposit']) {
+      if (customer.some(t => t.name === name)) continue
+      expect(customer.filter(t => `${t.desc}\n${t.params}`.includes(name)).map(t => t.name)).toEqual([])
+    }
+  })
+
+  it('«Sí llegó» dice que abre la cuenta con lo pagado en línea, lo pidiera el personal o no (hz:0e9fdf20:D4)', () => {
+    const { desc } = customer.find(t => t.name === 'undo_no_show')!
+    expect(desc).toContain('already paid a deposit online (while booking, or because the staff asked for it), their order is opened')
+  })
+
+  it('las que preguntan por el depósito no suponen que el cliente es mujer (hz:0e9fdf20:D4)', () => {
+    const descs = new Map(customer.map(t => [t.name, t.desc]))
+    for (const name of ['cancel_reservation', 'set_reservation_status']) expect(descs.get(name)).toMatch(/^(?!.*\b(she|her)\b)/i)
+  })
+
   it('registers list_exchanges only in the free catalog', () => {
     expect(customer.some(t => t.name === 'list_exchanges')).toBe(true)
     expect(DIRECTORY_TOOLS.has('list_exchanges')).toBe(false)
+  })
+
+  it('my_businesses_overview (varias sucursales juntas) está en el catálogo libre y no en el certificado', () => {
+    expect(customer.some(t => t.name === 'my_businesses_overview')).toBe(true)
+    expect(DIRECTORY_TOOLS.has('my_businesses_overview')).toBe(false)
   })
 
   it('registers review_exchange only in the free catalog', () => {

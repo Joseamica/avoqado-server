@@ -7,6 +7,7 @@
  * no al otro, la atribución de los dos caminos deja de ser comparable y nadie se entera.
  */
 import { z } from 'zod'
+import { ligaDeLaPeticion } from '../services/billing/planOfferV2'
 import { LANDING_SLUG_RE, LAUNCH_CAMPAIGN_CODE_RE } from '../services/launchCampaigns/launchCampaign.schema'
 
 /**
@@ -89,5 +90,15 @@ export const optionalReferrer = z.string().max(300).optional().catch(undefined)
 export const optionalHybridOfferSlug = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,99}$/)
+  .optional()
+  .catch(undefined)
+
+/**
+ * La clave de un plan oculto (`/signup?plan=`). Se guarda con la cuenta, como la oferta, para que sobreviva a terminar el alta en otro
+ * aparato. No abre nada: la liga se revisa al cotizar y al aceptar.
+ */
+export const optionalLigaDelPlan = z
+  .string()
+  .refine(v => ligaDeLaPeticion(v) !== undefined)
   .optional()
   .catch(undefined)

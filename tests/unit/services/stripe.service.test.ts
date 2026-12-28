@@ -1085,7 +1085,7 @@ describe('Stripe Service - Comprehensive Tests', () => {
         const result = await stripeService.retrievePlanSubscription(mockSubId)
 
         expect(mockStripeInstance.subscriptions.retrieve).toHaveBeenCalledWith(mockSubId, {
-          expand: ['discounts.source.coupon.applies_to'],
+          expand: ['discounts.source.coupon.applies_to', 'latest_invoice'],
         })
         expect(result).toEqual({
           status: 'active',
@@ -1125,12 +1125,27 @@ describe('Stripe Service - Comprehensive Tests', () => {
         expect(await stripeService.retrievePlanSubscription('sub_plan_pro')).not.toHaveProperty('trialDays')
       })
 
+      it.each([
+        ['draft', true],
+        ['open', undefined],
+        ['paid', undefined],
+        ['void', undefined],
+      ])('cobrando: sólo con la factura en borrador (%s)', async (status, cobrando) => {
+        mockStripeInstance.subscriptions.retrieve.mockResolvedValueOnce({
+          id: 'sub_plan_pro',
+          status: 'active',
+          latest_invoice: { id: 'in_1', status },
+          items: { data: [] },
+        })
+        expect((await stripeService.retrievePlanSubscription('sub_plan_pro')).cobrando).toBe(cobrando)
+      })
+
       it('C5 (la B): con tiempo máximo, UNA llamada con ese tiempo y sin reintentos (ni los de retry ni los del SDK)', async () => {
         const timeout = Object.assign(new Error('Request aborted due to timeout being reached (3000ms)'), { type: 'StripeConnectionError' })
         mockStripeInstance.subscriptions.retrieve.mockRejectedValueOnce(timeout)
         await expect(stripeService.retrievePlanSubscription('sub_b', { timeoutMs: 3000 })).rejects.toBe(timeout)
         expect(mockStripeInstance.subscriptions.retrieve.mock.calls).toEqual([
-          ['sub_b', { expand: ['discounts.source.coupon.applies_to'] }, { timeout: 3000, maxNetworkRetries: 0 }],
+          ['sub_b', { expand: ['discounts.source.coupon.applies_to', 'latest_invoice'] }, { timeout: 3000, maxNetworkRetries: 0 }],
         ])
         expect(retryUtils.retry).not.toHaveBeenCalled()
         // Sin el tiempo máximo, como siempre: con retry y sin opciones de la petición
@@ -1142,7 +1157,7 @@ describe('Stripe Service - Comprehensive Tests', () => {
         })
         await stripeService.retrievePlanSubscription('sub_p')
         expect(mockStripeInstance.subscriptions.retrieve).toHaveBeenLastCalledWith('sub_p', {
-          expand: ['discounts.source.coupon.applies_to'],
+          expand: ['discounts.source.coupon.applies_to', 'latest_invoice'],
         })
         expect(retryUtils.retry).toHaveBeenCalledTimes(1)
       })

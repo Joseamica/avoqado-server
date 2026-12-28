@@ -145,8 +145,15 @@ export async function getPaymentActivation(venueId: string) {
   const legalAddressPresent = typeof identidad.legalAddress === 'string' && identidad.legalAddress.trim().length > 0
   const direccionDelLocal = Boolean(venue.address && venue.city && venue.state && venue.zipCode)
 
-  const [terminalsCount, ecommerce] = await Promise.all([
-    prisma.terminal.count({ where: { venueId } }),
+  const [terminalsCount, terminalOrder, ecommerce] = await Promise.all([
+    // Sólo las de cobro: una tableta con el POS no quita el paso «Compra tu terminal».
+    prisma.terminal.count({ where: { venueId, type: { in: ['TPV_ANDROID', 'TPV_IOS'] } } }),
+    // La que ya pagó (o mandó su comprobante) y espera sus documentos: sin esto Inicio le ofrecería comprar otra (hz:7ec64f51:D2).
+    prisma.terminalOrder.findFirst({
+      where: { venueId, paymentStatus: { in: ['PROOF_UPLOADED', 'PAID'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    }),
     // «Cobros en línea listos» = hay un comerciante de ecommerce con su alta COMPLETADA. Es la
     // misma señal que ya usa el checklist del Home del dashboard.
     prisma.ecommerceMerchant.findFirst({ where: { venueId, onboardingStatus: 'COMPLETED' }, select: { id: true } }),
@@ -224,6 +231,7 @@ export async function getPaymentActivation(venueId: string) {
       ].filter((x): x is string => x !== null),
     },
     terminalsCount,
+    terminalOrderId: terminalOrder?.id ?? null,
     onlinePaymentsConnected: Boolean(ecommerce),
   }
 }

@@ -72,7 +72,7 @@ afterAll(async () => {
 
 /** Una cuenta de mesa abierta por la cola sin red (servicio real de mesas). */
 async function cuentaDeMesa(): Promise<{ orderId: string; localOrderId: string }> {
-  const table = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const table = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   const localOrderId = randomUUID()
   const [ack] = await processIntents(
     params([{ id: randomUUID(), seq: ++seq, type: 'OPEN_TABLE', payload: { tableId: table.id, covers: 2, localOrderId } }]),

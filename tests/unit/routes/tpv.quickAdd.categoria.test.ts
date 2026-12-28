@@ -70,6 +70,31 @@ describe('POST /tpv/venues/:venueId/products/quick-add sin categoría', () => {
     expect(db.menuCategory.findFirst).not.toHaveBeenCalled()
   })
 
+  it('el alta queda en la Bitácora con quién la hizo (hz:00e03653:D8)', async () => {
+    await altaRapida({ barcode: '7501055300075', name: 'Coca-Cola 600', price: 25, categoryId: 'cat-elegida' })
+
+    expect(mockLog.mock.calls).toEqual([
+      [
+        {
+          staffId: 'staff-1',
+          venueId: 'v1',
+          action: 'PRODUCT_CREATED',
+          entity: 'Product',
+          entityId: 'p1',
+          data: { name: 'Coca-Cola 600' },
+        },
+      ],
+    ])
+  })
+
+  it('un código que ya existe (409) no deja renglón', async () => {
+    jest.spyOn(productService, 'getProductByBarcode').mockResolvedValue({ id: 'p0', name: 'Coca-Cola 600' } as any)
+    const { res } = await altaRapida({ barcode: '7501055300075', name: 'Coca-Cola 600', price: 25 })
+
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(mockLog).not.toHaveBeenCalled()
+  })
+
   it('regresión: sin código de barras sigue siendo 400', async () => {
     const { next } = await altaRapida({ name: 'Coca-Cola 600', price: 25 })
 

@@ -111,7 +111,9 @@ beforeAll(async () => {
   await prisma.organization.create({ data: { id: venueId, name: venueId, email: `${venueId}@test.example`, phone: '5500000000' } })
   await prisma.venue.create({ data: { id: venueId, organizationId: venueId, name: venueId, slug: venueId } })
   chargeId = (
-    await prisma.serviceCharge.create({ data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10, autoApplyMinCovers: 8 } })
+    await prisma.serviceCharge.create({
+      data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10, autoApplyMinCovers: 8, updatedAt: new Date(0) },
+    })
   ).id
 })
 afterEach(() => jest.restoreAllMocks())

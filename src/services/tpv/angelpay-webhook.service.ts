@@ -21,6 +21,7 @@ import logger from '@/config/logger'
 import { normalizeTerminalSerialNumber, terminalIdentityKey } from '@/utils/terminalSerial'
 import { randomUUID } from 'crypto'
 import { tipoDeEvidencia } from './segundaCaptura'
+import { SOLICITUD_PARA_REGISTRAR, datosDelCobroDeLaSolicitud, ligaDelRecibo } from './cobroDeLaSolicitud'
 import {
   OPCIONES_DE_TRANSACCION_DEL_INTENTO,
   candadoDeIntento,
@@ -30,16 +31,9 @@ import {
 } from './candadoDeIntento'
 import { RETRIES_EXHAUSTED } from './angelpayEventWorker.service'
 import { sendOpsAlert } from '../alerts/opsAlert.service'
+import { diferenciaEnCentavos } from '../shared/orderBalance'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
-
-/** La liga del recibo tal como la lee el POS (`receipt.receiptUrl` / `receiptAccessKey`), desde el `digitalReceipt` del registrador. */
-function ligaDelRecibo(digitalReceipt: unknown): { receiptUrl: string; receiptAccessKey: string } | null {
-  const r = digitalReceipt as { receiptUrl?: unknown; accessKey?: unknown } | null | undefined
-  return r && typeof r.receiptUrl === 'string' && r.receiptUrl && typeof r.accessKey === 'string' && r.accessKey
-    ? { receiptUrl: r.receiptUrl, receiptAccessKey: r.accessKey }
-    : null
-}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Public types
@@ -473,7 +467,8 @@ export async function attemptPaymentMatch(args: {
  *   - same venue as the receiving merchant (never cross-tenant);
  *   - ANGELPAY-provider merchants only (a Blumon payment can never be linked —
  *     both processors use yyMMddHHmmss references, so raw refs DO collide);
- *   - amount must agree to the cent (weak keys are timestamps, not unique).
+ *   - amount must agree to the cent (weak keys are timestamps, not unique). Only the attempt key, which is unique, allows ONE cent off:
+ *     it is the same charge, and the difference is recorded with it (hz:f90179f7:D1).
  */
 export async function attemptCrossMerchantMatch(args: {
   payload: AngelPayWebhookPayload
@@ -503,7 +498,15 @@ export async function attemptCrossMerchantMatch(args: {
       merchantAccountId: { not: receiverMerchantAccountId },
       merchantAccount: { provider: { code: 'ANGELPAY' } },
     },
-    select: { id: true, amount: true, tipAmount: true, processorData: true, venueId: true, merchantAccountId: true },
+    select: {
+      id: true,
+      amount: true,
+      tipAmount: true,
+      processorData: true,
+      venueId: true,
+      merchantAccountId: true,
+      idempotencyKey: true,
+    },
   })
   if (!payment) return null
 
@@ -511,7 +514,8 @@ export async function attemptCrossMerchantMatch(args: {
   // money gets attributed to the wrong row. Webhook amount arrives in centavos.
   const webhookAmount = Number(payload.payload.amount) / 100
   const recordedAmount = Number(payment.amount) + Number(payment.tipAmount ?? 0)
-  if (!Number.isFinite(webhookAmount) || Math.abs(webhookAmount - recordedAmount) >= 0.01) return null
+  const mismoIntento = !!payment.idempotencyKey && payment.idempotencyKey === payload.payload.integratorReference
+  if (!Number.isFinite(webhookAmount) || Math.abs(diferenciaEnCentavos(webhookAmount, recordedAmount)) > (mismoIntento ? 1 : 0)) return null
 
   return payment as MatchedPayment & { merchantAccountId: string | null }
 }
@@ -714,16 +718,7 @@ async function confirmarPorVinculo(args: {
   }
   const request = await prisma.terminalPaymentRequest.findFirst({
     where: { requestId: link.requestId, venueId: link.venueId },
-    select: {
-      requestId: true,
-      orderId: true,
-      amountCents: true,
-      tipCents: true,
-      processedByStaffId: true,
-      requestedById: true,
-      customerId: true,
-      rating: true,
-    },
+    select: SOLICITUD_PARA_REGISTRAR,
   })
   if (!request) return null
 
@@ -760,51 +755,18 @@ async function confirmarPorVinculo(args: {
     })
   }
 
-  // El serial del vínculo es la llave normalizada; la base guarda `AVQD-…` en mayúsculas (normalizeTerminalSerialNumber).
-  const serial = normalizeTerminalSerialNumber(link.terminalId, TerminalType.TPV_ANDROID)
-  const { validateStaffVenue } = await import('@/utils/staff-venue.util')
-  let staffId: string | undefined
-  for (const candidato of [request.processedByStaffId, request.requestedById]) {
-    if (!candidato) continue
-    try {
-      staffId = await validateStaffVenue(candidato, link.venueId)
-      if (staffId) break
-    } catch {
-      // El siguiente candidato; sin ninguno, el Payment nace sin cajero (como un cobro sin identidad de personal).
-    }
-  }
-  const paymentData = {
-    venueId: link.venueId,
-    amount: request.amountCents,
-    tip: request.tipCents ?? 0,
-    status: 'COMPLETED',
-    method: 'CREDIT_CARD',
-    source: 'TPV',
-    splitType: 'FULLPAYMENT',
-    staffId,
-    referenceNumber: typeof payload.payload.transactionId === 'string' ? payload.payload.transactionId : undefined,
-    idempotencyKey: attemptId,
+  const paymentData = await datosDelCobroDeLaSolicitud(link, request, {
+    attemptId,
     merchantAccountId: merchantAccount.id,
-    paidProductsId: [],
-    currency: 'MXN',
-    // Codex R1 (P1-4): el webhook NO sabe si la tarjeta es internacional; se deja DESCONOCIDO (sin llave) para que el REST
-    // lo acredite después (el JSON existente gana sobre el entrante, así que un `false` inventado habría tapado el `true`).
-    customerId: request.customerId ?? undefined,
-    reviewRating: request.rating != null ? String(request.rating) : undefined,
-    deviceSerialNumber: serial,
-    authenticatedTerminalSerial: serial,
-    terminalPaymentRequestId: request.requestId,
-    registradoVia: 'webhook',
-    // Codex R12-1 / R14-1: la tarifa NO viaja aquí — el registrador la resuelve, bajo el candado del intento, desde la PRIMERA
-    // evidencia durable del intento (que puede ser un evento anterior a éste); un cobro nacido del webhook nunca captura «ahora».
-  }
+    referenceNumber: typeof payload.payload.transactionId === 'string' ? payload.payload.transactionId : undefined,
+  })
   const registrador = await import('./payment.tpv.service')
   let resultado: { id: string } & Record<string, unknown>
   try {
     resultado = (
       request.orderId
-        ? await registrador.recordOrderPayment(link.venueId, request.orderId, paymentData as any, staffId)
-        : await registrador.recordFastPayment(link.venueId, paymentData as any, staffId)
+        ? await registrador.recordOrderPayment(link.venueId, request.orderId, paymentData as any, paymentData.staffId)
+        : await registrador.recordFastPayment(link.venueId, paymentData as any, paymentData.staffId)
     ) as { id: string } & Record<string, unknown>
   } catch (error) {
     const mensaje = error instanceof Error ? error.message : String(error)
@@ -1714,6 +1676,7 @@ export async function reconciliarEventoPendiente(args: {
     })
     if (crossMatch) {
       const crossWebhookAmount = Number(payload.payload.amount) / 100
+      const crossRecordedAmount = Number(crossMatch.amount) + Number(crossMatch.tipAmount ?? 0)
       // Codex R5-4: también el cruce de comercio es identidad DÉBIL — se escribe bajo el candado del evento y sólo si el
       // intento sigue sin vínculo S1; con vínculo, se confirma por él.
       const cruzado = await escribirPorIdentidadDebil({
@@ -1741,6 +1704,16 @@ export async function reconciliarEventoPendiente(args: {
             receivedByMerchantAccountId: merchantAccount.id,
             recordedMerchantAccountId: crossMatch.merchantAccountId,
           },
+          ...(diferenciaEnCentavos(crossWebhookAmount, crossRecordedAmount) !== 0 && {
+            angelpayDiscrepancy: {
+              detectedAt: new Date().toISOString(),
+              eventId: rawEventId,
+              webhookAmount: crossWebhookAmount,
+              recordedAmount: crossRecordedAmount,
+              difference: Math.abs(crossWebhookAmount - crossRecordedAmount),
+              transactionId: payload.payload.transactionId ?? null,
+            },
+          }),
         },
       })
       if (cruzado.vinculado) return await decidirPorElVinculo('cruce de comercio')
@@ -1818,7 +1791,7 @@ export async function reconciliarEventoPendiente(args: {
   const recordedAmount = Number(payment.amount) + Number(payment.tipAmount ?? 0)
   const diff = Math.abs(webhookAmount - recordedAmount)
 
-  if (diff < 0.01) {
+  if (diferenciaEnCentavos(webhookAmount, recordedAmount) === 0) {
     // Codex R4-5: el matcher DÉBIL sólo puede sellar si, BAJO EL CANDADO del evento, el intento sigue sin vínculo S1. Un
     // vínculo que llegó entre la comprobación de arriba y esta escritura convertiría este sello en «PROCESSED sobre el
     // Payment de OTRO cobro del mismo segundo» y el intento real perdería su confirmación. Con vínculo, se confirma por él.
@@ -2122,7 +2095,7 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
       // (leave the event PENDING for its true owner) instead of stamping the
       // wrong Payment. The integratorReference key is a UUID → always trusted.
       const strongKeyMatch = !!(payment.idempotencyKey && webhookPayload?.payload?.integratorReference === payment.idempotencyKey)
-      if (!strongKeyMatch && Number.isFinite(webhookAmount) && diff >= 0.01) {
+      if (!strongKeyMatch && Number.isFinite(webhookAmount) && diferenciaEnCentavos(webhookAmount, recordedAmount) !== 0) {
         logger.warn('🪝 [AngelPay backfill] weak-key match with amount mismatch — skipping (likely reference collision)', {
           paymentId: payment.id,
           eventLogId: event.id,
@@ -2181,7 +2154,34 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
         return true
       }
 
-      if (Number.isFinite(webhookAmount) && diff >= 0.01) {
+      // Mismatch check: the event carries which merchant's endpoint received it (stamped at insert since 2026-07). If that differs
+      // from the merchant the Payment was recorded under, the charge went through another affiliation — reconcile anyway (the money
+      // is real) but flag it loudly, also when the amount differs (hz:f90179f7:D1).
+      const receivedBy = ((webhookPayload as unknown as Record<string, unknown>)?._avoqado as Record<string, unknown> | undefined)
+        ?.receivedByMerchantAccountId as string | undefined
+      const merchantMismatch = !!(receivedBy && payment.merchantAccountId && receivedBy !== payment.merchantAccountId)
+      const cruce = merchantMismatch
+        ? { merchantMismatch: true, receivedByMerchantAccountId: receivedBy, recordedMerchantAccountId: payment.merchantAccountId ?? null }
+        : {}
+      const avisarCruce = () => {
+        logMerchantMismatchActivity({
+          paymentId: payment.id,
+          venueId: payment.venueId,
+          referenceNumber: payment.referenceNumber,
+          receivedByMerchantAccountId: receivedBy as string,
+          recordedMerchantAccountId: payment.merchantAccountId ?? null,
+          amount: recordedAmount,
+          via: 'payment-create-backfill',
+        })
+        logger.error('🚨 [AngelPay backfill] MERCHANT MISMATCH — charged affiliation differs from recorded merchant', {
+          paymentId: payment.id,
+          eventLogId: event.id,
+          receivedByMerchantAccountId: receivedBy,
+          recordedMerchantAccountId: payment.merchantAccountId,
+        })
+      }
+
+      if (Number.isFinite(webhookAmount) && diferenciaEnCentavos(webhookAmount, recordedAmount) !== 0) {
         // Amount discrepancy — mark ERROR/AMOUNT_MISMATCH (reclamo primero), then stamp angelpayDiscrepancy
         const reclamado = await reclamarYEstampar(
           {
@@ -2199,10 +2199,12 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
               recordedAmount,
               difference: diff,
               transactionId: webhookPayload?.payload?.transactionId ?? null,
+              ...cruce,
             },
           },
         )
         if (!reclamado) continue
+        if (merchantMismatch) avisarCruce()
         logger.warn('🪝 [AngelPay backfill] amount discrepancy on reconcile-on-create', {
           paymentId: payment.id,
           webhookAmount,
@@ -2211,14 +2213,6 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
         })
       } else {
         // MATCHED — stamp processorData.angelpayWebhook, mark PROCESSED.
-        // Mismatch check: the event carries which merchant's endpoint received it
-        // (stamped at insert since 2026-07). If that differs from the merchant the
-        // Payment was recorded under, the charge went through another affiliation —
-        // reconcile anyway (the money is real) but flag it loudly.
-        const receivedBy = ((webhookPayload as unknown as Record<string, unknown>)?._avoqado as Record<string, unknown> | undefined)
-          ?.receivedByMerchantAccountId as string | undefined
-        const merchantMismatch = !!(receivedBy && payment.merchantAccountId && receivedBy !== payment.merchantAccountId)
-
         const reclamado = await reclamarYEstampar(
           {
             status: EventStatus.PROCESSED,
@@ -2239,33 +2233,13 @@ export async function reconcileAngelPayWebhookForPayment(payment: {
               terminalSerial: webhookPayload?.payload?.terminalSerial ?? null,
               timestamp: webhookPayload?.payload?.timestamp ?? null,
               status: webhookPayload?.payload?.status ?? null,
-              ...(merchantMismatch
-                ? {
-                    merchantMismatch: true,
-                    receivedByMerchantAccountId: receivedBy,
-                    recordedMerchantAccountId: payment.merchantAccountId ?? null,
-                  }
-                : {}),
+              ...cruce,
             },
           },
         )
         if (!reclamado) continue
         if (merchantMismatch) {
-          logMerchantMismatchActivity({
-            paymentId: payment.id,
-            venueId: payment.venueId,
-            referenceNumber: payment.referenceNumber,
-            receivedByMerchantAccountId: receivedBy as string,
-            recordedMerchantAccountId: payment.merchantAccountId ?? null,
-            amount: recordedAmount,
-            via: 'payment-create-backfill',
-          })
-          logger.error('🚨 [AngelPay backfill] MERCHANT MISMATCH — charged affiliation differs from recorded merchant', {
-            paymentId: payment.id,
-            eventLogId: event.id,
-            receivedByMerchantAccountId: receivedBy,
-            recordedMerchantAccountId: payment.merchantAccountId,
-          })
+          avisarCruce()
         } else {
           logger.info('🪝 [AngelPay backfill] reconciled pending webhook on payment-create', {
             paymentId: payment.id,

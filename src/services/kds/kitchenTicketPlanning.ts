@@ -23,6 +23,8 @@ export interface KitchenLine {
   notes: string | null
   externalId: string | null
   sentToKitchenAt: Date | null
+  /** A qué hora se mandó en el aparato: la de su comanda, no la agrupa. */
+  sentAt?: Date | null
   createdAt: Date
   serviceCourse?: unknown
   orderPromotionId?: string | null
@@ -59,7 +61,7 @@ export const KITCHEN_STALENESS_MS = 12 * 60 * 60 * 1000
 export const FOLIO_VALIDO = /^(sale|round|order):\S{1,200}$/
 
 /** Normal: sync:<roundKey>:<índice>; componente de combo: la misma llave + :g:<grupo>. */
-const LLAVE_DE_RONDA = /^sync:([^:]+):\d+(?::(?:\d+|g:[^:]+))?$/
+export const LLAVE_DE_RONDA = /^sync:([^:]+):\d+(?::(?:\d+|g:[^:]+))?$/
 
 /** El origen de un renglón. Mesa: su ronda. Mostrador: la venta. */
 export function originKeyFor(line: KitchenLine, order: KitchenOrderRef, stampedAt: Date): string {
@@ -92,6 +94,8 @@ export function planKitchenTickets(input: {
   routing: RoutingConfig
   screens: ScreenStation[]
   stampedAt: Date
+  /** Cuándo se soltó a la cocina lo que se pagó antes y esperaba (hz:a5bfc2b4:D1): lo que no se ha mandado tiene esa edad, si es más nueva. */
+  liberadoEn?: Date
   /**
    * Al PAGAR (y en el POST de las apps viejas) sólo cuenta lo que NO se mandó a cocina: un renglón con
    * `sentToKitchenAt` ya viajó en una ronda (spec §2). Una ronda o el barrido arman todo lo pendiente. La pieza que se sumó a un
@@ -122,19 +126,7 @@ export function planKitchenTickets(input: {
     // Importe libre: no hay nada que cocinar (la caja tampoco lo manda a cocina).
     if (!line.productId) continue
 
-    const estacion = resolveStationId(
-      {
-        orderItemId: line.id,
-        productId: line.productId,
-        productStationId: line.productStationId,
-        categoryStationId: line.categoryStationId,
-        productName: line.productName,
-        quantity: line.quantity,
-        modifiers: line.modifiers,
-        notes: line.notes,
-      },
-      input.routing,
-    )
+    const estacion = resolveStationId(line, input.routing)
     if (estacion !== null && input.sinComanda?.has(estacion)) continue
     let destino: string | null
     if (estacion === null) destino = null
@@ -143,7 +135,7 @@ export function planKitchenTickets(input: {
 
     // La pieza sumada tiene la edad de su renglón: no se sabe cuándo se sumó (`updatedAt` cambia con cualquier reenvío del carrito y
     // revivía piezas viejas, Codex r2 #1). ponytail: la sumada a un renglón de más de 12 h, o anterior a prender la pantalla, no sale.
-    const hora = (line.sentToKitchenAt ?? line.createdAt).getTime()
+    const hora = line.sentToKitchenAt?.getTime() ?? Math.max(line.createdAt.getTime(), input.liberadoEn?.getTime() ?? 0)
     const desde = destino ? desdePorEstacion.get(destino)! : desdeLaPrimera
     if (hora < desde || hora < demasiadoTarde) continue
 

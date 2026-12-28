@@ -60,6 +60,10 @@ export type ShopifyReviewPreview = {
   avoqadoQty: string
   shopifyQty: number
   suggestion: 'AVOQADO' | 'SHOPIFY'
+  /** Envíos a Shopify que se quedaron atorados: resolver los descarta. */
+  atorados: number
+  /** Su sincronización está en pausa: resolver la reanuda. */
+  enPausa: boolean
 }
 
 /** Vista previa de una diferencia para el MCP: las cantidades que se le muestran al usuario son las que luego se fijan. */
@@ -72,11 +76,27 @@ export async function getShopifyReviewPreview(venueId: string, reviewId: string)
       avoqadoQty: true,
       shopifyQty: true,
       suggestion: true,
+      productId: true,
       product: { select: { name: true, sku: true } },
     },
   })
   if (!r) throw new NotFoundError('No encontré esa diferencia en este negocio.', 'SHOPIFY_REVISION_NO_EXISTE')
   if (r.status !== 'OPEN') throw new ConflictError('Esa diferencia ya se resolvió.', 'SHOPIFY_REVISION_RESUELTA')
+  const pareja = await prisma.shopifyVariantLink.findUnique({
+    where: { productId: r.productId },
+    select: { suspendedReason: true, locationLinkId: true, locationLink: { select: { generation: true } } },
+  })
+  // La generación vigente, como `resolveShopifyReview`: lo de una conexión anterior no se toca.
+  const atorados = pareja
+    ? await prisma.shopifyStockOutbox.count({
+        where: {
+          productId: r.productId,
+          locationLinkId: pareja.locationLinkId,
+          generation: pareja.locationLink.generation,
+          status: 'DEAD_LETTER',
+        },
+      })
+    : 0
   return {
     reviewId: r.id,
     producto: r.product.name,
@@ -84,5 +104,7 @@ export async function getShopifyReviewPreview(venueId: string, reviewId: string)
     avoqadoQty: r.avoqadoQty.toString(),
     shopifyQty: r.shopifyQty,
     suggestion: r.suggestion,
+    atorados,
+    enPausa: !!pareja?.suspendedReason,
   }
 }

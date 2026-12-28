@@ -99,7 +99,7 @@ afterAll(async () => {
 }) // Se conservan las filas únicas de esta corrida como evidencia.
 
 async function mesa(): Promise<string> {
-  const t = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const t = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   return t.id
 }
 

@@ -149,27 +149,33 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "aparato": "POS de WINDOWS del laboratorio del Alien",
-    "version": "2.25.76-escritorio (73), compilado en el WSL del Alien de 172d8dc48 (rama d1-ronda4), contra un SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor 952627dec) por un reenviador y Toxiproxy, base desechable",
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alienware del laboratorio (Windows 11, 1920x1080, mouse y teclado)",
+    "version": "2.25.84-escritorio, versionCode 154: paquete de prueba armado de la etiqueta v2.25.84-154 con :pos:empaquetarWindows (el publicado sólo habla con producción), contra un SERVIDOR local propio en el 3009 (db75e4529, ya en develop) y base desechable",
+    "apkSha256": "86a2f8d330fa2cf3eadeea230502cb179b452026804c65ffb9e9039535f8950b",
+    "fecha": "2026-12-22",
     "fotos": [
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-01-carrito.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-02-carrito-50.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-03-tras-cobrar.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-04-hoja-cerrada.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-05-hoja-fondo.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-06-tras-abrir.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-07-paso.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-08-metodo.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-09-tras-efectivo.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-11-mesero.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-12-mesero-cobrar.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-B-13-mesero-entendido.png"
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w01-venta-50.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w02-cajera-abrir-caja.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w03-cierra-la-hoja-venta-igual.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w04-fondo-300.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w05-el-cobro-sigue-solo.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w06-forma-de-pago.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w07-cobrado-50.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w08-corte-diferencia-0.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w09-mesero-con-la-casilla-si-abre.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w10-mesero-caja-cerrada.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w11-mesero-venta-igual.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w12-sin-servidor-abrir-caja.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w13-sin-servidor-sigue-solo.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w14-sin-servidor-cobrado-200.jpg",
+      "docs/audit/2026-12-22-encender-abrir-caja/full-testing/windows/w15-al-volver-el-servidor.jpg"
     ],
     "filasCreadas": [
-      "Payment cmxghb7o0001sgto1q688hn12 (W-B): abrir con $500 desde la hoja y terminar el cobro; quedó en la caja nueva cmxghagas001lgto1chzpxaqf"
+      "Payment cmxzkqc5o000ggtccj4tfewma ($50, efectivo): un solo cobro tras abrir con $300 desde la hoja; quedó como CASH_SALE de la CashDrawerSession cmxzkon38000bgtccgqurtxtq, cerrada con conteo $350 y diferencia $0.00",
+      "Payment cmxzl7jcn000agt62hl9o98gi ($200, efectivo): cobrado con el SERVIDOR apagado tras abrir con $400 desde la hoja; al volver el SERVIDOR subió una sola vez, en la CashDrawerSession cmxzl7ipe0003gt62pj9zk697, con su hora real de apertura"
     ],
-    "nota": "Se probó el 9-dic (W-B) en una sucursal de prueba de una base desechable, sólo efectivo, con la versión mínima de «varias cajas» en 73: el GERENTE cierra la hoja «Abrir caja «Caja principal»» con la X y no se crea ningún Payment; abre con $500 desde la hoja y el cobro termina una vez en la caja nueva; el MESERO ve «Caja cerrada» · «La caja «Caja principal» está cerrada. Pide a un gerente o a la cajera que la abra.» · «Entendido», sin cobro. El sha256 del paquete de WINDOWS no se anotó y el paquete se borró en la limpieza: la prueba no se puede atar a un binario, así que queda NO PROBADO EN APARATO hasta repetir una pasada corta guardando el sha256. NO PROBADO SIN RED (WINDOWS): no hay forma segura de quitar la red en el Alien; lo cubren W-C (servidor colgado), W-D (respuesta perdida) y W-G (reinicio con el servidor colgado). Tampoco se probaron en WINDOWS «Cambió el turno de caja», la tarjeta de regalo ni el *Cambio*."
+    "nota": "Sucursal de prueba, sólo efectivo, en *Cobrar*. CAJERO con la caja cerrada: *Cobrar $50.00* → «Abrir caja «Caja principal»» con *Monto inicial ($)*; al cerrarla con la X la venta queda igual y hay 0 Payment, 0 Order y ninguna caja abierta; otra vez *Cobrar* → 300 → *Abrir caja* → el cobro sigue solo con el mismo total → efectivo $50. MESERO de fábrica: «Caja cerrada» · «La caja «Caja principal» está cerrada. Pide a un gerente o a la cajera que la abra.» · *Entendido*, con la venta igual y 0 Payment; el mismo MESERO con el permiso de caja prendido en su puesto sí ve la hoja para abrirla. Con el SERVIDOR apagado (conexión rechazada, no el WiFi de la computadora): la hoja sale igual, la caja se abre en el aparato, el cobro de $200 termina con «Se sincronizará cuando haya conexión» y, al volver el SERVIDOR, sale «Venta sincronizada». El SERVIDOR colgado, la respuesta perdida y el reinicio de la app se probaron en WINDOWS el 9-dic (W-C, W-D y W-G, 2.25.76). NO PROBADO en WINDOWS: «Cambió la caja. Revisa la preparación.» en una mesa, la tarjeta de regalo, el *Cambio*, «Hoy ya se cobraron…» desde la hoja del cobro ni «No se pudo abrir la caja. Intenta de nuevo.»; el primero y «Hoy ya se cobraron…» se vieron en la tableta con el mismo código."
   },
   "codex": {
     "lote": 17,

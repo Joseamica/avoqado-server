@@ -281,7 +281,7 @@ export class FacturapiProvider implements FiscalProvider {
   private itemFacturapi(it: CfdiItemInput) {
     return {
       quantity: it.quantity,
-      discount: toPesos(it.discountCents),
+      discount: it.discountDecimal != null ? Number(it.discountDecimal) : toPesos(it.discountCents),
       product: {
         description: it.description,
         product_key: it.satProductKey,
@@ -410,10 +410,11 @@ export class FacturapiProvider implements FiscalProvider {
           },
         },
       ],
-      ...(params.idempotencyKey ? { external_id: params.idempotencyKey } : {}),
+      // `external_id` sirve para buscarlo, pero Facturapi no valida que sea único; la que impide un segundo recibo es `idempotency_key`.
+      ...(params.idempotencyKey ? { external_id: params.idempotencyKey, idempotency_key: params.idempotencyKey } : {}),
     }
     try {
-      const inv = await this.client.invoices.create(payload)
+      const inv = await this.postInvoice(payload) // conserva el `code` del rechazo; el SDK lo tira
       return this.toStamped(inv)
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err)

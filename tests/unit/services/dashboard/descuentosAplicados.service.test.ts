@@ -1,17 +1,26 @@
 // Reporte «Descuentos» (encargo f998c8): agrupado por motivo exacto en la base + lista paginada con tope del servidor.
 import { Decimal } from '@prisma/client/runtime/library'
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 import { listarDescuentosAplicados, PAGINA_MAXIMA, SIN_MOTIVO } from '@/services/dashboard/descuentosAplicados.service'
 
 const db = prismaMock as any
 
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): los totales y los motivos cuentan APLICACIONES, en la base. Dos
+// agregados: el del GROUP BY (motivos) y el de totales.
+const conAgregados = (grupos: Array<{ reason: string | null; cuantos: number; importe: Decimal }>) =>
+  db.$queryRaw
+    .mockReset()
+    .mockImplementation(async (sql: string[]) =>
+      sql.join('?').includes('GROUP BY') ? grupos : [{ cuantos: 3, importe: new Decimal('45.5') }],
+    )
+
 beforeEach(() => {
   jest.clearAllMocks()
   db.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
-  db.orderDiscount.aggregate = jest.fn().mockResolvedValue({ _count: { _all: 3 }, _sum: { amount: new Decimal('45.5') } })
-  db.orderDiscount.groupBy = jest.fn().mockResolvedValue([
-    { reason: 'Queja del cliente', _count: { _all: 2 }, _sum: { amount: new Decimal('30') } },
-    { reason: null, _count: { _all: 1 }, _sum: { amount: new Decimal('15.5') } },
+  conAgregados([
+    { reason: 'Queja del cliente', cuantos: 2, importe: new Decimal('30') },
+    { reason: null, cuantos: 1, importe: new Decimal('15.5') },
   ])
   db.orderDiscount.count = jest.fn().mockResolvedValue(3)
   db.orderDiscount.findMany = jest.fn().mockResolvedValue([
@@ -36,8 +45,16 @@ describe('listarDescuentosAplicados', () => {
     const r = await listarDescuentosAplicados('venue-1', { from: '2026-11-15', to: '2026-11-15' })
     expect(r.from.toISOString()).toBe('2026-11-15T06:00:00.000Z')
     expect(r.to.toISOString()).toBe('2026-11-16T05:59:59.999Z')
-    const where = db.orderDiscount.aggregate.mock.calls[0][0].where
-    expect(where.order.AND[0]).toMatchObject({ venueId: 'venue-1', status: { notIn: ['CANCELLED', 'DELETED'] } })
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): sólo de ese negocio, de cuentas vivas, por aplicación y en
+    // el periodo de la hora real de la venta (el rango en UTC).
+    for (const [sql, ...valores] of db.$queryRaw.mock.calls) {
+      const armada = Prisma.sql(sql, ...valores)
+      expect(armada.sql).toMatch(/count\(\*\) FILTER \(WHERE od\."aplicacionId" IS NULL.*\) \+ count\(DISTINCT od\."aplicacionId"\)/)
+      expect(armada.sql).toMatch(/NOT IN \('CANCELLED', 'DELETED'\)/)
+      expect(armada.values[0]).toBe('venue-1')
+      expect(armada.values).toContainEqual(r.from)
+      expect(armada.values).toContainEqual(r.to)
+    }
   })
 
   it('totales y agrupado por motivo salen de la base (exactos), en pesos, con «Sin motivo» como null', async () => {
@@ -78,16 +95,15 @@ describe('listarDescuentosAplicados', () => {
   it('filtro por motivo exacto y por «Sin motivo»; el agrupado NO se filtra (siempre todo el periodo)', async () => {
     await listarDescuentosAplicados('venue-1', { reason: 'Queja del cliente' })
     expect(db.orderDiscount.findMany.mock.calls[0][0].where.reason).toBe('Queja del cliente')
-    expect(db.orderDiscount.groupBy.mock.calls[0][0].where.reason).toBeUndefined()
+    // El agrupado va sin el filtro de motivo (la lista lleva el suyo).
+    for (const [sql, ...valores] of db.$queryRaw.mock.calls) expect(Prisma.sql(sql, ...valores).values).not.toContain('Queja del cliente')
     await listarDescuentosAplicados('venue-1', { reason: SIN_MOTIVO })
     expect(db.orderDiscount.findMany.mock.calls[1][0].where.reason).toBeNull()
     expect(db.orderDiscount.count.mock.calls[1][0].where.reason).toBeNull()
   })
 
   it('el agrupado tiene tope y avisa si se recortó', async () => {
-    db.orderDiscount.groupBy.mockResolvedValue(
-      Array.from({ length: 101 }, (_, i) => ({ reason: `m${i}`, _count: { _all: 1 }, _sum: { amount: new Decimal(1) } })),
-    )
+    conAgregados(Array.from({ length: 101 }, (_, i) => ({ reason: `m${i}`, cuantos: 1, importe: new Decimal(1) })))
     const r = await listarDescuentosAplicados('venue-1')
     expect(r.porMotivo).toHaveLength(100)
     expect(r.motivosRecortados).toBe(true)

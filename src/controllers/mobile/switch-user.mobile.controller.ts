@@ -16,6 +16,7 @@ import {
   learnScreenLockPin as learnScreenLockPinService,
   screenUnlock as screenUnlockService,
 } from '../../services/mobile/screenUnlock.mobile.service'
+import { ipDelCliente } from '../../utils/clientIp'
 
 /**
  * @route POST /api/v1/mobile/venues/:venueId/auth/switch-user
@@ -39,6 +40,7 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
       // Huella en lugar del PIN (hz:45c542ef:D1): null = lo de siempre. El esquema ya validó la forma.
       huella: huellaDelCuerpo(req.body),
       app: appDe(req),
+      ipAddress: ipDelCliente(req),
     })
 
     logger.info('Cambio de usuario por PIN', { venueId, entra: resultado.user.id, sale: ctx?.userId ?? null })
@@ -71,6 +73,7 @@ export const screenUnlock = async (req: Request, res: Response, next: NextFuncti
       deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
       huella: huellaDelCuerpo(req.body),
       app: appDe(req),
+      ipAddress: ipDelCliente(req),
     })
     res.status(200).json(resultado)
   } catch (error) {

@@ -12,17 +12,21 @@ import {
 import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { crearYMarcar } from '@/utils/quedaHecho'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
-import { parseDbDateRange, zonaValida } from '@/utils/datetime'
+import type { Revisar } from '@/utils/ensayar'
+import { parseDbDateRange, venueStartOfDay, zonaValida } from '@/utils/datetime'
+import logger from '@/config/logger'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
+import { costoPromedioAlEntrar, markExpiredBatches, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
-import { centavos, importeInicial, repartirEntrada, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
+import { corregirAlPagarDeudaEnTx } from '@/services/inventory/deudaConValor'
+import { centavos, importeInicial, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
 import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import {
   allocateDispatchFIFO,
@@ -125,6 +129,32 @@ export interface ResolveInterVenueTransferVarianceInput {
     reason: InterVenueTransferVarianceReason
     notes?: string
   }>
+}
+
+/** hz:39ee10e9:D9 · Lo que sale en cada renglón, para enseñarlo antes de confirmar y compararlo al guardar. */
+export interface RenglonQueSale {
+  itemId: string
+  rawMaterialId: string
+  nombre: string
+  unit: Unit
+  sale: number
+  pidieron: number
+  /** «2 caja»: cuántas, si el renglón va en presentación y son exactas. */
+  enPresentacion: { nombre: string; sale: number; pidieron: number | null } | null
+  motivo: string | null
+  /** Para qué área de la tienda va. */
+  area: string | null
+  habia: number
+  quedan: number
+  costo: number
+}
+/** Cada diferencia que se cierra, y lo que le queda pendiente al renglón. */
+export interface DiferenciaQueSeCierra {
+  itemId: string
+  cantidad: number
+  reason: InterVenueTransferVarianceReason
+  costo: number
+  pendiente: number
 }
 
 /**
@@ -559,25 +589,27 @@ export async function createInterVenueTransfer(contextVenueId: string, input: Cr
   }
 
   const autoApproved = input.mode === InterVenueTransferMode.PUSH
-  const transfer = await prisma.interVenueTransfer.create({
-    data: {
-      organizationId,
-      number: transferNumber(),
-      externalReference: input.externalReference,
-      mode: input.mode,
-      status: autoApproved ? InterVenueTransferStatus.APPROVED : InterVenueTransferStatus.REQUESTED,
-      sourceVenueId: input.sourceVenueId,
-      destinationVenueId: input.destinationVenueId,
-      notes: input.notes,
-      fiscalUuid: input.fiscalUuid,
-      fiscalReference: input.fiscalReference,
-      requestedByStaffId: staffId,
-      approvedByStaffId: autoApproved ? staffId : undefined,
-      approvedAt: autoApproved ? new Date() : undefined,
-      items: { create: renglones },
-    },
-    include: TRANSFER_DETAIL_INCLUDE,
-  })
+  const transfer = await crearYMarcar('create_inter_venue_transfer', db =>
+    db.interVenueTransfer.create({
+      data: {
+        organizationId,
+        number: transferNumber(),
+        externalReference: input.externalReference,
+        mode: input.mode,
+        status: autoApproved ? InterVenueTransferStatus.APPROVED : InterVenueTransferStatus.REQUESTED,
+        sourceVenueId: input.sourceVenueId,
+        destinationVenueId: input.destinationVenueId,
+        notes: input.notes,
+        fiscalUuid: input.fiscalUuid,
+        fiscalReference: input.fiscalReference,
+        requestedByStaffId: staffId,
+        approvedByStaffId: autoApproved ? staffId : undefined,
+        approvedAt: autoApproved ? new Date() : undefined,
+        items: { create: renglones },
+      },
+      include: TRANSFER_DETAIL_INCLUDE,
+    }),
+  )
 
   void logAction({
     staffId,
@@ -907,6 +939,7 @@ export async function dispatchInterVenueTransfer(
   transferId: string,
   input: DispatchInterVenueTransferInput,
   staffId: string,
+  revisar?: Revisar<RenglonQueSale[]>,
 ) {
   await assertTransferContextFeatureAccess(sourceVenueId, transferId, 'source')
   const hash = requestHash(input.items)
@@ -945,6 +978,7 @@ export async function dispatchInterVenueTransfer(
       // Apagado (`Prisma.empty`) el candado sale letra por letra como hoy.
       const importeDelLote = prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty
 
+      const salio: RenglonQueSale[] = []
       for (const item of transfer.items) {
         const dispatchItem = dispatchItems.get(item.id)
         if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
@@ -984,6 +1018,7 @@ export async function dispatchInterVenueTransfer(
         }
         const allocations = allocateDispatchFIFO(batches, quantity)
         let stock = new Decimal(rawMaterial.currentStock)
+        let costo = new Decimal(0)
 
         for (const [index, allocation] of allocations.entries()) {
           const previousStock = stock
@@ -1021,6 +1056,8 @@ export async function dispatchInterVenueTransfer(
               ...(salida ? { valueDispatched: salida.costo } : {}),
             },
           })
+          const costoDelLote = salida ? salida.costo : allocation.quantity.mul(allocation.costPerUnit)
+          costo = costo.add(costoDelLote)
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: item.sourceRawMaterialId,
@@ -1031,7 +1068,7 @@ export async function dispatchInterVenueTransfer(
               unit: rawMaterial.unit,
               previousStock,
               newStock: stock,
-              costImpact: salida ? salida.costo.neg() : allocation.quantity.mul(allocation.costPerUnit).neg(),
+              costImpact: costoDelLote.neg(),
               reason: `Salida de traslado ${transfer.number}`,
               reference: transfer.id,
               createdBy: staffId,
@@ -1039,20 +1076,40 @@ export async function dispatchInterVenueTransfer(
           })
         }
         await tx.rawMaterial.update({ where: { id: item.sourceRawMaterialId }, data: { currentStock: stock } })
+        const motivo = dispatchItem.shortfallReason?.trim() || null
+        // Para la remisión: las cajas tecleadas, o las que hacen los kilos que mandó la tablet si son exactas (si no, dice los kilos).
+        const enPresentacion =
+          item.presentationFactor &&
+          (dispatchItem.presentationQuantity ??
+            presentacionDeLaBase(quantity, item.presentationFactor, { completa: item.presentationQuantityRequested }))
         await tx.interVenueTransferItem.update({
           where: { id: item.id },
           data: {
             quantityDispatched: quantity,
-            dispatchShortfallReason: dispatchItem.shortfallReason?.trim() || null,
-            // Para la remisión: las cajas tecleadas, o las que hacen los kilos que mandó la tablet si son exactas (si no, dice los kilos).
-            ...(item.presentationFactor && {
-              presentationQuantityDispatched:
-                dispatchItem.presentationQuantity ??
-                presentacionDeLaBase(quantity, item.presentationFactor, { completa: item.presentationQuantityRequested }),
-            }),
+            dispatchShortfallReason: motivo,
+            ...(item.presentationFactor && { presentationQuantityDispatched: enPresentacion }),
             rawMaterialName: rawMaterial.name,
             storageLocation: rawMaterial.storageLocation ?? null,
           },
+        })
+        salio.push({
+          ...{
+            itemId: item.id,
+            rawMaterialId: item.sourceRawMaterialId,
+            nombre: rawMaterial.name,
+            unit: rawMaterial.unit,
+            motivo,
+            area: item.destinationArea,
+          },
+          ...{ sale: quantity.toNumber(), pidieron: Number(item.quantityRequested), costo: costo.toNumber() },
+          ...{ habia: Number(rawMaterial.currentStock), quedan: stock.toNumber() },
+          enPresentacion:
+            item.presentationName && enPresentacion
+              ? {
+                  ...{ nombre: item.presentationName, sale: Number(enPresentacion) },
+                  pidieron: item.presentationQuantityRequested && Number(item.presentationQuantityRequested),
+                }
+              : null,
         })
       }
 
@@ -1067,6 +1124,7 @@ export async function dispatchInterVenueTransfer(
           version: { increment: 1 },
         },
       })
+      revisar?.(salio)
       return false
     },
     { reintentarInterbloqueo: true, etiqueta: 'dispatchInterVenueTransfer' },
@@ -1098,9 +1156,9 @@ export async function receiveInterVenueTransfer(
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
-  // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
-  const insumosRecibidos = await withSerializableRetry(
-    async (tx): Promise<string[] | null> => {
+  // `insumosRecibidos` null = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
+  const { recibo, insumosRecibidos } = await withSerializableRetry(
+    async tx => {
       // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números
       // de hoy.
       const { prendido } = await modoDeLotesEnTx(tx)
@@ -1113,7 +1171,7 @@ export async function receiveInterVenueTransfer(
           throw llaveYaUsada(
             'Esta recepción ya se había registrado con otras cantidades. Revisa cómo quedó el traslado antes de registrar otra.',
           )
-        return null
+        return { recibo: prior, insumosRecibidos: null }
       }
       // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
       // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
@@ -1264,13 +1322,9 @@ export async function receiveInterVenueTransfer(
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
+          const conImporte = allocation as typeof allocation & { valueDispatched?: Decimal | null }
           const previousStock = insumo.stock
-          const entrada = tramoDeLaAsignacion(
-            allocation as typeof allocation & { valueDispatched?: Decimal | null },
-            receiptLine.desde,
-            receiptLine.quantity,
-            prendido,
-          )
+          const entrada = tramoDeLaAsignacion(conImporte, receiptLine.desde, receiptLine.quantity, prendido)
           // Apagado, el costo de la asignación (hoy); prendido, su tarifa.
           const tarifa = entrada ? entrada.tarifa : new Decimal(allocation.costPerUnit)
           const loteConCosto = tarifa.greaterThan(0)
@@ -1278,29 +1332,25 @@ export async function receiveInterVenueTransfer(
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
-          // 🔴 Sólo revive un lote ACTIVE o AGOTADO vigente. Uno RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del
-          // disponible a propósito: ponerlo ACTIVE regresaba a la venta todo lo retenido. Lo que llega es del mismo lote de origen
-          // (misma caducidad): se suma a él y se queda fuera hasta que alguien lo libere. Un lote AGOTADO con la fecha vencida
-          // queda CADUCADO (el cron no lo vería). El estado se leyó con el lote ya bloqueado arriba.
+          // 🔴 Un lote RETENIDO o CADUCADO entre la 1.ª y la 2.ª recepción salió del disponible a propósito: ponerlo ACTIVE regresaba a
+          // la venta todo lo retenido. Lo que llega es del mismo lote de origen (misma caducidad): se suma a él y se queda fuera hasta
+          // que alguien lo libere. El estado se leyó con el lote ya bloqueado arriba.
+          // Uno AGOTADO que ya venció NO va aquí (hz:nube0000:na8087e3): la parte anterior se fue entera a lo ya vendido sin existencia,
+          // y ésta sigue pagando esa deuda. Lo que sobre sale en la baja del final, igual que si todo hubiera llegado junto.
           const lote = destinationBatchId ? estadoDelLoteDestino.get(destinationBatchId) : undefined
-          const destino = lote ? destinoDeLoDevuelto(lote) : 'A_LA_VENTA'
 
-          if (destinationBatchId && destino !== 'A_LA_VENTA') {
+          if (destinationBatchId && lote && destinoDeLoDevuelto(lote) === 'SE_QUEDA_FUERA') {
             // Fuera de la venta: no sube el disponible ni paga la deuda de un saldo negativo (lo retenido no se puede vender).
             await tx.stockBatch.update({
               where: { id: destinationBatchId },
               data: {
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
-                ...(destino === 'CADUCA_AHORA' ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
                 // Prendido: el tramo entero, sin deuda (fuera de la venta no paga la de un saldo negativo); al liberarlo regresa todo.
                 ...(entrada ? { remainingValue: importeDelLoteDestino(lote).add(entrada.valor) } : {}),
               },
             })
-            fueraDeLaVenta = {
-              batchNumber: lote!.batchNumber,
-              estado: destino === 'CADUCA_AHORA' || lote!.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido',
-            }
+            fueraDeLaVenta = { batchNumber: lote.batchNumber, estado: lote.status === BatchStatus.EXPIRED ? 'caducado' : 'retenido' }
           } else {
             insumo.stock = insumo.stock.add(receiptLine.quantity)
             // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
@@ -1309,8 +1359,9 @@ export async function receiveInterVenueTransfer(
             insumo.valorQueQueda = insumo.valorQueQueda.add(quedaEnLote.mul(tarifa))
             if (!loteConCosto) insumo.sinCostoQueQueda = insumo.sinCostoQueQueda.add(quedaEnLote)
             else if (entrada && quedaEnLote.greaterThan(0)) insumo.entroConPrecio = true
-            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero).
-            const valorDelLote = entrada ? repartirEntrada(entrada.valor, receiptLine.quantity, pagado).valorDelLote : null
+            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero). Ese resto se
+            // valúa con el envío completo, no con este tramo ya redondeado: recibir en partes deja los mismos centavos que recibir junto.
+            const valorDelLote = tramoDeLaAsignacion(conImporte, receiptLine.desde.add(pagado), quedaEnLote, prendido)?.valor
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
@@ -1337,11 +1388,27 @@ export async function receiveInterVenueTransfer(
                   expirationDate: allocation.expirationDate,
                   status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
                   depletedAt: agotado ? new Date() : undefined,
-                  ...(valorDelLote ? { remainingValue: valorDelLote } : {}),
+                  ...(valorDelLote ? { remainingValue: valorDelLote, priceMissing: !loteConCosto } : {}),
                 },
               })
               destinationBatchId = batch.id
               await tx.interVenueTransferAllocation.update({ where: { id: allocation.id }, data: { destinationBatchId } })
+            }
+            // hz:77bc0e80:D41: lo que este tramo pagó de lo vendido sin existencia, a lo que de verdad costó.
+            if (entrada) {
+              await corregirAlPagarDeudaEnTx(tx, {
+                venueId: destinationVenueId,
+                rawMaterialId: item.destinationRawMaterialId,
+                unit: item.unit,
+                saldoAntes: previousStock,
+                pagado,
+                importe: entrada.valor,
+                valorPagado: entrada.valor.sub(valorDelLote ?? 0),
+                // El envío traía precio aunque a este tramo le toquen $0.00 (código r5 #1).
+                traePrecio: loteConCosto,
+                lote: destinationBatchId,
+                reference: destinationBatchNumber(transfer.number, item.id, allocation.allocationOrder),
+              })
             }
           }
 
@@ -1452,7 +1519,7 @@ export async function receiveInterVenueTransfer(
           version: { increment: 1 },
         },
       })
-      return [...insumosConCostoNuevo]
+      return { recibo: receipt, insumosRecibidos: [...insumosConCostoNuevo] }
     },
     { reintentarInterbloqueo: true, etiqueta: 'receiveInterVenueTransfer' },
   )
@@ -1470,7 +1537,22 @@ export async function receiveInterVenueTransfer(
       data: { idempotencyKey: input.idempotencyKey },
     })
   }
-  return transferById(transferId)
+  // 🔴 Lo que caducó en camino no se queda a la venta hasta la madrugada (hz:nube0000:na8087e3): la MISMA pasada, ya, sobre los lotes de
+  // ESTA recepción. Sólo lo vencido ANTES del día en que se recibió, con el reloj de la madrugada (hora de México): lo que caduca hoy se
+  // vende el resto del día, como lo del anaquel. Va ya confirmada y después de leer la respuesta, se haya podido leer o no: si la baja
+  // falla, lo recibido vale y la termina repetir la misma recepción o la madrugada.
+  try {
+    return await transferById(transferId)
+  } finally {
+    const antesDe = venueStartOfDay(undefined, recibo.receivedAt)
+    await markExpiredBatches(destinationVenueId, { receiptId: recibo.id, antesDe }).catch(error =>
+      logger.warn('Traslado recibido: no se pudo dar de baja lo que llegó caducado; lo hará la pasada de la madrugada', {
+        venueId: destinationVenueId,
+        transferId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
+  }
 }
 
 export async function resolveInterVenueTransferVariance(
@@ -1478,6 +1560,7 @@ export async function resolveInterVenueTransferVariance(
   transferId: string,
   input: ResolveInterVenueTransferVarianceInput,
   staffId: string,
+  revisar?: Revisar<{ diferencias: DiferenciaQueSeCierra[]; status: InterVenueTransferStatus }>,
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
@@ -1532,6 +1615,7 @@ export async function resolveInterVenueTransferVariance(
       },
     })
     const inputIds = new Set<string>()
+    const diferencias: DiferenciaQueSeCierra[] = []
 
     for (const varianceItem of input.items) {
       if (inputIds.has(varianceItem.itemId)) throw new AppError('No se puede repetir un insumo en la resolución', 400)
@@ -1589,6 +1673,10 @@ export async function resolveInterVenueTransferVariance(
         },
       })
       item.quantityVarianceResolved = nextResolved
+      diferencias.push({
+        ...{ itemId: item.id, cantidad: quantity.toNumber(), reason: varianceItem.reason, costo: varianceCost.toNumber() },
+        pendiente: item.quantityRequested.sub(item.quantityReceived).sub(nextResolved).toNumber(),
+      })
       await tx.interVenueTransferItem.update({ where: { id: item.id }, data: { quantityVarianceResolved: nextResolved } })
     }
 
@@ -1608,6 +1696,7 @@ export async function resolveInterVenueTransferVariance(
         version: { increment: 1 },
       },
     })
+    revisar?.({ diferencias, status })
   })
 
   if (!replayed) {

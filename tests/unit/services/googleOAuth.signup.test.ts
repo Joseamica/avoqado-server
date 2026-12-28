@@ -42,7 +42,7 @@ const state: { existingStaff: any; invitation: any; staffAfterCreate: any } = {
 const txFalso = {
   marca: 'tx',
   // lo mínimo para que la rama de INVITACIÓN llegue al final (crea Staff dentro de su transacción)
-  staff: { create: jest.fn().mockResolvedValue({ id: 'staff-invitado' }) },
+  staff: { create: jest.fn().mockResolvedValue({ id: 'staff-invitado' }), findUnique: () => Promise.resolve(state.staffAfterCreate) },
   staffOrganization: { create: jest.fn().mockResolvedValue({}) },
   staffVenue: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   invitation: { update: jest.fn().mockResolvedValue({}) },
@@ -89,7 +89,12 @@ import { loginWithGoogle } from '../../../src/services/dashboard/googleOAuth.ser
 // Un servidor con Google configurado: sin GOOGLE_CLIENT_ID el panel rechaza todo token (hz:6bfcd3a1:D1).
 process.env.GOOGLE_CLIENT_ID = 'cliente-del-panel'
 
-const SOBRE = { legalVersion: 'v1-2026-09-17', launchCampaignCode: 'pos-22-mx', utm: { utm_source: 'google', gclid: 'abc' } }
+const SOBRE = {
+  legalVersion: 'v1-2026-09-17',
+  launchCampaignCode: 'pos-22-mx',
+  ligaDelPlan: 'Zx_9-aQ4bT7kLm2NpR5sWd',
+  utm: { utm_source: 'google', gclid: 'abc' },
+}
 const ATRIBUCION = { campanaId: 'lc-1', utm: SOBRE.utm, legalVersion: SOBRE.legalVersion }
 
 /** El dueño recién creado, como lo relee el servicio: sin sucursales y con el alta sin terminar. */

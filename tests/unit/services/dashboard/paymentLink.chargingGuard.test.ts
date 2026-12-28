@@ -2,7 +2,11 @@
  * 🔴 Auditoría 2026-09-30: una liga de un solo uso sólo se bloqueaba al COMPLETAR un pago (`paymentCount`). Con un cobro en
  * vuelo de resultado desconocido (S1 en CHARGING), el reintento del cliente abría S2 y podía cobrar dos veces.
  */
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 const mockTokenizeCard = jest.fn()
 jest.mock('@/services/payments/provider-registry', () => ({
   getProvider: () => ({ tokenizeCard: (...a: unknown[]) => mockTokenizeCard(...a) }),

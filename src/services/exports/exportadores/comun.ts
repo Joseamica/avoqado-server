@@ -1,4 +1,5 @@
 import { BadRequestError } from '@/errors/AppError'
+import { mensajeSinFuncion } from '@/mcp/planGate'
 import { parseCsv } from '@/services/dashboard/listSummary.shared'
 import type { Bloqueo, Cursor } from './types'
 
@@ -13,12 +14,12 @@ export function construirWhereKeyset(despuesDe: Cursor | null): WhereKeyset {
 }
 
 /** El 403 de feature-gate de toda la plataforma (forma de `checkFeatureAccess.middleware.ts`), el que mandan los GET viejos. */
-export function sinFuncion(featureCode: string): Bloqueo {
+export async function sinFuncion(featureCode: string, venueId: string): Promise<Bloqueo> {
   return {
     status: 403,
     body: {
       error: 'Feature not available',
-      message: `This venue does not have access to the ${featureCode} feature. Please subscribe to enable this feature.`,
+      message: await mensajeSinFuncion(featureCode, venueId),
       featureCode,
       subscriptionRequired: true,
     },
@@ -33,7 +34,8 @@ const ETIQUETA_FECHA: Record<string, string> = { startDate: 'La fecha de inicio'
 /** Fecha opcional, leída como la lee el servicio (`new Date(s)`): si no es fecha, 400 al pedir y no un pedido que truena después. */
 export function fecha(v: unknown, nombre: string): string | undefined {
   const s = str(v)
-  if (s && Number.isNaN(new Date(s).getTime())) throw new BadRequestError(`${ETIQUETA_FECHA[nombre] ?? `La fecha «${nombre}»`} no es válida`)
+  if (s && Number.isNaN(new Date(s).getTime()))
+    throw new BadRequestError(`${ETIQUETA_FECHA[nombre] ?? `La fecha «${nombre}»`} no es válida`)
   return s
 }
 

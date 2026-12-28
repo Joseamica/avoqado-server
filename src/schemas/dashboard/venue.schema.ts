@@ -331,7 +331,14 @@ export const applyRetentionOfferSchema = z.object({
     venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
-    offer: z.enum(['discount', 'pause'], { errorMap: () => ({ message: "La oferta debe ser 'discount' o 'pause'" }) }).default('discount'),
+    // 'pause' se quitó (founder, 21-dic: ver applyRetentionOffer). Una pestaña vieja todavía lo manda: se le dice, nunca se le da otra cosa.
+    offer: z
+      .enum(['discount', 'pause'], { errorMap: () => ({ message: "La oferta debe ser 'discount'" }) })
+      .refine(offer => offer !== 'pause', {
+        message: 'Pausar el plan ya no está disponible. Recarga la página para ver tus opciones.',
+        params: { code: 'PAUSE_OFFER_RETIRED' },
+      })
+      .default('discount'),
   }),
 })
 

@@ -79,13 +79,13 @@ export const SECTOR_ROLE_DEFAULTS: Record<BusinessCategory, Record<'es' | 'en', 
   SERVICES: {
     es: {
       [StaffRole.WAITER]: 'Especialista',
-      [StaffRole.CASHIER]: 'Recepcionista',
+      [StaffRole.CASHIER]: 'Recepción y caja',
       [StaffRole.KITCHEN]: 'Área de Servicio',
       [StaffRole.HOST]: 'Recepcionista',
     },
     en: {
       [StaffRole.WAITER]: 'Specialist',
-      [StaffRole.CASHIER]: 'Receptionist',
+      [StaffRole.CASHIER]: 'Front desk & checkout',
       [StaffRole.KITCHEN]: 'Service Area',
       [StaffRole.HOST]: 'Receptionist',
     },
@@ -93,13 +93,13 @@ export const SECTOR_ROLE_DEFAULTS: Record<BusinessCategory, Record<'es' | 'en', 
   HOSPITALITY: {
     es: {
       [StaffRole.WAITER]: 'Concierge',
-      [StaffRole.CASHIER]: 'Recepcionista',
+      [StaffRole.CASHIER]: 'Recepción y caja',
       [StaffRole.KITCHEN]: 'Servicio a Cuartos',
       [StaffRole.HOST]: 'Recepcionista',
     },
     en: {
       [StaffRole.WAITER]: 'Concierge',
-      [StaffRole.CASHIER]: 'Receptionist',
+      [StaffRole.CASHIER]: 'Front desk & checkout',
       [StaffRole.KITCHEN]: 'Room Service',
       [StaffRole.HOST]: 'Receptionist',
     },

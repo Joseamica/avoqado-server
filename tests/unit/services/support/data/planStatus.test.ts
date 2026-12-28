@@ -4,8 +4,15 @@
  * `tests/integration/support/data/planStatus.integration.test.ts`.
  */
 // El bot lee los nombres por el servicio del panel (B4); aquí ese servicio pasa por el de los avisos, también fingido
+/** Lo que la misma lectura trae de la suscripción de Stripe (`null` sin suscripción o si Stripe no contestó). */
+let mockSuscripcion: { sinTarjeta: boolean } | null = null
 jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanState: jest.fn(),
+  // El estado es el de `getPlanState` (así lo promete el servicio), y aparte la suscripción.
+  getPlanStateYSuscripcion: async (...a: unknown[]) => ({
+    planState: await jest.requireMock('@/services/dashboard/planState.service').getPlanState(...a),
+    suscripcion: mockSuscripcion,
+  }),
   nombresDeLosPlanesDeTuPlan: () => jest.requireMock('@/services/billing/nombresDeLosPlanes').nombresDeLosPlanes(),
   // Ola r6 (F): la puerta real (el interruptor Y una v2 vigente) se prueba en planState.service.test.ts; aquí, lo que conteste.
   planesLibresPrendidos: async () => jest.requireMock('@/services/billing/planesLibresListos').PLANES_LIBRES_LISTOS && mockConV2,
@@ -100,6 +107,17 @@ it.each([
     'No pudimos cobrar tu plan. Actualiza tu método de pago antes del 16-nov-2026 para no perderlo.',
   ],
   ['past due without a date', base({ state: 'past_due' }), 'No pudimos cobrar tu plan. Actualiza tu método de pago para no perderlo.'],
+  // hz:126035cb:D22: ya canceló debiendo; pedirle la tarjeta «para no perderlo» la contradice
+  [
+    'canceled while owing',
+    base({ state: 'past_due', gracePeriodEndsAt: D('2026-11-16') }, { cancelAt: D('2026-12-02') }),
+    'Cancelaste tu plan Pro y ya no intentaremos cobrarlo. Lo conservas hasta el 16-nov-2026; después pasas a Gratis.',
+  ],
+  [
+    'canceled while owing, already suspended',
+    base({ state: 'suspended', gracePeriodEndsAt: D('2026-11-01') }, { cancelAt: D('2026-12-02') }),
+    'Cancelaste tu plan Pro y ya no intentaremos cobrarlo.',
+  ],
   [
     'contract in dispute',
     base({ state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'DISPUTE' }),
@@ -156,6 +174,22 @@ it('🔴 (hz:e5b93316:D3) con planes libres apagado, un plan clásico o un contr
   expect(text(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
 })
 
+it('🔴 (hz:627e2d60:D8) con la sucursal suspendida nunca dice «Se renueva» ni «Tu primer cobro»: lo mismo que lee el dueño en el panel', () => {
+  const suspendida = { sucursalSuspendida: true as const }
+  const pagado = `${PLAN_LINE} Está pagado hasta el 3-dic-2026 y no se renovará mientras la sucursal esté suspendida.`
+  const fecha = { currentPeriodEnd: D('2026-12-03') }
+  // Los tres que salían por «Se renueva»: el plan clásico, un contrato de campaña y un plan nuevo pagado con tarjeta.
+  expect(text(base(suspendida, fecha))).toBe(pagado)
+  expect(text(base({ ...suspendida, state: 'none' }, { kind: 'CONTRACT', ...fecha }))).toBe(pagado)
+  expect(text(base({ ...suspendida, state: 'none', planName: 'Pro' }, { kind: 'CONTRACT', planId: 'pro', ...fecha }))).toBe(pagado)
+  expect(text(base({ ...suspendida, state: 'trial' }, { currentPeriodEnd: D('2026-11-20') }))).toBe(
+    `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`,
+  )
+  // Sin fecha segura, nada; y lo que ya no decía «Se renueva» no cambia.
+  expect(text(base(suspendida, { currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
+  expect(text(base(suspendida, { cancelAt: D('2026-12-03'), ...fecha }))).toBe(text(base({}, { cancelAt: D('2026-12-03'), ...fecha })))
+})
+
 it('a trial never says «Se renueva», and a contract with state none never says «Gratis» (case 21)', () => {
   // La prueba con tarjeta y Stripe sin contestar: sin fecha, y nunca «Se renueva»
   expect(text(base({ state: 'trial' }))).toBe(PLAN_LINE)
@@ -208,8 +242,10 @@ it('the order of the panel: what blocks the plan is said before when it ends or 
   // fundador antes que todo, también con un pago pendiente
   expect(text(base({ grandfathered: true, state: 'suspended' }, ends))).toMatch(/es fundador/)
   expect(text(base({ grandfathered: true }, { kind: 'NONE', tier: null }))).toMatch(/es fundador/)
-  // un plan clásico en pausa o con el cobro fallido lo dice aunque iba a terminar o a renovarse
-  expect(text(base({ state: 'suspended' }, ends))).toMatch(/Tu pago está pendiente/)
+  // un plan clásico en pausa o con el cobro fallido lo dice aunque iba a renovarse. Si iba a terminar, dice que canceló (founder, 21-dic:
+  // cancelar debiendo detiene el cobro), nunca «sigue activo» hasta el fin de un periodo que no pagó
+  expect(text(base({ state: 'suspended' }, { currentPeriodEnd: D('2026-12-03') }))).toMatch(/Tu pago está pendiente/)
+  expect(text(base({ state: 'suspended' }, ends))).toBe(`${PLAN_LINE} Cancelaste tu plan Pro y ya no intentaremos cobrarlo.`)
   expect(text(base({ state: 'past_due', gracePeriodEndsAt: D('2026-11-16') }, { currentPeriodEnd: D('2026-12-03') }))).toMatch(
     /antes del 16-nov-2026/,
   )
@@ -410,7 +446,43 @@ it('read asks the panel for the plan of the venue of the scope, without the paus
   ;(getPlanState as jest.Mock).mockResolvedValueOnce(state)
   // B4: el estado, más el nombre de cada plan de la versión vigente
   expect(await planStatus.read(scope, {})).toEqual({ ...state, nombres: { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } })
-  expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+  expect(getPlanState).toHaveBeenCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
+})
+
+// Sin tarjeta no hay primer cobro: la prueba termina ese día (todas las altas desde el 30-nov).
+describe('la prueba que empezó sin tarjeta', () => {
+  const prueba = (s: Partial<PlanState> = {}, o: Partial<PlanOrigin> = {}) =>
+    base({ state: 'trial', ...s }, { currentPeriodEnd: D('2026-11-20'), ...o })
+  const leido = async (state: PlanState) => {
+    ;(getPlanState as jest.Mock).mockResolvedValueOnce(state)
+    return text(await planStatus.read(scope, {}))
+  }
+  afterEach(() => {
+    mockSuscripcion = null
+  })
+
+  it('dice cuándo termina y que sólo se cobra con tarjeta, en vez de prometer un cobro', async () => {
+    mockSuscripcion = { sinTarjeta: true }
+    expect(await leido(prueba())).toBe(`${PLAN_LINE} Tu prueba termina el 20-nov-2026. Ese día sólo se cobra si ya guardaste una tarjeta.`)
+  })
+
+  it('con tarjeta, o si Stripe no contestó, la frase de hoy', async () => {
+    for (const suscripcion of [{ sinTarjeta: false }, null]) {
+      mockSuscripcion = suscripcion
+      expect(await leido(prueba())).toBe(`${PLAN_LINE} Tu primer cobro será el 20-nov-2026.`)
+    }
+  })
+
+  it('cancelada o suspendida siguen con sus frases; ya cobrada, se renueva', async () => {
+    mockSuscripcion = { sinTarjeta: true }
+    expect(await leido(prueba({}, { cancelAt: D('2026-11-20') }))).toBe(
+      `${PLAN_LINE} Tu plan Pro sigue activo hasta el 20-nov-2026; después pasas a Gratis.`,
+    )
+    expect(await leido(prueba({ sucursalSuspendida: true }))).toBe(
+      `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`,
+    )
+    expect(await leido(prueba({ state: 'active' }))).toBe(`${PLAN_LINE} Se renueva el 20-nov-2026.`)
+  })
 })
 
 it('render is renderPlan', () => {
@@ -492,6 +564,30 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     expect(text(estado)).toBe(`Plan de Café de Prueba (corte 14:32): Plus. ${frase}`)
   })
 
+  // El fin guardado es el primer instante SIN acceso: «hasta el X» es el último día CON acceso.
+  it.each([
+    ['America/Mexico_City', 'a las 0:00 del 23', '2027-01-23T06:00:00.000Z'],
+    ['America/Mexico_City', 'a media tarde del 22', '2027-01-22T21:00:00.000Z'],
+    ['America/Tijuana', 'a las 0:00 del 23', '2027-01-23T08:00:00.000Z'],
+    ['America/Tijuana', 'a media tarde del 22', '2027-01-22T23:00:00.000Z'],
+  ])('en %s, un plan local que acaba %s dice «hasta el 22», en los cuatro tipos', (timezone, _, hasta) => {
+    for (const tipo of ['PRUEBA', 'CORTESIA', 'PREPAGO', 'PRORROGA']) {
+      const local = { tipo, planId: 'PLUS_2', planName: 'Plus', hasta }
+      const estado = {
+        ...base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null }),
+        planesLibres: true as const,
+      }
+      expect(text(estado, { ...scope, timezone })).toMatch(/ el 22-ene-2027\.$/)
+    }
+  })
+
+  it('a las 0:00 del 23, el cobro que no se hizo y «sigue hasta» también dicen el 22', () => {
+    const fin = '2027-01-23T06:00:00.000Z'
+    const conV2 = { ...v2({ currentPeriodEnd: fin }), planesLibres: true as const }
+    expect(text({ ...conV2, cobroFallido: { el: D('2027-01-20'), hasta: fin } })).toMatch(/Tienes hasta el 22-ene-2027\.$/)
+    expect(text({ ...conV2, obligacion: null, finDeGracia: fin } as PlanState)).toMatch(/Tu plan Plus sigue hasta el 22-ene-2027\.$/)
+  })
+
   it('con el interruptor apagado (sin la marca de planStatus) un plan local sigue como hoy, byte por byte', () => {
     const local = { tipo: 'PREPAGO', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
     expect(text(base({ state: 'none', planLocal: local }, { kind: 'NONE', tier: null }))).toBe(
@@ -527,7 +623,7 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     try {
       const leido = await planStatus.read(scope, {})
       expect(leido).not.toHaveProperty('planesLibres')
-      expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+      expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
       expect(text(leido)).toBe(PLAN_LINE)
     } finally {
       mockListos = false
@@ -551,15 +647,32 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     )
   })
 
+  // B4 P6 T4: si Avoqado no lo intentó (ya no era lo que autorizó), no se le echa la culpa a su tarjeta. El estado, el de la obligación.
+  it('(B4 P6) un cobro que no se hizo (REVISAR): con un plan v2, uno local o en Gratis, sus dos fechas y sin inventar la causa', () => {
+    const revisar = {
+      planesLibres: true as const,
+      cobroFallido: { el: D('2026-12-03'), hasta: D('2026-12-06') },
+      obligacion: { tipo: 'APUNTE', planId: 'BASICO_2', planName: 'Básico', estado: 'REVISAR', seCobraEl: D('2026-12-03') },
+    }
+    const frase = 'No se hizo el cobro de tu plan del 3-dic-2026. Tienes hasta el 6-dic-2026 para pagarlo.'
+    const local = { tipo: 'PRUEBA', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
+    const conLocal = base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null })
+    const conPlan = `Plan de Café de Prueba (corte 14:32): Plus. ${frase}`
+    expect(text({ ...v2({ currentPeriodEnd: D('2026-12-03') }), ...revisar } as unknown as PlanState)).toBe(conPlan)
+    expect(text({ ...conLocal, ...revisar } as unknown as PlanState)).toBe(conPlan)
+    expect(text({ ...base({ state: 'none' }, { kind: 'NONE', tier: null }), ...revisar } as unknown as PlanState)).toBe(
+      `Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis. ${frase}`,
+    )
+  })
+
   it('(ola r3 #8) read pide a «Tu plan» lo de la tarjeta sólo con el interruptor prendido (apagado, la llamada de hoy)', async () => {
     ;(getPlanState as jest.Mock).mockResolvedValue(base())
     await planStatus.read(scope, {})
-    expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { skipPauseOffer: true, stripeTimeoutMs: 3000, degradar: true })
+    expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, { stripeTimeoutMs: 3000, degradar: true })
     mockListos = true
     try {
       await planStatus.read(scope, {})
       expect(getPlanState).toHaveBeenLastCalledWith(scope.venueId, {
-        skipPauseOffer: true,
         stripeTimeoutMs: 3000,
         degradar: true,
         conBotones: true,
@@ -593,6 +706,30 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     expect(text(cobrandoV2 as PlanState)).toBe(
       'Plan de Café de Prueba (corte 14:32): Plus. Estamos cobrando tu plan Básico con tu tarjeta.',
     )
+  })
+
+  // B4 P6: se le devolvió su último cobro y la suscripción sigue viva: la línea de Gratis dice también lo que ella paga.
+  it('(B4 P6) Gratis con una suscripción viva: lo que su tarjeta le va a cobrar, sin precio; sin ella, la línea de hoy', () => {
+    const gratis = (extra: object, planesLibres?: true) =>
+      ({ ...base({ state: 'none' }, { kind: 'NONE', tier: null }), ...(planesLibres && { planesLibres }), ...extra }) as PlanState
+    const ob = (estado: string, seCobraEl: string) => ({
+      obligacion: { tipo: 'SUSCRIPCION', planId: 'BASICO_2', planName: 'Básico', estado, seCobraEl, importeCents: 57884 },
+    })
+    const enGratis = 'Café de Prueba (corte 14:32): Tu negocio está en el plan Gratis.'
+    expect(text(gratis(ob('AL_DIA', D('2026-12-05')), true))).toBe(`${enGratis} Tu tarjeta paga tu plan Básico el 5-dic-2026.`)
+    expect(text(gratis(ob('COBRANDO', D('2026-11-12')), true))).toBe(`${enGratis} Estamos cobrando tu plan Básico con tu tarjeta.`)
+    const cobroFallido = { el: D('2026-11-11'), hasta: D('2026-11-14') }
+    expect(text(gratis({ ...ob('FALLO', D('2026-11-11')), cobroFallido }, true))).toBe(
+      `${enGratis} No pudimos cobrar tu tarjeta el 11-nov-2026. Tienes hasta el 14-nov-2026.`,
+    )
+    // Con el mes anterior todavía en sus 3 días (la renovación se devolvió), su plan manda: también cuándo se le cobra.
+    const enSus3Dias = { ...v2({ currentPeriodEnd: D('2026-11-11') }), planesLibres: true as const, ...ob('AL_DIA', D('2026-12-11')) }
+    expect(text(enSus3Dias as unknown as PlanState)).toBe(
+      'Plan de Café de Prueba (corte 14:32): Plus. Tu tarjeta paga tu plan Básico el 11-dic-2026.',
+    )
+    // Sin nada que cobrarle, o con el interruptor apagado, letra por letra lo de hoy.
+    expect(text(gratis({ obligacion: null, cobroFallido: null }, true))).toBe(enGratis)
+    expect(text(gratis(ob('AL_DIA', D('2026-12-05'))))).toBe(enGratis)
   })
 
   it('el fundador va primero, también con un plan nuevo', () => {

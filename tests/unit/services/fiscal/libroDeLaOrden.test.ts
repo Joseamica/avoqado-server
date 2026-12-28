@@ -300,6 +300,19 @@ describe('B4b · devoluciones: H20, lo que queda, las cantidades y lo devuelto d
     })
   })
 
+  it('🔴 hz:28d26371:D3: el grano al 0 % vuelve con su servicio ($10): $100 bajan del 0 % y $10 del 16 %, exacto', () => {
+    // Grano $100 al 0 % y café $116 al 16 %, con $21.60 de servicio (10 %).
+    const conServicio = mezclaDeLaOrden([L(), G()], { discountAmount: 0, serviceCharges: [{ amount: 21.6, taxable: true }] } as any)
+    const partes = libroDeLaOrden(conServicio, [
+      venta('p1', 237.6),
+      devolucion('r1', 110, porArticulos([{ orderItemId: 'oi-grano', quantity: 1, amountCents: 10000, serviceChargeCents: 1000 }])),
+    ])
+    expect(partes.get('r1')).toMatchObject({
+      porTratamiento: { IVA_0: { baseCents: -10000, ivaCents: 0 }, IVA_16: { baseCents: -862, ivaCents: -138 } },
+      aproximada: false,
+    })
+  })
+
   it('🔴 artículos y luego importe: los $50 por importe salen del 16 %, que es lo único que queda; la base al 0 % nunca queda negativa', () => {
     const partes = libroDeLaOrden(cafeYGrano, [
       venta('p1', 216),

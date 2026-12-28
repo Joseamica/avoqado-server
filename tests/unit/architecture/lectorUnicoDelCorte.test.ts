@@ -73,11 +73,15 @@ const LISTA_BLANCA: Record<string, number> = {
   'src/services/shared/avisosDeCaja.ts': 2,
   // «Métodos de pago» al firmar (v12 §6, B8): lee el evento para saber qué pagos son de la gaveta, sólo los del corte
   'src/services/shared/desgloseAlFirmar.ts': 1,
+  // «Ventas por categoría» de un corte firmado (hz:310453f8:D3): los mismos pagos de la gaveta que su foto, sólo los del corte
+  'src/services/mobile/categoriasDelCorte.service.ts': 1,
   // Cierre del día (v12 §7): el corte y, aparte, lo que llegó después de cada sesión; y lo de hoy en cortes de otro día
   'src/services/mobile/end-of-day.mobile.service.ts': 2,
   // ecos por llave, duplicados y acuse de /sync («Métodos de pago» sin foto ya usa el filtro del corte: Codex v12 r1 #6; y v12.3 B3
   // lee sus posteriores para sacar su pago de la ventana)
   'src/services/mobile/cash-drawer.mobile.service.ts': 9,
+  // búsqueda por llave: si la salida de una devolución recién hecha quedó anotada (hz:39ee10e9:D9)
+  'src/mcp/tools/payments.ts': 1,
 }
 
 const FUENTES = archivos('src')

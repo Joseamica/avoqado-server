@@ -5,6 +5,7 @@ import { MAX_EVENT_ATTEMPTS, processInboundEvent } from '@/services/aggregators/
 import * as registry from '@/services/aggregators/core/adapterRegistry'
 import * as booking from '@/services/aggregators/core/bookingIngestion.service'
 import * as visit from '@/services/aggregators/core/visit.service'
+import { totalPassAdapter } from '@/services/aggregators/providers/totalpass/totalpass.adapter'
 import { fakeAdapter } from './fakeAdapter'
 
 const NOW = new Date('2030-01-01T00:00:00Z')
@@ -23,6 +24,7 @@ const evRow = (kind: string, over: Record<string, unknown> = {}, connOver: Recor
     venueId: 'v1',
     provider: 'TOTALPASS',
     externalPlaceId: 'place-1',
+    credentialCiphertext: null,
     confirmMode: 'AUTO',
     status: 'ACTIVE',
     ...connOver,
@@ -79,16 +81,53 @@ describe('processInboundEvent', () => {
     expect(prismaMock.aggregatorInboundEvent.update.mock.calls[0][0].data).toMatchObject({ status: 'IGNORED', error: 'slot.status=weird' })
   })
 
-  // nuevo — seguridad: el payload trae otra sucursal
-  it('place distinto al de la conexión ⇒ FAILED sin crear nada y sin reintento', async () => {
-    prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(evRow('BOOKING') as any)
-    useParsed(cancelled('OTRA'))
-    await processInboundEvent('e1', NOW)
-    expect(cancelledSpy).not.toHaveBeenCalled()
-    const data = lastUpdateData()
-    expect(data.status).toBe('FAILED')
-    expect(data.nextAttemptAt).toBeNull()
-    expect(data.error).toContain('OTRA')
+  /**
+   * La URL con secreto identifica al estudio; el payload no decide de quién es. Los avisos reales de TotalPass (medidos en producción
+   * el 24-dic-2026) traen en `place.place` la `place_api_key`, un dato que el estudio cambia cuando quiere: compararlo descartaba avisos
+   * buenos. Aquí el lector es el verdadero: con uno simulado no se veía.
+   */
+  describe('aviso real de TotalPass: entra traiga la llave que traiga', () => {
+    const user = { name: 'Socia', email: null, phone: null, code: 'EQ2B3FBK' }
+    const place = { name: 'Estudio', place: 'llave-que-no-conocemos', code: 'ABCD1234' }
+    const reserva = (status: string) => ({
+      user,
+      slot: { id: 'slot-1', date: '2030-01-01T10:00:00.000Z', seat: null, status, confirmation_url: 'https://x' },
+      event: { id: 'occ-1', title: 'HATHA', plan_code: 'ABCD1234' },
+      place,
+    })
+    const checkin = {
+      type: 'CHECK_IN_CREATED',
+      endpoint: 'https://admin.totalpass.com/api/v1/webhook_confirmations/tok',
+      check_in: { started_at: '2030-01-01T10:00:00.000-06:00', expires_at: '2030-01-01T11:30:00.000-06:00' },
+      place,
+      user,
+    }
+    const llega = async (kind: string, payload: unknown, connOver: Record<string, unknown> = {}) => {
+      prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(evRow(kind, { payload }, connOver) as any)
+      adapterSpy.mockReturnValue(totalPassAdapter)
+      await processInboundEvent('e1', NOW)
+      const data = lastUpdateData()
+      expect(JSON.stringify(data)).not.toContain(place.place)
+      return data
+    }
+
+    it('🔴 la reserva entra al primer intento', async () => {
+      expect((await llega('BOOKING', reserva('active'))).status).toBe('PROCESSED')
+      expect(requestedSpy).toHaveBeenCalledTimes(1)
+    })
+    it.each(['canceled', 'denied'])('🔴 slot.status=%s libera el lugar al primer intento', async status => {
+      expect((await llega('BOOKING', reserva(status))).status).toBe('PROCESSED')
+      expect(cancelledSpy).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 la llegada entra al primer intento', async () => {
+      expect((await llega('CHECKIN', checkin)).status).toBe('PROCESSED')
+      expect(checkinSpy).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 TotalPass rechazó la llave guardada (REVOKED con llave): lo que llega sigue entrando', async () => {
+      const rechazada = { status: 'REVOKED', credentialCiphertext: Buffer.from('x') }
+      expect((await llega('BOOKING', reserva('denied'), rechazada)).status).toBe('PROCESSED')
+      expect(cancelledSpy).toHaveBeenCalledTimes(1)
+    })
   })
 
   // nuevo
@@ -189,7 +228,7 @@ describe('processInboundEvent', () => {
     expect(prismaMock.aggregatorInboundEvent.update).not.toHaveBeenCalled()
   })
 
-  // nuevo — R10: FAILED sin próxima vuelta (sucursal ajena) es terminal aunque le queden intentos
+  // nuevo — R10: FAILED sin próxima vuelta es terminal aunque le queden intentos
   it('FAILED sin nextAttemptAt no se vuelve a procesar', async () => {
     prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(
       evRow('BOOKING', { status: 'FAILED', attemptCount: 0, nextAttemptAt: null }) as any,
@@ -239,8 +278,11 @@ describe('processInboundEvent', () => {
   })
 
   // nuevo — un estudio en pausa no recibe reservas
-  it.each(['PAUSED', 'REVOKED'])('conexión %s ⇒ IGNORED sin ingerir', async status => {
-    prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(evRow('BOOKING', {}, { status }) as any)
+  it.each([
+    ['PAUSED', Buffer.from('x')],
+    ['REVOKED', null], // desconectada: su llave se borró
+  ])('conexión %s ⇒ IGNORED sin ingerir', async (status, credentialCiphertext) => {
+    prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(evRow('BOOKING', {}, { status, credentialCiphertext }) as any)
     useParsed(cancelled())
     await processInboundEvent('e1', NOW)
     expect(cancelledSpy).not.toHaveBeenCalled()

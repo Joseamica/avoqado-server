@@ -37,8 +37,11 @@ import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/ser
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
 import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
+import { cubreElProducto } from '@/services/credits/coberturaDelSaldo'
+import { premiosParaLaTienda } from '@/services/loyalty/loGanado.service'
+import { repartir, saldosParaPedir } from '@/services/credits/paqueteDelPedido'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from './order.service'
-import { quoteCart, type CartItemInput, type QuoteResult } from './quote.service'
+import { cubrir, quoteCart, type CartItemInput, type CreditosDelRenglon, type QuoteResult } from './quote.service'
 
 export type BeneficioElegido = 'CUPON' | 'PREMIO' | 'PUNTOS'
 export interface EleccionDeBeneficios {
@@ -97,6 +100,8 @@ export interface QuoteConBeneficios extends QuoteResult {
   beneficios?: { calculados: boolean }
   /** S11 (Codex r8): `false` = `aplicados` llegó al tope (`MAX_APLICADOS`): `toPublicQuote` nunca lo publica (sale degradada). */
   aplicadosCompletos?: false
+  /** hz:a5bfc2b4:D1: por el lugar del renglón en el carrito, lo que la tienda le dice de sus paquetes. */
+  creditos?: Map<number, CreditosDelRenglon>
 }
 
 export const BENEFIT_UNAVAILABLE = 'BENEFIT_UNAVAILABLE'
@@ -385,7 +390,7 @@ export async function aplicarBeneficiosEnTx(
     const premioId = eleccion.premioId
     const r = await canjear(tx, 'PREMIO', simulacion, async () => {
       // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
-      if (!config?.stampsEnabled) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
+      if (!(await premiosParaLaTienda(venueId, config))) throw new BadRequestError('La tarjeta de sellos no está activa en este negocio.')
       try {
         return await canjearPremioEnTx(tx, venueId, orderId, premioId, { origen: { tipo: 'TIENDA' } })
       } catch (error) {
@@ -612,12 +617,13 @@ async function leerOferta(
     status: StampRewardStatus.PENDING,
     OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
   }
+  const ofrecePremios = await premiosParaLaTienda(venueId, config)
   // S4 (hz:ca384958:D3): la tienda trata a todo combo como una caja vieja: no se ofrece. Se excluye EN la consulta, antes del tope.
   // H8 (Codex código r1): hasta 100 candidatos, evaluados con una sola lectura por lote: con 20, el único que aplicaba podía quedar
   // fuera. ponytail: tope de 100 (el mismo del escaneo); pasado 100, los más nuevos no se OFRECEN hasta cobrar los viejos, pero el
   // ELEGIDO siempre entra (abajo). Para subirlo, paginar con un cursor (createdAt, id) en vez de crecer el tope.
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
-  const filas: Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }> = config?.stampsEnabled
+  const filas: Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }> = ofrecePremios
     ? await prisma.$queryRaw<Array<{ id: string; rewardLabel: string; rewardType: StampRewardType }>>`
         SELECT sr.id, sr."rewardLabel", sr."rewardType" FROM "StampReward" sr
         WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customerId} AND sr.status = 'PENDING'
@@ -627,7 +633,7 @@ async function leerOferta(
         LIMIT 100`
     : []
   // Ronda 3 · R7: si quedaba fuera, la simulación sí lo canjeaba (el total traía el descuento) y `oferta.premio` salía vacío.
-  if (config?.stampsEnabled && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
+  if (ofrecePremios && premioElegidoId && !filas.some(f => f.id === premioElegidoId)) {
     const elegido = await prisma.stampReward.findFirst({
       where: { ...pendienteYVigente, id: premioElegidoId },
       select: { id: true, rewardLabel: true, rewardType: true, parts: true },
@@ -861,16 +867,61 @@ export async function simularBeneficios(
 }
 
 /**
+ * hz:a5bfc2b4:D1 · la cotización con lo que sus paquetes ya pagaron. Sólo lee: se gasta al pedir (`gastarPaqueteEnTx`), con el mismo filtro
+ * y el mismo reparto. Por eso los créditos se miran con el reloj de AHORA, aunque el carrito sea para la hora de su salida.
+ */
+async function cubrirConSusPaquetes(
+  venueId: string,
+  customerId: string,
+  items: CartItemInput[],
+  quote: QuoteResult,
+): Promise<QuoteConBeneficios> {
+  const renglones = quote.lines.map((l, i) => ({ lineIndex: l.lineIndex ?? i, productId: l.productId, unidades: l.quantity }))
+  const productIds = [...new Set(renglones.map(r => r.productId))]
+  const { saldos, aceptan } = await saldosParaPedir(prisma, { venueId, customerId, productIds, ahora: new Date() })
+  // Un saldo de «shake o jugo» sale aunque el jugo tenga sus créditos apagados: ese renglón no entra al reparto.
+  const pagables = renglones.filter(r => aceptan.has(r.productId))
+  /** El reparto del carrito en su orden, sin los «aparte»; con `incluye`, ese renglón entra como si no lo fuera. */
+  const reparto = (incluye?: number) =>
+    repartir(
+      pagables.filter(r => r.lineIndex === incluye || !items[r.lineIndex].aparte),
+      saldos,
+    )
+  const gastos = reparto()
+  const suma = (de: typeof gastos) => de.reduce((s, g) => s + g.unidades, 0)
+  const delRenglon = (de: typeof gastos, lineIndex: number) => suma(de.filter(g => g.lineIndex === lineIndex))
+  const quedan = (productId: string) =>
+    saldos
+      .filter(s => cubreElProducto(s, productId))
+      .reduce((n, s) => n + s.remainingQuantity - suma(gastos.filter(g => g.balanceId === s.id)), 0)
+
+  const cubiertas = new Map<number, number>()
+  const creditos = new Map<number, CreditosDelRenglon>()
+  for (const { lineIndex, productId } of pagables) {
+    const pagadas = delRenglon(gastos, lineIndex)
+    const podrias = items[lineIndex].aparte ? delRenglon(reparto(lineIndex), lineIndex) : 0
+    if (pagadas > 0) {
+      cubiertas.set(lineIndex, pagadas)
+      creditos.set(lineIndex, { conPaquete: { unidades: pagadas, quedan: quedan(productId) } })
+    } else if (podrias > 0) creditos.set(lineIndex, { podrias })
+  }
+  return { ...cubrir(quote, cubiertas), creditos }
+}
+
+/**
  * La cotización de la tienda. Sin sesión, la de hoy (`quoteCart`). Con sesión, además, la SIMULACIÓN (`simularLaCadena`), con su lugar
  * del semáforo. Nunca lanza `BENEFIT_UNAVAILABLE`: lo que ya no está sale en `descartados`.
+ * `usarPaquetes` (hz:a5bfc2b4:D1): la tienda sabe enseñar lo que cubren sus paquetes; sin él, contesta como siempre. Va antes de los
+ * beneficios, que así sólo ven lo que falta por pagar.
  */
 export async function cotizarConBeneficios(
   venueId: string,
   items: CartItemInput[],
-  o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date },
+  o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date; usarPaquetes?: boolean },
 ): Promise<QuoteConBeneficios> {
   // Paquete en el folio: la sesión decide si un paquete se puede cotizar (`PACK_NEEDS_SESSION`).
-  const quote = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
+  const deLista = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
+  const quote = o.usarPaquetes && o.customerId ? await cubrirConSusPaquetes(venueId, o.customerId, items, deLista) : deLista
   if (!o.customerId || !quote.ok) return quote
   const customerId = o.customerId
 

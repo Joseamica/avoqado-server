@@ -34,13 +34,13 @@ Se paga con un retiro desde la caja que tiene el cajón, con la caja abierta.
 
 1. Pide el ticket o el comprobante y revisa el monto y el folio. En la PC de la máquina también salen en *Ajustes* › *Máquina de efectivo*, en «Lo que la máquina les debe a clientes».
 2. En la caja con el cajón, en *Más*, toca *Caja* y luego *Retiro*.
-3. En *Registrar egreso*, escribe en *Monto ($)* lo que se debe y en *Concepto* «Te debemos folio» con el folio. Toca *Confirmar*.
+3. En *Registrar retiro de efectivo* (en versiones anteriores, *Registrar egreso*), escribe en *Monto ($)* lo que se debe y en *Concepto* «Te debemos folio» con el folio. Toca *Confirmar*.
 4. Si sale *Autorizar retiro*, un gerente teclea su PIN.
 5. Entrega el dinero al cliente.
 
 ## Problemas frecuentes
 
-- La lista de la PC no se borra al pagar: todavía no lleva quién pagó. Por eso el folio va en el concepto: antes de pagar, revisa en *Movimientos* de la caja que no haya ya un egreso con ese folio.
+- La lista de la PC no se borra al pagar: todavía no lleva quién pagó. Por eso el folio va en el concepto: antes de pagar, revisa en *Movimientos* de la caja que no haya ya un retiro con ese folio.
 - Para reimprimir un comprobante, toca *Imprimir comprobante* junto a su folio; si hay más, *Ver más*.
 - Si en vez del monto dice «Revisar en el panel», lo que contó la máquina no cuadra: no pagues hasta que un gerente lo revise en el panel.
 - Si el cobro se canceló porque nadie contestó «¿Sigues ahí?», la caja dice «Se canceló el cobro» sin monto: la máquina guardó el dinero. Si la persona regresa, un gerente confirma cuánto dejó antes de pagarlo así.

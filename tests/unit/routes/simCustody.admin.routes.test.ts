@@ -532,6 +532,7 @@ describe('Regression: existing sim-custody routes still mounted', () => {
   })
 
   it('POST /assign-to-promoter still returns 403 without permission (not broken by new routes)', async () => {
+    prismaMock.organizationModule.findFirst.mockResolvedValue({ id: 'om' } as any) // con el módulo: el 403 es por el permiso
     const res = await request(app)
       .post(`/dashboard/organizations/${ORG_ID}/sim-custody/assign-to-promoter`)
       .set(authHeader(ownerCtx))
@@ -539,6 +540,7 @@ describe('Regression: existing sim-custody routes still mounted', () => {
 
     // No x-test-allow-permission → checkPermission returns 403
     expect(res.status).toBe(403)
+    expect(res.body.error).toBe('FORBIDDEN')
   })
 })
 

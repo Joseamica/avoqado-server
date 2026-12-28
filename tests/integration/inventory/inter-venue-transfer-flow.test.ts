@@ -22,6 +22,8 @@ import { enEspera } from '../../__helpers__/candadosDePostgres'
 
 describe('inter-venue raw-material transfer flow', () => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  // Siempre vigentes: lo que ya caducó se da de baja al recibirse (hz:nube0000:na8087e3).
+  const caducidades = [30, 60].map(dias => new Date(Date.now() + dias * 86_400_000))
   let organizationId: string
   let sourceVenueId: string
   let destinationVenueId: string
@@ -103,7 +105,7 @@ describe('inter-venue raw-material transfer flow', () => {
           unit: Unit.KILOGRAM,
           costPerUnit: 2,
           receivedDate: new Date('2026-01-01T00:00:00Z'),
-          expirationDate: new Date('2026-10-01T00:00:00Z'),
+          expirationDate: caducidades[0],
         },
         {
           rawMaterialId: sourceRawMaterialId,
@@ -114,7 +116,7 @@ describe('inter-venue raw-material transfer flow', () => {
           unit: Unit.KILOGRAM,
           costPerUnit: 5,
           receivedDate: new Date('2026-02-01T00:00:00Z'),
-          expirationDate: new Date('2026-11-01T00:00:00Z'),
+          expirationDate: caducidades[1],
         },
       ],
     })
@@ -192,10 +194,7 @@ describe('inter-venue raw-material transfer flow', () => {
       ['3', '2'],
       ['2', '5'],
     ])
-    expect(allocations.map(allocation => allocation.destinationBatch?.expirationDate?.toISOString())).toEqual([
-      '2026-10-01T00:00:00.000Z',
-      '2026-11-01T00:00:00.000Z',
-    ])
+    expect(allocations.map(allocation => allocation.destinationBatch?.expirationDate)).toEqual(caducidades)
     const dispatchedValue = allocations.reduce(
       (sum, allocation) => sum.add(allocation.quantityDispatched.mul(allocation.costPerUnit)),
       new Prisma.Decimal(0),

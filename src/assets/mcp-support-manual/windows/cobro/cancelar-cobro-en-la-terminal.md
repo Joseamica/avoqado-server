@@ -48,4 +48,4 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 
 ## Sin internet
 
-- Si aparece «Sin conexión en esta tablet: la cancelación se enviará en cuanto vuelva la red…», la cancelación quedó guardada en la computadora; la terminal puede seguir mostrando el cobro.
+- Si aparece «Sin conexión en esta tablet: la cancelación se enviará en cuanto vuelva la red…» (en las versiones nuevas dice «Sin conexión en este aparato…»), la cancelación quedó guardada en la computadora; la terminal puede seguir mostrando el cobro.

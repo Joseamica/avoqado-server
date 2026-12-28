@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865",
-  "version": "rama feat/permisos-4d-tpv en 9d6886c2 (la versión de la terminal que traiga el PIN del gerente en Cobrar)",
+  "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30",
+  "version": "main de 2.25.0 en 880a5627 (#302, sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 218,
+      "linea": 219,
       "cita": "label = \"Descuento\","
     },
     {
@@ -38,7 +38,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
       "linea": 198,
-      "cita": "text = \"Descuento: −$${String.format(java.util.Locale.US, \"%.2f\", computedCents / 100.0)}\","
+      "cita": "text = \"Descuento: −$${String.format(java.util.Locale.US, \"%,.2f\", computedCents / 100.0)}\","
     },
     {
       "paso": 3,
@@ -55,37 +55,37 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 226,
+      "linea": 227,
       "cita": "label = \"Cupón\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
-      "linea": 132,
+      "linea": 136,
       "cita": "label = { Text(\"Código\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
-      "linea": 165,
+      "linea": 169,
       "cita": "Text(if (isValidating) \"Validando…\" else \"Aplicar cupón\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
-      "linea": 98,
+      "linea": 102,
       "cita": "text = \"Aplicado: ${discount.name}\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
-      "linea": 116,
+      "linea": 120,
       "cita": "}) { Text(\"Quitar\") }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 418,
+      "linea": 425,
       "cita": "text = \"Total\","
     },
     {
@@ -97,13 +97,13 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
-      "linea": 65,
+      "linea": 67,
       "cita": "text = \"Al cobrar, un gerente lo autoriza con su PIN\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 1673,
+      "linea": 1740,
       "cita": "motivo = if (d.etiqueta == \"cupon\") \"Cupón de $importe\" else \"Descuento de $importe\","
     }
   ],
@@ -111,36 +111,36 @@
     {
       "permiso": "discounts:apply",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 744
+      "linea": 807
     },
     {
       "permiso": "coupons:redeem",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 745
+      "linea": 808
     }
   ],
   "plan": [
     {
       "featureCode": "PROMOTIONS",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
-      "linea": 212
+      "linea": 215
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Cupón sin red: Necesita internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 284
+      "linea": 285
     },
     {
       "afirmacion": "Descuento sin permiso y sin red: Necesita internet",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
-      "linea": 286
+      "linea": 287
     },
     {
       "afirmacion": "Cobrar sin red con el descuento sin autorizar: Necesitas conexión para pedir autorización",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 1951
+      "linea": 2018
     }
   ],
   "rutas": [
@@ -152,7 +152,12 @@
     {
       "ruta": "El gerente cancela el PIN: «Descuento sin autorizar» o «Cupón sin autorizar», sin crear la venta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 1602
+      "linea": 1669
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Cupón» se desliza para llegar a «Aplicar cupón»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
+      "linea": 85
     }
   ],
   "aparato": {
@@ -183,7 +188,7 @@
       "Order cmxpt7rzv001agty530hgijxe (cupón, PIN del gerente)",
       "Order cmxpvly3x0002gtpjc5th2j01 (descuento reemplazado, PIN del gerente, N86)"
     ],
-    "nota": "Cajera sin «Aplicar descuentos» ni «Canjear cupones»; el PIN del gerente se pide al tocar Cobrar con el importe exacto. Sin red: «Necesita internet». Reporte: docs/audit/2026-12-15-permisos-4d-tpv/full-testing/report.md del workspace."
+    "nota": "Cajera sin «Aplicar descuentos» ni «Canjear cupones»; el PIN del gerente se pide al tocar Cobrar con el importe exacto. Sin red: «Necesita internet». Reporte: docs/audit/2026-12-15-permisos-4d-tpv/full-testing/report.md del workspace. hz:0e9fdf20:D1 (2026-12-25): «Cupón» con el aviso del anticipo y un descuento puestos se volvió a ver en la PAX A910S con el texto que está en main (docs/audit/2026-12-24-anticipo-al-agendar/full-testing/tpv.md, caso 19)."
   },
   "codex": {
     "lote": 4,

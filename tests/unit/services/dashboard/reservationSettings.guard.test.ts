@@ -18,6 +18,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 import {
   getReservationSettings,
   isStaffAware,
+  normalizeReservationSettingsUpdate,
   updateReservationSettings,
 } from '../../../../src/services/dashboard/reservationSettings.service'
 import { BadRequestError, ConflictError } from '../../../../src/errors/AppError'
@@ -59,7 +60,7 @@ describe('updateReservationSettings — online-charging guard', () => {
 
   it('allows enabling cobro when the venue CAN charge', async () => {
     prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(chargeableMerchant as never)
-    await updateReservationSettings(VENUE, { depositMode: 'deposit' })
+    await updateReservationSettings(VENUE, { depositMode: 'deposit', depositPercentage: 30 })
     expect(prismaMock.reservationSettings.upsert).toHaveBeenCalledTimes(1)
   })
 
@@ -247,6 +248,12 @@ describe('reservation staff-aware settings', () => {
     const unknownMode = await getReservationSettings(VENUE)
     expect(unknownMode.scheduling.capacityMode).toBe('pacing')
     expect(isStaffAware(unknownMode)).toBe(true)
+  })
+
+  it('el plazo del depósito: el `null` anidado (una pestaña vieja del panel) no lo borra; el plano, sí (hz:0adff0ce:D5)', () => {
+    expect(normalizeReservationSettingsUpdate({ deposits: { paymentWindowHrs: null } })).not.toHaveProperty('depositPaymentWindow')
+    expect(normalizeReservationSettingsUpdate({ deposits: { paymentWindowHrs: 720 } })).toMatchObject({ depositPaymentWindow: 720 })
+    expect(normalizeReservationSettingsUpdate({ depositPaymentWindow: null })).toMatchObject({ depositPaymentWindow: null })
   })
 
   it('persists flat opt-ins, including false, using explicit undefined checks', async () => {
@@ -486,8 +493,52 @@ describe('updateReservationSettings — card_hold write-guard', () => {
   // Regression: the two supported charging modes still save.
   it('still allows deposit and prepaid when the venue can charge', async () => {
     prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(chargeableMerchant as never)
-    await updateReservationSettings(VENUE, { depositMode: 'prepaid' })
-    await updateReservationSettings(VENUE, { deposits: { mode: 'deposit' } })
+    await updateReservationSettings(VENUE, { depositMode: 'prepaid', depositPercentage: 100 })
+    await updateReservationSettings(VENUE, { deposits: { mode: 'deposit', fixedAmount: 100 } })
     expect(prismaMock.reservationSettings.upsert).toHaveBeenCalledTimes(2)
   })
+})
+
+// hz:0ce0cab8:D14: «Prepago total» o «Depósito parcial» sin monto ni porcentaje se guardaba y no cobraba nada, sin avisar.
+describe('updateReservationSettings — un depósito necesita monto o porcentaje', () => {
+  const guardado = (fila: object | null) => prismaMock.reservationSettings.findUnique.mockResolvedValue(fila as never)
+  const sinMonto = { depositMode: 'prepaid', depositFixedAmount: null, depositPercentage: null }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.reservationSettings.upsert.mockResolvedValue({ id: 'rs1' } as never)
+    prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(chargeableMerchant as never)
+  })
+
+  it.each([
+    ['sin fila guardada', null, { depositMode: 'prepaid' }],
+    [
+      'con todo vacío (como lo manda el panel)',
+      { depositMode: 'none' },
+      { deposits: { mode: 'prepaid', fixedAmount: null, percentageOfTotal: null } },
+    ],
+    ['en cero', { depositMode: 'none' }, { depositMode: 'deposit', depositFixedAmount: 0, depositPercentage: 0 }],
+    ['al vaciar el monto de uno que sí cobraba', { ...sinMonto, depositFixedAmount: 100 }, { depositFixedAmount: null }],
+  ])('no deja prenderlo %s', async (_caso, fila, cambio) => {
+    guardado(fila)
+    await expect(updateReservationSettings(VENUE, cambio as never)).rejects.toThrow(/monto fijo o un porcentaje/)
+    expect(prismaMock.reservationSettings.upsert).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['con porcentaje', { depositMode: 'none' }, { depositMode: 'prepaid', depositPercentage: 100 }],
+    ['con el monto que ya estaba guardado', { depositMode: 'none', depositFixedAmount: 100 }, { depositMode: 'deposit' }],
+    ['al apagarlo', { ...sinMonto, depositFixedAmount: 100 }, { depositMode: 'none', depositFixedAmount: null }],
+    ['quien ya lo tenía sin monto guarda otra cosa', sinMonto, { slotIntervalMin: 30, ...sinMonto }],
+  ])('sí guarda %s', async (_caso, fila, cambio) => {
+    guardado(fila)
+    await updateReservationSettings(VENUE, cambio as never)
+    expect(prismaMock.reservationSettings.upsert).toHaveBeenCalledTimes(1)
+  })
+})
+
+// hz:0ce0cab8:D13: la MCP manda «email» y el envío sólo conoce «EMAIL».
+it('guarda los canales de recordatorio en mayúsculas', () => {
+  expect(normalizeReservationSettingsUpdate({ reminderChannels: ['email', 'WHATSAPP'] }).reminderChannels).toEqual(['EMAIL', 'WHATSAPP'])
+  expect(normalizeReservationSettingsUpdate({ reminders: { channels: ['sms'] } }).reminderChannels).toEqual(['SMS'])
 })

@@ -262,7 +262,7 @@ describe('HybridPurchase: un solo cobro automático por apunte (E1)', () => {
   })
 })
 
-describe('hybrid_grant_origin_guard: la gracia de 3 días sólo con un plan nuevo (E1)', () => {
+describe('hybrid_grant_origin_guard: la gracia de 3 días (E1; hz:126035cb:D20: también sin plan nuevo)', () => {
   it('un contrato con plan nuevo acepta la concesión hasta el fin de su periodo MENSUAL + 3 días, y ni un minuto más', async () => {
     const venueId = await negocio()
     const h = await hibrido(venueId, 'PLAN_E1', 31)
@@ -279,13 +279,12 @@ describe('hybrid_grant_origin_guard: la gracia de 3 días sólo con un plan nuev
     })
   })
 
-  it('un contrato clásico (sin plan nuevo) sigue sin pasar del fin de su periodo: ni un minuto', async () => {
+  it('un contrato sin plan nuevo (una función aparte), igual: hasta 3 días y ni un segundo más', async () => {
     const venueId = await negocio()
     const h = await hibrido(venueId, null, 31)
     const fin = h.period.endsAt.getTime()
-    await expect(concesion(venueId, h, { endsAt: new Date(fin + MINUTO) })).rejects.toThrow(/paid origin mismatch/)
-    await expect(concesion(venueId, h, { endsAt: new Date(fin + DIA) })).rejects.toThrow(/paid origin mismatch/)
-    await expect(concesion(venueId, h, { endsAt: new Date(fin) })).resolves.toMatchObject({ contractId: h.contract.id })
+    await expect(concesion(venueId, h, { endsAt: new Date(fin + 3 * DIA + 1000) })).rejects.toThrow(/paid origin mismatch/)
+    await expect(concesion(venueId, h, { endsAt: new Date(fin + 3 * DIA) })).resolves.toMatchObject({ contractId: h.contract.id })
   })
 
   it('lo demás del origen pagado sigue igual: no empieza antes del periodo ni se mueve después con una fecha pasada de la gracia', async () => {

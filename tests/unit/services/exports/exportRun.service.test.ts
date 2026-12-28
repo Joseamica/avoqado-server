@@ -193,6 +193,13 @@ describe('exportRunService — reclamar y procesar', () => {
     ])
     expect(run).toMatchObject({ campanitaAt: expect.any(Date), correoAt: expect.any(Date), avisoIntentos: 1 })
   })
+  it('🔴 el nombre lleva el día del negocio: pedido a las 20:30 del 2 en México no baja como «…-03» (hz:fe08a09c:D4)', async () => {
+    const ctx = montar(12_000)
+    await ctx.svc.pedir(pedido)
+    ctx.prisma.filas[0].corte = new Date('2026-11-03T02:30:00.000Z')
+    await ctx.svc.procesar(ctx.prisma.filas[0].id, (await ctx.svc.reclamarSiguiente())!.attempt)
+    expect(ctx.prisma.filas[0]).toMatchObject({ status: 'READY', fileName: 'ventas-detalladas-2026-11-02.csv' })
+  })
   it('READY manda el correo con el enlace al pedido (no a Storage) y la llave export-<runId>-READY', async () => {
     const ctx = montar(12_000)
     const runId = await armar(ctx)

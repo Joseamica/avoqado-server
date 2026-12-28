@@ -8,6 +8,7 @@ import {
 } from '../../schemas/dashboard/merchant-revenue-share.schema'
 import { BadRequestError } from '../../errors/AppError'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /** GET /merchant-revenue-shares?active= */
 export async function getMerchantRevenueShares(req: Request, res: Response, next: NextFunction) {
@@ -63,7 +64,7 @@ export async function createMerchantRevenueShare(req: Request, res: Response, ne
         mode: row.aggregatorPrice ? 'aggregator' : 'direct',
         intermediaryFeeRate: Number(row.intermediaryFeeRate ?? 0),
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -90,7 +91,7 @@ export async function updateMerchantRevenueShare(req: Request, res: Response, ne
         mode: row.aggregatorPrice ? 'aggregator' : 'direct',
         intermediaryFeeRate: Number(row.intermediaryFeeRate ?? 0),
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -109,7 +110,7 @@ export async function deleteMerchantRevenueShare(req: Request, res: Response, ne
       action: 'REVENUE_SHARE_DELETED',
       entity: 'MerchantRevenueShare',
       entityId: req.params.id,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
     res.json({ success: true })
@@ -176,7 +177,7 @@ export async function saveMerchantEconomics(req: Request, res: Response, next: N
       entity: 'ProviderCostStructure',
       entityId: data.cost.id,
       data: { merchantAccountId: req.params.id, ...parsed.data.cost },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
     void logAction({
@@ -185,7 +186,7 @@ export async function saveMerchantEconomics(req: Request, res: Response, next: N
       entity: 'MerchantRevenueShare',
       entityId: data.revenueShare.id,
       data: { merchantAccountId: req.params.id, ...parsed.data.revenueShare },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
     res.json({ success: true, data })

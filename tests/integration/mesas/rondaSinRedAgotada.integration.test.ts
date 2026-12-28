@@ -31,7 +31,7 @@ let insumo: string
 let seq = 0
 
 async function cuentaAbierta(): Promise<string> {
-  const t = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const t = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   return (await assignTable(venueId, t.id, mesero, 2)).order.id
 }
 

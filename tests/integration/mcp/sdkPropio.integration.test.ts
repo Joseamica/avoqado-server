@@ -87,6 +87,7 @@ async function pax() {
       brand: 'PAX',
       serialNumber: nuevaSerie(),
       assignedMerchantIds: [m.id],
+      systemInfo: { lectorDeTarjetas: 'SDK' }, // la app al día lo dice en cada latido
     },
   })
   terminalIds.push(t.id)
@@ -114,6 +115,9 @@ describe('set_terminal_in_house_sdk por el catálogo real', () => {
     expect(vista.expectedTerminalState).toEqual(expect.stringMatching(/^[0-9a-f]{16}$/))
     expect(vista.confirmationArguments.expectedTerminalState).toBe(vista.expectedTerminalState)
     expect(resultado).toMatchObject({ ok: true, changed: true, enabled: true })
+    // Hito 3, entrega 4: nadie tiene que cerrar y abrir la app; los dos pasos lo dicen.
+    expect(vista.message).toContain('se reinicia sola cuando está en Inicio y sin cobros')
+    expect(resultado.message).toContain('se reinicia sola cuando está en Inicio y sin cobros')
     expect(await columna(t.id)).toBe(true)
     // Quien firma es la conexión, y la procedencia la pone el servidor.
     const filas = await asientos(t.id)

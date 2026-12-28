@@ -10,7 +10,7 @@
 import { OrderStatus } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
-import { estacionDePantallaParaReparto } from '@/services/kds/kitchenDisplayStations'
+import { cocinaEnPantalla, estacionDePantallaParaReparto } from '@/services/kds/kitchenDisplayStations'
 import { toKdsModifierLabels } from '@/services/kds/kdsModifierLabels'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { contactoParaComanda } from './deliveryOrderIngestion.service'
@@ -40,6 +40,7 @@ export async function releaseScheduledOrder(externalId: string): Promise<{ outco
 
   // Etapa 3 del KDS: la estación se elige ANTES de tomar el candado; nunca lanza.
   const estacionReparto = await estacionDePantallaParaReparto(order.venueId)
+  const hadDisplay = await cocinaEnPantalla(order.venueId) // Para el historial de cocina; tampoco lanza.
 
   // 🔴 Lectura→creación bajo el candado del pedido [N-21]: un retiro concurrente espera a que
   // la comanda exista y la marca, o ya está en los `OrderItem` que se leen aquí y la comanda
@@ -74,7 +75,11 @@ export async function releaseScheduledOrder(externalId: string): Promise<{ outco
     const idsProducto = [...new Set(items.map(i => i.productId).filter((v): v is string => Boolean(v)))]
     const categoriaPorProducto = new Map<string, string | null>()
     if (idsProducto.length) {
-      const filas = await tx.product.findMany({ where: { id: { in: idsProducto } }, select: { id: true, categoryId: true }, take: idsProducto.length })
+      const filas = await tx.product.findMany({
+        where: { id: { in: idsProducto } },
+        select: { id: true, categoryId: true },
+        take: idsProducto.length,
+      })
       for (const p of filas) categoriaPorProducto.set(p.id, p.categoryId)
     }
 
@@ -85,6 +90,7 @@ export async function releaseScheduledOrder(externalId: string): Promise<{ outco
         orderType: 'DELIVERY',
         orderId: order.id,
         printStationId: estacionReparto,
+        hadDisplay,
         customerName: order.customerName ?? null,
         customerContact: contactoParaComanda(order.customerPhone, order.customerPhonePin),
         items: {

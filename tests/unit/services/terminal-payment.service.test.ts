@@ -2391,6 +2391,8 @@ describe('TerminalPaymentService — lápida de admisión: contención, choque d
     { failureCode: 'REJECTED_ORDER_BALANCE_CHANGED', httpStatus: 412, code: 'ORDER_BALANCE_CHANGED', clase: AppError },
     // hz:ddfcd1d0:D5 (Codex r7 #3)
     { failureCode: 'REJECTED_VENUE_SALES_DISABLED', httpStatus: 403, code: 'VENUE_SALES_DISABLED', clase: AppError },
+    // hz:77a30fe8:D2
+    { failureCode: 'REJECTED_VENUE_NOT_OPERATIONAL', httpStatus: 412, code: 'VENUE_NOT_OPERATIONAL', clase: AppError },
   ])(
     'la réplica de una lápida $failureCode reproduce el rechazo ($httpStatus $code) aunque su respuesta guardada no se pueda leer',
     async ({ failureCode, httpStatus, code, clase }) => {
@@ -2421,6 +2423,47 @@ describe('TerminalPaymentService — lápida de admisión: contención, choque d
     expect(tpr().create).toHaveBeenCalledTimes(1)
     expect(tpr().create.mock.calls[0][0].data).toMatchObject({ status: 'FAILED', failureCode: 'REJECTED_VENUE_SALES_DISABLED' })
     expect(directEmit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['SUSPENDED', 'Esta sucursal está suspendida temporalmente. Contacta al administrador para más información.'],
+    ['ADMIN_SUSPENDED', 'Esta sucursal ha sido suspendida por el administrador. Contacta a soporte para más información.'],
+    ['CLOSED', 'Esta sucursal ha sido cerrada permanentemente.'],
+  ])(
+    '🔴 hz:77a30fe8:D2: sucursal %s: el cobro no sale a la terminal, 412 con su texto, y el reintento repite lo mismo',
+    async (status, texto) => {
+      prismaMock.venue.findUnique.mockResolvedValueOnce({ salesEnabled: true, status } as any)
+      const error = await errorDe(send({ terminalId: 'T-SUS', requestId: 'REQ-SUS' }))
+      expect(error).toMatchObject({ statusCode: 412, code: 'VENUE_NOT_OPERATIONAL', message: texto, details: { requestId: 'REQ-SUS' } })
+      const lapida = tpr().create.mock.calls[0][0].data
+      expect(lapida).toMatchObject({ status: 'FAILED', failureCode: 'REJECTED_VENUE_NOT_OPERATIONAL' })
+
+      // La copia tardía del MISMO POST llega con la sucursal ya reactivada: el mismo rechazo, sin cobro nuevo.
+      tpr().findFirst.mockResolvedValueOnce({ ...lapida })
+      const repetido = await errorDe(send({ terminalId: 'T-SUS', requestId: 'REQ-SUS' }))
+      expect(repetido).toMatchObject({ statusCode: 412, code: 'VENUE_NOT_OPERATIONAL', message: texto, details: { requestId: 'REQ-SUS' } })
+      expect(tpr().create).toHaveBeenCalledTimes(1)
+      expect(directEmit).not.toHaveBeenCalled()
+    },
+  )
+
+  it('hz:77a30fe8:D2: un cobro que YA salió se contesta con el suyo, sin mirar la sucursal', async () => {
+    tpr().findFirst.mockResolvedValueOnce({
+      requestId: 'REQ-YA',
+      venueId: 'venue-1',
+      terminalId: 't-ya',
+      amountCents: 10000,
+      tipCents: 0,
+      orderId: null,
+      status: 'COMPLETED',
+      failureCode: null,
+      paymentId: 'pay-ya',
+      resultJson: { requestId: 'REQ-YA', status: 'success' },
+    })
+    prismaMock.venue.findUnique.mockClear()
+    await expect(send({ terminalId: 'T-YA', requestId: 'REQ-YA' })).resolves.toMatchObject({ status: 'success', paymentId: 'pay-ya' })
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
+    expect(tpr().create).not.toHaveBeenCalled()
   })
 
   it('P2 el 409 de la orden trae details.scope ORDER y el de la terminal TERMINAL', async () => {

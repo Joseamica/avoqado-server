@@ -95,7 +95,14 @@ function esObjetoPlano(x: unknown): x is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-export function validateDesignDraft(draft: DesignDraft, actual: DesignValues, opciones: { puedeUsarPromos: boolean }): Resultado {
+/** El candado de las promociones, con el nombre del plan que toque (lo resuelve quien llama: aquí no se lee la oferta). */
+export const promosDelPlan = (plan: string) => `Las promociones en reposo son del plan ${plan}.`
+
+export function validateDesignDraft(
+  draft: DesignDraft,
+  actual: DesignValues,
+  opciones: { puedeUsarPromos: boolean; sinPromos?: string },
+): Resultado {
   // 🔴 El borrador llega del HTTP y del MCP: un cuerpo ausente (null/undefined) hacía tronar la función (500), y un
   // arreglo o un primitivo pasaba como «sin cambios» (ok:true sobre basura). Ambos se rechazan aquí, antes de leerlo.
   if (!esObjetoPlano(draft)) return mal('INVALID_DRAFT', 'Los cambios del diseño no son válidos')
@@ -168,12 +175,13 @@ export function validateDesignDraft(draft: DesignDraft, actual: DesignValues, op
   // borrador: así «quitar» y «apagar» pasan siempre, que es lo que evita que un venue que baja de
   // plan quede atrapado con promos que no puede editar.
   if (!opciones.puedeUsarPromos) {
+    const sinPromos = opciones.sinPromos ?? promosDelPlan('PRO')
     const yaEstaban = new Set(actual.slides.map(s => s.assetId))
     if (value.slides.some(s => !yaEstaban.has(s.assetId))) {
-      return mal('FEATURE_REQUIRES_PRO', 'Las promociones en reposo son del plan PRO. Puedes quitar imágenes, pero no agregarlas.')
+      return mal('FEATURE_REQUIRES_PRO', `${sinPromos} Puedes quitar imágenes, pero no agregarlas.`)
     }
     if (value.showPromotions && !actual.showPromotions) {
-      return mal('FEATURE_REQUIRES_PRO', 'Las promociones en reposo son del plan PRO.')
+      return mal('FEATURE_REQUIRES_PRO', sinPromos)
     }
   }
 

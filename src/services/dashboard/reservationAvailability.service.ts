@@ -1,8 +1,9 @@
 import { Prisma, ReservationStatus } from '@prisma/client'
-import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '../../utils/prismaClient'
 import { getDefaultOperatingHours, isStaffAware, type OperatingHours, type ReservationConfig } from './reservationSettings.service'
 import { BadRequestError } from '../../errors/AppError'
+import { otroDia, ratosDelDia } from '../reservation/ratoAbierto'
 import {
   findEligibleStaffForDayWindows,
   findLegacyStaffAvailabilityForDayWindows,
@@ -89,7 +90,7 @@ export async function countAppointmentOccupancy(
       },
     }),
   ])
-  return { reservations, holds: holdRows.filter(hold => isLiveSlotHold(hold, checkedAt)).length }
+  return { reservations, holds: holdRows.filter(hold => isLiveSlotHold(hold, checkedAt, args.excludeReservationId)).length }
 }
 
 export interface SlotOptions {
@@ -115,6 +116,17 @@ export interface SlotOptions {
    * ya pasó se sigue escondiendo. Nunca se llena desde una consulta pública.
    */
   ignoreMinNotice?: boolean
+  /**
+   * hz:0ce0cab8:D9: «Crear cita» del panel sí puede agendar una hora que ya empezó (quien llegó sin cita), así que la pide con sus mesas
+   * y su personal. Nunca se llena desde una consulta pública.
+   */
+  includePast?: boolean
+  /**
+   * hz:dfe25992:D33: con un horario que cierra después de la medianoche, la página de reservas pide la NOCHE completa del día (el viernes
+   * trae hasta la 1:00 a. m. del sábado). Sin esto cada hora sale en su fecha verdadera: el POS y «Crear cita» del panel pegan la hora a la
+   * fecha elegida, y con la noche completa guardarían la 1:00 a. m. un día antes.
+   */
+  serviceDay?: boolean
 }
 
 export interface AvailableSlot {
@@ -202,31 +214,34 @@ export async function getAvailableSlots(
   const onlineCapacityPercent = moduleConfig?.scheduling?.onlineCapacityPercent ?? 100
   const pacingMax = moduleConfig?.scheduling?.pacingMaxPerSlot ?? null
 
-  // Get operating hours for this day of week
   const operatingHours: OperatingHours = moduleConfig?.operatingHours ?? getDefaultOperatingHours()
-  const { dateStr, dayKey } = resolveVenueCalendarDate(date, venueTimezone)
-  const daySchedule = operatingHours[dayKey]
-
-  if (!daySchedule.enabled || daySchedule.ranges.length === 0) {
-    return [] // Venue closed on this day
-  }
+  const dateStr = resolveVenueCalendarDate(date, venueTimezone)
+  // A la 1:00 a. m. del sábado sigue abierta la noche del viernes. Por fecha verdadera siempre cuenta; por noche, sólo si «hoy» ya es sábado.
+  const cuentaLaNocheDeAyer = !options.serviceDay || dateStr === formatInTimeZone(checkedAt, venueTimezone, 'yyyy-MM-dd')
+  const turnos = [
+    ...(cuentaLaNocheDeAyer ? ratosDelDia(operatingHours, otroDia(dateStr, -1), venueTimezone) : []).map(rato => ({
+      ...rato,
+      entero: false,
+    })),
+    ...ratosDelDia(operatingHours, dateStr, venueTimezone).map(rato => ({ ...rato, entero: options.serviceDay === true })),
+  ]
 
   // Un slot que ya no se puede reservar (pasado o dentro del aviso mínimo) no
   // debe OFRECERSE: antes solo createReservation lo validaba (422) y los
   // pickers mostraban horas imposibles que morían al confirmar.
   const minNoticeMin = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.minNoticeMin ?? 0)
-  const earliestBookable = new Date(checkedAt.getTime() + minNoticeMin * 60000)
+  const earliestBookable = options.includePast ? new Date(0) : new Date(checkedAt.getTime() + minNoticeMin * 60000)
+  // Y el último día, las horas de más tarde que ahora (`enforceBookingWindow` las rechaza al guardar).
+  const maxDias = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.maxAdvanceDays ?? 0)
+  const latestBookable = maxDias > 0 ? checkedAt.getTime() + maxDias * 86_400_000 : Infinity
 
   // For each time range, generate slot start times (converted to UTC)
   const slotStarts: Date[] = []
-  for (const range of daySchedule.ranges) {
-    const rangeStart = fromZonedTime(`${dateStr}T${range.open}:00`, venueTimezone)
-    const rangeEnd = fromZonedTime(`${dateStr}T${range.close}:00`, venueTimezone)
-
-    const cursor = new Date(rangeStart)
-    while (cursor.getTime() + defaultDuration * 60000 <= rangeEnd.getTime()) {
-      if (cursor.getTime() >= earliestBookable.getTime()) {
-        slotStarts.push(new Date(cursor))
+  for (const turno of turnos) {
+    const cursor = new Date(turno.startsAt)
+    while (cursor.getTime() + defaultDuration * 60000 <= turno.endsAt.getTime()) {
+      if (cursor.getTime() >= earliestBookable.getTime() && cursor.getTime() <= latestBookable) {
+        if (turno.entero || formatInTimeZone(cursor, venueTimezone, 'yyyy-MM-dd') === dateStr) slotStarts.push(new Date(cursor))
       }
       cursor.setTime(cursor.getTime() + slotInterval * 60000)
     }
@@ -235,6 +250,8 @@ export async function getAvailableSlots(
   if (slotStarts.length === 0) {
     return []
   }
+  // Los turnos se guardan como se capturaron, y abajo el primero y el último son el inicio y el fin del día.
+  slotStarts.sort((a, b) => a.getTime() - b.getTime())
 
   // Use the full operating hours range for the reservation query
   const dayStart = slotStarts[0]
@@ -368,16 +385,17 @@ export async function getAvailableSlots(
         excludeReservationId: options.excludeReservationId,
       })
     : null
-  const legacyStaffAvailabilityByWindow =
-    legacyRescheduleStaffId !== undefined
-      ? await findLegacyStaffAvailabilityForDayWindows(prisma, {
-          venueId,
-          staffId: legacyRescheduleStaffId,
-          windows,
-          checkedAt,
-          excludeReservationId: options.excludeReservationId,
-        })
-      : null
+  // hz:dfe25992:D38: sin agenda por personal, quién está libre se pregunta igual que al guardar: también cuentan sus reservas en otra
+  // sucursal, sus clases, sus apartados y su calendario.
+  const freeStaffByWindow = staffAware
+    ? null
+    : await findLegacyStaffAvailabilityForDayWindows(prisma, {
+        venueId,
+        staffIds: options.staffId ? [options.staffId] : staff.map(member => member.id),
+        windows,
+        checkedAt,
+        excludeReservationId: options.excludeReservationId,
+      })
 
   // Tableless studios (Mindform pattern) have NO resource model gating
   // concurrent appointments — the table-collision logic below is a no-op
@@ -400,8 +418,6 @@ export async function getAvailableSlots(
     const slotEnd = new Date(slotStart.getTime() + defaultDuration * 60000)
     const slotBlockedEnd = applyBufferToEndsAt(slotEnd, requestedBufferAfterMin)
 
-    if (legacyStaffAvailabilityByWindow && !legacyStaffAvailabilityByWindow[slotIndex]) continue
-
     // Find reservations overlapping this slot
     // Solapamiento contra el BLOQUE de agenda de la cita existente (servicio +
     // su tiempo de limpieza), no contra la hora en que el cliente se va.
@@ -410,7 +426,7 @@ export async function getAvailableSlots(
     // buffer — dejaría vendible un horario realmente ocupado.
     const overlapping = existingReservations.filter(r => r.startsAt < slotBlockedEnd && (r.blockedEndsAt ?? r.endsAt) > slotStart)
     const overlappingHolds = activeHolds.filter(
-      hold => isLiveSlotHold(hold, checkedAt) && hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart,
+      hold => isLiveSlotHold(hold, checkedAt, options.excludeReservationId) && hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart,
     )
     const overlappingAppointments = overlapping.filter(reservation => reservation.product?.type === 'APPOINTMENTS_SERVICE')
 
@@ -467,15 +483,10 @@ export async function getAvailableSlots(
     if (staffAware) {
       slotAvailableStaff = eligibleStaffByWindow?.[slotIndex] ?? []
       if (slotAvailableStaff.length === 0) continue
-    } else if (options.staffId) {
-      const staffConflict = overlapping.some(r => r.assignedStaffId === options.staffId)
-      if (staffConflict) continue
-      slotAvailableStaff = staff.filter(s => s.id === options.staffId)
     } else {
-      const busyStaffIds = new Set(overlapping.map(r => r.assignedStaffId).filter(Boolean))
-      slotAvailableStaff = staff.filter(s => !busyStaffIds.has(s.id))
+      slotAvailableStaff = staff.filter(member => freeStaffByWindow?.[slotIndex].has(member.id))
+      if (options.staffId && slotAvailableStaff.length === 0) continue
     }
-    if (legacyRescheduleStaffId !== undefined && slotAvailableStaff.length === 0) continue
 
     if (staffAware && pacingFull) {
       if (options.includeFull === true) {
@@ -499,43 +510,25 @@ export async function getAvailableSlots(
     })
   }
 
-  return availableSlots
+  // Al atrasarse el reloj (frontera norte) la 1:30 pasa dos veces y quien elige sólo ve «1:30»: se ofrece una, la primera que esté libre.
+  const porHora = new Map<string, AvailableSlot>()
+  for (const slot of availableSlots) {
+    const hora = formatInTimeZone(slot.startsAt, venueTimezone, "yyyy-MM-dd'T'HH:mm")
+    const antes = porHora.get(hora)
+    if (!antes || (antes.available === false && slot.available !== false)) porHora.set(hora, slot)
+  }
+  return [...porHora.values()]
 }
 
-function resolveVenueCalendarDate(
-  date: Date | string,
-  venueTimezone: string,
-): { dateStr: string; dayKey: 'sunday' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' } {
-  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-
-  if (typeof date === 'string') {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-    if (match) {
-      const year = Number(match[1])
-      const month = Number(match[2])
-      const day = Number(match[3])
-      const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-      return {
-        dateStr: `${match[1]}-${match[2]}-${match[3]}`,
-        dayKey: dayNames[utcDay],
-      }
-    }
+/** La fecha del calendario del negocio; una fecha suelta («2027-01-16») ya lo es. */
+function resolveVenueCalendarDate(date: Date | string, venueTimezone: string): string {
+  const parsed = new Date(date)
+  const suelta = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+  // JavaScript lee «2027-02-29» como el 1 de marzo.
+  if (Number.isNaN(parsed.getTime()) || (suelta && parsed.toISOString().slice(0, 10) !== date)) {
+    throw new BadRequestError('Fecha de disponibilidad inválida')
   }
-
-  const parsed = date instanceof Date ? date : new Date(date)
-  if (Number.isNaN(parsed.getTime())) {
-    throw new BadRequestError('Fecha de disponibilidad invalida')
-  }
-
-  const venueDate = toZonedTime(parsed, venueTimezone)
-  const yyyy = venueDate.getFullYear()
-  const mm = String(venueDate.getMonth() + 1).padStart(2, '0')
-  const dd = String(venueDate.getDate()).padStart(2, '0')
-
-  return {
-    dateStr: `${yyyy}-${mm}-${dd}`,
-    dayKey: dayNames[venueDate.getDay()],
-  }
+  return suelta ? date : formatInTimeZone(parsed, venueTimezone, 'yyyy-MM-dd')
 }
 
 // ==========================================
@@ -566,7 +559,7 @@ export async function getClassSessionSlots(
   onlineCapacityPercent: number,
   venueTimezone: string = 'America/Mexico_City',
 ): Promise<ClassSlot[]> {
-  const { dateStr } = resolveVenueCalendarDate(date, venueTimezone)
+  const dateStr = resolveVenueCalendarDate(date, venueTimezone)
 
   // Date range for the requested day in venue timezone
   const dayStart = fromZonedTime(`${dateStr}T00:00:00`, venueTimezone)

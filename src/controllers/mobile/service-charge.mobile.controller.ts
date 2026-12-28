@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as serviceChargeService from '../../services/mobile/service-charge.mobile.service'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import {
   parseHttpOperation,
   executeHttpOperation,
@@ -28,7 +29,8 @@ export const listServiceCharges = async (req: Request, res: Response, next: Next
 
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/service-charges
- * Aplica un cobro del catálogo a la cuenta abierta (SUMA al total).
+ * Aplica un cobro del catálogo a la cuenta abierta (SUMA al total). Body: { serviceChargeId }, y con el PIN de un gerente también
+ * { autorizacion, hastaCentavos }.
  */
 export const applyServiceCharge = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -40,9 +42,19 @@ export const applyServiceCharge = async (req: Request, res: Response, next: Next
       if (!serviceChargeId || typeof serviceChargeId !== 'string') {
         return res.status(400).json({ success: false, message: 'serviceChargeId is required' })
       }
-      const data = await serviceChargeService.applyServiceCharge(venueId, orderId, serviceChargeId, staffId)
+      // Permisos 4e-5 (hz:1c2e2347:D7): con la `autorizacion` de un gerente (`conAutorizacionAtada` ya la revisó sin gastarla), también el
+      // importe que él vio. Sale del cuerpo tal cual: el servicio lo revisa.
+      const autorizacion = autorizacionDelRequest(req)
+      const conPin = autorizacion && { autorizacion, hastaCentavos: req.body.hastaCentavos }
+      const data = await serviceChargeService.applyServiceCharge(venueId, orderId, serviceChargeId, staffId, ...(conPin ? [conPin] : []))
       return res.json({ success: true, data })
     }
+    // El recibo de una operación guardada se repite sin pasar por el PIN: las dos cosas juntas no viajan.
+    if (req.body?.autorizacion != null)
+      throw new BadRequestError(
+        'La autorización del gerente no viaja con una operación guardada. Vuelve a poner el cobro.',
+        'AUTORIZACION_CON_OPERACION',
+      )
     return await aplicarCargoConLlave(res, { venueId, orderId, serviceChargeId, staffId, operation })
   } catch (error) {
     next(error)

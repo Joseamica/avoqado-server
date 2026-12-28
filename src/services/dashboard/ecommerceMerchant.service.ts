@@ -19,6 +19,7 @@ import logger from '@/config/logger'
 import { generateAPIKeys } from '@/middlewares/sdk-auth.middleware'
 import { logAction } from './activity-log.service'
 import { getEcommercePlatformFeeBpsDefault } from '@/services/superadmin/platformSettings.service'
+import { getContext } from '@/observability/executionContext'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -114,13 +115,15 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
   // resumes the existing row via onboardingStatus). If one already exists,
   // return it instead of erroring so clicking "Activate Stripe" repeatedly
   // is idempotent and lands the wizard back on the resume view.
+  // hz:0e9fdf20:D14: sólo uno ACTIVO. El panel dice «desactiva la actual antes de onboardear una nueva»; con uno desactivado se regresaba
+  // ese mismo y nunca había forma de cobrar con otra cuenta.
   //
   // For other providers (Blumon, Mercado Pago, etc.) the venue MAY want
   // multiple channels with different names (different storefronts), so
   // we enforce unique channelName per venue.
   if (provider.code === 'STRIPE_CONNECT') {
     const existingStripe = await prisma.ecommerceMerchant.findFirst({
-      where: { venueId: data.venueId, providerId: data.providerId },
+      where: { venueId: data.venueId, providerId: data.providerId, active: true },
       include: {
         venue: { select: { id: true, name: true, slug: true } },
         provider: { select: { id: true, code: true, name: true } },
@@ -243,6 +246,7 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: data.venueId,
     action: 'ECOMMERCE_MERCHANT_CREATED',
     entity: 'EcommerceMerchant',
@@ -432,8 +436,8 @@ export const RESERVA_QUE_ATA_EL_CANAL: Prisma.ReservationWhereInput = {
 
 /**
  * hz:ea4f509b:D7 G1/H2/J1: las reservas que atan este canal. Mientras exista una, el canal es historial: su devolución, su disputa o
- * su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el del SUPERADMIN y la vista previa de
- * «Borrar provider»; junto con las citas por pagar en curso (`assertSinPagosDeReservasEnCurso`).
+ * su cobro tardío necesitan la cuenta que cobró. UNA regla para el borrado del panel, el cambio de su cuenta, el borrado del SUPERADMIN y
+ * la vista previa de «Borrar provider»; junto con las citas por pagar en curso (`assertSinPagosDeReservasEnCurso`).
  */
 export const reservasDelCanal = (merchantId: string) =>
   prisma.reservation.count({ where: { ecommerceMerchantId: merchantId, ...RESERVA_QUE_ATA_EL_CANAL } })
@@ -469,7 +473,17 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
   const cambiaDeCuenta =
     (data.providerId !== undefined && data.providerId !== existing.providerId) ||
     (data.providerCredentials !== undefined && cuentaDeStripe(data.providerCredentials) !== cuentaDeStripe(existing.providerCredentials))
-  if (cambiaDeCuenta) await assertSinPagosDeReservasEnCurso(merchantId, 'cambiar la cuenta de cobro de este canal')
+  if (cambiaDeCuenta) {
+    await assertSinPagosDeReservasEnCurso(merchantId, 'cambiar la cuenta de cobro de este canal')
+    // hz:0e9fdf20:D14: lo ya cobrado sólo se devuelve con la cuenta que cobró (la nueva no conoce esos pagos). Un canal desactivado sí devuelve.
+    const reservas = await reservasDelCanal(merchantId)
+    if (reservas > 0) {
+      throw new ConflictError(
+        `No se puede cambiar la cuenta de cobro de este canal: tiene ${reservas} reservaci${reservas === 1 ? 'ón' : 'ones'} con anticipo en línea (se necesita para devolverlo). Para cobrar con otra cuenta, desactiva éste y crea otro canal.`,
+        'ECOMMERCE_MERCHANT_HAS_RESERVATIONS',
+      )
+    }
+  }
 
   // 3. If changing channelName, check uniqueness
   if (data.channelName && data.channelName !== existing.channelName) {
@@ -533,6 +547,7 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: existing.venueId,
     action: 'ECOMMERCE_MERCHANT_UPDATED',
     entity: 'EcommerceMerchant',
@@ -581,6 +596,16 @@ export async function toggleEcommerceMerchantStatus(merchantId: string, active: 
   logger.info('E-commerce merchant status toggled', {
     merchantId,
     active,
+  })
+
+  // hz:5889992b:D1: apagar un canal detiene sus ligas de pago; que quede quién lo hizo.
+  logAction({
+    staffId: getContext()?.userId,
+    venueId: existing.venueId,
+    action: 'ECOMMERCE_MERCHANT_UPDATED',
+    entity: 'EcommerceMerchant',
+    entityId: merchantId,
+    data: { activeBefore: existing.active, active },
   })
 
   return updated
@@ -673,6 +698,7 @@ export async function updatePlatformFeeBps(merchantId: string, venueId: string, 
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ECOMMERCE_MERCHANT_PLATFORM_FEE_UPDATED',
     entity: 'EcommerceMerchant',
@@ -733,7 +759,7 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
   // payments in progress — blocking is obvious. Payment links also reference
   // the merchant and the Prisma relation is Restrict by default, so they too
   // need to be cleaned up first.
-  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas] = await Promise.all([
+  const [activeSessions, linkedPaymentLinks, onlineOrderCharges, reservas, cobros] = await Promise.all([
     prisma.checkoutSession.count({
       where: {
         ecommerceMerchantId: merchantId,
@@ -744,6 +770,8 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     // Pedidos en línea fase 2 (M1): cada cobro con tarjeta guarda su comercio (Restrict) para capturar, liberar y devolver.
     prisma.onlineOrderCharge.count({ where: { ecommerceMerchantId: merchantId } }),
     reservasDelCanal(merchantId),
+    // hz:866db0a4:D5: sin el canal, sus cobros ya no se pueden devolver a la tarjeta (la llave es SetNull: se borraría sin avisar).
+    prisma.payment.count({ where: { ecommerceMerchantId: merchantId } }),
   ])
 
   if (activeSessions > 0) {
@@ -776,6 +804,13 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
     )
   }
 
+  if (cobros > 0) {
+    throw new ConflictError(
+      `No se puede eliminar este canal: tiene ${cobros} cobro${cobros === 1 ? '' : 's'} en línea (se necesitan para devolverlos). Usa "Desactivar" para pausar el canal.`,
+      'ECOMMERCE_MERCHANT_HAS_PAYMENTS',
+    )
+  }
+
   await assertSinPagosDeReservasEnCurso(merchantId, 'eliminar este canal')
 
   // 3. Delete merchant (cascade will delete remaining non-active checkout sessions)
@@ -790,6 +825,7 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: existing.venueId,
     action: 'ECOMMERCE_MERCHANT_DELETED',
     entity: 'EcommerceMerchant',

@@ -31,6 +31,7 @@ import logger from '../../config/logger'
 import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import AppError, { BadRequestError } from '../../errors/AppError'
+import { loVistoCambio } from '../shared/loVistoCambio'
 import { canAssignRole } from '@/lib/permissions'
 import { FILA_DE_SUPERADMIN } from '@/services/access/rangoEnLaSucursal'
 import {
@@ -39,6 +40,8 @@ import {
   getActiveSeatCount,
   getPendingInvitationCount,
   lockSeatCap,
+  planQueSubeElTope,
+  topeYContrato,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import { marcarSeleccionUsada, pagosDelNegocio, seleccionPorAplicar } from '@/services/planesLibres/contratoLocal.service'
@@ -238,6 +241,40 @@ export async function assertKeepSelection(venueId: string, keepStaffVenueIds: st
 }
 
 /**
+ * Con quién se quedaría el negocio si su plan terminara con el equipo de HOY. Lanza lo mismo que la bajada si la selección no sirve; con el
+ * equipo ya dentro del tope no hay qué elegir y la selección no se usa (`elegidos` vacío). `null`: con ese plan nadie elige ahora; vale la
+ * que ya se había guardado, si sigue vigente (lo mismo que aplica {@link executeSeatReconciliation}), o decide el orden de siempre.
+ */
+export async function equipoAlPasarAGratis(venueId: string, keepStaffVenueIds: string[] | null) {
+  const keep = Array.from(new Set(keepStaffVenueIds ?? [])) // de-dupe defensively
+  const [rows, owner, currentActive, guardada] = await Promise.all([
+    getCapCountingStaffVenues(venueId),
+    findOwnerStaffVenue(venueId),
+    getActiveSeatCount(venueId),
+    keepStaffVenueIds === null ? laYaElegida(venueId) : [],
+  ])
+  const hayQueElegir = keepStaffVenueIds !== null && currentActive > DOWNGRADE_CAP
+  if (hayQueElegir) {
+    // A real selection is required when over the cap (clearest message first).
+    if (keep.length === 0) throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)
+    const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, new Set(rows.map(r => r.id)), owner?.id ?? null)
+    if (error) throw new BadRequestError(error)
+  }
+  const elegidos = hayQueElegir ? keep : guardada
+  const { seVan, lugares } = repartir(rows, DOWNGRADE_CAP, elegidos)
+  const fuera = new Set(seVan)
+  return { elegidos, currentActive, tope: DOWNGRADE_CAP, seQuedan: rows.filter(r => !fuera.has(r)), seVan, lugares }
+}
+
+/** Quién se queda, según lo último que eligió la dueña y todavía vale (vacío: nadie eligió). */
+async function laYaElegida(venueId: string): Promise<string[]> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
+  const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
+  if (!pending || !Array.isArray(pending.keepStaffVenueIds)) return []
+  return (await laEleccionSigueVigente(prisma, venueId, pending)) ? pending.keepStaffVenueIds : []
+}
+
+/**
  * Schedule a Pro→Free downgrade for a venue, capturing the "choose who stays" selection.
  *
  *   1. Validates the selection: every id is an ACTIVE non-SUPERADMIN StaffVenue of THIS venue;
@@ -256,26 +293,12 @@ export async function assertKeepSelection(venueId: string, keepStaffVenueIds: st
 export async function scheduleDowngradeToFree(
   venueId: string,
   keepStaffVenueIds: string[],
-  input: CancelPlanInput = {},
+  // hz:39ee10e9:D9 · `elegidos`: la decisión que vio quien confirma (vacía: cabían todos y nadie eligió). Si en ese instante alguien entra o
+  // sale y ya sería otra, no se cancela nada: guardar una selección que se dijo que no se usaba dejaba fuera a quien se iba a quedar.
+  { elegidos: vistos, ...input }: CancelPlanInput & { elegidos?: string[] } = {},
 ): Promise<PlanState> {
-  const keep = Array.from(new Set(keepStaffVenueIds ?? [])) // de-dupe defensively
-
-  const [rows, owner, currentActive] = await Promise.all([
-    getCapCountingStaffVenues(venueId),
-    findOwnerStaffVenue(venueId),
-    getActiveSeatCount(venueId),
-  ])
-  const validIds = new Set(rows.map(r => r.id))
-  const selectionNeeded = currentActive > DOWNGRADE_CAP
-
-  if (selectionNeeded) {
-    // A real selection is required when over the cap (clearest message first).
-    if (keep.length === 0) {
-      throw new BadRequestError(`Debes elegir hasta ${DOWNGRADE_CAP} usuarios que conservarán su acceso.`)
-    }
-    const error = await errorDeSeleccion(keep, DOWNGRADE_CAP, validIds, owner?.id ?? null)
-    if (error) throw new BadRequestError(error)
-  }
+  const { elegidos, currentActive } = await equipoAlPasarAGratis(venueId, keepStaffVenueIds)
+  if (vistos && [...vistos].sort().join() !== [...elegidos].sort().join()) throw loVistoCambio()
 
   // Schedule the drop to Free at period end (cancel-at-period-end). This also validates the
   // base plan + Stripe subscription exist and throws a Spanish BadRequestError if not.
@@ -298,7 +321,7 @@ export async function scheduleDowngradeToFree(
   }
 
   const pending: PendingSeatReconciliation = {
-    keepStaffVenueIds: selectionNeeded ? keep : [],
+    keepStaffVenueIds: elegidos,
     scheduledFor: scheduledFor ?? '',
     createdAt: new Date().toISOString(),
   }
@@ -310,7 +333,7 @@ export async function scheduleDowngradeToFree(
 
   logger.info('🪑 Downgrade scheduled: pending seat reconciliation captured', {
     venueId,
-    selectionNeeded,
+    selectionNeeded: currentActive > DOWNGRADE_CAP,
     keepCount: pending.keepStaffVenueIds.length,
     currentActive,
     cap: DOWNGRADE_CAP,
@@ -476,6 +499,19 @@ export async function ajustarEquipoEn(
  */
 type InvitacionesTomadas = 'esperar' | 'saltarYRepetir'
 
+/** A quién apaga el tope y cuántos lugares quedan para invitaciones. La misma cuenta para avisarlo y para hacerlo (hz:39ee10e9:D9). */
+function repartir<R extends { id: string; role: StaffRole; staff: { lastLoginAt: Date | null } }>(rows: R[], cap: number, keep: string[]) {
+  const owners = rows.filter(r => r.role === StaffRole.OWNER)
+  const others = rows.filter(r => r.role !== StaffRole.OWNER)
+  const outsideSelection = keep.length > 0 ? others.filter(r => !keep.includes(r.id)) : []
+  const candidates = keep.length > 0 ? others.filter(r => keep.includes(r.id)) : others
+  // Most recently active first, never-logged-in last; the id breaks ties so the outcome never depends on row order.
+  const lastSeen = (r: R) => r.staff.lastLoginAt?.getTime() ?? -Infinity
+  const ranked = [...candidates].sort((a, b) => lastSeen(b) - lastSeen(a) || a.id.localeCompare(b.id))
+  const room = Math.max(0, cap - owners.length)
+  return { seVan: [...outsideSelection, ...ranked.slice(room)], lugares: room - Math.min(room, ranked.length) }
+}
+
 /**
  * The rule (founder, 2026-09-27 — Shopify's model): whoever doesn't fit is deactivated automatically, in a fixed order.
  *   1. An explicit selection goes first: anyone outside it is deactivated.
@@ -495,15 +531,8 @@ async function ajustar(
   antesDeLaBitacora?: () => Promise<void>,
 ) {
   const rows = await getCapCountingStaffVenues(venueId, tx)
-  const owners = rows.filter(r => r.role === StaffRole.OWNER)
-  const others = rows.filter(r => r.role !== StaffRole.OWNER)
-  const outsideSelection = keep.length > 0 ? others.filter(r => !keep.includes(r.id)) : []
-  const candidates = keep.length > 0 ? others.filter(r => keep.includes(r.id)) : others
-  // Most recently active first, never-logged-in last; the id breaks ties so the outcome never depends on row order.
-  const lastSeen = (r: (typeof rows)[number]) => r.staff.lastLoginAt?.getTime() ?? -Infinity
-  const ranked = [...candidates].sort((a, b) => lastSeen(b) - lastSeen(a) || a.id.localeCompare(b.id))
-  const room = Math.max(0, cap - owners.length)
-  const toDeactivate = [...outsideSelection, ...ranked.slice(room)].map(r => r.id)
+  const { seVan, lugares } = repartir(rows, cap, keep)
+  const toDeactivate = seVan.map(r => r.id)
 
   let deactivated = 0
   if (toDeactivate.length > 0) {
@@ -522,7 +551,7 @@ async function ajustar(
   }
 
   // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
-  const seatsLeft = room - Math.min(room, ranked.length)
+  const seatsLeft = lugares
   const revoked = tomadas === 'esperar' ? await revocarComoDevelop(tx, venueId, seatsLeft) : await revocarSinEsperar(tx, venueId, seatsLeft)
 
   await antesDeLaBitacora?.()
@@ -890,6 +919,11 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   exempt: boolean
   suspendedByCap: SeatCapSuspended
   /**
+   * B4: el nombre del plan de ese tope y el que da más lugares (null = ninguno, o no se pudo saber: «Escríbenos»). Con un plan nuevo, y en
+   * Gratis si se sabe a cuál subir; si no, no viaja y el panel dice el texto de hoy.
+   */
+  limite?: { plan: string; sube: { plan: string; usuarios: number | null } | null }
+  /**
    * Cuándo EMPEZÓ esta lectura (reloj del servidor, una sola instancia): toda consulta de abajo ve al menos lo guardado antes de
    * esa hora. El panel recibe el cupo por dos caminos (esta lectura y la respuesta de «Volver a activarlas») y se queda con el
    * más nuevo por esta hora, sin adivinar (Codex c12, hz:4f44541a:D13). Campo nuevo: un cliente anterior lo ignora.
@@ -902,8 +936,8 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // so this status can never disagree with the gate it is reporting on.
   const exempt = resolveGrandfathered(venue)
   // Sólo se MUESTRA (panel, MCP): con una lectura incompleta del plan, el tope que se ve degrada como antes (planes libres, ola 12).
-  const [cap, active, pending, suspendedTotal, suspended] = await Promise.all([
-    getVenueSeatCap(venueId, prisma, undefined, { degradar: true }),
+  const [{ cap, nuevo }, active, pending, suspendedTotal, suspended] = await Promise.all([
+    topeYContrato(venueId, prisma, undefined, { degradar: true }),
     getActiveSeatCount(venueId),
     getPendingInvitationCount(venueId),
     prisma.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) }),
@@ -918,7 +952,20 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // Unlimited (cap null) is always allowed; otherwise allowed only while current < cap.
   const allowed = cap === null ? true : current < cap
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
-  return { cap, active, pending, current, allowed, exempt, suspendedByCap, readAt }
+  // También con lugares libres: así el panel ya lo tiene cuando alguien llega al límite. Es sólo lo que se muestra: nunca tumba la respuesta.
+  const sube =
+    cap !== null && (nuevo || cap === FREE_TIER_SEAT_CAP)
+      ? await planQueSubeElTope(cap, venueId).catch(error => {
+          logger.warn('getVenueSeatStatus: no se pudo saber a qué plan subir; el panel no nombra uno', {
+            venueId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return undefined
+        })
+      : undefined
+  const plan = nuevo ? nuevo.planName : sube !== undefined && nombreDeGratis(await vigenteV2ParaMostrar())
+  const limite = plan && cap !== null ? { plan, sube: sube ?? null } : undefined
+  return { cap, active, pending, current, allowed, exempt, suspendedByCap, ...(limite && { limite }), readAt }
 }
 
 export default {

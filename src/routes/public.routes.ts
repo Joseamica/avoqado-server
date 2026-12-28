@@ -47,12 +47,13 @@ import { getPlatformUnsubscribePage, postPlatformUnsubscribe } from '../controll
 import { getPublicPrivacyNotice } from '../controllers/public/privacyNotice.public.controller'
 import { assignSerialsPublicSchema, rejectSpeiSchema } from '../schemas/public/tpvOrder.public.schema'
 import { validateRequest } from '../middlewares/validation'
+import { receiptReviewSchema } from '../schemas/public/receiptReview.schema'
 import {
   limiteContactoPorCorreo,
   limiteContactoPorIp,
   limiteEnviosDeCodigoEnContacto,
   contrasenaValidaEnAlta,
-  limiteIntentosDeCodigoEnAlta,
+  limiteIntentosDeCodigo,
   limiteDiarioDeIntentosDeCodigoEnAlta,
 } from '../middlewares/limitesDeCodigo'
 import { paymentLinkMpPaySchema } from '../schemas/public/mercadoPagoPaymentIntent.schema'
@@ -83,6 +84,7 @@ import {
   publicHoldParamsSchema,
   getAvailabilityQuerySchema,
   cancelBodySchema,
+  publicDepositCheckoutBodySchema,
   publicRescheduleBodySchema,
   rescheduleAvailabilityQuerySchema,
   rescheduleHoldBodySchema,
@@ -217,6 +219,22 @@ const checkInLimit = rateLimit({ windowMs: 60_000, max: 120, keyGenerator: porVi
 // (dos pasos por persona). «Cambiar mi número» gasta del mismo cupo de 30 (y conserva su 5 de `writeLimit`). Lo demás no cambia: por teléfono, un código cada 30 s y su tope por hora; por reto, sus intentos.
 const otpRequestLimit = rateLimit({ windowMs: 60_000, max: 30, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
+// Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
+// mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
+// no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
+// También pagar el anticipo que pidió el personal (hz:0e9fdf20:D1): en el WiFi del negocio comparten IP.
+const reservaLimit = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    code: 'RATE_LIMIT_EXCEEDED',
+    message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
+  },
+})
 const authLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // El actualizador del POS: cada aparato pregunta al abrir y al volver la red; 120 por minuto por visitante.
 const posAppVersionLimit = rateLimit({
@@ -279,9 +297,17 @@ router.post('/receipt/:accessKey/cfdi/whatsapp', cfdiLimit, cfdiPerKeyLimit, sen
 router.get('/receipt/:accessKey/cfdi/download', readLimit, downloadCfdiZipController)
 
 // Receipt Review routes
-router.post('/receipt/:accessKey/review', submitReviewFromReceipt)
-router.get('/receipt/:accessKey/review/status', checkReviewStatus)
-router.get('/receipt/:accessKey/review', getReviewForReceipt)
+// Tope por TICKET y no por persona: las terminales de un negocio, y sus clientes en el WiFi del local, salen por la misma IP.
+const calificacionLimit = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  keyGenerator: req => (req.params as any).accessKey ?? porVisitante(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+router.post('/receipt/:accessKey/review', calificacionLimit, validateRequest(receiptReviewSchema), submitReviewFromReceipt)
+router.get('/receipt/:accessKey/review/status', calificacionLimit, checkReviewStatus)
+router.get('/receipt/:accessKey/review', calificacionLimit, getReviewForReceipt)
 
 // ---- Public Reservation / Booking Routes (unauthenticated) ----
 
@@ -316,7 +342,7 @@ router.get(
 // Cualquier Authorization presente se valida; sin header sigue siendo invitado.
 router.post(
   '/venues/:venueSlug/reservations',
-  writeLimit,
+  reservaLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -347,7 +373,7 @@ router.post(
 // venue no tiene PRO".
 router.post(
   '/venues/:venueSlug/reservations/hold',
-  writeLimit,
+  reservaLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -357,7 +383,7 @@ router.post(
 )
 router.delete(
   '/venues/:venueSlug/reservations/hold/:holdId',
-  cancelLimit,
+  reservaLimit,
   validateRequest(z.object({ params: publicHoldParamsSchema })),
   reservationPublicController.cancelHold,
 )
@@ -374,6 +400,14 @@ router.post(
   cancelLimit,
   validateRequest(z.object({ params: publicReservationParamsSchema, body: cancelBodySchema })),
   reservationPublicController.cancelReservation,
+)
+
+// hz:0e9fdf20:D1: pagar el anticipo que pidió el personal. Sin exigir el plan, como ver y cancelar: la cita ya existe.
+router.post(
+  '/venues/:venueSlug/reservations/:cancelSecret/deposit/checkout',
+  reservaLimit,
+  validateRequest(z.object({ params: publicReservationParamsSchema, body: publicDepositCheckoutBodySchema })),
+  reservationPublicController.payRequestedDeposit,
 )
 
 // Appointment reschedule sub-flow (scoped by cancelSecret; self-exclusion server-side).
@@ -684,13 +718,14 @@ router.get('/venues/:venueSlug/checkout-info', readLimit, validateRequest(venueC
 // Publica porque el iPhone descarga el .pkpass sin sesion. El aislamiento no lo da
 // un token: el controlador exige que el cliente pertenezca a ESE venue.
 //
-// El codigo LOYALTY_WALLET queda en PRO sin tocar basePlan.service: el gating es
-// permitir-por-default, asi que un codigo que NO esta en PREMIUM_ONLY_CODES lo
-// obtienen PRO y PREMIUM, y FREE no. Agregarlo a esa lista lo volveria PREMIUM.
+// Pide LOYALTY_PROGRAM, el mismo codigo con el que el dueño la diseña y la prende en el panel: la
+// tarjeta va con el programa de lealtad, en el plan que lo traiga o comprado suelto. Tuvo codigo
+// propio (LOYALTY_WALLET), y como un codigo que no esta en el reparto de planes no lo trae ninguno
+// (`elPlanConcede`), se la negaba a quien paga.
 //
 // El mensaje es para el CLIENTE FINAL: el plan es del negocio, no suyo, asi que
 // nunca menciona planes ni mejoras de suscripcion.
-const requireWalletPlan = checkPublicVenueFeature('LOYALTY_WALLET', 'Este negocio todavia no tiene tarjeta digital disponible.')
+const requireWalletPlan = checkPublicVenueFeature('LOYALTY_PROGRAM', 'Este negocio todavía no tiene tarjeta digital disponible.')
 
 router.get('/venues/:venueSlug/wallet/apple/:customerId', readLimit, requireWalletPlan, walletPassController.downloadApplePass)
 
@@ -777,8 +812,8 @@ const contactSchema = z.object({
   body: z.object({
     firstName: z.string().trim().min(1, 'El nombre es requerido'),
     lastName: z.string().trim().min(1, 'El apellido es requerido'),
-    phone: z.string().trim().min(1, 'El telefono es requerido'),
-    email: z.string().trim().email('Formato de correo invalido'),
+    phone: z.string().trim().min(1, 'El teléfono es requerido'),
+    email: z.string().trim().email('Formato de correo inválido'),
     companyName: z.string().trim().min(1, 'El nombre del negocio es requerido'),
     // Calificacion opcional que manda la landing de sector
     employees: z.string().optional(),
@@ -898,17 +933,17 @@ router.post('/price-list/selection', writeLimit, validateRequest(priceSelectionS
 
 const altaVerificarSchema = z.object({
   body: z.object({
-    email: z.string().trim().email('Formato de correo invalido'),
+    email: z.string().trim().email('Formato de correo inválido'),
     codigo: z.string({ required_error: 'El código es requerido.' }).trim().min(1, 'El código es requerido.'),
     // La regla de contraseña la aplica el servicio (responde CONTRASENA_INVALIDA con su mensaje).
     password: z.string({ required_error: 'La contraseña es requerida.' }).min(1, 'La contraseña es requerida.').max(1024),
   }),
 })
-const altaReenviarSchema = z.object({ body: z.object({ email: z.string().trim().email('Formato de correo invalido') }) })
+const altaReenviarSchema = z.object({ body: z.object({ email: z.string().trim().email('Formato de correo inválido') }) })
 
 // Una prueba lee esta línea tal cual (límites del alta con código, la compuerta primero): que el formateador no la parta.
 // prettier-ignore
-router.post('/alta/verificar', soloConAltaConCodigo, contrasenaValidaEnAlta, limiteIntentosDeCodigoEnAlta, limiteDiarioDeIntentosDeCodigoEnAlta, validateRequest(altaVerificarSchema), verificarAlta)
+router.post('/alta/verificar', soloConAltaConCodigo, contrasenaValidaEnAlta, limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta, validateRequest(altaVerificarSchema), verificarAlta)
 router.post('/alta/reenviar', soloConAltaConCodigo, limiteEnviosDeCodigoEnContacto, validateRequest(altaReenviarSchema), reenviarAlta)
 
 // Salto medido del magic link del correo de bienvenida: cuenta el clic y redirige
@@ -975,14 +1010,14 @@ router.post(
 // Token-based, no session/Bearer auth. The signed JWT in `?token=...` proves
 // authorization and is verified inside each controller. Rate-limited like the
 // other mutating public endpoints.
-router.get('/tpv-orders/:id/approve', cancelLimit, tpvOrderPublicController.approveOrderHandler)
+router.post('/tpv-orders/:id/approve', cancelLimit, tpvOrderPublicController.approveOrderHandler)
 router.get('/tpv-orders/:id/approve/check', readLimit, tpvOrderPublicController.approveCheckHandler)
 router.post('/tpv-orders/:id/reject', cancelLimit, validateRequest(rejectSpeiSchema), tpvOrderPublicController.rejectOrderHandler)
 
 // ---- Public TerminalOrder Serial-Assignment Magic-Link Routes (Plan 3 · Task 4) ----
 // Same token-based pattern as approve/reject: the signed JWT in `?token=...`
-// (action: 'assign-serials') proves authorization. POST clears the token on
-// success so the magic link is single-use.
+// (action: 'assign-serials') proves authorization. The link keeps working after use:
+// repeating the same serials is a no-op (hz:710814b0:D2).
 router.get('/tpv-orders/:id/assign-serials/check', readLimit, tpvOrderPublicController.assignSerialsCheckHandler)
 router.post(
   '/tpv-orders/:id/assign-serials',

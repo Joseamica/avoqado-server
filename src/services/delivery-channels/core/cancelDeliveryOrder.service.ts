@@ -12,7 +12,7 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
-import { tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
+import { archivarComandasCanceladas, tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { CFDI_VIVO, globalVivaDeLaOrden } from '@/services/fiscal/exclusionGlobal'
 import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
@@ -26,7 +26,7 @@ export interface CancelResult {
 /**
  * @param externalOrderId  El id del pedido EN EL PROVEEDOR (sin el prefijo del namespace).
  * @param provider         Con qué prefijo buscarlo: dos marketplaces pueden repetir folio.
- * @param staffId          Quién canceló, si fue alguien del negocio (la cocina): va a la bitácora de la decisión de inventario.
+ * @param staffId          Quién canceló, si fue alguien del negocio (la cocina): va a la bitácora de la cancelación y de la decisión de inventario.
  */
 export async function cancelDeliveryOrder(
   externalOrderId: string,
@@ -113,12 +113,11 @@ export async function cancelDeliveryOrder(
     // Quitar la comanda de la pantalla de cocina: es lo único que de verdad detiene el
     // desperdicio. `KdsOrderStatus` no tiene un estado "cancelado" (sólo NEW/PREPARING/
     // READY/COMPLETED), y marcarla COMPLETED sería mentir — "completada" y "cancelada" no
-    // son lo mismo para nadie que lea ese tablero. Se borra; la verdad auditable vive en la
-    // Order, en el ActivityLog y en el payload crudo del evento.
-    // 🔴 Antes de borrarla, la pantalla de cocina decide si los insumos regresan (hz:a66e7173:D1, familia 2b).
+    // son lo mismo para nadie que lea ese tablero. Pasa a la lista de canceladas, terminada o
+    // no; la verdad auditable vive en la Order, en el ActivityLog y en el payload crudo del evento.
+    // 🔴 Antes de quitarla, la pantalla de cocina decide si los insumos regresan (hz:a66e7173:D1, familia 2b).
     await decidirConLaCocina(tx, order, provider, externalId, motivo, staffId ?? null)
-    await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: { orderId: order.id } } })
-    await tx.kdsOrder.deleteMany({ where: { orderId: order.id } })
+    await archivarComandasCanceladas(tx, { venueId: order.venueId, orderId: order.id, soloPendientes: false })
     return { yaCancelada: false as const, cobroVivo, cobradoEnCaja: cobradoEnCaja._count._all > 0 }
   }, ORDER_LOCK_WAIT_BUDGET)
 
@@ -170,6 +169,7 @@ export async function cancelDeliveryOrder(
   await avisarSiTieneFactura(order)
 
   void logAction({
+    staffId: staffId ?? null, // null: lo canceló la app de reparto
     action: 'DELIVERY_ORDER_CANCELLED',
     entity: 'Order',
     entityId: order.id,

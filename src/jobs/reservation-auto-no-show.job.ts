@@ -5,7 +5,12 @@ import { markNoShow, PASS_ARRIVAL_PENDING } from '../services/dashboard/reservat
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
 import { conNegocio } from '../services/demo/candadoDemo'
-import { flushPendingCorrectionNotices, sendClassNoShowSummaries } from '../services/reservation/noShowNotices.service'
+import {
+  flushPendingCorrectionNotices,
+  sendClassNoShowSummaries,
+  sendDepositQuestionNotices,
+} from '../services/reservation/noShowNotices.service'
+import { DEPOSIT_NEEDS_ANSWER, whereDepositoSinDecidir } from '../services/reservation/preguntaDelAnticipo'
 
 /**
  * Los avisos del tick anterior siguen saliendo (`cron` no espera a que un tick termine, y los correos van con pausa).
@@ -16,7 +21,7 @@ let avisosEnCurso = false
 /**
  * Auto no-show worker.
  *
- * When a reservation passes its `startsAt + noShowGraceMin` deadline without a
+ * When a reservation passes its `max(startsAt, createdAt) + noShowGraceMin` deadline without a
  * check-in, mark it `NO_SHOW`. If the venue has `noShowFeePercent` configured
  * and the reservation has a paid deposit, the worker also records the fee
  * intent (`noShowFeeAmount` + future `noShowFeeCapturedAt`). Actual fund
@@ -66,13 +71,18 @@ export class ReservationAutoNoShowJob {
       const candidates = await retry(
         () =>
           prisma.reservation.findMany({
+            take: 500,
             where: {
               status: { in: ['PENDING', 'CONFIRMED'] },
               checkedInAt: null,
               startsAt: { lt: now },
+              // hz:99e19f75:D3: a quien la inscribieron con la clase ya empezada, 15 min para corregir un error antes de ponerle una falta.
+              createdAt: { lt: new Date(now.getTime() - 15 * 60_000) },
               // Conector de pases: el socio ya marcó su llegada en el agregador y el estudio todavía puede confirmarla
               // (o vence sola). La transición lo vuelve a comprobar bajo candado (carrera con la ingesta).
               aggregatorVisits: { none: { status: 'PENDING', deadlineAt: { gt: now } } },
+              // hz:0e9fdf20:D1 y D4: con dinero pagado y sin decidir no decide el sistema: se pregunta qué pasó en la caja.
+              NOT: whereDepositoSinDecidir(),
               venue: {
                 reservationSettings: {
                   noShowGraceMin: { gt: 0 },
@@ -89,7 +99,6 @@ export class ReservationAutoNoShowJob {
                 },
               },
             },
-            take: 500,
           }),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'reservation-auto-no-show.findCandidates' },
       )
@@ -102,7 +111,9 @@ export class ReservationAutoNoShowJob {
         const graceMin = settings.noShowGraceMin ?? 0
         if (graceMin <= 0) continue
 
-        const graceDeadline = new Date(reservation.startsAt.getTime() + graceMin * 60_000)
+        // Quien llegó sin cita se anota con una hora que ya pasó: la tolerancia cuenta desde que se creó (hz:0adff0ce:D14).
+        const desde = Math.max(reservation.startsAt.getTime(), reservation.createdAt.getTime())
+        const graceDeadline = new Date(desde + graceMin * 60_000)
         if (graceDeadline > now) continue // still inside the grace window
 
         try {
@@ -123,6 +134,7 @@ export class ReservationAutoNoShowJob {
             feePercent != null &&
             feePercent > 0 &&
             reservation.depositStatus === 'PAID' &&
+            reservation.refundStatus == null &&
             reservation.depositAmount &&
             reservation.depositAmount.toNumber() > 0
           ) {
@@ -151,6 +163,10 @@ export class ReservationAutoNoShowJob {
             // hz:ea4f509b:D2: una CITA reagendada después de esta lista (la misma reserva, otra hora); el siguiente tick la evalúa con la
             // hora nueva. Una clase nunca cambia de hora: cambiarla de clase cancela la vieja y la marca ya no aplica.
             logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: cambió de horario, se revisa en el siguiente tick`)
+            continue
+          }
+          if ((err as { code?: string })?.code === DEPOSIT_NEEDS_ANSWER) {
+            logger.info(`🚫 [AUTO NO-SHOW] ${reservation.confirmationCode}: acaba de pagar en línea, no se marca sola`)
             continue
           }
           // One bad reservation must not kill the tick.
@@ -182,6 +198,11 @@ export class ReservationAutoNoShowJob {
         await sendClassNoShowSummaries(new Date())
       } catch (error) {
         logger.error('❌ [AUTO NO-SHOW] resumen de «No asistió» por clase', error)
+      }
+      try {
+        await sendDepositQuestionNotices(new Date())
+      } catch (error) {
+        logger.error('❌ [AUTO NO-SHOW] avisos del anticipo sin usar', error)
       }
     } finally {
       avisosEnCurso = false

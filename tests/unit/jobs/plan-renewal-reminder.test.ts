@@ -1,4 +1,4 @@
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import type Stripe from 'stripe'
 import { PlanRenewalReminderJob, TOPE_PRUEBAS, diasParaAvisar, tocaAvisoDePruebaSinCobro } from '@/jobs/plan-renewal-reminder.job'
@@ -51,6 +51,14 @@ jest.mock('@/services/superadmin/platformSettings.service', () => ({
 jest.mock('@/services/dashboard/planState.service', () => ({
   __esModule: true,
   getPlanState: jest.fn(),
+}))
+
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
 }))
 
 // Plan Básico (Task 6): el Básico publicado (por defecto, ninguno: los avisos de siempre no cambian).
@@ -966,6 +974,44 @@ describe('PlanRenewalReminderJob.runNow — pruebas regaladas sin tarjeta', () =
     expect(freeSpy).toHaveBeenCalledTimes(1)
     expect(freeSpy.mock.calls[0][1].billingUrl).toBeUndefined()
   })
+
+  // Con los planes nuevos abiertos, «Tu plan» ya no trae «Quedarme con mi plan» y «Elige tu plan» cobra ese día.
+  describe('B4 P6 · el botón «Quedarme con mi plan» cuando se abren los planes nuevos', () => {
+    const puntero = (mockPrisma as any).planOfferPointer.findUnique as jest.Mock
+    const v2 = punteroA('ver_v2', 2, definicionV2DePrueba())
+    const avisar = async () => {
+      conPruebas([prueba()])
+      await new PlanRenewalReminderJob().runNow()
+      expect(freeSpy).toHaveBeenCalledTimes(1)
+      return freeSpy.mock.calls[0][1]
+    }
+    afterEach(() => {
+      mockListos = false
+      puntero.mockResolvedValue(null)
+    })
+
+    it('abiertos: el correo sale sin él', async () => {
+      mockListos = true
+      puntero.mockResolvedValue(v2)
+      expect(await avisar()).not.toHaveProperty('billingUrl')
+    })
+
+    it.each([
+      ['la v1', punteroA('ver_v1', 1, versionUno())],
+      ['el respaldo', null],
+      ['una oferta que no se puede leer', punteroA('ver_rota', 2, { schemaVersion: 2 })],
+    ])('encendido pero con %s: el correo de hoy, con él', async (_caso, vigente) => {
+      mockListos = true
+      puntero.mockResolvedValue(vigente)
+      expect((await avisar()).billingUrl).toContain('/venues/taqueria-el-patio/')
+    })
+
+    it('apagado: el correo de hoy, con él, y la oferta se lee una sola vez (los nombres)', async () => {
+      puntero.mockResolvedValue(v2)
+      expect((await avisar()).billingUrl).toContain('/venues/taqueria-el-patio/')
+      expect(puntero).toHaveBeenCalledTimes(1)
+    })
+  })
 })
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1361,6 +1407,7 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
         id: 'vf_t',
         venueId: 'v1',
         renewalReminderSentAt: estado.renewalReminderSentAt,
+        feature: { code: 'PLAN_PRO' },
         venue: { slug: 'bar', status: 'ACTIVE' },
       }))
       // CAS fiel: «null o anterior al fin» para apartar; igual al sello propio para soltar.
@@ -1386,7 +1433,7 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
       )
     })
 
-    it('lee planes Pro apagados cuya prueba terminó, o que se apagaron, en los últimos días; con tope y por llave', async () => {
+    it('lee planes Pro y Premium apagados cuya prueba terminó, o que se apagaron, en los últimos días; con tope y por llave', async () => {
       porConsulta()
       await new PlanRenewalReminderJob().runNow()
       expect(mockPrisma.venueFeature.findMany).toHaveBeenCalledWith(
@@ -1394,7 +1441,7 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
           where: expect.objectContaining({
             active: false,
             stripeSubscriptionId: { not: null },
-            feature: { code: 'PLAN_PRO' },
+            feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
             OR: [
               expect.objectContaining({ trialEndDate: { gte: expect.any(Date), lte: expect.any(Date) } }),
               { updatedAt: { gte: expect.any(Date) } },
@@ -1404,6 +1451,50 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
           take: TOPE_PRUEBAS,
         }),
       )
+    })
+
+    // La forma REAL que manda Stripe cuando una prueba sin tarjeta vence sola (medida con reloj de prueba, 24-dic): nadie programó nada.
+    const vencidaSinTarjeta = (over: Record<string, unknown> = {}) =>
+      terminada({
+        cancel_at_period_end: false,
+        cancel_at: null,
+        trial_settings: { end_behavior: { missing_payment_method: 'cancel' } },
+        ...over,
+      })
+
+    it('🔴 la prueba sin tarjeta vence sola → «Tu prueba terminó», una vez, por el webhook o por el respaldo', async () => {
+      const { avisarPlanTerminado } = jest.requireActual('@/services/billing/avisosDelBasico')
+      porConsulta({ terminadas: [filaTerminada] })
+      mockRetrieve.mockResolvedValue(vencidaSinTarjeta())
+      await new PlanRenewalReminderJob().runNow() // el webhook no llegó: la manda el respaldo
+      await expect(avisarPlanTerminado(vencidaSinTarjeta())).resolves.toBe(false) // y el webhook tardío ya no la repite
+      expect(endedSpy).toHaveBeenCalledTimes(1)
+      expect(endedSpy.mock.calls[0][1]).toMatchObject({ kind: 'TRIAL', planName: 'Pro' })
+    })
+
+    it('🔴 la de Premium también, con su nombre', async () => {
+      const { avisarPlanTerminado } = jest.requireActual('@/services/billing/avisosDelBasico')
+      const fila = (mockPrisma.venueFeature as unknown as { findFirst: jest.Mock }).findFirst
+      fila.mockResolvedValueOnce({
+        id: 'vf_t',
+        venueId: 'v1',
+        renewalReminderSentAt: null,
+        feature: { code: 'PLAN_PREMIUM' },
+        venue: { slug: 'bar', status: 'ACTIVE' },
+      })
+      await expect(avisarPlanTerminado(vencidaSinTarjeta())).resolves.toBe(true)
+      expect(fila.mock.calls[0][0].where.feature).toEqual({ code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } })
+      expect(endedSpy.mock.calls[0][1]).toMatchObject({ kind: 'TRIAL', planName: 'Premium' })
+    })
+
+    it.each([
+      ['la cancelaron de golpe a media prueba', { ended_at: FIN_S - 10 * 86400 }],
+      ['no se pudo cobrar', { cancellation_details: { reason: 'payment_failed' } }],
+      ['tenía tarjeta y no iba a cancelarse sola', { trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } } }],
+    ])('sin aviso si no venció sola: %s', async (_c, over) => {
+      const { avisarPlanTerminado } = jest.requireActual('@/services/billing/avisosDelBasico')
+      await expect(avisarPlanTerminado(vencidaSinTarjeta(over))).resolves.toBe(false)
+      expect(endedSpy).not.toHaveBeenCalled()
     })
 
     // Un Pro PAGADO que terminó al fin de su periodo con «Terminar mi Pro» (la prueba fue hace meses).

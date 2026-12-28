@@ -160,7 +160,10 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/activity-log.service.ts': 9,
   'src/services/dashboard/ai-learning.service.ts': 1,
   'src/services/dashboard/alert.service.ts': 4,
-  'src/services/dashboard/appointmentStaffAssignment.service.ts': 24,
+  // 2026-12-27 (hz:dfe25992:D38): de 24 a 25 sin ninguna lectura nueva. La de reservas de `findLegacyStaffAvailabilityForDayWindows` ya
+  // existía, partida en dos renglones (`db.reservation⏎.findMany`), y este candado no la veía. Va acotada al día y a las personas pedidas;
+  // un `take` ofrecería como libre a quien está ocupado.
+  'src/services/dashboard/appointmentStaffAssignment.service.ts': 25,
   'src/services/dashboard/areaTicket.dashboard.service.ts': 4,
   'src/services/dashboard/assistant.dashboard.service.ts': 6,
   'src/services/dashboard/attendance.dashboard.service.ts': 4,
@@ -204,7 +207,8 @@ const INVENTARIO: Record<string, number> = {
   // es un findMany que el barrido no miraba). Registrado para que no crezca; su arreglo va aparte.
   'src/services/dashboard/cost-management.service.ts': 2,
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
-  'src/services/dashboard/creditPack.dashboard.service.ts': 4,
+  // 4 → 2 (hz:cf6cbc51:D5): crear y editar comparten una sola lectura de sus clases, con `take` = ids pedidos.
+  'src/services/dashboard/creditPack.dashboard.service.ts': 2,
   // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
   // 3 → 2 (hz:433063d4:D18): NO es que la lectura quedara acotada. `getAvailablePacks` lleva `take` sólo cuando recibe `ids` (la carta de la
   // tienda), y esta guardia deja de contarla al ver ese `take`. Sin `ids` (la ruta pública, el kiosco y la app) sigue SIN tope, como siempre.
@@ -231,7 +235,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/merchantRouting.dashboard.service.ts': 1,
   'src/services/dashboard/modifierInventoryAnalytics.service.ts': 2,
   'src/services/dashboard/notification.dashboard.service.ts': 2,
-  'src/services/dashboard/notification.service.ts': 2,
+  'src/services/dashboard/notification.service.ts': 1,
   'src/services/dashboard/order.dashboard.service.ts': 2,
   'src/services/dashboard/orderSummary.dashboard.service.ts': 2,
   'src/services/dashboard/orgItemCategory.dashboard.service.ts': 1,
@@ -377,6 +381,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/sync.mobile.service.ts': 1,
   'src/services/mobile/transaction.mobile.service.ts': 1,
   'src/services/modules/module.service.ts': 9,
+  // Las sucursales de UN dueño (o de UNA organización), con 8 columnas: las mismas que el login ya lee sin tope. No se corta aquí para
+  // que quien suma pueda decir «son 501 y ves 500»: el tope de 500 es de la lectura de ventas.
+  'src/services/negocios/sucursalesDelDueno.ts': 1,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
   'src/services/onboarding/demoCleanup.service.ts': 5,
   'src/services/onboarding/demoSeed.service.ts': 1,
@@ -409,8 +416,7 @@ const INVENTARIO: Record<string, number> = {
   // así a propósito — truncar la lista de reembolsos haría que una orden ya reembolsada por
   // completo se leyera como parcial. Lo que la acota es su `where` por orden y venue.
   'src/services/referrals/referralReversalPolicy.service.ts': 1,
-  'src/services/reservation/checkIn.service.ts': 1,
-  'src/services/reservation/createOrderFromReservation.ts': 1,
+  'src/services/reservation/cuentaDeLaLlegada.ts': 1, // la misma consulta, sacada de createOrderFromReservation: los servicios de UNA reserva por id
   'src/services/reservation/customerApprovalOutbox.service.ts': 2,
   'src/services/reservation/kioskCheckIn.service.ts': 1,
   'src/services/reservation/kioskOutreach.service.ts': 3,
@@ -482,7 +488,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/tpv/shift.tpv.service.ts': 4,
   // Mesas Task6 replaces the third unbounded clear read with the paginated topology scope; two unrelated reads remain.
   'src/services/tpv/table.tpv.service.ts': 2,
-  'src/services/tpv/time-entry.tpv.service.ts': 4,
+  'src/services/tpv/time-entry.tpv.service.ts': 3,
   'src/services/tpv/tpv-health.service.ts': 1,
   'src/services/tpv/tpv-message.service.ts': 4,
   'src/services/tpv/uncharged-reconciliation.service.ts': 2,

@@ -1,22 +1,37 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, undoCheckInConSello } from '../../services/reservation/checkIn.service'
+import {
+  cobradoSoloLoQueFaltaba,
+  devolverAnticipo,
+  mandarLigaDelAnticipo,
+  pedirAnticipo,
+  quedarseConElDeposito,
+  quitarAnticipo,
+  reenviarLigaDelAnticipo,
+} from '../../services/reservation/anticipoDelPersonal.service'
+import {
+  abrirCuentaDelAnticipo,
+  checkInReservationAndOpenOrder,
+  deriveCheckInSource,
+  deshacerLlegada,
+} from '../../services/reservation/checkIn.service'
+import { leerDecision } from '../../services/reservation/decisionDelDeposito'
+import { horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
 import * as staffScheduleService from '../../services/dashboard/staffSchedule.service'
 import * as productStaffService from '../../services/dashboard/productStaff.service'
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
-import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { PRESUPUESTO_DEL_SELLO } from '../../services/wallet/stampLedger.service'
+import { staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
-import { noEsElReciboFinal } from '../../middlewares/simCustodyIdempotency.middleware'
 
 // ==========================================
 // RESERVATION DASHBOARD CONTROLLER
@@ -157,7 +172,7 @@ export async function getCalendar(req: Request, res: Response, next: NextFunctio
 export async function getAvailability(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
-    const { date, duration, partySize, tableId, staffId, reservationId, productId, productIds, includeFull, windowSemantics } =
+    const { date, duration, partySize, tableId, staffId, reservationId, productId, productIds, includeFull, includePast, windowSemantics } =
       req.query as any
     const settings = await getReservationSettings(venueId)
 
@@ -167,7 +182,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         where: { id: reservationId, venueId },
         select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true },
       })
-      if (!reservation) throw new NotFoundError('Reservacion no encontrada')
+      if (!reservation) throw new NotFoundError('Reservación no encontrada')
       if (isStaffAware(settings) && reservation.assignedStaffId === null) {
         res.json({ date, slots: [] })
         return
@@ -195,6 +210,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         productId: canonicalProducts.leadProductId,
         productIds: canonicalProducts.productIds,
         includeFull,
+        includePast,
         windowSemantics,
         ignoreMinNotice: true, // D110: el panel es el personal
       }
@@ -209,6 +225,24 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       venue?.timezone || 'America/Mexico_City',
     )
     res.json({ date, slots })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * GET /venues/:venueId/reservations/reserved-tables
+ */
+export async function getReservedTables(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { reservationId, startsAt, duration, productId } = req.query as any
+    const { tableIds } = await reservationService.mesasReservadas(resolveVenueId(req), {
+      reservationId,
+      startsAt: startsAt && new Date(startsAt),
+      duration: duration && Number(duration),
+      productId,
+    })
+    res.json({ tableIds })
   } catch (error) {
     next(error)
   }
@@ -252,7 +286,24 @@ export async function updateReservation(req: Request, res: Response, next: NextF
 }
 
 /**
+ * hz:0e9fdf20:D4: `expectedStartsAt`, la hora de la cita que veía quien la canceló o la marcó «No asistió», haya dicho o no qué se hace con
+ * su dinero. Sin ella (apps de antes), como siempre.
+ */
+function horaQueVeia(req: Request): Date | undefined {
+  const { expectedStartsAt } = req.body ?? {}
+  if (expectedStartsAt == null) return undefined
+  const hora = horaDeLaCitaVista.safeParse(expectedStartsAt)
+  if (!hora.success) throw new BadRequestError(hora.error.issues[0].message)
+  return new Date(hora.data)
+}
+
+/**
  * DELETE /venues/:venueId/reservations/:id → CANCELLED
+ *
+ * hz:0e9fdf20:D4, los dos opcionales:
+ * - `deposit` (`REFUND`, `KEEP` o `SETTLED`): qué se hace con lo que el CLIENTE ya pagó. Sin él, se cancela y queda sin decidir.
+ * - `expectedStartsAt` (ISO): la hora de la cita que enseñaba la pantalla. Si la reagendaron, 409 `APPOINTMENT_TIME_CHANGED`
+ *   y no cambia nada. Repetir lo ya hecho contesta lo ya hecho.
  */
 export async function deleteReservation(req: Request, res: Response, next: NextFunction) {
   try {
@@ -263,8 +314,111 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
     const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff', {
+      deposit: leerDecision(req.body?.deposit),
+      startsAtVisto: horaQueVeia(req),
+    })
     res.json(reservation)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** hz:0e9fdf20:D1: quien toca contesta «¿Qué pasó en la caja?». Las apps publicadas no lo mandan y siguen igual. */
+const contestaLaPregunta = (req: Request) => req.body?.answersDepositQuestion === true
+
+/** Ya quedó guardado: si la relectura falla, un 500 haría que RECEPCIÓN lo repitiera (hz:0e9fdf20:D1). */
+const laFichaDespuesDe = <T extends { id: string; venueId: string }>(guardada: T) =>
+  reservationService.getReservationById(guardada.venueId, guardada.id).catch(error => {
+    logger.warn('[ANTICIPO] Guardado, pero no se pudo releer la ficha', { reservationId: guardada.id, error })
+    return guardada
+  })
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ */
+export async function requestDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const { id } = req.params
+
+    const guardada = await pedirAnticipo({ venueId, reservationId: id, amount: req.body.amount, staffId: userId })
+    const whatsapp = req.body.sendWhatsApp ? await mandarLigaDelAnticipo({ venueId, reservationId: id, staffId: userId }) : 'NOT_SENT'
+    const reservation = await laFichaDespuesDe(guardada)
+    res.json({ reservation, payUrl: reservation.depositPayUrl, whatsapp })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/send (hz:0e9fdf20:D1)
+ */
+export async function sendDepositLink(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({ whatsapp: await reenviarLigaDelAnticipo({ venueId, reservationId: req.params.id, staffId: userId }) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * DELETE /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ */
+export async function removeDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({ reservation: await laFichaDespuesDe(await quitarAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/refund (hz:0e9fdf20:D1)
+ */
+export async function refundDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const answersDepositQuestion = contestaLaPregunta(req)
+    const source = deriveCheckInSource(req.headers['x-device-platform'])
+    const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion, source })
+    res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/keep (hz:0e9fdf20:D4) · «El negocio se lo queda»
+ */
+export async function keepDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({
+      reservation: await laFichaDespuesDe(await quedarseConElDeposito({ venueId, reservationId: req.params.id, staffId: userId })),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/settled (hz:0e9fdf20:D1) · «Le cobramos sólo lo que faltaba»
+ */
+export async function settleDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const source = deriveCheckInSource(req.headers['x-device-platform'])
+    const guardada = await cobradoSoloLoQueFaltaba({ venueId, reservationId: req.params.id, staffId: userId, source })
+    res.json({ reservation: await laFichaDespuesDe(guardada) })
   } catch (error) {
     next(error)
   }
@@ -298,29 +452,25 @@ export async function confirmReservation(req: Request, res: Response, next: Next
 /**
  * POST /venues/:venueId/reservations/:id/check-in/undo  (D16)
  *
- * El kiosco es autoservicio: alguien va a tocar el nombre de al lado. Sin esta puerta,
- * `CHECKED_IN` no se revierte desde ninguna pantalla.
+ * El kiosco es autoservicio: alguien va a tocar el nombre de al lado. Lo piden el panel y el POS («Deshacer llegada»). Responde
+ * `{ outcome, reservation, cancelledOrder }`: la cuenta sin cobrar que abrió esa llegada y se canceló con ella, o null.
  */
 export async function undoReservationCheckIn(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 280) : undefined
 
-    // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
-    const result = await withDeadlockRetry(
-      tx =>
-        undoCheckInConSello(tx, {
-          reservationId: id,
-          venueId,
-          actor: { type: 'HUMAN', staffId: userId },
-          source: deriveCheckInSource(req.headers['x-device-platform']),
-          now: new Date(),
-          reason,
-        }),
-      { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
-    )
+    const { deshecho: _paraElAsistente, ...result } = await deshacerLlegada({
+      reservationId: id,
+      venueId,
+      actor: { type: 'HUMAN', staffId: userId },
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+      now: new Date(),
+      reason: req.body?.reason || undefined,
+      llegadaVista: req.body?.expectedCheckedInAt ? new Date(req.body.expectedCheckedInAt) : undefined,
+      sinPermisoDeCancelar: (req as any).sinPermisoDeCancelarCuentas === true,
+    })
     res.json(result)
   } catch (error) {
     next(error)
@@ -339,10 +489,10 @@ export async function checkInReservation(req: Request, res: Response, next: Next
       actor: { type: 'HUMAN', staffId: userId },
       source: deriveCheckInSource(req.headers['x-device-platform']),
       now: new Date(),
+      // La llave del toque del POS: con ella la reserva reconoce que es el mismo.
+      opId: req.get('Idempotency-Key')?.trim().slice(0, 128) || undefined,
+      answersDepositQuestion: contestaLaPregunta(req),
     })
-    // Codex c2 #4 (hz:fa9494ad:D14): la llegada entró pero su cuenta no se abrió: el reintento con la misma llave debe volver a
-    // intentarla, no repetir esta respuesta.
-    if (result.orderError) noEsElReciboFinal(res)
     res.json(result)
   } catch (error) {
     next(error)
@@ -356,7 +506,8 @@ export async function completeReservation(req: Request, res: Response, next: Nex
   try {
     const venueId = resolveVenueId(req)
     const { id } = req.params
-    const reservation = await reservationService.completeReservation(venueId, id)
+    const { userId } = (req as any).authContext
+    const reservation = await reservationService.completeReservation(venueId, id, userId)
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -365,6 +516,8 @@ export async function completeReservation(req: Request, res: Response, next: Nex
 
 /**
  * POST /venues/:venueId/reservations/:id/no-show
+ *
+ * hz:0e9fdf20:D4: recibe `deposit` (`REFUND` o `KEEP`) y `expectedStartsAt`, igual que al cancelar.
  */
 export async function markNoShow(req: Request, res: Response, next: NextFunction) {
   try {
@@ -372,7 +525,18 @@ export async function markNoShow(req: Request, res: Response, next: NextFunction
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const reservation = await reservationService.markNoShow(venueId, id, userId)
+    // hz:0e9fdf20:D4: decidir sobre su dinero pide el permiso de cancelar citas. Quien no lo tiene la marca, y queda sin decidir.
+    const dicho = leerDecision(req.body?.deposit)
+    const deposit =
+      dicho && dicho !== 'SETTLED' && (await staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'reservations:cancel' }))
+        ? dicho
+        : undefined
+
+    const reservation = await reservationService.markNoShow(venueId, id, userId, {
+      answersDepositQuestion: contestaLaPregunta(req),
+      deposit,
+      startsAtVisto: horaQueVeia(req),
+    })
     res.json(reservation)
   } catch (error) {
     next(error)
@@ -404,18 +568,21 @@ export async function undoReservationNoShow(req: Request, res: Response, next: N
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
+    const quien = {
+      reservationId: req.params.id,
+      venueId,
+      actor: { type: 'HUMAN' as const, staffId: userId },
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+    }
     const result = await prisma.$transaction(tx =>
       undoNoShow(tx, {
-        reservationId: req.params.id,
-        venueId,
-        actor: { type: 'HUMAN', staffId: userId },
-        source: deriveCheckInSource(req.headers['x-device-platform']),
+        ...quien,
         now: new Date(),
         reason: req.body?.reason || undefined,
       }),
     )
     if (result.outcome === 'UNDONE') void afterNoShowCorrection(result.correction.id)
-    res.json(result)
+    res.json({ ...result, ...(await abrirCuentaDelAnticipo(quien, result)) })
   } catch (error) {
     next(error)
   }
@@ -462,13 +629,17 @@ export async function rescheduleClassReservation(req: Request, res: Response, ne
 
 /**
  * POST /venues/:venueId/reservations/:id/reschedule
+ *
+ * hz:4088e050:D6: `expectedStartsAt` y `expectedEndsAt` (ISO, opcionales): el horario que enseñaba la pantalla de la que se partió. Si alguien
+ * ya se lo cambió, 409 `APPOINTMENT_TIME_CHANGED` con el de hoy: no se guarda ni se avisa al cliente.
+ * hz:4088e050:D3: `duration` (minutos, opcional): la que eligió la persona. Sin ella, donde se agenda por profesionista la cita dura lo mismo.
  */
 export async function rescheduleReservation(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
-    const { startsAt, endsAt, notificationChannel, customMessage, allowOverCapacity } = req.body
+    const { startsAt, endsAt, duration, notificationChannel, customMessage, allowOverCapacity, expectedStartsAt, expectedEndsAt } = req.body
 
     const reservation = await reservationService.rescheduleReservation(
       venueId,
@@ -477,8 +648,11 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
         // Tal cual: una hora sin zona es hora del negocio y la convierte el servicio con la zona del venue.
         startsAt,
         endsAt,
+        duration,
         notificationChannel,
         customMessage,
+        expectedStartsAt: expectedStartsAt ? new Date(expectedStartsAt) : undefined,
+        expectedEndsAt: expectedEndsAt ? new Date(expectedEndsAt) : undefined,
       },
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,

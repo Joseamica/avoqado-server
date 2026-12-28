@@ -90,3 +90,27 @@ describe('Ventas por artículo y por categoría · «Por hora del día»', () =>
     expect(r.byPeriod?.map(p => p.period)).toEqual(DE_MEDIANOCHE)
   })
 })
+
+// hz:08222a89:D4: `period` es la llave que leen los clientes (en inglés); `periodLabel` es lo que se lee en pantalla.
+describe('«Resumen por días»: la etiqueta sale en español y la llave no cambia', () => {
+  const SIETE_DIAS = [
+    ['sunday', 'Domingo'],
+    ['monday', 'Lunes'],
+    ['tuesday', 'Martes'],
+    ['wednesday', 'Miércoles'],
+    ['thursday', 'Jueves'],
+    ['friday', 'Viernes'],
+    ['saturday', 'Sábado'],
+  ]
+  const llaveYEtiqueta = (periodos?: Array<{ period: string; periodLabel?: string }>) => periodos?.map(p => [p.period, p.periodLabel])
+
+  it('Resumen de ventas', async () => {
+    const r = await getSalesSummary('venue-1', { ...RANGO, reportType: 'dailySum' })
+    expect(llaveYEtiqueta(r.byPeriod)).toEqual(SIETE_DIAS)
+  })
+
+  it('Ventas por artículo y por categoría', async () => {
+    const r = await getSalesByItem('venue-1', { ...RANGO, reportType: 'dailySum' })
+    expect(llaveYEtiqueta(r.byPeriod)).toEqual(SIETE_DIAS)
+  })
+})

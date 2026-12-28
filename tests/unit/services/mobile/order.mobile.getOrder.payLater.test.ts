@@ -22,6 +22,7 @@ const orden = (o: Record<string, unknown>) => ({
   tableId: null,
   items: [],
   payments: [],
+  orderCustomers: [],
   ...o,
 })
 

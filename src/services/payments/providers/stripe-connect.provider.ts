@@ -7,6 +7,7 @@ import { BadRequestError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { ProviderCapabilityError } from './not-implemented.error'
 import {
+  AccountRefund,
   AuthorizeCardPaymentParams,
   AuthorizationState,
   AuthorizeCardPaymentResult,
@@ -14,6 +15,7 @@ import {
   CheckoutSession,
   CreateAuthorizationCheckoutParams,
   CreateCheckoutParams,
+  DisputeState,
   EcommerceMerchantWithProvider,
   IEcommerceProvider,
   OnboardingLink,
@@ -247,7 +249,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   async createCheckoutSession(merchant: EcommerceMerchantWithProvider, params: CreateCheckoutParams): Promise<CheckoutSession> {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
 
     if (!params.idempotencyKey) {
@@ -259,7 +261,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     }
 
     if (params.applicationFeeAmount < 0 || params.applicationFeeAmount > params.amount) {
-      throw new BadRequestError('La comision de plataforma no puede exceder el monto de pago')
+      throw new BadRequestError('La comisión de plataforma no puede exceder el monto de pago')
     }
 
     const metadata = Object.fromEntries(Object.entries(params.metadata).map(([key, value]) => [key, String(value)]))
@@ -304,7 +306,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     )
 
     if (!session.url) {
-      throw new BadRequestError('Stripe no devolvio URL de Checkout')
+      throw new BadRequestError('Stripe no devolvió URL de Checkout')
     }
 
     return {
@@ -317,7 +319,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   async getPaymentStatus(merchant: EcommerceMerchantWithProvider, sessionId: string): Promise<PaymentStatus> {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
 
     const session = await this.stripe.checkout.sessions.retrieve(
@@ -348,6 +350,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
       amountPaid: fromStripeAmount(amountTotal).toNumber(),
       pagado,
       pagadoEn: cargoExitoso ? new Date(cargoExitoso.created * 1000) : undefined,
+      url: session.url ?? undefined,
     }
   }
 
@@ -355,7 +358,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   async refund(merchant: EcommerceMerchantWithProvider, params: RefundParams, limits?: ProviderRequestLimits): Promise<RefundResult> {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
 
     const refund = await acotada(
@@ -432,7 +435,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
 
     const bounds = getStripeChargeBoundsCents()
     if (!Number.isInteger(params.amountCents) || params.amountCents < bounds.min || params.amountCents > bounds.max) {
-      throw new BadRequestError('El monto a apartar esta fuera de los limites permitidos')
+      throw new BadRequestError('El monto a apartar está fuera de los límites permitidos')
     }
 
     const metadata = Object.fromEntries(Object.entries(params.metadata).map(([key, value]) => [key, String(value)]))
@@ -469,7 +472,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
     )
 
     if (!session.url) {
-      throw new BadRequestError('Stripe no devolvio URL de Checkout')
+      throw new BadRequestError('Stripe no devolvió URL de Checkout')
     }
 
     return {
@@ -520,7 +523,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
       params.applicationFeeCents < 0 ||
       params.applicationFeeCents > params.amountCents
     ) {
-      throw new BadRequestError('La comision de plataforma no puede exceder el monto a cobrar')
+      throw new BadRequestError('La comisión de plataforma no puede exceder el monto a cobrar')
     }
 
     try {
@@ -574,10 +577,18 @@ export class StripeConnectProvider implements IEcommerceProvider {
   /**
    * S5 (pedidos en línea): vence la página de pago abierta en la cuenta conectada del cargo. Stripe sólo vence una sesión `open`;
    * vencida o completada responde `StripeInvalidRequestError`, que sale tal cual para que quien llama lo distinga de la falta de red.
+   * hz:be9ff982:D1: con `limits`, su plazo duro.
    */
-  async expireAuthorizationCheckout(merchant: EcommerceMerchantWithProvider, checkoutSessionId: string): Promise<void> {
+  async expireAuthorizationCheckout(
+    merchant: EcommerceMerchantWithProvider,
+    checkoutSessionId: string,
+    limits?: ProviderRequestLimits,
+  ): Promise<void> {
     const connectAccountId = this.requireConnectAccountId(merchant)
-    await this.stripe.checkout.sessions.expire(checkoutSessionId, {}, { stripeAccount: connectAccountId })
+    await acotada(
+      this.stripe.checkout.sessions.expire(checkoutSessionId, {}, { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) }),
+      limits,
+    )
   }
 
   /** Fase 2 (T10): una devolución leída de la cuenta conectada (la del cargo). Ronda 2 de codex-r3: con `limits`, su plazo duro. */
@@ -647,6 +658,76 @@ export class StripeConnectProvider implements IEcommerceProvider {
     if (refunds.length >= 1000)
       throw new Error(`Stripe trae ${refunds.length} devoluciones de ${paymentIntentId}: la lista puede venir recortada`)
     return { amountRefundedCents: charge?.amount_refunded ?? 0, refunds }
+  }
+
+  /** hz:0e9fdf20:D6: las devoluciones de la cuenta conectada, con su cargo. Stripe las da de la más nueva a la más vieja. */
+  async listAccountRefunds(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<AccountRefund[]> {
+    const connectAccountId = this.requireConnectAccountId(merchant)
+    const refunds = await acotada(
+      this.stripe.refunds
+        .list(
+          { created: { gte: Math.floor(input.createdSince.getTime() / 1000) }, limit: 100, expand: ['data.charge'] },
+          { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
+        )
+        .autoPagingToArray({ limit: 1000 }),
+      limits,
+    )
+    if (refunds.length >= 1000)
+      logger.warn('⚠️ [STRIPE] La cuenta tiene 1,000 devoluciones o más en el periodo: se leen las más nuevas', { connectAccountId })
+    return refunds.map(r => {
+      const cargo = typeof r.charge === 'object' ? r.charge : null
+      return {
+        ...toRefundState(r),
+        createdAt: new Date(r.created * 1000),
+        metadata: (r.metadata ?? {}) as Record<string, string>,
+        paymentIntentId: typeof r.payment_intent === 'string' ? r.payment_intent : (r.payment_intent?.id ?? null),
+        chargeAmountCents: cargo?.amount ?? r.amount,
+        chargeRefundedCents: cargo?.amount_refunded ?? 0,
+      }
+    })
+  }
+
+  /** hz:0e9fdf20:D7: los reclamos de la cuenta conectada. Una lista que llega al tope no prueba nada: lanza, como `getChargeRefunds`. */
+  async listDisputes(
+    merchant: EcommerceMerchantWithProvider,
+    input: { createdSince: Date },
+    limits: ProviderRequestLimits,
+  ): Promise<DisputeState[]> {
+    const connectAccountId = this.requireConnectAccountId(merchant)
+    const disputes = await acotada(
+      this.stripe.disputes
+        .list(
+          {
+            created: { gte: Math.floor(input.createdSince.getTime() / 1000) },
+            limit: 100,
+            expand: ['data.payment_intent', 'data.charge'],
+          },
+          { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) },
+        )
+        .autoPagingToArray({ limit: 1000 }),
+      limits,
+    )
+    if (disputes.length >= 1000) throw new Error(`Stripe trae ${disputes.length} reclamos de la cuenta: la lista puede venir recortada`)
+    return disputes.map(d => {
+      const pago = typeof d.payment_intent === 'object' ? d.payment_intent : null
+      const cargo = typeof d.charge === 'object' ? d.charge : null
+      return {
+        id: d.id,
+        status: d.status,
+        reason: d.reason,
+        amountCents: d.amount,
+        currency: d.currency.toUpperCase(),
+        chargeAmountCents: cargo?.amount ?? d.amount,
+        amountRefundedCents: cargo?.amount_refunded ?? 0,
+        dueBy: d.evidence_details?.due_by ? new Date(d.evidence_details.due_by * 1000) : null,
+        paymentIntentId: typeof d.payment_intent === 'string' ? d.payment_intent : (pago?.id ?? null),
+        metadata: (pago?.metadata ?? {}) as Record<string, string>,
+      }
+    })
   }
 
   /**
@@ -722,7 +803,7 @@ export class StripeConnectProvider implements IEcommerceProvider {
   private requireConnectAccountId(merchant: EcommerceMerchantWithProvider): string {
     const connectAccountId = this.getCredentials(merchant).connectAccountId
     if (!connectAccountId) {
-      throw new BadRequestError('La cuenta Stripe Connect no esta configurada para este negocio')
+      throw new BadRequestError('La cuenta Stripe Connect no está configurada para este negocio')
     }
     return connectAccountId
   }

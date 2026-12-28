@@ -4,7 +4,13 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import crypto from 'crypto'
 import { newCommandCredential } from '../tpv/command-credential.service'
-import { type TerminalWriteScope, scopedTerminalWhere, writeScopedTerminal } from '../shared/terminalScopedWrites'
+import {
+  TERMINAL_RETIRADA,
+  type TerminalWriteScope,
+  scopedTerminalWhere,
+  serieBloqueada,
+  writeScopedTerminal,
+} from '../shared/terminalScopedWrites'
 
 /**
  * Toggle the "AVQD-" prefix the Android TPV client always sends (see
@@ -19,7 +25,9 @@ function toggleAvqdPrefix(serialNumber: string): string {
  * Generate Activation Code for Terminal
  *
  * Similar to Square POS device activation flow.
- * Creates a 6-character alphanumeric code that expires in 7 days.
+ * Returns a 6-character alphanumeric code good for at least 7 days. In the venue and organization dashboards «Activar» shows
+ * the current code while it still works: a terminal bought online already had it emailed, and a new one on every tap silently
+ * killed it (hz:710814b0:D7). Without a scope (superadmin, «Regenerar código») it is always a new one.
  *
  * Scoped: the URL-scoped dashboard route passes `{ venueId }` and the organization dashboard passes
  * `{ organizationId }`, so a user cannot generate activation codes for terminals outside their scope. The
@@ -43,30 +51,39 @@ export async function generateActivationCode(terminalId: string, staffId: string
         select: { id: true, name: true },
       },
     },
+    omit: { activationCode: false },
   })
 
   if (!terminal) {
     throw new NotFoundError('Terminal not found in this venue')
   }
 
-  // Prevent generating code for already activated terminals
-  if (terminal.activatedAt) {
-    throw new BadRequestError('Terminal already activated. To re-activate, contact support or deactivate first.')
+  // The terminal would reject it: `activateTerminal` blocks RETIRED (stolen devices). Say so instead of handing out a dead code.
+  if (terminal.status === 'RETIRED') {
+    throw new BadRequestError(TERMINAL_RETIRADA)
   }
 
-  // Generate secure 6-character alphanumeric code
-  // Format: A3F9K2 (36^6 = 2.1 billion combinations)
-  const code = generateSecureCode(6)
+  // Prevent generating code for already activated terminals
+  if (terminal.activatedAt) {
+    throw new BadRequestError('Esta terminal ya está activada. Para volver a activarla, primero desactívala o escríbenos a soporte.')
+  }
 
-  // Set expiry to 7 days from now
-  const expiryDate = new Date()
+  const now = new Date()
+  let expiryDate = new Date(now)
   expiryDate.setUTCDate(expiryDate.getUTCDate() + 7)
 
-  // Update terminal with activation code, under the same scope it was read with
+  // Same conditions under which `activateTerminal` accepts it. A terminal locked by failed attempts gets a new code.
+  const current = terminal.activationCodeExpiry
+  const stillWorks = !!scope && !!terminal.activationCode && terminal.activationAttempts < 5 && (!current || current > now)
+  // Format: A3F9K2 (36^6 = 2.1 billion combinations)
+  const code = stillWorks ? terminal.activationCode! : generateSecureCode(6)
+  if (stillWorks && current && current > expiryDate) expiryDate = current
+
+  // Update terminal with activation code, under the same scope it was read with, and only if nobody activated it meanwhile
   await writeScopedTerminal(
     () =>
       prisma.terminal.update({
-        where: scopedTerminalWhere(terminalId, scope),
+        where: { ...scopedTerminalWhere(terminalId, scope), activatedAt: null },
         data: {
           activationCode: code,
           activationCodeExpiry: expiryDate,
@@ -75,7 +92,7 @@ export async function generateActivationCode(terminalId: string, staffId: string
           lastActivationAttempt: null,
         },
       }),
-    'Terminal not found in this venue',
+    'La terminal cambió mientras se generaba el código. Actualiza y vuelve a intentarlo.',
   )
 
   logger.info(`Activation code generated for terminal ${terminalId} (expires: ${expiryDate.toISOString()})`)
@@ -83,7 +100,7 @@ export async function generateActivationCode(terminalId: string, staffId: string
   return {
     activationCode: code,
     expiresAt: expiryDate.toISOString(),
-    expiresIn: 7 * 24 * 60 * 60, // 7 days in seconds
+    expiresIn: Math.round((expiryDate.getTime() - now.getTime()) / 1000),
     terminalId: terminal.id,
     serialNumber: terminal.serialNumber,
     venueName: terminal.venue.name,
@@ -105,7 +122,10 @@ export async function activateTerminal(serialNumber: string, activationCode: str
 
   // Find terminal by serial number (case-insensitive)
   // ✅ CASE-INSENSITIVE: Android may send lowercase, DB stores uppercase
-  const terminalInclude = { venue: { select: { id: true, name: true, slug: true } } } as const
+  const conSuCodigo = {
+    include: { venue: { select: { id: true, name: true, slug: true } } },
+    omit: { activationCode: false },
+  } as const
   let terminal = await prisma.terminal.findFirst({
     where: {
       serialNumber: {
@@ -113,7 +133,7 @@ export async function activateTerminal(serialNumber: string, activationCode: str
         mode: 'insensitive', // Case-insensitive matching
       },
     },
-    include: terminalInclude,
+    ...conSuCodigo,
   })
 
   // Fallback: tolerate a stored serial that's missing/has the "AVQD-" prefix
@@ -126,17 +146,18 @@ export async function activateTerminal(serialNumber: string, activationCode: str
           mode: 'insensitive',
         },
       },
-      include: terminalInclude,
+      ...conSuCodigo,
     })
   }
 
-  if (!terminal) {
+  // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+  if (!terminal && !(await serieBloqueada(serialNumber))) {
     throw new NotFoundError('Terminal not registered. Contact your administrator.')
   }
 
   // 🚨 SECURITY: Block activation of RETIRED terminals (stolen devices)
   // RETIRED terminals must be manually un-retired by SUPERADMIN before activation
-  if (terminal.status === 'RETIRED') {
+  if (!terminal || terminal.status === 'RETIRED') {
     logger.error(`Activation attempt blocked for RETIRED terminal ${serialNumber} - possible stolen device`)
     throw new UnauthorizedError('Terminal has been retired and cannot be activated. Contact support.')
   }
@@ -149,20 +170,8 @@ export async function activateTerminal(serialNumber: string, activationCode: str
     // This handles app reinstalls / data clears gracefully
     // Android needs venueId to proceed to login screen
 
-    // IMPORTANT: Reactivate terminal if status is INACTIVE (but NOT RETIRED)
-    // This handles the case where terminal went offline temporarily
-    // 🚨 SECURITY: Never auto-reactivate RETIRED terminals
-    // 🚨 SECURITY: Nor MAINTENANCE — this path is public and asks for no code (only the printed serial); leaving
-    // maintenance is the owner's EXIT_MAINTENANCE command, the same rule the heartbeat follows (tpv-health.service).
-    if (terminal.status === 'INACTIVE') {
-      // Guarded write: if the owner saved MAINTENANCE after our read, that wins (Codex r1 P2).
-      const { count } = await prisma.terminal.updateMany({
-        where: { id: terminal.id, status: 'INACTIVE' },
-        data: { status: 'ACTIVE' },
-      })
-      if (count === 1) logger.info(`Terminal ${serialNumber} status updated from ${terminal.status} to ACTIVE`)
-    }
-
+    // 🚨 SECURITY: aquí no se comprueba ningún código (basta la serie impresa), así que no cambia el estado: ni «Inactiva» (hz:4c6cc82a:D2),
+    // ni MAINTENANCE, ni RETIRED. Los quita una persona.
     return {
       venueId: terminal.venueId,
       terminalId: terminal.id,
@@ -297,7 +306,16 @@ export async function checkTerminalActivationStatus(serialNumber: string) {
     })
   }
 
+  const retirada = {
+    isActivated: false, // Force re-activation (won't succeed due to RETIRED check)
+    status: 'RETIRED' as const,
+    venueId: null,
+    message: 'Terminal ha sido desactivado. Contacta soporte.',
+  }
+
   if (!terminal) {
+    // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+    if (await serieBloqueada(serialNumber)) return retirada
     logger.warn(`Terminal not found for serial: ${serialNumber}`)
     throw new NotFoundError('Terminal no registrado. Contacta a tu administrador.')
   }
@@ -315,12 +333,7 @@ export async function checkTerminalActivationStatus(serialNumber: string) {
   // 🚨 SECURITY: Return RETIRED status to force logout
   if (terminal.status === 'RETIRED') {
     logger.warn(`Activation check for RETIRED terminal ${serialNumber}`)
-    return {
-      isActivated: false, // Force re-activation (won't succeed due to RETIRED check)
-      status: terminal.status,
-      venueId: null,
-      message: 'Terminal ha sido desactivado. Contacta soporte.',
-    }
+    return retirada
   }
 
   if (!isActivated) {

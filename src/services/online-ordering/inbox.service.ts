@@ -1,16 +1,19 @@
 import {
+  OnlineOrderChargeStatus,
   OnlineOrderStatus,
   PaymentStatus,
   Prisma,
-  type OnlineOrderChargeStatus,
+  type OnlineOrder,
   type OnlineOrderPaymentMode,
   type OnlineOrderRejectReason,
 } from '@prisma/client'
 import logger from '@/config/logger'
+import { esVentaCerrada } from '@/services/shared/orderBalance'
 import prisma from '@/utils/prismaClient'
+import { esperaLlegada } from './alLlegar/visibilidad'
 import { announceCancelledElsewhere, cerrarCanceladasReleyendo } from './cancelledOrderSync'
 import { BadRequestError } from '@/errors/AppError'
-import { ACTIVE_CURSOR_PATTERN, INBOX_PAGE_SIZE, MAX_CART_LINES, tienePreparables } from './constants'
+import { ACTIVE_CURSOR_PATTERN, INBOX_PAGE_SIZE, MAX_CART_LINES, haciaAfuera, tienePreparables } from './constants'
 import { syncPaidClosedFolios, syncPaidFolios } from './folios.service'
 import { announceCollectedAutomatically, syncOnlineOrdersOfPaidPickups } from './paidPickupSync'
 import { onlineOrderNeedsPrint } from './printClaim.service'
@@ -23,7 +26,9 @@ import {
   clientaDeLaCuenta,
   horaDelPago,
 } from './beneficiosDeLaCuenta'
+import { enEspera } from './salida/enEspera'
 import { plazosDeFolios, salidaALaVista, type SalidaALaVista } from './salida/proyeccion'
+import { esperasDeSalida, notaDeSalida, type EsperaDeSalida } from './salida/tocaPreparar'
 import { netoCobradoPorCuenta } from './transitions.service'
 import type { Reloj } from './types'
 
@@ -77,6 +82,8 @@ export interface InboxOrder {
    * (pagado con tarjeta en «Nadie» y nunca entregado). `refundRequestedAt`: «Devolviendo…» (no se entrega). `refundedAt`: «Devuelto».
    */
   notPickedUpAt?: string | null
+  /** hz:be9ff982:D1, ISO o `null`: cuándo llegó quien pagó «al llegar». Con `notPickedUpAt` se lee «Llegó · nadie marcó Entregado». */
+  arrivedAt?: string | null
   refundRequestedAt?: string | null
   refundedAt?: string | null
   /**
@@ -86,7 +93,12 @@ export interface InboxOrder {
    */
   refund?: DevolucionPublica | null
   needsPrint: boolean
-  /** Shake al salir (hz:a5bfc2b4:D1): sólo en un folio por pagar que se pidió para la salida de una clase; la hora y la clase de HOY. */
+  /** Shake al salir (hz:a5bfc2b4:D1): se pidió para la salida de una clase, siga o no en pie. La lista de la caja sólo lo manda si se lo piden. */
+  esDeSalida?: true
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1): la hora y la clase de HOY. En uno por pagar, si su clase sigue en pie; en uno ya pagado, sólo mientras
+   * espera: con `sale`, la hora a la que sale solo a la barra, o sin ella si ya se devolvió completo (la pasada lo cierra en seguida).
+   */
   salida?: SalidaALaVista
   items: Array<{
     productId: string | null
@@ -105,7 +117,7 @@ export interface InboxOrder {
 
 const PENDING = [OnlineOrderStatus.PENDING_ACCEPTANCE]
 const ACTIVE = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY]
-const DONE = [
+const DONE: OnlineOrderStatus[] = [
   OnlineOrderStatus.COMPLETED,
   OnlineOrderStatus.REJECTED,
   OnlineOrderStatus.EXPIRED,
@@ -113,6 +125,11 @@ const DONE = [
   OnlineOrderStatus.CANCELLED_BY_STAFF,
 ]
 const DONE_PAGE_SIZE = 50
+/**
+ * Hasta dónde se busca un pedido viejo que se cerró hoy. Es lo que deja a la bandeja (que se relee seguido) entrar por `[venueId, createdAt]`:
+ * sin este piso lee todos los pedidos del negocio.
+ */
+const CERRADOS_TARDE_MS = 31 * 24 * 3_600_000
 
 export const INBOX_SELECT = {
   id: true,
@@ -122,6 +139,7 @@ export const INBOX_SELECT = {
   requiresAcceptance: true,
   channel: true,
   salidaDeReservaId: true,
+  arrivedAt: true,
   acceptDeadlineAt: true,
   estimatedReadyAt: true,
   printClaimedAt: true,
@@ -189,16 +207,22 @@ type Row = Prisma.OnlineOrderGetPayload<{ select: typeof INBOX_SELECT }>
 
 const money = (d: Prisma.Decimal): number => Number(new Prisma.Decimal(d).toFixed(2))
 
-export function toInboxOrder(r: Row, now: Date): InboxOrder {
+/**
+ * `espera`: la de su salida (hz:a5bfc2b4:D1), si es de una y todavía no se entrega; de ella salen su nota, si aún le falta el papel y, si no
+ * ha salido a la barra, su `salida`. En «Por entregar» espera el que la trae: la misma regla para el panel, la TPV y el POS.
+ */
+export function toInboxOrder(r: Row, now: Date, espera?: EsperaDeSalida): InboxOrder {
+  const { salida, devuelto } = enEspera({ status: r.status, arrivedAt: r.arrivedAt, paymentStatus: r.order.paymentStatus }, espera, now)
+  const suSalida = salida ?? (devuelto && espera?.hoy ? salidaALaVista(espera.hoy) : undefined)
   return {
     orderId: r.order.id,
     onlineOrderId: r.id,
     orderNumber: r.order.orderNumber,
-    status: r.status,
+    status: haciaAfuera(r.status),
     paymentMode: r.paymentMode,
     customerName: r.order.customerName ?? null,
     customerPhone: r.order.customerPhone ?? null,
-    note: r.order.specialRequests ?? null,
+    note: notaDeSalida(espera, r.arrivedAt, r.order.specialRequests ?? null),
     createdAt: r.createdAt.toISOString(),
     acceptDeadlineAt: r.acceptDeadlineAt.toISOString(),
     estimatedReadyAt: r.estimatedReadyAt ? r.estimatedReadyAt.toISOString() : null,
@@ -222,10 +246,14 @@ export function toInboxOrder(r: Row, now: Date): InboxOrder {
     cliente: clientaDeLaCuenta(r.order),
     ...beneficiosDeLaCuenta(r.order),
     notPickedUpAt: r.notPickedUpAt?.toISOString() ?? null,
+    // En uno de salida es la hora en que se soltó a la barra, no una llegada.
+    arrivedAt: (r.salidaDeReservaId ? null : r.arrivedAt)?.toISOString() ?? null,
     refundRequestedAt: r.refundRequestedAt?.toISOString() ?? null,
-    refundedAt: r.refundedAt?.toISOString() ?? null,
+    refundedAt: (devuelto ? now : r.refundedAt)?.toISOString() ?? null,
     refund: devolucionPublica(r.charge?.cardRefunds ?? []) ?? null,
-    needsPrint: onlineOrderNeedsPrint({ ...r, tienePreparables: tienePreparables(r.order.items) }, now),
+    needsPrint: !espera?.devuelta && onlineOrderNeedsPrint({ ...r, tienePreparables: tienePreparables(r.order.items) }, now),
+    ...(r.salidaDeReservaId ? { esDeSalida: true as const } : {}),
+    ...(suSalida ? { salida: suSalida } : {}),
     items: r.order.items.map(i => ({
       productId: i.productId ?? null,
       ...(i.creditPackId ? { creditPackId: i.creditPackId } : {}),
@@ -244,8 +272,10 @@ const CLASE_CANCELADA_CON_ABONO = 'Clase cancelada: tiene un abono. Reembólsalo
 
 /**
  * Los folios por pagar, como los ve la caja. Uno de salida (hz:a5bfc2b4:D1) sale con el plazo de su clase de HOY, no el de la columna (la
- * TPV lo compara por su cuenta), y con `salida`; si tiene un abono vivo y su clase ya no está en pie, su nota lo dice antes que la de ella.
- * Sin folios de salida, lo de siempre y sin una lectura más.
+ * TPV lo compara por su cuenta), y con `salida` y su `prepararA`; si tiene un abono vivo y su clase ya no está en pie, su nota lo dice antes
+ * que la de ella.
+ * Ya pagado y todavía sin aceptar (sólo por su id: la lista los acepta antes de leer), con `sale` si va a esperar: la caja que lo cobró dice
+ * a qué hora sale. Sin folios de salida, lo de siempre y sin una lectura más.
  */
 export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Promise<InboxOrder[]> {
   const deSalida = rows.flatMap(r =>
@@ -255,6 +285,7 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
   )
   if (deSalida.length === 0) return rows.map(r => toInboxOrder(r, now))
   const plazos = await plazosDeFolios(prisma, deSalida)
+  const esperas = await esperasDeSalida(prisma, deSalida)
   // `hoy` sólo falta si su clase ya no está en pie: movida a una hora sin barra no se dice «cancelada».
   const canceladas = deSalida.filter(f => !plazos.get(f.id)?.hoy && f.cuenta.paymentStatus === PaymentStatus.PARTIAL)
   const neto = await netoCobradoPorCuenta(
@@ -262,16 +293,33 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
     canceladas.map(f => f.orderId),
   )
   return rows.map(r => {
-    const o = toInboxOrder(r, now)
+    const espera = esperas.get(r.id)
+    const pagado = esVentaCerrada(r.order.paymentStatus)
+    const o = toInboxOrder(r, now, pagado ? espera : undefined)
     const plazo = plazos.get(r.id)
     if (!plazo) return o
+    const prepararA = pagado ? undefined : espera?.sale?.toISOString()
     return {
       ...o,
       acceptDeadlineAt: plazo.pagarAntesDe.toISOString(),
       ...(neto.get(r.order.id)?.gt(0) ? { note: [CLASE_CANCELADA_CON_ABONO, o.note].filter(Boolean).join(' · ') } : {}),
-      ...(plazo.hoy ? { salida: salidaALaVista(plazo.hoy) } : {}),
+      ...(plazo.hoy ? { salida: o.salida ?? { ...salidaALaVista(plazo.hoy), ...(prepararA ? { prepararA } : {}) } } : {}),
     }
   })
+}
+
+/** Lo que lee `esperasDeSalida` de cada renglón. */
+export const filaDeSalida = (venueId: string) => (r: Row) => ({
+  id: r.id,
+  venueId,
+  orderId: r.order.id,
+  salidaDeReservaId: r.salidaDeReservaId,
+})
+
+/** Los demás: los de salida sin entregar, con su nota de hoy. Sin ninguno, lo de siempre y sin una lectura más. */
+async function yaPagados(venueId: string, rows: Row[], now: Date): Promise<InboxOrder[]> {
+  const esperas = await esperasDeSalida(prisma, rows.filter(r => !DONE.includes(r.status)).map(filaDeSalida(venueId)))
+  return rows.map(r => toInboxOrder(r, now, esperas.get(r.id)))
 }
 
 /** A8: «<createdAt ISO>_<id>» del último activo de la página: la siguiente sigue DESPUÉS de él (createdAt desc, id desc). */
@@ -283,13 +331,70 @@ export function fromActiveCursor(cursor: string): { createdAt: Date; id: string 
   return { createdAt, id: m[2] }
 }
 
+/** hz:be9ff982:D1 — un renglón de «pagados en espera»: el de la Bandeja, con hasta cuándo vale y si ya venció sin llegada (ISO). */
+export type PagadoEnEspera = InboxOrder & { pickupDeadlineAt: string | null; noArrivalAt: string | null }
+
+const SELECT_EN_ESPERA = { ...INBOX_SELECT, pickupDeadlineAt: true, noArrivalAt: true } satisfies Prisma.OnlineOrderSelect
+const fechasDeEspera = (r: Pick<OnlineOrder, 'pickupDeadlineAt' | 'noArrivalAt'>) => ({
+  pickupDeadlineAt: r.pickupDeadlineAt?.toISOString() ?? null,
+  noArrivalAt: r.noArrivalAt?.toISOString() ?? null,
+})
+
 /**
  * A8 (P1-08): un pedido por su cuenta (`Order.id`) DENTRO del negocio, con la misma forma que la bandeja; `null` si no existe ahí.
  * Lo usa el MCP para atender un pedido conociendo su id, sin buscarlo dentro de una página de la bandeja.
+ * hz:be9ff982:D1: con las dos fechas de `listPagadosEnEspera` sólo si hoy saldría ahí (la base las conserva ya resuelto); los demás, igual que siempre.
  */
-export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<InboxOrder | null> {
-  const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: INBOX_SELECT })
-  return row ? (await porPagarDeHoy(p.venueId, [row], p.now ?? new Date()))[0] : null
+export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<InboxOrder | PagadoEnEspera | null> {
+  const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: SELECT_EN_ESPERA })
+  if (!row) return null
+  const comoSeVe = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE ? porPagarDeHoy : yaPagados
+  const [pedido] = await comoSeVe(p.venueId, [row], p.now ?? new Date())
+  const espera = esperaLlegada(row) && row.charge?.status === OnlineOrderChargeStatus.CAPTURED
+  return espera ? { ...pedido, ...fechasDeEspera(row) } : pedido
+}
+
+/**
+ * hz:be9ff982:D1 — lo pagado con tarjeta que espera a que llegue la clienta, hasta que se resuelva (llega, se entrega o se devuelve). Es
+ * del panel y del MCP: va aparte de `listInbox`, que también leen las cajas, y ellas no lo reciben. Primero el que vence antes; `total` y
+ * `sinLlegada` (los que ya vencieron sin «Ya llegó») cuentan todos, no la página. El cursor es el de los activos, con `pickupDeadlineAt`.
+ * Con `sinLlegada: true`, sólo ésos.
+ */
+export async function listPagadosEnEspera(p: { venueId: string; cursor?: string; sinLlegada?: boolean; now?: Date }) {
+  const despuesDe = p.cursor ? fromActiveCursor(p.cursor) : null
+  const where = {
+    venueId: p.venueId,
+    status: OnlineOrderStatus.AWAITING_ARRIVAL,
+    // El de la salida de una clase usa el mismo estado: se cobró en caja y ya está en «Por entregar».
+    salidaDeReservaId: null,
+    charge: { is: { status: OnlineOrderChargeStatus.CAPTURED } },
+    ...(p.sinLlegada ? { noArrivalAt: { not: null } } : {}),
+  } satisfies Prisma.OnlineOrderWhereInput
+  const [filas, cuantos] = await Promise.all([
+    prisma.onlineOrder.findMany({
+      where: {
+        ...where,
+        ...(despuesDe
+          ? {
+              OR: [{ pickupDeadlineAt: { gt: despuesDe.createdAt } }, { pickupDeadlineAt: despuesDe.createdAt, id: { gt: despuesDe.id } }],
+            }
+          : {}),
+      },
+      orderBy: [{ pickupDeadlineAt: 'asc' }, { id: 'asc' }],
+      take: INBOX_PAGE_SIZE + 1,
+      select: SELECT_EN_ESPERA,
+    }),
+    prisma.onlineOrder.count({ where, select: { _all: true, noArrivalAt: true } }),
+  ])
+  const now = p.now ?? new Date()
+  const pagina = filas.slice(0, INBOX_PAGE_SIZE)
+  const ultimo = filas.length > INBOX_PAGE_SIZE ? pagina[pagina.length - 1] : null
+  return {
+    orders: pagina.map((r): PagadoEnEspera => ({ ...toInboxOrder(r, now), ...fechasDeEspera(r) })),
+    total: cuantos._all,
+    sinLlegada: cuantos.noArrivalAt,
+    nextCursor: ultimo?.pickupDeadlineAt ? toActiveCursor({ createdAt: ultimo.pickupDeadlineAt, id: ultimo.id }) : null,
+  }
 }
 
 /**
@@ -303,6 +408,14 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
   const after = p.activeCursor ? fromActiveCursor(p.activeCursor) : null
   const filter = p.filter ?? 'all'
   const dayAgo = new Date(now.getTime() - 24 * 3_600_000)
+  // Los cerrados de las últimas 24 h: el mismo filtro para la lista y su conteo. El pagado «al llegar» puede cerrarse días después de
+  // pedirse (hz:be9ff982:D1), así que también entra por la hora en que se cerró.
+  const cerrados: Prisma.OnlineOrderWhereInput = {
+    venueId: p.venueId,
+    status: { in: DONE },
+    createdAt: { gte: new Date(now.getTime() - CERRADOS_TARDE_MS) },
+    OR: [{ createdAt: { gte: dayAgo } }, { pickupDeadlineAt: { not: null }, completedAt: { gte: dayAgo } }],
+  }
 
   // Antes de leer, y en este orden (ninguna le cuesta la lista; cada una anuncia a SUS ganadores, ya fuera de transacción):
   // R2 cierra los pedidos cuya cuenta se canceló por otra vía (POS, panel), releyendo la cuenta bajo el candado de la orden (R12);
@@ -356,7 +469,7 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
       : Promise.resolve([] as Row[]),
     wantDone
       ? prisma.onlineOrder.findMany({
-          where: { venueId: p.venueId, status: { in: DONE }, createdAt: { gte: dayAgo } },
+          where: cerrados,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: DONE_PAGE_SIZE + 1,
           select: INBOX_SELECT,
@@ -368,7 +481,7 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
       _count: { _all: true },
     }),
     // H10 (R17): los cerrados del periodo también se cuentan, aunque la lista sólo muestre los últimos 50.
-    prisma.onlineOrder.count({ where: { venueId: p.venueId, status: { in: DONE }, createdAt: { gte: dayAgo } } }),
+    prisma.onlineOrder.count({ where: cerrados }),
   ])
 
   const count = (statuses: OnlineOrderStatus[], teamOnly = false) =>
@@ -398,7 +511,7 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
   return {
     serverTime: now.toISOString(),
     counts,
-    orders: [...pending, ...active, ...done].map(r => toInboxOrder(r, now)),
+    orders: await yaPagados(p.venueId, [...pending, ...active, ...done], now),
     truncated,
     /** A8: si quedaron activos fuera, pásalo como `cursor` (con `status=active`) para la siguiente página; si no, `null`. */
     nextCursor: activeRows.length > INBOX_PAGE_SIZE ? toActiveCursor(active[active.length - 1]) : null,

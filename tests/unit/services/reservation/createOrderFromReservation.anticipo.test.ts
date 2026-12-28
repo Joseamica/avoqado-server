@@ -67,6 +67,8 @@ describe('la cuenta de la llegada nace con el anticipo pagado en línea', () => 
     jest.resetAllMocks()
     prismaMock.order.findFirst.mockResolvedValue(null)
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
+    // hz:0e9fdf20:D8: sin historial de precios, rige el de hoy.
+    prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.product.findMany.mockResolvedValue([
       { id: 'product-1', name: 'Yoga', sku: 'YOGA-1', price: new Prisma.Decimal(200), taxRate: new Prisma.Decimal(0), category: null },
     ] as any)
@@ -132,6 +134,18 @@ describe('la cuenta de la llegada nace con el anticipo pagado en línea', () => 
         staffId: 'staff-recepcion',
         data: expect.objectContaining({ reservationId: 'reservation-1', paymentId: 'pay-linea', applied: '80.00', deposit: '80.00' }),
       }),
+    })
+  })
+
+  it('el que pidió el personal deja dicho cuándo lo pidió: con eso el rechazo del reembolso manda a «Devolver anticipo» (hz:0e9fdf20:D1)', async () => {
+    const pedidoEl = new Date('2026-11-30T18:00:00.000Z')
+    prismaMock.reservation.findFirst.mockResolvedValue(reserva({ depositRequestedAt: pedidoEl }) as any)
+    await abrir()
+    expect(pagoEscrito().processorData).toEqual({
+      reservationId: 'reservation-1',
+      depositProcessorRef: 'pi_123',
+      depositPaidAt: PAGADO_EL.toISOString(),
+      depositRequestedAt: pedidoEl.toISOString(),
     })
   })
 

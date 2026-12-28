@@ -3,7 +3,12 @@
  * entrada de la caja (POS, panel, terminal, MCP) ni por ningún medio: regresa a la tarjeta sólo por la reservación. La decisión
  * sale ANTES de pedir permiso o PIN, y es la misma que aplican los escritores.
  */
-import { decidirDestinoDelReembolso, errorDeNoAdmitido, type EntradaDelReembolso } from '@/services/shared/destinoDelReembolso'
+import {
+  decidirDestinoDelReembolso,
+  errorDeNoAdmitido,
+  origenDelDinero,
+  type EntradaDelReembolso,
+} from '@/services/shared/destinoDelReembolso'
 import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/reservation/reservationPrepaymentPredicates'
 
 const pagadoEnLinea = {
@@ -28,11 +33,31 @@ describe('decidirDestinoDelReembolso · «Pagado en línea» sólo regresa por l
       expect(decision).toEqual({
         admitido: false,
         codigo: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
-        mensaje: MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+        mensaje:
+          'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.',
         dondeIr: [],
       })
     },
   )
+
+  it.each(ENTRADAS)('%s · el que pidió el personal manda a la cita, con «Devolver anticipo» (hz:0e9fdf20:D1)', entrada => {
+    const cobro = { ...pagadoEnLinea, processorData: { reservationId: 'r1', depositRequestedAt: '2026-12-24T18:00:00.000Z' } }
+    expect(decidirDestinoDelReembolso({ entrada, origen: 'ORDINARIO', medio: undefined, esCreditoDeCambio: false, cobro })).toEqual({
+      admitido: false,
+      codigo: 'NO_ADMITIDO_EN_ESTA_ENTRADA',
+      mensaje:
+        'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.',
+      dondeIr: [],
+    })
+  })
+
+  it('la decisión lee de la base quién lo pidió', async () => {
+    const fila = { ...pagadoEnLinea, tenderType: { systemKind: 'RESERVATION_PREPAYMENT' }, processorData: { depositRequestedAt: 'x' } }
+    const findFirst = jest.fn().mockResolvedValue(fila)
+    const { cobro } = await origenDelDinero({ payment: { findFirst } } as any, 'v1', 'p1')
+    expect(findFirst.mock.calls[0][0].select).toMatchObject({ processorData: true })
+    expect(cobro).toMatchObject({ processorData: { depositRequestedAt: 'x' } })
+  })
 
   it.each(ENTRADAS)('🔴 %s · a saldo a favor ⇒ el 422 de siempre (las apps publicadas lo reconocen), con su motivo', entrada => {
     const decision = decidirDestinoDelReembolso({

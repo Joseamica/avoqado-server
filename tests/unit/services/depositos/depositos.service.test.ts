@@ -109,9 +109,32 @@ describe('bancoDeAvoqado (r13 #3)', () => {
 })
 
 describe('fechaCorta', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-22T18:00:00Z') }))
+  afterEach(() => jest.useRealTimers())
+
   it('el día en la zona del negocio: las 01:00 UTC del 5 son el 4-dic en México', () => {
     expect(fechaCorta(new Date('2026-12-05T01:00:00Z'), 'America/Mexico_City')).toBe('4-dic')
     expect(fechaCorta(new Date('2026-01-04T18:00:00Z'), null)).toBe('4-ene')
+  })
+
+  it('a más de 6 meses lleva su año: con 12 meses pagados por adelantado, «el 6-nov» parece el noviembre que viene', () => {
+    expect(fechaCorta(new Date('2027-11-06T18:00:00Z'), null)).toBe('6-nov-2027')
+    expect(fechaCorta(new Date('2027-06-23T18:00:00Z'), null)).toBe('23-jun-2027')
+  })
+
+  it('a menos de 6 meses no lo lleva, aunque caiga en el año que viene', () => {
+    expect(fechaCorta(new Date('2027-06-21T18:00:00Z'), null)).toBe('21-jun')
+    expect(fechaCorta(new Date('2027-01-04T18:00:00Z'), null)).toBe('4-ene')
+  })
+
+  it('una fecha pasada nunca lo lleva, por vieja que sea', () => {
+    expect(fechaCorta(new Date('2026-03-04T18:00:00Z'), null)).toBe('4-mar')
+    expect(fechaCorta(new Date('2024-11-06T18:00:00Z'), null)).toBe('6-nov')
+  })
+
+  it('el año también es el de la zona: las 05:30 UTC del 1-ene-2028 son el 31-dic-2027 en México', () => {
+    expect(fechaCorta(new Date('2028-01-01T05:30:00Z'), 'America/Mexico_City')).toBe('31-dic-2027')
+    expect(fechaCorta(new Date('2028-01-01T05:30:00Z'), 'UTC')).toBe('1-ene-2028')
   })
 })
 

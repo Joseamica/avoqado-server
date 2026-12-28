@@ -122,6 +122,33 @@ describe('Modifier Inventory Analytics Service', () => {
       expect(result[0].totalCostImpact).toBeCloseTo(1.0)
     })
 
+    // hz:00e03653:D10: 30 g por porción de un queso que se guarda en kilos ($100/kg): $3 por porción, no $3,000.
+    it('convierte la cantidad del extra a la unidad del insumo', async () => {
+      const uso = (id: string, unit: string | null, quantityPerUnit: number) => ({
+        modifier: {
+          id,
+          name: id,
+          group: { id: 'group-1', name: 'Extras' },
+          rawMaterial: { id: 'raw-1', name: 'Queso', unit: 'KILOGRAM', currentStock: new Decimal(10), costPerUnit: new Decimal(100) },
+          quantityPerUnit: new Decimal(quantityPerUnit),
+          unit,
+          inventoryMode: 'ADDITION' as ModifierInventoryMode,
+        },
+        orderItem: { quantity: 2 },
+        quantity: 1,
+      })
+      ;(prisma.orderItemModifier.findMany as jest.Mock).mockResolvedValue([
+        uso('en-gramos', 'GRAM', 30),
+        uso('sin-unidad', null, 0.03),
+        uso('no-se-puede', 'MILLILITER', 30),
+      ])
+
+      const costos = Object.fromEntries((await getModifierUsageStats(mockVenueId)).map(m => [m.modifierId, m.totalCostImpact]))
+      expect(costos['en-gramos']).toBeCloseTo(6, 6)
+      expect(costos['sin-unidad']).toBeCloseTo(6, 6)
+      expect(costos['no-se-puede']).toBe(0) // mililitros de algo en kilos: no hay costo que calcular
+    })
+
     it('should filter by date range when provided', async () => {
       ;(prisma.orderItemModifier.findMany as jest.Mock).mockResolvedValue([])
 
@@ -234,6 +261,40 @@ describe('Modifier Inventory Analytics Service', () => {
         reorderPoint: 5,
         estimatedUsesRemaining: 40, // 2 / 0.05 = 40
       })
+    })
+
+    // hz:00e03653:D10: quedan 2 kg y cada porción usa 30 g: alcanza para 66, no para 0.
+    it('los usos restantes convierten la cantidad del extra a la unidad del insumo', async () => {
+      const fila = (modifierId: string, modifierUnit: string | null, quantityPerUnit: number, currentStock = 2) => ({
+        modifierId,
+        modifierName: modifierId,
+        groupId: 'group-1',
+        groupName: 'Extras',
+        rawMaterialId: 'raw-1',
+        rawMaterialName: 'Queso',
+        unit: 'KILOGRAM',
+        modifierUnit,
+        currentStock,
+        reorderPoint: 5,
+        quantityPerUnit,
+        inventoryMode: 'ADDITION' as ModifierInventoryMode,
+      })
+      ;(prisma.modifier.findMany as jest.Mock).mockResolvedValue([])
+      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        fila('en-gramos', 'GRAM', 30),
+        fila('sin-unidad', null, 0.05),
+        fila('no-se-puede', 'MILLILITER', 30),
+        fila('en-negativo', 'GRAM', 30, -2),
+      ])
+
+      const filas = await getModifiersLowStock(mockVenueId)
+      expect(filas.map(f => [f.modifierId, f.estimatedUsesRemaining])).toEqual([
+        ['en-gramos', 66],
+        ['sin-unidad', 40],
+        ['no-se-puede', 0],
+        ['en-negativo', 0], // decía «-67 usos restantes»
+      ])
+      expect(String((prisma.$queryRaw as jest.Mock).mock.calls[0][0])).toContain('m.unit as "modifierUnit"')
     })
 
     it('should return empty array when no modifiers have low stock', async () => {

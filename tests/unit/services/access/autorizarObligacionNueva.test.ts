@@ -6,6 +6,13 @@
  */
 import { prismaMock } from '../../../__helpers__/setup'
 
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 const mockListSessions = jest.fn()
 const mockCustomer = jest.fn()
 const mockBalanceGuard = jest.fn()
@@ -52,6 +59,7 @@ const correr = (intencion: Parameters<typeof autorizarObligacionNueva>[2] = { ti
   autorizarObligacionNueva('cven1', 'cus_1', intencion, crear)
 
 beforeEach(() => {
+  mockListos = false
   mockRepartos.mockReset().mockResolvedValue(REPARTOS_V1)
   mockCustomer.mockReset().mockResolvedValue({ id: 'cus_1', balance: -1000 })
   mockBalanceGuard.mockReset().mockResolvedValue(undefined)
@@ -270,6 +278,29 @@ describe('autorizarObligacionNueva', () => {
     })
 
     await expect(correr({ tipo: 'PLAN', tier: 'PREMIUM' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_YA_CONTRATADO' })
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  // B4 P6: la pantalla de los planes nuevos no tiene «cambio de plan»: con una pestaña vieja, el texto de hoy la mandaba a buscarlo.
+  it.each([
+    [
+      'apagado, el texto de hoy',
+      false,
+      'Este negocio ya tiene un plan que Stripe sigue cobrando (aunque esté suspendido). Para cambiarlo, usa el cambio de plan.',
+    ],
+    [
+      'con planes libres, que nos escriba',
+      true,
+      'Tu negocio ya paga un plan con su tarjeta. Escríbenos y hacemos el cambio contigo; no se cobró nada.',
+    ],
+  ])('(B4 P6) ya paga un plan de hoy · %s', async (_caso, listos, message) => {
+    mockListos = listos
+    mockInventario.mockResolvedValue({
+      vivas: [{ subscriptionId: 's_pro', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }],
+      detalle: {},
+      conCambiosProgramados: [],
+    })
+    await expect(correr({ tipo: 'PLAN', tier: 'PREMIUM' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_YA_CONTRATADO', message })
     expect(crear).not.toHaveBeenCalled()
   })
 

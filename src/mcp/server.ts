@@ -40,6 +40,7 @@ import { registerStaffTools } from './tools/staff'
 import { registerRhTools } from './tools/rh'
 import { registerReviewTools } from './tools/reviews'
 import { registerCustomerTools } from './tools/customers'
+import { registerImportCustomersTool } from './tools/importCustomers'
 import { registerCustomerGroupTools } from './tools/customerGroups'
 import { registerCampaignTools } from './tools/campaigns'
 import { registerReceiptLayoutTools } from './tools/receiptLayout'
@@ -52,8 +53,10 @@ import { registerShiftOperationTools } from './tools/shiftOperations'
 import { registerCryptoOperationTools } from './tools/cryptoOperations'
 import { registerDiscountTools } from './tools/discounts'
 import { registerExchangeTools } from './tools/exchanges'
+import { registerKitchenHistoryTools } from './tools/kitchenHistory'
 import { registerStoreCreditTools } from './tools/storeCredit'
 import { registerCorteQueCuadraTools } from './tools/corteQueCuadra'
+import { registerReviewSettingsTools } from './tools/reviewSettings'
 import { registerUpsellTools } from './tools/upsell'
 import { registerPromotionTools } from './tools/promotions'
 import { registerServiceChargeTools } from './tools/service-charges'
@@ -77,6 +80,7 @@ import { registerScreenLockTools } from './tools/screenLock'
 import { registerFingerprintTools } from './tools/huellasDactilares'
 import { registerSetDeviceCashRegisterTools } from './tools/setDeviceCashRegister'
 import { registerTrendTools } from './tools/trends'
+import { registerMyBusinessesOverviewTool } from './tools/myBusinessesOverview'
 import { registerOrganizationTools } from './tools/organizations'
 import { registerPaymentLinkTools } from './tools/paymentLinks'
 import { registerLoyaltyTools } from './tools/loyalty'
@@ -148,6 +152,8 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerVoidedItemsTools(server, scope)
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
+  // `registerReservationDepositTools` se prende junto con `SE_PUEDE_PEDIR_ANTICIPO` del DASHBOARD (hz:0e9fdf20:D1). Ese día se quita
+  // también «todavía no está disponible en tu panel» de las guías.
   registerInventoryTools(server, scope)
   registerPurchaseIvaTools(server, scope) // IVA de compra de un insumo (D8): sólo /mcp libre
   registerRecipeTools(server, scope)
@@ -165,6 +171,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerRhTools(server, scope)
   registerReviewTools(server, scope)
   registerCustomerTools(server, scope)
+  registerImportCustomersTool(server, scope) // importar clientas con su paquete (hz:c222f6db:D1): sólo /mcp libre
   registerCustomerGroupTools(server, scope)
   registerCampaignTools(server, scope)
   registerReceiptLayoutTools(server, scope)
@@ -176,9 +183,11 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerShiftOperationTools(server, scope)
   registerCryptoOperationTools(server, scope)
   registerDiscountTools(server, scope)
+  registerKitchenHistoryTools(server, scope) // hz:nube0000:na45839e historial de comandas. Sólo modo libre.
   registerExchangeTools(server, scope) // Exchange reads, review and settings: free mode only, outside the certified catalog.
   registerStoreCreditTools(server, scope) // Saldo a favor: ajuste, saldo del cliente y teléfono. Sólo modo libre; no entra al catálogo certificado.
   registerCorteQueCuadraTools(server, scope) // hz:80ad6cb1:D1 corte que cuadra con el banco. Sólo modo libre.
+  registerReviewSettingsTools(server, scope) // La pregunta del dueño y su liga de Google. Sólo modo libre.
   registerUpsellTools(server, scope)
   registerPromotionTools(server, scope)
   registerServiceChargeTools(server, scope)
@@ -203,6 +212,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerMcpFeedbackTools(server, scope) // reportes de fallas con el «sí» del usuario: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
   registerSetDeviceCashRegisterTools(server, scope) // caja de un aparato (varias cajas): sólo /mcp libre
   registerTrendTools(server, scope)
+  registerMyBusinessesOverviewTool(server, scope) // todas las sucursales juntas: sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
   registerOrganizationTools(server, scope)
   registerPaymentLinkTools(server, scope)
   registerSeatTools(server, scope)

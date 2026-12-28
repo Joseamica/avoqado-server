@@ -30,7 +30,7 @@ const numero = (folio: string) => Number(folio.slice('ORD-0'.length, 'ORD-0'.len
 const mesas = (n: number) =>
   Promise.all(
     Array.from({ length: n }, () =>
-      prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 8), capacity: 4, qrCode: randomUUID() }, select: { id: true } }),
+      prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() }, select: { id: true } }),
     ),
   ).then(ms => ms.map(m => m.id))
 

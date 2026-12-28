@@ -15,6 +15,7 @@ import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim
 import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS } from '@/services/moneyCases/anticiposSinAplicar'
 import { ABONOS_POR_CORRIDA, LIMITE_DE_ABONOS_SIN_APLICAR_MS } from '@/services/moneyCases/abonosSinAplicar'
+import { LIMITE_DE_PAGADOS_SIN_LLEGADA_MS, PAGADOS_SIN_LLEGADA_POR_CORRIDA } from '@/services/moneyCases/pagadosSinLlegada'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from '@/services/reservation/createOrderFromReservation'
 
 jest.mock('@/utils/prismaClient', () => {
@@ -23,13 +24,16 @@ jest.mock('@/utils/prismaClient', () => {
     // hz:575c6f3a:D1: el detector de fichas eliminadas con dinero (su consulta va por $queryRaw); aquí no encuentra nada.
     $queryRaw: jest.fn(() => Promise.resolve([])),
     $executeRawUnsafe: jest.fn(),
-    moneyAnomaly: { createMany: jest.fn() },
+    // hz:0e9fdf20:D1: el detector de anticipos sin respuesta lee la reserva y sus casos abiertos; aquí no hay ninguno.
+    moneyAnomaly: { createMany: jest.fn(), findMany: async () => [] },
+    reservation: { findMany: async () => [], fields: {} },
   }
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db))
   return { __esModule: true, default: db }
 })
 jest.mock('@/services/tpv/blumon-webhook.service', () => ({
   __esModule: true,
+  AVISO_DEL_MOTOR_SQL: 'e.motor',
   BLUMON_WEBHOOK_ERROR_REASONS: { ORPHANED: 'ORPHANED' },
 }))
 jest.mock('@/config/logger', () => ({
@@ -62,15 +66,18 @@ const FUENTES_EN_CERO = {
   depositosRechazados: 0,
   cobrosEnSucursalSinVentas: 0,
   anticiposSinAplicar: 0,
+  anticiposSinRespuesta: 0,
   abonosSinAplicar: 0,
   clientesEliminadosConDinero: 0,
+  pagadosSinLlegada: 0,
 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
 
-const SIETE: Record<string, string> = {
+const OCHO: Record<string, string> = {
   'TOTAL NEGATIVO': 'WATCHDOG_NEGATIVE_TOTAL',
   'DESCUENTO EXCEDE EL CONSUMO': 'WATCHDOG_DISCOUNT_EXCEEDS',
+  'DESCUENTO MAL REPARTIDO': 'WATCHDOG_DISCOUNT_SPLIT',
   'PROPINA NO CUADRA': 'WATCHDOG_TIP_MISMATCH',
   SOBREPAGO: 'WATCHDOG_OVERPAYMENT',
   'ORDEN PAGADA SIN COBRO': 'WATCHDOG_PAID_WITHOUT_PAYMENT',
@@ -103,20 +110,20 @@ beforeEach(() => {
 })
 
 describe('casos del vigilante · la consulta', () => {
-  it('maps check→category (the 7 rules, nothing else)', () => {
-    expect(casos.CATEGORIA_DEL_VIGILANTE).toEqual(SIETE)
+  it('maps check→category (the 8 rules, nothing else)', () => {
+    expect(casos.CATEGORIA_DEL_VIGILANTE).toEqual(OCHO)
     const { casos: sql } = buildWatchdogSql(NOW)
-    for (const [check, categoria] of Object.entries(SIETE)) expect(sql).toContain(`WHEN '${check}' THEN '${categoria}'`)
+    for (const [check, categoria] of Object.entries(OCHO)) expect(sql).toContain(`WHEN '${check}' THEN '${categoria}'`)
     // El aviso histórico de inventario es WARN, no un caso.
     expect(sql).not.toContain(`WHEN '${LEGACY_INVENTORY_NOTICE}'`)
   })
 
-  it('every rule the CTE names has a category (an 8th rule cannot silently skip the inbox)', () => {
+  it('every rule the CTE names has a category (a 9th rule cannot silently skip the inbox)', () => {
     const { counts } = buildWatchdogSql(NOW)
     const nombradas = [...counts.matchAll(/SELECT (?:CASE WHEN [\s\S]*? ELSE )?'([A-ZÁÉÍÓÚÑ ]+)'(?: END)?(?: AS "check")?, v\.name/g)].map(
       m => m[1],
     )
-    expect(nombradas.sort()).toEqual(Object.keys(SIETE).sort())
+    expect(nombradas.sort()).toEqual(Object.keys(OCHO).sort())
   })
 
   it('excludes triaged orders, has no 24 h window and is bounded (LIMIT 1000)', () => {
@@ -151,6 +158,7 @@ function responder(r: {
   escaladoDelPaquete?: unknown
   anticipos?: unknown
   abonos?: unknown
+  sinLlegada?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
@@ -159,8 +167,10 @@ function responder(r: {
     if (sql.includes('SET "escalatedAt"') && sql.includes('RETURNING')) return valor(r.escaladoDelPaquete)
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
+    if (sql.includes('anticipo.aplicado < res."depositAmount"')) return valor([])
     if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
     if (sql.includes('FROM "DepositoRecibido" d')) return valor(r.abonos)
+    if (sql.includes('FROM "OnlineOrder" oo')) return valor(r.sinLlegada)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -618,8 +628,10 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       depositosRechazados: 0,
       cobrosEnSucursalSinVentas: 0,
       anticiposSinAplicar: 0,
+      anticiposSinRespuesta: 0,
       abonosSinAplicar: 0,
       clientesEliminadosConDinero: 0,
+      pagadosSinLlegada: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
@@ -822,7 +834,40 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     expect(orden.findIndex(q => q.includes("'sucursal-sin-ventas:'"))).toBeLessThan(
       orden.findIndex(q => q.includes('JOIN "Reservation" res')),
     )
+    // El de los anticipos sin respuesta no abre lo que éste ya abrió: tiene que correr después (hz:0e9fdf20:D1).
+    expect(orden.findIndex(q => q.includes('JOIN "Reservation" res') && q.includes('"depositPaidAt"'))).toBeLessThan(
+      orden.findIndex(q => q.includes('anticipo.aplicado < res."depositAmount"')),
+    )
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS}`)
+  })
+
+  it('hz:be9ff982:D1: el de pagados sin llegada va en su transacción con tope; si falla se reporta, y si llena el tope lo dice con 🚨', async () => {
+    responder({ sinLlegada: new Error('pedidos lentos') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, ...FUENTES_EN_CERO, pagadosSinLlegada: undefined })
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] pagados sin llegada', expect.objectContaining({ error: 'pedidos lentos' }))
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_PAGADOS_SIN_LLEGADA_MS}`)
+
+    const fila = {
+      venue_id: 'venue',
+      folio: 'F-1',
+      total: '200.00',
+      pagado: '200.00',
+      cargo: 'CAPTURED',
+      importe_del_cargo: '200.00',
+      cuenta: 'PAID',
+      vencio: NOW,
+      sin_llegada: NOW,
+    }
+    responder({
+      sinLlegada: Array.from({ length: PAGADOS_SIN_LLEGADA_POR_CORRIDA }, (_, i) => ({
+        ...fila,
+        order_id: `o${i}`,
+        devolucion_pedida: null,
+      })),
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: PAGADOS_SIN_LLEGADA_POR_CORRIDA })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toMatchObject({ pagadosSinLlegada: PAGADOS_SIN_LLEGADA_POR_CORRIDA })
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('🚨 [Casos de dinero] pagados sin llegada: llenó el tope'))
   })
 
   it('la consulta: cuenta viva (la misma lista de la llegada), anticipo por aplicar de la misma sucursal, sin anticipo neto, una de las dos causas, ventana y tope', async () => {
@@ -1041,6 +1086,8 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     expect(sql).toContain(`e.status = 'ERROR'`)
     expect(sql).toContain(`LIKE 'blumon-tpv-%'`)
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    // hz:4583764e:D3: los de una venta del motor los abre su propia vuelta, a los 30 min.
+    expect(sql).toContain('AND e.motor IS NOT TRUE')
     expect(sql).toMatch(/LIMIT 1000/)
     expect(params).toEqual([casos.DIAS_DE_LOS_DETECTORES, 'ORPHANED', 'blumon-huerfano:', 'BLUMON_CHARGE_WITHOUT_PAYMENT'])
   })

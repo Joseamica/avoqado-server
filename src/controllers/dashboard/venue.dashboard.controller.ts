@@ -40,8 +40,7 @@ import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import { toLegacyVenuePayload } from '../../utils/legacyProductPayload'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
-import { esSesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
-import { esSucursalReal } from '../../utils/sucursalDelToken'
+import { esPanelConSucursal } from '../../services/access/duenoDeEstaOrganizacion'
 import { resolveRequestVenueId, staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { ForbiddenError } from '../../errors/AppError'
 
@@ -97,11 +96,7 @@ export async function createVenue(req: Request<{}, any, CreateVenueDto>, res: Re
  * filtro: `checkPermission` mira la CUENTA, no el alcance de esa sesión (Codex r1 y r2 de D4).
  */
 async function sinFiltroDeOrganizacion(sesion: Request['authContext']): Promise<boolean> {
-  // Un PIN de gerente prestado (`X-Permission-Override`) autoriza el PERMISO en esa sucursal, no a esta persona: conserva el
-  // filtro, como antes de D2 (Codex r1 #2 de hz:82a72277:D2).
-  const conPinPrestado = !!(sesion as { overrideAuthorizedBy?: string } | undefined)?.overrideAuthorizedBy
-  if (sesion && !conPinPrestado && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)) return true
-  return esSuperadminDeLaSesion(sesion)
+  return esPanelConSucursal(sesion) || esSuperadminDeLaSesion(sesion)
 }
 
 /**
@@ -573,7 +568,10 @@ export async function detachVenuePaymentMethod(
     const paymentMethodId: string = req.params.paymentMethodId
     const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
-    await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
+    await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId,
+    })
 
     res.status(200).json({
       success: true,
@@ -687,7 +685,7 @@ export async function cancelVenuePlan(
 export async function reactivateVenuePlan(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const planState = await planStateService.reactivatePlan(venueId)
+    const planState = await planStateService.reactivatePlan(venueId, (req as any).authContext?.userId)
     res.status(200).json({ success: true, data: planState })
   } catch (error) {
     logger.error('Error reactivating venue plan', {
@@ -699,20 +697,18 @@ export async function reactivateVenuePlan(req: Request<{ venueId: string }>, res
 }
 
 /**
- * Apply a cancellation-retention offer to the venue's base plan: a 30%-off-3-months
- * discount ('discount', default) or a ~2-month collection pause ('pause'). Allowed once
+ * Apply the cancellation-retention discount (30% off, 3 months) to the venue's base plan. Allowed once
  * while no discount is active (anti-abuse), and only with an active base plan.
  * POST /api/v1/dashboard/venues/:venueId/plan/retention-offer
  */
 export async function applyVenueRetentionOffer(
-  req: Request<{ venueId: string }, any, { offer?: 'discount' | 'pause' }>,
+  req: Request<{ venueId: string }, any, { offer?: 'discount' }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
     const { venueId } = req.params
-    const offer = req.body.offer ?? 'discount'
-    const planState = await planStateService.applyRetentionOffer(venueId, offer, req.authContext?.userId)
+    const planState = await planStateService.applyRetentionOffer(venueId, req.authContext?.userId)
     res.status(200).json({ success: true, data: planState })
   } catch (error) {
     logger.error('Error applying venue retention offer', {
@@ -872,7 +868,10 @@ export async function setVenueDefaultPaymentMethod(
     const { paymentMethodId } = req.body
     const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
-    await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
+    await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId,
+    })
 
     res.status(200).json({
       success: true,

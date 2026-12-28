@@ -38,13 +38,16 @@ describe('createOrderSchema (público)', () => {
     expect(cupon.success && (cupon.data.body as { beneficios: { cupon: string } }).beneficios.cupon).toBe('DIEZ')
   })
 
-  it('pedir sin caja prendida: modalidad y ventana vista son aditivas; AL_LLEGAR con tarjeta es error de validación en español', () => {
+  it('pedir sin caja prendida: modalidad y ventana vista son aditivas; AL_LLEGAR con tarjeta exige la ventana que vio (hz:be9ff982:D1)', () => {
     const vista = { abrimosVisto: '2026-12-03T15:00:00.000Z', valeHastaVisto: '2026-12-04T03:00:00.000Z' }
     expect(createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', ...vista })).success).toBe(true)
     expect(createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', ...vista, abrimosVisto: null })).success).toBe(true)
     expect(createOrderSchema.safeParse(pedido({ modalidad: 'AHORA' })).success).toBe(true)
     expect(createOrderSchema.safeParse(pedido({ modalidad: 'AHORA', paymentMode: 'CARD_ONLINE' })).success).toBe(true)
-    const tarjeta = createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', paymentMode: 'CARD_ONLINE', ...vista }))
+    expect(createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', paymentMode: 'CARD_ONLINE', ...vista })).success).toBe(true)
+    const tarjeta = createOrderSchema.safeParse(
+      pedido({ modalidad: 'AL_LLEGAR', paymentMode: 'CARD_ONLINE', abrimosVisto: vista.abrimosVisto }),
+    )
     expect(tarjeta.success).toBe(false)
     if (!tarjeta.success)
       expect(tarjeta.error.issues[0]).toMatchObject({

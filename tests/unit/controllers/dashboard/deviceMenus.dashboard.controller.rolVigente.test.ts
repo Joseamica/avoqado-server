@@ -36,12 +36,12 @@ describe('menús del aparato — quién entra a cualquier negocio', () => {
   it('SUPERADMIN confirmado en la base: salta el chequeo de organización', async () => {
     jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(true)
     await listDeviceMenusHandler(req, res(), jest.fn() as NextFunction)
-    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: true })
+    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: true, oOperativa: false })
   })
 
   it('🔴 el token dice SUPERADMIN y la base ya no: NO salta el chequeo de organización', async () => {
     jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(false)
     await listDeviceMenusHandler(req, res(), jest.fn() as NextFunction)
-    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: false })
+    expect(assertVenueAccessible).toHaveBeenCalledWith('org-1', 'venue-1', { skipOrgCheck: false, oOperativa: false })
   })
 })

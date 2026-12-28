@@ -1,6 +1,6 @@
 ---
 title: Iniciar sesión en el Dashboard
-description: Entra al Dashboard de Avoqado con tu cuenta de usuario.
+description: Crea tu cuenta o entra al Dashboard de Avoqado con tu método habitual.
 product: dashboard
 category: inicio
 dashboardRoutes:
@@ -13,12 +13,18 @@ roles:
   - WAITER
   - HOST
   - VIEWER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-27
 sourceRepo: avoqado-web-dashboard
 popular: true
+relatedArticles:
+  - cambiar-sucursal
 keywords:
   - iniciar sesión
   - entrar al dashboard
+  - crear cuenta con correo
+  - entrar con código
+  - no me llega el código al correo
+  - código vencido
   - olvidé mi contraseña
   - la contraseña no funciona
   - no aparece ninguna sucursal
@@ -29,18 +35,28 @@ keywords:
 
 Ten a la mano el correo con el que te dieron acceso al Dashboard. El acceso depende de que tu usuario esté activo y asignado al local correcto. Si trabajas con varias sucursales, el mismo usuario puede ver más de una, pero cada una puede tener permisos distintos.
 
-También confirma que estás entrando al Dashboard Web, no a una herramienta interna o a una liga de pago pública. La pantalla correcta debe pedir correo y contraseña de usuario.
+Usa el [Dashboard Web](https://dashboard.avoqado.io/login).
+
+## Crear una cuenta con tu correo
+
+Abre [el registro de Avoqado](https://dashboard.avoqado.io/signup). Escribe tu correo, acepta los términos y toca **Enviarme un código**. En **Revisa tu correo**, escribe los seis dígitos que recibiste y toca **Confirmar código**. Después puedes configurar tu negocio.
 
 ## Pasos
 
 1. Abre la URL oficial del Dashboard.
 2. Escribe tu correo completo, sin espacios al inicio o al final.
-3. Escribe tu contraseña.
-4. Si el navegador ofrece guardar la contraseña, confirma que sea para el dominio correcto.
-5. Al entrar, revisa el nombre del local activo en el selector de sucursales.
-6. Si esperabas otra sucursal, cambia de local antes de revisar pagos, pedidos o reportes.
+3. Si ya usas contraseña, escríbela. Si creaste tu cuenta con un código por correo, toca **Entrar con código** y **Enviarme un código**.
+4. Con código, escribe los seis dígitos del correo y toca **Confirmar código**. Si tu cuenta usa Google, elige **Continuar con Google** en tu navegador.
+5. Al entrar se abre tu sucursal. Si eres Propietario de varias, primero ves **Todos mis negocios** o **Todas mis sucursales**: toca una para abrirla.
+6. Revisa el nombre de la sucursal, arriba del menú. Si esperabas otra, tócalo y cámbiala antes de revisar pagos, pedidos o reportes.
 
 ## Problemas frecuentes
+
+**No me llegó el código.** Revisa el correo no deseado y el destinatario que aparece en pantalla. Si te equivocaste al escribirlo, toca **Cambiar correo**. Si está bien, espera 30 segundos y toca **Reenviar código**.
+
+**El código venció o no funciona.** Dura 10 minutos. Si pediste otro, usa el más reciente. Si aparece un aviso de demasiados intentos, espera antes de volver a probar.
+
+**No aparece el botón de Google.** Si abriste Avoqado dentro de Facebook o Instagram, abre el Dashboard en tu navegador para usar **Continuar con Google**.
 
 Si la contraseña no funciona, usa recuperación de contraseña antes de pedir un nuevo usuario. Si entras pero no ves una sección, el problema normalmente es de permisos, no de inicio de sesión. Si no aparece ninguna sucursal, pide a un OWNER o ADMIN que revise que tu usuario esté asignado al local y que siga activo.
 

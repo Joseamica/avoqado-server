@@ -17,7 +17,7 @@ jest.mock('@/services/billing/planOffer', () => ({
   ofertaVigente: jest.fn(),
   tomarCandadoDeLaOferta: jest.fn(),
 }))
-jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn() }))
+jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobrada: jest.fn(), terminarAltaPorPlanRegalado: jest.fn() }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   prepagoNoSeAlarga: jest.requireActual('@/services/planesLibres/contratoLocal.service').prepagoNoSeAlarga,
   crearContratoLocal: jest.fn(),
@@ -54,6 +54,7 @@ import {
   moverFinDelContratoLocal,
   seleccionPorAplicar,
 } from '@/services/planesLibres/contratoLocal.service'
+import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import { cambiarElPlan, corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
 import {
   intentarCandadoDeCancelarElPlan,
@@ -308,9 +309,33 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
     expect(crearContratoLocal).toHaveBeenCalledTimes(1)
   })
 
-  it('si la auditoría falla, el error sale (la transacción revierte el contrato)', async () => {
+  it('si la auditoría falla, el error sale (la transacción revierte el contrato) y el alta ni se toca', async () => {
     ;(writeLegacyActivityAuditTx as jest.Mock).mockRejectedValueOnce(new Error('audit'))
     await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toThrow('audit')
+    expect(terminarAltaPorPlanRegalado).not.toHaveBeenCalled()
+  })
+
+  // D1 (5-nov), como los regalos clásicos. Qué negocio cuenta como «atorado» y su cierre se prueban contra Postgres.
+  it('ya confirmada, saca del alta a quien se quedó a medias, con quien la dio', async () => {
+    prismaMock.$transaction.mockImplementationOnce(async (cb: (t: typeof tx) => Promise<unknown>) => {
+      const r = await cb(tx)
+      orden.push('confirma')
+      return r
+    })
+    ;(terminarAltaPorPlanRegalado as jest.Mock).mockImplementationOnce(async () => orden.push('alta'))
+    await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })
+    expect(orden.slice(-3)).toEqual(['auditoria', 'confirma', 'alta'])
+    expect(terminarAltaPorPlanRegalado).toHaveBeenCalledWith(VENUE, STAFF)
+  })
+
+  it('🔴 si ese cierre falla (el de verdad, sin base), la cortesía contesta su contrato igual', async () => {
+    const deVerdad = jest.requireActual('@/services/onboarding/terminarAltaCobrada').terminarAltaPorPlanRegalado
+    ;(terminarAltaPorPlanRegalado as jest.Mock).mockImplementationOnce(async (...a: unknown[]) => {
+      prismaMock.venue.findUnique.mockRejectedValueOnce(new Error('sin base'))
+      return deVerdad(...a)
+    })
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).resolves.toMatchObject({ id: 'cnueva', tipo: 'CORTESIA' })
+    expect(await (terminarAltaPorPlanRegalado as jest.Mock).mock.results[0]?.value).toBe(false)
   })
 })
 

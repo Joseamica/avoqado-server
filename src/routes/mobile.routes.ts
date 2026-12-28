@@ -77,14 +77,11 @@ import * as kdsMobileController from '../controllers/mobile/kds.mobile.controlle
 import * as tableMobileController from '../controllers/mobile/table.mobile.controller'
 import * as syncMobileController from '../controllers/mobile/sync.mobile.controller'
 import * as creditPackMobileController from '../controllers/mobile/creditPack.mobile.controller'
+import { loSuyoYaHecho } from '../services/credits/llaveDelMovimiento'
 import * as giftCardMobileController from '../controllers/mobile/giftCard.mobile.controller'
 import * as giftCardSaleController from '../controllers/shared/giftCardSale.controller'
 import * as giftCardMobileSchemas from '../schemas/mobile/giftCard.mobile.schema'
-import {
-  liberarCancelacionSchema as giftCardLiberarCancelacionSchema,
-  operationKeyOnOrderSchema as giftCardOperationKeyOnOrderSchema,
-  soloVenueSchema as giftCardVenueSchema,
-} from '../schemas/common/giftCard.common.schema'
+import { soloVenueSchema as giftCardVenueSchema } from '../schemas/common/giftCard.common.schema'
 import { exigirPlanDeTarjetas } from '../middlewares/giftCardsPlan.middleware'
 import {
   giftCardLookupRateLimiters,
@@ -116,14 +113,25 @@ import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.mi
 import { httpOperationGuard } from '../middlewares/httpOperation.middleware'
 import * as httpOperationMobileController from '../controllers/mobile/http-operation.mobile.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
+import { lealtadOLoGanado } from '../middlewares/lealtadOLoGanado.middleware'
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
-import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeCancelarCuenta, llaveDeCargo, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeAbrirCuenta } from '../lib/llavesDeMesa'
+import {
+  centavosDeLaVenta,
+  llaveDeCancelarVentaDeTarjetas,
+  llaveDeLiberarCancelacionDeTarjetas,
+  llaveDeVenderTarjetas,
+} from '../lib/llavesDeTarjetas'
+import { llaveDeLaVentaDeTarjetas } from '../services/giftCards/giftCardCuenta.service'
+import { llaveDeRegistrarMerma } from '../services/shared/wasteKey'
 import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
+import { permisoDeUnirCuentas } from '../middlewares/permisoDeUnirCuentas.middleware'
 import { PAYMENT_OWNERSHIP_OVERRIDES, checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
 import { conClave } from '../middlewares/simCustodyIdempotency.middleware'
 import { validateVenueAccess, requireVenueMembership } from '../middlewares/validateVenueAccess.middleware'
@@ -135,6 +143,8 @@ import {
   pinScreenLockLearnRateLimiter,
   pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import { exigirAparatoDeLaSucursal } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
+import { emailRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
 import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
 import {
   empezarAltaSchema,
@@ -146,6 +156,7 @@ import {
 } from '../schemas/mobile/dactilar.mobile.schema'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
+import { checadaDelPosSchema } from '../schemas/mobile/checadorDelPos.schema'
 import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
@@ -155,12 +166,17 @@ import * as discountTpvController from '../controllers/tpv/discount.tpv.controll
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
+  kitchenPendingSchema,
   printConfigParamSchema,
   syncPrintJobsSchema,
 } from '../schemas/mobile/print.mobile.schema'
 import { setKitchenDisplaySchema } from '../schemas/dashboard/printStation.schema'
 import { MobileUpdateCustomerSchema } from '../schemas/dashboard/customer.schema'
-import { updateCustomerContact, getCustomers as getCustomersMobile } from '../controllers/mobile/customer.mobile.controller'
+import {
+  updateCustomerContact,
+  getCustomers as getCustomersMobile,
+  getUnusedDeposits,
+} from '../controllers/mobile/customer.mobile.controller'
 import * as announcementReadController from '../controllers/shared/announcement.read.controller'
 import { avisarSiLaVentaDeLaColaFalla } from '../services/mobile/avisoDeVentaSinRed'
 import {
@@ -375,6 +391,7 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *       **When to use:**
  *       - When access token expires (401 response)
  *       - Proactively before expiration
+ *       - To switch venues (`venueId`), or to finish a login that answered `elegirSucursalEntre`
  *     requestBody:
  *       required: true
  *       content:
@@ -387,6 +404,9 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *               refreshToken:
  *                 type: string
  *                 description: The refresh token stored from login
+ *               venueId:
+ *                 type: string
+ *                 description: Venue to bind the session to (optional)
  *     responses:
  *       200:
  *         description: Token refreshed successfully
@@ -614,13 +634,13 @@ router.post('/auth/passkey/verify', authMobileController.passkeyVerify)
 
 /**
  * POST /api/v1/mobile/auth/passkey/register/challenge
- * Generate WebAuthn registration options for the authenticated user.
+ * Body: { password: string }. Confirm the current password before starting registration.
  */
 router.post('/auth/passkey/register/challenge', authenticateTokenMiddleware, authMobileController.passkeyRegisterChallenge)
 
 /**
  * POST /api/v1/mobile/auth/passkey/register/verify
- * Verify the attestation and persist the new credential.
+ * Return the challengeKey from registration with the attestation.
  */
 router.post('/auth/passkey/register/verify', authenticateTokenMiddleware, authMobileController.passkeyRegisterVerify)
 
@@ -652,9 +672,9 @@ router.delete('/account', authenticateTokenMiddleware, authMobileController.dele
 /**
  * POST /api/v1/mobile/auth/request-reset
  * Request a password reset email.
- * Always returns success (security: no user enumeration).
+ * Same answer whether or not the account exists; shares the dashboard's per-email limit (429).
  */
-router.post('/auth/request-reset', authMobileController.requestReset)
+router.post('/auth/request-reset', emailRateLimiter, authMobileController.requestReset)
 
 // ============================================================================
 // ORDER MANAGEMENT
@@ -867,7 +887,7 @@ router.post(
 
 /**
  * hz:62375354:D2: el POS pregunta, al abrir el cobro, si la cita del carrito todavía se puede cobrar (ya tiene otra cuenta o un anticipo en
- * línea). Sólo lee y es un aviso: quien decide es el alta de abajo. `orders:create`, el mismo permiso con que se va a vender.
+ * línea). Es un aviso: quien decide es el alta de abajo. `orders:create`, el mismo permiso con que se va a vender.
  */
 router.get(
   '/venues/:venueId/orders/reservation-check/:reservationId',
@@ -1176,7 +1196,8 @@ router.post(
   // aviso exige el permiso justo detrás), y ANTES de validar
   // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
   cajaDelCobroDelCuerpo,
-  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
+  // Permisos 4e-5 (hz:1c2e2347:D7): el PIN del gerente para cobrar ESTA mesa ajena sólo vale aquí y en `/pay-gift-card`.
+  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true, pinDeMesaAjena: true }),
   orderMobileController.payCash,
 )
 
@@ -1397,7 +1418,8 @@ router.get(
  * para ESE permiso y ESE venue. No ejecuta nada: el POS reintenta su request
  * original con el header `X-Permission-Override`.
  *
- * Mismo rate limit que el login por PIN (prod: 10/15 min por IP, 20 por venue).
+ * Mismo rate limit que el login por PIN (prod: 10/15 min por IP, 20 por venue)
+ * y 120 autorizaciones por negocio cada 15 min, salgan como salgan.
  */
 router.post(
   '/venues/:venueId/permission-overrides',
@@ -1746,6 +1768,9 @@ router.delete(
  *                       type: string
  *                     role:
  *                       type: string
+ *                     roleDisplayName:
+ *                       type: string
+ *                       description: El puesto como lo llama el negocio; falta si no se pudo leer
  *                 currentEntry:
  *                   type: object
  *                   nullable: true
@@ -1764,7 +1789,50 @@ router.delete(
  *       401:
  *         description: Invalid PIN
  */
-router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEntryMobileController.identifyByPin)
+router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.identifyByPin)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/time-clock/registrar:
+ *   post:
+ *     tags: [Mobile - Time Clock]
+ *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
+ *     description: |
+ *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
+ *       es la misma checada (200 con `repetida: true`). Iniciar un descanso no va aquí: pide internet (`break/start`). La hora es la del toque; si no se puede saber, 422 y no se guarda.
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [tipo, llave, firma, ocurrioAt]
+ *             properties:
+ *               tipo: { type: string, enum: [ENTRADA, SALIDA, FIN_DESCANSO] }
+ *               llave: { type: string, format: uuid }
+ *               firma: { type: string }
+ *               ocurrioAt: { type: string, format: date-time }
+ *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
+ *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
+ *               llaveEntrada: { type: string, format: uuid }
+ *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave de su `break/start` si se quedó sin respuesta" }
+ *               nota: { type: string }
+ *               checkInPhoto: { type: string, description: "JPEG en base64" }
+ *     responses:
+ *       201: { description: Registrada }
+ *       200: { description: Ya estaba registrada }
+ *       403: { description: ATTENDANCE_DISABLED }
+ *       404: { description: "ENTRADA_NO_ENCONTRADA o DESCANSO_NO_ENCONTRADO" }
+ *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
+ *       422: { description: "FIRMA_INVALIDA, HORA_FUERA_DE_RANGO o SALIDA_ANTES_DE_ENTRADA" }
+ */
+// Sin límite propio a propósito: la firma no se adivina, y una caja que vuelve de un día sin internet sube todo de golpe.
+router.post('/venues/:venueId/time-clock/registrar', validateRequest(checadaDelPosSchema), timeEntryMobileController.registrar)
 
 /**
  * @openapi
@@ -1805,7 +1873,7 @@ router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEnt
  *       401:
  *         description: Invalid PIN
  */
-router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEntryMobileController.clockIn)
+router.post('/venues/:venueId/time-clock/clock-in', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.clockIn)
 
 /**
  * @openapi
@@ -1849,7 +1917,7 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *       409:
  *         description: "TURNO_YA_CERRADO: con `timeEntryId`, ese turno ya no es el abierto (ya se cerró, o hay otro). Opcional: `clockOutTime` (ISO), la hora en que se cerró ese turno, si se conoce."
  */
-router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEntryMobileController.clockOut)
+router.post('/venues/:venueId/time-clock/clock-out', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.clockOut)
 
 /**
  * @openapi
@@ -1858,7 +1926,7 @@ router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEn
  *     tags: [Mobile - Time Clock]
  *     summary: Start break (by PIN)
  */
-router.post('/venues/:venueId/time-clock/break/start', pinLoginRateLimiter, timeEntryMobileController.startBreak)
+router.post('/venues/:venueId/time-clock/break/start', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.startBreak)
 
 /**
  * @openapi
@@ -1867,7 +1935,7 @@ router.post('/venues/:venueId/time-clock/break/start', pinLoginRateLimiter, time
  *     tags: [Mobile - Time Clock]
  *     summary: End break (by PIN)
  */
-router.post('/venues/:venueId/time-clock/break/end', pinLoginRateLimiter, timeEntryMobileController.endBreak)
+router.post('/venues/:venueId/time-clock/break/end', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.endBreak)
 
 // ============================================================================
 // DEVICE REGISTRATION (Push Notifications)
@@ -2107,6 +2175,17 @@ router.put(
   updateCustomerContact,
 )
 
+/**
+ * hz:0e9fdf20:D1 (R16): al elegir a la clienta, la caja pregunta si trae hoy un anticipo sin descontar. Es un aviso y siempre contesta una
+ * lista. `orders:create`, el mismo permiso con que se va a vender: quien no ve reservaciones también tiene que enterarse.
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/unused-deposits',
+  authenticateTokenMiddleware,
+  checkPermission('orders:create'),
+  getUnusedDeposits,
+)
+
 // ─── CREDIT PACKS (prepaid packages — sell in person / redeem at the POS) ───
 // List a venue's active packs (optionally ?productId= to only those including it).
 router.get(
@@ -2137,6 +2216,7 @@ router.post(
 router.post(
   '/venues/:venueId/credit-balances/:balanceId/redeem',
   authenticateTokenMiddleware,
+  loSuyoYaHecho('REDEEM', transaction => ({ success: true, transaction })), // antes del permiso: repetir no pide otro PIN
   checkPermission('creditPacks:redeem'),
   creditPackMobileController.redeemCredit,
 )
@@ -2166,7 +2246,9 @@ router.post(
   '/venues/:venueId/gift-cards/orders',
   authenticateTokenMiddleware,
   validateRequest(giftCardMobileSchemas.createGiftCardOrderSchema),
-  checkPermission('giftCards:sell'),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:sell`, el PIN del gerente atado a ESTA venta y a su total (después de validar: la
+  // llave lee `sobres`). El servicio lo gasta en la transacción que crea la venta. Sin `autorizacion`, la cadena de hoy.
+  conAutorizacionAtada(['giftCards:sell'], req => llaveDeVenderTarjetas(req.body.idempotencyKey, centavosDeLaVenta(req.body.sobres))),
   exigirPlanDeTarjetas,
   giftCardMobileController.createOrder,
 )
@@ -2205,7 +2287,7 @@ router.post(
   validateRequest(giftCardMobileSchemas.payGiftCardSchema),
   checkPermission('giftCards:redeem'),
   ...giftCardPayFailureRateLimiters,
-  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES),
+  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { pinDeMesaAjena: true }),
   giftCardMobileController.payWithBalance,
 )
 // S2b (Q58, Q61): una venta de mostrador nace y se cobra con saldo en UNA transacción. Crear la cuenta es crear una venta
@@ -2238,16 +2320,19 @@ router.post(
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/cancel-sale',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:manage'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:manage`, el PIN del gerente atado a ESTA venta y a la `operationKey` de la ventana. El
+  // servicio lo gasta sólo si bloquea algo. Sin `autorizacion`, el `checkPermission` de hoy.
+  conAutorizacionAtada(['giftCards:manage'], req => llaveDeCancelarVentaDeTarjetas(req.params.orderId, req.body.operationKey)),
   giftCardSaleController.cancelSale,
 )
 // F6: liberar exige `confirmacionNoDevuelto: true`; un timeout de la terminal no prueba que el dinero no salió.
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/release-cancel',
   authenticateTokenMiddleware,
-  validateRequest(giftCardLiberarCancelacionSchema),
-  checkPermission('giftCards:manage'),
+  validateRequest(giftCardMobileSchemas.liberarCancelacionConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): igual que `cancel-sale`, con su propia llave: el PIN de cancelar no libera, ni al revés.
+  conAutorizacionAtada(['giftCards:manage'], req => llaveDeLiberarCancelacionDeTarjetas(req.params.orderId, req.body.operationKey)),
   giftCardSaleController.releaseCancel,
 )
 // 1b S4: el detalle de la cuenta (sin códigos; su GET es la patada de la entrega, Q17/Q36), reenviar al mismo destino y mostrar el
@@ -2264,8 +2349,10 @@ router.get(
 router.post(
   '/venues/:venueId/gift-cards/orders/:orderId/reveal',
   authenticateTokenMiddleware,
-  validateRequest(giftCardOperationKeyOnOrderSchema),
-  checkPermission('giftCards:sell'),
+  validateRequest(giftCardMobileSchemas.operationKeyOnOrderConAutorizacionSchema),
+  // Permisos 4e-3 (hz:1c2e2347:D7): sin `giftCards:sell`, el PIN que YA se gastó en vender ESTA cuenta (la llave la arma el servidor desde
+  // la orden); aquí nunca se gasta. Sin `autorizacion`, el `checkPermission` de hoy.
+  conAutorizacionAtada(['giftCards:sell'], req => llaveDeLaVentaDeTarjetas(req.params.venueId, req.params.orderId), { soloAplicada: true }),
   ...giftCardRevealRateLimiters,
   giftCardMobileController.revealCuenta,
 )
@@ -2568,6 +2655,8 @@ router.get('/venues/:venueId/products', authenticateTokenMiddleware, checkPermis
 router.post(
   '/venues/:venueId/products',
   authenticateTokenMiddleware,
+  // hz:310453f8:D14: antes del permiso, para que repetir un alta cuya respuesta se perdió no cree otra ni pida otro PIN.
+  conClave,
   checkPermission('tpv-products:write'),
   productMobileController.createProduct,
 )
@@ -2634,7 +2723,7 @@ router.patch(
 
 /**
  * DELETE /api/v1/mobile/venues/:venueId/categories/:categoryId
- * Soft delete a category (sets active=false).
+ * Eliminar una categoría. Con productos o subcategorías vivas sólo la apaga (apps viejas); con `?explain=true` la rechaza con su porqué.
  */
 router.delete(
   '/venues/:venueId/categories/:categoryId',
@@ -3400,12 +3489,14 @@ router.post(
   tableMobileController.openTable,
 )
 
-// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa.
+// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa, o el PIN del gerente atado a la
+// cuenta que se va a abrir en una (Permisos 4e-5, hz:1c2e2347:D7): aquí sólo se revisa, lo gasta su `OPEN_TABLE` en la cola.
 router.post(
   '/venues/:venueId/tab-slots/ensure',
   authenticateTokenMiddleware,
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('tables:update'),
+  autorizacionUuid,
+  conAutorizacionAtada(['tables:update'], req => llaveDeAbrirCuenta(req.body?.localOrderId)),
   tableMobileController.ensureTabSlots,
 )
 
@@ -3531,6 +3622,7 @@ router.get(
  * 🔴 PIN de gerente (Ruling 18): TODO rechazo va ANTES de `checkPermission` —la query y la
  * activación/cuenta (`requireActivation`)— porque `checkPermission` gasta el token de un solo uso
  * de `X-Permission-Override`. Después de él sólo queda leer.
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `X-Autorizacion-Atada` y `?folio`, el PIN atado a ESA merma abre la lista sin gastarse.
  */
 router.get(
   '/venues/:venueId/inventory/waste-items',
@@ -3539,7 +3631,10 @@ router.get(
   wasteController.parseItemsQuery,
   checkFeatureAccess('INVENTORY_TRACKING'),
   wasteController.requireActivation,
-  checkPermission('inventory:log-waste'),
+  // Un `folio` que no es UN texto (falta, repetido o `folio[x]=…`) no arma ninguna llave que exista.
+  conAutorizacionAtada(['inventory:log-waste'], req => llaveDeRegistrarMerma(typeof req.query.folio === 'string' ? req.query.folio : ''), {
+    enEncabezado: true,
+  }),
   wasteController.listItems,
 )
 
@@ -3572,6 +3667,8 @@ router.get(
  * el permiso o venciera el plan, pero nunca por quien ya no pertenece al venue.
  * 🔴 PIN de gerente (Ruling 18): el permiso lo decide SÓLO `checkPermission` (respeta
  * `X-Permission-Override`); la activación va ANTES para que su 403 no queme el token.
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `autorizacion` en el cuerpo, el PIN va atado a este folio (`merma:<folio>`) y lo gasta `logWaste`
+ * en su transacción; sin ella, la misma cadena de hoy.
  */
 router.post(
   '/venues/:venueId/inventory/waste',
@@ -3580,7 +3677,7 @@ router.post(
   wasteController.recover,
   checkFeatureAccess('INVENTORY_TRACKING'),
   wasteController.requireActivation,
-  checkPermission('inventory:log-waste'),
+  conAutorizacionAtada(['inventory:log-waste'], req => llaveDeRegistrarMerma(req.body.idempotencyKey)),
   wasteController.create,
 )
 
@@ -3588,7 +3685,8 @@ router.post(
  * POST /api/v1/mobile/venues/:venueId/inventory/waste/void — body `{ idempotencyKey }`
  * Anula un folio cuyo envío quedó con desenlace desconocido: `{ outcome: 'VOIDED', … }` o
  * `{ outcome: 'ALREADY_APPLIED', report? }`. 🔴 SIN `checkFeatureAccess` ni `checkPermission` a
- * propósito (Ruling 12): la autorización es de `voidWasteKey` (membresía + log-waste O adjust).
+ * propósito (Ruling 12): la autorización es de `voidWasteKey` — membresía vigente y (`inventory:log-waste`, `inventory:adjust` O
+ * haber pedido el PIN de ese folio, vencido o no: permisos 4e-4, hz:1c2e2347:D7).
  * Un candado aquí dejaría en el aparato folios imposibles de cerrar, y un `checkPermission`
  * dejaría fuera al gerente que sólo tiene `inventory:adjust`.
  */
@@ -3598,6 +3696,10 @@ router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware
  * GET /api/v1/mobile/venues/:venueId/inventory/stock-counts
  * List stock counts for a venue.
  */
+// hz:76b83345:D2: conteos, órdenes de compra y traslados piden el plan (`INVENTORY_TRACKING`, Premium) al crear, terminar,
+// enviar y recibir. Sin plan a propósito: LEER (sin Premium las apps dibujan la sección borrosa detrás de su aviso y piden la lista;
+// con un 403, el iPad abriría encima una ventana de error) y guardar el avance o descartar un conteo YA abierto: no mueven existencias
+// y la app los manda sola al volver la red, quizá con el plan recién vencido.
 router.get(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
@@ -3624,6 +3726,7 @@ router.get(
 router.post(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   inventoryMobileController.createStockCount,
 )
@@ -3646,6 +3749,7 @@ router.put(
 router.post(
   '/venues/:venueId/inventory/stock-counts/:countId/confirm',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:adjust'),
   inventoryMobileController.confirmStockCount,
 )
@@ -3863,13 +3967,14 @@ router.post(
  * "Fusionar cuentas" (Square's merge): el inverso de dividir.
  * 🔴 Permiso PROPIO desde 2026-08: junta el dinero de dos cheques y cierra el
  * origen. WAITER no lo trae — el POS ofrece PIN de gerente si el venue lo activó.
+ * «Deshacer separación» (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
  */
 router.post(
   '/venues/:venueId/orders/:orderId/merge',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:merge'),
+  permisoDeUnirCuentas,
   checkTableOwnership('order'),
   orderMobileController.mergeOrders,
 )
@@ -3975,12 +4080,15 @@ router.delete(
 // ADD_ITEMS con isCortesia). Hasta el 25-oct pedía `orders:update` (WAITER y CASHIER):
 // decisión del founder «A» (21-oct), cerrarla. De fábrica regala MANAGER+; el dueño se lo
 // da a otro rol desde el panel (`tpv-orders:comp`), y sin él el 403 abre el PIN de gerente.
+// Permisos 4e-5 (hz:1c2e2347:D7): ese PIN va atado a ESTA cuenta, a la versión que vio el gerente y a los centavos que regala como máximo
+// (`autorizacion`, `version` y `hastaCentavos` en el cuerpo); sin `autorizacion`, la misma cadena de hoy.
 router.post(
   '/venues/:venueId/orders/:orderId/comp',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:comp'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:comp'], req => llaveDeCortesia(req.params.orderId, req.body?.version, req.body?.hastaCentavos)),
   checkTableOwnership('order'),
   orderMobileController.compWholeOrder,
 )
@@ -4014,7 +4122,8 @@ router.post(
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:update'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:update'], req => llaveDeCargo(req.params.orderId, req.body?.serviceChargeId, req.body?.hastaCentavos)),
   checkTableOwnership('order'),
   serviceChargeMobileController.applyServiceCharge,
 )
@@ -4040,19 +4149,19 @@ router.delete(
 router.get(
   '/venues/:venueId/customers/:customerId/loyalty',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyMobileController.getCustomerLoyalty,
 )
 
 /**
  * GET /api/v1/mobile/venues/:venueId/customers/:customerId/stamp-card
- * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual.
+ * Cartilla de sellos del cliente (avance, `version` y `stampsEnabled`) para el ajuste manual y para saber si tiene premios por usar.
  */
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyDashboardController.getStampCardHandler,
 )
@@ -4065,7 +4174,7 @@ router.get(
 router.get(
   '/venues/:venueId/customers/:customerId/stamp-card/checkout',
   authenticateTokenMiddleware,
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.params.customerId),
   checkPermission('loyalty:read'),
   loyaltyMobileController.getStampCardForCheckout,
 )
@@ -4102,7 +4211,7 @@ router.post(
   '/venues/:venueId/orders/:orderId/loyalty/redeem',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
-  checkFeatureAccess('LOYALTY_PROGRAM'),
+  lealtadOLoGanado(req => req.body?.customerId),
   checkPermission('orders:update'),
   checkTableOwnership('order'),
   loyaltyMobileController.redeemPoints,
@@ -4136,6 +4245,7 @@ router.post(
 /**
  * POST /api/v1/mobile/venues/:venueId/orders/:orderId/items/:itemId/void
  * «Anular producto» (Flautas, 20-nov): el renglón sale de la cuenta, aunque ya esté en cocina. Body: { reason, expectedVersion? }.
+ * También lo agregado por error a la cuenta de una cita (hz:97e5caff:D4); ahí `expectedVersion` es obligatoria (sin ella, 409).
  * Los candados de la cortesía de renglón con `orders:void` (sin él, el PIN de gerente del 403 `overridable`). La forma antes que
  * el permiso: un cuerpo inválido no le pide el PIN al gerente para después decir 400. Sin recibos HTTP (las apps no los mandan).
  */
@@ -4185,6 +4295,20 @@ router.get(
   authenticateTokenMiddleware,
   checkPermission('payments:read'),
   cashDrawerMobileController.getTenderBreakdown,
+)
+
+/**
+ * GET /api/v1/mobile/venues/:venueId/cash-drawer/category-breakdown?sesionId=
+ * «Ventas por categoría» del corte de ESA caja (hz:310453f8:D3). Mismo permiso que el desglose por forma de pago: no pide `reports:read`.
+ */
+router.get(
+  '/venues/:venueId/cash-drawer/category-breakdown',
+  authenticateTokenMiddleware,
+  // En todos los planes, también cortes de días anteriores (founder, 22-dic-2026): hz:310453f8:D3
+  checkPermission('payments:read'),
+  // No bloquea: con la caja abierta y sin el permiso, los importes no viajan (conteo ciego).
+  marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
+  cashDrawerMobileController.getCategoryBreakdown,
 )
 
 /**
@@ -4328,6 +4452,7 @@ router.get(
 router.post(
   '/venues/:venueId/purchase-orders',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   purchaseOrderMobileController.createPurchaseOrder,
 )
@@ -4376,6 +4501,7 @@ router.get(
 router.put(
   '/venues/:venueId/purchase-orders/:poId/status',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
@@ -4388,6 +4514,7 @@ router.put(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/email',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   purchaseOrderMobileController.mandarPorCorreo,
 )
@@ -4400,6 +4527,7 @@ router.post(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/receive',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.receiveStock,
@@ -4431,6 +4559,7 @@ router.get(
 router.post(
   '/venues/:venueId/transfers',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   transferMobileController.createTransfer,
 )
@@ -4454,6 +4583,7 @@ router.get(
 router.put(
   '/venues/:venueId/transfers/:id/status',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   transferMobileController.updateStatus,
 )
@@ -4549,6 +4679,14 @@ router.post(
   refundMobileController.issueAssociatedRefund,
 )
 
+/** De qué cobros de la cuenta saldría la devolución de unos productos (hz:801a9cf9:D2). Sólo lee. */
+router.post(
+  '/venues/:venueId/payments/:paymentId/refund/preview',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  refundMobileController.previewRefund,
+)
+
 router.post(
   '/venues/:venueId/exchanges',
   authenticateTokenMiddleware,
@@ -4603,6 +4741,7 @@ router.get(
 router.post(
   '/venues/:venueId/estimates',
   authenticateTokenMiddleware,
+  conClave, // hz:40b5938b:D4: el POS repite solo un envío cuya respuesta se perdió; sin la llave quedaban dos iguales
   checkPermission('estimates:create'),
   estimateMobileController.createEstimate,
 )
@@ -5002,6 +5141,16 @@ router.post(
   validateRequest(impresoraObservadaSchema),
   printMobileController.reportarImpresoraObservada,
 )
+// El GERENTE se entera de que una impresora no imprime (hz:ffa5d034:D3): cualquier aparato que manda comandas reporta lo que debe,
+// sin que nadie lo designe. Mismo permiso que `observed`.
+router.put(
+  '/venues/:venueId/kitchen-pending',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  checkPermission('orders:read'),
+  validateRequest(kitchenPendingSchema),
+  printMobileController.putKitchenPending,
+)
 router.post(
   '/venues/:venueId/print-jobs/sync',
   authenticateTokenMiddleware,
@@ -5131,6 +5280,13 @@ router.delete(
   areaTicketV7MobileController.removeTicket,
 )
 
+router.patch(
+  '/venues/:venueId/area-ticket-checkouts/:sessionId/tickets/:ticketId/lines/:lineId',
+  authenticateTokenMiddleware,
+  checkPermission('area-tickets:checkout'),
+  areaTicketV7MobileController.setTicketLineQuantity,
+)
+
 router.post(
   '/venues/:venueId/area-ticket-checkouts/:sessionId/materialize-order',
   authenticateTokenMiddleware,
@@ -5161,10 +5317,15 @@ router.get(
   areaTicketV7MobileController.getPaymentAttempt,
 )
 
+// Quien cobra vales suelta la venta si no tiene dinero, sin la casilla «Cancelar vales» (founder, 22-dic-2026): hz:310453f8:D2
+// Hacen falta los DOS: el mesero trae `orders:cancel-unpaid` de fábrica y no cobra vales. `basta` no repite la revisión del dinero: la
+// hace `cancelAreaTicketCheckout` con la venta bloqueada, para todos, y contesta su 409; aquí sería una lectura sin candado y un 403 falso.
 router.post(
   '/venues/:venueId/area-ticket-checkouts/:sessionId/cancel',
   authenticateTokenMiddleware,
-  checkPermission('area-tickets:cancel'),
+  checkPermission('area-tickets:cancel', {
+    otroPermiso: { permiso: ['area-tickets:checkout', 'orders:cancel-unpaid'], basta: async () => true },
+  }),
   areaTicketV7MobileController.cancelCheckout,
 )
 
@@ -5337,7 +5498,7 @@ router.get(
 )
 
 // Modo Autoservicio 0.e — lista y check-in del kiosco: `self-service:check-in` (la identidad «Autoservicio» de la
-// Fase 1). `reservations:update` lo implica (PERMISSION_DEPENDENCIES), así que quien hace check-in hoy no pierde acceso.
+// Fase 1). Los puestos de fábrica con `reservations:update` también lo traen.
 router.get(
   '/venues/:venueId/kiosk/roster',
   authenticateTokenMiddleware,

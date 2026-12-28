@@ -4,7 +4,7 @@
  * `orders:comp`. Así desmarcar «Cortesía» la apaga en el panel, el POS y las dos terminales, y nunca se ve un botón que da 403.
  */
 import { StaffRole } from '@prisma/client'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, fabricaConcede } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 import {
   PERMISOS_FUERA_DEL_CATALOGO,
@@ -14,12 +14,7 @@ import {
   type FilaDeRol,
 } from '@/lib/permisosDelRol'
 
-const exacta = (lista: string[]): FilaDeRol => ({
-  permissions: [],
-  deniedPermissions: [],
-  exactPermissions: lista,
-  exactSince: new Date('2026-12-02'),
-})
+const exacta = (lista: string[]): FilaDeRol => ({ exactPermissions: lista })
 const delCatalogo = () => Object.values(INDIVIDUAL_PERMISSIONS_BY_RESOURCE).flat()
 
 describe('cortesía: la terminal sigue a la ruta (`orders:comp`)', () => {
@@ -56,11 +51,10 @@ describe('cortesía: la terminal sigue a la ruta (`orders:comp`)', () => {
   it('el nombre viejo guardado en un conjunto no concede la cortesía', () => {
     const conjunto = ['orders:read', 'tpv-orders:comp']
     expect(evaluatePermissionList(conjunto, 'orders:comp')).toBe(false)
-    expect(hasPermission(StaffRole.WAITER, conjunto, 'orders:comp')).toBe(false)
   })
 
   it('el gerente de fábrica tiene la cortesía directa, sin el nombre viejo', () => {
-    expect(hasPermission(StaffRole.MANAGER, null, 'orders:comp')).toBe(true)
+    expect(fabricaConcede(StaffRole.MANAGER, 'orders:comp')).toBe(true)
     expect(evaluatePermissionList(['tpv-orders:comp'], 'orders:read')).toBe(false)
   })
 

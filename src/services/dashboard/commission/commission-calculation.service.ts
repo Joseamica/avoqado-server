@@ -761,7 +761,7 @@ export async function anularComision(
   const sumadas = [...new Set(vivas.filter(f => f.status === CommissionCalcStatus.AGGREGATED && f.summaryId).map(f => f.summaryId!))]
   for (const summaryId of sumadas) {
     const resumen = await db.commissionSummary.findFirst({ where: { id: summaryId, venueId: input.venueId }, select: { status: true } })
-    if (resumen && resumen.status !== CommissionSummaryStatus.PAID) await recalculateSummary(summaryId, input.venueId, db)
+    if (resumen && resumen.status !== CommissionSummaryStatus.PAID) await recalculateSummary(summaryId, input.venueId, input.actorId, db)
   }
 
   logger.info('Commission calculation voided', { calculationId: calc.id, venueId: input.venueId, anuladas })

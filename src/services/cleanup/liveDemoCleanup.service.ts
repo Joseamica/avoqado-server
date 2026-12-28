@@ -392,6 +392,11 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   await borrar(tx.areaTicket.deleteMany({ where: { venueId } })) // cascada → reservas, liquidaciones externas, renglones
   await borrar(tx.areaTicketCheckoutSession.deleteMany({ where: { venueId } }))
 
+  // Reembolsos a la tarjeta: la reversa → su fila → el cobro de la liga (hz:866db0a4:D5) o el cargo del pedido, los dos con RESTRICT.
+  // Ninguna tiene relación con el venue: el cascade nunca las alcanza.
+  await borrar(tx.onlineOrderCardRefundReversal.deleteMany({ where: { venueId } }))
+  await borrar(tx.onlineOrderCardRefund.deleteMany({ where: { venueId } }))
+
   // 1. Order items and payments
   await borrar(tx.orderItem.deleteMany({ where: { order: { venueId } } }))
   await borrar(tx.payment.deleteMany({ where: { order: { venueId } } }))
@@ -525,10 +530,6 @@ export async function deleteVenueDataTx(tx: TxConReintento, venueId: string): Pr
   // una relación así — es el tercer defecto idéntico en tres meses, y siempre se descubrió por el
   // cron fallando cada hora en producción.
   await borrar(tx.consentEvent.deleteMany({ where: { venueId } })) // → PrivacyNoticeVersion
-  // Pedidos en línea con tarjeta: la reversa → su devolución → el cargo (Restrict al comercio); las dos primeras no tienen relación
-  // con el venue, así que el cascade nunca las alcanza.
-  await borrar(tx.onlineOrderCardRefundReversal.deleteMany({ where: { venueId } })) // → OnlineOrderCardRefund
-  await borrar(tx.onlineOrderCardRefund.deleteMany({ where: { venueId } })) // → OnlineOrderCharge
   await borrar(tx.onlineOrderCharge.deleteMany({ where: { venueId } })) // → EcommerceMerchant
   await borrar(tx.paymentLink.deleteMany({ where: { venueId } })) // → EcommerceMerchant
   await borrar(tx.serializedItem.deleteMany({ where: { venueId } })) // → ItemCategory

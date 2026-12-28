@@ -54,6 +54,9 @@ export const SE_MUEVEN: ReadonlyArray<{ modelo: Prisma.ModelName; campo: string 
   // Sin llave foránea: las solicitudes de cobro ya cerradas (las que siguen en vuelo frenan abajo) y los avisos del pase.
   { modelo: 'TerminalPaymentRequest', campo: 'customerId' },
   { modelo: 'WalletPassOutbox', campo: 'customerId' },
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // La beneficiaria de un descuento separado: su uso del tope por clienta sigue a su ficha, como sus ventas.
+  { modelo: 'OrderDiscount', campo: 'beneficiarioCustomerId' },
 ]
 
 /** Lo que NO tiene llave foránea a la ficha pero guarda su id: si hay algo, el grupo no se toca (medido en 0 el 18-dic-2026). */

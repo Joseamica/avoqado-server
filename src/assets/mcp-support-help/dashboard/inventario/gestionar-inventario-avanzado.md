@@ -42,6 +42,7 @@ keywords:
   - el insumo se guardó pero no el precio
   - el total de la orden queda bajo la orden mínima
   - reenviar pedido
+  - mandar la orden de compra por correo
   - la orden de compra no sube el stock
   - el conteo no coincide
   - la orden cambió mientras la editabas
@@ -125,8 +126,9 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 5. Al confirmar, la orden queda **Enviada** y su **Total con IVA** cuenta para el tope del día. En la ficha verás **Enviando correo…**
    y después **Correo enviado** o un aviso del correo. Si el panel dice que no pudo confirmar si salió, pregúntale al proveedor si
    ya lo recibió. Si la dirección fue rechazada o falta, corrígela en **Proveedores** y vuelve a la ficha.
-6. Si **no le llegó el pedido al proveedor**, en **Inventario > Órdenes de compra** abre la compra y toca **Reenviar correo**. Lee el aviso y
-   confirma con **Reenviar correo**. Puedes hacerlo incluso si la ficha dice **Correo enviado**. Se envía el mismo folio y resumen.
+6. Si **no le llegó el pedido al proveedor**, en **Inventario > Órdenes de compra** abre la compra. En una orden que hiciste tú, toca
+   **Mandar por correo**, abajo del correo del proveedor, y confirma con **Mandar**; ahí mismo dice si el último correo salió. En una del
+   re-orden automático, toca **Reenviar correo**. Lee el aviso y confirma con **Reenviar correo**. Puedes hacerlo incluso si la ficha dice **Correo enviado**. Se envía el mismo folio y resumen.
    Si el proveedor ya lo recibió, le llegará otra vez. El reenvío requiere permiso para editar pedidos y está disponible mientras la
    compra siga **Enviada** y sin recepción, en una sucursal real y con correo del proveedor.
    Si ves «No pudimos confirmar si el reenvío salió.», toca **Reintentar** en esa misma ventana. Si ese intento ya salió,
@@ -282,8 +284,12 @@ orden antigua) sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La 
 aparece junto a lo que escribiste. Abre **Editar** o **Editar tarifas** de nuevo para aplicar tu cambio sobre esa versión. Si ves **Esta
 captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nuevo antes de editarla.
 
-Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado. **Guardar como Borrador** la deja en **Borrador**. Si ves
-**Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador.
+Al elegir **Crear Orden**, la orden queda **Confirmada** en ese mismo guardado y, si el proveedor tiene correo en su ficha, el pedido le llega
+por correo. **Guardar como Borrador** la deja en **Borrador** y al proveedor no le llega nada, aunque la edites. Cuando esté lista, ábrela en
+**Inventario > Órdenes de compra** y toca **Crear Orden**: ahí sale el correo. Si ves
+**Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, aún puedes guardar el borrador;
+sin ese permiso tampoco verás **Crear Orden** en el borrador. Si ves **No pudimos confirmar el cambio. Revisa tu conexión: aquí verás cómo quedó
+la orden.**, mira su estado: si ya dice **Confirmada**, quedó; si sigue en **Borrador**, vuelve a tocar **Crear Orden**.
 
 Para dar de alta a un proveedor desde **Crear Orden**, busca su nombre y toca **Crear «nombre»**. Se abre la ventana **Detalles del Nuevo
 Proveedor** sobre la orden. Toca **Guardar Proveedor**. Mientras ves **Guardando proveedor…**, los campos y la orden quedan bloqueados.

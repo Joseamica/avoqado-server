@@ -5,6 +5,7 @@ import { buildDatasourceUrl } from './datasourceUrl'
 import { extensionAparatoDelPos } from './aparatoDelPos'
 import { extensionBaseReiniciada, limpiarCon } from './baseReiniciada'
 import { extensionVentasApagadas } from './ventasApagadas'
+import { extensionSerieRetirada } from './serieRetirada'
 import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
 /**
@@ -55,13 +56,21 @@ const serverOnlyOmit = {
     revisionDeTarjeta: true,
     ...SIN_DOCUMENTOS_KYC,
   },
-  terminal: { deviceDiagnostics: true },
+  // El código de activación y el resumen de la llave de órdenes (hz:7d798c6d:D1): con serie + código cualquiera activa la terminal. Sólo
+  // salen para quien los pide por su nombre; la lista, con su razón, en tests/unit/architecture/codigoDeActivacionSoloPorSuNombre.test.ts.
+  terminal: { deviceDiagnostics: true, activationCode: true, commandTokenHash: true },
+  // El PIN del personal (hz:d4e88578:D2): sólo sale para quien lo pide por su nombre (`select: { pin: true }` u `omit: { pin: false }`).
+  staffVenue: { pin: true },
   // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
   plantillaDactilar: { plantillasCifradas: true },
-  stockBatch: { remainingValue: true },
+  stockBatch: { remainingValue: true, priceMissing: true },
+  // Lo que se debe por ventas sin existencia (hz:77bc0e80:D41): sólo lo lee `deudaConValor.ts`, con select.
+  rawMaterial: { negativeStockQuantity: true, negativeStockValue: true },
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
   purchaseOrderItem: { valuedAtLineRate: true },
+  // Historial de cocina (hz:nube0000:na45839e): a qué hora se mandó en el aparato; sólo quien arma la comanda la pide con select.
+  orderItem: { sentAt: true },
   // Planes libres C2: la forma de aprobar un pedido SPEI no sale en ninguna respuesta de hoy; sólo la piden por nombre la subida y la
   // aprobación con depósito (`omit: { aprobacionSpei: false }`).
   terminalOrder: { aprobacionSpei: true },
@@ -101,6 +110,7 @@ const prisma = prismaBase
   .$extends(extensionAparatoDelPos)
   // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
   .$extends(extensionVentasApagadas)
+  .$extends(extensionSerieRetirada)
   // hz:17c2d399:D1: al ver una conexión muerta (P1017) limpia el juego por fuera; no cambia ni repite la operación.
   .$extends(extensionBaseReiniciada)
   .$extends(extensionCancellableTransactions) as unknown as PrismaClient

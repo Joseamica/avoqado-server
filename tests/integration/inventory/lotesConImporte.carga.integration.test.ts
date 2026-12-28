@@ -427,13 +427,15 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
   })
 
   it.each([
-    ['con la última sentencia ya corriendo en Postgres', 100, true],
+    ['con la última sentencia ya corriendo en Postgres', 0, true],
     ['con la última sentencia atorada 0.8 s en el camino', 800, false],
   ])('🔴 si a media carga se pierde la conexión con la base, %s, las tablas quedan libres antes de 3 s', async (_caso, demora, llega) => {
     const id = await lote({ rq: '2', cpu: '3' })
     await ponerBoleto()
     // Entre la carga y Postgres, un intermediario. Prisma manda la última sentencia en dos viajes (prepararla y ejecutarla): el segundo
-    // llega con `demora`, y desde ahí ya no pasa nada en ningún sentido ni nadie cierra la conexión.
+    // llega con `demora`, y desde el corte ya no pasa nada en ningún sentido ni nadie cierra la conexión. «Ya corriendo» se corta al VERLA
+    // correr: con un corte fijo y la sentencia 100 ms después, una pausa de la máquina de 0.2 s bastaba para que Postgres cortara la sesión
+    // por inactiva (0.3 s) antes de recibirla, y ya no había nada corriendo que medir (CI del 23-dic).
     const url = new URL(process.env.DATABASE_URL!)
     const puerto = Number(url.port || 5432)
     // En la nube la URL trae `?host=/var/run/postgresql` (por TCP pide contraseña): ese `host` le gana al de la URL y Prisma se brincaba al
@@ -445,6 +447,17 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     const ultima = compuerta()
     let preparada = false
     let cortado = false
+    let corrio = false
+    const seVeCorrer = async () => {
+      const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND state = 'active' AND query LIKE 'SELECT 2 FROM pg_sleep%'`
+      return (corrio ||= n > 0)
+    }
+    const cortar = () => {
+      cortado = true
+      ultima.abrir()
+    }
     const intermediario = createServer(cliente => {
       const base = connect(postgres)
       enchufes.push(cliente, base)
@@ -456,9 +469,9 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
           preparada ||= d.includes('SELECT 2 FROM pg_sleep')
           return void base.write(d)
         }
-        cortado = true
         setTimeout(() => base.write(d), demora)
-        ultima.abrir()
+        if (llega) void hasta(seVeCorrer).then(vista => vista && cortar())
+        else cortar()
       })
       base.on('data', d => cortado || cliente.write(d))
       // Si la cierra Postgres antes del corte, Prisma se entera, como sin intermediario; después del corte ya nadie se entera de nada.
@@ -495,12 +508,8 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
       let esperando = true
       const entra = prisma.$transaction(tx => modoDeLotesEnTx(tx), { timeout: 5_000 }).finally(() => (esperando = false))
       // Si Postgres la llegó a correr se OBSERVA; con la demora larga, ya la había cortado por inactiva.
-      let corrio = false
       while (esperando) {
-        const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
-            SELECT count(*)::int AS n FROM pg_stat_activity
-             WHERE datname = current_database() AND state = 'active' AND query LIKE 'SELECT 2 FROM pg_sleep%'`
-        corrio ||= n > 0
+        await seVeCorrer()
         await new Promise(r => setTimeout(r, 25))
       }
       const modo = await entra
@@ -763,6 +772,9 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
         })
       }
       expect(movimientos).toHaveLength(25_000)
+      // Si el autovacuum midió estas tablas vacías (entre un archivo y otro), Postgres las cree de 1 fila, escoge otro plan y la carga pasa
+      // de 0.1 s a más de 1 (CI del 20 al 24-dic). Se miden ya sembradas, como están en producción.
+      await prisma.$executeRaw`ANALYZE "StockBatch", "RawMaterialMovement"`
       await ponerBoleto()
 
       const t0 = performance.now()

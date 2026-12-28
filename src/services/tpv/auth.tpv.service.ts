@@ -1,7 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { BadRequestError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
-import { generateAccessToken, generateRefreshToken, verifyToken, StaffRole } from '../../security'
+import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
+import { generateAccessToken, generateRefreshToken, firmarAutorTpv, verifyToken, StaffRole } from '../../security'
 import { v4 as uuidv4 } from 'uuid'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
 import { logAction } from '../dashboard/activity-log.service'
@@ -10,9 +10,40 @@ import { TOTP, NobleCryptoPlugin, ScureBase32Plugin } from 'otplib'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '@/utils/passwordChangeGuard'
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
+import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { ventasApagadasEn } from '../venueSalesGuard'
+import { esPersonaSuperadmin, superadminSinSesion } from '../access/sesionDeSuperadmin'
+import { createSession } from '../auth/session.service'
 
 const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
+const TERMINAL_DESACTIVADA = 'Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.'
+
+const TERMINAL_INACTIVA = 'Esta terminal está inactiva y nadie puede entrar en ella. Para volver a usarla, escribe a soporte de Avoqado.'
+
+/**
+ * ¿Se puede entrar con PIN en esta terminal? Primero la terminal y después la persona (hz:4c6cc82a:D2).
+ */
+export async function terminalQuePuedeEntrar(venueId: string, serialNumber: string): Promise<void> {
+  const terminal = await prisma.terminal.findUnique({
+    where: { serialNumber },
+    select: { status: true, activatedAt: true, venueId: true },
+  })
+
+  if (!terminal) {
+    // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+    if (await serieBloqueada(serialNumber)) throw new UnauthorizedError(TERMINAL_DESACTIVADA)
+    throw new NotFoundError('Terminal no encontrado')
+  }
+  if (terminal.venueId !== venueId) throw new NotFoundError('Terminal no encontrado para esta sucursal')
+  if (!terminal.activatedAt) {
+    logger.warn(`Login attempt on non-activated terminal: ${serialNumber} for venue ${venueId}`)
+    throw new UnauthorizedError('Terminal no activado. Por favor, contacta al administrador para activar este terminal.')
+  }
+  if (terminal.status === 'RETIRED') throw new UnauthorizedError(TERMINAL_DESACTIVADA)
+  // En una terminal ya activada, «Inactiva» sólo la pone una persona: ni el latido ni la falta de conexión la escriben (hz:4c6cc82a:D2).
+  // 409 y no 401: el reloj checador de la terminal lee un 401 como «PIN incorrecto».
+  if (terminal.status === 'INACTIVE') throw new ConflictError(TERMINAL_INACTIVA, 'TERMINAL_INACTIVA')
+}
 
 /**
  * Staff sign-in using PIN for TPV access
@@ -21,7 +52,7 @@ const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
  * @param serialNumber Terminal serial number
  * @returns Staff information with venue-specific data
  */
-export async function staffSignIn(venueId: string, pin: string, serialNumber: string) {
+export async function staffSignIn(venueId: string, pin: string, serialNumber: string, ipAddress?: string) {
   // ⚠️ SECURITY: Do NOT log PIN in plain text
   logger.info(`Staff sign-in request for venue ${venueId}, terminal ${serialNumber}`)
   // Validate required fields
@@ -36,6 +67,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
   if (!serialNumber) {
     throw new BadRequestError('Número de serie es requerido')
   }
+
+  await terminalQuePuedeEntrar(venueId, serialNumber)
 
   // Find staff member with matching PIN in this venue
   // ⚠️ IMPORTANT: Do NOT filter by venue.status here - we need to distinguish
@@ -90,49 +123,6 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     throw new UnauthorizedError(message)
   }
 
-  // ✅ SECURITY: Validate terminal activation status
-  const terminal = await prisma.terminal.findUnique({
-    where: {
-      serialNumber: serialNumber,
-    },
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      activatedAt: true,
-      venueId: true,
-    },
-  })
-
-  if (!terminal) {
-    throw new NotFoundError('Terminal no encontrado')
-  }
-
-  // Verify terminal belongs to the requested venue
-  if (terminal.venueId !== venueId) {
-    throw new NotFoundError('Terminal no encontrado para esta sucursal')
-  }
-
-  if (!terminal.activatedAt) {
-    logger.warn(`Login attempt on non-activated terminal: ${serialNumber} for venue ${venueId}`)
-    throw new UnauthorizedError('Terminal no activado. Por favor, contacta al administrador para activar este terminal.')
-  }
-
-  // ✅ Square/Toast Pattern: Only block RETIRED terminals
-  // INACTIVE is temporary (no heartbeats) and terminal can recover automatically
-  // When user logs in → app starts → HeartbeatWorker runs → status becomes ACTIVE
-  if (terminal.status === 'RETIRED') {
-    throw new UnauthorizedError('Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.')
-  }
-
-  // ⚠️ DO NOT block login for INACTIVE status - this creates a deadlock:
-  // 1. User logs out → HeartbeatWorker stops
-  // 2. After 2 min → Backend marks terminal as INACTIVE
-  // 3. User tries login → Would fail if we check INACTIVE here
-  // 4. Terminal can't recover because it needs login to start HeartbeatWorker
-  //
-  // Instead: Allow login → App starts → HeartbeatWorker sends heartbeat → Status becomes ACTIVE
-
   // hz:ddfcd1d0:D5 (Codex r12 #4): una terminal de cobro no entra a una sucursal con las ventas apagadas. Sin esto, una terminal
   // activada o movida ahí después del apagado cobraba en Pago rápido y el SERVIDOR tenía que registrar ese dinero.
   if (staffVenue.venue.salesEnabled === false) throw ventasApagadasEn(staffVenue.venue.name)
@@ -152,6 +142,11 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
       },
     },
   })
+  // hz:4c6cc82a:D1: la entrada de un SUPERADMIN sólo vale con su sesión guardada. Los demás puestos entran a la terminal como siempre.
+  const sesion =
+    staffVenue.role === StaffRole.SUPERADMIN || (await esPersonaSuperadmin(staffVenue.staffId))
+      ? await createSession({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, authMethod: 'PIN' })
+      : null
   const tokenPayload = {
     userId: staffVenue.staff.id,
     staffId: staffVenue.staffId,
@@ -161,6 +156,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     permissions: staffVenue.permissions,
     correlationId,
     terminalSerialNumber: serialNumber, // Auto-attribute orders/payments to this terminal
+    ...(sesion && { sid: sesion.id }),
   }
 
   const accessToken = generateAccessToken(tokenPayload)
@@ -185,6 +181,7 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     entity: 'Staff',
     entityId: staffVenue.staff.id,
     data: { source: 'tpv', method: 'pin', terminalSerialNumber: serialNumber, role: staffVenue.role },
+    ipAddress,
   })
 
   // 🎁 Check if loyalty program is active for this venue (Toast/Square pattern)
@@ -218,6 +215,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     refreshToken,
     expiresIn: TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
     tokenType: 'Bearer',
+    // hz:14c40593:D7: la terminal la guarda en cada operación de Mesas sin red; dice quién la hizo aunque la suba otra persona.
+    firmaDeAutor: firmarAutorTpv({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, terminalSerialNumber: serialNumber }),
 
     // Metadata
     correlationId,
@@ -251,7 +250,7 @@ export async function refreshAccessToken(refreshToken: string) {
   }
 
   // Extract user information from token
-  const { sub: userId, venueId, orgId, terminalSerialNumber } = decoded as any
+  const { sub: userId, venueId, orgId, terminalSerialNumber, sid } = decoded as any
 
   // SEGURIDAD: un refresh token anterior al ultimo cambio de contrasena no sirve.
   //
@@ -301,6 +300,11 @@ export async function refreshAccessToken(refreshToken: string) {
     throw new UnauthorizedError('User no longer active or venue is not operational')
   }
 
+  // hz:4c6cc82a:D1: renovar conserva la sesión con que entró un SUPERADMIN; nunca crea una: eso sólo lo hace el PIN.
+  if (await superadminSinSesion({ sub: userId, role: staffVenue.role, sid })) {
+    throw new UnauthorizedError('Sesión cerrada. Inicia sesión de nuevo.')
+  }
+
   // Generate new access token with same permissions
   const correlationId = uuidv4()
   const tokenPayload = {
@@ -312,6 +316,7 @@ export async function refreshAccessToken(refreshToken: string) {
     permissions: staffVenue.permissions,
     correlationId,
     ...(terminalSerialNumber && { terminalSerialNumber }),
+    ...(sid && { sid }),
   }
 
   const newAccessToken = generateAccessToken(tokenPayload)
@@ -443,7 +448,7 @@ export async function staffLogout(accessToken: string) {
  * @param serialNumber Terminal serial number
  * @returns SUPERADMIN session with full permissions
  */
-export async function masterSignIn(venueId: string, totpCode: string, serialNumber: string) {
+export async function masterSignIn(venueId: string, totpCode: string, serialNumber: string, ipAddress?: string) {
   logger.warn(`🔑 [MASTER LOGIN] Attempt for venue ${venueId}, terminal ${serialNumber}`)
 
   // Validate required fields
@@ -501,6 +506,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
         reason: 'Invalid TOTP code',
         timestamp: new Date().toISOString(),
       },
+      ipAddress,
     })
 
     throw new UnauthorizedError('Código inválido o expirado')
@@ -581,6 +587,7 @@ export async function masterSignIn(venueId: string, totpCode: string, serialNumb
       correlationId,
       timestamp: new Date().toISOString(),
     },
+    ipAddress,
   })
 
   logger.warn(`🔑 [MASTER LOGIN] SUCCESS - venue: ${venue.name}, terminal: ${serialNumber}, correlationId: ${correlationId}`)

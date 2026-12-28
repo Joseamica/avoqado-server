@@ -82,7 +82,8 @@ import {
   type SalesOrderType,
 } from '@/services/dashboard/salesSummaryCanales'
 import { computePrepaidOutsideSales } from '@/services/dashboard/salesSummaryCobradoPorAdelantado'
-import { relojDelNegocio, zonaValida } from '@/utils/datetime'
+import { conZona } from '@/services/exports/horaDelNegocio'
+import { relojDelNegocio } from '@/utils/datetime'
 
 // ============================================================
 // Types
@@ -538,8 +539,11 @@ export interface SalesSummaryFilters {
   diaDeNegocio?: boolean
 }
 
-/** Carril F2: contra qué se compara el Resumen de ventas (`salesSummaryComparar.ts`). */
-export type CompararCon = 'previous_period' | 'previous_year'
+/**
+ * Carril F2: contra qué se compara el Resumen de ventas (`salesSummaryComparar.ts`). `same_weekday` (el mismo día de la semana pasada) es
+ * sólo del panel de varios negocios: el Resumen no lo ofrece (`OPCIONES_DE_COMPARAR`).
+ */
+export type CompararCon = 'previous_period' | 'previous_year' | 'same_weekday'
 
 /** Round money to cents — keeps API/MCP payloads free of float-accumulation noise. */
 const round2 = (n: number): number => Math.round(n * 100) / 100
@@ -2516,7 +2520,7 @@ const formatoAlCentavo = new Intl.NumberFormat('en-US', { maximumFractionDigits:
 export const alCentavoComoLaPantalla = (n: number): number => Number(formatoAlCentavo.format(n)) || 0
 const round2x = (n: number | null | undefined): number | null => (n == null ? null : alCentavoComoLaPantalla(n))
 
-const DIAS_DE_LA_SEMANA: Record<string, string> = {
+export const DIAS_DE_LA_SEMANA: Record<string, string> = {
   sunday: 'Domingo',
   monday: 'Lunes',
   tuesday: 'Martes',
@@ -2840,18 +2844,6 @@ export const SALES_SUMMARY_DETAIL_SELECT = {
   processedBy: { select: { firstName: true, lastName: true } },
   merchantAccount: { select: { displayName: true, externalMerchantId: true } },
 } satisfies Prisma.PaymentSelect
-
-/**
- * D13.3 (Codex r6, r7): each row carries the venue's zone, read ONCE per call (never the raw text repeated in every row), as the
- * DASHBOARD reads it to build the range the file was asked for: any zone Intl knows («+05:30», «GMT»); anything else (or a text
- * longer than a zone name) is America/Mexico_City.
- */
-async function conZona<T>(venueId: string, filas: Promise<T[]>): Promise<Array<T & { zona: string }>> {
-  const [lista, venue] = await Promise.all([filas, prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })])
-  const guardada = venue?.timezone
-  const zona = guardada && guardada.length <= 64 ? zonaValida(guardada) : 'America/Mexico_City'
-  return lista.map(f => ({ ...f, zona }))
-}
 
 export async function fetchSalesSummaryDetailRows(venueId: string, filters: SalesSummaryExportFilters, limit: number) {
   return conZona(
@@ -3396,8 +3388,8 @@ function formatPeriodLabel(period: Date | number, reportType: ReportType, timezo
     return `${displayHour}:00 ${suffix}`
   }
   if (reportType === 'dailySum') {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-    return days[Number(period)] || String(period)
+    const dia = formatPeriod(period, reportType, timezone)
+    return DIAS_DE_LA_SEMANA[dia] ?? dia
   }
   if (period instanceof Date) {
     // Format based on report type

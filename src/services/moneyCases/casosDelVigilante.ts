@@ -5,8 +5,14 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos } from './abrirCasos'
-import { BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
+import {
+  abrirCasos,
+  CATEGORIA_APROBADO_TARDIO,
+  CATEGORIA_BLUMON_HUERFANO,
+  llaveDeBlumonHuerfano,
+  llaveDeCobroTrasLiberar,
+} from './abrirCasos'
+import { AVISO_DEL_MOTOR_SQL, BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
   casoDeTarjetaTardia,
@@ -19,7 +25,9 @@ import { CREDIT_PACK_UNBACKED, recalcularCasoDelPaqueteEnTx } from '../creditPac
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
+import { abrirCasosDeAnticiposSinRespuesta } from './anticiposSinRespuesta'
 import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
+import { abrirCasosDePagadosSinLlegada } from './pagadosSinLlegada'
 import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
 import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
@@ -40,6 +48,7 @@ import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 export const CATEGORIA_DEL_VIGILANTE: Record<string, string> = {
   'TOTAL NEGATIVO': 'WATCHDOG_NEGATIVE_TOTAL',
   'DESCUENTO EXCEDE EL CONSUMO': 'WATCHDOG_DISCOUNT_EXCEEDS',
+  'DESCUENTO MAL REPARTIDO': 'WATCHDOG_DISCOUNT_SPLIT',
   'PROPINA NO CUADRA': 'WATCHDOG_TIP_MISMATCH',
   SOBREPAGO: 'WATCHDOG_OVERPAYMENT',
   'ORDEN PAGADA SIN COBRO': 'WATCHDOG_PAID_WITHOUT_PAYMENT',
@@ -460,12 +469,11 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
  *    referencia repetida, la terminal dijo que cobró, o evidencia que no acredita su terminal). Su bitácora va con la solicitud y
  *    se avisa por correo. Monto = el PEDIDO (cobro + propina de la solicitud; el del banco puede diferir).
  * Las dos se leen en la MISMA consulta y, por solicitud, gana el registrado. Si nació el de la señal y el cobro se registra
- * después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Ningún caso se escribe en
- * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada.
+ * después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Estos casos no se escriben en
+ * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada. La excepción es la venta de VALES ya
+ * cancelada (hz:310453f8:D2, `lockAreaTicketCheckoutForPayment`): su caso nace con el cobro y usa esta MISMA llave, así que queda uno.
  */
 export const ACCION_APROBADO_TARDIO = 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'
-export const CATEGORIA_APROBADO_TARDIO = 'CARD_APPROVED_LATE'
-export const llaveDeCobroTrasLiberar = (solicitud: string) => `cobro-tras-liberar:${solicitud}`
 
 /** Las señales de cobro sobre una venta ya liberada que NO crean el cobro (re-retención y evidencia sin identidad). */
 export const ACCIONES_DE_SENAL_SIN_REGISTRAR = [
@@ -621,9 +629,10 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * UNA sola sucursal; si dan varias (afiliación compartida) o ninguna, «sin negocio», con su serial y comercio a la vista: una
  * sucursal adivinada puede ser la equivocada (Codex r2 #4 y r3 #1 de D1/D3). Se calcula en la MISMA consulta, sin un viaje por
  * aviso, así un lote grande no agota la transacción (Codex r3 #5). No se guardan los datos de la tarjeta.
+ * Los de una venta del MOTOR no entran (hz:4583764e:D3): su caso lo abre `conciliarAvisosDelMotor` (`avisoDelMotor.ts`) a los
+ * 30 min, con la misma llave y categoría.
  */
-export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
-export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
+export { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano }
 
 /** Importe del aviso en pesos, si cabe en `Decimal(12,2)`; si no (texto raro, lista, notación científica), nulo. */
 export function montoDelAviso(valor: unknown): string | null {
@@ -643,6 +652,7 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
          FROM "ProviderEventLog" e
          WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
            AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+           AND ${AVISO_DEL_MOTOR_SQL} IS NOT TRUE
            AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
          ORDER BY e."createdAt", e.id
          LIMIT ${CASOS_POR_CORRIDA}
@@ -709,10 +719,14 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['cobrosEnSucursalSinVentas', 'cobros en sucursal sin ventas', () => abrirCasosDeCobrosEnSucursalSinVentas()],
   // hz:fa9494ad:D14: la cuenta viva de una reserva con anticipo pagado en línea que no lo trae aplicado (línea 2 de la regla).
   ['anticiposSinAplicar', 'anticipos sin aplicar', () => abrirCasosDeAnticiposSinAplicar()],
+  // hz:0e9fdf20:D1: después del anterior, que gana si es el mismo dinero (anticiposSinRespuesta.ts; también cierra los suyos).
+  ['anticiposSinRespuesta', 'anticipos sin respuesta', () => abrirCasosDeAnticiposSinRespuesta()],
   // Planes libres C2: el abono SPEI comprobado que lleva más de 24 h sin destino (su transacción corta, en abonosSinAplicar.ts).
   ['abonosSinAplicar', 'abonos SPEI sin aplicar', () => abrirCasosDeAbonosSinAplicar()],
   // hz:575c6f3a:D1: dinero, clases o una cuenta por cobrar que llegó a una ficha ya eliminada (clientesEliminadosConDinero.ts).
   ['clientesEliminadosConDinero', 'clientes eliminados con dinero', () => abrirCasosDeClientesEliminadosConDinero()],
+  // hz:be9ff982:D1: el pedido pagado «al llegar» que venció sin llegada y nadie resolvió (su transacción corta, en pagadosSinLlegada.ts).
+  ['pagadosSinLlegada', 'pagados sin llegada', () => abrirCasosDePagadosSinLlegada()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))

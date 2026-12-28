@@ -82,7 +82,9 @@ export function rangoComparado(
 
   let mover: DurationLikeObject
   let matchedWeekday = false
-  if (compararCon === 'previous_period') {
+  if (compararCon === 'same_weekday') {
+    mover = { weeks: 1 }
+  } else if (compararCon === 'previous_period') {
     mover = mesesCompletos ? { months: meses } : diasCompletos ? { days: fechas } : { milliseconds: +finPedido - +inicio + 1 }
   } else if (mesesCompletos) {
     mover = { years: 1 }

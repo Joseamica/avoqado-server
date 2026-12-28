@@ -77,14 +77,15 @@ const abonoDe = (clave: string) => prisma.depositoRecibido.findFirstOrThrow({ wh
 const pedidosSpeiAjenos = () => prisma.terminalOrder.count({ where: { paymentMethod: 'SPEI', venueId: { notIn: [f.venueA, f.venueB] } } })
 
 describe('familia A: sin la marca del estreno, el pedido SPEI es como hoy (B)', () => {
-  it('(Astra 4) nace LIGA; la subida guarda proof.pdf (la URL de los correos de develop) y la liga del correo lo aprueba; ninguna respuesta trae aprobacionSpei', async () => {
+  it('(Astra 4) nace LIGA; la subida guarda su comprobante y la liga del correo lo aprueba; ninguna respuesta trae aprobacionSpei', async () => {
     await estreno(false)
     const p = await f.pedido(116000)
     expect(await forma(p.id)).toBe('LIGA')
 
     const subido = await subir(p.id)
     expect(subido).not.toHaveProperty('aprobacionSpei')
-    expect(mockSubir).toHaveBeenCalledWith(expect.any(Buffer), `test/venues/${f.venueA}/tpv-orders/${p.id}/proof.pdf`)
+    expect(mockSubir).toHaveBeenCalledTimes(1)
+    expect(mockSubir.mock.calls[0][1]).toMatch(new RegExp(`^test/venues/${f.venueA}/tpv-orders/${p.id}/proof-c[a-z0-9]{24}\\.pdf$`))
     expect(mockCorreos.sendTerminalOrderSpeiProofForSales).toHaveBeenCalledTimes(1)
 
     const aprobado = await approveSpei({ orderId: p.id, approvedBy: 'magic-link', token: subido.speiApprovalToken! })
@@ -93,21 +94,22 @@ describe('familia A: sin la marca del estreno, el pedido SPEI es como hoy (B)', 
     expect(await prisma.depositoRecibido.count({ where: { venueId: f.venueA } })).toBe(0)
   })
 
-  it('(r17 #2) LIGA: rechazar el primer comprobante y subir otro deja los dos en proof.pdf, la URL de develop; (r19 #1) dos subidas casi a la vez responden las dos y gana la última', async () => {
+  it('(hz:7ec64f51:D13) LIGA: rechazar el primer comprobante y subir otro deja cada uno en su archivo; (r19 #1) dos subidas casi a la vez responden las dos y gana la última', async () => {
     await estreno(false)
     const p = await f.pedido(5000)
     const primera = await subir(p.id)
     await rejectSpei({ orderId: p.id, reason: 'Ilegible', rejectedBy: 'magic-link', token: primera.speiApprovalToken! })
     await subir(p.id)
     const rutas = mockSubir.mock.calls.map(c => c[1])
-    expect(rutas).toEqual([`test/venues/${f.venueA}/tpv-orders/${p.id}/proof.pdf`, `test/venues/${f.venueA}/tpv-orders/${p.id}/proof.pdf`])
+    expect(new Set(rutas).size).toBe(2)
+    expect((await leerPedido(p.id)).speiProofUrl).toBe(`https://almacen.test/${rutas[1]}`)
 
     const otro = await f.pedido(5000)
     const r = await Promise.allSettled([subir(otro.id), subir(otro.id)])
     expect(r.map(x => x.status)).toEqual(['fulfilled', 'fulfilled'])
     expect(await leerPedido(otro.id)).toMatchObject({
       paymentStatus: 'PROOF_UPLOADED',
-      speiProofUrl: expect.stringMatching(/\/proof\.pdf$/),
+      speiProofUrl: expect.stringMatching(/\/proof-c[a-z0-9]{24}\.pdf$/),
     })
   })
 
@@ -376,6 +378,9 @@ describe('el estreno', () => {
       code: 'PEDIDOS_SPEI_ANTES_DEL_ESTRENO',
     })
     soltar()
-    await expect(enCurso).resolves.toMatchObject({ paymentStatus: 'PROOF_UPLOADED', speiProofUrl: expect.stringMatching(/\/proof\.pdf$/) })
+    await expect(enCurso).resolves.toMatchObject({
+      paymentStatus: 'PROOF_UPLOADED',
+      speiProofUrl: expect.stringMatching(/\/proof-c[a-z0-9]{24}\.pdf$/),
+    })
   })
 })

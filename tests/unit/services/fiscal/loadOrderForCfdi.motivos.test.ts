@@ -19,7 +19,7 @@ jest.mock('../../../../src/config/logger', () => ({
 }))
 
 import prisma from '../../../../src/utils/prismaClient'
-import { loadOrderForCfdiFromDb, type MotivoNoFacturable } from '../../../../src/services/fiscal/cfdi.service'
+import { loadOrderForCfdiFromDb, MOTIVO_TODO_CORTESIA, type MotivoNoFacturable } from '../../../../src/services/fiscal/cfdi.service'
 import { SELECT_CLAVE_SAT } from '@/services/fiscal/formaDePagoGanadora'
 
 const D = (n: number) => new Prisma.Decimal(n)
@@ -136,6 +136,22 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
 
   it('sin ningún cobro completado ⇒ SIN_COBRO', async () => {
     orderMock.mockResolvedValue(anOrder({ payments: [] }))
+    expect((await cargar()).motivo?.code).toBe('SIN_COBRO')
+  })
+
+  // hz:a5bfc2b4:D1: un pedido que su paquete cubrió completo se cierra pagado sin ningún cobro: no falta cobrarlo, no hay qué facturar.
+  it('🔴 pagada en $0 y sin cobros ⇒ SIN_IMPORTE, no «cóbrala primero»', async () => {
+    orderMock.mockResolvedValue(anOrder({ payments: [], total: D(0), paymentStatus: 'PAID' }))
+    const { bundle, motivo } = await cargar()
+    expect(bundle).toBeNull()
+    expect(motivo).toEqual({ code: 'SIN_IMPORTE', texto: MOTIVO_TODO_CORTESIA, venueId: 'venueB' })
+  })
+
+  it.each([
+    ['en $0 pero sin pagar', { total: D(0), paymentStatus: 'PENDING' }],
+    ['pagada con importe y sin cobros', { total: D(116), paymentStatus: 'PAID' }],
+  ])('%s ⇒ sigue en SIN_COBRO', async (_caso, over) => {
+    orderMock.mockResolvedValue(anOrder({ payments: [], ...over }))
     expect((await cargar()).motivo?.code).toBe('SIN_COBRO')
   })
 

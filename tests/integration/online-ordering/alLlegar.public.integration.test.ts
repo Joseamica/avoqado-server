@@ -6,6 +6,7 @@
  * producidos por el HTTP de verdad (sin sembrar la fila) y el folio contra lo que ya está en la base.
  */
 import { randomUUID } from 'node:crypto'
+import cuid from 'cuid'
 import express from 'express'
 import request from 'supertest'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
@@ -17,6 +18,8 @@ import { createOrderSchema } from '@/schemas/public/onlineOrdering.schema'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { createOnlineOrder, lockAdmission, pickOrderNumber } from '@/services/online-ordering/order.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
+import { cuentaDelTopeAlLlegar } from '@/services/online-ordering/alLlegar/tope'
+import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { pauseOnlineOrdering, updateSettings } from '@/services/online-ordering/settings.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { generateOrderNumber } from '@/services/online-ordering/orderNumber'
@@ -269,10 +272,10 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     expect(await prisma.onlineOrderGuardado.count({ where: { venueId: venueId!, idempotencyKey: key } })).toBe(1)
   })
 
-  it('AL_LLEGAR con CARD_ONLINE: error de validación por HTTP y no se guarda nada', async () => {
+  it('AL_LLEGAR con CARD_ONLINE sin la ventana que vio: error de validación por HTTP y no se guarda nada', async () => {
     const vista = (await info()).alLlegar
     const key = llave()
-    const r = await pedir(key, cuerpo(vista, { paymentMode: 'CARD_ONLINE' }), siguienteClienta())
+    const r = await pedir(key, cuerpo(vista, { paymentMode: 'CARD_ONLINE', valeHastaVisto: undefined }), siguienteClienta())
     expect(r.status).toBe(400)
     expect(r.body.error).toContain('Para que se prepare al llegar, se paga en caja')
     expect(await guardadoDe(key)).toBeNull()
@@ -722,6 +725,253 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
       expect(spy).toHaveBeenCalledTimes(1)
       // y su repetición es SU borrador
       await expect(tarjeta(nueva, clienta)).resolves.toMatchObject({ replay: true, trackingToken: r.trackingToken })
+    })
+
+    /** hz:be9ff982:D1 (Task 5): la clienta paga con tarjeta AL PEDIR con la caja apagada. */
+    describe('hz:be9ff982:D1 · pagar con tarjeta «al llegar»: el borrador y el tope que comparte con los guardados', () => {
+      let comercioId = ''
+      const conTarjeta = (v: Vista, o: Record<string, unknown> = {}) => cuerpo(v, { paymentMode: 'CARD_ONLINE', ...o })
+      const cargoDe = (key: string) =>
+        prisma.onlineOrderCharge.findUnique({ where: { venueId_idempotencyKey: { venueId: venueId!, idempotencyKey: key } } })
+      const cuenta = (c: { id: string; tel: string } | null) =>
+        prisma.$transaction(tx => cuentaDelTopeAlLlegar(tx, venueId!, { customerId: c?.id ?? null, telefono: c?.tel ?? null }, new Date()))
+      const enUnaHora = () => new Date(Date.now() + 3600_000)
+      const haceUnaHora = () => new Date(Date.now() - 3600_000)
+      /** Un pedido ya confirmado, como lo dejará la Task 6: la cuenta, su pedido en línea y su cargo. */
+      const enEspera = async (
+        clienta: { id: string; tel: string } | null,
+        cargo: 'CAPTURING' | 'CAPTURED' | 'RELEASED' | 'CAPTURE_FAILED',
+        pedido: { pickupDeadlineAt?: Date; salidaDeReservaId?: string } = {},
+      ) => {
+        const o = await prisma.order.create({
+          data: {
+            venueId: venueId!,
+            orderNumber: `E${cuid().slice(-8)}`,
+            source: 'WEB',
+            subtotal: 200,
+            taxAmount: 0,
+            total: 200,
+            customerId: clienta?.id,
+            customerPhone: clienta?.tel,
+            onlineOrder: {
+              create: {
+                venueId: venueId!,
+                trackingToken: cuid(),
+                acceptDeadlineAt: new Date(),
+                paymentMode: 'CARD_ONLINE',
+                requiresAcceptance: false,
+                status: 'AWAITING_ARRIVAL',
+                pickupDeadlineAt: enUnaHora(),
+                ...pedido,
+              },
+            },
+          },
+          select: { onlineOrder: { select: { id: true } } },
+        })
+        await prisma.onlineOrderCharge.create({
+          data: {
+            venueId: venueId!,
+            onlineOrderId: o.onlineOrder!.id,
+            ecommerceMerchantId: comercioId,
+            idempotencyKey: cuid(),
+            trackingToken: cuid(),
+            customerPhone: '',
+            request: {},
+            requestHash: cuid(),
+            checkoutExpiresAt: new Date(),
+            platformFeeBps: 0,
+            applicationFeeCents: 0,
+            amount: 200,
+            status: cargo,
+            merchantSnapshot: {},
+          },
+        })
+      }
+
+      // En una máquina cargada la simulación de beneficios pasa de sus 800 ms y contesta 503: no es lo que se prueba aquí.
+      const limites = { ...SIMULACION.transaccion }
+      beforeAll(async () => {
+        Object.assign(SIMULACION.transaccion, { maxWait: 10_000, timeout: 20_000 })
+        await prisma.venue.update({ where: { id: venueId! }, data: { phone: '5512345678' } })
+        comercioId = (await prisma.ecommerceMerchant.findFirstOrThrow({ where: { venueId: venueId! }, select: { id: true } })).id
+      })
+      beforeEach(async () => {
+        const vista = new Date()
+        await prisma.onlineOrderingCajaSignal.updateMany({
+          where: { venueId: venueId! },
+          data: { ultimaCapazAt: vista, ultimaCapazPagadosAt: vista },
+        })
+        await prisma.onlineOrderingSettings.update({
+          where: { venueId: venueId! },
+          data: { cardAlLlegar: true, cardAlertFastPollAt: null }, // ninguna caja despierta: la tarjeta de AHORA no se ofrece
+        })
+        await prisma.onlineOrder.updateMany({ where: { venueId: venueId!, status: 'AWAITING_ARRIVAL' }, data: { status: 'COMPLETED' } })
+      })
+      afterAll(async () => {
+        Object.assign(SIMULACION.transaccion, limites)
+        await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { cardAlLlegar: false } })
+      })
+
+      it('la ruta pública completa: POST con CARD_ONLINE + AL_LLEGAR abre SU borrador con la ventana de /info, nunca un guardado; repetir da el mismo', async () => {
+        const vista: Vista = (await info()).tarjetaAlLlegar
+        expect(vista).toMatchObject({ valeHasta: expect.any(String) })
+        const clienta = siguienteClienta()
+        const key = llave()
+        const r = await pedir(key, conTarjeta(vista), clienta)
+        expect(r.status).toBe(201)
+        expect(r.body.data).toMatchObject({ status: 'AWAITING_PAYMENT', total: '200.00', replay: false, checkoutUrl: expect.any(String) })
+        expect(await cargoDe(key)).toMatchObject({
+          status: 'PENDING_AUTH',
+          customerPhone: '',
+          request: { nadie: true, telefonoVerificado: clienta.tel, alLlegar: { valeHasta: vista.valeHasta, abrimos: vista.abrimos } },
+        })
+        expect(await guardadoDe(key)).toBeNull()
+        expect(await prisma.order.count({ where: { venueId: venueId!, externalId: `web:${key}` } })).toBe(0)
+
+        const otra = await pedir(key, conTarjeta(vista), clienta)
+        expect(otra.status).toBe(200)
+        expect(otra.body.data).toEqual({ ...r.body.data, replay: true })
+        expect(spy).toHaveBeenCalledTimes(1)
+        // La misma llave ya no sirve para guardarlo y pagar en caja.
+        expect((await pedir(key, cuerpo(vista), clienta)).body).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT', final: true })
+      })
+
+      it('otra ventana: 409 MODALIDAD_CAMBIO con la oferta de hoy, que la misma llave repite; apagada la casilla, el 400 de tarjeta', async () => {
+        const vista: Vista = (await info()).tarjetaAlLlegar
+        const clienta = siguienteClienta()
+        const key = llave()
+        const vieja = { ...vista, valeHasta: new Date(Date.parse(vista.valeHasta!) - 60_000).toISOString() }
+        const r = await pedir(key, conTarjeta(vieja), clienta)
+        expect(r.status).toBe(409)
+        expect(r.body).toMatchObject({
+          code: 'MODALIDAD_CAMBIO',
+          final: true,
+          details: { alLlegar: { permitido: true, valeHasta: vista.valeHasta, abrimos: vista.abrimos } },
+        })
+        expect((await pedir(key, conTarjeta(vieja), clienta)).body).toEqual(r.body)
+        await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { cardAlLlegar: false } })
+        const apagada = await pedir(llave(), conTarjeta(vista), clienta)
+        expect(apagada.status).toBe(400)
+        expect(apagada.body).toMatchObject({ code: 'CARD_PAYMENT_NOT_ACCEPTED' })
+        expect(await prisma.onlineOrderCharge.count({ where: { venueId: venueId!, status: 'PENDING_AUTH' } })).toBe(0)
+      })
+
+      it('el tope compartido contra Postgres: guardado + borrador + pagado llenan los 3 de la clienta en los DOS escritores; lo vencido, lo liberado y lo de salida no', async () => {
+        const { alLlegar, tarjetaAlLlegar }: { alLlegar: Vista; tarjetaAlLlegar: Vista } = await info()
+        const clienta = siguienteClienta()
+        const base = await cuenta(clienta)
+        expect(base.clienta).toBe(0)
+        // No ocupan: vencido (aunque su cargo siga sin resolver), liberado, fallido y el de la salida de una clase.
+        await enEspera(clienta, 'CAPTURING', { pickupDeadlineAt: haceUnaHora() })
+        await enEspera(clienta, 'RELEASED')
+        await enEspera(clienta, 'CAPTURE_FAILED')
+        await enEspera(clienta, 'CAPTURED', { salidaDeReservaId: 'r-itest' })
+        // Ni su tarjeta de AHORA sin resolver (un borrador de «Nadie» sin `alLlegar`): ésa sólo ocupa el tope de cobros.
+        await prisma.onlineOrderCharge.create({
+          data: {
+            venueId: venueId!,
+            ecommerceMerchantId: comercioId,
+            idempotencyKey: cuid(),
+            trackingToken: cuid(),
+            customerPhone: '',
+            request: { nadie: true, customerId: clienta.id, telefonoVerificado: clienta.tel, cierreDeFranja: null },
+            requestHash: cuid(),
+            checkoutExpiresAt: enUnaHora(),
+            platformFeeBps: 0,
+            applicationFeeCents: 0,
+            amount: 200,
+            merchantSnapshot: {},
+          },
+        })
+        expect(await cuenta(clienta)).toEqual(base)
+
+        expect((await pedir(llave(), cuerpo(alLlegar), clienta)).status).toBe(201)
+        const key = llave()
+        expect((await pedir(key, conTarjeta(tarjetaAlLlegar), clienta)).status).toBe(201)
+        // Su página de Stripe ya venció, pero nadie la ha resuelto: sigue ocupando.
+        await prisma.onlineOrderCharge.update({ where: { id: (await cargoDe(key))!.id }, data: { checkoutExpiresAt: haceUnaHora() } })
+        expect(await cuenta(clienta)).toEqual({ sucursal: base.sucursal + 2, clienta: 2 })
+        await enEspera(clienta, 'CAPTURED')
+        expect(await cuenta(clienta)).toEqual({ sucursal: base.sucursal + 3, clienta: 3 })
+
+        for (const cuarto of [cuerpo(alLlegar), conTarjeta(tarjetaAlLlegar)]) {
+          const r = await pedir(llave(), cuarto, clienta)
+          expect(r.status).toBe(409)
+          expect(r.body).toMatchObject({ code: 'TOO_MANY_PENDING_ORDERS' })
+        }
+        // A otra clienta no le estorba.
+        expect((await pedir(llave(), conTarjeta(tarjetaAlLlegar), siguienteClienta())).status).toBe(201)
+      })
+
+      it('el tope de cobros (D661) cuenta el pedido en espera con su cargo sin resolver, aunque ya venciera; el de salida, no', async () => {
+        const vista: Vista = (await info()).tarjetaAlLlegar
+        const clienta = siguienteClienta()
+        for (let i = 0; i < 3; i++) await enEspera(clienta, 'CAPTURING', { salidaDeReservaId: 'r-itest' })
+        for (let i = 0; i < 2; i++) await enEspera(clienta, 'CAPTURING', { pickupDeadlineAt: haceUnaHora() })
+        const key = llave()
+        expect((await pedir(key, conTarjeta(vista), clienta)).status).toBe(201)
+        expect((await pedir(llave(), conTarjeta(vista), clienta)).body).toMatchObject({ code: 'TOO_MANY_PENDING_ORDERS' })
+      })
+
+      it.each([
+        ['clienta', 'el guardado llega primero', true, 2],
+        ['clienta', 'el borrador llega primero', false, 2],
+        ['sucursal', 'el guardado llega primero', true, 59],
+        ['sucursal', 'el borrador llega primero', false, 59],
+      ])('🔴 dos a la vez, uno por escritor, con UN lugar en la %s (%s): entra uno solo', async (_de, _n, guardadoPrimero, ocupados) => {
+        const { alLlegar, tarjetaAlLlegar }: { alLlegar: Vista; tarjetaAlLlegar: Vista } = await info()
+        const clienta = siguienteClienta()
+        const porClienta = ocupados === 2
+        await prisma.onlineOrderGuardado.createMany({
+          data: Array.from({ length: ocupados }, () => ({
+            venueId: venueId!,
+            folio: `T${cuid().slice(-8)}`,
+            trackingToken: cuid(),
+            idempotencyKey: cuid(),
+            requestHash: cuid(),
+            request: {},
+            total: 200,
+            verifiedPhone: porClienta ? clienta.tel : `+5299${cuid().slice(-8)}`,
+            customerId: porClienta ? clienta.id : null,
+            valeHasta: enUnaHora(),
+          })),
+        })
+        // El candado de admisión, tomado por fuera: los dos pasan su cotización y esperan en fila; al soltarlo entran uno tras otro.
+        let soltar!: () => void
+        const suelto = new Promise<void>(r => (soltar = r))
+        let avisar!: () => void
+        const tomado = new Promise<void>(r => (avisar = r))
+        const admision = prisma.$transaction(
+          async tx => {
+            await lockAdmission(tx, venueId!)
+            avisar()
+            await suelto
+          },
+          { timeout: 30_000, maxWait: 10_000 },
+        )
+        await tomado
+        const enFila = async () =>
+          (
+            await prisma.$queryRaw<Array<{ n: number }>>`
+              SELECT count(*)::int AS n FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+              WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted`
+          )[0].n
+        const guardar = () => pedir(llave(), cuerpo(alLlegar), clienta).then(r => r)
+        const pagar = () => pedir(llave(), conTarjeta(tarjetaAlLlegar), clienta).then(r => r)
+        const primero = (guardadoPrimero ? guardar : pagar)()
+        await hastaQue(async () => (await enFila()) === 1, 20_000)
+        const segundo = (guardadoPrimero ? pagar : guardar)()
+        await hastaQue(async () => (await enFila()) === 2, 20_000)
+        const esperaban = await enFila()
+        soltar()
+        await admision
+        const [a, b] = await Promise.all([primero, segundo])
+        expect(esperaban).toBe(2)
+        expect(a.status).toBe(201)
+        expect(b.status).toBe(409)
+        expect(b.body.code).toBe(porClienta ? 'TOO_MANY_PENDING_ORDERS' : 'TOO_MANY_UNPAID_FOLIOS')
+        expect((await cuenta(porClienta ? clienta : null))[porClienta ? 'clienta' : 'sucursal']).toBe(ocupados + 1)
+      })
     })
   })
 })

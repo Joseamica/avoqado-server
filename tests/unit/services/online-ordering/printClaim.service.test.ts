@@ -125,8 +125,13 @@ describe('claimOnlineOrderPrint', () => {
     await expect(claimOnlineOrderPrint('v1', 'ord1', 'dev3', NOW)).resolves.toEqual({ claimed: false })
   })
 
-  /** Lo que deja fuera a la caja que no marca «POSIBLE REPETIDA»: un pedido de «Nadie» que ya tuvo un reclamo. */
-  const REPETIDA_DE_NADIE = { NOT: { ...D661, printClaimedAt: { not: null } } }
+  /** Lo que nadie cobra en la caja: la tarjeta de «Nadie» y lo que quedó en $0 (hz:a5bfc2b4:D1). */
+  const SIN_COBRO_EN_CAJA = {
+    requiresAcceptance: false,
+    OR: [{ paymentMode: 'CARD_ONLINE' }, { salidaDeReservaId: null, order: { total: 0 } }],
+  }
+  /** Lo que deja fuera a la caja que no marca «POSIBLE REPETIDA»: uno de ésos que ya tuvo un reclamo. */
+  const REPETIDA_DE_NADIE = { NOT: { ...SIN_COBRO_EN_CAJA, printClaimedAt: { not: null } } }
 
   it('D661 · F1 (Ruling 37): sin la cabecera, la lectura y el CAS dejan fuera el REPETIDO de un pedido de «Nadie» (su primer reclamo y «Mi equipo» siguen igual)', async () => {
     await expect(claimOnlineOrderPrint('v1', 'ord1', 'dev1', NOW)).resolves.toEqual({ claimed: true })
@@ -148,7 +153,7 @@ describe('claimOnlineOrderPrint', () => {
     const lectura = (prismaMock.onlineOrder.findFirst.mock.calls[0][0] as any).where
     const cas = (prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any).where
     // Dentro del MISMO `where` de la lectura y del CAS (que ya fija `printClaimedAt`): nada se fija aparte.
-    const deOtraCaja = { ...D661, printClaimedAt: { not: null }, printClaimedBy: { not: 'caja-vieja' } }
+    const deOtraCaja = { ...SIN_COBRO_EN_CAJA, printClaimedAt: { not: null }, printClaimedBy: { not: 'caja-vieja' } }
     expect(lectura.NOT).toEqual(deOtraCaja)
     expect(cas.NOT).toEqual(deOtraCaja)
     expect(Object.keys(cas).filter(k => k.startsWith('printClaimedBy'))).toEqual([])

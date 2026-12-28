@@ -2,6 +2,7 @@
 
 import { z } from 'zod'
 import { validateGoogleReviewLink } from '../../utils/googleReviewLink'
+import { PREGUNTA_DE_CALIFICACION_MAX, PREGUNTAS_EXTRA_MAX } from '../../utils/calificacion'
 
 /**
  * Schema for TPV settings update
@@ -35,6 +36,11 @@ export type UpdateTpvSettingsInput = z.infer<typeof UpdateTpvSettingsSchema>
 /**
  * Schema for full venue settings update
  */
+const preguntaDeCalificacion = z
+  .string({ invalid_type_error: 'La pregunta debe ser texto.' })
+  .transform(v => v.replace(/\s+/g, ' ').trim() || null)
+  .refine(v => !v || v.length <= PREGUNTA_DE_CALIFICACION_MAX, `La pregunta puede tener hasta ${PREGUNTA_DE_CALIFICACION_MAX} caracteres.`)
+
 export const UpdateVenueSettingsSchema = z.object({
   params: z.object({
     venueId: z.string().min(1, 'El ID del negocio es obligatorio'),
@@ -106,6 +112,17 @@ export const UpdateVenueSettingsSchema = z.object({
     notifyBadReviews: z.boolean().optional(),
     badReviewThreshold: z.number().int().min(1).max(5).optional(),
     badReviewAlertRoles: z.array(z.enum(['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'HOST', 'VIEWER'])).optional(),
+    reviewQuestion: preguntaDeCalificacion.nullable().optional(),
+    reviewExtraQuestions: z
+      .array(preguntaDeCalificacion, { invalid_type_error: 'Las otras preguntas deben ser una lista.' })
+      .max(20, `Puedes agregar hasta ${PREGUNTAS_EXTRA_MAX} preguntas.`)
+      .transform(lista =>
+        lista
+          .filter((v): v is string => !!v)
+          .filter((v, i, todas) => todas.findIndex(otra => otra.toLowerCase() === v.toLowerCase()) === i),
+      )
+      .refine(lista => lista.length <= PREGUNTAS_EXTRA_MAX, `Puedes agregar hasta ${PREGUNTAS_EXTRA_MAX} preguntas.`)
+      .optional(),
     googleReviewLink: z
       .union([
         z.literal('').transform(() => null),

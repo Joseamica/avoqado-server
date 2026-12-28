@@ -84,7 +84,7 @@ type FilaDelCodigo = {
   contactFingerprint: string | null
 }
 
-const noEncontrada = () => new NotFoundError('No encontramos esa reservación lista para check-in', CHECK_IN_NOT_FOUND)
+const noEncontrada = () => new NotFoundError('No encontramos esa reservación lista para registrar su llegada', CHECK_IN_NOT_FOUND)
 
 /**
  * Los candados del código, en el orden de todo el kiosco: clase (`FOR SHARE`) → reserva (`FOR UPDATE`) → ficha (`FOR SHARE`)
@@ -171,11 +171,11 @@ export async function validarVentanaDelCodigo(tx: Prisma.TransactionClient, venu
   }
   const noShowGraceMin = (await getReservationSettings(venueId, tx)).scheduling.noShowGraceMin
   if (!evaluateKioskWindow({ startsAt: reserva.startsAt, now, noShowGraceMin })) {
-    throw new ValidationError(
-      'El check-in solo esta disponible desde 20 minutos antes de tu clase hasta su inicio',
-      CHECK_IN_OUTSIDE_WINDOW,
-      { startsAt: reserva.startsAt, now, noShowGraceMin },
-    )
+    throw new ValidationError('Tu llegada se puede registrar desde 20 minutos antes de tu clase hasta su inicio', CHECK_IN_OUTSIDE_WINDOW, {
+      startsAt: reserva.startsAt,
+      now,
+      noShowGraceMin,
+    })
   }
 }
 
@@ -450,7 +450,7 @@ export async function confirmKioskCode(args: {
   }
 
   // La orden, fuera de la transacción. Sin una llegada nueva (reintento, ya registrada) sólo se devuelve la viva: nunca otra.
-  const yaRegistrada: CheckInResult = { outcome: 'ALREADY_CHECKED_IN', reservation: {}, services: [] }
+  const yaRegistrada: CheckInResult<undefined> = { outcome: 'ALREADY_CHECKED_IN', reservation: undefined, services: [] }
   const { orderId } = await abrirOrdenTrasLlegada(cmd, llegada?.outcome === 'CHECKED_IN' ? llegada : yaRegistrada)
 
   const r = await prisma.reservation.findFirstOrThrow({

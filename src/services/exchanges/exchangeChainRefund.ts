@@ -3,10 +3,7 @@ import type { RefundMoneySemantics } from '../dashboard/refund.dashboard.service
 import { paymentCountsAsDrawerCash, paymentIsAvoqadoSettled } from '../shared/tenderSemantics'
 import { seDevuelveEnTerminal } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardPredicados'
-import {
-  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
-  isReservationPrepaymentTenderKind,
-} from '../reservation/reservationPrepaymentPredicates'
+import { mensajeDelPagoEnLinea, isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { isExchangeCreditTenderKind } from './exchangePredicates'
 import { ExchangeError } from './exchangeErrors'
 
@@ -43,7 +40,7 @@ export function resolveChainRefund(
   if (isReservationPrepaymentTenderKind(root.tenderType?.systemKind))
     return {
       kind: 'BLOCKED',
-      error: new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA, 422, {
+      error: new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', mensajeDelPagoEnLinea(root.processorData), 422, {
         reason: 'RESERVATION_PREPAYMENT_ROOT',
       }),
     }

@@ -88,7 +88,7 @@ it('«1 persona» in singular; each status by its name; no client, no staff and 
       '10:00 · 2 personas · Ana · Llegó',
       '11:00 · 2 personas · Completada',
       '12:00 · 2 personas · Cancelada',
-      '13:00 · 2 personas · No llegó',
+      '13:00 · 2 personas · No se presentó',
     ].join('\n'),
   ))
 

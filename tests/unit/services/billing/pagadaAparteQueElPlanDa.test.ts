@@ -380,6 +380,72 @@ describe('detectarPagadaAparte', () => {
     expect(lineasDelAviso()[0]).toMatch(/nunca la suscripción entera/)
   })
 
+  describe('planes libres (B4): quien paga un plan nuevo (contrato con `planId`), con su lista congelada', () => {
+    const basico = (...featureCodes: string[]) => ({ tipo: 'PLAN' as const, tier: null, planId: 'BASICO_2', featureCodes })
+    /** Un Básico por suscripción que trae Reservaciones, y lo que paga aparte. `concesion: false`: su factura no está pagada. */
+    function conBasico(o: { aparte: Proyeccion; estados?: Parameters<typeof negocio>[0]['estados']; concesion?: boolean }) {
+      negocio({
+        vivas: [{ subscriptionId: 'sub_basico', proyecciones: [basico('RESERVATIONS')] }, viva('sub_aparte', o.aparte)],
+        repartos: CON_V3,
+        estados: o.estados,
+      })
+      contratosDePlan.mockImplementation(async ({ by }: any) =>
+        by.includes('stripeSubscriptionId') && o.concesion !== false ? [{ stripeSubscriptionId: 'sub_basico' }] : [],
+      )
+    }
+
+    it('🔴 paga aparte una función que su plan trae: un conflicto contra la suscripción de su plan, y su alerta', async () => {
+      conBasico({ aparte: suelta('RESERVATIONS') })
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual(['RESERVATIONS'])
+
+      expect(conflictos.get('sub_aparte')).toMatchObject({
+        kind: 'DUPLICATE_FEATURE',
+        status: 'PENDING',
+        featureCode: 'RESERVATIONS',
+        conflictsWith: ['sub_basico'],
+      })
+      expect(conflictos.has('sub_basico')).toBe(false)
+      expect(lineasDelAviso()).toEqual([expect.stringContaining('RESERVATIONS')])
+      // Su lectura: sólo contratos de plan por su id, sin terminar y con concesión vigente.
+      expect(contratosDePlan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            venueId: 'v1',
+            endedAt: null,
+            planId: { not: null },
+            grants: { some: expect.objectContaining({ revokedAt: null }) },
+          }),
+        }),
+      )
+    })
+
+    it('de un paquete aparte sólo cuenta lo que su lista trae', async () => {
+      conBasico({ aparte: paquete('CFDI', 'RESERVATIONS') })
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual(['RESERVATIONS'])
+    })
+
+    it.each([
+      ['una función que su lista no trae, aunque el Pro o el Gratis de la vigente sí', { aparte: paquete('CFDI', REPARTO_V1.FREE[0]) }],
+      ['el plan nuevo en prueba todavía no cobra', { aparte: suelta('RESERVATIONS'), estados: { sub_basico: { status: 'trialing' } } }],
+      ['la suelta ya tiene fin programado', { aparte: suelta('RESERVATIONS'), estados: { sub_aparte: { terminaEn: '2027-01-01' } } }],
+    ])('%s: no deja nada', async (_caso, datos) => {
+      conBasico(datos)
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual([])
+      expect(conflictos.size).toBe(0)
+      expect(mockSendOpsAlert).not.toHaveBeenCalled()
+    })
+
+    it('con la factura de su plan nuevo sin pagar (sin concesión vigente) no hay cobro doble: ni consulta Stripe', async () => {
+      conBasico({ aparte: suelta('RESERVATIONS'), concesion: false })
+
+      await expect(detectarPagadaAparte('v1')).resolves.toEqual([])
+      expect(mockInventario).not.toHaveBeenCalled()
+    })
+  })
+
   it('🔴 en segundo plano: un fallo del detector nunca truena ni frena a quien entrega; sólo queda en el log', async () => {
     casoCodexR3()
     mockInventario.mockRejectedValue(new Error('Stripe no contestó'))
@@ -420,6 +486,16 @@ describe('el trabajo diario', () => {
     expect(JSON.stringify(consulta.where)).toContain('hybridContracts')
     // Revisión: sólo filas de plan activas (no crece con cada negocio que alguna vez pagó).
     expect(JSON.stringify(consulta.where)).toContain('"active":true')
+  })
+
+  it('planes libres (B4): también los que tienen un contrato de plan nuevo sin terminar (no lleva nivel, sólo `planId`)', async () => {
+    mockVenueFindMany.mockResolvedValue([])
+
+    await new PagadaAparteJob({ cron: sinCron }).runNow()
+
+    expect(mockVenueFindMany.mock.calls[0][0].where.OR).toContainEqual({
+      hybridContracts: { some: { endedAt: null, OR: [{ planTier: { in: ['PRO', 'PREMIUM'] } }, { planId: { not: null } }] } },
+    })
   })
 
   it('revisión: visita también los negocios con un conflicto DUPLICATE_FEATURE pendiente (para cerrarlo si ya no aplica)', async () => {

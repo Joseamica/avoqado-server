@@ -383,7 +383,16 @@ describe('lo que el cargador le da a la composición y al libro', () => {
       discountAmount: true,
       contratoDePrecio: true,
       originSystem: true,
+      serviceCharges: { select: { amount: true, taxable: true } },
     })
+  })
+
+  it('🔴 hz:28d26371:D1 · el cobro por servicio de una cuenta mixta va al 16 %: IVA 1920 sobre $239.20 (antes 1772)', async () => {
+    tx.order.findMany.mockResolvedValue([{ ...ORDEN, serviceCharges: [{ amount: new Prisma.Decimal('23.20'), taxable: true }] }])
+    tx.payment.findMany.mockResolvedValueOnce([cobro('p1', 239.2)])
+    const v = vistos()
+    await pedir(['o1'], v.alMovimiento)
+    expect(v.lista[0][1]).toMatchObject({ taxCents: 1920, netCents: 22000, aproximada: false })
   })
 
   it('🔴 menor M6 · el total del renglón llega a la composición: el grano de $50 con $50 de extra pesa $100 (IVA 1600 sobre $216)', async () => {

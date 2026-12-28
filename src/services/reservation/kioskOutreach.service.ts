@@ -23,6 +23,8 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
+import { OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
+import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { conNegocio } from '@/services/demo/candadoDemo'
 import { escapeHtml } from '../../controllers/public/publicHtml'
 
@@ -78,13 +80,14 @@ export async function enqueueNightlyOutreach(args: { now: Date; venueId?: string
         customerId: true,
         expiresAt: true,
         creditPack: { select: { name: true } },
-        itemBalances: { select: { remainingQuantity: true, unlimited: true } },
+        itemBalances: { select: { remainingQuantity: true, unlimited: true, product: { select: { type: true } }, ...OTRAS_NOMBRES } },
       },
     })
 
     for (const p of purchases) {
       // D679 (N9): un Ilimitado no cuenta como «pocas clases» (ni como muchas): sólo suman los renglones normales.
-      const remaining = p.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + b.remainingQuantity, 0)
+      const contados = p.itemBalances.filter(b => !b.unlimited)
+      const remaining = contados.reduce((sum, b) => sum + b.remainingQuantity, 0)
       const lowCredits = remaining > 0 && remaining <= LOW_CREDITS_THRESHOLD
       const expiringSoon = p.expiresAt != null && p.expiresAt > args.now && p.expiresAt <= expiringBefore
 
@@ -112,7 +115,13 @@ export async function enqueueNightlyOutreach(args: { now: Date; venueId?: string
             dedupeKey: key,
             paymentLinkUrl: url,
             // `purchaseId` (hz:79185340:D6): al entregar se revisa que «vence pronto» siga siendo cierto.
-            payload: { packName: p.creditPack?.name ?? null, remaining, expiresAt: p.expiresAt, purchaseId: p.id },
+            payload: {
+              packName: p.creditPack?.name ?? null,
+              remaining,
+              expiresAt: p.expiresAt,
+              purchaseId: p.id,
+              productTypes: tiposDe(contados).map(t => t ?? null),
+            },
           },
         })
         enqueued++
@@ -222,9 +231,13 @@ export async function sweepOnce(args: { now: Date; batchSize?: number }): Promis
       }
     }
 
-    const packName = (row.payload as { packName?: string } | null)?.packName ?? 'tu paquete'
+    const payload = row.payload as { packName?: string; productTypes?: Tipo[] } | null
+    const packName = payload?.packName ?? 'tu paquete'
+    // hz:05efe1a4:D3: una fila encolada antes de `productTypes` dice «clases», como siempre.
+    const pocas =
+      payload?.productTypes && palabrasDelPaquete(payload.productTypes).unidad === 'créditos' ? 'pocos créditos' : 'pocas clases'
     const isExpiring = row.event === 'PACK_EXPIRING'
-    const subject = isExpiring ? `${packName} está por vencer` : `Te quedan pocas clases de ${packName}`
+    const subject = isExpiring ? `${packName} está por vencer` : `Te quedan ${pocas} de ${packName}`
 
     let ok = false
     let lastError = 'SEND_FAILED'

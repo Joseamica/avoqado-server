@@ -140,8 +140,9 @@ export async function listSupportVenues(
           organization: { staffOrganizations: { none: { staffId, OR: [{ isActive: false }, { leftAt: { not: null } }] } } },
           OR: [
             { staff: { some: { staffId, active: true } } },
-            // T-B40: the panel's rule (getAuthStatus in auth.dashboard.controller.ts): a direct assignment shows the venue whatever
-            // its state, and one inherited as owner of the organization shows only while `active` (suspending a venue sets it false).
+            // T-B40: like the panel (getAuthStatus in auth.dashboard.controller.ts), a direct assignment shows the venue whatever its
+            // state. One inherited as owner of the organization shows only while `active` (suspending a venue sets it false); the panel
+            // does show that one while suspended, so its owner can reactivate it (hz:627e2d60:D8), and the assistant still doesn't.
             {
               active: true,
               organization: { staffOrganizations: { some: { staffId, role: 'OWNER', isActive: true, leftAt: null } } },

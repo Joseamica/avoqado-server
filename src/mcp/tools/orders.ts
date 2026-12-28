@@ -9,6 +9,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { getRecentIntents } from '@/services/mobile/sync.mobile.service'
 import { lookupSyncRecovery } from '@/services/mobile/sync-recovery.mobile.service'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { hasPermission } from '@/services/access/access.service'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
@@ -28,6 +29,7 @@ import {
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { motivoDeCancelacionSchema } from '@/schemas/dashboard/order.schema'
+import { comensalesParaLaApp } from '@/services/tpv/fichas.service'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -135,6 +137,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
         select: { orderNumber: true, total: true, status: true, paymentStatus: true, tableId: true, onlineOrder: { select: { id: true } } },
       })
       if (!order) return text({ ok: false, error: 'Esa cuenta no existe en este negocio.' })
+      const otro = cayoEnOtro([orderId, String(order.total)])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -443,7 +447,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
           venue: o.venue?.name ?? null,
           table: o.table?.number ?? null,
           tableLabel: etiquetaDeCuenta(o), // aditivo: una ficha de barra enseña el nombre de la cuenta
-          covers: o.covers,
+          covers: comensalesParaLaApp(o.covers),
           type: o.type,
           status: o.status,
           paymentStatus: o.paymentStatus, // PENDING | PARTIAL
@@ -557,7 +561,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'pos_sync_status',
-    'Offline-first: últimos intents reproducidos al reconectar. Incluye abrir/cobrar, mutaciones de cuenta, separar/fusionar, KDS_TICKET_MARK (marca general legacy) y KDS_ITEM_PROGRESS (liberar, preparar, listo, entregar o corregir cantidades por producto). Muestra dispositivo y ACKED / REJECTED con errorCode / PROCESSING. Los conflictos de preparación requieren revisión visible; RETRY es transitorio y no se persiste. Answers "¿qué se sincronizó al volver el internet? ¿qué operación requiere revisión?". Pass venueId.',
+    'Offline-first: últimos intents reproducidos al reconectar. Incluye abrir/cobrar, mutaciones de cuenta, separar/fusionar, KDS_TICKET_MARK (marca general legacy) y KDS_ITEM_PROGRESS (liberar, preparar, listo, entregar o corregir cantidades por producto). Muestra dispositivo y ACKED / REJECTED con errorCode / PROCESSING. Los conflictos de preparación requieren revisión visible; RETRY es transitorio y no se persiste. Una cortesía del catálogo dada sin red desde un POS de Android actualizado (manda los productos que veía, hasta 500) regala sólo esos; lo que otra caja agregó después se cobra completo. Si esos productos ya no están, queda rechazada para revisión. Answers "¿qué se sincronizó al volver el internet? ¿qué operación requiere revisión?". Pass venueId.',
     {
       venueId: z.string().describe('Venue cuyos replays offline leer (must be in your scope)'),
       limit: z.number().int().min(1).max(200).optional().describe('Máximo de intents (default 50)'),

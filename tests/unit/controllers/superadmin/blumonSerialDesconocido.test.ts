@@ -39,7 +39,7 @@ const cuerpo = { serialNumber: 'FULLTEST-SERIAL-D20', brand: 'PAX', model: 'A910
 
 async function correr(handler: typeof autoFetchBlumonCredentials, body: Record<string, unknown>) {
   let error: any
-  await handler({ body, params: {}, query: {}, user: { uid: 'sa' } } as unknown as Request, res(), (e?: unknown) => (error = e))
+  await handler({ body, params: {}, query: {}, authContext: { userId: 'sa' } } as unknown as Request, res(), (e?: unknown) => (error = e))
   return error
 }
 

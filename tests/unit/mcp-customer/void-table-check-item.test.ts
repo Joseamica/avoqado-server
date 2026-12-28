@@ -15,6 +15,7 @@ const mockPropiedad = jest.fn()
 const mockAdministraTodas = jest.fn()
 const mockCuenta = jest.fn()
 const mockPlan = jest.fn()
+const mockPorFolio = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -38,7 +39,11 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     table: { findFirst: jest.fn().mockResolvedValue({ id: 't1', currentOrderId: 'o1' }) },
     orderItem: { findMany: (...a: unknown[]) => mockLineas(...(a as [])) },
-    order: { findFirst: (...a: unknown[]) => mockCuenta(...(a as [])) },
+    order: {
+      // Como Prisma: la cuenta que contesta es la que se pidió.
+      findFirst: async (a: { where: { id: string } }) => ({ id: a.where.id, ...(await mockCuenta(a)) }),
+      findMany: (...a: unknown[]) => mockPorFolio(...(a as [])),
+    },
   },
 }))
 
@@ -179,6 +184,55 @@ describe('void_table_check_item', () => {
       actorId: 's1',
     })
     expect(r).toEqual({ ok: true, anulado: { mesa: '8', producto: 'Agua de pepino', nuevoTotal: 70 } })
+  })
+
+  describe('hz:97e5caff:D4: lo agregado a la cuenta de una cita, por su folio', () => {
+    const agregado = { ...linea('l1', 'Shampoo'), externalId: 'sync:a1:0' }
+    const deLaCita = { ...linea('l2', 'Corte'), externalId: 'reserva:r1:0' }
+    const porFolio = (args: Record<string, unknown>) => llamar({ number: undefined, folio: 'RES-123', ...args })
+    beforeEach(() => {
+      mockPorFolio.mockResolvedValue([{ id: 'o9', version: 5, servedById: 'coach', servedBy: null }])
+      mockLineas.mockResolvedValue([deLaCita, agregado])
+    })
+
+    it('enseña y luego quita ESE producto, sobre la versión que mostró; la regla de dueño de mesa no aplica (no hay mesa)', async () => {
+      mockPropiedad.mockResolvedValue(true)
+      expect(await porFolio({ item: 'shampoo' })).toMatchObject({
+        requiresConfirmation: true,
+        resolvedOrderItemId: 'l1',
+        expectedVersion: 5,
+        preview: { cuenta: 'RES-123', producto: { producto: 'Shampoo' } },
+      })
+      expect(mockVoidOrderItem).not.toHaveBeenCalled()
+      const r = await porFolio({ item: 'shampoo', confirm: true, resolvedOrderItemId: 'l1', expectedVersion: 5 })
+      expect(mockVoidOrderItem).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'o9', itemId: 'l1', expectedVersion: 5 }))
+      expect(r).toEqual({ ok: true, anulado: { cuenta: 'RES-123', producto: 'Shampoo', nuevoTotal: 70 } })
+    })
+
+    it('lo reservado no, ni en la vista previa', async () => {
+      expect(await porFolio({ item: 'corte' })).toMatchObject({ ok: false, code: 'ORDER_ITEM_VOID_RESERVED' })
+    })
+
+    it('sólo busca cuentas abiertas que nacieron de una llegada, en su sucursal; sin ninguna o con dos iguales, no adivina', async () => {
+      await porFolio({ item: 'shampoo' })
+      expect(mockPorFolio.mock.calls[0][0].where).toMatchObject({
+        venueId: { in: ['v1'] },
+        source: 'TPV',
+        reservationId: { not: null },
+        tableId: null,
+      })
+      mockPorFolio.mockResolvedValue([])
+      expect(await porFolio({ item: 'shampoo' })).toMatchObject({ ok: false, error: expect.stringContaining('No encontré') })
+      mockPorFolio.mockResolvedValue([{ id: 'o9' }, { id: 'o8' }])
+      expect(await porFolio({ item: 'shampoo' })).toMatchObject({ ok: false, error: expect.stringContaining('más de una') })
+      expect(mockVoidOrderItem).not.toHaveBeenCalled()
+    })
+
+    it('mesa y folio a la vez, o ninguno: pide uno', async () => {
+      for (const donde of [{ number: '8' }, { folio: undefined }]) {
+        expect(await porFolio({ item: 'shampoo', ...donde })).toMatchObject({ ok: false, error: expect.stringContaining('sólo uno') })
+      }
+    })
   })
 
   it('sin el permiso no anula nada', async () => {

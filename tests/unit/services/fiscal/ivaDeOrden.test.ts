@@ -54,3 +54,44 @@ it('importe libre sin renglones: un cargo no gravable no vuelve exenta toda la v
   >[0])
   expect(splitPaymentIvaByOrderRates(12760, mix)).toMatchObject({ netCents: 11160, taxCents: 1600 })
 })
+
+// hz:28d26371:D1: el cobro por servicio lleva en la póliza y en la comisión «sin IVA» la MISMA tasa que en la factura.
+describe('hz:28d26371:D1 · el cobro por servicio', () => {
+  const con = (items: RenglonParaIva[], ...importes: number[]) =>
+    grossByRateFromOrder({ items, serviceCharges: importes.map(amount => ({ amount, taxable: true })) })
+
+  it('🔴 con productos al 16 % y exentos va completo al 16 %, no repartido entre sus tasas', () => {
+    expect(con([item('a', 100), item('b', 50, 'EXENTO')], 15)).toEqual([
+      { rate: 0, grossCents: 5000 },
+      { rate: 0.16, grossCents: 11500 },
+    ])
+  })
+  it('🔴 sin productos gravados, también al 16 %', () => {
+    expect(con([item('b', 200, 'EXENTO')], 20, 50)).toEqual([
+      { rate: 0, grossCents: 20000 },
+      { rate: 0.16, grossCents: 7000 },
+    ])
+  })
+  it('🔴 una cortesía al 16 % no cobra: el cargo es lo único al 16 %', () => {
+    expect(con([{ ...item('a', 0), unitPrice: 100, isCortesia: true }, item('b', 100, 'EXENTO')], 10)).toEqual([
+      { rate: 0, grossCents: 10000 },
+      { rate: 0.16, grossCents: 1000 },
+    ])
+  })
+  it('control — todo al 16 %, y sin productos cobrados: igual que antes', () => {
+    expect(con([item('a', 100), item('b', 50)], 15)).toEqual([{ rate: 0.16, grossCents: 16500 }])
+    expect(con([{ ...item('a', 0), unitPrice: 100, isCortesia: true }], 10)).toEqual([{ rate: 0.16, grossCents: 1000 }])
+  })
+  it('control — con un producto al 8 % (la factura se detiene) sigue repartido como antes', () => {
+    expect(con([item('a', 100), item('b', 50, 'IVA_8')], 15)).toEqual([
+      { rate: 0.08, grossCents: 5500 },
+      { rate: 0.16, grossCents: 11000 },
+    ])
+  })
+  it('control — un cargo sin IVA sigue en 0 %', () => {
+    expect(grossByRateFromOrder({ items: [item('a', 100)], serviceCharges: [{ amount: 10, taxable: false }] })).toEqual([
+      { rate: 0, grossCents: 1000 },
+      { rate: 0.16, grossCents: 10000 },
+    ])
+  })
+})

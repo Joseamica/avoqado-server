@@ -4,7 +4,7 @@
  *
  *  - CON_DEPOSITO: un pedido que venció mientras se subía (la escritura condicionada no casa) responde 400 «Este pedido ya no acepta
  *    comprobantes» y no se escribe otra cosa (r8 NO-BLOQUEA).
- *  - LIGA (familia A, hoy no cambia): la misma carrera escribe como develop (`where { id }`), con `proof.pdf`.
+ *  - LIGA (familia A): la misma carrera escribe como develop (`where { id }`); desde hz:7ec64f51:D13, también con un archivo por subida.
  *
  * Sólo se simulan la autenticación (header de prueba), la capa de datos y los efectos externos (almacenamiento y correo).
  */
@@ -103,7 +103,7 @@ describe('subir el comprobante SPEI (Planes libres C2)', () => {
     expect(uploadFileMock.mock.calls[0][1]).toMatch(/^test\/venues\/venue-a\/tpv-orders\/ord-a\/proof-c[a-z0-9]{24}\.pdf$/)
   })
 
-  it('(familia A) LIGA escribe como develop: where { id } y proof.pdf; la respuesta no trae aprobacionSpei', async () => {
+  it('(familia A) LIGA escribe con where { id } y también en su propio archivo; la respuesta no trae aprobacionSpei', async () => {
     prismaMock.terminalOrder.findUnique.mockResolvedValue(pedido('LIGA') as any)
     prismaMock.terminalOrder.update.mockResolvedValue({
       ...pedido('LIGA'),
@@ -116,7 +116,7 @@ describe('subir el comprobante SPEI (Planes libres C2)', () => {
 
     expect(res.status).toBe(200)
     expect(prismaMock.terminalOrder.update.mock.calls[0][0].where).toEqual({ id: 'ord-a' })
-    expect(uploadFileMock.mock.calls[0][1]).toBe('test/venues/venue-a/tpv-orders/ord-a/proof.pdf')
+    expect(uploadFileMock.mock.calls[0][1]).toMatch(/^test\/venues\/venue-a\/tpv-orders\/ord-a\/proof-c[a-z0-9]{24}\.pdf$/)
     expect(res.body.data).not.toHaveProperty('aprobacionSpei')
   })
 })

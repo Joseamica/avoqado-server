@@ -18,6 +18,8 @@ const mockDesvincular = jest.fn()
 const mockRetenidos = jest.fn()
 const mockResolver = jest.fn()
 const mockCelular = jest.fn()
+const mockADesvincular = jest.fn()
+const mockRevisar = jest.fn()
 const mockStaff = jest.fn()
 const mockAudit = jest.fn()
 jest.mock('@/services/modules/module.service', () => ({
@@ -33,10 +35,16 @@ jest.mock('@/services/tpv/campo/celular/celularesDeLaOrganizacion.service', () =
 jest.mock('@/services/tpv/campo/celular/codigoDeCelular.service', () => ({ generarCodigos: (...a: unknown[]) => mockCodigos(...a) }))
 jest.mock('@/services/tpv/campo/celular/desvincularCelular.service', () => ({
   desvincularCelular: (...a: unknown[]) => mockDesvincular(...a),
+  celularADesvincular: (...a: unknown[]) => mockADesvincular(...a),
+}))
+jest.mock('@/services/tpv/campo/celular/personasDeCampo', () => ({
+  sucursalesConCampo: async () => [venueId],
+  esPromotorDeCampo: async () => true,
 }))
 jest.mock('@/services/tpv/campo/celular/graciaDelCelular.service', () => ({
   listarRetenidos: (...a: unknown[]) => mockRetenidos(...a),
   resolverRetenido: (...a: unknown[]) => mockResolver(...a),
+  revisarRetenido: (...a: unknown[]) => mockRevisar(...a),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 jest.mock('@/utils/prismaClient', () => ({
@@ -44,6 +52,8 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     celularDeCampo: { findFirst: (...a: unknown[]) => mockCelular(...a) },
     staff: { findFirst: (...a: unknown[]) => mockStaff(...a) },
+    codigoDeCelular: { findFirst: async () => null },
+    venue: { findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }) },
   },
 }))
 jest.mock('@/services/access/access.service', () => ({
@@ -101,10 +111,37 @@ beforeEach(() => {
   mockSupervisor.mockResolvedValue(true)
   mockListar.mockResolvedValue({ disponible: true, items: [{ staffId: promotor, nombre: 'Ana Pérez' }], total: 1 })
   mockRetenidos.mockResolvedValue({ items: [], total: 0 })
-  mockCodigos.mockResolvedValue({ generados: [{ staffId: promotor, codigo: 'ABCD1234' }], omitidos: [], restantes: 0 })
-  mockDesvincular.mockResolvedValue({ yaEstaba: false, porSubir: 2 })
-  mockResolver.mockResolvedValue({ estado: 'APLICADO', repetida: false })
-  mockCelular.mockResolvedValue({ id: 'cel1' })
+  mockCodigos.mockResolvedValue({
+    generados: [{ staffId: promotor, codigo: 'ABCD1234', expiraAt: '2026-12-31T18:00:00.000Z' }],
+    omitidos: [],
+    restantes: 0,
+  })
+  mockDesvincular.mockResolvedValue({ yaEstaba: false, porSubir: 2, sinGracia: false, graciaHasta: '2026-12-31T18:00:00.000Z' })
+  mockADesvincular.mockResolvedValue({
+    staffIdVinculado: promotor,
+    persona: 'Ana Pérez',
+    marca: 'Samsung',
+    modelo: 'A15',
+    vistoAt: null,
+    porSubir: 2,
+    desvinculadoAt: null,
+    sinGracia: false,
+  })
+  mockRevisar.mockImplementation(async ({ retenidoId }: { retenidoId: string }) => ({
+    id: retenidoId,
+    tipo: 'ENTRADA',
+    estado: 'PENDIENTE',
+    persona: 'Ana Pérez',
+    sucursal: { name: 'Centro', timezone: 'America/Mexico_City' },
+    mando: { llave: 'k' },
+    venta: null,
+    entrada: null,
+    turnoAbierto: null,
+    yaHecho: false,
+    aMedias: false,
+  }))
+  mockResolver.mockResolvedValue({ estado: 'APLICADO', repetida: false, resultado: { hora: '2026-12-30T16:00:00.000Z' } })
+  mockCelular.mockImplementation(async ({ where }: { where: { id?: string } }) => ({ id: where.id ?? 'cel1', staffIdVinculado: promotor }))
   mockStaff.mockResolvedValue({ id: promotor, firstName: 'Ana', lastName: 'Pérez' })
 })
 afterEach(async () => {
@@ -191,15 +228,37 @@ describe('manage_promoter_phone (teams:update, confirmación firmada)', () => {
       venueIds: [venueId],
     })
   })
+  it('🔴 desvincula el aparato que se VIO: si entre medias la persona vinculó otro, no lo toca (hz:39ee10e9:D4, Codex r8 #1)', async () => {
+    await abrir(scopeCon(TODOS))
+    const pedido = { venueId, accion: 'DESVINCULAR', staffId: promotor }
+    const vista = await call('manage_promoter_phone', pedido)
+    mockCelular.mockResolvedValue({ id: 'nuevo', staffIdVinculado: promotor })
+    const r = await call('manage_promoter_phone', {
+      ...vista.confirmationArguments,
+      confirm: true,
+      confirmationToken: vista.confirmationToken,
+    })
+    expect(r).toMatchObject({ ok: false, stale: true })
+    expect(mockDesvincular).not.toHaveBeenCalled()
+  })
+  it('el celular de otra persona no se desvincula a nombre de ésta', async () => {
+    await abrir(scopeCon(TODOS))
+    mockADesvincular.mockResolvedValue({ ...(await mockADesvincular()), staffIdVinculado: 'otra' })
+    const r = await call('manage_promoter_phone', { venueId, accion: 'DESVINCULAR', staffId: promotor, celularId: 'celX' })
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('no es de Ana Pérez') })
+    expect(r).not.toHaveProperty('confirmationToken')
+  })
   it('desvincular por celularId no busca a la persona', async () => {
     await abrir(scopeCon(TODOS))
     await aplicar('manage_promoter_phone', { venueId, accion: 'DESVINCULAR', celularId: 'celX' })
     expect(mockDesvincular).toHaveBeenCalledWith(expect.objectContaining({ celularId: 'celX', organizationId: orgId }))
-    expect(mockCelular).not.toHaveBeenCalled()
+    expect(mockStaff).not.toHaveBeenCalled()
   })
   it('aplicar y descartar retenidos llaman resolverRetenido con su organización', async () => {
     await abrir(scopeCon(TODOS))
     await aplicar('manage_promoter_phone', { venueId, accion: 'APLICAR_RETENIDO', retenidoId: 'r1', nota: 'ok' })
+    // La vista previa busca lo mismo y con el mismo alcance que la escritura.
+    expect(mockRevisar).toHaveBeenLastCalledWith({ retenidoId: 'r1', organizationId: orgId, accion: 'APLICAR', venueIds: [venueId] })
     expect(mockResolver).toHaveBeenLastCalledWith({
       retenidoId: 'r1',
       organizationId: orgId,

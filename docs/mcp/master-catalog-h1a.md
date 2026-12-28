@@ -2,7 +2,7 @@
 
 Version: H1A / tool contract v1.
 
-The customer MCP server conditionally advertises exactly seven master-catalog tools. They are organization-only and reuse the same services,
+The customer MCP server conditionally advertises exactly eight master-catalog tools. They are organization-only and reuse the same services,
 authorization, preview/confirm, idempotency, validation, audit, and tenant boundaries as HTTP.
 
 ## Advertisement and scope
@@ -24,15 +24,16 @@ it. Impersonated catalog command is denied.
 
 ## Exact tool set
 
-| Tool                          | Class                 | Shared service contract                                      |
-| ----------------------------- | --------------------- | ------------------------------------------------------------ | ------------------------------------------- |
-| `list_catalog_items`          | read                  | Corporate item cursor page, max 100.                         |
-| `get_catalog_item`            | read                  | One tenant-scoped item by ID.                                |
-| `preview_catalog_import`      | write preview         | Base64 XLSX preview using the same import worker/validator.  |
-| `confirm_catalog_import`      | write confirm         | Exact import batch/token/idempotency key and `confirm=true`. |
-| `preview_catalog_publication` | write preview         | Three publication operations, target cap 10,000.             |
-| `confirm_catalog_publication` | write confirm         | Exact publication batch/token/key and `confirm=true`.        |
-| `request_catalog_override`    | write preview/confirm | One tool with explicit `phase=PREVIEW                        | CONFIRM`, venue permission, request cap 25. |
+| Tool                          | Class                 | Shared service contract                                        |
+| ----------------------------- | --------------------- | -------------------------------------------------------------- | ------------------------------------------- |
+| `list_catalog_items`          | read                  | Corporate item cursor page, max 100.                           |
+| `get_catalog_item`            | read                  | One tenant-scoped item by ID.                                  |
+| `preview_catalog_import`      | write preview         | Base64 XLSX preview using the same import worker/validator.    |
+| `get_catalog_import_changes`  | read                  | Another page (50 items) of a previewed import, names included. |
+| `confirm_catalog_import`      | write confirm         | Exact import batch/token/idempotency key and `confirm=true`.   |
+| `preview_catalog_publication` | write preview         | Three publication operations, target cap 10,000.               |
+| `confirm_catalog_publication` | write confirm         | Exact publication batch/token/key and `confirm=true`.          |
+| `request_catalog_override`    | write preview/confirm | One tool with explicit `phase=PREVIEW                          | CONFIRM`, venue permission, request cap 25. |
 
 No MCP tool grants entitlements, changes module/config/rollout, or edits prices/content outside the shared H1 command services.
 

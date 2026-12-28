@@ -9,6 +9,7 @@
 
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
+import { parseBlumonError } from '@/utils/blumon-error-parser'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@/services/customer-display/canonicalHash'
@@ -27,6 +28,7 @@ import { logAction } from './activity-log.service'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { getProvider } from '@/services/payments/provider-registry'
 import { isEcommerceMerchantChargeable } from '@/services/payments/ecommerceCapability'
+import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import emailService from '@/services/email.service'
@@ -39,7 +41,7 @@ import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '@/services/tpv/candadoDeIntento'
 import { sendReceiptWhatsApp, sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
-import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueOperational, assertVenueSalesEnabled, assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { paymentLinksDashboardUrl } from '@/services/dashboard/paymentLink.dashboardUrl'
@@ -64,6 +66,7 @@ import { mismoCorreo } from '@/utils/mismoNombre'
 import { fraseDelCandado } from '@/mcp/planGate'
 import {
   attachIntent,
+  cancelarSesionDelIntento,
   consumeHoldInTx,
   freezeIntentParams,
   releaseHold,
@@ -71,6 +74,7 @@ import {
   takeOrReuseHold,
   variantAvailability,
 } from './paymentLinkStockHold.service'
+import { getContext } from '@/observability/executionContext'
 
 // Sólo el tipo: `import type … from 'stripe'` haría que la guarda del candado demo tomara TODO este archivo por una salida a
 // Stripe. Los cobros cargan el SDK dentro de cada función (`await import('stripe')`).
@@ -608,6 +612,8 @@ export async function createPaymentLink(
   staffId: string,
   creationKey?: string,
   onCreated?: (link: { id: string; discount: Prisma.JsonValue }) => Promise<void>,
+  /** El descuento que la persona autorizó: si al guardar ya es otro, la liga no se crea (hz:39ee10e9:D4). */
+  descuentoVisto?: DescuentoDeLiga,
 ) {
   if (creationKey !== undefined && (!creationKey.trim() || creationKey.length > 128)) {
     throw new BadRequestError('La clave de creación debe tener entre 1 y 128 caracteres')
@@ -728,6 +734,9 @@ export async function createPaymentLink(
     isReusable: data.isReusable ?? false,
     base: createBase,
   })
+  if (descuentoVisto && canonicalJson(descuentoVisto) !== canonicalJson(discountFoto)) {
+    throw new ConflictError('El descuento cambió desde la vista previa: no se creó la liga. Pide otra vista previa.')
+  }
 
   // 3. Validate every attributedStaffId belongs to this venue and is active.
   // Prevents misattribution across organizations. Dedupe + drop falsy values
@@ -1385,6 +1394,7 @@ export async function archivePaymentLink(venueId: string, linkId: string) {
   logger.info('Payment link archived', { paymentLinkId: linkId, venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PAYMENT_LINK_ARCHIVED',
     entity: 'PaymentLink',
@@ -1616,7 +1626,7 @@ async function prendaDeLaLiga(link: { id: string; venueId: string; productGroupI
       },
     },
   })
-  if (!grupo || grupo.deletedAt) throw new BadRequestError('Esta liga de pago no está disponible')
+  if (!grupo || grupo.deletedAt) throw new BadRequestError(LIGA_NO_DISPONIBLE)
 
   const conPlan = await venueHasFeatureAccess(link.venueId, 'PRODUCT_VARIANTS')
   const disponibles = conPlan
@@ -1669,6 +1679,7 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
           // WhatsApp del negocio (la página lo ofrece si el descuento ya no está disponible) y su zona para evaluar horarios.
           phone: true,
           timezone: true,
+          status: true,
         },
       },
       ...BUNDLE_ITEMS_INCLUDE,
@@ -1677,6 +1688,7 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
       // the customer to Stripe-hosted checkout.
       ecommerceMerchant: {
         select: {
+          active: true,
           provider: { select: { code: true } },
         },
       },
@@ -1695,10 +1707,15 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
     throw new BadRequestError('Esta liga de pago ya fue utilizada', 'PAYMENT_LINK_ALREADY_PAID', await ligaYaPagada(paymentLink))
   }
 
+  // hz:77a30fe8:D1: de una sucursal suspendida, el cliente ve el aviso al abrir y no hasta teclear su tarjeta.
+  assertVenueOperational(paymentLink.venue.status)
+
   // Check if link is active
   if (paymentLink.status !== 'ACTIVE') {
-    throw new BadRequestError(paymentLink.status === 'EXPIRED' ? 'Esta liga de pago ha expirado' : 'Esta liga de pago no está disponible')
+    throw new BadRequestError(paymentLink.status === 'EXPIRED' ? 'Esta liga de pago ha expirado' : LIGA_NO_DISPONIBLE)
   }
+  // hz:5889992b:D1: el dueño desactivó el canal con el que se creó la liga. Se avisa al abrir y no hasta teclear la tarjeta.
+  if (paymentLink.ecommerceMerchant.active === false) throw new BadRequestError(LIGA_NO_DISPONIBLE)
 
   // Check if link has expired
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
@@ -1828,6 +1845,7 @@ interface FotoDeCobro {
 
 /** Los caminos que no son Stripe Elements no saben apartar una talla: rechazan la liga por prenda antes de crear nada. */
 const SOLO_EN_SU_PAGINA = 'Esta liga sólo se paga con tarjeta desde su página de pago'
+const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
 
 /** Un intento en estos estados todavía se puede confirmar desde la página: recargar devuelve ese mismo. */
 const INTENTO_REUSABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action'])
@@ -1923,6 +1941,7 @@ async function cerrarIntentoPrevio(
     await sigueViva()
     throw new ConflictError(EN_CURSO, 'PAYMENT_LINK_PAYMENT_IN_PROGRESS')
   }
+  await cancelarSesionDelIntento(h.id, id)
   await marcarIntentoCancelado(h.id)
   return null
 }
@@ -1932,16 +1951,6 @@ const marcarIntentoCancelado = (holdId: string) =>
     where: { id: holdId, status: { in: ['ACTIVE', 'RELEASED'] } },
     data: { status: 'RELEASED', releasedReason: 'intento_cancelado' },
   })
-
-/**
- * Error de Stripe que no cambia al reintentar, para ESE intento: no existe (`resource_missing`) o la cuenta conectada congelada ya
- * no da acceso (403 de permiso, `account_invalid`). 🔴 Un 401 (`StripeAuthenticationError`) NO entra: es nuestra llave de
- * plataforma, no la cuenta, y darlo por cancelado podría dejar sin revisar un intento ya cobrado.
- */
-function errorPermanenteDelIntento(err: unknown): boolean {
-  const e = err as { type?: string; code?: string } | null
-  return e?.code === 'resource_missing' || e?.code === 'account_invalid' || e?.type === 'StripePermissionError'
-}
 
 /** Cuánto se espera antes de repetir la creación cuando otra solicitud tiene la misma llave en vuelo. */
 const ESPERA_LLAVE_EN_USO_MS = 1500
@@ -2122,6 +2131,7 @@ async function cobrarPrendaConApartado(args: {
         stripeAccount: hold.stripeAccountId as string,
       })
       if (pi.status === 'canceled') {
+        await cancelarSesionDelIntento(hold.id, pi.id)
         await releaseHold(hold.id, 'intento_cancelado')
         continue
       }
@@ -2187,13 +2197,18 @@ async function cobrarPrendaConApartado(args: {
       if (ahora?.status === 'CONSUMED' && ahora.stripePaymentIntentId === pi.id)
         return { alreadyPaid: true as const, paymentIntentId: pi.id }
       // Nadie más lo cancelaría: la ficha se soltó sin él.
-      await stripe.paymentIntents.cancel(pi.id, undefined, { stripeAccount: cuenta }).catch(e =>
-        logger.warn('No se pudo cancelar el intento de una ficha que ya no estaba activa', {
-          holdId: hold.id,
-          paymentIntentId: pi.id,
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      )
+      await stripe.paymentIntents
+        .cancel(pi.id, undefined, { stripeAccount: cuenta })
+        .then(async c => {
+          if (c.status === 'canceled') await cancelarSesionDelIntento(hold.id, pi.id)
+        })
+        .catch(e =>
+          logger.warn('No se pudo cancelar el intento de una ficha que ya no estaba activa', {
+            holdId: hold.id,
+            paymentIntentId: pi.id,
+            error: e instanceof Error ? e.message : String(e),
+          }),
+        )
       throw new ConflictError(APARTADO_CAMBIO, 'PAYMENT_LINK_VARIANT_UNAVAILABLE')
     }
     logger.info('Stripe PaymentIntent created for payment link (talla apartada)', {
@@ -2254,8 +2269,8 @@ export async function createStripePaymentIntentForPaymentLink(
   })
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
-  await assertVenueSalesEnabled(paymentLink.venueId)
-  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
+  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
     throw new BadRequestError('Esta liga de pago ha expirado')
@@ -3332,9 +3347,6 @@ export async function createStripeCheckoutForPaymentLink(
     customerEmail?: string
     /** Custom field responses (validated against link.customFields). */
     customFieldResponses?: Record<string, string>
-    /** Base URL the customer returns to after Stripe checkout. Comes from the
-     *  public checkout site (avoqado-checkout / pay.avoqado.io). */
-    returnUrl?: string
   },
 ) {
   const paymentLink = await prisma.paymentLink.findUnique({
@@ -3349,8 +3361,8 @@ export async function createStripeCheckoutForPaymentLink(
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(paymentLink.venueId)
-  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
+  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
     throw new BadRequestError('Esta liga de pago ha expirado')
@@ -3403,11 +3415,10 @@ export async function createStripeCheckoutForPaymentLink(
 
   // 5. Build return URLs. Stripe substitutes {CHECKOUT_SESSION_ID} server-side
   //    so the success page can fetch session status from our API.
-  const checkoutBaseUrl = (input.returnUrl || process.env.CHECKOUT_BASE_URL || 'https://pay.avoqado.io').replace(/\/$/, '')
-  const sep = (u: string) => (u.includes('?') ? '&' : '?')
-  const baseReturn = `${checkoutBaseUrl}/${shortCode}`
-  const successUrl = `${baseReturn}${sep(baseReturn)}status=success&session_id={CHECKOUT_SESSION_ID}`
-  const cancelUrl = `${baseReturn}${sep(baseReturn)}status=cancelled`
+  //    hz:8c06746c:D1: la base la pone el SERVIDOR, nunca quien llama: la ruta es pública y podría mandar a un sitio falso a quien ya pagó.
+  const baseReturn = `${(process.env.CHECKOUT_BASE_URL || 'https://pay.avoqado.io').replace(/\/$/, '')}/${shortCode}`
+  const successUrl = `${baseReturn}?status=success&session_id={CHECKOUT_SESSION_ID}`
+  const cancelUrl = `${baseReturn}?status=cancelled`
 
   // 6. Create the Stripe checkout session via the provider
   const provider = getProvider(paymentLink.ecommerceMerchant)
@@ -3539,10 +3550,10 @@ export async function createCheckoutSession(
     throw new NotFoundError('Liga de pago no encontrada')
   }
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
 
   if (paymentLink.status !== 'ACTIVE') {
-    throw new BadRequestError('Esta liga de pago no está disponible')
+    throw new BadRequestError(LIGA_NO_DISPONIBLE)
   }
 
   // Check expiration
@@ -3719,13 +3730,14 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     throw new BadRequestError('Sesión no pertenece a esta liga de pago')
   }
   if (session.paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(session.paymentLink.venueId)
 
   if (session.status !== 'PROCESSING') {
     throw new BadRequestError(
       session.status === 'COMPLETED' ? 'Este pago ya fue procesado' : `No se puede cobrar una sesión con estado ${session.status}`,
     )
   }
+  // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
+  await assertVenueTakesOnlinePayments(session.paymentLink.venueId, session.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
 
   // Valida el snapshot antes de autorizar en el banco; nunca sustituye al cliente elegido por el pagador.
   const loyaltyCustomerId = await resolvePaymentLinkCustomerId(
@@ -3788,9 +3800,18 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     // se queda CHARGING (atorada pero segura) para reconciliación manual.
     const outcomeUnknown = error instanceof PaymentOutcomeUnknownError
     if (!outcomeUnknown) {
-      await prisma.checkoutSession
+      const suelta = await prisma.checkoutSession
         .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING' } })
         .catch(() => undefined)
+      // hz:77a30fe8:D6: el cliente lee el motivo en español; lo que mandó el proveedor se queda en el log.
+      if (error instanceof Error) {
+        logger.warn('[PaymentLink] El proveedor no hizo el cobro', { sessionId: session.sessionId, motivo: error.message })
+        const { message, action } = parseBlumonError(error)
+        error.message = `${message} ${action}`
+      }
+      // hz:77a30fe8:D4: con este código la página sabe que NO se cobró y olvida el intento. Sin él, un 400 también puede ser
+      // «ya fue procesado», y la página conserva el aviso de «Pago pendiente».
+      if (error instanceof BadRequestError && suelta?.count === 1) error.code = 'PAYMENT_NOT_CHARGED'
     } else {
       logger.error('🚨 [PaymentLink] Resultado del cobro DESCONOCIDO — sesión retenida en CHARGING para reconciliación', {
         sessionId: session.sessionId,
@@ -4405,7 +4426,7 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
   const nombres =
     comprobante && (comprobante.ordenDelRecibo === undefined || comprobante.ordenDelRecibo === payment.orderId) ? comprobante.totales : null
 
-  await emailService.sendReceiptEmail(email, {
+  const enviado = await emailService.sendReceiptEmail(email, {
     venueName: payment.venue.name,
     receiptUrl,
     receiptNumber,
@@ -4426,6 +4447,8 @@ export async function sendPaymentLinkReceiptEmail(shortCode: string, sessionId: 
     paymentMethod,
     paymentDate: payment.createdAt.toISOString(),
   })
+  // 400 y no 500: la página de pago cambia los 500 por un texto genérico, y aquí el cliente sí puede corregir su correo (hz:828283a6:D10).
+  if (!enviado) throw new BadRequestError('No se pudo enviar el recibo. Revisa el correo e intenta de nuevo.')
 
   return { sent: true }
 }
@@ -4484,6 +4507,7 @@ export async function sharePaymentLinkViaWhatsapp(venueId: string, linkId: strin
       paymentCount: true,
       expiresAt: true,
       venue: { select: { name: true } },
+      ecommerceMerchant: { select: { active: true } },
     },
   })
 
@@ -4497,6 +4521,10 @@ export async function sharePaymentLinkViaWhatsapp(venueId: string, linkId: strin
   }
   if (!link.isReusable && link.paymentCount > 0) {
     throw new BadRequestError('Esta liga de un solo uso ya fue pagada — crea una nueva')
+  }
+  // hz:5889992b:D1: la página tampoco la abre.
+  if (link.ecommerceMerchant.active === false) {
+    throw new BadRequestError('El canal de cobro de esta liga está desactivado — reactívalo antes de compartirla')
   }
 
   // Resolve customer-facing URL. CHECKOUT_BASE_URL is set per environment
@@ -4569,8 +4597,8 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
 
   if (!paymentLink) throw new NotFoundError('Liga de pago no encontrada')
   if (paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(paymentLink.venueId)
-  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError('Esta liga de pago no está disponible')
+  await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
+  if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
     throw new BadRequestError('Esta liga de pago ha expirado')
@@ -4729,7 +4757,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     throw new BadRequestError('La sesión no pertenece a esta liga de pago')
   }
   if (session.paymentLink.productGroupId) throw new BadRequestError(SOLO_EN_SU_PAGINA)
-  await assertVenueSalesEnabled(session.paymentLink.venueId)
+  await assertVenueTakesOnlinePayments(session.paymentLink.venueId, session.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }

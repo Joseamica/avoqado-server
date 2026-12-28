@@ -10,13 +10,16 @@
  */
 import type { OnlineOrderGuardado, Prisma } from '@prisma/client'
 import { NotFoundError } from '@/errors/AppError'
+import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { type TxConReintento, withDeadlockRetry } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
+import { creditoRegresado } from '../beneficiosDeLaCuenta'
 import { getTrackingByToken, type PublicTracking } from '../order.service'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from '../salida/proyeccion'
 import { cancelOnlineOrderByCustomer, type TransitionResult } from '../transitions.service'
+import type { PedidoGuardadoRequest } from './guardado.service'
 import { renglonesDeGuardados, type RenglonDelGuardado } from './listaDeLaCaja'
 import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
@@ -31,9 +34,9 @@ export interface CancelarGuardadoResultado {
 
 const noEncontrado = () => new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
 
-/** Cancela un guardado vivo, YA tomado por quien llama (`tomarGuardado`), con su bitácora en la misma transacción. */
+/** Cancela un guardado vivo, YA tomado por quien llama (`tomarGuardado`), con su bitácora y el crédito de su paquete en la misma transacción. */
 export async function cancelarTomadoEnTx(
-  tx: Prisma.TransactionClient,
+  tx: TxConReintento,
   g: OnlineOrderGuardado,
   c: {
     status: 'CANCELADO' | 'CANCELADO_POR_CLIENTA'
@@ -54,6 +57,7 @@ export async function cancelarTomadoEnTx(
       data: { folio: g.folio, ...c.data },
     },
   })
+  await regresarPaqueteEnTx(tx, { venueId: g.venueId, guardadoId: g.id, folio: g.folio })
 }
 
 export async function cancelarGuardado(p: {
@@ -119,6 +123,11 @@ export interface VistaDelGuardado {
   venueTimezone: string
   /** Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase que sigue en pie; la hora y la clase de HOY. */
   salida?: SalidaALaVista
+  /**
+   * hz:a5bfc2b4:D1: el crédito de su paquete ya regresó, como en el seguimiento de una cuenta. Si no, no viene: en uno recién vencido aparece
+   * cuando la pasada lo regresa.
+   */
+  beneficioRegresado?: true
 }
 
 /**
@@ -126,9 +135,11 @@ export interface VistaDelGuardado {
  * aquí (el seguimiento vuelve a la cuenta antes): si llegara, saldría como CANCELADO.
  */
 export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Promise<VistaDelGuardado> {
-  const [[lines], venue] = await Promise.all([
+  const conPaquete = (g.request as unknown as PedidoGuardadoRequest).items.some(i => i.conPaquete)
+  const [[lines], venue, regresado] = await Promise.all([
     renglonesDeGuardados(g.venueId, [g.request]),
     prisma.venue.findUnique({ where: { id: g.venueId }, select: { timezone: true } }),
+    conPaquete && creditoRegresado({ guardadoId: g.id }),
   ])
   // Shake al salir (hz:a5bfc2b4:D1): el cierre de su clase de hoy, nunca el techo de la columna.
   const hoy = (await plazosDeSalida(prisma, [g])).get(g.id)
@@ -141,6 +152,7 @@ export async function vistaDelGuardado(g: OnlineOrderGuardado, ahora: Date): Pro
     lines,
     venueTimezone: venue?.timezone || 'America/Mexico_City',
     ...(hoy ? { salida: salidaALaVista(hoy) } : {}),
+    ...(regresado ? { beneficioRegresado: true } : {}),
   }
 }
 
@@ -149,13 +161,13 @@ export type Seguimiento = { hoy: PublicTracking } | { guardado: VistaDelGuardado
 
 /** GET /orders/:trackingToken: primero la cuenta; si no hay, el guardado; si el guardado ya llegó, otra vez la cuenta. */
 export async function seguimientoPorToken(venueId: string, token: string, now?: Date): Promise<Seguimiento> {
-  const hoy = await getTrackingByToken(token)
+  const hoy = await getTrackingByToken(token, now)
   if (hoy) return hoy.venueId === venueId ? { hoy } : null
   const g = await prisma.onlineOrderGuardado.findFirst({ where: { trackingToken: token, venueId } })
   if (!g) return null
   if (g.status === 'LLEGO') {
     // La conversión escribe la cuenta y el LLEGO en la misma transacción: si ya se ve LLEGO, la cuenta ya existe.
-    const ya = await getTrackingByToken(token)
+    const ya = await getTrackingByToken(token, now)
     if (ya?.venueId === venueId) return { hoy: ya }
     throw new Error('Un pedido guardado que ya llegó sin su cuenta en el seguimiento')
   }

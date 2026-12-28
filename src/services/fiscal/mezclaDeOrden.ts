@@ -6,6 +6,7 @@
 import { hayBloqueados, resolverTratamiento } from './ivaDeRenglon'
 import { tuplaDesdeTratamiento, type IvaTratamiento } from './ivaTratamiento'
 import type { MezclaPorTratamiento, RenglonConIva } from './ivaMath'
+import { tasaDelCobroPorServicio } from './ivaDeOrden'
 import { descuentoPropioEnCabeceraCents, netoRenglonCents, partesDeLaCuenta, type FilaDeDescuento } from './descuentoPorRenglon'
 import { repartirSinConstancia } from '../shared/repartoDescuento'
 
@@ -26,6 +27,8 @@ export type CuentaDeMezcla = {
   contratoDePrecio?: string | null
   originSystem?: string | null
   orderDiscounts?: FilaDeDescuento[] | null
+  /** Sus cobros por servicio: sólo los usa `mezclaDeLaOrden` (el dinero de una devolución por artículos no los ve). */
+  serviceCharges?: { amount: Numero; taxable: boolean }[] | null
 }
 
 /** Lo que pesa cada renglón (centavos que cobró, ya sin descuentos), con su tratamiento y su cantidad: el libro lo usa para devoluciones por artículos. */
@@ -61,6 +64,8 @@ function netoCents(it: RenglonDeMezcla): number {
  * lo es si por eso la mezcla queda vacía (su único grupo se recortó a 0). Y SIEMPRE si es «IVA aparte» de un origen que no declara qué
  * guarda (Codex r1 P1 #5, r2 N5; sólo SoftRestaurant guarda el total con impuesto, `producer.ts:441`): una sola tasa dice a qué tasa va,
  * no cuánto impuesto se cobró. Ningún renglón se multiplica por (1 + tasa).
+ * Los cobros por servicio gravables se suman al 16 %, como en la factura (`tasaDelCobroPorServicio`). Donde no se sabe su tasa (hay
+ * productos al 8 %) o el cargo no lleva IVA (la factura se detiene en los dos casos), el cobro se reparte con los productos, como antes.
  */
 export function mezclaDeLaOrden(items: RenglonDeMezcla[], cuenta?: CuentaDeMezcla | null): ComposicionDeLaOrden {
   const { renglones, atribuible, variosIva, ivaAparteDesconocido } = componer(items, cuenta, 'POR_IVA')
@@ -72,7 +77,14 @@ export function mezclaDeLaOrden(items: RenglonDeMezcla[], cuenta?: CuentaDeMezcl
     else por.set(grupo(r), { tratamiento: r.tratamiento, tasa: r.tasa, grossCents: r.cents })
   }
   // Sin nada en la mezcla y algo que no se pudo atribuir (el único IVA quedó recortado a 0), tampoco consta a qué tasa va el cobro.
-  return { mezcla: [...por.values()], renglones, aproximada: (!atribuible && (variosIva || por.size === 0)) || ivaAparteDesconocido }
+  const aproximada = (!atribuible && (variosIva || por.size === 0)) || ivaAparteDesconocido
+  const cargo = (cuenta?.serviceCharges ?? []).reduce((s, c) => (c.taxable ? s + Math.max(0, centavos(c.amount)) : s), 0)
+  if (cargo > 0 && tasaDelCobroPorServicio([...por.values()].map(m => m.tasa)) !== null) {
+    const alDieciseis = { tratamiento: 'IVA_16' as const, tasa: 0.16 }
+    const parte = por.get(grupo(alDieciseis)) ?? { ...alDieciseis, grossCents: 0 }
+    por.set(grupo(alDieciseis), { ...parte, grossCents: parte.grossCents + cargo })
+  }
+  return { mezcla: [...por.values()], renglones, aproximada }
 }
 
 /** Lo que cobró cada renglón para el DINERO, y si se puede decir (C2 A-R1/A-R3). */

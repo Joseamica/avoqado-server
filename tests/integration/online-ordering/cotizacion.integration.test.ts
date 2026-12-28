@@ -826,7 +826,11 @@ describe("S10 · carga (R5'', R8''')", () => {
         expect(q.descartados).toBeUndefined()
       }
     }
-    expect(todas.some(q => q.beneficios?.calculados)).toBe(true)
+    // Las dos con lugar son de la MISMA clienta: pueden estorbarse (candado de 200 ms ⇒ 55P03) y entonces ninguna de las 10 sale con
+    // beneficios. Es «cede», no un fallo (hz:16b4e757:D1: 12 de 30 vueltas). Lo que sí se exige: pasada la ráfaga, la siguiente sale bien.
+    const despues = await cotizarConBeneficios(venueId, carrito(combo), { customerId: e.clientaId, eleccion })
+    expect(despues.beneficios).toEqual({ calculados: true })
+    expect(PESOS(despues.totalConBeneficios!)).toBe('78.00')
   })
 
   it('sin connection_limit explícito ⇒ 0 simulaciones: calculados:false sin abrir transacción, y el cobro de otra clienta termina', async () => {

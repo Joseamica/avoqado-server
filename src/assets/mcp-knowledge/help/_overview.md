@@ -62,14 +62,14 @@ Todo se administra desde el **Dashboard** (`dashboard.avoqado.io`) y se opera en
   saldo disponible por depositar.
 - **Inventario** — existencias, insumos y presentaciones, movimientos, conteos, alertas de stock bajo, sugerencias de reorden, órdenes de
   compra a proveedores, traslados entre sucursales.
-- **Personal** — equipo y roles con permisos, turnos, horarios, propinas por empleado, comisiones escalonadas que se calculan solas, nómina
-  con recibos timbrados.
+- **Personal** — equipo y roles con permisos, turnos, horarios, propinas por empleado, comisiones escalonadas que se calculan solas,
+  estimación de nómina (ISR e IMSS; los recibos los timbra tu contador).
 - **Clientes** — historial por cliente, grupos y etiquetas, programa de lealtad con puntos, referidos, cupones, promociones y descuentos,
   paquetes de créditos/clases, reseñas.
 - **Reservaciones y agenda** — reservas en línea desde Google, tu página o redes; recordatorios por WhatsApp; lista de espera; anticipos
   para reducir inasistencias.
 - **Facturación CFDI 4.0** — el cliente se factura solo desde la liga de su ticket; factura global automática; cancelaciones con motivo SAT;
-  notas de crédito por reembolsos; recibos de nómina timbrados.
+  notas de crédito por reembolsos.
 - **Contabilidad** — pólizas de doble partida generadas desde cada venta, cobro y gasto; catálogo de cuentas con código agrupador SAT;
   balanza, estado de resultados y balance; conciliación bancaria con IA; buzón de CFDIs recibidos; IVA en flujo de efectivo, DIOT, ISR
   provisional y contabilidad electrónica (Anexo 24).
@@ -83,7 +83,7 @@ El precio vigente de tu plan está en «Tu plan», en Facturación. Aquí no se 
 | Plan           | Qué agrega                                                                                                                                                                                                                                                                                                                                     |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Free**       | POS, menú y órdenes, inventario básico, reportes diarios, asistente de IA (beta), 2 asientos.                                                                                                                                                                                                                                                  |
-| **Básico**     | Oferta de prueba (se ve sólo si aparece en el alta o en «Tu plan»). Todo Free + arqueo de caja, servicio de mesas y comandas, pantalla de cocina, reservaciones y citas, lealtad; usuarios sin tope; 1 sucursal. En el alta trae una prueba gratis con todo Pro que termina sola, sin cobro; ese día se contrata el Básico con un clic. Sin clic, el negocio pasa a Free sin perder datos (los usuarios arriba del tope de Free se pausan hasta contratar) y puede contratarlo después. |
+| **Básico**     | Todo Free + arqueo de caja, servicio de mesas y comandas, pantalla de cocina, reservaciones y citas, lealtad. Cuántos usuarios permite lo dice la tabla «Planes», en «Tu plan».                                                                                                                                                                |
 | **Pro**        | Todo Free + reportes históricos y avanzados, bitácora de auditoría, IA y conexión MCP, lealtad y referidos, promociones, reservaciones y pedidos en línea, conciliación bancaria y saldo disponible, arqueo de caja, servicio de mesas, menú de cada aparato (cada caja o tablet muestra sólo sus menús), upsell, asientos ilimitados.                                                                           |
 | **Premium**    | Todo Pro + **facturación CFDI 4.0**, contabilidad fiscal completa, inventario con costeo FIFO e inventario serializado, reorden automático, comisiones, control de asistencia, canales de delivery (Uber Eats, Rappi, DiDi), reglas de ruteo de terminales, hub LAN offline, upsell con IA, exportación de transacciones, soporte prioritario. |
 | **Enterprise** | Todo Premium + marca blanca, integraciones por API y SLA de soporte; a la medida.                                                                                                                                                                                                                                                              |

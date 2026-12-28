@@ -7,6 +7,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole, OrgRole, InvitationStatus, AuthMethod, Prisma } from '@prisma/client'
 import { esCuentaProvisional } from '../cuentaProvisional'
+import { invitacionesDeQuienNoTieneNegocio } from '../invitacionesPendientes'
 import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin, retenerSucursales } from '../invitation.service'
 import * as jwtService from '../../jwt.service'
 import logger from '@/config/logger'
@@ -137,12 +138,24 @@ const STAFF_LOGIN_INCLUDE = {
           slug: true,
           logo: true,
           status: true, // Single source of truth for venue state
+          onboardingCompletedAt: true, // Sólo la trae la sucursal de su propia alta (`invitacionesPendientes`)
           organizationId: true, // For deriving orgId in token generation
         },
       },
     },
   },
 } satisfies Prisma.StaffInclude
+
+/**
+ * La cuenta releída después de aceptar, en UNA sola foto de la base. Prisma lee la ficha y su sucursal en consultas aparte: si borraban
+ * una sucursal entre las dos, tronaba con la persona ya dada de alta y le salía un error (hz:10fba840:D4).
+ * Con función y no con lista: `$transaction([una sola lectura])` no abre transacción en Prisma 6.19.3, y no avisa.
+ */
+function releerCuenta(staffId: string) {
+  return prisma.$transaction(tx => tx.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE }), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  })
+}
 
 /** La invitación que la persona abrió ya no está viva, o es de otro correo: no se acepta ninguna otra en su lugar. */
 function invitacionElegidaYaNoValida() {
@@ -194,7 +207,7 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
   if (vivas.length === 0) {
     await exigirQueAceptoLaQueAbrio()
     // Sin invitación viva: o nunca la hubo, o otro clic simultáneo ya la aceptó (Codex r2). Se relee.
-    const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
+    const releida = await releerCuenta(staffId)
     if (releida?.active) return releida
     if (invitationToken) throw invitacionElegidaYaNoValida()
     return null
@@ -215,14 +228,14 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
   try {
     await acceptInvitation(invitacion.token, {})
   } catch (error) {
-    const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
+    const releida = await releerCuenta(staffId)
     if (releida?.active) {
       await exigirQueAceptoLaQueAbrio()
       return releida // otro clic la aceptó primero
     }
     throw error
   }
-  return prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
+  return releerCuenta(staffId)
 }
 
 /**
@@ -235,6 +248,7 @@ export async function loginWithGoogle(
   purpose?: 'support-whatsapp',
   /** La invitación que la persona abrió en /invite/:token: si esta entrada acepta una, sólo puede ser ésa (hz:77148fd2:D2). */
   invitationToken?: string,
+  ipDeQuienEntra?: string,
 ): Promise<{
   accessToken: string
   refreshToken: string
@@ -487,34 +501,8 @@ export async function loginWithGoogle(
         }
       }
 
-      // Refetch in the exact shape the rest of this function expects. The previous code hand-built
-      // `organizations`/`venues` (cast through `as any`) to save a query; that stopped being safe
-      // once one accept can grant N venues (inviteToAllVenues) or zero (requirePin).
-      staff = await prisma.staff.findUniqueOrThrow({
-        where: { id: createdStaffId },
-        include: {
-          organizations: {
-            where: { isPrimary: true, isActive: true },
-            include: { organization: true },
-            take: 1,
-          },
-          venues: {
-            where: { active: true },
-            include: {
-              venue: {
-                select: {
-                  id: true,
-                  name: true,
-                  slug: true,
-                  logo: true,
-                  status: true,
-                  organizationId: true,
-                },
-              },
-            },
-          },
-        },
-      })
+      // Refetch in the exact shape the rest of this function expects: one accept can grant N venues (inviteToAllVenues) or zero (requirePin).
+      staff = await releerCuenta(createdStaffId)
 
       logger.info('Google OAuth: staff created from invitation', {
         staffId: createdStaffId,
@@ -573,6 +561,10 @@ export async function loginWithGoogle(
     })
   }
 
+  // Va en cualquiera de las tres salidas de abajo, igual que la entrada con contraseña (hz:99e19f75:D15).
+  const pendingInvitations = purpose === 'support-whatsapp' && !signup ? [] : await invitacionesDeQuienNoTieneNegocio(staff)
+  const conInvitaciones = pendingInvitations.length > 0 ? { pendingInvitations } : {}
+
   // World-Class Pattern (Stripe/Shopify): Allow OWNER login without venues if onboarding incomplete
   // This prevents chicken-and-egg problem: User needs to login to complete onboarding, but onboarding creates first venue
   if (staff.venues.length === 0) {
@@ -605,34 +597,15 @@ export async function loginWithGoogle(
         },
         isNewUser,
         businessCreated,
+        ...conInvitaciones,
       }
     }
 
-    // Enterprise Pattern: Check for pending invitations before blocking
-    // This allows users with no active venues but pending invitations to login
-    // and be redirected to accept their invitations (same as email/password login)
-    const pendingInvitations = await prisma.invitation.findMany({
-      where: {
-        email: staff.email.toLowerCase(),
-        status: InvitationStatus.PENDING,
-        expiresAt: { gt: new Date() },
-      },
-      select: {
-        id: true,
-        token: true,
-        role: true,
-        venue: { select: { id: true, name: true } },
-        organization: { select: { id: true, name: true } },
-        expiresAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-    })
-
+    // Enterprise Pattern: users with no active venues but pending invitations can login and are redirected to accept them
     if (pendingInvitations.length > 0) {
       // User has pending invitations - allow login with limited access
       // Frontend will redirect to invitation acceptance flow
-      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organization.id
+      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organizationId
       const accessToken = jwtService.generateAccessToken(staff.id, orgId, 'pending-invitation', StaffRole.VIEWER)
       const refreshToken = jwtService.generateRefreshToken(staff.id, orgId)
 
@@ -657,17 +630,7 @@ export async function loginWithGoogle(
         },
         isNewUser,
         businessCreated,
-        // Include pending invitations for frontend to handle
-        pendingInvitations: pendingInvitations.map(inv => ({
-          id: inv.id,
-          token: inv.token,
-          role: inv.role,
-          venueName: inv.venue?.name ?? null,
-          venueId: inv.venue?.id ?? null,
-          organizationName: inv.organization.name,
-          organizationId: inv.organization.id,
-          expiresAt: inv.expiresAt.toISOString(),
-        })),
+        pendingInvitations,
       }
     }
 
@@ -721,6 +684,7 @@ export async function loginWithGoogle(
     entity: 'Staff',
     entityId: staff.id,
     data: { source: 'dashboard', method: 'google', role: selectedVenue.role },
+    ipAddress: ipDeQuienEntra,
   })
 
   // Format response
@@ -747,6 +711,7 @@ export async function loginWithGoogle(
     staff: sanitizedStaff,
     isNewUser,
     businessCreated,
+    ...conInvitaciones,
   }
 }
 
@@ -796,7 +761,10 @@ export async function checkInvitationStatus(email: string): Promise<{
  * Login or register staff using Google One Tap JWT credential
  * This is specifically for Google One Tap Sign-In which provides a JWT token directly
  */
-export async function loginWithGoogleOneTap(credential: string): Promise<{
+export async function loginWithGoogleOneTap(
+  credential: string,
+  ipDeQuienEntra?: string,
+): Promise<{
   accessToken: string
   refreshToken: string
   staff: any
@@ -817,5 +785,5 @@ export async function loginWithGoogleOneTap(credential: string): Promise<{
 
   // Reuse the same logic as loginWithGoogle
   // The rest of the logic is the same - checking for existing staff, invitations, etc.
-  return loginWithGoogle(credential, false)
+  return loginWithGoogle(credential, false, undefined, undefined, undefined, ipDeQuienEntra)
 }

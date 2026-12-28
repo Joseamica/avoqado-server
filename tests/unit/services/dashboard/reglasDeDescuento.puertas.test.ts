@@ -17,6 +17,7 @@ import { createDiscountBodySchema, updateDiscountBodySchema } from '../../../../
 import { createCouponBodySchema, updateCouponBodySchema } from '../../../../src/schemas/dashboard/coupon.schema'
 import {
   CAMBIO_CRUZADO,
+  FALTA_EL_VALOR,
   FORMA_INVALIDA,
   LIMITE_INVALIDO,
   RANGO_AL_REVES,
@@ -217,6 +218,23 @@ describe('Panel y MCP · servicios', () => {
 describe('Zod del panel · sólo forma, en español', () => {
   const crear = { name: 'P', type: 'PERCENTAGE', value: 10 }
 
+  // hz:ca356e9f:D2: el formulario esconde «Valor» en una cortesía, así que no lo manda (o manda lo que quedó escrito antes).
+  it.each([[undefined], [null], [-5], [30], ['30']])('🔴 crear una cortesía con value %p → pasa y vale 100', value => {
+    const r = createDiscountBodySchema.safeParse({ name: 'Cumpleaños', type: 'COMP', value })
+    expect(r.success && r.data.value).toBe(100)
+  })
+
+  it('porcentaje y monto fijo sin valor siguen dando el error en español', () => {
+    for (const type of ['PERCENTAGE', 'FIXED_AMOUNT'])
+      expect(JSON.stringify(createDiscountBodySchema.safeParse({ name: 'P', type }))).toContain('Falta: el valor del descuento')
+  })
+
+  it('una cortesía sigue pasando por las demás reglas, y un cuerpo raro no truena', () => {
+    const horario = createDiscountBodySchema.safeParse({ name: 'C', type: 'COMP', timeFrom: '10:00' })
+    expect(JSON.stringify(horario)).toContain('El horario necesita hora de inicio y hora de fin')
+    for (const cuerpo of [undefined, null, 'COMP', []]) expect(createDiscountBodySchema.safeParse(cuerpo).success).toBe(false)
+  })
+
   it('🔴 r1 #3: un 0 llega al servicio (que responde en español), no sale el inglés de Zod', () => {
     expect(createDiscountBodySchema.safeParse({ ...crear, maxTotalUses: 0 }).success).toBe(true)
     expect(createCouponBodySchema.safeParse({ discountId: 'd1', code: 'PAN10', maxUses: 0 }).success).toBe(true)
@@ -306,5 +324,84 @@ describe('Vigencia al revés (D37) · cada puerta', () => {
       descuento({ validFrom: new Date('2026-12-20T06:00:00Z'), validUntil: new Date('2026-12-13T05:59:59Z') }),
     )
     await expect(cloneDiscount('v1', 'd1')).rejects.toThrow(/^No se puede duplicar: /)
+  })
+})
+
+describe('hz:ca356e9f:D1 · «Cortesía» siempre guarda 100, también al editar (panel y apps)', () => {
+  const puertas: Array<[string, (body: any) => Promise<unknown>]> = [
+    ['panel', body => updateDiscount('v1', 'd1', body)],
+    ['apps', body => movilDescuentos.updateDiscount(pedido(body, editar), respuesta())],
+  ]
+  const guardado = async (puerta: (body: any) => Promise<unknown>, viejo: any, body: any) => {
+    prismaMock.discount.findFirst.mockResolvedValue(viejo)
+    prismaMock.discount.update.mockResolvedValue(viejo)
+    await puerta(body)
+    return prismaMock.discount.update.mock.calls[0][0].data
+  }
+  const fijo = descuento({ type: 'FIXED_AMOUNT', value: 50 })
+  const cortesia = descuento({ type: 'COMP', value: 100 })
+
+  it.each(puertas)('%s: un fijo de $50 vuelto «Cortesía» guarda 100, mande o no su número viejo', async (_n, puerta) => {
+    expect(await guardado(puerta, fijo, { type: 'COMP', value: 50 })).toEqual({ type: 'COMP', value: 100 })
+    prismaMock.discount.update.mockClear()
+    expect(await guardado(puerta, fijo, { type: 'COMP' })).toEqual({ type: 'COMP', value: 100 })
+  })
+
+  // Codex r2 #1 y r3 #1: el panel esconde el número de una cortesía; quien manda sólo un número abrió el descuento antes de que lo
+  // fuera. También con 100: quien escribió $100 fijos no pidió regalar la cuenta.
+  it.each([30, 100])('🔴 mandar sólo un número (%s) a una cortesía → 400, no un «guardado» que regala todo', async value => {
+    prismaMock.discount.findFirst.mockResolvedValue(cortesia)
+    await expect(updateDiscount('v1', 'd1', { value } as any)).rejects.toThrow(FALTA_EL_VALOR)
+    const res = respuesta()
+    await movilDescuentos.updateDiscount(pedido({ value }, editar), res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FALTA_EL_VALOR }))
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+  it.each(puertas)('%s: a una cortesía, el tipo con su número sí pasa', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { type: 'COMP', value: 100 })).toEqual({ type: 'COMP', value: 100 })
+    prismaMock.discount.update.mockClear()
+    expect(await guardado(puerta, cortesia, { type: 'FIXED_AMOUNT', value: 100 })).toEqual({ type: 'FIXED_AMOUNT', value: 100 })
+  })
+
+  it.each(puertas)('%s: de «Cortesía» a fijo guarda el número nuevo', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { type: 'FIXED_AMOUNT', value: 30 })).toEqual({ type: 'FIXED_AMOUNT', value: 30 })
+  })
+
+  // Si otra persona la vuelve fijo en ese instante, un 100 de más sería un descuento de $100.
+  it.each(puertas)('%s: cambiar sólo el nombre de una cortesía no escribe el número', async (_n, puerta) => {
+    expect(await guardado(puerta, cortesia, { name: 'Casa' })).toEqual({ name: 'Casa' })
+  })
+
+  it('🔴 Codex r1 #1: tipo y número se escriben sólo si siguen como se leyeron; otro guardado en medio → 409', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(fijo)
+    prismaMock.discount.update.mockRejectedValue(p2025)
+    for (const cambio of [{ value: 30 }, { type: 'COMP' }]) {
+      prismaMock.discount.update.mockClear()
+      await expect(updateDiscount('v1', 'd1', cambio as any)).rejects.toMatchObject({ statusCode: 409, message: CAMBIO_CRUZADO })
+      expect(prismaMock.discount.update.mock.calls[0][0].where).toEqual({ id: 'd1', type: 'FIXED_AMOUNT', value: 50 })
+      const res = respuesta()
+      await movilDescuentos.updateDiscount(pedido(cambio, editar), res)
+      expect(res.status).toHaveBeenCalledWith(409)
+      expect(prismaMock.discount.update.mock.calls[1][0].where).toEqual({ id: 'd1', type: 'FIXED_AMOUNT', value: 50 })
+    }
+  })
+
+  it('🔴 Codex r1 #2: dejar de ser cortesía sin decir el número → 400; nunca hereda el 100', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(cortesia)
+    await expect(updateDiscount('v1', 'd1', { type: 'PERCENTAGE' } as any)).rejects.toThrow(FALTA_EL_VALOR)
+    const res = respuesta()
+    await movilDescuentos.updateDiscount(pedido({ type: 'PERCENTAGE' }, editar), res)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FALTA_EL_VALOR }))
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r1 #3: la ruta de las apps no acepta un tipo que no sea uno de los tres', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue(fijo)
+    for (const type of [{ set: 'COMP' }, 'GRATIS', null]) {
+      const res = respuesta()
+      await movilDescuentos.updateDiscount(pedido({ type, value: 50 }, editar), res)
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: FORMA_INVALIDA }))
+    }
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 })

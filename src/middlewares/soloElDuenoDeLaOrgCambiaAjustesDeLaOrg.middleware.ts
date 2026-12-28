@@ -27,6 +27,7 @@ import { esDuenoDeEstaOrganizacionOSuperadmin, exigirSesionDePersona } from '../
 import { logAction } from '../services/dashboard/activity-log.service'
 import prisma from '../utils/prismaClient'
 import { CODIGO_SOLO_DUENO_DE_LA_ORG } from './soloElDuenoBorraDeFabrica.middleware'
+import { ipDelCliente } from '@/utils/clientIp'
 
 export const MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG = {
   ORG_TPV_DEFAULTS: 'Sólo el dueño del negocio puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.',
@@ -68,7 +69,7 @@ export const soloElDuenoDeLaOrgCambia =
         entity: 'organization-owner',
         entityId: ajuste,
         data: { required: 'organization-owner', organizationId: orgId ?? null, method: req.method, path: req.originalUrl },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       })
       throw new ForbiddenError(MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG[ajuste], CODIGO_SOLO_DUENO_DE_LA_ORG)

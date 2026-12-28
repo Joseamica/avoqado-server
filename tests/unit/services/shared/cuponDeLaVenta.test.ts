@@ -25,12 +25,14 @@ describe('finalizeCouponsForOrder', () => {
     prismaMock.orderDiscount.findMany.mockResolvedValue([fila] as any)
     prismaMock.order.findFirst.mockResolvedValue({ customerId: 'c-1', paymentStatus: 'PAID' } as any)
     prismaMock.couponRedemption.findUnique.mockResolvedValue(null)
+    prismaMock.couponRedemption.create.mockResolvedValue({ id: 'r-1' } as any)
   })
 
   it('pagada y sin canje: crea el canje con su cliente y sube los dos contadores en una transacción', async () => {
     await finalizeCouponsForOrder('v-1', 'o-1')
     expect(prismaMock.couponRedemption.create).toHaveBeenCalledWith({
-      data: { couponCodeId: 'cup-1', orderId: 'o-1', customerId: 'c-1', amountSaved: new Prisma.Decimal(10) },
+      data: { couponCodeId: 'cup-1', orderId: 'o-1', customerId: 'c-1', amountSaved: new Prisma.Decimal(10), redeemedAt: expect.any(Date) },
+      select: { id: true },
     })
     expect(prismaMock.couponCode.update).toHaveBeenCalledWith({ where: { id: 'cup-1' }, data: { currentUses: { increment: 1 } } })
     expect(prismaMock.discount.update).toHaveBeenCalledWith({ where: { id: 'd-1' }, data: { currentUses: { increment: 1 } } })
@@ -107,7 +109,16 @@ describe('cuponDeLaVenta', () => {
     minPurchaseAmount: null,
     validFrom: null,
     validUntil: null,
-    discount: { id: 'd-1', name: 'Diez', type: 'PERCENTAGE', value: 10, scope: 'ORDER', maxDiscountAmount: null, active: true, ...discount },
+    discount: {
+      id: 'd-1',
+      name: 'Diez',
+      type: 'PERCENTAGE',
+      value: 10,
+      scope: 'ORDER',
+      maxDiscountAmount: null,
+      active: true,
+      ...discount,
+    },
     ...extra,
   })
 
@@ -197,7 +208,7 @@ describe('apartarCupon: el último uso no se gasta dos veces (Codex r1 #1)', () 
 
   beforeEach(() => {
     jest.clearAllMocks()
-    prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.$queryRaw.mockReset().mockResolvedValue([])
     prismaMock.orderDiscount.count.mockResolvedValue(0)
     prismaMock.couponRedemption.count.mockResolvedValue(0)
   })
@@ -207,41 +218,70 @@ describe('apartarCupon: el último uso no se gasta dos veces (Codex r1 #1)', () 
     await apartarCupon(prismaMock as any, 'v-1', cupon, null)
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(prismaMock.$queryRaw.mock.calls[0][0])).toContain('avoqado:cupon-descuento:v1:d-1')
-    // Sin límites no cuenta nada: una venta sin límite no paga consultas.
-    expect(prismaMock.orderDiscount.count).not.toHaveBeenCalled()
+    // Sin límites no cuenta nada: una venta sin límite no paga consultas (sólo el candado).
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
   })
+
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): los apartados los cuenta UNA consulta por aplicación
+  // (`apartadosDeCupones`, `$queryRaw`), no filas; el candado del descuento es la primera llamada.
+  const apartados = (n: number) => prismaMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ n }])
 
   it('un uso libre, pero otra venta sin cobrar ya lo trae: agotado', async () => {
     prismaMock.couponCode.findFirst.mockResolvedValue(fresco({ maxUses: 1 }) as any)
-    prismaMock.orderDiscount.count.mockResolvedValue(1)
+    apartados(1)
     await expect(apartarCupon(prismaMock as any, 'v-1', cupon, null)).rejects.toMatchObject({
       statusCode: 400,
       message: 'Este cupón ya alcanzó su límite de usos.',
     })
-    expect(prismaMock.orderDiscount.count).toHaveBeenCalledWith({
-      where: {
-        couponCodeId: 'cup-1',
-        order: { venueId: 'v-1', status: { notIn: ['CANCELLED', 'DELETED'] }, couponRedemption: { is: null } },
-      },
-    })
+    // Sólo de ese código y de ese negocio, sin ventas anuladas ni con canje.
+    const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[1]
+    const armada = Prisma.sql(sql as any, ...valores)
+    expect(armada.values).toEqual(['cup-1', 'v-1'])
+    expect(armada.sql).toMatch(/count\(DISTINCT COALESCE\(od\."aplicacionId", od\.id\)\)/)
+    expect(armada.sql).toMatch(/NOT IN \('CANCELLED', 'DELETED'\)/)
+    expect(armada.sql).toMatch(/NOT EXISTS/)
   })
 
   it('el límite total del descuento padre también cuenta lo apartado', async () => {
     prismaMock.couponCode.findFirst.mockResolvedValue(fresco({}, { maxTotalUses: 3, currentUses: 2 }) as any)
-    prismaMock.orderDiscount.count.mockResolvedValue(1)
-    await expect(apartarCupon(prismaMock as any, 'v-1', cupon, null)).rejects.toMatchObject({ message: 'Este cupón ya alcanzó su límite de usos.' })
+    apartados(1)
+    await expect(apartarCupon(prismaMock as any, 'v-1', cupon, null)).rejects.toMatchObject({
+      message: 'Este cupón ya alcanzó su límite de usos.',
+    })
   })
 
   it('por cliente: un canje más una venta suya sin cobrar llenan un límite de 2', async () => {
     prismaMock.couponCode.findFirst.mockResolvedValue(fresco({ maxUsesPerCustomer: 2 }) as any)
     prismaMock.couponRedemption.count.mockResolvedValue(1)
     prismaMock.orderDiscount.count.mockResolvedValue(1)
-    await expect(apartarCupon(prismaMock as any, 'v-1', cupon, 'c-1')).rejects.toMatchObject({ message: 'Este cliente ya usó este cupón 2 veces.' })
+    await expect(apartarCupon(prismaMock as any, 'v-1', cupon, 'c-1')).rejects.toMatchObject({
+      message: 'Este cliente ya usó este cupón 2 veces.',
+    })
+    // Sus cuentas que nunca se separaron, con el filtro de siempre.
+    expect(prismaMock.orderDiscount.count).toHaveBeenCalledWith({
+      where: {
+        couponCodeId: 'cup-1',
+        aplicacionId: null,
+        order: { venueId: 'v-1', customerId: 'c-1', status: { notIn: ['CANCELLED', 'DELETED'] }, couponRedemption: { is: null } },
+      },
+    })
+  })
+
+  it('por cliente: lo que aparta una aplicación separada también cuenta, y es de su beneficiaria (T-S)', async () => {
+    prismaMock.couponCode.findFirst.mockResolvedValue(fresco({ maxUsesPerCustomer: 2 }) as any)
+    prismaMock.couponRedemption.count.mockResolvedValue(1)
+    apartados(1)
+    await expect(apartarCupon(prismaMock as any, 'v-1', cupon, 'c-1')).rejects.toMatchObject({
+      message: 'Este cliente ya usó este cupón 2 veces.',
+    })
+    const armada = Prisma.sql(...(prismaMock.$queryRaw.mock.calls[1] as [any, ...any[]]))
+    expect(armada.values).toEqual(['cup-1', 'v-1', 'c-1'])
+    expect(armada.sql).toMatch(/od\."aplicacionId" IS NOT NULL AND od\."beneficiarioCustomerId" = /)
   })
 
   it('con cupo: no lanza', async () => {
     prismaMock.couponCode.findFirst.mockResolvedValue(fresco({ maxUses: 2 }) as any)
-    prismaMock.orderDiscount.count.mockResolvedValue(1)
+    apartados(1)
     await expect(apartarCupon(prismaMock as any, 'v-1', cupon, null)).resolves.toBeUndefined()
   })
 })
@@ -253,31 +293,33 @@ describe('barrerCuponesSinCanje (Codex r2 #3)', () => {
   })
 
   it('busca ventas PAGADAS con cupón y sin canje, acotado, y canjea cada una', async () => {
-    prismaMock.orderDiscount.findMany
-      .mockResolvedValueOnce([{ orderId: 'o-1', order: { venueId: 'v-1' } }] as any)
-      .mockResolvedValueOnce([fila] as any)
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): el barrido busca partes que cuentan sin canje de su
+    // aplicación en la base (`$queryRaw`), y cada venta la canjea `finalizeCouponsForOrder`.
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ orderId: 'o-1', venueId: 'v-1' }])
+    prismaMock.orderDiscount.findMany.mockResolvedValueOnce([fila] as any)
     prismaMock.order.findFirst.mockResolvedValue({ customerId: null, paymentStatus: 'PAID' } as any)
     prismaMock.couponRedemption.findUnique.mockResolvedValue(null)
+    prismaMock.couponRedemption.create.mockResolvedValue({ id: 'r-1' } as any)
 
     await expect(barrerCuponesSinCanje(10)).resolves.toBe(1)
 
-    expect(prismaMock.orderDiscount.findMany.mock.calls[0][0]).toMatchObject({
-      where: { couponCodeId: { not: null }, order: { paymentStatus: 'PAID', couponRedemption: { is: null } } },
-      take: 10,
-    })
+    const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
+    const armada = Prisma.sql(sql as any, ...valores)
+    expect(armada.sql).toMatch(/"couponCodeId" IS NOT NULL AND o\."paymentStatus"::text = 'PAID'/)
+    expect(armada.sql).toMatch(/NOT EXISTS/)
+    expect(armada.values).toEqual([10])
     expect(prismaMock.couponRedemption.create).toHaveBeenCalledTimes(1)
   })
 
   it('una venta que falla no detiene a las demás', async () => {
-    prismaMock.orderDiscount.findMany
-      .mockResolvedValueOnce([
-        { orderId: 'o-1', order: { venueId: 'v-1' } },
-        { orderId: 'o-2', order: { venueId: 'v-1' } },
-      ] as any)
-      .mockRejectedValueOnce(new Error('se cayó'))
-      .mockResolvedValueOnce([fila] as any)
+    prismaMock.$queryRaw.mockResolvedValueOnce([
+      { orderId: 'o-1', venueId: 'v-1' },
+      { orderId: 'o-2', venueId: 'v-1' },
+    ])
+    prismaMock.orderDiscount.findMany.mockRejectedValueOnce(new Error('se cayó')).mockResolvedValueOnce([fila] as any)
     prismaMock.order.findFirst.mockResolvedValue({ customerId: null, paymentStatus: 'PAID' } as any)
     prismaMock.couponRedemption.findUnique.mockResolvedValue(null)
+    prismaMock.couponRedemption.create.mockResolvedValue({ id: 'r-1' } as any)
     await expect(barrerCuponesSinCanje()).resolves.toBe(1)
   })
 })

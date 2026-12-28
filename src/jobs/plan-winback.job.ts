@@ -34,7 +34,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { planDisponibleParaVender } from '@/services/billing/planOfferV2'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
-import { estadoDeLaSuscripcion } from '@/services/stripe.service'
+import { suscripcionVigente } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { fechaDeCancelacion } from '@/services/access/ventanaDeAcceso'
 
@@ -126,7 +126,9 @@ export class PlanWinbackJob {
           continue
         // El correo pide pagar: sólo si Stripe dice que todavía debe. La fila conserva la suscripción aunque ya esté cancelada, y puede ir
         // atrás de un pago recién hecho. Si Stripe no contesta, lanza: se cuenta como error y mañana se reintenta.
-        if (!DEBE_Y_PUEDE_PAGAR.includes(await estadoDeLaSuscripcion(vf.stripeSubscriptionId!))) continue
+        // Tampoco a quien ya la canceló (hz:126035cb:D25): si se arrepiente y toca «Reanudar» dentro de la ventana, sale.
+        const { status, yaCancelo } = await suscripcionVigente(vf.stripeSubscriptionId!)
+        if (yaCancelo || !DEBE_Y_PUEDE_PAGAR.includes(status)) continue
         const target = await resolvePlanNotificationTarget(vf.venueId)
         if (!target.email) {
           logger.warn(`winback: no recipient for venue ${vf.venueId}; skipping`)

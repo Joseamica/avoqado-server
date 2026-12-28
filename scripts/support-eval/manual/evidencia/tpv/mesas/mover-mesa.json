@@ -1,37 +1,37 @@
 {
   "pagina": "tpv/mesas/mover-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "60f3e38ed9146329deaf0a2d901454050c8ccaa0",
-  "version": "main (sin publicar): «Mover mesa» no ofrece lugares de barra (hz:cf2c4372:D5, PR #243)",
+  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 988,
+      "linea": 1090,
       "cita": "Icon(Icons.Default.MoreVert, contentDescription = \"Más acciones\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 1016,
-      "cita": "text = { Text(\"Mover mesa\") },"
+      "linea": 1098,
+      "cita": "OpcionDelMenu(\"Mover a otra mesa\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 77,
-      "cita": "text = \"Elige la mesa libre a la que se mueve esta cuenta.\","
+      "linea": 61,
+      "cita": "titulo = \"Mover a otra mesa\""
     },
     {
-      "paso": 2,
+      "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 117,
-      "cita": "MoveTargetRow(table = table, enabled = !isMoving, onClick = { onSelect(table) })"
+      "linea": 70,
+      "cita": "text = destino?.let { \"Mover a ${etiquetaDeMesa(it.number)}\" }"
     },
     {
-      "paso": 2,
+      "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1132,
+      "linea": 1296,
       "cita": "\"Cuenta movida a ${etiquetaDeMesa(target.number)}\""
     }
   ],
@@ -53,79 +53,76 @@
     {
       "afirmacion": "Mover siempre viaja por la cola (MOVE_ORDER) y se intenta enviar de inmediato",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1157
+      "linea": 1235
     },
     {
       "afirmacion": "Sin respuesta queda en la cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1161
+      "linea": 1239
     },
     {
       "afirmacion": "Mensaje del movimiento guardado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1130
+      "linea": 1294
     },
     {
       "afirmacion": "La mesa de antes dice «Moviéndose a Mesa …» o «Actualizando mesas…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesViewModel.kt",
-      "linea": 116
+      "linea": 121
     },
     {
       "afirmacion": "Hoja de la mesa de antes: «Se movió a Mesa … sin internet…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 352
+      "linea": 286
     },
     {
       "afirmacion": "«Ver cuenta en Mesa …»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 360
+      "linea": 292
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Ver cuenta» desde la mesa",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 330
+      "linea": 272
     },
     {
       "ruta": "Sólo mesas libres en la lista, sin lugares de barra",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1087
+      "linea": 1251
     },
     {
       "ruta": "Problema: sin mesas libres",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 104
+      "linea": 82
     },
     {
       "ruta": "Problema: la lista no cargó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 97
+      "linea": 81
     },
     {
       "ruta": "Problema: Reintentar del selector",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 199
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/HojaDeMesas.kt",
+      "linea": 174
     },
     {
       "ruta": "Los lugares de barra los marca el plano del SERVIDOR (isTabSlot)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/DiningTable.kt",
-      "linea": 44
+      "linea": 54
     }
   ],
   "aparato": {
     "estado": "PROBADO",
     "aparato": "PAX A910S del laboratorio del Alien",
-    "version": "2.24.1 sandbox, copia de QA com.jaac.avoqado_tpv.sandbox.d3mover compilada en a75ec61f, contra una copia del SERVIDOR (develop 1b145e072) detrás de Toxiproxy",
-    "apkSha256": "4de9bd98375ac73dbf4f5f6c092d63b1ec712bbf7e625278e765f575cfd804c0",
-    "fecha": "2026-12-17",
+    "version": "copia de QA com.jaac.avoqado_tpv.sandbox.mesasux compilada en 72397e8b (rama de 2.25.1), contra una copia del SERVIDOR detrás de Toxiproxy; reporte docs/audit/2026-12-22-mesas-ux-terminal/full-testing/report.md (workspace)",
+    "apkSha256": "81fb03347d9a18a207c71ac7530b807c1e8dd9e2e96e05256ebe0a1b56e229fd",
+    "fecha": "2026-12-23",
     "fotos": [
-      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/03-plano-sin-red-tras-mover.png",
-      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/04-hoja-qa16-sin-red.png",
-      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/05-plano-con-red-confirmado.png",
-      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/08-rechazo-final.png",
-      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/09-aviso-rechazo.png",
-      "docs/audit/2026-12-16-mover-cuenta-sin-red/full-testing/fotos/11-plano-red-lenta.png"
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c02.jpg",
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c03.jpg",
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c04.jpg"
     ],
     "filasCreadas": []
   },

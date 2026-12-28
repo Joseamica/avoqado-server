@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
-import { getGlobalMovements } from '@/services/dashboard/productInventory.service'
+import { getGlobalMovements, getInventoryMovements } from '@/services/dashboard/productInventory.service'
 import { GetGlobalMovementsQuerySchema } from '@/schemas/dashboard/inventory.schema'
 
 /**
@@ -24,13 +24,13 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
     id: 'mov-prod-1',
     createdAt: new Date('2026-08-12T18:00:00Z'),
     type: 'COUNT',
-    quantity: { toNumber: () => -10 },
-    previousStock: { toNumber: () => 42 },
-    newStock: { toNumber: () => 32 },
+    quantity: new Prisma.Decimal(-10),
+    previousStock: new Prisma.Decimal(42),
+    newStock: new Prisma.Decimal(32),
     reason: 'Conteo de inventario',
     reference: null,
     createdBy: 'staff-1',
-    inventory: { product: { name: 'Cerveza Corona', sku: 'BEB-003', unit: 'UNIT', cost: { toNumber: () => 20 } } },
+    inventory: { product: { name: 'Cerveza Corona', sku: 'BEB-003', unit: 'UNIT', cost: new Prisma.Decimal(20) } },
     ...over,
   })
 
@@ -38,15 +38,15 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
     id: 'mov-raw-1',
     createdAt: new Date('2026-08-12T17:00:00Z'),
     type: 'COUNT',
-    quantity: { toNumber: () => -16 },
+    quantity: new Prisma.Decimal(-16),
     unit: 'KILOGRAM',
-    previousStock: { toNumber: () => 20 },
-    newStock: { toNumber: () => 4 },
-    costImpact: { toNumber: () => -160 },
+    previousStock: new Prisma.Decimal(20),
+    newStock: new Prisma.Decimal(4),
+    costImpact: new Prisma.Decimal(-160),
     reason: 'Conteo de inventario',
     reference: null,
     createdBy: 'staff-1',
-    rawMaterial: { name: 'Champiñones', sku: 'ING-01', costPerUnit: { toNumber: () => 10 } },
+    rawMaterial: { name: 'Champiñones', sku: 'ING-01', costPerUnit: new Prisma.Decimal(10) },
     ...over,
   })
 
@@ -56,6 +56,28 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
     prismaMock.rawMaterialMovement.findMany.mockResolvedValue([rawMovement()] as any)
     prismaMock.inventoryMovement.count.mockResolvedValue(120)
     prismaMock.rawMaterialMovement.count.mockResolvedValue(35)
+    prismaMock.staff.findMany.mockResolvedValue([{ id: 'staff-1', firstName: 'Ana', lastName: 'Ruiz' }] as any)
+  })
+
+  it('dice quién hizo cada movimiento, y null si no fue nadie de este negocio (hz:bda06625:D1)', async () => {
+    prismaMock.rawMaterialMovement.findMany.mockResolvedValue([rawMovement({ createdBy: 'staff-ajeno' })] as any)
+    const { data } = await getGlobalMovements(venueId, { page: 1, limit: 50 })
+    expect(data.map((r: any) => r.staffName)).toEqual(['Ana Ruiz', null])
+  })
+
+  it('los movimientos de UN producto también lo dicen, sin quitar createdBy (hz:a71fa74a:D6)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p1', name: 'Cerveza', inventory: { id: 'inv-1' } } as any)
+    prismaMock.inventoryMovement.findMany.mockResolvedValue([
+      productMovement(),
+      productMovement({ id: 'mov-prod-2', createdBy: 'staff-ajeno' }),
+      productMovement({ id: 'mov-prod-3', createdBy: null }),
+    ] as any)
+    const filas = await getInventoryMovements(venueId, 'p1')
+    expect(filas.map(f => [f.createdBy, f.staffName])).toEqual([
+      ['staff-1', 'Ana Ruiz'],
+      ['staff-ajeno', null],
+      [null, null],
+    ])
   })
 
   it('devuelve el total REAL, no un número inventado', async () => {
@@ -107,7 +129,7 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
   // ── Tarea 10: el Historial lee el folio de merma y no inventa costo ─────────
   const report = (over: Partial<any> = {}) => ({
     reasonCode: 'EXPIRED',
-    unrecordedQuantity: { toNumber: () => 2 },
+    unrecordedQuantity: new Prisma.Decimal(2),
     rawMovements: [],
     productMovements: [],
     ...over,
@@ -187,23 +209,23 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
   // al que se movió ESE día (su costImpact ÷ cantidad), no el de hoy; sin costImpact, el de hoy como antes.
   it('el costo unitario de un movimiento de insumo es el suyo (costImpact ÷ cantidad), no el costo de hoy', async () => {
     prismaMock.rawMaterialMovement.findMany.mockResolvedValue([
-      rawMovement({ rawMaterial: { name: 'Champiñones', sku: 'ING-01', costPerUnit: { toNumber: () => 12.5 } } }),
+      rawMovement({ rawMaterial: { name: 'Champiñones', sku: 'ING-01', costPerUnit: new Prisma.Decimal(12.5) } }),
       rawMovement({
         id: 'mov-raw-3',
         costImpact: null,
-        rawMaterial: { name: 'Hongos', sku: 'ING-02', costPerUnit: { toNumber: () => 12.5 } },
+        rawMaterial: { name: 'Hongos', sku: 'ING-02', costPerUnit: new Prisma.Decimal(12.5) },
       }),
       rawMovement({
         id: 'mov-raw-4',
-        quantity: { toNumber: () => 3 },
-        costImpact: { toNumber: () => 1 },
-        rawMaterial: { name: 'Sal', sku: 'ING-03', costPerUnit: { toNumber: () => 9 } },
+        quantity: new Prisma.Decimal(3),
+        costImpact: new Prisma.Decimal(1),
+        rawMaterial: { name: 'Sal', sku: 'ING-03', costPerUnit: new Prisma.Decimal(9) },
       }),
       rawMovement({
         id: 'mov-raw-5',
-        quantity: { toNumber: () => 128000 },
-        costImpact: { toNumber: () => 600.4 },
-        rawMaterial: { name: 'Harina', sku: 'ING-04', costPerUnit: { toNumber: () => 0.005 } },
+        quantity: new Prisma.Decimal(128000),
+        costImpact: new Prisma.Decimal(600.4),
+        rawMaterial: { name: 'Harina', sku: 'ING-04', costPerUnit: new Prisma.Decimal(0.005) },
       }),
     ] as any)
 

@@ -125,10 +125,10 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
       prisma.venue.create({ data: { name: 'ITEST Resolver', slug, organizationId: org.id, timezone: TZ }, select: { id: true } })
     venueId = (await negocio(`itest-resolver-${RUN}`)).id
     otroVenueId = (await negocio(`itest-resolver-otro-${RUN}`)).id
-    const category = await prisma.menuCategory.create({ data: { venueId, name: 'Flautas', slug: `flautas-resolver-${RUN}` } })
+    const category = await prisma.menuCategory.create({ data: { venueId, name: 'Comida', slug: `comida-resolver-${RUN}` } })
     productId = (
       await prisma.product.create({
-        data: { venueId, name: 'Flautas', sku: `RESOLVER-${RUN}`, price: 100, categoryId: category.id, availableOnline: true },
+        data: { venueId, name: 'Platillo', sku: `RESOLVER-${RUN}`, price: 100, categoryId: category.id, availableOnline: true },
       })
     ).id
     const tel = `+5255${String(RUN).slice(-8)}`
@@ -342,9 +342,35 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
         trackingToken: llego.trackingToken,
         status: 'PENDING_ACCEPTANCE',
       })
+      await prisma.onlineOrder.update({ where: { trackingToken: llego.trackingToken }, data: { status: 'AWAITING_ARRIVAL' } })
+      expect((await resolver(llego.key)).body.data).toMatchObject({ status: 'ACCEPTED' }) // el estado interno nunca sale crudo
       await prisma.onlineOrder.update({ where: { trackingToken: llego.trackingToken }, data: { status: 'CANCELLED_BY_STAFF' } })
       expect((await resolver(llego.key)).body.data).toMatchObject({ estado: 'EXISTE', status: 'CANCELLED_BY_STAFF' })
       expect((await alLlegar(llego.key)).body.data).toMatchObject({ replay: true, status: 'CANCELLED_BY_STAFF' })
+    })
+
+    it('hz:be9ff982:D1: el que ya pagó con tarjeta y espera a que llegue: lo dice, y el estado interno nunca sale crudo', async () => {
+      const espera = { status: 'AWAITING_ARRIVAL', pickupDeadlineAt: new Date(Date.now() + 3_600_000) } as const
+      const alLlegarCon = (pagado: boolean) => ({ pagado, valeHasta: espera.pickupDeadlineAt.toISOString(), vencido: false })
+      const key = llave()
+      const { trackingToken } = await cuenta(key)
+      const { id } = await prisma.onlineOrder.update({ where: { trackingToken }, data: espera })
+      const d = await tarjeta(llave())
+      const ligar = (status: 'AUTHORIZED' | 'CAPTURED') =>
+        prisma.onlineOrderCharge.update({ where: { trackingToken: d.trackingToken }, data: { onlineOrderId: id, status } })
+      for (const [status, pagado] of [
+        ['AUTHORIZED', false],
+        ['CAPTURED', true],
+      ] as const) {
+        const { idempotencyKey } = await ligar(status)
+        expect((await resolver(key)).body.data).toMatchObject({ estado: 'EXISTE', status: 'ACCEPTED', alLlegar: alLlegarCon(pagado) })
+        // Preguntado por la llave de su borrador, lo mismo.
+        expect((await resolver(idempotencyKey)).body.data).toMatchObject({
+          estado: 'EXISTE',
+          status: 'ACCEPTED',
+          alLlegar: alLlegarCon(pagado),
+        })
+      }
     })
 
     it('el borrador de tarjeta: su seguimiento y SU página de pago, sin abrir otra', async () => {

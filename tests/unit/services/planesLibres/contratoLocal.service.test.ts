@@ -688,6 +688,13 @@ describe('C1: exigirQueNingunPrepagoLaTraiga (r14 #1, Astra 3)', () => {
     })
   })
 
+  it('uno que termina a más de seis meses dice su año: «hasta el 1-jun-2036»', async () => {
+    await crearContratoLocal(tx, pro({ startsAt: D('2027-04-01T06:00:00.000Z'), endsAt: D('2036-06-01T06:00:00.000Z') }))
+    await expect(exigirQueNingunPrepagoLaTraiga(tx, V, ['INVENTORY_TRACKING'], AHORA)).rejects.toMatchObject({
+      message: 'Ya pagaste un plan que trae Inventario hasta el 1-jun-2036',
+    })
+  })
+
   it('pasa: una función que el prepago no trae, una cortesía futura, un prepago terminado o ya vencido, una concesión revocada, ninguna función', async () => {
     await crearContratoLocal(tx, nuevo({ tipo: 'CORTESIA', featureCodes: ['INVENTORY_TRACKING'], startsAt: MAY_1, endsAt: JUN_1 }))
     const terminado = await crearContratoLocal(tx, pro())

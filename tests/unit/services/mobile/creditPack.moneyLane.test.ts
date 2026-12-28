@@ -40,6 +40,8 @@ describe('Fase 4 · carril de dinero de los paquetes', () => {
     return {
       // hz:95925cb6:D13: la entrega lee la ficha que quedó (aquí la clienta no está juntada con nadie).
       $queryRaw: jest.fn().mockResolvedValue([{ active: true, juntadaConId: null }]),
+      // hz:cf6cbc51:D5: el paquete se lee dentro de su propia transacción (una sola foto de la base).
+      creditPack: { findUnique: prismaMock.creditPack.findUnique },
       creditPackPurchase: { count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({ id: 'purchase-1' }) },
       creditItemBalance: { create: jest.fn().mockResolvedValue({ id: 'bal-1' }) },
       // `renglonesVivos`: qué renglones del paquete siguen existiendo al entregar (aquí no importa el enlace).

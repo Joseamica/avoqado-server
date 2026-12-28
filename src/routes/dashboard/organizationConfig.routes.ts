@@ -11,6 +11,7 @@ import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolV
 import { esDuenoDeLaOrgEnSuSesion, exigirSesionDePersona } from '@/services/access/duenoDeEstaOrganizacion'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
+import { requireSerializedInventoryOrg } from '../../middlewares/requireSerializedInventory.middleware'
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -134,7 +135,9 @@ const orgTeamMemberAccess = [...orgTeamAccess, personaDeEstaOrg]
 const orgSettingsReadAccess = [authenticateTokenMiddleware, laDuenaDeLaOrgTambienLee]
 // Metas y categorías de la org valen para TODAS las sucursales: las escribe sólo la dueña de la organización (hz:f65dda20:D1).
 const orgGoalsWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
-const orgCategoriesWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES')]
+// Las categorías son las de artículos con número de serie: sólo donde está su módulo (hz:28afb55e:D2).
+const orgCategoriesReadAccess = [...orgSettingsReadAccess, requireSerializedInventoryOrg]
+const orgCategoriesWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES'), requireSerializedInventoryOrg]
 
 /**
  * Middleware: Verify the authenticated user is ANY staff member in the target organization.
@@ -356,7 +359,7 @@ router.get('/org-tpv-defaults/stats', orgSettingsReadAccess, async (req: Request
 /**
  * GET /dashboard/organizations/:orgId/org-categories
  */
-router.get('/org-categories', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-categories', orgCategoriesReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const categories = await prisma.itemCategory.findMany({
@@ -610,6 +613,7 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
               where: {
                 venue: { organizationId: orgId },
               },
+              omit: { pin: false },
               include: {
                 venue: {
                   select: { id: true, name: true, slug: true },
@@ -990,6 +994,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
                   where: { staffId_venueId: { staffId, venueId: addVenueId } },
                   update: { active: true, role: defaultRole },
                   create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+                  omit: { pin: false },
                 }),
               )
             }

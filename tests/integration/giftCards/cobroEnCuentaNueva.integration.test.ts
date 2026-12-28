@@ -356,6 +356,19 @@ describe('pay-new-order · Postgres real', () => {
     expect(await saldoDe(t.id)).toBe('500.00')
   })
 
+  it('la calificación nace con el cobro: una por pago aunque el envío se repita, también si el reenvío ya no la trae', async () => {
+    const t = await tarjeta(1000)
+    const llave = llaveNueva('estrellas')
+    const a = await payGiftCardOnNewOrder(venueId, venta(llave, t.codigo, { reviewRating: 4 }))
+    const b = await payGiftCardOnNewOrder(venueId, venta(llave, t.codigo))
+    expect([b.replay, b.paymentId]).toEqual([true, a.paymentId])
+    const efectos = await prisma.paymentEffect.findMany({ where: { venueId, paymentId: a.paymentId, kind: 'REVIEW' } })
+    expect(efectos.map(e => e.payload)).toEqual([{ rating: 4, servedById: staffA }])
+    // Sin estrellas no hay reseña.
+    const c = await payGiftCardOnNewOrder(venueId, venta(llaveNueva('sin-estrellas'), t.codigo))
+    expect(await prisma.paymentEffect.count({ where: { paymentId: c.paymentId, kind: 'REVIEW' } })).toBe(0)
+  })
+
   it('🔴 (d) misma llave y otro cuerpo (otro artículo) ⇒ 409 IDEMPOTENCY_KEY_REUSED, sin otra cuenta', async () => {
     const t = await tarjeta(1000)
     const llave = llaveNueva('otro-cuerpo')

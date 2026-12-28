@@ -1,6 +1,7 @@
 import type { OnlineOrderGuardado, OnlineOrderStatus, Prisma } from '@prisma/client'
 import type { EleccionDeBeneficios } from '../beneficios.service'
 import type { CartItemInput } from '../quote.service'
+import { haciaAfuera } from '../constants'
 import { guardadoVivo } from './vivo'
 
 /**
@@ -39,8 +40,10 @@ export async function enQueVa(
 ): Promise<Pick<GuardadoCreado, 'status'>> {
   if (g.status === 'CANCELADO') return { status: 'CANCELLED_BY_STAFF' }
   if (g.status === 'CANCELADO_POR_CLIENTA') return { status: 'CANCELLED_BY_CUSTOMER' }
-  if (g.status === 'LLEGO')
-    return (await db.onlineOrder.findUnique({ where: { trackingToken: g.trackingToken }, select: { status: true } })) ?? {}
+  if (g.status === 'LLEGO') {
+    const cuenta = await db.onlineOrder.findUnique({ where: { trackingToken: g.trackingToken }, select: { status: true } })
+    return cuenta ? { status: haciaAfuera(cuenta.status) } : {}
+  }
   return guardadoVivo(g, now) ? {} : { status: 'EXPIRED' }
 }
 

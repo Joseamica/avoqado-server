@@ -71,6 +71,8 @@ const REVISED: Record<string, Record<string, z.ZodTypeAny>> = {
       )
       .describe('Conjunto COMPLETO de presentaciones (una lista vacía las elimina todas)'),
   },
+  // hz:99e19f75:D2: el manual acepta 0 (una clase o una cita gratis); el certificado revisó un precio mayor a cero.
+  set_menu_item_price: { price: z.number().positive().describe('New price in major units (e.g. 120 for $120.00)') },
   // Codex código r1 · H9 (tarjeta de sellos fase 1): el manual acepta 0 = sin tope (como el panel); el certificado revisó «al menos 1».
   configure_loyalty: {
     maxStampsPerDay: z.number().int().min(1).optional().describe('Max stamps one customer earns per day'),

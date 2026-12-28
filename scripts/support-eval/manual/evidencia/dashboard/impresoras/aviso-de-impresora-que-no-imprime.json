@@ -1,0 +1,117 @@
+{
+  "pagina": "dashboard/impresoras/aviso-de-impresora-que-no-imprime",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ef000af211e2267aed6334728a7d12f207590b07",
+  "version": "feat/impresora-que-no-imprime-gerente",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/dashboard.tsx",
+      "linea": 527,
+      "cita": "<AvisoDeImpresoraQueNoImprime />"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/printStations.json",
+      "linea": 249,
+      "cita": "\"title_other\": \"{{station}} · no imprime desde las {{time}}: faltan {{count}} comandas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/printStations.json",
+      "linea": 250,
+      "cita": "\"description\": \"Lo reporta {{device}}. Que alguien revise que la impresora esté prendida y con papel, y que ese aparato esté en la misma red. Este aviso se quita solo cuando salgan.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/printStations.json",
+      "linea": 255,
+      "cita": "\"show\": \"Ver comandas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/AvisoDeImpresoraQueNoImprime.tsx",
+      "linea": 92,
+      "cita": "{a.tickets.map((c, i) => ("
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/printStations.json",
+      "linea": 250,
+      "cita": "\"description\": \"Lo reporta {{device}}. Que alguien revise que la impresora esté prendida y con papel, y que ese aparato esté en la misma red. Este aviso se quita solo cuando salgan.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/components/AvisoDeImpresoraQueNoImprime.tsx",
+      "linea": 39,
+      "cita": "refetchInterval: 60_000,"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/printStations.json",
+      "linea": 260,
+      "cita": "\"goToPrinters\": \"Ver impresoras\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/components/AvisoDeImpresoraQueNoImprime.tsx",
+      "linea": 115,
+      "cita": "<Link to={`${fullBasePath}/settings/print-stations`}>{t('notPrinting.goToPrinters')}</Link>"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "printers:read",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 386
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sin el permiso no se pregunta ni se enseña nada",
+      "archivo": "src/components/AvisoDeImpresoraQueNoImprime.tsx",
+      "linea": 38
+    },
+    {
+      "ruta": "Más de 10 minutos sin noticias: «Lo último que se supo de …»",
+      "archivo": "src/locales/es/printStations.json",
+      "linea": 252
+    },
+    {
+      "ruta": "Botón «Quitar», sólo en el aviso sin noticias",
+      "archivo": "src/components/AvisoDeImpresoraQueNoImprime.tsx",
+      "linea": 110
+    },
+    {
+      "ruta": "El panel sin internet más de 10 minutos también lo dice",
+      "archivo": "src/components/AvisoDeImpresoraQueNoImprime.tsx",
+      "linea": 14
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "SERVIDOR de la rama feat/impresora-que-no-imprime-gerente en http://localhost:3107 sobre una base de prueba; panel de la rama con Vite en el 5177",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-15-aviso-gerente-comanda-fallida/full-testing/panel-tableta-y-windows.png",
+      "docs/audit/2026-12-15-aviso-gerente-comanda-fallida/full-testing/panel-n86-con-develop.png",
+      "docs/audit/2026-12-15-aviso-gerente-comanda-fallida/full-testing/panel-dos-de-la-misma-cuenta.png",
+      "docs/audit/2026-12-15-aviso-gerente-comanda-fallida/full-testing/mesero-sin-aviso.png"
+    ],
+    "filasCreadas": ["Ventas en efectivo de prueba en una base desechable"],
+    "nota": "reporte.md: el gerente ve el aviso con lo de la tableta, WINDOWS y la N86; se quita solo menos de 60 s después de que sale la última hoja; mesero y cajera no lo ven (403)."
+  },
+  "codex": {
+    "lote": 14,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

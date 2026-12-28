@@ -12,6 +12,7 @@ import rateLimit from 'express-rate-limit'
 import * as activationController from '../controllers/tpv/activation.controller'
 import { acceptSims, listMySims, rejectSim } from '../controllers/tpv/simCustody.tpv.controller'
 import { simCustodyIdempotency } from '../middlewares/simCustodyIdempotency.middleware'
+import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import * as appUpdateController from '../controllers/tpv/appUpdate.tpv.controller'
 import * as authController from '../controllers/tpv/auth.tpv.controller'
 import * as cryptoController from '../controllers/tpv/crypto.tpv.controller'
@@ -57,9 +58,11 @@ import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizaci
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
 import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
+import { exigirTerminalQuePuedeEntrar } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
+import { permisoDeUnirCuentas } from '../middlewares/permisoDeUnirCuentas.middleware'
 import { checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
 import { validateRequest } from '../middlewares/validation'
 import { activateTerminalSchema } from '../schemas/activation.schema'
@@ -80,6 +83,7 @@ import {
   compItemsSchema,
   createAndAddCustomerSchema,
   createOrderWithItemsSchema,
+  cuentasPorCobrarSchema,
   retirarVentaSinCobroSchema,
   createProofOfSaleSchema,
   setVerificationNumberSchema,
@@ -133,6 +137,7 @@ import emailService from '../services/email.service'
 import { moduleService } from '../services/modules/module.service'
 import { serializedInventoryService } from '../services/serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../services/serialized-inventory/simRegistration.service'
+import { abrioLaCajaQuienPuede } from '../services/tpv/firmaDeAutor.service'
 import * as orderTpvService from '../services/tpv/order.tpv.service'
 import prisma from '../utils/prismaClient'
 import {
@@ -235,6 +240,10 @@ router.use(touchTerminalHeartbeatMiddleware)
  *           items:
  *             type: object
  *             properties:
+ *               pin:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Siempre null. El PIN del personal no sale de esta ruta (hz:b18b3ed3:D2)
  *               staff:
  *                 type: object
  *                 properties:
@@ -244,9 +253,6 @@ router.use(touchTerminalHeartbeatMiddleware)
  *                     type: string
  *                   lastName:
  *                     type: string
- *                   pin:
- *                     type: string
- *                     nullable: true
  */
 
 /**
@@ -693,6 +699,16 @@ router.get(
   checkPermission('orders:read'), // Reuse existing permission
   validateRequest(venueIdParamSchema),
   orderController.getPayLaterOrders,
+)
+
+// hz:0e9fdf20:D11: las cuentas sin mesa que la terminal cobra (cita que ya llegó, «Pagar después»), con lo que falta de cada una.
+router.get(
+  '/venues/:venueId/cuentas-por-cobrar',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  checkPermission('orders:read'),
+  validateRequest(cuentasPorCobrarSchema),
+  orderController.getCuentasPorCobrar,
 )
 
 /**
@@ -1430,8 +1446,14 @@ router.get(
 // no administrar turnos ajenos desde el back-office. Con `shifts:create` el CASHIER y el
 // WAITER no podían abrirlo —y con turnos activos el POS deja Cobrar/Órdenes/Mesas
 // apagados—, así que un gerente tenía que venir físicamente. MANAGER+ no pierde nada:
-// `shifts:create` implica `tpv-shifts:create` (puente en PERMISSION_DEPENDENCIES).
-router.post('/venues/:venueId/shifts/open', authenticateTokenMiddleware, checkPermission('tpv-shifts:create'), shiftController.openShift)
+// sus puestos de fábrica traen `tpv-shifts:create`.
+// hz:14c40593:D7: la caja abierta sin red la sube quien está adentro; si no puede abrir caja, vale el permiso de quien la abrió (su firma).
+router.post(
+  '/venues/:venueId/shifts/open',
+  authenticateTokenMiddleware,
+  checkPermission('tpv-shifts:create', { loHizoQuienPuede: abrioLaCajaQuienPuede }),
+  shiftController.openShift,
+)
 
 /**
  * @openapi
@@ -1764,6 +1786,14 @@ router.get(
  *           type: string
  *           format: date-time
  *         description: Filter shifts to this date
+ *       - in: query
+ *         name: soloCompletadasAlCorte
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: |
+ *           With `true`, `summary.ordersCount` leaves out the orders that were finished after `endTime` (to compare "today so far" with
+ *           "yesterday at this time"). Everything else in the response is unchanged. Ignored without `endTime`.
  *     responses:
  *       200:
  *         description: Shift summary retrieved successfully
@@ -1862,14 +1892,14 @@ router.get(
  *         schema:
  *           type: string
  *           format: date-time
- *         description: Start date for historical range (ISO 8601)
+ *         description: Start date for historical range (ISO 8601). Widened to the start of its period on the venue clock
  *       - in: query
  *         name: endDate
  *         required: true
  *         schema:
  *           type: string
  *           format: date-time
- *         description: End date for historical range (ISO 8601)
+ *         description: End date for historical range (ISO 8601). Widened to the end of its period on the venue clock
  *       - in: query
  *         name: cursor
  *         required: false
@@ -1918,8 +1948,10 @@ router.get(
  *                             example: "Martes"
  *                           totalSales:
  *                             type: number
+ *                             description: Collected in the period, without tips and net of refunds. Same basis as `/shifts-summary`; negative if there were only refunds.
  *                           totalOrders:
  *                             type: integer
+ *                             description: Completed orders opened in the period
  *                           totalProducts:
  *                             type: integer
  *                           averageOrderValue:
@@ -1927,7 +1959,7 @@ router.get(
  *                           salesChange:
  *                             type: number
  *                             nullable: true
- *                             description: Percentage change vs previous period
+ *                             description: Percentage change vs previous period. Null while the period is still in progress, or without a positive base
  *                           ordersChange:
  *                             type: number
  *                             nullable: true
@@ -2670,7 +2702,13 @@ router.get('/get-version', appUpdateController.getSpecificVersion) // Public (no
  */
 router.put('/terminals/:serialNumber/settings', authenticateTokenMiddleware, terminalController.updateTpvSettings)
 
-router.post('/venues/:venueId/auth', pinLoginRateLimiter, validateRequest(pinLoginSchema), authController.staffSignIn)
+router.post(
+  '/venues/:venueId/auth',
+  validateRequest(pinLoginSchema),
+  exigirTerminalQuePuedeEntrar,
+  pinLoginRateLimiter,
+  authController.staffSignIn,
+)
 
 /**
  * @openapi
@@ -2835,9 +2873,9 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *       Retrieves the complete list of resolved permissions for the authenticated staff member.
  *
  *       **Permission Resolution:** the EFFECTIVE permissions the server itself enforces
- *       (`resolveStaffVenuePermissions`): the assigned PermissionSet if any; otherwise the role
- *       defaults plus what the venue added and minus what it denied, with implicit dependencies
- *       resolved and wildcards expanded.
+ *       (`resolveStaffVenuePermissions`): the assigned PermissionSet if any; otherwise the exact
+ *       list the venue saved for the role, or the factory defaults if it never saved one, with
+ *       wildcards expanded.
  *
  *       **Use Cases:**
  *       - TPV UI: Show/hide features based on permissions
@@ -2873,7 +2911,7 @@ router.post('/auth/logout', validateRequest(logoutSchema), authController.staffL
  *                       type: array
  *                       items:
  *                         type: string
- *                       description: Resolved permissions array (includes base, custom, and implicit dependencies)
+ *                       description: Resolved permissions array (exactly what the server enforces)
  *                       example: ["home:read", "orders:read", "orders:create", "payments:read", "tpv-terminal:settings", "tpv-orders:comp"]
  *       401:
  *         description: Unauthorized - Missing or invalid access token
@@ -2966,14 +3004,14 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         resolveStaffVenuePermissions({ role, permissionSetId: staffVenue.permissionSetId, permissionSet: staffVenue.permissionSet }),
       )
     } else {
-      // Sin Conjunto: los permisos del ROL con lo que el local AGREGÓ y lo que QUITÓ (`deniedPermissions`), por la regla
+      // Sin Conjunto: los permisos del ROL como los guardó el local, por la regla
       // canónica `resolveStaffVenuePermissions` — la MISMA con la que el servidor autoriza.
       // 🔴 Codex r7 (P2-1, 22-sep): esta ruta tenía su propia copia de la regla, que SUMABA base + agregados sin restar lo
       // quitado ni aplicar el reemplazo de los roles con comodín. La terminal mostraba botones que el servidor rechazaba,
       // y el respaldo SIN RED de «no se presentó tarjeta» —que no pasa por el servidor— depende de esta lista para decidir
       // quién puede declarar: un permiso negado en el dashboard tenía que seguir negado sin conexión.
       const customPerms = await rolePermissionService.getRolePermissions(venueId, role)
-      // Nombres literales: en una fila de lista exacta también se abren los `*:acción` (`listaDeLaTpv`, Task 8).
+      // Nombres literales: también se abren los `*:acción` (`listaDeLaTpv`).
       expandedPermissions = listaDeLaTpv(role, customPerms)
     }
 
@@ -3721,6 +3759,8 @@ router.get(
  *               codigo: { type: string, nullable: true, example: SIN_RESPUESTA }
  *               operationNumber: { type: integer, nullable: true }
  *               reversadoEn: { type: string, description: 'Hora que observó la terminal, ISO 8601 con zona' }
+ *               operacion: { type: string, enum: [CANCELACION], nullable: true, description: 'Una devolución con tarjeta en duda' }
+ *               folioOriginal: { type: string, nullable: true, description: 'El folio de la venta que se quiso devolver' }
  *     responses:
  *       200:
  *         description: '{ estado, eventLogId, attemptId } en la raíz del JSON'
@@ -3751,10 +3791,11 @@ router.post(
  *       terminal puede quedar sin intento correlacionado: entonces nada la alcanza —toda la recuperación pregunta
  *       por intento— y el aviso de «cobro sin confirmar» se queda para siempre, aunque el servidor ya lo haya
  *       resuelto. Sólo lectura, con la misma pertenencia que la consulta por intento: venue del token y terminal
- *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta }`.
+ *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta, ejecutable }`.
  *       🔴 `resuelta` dice que el servidor ya NO cuenta esa solicitud como desenlace pendiente — se calcula con el
  *       MISMO predicado que retiene la ranura. NUNCA acredita por sí sola ausencia de cobro: eso lo dicen `outcome`
- *       y `outcomeEvidence`.
+ *       y `outcomeEvidence`. `ejecutable` dice si la terminal todavía puede abrir el lector para ella (la misma regla que
+ *       `executionAuthorized` del vínculo); la pregunta la PAX antes de pedir la tarjeta.
  *     parameters:
  *       - in: path
  *         name: venueId
@@ -3768,7 +3809,7 @@ router.post(
  *           type: string
  *     responses:
  *       200:
- *         description: "{ success, requestId, request: { …, closedVia }, resuelta }"
+ *         description: "{ success, requestId, request: { …, closedVia }, resuelta, ejecutable }"
  *       403:
  *         description: El token no lleva identidad de terminal (TERMINAL_IDENTITY_REQUIRED) o el venue no es el del token
  *       404:
@@ -4549,15 +4590,15 @@ router.post(
 // 🔴 Permiso PROPIO, igual que la ruta de mobile: junta el dinero de dos
 // cheques y cierra el origen. Antes pedía `orders:update` y el candado quedaba
 // aplicado en 2 de las 3 superficies POS — el mesero bloqueado en la tablet
-// caminaba a la PAX y fusionaba sin PIN. La TPV no sabe presentar el teclado de
-// autorización, así que aquí el "no" es definitivo: quien necesite fusionar en
-// la terminal necesita el permiso en su rol.
+// caminaba a la PAX y fusionaba sin PIN. La TPV pide el PIN del gerente desde la
+// 2.25.1 (hz:9a3fa1e1:D4); en una más vieja el "no" es definitivo. «Deshacer separación»
+// (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
 router.post(
   '/venues/:venueId/orders/:orderId/merge',
   authenticateTokenMiddleware,
   validateVenueAccess,
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:merge'),
+  permisoDeUnirCuentas,
   orderTableController.mergeOrders,
 )
 
@@ -6784,6 +6825,14 @@ export async function createTpvQuickAddProductHandler(req: Request, res: Respons
       return created
     })
 
+    void logAction({
+      staffId: req.authContext?.userId,
+      venueId,
+      action: 'PRODUCT_CREATED',
+      entity: 'Product',
+      entityId: product.id,
+      data: { name: product.name },
+    })
     if (categoriaCreada) {
       void logAction({
         staffId: req.authContext?.userId,
@@ -7186,91 +7235,101 @@ router.get('/sales-goals', authenticateTokenMiddleware, async (req: Request, res
  * GET /tpv/v1/serialized-inventory/categories
  * Get all item categories with stock counts.
  */
-router.get('/serialized-inventory/categories', authenticateTokenMiddleware, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { venueId } = (req as any).authContext
+router.get(
+  '/serialized-inventory/categories',
+  authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { venueId } = (req as any).authContext
 
-    logger.info(`📦 [SERIALIZED INV] Getting categories`, {
-      venueId,
-      correlationId: req.correlationId,
-    })
+      logger.info(`📦 [SERIALIZED INV] Getting categories`, {
+        venueId,
+        correlationId: req.correlationId,
+      })
 
-    const categoriesWithStock = await serializedInventoryService.getStockByCategory(venueId)
+      const categoriesWithStock = await serializedInventoryService.getStockByCategory(venueId)
 
-    // Transform to format expected by TPV Android
-    const data = categoriesWithStock.map(item => ({
-      id: item.category.id,
-      name: item.category.name,
-      description: item.category.description,
-      suggestedPrice: item.category.suggestedPrice?.toString() ?? null,
-      availableCount: item.available,
-    }))
+      // Transform to format expected by TPV Android
+      const data = categoriesWithStock.map(item => ({
+        id: item.category.id,
+        name: item.category.name,
+        description: item.category.description,
+        suggestedPrice: item.category.suggestedPrice?.toString() ?? null,
+        availableCount: item.available,
+      }))
 
-    logger.info(`📦 [SERIALIZED INV] Found ${data.length} categories`, {
-      venueId,
-      correlationId: req.correlationId,
-    })
+      logger.info(`📦 [SERIALIZED INV] Found ${data.length} categories`, {
+        venueId,
+        correlationId: req.correlationId,
+      })
 
-    return res.status(200).json({ success: true, data })
-  } catch (error) {
-    logger.error(`❌ [SERIALIZED INV] Error getting categories`, {
-      correlationId: req.correlationId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
-    next(error)
-  }
-})
+      return res.status(200).json({ success: true, data })
+    } catch (error) {
+      logger.error(`❌ [SERIALIZED INV] Error getting categories`, {
+        correlationId: req.correlationId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      })
+      next(error)
+    }
+  },
+)
 
 /**
  * POST /tpv/serialized-inventory/categories
  * Create a new category from TPV.
  */
-router.post('/serialized-inventory/categories', authenticateTokenMiddleware, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { venueId } = (req as any).authContext
-    const { name, description, suggestedPrice } = req.body
+router.post(
+  '/serialized-inventory/categories',
+  authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { venueId } = (req as any).authContext
+      const { name, description, suggestedPrice } = req.body
 
-    if (!name || typeof name !== 'string' || name.trim().length === 0) {
-      throw new AppError('name is required', 400)
-    }
+      if (!name || typeof name !== 'string' || name.trim().length === 0) {
+        throw new AppError('name is required', 400)
+      }
 
-    logger.info(`📦 [SERIALIZED INV] Creating category`, {
-      venueId,
-      name,
-      correlationId: req.correlationId,
-    })
+      logger.info(`📦 [SERIALIZED INV] Creating category`, {
+        venueId,
+        name,
+        correlationId: req.correlationId,
+      })
 
-    const category = await serializedInventoryService.createCategory({
-      venueId,
-      name: name.trim(),
-      description: description?.trim(),
-      suggestedPrice: suggestedPrice ? parseFloat(suggestedPrice) : undefined,
-    })
+      const category = await serializedInventoryService.createCategory({
+        venueId,
+        name: name.trim(),
+        description: description?.trim(),
+        suggestedPrice: suggestedPrice ? parseFloat(suggestedPrice) : undefined,
+      })
 
-    logger.info(`✅ [SERIALIZED INV] Category created`, {
-      venueId,
-      categoryId: category.id,
-      name: category.name,
-      correlationId: req.correlationId,
-    })
-
-    return res.status(201).json({
-      success: true,
-      data: {
-        id: category.id,
+      logger.info(`✅ [SERIALIZED INV] Category created`, {
+        venueId,
+        categoryId: category.id,
         name: category.name,
-        description: category.description,
-        suggestedPrice: category.suggestedPrice?.toString() ?? null,
-      },
-    })
-  } catch (error) {
-    logger.error(`❌ [SERIALIZED INV] Error creating category`, {
-      correlationId: req.correlationId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
-    next(error)
-  }
-})
+        correlationId: req.correlationId,
+      })
+
+      return res.status(201).json({
+        success: true,
+        data: {
+          id: category.id,
+          name: category.name,
+          description: category.description,
+          suggestedPrice: category.suggestedPrice?.toString() ?? null,
+        },
+      })
+    } catch (error) {
+      logger.error(`❌ [SERIALIZED INV] Error creating category`, {
+        correlationId: req.correlationId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      })
+      next(error)
+    }
+  },
+)
 
 /**
  * POST /tpv/v1/serialized-inventory/scan
@@ -7320,7 +7379,8 @@ router.post('/serialized-inventory/scan', authenticateTokenMiddleware, async (re
       const e = error as any
       return res.status(e.httpStatus ?? 400).json({ error: e.code, message: e.message })
     }
-    logger.error(`❌ [SERIALIZED INV] Error scanning`, {
+    // Un rechazo esperado (un artículo dañado) es parte del trabajo, no una falla: va como aviso, igual que al vender.
+    logger.log(error instanceof AppError && error.statusCode < 500 ? 'warn' : 'error', `❌ [SERIALIZED INV] Error scanning`, {
       correlationId: req.correlationId,
       error: error instanceof Error ? error.message : 'Unknown error',
     })
@@ -7339,6 +7399,7 @@ router.post('/serialized-inventory/scan', authenticateTokenMiddleware, async (re
 router.post(
   '/serialized-inventory/register-batch',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('serialized-inventory:create'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -7493,6 +7554,7 @@ router.post(
 router.get(
   '/serialized-inventory/my-sales',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('serialized-inventory:sell'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -7651,6 +7713,7 @@ router.get(
 router.get(
   '/serialized-inventory/sales-to-review',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('serialized-inventory:sell'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -8573,11 +8636,12 @@ const simCustodySingleLimiter = rateLimit({
 // currentStaffId`, so a staff with no SIMs just sees an empty list — no 403.
 // Gating by role was too strict because PlayTelecom creates promoters with
 // heterogeneous roles (WAITER or MANAGER depending on venue setup).
-router.get('/sim-custody/my-sims', authenticateTokenMiddleware, simCustodySingleLimiter, listMySims)
+router.get('/sim-custody/my-sims', authenticateTokenMiddleware, requireSerializedInventoryVenue, simCustodySingleLimiter, listMySims)
 
 router.post(
   '/sim-custody/accept',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   simCustodyBulkLimiter,
   simCustodyIdempotency({ required: true }),
   checkPermission('tpv-sim-custody:accept'),
@@ -8587,6 +8651,7 @@ router.post(
 router.post(
   '/sim-custody/reject',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   simCustodySingleLimiter,
   simCustodyIdempotency({ required: false }),
   checkPermission('tpv-sim-custody:reject'),

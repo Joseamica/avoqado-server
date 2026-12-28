@@ -7,12 +7,32 @@ import { getCalendarMonth, venueStartOfDay, venueEndOfDay } from '@/utils/dateti
 import { resolveCommissionBase } from '@/services/dashboard/commission/commission-base'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { fraseDelCandado } from '../planGate'
 import { text } from '../respond'
 import { CommissionPayoutStatus } from '@prisma/client'
 
 // COMMISSIONS module code (mirrors MODULE_CODES.COMMISSIONS in module.service —
 // hardcoded here to keep this tool module's import graph light for unit tests).
 const COMMISSIONS_MODULE_CODE = 'COMMISSIONS'
+
+/**
+ * La nota de las tres lecturas de comisiones cuando ninguna sucursal las puede leer: con planes libres, el plan que la compra le
+ * vendería a esa sucursal; con varias no hay UNA y no nombra plan. Apagado o con la v1, la de develop.
+ */
+export async function notaSinComisiones(venueId?: string): Promise<string> {
+  const como = await fraseDelCandado(
+    COMMISSIONS_MODULE_CODE,
+    venueId,
+    {
+      conPlan: plan => `requiere ${plan} o el módulo COMMISSIONS`,
+      retirada: 'las comisiones ya no se incluyen en los planes: requiere el módulo COMMISSIONS',
+      escribenos: 'las comisiones no vienen en tu plan: escríbenos para agregarlas',
+      sinNombre: 'las comisiones vienen en los planes de pago o con el módulo COMMISSIONS',
+    },
+    'Premium',
+  )
+  return `Ningún venue en tu alcance tiene commissions:read Y el plan/módulo de comisiones (${como}).`
+}
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
 const round2 = (n: number): number => Math.round(n * 100) / 100
@@ -258,6 +278,9 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
     const entitled = await venuesWithCommissionsAccess(ids)
     return ids.filter(id => entitled.has(id))
   }
+  /** Sin pedir una, vale la única sucursal al alcance; con varias, ninguna. */
+  const notaDeComisiones = (venueId?: string) =>
+    notaSinComisiones(venueId ?? (scope.allowedVenueIds.length === 1 ? scope.allowedVenueIds[0] : undefined))
 
   server.tool(
     'list_commission_schemes',
@@ -268,7 +291,7 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
       if (venueIds.length === 0)
         return text({
           schemes: [],
-          note: 'Ningún venue en tu alcance tiene commissions:read Y el plan/módulo de comisiones (requiere Premium o el módulo COMMISSIONS).',
+          note: await notaDeComisiones(venueId),
         })
 
       const configs = (await prisma.commissionConfig.findMany({
@@ -297,7 +320,7 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
       if (venueIds.length === 0)
         return text({
           goals: [],
-          note: 'Ningún venue en tu alcance tiene commissions:read Y el plan/módulo de comisiones (requiere Premium o el módulo COMMISSIONS).',
+          note: await notaDeComisiones(venueId),
         })
 
       const venues = await Promise.all(
@@ -422,7 +445,7 @@ export function registerCommissionTools(server: McpServer, scope: McpScope) {
         return text({
           venuesInScope: 0,
           staff: [],
-          note: 'Ningún venue en tu alcance tiene commissions:read Y el plan/módulo de comisiones (requiere Premium o el módulo COMMISSIONS).',
+          note: await notaDeComisiones(venueId),
         })
 
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'

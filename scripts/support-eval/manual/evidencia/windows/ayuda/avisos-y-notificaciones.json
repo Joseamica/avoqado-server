@@ -1,0 +1,140 @@
+{
+  "pagina": "windows/ayuda/avisos-y-notificaciones",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f",
+  "version": "2.25.88 (hz:9a208117:D1, sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 50,
+      "cita": "label = \"Notificaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 51,
+      "cita": "shortLabel = \"Alertas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 168,
+      "cita": "if (cuantos > 9) \"9+\" else \"$cuantos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 33,
+      "cita": "RESERVATION_ONLINE_TABLE"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 121,
+      "cita": "sonar()"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 66,
+      "cita": "text = visto.title,"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 77,
+      "cita": "Text(\"Ver\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 78,
+      "cita": "Text(\"Entendido\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 135,
+      "cita": "fun entendido() { porAvisar.value = emptySet() }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt",
+      "linea": 245,
+      "cita": "viewModel.markAsRead(notification.id)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt",
+      "linea": 150,
+      "cita": "Text(\"Marcar todo como leido\")"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red se queda el último número",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 43
+    },
+    {
+      "afirmacion": "Al volver el internet se pone al día sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 141
+    },
+    {
+      "afirmacion": "Lo marcado sin internet no se guarda",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/NotificationsRepository.kt",
+      "linea": 135
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: revisa cada minuto y sólo con la app abierta",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 159
+    },
+    {
+      "ruta": "Problema: la franja espera a que la caja quede libre",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 617
+    },
+    {
+      "ruta": "Problema: «Ver» apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 77
+    },
+    {
+      "ruta": "Problema: al entrar no suena lo que ya estaba",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 127
+    },
+    {
+      "ruta": "Problema: a quién le llega",
+      "archivo": "avoqado-server/src/services/reservation/avisoDeMesaEnLinea.ts",
+      "linea": 112
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Escritorio de Windows del Alien",
+    "version": "2.25.87-escritorio, compilado en la MacBook desde 130d69762 (huella del ZIP), contra un SERVIDOR de prueba con hz:dfe25992:D34",
+    "apkSha256": "5e42e40deae2f4dc0eac0bf07d867bebbf51d4039581b30805e7d84a05c8031d",
+    "fecha": "2026-12-26",
+    "fotos": [
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/39-windows-franja-y-numero.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/40-windows-venta-a-medias-la-franja-espera.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/42-windows-ver-abre-la-reserva.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/44-windows-al-volver-avisa.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/45-windows-marcar-todo.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

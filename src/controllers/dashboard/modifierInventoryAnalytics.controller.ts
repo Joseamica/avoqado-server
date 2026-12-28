@@ -11,7 +11,9 @@ import { Request, Response, NextFunction } from 'express'
 import * as modifierAnalyticsService from '../../services/dashboard/modifierInventoryAnalytics.service'
 import logger from '../../config/logger'
 import { ForbiddenError } from '../../errors/AppError'
+import { esPanelConSucursal } from '../../services/access/duenoDeEstaOrganizacion'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import { assertVenueAccessible } from '../../services/dashboard/venue.dashboard.service'
 
 // Helper to validate tenant isolation
 async function validateVenueAccess(req: Request, venueId: string): Promise<void> {
@@ -20,10 +22,11 @@ async function validateVenueAccess(req: Request, venueId: string): Promise<void>
   if (authContext.role === 'OWNER' || (await esSuperadminDeLaSesion(authContext))) {
     return
   }
-  // Other roles must match the venue they're assigned to
-  if (authContext.venueId !== venueId) {
-    throw new ForbiddenError('Access denied to this venue')
-  }
+  if (authContext.venueId === venueId) return
+  // La sesión puede ser de otra sucursal: el panel abre la última usada sin cambiarla. En el panel de la propia persona basta el
+  // `checkPermission` de la ruta sobre `:venueId`; de otra organización, sólo si está operativa, como «Menú» (hz:76b83345:D4).
+  if (!esPanelConSucursal(authContext)) throw new ForbiddenError('Access denied to this venue')
+  await assertVenueAccessible(authContext.orgId, venueId, { oOperativa: true })
 }
 
 /**

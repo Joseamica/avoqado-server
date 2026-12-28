@@ -106,6 +106,7 @@ describe('getShiftsSummary · tarjetas de regalo (R3, r1 B-3)', () => {
     const cajero = (id: string) => ({ id, firstName: id, lastName: 'Caja' })
     const pago = (id: string, amount: number, deTarjetas: boolean, staffId: string, tip = 0) => ({
       id,
+      orderId: `orden-${id}`,
       amount: new Prisma.Decimal(amount),
       tipAmount: new Prisma.Decimal(tip),
       processedById: staffId,
@@ -124,12 +125,12 @@ describe('getShiftsSummary · tarjetas de regalo (R3, r1 B-3)', () => {
     const r = await getShiftsSummary('v1', { startTime: '2026-10-14T06:00:00.000Z', endTime: '2026-10-15T05:59:59.999Z' })
     expect(r.summary.totalSales).toBe(300)
     expect(r.staffSales.reduce((suma, s) => suma + s.totalSales, 0)).toBe(r.summary.totalSales)
-    // Beto sigue en la lista (sus propinas y sus cobros cuentan como siempre), con ventas en 0.
+    // Beto sigue en la lista por sus propinas, con ventas en 0 y sin órdenes: la misma regla del total (`contarOrdenesCobradas`).
     expect(r.staffSales.find(s => s.staffId === 'beto')).toEqual({
       staffId: 'beto',
       name: 'beto Caja',
       totalSales: 0,
-      totalOrders: 2,
+      totalOrders: 0,
       totalTips: 10,
     })
     expect(r.staffSales.find(s => s.staffId === 'ana')?.totalSales).toBe(300)

@@ -1,7 +1,12 @@
 import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
 import { MenuType, ProductType } from '@prisma/client'
-import { isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from '../../services/dashboard/quantityInventoryRow'
+import {
+  aceptaPrecioCero,
+  isNonInventoriable,
+  NON_INVENTORIABLE_MESSAGE,
+  PRECIO_MAYOR_A_CERO,
+} from '../../services/dashboard/quantityInventoryRow'
 import { MARCA_MAX } from '../../services/menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
 import { fitsQuantityColumnV1 } from '../../services/dashboard/recipe-cost-calculator'
@@ -242,7 +247,8 @@ export const ProductBodyBase = z.object({
   brand: z.string().trim().max(MARCA_MAX, `La marca no puede tener más de ${MARCA_MAX} caracteres`).optional().nullable(),
   categoryId: existingId('El ID de la categoría no es válido'),
   type: z.nativeEnum(ProductType).default(ProductType.FOOD), // Keep FOOD default for backwards compatibility
-  price: z.number().positive('El precio debe ser mayor a cero').multipleOf(0.01),
+  // $0 sólo en lo que `aceptaPrecioCero`: el alta lo revisa abajo y la edición, que no suele traer el tipo, en `updateProduct`.
+  price: z.number().min(0, PRECIO_MAYOR_A_CERO).multipleOf(0.01),
   cost: z.number().positive('El costo debe ser mayor a cero').multipleOf(0.01).optional().nullable(),
   taxRate: z.number().min(0).max(1).optional(),
   ivaTratamiento: z
@@ -356,7 +362,10 @@ const nonInventoriableMessage = {
 // Y no es silencioso: la lista de servicios del dashboard marca
 // "Usa la duración predeterminada del local" en los que no tienen una propia.
 export const CreateProductSchema = z.object({
-  body: ProductBodyBase.refine(nonInventoriableRefine, nonInventoriableMessage),
+  body: ProductBodyBase.refine(nonInventoriableRefine, nonInventoriableMessage).refine(p => p.price > 0 || aceptaPrecioCero(p.type), {
+    message: PRECIO_MAYOR_A_CERO,
+    path: ['price'],
+  }),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),
   }),

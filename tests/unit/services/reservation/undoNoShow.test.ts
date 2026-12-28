@@ -9,6 +9,9 @@ jest.mock('@/config/logger', () => ({
 // hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que se llama tras re-cobrar.
 jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
+// hz:2d212ea6:D5: qué se devolvió lo dice la regla de la lista de la clase, probada contra la base real (lista-de-la-clase.integration).
+const mockConQueEntraron = jest.fn(async (..._: unknown[]) => new Map([['res-1', { kind: 'PAID_ORDER' }]]))
+jest.mock('@/services/reservation/conQueEntro', () => ({ conQueEntraron: (...a: unknown[]) => mockConQueEntraron(...a) }))
 
 /**
  * D4 · deshacer un «No asistió» (Task 1).
@@ -111,6 +114,15 @@ describe('D4 · planUndoNoShow', () => {
     expect((await plan({ reservation: { ...clase, depositStatus: 'FORFEITED' }, creditTxs: [], balances: [] })).pending).toEqual([])
     expect((await plan({ reservation: clase, creditTxs: [redeem], balances: [saldo()] })).pending).toEqual([])
   })
+
+  it.each(['PENDING', 'SUCCEEDED', 'FAILED'])(
+    'una clase cuyo depósito ya se mandó devolver (%s) sí queda «clase no pagada»',
+    async refundStatus => {
+      const clase = { ...base, classSessionId: 'cs-1', depositStatus: 'PAID' }
+      expect((await plan({ reservation: { ...clase, refundStatus: null }, creditTxs: [], balances: [] })).pending).toEqual([])
+      expect((await plan({ reservation: { ...clase, refundStatus }, creditTxs: [], balances: [] })).pending).toEqual(['CLASS_UNPAID'])
+    },
+  )
 
   it('🔴 una clase cobrada en caja (venta viva PAID o PARTIAL) no queda «clase no pagada»', async () => {
     const clase = { ...base, classSessionId: 'cs-1' }
@@ -725,6 +737,20 @@ describe('D4 · undoNoShow', () => {
       expect(tx.reservationNoShowCorrection.create.mock.calls[0][0].data.pending).toEqual(pending)
     })
 
+    it('🔴 pagada y ya devuelta ⇒ «clase no pagada», preguntado por la MISMA transacción (hz:2d212ea6:D5)', async () => {
+      const product = { id: 'yoga', price: new Prisma.Decimal(200), requireCreditForBooking: false }
+      reservation = { ...noShow, ...sinPago, classSessionId: 'cs-1', product }
+      tx.creditTransaction.findMany = jest.fn().mockResolvedValue([])
+      tx.order.findFirst = ventas({ status: 'COMPLETED', paymentStatus: 'PAID' })
+      mockConQueEntraron.mockResolvedValueOnce(new Map([['res-1', { kind: 'REFUNDED' }]]))
+      const { undoNoShow } = await svc()
+
+      const res = await undoNoShow(tx, cmd())
+
+      expect(res.plan.pending).toEqual(['CLASS_UNPAID'])
+      expect(mockConQueEntraron).toHaveBeenLastCalledWith('venue-1', [expect.objectContaining({ id: 'res-1' })], product, tx)
+    })
+
     it.each(MONTO_GUARDADO)(
       '🔴 %s ⇒ la corrección guarda lo que corresponde (Codex r4 #1)',
       async (_caso, depositAmount, price, pending) => {
@@ -756,7 +782,9 @@ describe('D4 · undoNoShow', () => {
         },
         select: { id: true },
       })
-      expect(tx.reservation.findFirst).toHaveBeenCalledWith(expect.objectContaining({ include: { product: { select: { price: true } } } }))
+      expect(tx.reservation.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ include: { product: { select: expect.objectContaining({ price: true }) } } }),
+      )
     })
   })
 })

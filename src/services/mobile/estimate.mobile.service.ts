@@ -13,6 +13,8 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
+import { decimalBind } from '../dashboard/listSummary.shared'
+import { escaparLike, plegarTexto, SEARCH_PREFILTER_CAP, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
 
 // ============================================================================
 // TYPES
@@ -49,6 +51,37 @@ interface CreateEstimateParams {
 // LIST ESTIMATES
 // ============================================================================
 
+const plegada = (columna: Prisma.Sql) =>
+  Prisma.sql`translate(lower(coalesce(${columna}, '')), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
+
+/** Folio, cliente, correo, notas o importe, sin fijarse en mayúsculas ni acentos, como Clientes. `null` = no se busca nada. */
+function condicionDeBusqueda(search: string): Prisma.Sql | null {
+  const texto = search.split('\u0000').join('').trim().slice(0, 100) // Postgres no acepta el byte nulo
+  if (!texto) return null
+  const patron = `%${escaparLike(plegarTexto(texto))}%`
+  const campos = [Prisma.sql`"estimateNumber"`, Prisma.sql`"customerName"`, Prisma.sql`"customerEmail"`, Prisma.sql`"notes"`]
+  const total = rangoDelImporte(texto)
+  return Prisma.join(
+    [
+      ...campos.map(campo => Prisma.sql`${plegada(campo)} LIKE ${patron} ESCAPE '!'`),
+      ...(total ? [Prisma.sql`("total" >= ${decimalBind(total.gte)} AND "total" < ${decimalBind(total.lt)})`] : []),
+    ],
+    ' OR ',
+  )
+}
+
+/**
+ * hz:0ee8cafa:D4: un importe escrito como sale en la pantalla («1500», «1,500», «$1,500.00»). Sin centavos encuentra también los
+ * suyos (mismo criterio que «Buscar» en Ventas); con centavos, ése. Lo que no es un importe contesta `null`.
+ */
+export function rangoDelImporte(texto: string): { gte: number; lt: number } | null {
+  const numero = /^\$?\s*(\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(\.\d{1,2})?$/.exec(texto)
+  if (!numero) return null
+  const gte = Number(numero[1].replace(/,/g, '') + (numero[2] ?? ''))
+  const decimales = numero[2] ? numero[2].length - 1 : 0
+  return { gte, lt: Number((gte + 10 ** -decimales).toFixed(2)) }
+}
+
 /**
  * List estimates for a venue with optional filters.
  */
@@ -67,14 +100,13 @@ export async function listEstimates(venueId: string, page: number, pageSize: num
     if (filters?.dateTo) where.createdAt.lte = new Date(filters.dateTo + 'T23:59:59.999Z')
   }
 
-  if (filters?.search) {
-    const term = filters.search.trim()
-    where.OR = [
-      { estimateNumber: { contains: term, mode: 'insensitive' } },
-      { customerName: { contains: term, mode: 'insensitive' } },
-      { customerEmail: { contains: term, mode: 'insensitive' } },
-      { notes: { contains: term, mode: 'insensitive' } },
-    ]
+  const buscado = filters?.search ? condicionDeBusqueda(filters.search) : null
+  if (buscado) {
+    // ponytail: hasta los 5000 más nuevos que coincidan, el mismo tope que Clientes; si un negocio lo pasa, contar y paginar en SQL.
+    const hallados = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Estimate" WHERE "venueId" = ${venueId} AND (${buscado})
+      ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP}`
+    where.id = { in: hallados.map(e => e.id) }
   }
 
   const [estimates, total] = await Promise.all([

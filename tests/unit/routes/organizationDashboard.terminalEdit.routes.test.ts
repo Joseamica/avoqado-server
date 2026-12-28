@@ -195,7 +195,7 @@ describe('PATCH .../terminals/:terminalId — supervisor o más', () => {
     const res = await editar('gerente', 'MANAGER', body)
 
     expect(res.status).toBe(200)
-    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, body, 'gerente')
+    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, body, 'gerente', 'MANAGER')
   })
 
   it('el gerente sigue sin cambiar comercios (candado de la ronda 3, sin cambios)', async () => {
@@ -210,14 +210,14 @@ describe('PATCH .../terminals/:terminalId — supervisor o más', () => {
     const res = await editar('gerente', 'MANAGER', { name: 'Caja 2', assignedMerchantIds: [...COMERCIOS_ACTUALES] })
 
     expect(res.status).toBe(200)
-    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, { name: 'Caja 2' }, 'gerente')
+    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, { name: 'Caja 2' }, 'gerente', 'MANAGER')
   })
 
   it('el OWNER de la sucursal (el que entra al panel de la org) edita nombre y estado', async () => {
     const res = await editar('dueno-sucursal', 'OWNER', { name: 'Caja 3', status: 'INACTIVE' })
 
     expect(res.status).toBe(200)
-    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, { name: 'Caja 3', status: 'INACTIVE' }, 'dueno-sucursal')
+    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, { name: 'Caja 3', status: 'INACTIVE' }, 'dueno-sucursal', 'OWNER')
   })
 
   it.each([
@@ -228,7 +228,7 @@ describe('PATCH .../terminals/:terminalId — supervisor o más', () => {
     const res = await editar(userId, rol, body)
 
     expect(res.status).toBe(200)
-    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, body, userId)
+    expect(updateTerminalForOrgMock).toHaveBeenCalledWith(ORG, TERMINAL, body, userId, rol)
   })
 })
 

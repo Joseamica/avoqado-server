@@ -15,7 +15,9 @@ import { registerPlanOfferTools } from './planOffer'
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import type { LaunchCampaignVertical } from '@prisma/client'
 import type { McpScope } from '../scope'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
 import { text } from '../respond'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import {
@@ -32,7 +34,7 @@ import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { LAUNCH_CAMPAIGN_SELECT } from '@/services/launchCampaigns/launchCampaign.service'
 import { activateLaunchCampaign, previewLaunchOffer } from '@/services/launchCampaigns/launchCampaignStripe.service'
-import { launchOfferAvailability } from '@/services/launchCampaigns/launchOfferMath'
+import { launchOfferAvailability, type LaunchOfferUnavailableReason } from '@/services/launchCampaigns/launchOfferMath'
 import { CAMPAIGN_CHANNEL_VALUES, CAMPAIGN_STATUS_VALUES, CAMPAIGN_VERTICAL_VALUES } from '@/services/launchCampaigns/launchCampaignEnums'
 import { hybridOfferPreviewBody } from '@/services/launchCampaigns/hybridOffer.schema'
 import { reviewHybridCampaignOffer } from '@/services/launchCampaigns/hybridCampaign.service'
@@ -44,6 +46,25 @@ const NEGATIVAS_DE_ACTIVAR = new Set(['LAUNCH_CAMPAIGN_PREVIEW_STALE', 'PLAN_OFF
 
 /** Pesos con dos decimales, para que el texto que lee una persona no hable en centavos. */
 const pesos = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+/** Los nombres que ya usa el SUPERADMIN. */
+const GIRO: Record<LaunchCampaignVertical, string> = {
+  ALL: 'todos los giros',
+  FOOD_SERVICE: 'Restaurantes',
+  RETAIL: 'Tiendas',
+  SERVICES: 'Servicios',
+  HOSPITALITY: 'Hospedaje',
+  ENTERTAINMENT: 'Entretenimiento',
+}
+
+const MOTIVO: Record<LaunchOfferUnavailableReason, string> = {
+  NOT_STARTED: 'todavía no empieza',
+  EXPIRED: 'ya venció',
+  PAUSED: 'está en pausa',
+  ENDED: 'ya terminó',
+  SOLD_OUT: 'ya no le quedan lugares',
+  NOT_PUBLISHED: 'no se ha publicado',
+}
 
 export function registerLaunchCampaignTools(server: McpServer, scope: McpScope): void {
   registerHybridCampaignTools(server, scope)
@@ -252,6 +273,8 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
       if (action !== 'activate' && !reason) {
         return text({ ok: false, error: 'Hace falta el motivo para pausar o terminar una oferta.' })
       }
+      const otro = cayoEnOtro([ficha.id, ficha.advertisedPriceCents, ficha.discountMonths, ficha.offerVersion])
+      if (otro) return otro
 
       if (!confirm) {
         const siguiente = action === 'activate' ? 'ACTIVE' : action === 'pause' ? 'PAUSED' : 'ENDED'
@@ -344,35 +367,57 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
       if (!ficha) return text({ ok: false, error: `No existe una oferta con el código ${code}.` })
       if (ficha.status === 'ENDED') return text({ ok: false, error: 'Una oferta terminada no puede ocupar la vitrina.' })
 
+      const ocupante = await prisma.launchCampaign.findFirst({
+        where: { vertical: ficha.vertical, featuredForVertical: true },
+        select: LAUNCH_CAMPAIGN_SELECT,
+      })
+      const otro = cayoEnOtro([ficha.id, ficha.vertical, ocupante?.code ?? null])
+      if (otro) return otro
       if (!confirm) {
-        const ocupante = await prisma.launchCampaign.findFirst({
-          where: { vertical: ficha.vertical, featuredForVertical: true },
-          select: { code: true, name: true },
-        })
         const disponible = launchOfferAvailability(toOfferRow(ficha), new Date())
+        const eraElla = ocupante?.code === ficha.code
+        const queda = featured ? ficha : eraElla ? null : ocupante
+        const ventaDeLaQueQueda = queda && launchOfferAvailability(toOfferRow(queda), new Date())
+        const nombre = (o: { name: string; code: string }) => `«${o.name}» (${o.code})`
+        const destacada = `la oferta destacada de ${GIRO[ficha.vertical]}`
+        const cambio =
+          featured === eraElla
+            ? `${nombre(ficha)} ${featured ? 'ya' : 'no'} era ${destacada}: no cambia nada` +
+              (featured ? '.' : ocupante ? ` y sigue ${nombre(ocupante)}.` : ' y sigue sin ninguna.')
+            : featured
+              ? `${nombre(ficha)} queda como ${destacada}` +
+                (ocupante ? ` y ${nombre(ocupante)} deja de serlo.` : ', que hoy no tiene ninguna.')
+              : `${nombre(ficha)} deja de ser ${destacada}, que se queda sin ninguna hasta que pongas otra.`
         return text({
           ok: true,
           requiresConfirmation: true,
           giro: ficha.vertical,
           ocupaHoy: ocupante?.code ?? null,
-          ocupara: featured ? ficha.code : ocupante?.code === ficha.code ? null : (ocupante?.code ?? null),
-          // Marcarla no la publica: si no se puede vender, la página del giro calla el precio.
+          ocupara: queda?.code ?? null,
+          // De la oferta que se pidió. Marcarla no la publica: si no se puede vender, la página del giro calla el precio.
           seVendeHoy: disponible.available,
           motivoSiNo: disponible.available ? null : disponible.reason,
-          mensaje: featured
-            ? 'Vuelve a llamar con confirm: true para ponerla en la vitrina. Si otra la ocupaba, se la quita.'
-            : 'Vuelve a llamar con confirm: true para quitarla. La página del giro se quedará sin precio hasta que marques otra.',
+          mensaje:
+            queda && ventaDeLaQueQueda && !ventaDeLaQueQueda.available
+              ? `${cambio} Hoy nadie puede contratar ${nombre(queda)}: ${MOTIVO[ventaDeLaQueQueda.reason]}.`
+              : cambio,
         })
       }
 
       // Con `confirm` se llama al MISMO servicio que usa el superadmin: la exclusividad por giro
       // (candado + índice único) y la revisión optimista viven ahí, no se duplican aquí.
-      const resultado = await updateLaunchCampaign(
-        ficha.id,
-        { featuredForVertical: featured, expectedUpdatedAt: ficha.updatedAt } as never,
-        scope.staffId,
-      )
-      return text({ ok: true, codigo: resultado.code, giro: resultado.vertical, vitrina: resultado.featuredForVertical })
+      try {
+        const resultado = await updateLaunchCampaign(
+          ficha.id,
+          { featuredForVertical: featured, expectedUpdatedAt: ficha.updatedAt } as never,
+          scope.staffId,
+          // Sólo se quita la que se anunció: si otra tomó la vitrina entretanto, no se cambia nada.
+          featured ? { desplazaA: ocupante && ocupante.id !== ficha.id ? ocupante.id : null } : {},
+        )
+        return text({ ok: true, codigo: resultado.code, giro: resultado.vertical, vitrina: resultado.featuredForVertical })
+      } catch (err) {
+        return text(porQueNo(err))
+      }
     },
   )
 }

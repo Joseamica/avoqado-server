@@ -3,8 +3,10 @@ import { z } from 'zod'
 import { PaymentLinkStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { auditMcpWrite } from '../audit'
 import { createPaymentLink, updatePaymentLink } from '@/services/dashboard/paymentLink.service'
 import { paymentLinkDiscountInput } from '@/schemas/dashboard/paymentLink.schema'
@@ -17,6 +19,7 @@ import {
   resumenDeDescuento,
 } from '@/services/dashboard/paymentLinkDiscount'
 import type { EntradaDescuento } from '@/services/dashboard/paymentLinkDiscount'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const STATUS_MAP: Record<string, PaymentLinkStatus> = {
   active: PaymentLinkStatus.ACTIVE,
@@ -47,6 +50,7 @@ async function previewDeDescuento(venueId: string, discount: EntradaDescuento, a
         ? `descuento "${foto.name}": ${mxn(d.base)} − ${mxn(d.descuento)} = ${mxn(d.neto)}`
         : `descuento "${foto.name}" (${valor}) NO aplica hoy (${d.motivo ?? 'sin motivo'}): se cobrarían ${mxn(d.base)}`
   return {
+    foto,
     resumen,
     detalle: {
       name: foto.name,
@@ -181,6 +185,8 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       amount: z
         .number()
         .positive()
+        .transform(sinRuido(2))
+        .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Fixed amount to charge in PESOS (e.g. 150.50); omit for an OPEN amount the payer chooses'),
       purpose: z.enum(['payment', 'donation']).optional().describe("'payment' (default) or 'donation'"),
@@ -209,7 +215,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         if (amount !== undefined || discount || purpose === 'donation') {
           return text({
             ok: false,
-            error: 'Una liga por prenda no lleva importe, descuento ni es donativo: el precio es el de la talla que elija la clienta',
+            error: 'Una liga por prenda no lleva importe, descuento ni es donativo: el precio es el de la talla que elija el cliente',
           })
         }
         if (productGroupId) {
@@ -240,6 +246,18 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       // A payment link is a PUBLIC, shareable checkout carrying a money amount —
       // a wrong-magnitude amount (150 vs 150000) from a vague request would mint
       // a live link anyone could pay. Preview before creating (confirm-gate).
+      let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
+      if (discount && !prenda) {
+        try {
+          rechazarDescuentoEnDonacion(purpose === 'donation' ? 'DONATION' : 'PAYMENT', discount)
+          descuento = await previewDeDescuento(venueId, discount, amount, false)
+        } catch (err) {
+          return text({ ok: false, error: (err as Error).message })
+        }
+      }
+      const otro = cayoEnOtro([prenda, descuento])
+      if (otro) return otro
+      if (!confirm) siSeRepite({ sin: ['garment', 'productGroupId'] })
       if (!confirm && prenda) {
         return text({
           ok: false,
@@ -250,24 +268,16 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             garment: prenda.name,
             productGroupId: prenda.id,
             reusable: true,
+            currency: currency ?? 'MXN',
             expiresAt: expiresAt ?? null,
           },
-          message: `Voy a CREAR una liga pública por prenda (pay.avoqado.io): "${title}" — ${prenda.name}; la clienta elige la talla y paga su precio${expiresAt ? `, vence ${expiresAt}` : ', sin expiración'}. Cualquiera con el link podrá pagar. Vuelve a llamar con confirm:true para crearla.`,
+          message: `Voy a CREAR una liga pública por prenda (pay.avoqado.io): "${title}" — ${prenda.name}; el cliente elige la talla y paga su precio en ${currency ?? 'MXN'}${expiresAt ? `, vence ${expiresAt}` : ', sin expiración'}. Cualquiera con el link podrá pagar. Vuelve a llamar con confirm:true para crearla.`,
         })
       }
       if (!confirm) {
         const amountLabel =
           amount !== undefined ? `monto fijo $${amount.toFixed(2)} ${currency ?? 'MXN'}` : 'monto ABIERTO (el pagador elige cuánto)'
         const purposeLabel = purpose === 'donation' ? 'donativo' : 'pago'
-        let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
-        if (discount) {
-          try {
-            rechazarDescuentoEnDonacion(purpose === 'donation' ? 'DONATION' : 'PAYMENT', discount)
-            descuento = await previewDeDescuento(venueId, discount, amount, false)
-          } catch (err) {
-            return text({ ok: false, error: (err as Error).message })
-          }
-        }
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -299,6 +309,9 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             ...(discount ? { discount } : {}),
           },
           scope.staffId,
+          undefined,
+          undefined,
+          descuento?.foto,
         )
         await auditMcpWrite(scope, {
           action: 'PAYMENT_LINK_CREATED',
@@ -336,7 +349,13 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       venueId: z.string(),
       customerId: z.string().cuid('ID de cliente inválido'),
       title: z.string().min(1).max(100),
-      amount: z.number().positive().optional().describe('Amount in PESOS; omit for open amount'),
+      amount: z
+        .number()
+        .positive()
+        .transform(sinRuido(2))
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Amount in PESOS; omit for open amount'),
       purpose: z.enum(['payment', 'donation']).optional(),
       description: z.string().max(400).optional(),
       currency: z.string().optional(),
@@ -364,13 +383,21 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('payment-link:create', venueId)
       guard.requirePermission('customers:read', venueId)
       exigirPermisosDeDescuento(guard, venueId, discount) // antes del preview y del confirm
-      if (!confirm) {
-        const customer = await prisma.customer.findFirst({
+      // Con su llave, la liga que ya se creó se contesta tal cual aunque el descuento o la ficha hayan cambiado después.
+      const yaCreada =
+        confirm &&
+        creationKey &&
+        (await prisma.paymentLink.findFirst({ where: { venueId, createdById: scope.staffId, creationKey }, select: { id: true } }))
+      let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
+      let customer: { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null } | null =
+        null
+      if (!yaCreada) {
+        // También al confirmar: si se juntó con otra ficha, la liga quedaría en la otra (Codex r9 #4).
+        customer = await prisma.customer.findFirst({
           where: { ...where, id: customerId, active: true },
           select: { id: true, firstName: true, lastName: true, email: true, phone: true },
         })
         if (!customer) return text({ ok: false, error: 'El cliente no existe, está inactivo o no pertenece al negocio' })
-        let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
         if (discount) {
           try {
             rechazarDescuentoEnDonacion(purpose === 'donation' ? 'DONATION' : 'PAYMENT', discount)
@@ -379,6 +406,11 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             return text({ ok: false, error: (error as Error).message })
           }
         }
+        const otro = cayoEnOtro([customer.id, descuento])
+        if (otro) return otro
+      }
+      if (!confirm) {
+        siSeRepite()
         return text({
           requiresConfirmation: true,
           preview: {
@@ -387,10 +419,13 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
             customer,
             title,
             amount: amount ?? null,
+            currency: currency ?? 'MXN',
+            purpose: purpose === 'donation' ? 'DONATION' : 'PAYMENT',
+            expiresAt: expiresAt ?? null,
             isReusable,
             ...(descuento ? { discount: descuento.detalle } : {}),
           },
-          message: `Confirma crear la liga${descuento ? ` (${descuento.resumen})` : ''}. Todos sus pagos se atribuirán a este cliente.`,
+          message: `Confirma crear la liga de ${purpose === 'donation' ? 'donativo' : 'pago'} «${title}» por ${amount === undefined ? `un importe abierto en ${currency ?? 'MXN'}` : `$${amount.toFixed(2)} ${currency ?? 'MXN'}`}${descuento ? ` (${descuento.resumen})` : ''}, ${isReusable ? 'reutilizable' : 'de un solo pago'}, ${expiresAt ? `vence ${expiresAt}` : 'sin vencimiento'}. Todos sus pagos se atribuirán a este cliente.`,
         })
       }
       try {
@@ -418,6 +453,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
               venueId,
               data: { customerId, title, amount: amount ?? null, isReusable, discount: resumenDeDescuento(created.discount) },
             }),
+          descuento?.foto,
         )
         return text({
           ok: true,
@@ -449,25 +485,27 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       const where = guard.venueFilter(venueId)
       guard.requirePermission('payment-link:update', venueId)
       guard.requirePermission('customers:read', venueId)
-      if (!confirm) {
-        const link = await prisma.paymentLink.findFirst({
-          where: { ...where, id: linkId },
-          select: { id: true, title: true, customerId: true, status: true, isReusable: true },
-        })
-        if (!link) return text({ ok: false, error: 'Liga de pago no encontrada' })
-        if (link.customerId && link.customerId !== customerId)
-          return text({ ok: false, error: 'Esta liga ya tiene un cliente y no se puede cambiar' })
-        const customer = await prisma.customer.findFirst({
-          where: { ...where, id: customerId, active: true },
-          select: { id: true, firstName: true, lastName: true, email: true, phone: true },
-        })
-        if (!customer) return text({ ok: false, error: 'El cliente no existe, está inactivo o no pertenece al negocio' })
+      const link = await prisma.paymentLink.findFirst({
+        where: { ...where, id: linkId },
+        select: { id: true, title: true, customerId: true, status: true, isReusable: true },
+      })
+      if (!link) return text({ ok: false, error: 'Liga de pago no encontrada' })
+      if (link.customerId && link.customerId !== customerId)
+        return text({ ok: false, error: 'Esta liga ya tiene un cliente y no se puede cambiar' })
+      const customer = await prisma.customer.findFirst({
+        where: { ...where, id: customerId, active: true },
+        select: { id: true, firstName: true, lastName: true, email: true, phone: true },
+      })
+      if (!customer) return text({ ok: false, error: 'El cliente no existe, está inactivo o no pertenece al negocio' })
+      // No se puede quitar después: si la liga ya es otra cosa (p. ej. reutilizable), sus pagos caerían en esta ficha (Codex r10 #2).
+      const otro = cayoEnOtro([link.title, link.status, link.isReusable, customer.id])
+      if (otro) return otro
+      if (!confirm)
         return text({
           requiresConfirmation: true,
           preview: { venueId, linkId, title: link.title, status: link.status, isReusable: link.isReusable, customer },
           message: 'Confirma agregar el cliente. Contará para los pagos que empiecen después; no se podrá cambiar.',
         })
-      }
       try {
         const link = await updatePaymentLink(venueId, linkId, { customerId }, scope.staffId, () =>
           auditMcpWrite(scope, {

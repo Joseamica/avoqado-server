@@ -1,0 +1,323 @@
+{
+  "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1",
+  "version": "2.25.87",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2715,
+      "cita": "ACCIONES(\"Acciones\")"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 863,
+      "cita": "text = \"Ver cuenta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2939,
+      "cita": "label = \"Cortesía en la cuenta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3387,
+      "cita": "Text(\"Motivo\", fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3378,
+      "cita": "text = \"Dar de cortesía\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 92,
+      "cita": "title: String = \"Se necesita autorización\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 190,
+      "cita": "text = \"Autorizar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2755,
+      "cita": "hecho = \"Cuenta de cortesía — $reason\", siNo = \"No se pudo dar la cortesía\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2147,
+      "cita": "else -> \"Pagar\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3085,
+      "cita": "label = \"Cobros por servicio\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4078,
+      "cita": "Text(\"Disponibles\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4100,
+      "cita": "Text(if (enCurso == op.id) \"Aplicando…\" else \"Aplicar\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 3250,
+      "cita": "hecho = \"Cobro por servicio aplicado\", siNo = \"No se pudo aplicar el cobro\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4023,
+      "cita": "Text(\"Aplicados\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3700,
+      "cita": "else -> \"Quitar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3943,
+      "cita": "PrimaryButton(text = \"Listo\", onClick = onDismiss, fullWidth = true)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3357
+    },
+    {
+      "permiso": "orders:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4040
+    },
+    {
+      "permiso": "orders:comp",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4020
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4055
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4018
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Con el permiso queda en la cola: «Se aplicará al sincronizar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
+      "linea": 34
+    },
+    {
+      "afirmacion": "Sin conexión, la cortesía cubre sólo los renglones que se veían al tocarla",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2742
+    },
+    {
+      "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 335
+    },
+    {
+      "afirmacion": "Mesa abierta sin internet aquí: el cobro por servicio de la cola entra al saldo y se cobra en efectivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 162
+    },
+    {
+      "afirmacion": "En la ventana sale «Por sincronizar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4062
+    },
+    {
+      "afirmacion": "«Se está sincronizando: quítalo cuando vuelva la conexión.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 3306
+    },
+    {
+      "afirmacion": "Con un efectivo por subir: «No se pudo quitar el cobro» y «Esperando que suba el pago anterior»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 36
+    },
+    {
+      "afirmacion": "Sin lista guardada: «No se pudieron cargar los cobros por servicio…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4112
+    },
+    {
+      "afirmacion": "Mesa del SERVIDOR con cambios por subir: no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 15
+    },
+    {
+      "afirmacion": "Quitar uno que ya subió necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 3273
+    },
+    {
+      "afirmacion": "Con la mesa cerrada, el plano dice «Mesa 5: No se pudo confirmar. Revisa la cuenta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt",
+      "linea": 1496
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: con el permiso o el PIN apagado, lo de siempre; si no, el PIN de un gerente",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2793
+    },
+    {
+      "ruta": "Antes: el teclado dice «Dar de cortesía la cuenta: $…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt",
+      "linea": 32
+    },
+    {
+      "ruta": "Antes: el PIN va atado a la cuenta, su versión y su importe",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/LlavesDeMesa.kt",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema: gris hasta enviar la ronda",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2942
+    },
+    {
+      "ruta": "Problema: «La cuenta cambió mientras se autorizaba…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt",
+      "linea": 14
+    },
+    {
+      "ruta": "Problema: «Esta mesa tiene cambios sin sincronizar…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt",
+      "linea": 12
+    },
+    {
+      "ruta": "Problema: «Esta cuenta tiene un efectivo por revisar…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema: «No se pudo confirmar. Revisa la cuenta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
+      "linea": 62
+    },
+    {
+      "ruta": "Problema: con un pago cobrado no se regala",
+      "archivo": "avoqado-server/src/services/shared/cuentaConAbono.ts",
+      "linea": 163
+    },
+    {
+      "ruta": "Problema: con un pago cobrado no se ponen ni quitan cargos",
+      "archivo": "avoqado-server/src/services/shared/cuentaConAbono.ts",
+      "linea": 167
+    },
+    {
+      "ruta": "Problema: «Ese PIN no autoriza «…»»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 128
+    },
+    {
+      "ruta": "Problema: «No tienes permiso para hacer esto…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt",
+      "linea": 235
+    },
+    {
+      "ruta": "Problema: un cobro automático no tiene «Quitar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4039
+    },
+    {
+      "ruta": "Problema: el automático se quita solo al bajar los comensales",
+      "archivo": "avoqado-server/src/services/mobile/service-charge.mobile.service.ts",
+      "linea": 492
+    },
+    {
+      "ruta": "Problema: «No hay más cobros configurados para esta sucursal.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4110
+    },
+    {
+      "ruta": "Problema: «Mesa de … — solo lectura»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 528
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "CPAD del laboratorio del Alien (tableta Android, por USB)",
+    "version": "2.25.85-dev, copia de QA com.avoqado.pos.p4e3 compilada en efdf90004 (rama feat/hz1c2e2347-d7-4e5-mesas), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "c54bd4cd341c67a30372c9d80e3031d2ebc006d653ca9606e434ef5827fb4273",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-01-abrir-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-02-cuenta-abierta.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-03-cobrada.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-04-dos-rondas-sin-red.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-05-efectivo-sin-red.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-06-plano-sin-red.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-07-ya-pagado.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-08-cobrar-mesa-ajena.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-09-cobro-ajeno-sin-red.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-10-cortesia-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-11-la-cuenta-cambio.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e5-12-cortesia-dada.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-pin-girado-vertical.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-cargo-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-cobro-guardado-sin-wifi.png",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e5/t-aviso-cinco-segundos.jpg",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-d2-aplicar-sin-red-mesera.png",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-d2-quitar-con-abono.png",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-d2-quitar-tras-reinicio.png",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-d4-segundo-toque-en-camino.png",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-d4-segundo-toque-ya-guardado.png",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-d4-no-cobra-con-saldo-viejo.png",
+      "docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido/capturas/final-red-lenta-cobrando.png"
+    ],
+    "filasCreadas": [
+      "PermissionOverride atado mesa:abrir:<id local>, gastado una vez",
+      "PermissionOverride atado cuenta:cobrar-ajena:<cuenta>: no se gasta, vale para todos los abonos de esa cuenta y esa persona, a propósito",
+      "PermissionOverride atado cuenta:cortesia:<cuenta>:<version>:<centavos>, gastado una vez; si la cuenta cambió, se queda sin gastar",
+      "PermissionOverride atado cuenta:cargo:<cuenta>:<cargo>:<centavos>, gastado una vez",
+      "ActivityLog de cada acción con quién autorizó"
+    ],
+    "nota": "Con un mesero sin los permisos y el PIN de gerente prendido: abrir una cuenta sin mesa, mandar la ronda y cobrarla; sin WiFi después del PIN, dos rondas y el efectivo suben solos aunque la app se cerró a la fuerza; cobrar la mesa de otro mesero (el teclado dice lo que falta por cobrar) y su efectivo sin red; dar de cortesía la cuenta, y «La cuenta cambió mientras se autorizaba…» si otra caja agrega algo: no se regala nada. Cobro por servicio en el aparato: 8.3333 % con PIN, «Poner «…» de 8.3333 % a la cuenta: $7.92», +$7.92 en la cuenta y un PIN gastado; girar la tableta con el teclado abierto conserva la acción y el importe. Detalle: docs/audit/2026-12-20-permisos-4e/full-testing-4e5/report.md y recorrido-temprano.md (workspace). El 24-dic, en la tableta SAMSUNG del laboratorio con una copia de QA compilada en f85caa649 (apk sha256 f6159668323830f364cc1f3c5b4bcc9f21ac8be908d84de79d8904ab0c357b3d), como mesera: sin WiFi, poner y quitar «Servicio 10 %» en una mesa abierta ahí, reiniciar la app y cobrarla en dos efectivos; con el SERVIDOR colgado, sin respuesta y lento, aplicar y salir de la mesa deja un solo cobro. Detalle: docs/audit/2026-12-24-cobro-por-servicio-sin-red/recorrido-temprano.md (workspace).",
+    "fecha": "2026-12-24"
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

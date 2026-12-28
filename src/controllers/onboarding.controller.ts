@@ -71,6 +71,7 @@ import { billingPageUrl } from '@/utils/dashboardLinks'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { validateRequest } from '../middlewares/validation'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * POST /api/v1/onboarding/signup
@@ -81,7 +82,7 @@ export async function signup(req: Request, res: Response, next: NextFunction): P
   try {
     // La IP se toma del request, nunca del cuerpo: es la evidencia de DÓNDE se aceptaron los
     // términos, y un cliente que la mandara podría escribir cualquier cosa.
-    const result = await signupService.signupUser({ ...req.body, ipAddress: req.ip })
+    const result = await signupService.signupUser({ ...req.body, ipAddress: ipDelCliente(req) })
 
     // FAANG Pattern (Approach B): Do NOT set cookies on signup
     // User must verify email first before getting authenticated
@@ -352,13 +353,16 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
     let planQuote: ReturnType<typeof planQuoteDeHoy> | ReturnType<typeof planQuoteDeLaVersion> = planQuoteDeHoy(quote)
     try {
       const versionDelEditor = await versionQueCobra()
-      // A7: la `?liga=` de un plan OCULTO sólo viaja a la cotización (que la revisa y la firma en el comprobante); nunca al progreso.
+      // A7: la liga de un plan OCULTO sólo viaja a la cotización, que la revisa y la firma en el comprobante. Manda la `?liga=` de la
+      // petición (pudo abrir otra después); si no viene o no es una clave, la guardada con SU alta, que quizá empezó en otro aparato.
+      // Al progreso sólo entra la de su alta (`nuevoNegocio.ts`): ni la de la petición ni la cotización firmada se guardan.
+      const ligaGuardada = (progress.v2SetupData as Record<string, any> | null)?.hybrid?.ligaDelPlan
       if (versionDelEditor)
         planQuote = planQuoteDeLaVersion(
           versionDelEditor,
           // La liga de un Pro o Premium oculto de la v2 vale también con el interruptor apagado (decisión 8, prueba A7 de
           // `plan-offer.alta`): apagarla aquí quitaba lo de antes (Codex D2 código r1, corrección del plan r2 #3).
-          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
+          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga) ?? ligaDeLaPeticion(ligaGuardada)),
         )
     } catch (error) {
       logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
@@ -1203,7 +1207,7 @@ export async function saveV2Step(req: Request, res: Response, next: NextFunction
         throw new BadRequestError('El tipo de negocio es requerido')
       }
       if (!Object.values(VenueType).includes(stepData.businessType as VenueType)) {
-        throw new BadRequestError(`Tipo de negocio invalido: ${stepData.businessType}`)
+        throw new BadRequestError(`Tipo de negocio inválido: ${stepData.businessType}`)
       }
     }
 
@@ -1213,7 +1217,7 @@ export async function saveV2Step(req: Request, res: Response, next: NextFunction
       }
       // entitySubType should be the parent EntityType enum value
       if (stepData.entitySubType && !Object.values(EntityType).includes(stepData.entitySubType as EntityType)) {
-        throw new BadRequestError(`Tipo de entidad padre invalido: ${stepData.entitySubType}`)
+        throw new BadRequestError(`Tipo de entidad padre inválido: ${stepData.entitySubType}`)
       }
     }
 
@@ -1231,10 +1235,10 @@ export async function saveV2Step(req: Request, res: Response, next: NextFunction
         throw new BadRequestError('La CLABE es requerida')
       }
       if (!/^\d{18}$/.test(stepData.clabe)) {
-        throw new BadRequestError('La CLABE debe tener exactamente 18 digitos')
+        throw new BadRequestError('La CLABE debe tener exactamente 18 dígitos')
       }
       if (!validateCLABE(stepData.clabe)) {
-        throw new BadRequestError('La CLABE es invalida (checksum incorrecto)')
+        throw new BadRequestError('La CLABE es inválida (checksum incorrecto)')
       }
       if (!stepData.accountHolder || typeof stepData.accountHolder !== 'string' || stepData.accountHolder.trim().length === 0) {
         throw new BadRequestError('El nombre del titular es requerido')
@@ -1272,7 +1276,7 @@ export async function acceptV2Terms(req: Request, res: Response, next: NextFunct
   try {
     const { organizationId } = req.params
     const { termsVersion } = req.body
-    const ipAddress = req.ip || req.headers['x-forwarded-for']?.toString() || 'unknown'
+    const ipAddress = ipDelCliente(req) || 'unknown'
 
     // 🔴 TRES caminos, y el segundo es lo que hace posible el despliegue escalonado (spec § 4.1):
     //   1. una versión declarada → se guarda y el consentimiento queda cubierto;
@@ -1948,6 +1952,7 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         .then(target =>
           target.email
             ? resendService.sendOnboardingWelcomeEmail({
+                venueId: result.venue.id,
                 ownerEmail: target.email,
                 ownerFirstName: target.ownerName ?? '',
                 venueName: target.venueName ?? result.venue.name,

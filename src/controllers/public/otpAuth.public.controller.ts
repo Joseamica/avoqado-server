@@ -4,6 +4,7 @@ import { crearFichaConPrueba } from '../../services/public/sesionDeCliente.servi
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { computeBookingAccess, withBookingAccess } from '../../services/public/bookingAccess.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 async function resolveVenueBySlug(venueSlug: string) {
   const venue = await prisma.venue.findFirst({
@@ -26,7 +27,7 @@ export async function requestOtp(req: Request, res: Response, next: NextFunction
     const channel = phone ? 'whatsapp' : 'email'
     const destination = phone ?? email
 
-    await otpService.requestOtp({ venueId: venue.id, channel, destination, ip: req.ip })
+    await otpService.requestOtp({ venueId: venue.id, channel, destination, ip: ipDelCliente(req) })
 
     res.json({ ok: true })
   } catch (error) {
@@ -103,7 +104,7 @@ export async function entrarConGoogle(req: Request, res: Response, next: NextFun
   try {
     const venue = await resolveVenueBySlug(req.params.venueSlug)
     const { idToken, alNoEncontrar, vincular, firstName } = req.body
-    res.json(await otpService.entrarConGoogle(venue.id, idToken, { alNoEncontrar, vincular, firstName, ip: req.ip }))
+    res.json(await otpService.entrarConGoogle(venue.id, idToken, { alNoEncontrar, vincular, firstName, ip: ipDelCliente(req) }))
   } catch (error) {
     next(error)
   }

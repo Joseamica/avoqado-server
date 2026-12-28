@@ -20,6 +20,7 @@ import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import logger from '@/config/logger'
 import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
+import { candadoDelTelefono } from '@/services/customers/candadoDelTelefono'
 import { eliminarCliente } from '@/services/customers/eliminarCliente'
 import { decideCustomerApproval } from '@/services/public/customerBookingAccess.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
@@ -38,6 +39,7 @@ import {
   guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
+import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
@@ -52,6 +54,7 @@ import {
   sqlDeSaldosPendientesDeClientes,
   type FiltrosDeClientes,
 } from '@/services/shared/customerSearch'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * 🔴 Forma del aviso cuando el consentimiento NO se pudo capturar/actualizar (Task 5).
@@ -480,8 +483,14 @@ export async function createCustomer(
   }
 
   const customer = await withDeadlockRetry(
-    tx =>
-      tx.customer.create({
+    async tx => {
+      if (phone) {
+        // hz:c222f6db:D1: otra alta o una importación pudo crearla después de la búsqueda de arriba.
+        await candadoDelTelefono(tx, venueId, phone)
+        if (await findCustomerIdByPhone(tx, venueId, phone))
+          throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
+      }
+      return tx.customer.create({
         data: {
           venueId, // ✅ CRITICAL: Multi-tenant assignment
           email: normalizedEmail,
@@ -500,7 +509,8 @@ export async function createCustomer(
         include: {
           customerGroup: true,
         },
-      }),
+      })
+    },
     { etiqueta: 'createCustomer' },
   ).catch(error => {
     throw contactoRepetido(error, data.email, phone)
@@ -556,7 +566,7 @@ export async function createCustomer(
   try {
     const cfg = await prisma.referralProgramConfig.findUnique({
       where: { venueId: customer.venueId },
-      select: { active: true, codePrefix: true, newCustomerDiscountPercent: true },
+      select: { active: true, codePrefix: true, newCustomerDiscountPercent: true, welcomeMessageTemplate: true },
     })
     if (cfg?.active && !customer.referralCode) {
       const venue = await prisma.venue.findUnique({
@@ -600,6 +610,7 @@ export async function createCustomer(
             venueName: venue.name,
             referralCode: code,
             newCustomerDiscountPercent: Number(cfg.newCustomerDiscountPercent),
+            mensaje: cfg.welcomeMessageTemplate,
             cardPng,
           })
         } catch (emailErr) {
@@ -750,6 +761,8 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
       const [vigente] = await tx.$queryRaw<Array<{ active: boolean }>>`
         SELECT "active" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+      if (phone && phone !== existingCustomer.phone && !phonesMatch(phone, existingCustomer.phone))
+        await olvidarLigasEnviadas(tx, { venueId, customerId })
       return tx.customer.update({
         where: { id: customerId },
         data: {
@@ -984,7 +997,7 @@ export async function settleCustomerBalance(
   // abortado por 40P01 no deja nada a medias y lo de después del commit lee sólo lo del ganador.
   const { settled, postingIds, sesionesDeValesCerradas } = await withDeadlockRetry(
     async tx => {
-      const settled: Array<{ orderId: string; amount: number; paymentId?: string; baseParaLealtad: number }> = []
+      const settled: Array<{ orderId: string; amount: number; paymentId?: string; baseParaLealtad: number; tableId: string | null }> = []
       const postingIds: string[] = []
       let sesionesDeValesCerradas = 0
       // El mismo cerco de borrado de demo que el cobro individual, antes de reclamar cualquier fila de su unidad.
@@ -1009,7 +1022,16 @@ export async function settleCustomerBalance(
         // fencing se releen bajo lock y con alcance tenant+cliente.
         const fresh = await tx.order.findFirst({
           where: { id: orderId, venueId, orderCustomers: { some: { customerId } }, ...NO_ES_COBRO_DEL_MOMENTO },
-          select: { total: true, tipAmount: true, remainingBalance: true, paymentStatus: true, version: true, thirdPartyCashDue: true },
+          select: {
+            total: true,
+            tipAmount: true,
+            remainingBalance: true,
+            paymentStatus: true,
+            version: true,
+            thirdPartyCashDue: true,
+            status: true,
+            tableId: true,
+          },
         })
         if (!fresh || fresh.paymentStatus === 'PAID' || fresh.remainingBalance.lte(0)) continue
         // Rappi 2b (T7): el barrido no liquida un pedido de Rappi en efectivo (no sabe repartir venta, propina y lo de Rappi).
@@ -1041,6 +1063,8 @@ export async function settleCustomerBalance(
             paidAmount: fresh.total,
             remainingBalance: 0,
             version: { increment: 1 },
+            // Queda cerrada, como al cobrarla en la caja (hz:15ec4b14:D2). Una cancelada no llega aquí: la excluye el `where`.
+            ...(fresh.status !== 'COMPLETED' && { status: 'COMPLETED' as const, completedAt: new Date() }),
             // 🔴 Liquidar ES el momento en que la orden queda PAGADA: elegibilidad de lealtad como en
             // la PAX y el efectivo móvil (revisión del 5-sep-2026). Todo lo que este camino liquida
             // tiene cliente por construcción — era el sello que más seguro se perdía.
@@ -1057,7 +1081,12 @@ export async function settleCustomerBalance(
         // monto reportado es la suma exacta de los pagos creados, no un recálculo
         // que pueda divergir de ellos.
         const remainingBalancePesos = remainingBalance.toNumber()
-        settled.push({ orderId, amount: remainingBalancePesos, baseParaLealtad: Math.max(0, orderTotalSansTips.toNumber()) })
+        settled.push({
+          orderId,
+          amount: remainingBalancePesos,
+          baseParaLealtad: Math.max(0, orderTotalSansTips.toNumber()),
+          tableId: fresh.tableId,
+        })
 
         const shiftAmount = remainingBalance
         const shiftTip = new Prisma.Decimal(0)
@@ -1195,6 +1224,12 @@ export async function settleCustomerBalance(
     }
   }
 
+  const { liberarMesasLiquidadas } = await import('../tpv/table.tpv.service')
+  await liberarMesasLiquidadas(
+    venueId,
+    settled.flatMap(s => s.tableId ?? []),
+  )
+
   // 🔴 Lealtad por cada orden liquidada: la MISMA regla que todos los canales de cobro. El cliente
   // es el de esta liquidación (todas sus órdenes lo llevan por construcción); `OrderCustomer` manda
   // si existe y el cliente entra como respaldo. Import dinámico: el helper importa de este archivo.
@@ -1221,7 +1256,7 @@ export async function settleCustomerBalance(
   // el posting queda pendiente y el sweeper lo reintenta.
   for (const postingId of postingIds) {
     try {
-      await applySalePosting(postingId, null)
+      await applySalePosting(postingId, actorStaffId)
     } catch (err) {
       logger.error('[InventoryPosting] Falló la deducción al liquidar el saldo del cliente', {
         customerId,
@@ -1279,6 +1314,7 @@ export async function settleCustomerBalance(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CUSTOMER_BALANCE_SETTLED',
     entity: 'Customer',

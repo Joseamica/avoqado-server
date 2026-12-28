@@ -4,6 +4,8 @@
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+  assertVenueOperational: jest.fn(),
 }))
 
 // El finalizador de Stripe hace `new Stripe(...)` para leer el cargo; sin connectAccountId ni lo llama (casi todas las
@@ -105,6 +107,7 @@ import {
 import { prismaMock } from '../../../__helpers__/setup'
 import { OPCIONES_DE_TRANSACCION_DEL_INTENTO } from '../../../../src/services/tpv/candadoDeIntento'
 import { BadRequestError, NotFoundError, PaymentOutcomeUnknownError } from '../../../../src/errors/AppError'
+import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { Decimal } from '@prisma/client/runtime/library'
 import { mapFormaPago } from '../../../../src/services/fiscal/satCatalog'
@@ -1159,7 +1162,7 @@ describe('PaymentLink Service', () => {
       prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
       mockBlumonService.authorizePayment.mockRejectedValueOnce(new Error('provider timeout'))
 
-      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toThrow('provider timeout')
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toThrow('La transacción tardó demasiado en procesarse.')
 
       expect(prismaMock.checkoutSession.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1173,7 +1176,7 @@ describe('PaymentLink Service', () => {
       prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
       mockBlumonService.authorizePayment.mockRejectedValueOnce(new BadRequestError('Tarjeta declinada'))
 
-      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toThrow('Tarjeta declinada')
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toThrow('Tu banco rechazó la transacción.')
 
       expect(prismaMock.checkoutSession.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1181,6 +1184,90 @@ describe('PaymentLink Service', () => {
           data: expect.objectContaining({ status: 'PROCESSING' }),
         }),
       )
+    })
+
+    // Lo que lee el cliente cuando el banco rechaza y el traductor no tiene un texto más preciso.
+    const RECHAZADA =
+      'Tu banco rechazó la transacción. Esto puede ocurrir por varias razones. Intenta con otra tarjeta o contacta a tu banco para más información.'
+
+    // hz:77a30fe8:D4: la página sólo olvida un intento si el SERVIDOR dice expresamente que no se cobró.
+    it('un rechazo definitivo con la sesión ya libre dice PAYMENT_NOT_CHARGED', async () => {
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      mockBlumonService.authorizePayment.mockRejectedValueOnce(new BadRequestError('Tarjeta declinada'))
+
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toMatchObject({
+        statusCode: 400,
+        code: 'PAYMENT_NOT_CHARGED',
+        message: RECHAZADA,
+      })
+    })
+
+    // hz:77a30fe8:D6: el cliente leía el JSON de Blumon, con el BIN y el banco de su tarjeta.
+    it.each([
+      [
+        'tope de Blumon',
+        JSON.stringify({
+          httpStatusCode: 409,
+          code: 'TX_001',
+          description: 'LA TRANSACCIÓN EXCEDE EL MONTO PERMITIDO',
+          binInformation: { bin: '411111', bank: 'UN BANCO', brand: 'VISA' },
+        }),
+        'El importe pasa lo que este negocio puede cobrar en línea en un solo pago. Comunícate con el negocio.',
+      ],
+      [
+        'sin fondos',
+        JSON.stringify({ httpStatusCode: 409, code: '51' }),
+        'Tu tarjeta no tiene saldo suficiente para completar esta compra. Intenta con otra tarjeta o verifica el saldo disponible.',
+      ],
+      ['reportada como robada', JSON.stringify({ httpStatusCode: 409, code: '43', description: 'TARJETA ROBADA' }), RECHAZADA],
+      [
+        'un HTTP 4xx sin motivo',
+        'Request failed with status code 400',
+        'Ocurrió un error al procesar tu pago. Por favor, intenta nuevamente o contacta al soporte.',
+      ],
+    ])('🔴 el cliente lee el motivo en español: %s', async (_label, delProveedor, loQueLee) => {
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      mockBlumonService.authorizePayment.mockRejectedValueOnce(new BadRequestError(delProveedor))
+
+      const error = await completeCharge('abc12345', 'cs_pl_test123').catch(e => e)
+      expect(error).toMatchObject({ statusCode: 400, code: 'PAYMENT_NOT_CHARGED', message: loQueLee })
+      // Lo que mandó Blumon no se pierde: queda en el log.
+      expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { sessionId: 'cs_pl_test123', motivo: delProveedor })
+    })
+
+    it('regresión: lo que no viene del proveedor conserva su texto exacto', async () => {
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession({ status: 'COMPLETED' }))
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Este pago ya fue procesado',
+      })
+
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      prismaMock.checkoutSession.updateMany.mockResolvedValueOnce({ count: 0 } as any)
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.',
+      })
+
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      mockBlumonService.authorizePayment.mockRejectedValueOnce(new PaymentOutcomeUnknownError())
+      await expect(completeCharge('abc12345', 'cs_pl_test123')).rejects.toMatchObject({
+        statusCode: 502,
+        message: new PaymentOutcomeUnknownError().message,
+      })
+    })
+
+    it.each([
+      ['no se pudo escribir', () => Promise.reject(new Error('db'))],
+      ['ya no estaba en CHARGING', () => Promise.resolve({ count: 0 })],
+    ])('🔴 si la sesión no quedó libre (%s), no lo dice', async (_label, soltar) => {
+      prismaMock.checkoutSession.findUnique.mockResolvedValueOnce(createMockCheckoutSession())
+      prismaMock.checkoutSession.updateMany.mockResolvedValueOnce({ count: 1 }).mockImplementationOnce(soltar)
+      mockBlumonService.authorizePayment.mockRejectedValueOnce(new BadRequestError('Tarjeta declinada'))
+
+      const error = await completeCharge('abc12345', 'cs_pl_test123').catch(e => e)
+      expect(error.message).toBe(RECHAZADA)
+      expect(error.code).toBeUndefined()
     })
 
     it('🔴 resultado DESCONOCIDO (timeout post-envío) NO suelta el claim — la sesión queda CHARGING', async () => {

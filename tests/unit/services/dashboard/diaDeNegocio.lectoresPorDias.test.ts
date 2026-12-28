@@ -8,7 +8,6 @@
  *
  * Se corre también con `TZ=UTC`: nada de esto puede depender de la zona del proceso.
  */
-import { Decimal } from '@prisma/client/runtime/library'
 import { prismaMock } from '../../../__helpers__/setup'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { getPromotionSales } from '@/services/dashboard/promotion-sales.dashboard.service'
@@ -35,8 +34,8 @@ beforeEach(() => {
 
 describe('descuentos aplicados', () => {
   beforeEach(() => {
-    db.orderDiscount.aggregate = jest.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { amount: new Decimal(0) } })
-    db.orderDiscount.groupBy = jest.fn().mockResolvedValue([])
+    // Los totales y los motivos cuentan aplicaciones en la base (hz:cf2c4372:D4): dos `$queryRaw`, en ese orden.
+    db.$queryRaw.mockResolvedValueOnce([{ cuantos: 0, importe: null }]).mockResolvedValueOnce([])
     db.orderDiscount.count = jest.fn().mockResolvedValue(0)
     db.orderDiscount.findMany = jest.fn().mockResolvedValue([])
   })

@@ -32,6 +32,7 @@ import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { PinIncorrectoError, relevoAlPrimerUso, switchUserByPin } from '../../../../src/services/mobile/switch-user.mobile.service'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service' // mockeado global en setup.ts
+import { switchUser } from '../../../../src/controllers/mobile/switch-user.mobile.controller'
 
 const mockPrisma = prisma as any
 const createSessionMock = sessionService.createSession as jest.Mock
@@ -235,6 +236,21 @@ describe('switchUserByPin', () => {
         data: expect.objectContaining({ sesionSaliente: SESION_ACTUAL }),
       }),
     )
+  })
+
+  it('hz:3171ad3c:D2 · la bitácora guarda la dirección de la persona, no la del borde', async () => {
+    const req: any = {
+      params: { venueId: VENUE },
+      body: { pin: '1234' },
+      headers: { 'x-device-id': APARATO, 'cf-connecting-ip': '203.0.113.18' },
+      ip: '172.70.0.1',
+      authContext: { sid: SESION_ACTUAL, userId: 'staff_saliente' },
+    }
+    const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) }
+
+    await switchUser(req, res, jest.fn())
+
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'POS_USER_SWITCHED', ipAddress: '203.0.113.18' }))
   })
 })
 

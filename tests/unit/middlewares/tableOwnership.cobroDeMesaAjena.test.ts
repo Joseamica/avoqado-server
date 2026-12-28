@@ -18,7 +18,8 @@
 
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
-import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
+import tpvRouter from '@/routes/tpv.routes'
+import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, fabricaConcede } from '@/lib/permissions'
 
 /** Lee la lista de permisos-override con la que se montó `checkTableOwnership` en una ruta. */
 function ownershipOverridesOf(router: any, method: string, path: string): string[] | undefined {
@@ -42,6 +43,16 @@ function dejaPasarDineroCapturado(router: any, method: string, path: string): bo
     return (ownershipLayer?.handle as any)?.dejaPasarDineroCapturado === true
   }
   return undefined
+}
+
+/** Todas las rutas del router (y de los que monta) cuyo candado de propiedad acepta el PIN del gerente para cobrar una mesa ajena. */
+function rutasConPinDeMesaAjena(router: any): string[] {
+  return (router.stack ?? []).flatMap((layer: any) => {
+    if (!layer.route) return rutasConPinDeMesaAjena(layer.handle ?? {})
+    return (layer.route.stack ?? [])
+      .filter((rl: any) => (rl.handle as any)?.aceptaPinDeMesaAjena === true)
+      .map((rl: any) => `${rl.method} ${layer.route.path}`)
+  })
 }
 
 const PAY = '/venues/:venueId/orders/:orderId/pay'
@@ -69,38 +80,51 @@ describe('Sólo la ruta de COBRO se exime del candado de propiedad de mesa', () 
   })
 })
 
+describe('Permisos 4e-5 (hz:1c2e2347:D7) · el PIN del gerente para cobrar la mesa de otro mesero', () => {
+  it('/pay y /pay-gift-card aceptan el PIN; «regresar saldo y cancelar», agregar, descontar, cortesía, separar, mover y cancelar, no', () => {
+    // La lista completa: una ruta nueva que lo acepte se nota aquí.
+    expect(rutasConPinDeMesaAjena(mobileRouter).sort()).toEqual([`post ${PAY}`, `post ${PAY}-gift-card`])
+    // Estas rutas existen, con su candado, y no lo aceptan.
+    for (const [method, path] of [
+      ['post', '/venues/:venueId/orders/:orderId/gift-balance-return-and-cancel'],
+      ['post', '/venues/:venueId/orders/:orderId/items'],
+      ['post', '/venues/:venueId/orders/:orderId/discounts'],
+      ['post', '/venues/:venueId/orders/:orderId/comp'],
+      ['post', '/venues/:venueId/orders/:orderId/split'],
+      ['post', '/venues/:venueId/orders/:orderId/move'],
+      ['delete', '/venues/:venueId/orders/:orderId'],
+    ]) {
+      expect([path, ownershipOverridesOf(mobileRouter, method, path)]).toEqual([path, expect.arrayContaining(['tables:manage-all'])])
+    }
+  })
+
+  it('la terminal no lo acepta en ninguna ruta', () => {
+    expect(rutasConPinDeMesaAjena(tpvRouter)).toEqual([])
+  })
+})
+
 describe('Quién gana y quién no', () => {
   it('CASHIER puede liquidar un cheque ajeno', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'tables:pay-any')).toBe(true)
+    expect(fabricaConcede(StaffRole.CASHIER, 'tables:pay-any')).toBe(true)
     expect(DEFAULT_PERMISSIONS[StaffRole.CASHIER]).toContain('tables:pay-any')
   })
 
   it('🔴 CASHIER sigue SIN tables:manage-all — no gana editar, cortesiar ni cancelar mesas ajenas', () => {
-    expect(hasPermission(StaffRole.CASHIER, null, 'tables:manage-all')).toBe(false)
+    expect(fabricaConcede(StaffRole.CASHIER, 'tables:manage-all')).toBe(false)
   })
 
   it.each([StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER])('%s conserva el override por tables:manage-all', role => {
-    expect(hasPermission(role, null, 'tables:manage-all')).toBe(true)
-    expect(hasPermission(role, null, 'tables:pay-any')).toBe(true)
-  })
-
-  it('tables:manage-all implica tables:pay-any (quien puede todo, puede cobrar)', () => {
-    expect(Array.from(resolvePermissions(['tables:manage-all']))).toContain('tables:pay-any')
-  })
-
-  it('🔴 pero no al revés: cobrar cualquier mesa no regala administrarlas', () => {
-    const desdeCobro = Array.from(resolvePermissions(['tables:pay-any']))
-    expect(desdeCobro).not.toContain('tables:manage-all')
-    expect(desdeCobro).not.toContain('tables:update')
+    expect(fabricaConcede(role, 'tables:manage-all')).toBe(true)
+    expect(fabricaConcede(role, 'tables:pay-any')).toBe(true)
   })
 
   it('WAITER NO lo recibe: la propiedad de mesa existe justamente para separarlos entre sí', () => {
-    expect(hasPermission(StaffRole.WAITER, null, 'tables:pay-any')).toBe(false)
+    expect(fabricaConcede(StaffRole.WAITER, 'tables:pay-any')).toBe(false)
   })
 
   it('KITCHEN, HOST y VIEWER tampoco', () => {
     for (const role of [StaffRole.KITCHEN, StaffRole.HOST, StaffRole.VIEWER]) {
-      expect(hasPermission(role, null, 'tables:pay-any')).toBe(false)
+      expect(fabricaConcede(role, 'tables:pay-any')).toBe(false)
     }
   })
 

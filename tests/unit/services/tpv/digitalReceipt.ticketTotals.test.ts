@@ -62,6 +62,16 @@ describe('generateDigitalReceipt · ticketTotals', () => {
     expect(snapshotCreado().payment).not.toHaveProperty('tenderLabel')
   })
 
+  it('🔴 hz:4583764e:D3: congela a cuántos meses fue el cobro; uno de contado no lleva la llave', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cobro(), method: 'CREDIT_CARD', processorData: { installments: 3 } })
+    await generateDigitalReceipt('pay_1')
+    expect(snapshotCreado().payment).toMatchObject({ method: 'CREDIT_CARD', installments: 3 })
+    jest.clearAllMocks()
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cobro(), method: 'CREDIT_CARD', processorData: { cardBrand: 'VISA' } })
+    await generateDigitalReceipt('pay_1')
+    expect(snapshotCreado().payment).not.toHaveProperty('installments')
+  })
+
   it('D1 fotocopia (Codex plan r2 #3): este generador también congela la copia del ticket del cobro', async () => {
     const copia = {
       lineas: [{ nombre: 'Café', cantidad: 1, unitarioCents: 3000, totalCents: 3000 }],

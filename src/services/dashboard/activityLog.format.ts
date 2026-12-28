@@ -18,9 +18,13 @@
  * Porting it matters: the client-side guard only ran on ONE of the two audit screens — the
  * organization one prints `JSON.stringify(log.data)` raw — and a downloaded file passes
  * through neither. An export is exactly where a token or a card number walks out unnoticed.
+ *
+ * Permisos 4e-3 (hz:1c2e2347:D7): `auth(?!or)`: quién autorizó (`authorizedBy…`, `authorizerRole`, `overrideAuthorizedBy`) no es
+ * un secreto, el dueño tiene que poder leerlo. `authorization` se sigue tapando (y con ella `authorizationCode` y
+ * `authorizationNumber`).
  */
 const SENSITIVE_KEY_RE =
-  /pass(word)?|secret|token|api[-_]?key|authorization|auth|cvv|clabe|\bpan\b|card[-_]?number|account[-_]?number|private[-_]?key/i
+  /pass(word)?|secret|token|api[-_]?key|authorization|auth(?!or)|cvv|clabe|\bpan\b|card[-_]?number|account[-_]?number|private[-_]?key/i
 
 /** Recursively replace sensitive values, preserving the shape so the row still reads. */
 export function redactSensitive(value: unknown): unknown {
@@ -36,14 +40,36 @@ export function redactSensitive(value: unknown): unknown {
 }
 
 /**
+ * Permisos 4e-3 (hz:1c2e2347:D7): las llaves donde la bitácora guarda a una persona. Que case de más no estorba: sólo sale un nombre si
+ * ese id ES una membresía de sus sucursales (`personasDeLaBitacora`). El filtro sólo evita mandar cada folio a la consulta.
+ */
+const LLAVE_DE_PERSONA_RE = /(staffVenueId|por|overrideAuthorizedBy)$/i
+
+/** Sólo un cuid: el corte de turno de la TPV guarda el NOMBRE en `autorizadoPor`, y ése ya se lee solo. */
+const ID_RE = /^c[a-z0-9]{24}$/
+
+const esMembresia = (llave: string, valor: unknown): valor is string =>
+  LLAVE_DE_PERSONA_RE.test(llave) && typeof valor === 'string' && ID_RE.test(valor)
+
+/** Las personas que traen esos renglones, sin repetir: a quién hay que buscarle el nombre. */
+export function membresiasEnLosDatos(filas: { data: unknown }[]): string[] {
+  const ids = filas.flatMap(({ data }) =>
+    Object.entries(data ?? {}).flatMap(([llave, valor]) => (esMembresia(llave, valor) ? [valor] : [])),
+  )
+  return [...new Set(ids)]
+}
+
+/**
  * The jsonb `data` column flattened to something a person can read in a spreadsheet cell.
  *
  * Dumping the raw JSON makes the file unreadable — and an audit trail nobody reads is not an
  * audit trail. Scalars become `key: value` pairs; nested structures collapse to a marker so
  * the reader knows there is more without drowning in it. The untouched JSON still travels in
  * its own column for whoever needs it.
+ *
+ * Permisos 4e-3 (hz:1c2e2347:D7): con `personas`, cada persona sale con su nombre en vez del id de su membresía.
  */
-export function summarizeLogData(data: unknown, maxChars = 300): string {
+export function summarizeLogData(data: unknown, maxChars = 300, personas: Record<string, string> = {}): string {
   const safe = redactSensitive(data)
   if (safe === null || safe === undefined) return ''
   if (typeof safe !== 'object') return String(safe)
@@ -51,7 +77,7 @@ export function summarizeLogData(data: unknown, maxChars = 300): string {
     if (v === null || v === undefined) return `${k}: —`
     if (Array.isArray(v)) return `${k}: (${v.length})`
     if (typeof v === 'object') return `${k}: {…}`
-    return `${k}: ${String(v)}`
+    return `${k}: ${esMembresia(k, v) ? (personas[v] ?? v) : String(v)}`
   })
   const linea = parts.join(' · ')
   return linea.length > maxChars ? `${linea.slice(0, maxChars - 1)}…` : linea

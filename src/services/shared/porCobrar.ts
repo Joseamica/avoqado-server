@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, type OrderSource } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -118,3 +118,12 @@ export function combinarPayLater(a: boolean | null, b: boolean | null): boolean 
   if (a === null || b === null) return null
   return false
 }
+
+/**
+ * La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ahí nace también su comanda de pantalla
+ * (hz:fb02e3e1:D7), o la de una venta que nadie termina de cobrar no saldría nunca. En las demás (la terminal sola, «Pagar después», una
+ * app vieja que no lo dice) la cocina la recibe al liquidar. La llave de «Cobrar» es un UUID; la que lleva `circuito:` es de otra cosa que la
+ * app no manda a cocina: un cambio (`exchange:`, lo que el cliente ya se llevó) o la que nació de un saldo (`giftpay:`), que crea el SERVIDOR.
+ */
+export const seCocinaConElPrimerPago = (o: { payLater: boolean | null; source: OrderSource; externalId: string | null }): boolean =>
+  o.payLater === false && (o.source === 'AVOQADO_ANDROID' || o.source === 'AVOQADO_IOS') && !o.externalId?.includes(':')

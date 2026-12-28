@@ -478,7 +478,7 @@ describe('recordOrderPayment — rollback compensatorio de inventario', () => {
     // INSUFFICIENT_INVENTORY: la deducción corrió; el aviso informa el faltante.
     expect(result.inventoryWarning).toEqual(expect.objectContaining({ code: 'INSUFFICIENT_INVENTORY' }))
     expect(result.inventoryWarning.issues).toEqual(
-      expect.arrayContaining([expect.objectContaining({ reason: expect.stringContaining('modifier') })]),
+      expect.arrayContaining([expect.objectContaining({ requested: 0.2, available: '0.1 kg', reason: 'No alcanza Queso' })]),
     )
   })
 

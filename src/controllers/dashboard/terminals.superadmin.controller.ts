@@ -15,6 +15,7 @@ import {
 } from '../../services/dashboard/terminals.superadmin.service'
 import { terminalPaymentService } from '../../services/terminal-payment.service'
 import { cambiarSdkPropioDeTerminal } from '../../services/superadmin/sdkPropioDeTerminal.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * A6 · S6: support frees the TERMINAL (not the sale) stuck BUSY by an UNKNOWN POS→terminal charge — what the watchdog does
@@ -144,6 +145,7 @@ export const getTerminalById = async (req: Request, res: Response, next: NextFun
 export const createTerminal = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, serialNumber, name, type, brand, model, assignedMerchantIds, generateActivationCode, configOverrides } = req.body
+    const { unblockRetiredSerial } = req.body
 
     // Audit actor — `authContext` is set by authenticateToken middleware.
     const staffId = req.authContext!.userId
@@ -159,6 +161,7 @@ export const createTerminal = async (req: Request, res: Response, next: NextFunc
       generateActivationCode,
       staffId,
       configOverrides,
+      serieBloqueada: unblockRetiredSerial ? 'desbloquear' : 'avisar',
     })
 
     const message =
@@ -210,7 +213,7 @@ export const updateTerminal = async (req: Request, res: Response, next: NextFunc
       },
       {
         staffId: authContext?.userId,
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: req.get('user-agent'),
       },
     )
@@ -263,7 +266,7 @@ export const deleteTerminal = async (req: Request, res: Response, next: NextFunc
     const authContext = (req as any).authContext
     await deleteTerminalService(terminalId, {
       staffId: authContext?.userId,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
 
@@ -276,15 +279,11 @@ export const deleteTerminal = async (req: Request, res: Response, next: NextFunc
 }
 
 /**
- * Send remote activation command to a pre-registered terminal
- *
- * This allows SUPERADMIN to remotely activate a terminal that has been
- * pre-registered but not yet activated through the normal activation code flow.
- * The terminal must have sent at least one heartbeat (proof of physical device).
+ * Activa a distancia, sin código, una terminal registrada que nunca se ha activado (hz:4c6cc82a:D6): queda activada aquí mismo.
  *
  * @route POST /api/v1/dashboard/superadmin/terminals/:terminalId/remote-activate
  * @param req Request with terminalId in params
- * @param res Response with command queue result
+ * @param res La activación ya hecha: `message` dice qué va a ver quien tiene la terminal
  */
 export const sendRemoteActivation = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -297,7 +296,7 @@ export const sendRemoteActivation = async (req: Request, res: Response, next: Ne
 
     return res.status(200).json({
       data: result,
-      message: 'Remote activation command sent successfully',
+      message: result.message,
     })
   } catch (error) {
     next(error)
@@ -321,7 +320,7 @@ export const sendCommand = async (req: Request, res: Response, next: NextFunctio
       entity: 'Terminal',
       entityId: terminal.id,
       data: { command: req.body.command, commandId: result.commandId },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
     res.json({ data: result })
@@ -385,7 +384,7 @@ export const cambiarSdkPropio = async (req: Request, res: Response, next: NextFu
       reason,
       procedencia: 'superadmin-rest',
     })
-    res.json({ data: { enabled: resultado.enabled, changed: resultado.changed } })
+    res.json({ data: { enabled: resultado.enabled, changed: resultado.changed, reinicia: resultado.reinicia } })
   } catch (error) {
     next(error)
   }

@@ -569,6 +569,7 @@ describe('Founder 3-oct + Codex r10 #2: sobre una cancelada, el efectivo en vivo
     prismaMock.order.findFirst.mockResolvedValueOnce({ status: 'CANCELLED' })
     prismaMock.areaTicket.updateMany.mockResolvedValueOnce({ count: 1 })
     prismaMock.areaTicketCheckoutSession.update.mockResolvedValueOnce({})
+    prismaMock.moneyAnomaly.createMany.mockResolvedValueOnce({ count: 1 })
 
     await payCashOrder('venue-1', 'order-1', {
       amount: 11600,
@@ -594,6 +595,14 @@ describe('Founder 3-oct + Codex r10 #2: sobre una cancelada, el efectivo en vivo
     expect(prismaMock.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'PENDING' } }))
     expect(pagoRegistrado().amount).toBe(116)
     expect(bitacoras('ORDER_REOPENED_BY_CAPTURED_PAYMENT')).toHaveLength(1)
+    // hz:310453f8:D2: los vales liberados pudieron cobrarse en otra venta ⇒ además queda un caso de dinero.
+    expect(prismaMock.moneyAnomaly.createMany.mock.calls.flatMap(([a]: any) => a.data)).toEqual([
+      expect.objectContaining({
+        category: 'CARD_APPROVED_LATE',
+        stripeEventId: 'vales-soltados:order-1:cola-v7',
+        amount: new Decimal(116),
+      }),
+    ])
   })
 })
 

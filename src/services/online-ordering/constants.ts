@@ -9,9 +9,17 @@ import {
 import { FOLIO_PAID_STATUSES } from '@/services/shared/orderBalance'
 import type { ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
 
+/**
+ * El estado que sale a las cajas, al panel, a los eventos y a la clienta: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar»
+ * para ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
+ */
+export const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus =>
+  s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s
+
 /** Estados del pedido en línea que todavía esperan algo del restaurante. */
 export const OPEN_ONLINE_STATUSES: OnlineOrderStatus[] = [
   OnlineOrderStatus.PENDING_ACCEPTANCE,
+  OnlineOrderStatus.AWAITING_ARRIVAL,
   OnlineOrderStatus.ACCEPTED,
   OnlineOrderStatus.READY,
 ]
@@ -38,6 +46,15 @@ export interface FolioCambiado {
   orderNumber?: string
 }
 
+/**
+ * hz:be9ff982:D1: qué le hace la devolución al pedido, con el nombre que ve y confirma el dueño. `EN_ESPERA` (vigente), `SIN_LLEGADA`
+ * (pasó su hora) y `POR_ENTREGAR` se cierran «Devuelto»; `ENTREGADO` (entregado, «No lo recogió» o cerrado) sólo se devuelve.
+ */
+export const EFECTOS_DE_DEVOLUCION = ['EN_ESPERA', 'SIN_LLEGADA', 'POR_ENTREGAR', 'ENTREGADO'] as const
+export type EfectoDeDevolucion = (typeof EFECTOS_DE_DEVOLUCION)[number]
+/** hz:24d26862:D8: si se devuelve, el crédito del paquete que cubrió algo de ese pedido vuelve solo al paquete, o se queda gastado. */
+export type CreditoAlDevolver = 'REGRESA' | 'NO_REGRESA'
+
 /** `cancelledBy` cuando la cuenta se canceló por otra vía: no sabemos quién, sí que fue el negocio y no el comensal. */
 export const CANCELLED_ELSEWHERE = 'ORDER_CANCELLED_ELSEWHERE'
 
@@ -58,6 +75,12 @@ export const PRESENCE_WRITE_DEBOUNCE_MS = 30_000
 /** Cadencia que la lista de la caja (to-pay) le pide a cada caja: rápida mientras haya algo que atender, larga si no. */
 export const TO_PAY_FAST_POLL_SECONDS = 30
 export const TO_PAY_SLOW_POLL_SECONDS = 600
+/**
+ * Shake al salir (hz:a5bfc2b4:D1): cuánto se sigue anunciando en `proximaSalida` una hora que ya pasó: lo que tarda en sonar la alarma de
+ * la TPV, que espera a que corran las dos pasadas que sueltan (segundos 10 y 40). Quitarla antes apagaría esa alarma justo cuando va a
+ * sonar; dejarla más, si «aceptar» no logra soltar una, les taparía la alarma a las clases siguientes.
+ */
+export const PROXIMA_SALIDA_VENCIDA_MS = 45_000
 /**
  * D661 (Ruling 7): en «Nadie» la tarjeta sólo se ofrece si una caja capaz de avisar recibió una respuesta RÁPIDA de to-pay en este
  * plazo (tres sondeos de 30 s). Una caja en espera larga (600 s) no avisaría a tiempo.
@@ -154,6 +177,16 @@ export const apartadosNadieWhere = (venueId: string) => ({
   status: OnlineOrderStatus.PENDING_ACCEPTANCE,
   requiresAcceptance: false,
   paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
+})
+/**
+ * hz:be9ff982:D1: pedidos «al llegar» pagados con tarjeta cuyo cobro aún no termina (ni cobrado ni liberado), vigentes o vencidos. Con los
+ * borradores y los apartados llenan el tope de cobros de «Nadie»: un intento lo ocupa desde su borrador hasta que su cargo se resuelve.
+ */
+export const cobrosAlLlegarSinResolverWhere = (venueId: string) => ({
+  venueId,
+  status: OnlineOrderStatus.AWAITING_ARRIVAL,
+  salidaDeReservaId: null,
+  charge: { status: { in: [OnlineOrderChargeStatus.AUTHORIZED, OnlineOrderChargeStatus.CAPTURING, OnlineOrderChargeStatus.RELEASING] } },
 })
 /** Tienda híbrida: lo que de verdad espera a «Mi equipo» (saturación y topes). Los folios (`requiresAcceptance:false`) no cuentan. */
 export const awaitingAcceptanceWhere = (venueId: string) => ({
@@ -271,14 +304,19 @@ export const FOLIO_DEVICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 export const AL_LLEGAR_MIN_RESTANTE_MIN = 60
 /** Pedir sin caja prendida (§3.2): un guardado nunca vale más de estas horas desde ahora; si no cabe, no se ofrece. */
 export const AL_LLEGAR_MAX_HORAS = 48
-/** Pedir sin caja prendida: pedidos guardados vivos por negocio; el siguiente recibe 409 y la tienda sigue abierta. */
+/**
+ * Pedir sin caja prendida: «al llegar» por negocio (guardados, borradores de tarjeta «al llegar» y pagados en espera; el cálculo,
+ * `alLlegar/tope.ts`); el siguiente recibe 409 y la tienda sigue abierta.
+ */
 export const MAX_AL_LLEGAR_PER_VENUE = 60
-/** Pedir sin caja prendida: pedidos guardados vivos por teléfono probado en un negocio. */
+/** Pedir sin caja prendida: los mismos «al llegar» por clienta en un negocio: lo de su ficha o de su teléfono probado (`alLlegar/tope.ts`). */
 export const MAX_AL_LLEGAR_PER_PHONE = 3
 /** Pedir sin caja prendida: la caja capaz de abrir pedidos guardados manda esta cabecera con `1` (la lee la lista de la caja). */
 export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'
 /** Tarjeta con la caja apagada (hz:be9ff982:D1): la caja que además sabe mostrar los pedidos PAGADOS que esperan «Ya llegó» manda esta cabecera con `1`. */
 export const ONLINE_ORDERS_PAGADOS_AL_LLEGAR_HEADER = 'x-online-orders-pagados-al-llegar'
+/** Shake al salir de clase (hz:a5bfc2b4:D1): la caja que además sabe mostrar lo ya pagado que espera su hora manda esta cabecera con `1`. */
+export const ONLINE_ORDERS_SALIDA_HEADER = 'x-online-orders-salida'
 /** Pedir sin caja prendida: los guardados ya cerrados (llegó, cancelado) siguen visibles en la caja y en el seguimiento este rato. */
 export const AL_LLEGAR_CERRADOS_VISIBLES_MS = 2 * 3_600_000
 /** Pedir sin caja prendida: «prender» el ajuste exige una señal de caja capaz en esta ventana (la misma que la de los folios). */
@@ -301,3 +339,7 @@ export const SALIDA_TECHO_MIN_HORAS = 48
  * antes de que empiece la clase; después, se cancela solo.
  */
 export const SALIDA_SIN_BARRA_CIERRA_MIN = 60
+
+/** Reembolso a la tarjeta: los motivos que el panel puede escoger (el de las apps de reparto no aplica aquí). */
+export const CARD_REFUND_REASONS = ['RETURNED_GOODS', 'ACCIDENTAL_CHARGE', 'CANCELLED_ORDER', 'FRAUDULENT_CHARGE', 'OTHER'] as const
+export const CARD_REFUND_KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/

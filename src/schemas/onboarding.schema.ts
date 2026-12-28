@@ -7,7 +7,7 @@
 import { z } from 'zod'
 import { OnboardingType, ProductType } from '@prisma/client'
 import { zTimezone } from '@/utils/sanitizeTimezone'
-import { optionalLaunchCampaignCode, optionalHybridOfferSlug, utmSchema, optionalReferrer } from './acquisition.schema'
+import { optionalLaunchCampaignCode, optionalHybridOfferSlug, optionalLigaDelPlan, utmSchema, optionalReferrer } from './acquisition.schema'
 
 /**
  * Validates signup request (creates user + organization)
@@ -28,6 +28,7 @@ export const SignupSchema = z.object({
     legalVersion: z.string().trim().max(40).optional(),
     launchCampaignCode: optionalLaunchCampaignCode,
     hybridOfferSlug: optionalHybridOfferSlug,
+    ligaDelPlan: optionalLigaDelPlan,
     utm: utmSchema,
     referrer: optionalReferrer,
   }),

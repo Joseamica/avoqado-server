@@ -1,0 +1,361 @@
+{
+  "pagina": "android/reservas/anticipo-sin-usar",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776",
+  "version": "sin publicar; sale en 2.25.88 o después",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 64,
+      "cita": "label = \"Calendario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 181,
+      "cita": "onReservationClick = { onOpenReservation(it.id) },"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 174,
+      "cita": "PendingPanel(\"${r.palabraConMayuscula} sin usar${monto?.let { \": $it\" }.orEmpty()} · ¿Qué pasó en la caja?\", lines = emptyList(), modifier = Modifier.cuenta(toques)) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 36,
+      "cita": "TODAVIA_NO(\"Todavía no le cobramos\", ReservationAction.CHECK_IN),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 124,
+      "cita": "else \"Se marca su llegada y su cuenta sale con el ${r.palabra} descontado\" + if (sinRegreso.isEmpty()) \"\" else \".$sinRegreso\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 229,
+      "cita": "Text(if (consultando || cobrando != null) TextosDeTarjetas.CONSULTANDO else TextosDeTarjetas.cobrar(cuenta.amountDueCents))"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 216,
+      "cita": "cuenta.isTableOrder -> Text(\"Está en una mesa: cóbrala ${dondeSeCobra(true, viewModel.conMesas)}.\", style = MaterialTheme.typography.bodySmall)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 37,
+      "cita": "SOLO_LO_QUE_FALTABA(\"Le cobramos sólo lo que faltaba\", ReservationAction.DEPOSIT_SETTLED),"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 125,
+      "cita": "RespuestaDelAnticipo.SOLO_LO_QUE_FALTABA -> (if (yaLlego) \"\" else \"Se marca su llegada. \") + \"No se cobra ni se devuelve nada\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 38,
+      "cita": "TODO(\"Le cobramos todo\", ReservationAction.DEPOSIT_REFUND),"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 136,
+      "cita": "RespuestaDelAnticipo.TODO -> \"$seLeRegresa. Sólo si ya pagó completo.$sinRegreso\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 39,
+      "cita": "NO_VINO(\"No vino\", ReservationAction.NO_SHOW),"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 220,
+      "cita": "internal const val NO_SE_PRESENTO_PREGUNTA = \"¿Confirmas que el cliente no se presentó?\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 50
+    },
+    {
+      "permiso": "reservations:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt",
+      "linea": 163
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 214
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 222
+    },
+    {
+      "permiso": "reservations:cancel",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 220
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 37
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4895
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "«¿Qué pasó en la caja?» sin internet: respuestas apagadas",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 146
+    },
+    {
+      "afirmacion": "… y «Sin conexión: para contestar qué pasó con el anticipo necesitas internet. Inténtalo cuando regrese.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 527
+    },
+    {
+      "afirmacion": "Al volver el internet la ficha se repasa sola, y cada 30 s mientras falte algo del anticipo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
+      "linea": 226
+    },
+    {
+      "afirmacion": "La conexión falla justo al contestar: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 503
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): título «Anticipo sin usar: $… · ¿Qué pasó en la caja?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 174
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): la pregunta sale por el anticipo que pidió el personal o por el depósito pagado al reservar, desde el día de la cita (lo decide el SERVIDOR)",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 60
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Todavía no le cobramos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 36
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos sólo lo que faltaba»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 37
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 38
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «No vino»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 39
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Todavía no le cobramos» marca la llegada y abre su cuenta con el anticipo descontado",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 124
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): a más de una hora de la cita se confirma",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 133
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos sólo lo que faltaba» marca la llegada; no se cobra ni se devuelve nada",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 125
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» confirma «… Sólo si ya pagó completo.» y lo regresa a su tarjeta",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 136
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «No vino» se confirma y sólo sale si no ha llegado",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 72
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): sin reservations:update, «Pide a un gerente que conteste»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 42
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): sin reservations:cancel, «Si ya le cobraron todo, pide a un gerente que conteste.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 210
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Su cuenta … se abrió sin descontar el anticipo.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 177
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Su llegada quedó marcada, pero no se abrió su cuenta…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
+      "linea": 553
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Ya contestaron…» cuando otra persona contestó antes",
+      "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
+      "linea": 113
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): al deshacer la llegada, la respuesta se borra",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 921
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): sección «Anticipo» con su «Estado»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 301
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Ya se descontó en la caja», «Devolución en proceso», «Devuelto»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 381
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «El banco rechazó la devolución. Avoqado ya lo está revisando…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 378
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): si marcó «No vino» y sí llegó, «Sí llegó»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/UndoNoShowTexts.kt",
+      "linea": 18
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D1): «Sí llegó» sale en una cita con «No se presentó» y permiso de editar",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
+      "linea": 67
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): «Retenido» cuando en el panel contestaron que el negocio se lo queda",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/model/DepositStatus.kt",
+      "linea": 53
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D4): tras «No vino», su dinero queda sin decidir hasta que alguien conteste en el panel",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 239
+    },
+    {
+      "ruta": "Paso 5 (hz:0e9fdf20:D4): «¿Qué hacemos con sus $…?», «Se le devuelven»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 99
+    },
+    {
+      "ruta": "«El negocio se los queda»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 100
+    },
+    {
+      "ruta": "«Sus $… quedan sin decidir…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 211
+    },
+    {
+      "ruta": "Ya tiene un pago y su llegada ya no se puede deshacer",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 178
+    },
+    {
+      "ruta": "«Guardar respuesta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 155
+    },
+    {
+      "ruta": "«Sí vino»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 165
+    },
+    {
+      "ruta": "«Mostrar reservas canceladas»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarSettingsSheet.kt",
+      "linea": 150
+    },
+    {
+      "ruta": "El cliente reclamó este pago a su banco (hz:0e9fdf20:D5)",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 58
+    },
+    {
+      "ruta": "El botón se prende un segundo después del último toque",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/CalmaDeLaVentana.kt",
+      "linea": 85
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Tableta CPAD y SAMSUNG del laboratorio del Alien",
+    "version": "2.25.86-dev, copia de PRUEBA compilada de c1bddb76d (PreguntaDelAnticipoPanel.kt no cambió hasta 7d6ae5220), contra un SERVIDOR local de la misma rama, base desechable, Stripe simulado y Toxiproxy delante",
+    "apkSha256": "f5dc1d00e7296614693308e694d5fbb46d21f77c121a9378e4a72f595b140604",
+    "fecha": "2026-12-25",
+    "fotos": [
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/18-confirmar-devolver.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/23-otra-respuesta.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-26-duena-aviso.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-27-su-cita.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-28-llego.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-29-de-vuelta.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-36-lenta-guardando.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-37-lenta-guardado.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-46-perdida-2s.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-46-perdida-3s.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-47-perdida-20s.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-48-perdida-volvio.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-50-espera.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-51-espera-pagada.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-52-falta-mas-de-una-hora.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-53-paco.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/r2-54-gerente-sin-cancelar.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-08-rosa-llego-mesas.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/v4-40-samsung-pregunta.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-26-estado.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-34-hugo-llego.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-47-juan-al-volver.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-48-kari.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-50-iris.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-65-memo-listo.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-66-leo-reclamo.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-70-nora-no-se-puede.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-80-ajustes-prendidos.jpg",
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/caja/ft-85-paco-devuelto.jpg"
+    ],
+    "filasCreadas": [
+      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
+    ],
+    "nota": "Huella por captura: `r2-…`, la de arriba (CPAD); `18` y `23`, la primera vuelta de ese día (rama en b377b7feb, fbe49d2af136e012bc26d3f5ca960e4bc369e63d0ab907454afebe153e8dde26); `v4-08` (CPAD) y `v4-40` (SAMSUNG, letra al 130 % y modo oscuro), b5dcdbfaa (000e0186a4182554aed2aee264f9119c5e44d48c929a81819020a38612058617). Se vio: las cuatro respuestas; *Todavía no le cobramos* con doble toque, una sola cuenta de $800 con $300 pagados y *Cobrar $500.00*; con más de una hora por delante, pregunta antes; *Le cobramos todo*, su confirmación, con la respuesta perdida, UNA devolución y «Devuelto»; «Ya contestaron que en la caja le cobraron todo…»; red lenta, «Guardando…»; sin conexión, respuestas apagadas con su texto; la pregunta que sale sola al pagar la liga; y el gerente sin permiso de cancelar, sin *Le cobramos todo*. Con Stripe simulado: ninguna tarjeta real. NO PROBADO: contestar *Le cobramos sólo lo que faltaba* y *No vino* (sólo se vieron en la pantalla), «Pide a un gerente que conteste», «Su cuenta … se abrió sin descontar el anticipo.», «Su llegada quedó marcada, pero no se abrió su cuenta…», *Deshacer llegada* y *Sí llegó* después de contestar, «Devolución en proceso», «Ya se descontó en la caja», «Retenido» y el rechazo del banco («El banco rechazó la devolución…»). Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace). 27-dic (hz:0e9fdf20:D4), CPAD y SAMSUNG, copia de PRUEBA 2.25.87-dev compilada de 939deafcd (base.apk 8a9864c7a1aaef0504b715ab5d26aa0b7d6d92605f4ca13bc1795530c5ad02b4), SERVIDOR local, base desechable, Stripe simulado y Toxiproxy: con el depósito que pagó al reservar se contestaron las cuatro respuestas, «¿Qué hacemos con sus $…?» en «No vino» y en una cancelada con *Guardar respuesta*, el gerente sin permiso de cancelar, la cuenta que se abrió sin descontar y ya cobrada, el pago reclamado al banco, *No se presentó* y *Mostrar reservas canceladas* en los ajustes del Calendario, sin WiFi, con el SERVIDOR colgado, red lenta y respuesta perdida. Detalle: docs/audit/2026-12-24-deposito-en-linea/full-testing/caja.md (workspace)."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import * as creditPackPublicService from '../../services/dashboard/creditPack.public.service'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { buildPackCheckoutReturnUrls } from '../../services/reservation/reservationReturnUrl'
 
 // ==========================================
 // PUBLIC CREDIT PACK CONTROLLER (Unauthenticated)
@@ -11,7 +12,7 @@ import prisma from '../../utils/prismaClient'
 async function resolveVenueBySlug(venueSlug: string) {
   const venue = await prisma.venue.findFirst({
     where: { slug: venueSlug, active: true },
-    select: { id: true, name: true, slug: true },
+    select: { id: true, name: true, slug: true, website: true },
   })
   if (!venue) throw new NotFoundError('Negocio no encontrado')
   return venue
@@ -38,7 +39,9 @@ export async function getAvailablePacks(req: Request, res: Response, next: NextF
       hora ? { startsAt: hora.startsAt, seats: seats ? Math.max(1, parseInt(seats, 10) || 1) : undefined, productId } : undefined,
     )
 
-    res.json(packs)
+    // hz:cf6cbc51:D5: `version` dice qué se compra, con todas sus clases. La página la regresa al pagar: si el paquete cambió, 409. El que
+    // no la tiene (`undefined`) sale sin el campo.
+    res.json(packs.map(pack => ({ ...pack, version: creditPackPublicService.versionDeLoMostrado(pack) })))
   } catch (error) {
     next(error)
   }
@@ -127,7 +130,7 @@ export async function createCheckout(req: Request, res: Response, next: NextFunc
   try {
     const { venueSlug, packId } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const { email, phone, successUrl, cancelUrl, paraLaClase, shown } = req.body
+    const { email, phone, paraLaClase, shown } = req.body
     // Fase 0.B: con sesión (authenticateCustomerOptional ya validó el token contra el slug),
     // la compra se liga al customer del token; el email del body no manda.
     const sessionCustomerId = ((req as any).customerAuth?.customerId as string | undefined) ?? null
@@ -135,6 +138,12 @@ export async function createCheckout(req: Request, res: Response, next: NextFunc
     // teléfono sobra: quien entró con Google no tiene, y la tienda manda `phone: ''`.
     if (!sessionCustomerId && !phone) throw new BadRequestError('El teléfono es requerido')
 
+    const { successUrl, cancelUrl } = buildPackCheckoutReturnUrls({
+      venueSlug: venue.slug,
+      venueWebsite: venue.website,
+      requestedSuccessUrl: req.body.successUrl,
+      requestedCancelUrl: req.body.cancelUrl,
+    })
     const result = await creditPackPublicService.createCheckoutSession(venue.id, packId, email, phone, successUrl, cancelUrl, {
       customerId: sessionCustomerId,
       paraLaClase,

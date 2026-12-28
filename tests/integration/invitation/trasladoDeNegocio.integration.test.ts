@@ -10,6 +10,7 @@ import { lockSeatCap } from '@/services/access/seatCap.service'
 import { loginWithGoogle } from '@/services/dashboard/googleOAuth.service'
 import { inviteTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { acceptInvitation } from '@/services/invitation.service'
+import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
 import prisma from '@/utils/prismaClient'
 import { isDeadlockError } from '@/utils/serializableRetry'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
@@ -211,6 +212,35 @@ describe('el traslado se lleva las invitaciones pendientes', () => {
   })
 })
 
+// Quien ya se fue (`leftAt`) no es dueño aunque su membresía esté activa: si el traslado la vuelve a prender, tiene que borrar esa fecha.
+it('quien ya se había ido de la organización nueva vuelve a ella con su sucursal, y sigue siendo su dueño', async () => {
+  const { B, principal, duena } = await escenario()
+  await prisma.staffOrganization.create({ data: { staffId: duena, organizationId: B, isActive: false, leftAt: new Date() } })
+
+  expect(await trasladar(principal, B)).toMatchObject(LISTO)
+  expect(await esDuenoDeLaOrganizacion(duena, B)).toBe(true)
+})
+
+it.each([
+  ['se fue', { isActive: false, leftAt: new Date() }, OrgRole.MEMBER],
+  ['se fue, con la membresía todavía activa', { isActive: true, leftAt: new Date() }, OrgRole.MEMBER],
+  ['tiene la membresía apagada, sin fecha', { isActive: false }, OrgRole.MEMBER],
+  ['sigue activo', {}, OrgRole.OWNER],
+])('un dueño de la organización nueva que en la sucursal es mesero, si %s', async (_caso, membresia, role) => {
+  const { B, principal } = await escenario()
+  const { id: staffId } = await prisma.staff.create({ data: { email: correo(), firstName: 'P', lastName: 'X' } })
+  await prisma.staffOrganization.create({ data: { staffId, organizationId: B, role: OrgRole.OWNER, ...membresia } })
+  await prisma.staffVenue.create({ data: { staffId, venueId: principal, role: StaffRole.WAITER } })
+
+  expect(await trasladar(principal, B)).toMatchObject(LISTO)
+  expect(await prisma.staffOrganization.findUnique({ where: { staffId_organizationId: { staffId, organizationId: B } } })).toMatchObject({
+    role,
+    isActive: true,
+    leftAt: null,
+  })
+  expect(await esDuenoDeLaOrganizacion(staffId, B)).toBe(role === OrgRole.OWNER)
+})
+
 // Quien invita leyó la organización del negocio antes del traslado y escribe después (Codex r1 #1 y #3).
 describe('trasladan el negocio mientras «Equipo» agrega a alguien', () => {
   /** El traslado, ya con el negocio tomado, espera su commit; `agregar` se queda esperando detrás; luego el traslado termina. */
@@ -342,10 +372,31 @@ describe.each(puertas)('la otra sucursal cambia a media aceptación «a todas» 
 
     const { aceptada, otro } = await aMediaAceptacion(puerta, inv, principal, () => prisma.venue.delete({ where: { id: secundaria } }))
 
-    expect(aceptada).toMatchObject({ status: 'fulfilled' })
+    if (aceptada.status === 'rejected') throw aceptada.reason
     expect(otro).toMatchObject({ status: 'fulfilled' })
     expect(await accesos(inv.email)).toEqual([principal])
   })
+})
+
+// hz:10fba840:D4 · Ya aceptada, Google relee la cuenta con sus sucursales en varias consultas: si una se borra entre dos de ellas, la
+// lectura tronaba con la persona ya dada de alta. El borrado pide la tabla entera, así cae SIEMPRE entre la ficha y su sucursal.
+it.each(['nueva', 'provisional'])('borran la otra sucursal mientras Google relee la cuenta %s: entra igual', async cuenta => {
+  const { principal, secundaria, invitar } = await escenario()
+  const email = correo()
+  if (cuenta === 'provisional') await prisma.staff.create({ data: { email, firstName: 'P', lastName: 'X', active: false } })
+  const inv = await invitar({ role: StaffRole.ADMIN, aTodas: true, email })
+
+  const { aceptada, otro } = await aMediaAceptacion('Google', inv, principal, () =>
+    prisma.$transaction(async tx => {
+      await tx.$executeRaw`LOCK TABLE "Venue" IN ACCESS EXCLUSIVE MODE`
+      await tx.venue.delete({ where: { id: secundaria } })
+    }),
+  )
+
+  if (aceptada.status === 'rejected') throw aceptada.reason
+  expect(otro).toMatchObject({ status: 'fulfilled' })
+  expect(aceptada.value).toMatchObject({ isNewUser: true, accessToken: expect.any(String) })
+  expect(await accesos(email)).toEqual([principal])
 })
 
 describe.each(puertas)('trasladan el negocio y aceptan su invitación a la vez (%s)', puerta => {

@@ -29,6 +29,7 @@ import { GoneError } from '@/errors/AppError'
 import { firmarBoletoDeAlta, huellaDeContrasena } from '@/services/onboarding/boletoDeAlta'
 import prisma from '@/utils/prismaClient'
 import { canjearBoletoDeAlta, tokensDeDuenoSinSucursal } from '@/services/onboarding/signup.service'
+import { entrarConBoleto } from '@/controllers/dashboard/auth.dashboard.controller'
 
 async function codigoDelError(p: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -185,5 +186,31 @@ describe('🔴 Codex r3/r4 (D10): el boleto de «Crear contraseña y entrar» s�
   it('la huella no es la contraseña ni el hash', () => {
     expect(huellaDeContrasena(HASH)).not.toContain(HASH)
     expect(huellaDeContrasena(HASH)).toMatch(/^[0-9a-f]{64}$/)
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.17'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('alta · la bitácora guarda la dirección de la persona', () => {
+  it('canje del boleto', async () => {
+    const boleto = firmarBoletoDeAlta('staff-1', 'ana@example.com')
+    await entrarConBoleto(peticion({ body: { boleto } }), respuesta(), jest.fn())
+    expect(mockLogAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'LANDING_DIRECT_ENTRY', ipAddress: IP_DE_LA_PERSONA }))
   })
 })

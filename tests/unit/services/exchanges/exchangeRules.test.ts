@@ -2,6 +2,7 @@
  * Reglas puras del cambio de producto (spec `docs/superpowers/specs/2026-10-20-cambio-de-producto-design.md` §4, §5.2 y §6.3):
  * el interruptor por giro, qué renglón se puede cambiar y de qué cobro sale el dinero cuando la venta tiene varios.
  */
+import { OnlineOrderStatus } from '@prisma/client'
 import {
   allocateAcrossPayments,
   effectiveExchangesEnabled,
@@ -83,6 +84,7 @@ describe('lineBlockReason', () => {
     soldByWeight: false,
     remainingQtyOrder: 1,
     serialized: false,
+    pagadoConPaquete: false,
     ...over,
   })
 
@@ -106,6 +108,9 @@ describe('lineBlockReason', () => {
 
   it('blocks a sold-by-weight line as SOLD_BY_WEIGHT', () => expect(lineBlockReason(line({ soldByWeight: true }))).toBe('SOLD_BY_WEIGHT'))
 
+  it('🔴 hz:a5bfc2b4:D1: blocks what a credit pack paid for as PAID_WITH_PACKAGE', () =>
+    expect(lineBlockReason(line({ pagadoConPaquete: true }))).toBe('PAID_WITH_PACKAGE'))
+
   it('blocks a line with nothing left by order as ALREADY_RETURNED', () =>
     expect(lineBlockReason(line({ remainingQtyOrder: 0 }))).toBe('ALREADY_RETURNED'))
 })
@@ -118,6 +123,14 @@ describe('saleBlockReason', () => {
     paymentStatus: 'PAID',
     paymentSources: ['POS'],
     onlineOrder: null,
+    ...over,
+  })
+  /** Su pedido en línea: un folio «Nadie» que se paga en caja. */
+  const pedido = (over: Partial<NonNullable<SaleForExchange['order']['onlineOrder']>> = {}) => ({
+    requiresAcceptance: false,
+    paymentMode: 'PAY_AT_PICKUP',
+    status: 'ACCEPTED',
+    salidaDeReservaId: null,
     ...over,
   })
 
@@ -142,15 +155,30 @@ describe('saleBlockReason', () => {
 
   // D661 tarea 7: el dinero de un pedido «Nadie» pagado con tarjeta en línea sólo regresa por la devolución del pedido.
   it('D661: la venta de un pedido «Nadie» CARD_ONLINE → ONLINE_CARD, cobrada o no', () => {
-    const nadieConTarjeta = { requiresAcceptance: false, paymentMode: 'CARD_ONLINE' }
+    const nadieConTarjeta = pedido({ paymentMode: 'CARD_ONLINE' })
     expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: nadieConTarjeta }))).toBe('ONLINE_CARD')
     expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: nadieConTarjeta, paymentStatus: 'PENDING' }))).toBe('ONLINE_CARD')
   })
 
   it('D661: un pedido «Mi equipo» con tarjeta y un folio «Nadie» pagado en caja siguen como hoy', () => {
-    expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: { requiresAcceptance: true, paymentMode: 'CARD_ONLINE' } }))).toBeNull()
-    expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: { requiresAcceptance: false, paymentMode: 'PAY_AT_PICKUP' } }))).toBeNull()
+    expect(
+      saleBlockReason(sale({ source: 'WEB', onlineOrder: pedido({ requiresAcceptance: true, paymentMode: 'CARD_ONLINE' }) })),
+    ).toBeNull()
+    expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: pedido() }))).toBeNull()
     expect(saleBlockReason(sale({ onlineOrder: null }))).toBeNull()
+  })
+
+  // Shake al salir (hz:a5bfc2b4:D1).
+  it.each(Object.values(OnlineOrderStatus))('un pedido de salida ya pagado, en %s: sólo se cambia lo que ya se prepara', status => {
+    const yaSePrepara = ['ACCEPTED', 'READY', 'COMPLETED'].includes(status)
+    const deSalida = pedido({ status, salidaDeReservaId: 'r1' })
+    expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: deSalida }))).toBe(yaSePrepara ? null : 'EN_ESPERA')
+    expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: pedido({ status }) }))).toBeNull()
+  })
+
+  it('un pedido de salida sin pagar sigue diciendo que no está cobrado', () => {
+    const porPagar = pedido({ status: 'PENDING_ACCEPTANCE', salidaDeReservaId: 'r1' })
+    expect(saleBlockReason(sale({ source: 'WEB', onlineOrder: porPagar, paymentStatus: 'PENDING' }))).toBe('NOT_PAID')
   })
 
   it('D661 · D3: onlineOrder es obligatorio (null si la venta no es de la tienda en línea): sin él no compila', () => {

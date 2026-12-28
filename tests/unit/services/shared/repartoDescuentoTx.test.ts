@@ -629,6 +629,37 @@ describe('B2b: la reducción de impuesto sigue al reparto (D16; Codex r1 #3, r2 
     expect(tx.order.update).not.toHaveBeenCalled()
     expect(Number(res.impuestoDevuelto)).toBe(0)
   })
+  // hz:14c40593:D4: con el mapa en 6 centavos y la fila en 5, volver a separar esa cuenta truena (`partirDescuento`).
+  it('🔴 la parte de una cuenta separada resta un centavo más que el IVA que queda: también baja en su renglón (Σ = taxReduction)', async () => {
+    const mapa = { a: 10, b: 10 }
+    const guardadas = { a: 3, b: 3 }
+    const reparto = {
+      ...cuenta(mapa),
+      alcance: 'DIRIGIDO',
+      conPromociones: null,
+      guardaLoQueCabe: true,
+      guardadoPorRenglon: mapa,
+      reduccionPorRenglon: guardadas,
+      reduccionGuardadaPorRenglon: guardadas,
+    }
+    const renglon = (id: string) => ({ id, total: 100, discountAmount: 0, orderPromotionId: null, taxAmount: 16 })
+    const parte = {
+      id: 'od',
+      type: 'FIXED_AMOUNT',
+      value: 50,
+      amount: 0.2,
+      taxReduction: 0,
+      aplicacionId: 'apl',
+      appliedToItemIds: ['a', 'b'],
+    }
+    const tx = txDoble([renglon('a'), renglon('b')], [{ ...parte, createdAt: null, reparto }])
+    tx.order = { findUniqueOrThrow: jest.fn().mockResolvedValue({ contratoDePrecio: 'IVA_APARTE', taxAmount: 0.05 }), update: jest.fn() }
+    await sincronizarRepartos(tx, 'o1')
+    expect(tx.orderDiscount.update.mock.calls[0][0].data).toEqual({
+      taxReduction: 0.05,
+      reparto: { ...reparto, reduccionPorRenglon: { a: 3, b: 2 } },
+    })
+  })
 })
 
 describe('retirarImpuestoDeRenglones — R9 (Codex r4 R4-1)', () => {

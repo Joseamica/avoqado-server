@@ -61,7 +61,7 @@ beforeEach(async () => {
   ;[mockLinks, mockProducts, mockCount, mockPoner, mockAudit, mockGate, mockPermission].forEach(m => m.mockReset())
   mockGate.mockResolvedValue(null)
   mockCount.mockResolvedValue(0)
-  mockProducts.mockResolvedValue([])
+  mockProducts.mockResolvedValue([{ id: 'p1', name: 'Croissant' }])
   mockPoner.mockResolvedValue([{ linkId: 'l1', dentro: true }])
   server = new McpServer({ name: 'p', version: '1' })
   configureToolCatalog(server, scope)
@@ -149,7 +149,11 @@ describe('set_delivery_channel_product', () => {
 
   it('sin confirmar: vista previa con token y no escribe', async () => {
     const r = await call('set_delivery_channel_product', args)
-    expect(r).toMatchObject({ requiresConfirmation: true, confirmationToken: expect.any(String) })
+    expect(r).toMatchObject({
+      requiresConfirmation: true,
+      confirmationToken: expect.any(String),
+      mensaje: expect.stringContaining('«Croissant»'),
+    })
     expect(mockPoner).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })

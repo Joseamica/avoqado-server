@@ -1,13 +1,13 @@
 import type { NextFunction, Request, Response } from 'express'
 
 import {
-  decidirDestinoDelReembolso,
+  destinoDeLosCobros,
   errorDeNoAdmitido,
-  medioQueLlegaAlEscritor,
-  origenDelDinero,
+  type DecisionDelReembolso,
   type DestinoDelReembolso,
   type EntradaDelReembolso,
 } from '../services/shared/destinoDelReembolso'
+import { partesDeLaPeticion } from '../services/shared/repartirDevolucion'
 import { ServiceUnavailableError } from '../errors/AppError'
 import prisma from '../utils/prismaClient'
 import { checkPermission } from './checkPermission.middleware'
@@ -37,6 +37,19 @@ import { checkPermission } from './checkPermission.middleware'
 const revisarReembolso = checkPermission('payments:refund')
 const revisarDevolverEnEfectivo = checkPermission('payments:refund-to-cash')
 
+/**
+ * F2: «Ya se lo devolví en…» en EFECTIVO saca billetes por un cobro que fue con tarjeta: pide `payments:refund-to-cash` EN LUGAR de
+ * `payments:refund`, como «Devolver con: Efectivo de la caja» del POS. UNA sola revisión por petición (el código del encargado es de un
+ * solo uso). La misma para un pedido en línea y para una liga de pago (hz:866db0a4:D5).
+ */
+export const permisoParaCerrarUnRebote = Object.assign(
+  (req: Request, res: Response, next: NextFunction) =>
+    (req.body as { method?: unknown } | undefined)?.method === 'CASH'
+      ? revisarDevolverEnEfectivo(req, res, next)
+      : revisarReembolso(req, res, next),
+  { requiredPermission: 'payments:refund' as const },
+)
+
 export type ConDestinoDelReembolso = Request & { destinoDelReembolso?: DestinoDelReembolso }
 
 /** El permiso que concedió este middleware (lo que el controlador le pasa al escritor). */
@@ -48,25 +61,27 @@ export function permisoDeReembolsoSegunElCobro(opciones: { paymentIdDe: (req: Re
       // Si la lectura falla NO se adivina el origen: 503 reintentable (revisión de apps viejas, 22-nov). Suponer «máquina» pedía
       // `payments:refund-to-cash` y a una cajera con `payments:refund` le daba un 403 falso, también en la TPV después de que el banco ya
       // devolvió. Nunca se concede acceso por un fallo: la petición no pasa, sólo se pide repetirla.
-      let leido: Awaited<ReturnType<typeof origenDelDinero>>
+      // hz:801a9cf9:D2: repartida entre varios cobros, sigue siendo UNA revisión, con el permiso más alto de sus partes.
+      let partes: ReturnType<typeof partesDeLaPeticion>
       try {
-        leido = await origenDelDinero(prisma, req.params?.venueId, opciones.paymentIdDe(req))
+        partes = partesDeLaPeticion((req.body as { parts?: unknown } | undefined)?.parts)
+      } catch (error) {
+        return next(error)
+      }
+      let decision: DecisionDelReembolso
+      try {
+        decision = await destinoDeLosCobros(prisma, {
+          venueId: req.params?.venueId,
+          entrada: opciones.entrada,
+          paymentIds: partes?.map(parte => parte.paymentId) ?? [opciones.paymentIdDe(req)],
+          medio: (req.body as { refundMethod?: unknown } | undefined)?.refundMethod,
+          repartida: partes !== undefined,
+        })
       } catch {
         return next(
           new ServiceUnavailableError('No se pudo revisar el cobro. Intenta de nuevo en un momento.', 'REFUND_ORIGIN_UNAVAILABLE'),
         )
       }
-      const { origen, esCreditoDeCambio, esSaldo, cobro } = leido
-      const metodo = (req.body as { refundMethod?: unknown } | undefined)?.refundMethod
-      // H7: con el cobro tal cual, lo admitido sale de las funciones de ruteo de los escritores.
-      const decision = decidirDestinoDelReembolso({
-        entrada: opciones.entrada,
-        origen,
-        medio: medioQueLlegaAlEscritor(opciones.entrada, metodo),
-        esCreditoDeCambio,
-        esSaldo,
-        cobro,
-      })
       if (!decision.admitido) {
         return revisarReembolso(req, res, (error?: unknown) => next(error ?? errorDeNoAdmitido(decision)))
       }

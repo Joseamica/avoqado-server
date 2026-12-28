@@ -9,6 +9,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- La caja del POS dice a qué hora se cobró cada venta en efectivo (hz:ddb06eb6:D2): en `GET /cash-drawer/current` y `/history` (y al abrir y
+  cerrar), cada venta que escribió el servidor trae `horaDelCobro`, opcional (`null` si no se sabe). `createdAt` sigue siendo la llegada.
+- Reagendar una cita (hz:4088e050:D3 y D6): `POST /reservations/:id/reschedule` acepta `duration` (minutos), que alarga o acorta esa cita también
+  donde se agenda por profesionista, si está libre todo ese rato; sin ella dura lo mismo, como hoy. Y acepta `expectedStartsAt` y `expectedEndsAt`,
+  el horario que enseñaba la pantalla: si alguien ya la movió, 409 `APPOINTMENT_TIME_CHANGED` con el de hoy, sin guardar ni avisar al cliente,
+  también si ya está justo como se pide («Ya estaba en ese horario…»). Los
+  tres son opcionales: las apps ya instaladas siguen igual. En el MCP, `reschedule_reservation` acepta `newDurationMinutes`.
+  Si sólo cambia el fin, el aviso al cliente dice a qué hora termina ahora.
+- Mesas en la terminal (hz:nube0000:na9926fa): `PATCH /tpv/venues/:id/orders/:orderId/items` acepta por renglón `displayedUnitPrice`,
+  `displayedModifierPrices` y `catalogAt`, opcionales. El renglón nuevo con llave se cobra al más bajo entre lo que mostró la terminal, si fue
+  real en las últimas 72 h, y lo de hoy, también en cada extra; lo que se cobró distinto viene en `priceChanges`. Un dato que no cuadre se
+  ignora. Quien no los manda (terminales viejas, «Órdenes», kiosco) sigue igual.
+- Anticipo de una cita ya agendada (hz:0e9fdf20:D1, SERVIDOR): el personal lo pide, manda su liga por WhatsApp, lo quita o lo devuelve con
+  `/reservations/:id/deposit-request` (`/send`, `/refund`, `/settled`), y el cliente lo paga desde la página de su cita. Al llegar por cualquier
+  puerta, su cuenta nace con el anticipo descontado. Pagado y sin usar, el sistema ya no marca «No asistió» solo: pregunta «¿Qué pasó en la
+  caja?», avisa a los 15 minutos y a los 3 días abre un caso de dinero. La caja puede consultar `/customers/:id/unused-deposits`. El depósito que
+  se paga al reservar en línea: hz:0e9fdf20:D4, abajo en «Changed». Las dos herramientas del MCP se prenden cuando salga el panel.
+- Cobro remoto con el motor propio de la TPV (hz:4583764e:D4, apagado en todas las terminales): si la terminal se queda muda, el aviso de Blumon
+  decide por el folio que la terminal ligó. Aprobado: la tablet ya no lee «no se cobró» y a los 90 s el cobro se registra solo en su cuenta.
+  Rechazado: la solicitud se cierra con el motivo del banco. Si Blumon lo reversa después de registrarlo, se devuelve solo y se avisa al dueño.
+  Índice nuevo `ProviderEventLog_folio_del_motor_idx`. Con el SDK de Blumon y con la Nexgo nada cambia.
+- Devolución con tarjeta del motor propio sin registrar (hz:4583764e:D4): si Blumon avisa que la tarjeta recibió el dinero, o la terminal no
+  supo, y a los 30 min no hay reembolso con ese folio, abre UN caso en «Casos de dinero» y se cierra solo si llega. El reporte de la terminal
+  (`.../attempts/:folio/reverso/resultado`) acepta `operacion: 'CANCELACION'` y `folioOriginal`, opcionales.
+- Prender o apagar el motor propio de una terminal (hz:4583764e:D4) la reinicia sola: en la misma transacción se encola un `RESTART` con
+  `payload.motivo = 'MOTOR_DE_COBRO'` y la respuesta dice `reinicia`. Prender pide además una sola cuenta de Blumon y una app que ya diga quién usa
+  su lector (`systemInfo.lectorDeTarjetas` del latido); apagar se guarda siempre. Cuando eso cambia, la ficha del SUPERADMIN se refresca sola. El MCP
+  (`set_terminal_in_house_sdk`) lo dice igual.
+- Ventas por categoría de un corte de caja (hz:310453f8:D3): `GET /mobile/.../cash-drawer/category-breakdown?sesionId=` suma los cobros de esa
+  caja por categoría; su total es el de «Ventas netas» del corte. Con la caja abierta y conteo a ciegas contesta `{ oculto: true }`, sin importes.
+  Permiso `payments:read`. El cierre, la foto del corte y `tender-breakdown` no cambian.
 - Surtir entre sucursales en caja, cono o kilo (hz:5e629f81:D4): `POST .../inventory/inter-venue-transfers` acepta por renglón, opcionales,
   `presentationName`, `presentationQuantity`, `presentationFactor`, `presentationPrice` y `destinationArea`; el mismo insumo puede repetirse si
   cambia la presentación o el área. Despachar y recibir aceptan `presentationQuantity` en lugar de `quantity`. El inventario y el costo siguen en
@@ -18,16 +49,88 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   planes). Prendido, `GET /mobile/.../cash-drawer/tender-breakdown` le manda además al POS `porOrigen` (efectivo, lo que deposita Avoqado y
   otras formas de pago con su nombre) y la foto al firmar lo guarda. Apagado, la respuesta y la foto son las de antes. La terminal, el panel
   y el MCP certificado reciben lo mismo de siempre. Tool del MCP libre para verlo y cambiarlo.
+- Reclamos al banco de ventas en línea (hz:0e9fdf20:D7): cada hora se leen los reclamos de las cuentas de Stripe conectadas y el dueño y los gerentes
+  reciben en la campana un aviso por etapa (paquete, liga de pago o pedido en línea), con el importe, hasta cuándo contestar y cuántas clases quedan.
+  Avoqado no mueve dinero, no quita clases y no cambia la venta. En qué va cada reclamo se guarda en su caso `ONLINE_SALE_DISPUTED`, que sólo queda
+  abierto si se pierde; una cuenta que Stripe no deja leer abre `DISPUTES_NOT_CHECKED`, que se borra solo. Sin migración ni permisos nuevos.
+- Reembolso hecho desde el Stripe del negocio (hz:866db0a4:D1): si el dueño reembolsa ahí un paquete o una liga de pago, a él y a los gerentes
+  les llega un aviso en la campana con cuánto salió, cuántas clases siguen vivas y dónde se quitan o se anota, y queda el caso
+  `ONLINE_SALE_REFUNDED_OUTSIDE_AVOQADO`. Se relee cada hora, después de los reclamos al banco. Avoqado no quita clases ni cambia la venta.
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 
+- Reportes de la terminal (hz:3f3a16d1:D6): `GET /tpv/venues/:venueId/shifts-summary` acepta `soloCompletadasAlCorte=true`, opcional: «Órdenes»
+  (`summary.ordersCount`) deja fuera las que se terminaron de cobrar después de `endTime`, para comparar hoy con ayer hasta la misma hora. Sin él,
+  o sin `endTime`, contesta lo de siempre.
+
+### Changed
+
+- Depósito que el cliente paga al reservar en línea (hz:0e9fdf20:D4, SERVIDOR): el sistema ya no decide solo qué pasa con ese dinero.
+  - Al marcar «No asistió» y al cancelar una cita ya empezada, el depósito queda sin decidir hasta que una persona diga si se devuelve, se lo
+    queda el negocio o ya se le descontó en la caja. El cierre automático ya no marca «No asistió» si hay un depósito sin decidir: pregunta
+    qué pasó. Cancelar a tiempo lo sigue devolviendo solo.
+  - «Perder depósito al cancelar» (`forfeitDeposit`) ya no retiene solo: prendido, al cancelar tarde se pregunta.
+  - A quien pagó todo al reservar no se le pregunta mientras no llega ni si no vino. Al llegar por cualquier puerta, su cuenta nace con lo
+    pagado ya descontado; si su cuenta no lo trae (pagó después, o no se abrió), sí se pregunta, para que la caja no se lo cobre otra vez.
+    Cancelar una clase devuelve también a quien ya estaba en «No asistió» y había pagado. El cliente recibe el aviso de qué pasó con su
+    depósito.
+  - Si el negocio lo devuelve desde su propio Stripe (hz:0e9fdf20:D6), eso ya es la decisión: queda «Reembolsado» y se deja de preguntar. Sólo
+    abre caso de dinero si la cita ya había empezado o ya llegó y nadie dijo qué pasó en la caja. Pudo devolver sólo una parte: por eso, al
+    decirle al cliente que el negocio se lo queda o que todavía no decide, los avisos no dicen cuánto.
+  - Reciben la decisión en `deposit`, opcional: `DELETE .../reservations/:id` y `DELETE .../class-sessions/:sessionId/attendees/:reservationId`
+    (`REFUND`, `KEEP` o `SETTLED`) y `POST .../reservations/:id/no-show` (`REFUND` o `KEEP`). Nueva:
+    `POST .../reservations/:id/deposit-request/keep`. Decidir pide `reservations:cancel`. Una app que no manda nada no recibe ningún error
+    nuevo: la cita se cancela o se marca igual y el depósito queda sin decidir.
+  - Cancelar y `no-show` de una reserva aceptan `expectedStartsAt` (ISO, opcional), con `deposit` o sin él: la hora de la cita que enseñaba la
+    pantalla. Si la reagendaron mientras tanto, 409 `APPOINTMENT_TIME_CHANGED` y no cambia nada: ni estado, ni dinero, ni correo. Repetir lo ya
+    hecho contesta lo ya hecho.
+  - Campos nuevos, opcionales: `depositDecision` en la ficha de la reserva, `depositPendingDecision` en la página del cliente,
+    `cancelRefunds` en la ficha de la clase y `depositRefunds` al cancelar la clase.
+  - La ficha también dice qué se contesta al marcar «No se presentó» (`depositDecision.noShowOptions`) y si «Devolver depósito» se ofrece
+    aparte (`depositRefundable`). `POST .../no-show` acepta en `deposit` sólo lo que la ficha pregunta.
+  - `POST /public/venues/:slug/reservations/quote` acepta una mesa sin servicios: contesta en `aPagarHoy` el depósito que va a cobrar el alta, o
+    0 si no va a cobrar nada. Antes, 400. Con servicios contesta lo mismo. Si el alta de esa mesa manda `aPagarHoyEsperado` o
+    `aPagarEnLaCitaEsperado` y el depósito ya cambió, contesta 409 `APPOINTMENT_AMOUNT_CHANGED` sin apartar nada, como la cita.
+  - Una clase que se paga en línea también compara `aPagarHoyEsperado` (opcional, precio por lugares): si el precio cambió con la página abierta,
+    el mismo 409 con `details.cobro`, sin apartar el lugar. Sin el campo, con paquete, gratis o pagando en el estudio, nada cambia.
+  - `GET /mobile/.../customers/:id/unused-deposits` dice en `paidWhenBooking`, en las dos listas, si lo pagó al reservar (depósito) o se lo pidió
+    el personal (anticipo). Al intentar reembolsarlo en la caja, el aviso manda al panel, que es donde está el botón.
+  - MCP (modo libre): `cancel_reservation` y `set_reservation_status` reciben `deposit` y, si hace falta decidir y no viene, contestan
+    `needsDepositAnswer` sin cambiar nada. Dicen a qué hora es la cita y también reciben `expectedStartsAt`. `answer_reservation_deposit`,
+    cuando se prenda, acepta `keep` y sirve también para lo pagado al reservar y para una cita cancelada. Las herramientas del catálogo
+    certificado contestan lo mismo.
+  - Para quien publica: si esto no sale junto con hz:0e9fdf20:D1, cuenta antes los «No vino» que se contestaron con el ajuste apagado
+    (reservas en `NO_SHOW` con `depositStatus = PAID`, `depositRequestedAt` no nulo y `refundStatus` nulo): volverían a preguntar. Y siempre,
+    las de los últimos 30 días en `CHECKED_IN` o `COMPLETED` con `depositStatus = PAID` y sin cuenta que lo descuente: la ficha y el caso de
+    dinero de los 3 días empezarían a preguntar por ellas.
+- El cliente reclama a su banco lo que pagó en línea por su cita (hz:0e9fdf20:D5, SERVIDOR): mientras el banco decide, la reserva queda en
+  `depositStatus = DISPUTED` y ese dinero no se descuenta, no se devuelve ni se retiene. Si gana el negocio, vuelve a como estaba; si el banco se
+  lo regresó al cliente, queda en `REFUNDED` sin `refundStatus`. El dueño y los gerentes reciben un aviso, y el caso queda en «Casos de dinero».
+  - Dos reclamos del mismo pago abren un caso para cotejarlos a mano (`reclamos-del-mismo-pago:`). Si gana el negocio y su cuenta ya se lo
+    descontaba, otro: pudo cobrárselo aparte. Los avisos de reclamos, también los de ventas, son de tipo `ALERT` y ya no `PAYMENT_RECEIVED`.
+  - Lo que se rechaza por eso ahora lo dice, con los mismos códigos de antes: devolver, quedárselo, contestar qué pasó en la caja, cambiar de
+    clase (un texto para el personal y otro para el cliente), pedir otro anticipo y eliminar al cliente. Llegar, cancelar y «No asistió» se
+    pueden igual, sin tocar ese dinero.
+  - MCP: `cancel_reservation` y `set_reservation_status` dicen si el pago está reclamado o, si ya estaba cancelada, que el banco lo regresó. Los campos no cambian.
+
 ### Fixed
 
+- Los extras de un grupo salen siempre en el orden en que se capturaron, el mismo de la tienda en línea (hz:e6676f0f:D1): al editar el precio
+  de uno, las listas de productos, el menú y los grupos lo mandaban al final. Sólo cambia el orden de `modifiers`, no sus datos.
+- Historial de la terminal (hz:3f3a16d1:D6): en `GET /tpv/venues/:venueId/reports/historical`, el periodo en curso (en la zona del negocio) va con
+  `salesChange` y `ordersChange` en `null`: comparaba medio día contra un día completo. Los periodos cerrados no cambian.
+- Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora
+  cuenta órdenes con la regla de `contarOrdenesCobradas` (una cuenta dividida en 3 pagos es una; un reembolso o una venta de tarjeta de regalo
+  no suma). Mismo campo y mismo tipo: las terminales viejas ven el número correcto sin actualizarse.
 - Mesas (D2): poner o quitar un descuento o un cargo por servicio en una cuenta avisa por el socket (`order_updated` con `orderId`,
   como una ronda) en cuanto queda guardado: rutas de la TPV y del POS (con y sin llave de operación), la cola sin red y el MCP;
   también las cortesías del POS, la revisión de una cortesía pendiente, el cargo automático por comensales (al cambiarlos, tras una
   ronda o al abrir la mesa) y la cuenta destino al fusionar. Una respuesta repetida no avisa otra vez. La
   lista de Mesas de la TPV se corrige sola aunque el mesero haya regresado antes de que el descuento terminara de guardarse.
+- Terminal: el «Resumen» (`GET /tpv/venues/:id/shifts-summary`) y su «Desglose por forma de pago» (`tender-breakdown` sin `sesionId`, desde
+  una terminal) fechan lo cobrado sin internet por la hora en que se cobró, igual que el «Historial», y no por la hora en que llegó. Y «Órdenes»
+  cuenta las de la sucursal en el periodo, aunque su turno sea de otro día. Mismas llaves y tipos. El corte y los turnos siguen por la llegada
+  (hz:3f3a16d1:D7).
 - Logs del sistema (SUPERADMIN, `GET /superadmin/system-logs`): sin fecha, busca en Render sólo las últimas 24 h. Con el filtro «Error» y sin ventana, Render hojeaba todo el historial (3.6–27 s, y el 3-nov 8 fallos seguidos a los 20 s); con 24 h, 0.3–1.4 s medido el 8-nov. La respuesta suma `windowStart` y `olderEndTime` (opcionales) para «Ver anteriores», hasta los ~7 días que guarda Render. Si Render se cuelga, se rinde a los 7 s y reintenta una vez; si sigue, contesta 504 con un mensaje claro antes de los 20 s del navegador. El `limit` se acota a 1–100 también con basura.
 - Cupones al cobrar (D5): `POST /mobile/.../orders` y `POST /tpv/.../orders/with-items` aceptan `couponCode` opcional; el servidor lo valida, calcula el monto y liga la fila. El uso se cuenta al quedar pagada la venta por cualquier camino (`onOrderPaid`) y en el carrito gratis de la terminal. Validar devuelve textos en español; en la terminal, además, `couponId`, `code`, `scope`, `maxDiscountAmount` y `errorCode` opcionales.
 - AngelPay: las respuestas JSON HTTP omiten la clave de firma del webhook, también en cuentas anidadas, sin modificar sus datos persistidos ni las credenciales SDK solicitadas.

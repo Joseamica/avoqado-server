@@ -20,6 +20,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertSinPagosDeReservasEnCurso, reservasDelCanal } from '@/services/dashboard/ecommerceMerchant.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * GET /api/v1/dashboard/superadmin/ecommerce-merchants/:id/fee-history
@@ -121,7 +122,7 @@ export async function deleteEcommerceMerchant(req: Request, res: Response) {
       entity: 'EcommerceMerchant',
       entityId: id,
       data: { venueId: merchant.venueId, providerId: merchant.providerId },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
     logger.warn('Ecommerce merchant deleted via superadmin', { id })

@@ -7,11 +7,14 @@
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import { z } from 'zod'
+import { cuantos } from '@/utils/cuantos'
 import prisma from '@/utils/prismaClient'
 import { getPassIntegrationsOverview } from '@/services/aggregators/passIntegrations.service'
 import { listPassVisits, localDayRange } from '@/services/aggregators/passVisits.service'
 import {
+  clasesQueCambian,
   deletePassCapRule,
   getPassCapacity,
   getPassCapacityRules,
@@ -20,11 +23,15 @@ import {
   setSessionPassCap,
   upsertWeeklyPassCap,
 } from '@/services/aggregators/passCapacity.service'
+import { PASS_HORIZON_DAYS } from '@/services/aggregators/passSessionSync'
+import { PROVIDER_LABEL } from '@/services/aggregators/core/types'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { planGateMessage } from '../planGate'
 import { text } from '../respond'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
 import type { McpScope } from '../scope'
 
 const FEATURE = 'AGGREGATOR_PASSES'
@@ -35,6 +42,30 @@ const SESSION_FALLBACK = 'se usa la del día y hora, o la general'
 const hhmm = (min: number | null) =>
   min === null ? 'todo el día' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
 const spotsText = (n: number | null) => (n === null ? 'sin tope (todos los lugares libres)' : `${n} lugar(es)`)
+const SOCIOS = 'los socios de TotalPass y Wellhub'
+const minuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
+const losDias = (weekday: number, startMinute: number | null) =>
+  `Los ${DAYS[weekday]}${weekday === 0 || weekday === 6 ? 's' : ''}${startMinute === null ? ', todo el día' : ` a las ${hhmm(startMinute)}`}`
+
+/** hz:39ee10e9:D9: el cambio en palabras, para quien autoriza. `otra`: la regla que manda cuando no está ésta. */
+function elCambio(donde: string, de: number | null, a: number | null, otra: string | null, porClase: string): string[] {
+  const hasta = (n: number) => (n === 0 ? 'no tener lugares' : `tener hasta ${cuantos(n, 'lugar', 'lugares')}${porClase}`)
+  if (a === null)
+    return [
+      `${donde}, se quita el límite de ${cuantos(de as number, 'lugar', 'lugares')}${porClase} para ${SOCIOS}.`,
+      otra ? `Hoy quedaría ${otra}.` : 'Sin él, se les ofrecen todos los lugares libres.',
+    ]
+  if (de !== null) return [`${donde}, ${SOCIOS} pasan de ${hasta(de)} a ${de && a ? `tener hasta ${a}` : hasta(a)}.`]
+  return [
+    `${donde}, ${SOCIOS} ${a === 0 ? 'no tendrán lugares' : `tendrán hasta ${cuantos(a, 'lugar', 'lugares')}${porClase}`}.`,
+    otra ? `Hoy se usa ${otra}.` : 'Hoy se les ofrecen todos los lugares libres.',
+  ]
+}
+/** Se guarda aquí; al proveedor sólo se le manda si cambian los lugares que ya tiene publicados, y después (Codex dinero r3 #7). */
+const seLesManda = (proveedores: Array<keyof typeof PROVIDER_LABEL>) =>
+  proveedores.length > 0 &&
+  `Si con eso cambian los lugares que se les ofrecen, se le${proveedores.length > 1 ? 's' : ''} manda a ${enLista(proveedores.map(p => PROVIDER_LABEL[p]))} en los próximos minutos: aquí no se confirma que ya lo tenga${proveedores.length > 1 ? 'n' : ''}.`
+const enFrases = (partes: Array<string | false>) => partes.filter(Boolean).join(' ')
 const NO_SESSION = 'No encontré esa clase en este negocio. Búscala con list_class_sessions y usa su id.'
 
 // Mensajes de validación en español (zod responde en inglés si no se le dan).
@@ -151,12 +182,26 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
 
       // Sólo las reglas (barato): las sugerencias no hacen falta para mostrar ni guardar un cambio.
       const rules = await getPassCapacityRules(venueId)
-      const general = `el tope general (${spotsText(rules.defaultMaxSpots)})`
+      // La regla que manda sin esa excepción, con la prioridad de `resolvePassCap`: a una hora, primero la de todo ese día
+      // (hz:39ee10e9:D4, Codex r12 #7: decía 8 lugares y quedaban 3).
+      const delDia = startMinute === null ? undefined : rules.weekly.find(w => w.weekday === ruleWeekday && w.startMinute === null)
+      const general = delDia
+        ? `la de ${DAYS[ruleWeekday as number]} todo el día (${spotsText(delDia.maxSpots)})`
+        : `el tope general (${spotsText(rules.defaultMaxSpots)})`
       const weeklyRule =
         ruleScope === 'WEEKLY' ? rules.weekly.find(w => w.weekday === ruleWeekday && w.startMinute === startMinute) : undefined
       let target: string
       let actual: string
       let nuevo: string
+      // Lo mismo, para quien autoriza: dónde aplica, cuántos lugares hay hoy con esa regla y cuál manda sin ella.
+      let donde = 'En general'
+      let hoy = rules.defaultMaxSpots
+      let otra: string | null = null
+      let cupoDeLaClase: number | null = null
+      const elGeneral =
+        rules.defaultMaxSpots === null ? null : `el tope general: ${cuantos(rules.defaultMaxSpots, 'lugar', 'lugares')} por clase`
+      const laDelDia = (r: { weekday: number; startMinute: number | null; maxSpots: number }) =>
+        `la regla de ${minuscula(losDias(r.weekday, r.startMinute))}: ${cuantos(r.maxSpots, 'lugar', 'lugares')} por clase`
       if (ruleScope === 'DEFAULT') {
         target = 'Tope general'
         if (maxSpots === null && rules.defaultMaxSpots === null)
@@ -165,6 +210,9 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         nuevo = spotsText(maxSpots)
       } else if (ruleScope === 'WEEKLY') {
         target = `${DAYS[ruleWeekday as number]} ${hhmm(startMinute)}`
+        donde = losDias(ruleWeekday as number, startMinute)
+        hoy = weeklyRule?.maxSpots ?? null
+        otra = delDia ? laDelDia(delDia) : elGeneral
         if (maxSpots === null && !weeklyRule) return text({ ok: false, error: `No hay excepción para ${target}: nada que quitar.` })
         actual = weeklyRule ? spotsText(weeklyRule.maxSpots) : `sin excepción (se usa ${general})`
         nuevo = maxSpots === null ? `se quita la excepción (se usa ${general})` : spotsText(maxSpots)
@@ -172,7 +220,7 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         // Se busca ANTES de la vista previa: nadie confirma un id opaco ni una clase que no es de este negocio.
         const session = await prisma.classSession.findFirst({
           where: { id: classSessionId as string, venueId },
-          select: { startsAt: true, product: { select: { name: true } } },
+          select: { startsAt: true, capacity: true, product: { select: { name: true } } },
         })
         if (!session) return text({ ok: false, error: NO_SESSION })
         const tz = await getVenueTimezone(venueId)
@@ -182,20 +230,62 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         if (maxSpots === null && current === null) return text({ ok: false, error: `${target} no tiene regla propia: nada que quitar.` })
         actual = current === null ? `sin regla propia (${SESSION_FALLBACK})` : spotsText(current)
         nuevo = maxSpots === null ? `se quita la regla propia (${SESSION_FALLBACK})` : spotsText(maxSpots)
+        donde = `En «${session.product.name}» del ${formatInTimeZone(session.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy 'a las' HH:mm", { locale: es })}`
+        hoy = current
+        cupoDeLaClase = session.capacity
+        // La misma prioridad: primero la de su día y hora, luego la de todo ese día, y al final la general.
+        const minuto = Number(formatInTimeZone(session.startsAt, tz, 'H')) * 60 + Number(formatInTimeZone(session.startsAt, tz, 'm'))
+        const suya = [minuto, null].map(m => rules.weekly.find(w => w.weekday === dow && w.startMinute === m)).find(Boolean)
+        otra = suya ? laDelDia(suya) : elGeneral
       }
+      const porClase = ruleScope === 'SESSION' ? '' : ' por clase'
+      const cambio = [
+        ...elCambio(donde, hoy, maxSpots, otra, porClase),
+        maxSpots !== null &&
+          cupoDeLaClase !== null &&
+          maxSpots > cupoDeLaClase &&
+          `La clase es de ${cuantos(cupoDeLaClase, 'lugar', 'lugares')}: no se les ofrecen más.`,
+      ]
+      // Sólo lo que se le dice de este cambio: que muevan el tope general no lo toca si su regla manda (Codex existencias r1 H13).
+      const otro = cayoEnOtro([target, actual, nuevo, ...cambio])
+      if (otro) return otro
+      if (maxSpots !== null && maxSpots === hoy)
+        return text({
+          ...{ ok: true, unchanged: true, regla: target, resultado: nuevo },
+          message: `${donde}, ya es así (${cuantos(hoy, 'lugar', 'lugares')}): no hay nada que cambiar.`,
+        })
+      const { clases, baja, proveedores } = await clasesQueCambian(venueId, {
+        ...{ scope: ruleScope, weekday: ruleWeekday, startMinute, maxSpots },
+        classSessionId: ruleScope === 'SESSION' ? (classSessionId as string) : null,
+      })
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: { regla: target, actual, nuevo },
+          message: enFrases([
+            ...cambio,
+            ruleScope === 'DEFAULT' && rules.weekly.length > 0 && 'Los días y las horas con su propia regla se quedan igual.',
+            // A cuántas les cambia es el dato de hoy: se siguen creando clases.
+            ruleScope === 'SESSION'
+              ? clases === 0 && 'Hoy eso no cambia lo que ven de esa clase.'
+              : `Hoy ${clases === 0 ? 'no le cambia a ninguna clase' : `le cambia a ${cuantos(clases, 'clase', 'clases')}`} de los próximos ${PASS_HORIZON_DAYS} días.`,
+            baja && 'Quien ya reservó conserva su lugar.',
+            seLesManda(proveedores),
+          ]),
           instruccion: 'Llama de nuevo con confirm:true para guardar.',
         })
       }
-      if (ruleScope === 'DEFAULT') await setDefaultPassCap(venueId, maxSpots, scope.staffId)
-      else if (ruleScope === 'WEEKLY') {
-        if (maxSpots === null) await deletePassCapRule(venueId, (weeklyRule as { id: string }).id, scope.staffId)
-        else await upsertWeeklyPassCap(venueId, { weekday: ruleWeekday as number, startMinute, maxSpots }, scope.staffId)
-      } else await setSessionPassCap(venueId, classSessionId as string, maxSpots, scope.staffId)
+      try {
+        // `hoy` va al servicio: si alguien la movió en ese instante, no se guarda sobre lo que nadie vio.
+        if (ruleScope === 'DEFAULT') await setDefaultPassCap(venueId, maxSpots, scope.staffId, undefined, hoy)
+        else if (ruleScope === 'SESSION') await setSessionPassCap(venueId, classSessionId as string, maxSpots, scope.staffId, hoy)
+        else if (maxSpots === null)
+          await deletePassCapRule(venueId, (weeklyRule as { id: string }).id, scope.staffId, undefined, hoy as number)
+        else await upsertWeeklyPassCap(venueId, { weekday: ruleWeekday as number, startMinute, maxSpots }, scope.staffId, undefined, hoy)
+      } catch (err) {
+        return text(porQueNo(err))
+      }
       await auditMcpWrite(scope, {
         action: 'MCP_PASS_CAPACITY_RULE_SET',
         entity: 'AggregatorCapacityRule',
@@ -203,7 +293,18 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         venueId,
         data: { scope: ruleScope, weekday: ruleWeekday, startMinute, maxSpots, ...(ruleScope === 'SESSION' ? { classSessionId } : {}) },
       })
-      return text({ ok: true, regla: target, resultado: nuevo })
+      return text({
+        ...{ ok: true, regla: target, resultado: nuevo },
+        message: enFrases([
+          `Listo: ${minuscula(donde)}, ${
+            maxSpots === null
+              ? `se quitó el límite de ${cuantos(hoy as number, 'lugar', 'lugares')}${porClase} para ${SOCIOS}`
+              : `${SOCIOS} ${maxSpots === 0 ? 'ya no tienen lugares' : `tienen hasta ${cuantos(maxSpots, 'lugar', 'lugares')}`}`
+          }.`,
+          maxSpots === null && (otra ? `Queda ${otra}.` : 'Se les ofrecen todos los lugares libres.'),
+          seLesManda(proveedores),
+        ]),
+      })
     },
   )
 }

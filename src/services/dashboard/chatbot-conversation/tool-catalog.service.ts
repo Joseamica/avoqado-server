@@ -201,7 +201,7 @@ export class ToolCatalogService {
       {
         name: 'creditPacks.list',
         description: 'List configured credit packs for the current venue.',
-        tables: ['CreditPack', 'CreditPackItem', 'Product'],
+        tables: ['CreditPack', 'CreditPackItem', 'CreditPackItemProduct', 'Product'],
         requiresDateRange: false,
       },
       {
@@ -213,7 +213,7 @@ export class ToolCatalogService {
       {
         name: 'creditPacks.balance',
         description: 'Show remaining credit-pack credits for one customer by safe customer identifier.',
-        tables: ['CreditPackPurchase', 'CreditItemBalance', 'CreditPack', 'Product', 'Customer'],
+        tables: ['CreditPackPurchase', 'CreditItemBalance', 'CreditItemBalanceProduct', 'CreditPack', 'Product', 'Customer'],
         requiresDateRange: false,
       },
       {

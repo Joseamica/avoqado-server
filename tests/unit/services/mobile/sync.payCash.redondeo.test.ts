@@ -23,7 +23,7 @@ jest.mock('@/utils/prismaClient', () => ({
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
-    order: { findFirst: jest.fn() },
+    order: { findFirst: jest.fn(), findUnique: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },

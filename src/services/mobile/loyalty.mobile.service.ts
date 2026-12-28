@@ -1,4 +1,4 @@
-import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, textoDeCuentaAnulada } from '../shared/cuentaCancelada'
 /**
  * Loyalty for the mobile POS ("Recompensas" in the check panel).
  *
@@ -250,11 +250,11 @@ export async function previaDelCanjeEnCuenta(
   const vista = await getCustomerLoyalty(venueId, customerId, orderId)
   const cuenta = await prisma.order.findFirst({
     where: { id: orderId, venueId },
-    select: { status: true, paymentStatus: true, customerId: true },
+    select: { status: true, paymentStatus: true, customerId: true, mergedIntoOrderId: true },
   })
   if (!cuenta) return { ok: false, error: 'Orden no encontrada' }
   if (cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED') {
-    return { ok: false, error: 'Esta venta está cancelada: no se pueden canjear puntos.' }
+    return { ok: false, error: textoDeCuentaAnulada(cuenta.mergedIntoOrderId, 'Esta venta está cancelada: no se pueden canjear puntos.') }
   }
   // D1 (Codex r7 #3): la misma lectura del abono que el canje, no la cabecera: con el abono devuelto vuelve a ofrecerse, y un cobro
   // registrado con la cuenta aún en PENDING ya no se ofrece. Codex r8 #3: ni con la terminal cobrando esa cuenta (el canje lo rechaza).
@@ -379,7 +379,7 @@ export async function redeemPointsToOrderInTransaction(
   // quedó (la cuenta y su clienta ya la apuntan). Se resuelve bajo el candado de la cuenta, antes de decidir.
   customerId = (await fichaVigenteEnTx(tx, venueId, customerId)).id
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {
@@ -416,7 +416,7 @@ export async function redeemPointsToOrderInTransaction(
   if (porDinero) throw negativa(porDinero.mensaje, porDinero.code)
   // D650: sólo los puntos de un cliente que está en la cuenta, leído bajo su candado (tomado arriba).
   if (!(await estaEnLaCuenta(tx, orderId, order.customerId, customerId))) throw negativa(CLIENTE_FUERA_DE_LA_CUENTA)
-  if (esperado?.deLaCabecera && order.customerId !== customerId) throw negativa('La clienta de esta cuenta ya es otra.')
+  if (esperado?.deLaCabecera && order.customerId !== customerId) throw negativa('El cliente de esta cuenta ya es otro.')
   if (esperado?.version !== undefined && order.version !== esperado.version) {
     throw new OfertaDeCanjeCambio('La cuenta cambió: vuelve a revisar los puntos.')
   }

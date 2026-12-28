@@ -17,6 +17,12 @@ type Escritura = { texto: string; campos: Set<string> }
 // Fragmentos revisados R9: los cuerpos reales sólo aportan cliente o fechas de operación, nunca paymentStatus.
 // Una modificación de cuerpo/binding/import o un proveedor orderExtra nuevo vuelve a fallar cerrado.
 const ORDER_EXTRA = {
+  // hz:be9ff982:D1: «Ya se entregó» del panel: el mismo cuerpo revisado de «Entregado» (sólo completedAt).
+  'services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada':
+    'bdbc94690bb1489b7c3a76c3b240d30163fc5d609107533683394ab0b7d746fd',
+  // hz:be9ff982:D1: «Ya llegó» de un pagado con tarjeta: el mismo cuerpo revisado (sólo kitchenPendingAt).
+  'services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado':
+    'cc89539c8ab07f50fa23da72755a4178b2dc306a362d327f6696ad5f9723c974',
   'services/online-ordering/card/capture.service.ts#finishCapture': 'cc89539c8ab07f50fa23da72755a4178b2dc306a362d327f6696ad5f9723c974',
   'services/online-ordering/folios.service.ts#prepararFolioPagadoEnTx': '03492385cd13ca22511f898001f83b08d5e98d4967e05491fb845a3920c3f80f',
   'services/online-ordering/transitions.service.ts#acceptWithoutCapture':
@@ -25,13 +31,21 @@ const ORDER_EXTRA = {
     'bdbc94690bb1489b7c3a76c3b240d30163fc5d609107533683394ab0b7d746fd',
 }
 const CALLERS_EXTRA = {
+  // hz:be9ff982:D1: DELIVER_LATE exige la cuenta YA pagada y nunca escribe paymentStatus; la obligación de lealtad quedó al cobrarse.
+  'services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada:casTransitionInTx':
+    'a1d4c41b5070439d6a1d5105316511a5fac6e949d7a4759fe8f1f3ccf96f7299',
+  // hz:be9ff982:D1: la transición ARRIVE exige la cuenta YA pagada y nunca escribe paymentStatus; la obligación de lealtad quedó al cobrarse.
+  'services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado:casTransitionInTx':
+    '27e52c9fe79e0d8e11e42f2341115dff60356a72d3bd386b436c1483de2bfab4',
   // D661 (3A, revisado en 3C): sólo cambió `now: meta.now` → `now: escritura` (la hora leída bajo el candado de la orden, antes de
   // escribir). Es la hora con que la transición escribe acceptedAt y la marca de cocina; su orderExtra es el mismo cuerpo revisado
   // (sólo kitchenPendingAt) y el PAID con loyaltyEligibleAt lo sigue poniendo el `order.update` de finishCapture antes de esta llamada.
   'services/online-ordering/card/capture.service.ts#finishCapture:casTransitionInTx':
     '7c7e9ba5716ae3bf5ff15ab28ed818569c2c448cd705fd224f9b3a3f52f401da',
+  // Shake al salir (hz:a5bfc2b4:D1): pasa `yaMismo`, que sólo decide si un pagado de salida espera su hora. No es un orderExtra (su huella
+  // en ORDER_EXTRA no cambió), y el que espera o se devolvió no escribe la cuenta.
   'services/online-ordering/folios.service.ts#prepararFolioPagadoEnTx:casTransitionInTx':
-    'e949dbd631f6397166abd46c236f261f76d09d73170e1b697e276bce27a054ed',
+    '3deb20ed51668c6441c7b85df19821b4ca3a954211cc4e1ecfac2779c9e06d86',
   'services/online-ordering/transitions.service.ts#casTransition:casTransitionInTx':
     '7f1c56ed0daae0c337e928cf803e6b1619e853ceba2251517e95ddbf6198a0d8',
   // S11 (R6): la aceptación cierra en la MISMA transacción el pedido de «Mi equipo» que un beneficio dejó en $0 (afterCas →
@@ -47,8 +61,9 @@ const CALLERS_EXTRA = {
   // R46 (rechazar un apartado de tarjeta cuando lo pide el escritor del cargo). No es un orderExtra: el rechazo sigue sin orderExtra,
   // escribe sólo `status: CANCELLED` en la cuenta y, como toda cancelación, no corre si la cuenta ya tiene dinero (HAS_PAYMENTS).
   // Unión con develop (22-nov): el rechazo lleva las dos banderas, la de D661 y el `toquePersona` de D662; ninguna es orderExtra.
+  // hz:00e03653:D9: además pasa `staffId`, que sólo firma en la Bitácora los canjes que regresan; no escribe la cuenta ni la lealtad.
   'services/online-ordering/transitions.service.ts#rejectOnlineOrder:casTransition':
-    'b01602f5f5d5d17dc38620bc86ae4813353d2ddcb38bce5a430ce3df2f5947a7',
+    '71b17a569e31e1b138d64cb834186f00648f4d632325a976445c31b31c0d652a',
   // Shake al salir (hz:a5bfc2b4:D1): vencer un folio de salida pasa `plazoDeHoy`, que sólo LEE la clase bajo el candado de la orden y
   // decide si ya toca. No es un orderExtra: sigue escribiendo sólo `status: CANCELLED` en la cuenta, y nunca una con dinero.
   'services/online-ordering/transitions.service.ts#expireOnlineOrder:casTransition':
@@ -549,11 +564,13 @@ describe('probe del escáner REAL de escritores', () => {
       /contrato opaco cambiado services\/shared\/horaRealDelAparato/,
     )
   })
-  it('orderExtra comprueba los cuatro cuerpos y no admite un caller opaco nuevo', () => {
+  it('orderExtra comprueba los seis cuerpos y no admite un caller opaco nuevo', () => {
     const fuentes = [
       'services/online-ordering/transitions.service.ts',
       'services/online-ordering/card/capture.service.ts',
       'services/online-ordering/folios.service.ts',
+      'services/online-ordering/alLlegar/yaLlegoPagado.service.ts',
+      'services/online-ordering/alLlegar/entregadoSinLlegada.ts',
     ].map(p => ({ file: path.join(SRC, p), source: fs.readFileSync(path.join(SRC, p), 'utf8') }))
     expect(() => escritores(fuentes)).not.toThrow()
     const cambiado = fuentes.map((f, i) =>

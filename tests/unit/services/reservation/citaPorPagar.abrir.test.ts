@@ -186,6 +186,9 @@ describe('D7 · abrirCitaPorPagar', () => {
     const ligas = createCheckoutSession.mock.calls[0][1]
     expect(ligas.successUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
     expect(ligas.cancelUrl).toContain(`reservationId=${abierta.checkout.reservationId}`)
+    // hz:0f02ba7c:D8: sin un sitio reconocido, al volver se abre esta cita con la clave que se guardó.
+    expect(new URL(ligas.successUrl).searchParams.get('manage')).toBe(abierta.checkout.cancelSecret)
+    expect(new URL(ligas.cancelUrl).searchParams.get('manage')).toBe(abierta.checkout.cancelSecret)
 
     expect(createCheckoutSession).toHaveBeenCalledWith(comercio, {
       amount: 25_000,
@@ -214,7 +217,7 @@ describe('D7 · abrirCitaPorPagar', () => {
         status: 'ESPERANDO_PAGO',
         OR: [{ checkoutSessionId: null }, { checkoutSessionId: 'cs_d7' }],
       },
-      data: { checkoutSessionId: 'cs_d7' },
+      data: { checkoutSessionId: 'cs_d7', ecommerceMerchantId: comercio.id },
     })
     expect(abierta).toMatchObject({
       checkout: { id: 'cita-por-pagar-d7' },
@@ -304,7 +307,7 @@ describe('D7 · abrirCitaPorPagar', () => {
     })
 
     it.each([
-      ['el ensayo falla', () => createReservation.mockRejectedValue(new ConflictError('Este horario ya esta reservado para esta mesa'))],
+      ['el ensayo falla', () => createReservation.mockRejectedValue(new ConflictError('Este horario ya está reservado para esta mesa'))],
       [
         'los reintentos se agotan',
         () => createReservation.mockRejectedValue(new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo')),
@@ -345,7 +348,7 @@ describe('D7 · abrirCitaPorPagar', () => {
 
   describe('el ensayo no deja ninguna Reservation (sólo se atrapa EnsayoTerminado; otros errores salen igual que hoy)', () => {
     it.each([
-      ['horario ocupado', new ConflictError('Este horario ya esta reservado para este miembro del equipo')],
+      ['horario ocupado', new ConflictError('Este horario ya está reservado para este miembro del equipo')],
       ['reintentos agotados', new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo')],
       ['un error cualquiera', new Error('se cayó la conexión')],
     ])('%s → sale el MISMO error, sin apartar ni cobrar', async (_caso, error) => {

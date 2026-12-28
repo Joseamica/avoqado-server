@@ -79,6 +79,14 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     expect(mockReactivate).toHaveBeenCalledWith(venueId, expect.objectContaining({ staffVenueIds: [ana], callerRole: 'OWNER' }))
   })
 
+  it('si al confirmar ya no cabe nadie, no dice que volvió (hz:39ee10e9:D4, Codex r4 #7)', async () => {
+    mockReactivate.mockResolvedValue({ restored: [], notRestored: [{ id: ana, reason: 'NO_ROOM' }], cap: 2, remaining: 2 })
+    const preview = await call({ venueId, staffVenueIds: [ana] })
+    const out = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
+    expect(out).toMatchObject({ ok: false, restored: 0, notRestored: [{ staffVenueId: ana, why: 'ya no cabe en el plan' }] })
+    expect(out.error).toContain('No se volvió a activar a nadie')
+  })
+
   it('🔴 confirmar con la lista original (Ana y Beto) y el token de la vista previa se rechaza', async () => {
     const preview = await call({ venueId, staffVenueIds: [ana, beto] })
 
@@ -168,5 +176,28 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     const preview = await call({ venueId })
     expect(preview.message).toMatch(/mejora el plan/)
     expect(preview.message).not.toMatch(/puesto mayor/)
+  })
+})
+
+// B4 P5: el tope de un plan nuevo va con su nombre y con el plan que da más lugares, tal cual lo manda el servicio.
+describe('get_venue_seat_status con el catálogo real', () => {
+  const leer = async () => {
+    const r = await client.callTool({ name: 'get_venue_seat_status', arguments: { venueId } })
+    return JSON.parse((r.content as Array<{ text: string }>)[0].text)
+  }
+  const cupo = { cap: 2, active: 2, pending: 0, current: 2, allowed: false, exempt: false, suspendedByCap: { total: 0, people: [] } }
+
+  it('pasa `limite` tal cual si viene; si no, la respuesta es la de antes', async () => {
+    mockStatus.mockResolvedValue({ ...cupo, readAt: 'x' })
+    expect(await leer()).toEqual({ venueId, ...cupo })
+    for (const sube of [{ plan: 'Pro', usuarios: null }, null]) {
+      mockStatus.mockResolvedValue({ ...cupo, readAt: 'x', limite: { plan: 'Esencial', sube } })
+      expect(await leer()).toEqual({ venueId, ...cupo, limite: { plan: 'Esencial', sube } })
+    }
+  })
+
+  it('su descripción habla también de los planes con su propio tope, no sólo del gratis', async () => {
+    const { tools } = await client.listTools()
+    expect(tools.find(t => t.name === 'get_venue_seat_status')!.description).toMatch(/plans? with (its|their) own user (cap|limit)/i)
   })
 })

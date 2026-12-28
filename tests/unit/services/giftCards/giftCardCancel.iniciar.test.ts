@@ -36,14 +36,14 @@ function escenario(e: {
   sobres: Array<{ id: string; status: Estado }>
   cobradoEn?: Date
   canjes?: number
-  bloqueos?: Array<{ giftCardId: string; type: 'BLOCK' | 'UNBLOCK'; reason: string }>
+  bloqueos?: Array<{ giftCardId: string; type: 'BLOCK' | 'UNBLOCK'; reason: string; createdAt?: Date }>
   llavesOcupadas?: string[]
 }) {
   prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
   prismaMock.orderItem.findMany.mockResolvedValue(e.sobres.map(s => ({ giftCardId: s.id })))
   prismaMock.order.findFirst.mockResolvedValue({ paymentStatus: 'PAID', orderNumber: 'GC-0001' })
   prismaMock.giftCard.findMany.mockResolvedValue(e.sobres)
-  prismaMock.$queryRaw.mockResolvedValue((e.bloqueos ?? []).map(b => ({ ...b, note: null, createdAt: new Date() })))
+  prismaMock.$queryRaw.mockResolvedValue((e.bloqueos ?? []).map(b => ({ note: null, createdAt: new Date(), ...b })))
   prismaMock.payment.findFirst.mockResolvedValue({ createdAt: e.cobradoEn ?? new Date() })
   prismaMock.giftCardActivity.count.mockResolvedValue(e.canjes ?? 0)
   prismaMock.giftCardActivity.findMany.mockResolvedValue((e.llavesOcupadas ?? []).map(operationKey => ({ operationKey })))
@@ -64,6 +64,7 @@ describe('M1 · PAGADA con todos sus sobres PENDING: su salida es el reembolso, 
       allowed: false,
       reason: 'NOT_PAID',
       message: expect.stringContaining('reembolsa el cobro'),
+      desde: null,
     })
   })
 
@@ -85,7 +86,22 @@ describe('M1 · PAGADA con todos sus sobres PENDING: su salida es el reembolso, 
       allowed: false,
       reason: 'IN_PROGRESS',
       message: null,
+      desde: expect.any(String),
     })
+  })
+
+  it('Permisos 4e-3 (hz:1c2e2347:D7): `desde` es el bloqueo MÁS RECIENTE de esa cancelación, no el del primer sobre ni el del último', async () => {
+    const minutos = { cgc1: '00', cgc2: '05', cgc3: '02' }
+    escenario({
+      sobres: Object.keys(minutos).map(id => ({ id, status: 'BLOCKED' as const })),
+      bloqueos: Object.entries(minutos).map(([giftCardId, minuto]) => ({
+        giftCardId,
+        type: 'BLOCK' as const,
+        reason: 'CANCEL_IN_PROGRESS',
+        createdAt: new Date(`2026-12-21T18:${minuto}:00.000Z`),
+      })),
+    })
+    expect((await estadoDeCancelacionDeVenta('v1', 'o-gc', new Date())).desde).toBe('2026-12-21T18:05:00.000Z')
   })
 
   it('regresión: una venta con sus sobres ACTIVE de otro día sigue en NOT_SAME_DAY', async () => {
@@ -94,6 +110,7 @@ describe('M1 · PAGADA con todos sus sobres PENDING: su salida es el reembolso, 
       allowed: false,
       reason: 'NOT_SAME_DAY',
       message: expect.stringContaining('el mismo día'),
+      desde: null,
     })
     await expect(iniciar()).rejects.toMatchObject({ code: 'GIFT_CARD_CANCEL_WINDOW_CLOSED' })
   })
@@ -108,7 +125,7 @@ describe('M2 · el mensaje del reembolso sólo cuando TODOS los sobres están PE
       ],
     })
     const estado = await estadoDeCancelacionDeVenta('v1', 'o-gc', new Date())
-    expect(estado).toEqual({ allowed: false, reason: 'NOT_PAID', message: expect.stringContaining('soporte') })
+    expect(estado).toEqual({ allowed: false, reason: 'NOT_PAID', message: expect.stringContaining('soporte'), desde: null })
     expect(estado.message).not.toMatch(/reembolsa|se cancela sola/)
     const error = await iniciar().catch((e: unknown) => e)
     expect(error).toMatchObject({ code: 'GIFT_CARD_SALE_NOT_PAID', statusCode: 409 })

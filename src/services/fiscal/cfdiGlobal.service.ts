@@ -15,6 +15,7 @@ import { splitIvaIncluded } from './ivaMath'
 import {
   esCobroElegible,
   importeConceptoCents,
+  COBROS_POR_SERVICIO_PARA_CONCEPTOS,
   motivosDeOrden,
   reconstruirConceptos,
   totalDelDocumentoCents,
@@ -801,9 +802,19 @@ export async function contarCorregidasPendientes(
   /** Ronda 1 (I4): la complementaria abierta y nunca enviada; sus propias ventas siguen siendo candidatas (como en su recaptura). */
   self?: string,
 ): Promise<{ n: number; completo: boolean }> {
+  const { ordenes, completo } = await ventasQueEntranHoy(emisor, period, unSoloEmisor, maxRevisar, self)
+  return { n: ordenes.length, completo }
+}
+async function ventasQueEntranHoy(
+  emisor: GlobalEmisor,
+  period: ClosedPeriod,
+  unSoloEmisor: boolean,
+  maxRevisar: number,
+  self?: string,
+): Promise<{ ordenes: Array<Omit<OrdenGlobalV2, 'huella'>>; completo: boolean }> {
   const where = candidateWhere(emisor, period, unSoloEmisor, self)
   const POR_PAGINA = 50
-  let n = 0
+  const ordenes: Array<Omit<OrdenGlobalV2, 'huella'>> = []
   let revisadas = 0
   let despues: string | undefined
   for (;;) {
@@ -815,9 +826,9 @@ export async function contarCorregidasPendientes(
     })
     const caben = page.slice(0, maxRevisar - revisadas)
     revisadas += caben.length
-    for (const t of await ticketsDeLaGlobal(prisma, emisor.venueId, caben)) if (t.ok) n++
-    if (page.length > caben.length) return { n, completo: false }
-    if (page.length < POR_PAGINA) return { n, completo: true }
+    for (const t of await ticketsDeLaGlobal(prisma, emisor.venueId, caben)) if (t.ok) ordenes.push(t.orden)
+    if (page.length > caben.length) return { ordenes, completo: false }
+    if (page.length < POR_PAGINA) return { ordenes, completo: true }
     despues = page[page.length - 1].id
   }
 }
@@ -878,33 +889,86 @@ const periodoVisible = (q: ClosedPeriod) => ({
   anio: q.anio,
 })
 
+/** hz:39ee10e9:D9: lo que haría hoy el «sí» del asistente. Sólo se calcula si se pide con `revisar` (cuántas ventas a lo más). */
+export interface LoQueSeTimbraria {
+  /** ENVIADA: ya se mandó y sólo se termina ésa, sin ventas nuevas. POR_PREGUNTAR: si el PAC ya tenía el intento anterior, se termina ése. */
+  intento: 'ENVIADA' | 'POR_PREGUNTAR' | null
+  ventas: number
+  completo: boolean
+  totalCents: number
+  taxCents: number
+  /** Por qué hoy no se podría timbrar (el documento no cuadra con lo cobrado). */
+  motivo: string | null
+  zona: string
+}
+async function loQueSeTimbraria(
+  emisor: GlobalEmisor,
+  period: ClosedPeriod,
+  unSoloEmisor: boolean,
+  fila: any | null,
+  revisar: number,
+): Promise<LoQueSeTimbraria> {
+  const zona = period.zona
+  if (fila?.protocoloIva === 1 && fila.enviadoAt !== null && fila.falloDefinitivo !== true)
+    return {
+      intento: 'ENVIADA',
+      ventas: fila.entrada?.ordenes?.length ?? 0,
+      completo: true,
+      totalCents: fila.totalCents,
+      taxCents: fila.taxCents,
+      motivo: null,
+      zona,
+    }
+  const { ordenes, completo } = await ventasQueEntranHoy(emisor, period, unSoloEmisor, revisar, fila?.id)
+  const { cuadre } = cuadreDeLasOrdenes(emisor, ordenes, period)
+  const porPreguntar = !!fila && (fila.enviadoAt !== null || fila.protocoloIva !== 1)
+  return {
+    intento: porPreguntar ? 'POR_PREGUNTAR' : null,
+    ventas: ordenes.length,
+    completo,
+    totalCents: cuadre?.montos.totalCents ?? 0,
+    taxCents: cuadre?.montos.taxCents ?? 0,
+    // Lo que detendría al motor antes de enviar; si primero se pregunta por el intento anterior, todavía se puede terminar ése.
+    motivo: porPreguntar
+      ? null
+      : (motivoDePeriodicidad(period.satPeriodicidad, emisor.regimenFiscal) ?? (completo && cuadre && !cuadre.ok ? cuadre.motivo : null)),
+    zona,
+  }
+}
+
 export interface VistaPreviaComplementaria {
   periodo: { desde: string; hasta: string; meses: string; anio: number }
   estadoPrincipal: 'TIMBRADA' | 'CANCELADA'
   corregidasPendientes: { n: number; completo: boolean }
   siguienteLlave: string | null
   motivo: string | null
+  /** El folio de la principal, y lo que haría el «sí» (sólo con `revisar`). */
+  folioPrincipal?: string | null
+  hoy?: LoQueSeTimbraria
 }
 /** C1 (Tarea 11): lo que la persona ve antes de emitir la complementaria de una principal (el periodo guardado de ÉSTA, no el de hoy). */
 export async function vistaPreviaComplementaria(
-  p: { venueId: string; emisorId: string; principalId: string; now: Date },
+  p: { venueId: string; emisorId: string; principalId: string; now: Date; revisar?: number },
   overrides: Partial<IssueGlobalDeps> = {},
 ): Promise<VistaPreviaComplementaria> {
   const deps = { ...defaultDeps, ...overrides }
   const { emisor, principal, period } = await principalPorId(deps, p)
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
   const existentes = await deps.complementariasDe(principal)
+  const siguienteLlave = siguienteComplementaria(principal.idempotencyKey, existentes)
+  const hoy =
+    p.revisar && siguienteLlave
+      ? await loQueSeTimbraria(emisor, period, unSoloEmisor, await deps.findExistingGlobal(siguienteLlave), p.revisar)
+      : undefined
   return {
     periodo: periodoVisible(period),
     estadoPrincipal: principal.status === 'STAMPED' ? 'TIMBRADA' : 'CANCELADA',
     // Ronda 1 (I4): con la abierta sin enviar como `self`, `n` cuenta lo que su recaptura de verdad tomaría.
-    corregidasPendientes: await deps.contarCorregidasPendientes(
-      emisor,
-      period,
-      unSoloEmisor,
-      abiertaSinEnviar(principal.idempotencyKey, existentes),
-    ),
-    siguienteLlave: siguienteComplementaria(principal.idempotencyKey, existentes),
+    corregidasPendientes: hoy
+      ? { n: hoy.ventas, completo: hoy.completo }
+      : await deps.contarCorregidasPendientes(emisor, period, unSoloEmisor, abiertaSinEnviar(principal.idempotencyKey, existentes)),
+    siguienteLlave,
+    ...(hoy && { hoy, folioPrincipal: `${principal.serie ?? ''}${principal.folio ?? ''}` || null }),
     // T10, ronda 2 (N1): las mismas guardas que el motor (el año; el periodo cubierto, salvo que la abierta ya se haya enviado y sólo se recupere).
     motivo: await motivoAntesDeEmitir(deps, emisor, period, p.now, !abiertaEnviada(principal.idempotencyKey, existentes)),
   }
@@ -923,13 +987,14 @@ export interface VistaPreviaPrincipal {
   cfdiId: string | null
   ventas: { n: number; completo: boolean }
   motivo: string | null
+  hoy?: LoQueSeTimbraria
 }
 /**
  * El mismo periodo que aceptaría el disparo con `desde` (`periodoRecienteQueEmpiezaEn`; uno viejo ⇒ `MOTIVO_PERIODO_VIEJO`, C1-P16 = B), su
  * principal y cuántas ventas entrarían hoy (`contarCorregidasPendientes`: los candidatos del periodo sin global viva).
  */
 export async function vistaPreviaPrincipal(
-  p: { venueId: string; emisorId: string; desde: string; now: Date },
+  p: { venueId: string; emisorId: string; desde: string; now: Date; revisar?: number },
   overrides: Partial<IssueGlobalDeps> = {},
 ): Promise<VistaPreviaPrincipal> {
   const deps = { ...defaultDeps, ...overrides }
@@ -944,11 +1009,13 @@ export async function vistaPreviaPrincipal(
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
   // N1 de la T11: con la principal reservada y nunca enviada, su recaptura toma también SUS ventas (`self`, como el motor).
   const self = fila && fila.enviadoAt === null ? fila.id : undefined
+  const hoy = p.revisar ? await loQueSeTimbraria(emisor, period, unSoloEmisor, fila, p.revisar) : undefined
   return {
     periodo: periodoVisible(period),
     estado: estadoDeLaPrincipal(fila),
     cfdiId: fila?.id ?? null,
-    ventas: await deps.contarCorregidasPendientes(emisor, period, unSoloEmisor, self),
+    ventas: hoy ? { n: hoy.ventas, completo: hoy.completo } : await deps.contarCorregidasPendientes(emisor, period, unSoloEmisor, self),
+    ...(hoy && { hoy }),
     // Ola final (nit de la re-revisión 2 de la T10): una principal HEREDADA (`protocoloIva: null`) va al camino viejo del motor
     // (`emitirGlobalLegacy`), que no aplica la guarda de periodo cubierto: la vista previa tampoco la dice.
     motivo: await motivoAntesDeEmitir(
@@ -2535,6 +2602,8 @@ export const ORDER_SELECT = {
   total: true,
   discountAmount: true,
   serviceChargeAmount: true,
+  // hz:28d26371:D1: sus filas, como la individual (`conceptosDeCobrosPorServicio`).
+  serviceCharges: COBROS_POR_SERVICIO_PARA_CONCEPTOS,
   // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto, como la individual (`reconstruirConceptos`).
   deliveryFeeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
@@ -2619,6 +2688,21 @@ async function ticketsDeLaGlobal(
   )
 }
 
+/** Los conceptos de esas ventas y su cuadre con el PAC. Lo usan la captura y la vista previa: el total que se enseña es el que se timbraría. */
+function cuadreDeLasOrdenes(emisor: GlobalEmisor, ordenes: Array<Omit<OrdenGlobalV2, 'huella'>>, period: ClosedPeriod) {
+  const base = paramsDeLaGlobal(emisor, ordenes, period, FORMA_DEL_MEZCLADO)
+  const cobradoCents = ordenes.reduce((s, o) => s + o.paidCents, 0)
+  // 🔴 Regla del founder (5-oct): la global da exactamente lo cobrado con el redondeo del PAC (6b), o no se timbra.
+  // C1-35: también lo cobrado de cada tasa (la suma de los tickets), para que cada tasa se cuadre contra lo suyo.
+  // C1-43 (v7): las filas D16 que participan (sólo las de tickets con `lineas`; ver `filasD16DeOrdenGlobal`), las mismas que usará el lector.
+  const cuadre = ordenes.length
+    ? cuadrarLaGlobal(base.items, cobradoCents, {
+        cobradoPorTasa: cobradoPorTasaDe(ordenes),
+        filasD16: sumarFilasD16(ordenes.map(filasD16DeOrdenGlobal)),
+      })
+    : null // sin órdenes: captura diagnóstica vacía (C1-23)
+  return { base, cuadre }
+}
 /**
  * C1 (Codex C1-2): la foto v2 de la global. `ids` = la UNIÓN de los tickets de la reserva anterior y de los candidatos (Codex C1-13): cada uno
  * se vuelve a leer bajo los candados con la MISMA pertenencia (`candidateWhere`) y pasa por `ticketsDeLaGlobal` con sus filas de descuento
@@ -2661,17 +2745,7 @@ async function capturarGlobal(
       ordenes.push({ ...t.orden, huella: huellaDeLaOrden(t.orden) })
     }
   }
-  const base = paramsDeLaGlobal(emisor, ordenes, period, FORMA_DEL_MEZCLADO)
-  const cobradoCents = ordenes.reduce((s, o) => s + o.paidCents, 0)
-  // 🔴 Regla del founder (5-oct): la global da exactamente lo cobrado con el redondeo del PAC (6b), o no se timbra.
-  // C1-35: también lo cobrado de cada tasa (la suma de los tickets), para que cada tasa se cuadre contra lo suyo.
-  // C1-43 (v7): las filas D16 que participan (sólo las de tickets con `lineas`; ver `filasD16DeOrdenGlobal`), las mismas que usará el lector.
-  const cuadre = ordenes.length
-    ? cuadrarLaGlobal(base.items, cobradoCents, {
-        cobradoPorTasa: cobradoPorTasaDe(ordenes),
-        filasD16: sumarFilasD16(ordenes.map(filasD16DeOrdenGlobal)),
-      })
-    : null // sin órdenes: captura diagnóstica vacía (C1-23)
+  const { base, cuadre } = cuadreDeLasOrdenes(emisor, ordenes, period)
   // Un concepto que ni siquiera se puede leer (montos en cero de `cuadrarLaGlobal`) no es un documento: no se guarda como diagnóstica (el
   // lector no podría reproducirla). Con los conceptos que arma `conceptosDeOrdenGlobal` no pasa; si pasa, es un defecto: a soporte.
   if (cuadre && !cuadre.ok && !itemsLegibles(base.items)) throw new ConflictError(REVISION_DE_SOPORTE)
@@ -2973,7 +3047,7 @@ export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
-export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem'> {
+export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem' | 'serviceCharges'> {
   id: string
   orderNumber: string | null
   subtotal: any
@@ -3199,7 +3273,7 @@ export type TicketGlobal =
  * 2. `FORMA_DE_PAGO_SIN_DEFINIR`: la forma con la que se cobró la MAYOR cantidad (suma por forma, ronda 1 I3) no tiene forma SAT (nunca se toma
  *    otra; con '99' toda la global quedaría detenida). El `detalle` manda a Tipos de pago sólo si esa parte se cobró con tipos propios (I2).
  * 3. `OTRO` si no tiene folio o un renglón no tiene id (sin folio se pierde el NoIdentificacion; sin id no se puede sellar).
- * 4. `PRODUCTO_POR_REVISAR` (objeto 03/04) · `CARGO_POR_SERVICIO` · `OCHO_SIN_REGLA` (algún renglón al 8 %).
+ * 4. `PRODUCTO_POR_REVISAR` (objeto 03/04) · `CARGO_POR_SERVICIO` (un cobro que no se puede facturar, `motivosDeOrden`) · `OCHO_SIN_REGLA` (algún renglón al 8 %).
  * 5. Todo al 16 %: entra con sus líneas de hoy (`lineasDeHoy`; su salida temprana trae su motivo, p. ej. `NO_CUADRA`), con IVA incluido o aparte.
  * 6. IVA mezclado (o todo a una tasa distinta de 16 %): sólo con el contrato IVA incluido (`IVA_APARTE_MIXTA`, `CONTRATO_DESCONOCIDO`); los
  *    conceptos de B3a (`DESCUENTO_SIN_REPARTO`, `SIN_IMPORTE`, `OTRO` con su texto) y lo cobrado por tratamiento, que tiene que sumar lo cobrado
@@ -3254,7 +3328,8 @@ export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
       .map(it => `«${it.productName?.trim() || it.product?.name?.trim() || 'Producto'}»`)
     return fuera('PRODUCTO_POR_REVISAR', `${TEXTO_EXCLUSION_GLOBAL.PRODUCTO_POR_REVISAR} (${[...new Set(nombres)].join(', ')})`)
   }
-  if (aCentavos(o.serviceChargeAmount) > 0) return fuera('CARGO_POR_SERVICIO')
+  const motivosDelCargo = motivosDeOrden(o as OrdenParaConceptos)
+  if (motivosDelCargo.length > 0) return fuera('CARGO_POR_SERVICIO', motivosDelCargo.join(' '))
   if (tratamientos.includes('IVA_8')) return fuera('OCHO_SIN_REGLA')
 
   // C1-43 (v7): las filas D16 del ticket, congeladas en la foto; todo lector cuenta con éstas.

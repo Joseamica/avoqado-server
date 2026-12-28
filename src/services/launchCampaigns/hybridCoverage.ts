@@ -1,6 +1,8 @@
+import type { Prisma } from '@prisma/client'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import type { InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
+import { masGracia } from '@/services/planesLibres/planQueManda'
 import { codigosDelPlan, versionEn, type BaseTier, type Repartos } from '@/services/access/repartoDePlanes'
 import type { ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
 import { assertDependencyTerms, type CoverageItem } from './hybridDependencies'
@@ -45,6 +47,119 @@ const earliest = (...dates: Array<Date | null | undefined>) =>
   dates.reduce<Date | null>((min, date) => (date && (!min || date < min) ? date : min), null)
 const endOfPromotion = (terms: HybridOfferDefinition['terms'], from: Date) =>
   terms.renewal.kind === 'END' ? addUtcMonths(from, terms.promotionCycles ?? 0) : null
+/** ¿Su promoción se acaba con lo pagado (`hasta`)? Stripe ya no la cobra, aunque su contrato siga abierto mientras viva la suscripción. */
+export const terminaSuPromocion = (contract: { startsAt: Date; publication: { definition: unknown } }, hasta: Date) => {
+  // Una oferta guardada que no se puede leer cuenta como que sí se renueva: se pide confirmarla, nunca se deja fuera callada.
+  const oferta = hybridOfferDefinition.safeParse(contract.publication.definition)
+  const fin = oferta.success ? endOfPromotion(oferta.data.terms, contract.startsAt) : null
+  return !!fin && fin <= hasta
+}
+
+/** Lo que se lee de todas las funciones de una compra para saber cuáles siguen vivas (nunca hay más de 8). */
+export const DE_LA_COMPRA = {
+  select: {
+    id: true,
+    planId: true,
+    startsAt: true,
+    paidThrough: true,
+    cancelAt: true,
+    endedAt: true,
+    publication: { select: { name: true, definition: true } },
+  },
+  orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+  take: 9,
+}
+type DeLaCompra = Prisma.HybridContractGetPayload<Pick<typeof DE_LA_COMPRA, 'select'>>
+
+/**
+ * hz:126035cb:D20: hasta cuándo da acceso un periodo pagado que termina en `fin`. Stripe cobra la renovación ~1 h después, y el banco puede
+ * rechazarla: mientras tanto conserva 3 días, los mismos de un plan nuevo (`planId`, que los trae siempre). No los gana quien ya no espera
+ * una renovación: canceló, su promoción termina ahí, o ya se pagó un mes posterior (esta factura se entregó tarde).
+ */
+export const finDeLaConcesion = (
+  contrato: Omit<DeLaCompra, 'id' | 'endedAt' | 'publication'> & { publication: { definition: unknown } },
+  fin: Date,
+) => {
+  const yaNoEspera = contrato.cancelAt || (contrato.paidThrough && contrato.paidThrough > fin) || terminaSuPromocion(contrato, fin)
+  return contrato.planId || !yaNoEspera ? masGracia(fin) : fin
+}
+/**
+ * El recorte de esos días: lo que ya corría de esos contratos termina en `corte` (empezó el mes siguiente, o ella canceló). Lo que empieza
+ * ahí o después no se toca. También lo revocado: una disputa ganada lo devuelve con la fecha que tenga. Un plan nuevo no pasa por aquí.
+ */
+export const recortarConcesiones = (
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  contratos: { id: string; planId: string | null }[],
+  corte: Date,
+) =>
+  tx.capabilityGrant.updateMany({
+    where: { venueId, contractId: { in: contratos.filter(c => !c.planId).map(c => c.id) }, startsAt: { lt: corte }, endsAt: { gt: corte } },
+    data: { endsAt: corte },
+  })
+
+/** Lo que se lee de una concesión para saber si sólo vive por los 3 días. */
+export const ORIGEN_DE_LA_CONCESION = {
+  paymentPeriod: { select: { endsAt: true } },
+  localContract: { select: { endsAt: true } },
+  contract: {
+    select: {
+      endedAt: true,
+      cancelAt: true,
+      // Stripe ya canceló su suscripción en los 3 días («Quitar tarjeta» tras un rechazo): el contrato sigue abierto hasta el corte.
+      purchase: { select: { operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } } },
+    },
+  },
+} satisfies Prisma.CapabilityGrantSelect
+type ConOrigen = Prisma.CapabilityGrantGetPayload<{ select: typeof ORIGEN_DE_LA_CONCESION }>
+/** ¿Terminó lo que la dio y nada la va a renovar? Una suscripción que sigue abierta todavía puede cobrarse: no cuenta. */
+const soloPorLaGracia = ({ paymentPeriod, localContract, contract }: ConOrigen, ahora: Date) => {
+  const fin = paymentPeriod?.endsAt ?? localContract?.endsAt
+  if (!fin || fin > ahora) return false
+  return !contract || !!contract.endedAt || (!!contract.cancelAt && contract.cancelAt <= ahora) || contract.purchase.operations.length > 0
+}
+/**
+ * hz:e5b93316:D6: las concesiones que el negocio tiene SÓLO por los 3 días después de su plan. No cuentan como suyas para comprar: se
+ * apagan solas y conservarlas es comprarlas. La ÚNICA regla: la usan la compra, la lista de lo que ya tiene y la cuadrícula. Con el cobro
+ * de su plan guardado y todavía sin hacer, ninguna: ese cobro lo renueva con todo lo suyo (primero se quita la tarjeta).
+ */
+export async function lasQueDaLaGracia<T extends ConOrigen>(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  concesiones: T[],
+  ahora: Date,
+): Promise<Set<T>> {
+  const deLaGracia = concesiones.filter(c => soloPorLaGracia(c, ahora))
+  const porCobrarse =
+    deLaGracia.length > 0 &&
+    (await db.cobroAlVencer.findFirst({ where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO'] } }, select: { id: true } }))
+  return new Set(porCobrarse ? [] : deLaGracia)
+}
+
+/** El fin de lo pagado de una compra: el `paidThrough` más nuevo de sus funciones. */
+export const pagadoHasta = (contratos: Pick<DeLaCompra, 'paidThrough'>[]) =>
+  contratos.reduce<Date | null>((fin, c) => (c.paidThrough && (!fin || c.paidThrough > fin) ? c.paidThrough : fin), null)
+/** Las que Stripe todavía renueva. Una promoción que terminó sola deja su contrato abierto: ya no cuenta, se haya cobrado o no la otra. */
+export const funcionesVivas = <T extends DeLaCompra>(contratos: T[]) => {
+  const hasta = pagadoHasta(contratos)
+  if (!hasta) return []
+  return contratos.filter(c => !c.endedAt && !c.cancelAt && c.paidThrough?.getTime() === hasta.getTime() && !terminaSuPromocion(c, hasta))
+}
+/**
+ * hz:126035cb:D19: ¿se acabó lo pagado y no vemos el cobro de su renovación? La ÚNICA regla: la usan la vista (`unpaidRenewal`) y la baja.
+ * `otras` son las que se cobran en la misma factura: se cancelan juntas. Un plan nuevo (`planId`) tiene sus 3 días y su propia salida.
+ */
+export function renovacionSinCobrar<T extends DeLaCompra>(contratos: T[], contractId: string, ahora = new Date()) {
+  const hasta = pagadoHasta(contratos)
+  if (!hasta || hasta > ahora || contratos.some(c => c.planId)) return null
+  const vivas = funcionesVivas(contratos)
+  return vivas.some(c => c.id === contractId) ? { hasta, otras: vivas.filter(c => c.id !== contractId) } : null
+}
+/** Lo mismo, como lo leen «Tus contratos» y «Tu plan»: con cuáles se cancela, o null si no hay renovación sin cobrar. */
+export function conQuienesSeCancela(contratos: DeLaCompra[], contractId: string) {
+  const sinCobrar = renovacionSinCobrar(contratos, contractId)
+  return sinCobrar && { cancelsWith: sinCobrar.otras.map(c => ({ id: c.id, name: c.publication.name })) }
+}
 
 /** New cart lines as coverage: END lines end at now + promotionCycles months; others never. */
 export function lineCoverage(

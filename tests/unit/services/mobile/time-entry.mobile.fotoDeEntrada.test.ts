@@ -10,6 +10,11 @@ jest.mock('@/services/privateStorage.service', () => ({
 const mockLogAction = jest.fn()
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLogAction(...(a as [])) }))
 
+const mockNombreDelPuesto = jest.fn().mockResolvedValue('Mesero')
+jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
+  getRoleDisplayName: (...a: unknown[]) => mockNombreDelPuesto(...(a as [])),
+}))
+
 import { prismaMock } from '@tests/__helpers__/setup'
 import { deletePrivateFile, savePrivateFile } from '@/services/privateStorage.service'
 import { clockIn, identifyByPin } from '@/services/mobile/time-entry.mobile.service'
@@ -48,6 +53,22 @@ describe('identifyByPin — dice si el negocio pide foto de entrada', () => {
     const r = await identifyByPin('venue-1', '1234')
     expect(r.staff).toMatchObject({ id: 'staff-1', firstName: 'Ana', role: 'WAITER' })
     expect(r.currentEntry).toBeNull()
+  })
+})
+
+describe('identifyByPin — el puesto como lo llama el negocio (hz:2d212ea6:D3)', () => {
+  it('manda el nombre que le puso el negocio, junto a la clave', async () => {
+    mockNombreDelPuesto.mockResolvedValue('Anfitriona')
+    const r = await identifyByPin('venue-1', '1234')
+    expect(r.staff).toMatchObject({ role: 'WAITER', roleDisplayName: 'Anfitriona' })
+    expect(mockNombreDelPuesto).toHaveBeenCalledWith('venue-1', 'WAITER')
+  })
+
+  it('si no se pudo leer el nombre, la persona checa igual y el campo no va', async () => {
+    mockNombreDelPuesto.mockRejectedValue(new Error('base ocupada'))
+    const r = await identifyByPin('venue-1', '1234')
+    expect(r.staff).toMatchObject({ id: 'staff-1', role: 'WAITER' })
+    expect(r.staff.roleDisplayName).toBeUndefined()
   })
 })
 
@@ -132,13 +153,17 @@ describe('clockIn — un solo «¿ya tiene entrada? → crearla» a la vez por p
 
     await clockIn({ venueId: 'venue-1', pin: '1234' })
 
-    expect(orden).toEqual(['candado', 'candado', 'revisa', 'crea'])
+    expect(orden).toEqual(['candado', 'candado', 'candado', 'revisa', 'crea'])
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
     const calls = (prismaMock.$queryRaw as jest.Mock).mock.calls
     expect(calls[0][0].join('?')).toContain('pg_advisory_xact_lock')
-    // La de la persona (la que espera la corrección de una salida olvidada) y, después, la de antes con la sucursal, que
+    // Primero la de la checada con llave (la fila que el POS guardó sin internet, hz:45c542ef:D4). La de la persona (la que espera la corrección de una salida olvidada) y, después, la de antes con la sucursal, que
     // todavía toma la versión anterior mientras conviven en un despliegue (Codex 26-nov sobre #659, r4).
-    expect(calls.map((c: unknown[]) => c[1])).toEqual(['time-entry-clock-in:staff-1', 'time-entry-clock-in:venue-1:staff-1'])
+    expect(calls.map((c: unknown[]) => c[1])).toEqual([
+      'checada:staff-1',
+      'time-entry-clock-in:staff-1',
+      'time-entry-clock-in:venue-1:staff-1',
+    ])
   })
 })
 

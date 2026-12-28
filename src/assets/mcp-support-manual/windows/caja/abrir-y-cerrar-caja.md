@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
+sourceRef: 85e8812ae62491bf026ea5b454c1c0bbf6dbae5c
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -26,6 +26,15 @@ keywords:
   - fondo para mañana
   - turno en curso
   - caja actual
+  - cobré antes de abrir la caja
+  - guardando el cierre
+  - el servidor no aceptó este cierre
+  - ya lo vi y la caja sigue abierta
+  - esta caja nunca quedó registrada
+  - mi corte no aparece en el panel
+  - no veo mi venta en efectivo en caja
+  - sólo sale el reembolso en caja
+  - se revela al cerrar la caja
 ---
 
 ## Antes de empezar
@@ -35,11 +44,39 @@ keywords:
 ## Pasos
 
 1. En *Más*, toca *Caja*. Si la ventana está angosta, toca luego *Caja actual*.
-2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*. Cuenta lo que hay en el cajón: el monto no se llena solo.
+2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*. El monto no se llena solo: cuenta el fondo del cajón, sin el efectivo que hoy ya cobraste con la caja cerrada, porque ése se suma solo.
 3. Para ver cómo va la caja sin cerrarla, toca *Corte parcial*.
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Si tu cobro en efectivo no sale en «Movimientos», o sale sin importe
+
+Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso. No la cobres otra vez: si tu puesto tiene «Ventas», búscala en *Ventas*; si no, pídele a tu gerente que la revise.
+
+Desde la versión 2.25.88, la venta cobrada sin internet conserva la hora en que se cobró (y el día, si subió otro: «27 dic, 23:54»); antes, al volver la red, cambiaba a la hora en que subió.
+
+## Si dice «Guardando el cierre…»
+
+Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la ventana no se quita, ni con la tecla Esc. Con internet malo tarda unos segundos (hasta medio minuto en una versión anterior a la 2.25.88): espera a que salga el *Corte de caja*. Si el corte dice «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…», tu cierre ya quedó guardado y se envía solo: no la cierres otra vez. Antes de la 2.25.85, no la cierres mientras guarda; si ya la cerraste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
+
+## Si el corte dice «El servidor no aceptó este cierre»
+
+Ese cierre no quedó: la caja sigue abierta. Regresa a *Caja*, toca *Ya lo vi* y espera a que salga abierta (puede tardar medio minuto); entonces ciérrala otra vez. Mientras, la pantalla puede ofrecerte *Abrir caja*: no hace falta, y si la tocas te regresa la misma caja, no abre otra. No retires dinero con ese corte. Suele pasar si a tu puesto le quitaron el permiso de cobrar con la caja abierta: si lo vuelve a decir, pídele al administrador que lo revise. El corte lo dice así desde la versión 2.25.88; antes decía «Sin conexión…» aunque hubiera internet, y el aviso sólo salía en *Caja*.
+
+## Si el corte dice «Esta caja nunca quedó registrada»
+
+Pasa si abriste la caja sin internet y otro aparato ya tenía abierta la caja del negocio. Tus ventas en efectivo no se pierden: suben solas y van a esa otra caja. No retires nada con ese corte; cuenta el dinero al cerrar la otra caja.
+
+- Si los dos aparatos usan el mismo cajón, no tienes que mover nada.
+- Si tu dinero está en otro cajón y lo juntas, anota en la otra caja, como *Entrada*, el fondo con el que abriste; si no, saldrá un sobrante.
+- Las entradas y los retiros que anotaste cuando la otra caja ya estaba abierta también se van a ella solos. Los de antes se quedan en ese aparato y salen en rojo en *Caja*, en «Un movimiento no se registró»: anótalos en la otra y toca *Ya lo vi*.
+
+En *Historial*, ese corte dice «Nunca quedó registrada», sin faltante ni sobrante. Sale así desde la versión 2.25.88; antes decía «Sin conexión…» y luego «Faltante» o «Sobrante», y no había que cobrarle nada a nadie por eso.
+
+## Si ya cobraste en efectivo antes de abrir
+
+Desde la versión 2.25.84, la hoja lo avisa: «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir…». El campo cambia a *Fondo (sin los $…)* y debajo dice con cuánto empieza la caja. Si el botón dice *Revisando…*, espera unos segundos. Mientras cuentas el cajón el importe se pone al día solo, y entre paréntesis dice hasta qué hora cuenta («de 9:11 a 16:40»): si alguien cobró en efectivo después de esa hora, resta también ese cobro. En una versión anterior, o sin internet desde el principio, no avisa: réstalo tú. Si lo cuentas también en el monto inicial, el corte sale con un *Faltante* por esa cantidad que no es real.
 
 ## El desglose por forma de pago
 

@@ -290,6 +290,7 @@ function fieldsForSale(
         soldByWeight: product?.soldByWeight ?? false,
         remainingQtyOrder,
         serialized: line.serialized,
+        pagadoConPaquete: line.pagadoConPaquete,
       }),
       restockable: !!product?.trackInventory && product.inventoryMethod === 'QUANTITY' && product.hasInventoryRow,
       currentListPriceCents: product && !product.deletedAt ? product.priceCents : null,

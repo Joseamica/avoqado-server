@@ -25,6 +25,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { ConflictError, GoneError, NotFoundError, TooManyRequestsError, ValidationError } from '@/errors/AppError'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import {
+  abrirCuentaDelAnticipo,
   activityActorFields,
   bloquearClaseYReserva,
   CHECK_IN_OUTSIDE_WINDOW,
@@ -34,6 +35,7 @@ import {
   enTxDelKiosco,
   evaluateKioskWindow,
   KIOSK_EARLY_CHECK_IN_MIN,
+  type LlegadaRegistrada,
   RESERVATION_NOT_CHECKINABLE,
   venueOrganizationId,
 } from './checkIn.service'
@@ -207,9 +209,23 @@ export interface ConsumeChallengeResult {
     /** «Tapete 4». Opcional: sólo la respuesta del teléfono lo trae. */
     spotLabel?: string | null
   }
+  orderId?: string
+  orderError?: string
 }
 
-export async function consumeKioskCheckInChallenge(args: {
+export async function conSuCuenta<T extends { reservationId: string | null }>(
+  venueId: string,
+  { llegada, ...r }: T & { llegada?: LlegadaRegistrada },
+) {
+  if (!r.reservationId) return r
+  const actor = { type: 'SERVICE', servicePrincipalId: 'kiosk' } as const
+  return { ...r, ...(await abrirCuentaDelAnticipo({ reservationId: r.reservationId, venueId, actor, source: 'KIOSK' }, llegada)) }
+}
+
+export const consumeKioskCheckInChallenge = async (args: Parameters<typeof llegadaPorReto>[0]): Promise<ConsumeChallengeResult> =>
+  conSuCuenta(args.venueId, await llegadaPorReto(args))
+
+async function llegadaPorReto(args: {
   venueId: string
   challengeId: string
   secret: string
@@ -218,7 +234,7 @@ export async function consumeKioskCheckInChallenge(args: {
   sesion: SesionDeLlegada
   now: Date
   ip?: string
-}): Promise<ConsumeChallengeResult> {
+}): Promise<ConsumeChallengeResult & { llegada?: LlegadaRegistrada }> {
   exigirSesionProbada(args.sesion)
   const nonceHash = hashSecret(args.secret)
 
@@ -230,7 +246,7 @@ export async function consumeKioskCheckInChallenge(args: {
   // diferencia entre las dos respuestas es un oráculo para adivinar el secreto a ciegas.
   if (!ch) {
     await recordAttemptSafely({ venueId: args.venueId, scope: args.ip ? `ip:${args.ip}` : undefined, now: args.now, max: 10 })
-    throw new NotFoundError('No encontramos ese check-in', CHECK_IN_NOT_FOUND)
+    throw new NotFoundError('No encontramos ese código de llegada', CHECK_IN_NOT_FOUND)
   }
 
   if (ch.status === 'CONSUMED') {
@@ -242,7 +258,7 @@ export async function consumeKioskCheckInChallenge(args: {
       return { outcome: 'ALREADY_CHECKED_IN', reservationId: reservation?.id ?? ch.reservationId ?? null }
     }
     // Otra persona con el mismo QR: es el caso que este carril existe para negar.
-    throw new ConflictError('Este check-in ya lo usó alguien más', CHECK_IN_ALREADY_CLAIMED)
+    throw new ConflictError('Este código de llegada ya lo usó alguien más', CHECK_IN_ALREADY_CLAIMED)
   }
 
   if (ch.status !== 'PENDING') {
@@ -267,13 +283,13 @@ export async function consumeKioskCheckInChallenge(args: {
       status: { in: ['PENDING', 'CONFIRMED'] },
       startsAt: { gte: from, lte: to },
     },
-    orderBy: { startsAt: 'asc' },
+    orderBy: [{ startsAt: 'asc' }, { status: 'desc' }], // la Confirmada antes que la Pendiente, como en el QR (hz:0e9fdf20:D15)
     select: { id: true, startsAt: true },
   })
   const target = candidates.find(r => evaluateKioskWindow({ startsAt: r.startsAt, now: args.now, noShowGraceMin }))
 
   if (!target) {
-    throw new NotFoundError('No encontramos una reservación tuya lista para check-in', CHECK_IN_NOT_FOUND)
+    throw new NotFoundError('No encontramos una reservación tuya lista para registrar tu llegada', CHECK_IN_NOT_FOUND)
   }
 
   const metodo = await metodoDeLaSesion({ venueId: args.venueId, customerId: args.customerId, sesion: args.sesion, now: args.now })
@@ -289,7 +305,7 @@ export async function consumeKioskCheckInChallenge(args: {
         version: { increment: 1 },
       },
     })
-    if (claimed.count === 0) throw new ConflictError('Este check-in ya lo usó alguien más', CHECK_IN_ALREADY_CLAIMED)
+    if (claimed.count === 0) throw new ConflictError('Este código de llegada ya lo usó alguien más', CHECK_IN_ALREADY_CLAIMED)
 
     return checkInReservation(tx, {
       reservationId: target.id,
@@ -308,7 +324,7 @@ export async function consumeKioskCheckInChallenge(args: {
     outcome: result.outcome,
   })
 
-  return { outcome: result.outcome, reservationId: target.id }
+  return { outcome: result.outcome, reservationId: target.id, llegada: result }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -329,7 +345,10 @@ export async function consumeKioskCheckInChallenge(args: {
  * concreta desde muchos lados. Y la respuesta es siempre la misma: un código que no
  * existe y uno que existe pero no toca ahora se ven idénticos desde fuera.
  */
-export async function checkInByIdentifier(args: {
+export const checkInByIdentifier = async (args: Parameters<typeof llegadaPorIdentificador>[0]): Promise<ConsumeChallengeResult> =>
+  conSuCuenta(args.venueId, await llegadaPorIdentificador(args))
+
+async function llegadaPorIdentificador(args: {
   venueId: string
   terminalId: string | null
   stationKey: string
@@ -347,7 +366,7 @@ export async function checkInByIdentifier(args: {
    * registrada» sin escribir, aunque alguien la haya deshecho después: un reintento nunca pisa una corrección posterior.
    */
   opId?: string
-}): Promise<ConsumeChallengeResult> {
+}): Promise<ConsumeChallengeResult & { llegada?: LlegadaRegistrada }> {
   // La hora de la llegada: la tecleada sin red, o ahora. Nunca futura, nunca de hace más de 72 h (como la lista, D4).
   const at = args.occurredAt ?? args.now
   if (at.getTime() > args.now.getTime() + 60_000) {
@@ -434,7 +453,7 @@ export async function checkInByIdentifier(args: {
   }
 
   // Respuesta genérica: no revela si el código existe.
-  const notFound = () => new NotFoundError('No encontramos esa reservación lista para check-in', CHECK_IN_NOT_FOUND)
+  const notFound = () => new NotFoundError('No encontramos esa reservación lista para registrar su llegada', CHECK_IN_NOT_FOUND)
   if (!reservation) return reciboOError(notFound())
   const display = displayDe(reservation)
 
@@ -493,7 +512,7 @@ export async function checkInByIdentifier(args: {
   }
 
   const actor = { type: 'SERVICE', servicePrincipalId: 'kiosk' } as const
-  const corregirNoAsistio = async (): Promise<ConsumeChallengeResult> => {
+  const corregirNoAsistio = async () => {
     // Tecleó su teléfono sin red y el «No asistió» automático corrió antes de que subiera. Como la lista (D4): se corrige
     // con la hora en que lo tecleó y el gerente se entera (la hora la midió el aparato).
     let undone
@@ -523,7 +542,7 @@ export async function checkInByIdentifier(args: {
       venueId: args.venueId,
       reservationId: reservation.id,
     })
-    return { outcome: 'CHECKED_IN', reservationId: reservation.id, display }
+    return { outcome: 'CHECKED_IN' as const, reservationId: reservation.id, display, llegada: undone }
   }
   if (reservation.status === 'NO_SHOW') return corregirNoAsistio()
   if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) return reciboOError(notFound())
@@ -554,7 +573,7 @@ export async function checkInByIdentifier(args: {
   }
 
   logger.info('✅ [KIOSK CHECK-IN] Check-in por identificador', { venueId: args.venueId, reservationId: reservation.id })
-  return { outcome: result.outcome, reservationId: reservation.id, display }
+  return { outcome: result.outcome, reservationId: reservation.id, display, llegada: result }
 }
 
 /** Otra petición con el mismo `opId` ya dejó su recibo: ésta no escribe nada. */
@@ -885,10 +904,7 @@ export async function kioskCheckInReservation(args: {
 
   // Antes de tocar nada. Un minuto de holgura para el redondeo del aparato, no para adelantar llegadas.
   if (at.getTime() > args.now.getTime() + 60_000) {
-    throw new ValidationError(
-      'El check-in solo esta disponible desde 20 minutos antes de tu clase hasta su inicio',
-      CHECK_IN_OUTSIDE_WINDOW,
-    )
+    throw new ValidationError('Tu llegada se puede registrar desde 20 minutos antes de tu clase hasta su inicio', CHECK_IN_OUTSIDE_WINDOW)
   }
   if (args.now.getTime() - at.getTime() > KIOSK_MAX_OFFLINE_MS) {
     // D4: el mismo 422, pero si era un «No asistió» el gerente se entera. La lectura nunca cambia la respuesta.

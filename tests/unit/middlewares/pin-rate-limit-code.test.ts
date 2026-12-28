@@ -6,9 +6,10 @@
  * minutos» de un error cualquiera. Aditivo: `error`, `message`, `retryAfter` (segundos) y la cabecera `Retry-After` se
  * conservan tal cual, y cada limitador sigue contando en SU cubeta (no se crea ninguna nueva).
  *
- * Aquí se ejercitan los limitadores del LOGIN por PIN y del CAMBIO DE USUARIO (IP/aparato y venue); los del override de gerente
- * —la cubeta que comparte la declaración— los ejercita `tests/api-tests/tpv/no-instrument-resolution.api.test.ts` por la ruta real.
- * Límites de desarrollo (NODE_ENV=test): 100 por IP/aparato y 200 por venue, por minuto.
+ * Aquí se ejercitan los limitadores del LOGIN por PIN y del CAMBIO DE USUARIO (IP/aparato y venue) y el tope de VOLUMEN de las
+ * autorizaciones de gerente; los de intentos del override —la cubeta que comparte la declaración— los ejercita
+ * `tests/api-tests/tpv/no-instrument-resolution.api.test.ts` por la ruta real.
+ * Límites de desarrollo (NODE_ENV=test): 100 por IP/aparato y 200 por venue, por minuto. El de volumen, con el de producción.
  */
 import type { Server } from 'http'
 import express, { RequestHandler } from 'express'
@@ -105,5 +106,20 @@ describe('D · el 429 de los limitadores de PIN lleva `code` sin perder `retryAf
     )
     expect(pasaron).toBe(200)
     cuerpoDel429(res, /Espera 15 minutos o inicia sesión con tu contraseña/)
+  })
+
+  it('autorización de gerente, tope de volumen: la 121.ª del negocio ⇒ 429 con code', async () => {
+    // Con el tope de producción (120 cada 15 min): el de desarrollo pediría 1,201 peticiones dentro de un minuto.
+    const antes = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    let limiters: RequestHandler[] = []
+    jest.isolateModules(() => {
+      limiters = require('../../../src/middlewares/pin-login-rate-limit.middleware').pinOverrideRateLimiter
+    })
+    process.env.NODE_ENV = antes
+    const a = await app(limiters)
+    const { pasaron, res } = await hastaElPrimer429(() => request(a).post('/v/venue-volumen/pin').set('X-Forwarded-For', '10.5.0.1'), 150)
+    expect(pasaron).toBe(120)
+    cuerpoDel429(res, /^Demasiadas autorizaciones en poco tiempo\. Espera 15 minutos\.$/)
   })
 })

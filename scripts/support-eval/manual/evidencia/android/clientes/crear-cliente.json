@@ -1,7 +1,7 @@
 {
   "pagina": "android/clientes/crear-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "rama feat/permisos-4c-secciones en 7fd2597f, al día con develop (sale en 2.25.81 o después)",
   "pasos": [
     {
@@ -13,85 +13,85 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 687,
+      "linea": 707,
       "cita": "label = \"Clientes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 688,
+      "linea": 708,
       "cita": "onClick = { showCustomers = true },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt",
-      "linea": 219,
+      "linea": 223,
       "cita": "contentDescription = \"Opciones\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt",
-      "linea": 227,
+      "linea": 231,
       "cita": "if (viewModel.canManageCustomers) {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt",
-      "linea": 229,
+      "linea": 233,
       "cita": "text = { Text(\"Crear cliente\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 191,
+      "linea": 222,
       "cita": "text = \"Crear cliente\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 295,
+      "linea": 326,
       "cita": "label = { Text(\"Nombre\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 303,
+      "linea": 334,
       "cita": "label = { Text(\"Apellido\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 315,
+      "linea": 346,
       "cita": "\"Teléfono\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 328,
+      "linea": 359,
       "cita": "label = { Text(\"Correo electrónico\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 283,
+      "linea": 314,
       "cita": "text = \"Importar desde Contactos\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 217,
+      "linea": 248,
       "cita": "enabled = canSave && !isSaving,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 237,
+      "linea": 268,
       "cita": "text = \"Guardar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 221,
+      "linea": 224,
       "cita": "terminar(numero, repository.createCustomer(request))"
     }
   ],
@@ -107,29 +107,29 @@
     {
       "afirmacion": "Sin red el alta no se encola: lo que seguro no salió dice «Sin conexión: para crear al cliente necesitas internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 175
+      "linea": 224
     },
     {
       "afirmacion": "«No se pudo confirmar»: se mandó y no se sabe si quedó",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 173
+      "linea": 222
     },
     {
       "afirmacion": "Guardar otra vez sin cambiar los datos no duplica: va con la misma llave",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt",
-      "linea": 64
+      "linea": 66
     },
     {
       "afirmacion": "El error o la duda del alta llega al diálogo del formulario, que sigue abierto con lo escrito",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 242
+      "linea": 245
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú» de este aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 684
+      "linea": 704
     },
     {
       "ruta": "Antes: «Personalizar menú» es una página de Ajustes de este aparato",
@@ -144,17 +144,17 @@
     {
       "ruta": "Problema: «Guardar» está apagado sin teléfono ni correo",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 64
+      "linea": 65
     },
     {
       "ruta": "Problema: el formulario dice «Escribe el teléfono o el correo»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 316
+      "linea": 347
     },
     {
       "ruta": "Problema: un rechazo sale en el diálogo «No se pudo crear el cliente», y la duda en «No se pudo confirmar»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 340
+      "linea": 371
     },
     {
       "ruta": "Problema: en el selector de una venta ya cobrada, «Crear» puede salir con candado",
@@ -164,7 +164,7 @@
     {
       "ruta": "Problema: en la Devolución a saldo a favor, «Crear» puede salir con candado",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1211
+      "linea": 1228
     },
     {
       "ruta": "Problema: en el Cambio, «Crear» puede salir con candado",
@@ -184,7 +184,7 @@
     {
       "ruta": "Problema: al tocar «Crear» con candado se pide el código (abrirAltaConPin) antes de abrir el formulario",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 272
+      "linea": 275
     },
     {
       "ruta": "Problema: «Ya existe un cliente con el teléfono…» lo contesta el SERVIDOR",

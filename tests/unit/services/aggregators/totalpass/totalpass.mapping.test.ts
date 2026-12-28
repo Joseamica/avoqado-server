@@ -69,6 +69,26 @@ describe('mapeo TotalPass', () => {
     })
     expect(totalPassAdapter.parseWebhook('BOOKING', BOOKING_ACTIVE)).toMatchObject({ externalPlanCode: null, seatRef: null })
   })
+  // hz:a9278bba:D13 — forma de los avisos reales (24-dic-2026): `slot.date` es la hora LOCAL del estudio con una «Z» falsa
+  it('🔴 aviso real ⇒ título y hora de pared del estudio, sin la «Z»', () => {
+    const real = {
+      user: { name: 'Socia', email: null, phone: null, code: 'EQ2B3FBK' },
+      slot: { id: 'slot-1', date: '2026-12-24T10:00:00.000Z', seat: null, status: 'active', confirmation_url: 'https://x' },
+      event: { id: 'occ-1', title: 'HATHA', plan_code: 'ABCD1234' },
+      place: { name: 'Estudio', place: 'llave' },
+    }
+    expect(totalPassAdapter.parseWebhook('BOOKING', real)).toMatchObject({
+      kind: 'BOOKING_REQUESTED',
+      classTitle: 'HATHA',
+      classLocalStart: '2026-12-24T10:00:00.000',
+    })
+    const sinDatos = { ...real, event: { id: 'occ-1' }, slot: { id: 'slot-1', status: 'active' } }
+    expect(totalPassAdapter.parseWebhook('BOOKING', sinDatos)).toMatchObject({
+      kind: 'BOOKING_REQUESTED',
+      classTitle: null,
+      classLocalStart: null,
+    })
+  })
   // nuevo — Review Focus 5
   it('estado desconocido ⇒ IGNORED; estado con cancel ⇒ BOOKING_CANCELLED', () => {
     const raro = { ...BOOKING_ACTIVE, slot: { ...BOOKING_ACTIVE.slot, status: 'expired' } }

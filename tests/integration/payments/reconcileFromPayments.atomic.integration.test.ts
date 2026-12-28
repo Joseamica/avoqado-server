@@ -664,7 +664,7 @@ describe('Codex r6 #1: reasignar un cobro a una cancelada con IVA aparte, con la
     const mesa = await prisma.table.create({
       data: {
         venueId,
-        number: `T-${randomUUID().slice(0, 8)}`,
+        number: `T-${randomUUID()}`,
         capacity: 4,
         qrCode: randomUUID(),
         status: 'OCCUPIED',

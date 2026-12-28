@@ -3,7 +3,7 @@
 import { prismaMock } from '@tests/__helpers__/setup'
 import { listaExacta } from '@tests/__helpers__/listaExacta'
 
-jest.mock('@/services/online-ordering/inbox.service', () => ({ __esModule: true, listInbox: jest.fn() }))
+jest.mock('@/services/online-ordering/inbox.service', () => ({ __esModule: true, listInbox: jest.fn(), listPagadosEnEspera: jest.fn() }))
 jest.mock('@/services/online-ordering/presence.service', () => ({
   __esModule: true,
   touchInboxPoll: jest.fn(),
@@ -41,6 +41,11 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
   confirmOnlineOrderPrinted: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/yaLlegoPagado.service', () => ({ __esModule: true, yaLlegoPagado: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/entregadoSinLlegada', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/entregadoSinLlegada'),
+  entregadoSinLlegada: jest.fn(),
+}))
 jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({ __esModule: true, cancelarGuardado: jest.fn() }))
 jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   __esModule: true,
@@ -48,7 +53,8 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   terminalDeLaCaja: jest.fn(),
 }))
 
-import { listInbox } from '@/services/online-ordering/inbox.service'
+import logger from '@/config/logger'
+import { listInbox, listPagadosEnEspera } from '@/services/online-ordering/inbox.service'
 import { listFolios, reclamarComanda } from '@/services/online-ordering/folios.service'
 import { getAcceptingStatus, touchInboxPoll, touchToPayPoll } from '@/services/online-ordering/presence.service'
 import { pauseOnlineOrdering } from '@/services/online-ordering/settings.service'
@@ -61,6 +67,8 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
+import { entregadoSinLlegada } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
 import * as atada from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarGuardadoService } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
@@ -180,7 +188,7 @@ describe('onlineOrders.mobile.controller', () => {
 
   it('H3: cuentan los permisos personalizados del negocio: un VIEWER al que el negocio le dio orders:update sí late', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['orders:update'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['orders:update']) as any)
     const { req, res, next } = mock({ headers: { 'x-online-orders-tray': '1' } })
     await ctrl.inbox(req, res, next)
     expect(touchInboxPoll).toHaveBeenCalledWith('v1')
@@ -208,6 +216,61 @@ describe('onlineOrders.mobile.controller', () => {
     await ctrl.inbox(req, res, next)
     expect(res.json).toHaveBeenCalled()
     expect(next).not.toHaveBeenCalled()
+  })
+
+  describe('hz:be9ff982:D1: la Bandeja del panel con sus pagados en espera', () => {
+    const SECCION = { orders: [{ orderId: 'ord9' }], total: 1, nextCursor: null }
+    beforeEach(() => {
+      ;(listPagadosEnEspera as jest.Mock).mockResolvedValue({ ...SECCION, sinLlegada: 1 })
+    })
+
+    it('la trae en todas las vistas, con su conteo; la caja nunca la pide', async () => {
+      for (const query of [{}, { status: 'done' }, { cursorEnEspera: '2026-12-20T18:30:00.000Z_oo-1' }]) {
+        const { req, res, next } = mock({ query })
+        await ctrl.inboxPanel(req, res, next)
+        expect(res.json).toHaveBeenCalledWith({
+          success: true,
+          data: { ...LISTA, counts: { ...LISTA.counts, sinLlegada: 1 }, pagadosEnEspera: SECCION, store: TIENDA_ABIERTA },
+        })
+      }
+      expect((listPagadosEnEspera as jest.Mock).mock.calls).toEqual([
+        [{ venueId: 'v1' }],
+        [{ venueId: 'v1' }],
+        [{ venueId: 'v1', cursor: '2026-12-20T18:30:00.000Z_oo-1' }],
+      ])
+      const { req, res, next } = mock()
+      await ctrl.inbox(req, res, next)
+      expect(listPagadosEnEspera).toHaveBeenCalledTimes(3)
+    })
+
+    it('si falla sola, la Bandeja y su latido siguen: los dos campos se omiten (nunca vacíos) y queda anotado', async () => {
+      ;(listPagadosEnEspera as jest.Mock).mockRejectedValue(new Error('db'))
+      const { req, res, next } = mock({ headers: { 'x-online-orders-tray': '1' } })
+      await ctrl.inboxPanel(req, res, next)
+      expect(next).not.toHaveBeenCalled()
+      expect(touchInboxPoll).toHaveBeenCalledWith('v1')
+      expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...LISTA, store: TIENDA_ABIERTA } })
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('pagados en espera'), { venueId: 'v1', error: 'db' })
+    })
+
+    it('al pedir la siguiente página de los activos no se vuelve a leer', async () => {
+      const { req, res, next } = mock({ query: { status: 'active', cursor: '2026-10-14T18:30:00.000Z_oo-B099' } })
+      await ctrl.inboxPanel(req, res, next)
+      expect(listPagadosEnEspera).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...LISTA, store: TIENDA_ABIERTA } })
+    })
+
+    it('«Ya se entregó» con la cuenta debiendo algo manda a revisar sus cobros, no a cobrarla', async () => {
+      ;(entregadoSinLlegada as jest.Mock).mockResolvedValue({ outcome: 'PAYMENT_REQUIRED' })
+      const { req, res, next } = mock()
+      await ctrl.entregadoSinLlegadaPanel(req, res, next)
+      expect(res.status).toHaveBeenCalledWith(409)
+      expect(res.json).toHaveBeenCalledWith({
+        success: false,
+        code: 'PAYMENT_REQUIRED',
+        error: 'La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.',
+      })
+    })
   })
 
   it('aceptar mapea OK a 200 y STALE a 409 con el estado vigente', async () => {
@@ -559,6 +622,22 @@ describe('onlineOrders.mobile.controller', () => {
     }
   })
 
+  it('hz:be9ff982:D1: «Ya llegó» de un pagado pasa el pedido de la ruta y quién lo tocó, sin reloj; el desenlace va tal cual y un error a next', async () => {
+    const d = { outcome: 'VENCIDO_PAGADO', orderId: 'ord1', folio: 'W4K7', pagado: true }
+    ;(yaLlegoPagado as jest.Mock).mockResolvedValueOnce(d)
+    const { req, res, next } = mock()
+    await ctrl.yaLlegoDePagado(req, res, next)
+    expect(yaLlegoPagado).toHaveBeenCalledWith({ venueId: 'v1', orderId: 'ord1', staffId: 'staff1', autorizacion: undefined })
+    expect(res.status).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: d })
+
+    const falla = Object.assign(new Error('No encontramos ese pedido.'), { statusCode: 404, code: 'ORDER_NOT_FOUND' })
+    ;(yaLlegoPagado as jest.Mock).mockRejectedValueOnce(falla)
+    const otra = mock()
+    await ctrl.yaLlegoDePagado(otra.req, otra.res, otra.next)
+    expect(otra.next).toHaveBeenCalledWith(falla)
+  })
+
   it('F12 4b: «Ya llegó» sin cuerpo (la primera vez) no inventa total ni beneficios; un error del servicio (p. ej. el 404) va a next', async () => {
     ;(yaLlegoService as jest.Mock).mockResolvedValueOnce({ outcome: 'CANCELADO', folio: 'W4K7' })
     const primera = mock()
@@ -695,7 +774,7 @@ describe('POST /pause: permiso propio y PIN del gerente', () => {
   })
 
   it('una cajera a la que el negocio le dio online-orders:pause pasa (se puede otorgar por rol)', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['online-orders:pause'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('CASHIER', ['online-orders:pause']) as any)
     const { req, res, next } = pedir()
     await permisoDeLaPausa()(req, res, next)
     expect(next).toHaveBeenCalled()
@@ -792,7 +871,7 @@ describe('toPay · el latido de la caja que avisa (D661)', () => {
     expect(touchCardAlertPoll).not.toHaveBeenCalled()
     // Con la cabecera pero sin orders:update (puede cobrar en caja, no abrir un pedido pagado en línea): no late la de tarjeta.
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['payments:create']) as any)
     ;(touchToPayPoll as jest.Mock).mockClear()
     const sinAbrir = mock({ headers: AMBAS })
     await ctrl.toPay(sinAbrir.req, sinAbrir.res, sinAbrir.next)
@@ -983,7 +1062,7 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
 
   it('caja nueva sin orders:update (cobra pero no abre pedidos): SIN_PERMISO', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['payments:create']) as any)
     const { req, res, next } = mock({ headers: NUEVA })
     await ctrl.toPay(req, res, next)
     expect(anotada().map(a => a.tipo)).toEqual(['SIN_PERMISO'])
@@ -1128,7 +1207,7 @@ describe('toPay · la caja que muestra los pagados (Task 3)', () => {
 
   it('sin permiso para abrir pedidos (SIN_PERMISO) no es una caja capaz: no lleva pagados', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('VIEWER', ['payments:create']) as any)
     const { req, res, next } = mock({ headers: CON_PAGADOS })
     await ctrl.toPay(req, res, next)
     expect(anotada()).toEqual([expect.objectContaining({ tipo: 'SIN_PERMISO' })])
@@ -1162,6 +1241,83 @@ describe('toPay · la caja que muestra los pagados (Task 3)', () => {
     clearTimeout(reloj)
     expect(contesto).toBe(true)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+  })
+})
+
+/**
+ * Shake al salir de clase (hz:a5bfc2b4:D1): la caja que muestra lo ya pagado que espera su hora manda `x-online-orders-salida: 1` y lo recibe
+ * en «Por entregar» (`listFolios` con `salidas`). El panel no manda cabeceras (el CORS no las deja pasar): lo pide con `?salidas=1`.
+ */
+describe('toPay · la caja que muestra lo pagado que espera su salida', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const SALIDA = { 'x-online-orders-salida': '1' }
+  const PAGADOS = { 'x-online-orders-pagados-al-llegar': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('🔴 cada señal va por su lado: la de salidas no lleva la de pagados, ni al revés', async () => {
+    for (const [headers, dice] of [
+      [{ ...NUEVA, ...SALIDA }, { salida: true }],
+      [{ ...NUEVA, ...PAGADOS }, { pagados: true }],
+      [
+        { ...NUEVA, ...PAGADOS, ...SALIDA },
+        { pagados: true, salida: true },
+      ],
+      [NUEVA, {}],
+    ] as const) {
+      ;(anotarSenalDeCaja as jest.Mock).mockClear()
+      const { req, res, next } = mock({ headers })
+      await ctrl.toPay(req, res, next)
+      const [{ tipo, pagados, salida }] = anotada()
+      expect(anotada()).toHaveLength(1)
+      expect({ tipo, pagados, salida }).toEqual({ tipo: 'CAPAZ', ...dice })
+    }
+  })
+
+  it('sin la cabecera de la fase 1, o sin permiso para abrir pedidos, no la anota', async () => {
+    const vieja = mock({ headers: { 'x-online-orders-to-pay': '1', ...SALIDA } })
+    await ctrl.toPay(vieja.req, vieja.res, vieja.next)
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const cocina = mock({ headers: { ...NUEVA, ...SALIDA } })
+    await ctrl.toPay(cocina.req, cocina.res, cocina.next)
+    expect(anotada().map(({ tipo, salida }) => ({ tipo, salida }))).toEqual([
+      { tipo: 'VIEJA', salida: undefined },
+      { tipo: 'SIN_PERMISO', salida: undefined },
+    ])
+  })
+
+  it('la lista los pide sólo para ella: ni la caja vieja, ni la que sólo sabe de «pagados»', async () => {
+    for (const [headers, espera] of [
+      [
+        { ...NUEVA, ...SALIDA },
+        { venueId: 'v1', alLlegar: {}, salidas: true },
+      ],
+      [
+        { ...NUEVA, ...PAGADOS },
+        { venueId: 'v1', alLlegar: { pagados: true } },
+      ],
+      [NUEVA, { venueId: 'v1', alLlegar: {} }],
+      [{ 'x-online-orders-to-pay': '1', ...SALIDA }, { venueId: 'v1' }],
+      // Sin la cabecera de la fase 1, la de pagados sola no pide nada.
+      [PAGADOS, { venueId: 'v1' }],
+      [{}, { venueId: 'v1' }],
+    ] as const) {
+      ;(listFolios as jest.Mock).mockClear()
+      // Una app no lo pide por la dirección: eso es del panel.
+      const { req, res, next } = mock({ headers, query: { salidas: '1' } })
+      await ctrl.toPay(req, res, next)
+      expect(listFolios).toHaveBeenCalledWith(espera)
+      expect(next).not.toHaveBeenCalled()
+    }
+  })
+
+  it('el panel los pide con ?salidas=1, y sin él recibe lo de hoy (la cabecera no le cuenta)', async () => {
+    const nuevo = mock({ query: { salidas: '1' } })
+    await ctrl.toPayPanel(nuevo.req, nuevo.res, nuevo.next)
+    expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {}, salidas: true })
+    const viejo = mock({ headers: { ...NUEVA, ...SALIDA, ...PAGADOS } })
+    await ctrl.toPayPanel(viejo.req, viejo.res, viejo.next)
+    expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {} })
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
   })
 })
 

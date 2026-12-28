@@ -14,6 +14,9 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/App
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { VenueSettings, Prisma } from '@prisma/client'
+import { fraseDelCandado } from '../../mcp/planGate'
+import { modoDeLaOferta } from '../billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '../billing/planesLibresListos'
 import { CASH_RECONCILIATION_FEATURE } from '../access/cashReconciliationAccess.service'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { withSerializableRetry } from '../../utils/serializableRetry'
@@ -119,6 +122,26 @@ export async function getVenueSettings(venueId: string): Promise<VenueSettings> 
 }
 
 /**
+ * El candado del conteo de efectivo. Apagado o con la v1, el de develop letra por letra (en inglés). Con planes libres, en español y con
+ * el plan que la compra le vendería a ese negocio; sin uno que nombrar (la trae el gratis, o la oferta no se pudo leer), «Escríbenos».
+ */
+export async function mensajeCorteSinPlan(venueId: string): Promise<string> {
+  if (!PLANES_LIBRES_LISTOS || (await modoDeLaOferta()) === 'CLASICO')
+    return 'Cash reconciliation requires an eligible PRO plan or explicit grant.'
+  const escribenos = 'El conteo de efectivo en cada corte no viene en tu plan. Escríbenos para agregarlo.'
+  return fraseDelCandado(
+    'CASH_RECONCILIATION',
+    venueId,
+    {
+      conPlan: plan => (plan ? `El conteo de efectivo en cada corte es del plan ${plan}. Mejora tu plan para prenderlo.` : escribenos),
+      retirada: 'El conteo de efectivo en cada corte ya no se incluye en los planes.',
+      escribenos,
+    },
+    '',
+  )
+}
+
+/**
  * Update venue settings
  * Only updates fields that are provided
  *
@@ -170,6 +193,19 @@ export async function updateVenueSettings(
     Object.assign(updates, resultado.cambios)
   }
 
+  // Las preguntas del dueño son de Pro (founder, 25-dic-2026). Quitarlas se puede siempre, también después de bajar de plan.
+  const escribePregunta = !!updates.reviewQuestion || (updates.reviewExtraQuestions as string[] | undefined)?.length
+  if (escribePregunta && !(await venueHasFeatureAccess(venueId, 'GOOGLE_REVIEW_REDIRECT'))) {
+    throw new ForbiddenError(
+      await fraseDelCandado('GOOGLE_REVIEW_REDIRECT', venueId, {
+        conPlan: plan => `Escribir tu propia pregunta es parte del plan ${plan}.`,
+        retirada: 'Escribir tu propia pregunta ya no se incluye en los planes.',
+        escribenos: 'Escribir tu propia pregunta no viene en tu plan. Escríbenos para agregarla.',
+      }),
+      'REVIEW_QUESTION_REQUIRES_PRO',
+    )
+  }
+
   // Prepare create data with defaults
   const createData: Prisma.VenueSettingsUncheckedCreateInput = {
     venueId,
@@ -210,6 +246,8 @@ export async function updateVenueSettings(
     paymentTiming: DEFAULT_VENUE_SETTINGS.paymentTiming,
     inventoryDeduction: DEFAULT_VENUE_SETTINGS.inventoryDeduction,
     googleReviewLink: (updates.googleReviewLink as string | null | undefined) ?? null,
+    reviewQuestion: (updates.reviewQuestion as string | null | undefined) ?? null,
+    reviewExtraQuestions: (updates.reviewExtraQuestions as string[] | undefined) ?? [],
     // TPV Settings removed - now stored per-terminal in Terminal.config.settings
     ...(typeof updates.promotionsPanelCashier === 'string' && { promotionsPanelCashier: updates.promotionsPanelCashier }),
     ...(typeof updates.promotionsPanelCustomer === 'string' && { promotionsPanelCustomer: updates.promotionsPanelCustomer }),
@@ -246,7 +284,7 @@ export async function updateVenueSettings(
     if (requestedValue) {
       const entitled = await venueHasFeatureAccess(venueId, CASH_RECONCILIATION_FEATURE)
       if (!entitled) {
-        throw new ForbiddenError('Cash reconciliation requires an eligible PRO plan or explicit grant.', 'CASH_RECONCILIATION_REQUIRES_PRO')
+        throw new ForbiddenError(await mensajeCorteSinPlan(venueId), 'CASH_RECONCILIATION_REQUIRES_PRO')
       }
     }
 

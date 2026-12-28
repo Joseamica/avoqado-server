@@ -304,6 +304,9 @@ describe('seguimientoPorToken (GET /orders/:trackingToken)', () => {
     prismaMock.modifier.findMany.mockResolvedValue([] as never)
     const r = await seguimientoPorToken(VENUE, TOKEN, AHORA)
     expect(r).toMatchObject({ guardado: { status } })
+    // hz:a5bfc2b4:D1: sin nada pagado con su paquete, ni el campo ni la consulta.
+    expect(r).not.toHaveProperty('guardado.beneficioRegresado')
+    expect(prismaMock.creditTransaction.findFirst).not.toHaveBeenCalled()
   })
 
   it('un producto que ya no se encuentra: el renglón sigue, con nombre null', async () => {

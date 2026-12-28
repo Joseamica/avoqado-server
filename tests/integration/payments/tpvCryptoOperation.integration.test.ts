@@ -428,6 +428,26 @@ describe('S3 recoverable crypto with real PostgreSQL', () => {
     expect(payment.idempotencyKey).toBeNull()
     expect(result.body.data).toMatchObject({ paymentId: payment.id, requestId: `request-${payment.id}`, expiresInSeconds: 900 })
   })
+  it.each(['INACTIVE', 'MAINTENANCE', 'RETIRED'] as const)(
+    'hz:4c6cc82a:D2 y D5 · el efectivo cobrado sin internet sube aunque después hayan puesto la terminal %s',
+    async status => {
+      const n = await fixture()
+      const turno = await prisma.shift.create({
+        data: { venueId: n.venueId, staffId: n.staffId, status: 'OPEN', startTime: new Date(Date.now() - 10000) },
+      })
+      const orderId = await orderFor(n)
+      await prisma.terminal.update({ where: { serialNumber: n.serial }, data: { status } })
+      const intent = { id: cuid(), seq: 1, type: 'PAY_CASH', payload: { orderId, amountCents: 5000, shiftIdDeLaVenta: turno.id } }
+      const r = await request(app)
+        .post(`/tpv/venues/${n.venueId}/sync/intents`)
+        .set('x-test-actor', n.staffId)
+        .set('x-test-terminal', n.serial)
+        .send({ deviceId: 'terminal-de-prueba', intents: [intent] })
+      expect(r.body.data[0].status).toBe('ACKED')
+      expect(await prisma.payment.count({ where: { venueId: n.venueId } })).toBe(1)
+    },
+  )
+
   it('PAY_CASH A closed / B open + lost ACK records one D4 payment, never B; no new required client field', async () => {
     const n = await fixture()
     const a = await prisma.shift.create({

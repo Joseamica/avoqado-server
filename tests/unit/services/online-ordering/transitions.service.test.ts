@@ -258,7 +258,7 @@ describe('acceptOnlineOrder', () => {
     const sync = prismaMock.onlineOrder.findMany.mock.calls[0][0] as any
     expect(sync.where).toMatchObject({ venueId: 'v1', orderId: 'ord1', order: { status: { in: ['CANCELLED', 'DELETED'] } } })
     const cas = prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any
-    expect(cas.where).toEqual({ id: 'oo1', status: { in: ['PENDING_ACCEPTANCE', 'ACCEPTED', 'READY'] } })
+    expect(cas.where).toEqual({ id: 'oo1', status: { in: ['PENDING_ACCEPTANCE', 'AWAITING_ARRIVAL', 'ACCEPTED', 'READY'] } })
     expect(cas.data).toMatchObject({ status: 'CANCELLED_BY_STAFF', cancelledBy: 'ORDER_CANCELLED_ELSEWHERE' })
     expect(prismaMock.order.updateMany).not.toHaveBeenCalled()
     // I-1: el comensal y la bandeja se enteran UNA vez, con el texto neutro de «cancelado», y sólo después del commit.
@@ -290,15 +290,22 @@ describe('acceptOnlineOrder', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
-  it('un pedido ya cobrado se acepta aunque haya pasado la hora, sin reabrir la Order ni armar otra comanda (R1)', async () => {
+  it('un pedido ya cobrado se acepta aunque haya pasado la hora, sin reabrir la Order, y la cocina se entera (R1, hz:15ec4b14:D2)', async () => {
     prismaMock.onlineOrder.findFirst.mockResolvedValue(row({ order: PAID, acceptDeadlineAt: new Date(NOW.getTime() - 60_000) }) as any)
     prismaMock.order.updateMany.mockResolvedValue({ count: 0 }) // la Order COMPLETED no está en `PENDING`
 
     await expect(acceptOnlineOrder(base)).resolves.toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
     const cas = prismaMock.onlineOrder.updateMany.mock.calls[0][0] as any
     expect(cas.where.acceptDeadlineAt).toBeUndefined()
-    expect((prismaMock.order.updateMany.mock.calls[0][0] as any).where.status).toEqual({ in: ['PENDING'] })
-    expect(armarComandasTrasCommit).not.toHaveBeenCalled()
+    const [intento, marca] = prismaMock.order.updateMany.mock.calls.map((c: any[]) => c[0])
+    expect(intento.where.status).toEqual({ in: ['PENDING'] })
+    // Sólo la marca de cocina, sin tocar su estado; lo que ya tenía comanda no se repite (`kitchenTicketAuthoring`).
+    expect(marca).toEqual({
+      where: { id: 'ord1', venueId: 'v1', status: { notIn: ['CANCELLED', 'DELETED'] } },
+      data: { kitchenPendingAt: NOW },
+    })
+    expect(armarComandasTrasCommit).toHaveBeenCalledTimes(1)
+    expect(armarComandasTrasCommit).toHaveBeenCalledWith('v1', 'ord1', 'ROUND')
   })
 
   it('si otro ganó (count 0) responde STALE con el estado vigente y NO toca la Order ni avisa', async () => {
@@ -329,6 +336,16 @@ describe('rejectOnlineOrder', () => {
     expect(r).toEqual({ outcome: 'OK', status: 'REJECTED' })
     expect(notifyOrderEvent).toHaveBeenCalledWith('ord1', 'REJECTED')
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'ONLINE_ORDER_REJECTED' }))
+  })
+
+  // hz:00e03653:D9: lo que regresa el rechazo (puntos, premio) se firma con quien rechazó; si falló la tarjeta, no fue nadie.
+  it.each([
+    ['OUT_OF_ITEMS', base.staffId],
+    ['PAYMENT_FAILED', null],
+  ])('rechazo por %s: sus canjes regresados y su renglón van a nombre de %s', async (reason, quien) => {
+    await rejectOnlineOrder({ ...base, reason: reason as any })
+    expect((devolverCanjesDeVentaAnuladaEnTx as jest.Mock).mock.calls[0][1].staffId ?? null).toBe(quien)
+    expect((logAction as jest.Mock).mock.calls.map(([a]) => [a.action, a.staffId ?? null])).toEqual([['ONLINE_ORDER_REJECTED', quien]])
   })
 
   it('M-7: el socket del rechazo dice que la cuenta quedó cancelada', async () => {
@@ -838,6 +855,15 @@ describe('cancelOnlineOrderByStaff (R1: reutiliza la cancelación existente)', (
     await expect(cancelOnlineOrderByStaff(base)).resolves.toEqual({ outcome: 'STALE', status: 'COMPLETED' })
     expect(lanzoElGancho).toBeInstanceOf(Error)
     expect(notifyOrderEvent).not.toHaveBeenCalled()
+  })
+
+  it('si mientras cancelaba pasó a esperar (`AWAITING_ARRIVAL`), a la caja le dice «Por entregar»', async () => {
+    ;(cancelOrder as jest.Mock).mockImplementation((_v, orderId, _r, _s, dentroDeLaTx) => dentroDeLaTx(prismaMock, { orderId }))
+    prismaMock.onlineOrder.updateMany.mockResolvedValue({ count: 0 })
+    prismaMock.onlineOrder.findFirst
+      .mockResolvedValueOnce({ id: 'oo1', status: 'PENDING_ACCEPTANCE', requiresAcceptance: false, order: { orderNumber: 'WABCD' } } as any)
+      .mockResolvedValueOnce({ status: 'AWAITING_ARRIVAL' } as any)
+    await expect(cancelOnlineOrderByStaff(base)).resolves.toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
   })
 })
 

@@ -10,7 +10,11 @@ import {
 
 const I = { venueId: 'v1', orderId: 'o1' }
 const card = (status: string | null) =>
-  ({ paymentMode: 'CARD_ONLINE', charge: status ? { id: 'ch1', status, paymentIntentId: 'pi_1' } : null }) as any
+  ({
+    paymentMode: 'CARD_ONLINE',
+    charge: status ? { id: 'ch1', status, paymentIntentId: 'pi_1' } : null,
+    order: { paymentStatus: status === 'CAPTURED' ? 'PAID' : 'PENDING' },
+  }) as any
 
 beforeEach(() => {
   prismaMock.onlineOrder.findFirst.mockReset()
@@ -47,11 +51,67 @@ describe('assertCardOrderMoneyFrozenInTx', () => {
     })
   })
 
-  it('cargo CAPTURED → pasa (mandan las reglas de cuenta cobrada); pagar al recoger → pasa', async () => {
+  it('🔴 «sólo rebaja» no la salta: el total de la tarjeta apartada es fijo', async () => {
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(card('AUTHORIZED'))
+    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I, { soloRebaja: true })).rejects.toMatchObject({
+      code: 'ONLINE_ORDER_PAID_BY_CARD',
+    })
+  })
+
+  // hz:a5bfc2b4:D1: cuánto se gastó del paquete en este pedido, ya con lo que regresó.
+  const gastado = (quantity: number | null) => prismaMock.creditTransaction.aggregate.mockResolvedValue({ _sum: { quantity } } as any)
+  const alRecoger = (paymentStatus = 'PENDING') =>
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({ paymentMode: 'PAY_AT_PICKUP', charge: null, order: { paymentStatus } } as any)
+
+  it('cargo CAPTURED → pasa (mandan las reglas de cuenta cobrada); pagar al recoger sin nada del paquete → pasa', async () => {
+    gastado(null)
     prismaMock.onlineOrder.findFirst.mockResolvedValue(card('CAPTURED'))
-    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).resolves.toBeUndefined()
-    prismaMock.onlineOrder.findFirst.mockResolvedValue({ paymentMode: 'PAY_AT_PICKUP', charge: null } as any)
-    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).resolves.toBeUndefined()
+    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).resolves.toBe(true)
+    alRecoger()
+    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).resolves.toBe(true)
+  })
+
+  // 400 y no 409: la terminal cambia el texto de cualquier 409 por «La cuenta fue modificada por otra terminal.».
+  it('🔴 con algo pagado con el paquete → 400 con su texto; si sólo rebaja o la venta ya se cerró, pasa sin preguntarlo', async () => {
+    gastado(-1)
+    alRecoger()
+    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'ONLINE_ORDER_PAID_WITH_PACK',
+      message: 'Este pedido trae algo pagado con paquete: cóbralo o cancélalo completo.',
+    })
+    prismaMock.creditTransaction.aggregate.mockClear()
+    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I, { soloRebaja: true })).resolves.toBe(true)
+    // Reembolsada tampoco se puede ya cobrar ni cancelar: mandan las reglas de una venta cerrada.
+    for (const cerrada of ['PAID', 'REFUNDED']) {
+      alRecoger(cerrada)
+      await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).resolves.toBe(true)
+    }
+    expect(prismaMock.creditTransaction.aggregate).not.toHaveBeenCalled()
+  })
+
+  it('🔴 busca el gasto por los ids (el de la cuenta y el de su pedido guardado), nunca a través de la relación: ésa no usa índices', async () => {
+    gastado(null)
+    alRecoger()
+    for (const [guardado, origen] of [
+      [null, { orderId: 'o1' }],
+      [{ id: 'g1' }, { OR: [{ orderId: 'o1' }, { guardadoId: 'g1' }] }],
+    ] as const) {
+      prismaMock.onlineOrderGuardado.findUnique.mockResolvedValue(guardado as any)
+      await assertCardOrderMoneyFrozenInTx(prismaMock, I)
+      expect(prismaMock.onlineOrderGuardado.findUnique).toHaveBeenLastCalledWith({ where: { orderId: 'o1' }, select: { id: true } })
+      expect(prismaMock.creditTransaction.aggregate.mock.lastCall![0]!.where!.AND).toContainEqual(origen)
+    }
+  })
+
+  it('🔴 una cuenta de la caja → una lectura, la de siempre, y ninguna del paquete', async () => {
+    prismaMock.creditTransaction.aggregate.mockClear()
+    prismaMock.onlineOrderGuardado.findUnique.mockClear()
+    prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
+    await expect(assertCardOrderMoneyFrozenInTx(prismaMock, I)).resolves.toBe(false)
+    expect(prismaMock.onlineOrder.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.creditTransaction.aggregate).not.toHaveBeenCalled()
+    expect(prismaMock.onlineOrderGuardado.findUnique).not.toHaveBeenCalled()
   })
 })
 

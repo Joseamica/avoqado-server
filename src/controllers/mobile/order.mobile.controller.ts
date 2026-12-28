@@ -13,16 +13,21 @@ import {
   importesEnterosConAjuste,
   MENSAJE_IMPORTES_CON_FRACCION,
 } from '../../services/shared/redondeoDeEfectivo'
+import { calificacionDelCobro } from '../../services/shared/calificacionDelCobro'
 import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
+import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
+import { enteroQueVio } from '../../services/mobile/separarCuenta/juntarLoQueNoVio'
+import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
 import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
 import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
+import { aplicarDescuentoConRecibo, referenciasDeLoRetirado } from '@/services/mobile/descuentoConRecibo.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
@@ -43,6 +48,8 @@ import {
 } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { membresiaDeQuienLlama } from '@/services/tpv/discount.tpv.service'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
+import { pideLosPagados } from '@/services/online-ordering/alLlegar/pagadosSenal'
+import { requestDeviceUid } from '@/utils/requestDeviceUid'
 import { cuerpoMesaAjena, MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
 import { metodoNormalizado, payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
 import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
@@ -51,6 +58,7 @@ import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pe
 import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvVieja'
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
+import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
 
 /** La ruta ya validó shape/permiso; identidad y contexto siempre vienen de la sesión autenticada. */
 export async function reviewPendingCourtesy(req: Request, res: Response, next: NextFunction) {
@@ -94,6 +102,7 @@ export const listOrders = async (req: Request, res: Response, next: NextFunction
       status: status as string | undefined,
       paymentStatus: paymentStatus as string | undefined,
       alcance: await alcanceDeHistorialDeLaPeticion(req, venueId),
+      pagadosAlLlegar: pideLosPagados(req),
     })
 
     res.status(200).json({
@@ -677,7 +686,8 @@ export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next
 export const releaseOrderKey = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, externalId } = req.params
-    const resultado = await liberarLlaveDePagarDespues(venueId, externalId, req.authContext?.userId ?? null)
+    const cliente = typeof req.body?.customerId === 'string' ? req.body.customerId : null
+    const resultado = await liberarLlaveDePagarDespues(venueId, externalId, req.authContext?.userId ?? null, cliente)
     res.status(200).json({ success: true, ...resultado })
   } catch (error) {
     logger.error('Error in releaseOrderKey controller:', error)
@@ -695,7 +705,7 @@ export const getOrder = async (req: Request, res: Response, next: NextFunction) 
   try {
     const { venueId, orderId } = req.params
 
-    const order = await orderMobileService.getOrder(venueId, orderId)
+    const order = await orderMobileService.getOrder(venueId, orderId, { pagadosAlLlegar: pideLosPagados(req) })
 
     res.status(200).json({
       success: true,
@@ -876,6 +886,16 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       // D1 «fotocopia del ticket»: los renglones que imprimió este cobro, opcional. El servicio la guarda sólo si cuadra con lo cobrado.
       lineasDelTicket: req.body.lineasDelTicket,
       expectedRemainingCents: faltabaEnLaCaja,
+      reviewRating: calificacionDelCobro(req.body.reviewRating),
+      // S11: lo que tenía en pantalla el aparato que ya cobró (opcionales; las apps publicadas no los mandan) y cuál es.
+      loQueVio:
+        req.body.isOfflineReplay === true
+          ? {
+              saldoCents: enteroQueVio('payCash: expectedBalanceBeforeCents', req.body.expectedBalanceBeforeCents, { venueId, orderId }),
+              version: enteroQueVio('payCash: versionVista', req.body.versionVista, { venueId, orderId }),
+              aparato: requestDeviceUid(req) ?? null,
+            }
+          : undefined,
     })
 
     res.status(200).json({
@@ -949,7 +969,7 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
         manifest.payload.reason ?? undefined,
         performedBy,
         undefined,
-        esperado ? { esperado } : undefined,
+        { esperado, rechazarJuntada: true },
       )
       return {
         response: { status: 200, body: { success: true, message: 'Orden cancelada exitosamente' } },
@@ -1000,6 +1020,8 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
     // (D3, Codex r8 #2): si el total final baja con la terminal cobrando, el rechazo llega a quien llamó, no se traga.
     const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true, undefined, undefined, {
       sincronizarCargosAutomaticos: true,
+      // «Se cobra el precio que vio el cliente»: con red, la venta es ahora (`priceChanges` dice lo que se cobró distinto).
+      precioMostrado: { horaDeLaVenta: llegadaDeLaPeticion(), staffId: (req as any).authContext?.userId ?? null },
     })
 
     return res.status(200).json({
@@ -1119,33 +1141,10 @@ export const comandasCanceladas = async (req: Request, res: Response, next: Next
   }
 }
 
-/** Las filas que una cortesía de cuenta retiró y los puntos o premios que regresó, para las referencias del recibo HTTP. */
-type BeneficioRegresado = {
-  loyaltyRefund: { customerId: string; transactionId: string } | null
-  stampRefund: { customerId: string; rewardId: string } | null
-}
-const referenciasDeLoRetirado = (retiradas: Array<{ id: string }>, benefits: BeneficioRegresado[]) => [
-  ...retiradas.map(d => ({ kind: 'OrderDiscount' as const, id: d.id })),
-  ...benefits.flatMap(b => [
-    ...(b.loyaltyRefund
-      ? [
-          { kind: 'Customer' as const, id: b.loyaltyRefund.customerId },
-          { kind: 'LoyaltyTransaction' as const, id: b.loyaltyRefund.transactionId },
-        ]
-      : []),
-    ...(b.stampRefund
-      ? [
-          { kind: 'Customer' as const, id: b.stampRefund.customerId },
-          { kind: 'StampReward' as const, id: b.stampRefund.rewardId },
-        ]
-      : []),
-  ]),
-]
-
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/comp
  * TABLE_SERVICE — "Cortesía en la cuenta": comps EVERY line of the open
- * order with one reason. Body: { reason: string }
+ * order with one reason. Body: { reason: string }, y con el PIN de un gerente también { autorizacion, version, hastaCentavos }.
  */
 export const compWholeOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -1156,10 +1155,20 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
     const operation = parseHttpOperation(req.body)
     if (!operation) {
       const { compWholeOrder: compAll } = await import('../../services/mobile/comp-item.mobile.service')
-      const result = await compAll({ venueId, orderId, reason, staffId })
+      // Permisos 4e-5 (hz:1c2e2347:D7): con la `autorizacion` de un gerente (`conAutorizacionAtada` ya la revisó sin gastarla), también la
+      // versión y el importe que él vio. Salen del cuerpo tal cual: el servicio los revisa.
+      const autorizacion = autorizacionDelRequest(req)
+      const conPin = autorizacion && { autorizacion, version: req.body.version, hastaCentavos: req.body.hastaCentavos }
+      const result = await compAll({ venueId, orderId, reason, staffId, ...(conPin && { conPin }) })
 
       return res.json({ success: true, data: result })
     }
+    // El recibo de una operación guardada se repite sin pasar por el PIN: las dos cosas juntas no viajan.
+    if (req.body?.autorizacion != null)
+      throw new BadRequestError(
+        'La autorización del gerente no viaja con una operación guardada. Vuelve a dar la cortesía.',
+        'AUTORIZACION_CON_OPERACION',
+      )
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
     const parsed = manifestSchema.safeParse({ action: 'compWholeOrder', refs: { orderId }, payload: { reason } })
     if (!parsed.success || parsed.data.action !== 'compWholeOrder')
@@ -1337,68 +1346,22 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
     const parsed = manifestSchema.safeParse({ action: 'applyOrderDiscount', refs: { orderId, discountId }, payload: {} })
-    if (!parsed.success || parsed.data.action !== 'applyOrderDiscount')
-      throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
+    if (!parsed.success) throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
+    // hz:a3cf9914:D23: el mismo recibo que usa la cola al reenviar ESTE toque.
     const reply = await conPermisoDelDescuentoDeCuenta(req, res, posible, () =>
-      executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-        const r = await orderMobileService.applyOrderDiscountInTransaction(
-          tx,
-          venueId,
-          orderId,
-          manifest.refs.discountId,
-          staffId,
-          tieneCortesiaAutorizada(req),
-          aprobacionDeEseDescuento(req, manifest.refs.discountId),
-          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-          delGerenteDeMesa(req, manifest.refs.discountId),
-        )
-        const response = {
-          status: 200 as const,
-          body: {
-            success: true as const,
-            data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals },
-          },
-        }
-        // D13: la cortesía del catálogo sin tope regala los platillos como «Cortesía en la cuenta»: su bitácora, efectos y referencias.
-        if (r.cortesia) {
-          const benefits = r.cortesia.recorte.benefits ?? []
-          return {
-            audit: {
-              accion: 'ORDER_COMPED',
-              datos: orderMobileService.datosDeCortesiaDelCatalogo({ row: r.row, cortesia: r.cortesia }, manifest.refs.discountId),
-            },
-            response,
-            effects: { discountBenefits: benefits },
-            affectedRefs: [
-              { kind: 'Order' as const, id: orderId },
-              ...r.cortesia.itemIds.map(id => ({ kind: 'OrderItem' as const, id })),
-              ...referenciasDeLoRetirado(r.cortesia.recorte.retiradas, benefits),
-            ],
-          }
-        }
-        return {
-          audit: {
-            accion: 'ORDER_DISCOUNT_APPLIED',
-            datos: { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) },
-          },
-          response,
-          affectedRefs: [
-            { kind: 'Order' as const, id: orderId },
-            { kind: 'OrderDiscount' as const, id: r.row.id },
-          ],
-        }
+      aplicarDescuentoConRecibo({
+        venueId,
+        orderId,
+        discountId,
+        staffId,
+        operation,
+        puedeRegalar: tieneCortesiaAutorizada(req),
+        aprobacion: aprobacionDeEseDescuento(req, discountId),
+        motivo: motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+        opciones: delGerenteDeMesa(req, discountId),
       }),
     )
     if (reply === undefined) return
-    const audit =
-      reply.kind === 'TERMINAL'
-        ? (reply.audit as { accion: string; datos: Parameters<typeof logAction>[0]['data'] } | undefined)
-        : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && audit) {
-      avisarQueCambioLaCuenta(venueId, orderId)
-      void logAction({ action: audit.accion, entity: 'Order', entityId: orderId, staffId, venueId, data: audit.datos })
-    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1446,7 +1409,7 @@ export const applyManualOrderDiscount = async (req: Request, res: Response, next
 
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/merge
- * "Fusionar cuentas": vuelca los artículos de sourceOrderId en esta cuenta.
+ * "Fusionar cuentas": vuelca los artículos de sourceOrderId en esta cuenta. Con `deshacerSeparacion: true`, «Deshacer separación».
  */
 export const mergeOrders = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -1458,7 +1421,13 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
       return res.status(400).json({ success: false, message: 'sourceOrderId is required' })
     }
     // Ola 4: `esperado` = dónde vio el POS el destino y el origen (409 ORDER_MOVED si cambiaron).
-    const unir = { porCuenta: req.body?.porCuenta === true, esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId) }
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // `deshacerSeparacion: true` = «Deshacer separación» de esa pareja; sin el campo, «Juntar» de siempre.
+    const unir = {
+      porCuenta: req.body?.porCuenta === true,
+      esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId),
+      deshacerSeparacion: leerDeshacerSeparacion(req.body?.deshacerSeparacion),
+    }
     const operation = parseHttpOperation(req.body)
     if (!operation) {
       const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId, unir)
@@ -1468,7 +1437,11 @@ export const mergeOrders = async (req: Request, res: Response, next: NextFunctio
     const parsed = manifestSchema.safeParse({
       action: 'mergeOrders',
       refs: { orderId, sourceOrderId },
-      payload: { ...(unir.porCuenta ? { porCuenta: true } : {}), ...(unir.esperado ? { esperado: unir.esperado } : {}) },
+      payload: {
+        ...(unir.porCuenta ? { porCuenta: true } : {}),
+        ...(unir.esperado ? { esperado: unir.esperado } : {}),
+        ...(unir.deshacerSeparacion ? { deshacerSeparacion: true } : {}),
+      },
     })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
@@ -1605,22 +1578,31 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
   try {
     const { venueId, orderId } = req.params
     const { itemIds } = req.body || {}
+    // T-S (hz:cf2c4372:D4): la llave del aparato (el id local de la cuenta nueva), opcional para las apps viejas.
+    const newLocalOrderId = leerLlaveDeSeparar(req.body?.newLocalOrderId)
     const staffId = (req as any).authContext?.userId as string | undefined
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId)
+      const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId, { newLocalOrderId })
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'splitOrder', refs: { orderId }, payload: { itemIds } })
+    const parsed = manifestSchema.safeParse({
+      action: 'splitOrder',
+      refs: { orderId },
+      payload: { itemIds, ...(newLocalOrderId ? { newLocalOrderId } : {}) },
+    })
     if (!parsed.success || parsed.data.action !== 'splitOrder')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
     const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await orderMobileService.splitOrderItemsInTransaction(tx, venueId, orderId, manifest.payload.itemIds, staffId, true)
+      const r = await orderMobileService.splitOrderItemsInTransaction(tx, venueId, orderId, manifest.payload.itemIds, staffId, {
+        newLocalOrderId: manifest.payload.newLocalOrderId,
+      })
       const auditData = { newOrderId: r.newOrder.id, newOrderNumber: r.newOrder.orderNumber, items: r.movedCount }
       return {
-        audit: auditData,
+        // Una llave ya aplicada devuelve lo que pasó: sin auditoría, no se audita ni se avisa otra vez.
+        audit: r.repetida ? undefined : auditData,
         response: {
           status: 200,
           body: {
@@ -1640,7 +1622,7 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && auditData) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
       avisarQueCambioLaCuenta(venueId, orderId)
     }

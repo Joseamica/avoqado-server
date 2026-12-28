@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as printStationService from '../../services/dashboard/printStation.dashboard.service'
+import { getKitchenPendingAlerts } from '../../services/printing/kitchenPending.service'
 import { PANTALLA_ABIERTA_A_CLIENTES } from '../../services/kds/kitchenDisplayRelease'
 
 const actor = (req: Request): string | undefined => (req as any).authContext?.userId
@@ -35,6 +36,16 @@ export async function updatePrinter(req: Request, res: Response, next: NextFunct
 export async function deletePrinter(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const data = await printStationService.deletePrinter(req.params.venueId, req.params.printerId, actor(req))
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// ── Impresoras que no imprimen ──
+export async function getKitchenPending(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const data = await getKitchenPendingAlerts(req.params.venueId)
     res.status(200).json({ success: true, data })
   } catch (error) {
     next(error)

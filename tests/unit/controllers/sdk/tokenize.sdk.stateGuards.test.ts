@@ -255,6 +255,24 @@ describe('chargeWithToken', () => {
     expect(mockAuthorizePayment).not.toHaveBeenCalled()
   })
 
+  it('🔴 hz:5889992b:D1: el dueño desactiva el canal mientras se renueva el acceso a Blumon: no se reclama ni se cobra', async () => {
+    const vencida = session()
+    vencida.ecommerceMerchant.providerCredentials = { accessToken: 'at', refreshToken: 'rt', expiresAt: new Date(0).toISOString() }
+    prismaMock.checkoutSession.findUnique.mockResolvedValue(vencida)
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Centro', salesEnabled: true, status: 'ACTIVE' } as any)
+    prismaMock.ecommerceMerchant.findUnique.mockResolvedValueOnce({ active: true } as any).mockResolvedValueOnce({ active: false } as any)
+    const { blumonAuthService } = jest.requireMock('@/services/blumon/blumonAuth.service')
+    blumonAuthService.isTokenExpired.mockReturnValueOnce(true)
+    blumonAuthService.refreshToken.mockResolvedValueOnce({ accessToken: 'at2', refreshToken: 'rt2', expiresIn: 60, expiresAt: FUTURE })
+
+    const res = await charge()
+
+    expect(blumonAuthService.refreshToken).toHaveBeenCalledTimes(1)
+    expect(mockAuthorizePayment).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'VENUE_NOT_OPERATIONAL' }))
+  })
+
   it('🔴 una sesión vencida se marca EXPIRED y no se cobra', async () => {
     prismaMock.checkoutSession.findUnique.mockResolvedValue(session({ expiresAt: new Date(Date.now() - 1000) }))
 

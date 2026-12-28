@@ -7,8 +7,10 @@ import {
   grantVenuePlanTrial,
   getSubscriptionOverview,
   getSubscriptionsForSuperadmin,
+  getVenueSubscription,
   adjustVenuePlanEndDate,
 } from '@/services/superadmin/subscription.service'
+import { NotFoundError } from '@/errors/AppError'
 
 /** GET /api/v1/superadmin/subscriptions/overview */
 export async function overview(_req: Request, res: Response, next: NextFunction) {
@@ -27,6 +29,17 @@ export async function venues(req: Request, res: Response, next: NextFunction) {
     const { query } = req as unknown as z.infer<typeof listSubscriptionsSchema>
     const result = await getSubscriptionsForSuperadmin(query)
     res.json({ success: true, data: result.items, meta: { total: result.total, page: result.page, pageSize: result.pageSize } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** GET /api/v1/superadmin/subscriptions/venues/:venueId — the same row the list shows, by exact id («Corregir fin» re-reads it). */
+export async function venue(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await getVenueSubscription(req.params.venueId)
+    if (!data) throw new NotFoundError('No encontramos esa sucursal.')
+    res.json({ success: true, data })
   } catch (error) {
     next(error)
   }

@@ -358,6 +358,14 @@ export async function deleteStation(venueId: string, stationId: string, performe
   await withDeadlockRetry(
     async tx => {
       await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR SHARE`
+      // Para el historial de cocina (hz:nube0000:na45839e): sus comandas, también las canceladas, se quedan con el nombre. Se sueltan aquí
+      // mismo y no en el SET NULL, que las reescribiría a todas otra vez; en SQL, para no mover `updatedAt`.
+      await tx.$executeRaw`
+        UPDATE "KdsOrder" SET "stationName" = ${station.name}, "printStationId" = NULL
+         WHERE "venueId" = ${venueId} AND "printStationId" = ${stationId}`
+      await tx.$executeRaw`
+        UPDATE "KdsCancelledOrder" SET "stationName" = ${station.name}, "printStationId" = NULL
+         WHERE "venueId" = ${venueId} AND "printStationId" = ${stationId}`
       await tx.printStation.delete({ where: { id: stationId } })
     },
     { etiqueta: 'deleteStation' },

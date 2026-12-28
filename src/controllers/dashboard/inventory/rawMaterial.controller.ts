@@ -3,7 +3,12 @@ import * as rawMaterialService from '../../../services/dashboard/rawMaterial.ser
 import AppError from '../../../errors/AppError'
 import { adaptDashboardWaste, canRecordDashboardWaste } from '../../../services/shared/dashboardWasteAdapter'
 import type { AdjustStockDto, RegisterProductionDto } from '../../../schemas/dashboard/inventory.schema'
-import { deshacerProduccion, listarInsumosHechosAqui, listarProducciones, registrarProduccion } from '../../../services/inventory/produccion.service'
+import {
+  deshacerProduccion,
+  listarInsumosHechosAqui,
+  listarProducciones,
+  registrarProduccion,
+} from '../../../services/inventory/produccion.service'
 
 /**
  * Get all raw materials for a venue
@@ -102,7 +107,7 @@ export async function deleteRawMaterial(req: Request, res: Response, next: NextF
   try {
     const { venueId, rawMaterialId } = req.params
 
-    await rawMaterialService.deleteRawMaterial(venueId, rawMaterialId)
+    await rawMaterialService.deleteRawMaterial(venueId, rawMaterialId, req.authContext?.userId)
 
     res.json({
       success: true,

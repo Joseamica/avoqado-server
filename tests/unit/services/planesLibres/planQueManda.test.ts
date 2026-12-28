@@ -5,6 +5,7 @@ import {
   cobroEnCursoSiVencio,
   contratosNuevosQueMandan,
   estadoDelPlan,
+  estadosDelPlanPorLote,
   finDeCobertura,
   hayObligacionLocal,
   loQueVence,
@@ -276,8 +277,12 @@ describe('planQueManda', () => {
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ revertidoAt: D('2026-12-05T06:00:00.000Z') })])
     const p = await planQueManda(v, ahora)
     expect([p.fuente, p.planId, p.finDeCobertura]).toEqual(['NINGUNO', 'FREE', null])
+    // B4 P6: la consulta también lo trae (dice cuándo cobra Stripe otra vez); el que no le da acceso es el lector.
+    expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ venueId: { in: [v] }, revertidoAt: null }) }),
+      expect.objectContaining({
+        where: { venueId: { in: [v] }, stripeSubscriptionId: { in: ['sub_1'] }, endsAt: { gt: expect.any(Date) } },
+      }),
     )
   })
 
@@ -493,13 +498,17 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     ...o,
   })
   beforeEach(() => {
-    prismaMock.cobroAlVencer.findFirst.mockReset().mockResolvedValue(null)
-    prismaMock.hybridContract.findFirst.mockReset().mockResolvedValue(contratoPagado() as never)
-    prismaMock.hybridPurchase.findFirst.mockReset().mockResolvedValue(null)
-    prismaMock.avisoDelPlan.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.cobroAlVencer.findMany.mockReset().mockResolvedValue([])
+    prismaMock.hybridPurchase.findMany.mockReset().mockResolvedValue([])
+    prismaMock.avisoDelPlan.findMany.mockReset().mockResolvedValue([])
   })
-  // Ola r5 (A): la suscripción que cobra es la de una compra pagada que nadie canceló en sus 3 días.
-  const contratoPagado = (o: Record<string, unknown> = {}) => ({
+  // B4 (plan v5): hay UN lector. `estadoDelPlan` es un lote de un negocio: nadie vuelve a preguntar de a uno.
+  afterEach(() => {
+    for (const m of [prismaMock.hybridContract, prismaMock.cobroAlVencer, prismaMock.hybridPurchase, prismaMock.avisoDelPlan])
+      expect(m.findFirst).not.toHaveBeenCalled()
+  })
+  // Ola r5 (A): la suscripción que cobra es la de una compra pagada que nadie canceló en sus 3 días. Su cobro viene con ella.
+  const cobro = (o: Record<string, unknown> = {}) => ({
     paidThrough: null,
     revision: 7,
     publication: { definition: { terms: { interval: 'MONTHLY' } } },
@@ -507,10 +516,19 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     purchase: { status: 'COMPLETED', operations: [] },
     ...o,
   })
+  const suscripcion = (o: Record<string, unknown> = {}) => hibrido({ ...cobro(), ...o })
+  const hayApunte = (a: ReturnType<typeof apunte>, venueId = v) =>
+    prismaMock.cobroAlVencer.findMany.mockResolvedValue([{ ...a, venueId }] as never)
+  const hayAvisoDeFallo = (venueId = v) => prismaMock.avisoDelPlan.findMany.mockResolvedValue([{ venueId }] as never)
+  const lecturasDe = () => ({
+    apuntes: prismaMock.cobroAlVencer.findMany.mock.calls.length,
+    compras: prismaMock.hybridPurchase.findMany.mock.calls.length,
+    avisos: prismaMock.avisoDelPlan.findMany.mock.calls.length,
+  })
 
   it('Astra camino 1: Básico con su tarjeta y una cortesía Premium MÁS LARGA encima: usa Premium; la tarjeta cobra el Básico al fin de la cortesía', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 }), cortesiaPremium()])
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte() as never)
+    hayApunte(apunte())
     const e = await estadoDelPlan(v, ENE_13)
     expect(e.manda.planId).toBe('PREMIUM')
     expect(e.obligacion).toMatchObject({
@@ -532,19 +550,20 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
 
   it('UNA lectura del plan: cada tabla una vez, y la obligación sale de ese mismo lote', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
-    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
     await estadoDelPlan(v, ENE_13)
     expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
-    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledTimes(1)
+    // Cuáles contratos hay, y el cobro de los que pueden cobrar (Codex código r3 H4).
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledTimes(2)
     expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledTimes(1)
     // Con la suscripción viva, la tarjeta guardada no se lee: lo que cobra es la suscripción.
-    expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
+    expect(lecturasDe()).toEqual({ apuntes: 0, compras: 0, avisos: 0 })
   })
 
   it('Astra camino 2: suscripción Básico con una cortesía Premium encima: se cobra al fin de SU periodo, no al de la cortesía', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
-    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
     const hoy = await estadoDelPlan(v, ENE_13)
     expect(hoy.manda.planId).toBe('PREMIUM')
@@ -563,16 +582,29 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     // Su periodo terminó y Stripe todavía no avisa un intento rechazado: la está cobrando (ola r5, F2).
     expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'COBRANDO', seCobraEl: ENE_14 })
     // Con la evidencia del rechazo (el COBRO_FALLIDO de ese día, del aviso de Stripe): FALLO en sus 3 días, aunque la cortesía siga.
-    prismaMock.avisoDelPlan.findFirst.mockResolvedValue({ id: 'caviso00000000000000000001' } as never)
+    hayAvisoDeFallo()
     expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({
       tipo: 'SUSCRIPCION',
       estado: 'FALLO',
       seCobraEl: ENE_14,
       hasta: ENE_17,
     })
-    expect(prismaMock.avisoDelPlan.findFirst).toHaveBeenCalledWith({
-      where: { venueId: v, tipo: 'COBRO_FALLIDO', paraFecha: D('2027-01-14T00:00:00.000Z') },
-      select: { id: true },
+    // B4 T3a (Codex b4-plan r1 #3 y r2 H3): el día local del aviso cambia con la zona de la sucursal, así que se busca en ±2 días (dos zonas
+    // IANA válidas difieren hasta 2 días de calendario) y sólo el de ESTE ciclo: creado desde 2 días antes del fin del periodo.
+    expect(prismaMock.avisoDelPlan.findMany).toHaveBeenCalledWith({
+      where: {
+        tipo: 'COBRO_FALLIDO',
+        OR: [
+          {
+            venueId: v,
+            paraFecha: { gte: D('2027-01-12T00:00:00.000Z'), lte: D('2027-01-16T00:00:00.000Z') },
+            createdAt: { gte: D('2027-01-12T06:00:00.000Z') },
+          },
+        ],
+      },
+      distinct: ['venueId'],
+      select: { venueId: true },
+      take: 1,
     })
     // Pasados sus 3 días ya no se cobra (el barrido la corta): ni suscripción ni nada que prometer; queda «por cortar».
     expect(await estadoDelPlan(v, ENE_17)).toMatchObject({ obligacion: null, porCortar: 'sub_1' })
@@ -582,7 +614,7 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     const B = 'chybrid0000000000000000002'
     prismaMock.contratoLocal.findMany.mockResolvedValue([])
     // Del más nuevo al más viejo: la nueva (sub_2) venció el 1-ene (sus 3 días pasaron); la vieja (sub_1) se renueva el 14-ene.
-    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido({ id: B, stripeSubscriptionId: 'sub_2' }), hibrido()])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ id: B, stripeSubscriptionId: 'sub_2' }), suscripcion()])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([
       periodo({
         id: 'cperiod0000000000000000002',
@@ -597,39 +629,465 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
     })
   })
 
+  // B4 T3a: la dueña cambia la zona de la sucursal en los 3 días de un rechazo; el aviso quedó guardado con el día de la zona de antes.
+  it('(B4 T3a) cambio de zona: el aviso guardado con el día de la Ciudad de México se sigue encontrando con la zona de Tijuana', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ venue: { timezone: 'America/Tijuana' } })])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+    hayAvisoDeFallo()
+    expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'FALLO' })
+    // 14-ene 06:00 UTC = 13-ene 22:00 en Tijuana: su día local es el 13; el aviso de la Ciudad de México (14) cae dentro de ±2 días.
+    const [where] = (prismaMock.avisoDelPlan.findMany.mock.calls[0]?.[0] as { where: { OR: { paraFecha: { gte: Date; lte: Date } }[] } })
+      .where.OR
+    expect(where.paraFecha.gte).toEqual(D('2027-01-11T00:00:00.000Z'))
+    expect(where.paraFecha.lte).toEqual(D('2027-01-15T00:00:00.000Z'))
+    expect(where.paraFecha.gte <= D('2027-01-14T00:00:00.000Z') && D('2027-01-14T00:00:00.000Z') <= where.paraFecha.lte).toBe(true)
+  })
+
+  // B4 (plan v5): `estadoDelPlan` y `estadosDelPlanPorLote` son el MISMO lector (un lote de uno y uno de muchos). Cada caso lleva su
+  // resultado escrito a mano, y debe salir igual solo, acompañado y en cualquier orden.
+  describe('(B4 T1b) estadosDelPlanPorLote', () => {
+    type Fila = { venueId: string; id?: string }
+    type Base = {
+      locales?: Fila[]
+      hibridos?: Fila[]
+      periodos?: Fila[]
+      apuntes?: (Fila & { updatedAt: Date })[]
+      compras?: Fila[]
+      avisos?: (Fila & { paraFecha: Date; createdAt: Date })[]
+    }
+    /** Una base mínima: cada consulta contesta sólo lo que piden su `where`, su `distinct` (antes que el `take`) y su `take`. */
+    const base = (b: Base) => {
+      const de = (filas: Fila[] = []) =>
+        (async (a: { where: { venueId: { in: string[] }; id?: { in: string[] } }; take: number }) => {
+          const pedidos = new Set(a.where.venueId.in)
+          const porId = a.where.id && new Set(a.where.id.in)
+          return filas.filter(f => pedidos.has(f.venueId) && (!porId || porId.has(f.id as string))).slice(0, a.take)
+        }) as never
+      prismaMock.contratoLocal.findMany.mockImplementation(de(b.locales))
+      prismaMock.hybridContract.findMany.mockImplementation(de(b.hibridos))
+      prismaMock.hybridPaymentPeriod.findMany.mockImplementation(de(b.periodos))
+      prismaMock.hybridPurchase.findMany.mockImplementation(de(b.compras))
+      prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: { where: { venueId: { in: string[] } }; take: number }) => {
+        const ultimo = new Map<string, Fila & { updatedAt: Date }>()
+        for (const f of b.apuntes ?? []) {
+          const otro = ultimo.get(f.venueId)
+          if (a.where.venueId.in.includes(f.venueId) && (!otro || f.updatedAt > otro.updatedAt)) ultimo.set(f.venueId, f)
+        }
+        return [...ultimo.values()].slice(0, a.take)
+      }) as never)
+      prismaMock.avisoDelPlan.findMany.mockImplementation((async (a: {
+        where: { OR: { venueId: string; paraFecha: { gte: Date; lte: Date }; createdAt: { gte: Date } }[] }
+      }) => {
+        const suyos = (b.avisos ?? []).filter(f =>
+          a.where.OR.some(
+            o =>
+              o.venueId === f.venueId && f.paraFecha >= o.paraFecha.gte && f.paraFecha <= o.paraFecha.lte && f.createdAt >= o.createdAt.gte,
+          ),
+        )
+        return [...new Set(suyos.map(f => f.venueId))].map(venueId => ({ venueId }))
+      }) as never)
+    }
+    const juntar = (partes: Base[]): Base => ({
+      locales: partes.flatMap(p => p.locales ?? []),
+      hibridos: partes.flatMap(p => p.hibridos ?? []),
+      periodos: partes.flatMap(p => p.periodos ?? []),
+      apuntes: partes.flatMap(p => p.apuntes ?? []),
+      compras: partes.flatMap(p => p.compras ?? []),
+      avisos: partes.flatMap(p => p.avisos ?? []),
+    })
+    const limpiarLlamadas = () => {
+      for (const m of ['contratoLocal', 'hybridContract', 'hybridPaymentPeriod', 'cobroAlVencer', 'hybridPurchase', 'avisoDelPlan'])
+        prismaMock[m].findMany.mockClear()
+    }
+    const consultas = () => ({
+      locales: prismaMock.contratoLocal.findMany.mock.calls.length,
+      contratos: prismaMock.hybridContract.findMany.mock.calls.length,
+      periodos: prismaMock.hybridPaymentPeriod.findMany.mock.calls.length,
+      ...lecturasDe(),
+    })
+    const DIC_20 = D('2026-12-20T18:00:00.000Z')
+    const sub = (venueId: string, n: number, o: Record<string, unknown> = {}) =>
+      suscripcion({ id: `h${n}-${venueId}`, venueId, stripeSubscriptionId: `sub${n}-${venueId}`, ...o })
+    const pagado = (venueId: string, n: number, endsAt: Date) =>
+      periodo({ venueId, stripeSubscriptionId: `sub${n}-${venueId}`, endsAt, composition: [{ contractId: `h${n}-${venueId}` }] })
+    const aviso = (venueId: string) => ({ venueId, paraFecha: D('2027-01-14T00:00:00.000Z'), createdAt: D('2027-01-14T07:00:00.000Z') })
+
+    /** Cada caso, con lo que hay en la base y lo que se espera (escrito a mano). Se evalúan el 15 de enero. */
+    const CASOS: Record<string, { hay: (id: string) => Base; espera: (id: string) => Record<string, unknown> }> = {
+      // La cadena más larga (Codex b4-plan r4): D (compra cancelada) → C (cancelación observada) → B (vencida) → A (renovación en su
+      // gracia) → un FALLO de un ciclo anterior → su compra → el aviso de Stripe.
+      'cadena de 7': {
+        hay: id => ({
+          hibridos: [
+            sub(id, 4, { purchase: { status: 'CANCELLED', operations: [] } }),
+            sub(id, 3, { purchase: { status: 'COMPLETED', operations: [{ id: 'cop00000000000000000000001' }] } }),
+            sub(id, 2, { paidThrough: ENE_1 }),
+            sub(id, 1),
+          ],
+          periodos: [pagado(id, 2, ENE_1), pagado(id, 1, ENE_14)],
+          apuntes: [{ ...apunte({ estado: 'FALLO', purchaseId: `compra-${id}`, updatedAt: ENE_15 }), venueId: id }],
+          compras: [{ id: `compra-${id}`, venueId: id, acceptedAt: DIC_20 } as Fila],
+          avisos: [aviso(id)],
+        }),
+        espera: id => ({
+          obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'FALLO', seCobraEl: ENE_14, hasta: ENE_17 },
+          porCortar: `sub2-${id}`,
+          yaPago: false,
+        }),
+      },
+      'renovación que Stripe todavía cobra (sin aviso de rechazo)': {
+        hay: id => ({ hibridos: [sub(id, 1)], periodos: [pagado(id, 1, ENE_14)] }),
+        // (P5 T0) Sólo está en sus 3 días: lo pagado ya terminó.
+        espera: id => ({
+          obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'COBRANDO', seCobraEl: ENE_14 },
+          porCortar: null,
+          yaPago: false,
+        }),
+      },
+      'suscripción al corriente': {
+        hay: id => ({ hibridos: [sub(id, 1)], periodos: [pagado(id, 1, ENE_20)] }),
+        espera: id => ({
+          obligacion: { tipo: 'SUSCRIPCION', id: `h1-${id}`, estado: 'AL_DIA', seCobraEl: ENE_20 },
+          porCortar: null,
+          yaPago: true,
+        }),
+      },
+      'la tarjeta guardada no pasó en ESTE ciclo': {
+        hay: id => ({
+          locales: [prueba({ id: `l-${id}`, venueId: id, endsAt: ENE_14 })],
+          apuntes: [{ ...apunte({ estado: 'FALLO', purchaseId: `compra-${id}`, updatedAt: DIC_20 }), venueId: id }],
+          compras: [{ id: `compra-${id}`, venueId: id, acceptedAt: ENE_15 } as Fila],
+        }),
+        espera: () => ({ obligacion: { tipo: 'APUNTE', planId: 'BASICO_2', estado: 'FALLO', seCobraEl: ENE_14 }, porCortar: null }),
+      },
+      'tarjeta guardada para el fin de la prueba': {
+        hay: id => ({
+          locales: [prueba({ id: `l-${id}`, venueId: id, endsAt: ENE_20 })],
+          apuntes: [{ ...apunte(), venueId: id }],
+        }),
+        espera: () => ({
+          obligacion: { tipo: 'APUNTE', estado: 'AL_DIA', seCobraEl: ENE_20, importeCents: 57884 },
+          porCortar: null,
+          yaPago: false,
+        }),
+      },
+      'cortesía sin tarjeta': {
+        hay: id => ({ locales: [cortesiaPremium({ id: `l-${id}`, venueId: id })] }),
+        espera: () => ({ obligacion: null, porCortar: null, manda: { planId: 'PREMIUM' }, yaPago: false }),
+      },
+      'baja programada': {
+        hay: id => ({ hibridos: [sub(id, 1, { cancelAt: ENE_20 })], periodos: [pagado(id, 1, ENE_20)] }),
+        espera: () => ({ obligacion: null, porCortar: null, yaPago: true }),
+      },
+      // (P5 T0, Codex r4 H5) Lo pagado que corre hoy se dice aunque otro plan mande encima y ya no haya nada que cobrar.
+      'cortesía Premium larga sobre un Pro pagado con la baja puesta': {
+        hay: id => ({
+          locales: [cortesiaPremium({ id: `l-${id}`, venueId: id, endsAt: MAR_31 })],
+          hibridos: [sub(id, 1, { planId: 'PRO', cancelAt: ENE_20 })],
+          periodos: [pagado(id, 1, ENE_20)],
+        }),
+        espera: () => ({ obligacion: null, manda: { tipo: 'CORTESIA', planId: 'PREMIUM' }, yaPago: true }),
+      },
+      'la misma, con el pago del Pro devuelto': {
+        hay: id => ({
+          locales: [cortesiaPremium({ id: `l-${id}`, venueId: id, endsAt: MAR_31 })],
+          hibridos: [sub(id, 1, { planId: 'PRO', cancelAt: ENE_20 })],
+          periodos: [{ ...pagado(id, 1, ENE_20), revertidoAt: ENE_14 }],
+        }),
+        espera: () => ({ obligacion: null, manda: { planId: 'PREMIUM' }, yaPago: false }),
+      },
+      'prepago corriendo debajo de una cortesía': {
+        hay: id => ({
+          locales: [
+            cortesiaPremium({ id: `l-${id}`, venueId: id, endsAt: MAR_31 }),
+            prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO', endsAt: ENE_20 }),
+          ],
+        }),
+        espera: () => ({ obligacion: null, manda: { planId: 'PREMIUM' }, yaPago: true }),
+      },
+      'prepago que todavía no empieza': {
+        hay: id => ({
+          locales: [
+            cortesiaPremium({ id: `l-${id}`, venueId: id }),
+            prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO', startsAt: ENE_20, endsAt: MAR_31 }),
+          ],
+        }),
+        espera: () => ({ obligacion: null, manda: { planId: 'PREMIUM' }, yaPago: false }),
+      },
+      'prepago que sólo está en sus 3 días': {
+        hay: id => ({ locales: [prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO', endsAt: ENE_14 })] }),
+        espera: () => ({ obligacion: null, manda: { tipo: 'PREPAGO' }, yaPago: false }),
+      },
+    }
+    const NOMBRES = Object.keys(CASOS)
+    const negocio = (i: number) => `cvenue${String(i).padStart(19, '0')}`
+
+    it.each(NOMBRES)('%s: sale igual solo y acompañado, con una consulta por tabla (los contratos, a lo más dos)', async nombre => {
+      const { hay, espera } = CASOS[nombre]
+      base(hay(v))
+      const solo = await estadoDelPlan(v, ENE_15)
+      expect(solo).toMatchObject(espera(v))
+      const { contratos, ...deLasDemas } = consultas()
+      expect(contratos).toBeLessThanOrEqual(2)
+      expect(Math.max(...Object.values(deLasDemas))).toBe(1)
+      // El mismo negocio, en medio de los demás casos.
+      const otros = NOMBRES.map((_, i) => negocio(i))
+      base(juntar([hay(v), ...otros.map((id, i) => CASOS[NOMBRES[i]].hay(id))]))
+      const { estados, ilegibles } = await estadosDelPlanPorLote([...otros.slice(0, 3), v, ...otros.slice(3)], ENE_15)
+      expect(ilegibles.size).toBe(0)
+      expect(estados.get(v)).toEqual(solo)
+    })
+
+    it('cada caso pregunta sólo lo que su decisión necesita: ni el lote ni el individual leen de más', async () => {
+      // [contratos, apuntes, compras, avisos]: la segunda de contratos es la de su cobro, sólo si alguno puede cobrar.
+      const lee: Record<string, [number, number, number, number]> = {
+        'cadena de 7': [2, 1, 1, 1],
+        'renovación que Stripe todavía cobra (sin aviso de rechazo)': [2, 1, 0, 1],
+        'suscripción al corriente': [2, 0, 0, 0],
+        'la tarjeta guardada no pasó en ESTE ciclo': [1, 1, 1, 0],
+        'tarjeta guardada para el fin de la prueba': [1, 1, 0, 0],
+        'cortesía sin tarjeta': [1, 1, 0, 0],
+        'baja programada': [1, 1, 0, 0],
+        'cortesía Premium larga sobre un Pro pagado con la baja puesta': [1, 1, 0, 0],
+        'la misma, con el pago del Pro devuelto': [1, 1, 0, 0],
+        'prepago corriendo debajo de una cortesía': [1, 1, 0, 0],
+        'prepago que todavía no empieza': [1, 1, 0, 0],
+        'prepago que sólo está en sus 3 días': [1, 1, 0, 0],
+      }
+      for (const nombre of NOMBRES) {
+        base(CASOS[nombre].hay(v))
+        for (const leer of [() => estadoDelPlan(v, ENE_15), () => estadosDelPlanPorLote([v], ENE_15)]) {
+          limpiarLlamadas()
+          await leer()
+          const { contratos, apuntes, compras, avisos } = consultas()
+          expect([nombre, contratos, apuntes, compras, avisos]).toEqual([nombre, ...lee[nombre]])
+        }
+      }
+    })
+
+    it('(P5 T0) lo pagado corre desde su primer instante y deja de correr en el que termina', async () => {
+      base({ locales: [prueba({ tipo: 'PREPAGO', startsAt: ENE_14, endsAt: ENE_20 })] })
+      const yaPago = async (cuando: Date) => (await estadoDelPlan(v, cuando)).yaPago
+      expect([await yaPago(new Date(ENE_14.getTime() - 1)), await yaPago(ENE_14)]).toEqual([false, true])
+      expect([await yaPago(new Date(ENE_20.getTime() - 1)), await yaPago(ENE_20)]).toEqual([true, false])
+    })
+
+    it('200 negocios de distinta profundidad: las mismas consultas que uno solo, cada uno con su resultado, en cualquier orden', async () => {
+      const ids = Array.from({ length: 200 }, (_, i) => negocio(i))
+      const caso = (i: number) => CASOS[NOMBRES[i % NOMBRES.length]]
+      base(juntar(ids.map((id, i) => caso(i).hay(id))))
+      const alDerecho = await estadosDelPlanPorLote(ids, ENE_15)
+      expect(consultas()).toEqual({ locales: 1, contratos: 2, periodos: 1, apuntes: 1, compras: 1, avisos: 1 })
+      expect([alDerecho.estados.size, alDerecho.ilegibles.size]).toEqual([200, 0])
+      ids.forEach((id, i) => expect(alDerecho.estados.get(id)).toMatchObject(caso(i).espera(id)))
+      expect((await estadosDelPlanPorLote([...ids].reverse(), ENE_15)).estados).toEqual(alDerecho.estados)
+    })
+
+    it('Codex código r2 #1: 200 negocios con 100 prepagos semanales cada uno salen TODOS, sin partir el lote', async () => {
+      const ids = Array.from({ length: 200 }, (_, i) => negocio(i))
+      const SEMANA = 7 * 86_400_000
+      base({
+        locales: ids.flatMap(id =>
+          Array.from({ length: 100 }, (_, k) =>
+            prueba({
+              id: `p${k}-${id}`,
+              venueId: id,
+              tipo: 'PREPAGO',
+              startsAt: new Date(ENE_14.getTime() + k * SEMANA),
+              endsAt: new Date(ENE_14.getTime() + (k + 1) * SEMANA),
+            }),
+          ),
+        ),
+      })
+      const { estados, ilegibles } = await estadosDelPlanPorLote(ids, ENE_15)
+      expect([estados.size, ilegibles.size]).toEqual([200, 0])
+      expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('Codex código r2 #1: el tope es de CADA negocio; quien se pasa del suyo es ilegible solo y acompañado, y no arrastra a nadie', async () => {
+      const muchos = Array.from({ length: 501 }, (_, k) => prueba({ id: `p${k}`, venueId: v, endsAt: ENE_20 }))
+      const vecinos = Array.from({ length: 10 }, (_, i) => negocio(i))
+      base({ locales: [...muchos, ...vecinos.map(id => prueba({ id: `l-${id}`, venueId: id, endsAt: ENE_20 }))] })
+      await expect(estadoDelPlan(v, ENE_15)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+      expect([...(await estadosDelPlanPorLote([v], ENE_15)).ilegibles]).toEqual([v])
+      const { estados, ilegibles } = await estadosDelPlanPorLote([v, ...vecinos], ENE_15)
+      expect([...ilegibles]).toEqual([v])
+      expect([...estados.keys()].sort()).toEqual(vecinos)
+    })
+
+    it('Codex código r3 H1: los contratos locales de cada negocio salen de ESA lectura, los mismos solo que acompañado; de un ilegible, ninguno', async () => {
+      const [B, A, lleno] = [negocio(1), negocio(2), negocio(3)]
+      const muchos = (venueId: string, k: number) =>
+        Array.from({ length: k }, (_, i) =>
+          prueba({ id: `p${String(i).padStart(3, '0')}-${venueId}`, venueId, tipo: 'CORTESIA', endsAt: ENE_20, revision: i + 1 }),
+        )
+      base({ locales: [...muchos(B, 61), ...muchos(A, 1), ...muchos(lleno, 501)] })
+      const deB = async (ids: string[]) => (await estadosDelPlanPorLote(ids, ENE_15)).locales.get(B)?.map(c => [c.id, c.revision])
+      const solo = await deB([B])
+      expect(solo).toHaveLength(61)
+      expect(solo?.[60]).toEqual([`p060-${B}`, 61])
+      expect(await deB([A, B])).toEqual(solo)
+      const { ilegibles, locales } = await estadosDelPlanPorLote([lleno, B, A], ENE_15)
+      expect([...ilegibles]).toEqual([lleno])
+      expect([...locales].map(([id, suyos]) => [id, suyos.length])).toEqual([
+        [B, 61],
+        [A, 1],
+      ])
+    })
+
+    it('Codex código r1 #3: una lectura que falla por UN negocio no vuelve ilegibles a los demás (el lote se parte hasta aislarlo)', async () => {
+      const ids = Array.from({ length: 200 }, (_, i) => negocio(i))
+      const malo = ids[0]
+      base(juntar(ids.map(id => CASOS['tarjeta guardada para el fin de la prueba'].hay(id))))
+      const bien = prismaMock.cobroAlVencer.findMany.getMockImplementation() as (a: { where: { venueId: { in: string[] } } }) => unknown
+      prismaMock.cobroAlVencer.findMany.mockImplementation((async (a: { where: { venueId: { in: string[] } } }) => {
+        if (a.where.venueId.in.includes(malo)) throw new Error('fila corrupta')
+        return bien(a)
+      }) as never)
+      const { estados, ilegibles } = await estadosDelPlanPorLote(ids, ENE_15)
+      expect([...ilegibles]).toEqual([malo])
+      expect(estados.size).toBe(199)
+      expect(estados.has(malo)).toBe(false)
+    })
+
+    it('la base caída no se reintenta por mitades: una consulta y se avisa («intenta de nuevo»), nunca un resultado a medias', async () => {
+      const ids = Array.from({ length: 200 }, (_, i) => negocio(i))
+      prismaMock.contratoLocal.findMany.mockRejectedValue(
+        Object.assign(new Error('Timed out fetching a new connection'), { code: 'P2024' }),
+      )
+      await expect(estadosDelPlanPorLote(ids, ENE_15)).rejects.toMatchObject({ statusCode: 503, code: 'LECTURA_INCOMPLETA' })
+      expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('si TODO falla sin un código conocido (una transacción ya abortada), se detiene pronto: no multiplica la falla por cada negocio', async () => {
+      const ids = Array.from({ length: 200 }, (_, i) => negocio(i))
+      prismaMock.contratoLocal.findMany.mockRejectedValue(new Error('current transaction is aborted'))
+      await expect(estadosDelPlanPorLote(ids, ENE_15)).rejects.toMatchObject({ statusCode: 503, code: 'LECTURA_INCOMPLETA' })
+      expect(prismaMock.contratoLocal.findMany.mock.calls.length).toBeLessThan(20)
+    })
+
+    // Codex código r3 H2: el lector de versiones se traga su error para no quitarle el acceso a nadie; el lote no puede confundir eso con
+    // «este negocio no se puede leer» y contestar sin él.
+    describe('una falla de la base al leer las versiones es 503, nunca un negocio ilegible', () => {
+      const sinConexion = Object.assign(new Error("Can't reach database server"), { code: 'P1001' })
+      const abortada = Object.assign(new Error('Raw query failed'), { code: 'P2010', meta: { code: '25P02' } })
+      const fallas: [string, () => void][] = [
+        ['la vigente, sin conexión', () => prismaMock.planOfferPointer.findUnique.mockRejectedValue(sinConexion)],
+        ['las versiones de los contratos, sin conexión', () => prismaMock.planOfferVersion.findMany.mockRejectedValue(sinConexion)],
+        ['las versiones, con la transacción ya abortada', () => prismaMock.planOfferVersion.findMany.mockRejectedValue(abortada)],
+      ]
+      it.each(fallas)('%s', async (_, falla) => {
+        base(CASOS['cortesía sin tarjeta'].hay(v))
+        falla()
+        await expect(estadosDelPlanPorLote([v], ENE_15)).rejects.toMatchObject({ statusCode: 503, code: 'LECTURA_INCOMPLETA' })
+        // Y no se insiste contra una base que no contesta.
+        expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
+      })
+
+      it('la vigente ROTA (se leyó, pero no sirve) sigue siendo de quien la necesita: ilegible con candidatos, legible sin ellos', async () => {
+        prismaMock.planOfferPointer.findUnique.mockResolvedValue(punteroA('cv2', 2, { schemaVersion: 2, planes: [] }) as never)
+        base(CASOS['cortesía sin tarjeta'].hay(v))
+        const { estados, ilegibles } = await estadosDelPlanPorLote([v, negocio(1)], ENE_15)
+        expect([[...ilegibles], [...estados.keys()]]).toEqual([[v], [negocio(1)]])
+      })
+    })
+
+    it('más de 200 negocios se leen por tandas; un lote vacío no lee nada', async () => {
+      const ids = Array.from({ length: 401 }, (_, i) => negocio(i))
+      base(juntar(ids.map(id => CASOS['cortesía sin tarjeta'].hay(id))))
+      expect((await estadosDelPlanPorLote([...ids, ...ids], ENE_15)).estados.size).toBe(401)
+      const tandas = prismaMock.contratoLocal.findMany.mock.calls.map(
+        (llamada: unknown[]) => (llamada[0] as { where: { venueId: { in: string[] } } }).where.venueId.in.length,
+      )
+      expect(tandas).toEqual([200, 200, 1])
+      limpiarLlamadas()
+      const vacio = await estadosDelPlanPorLote([], ENE_15)
+      expect([vacio.estados.size, vacio.ilegibles.size, prismaMock.contratoLocal.findMany.mock.calls.length]).toEqual([0, 0, 0])
+    })
+
+    it('una versión que no se puede leer deja ilegible sólo a su negocio, y nunca sale también con un estado', async () => {
+      base(juntar([CASOS['cortesía sin tarjeta'].hay(negocio(1)), { locales: [prueba({ venueId: v, ofertaNumero: 7, endsAt: ENE_20 })] }]))
+      const { estados, ilegibles } = await estadosDelPlanPorLote([v, negocio(1)], ENE_15)
+      expect([...ilegibles]).toEqual([v])
+      expect([...estados.keys()]).toEqual([negocio(1)])
+    })
+  })
+
   it('(ola r5, A) una compra sin pagar, o cancelada en sus 3 días («Quitar tarjeta»), no es la suscripción que cobra: manda el apunte', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
-    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
     for (const purchase of [
       { status: 'PAYMENT_PENDING', operations: [] },
       { status: 'COMPLETED', operations: [{ id: 'cop00000000000000000000001' }] },
     ]) {
-      prismaMock.hybridContract.findFirst.mockResolvedValue(contratoPagado({ purchase }) as never)
+      prismaMock.cobroAlVencer.findMany.mockClear()
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ purchase })])
       expect(await estadoDelPlan(v, ENE_13)).toMatchObject({ obligacion: null, porCortar: null })
-      expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalled()
+      expect(lecturasDe().apuntes).toBe(1)
     }
-    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+    // Lo que decide si cobra, de todos los candidatos del negocio de una vez (plan v5), por su id Y su negocio.
+    expect(prismaMock.hybridContract.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        where: { id: { in: ['chybrid0000000000000000001'] }, venueId: { in: [v] } },
         select: expect.objectContaining({
+          paidThrough: true,
+          revision: true,
           purchase: {
             select: { status: true, operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } },
           },
         }),
+        take: 1,
       }),
     )
+  })
+
+  // Codex código r3 H4: guardar tarjeta, comprar o pagar no pueden caerse por el detalle de un contrato que no cobra (como en develop).
+  describe('el detalle del cobro sólo se lee de los contratos que pueden cobrar', () => {
+    const conElDetalleRoto = (contratos: unknown[]) =>
+      prismaMock.hybridContract.findMany.mockImplementation((async (a: { select: Record<string, unknown> }) => {
+        if (a.select.purchase) throw Object.assign(new Error('Timed out fetching a new connection'), { code: 'P2024' })
+        return contratos
+      }) as never)
+
+    it.each([
+      ['con la baja programada', { cancelAt: ENE_14 }],
+      ['clásico, con sus funciones vivas', { planId: null, ofertaNumero: null, planTier: 'PRO', grants: [{ id: 'g1' }] }],
+    ])('uno %s no lo pide: si esa lectura falla, el negocio contesta igual', async (_, o) => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      conElDetalleRoto([suscripcion(o)])
+      expect(await estadoDelPlan(v, ENE_13)).toMatchObject({ obligacion: null, porCortar: null })
+      const { estados } = await estadosDelPlanPorLote([v], ENE_13)
+      expect(estados.get(v)).toMatchObject({ obligacion: null, porCortar: null })
+    })
+
+    it('una suscripción vigente sí: sin él no se decide', async () => {
+      conElDetalleRoto([suscripcion()])
+      await expect(estadoDelPlan(v, ENE_13)).rejects.toMatchObject({ code: 'P2024' })
+    })
+  })
+
+  it('quien sólo pregunta qué plan manda no lee el cobro de los contratos (su consulta no cambia)', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+    await planQueManda(v, ENE_13)
+    await loQueVence(v, ENE_13)
+    for (const [args] of prismaMock.hybridContract.findMany.mock.calls) {
+      const select = (args as { select: Record<string, unknown> }).select
+      expect([select.paidThrough, select.revision, select.publication, select.venue, select.purchase]).toEqual(Array(5).fill(undefined))
+    }
   })
 
   it('con baja programada la suscripción no es obligación; la de cualquier plan del lote sin baja, sí (la más nueva)', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
-    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido({ cancelAt: ENE_14 })])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ cancelAt: ENE_14 })])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toBeNull()
-    expect(prismaMock.cobroAlVencer.findFirst).toHaveBeenCalledTimes(1)
+    expect(lecturasDe().apuntes).toBe(1)
   })
 
   it('un prepago (pagado) de OTRO plan que termina la cobertura reemplaza el apunte; una cortesía o prueba de otro plan, no', async () => {
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ planId: 'PRO' }) as never)
+    hayApunte(apunte({ planId: 'PRO' }))
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ tipo: 'PREPAGO', endsAt: ENE_20 })])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toBeNull()
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
@@ -638,34 +1096,145 @@ describe('estadoDelPlan (ola E r4): lo que usa hoy y lo que autorizó pagar, de 
 
   it('cobrándose: COBRANDO con la misma fecha; un FALLO sólo cuenta en la gracia y si es de ESTE ciclo', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ estado: 'COBRANDO' }) as never)
+    hayApunte(apunte({ estado: 'COBRANDO' }))
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toMatchObject({ estado: 'COBRANDO', seCobraEl: ENE_14 })
 
     // FALLO con la cobertura aún corriendo: no es de este ciclo (no hay qué pagar ahora).
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ estado: 'FALLO', updatedAt: ENE_13 }) as never)
+    hayApunte(apunte({ estado: 'FALLO', updatedAt: ENE_13 }))
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toBeNull()
     // En la gracia y fallado después del fin: FALLO con sus 3 días.
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ estado: 'FALLO', updatedAt: ENE_15 }) as never)
+    hayApunte(apunte({ estado: 'FALLO', updatedAt: ENE_15 }))
     expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado: 'FALLO', seCobraEl: ENE_14, hasta: ENE_17 })
     // Uno de un ciclo anterior (falló antes de este fin): no se paga aquí.
-    prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte({ estado: 'REVISAR', updatedAt: DIC_1 }) as never)
+    hayApunte(apunte({ estado: 'REVISAR', updatedAt: DIC_1 }))
     expect((await estadoDelPlan(v, ENE_15)).obligacion).toBeNull()
   })
 
   it('sin ningún periodo en su gracia: vencida (lo entregado ya pasó sus 3 días) no se cobra; sin entregar todavía, se cobra sin fecha', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
-    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([])
-    prismaMock.hybridContract.findFirst.mockResolvedValue(
-      contratoPagado({ paidThrough: D('2027-01-09T06:00:00.000Z'), publication: null }) as never,
-    )
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ paidThrough: D('2027-01-09T06:00:00.000Z'), publication: null })])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toBeNull()
-    prismaMock.hybridContract.findFirst.mockResolvedValue(contratoPagado({ publication: null }) as never)
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ publication: null })])
     expect((await estadoDelPlan(v, ENE_13)).obligacion).toMatchObject({
       tipo: 'SUSCRIPCION',
       seCobraEl: null,
       hasta: null,
       estado: 'AL_DIA',
+    })
+  })
+
+  // B4 P6: se le devolvió la renovación y la suscripción sigue viva: Stripe cobra otra vez al fin de ESE ciclo, no del que da acceso.
+  it('(B4 P6) con la renovación devuelta, se cobra al fin del último periodo; el acceso no cambia y no se lee nada de más', async () => {
+    const FEB_13 = D('2027-02-13T06:00:00.000Z')
+    const FEB_16 = D('2027-02-16T06:00:00.000Z')
+    prismaMock.contratoLocal.findMany.mockResolvedValue([])
+    prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([
+      periodo({ endsAt: ENE_14 }),
+      periodo({ id: 'cperiod0000000000000000002', startsAt: ENE_14, endsAt: FEB_13, revertidoAt: ENE_15 }),
+    ])
+    const enSusTresDias = await estadoDelPlan(v, ENE_15)
+    expect(enSusTresDias.manda).toMatchObject({ planId: 'BASICO_2', finDeCobertura: ENE_14, finDelContrato: ENE_14 })
+    expect(enSusTresDias.fin).toEqual(ENE_14)
+    expect(enSusTresDias.obligacion).toMatchObject({ estado: 'AL_DIA', seCobraEl: FEB_13, hasta: FEB_16 })
+    expect(await pagadoPorAdelantado(v, ENE_13)).toEqual([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_1', hasta: ENE_14 }])
+    prismaMock.hybridPaymentPeriod.findMany.mockClear()
+    await estadoDelPlan(v, ENE_15)
+    expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledTimes(1)
+    expect(lecturasDe()).toEqual({ apuntes: 0, compras: 0, avisos: 0 })
+
+    // Ese día la cobra; y el aviso del rechazo se busca en ESE ciclo, no en el que ya se había renovado.
+    expect((await estadoDelPlan(v, FEB_13)).obligacion).toMatchObject({ estado: 'COBRANDO', seCobraEl: FEB_13 })
+    expect(prismaMock.avisoDelPlan.findMany.mock.calls.at(-1)![0]).toMatchObject({
+      where: { OR: [{ paraFecha: { gte: D('2027-02-11T00:00:00.000Z'), lte: D('2027-02-15T00:00:00.000Z') } }] },
+    })
+    hayAvisoDeFallo()
+    expect((await estadoDelPlan(v, FEB_13)).obligacion).toMatchObject({ estado: 'FALLO', seCobraEl: FEB_13, hasta: FEB_16 })
+    expect(await estadoDelPlan(v, FEB_16)).toMatchObject({ obligacion: null, porCortar: 'sub_1' })
+  })
+
+  // B4 P6 (T5): hasta cuándo llega lo que ya pagó (o su prueba) de ESE plan. Es lo único que «Quitar tarjeta» puede prometer.
+  describe('(B4 P6) sigueHasta: hasta cuándo llega lo pagado de ESE plan', () => {
+    const sigue = async (en: Date) => (await estadoDelPlan(v, en)).obligacion?.sigueHasta
+
+    it('mensual al día: el fin de su periodo; ya terminado, null', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      expect(await sigue(ENE_13)).toEqual(ENE_14)
+      expect(await sigue(ENE_15)).toBeNull()
+    })
+
+    it('la renovación devuelta y el mes anterior en sus 3 días: null, aunque se cobre el mes siguiente', async () => {
+      const FEB_13 = D('2027-02-13T06:00:00.000Z')
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([
+        periodo({ endsAt: ENE_14 }),
+        periodo({ id: 'cperiod0000000000000000002', startsAt: ENE_14, endsAt: FEB_13, revertidoAt: ENE_15 }),
+      ])
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ seCobraEl: FEB_13, sigueHasta: null })
+    })
+
+    it('cortesía de otro plan encima: el de su suscripción, no el de la cortesía', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([cortesiaPremium()])
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion()])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+      expect(await sigue(ENE_13)).toEqual(ENE_14)
+    })
+
+    it('tarjeta guardada: el fin de su prueba si la cobertura termina en ESE plan; si termina en otro, o ya terminó, null', async () => {
+      hayApunte(apunte())
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
+      expect(await sigue(ENE_13)).toEqual(ENE_14)
+      expect(await sigue(ENE_15)).toBeNull()
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 }), cortesiaPremium()])
+      expect((await estadoDelPlan(v, ENE_13)).obligacion).toMatchObject({ planId: 'BASICO_2', seCobraEl: ENE_20, sigueHasta: null })
+    })
+  })
+
+  // B4 P6 (founder, 22-dic): suspendida no se cobra su plan. Sólo se vacía la fecha del que está al día, y al contestar.
+  describe('(B4 P6) con la sucursal suspendida, lo que está al día sale sin fecha de cobro', () => {
+    const conSuscripcion = (status: string) =>
+      prismaMock.hybridContract.findMany.mockResolvedValue([suscripcion({ venue: { timezone: 'America/Mexico_City', status } })])
+    const conTarjeta = (status: string, o: Record<string, unknown> = {}) =>
+      prismaMock.cobroAlVencer.findMany.mockResolvedValue([{ ...apunte(o), venueId: v, venue: { status } }] as never)
+    beforeEach(() => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([])
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ endsAt: ENE_14 })])
+    })
+
+    describe.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])('%s', status => {
+      it('su suscripción: lo demás, igual que operando', async () => {
+        conSuscripcion('ACTIVE')
+        const operando = await estadoDelPlan(v, ENE_13)
+        expect(operando.obligacion).toMatchObject({ tipo: 'SUSCRIPCION', estado: 'AL_DIA', seCobraEl: ENE_14, hasta: ENE_17 })
+        conSuscripcion(status)
+        expect(await estadoDelPlan(v, ENE_13)).toEqual({ ...operando, obligacion: { ...operando.obligacion, seCobraEl: null } })
+      })
+
+      it('su tarjeta guardada: lo demás, igual que operando (el estado de la sucursal no viaja en `apunte`)', async () => {
+        prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
+        conTarjeta('ACTIVE')
+        const operando = await estadoDelPlan(v, ENE_13)
+        expect(operando.obligacion).toMatchObject({ tipo: 'APUNTE', estado: 'AL_DIA', seCobraEl: ENE_14, hasta: ENE_17, apunte: apunte() })
+        conTarjeta(status)
+        expect(await estadoDelPlan(v, ENE_13)).toEqual({ ...operando, obligacion: { ...operando.obligacion, seCobraEl: null } })
+      })
+    })
+
+    it('con el periodo de su suscripción ya terminado sigue COBRANDO y, con su rechazo, FALLO: las mismas fechas que sin suspender', async () => {
+      conSuscripcion('SUSPENDED')
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado: 'COBRANDO', seCobraEl: ENE_14, hasta: ENE_17 })
+      hayAvisoDeFallo()
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado: 'FALLO', seCobraEl: ENE_14, hasta: ENE_17 })
+    })
+
+    it.each(['COBRANDO', 'FALLO', 'REVISAR'])('su tarjeta guardada en %s conserva su fecha', async estado => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endsAt: ENE_14 })])
+      conTarjeta('SUSPENDED', { estado, updatedAt: ENE_15 })
+      expect((await estadoDelPlan(v, ENE_15)).obligacion).toMatchObject({ estado, seCobraEl: ENE_14, hasta: ENE_17 })
     })
   })
 
@@ -869,12 +1438,13 @@ describe('contratosNuevosQueMandan · por lote (I-2)', () => {
   })
 })
 
-// F2 + C11 (Codex b1b r1 #11): los topes son del lote; si una lectura llena el suyo, se grita, nunca se corta en silencio.
+// F2 + C11 (Codex b1b r1 #11); B4 (Codex código r2 #1): los topes son de CADA negocio (la consulta lleva el suyo × n); si uno llena el
+// suyo, se grita, nunca se corta en silencio, y nadie sale corto por culpa de otro.
 describe('leerLote · tope lleno', () => {
   const locales = (n: number) => Array.from({ length: n }, (_, i) => prueba({ id: `clocal${i}`, startsAt: DIC_1, endsAt: DIC_31 }))
 
-  // Ola 11: 50 × n, con un piso de 500 (una cadena larga de prepagos de UN negocio no llena el tope y se puede seguir renovando).
-  it('501 locales para 1 negocio (se pasa del piso de 500) → 🚨 con la tabla y el tamaño del lote; se queda en el tope; lee UNA fila de más', async () => {
+  // Ola 11: 500 por negocio (una cadena larga de prepagos no llena el tope y se puede seguir renovando).
+  it('501 locales para 1 negocio (se pasa de sus 500) → 🚨 con la tabla y el tamaño del lote; se queda en el tope; lee UNA fila de más', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue(locales(501) as never)
     await planQueManda(v, ahora, undefined, { degradar: true })
     expect(logger.error).toHaveBeenCalledWith(
@@ -884,13 +1454,13 @@ describe('leerLote · tope lleno', () => {
     expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ take: 501 })
   })
 
-  it('con 20 negocios el tope es 50 × 20 = 1000', async () => {
+  it('con 20 negocios la consulta lleva 500 × 20', async () => {
     prismaMock.venue.findMany.mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ id: `cv${i}` })) as never)
     await contratosNuevosQueMandan(
       Array.from({ length: 20 }, (_, i) => `cv${i}`),
       ahora,
     )
-    expect(prismaMock.contratoLocal.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 1001 })
+    expect(prismaMock.contratoLocal.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 10_001 })
   })
 
   it('justo en el tope (500 de 500) ya no es «lleno»: no grita (ola 9)', async () => {
@@ -1222,12 +1792,12 @@ describe('ola 12 · el lector es estricto salvo que se pida degradar', () => {
   })
 })
 
-// Ola 12 (M3 de la revisión de r11): cada tope del lote tiene un piso que un negocio real no alcanza; con el lector estricto, llenarlo
+// Ola 12 (M3 de la revisión de r11): el tope de cada negocio es uno que un negocio real no alcanza; con el lector estricto, llenarlo
 // frena a quien decide (no sólo al conciliador). Siguen acotados, y lleno sigue gritando con 🚨 y lanzando.
-describe('ola 12 · los topes del lote tienen piso', () => {
+describe('ola 12 · el tope de cada negocio no lo alcanza un negocio real', () => {
   const contratoV2 = (i: number) => hibrido({ id: `chybrid${String(i).padStart(19, '0')}` })
 
-  it('híbridos: 20 × n, al menos 200 (lee UNA de más); 200 de UN negocio no es «lleno», 201 sí', async () => {
+  it('híbridos: 200 por negocio (lee UNA de más); 200 no es «lleno», 201 sí', async () => {
     prismaMock.hybridContract.findMany.mockResolvedValue(Array.from({ length: 200 }, (_, i) => contratoV2(i)) as never)
     await planQueManda(v, ahora)
     expect(prismaMock.hybridContract.findMany.mock.calls[0][0]).toMatchObject({ take: 201 })
@@ -1240,7 +1810,7 @@ describe('ola 12 · los topes del lote tienen piso', () => {
     )
   })
 
-  it('periodos pagados: 100 × n, al menos 1000; 1000 no es «lleno», 1001 sí', async () => {
+  it('periodos pagados: 1000 por negocio; 1000 no es «lleno», 1001 sí', async () => {
     prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()] as never)
     prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue(
       Array.from({ length: 1000 }, (_, i) => periodo({ id: `cperiod${i}` })) as never,
@@ -1254,13 +1824,13 @@ describe('ola 12 · los topes del lote tienen piso', () => {
     await expect(planQueManda(v, ahora)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
   })
 
-  it('con 20 negocios el múltiplo ya pasa del piso: 400 híbridos y 2000 periodos', async () => {
+  it('con 20 negocios, cada consulta lleva el tope de los 20: 4,000 híbridos y 20,000 periodos', async () => {
     const lote = Array.from({ length: 20 }, (_, i) => `cv${i}`)
     prismaMock.venue.findMany.mockResolvedValue(lote.map(id => ({ id })) as never)
     prismaMock.hybridContract.findMany.mockResolvedValue([hibrido({ venueId: 'cv0' })] as never)
     await contratosNuevosQueMandan(lote, ahora)
-    expect(prismaMock.hybridContract.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 401 })
-    expect(prismaMock.hybridPaymentPeriod.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 2001 })
+    expect(prismaMock.hybridContract.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 4_001 })
+    expect(prismaMock.hybridPaymentPeriod.findMany.mock.calls.at(-1)![0]).toMatchObject({ take: 20_001 })
   })
 
   it('filas clásicas: 2 × n es exacto (una por negocio y código, sólo PLAN_PRO y PLAN_PREMIUM)', async () => {

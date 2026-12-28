@@ -449,7 +449,7 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     const externalId = randomUUID()
     const deLaCola = () => ventaDeLaCita(r.id, { externalId, isOfflineReplay: true, payLater: false, metodoDePago: 'CASH' })
     await expect(deLaCola()).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
-    await expect(deLaCola()).rejects.toThrow('trae un anticipo pagado en línea')
+    await expect(deLaCola()).rejects.toThrow('ya trae un pago en línea. Marca su llegada')
     expect(await casosDeLaCita(r.id)).toHaveLength(1)
     // En línea, igual que antes: 409 y sin caso.
     const otra = await cita()
@@ -637,14 +637,14 @@ describe('hz:e1c9f36f:D3 — la cita cuya cuenta se juntó con otra no se cobra 
     expect(await prisma.order.findUniqueOrThrow({ where: { id: vieja } })).toMatchObject({ paymentStatus: 'PAID', reservationId: r.id })
   })
 
-  it('regresión: sin fusión, «Deshacer llegada» y la nueva llegada siguen como siempre (una sola cuenta viva)', async () => {
+  it('regresión: sin fusión, «Deshacer llegada» se lleva su cuenta y la nueva llegada abre la suya (una sola cuenta viva)', async () => {
     const r = await cita()
     const primera = await llegada(r.id)
     const deshecho = await deshacer(r.id)
     expect(deshecho.outcome).toBe('UNDONE')
-    // La cuenta de la llegada deshecha se queda abierta (no tenía cobro) y la nueva llegada la reusa.
+    expect(await cuentasVivasConLaCita(r.id)).toHaveLength(0)
     const segunda = await llegada(r.id)
-    expect(segunda.orderId).toBe(primera.orderId)
-    expect((await cuentasVivasConLaCita(r.id)).map(o => o.id)).toEqual([primera.orderId])
+    expect(segunda.orderId).not.toBe(primera.orderId)
+    expect((await cuentasVivasConLaCita(r.id)).map(o => o.id)).toEqual([segunda.orderId])
   })
 })

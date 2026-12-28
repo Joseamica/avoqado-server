@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.14.0
 sourceRepo: avoqado-tpv
-sourceRef: 9d6886c2202ab256dcbd7473279d064aa762e865
+sourceRef: 880a5627708343a91ed4dab1c57c006b9b1c5a30
 deviceTested: 2026-12-16
 keywords:
   - descuento en la terminal
@@ -44,6 +44,7 @@ Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene e
 ## Problemas frecuentes
 
 - Si al tocar *Descuento* o *Cupón* sale «Agrega items al carrito primero» (o «El carrito está vacío»), agrega productos primero.
+- Si no ves *Aplicar cupón*, desliza la pantalla: el botón queda más abajo (en la versión más nueva de la app).
 - Si el código del cupón no es válido, debajo sale por qué.
 - Si ya había un descuento, sale «Descuento actual: … Si aplicas uno manual, este será reemplazado.».
 - Si el gerente cancela el PIN, sale «Descuento sin autorizar» (o «Cupón sin autorizar») y la venta no se crea: vuelve a tocar *Cobrar* con un gerente, o quita el descuento o el cupón.

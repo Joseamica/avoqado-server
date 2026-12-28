@@ -98,7 +98,7 @@ describe('mobile refreshAccessToken — non-operational venue', () => {
     primeStaff([venue('venue_1', status)], null)
     refreshTokenIssued(iatMinutesAgo(1), 'venue_1')
 
-    await expect(refreshAccessToken('any-refresh')).rejects.toThrow(/operativ[oa]/i)
+    await expect(refreshAccessToken('any-refresh')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
     expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 
@@ -109,13 +109,13 @@ describe('mobile refreshAccessToken — non-operational venue', () => {
     await expect(refreshAccessToken('any-refresh', 'venue_suspended')).rejects.toThrow(/operativ[oa]/i)
   })
 
-  it('falls back to an operational venue when the one in the token got suspended', async () => {
+  // hz:77a30fe8:D8: it used to mint a token for `venue_ok` while the app kept showing, and charging in, the suspended venue.
+  it('🔴 refuses instead of falling back to another venue when the one in the token got suspended', async () => {
     primeStaff([venue('venue_ok'), venue('venue_suspended', 'ADMIN_SUSPENDED')], null)
     refreshTokenIssued(iatMinutesAgo(1), 'venue_suspended')
 
-    await refreshAccessToken('any-refresh')
-
-    expect(venueOfMintedToken()).toBe('venue_ok')
+    await expect(refreshAccessToken('any-refresh')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 
   // REGRESSION — the statuses that must keep working, or a whole tier of

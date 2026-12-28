@@ -10,10 +10,9 @@ import logger from '@/config/logger'
  * webhooks aggressively, and the same event can also be received from
  * different listeners, so we must not double-process.
  *
- * Emails (#4 customer + #5 sales) are fired by the SERVICE LAYER after the
- * status update. In Plan 1 those email methods exist on emailService —
- * `sendTerminalOrderPaymentConfirmed` and `sendTerminalOrderSerialAssignmentRequest`.
- * We swallow email failures so they don't roll back the status update.
+ * Emails (#4 customer + #5 sales) are fired after the status update by
+ * `avisarPagoAprobado`, shared with the SPEI approvals. It swallows email
+ * failures so they don't roll back the status update.
  */
 export async function handleTerminalOrderCheckoutCompleted(session: Stripe.Checkout.Session) {
   const orderId = session.metadata?.terminalOrderId
@@ -31,8 +30,9 @@ export async function handleTerminalOrderCheckoutCompleted(session: Stripe.Check
     return
   }
 
-  if (order.paymentStatus === 'PAID') {
-    logger.info('Stripe webhook: order already PAID, skipping (idempotent)', { orderId })
+  // REFUNDED también: un «pago completado» repetido no puede revivir un pedido que ya se devolvió (hz:7ec64f51:D2).
+  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'REFUNDED') {
+    logger.info('Stripe webhook: order already processed, skipping (idempotent)', { orderId, paymentStatus: order.paymentStatus })
     return
   }
 
@@ -58,40 +58,7 @@ export async function handleTerminalOrderCheckoutCompleted(session: Stripe.Check
     orderNumber: order.orderNumber,
   })
 
-  // Dynamic import to avoid circular dependencies (email.service imports many things)
-  try {
-    const { default: emailService } = await import('@/services/email.service')
-    if (typeof (emailService as any).sendTerminalOrderPaymentConfirmed === 'function') {
-      await (emailService as any).sendTerminalOrderPaymentConfirmed({
-        order: updated as any,
-        items: order.items,
-      })
-    } else {
-      logger.warn('emailService.sendTerminalOrderPaymentConfirmed not defined (Task 12 not done yet?)')
-    }
-  } catch (err) {
-    logger.error('Failed to send payment-confirmed email', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-  }
-
-  try {
-    const { default: emailService } = await import('@/services/email.service')
-    if (typeof (emailService as any).sendTerminalOrderSerialAssignmentRequest === 'function') {
-      const { buildSerialAssignmentUrls } = await import('@/services/dashboard/terminalOrder/urls')
-      const urls = buildSerialAssignmentUrls(updated.id, serialToken)
-      await (emailService as any).sendTerminalOrderSerialAssignmentRequest({
-        order: updated as any,
-        items: order.items,
-        serialAssignmentUrl: urls.serialAssignmentUrl,
-        adminUiUrl: urls.adminUiUrl,
-      })
-    } else {
-      logger.warn('emailService.sendTerminalOrderSerialAssignmentRequest not defined (Task 13 not done yet?)')
-    }
-  } catch (err) {
-    logger.error('Failed to send serial-assignment email', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-  }
+  // Import dinámico: `terminalOrder.service` arrastra correo y depósitos, y este archivo lo carga el despachador de Stripe.
+  const { avisarPagoAprobado } = await import('@/services/dashboard/terminalOrder/terminalOrder.service')
+  await avisarPagoAprobado(updated, order.items, serialToken)
 }

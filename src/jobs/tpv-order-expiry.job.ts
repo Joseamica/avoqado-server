@@ -5,6 +5,7 @@ import logger from '../config/logger'
 import emailService from '../services/email.service'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { revisarPagadosSinEnviar } from '../services/dashboard/terminalOrder/puedeSalir'
 
 /**
  * Job que maneja el ciclo de vida de órdenes TPV pendientes:
@@ -16,6 +17,8 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
  *    - Día 3: primer recordatorio
  *    - Día 7: último recordatorio (faltan 7 para expirar)
  *
+ * 3. Revisa los pagados que no han salido (hz:7ec64f51:D2): registra lo devuelto y abre un caso de dinero por lo que lleva 14 días.
+ *
  * Corre cada 6 horas.
  */
 export class TpvOrderExpiryJob {
@@ -24,6 +27,8 @@ export class TpvOrderExpiryJob {
   private readonly STRIPE_EXPIRY_DAYS = 7
   private readonly SPEI_EXPIRY_DAYS = 14
   private readonly REMINDER_DAYS = [3, 7]
+  /** Terminales pagadas por enviar en TODA la plataforma: hoy son decenas. Una pregunta a Stripe por cada una. */
+  private readonly PAID_ORDERS_PER_RUN = 200
 
   constructor() {
     this.job = scheduleJob('tpv-order-expiry', this.CRON_PATTERN, this.runOnce.bind(this), null, false, 'America/Mexico_City')
@@ -48,6 +53,7 @@ export class TpvOrderExpiryJob {
       await this.expireStripeOrders()
       await this.expireSpeiOrders()
       await this.sendSpeiReminders()
+      await this.reviewPaidOrdersNotShipped()
     } catch (err) {
       logger.error('TpvOrderExpiryJob failed', {
         error: err instanceof Error ? err.message : String(err),
@@ -93,6 +99,19 @@ export class TpvOrderExpiryJob {
     return result.count
   }
 
+  private async reviewPaidOrdersNotShipped(): Promise<void> {
+    const pedidos = await retry(
+      () =>
+        prisma.terminalOrder.findMany({
+          where: { paymentStatus: 'PAID', fulfillmentStatus: { in: ['AWAITING_SERIALS', 'SERIALS_ASSIGNED'] } },
+          orderBy: { createdAt: 'asc' },
+          take: this.PAID_ORDERS_PER_RUN,
+        }),
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'tpv-order-expiry.paidNotShipped' },
+    )
+    await revisarPagadosSinEnviar(pedidos)
+  }
+
   private async sendSpeiReminders(): Promise<number> {
     const baseUrl = process.env.DASHBOARD_URL ?? process.env.FRONTEND_URL ?? process.env.APP_URL ?? 'https://dashboard.avoqado.io'
 
@@ -105,7 +124,8 @@ export class TpvOrderExpiryJob {
 
     let sent = 0
     for (const days of this.REMINDER_DAYS) {
-      // 6-hour window centered on the target day so the job catches each order exactly once
+      // Ventana de 12 h con la tarea cada 6 h: cada pedido cae en DOS corridas, por si una falla. Llega un solo correo porque las dos
+      // llevan la misma llave y Resend descarta la repetida por 24 h; el contenido debe ser idéntico (hz:7ec64f51:D11).
       const windowStart = new Date(Date.now() - (days + 0.25) * 24 * 60 * 60 * 1000)
       const windowEnd = new Date(Date.now() - (days - 0.25) * 24 * 60 * 60 * 1000)
 
@@ -122,15 +142,16 @@ export class TpvOrderExpiryJob {
         try {
           const orderDetailUrl = `${baseUrl}/venues/${order.venue.slug}/tpv/orders/${order.id}`
           const daysRemaining = this.SPEI_EXPIRY_DAYS - days
-          await emailService.sendTerminalOrderSpeiReminder({
+          const salio = await emailService.sendTerminalOrderSpeiReminder({
             order: order as any,
             items: order.items as any,
             daysSinceCreation: days,
             daysRemaining,
             orderDetailUrl,
             speiRecipient,
+            idempotencyKey: `recordatorio-spei:${order.id}:${days}`,
           })
-          sent++
+          if (salio) sent++
         } catch (err) {
           logger.error('SPEI reminder failed for order', {
             orderId: order.id,

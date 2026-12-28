@@ -1,4 +1,5 @@
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: jest.fn(), listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: jest.fn() }))
 jest.mock('@/services/mobile/refund.mobile.service', () => ({ createRefund: jest.fn() }))
 jest.mock('@/services/tpv/refund.tpv.service', () => ({ recordRefund: jest.fn() }))
 jest.mock('@/services/storeCredit/storeCreditTender', () => ({
@@ -6,10 +7,12 @@ jest.mock('@/services/storeCredit/storeCreditTender', () => ({
   storeCreditAvailable: () => true,
 }))
 
+import logger from '@/config/logger'
 import * as dashboardController from '@/controllers/dashboard/refund.dashboard.controller'
 import * as mobileController from '@/controllers/mobile/refund.mobile.controller'
 import * as tpvController from '@/controllers/tpv/refund.tpv.controller'
 import * as dashboardService from '@/services/dashboard/refund.dashboard.service'
+import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
 import * as mobileService from '@/services/mobile/refund.mobile.service'
 import * as tpvService from '@/services/tpv/refund.tpv.service'
 
@@ -32,6 +35,37 @@ function request(body: Record<string, unknown>) {
     header: jest.fn(),
   } as any
 }
+
+it('GET …/refunds dice qué pasa con el crédito de su paquete sólo si hay algo que decir (hz:f240839f:D1)', async () => {
+  ;(dashboardService.listRefundsForPayment as jest.Mock).mockResolvedValue([{ id: 'r1' }])
+  ;(creditoAlDevolverEnCaja as jest.Mock).mockResolvedValueOnce('NO_REGRESA').mockResolvedValueOnce(null)
+  const pide = async () => {
+    const res = response()
+    await dashboardController.listRefunds(request({}), res, jest.fn())
+    return res.json.mock.calls[0][0]
+  }
+  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }], credito: 'NO_REGRESA' })
+  expect(creditoAlDevolverEnCaja).toHaveBeenCalledWith(expect.anything(), { venueId: 'venue-1', paymentId: 'payment-1' })
+  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }] })
+})
+
+it('GET …/refunds: si no se puede leer lo del crédito, contesta la lista como siempre; si falla la lista, es error (hz:f240839f:D1)', async () => {
+  const lista = dashboardService.listRefundsForPayment as jest.Mock
+  ;(creditoAlDevolverEnCaja as jest.Mock).mockRejectedValueOnce(new Error('no se pudo leer')).mockResolvedValueOnce(null)
+  lista.mockResolvedValueOnce([{ id: 'r1' }])
+  const avisa = jest.spyOn(logger, 'warn')
+  const [res, next] = [response(), jest.fn()]
+  await dashboardController.listRefunds(request({}), res, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(res.status).toHaveBeenCalledWith(200)
+  expect(res.json).toHaveBeenCalledWith({ success: true, data: [{ id: 'r1' }] })
+  expect(avisa).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue-1', paymentId: 'payment-1', error: 'no se pudo leer' })
+
+  const sinLista = new Error('sin base')
+  lista.mockRejectedValueOnce(sinLista)
+  await dashboardController.listRefunds(request({}), response(), next)
+  expect(next).toHaveBeenCalledWith(sinLista)
+})
 
 describe('controladores de refund — centavos enteros seguros', () => {
   beforeEach(() => {

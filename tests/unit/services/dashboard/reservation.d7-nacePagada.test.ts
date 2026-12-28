@@ -575,7 +575,7 @@ describe('D7 · updateReservation: mover una cita no cruza un apartado de pago',
 
     await expect(mover()).rejects.toMatchObject({
       statusCode: 409,
-      message: 'Este horario está apartado para este miembro del equipo: una clienta lo está pagando en línea.',
+      message: 'Este horario está apartado para este miembro del equipo: un cliente lo está pagando en línea.',
     })
     expect(prismaMock.slotHold.findFirst).toHaveBeenCalledWith({
       where: expect.objectContaining({

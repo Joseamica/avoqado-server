@@ -374,7 +374,7 @@ test('PermissionSet replaces MANAGER defaults and grants VIEWER delegation expli
   }
 })
 
-test('VenueRolePermission deniedPermissions removes default delegation', async () => {
+test('VenueRolePermission list without the permission removes default delegation', async () => {
   const input = await fixture()
   const where = { venueId_role: { venueId, role: 'MANAGER' as const } }
   const prior = await prisma.venueRolePermission.findUnique({ where })
@@ -390,13 +390,7 @@ test('VenueRolePermission deniedPermissions removes default delegation', async (
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: {
-          permissions: prior.permissions,
-          deniedPermissions: prior.deniedPermissions,
-          exactPermissions: prior.exactPermissions,
-          exactSince: prior.exactSince,
-          modifiedBy: prior.modifiedBy,
-        },
+        data: { exactPermissions: prior.exactPermissions, modifiedBy: prior.modifiedBy },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -1565,13 +1559,7 @@ test('HTTP resolve current VenueRolePermission denial blocks otherwise delegated
     if (prior) {
       await prisma.venueRolePermission.update({
         where,
-        data: {
-          permissions: prior.permissions,
-          deniedPermissions: prior.deniedPermissions,
-          exactPermissions: prior.exactPermissions,
-          exactSince: prior.exactSince,
-          modifiedBy: prior.modifiedBy,
-        },
+        data: { exactPermissions: prior.exactPermissions, modifiedBy: prior.modifiedBy },
       })
     } else {
       await prisma.venueRolePermission.delete({ where })
@@ -2280,10 +2268,11 @@ describe('Task7 complete native split receipts', () => {
       table: await tx.table.findUniqueOrThrow({ where: { id: f.table.id } }),
       promotions: await tx.orderPromotion.findMany({ where: { order: { venueId, tableId: f.table.id } }, orderBy: { id: 'asc' }, take: 3 }),
       discounts: await tx.orderDiscount.findMany({ where: { order: { venueId, tableId: f.table.id } }, orderBy: { id: 'asc' }, take: 3 }),
+      // T-S (hz:cf2c4372:D4): separar parte cada cargo en dos filas (la de la original y la de la nueva).
       charges: await tx.orderServiceCharge.findMany({
         where: { order: { venueId, tableId: f.table.id } },
         orderBy: { id: 'asc' },
-        take: 3,
+        take: 10,
       }),
       modifiers: await tx.orderItemModifier.findMany({
         where: { orderItem: { order: { venueId, tableId: f.table.id } } },
@@ -2302,7 +2291,6 @@ describe('Task7 complete native split receipts', () => {
         m.refs.orderId,
         m.payload.itemIds,
         i.actorId,
-        true,
       )
       return {
         response: {
@@ -2366,7 +2354,8 @@ describe('Task7 complete native split receipts', () => {
   }
   test.each(actions)('Task7 %s legacy HTTP has the exact original body and no receipt', async action => {
     const f = await splitFixture(action)
-    const inputBody = action === 'splitOrder' ? { itemIds: [f.itemIds[0], randomUUID()], ignored: true } : { ignored: true }
+    // Sin un id ajeno: antes se ignoraba y ahora rechaza la separación completa, venga por donde venga (hz:cf2c4372:D4).
+    const inputBody = action === 'splitOrder' ? { itemIds: [f.itemIds[0]], ignored: true } : { ignored: true }
     const r = await request(httpApp)
       .post(`/api/v1/mobile/venues/${venueId}${path(f.input)}`)
       .set('x-test-actor', authorId)
@@ -2403,7 +2392,7 @@ describe('Task7 complete native split receipts', () => {
   })
   test.each(actions)('Task7 %s preserves all line JSON/modifiers and exact private child fields plus automatic charges', async action => {
     const f = await splitFixture(action)
-    await automaticCharges(f)
+    if (action === 'splitOrder') await automaticCharges(f) // por puesto, con un cobro puesto se rechaza (hz:bbceb700:D9)
     const before = await snapshot(f)
     const first = await callHttp(f.input, 'post', path(f.input), body(f.input))
     expect(first.status).toBe(200)
@@ -2430,7 +2419,10 @@ describe('Task7 complete native split receipts', () => {
         customerId: null,
       })
       expect(child.customerName).toBe(action === 'splitOrder' ? null : `Asiento ${after.items.find(x => x.orderId === child.id)!.seat}`)
-      expect(Number(child.serviceChargeAmount)).toBe(0)
+      // T-S (hz:cf2c4372:D4): separar parte cada cargo automático por producto y la cuenta nueva lleva su parte.
+      const suyos = after.charges.filter(x => x.orderId === child.id).reduce((s, x) => s + Number(x.amount), 0)
+      expect(Number(child.serviceChargeAmount)).toBeCloseTo(action === 'splitOrder' ? suyos : 0, 2)
+      if (action === 'splitOrder') expect(suyos).toBeGreaterThan(0)
       expect(refs).toContainEqual({ kind: 'Order', id: child.id })
     }
     for (const original of before.items) {
@@ -2443,9 +2435,21 @@ describe('Task7 complete native split receipts', () => {
     }
     expect(after.modifiers).toEqual(before.modifiers)
     expect(after.table).toEqual(before.table)
-    expect(after.charges.map(x => [x.id, x.orderId, x.type, Number(x.amount)])).toEqual(
-      before.charges.map(x => [x.id, f.order.id, x.type, x.type === 'PERCENTAGE' ? (action === 'splitOrder' ? 4 : 6) : 7]),
-    )
+    if (action === 'splitOrder') {
+      // T-S: cada cargo queda en dos partes de la misma aplicación y del mismo tipo (la de la original conserva su fila) que suman lo de antes.
+      expect(after.charges).toHaveLength(2 * before.charges.length)
+      for (const original of before.charges) {
+        const partes = after.charges.filter(x => x.aplicacionId === original.id)
+        expect(partes.map(x => [x.orderId === f.order.id, x.type, x.serviceChargeId]).sort()).toEqual([
+          [false, original.type, original.serviceChargeId],
+          [true, original.type, original.serviceChargeId],
+        ])
+        expect(partes.find(x => x.orderId === f.order.id)!.id).toBe(original.id)
+        expect(partes.reduce((s, x) => s + Math.round(Number(x.amount) * 100), 0)).toBe(Math.round(Number(original.amount) * 100))
+      }
+    } else {
+      expect(after.charges).toEqual([])
+    }
     expect(refs.some(x => x.kind === 'OrderServiceCharge')).toBe(false)
     const saved = (await stored(f.input))!.resultJson
     await prisma.orderItem.deleteMany({ where: { orderId: { in: children.map(x => x.id) } } })
@@ -2486,14 +2490,14 @@ describe('Task7 complete native split receipts', () => {
       i = operationInput<SplitAction>({ action: 'splitOrder', refs: { orderId: f.order.id }, payload: { itemIds: ids } })
     const r = await callHttp(i, 'post', path(i), { itemIds: ids })
     expect(r.status).toBe(400)
-    expect(r.body.message).toMatch(/completa/)
+    expect(r.body.message).toMatch(/promoción se mueve completa/i)
     expect(await snapshot(f)).toEqual(before)
   })
   test.each(actions)(
     'Task7 %s ACK fault after every child write restores items/promotions/charges and removes all children',
     async action => {
       const f = await splitFixture(action, true)
-      await automaticCharges(f)
+      if (action === 'splitOrder') await automaticCharges(f) // por puesto, con un cobro puesto se rechaza (hz:bbceb700:D9)
       const observedIds: string[] = []
       await assertReceiptRollback(
         f.input,
@@ -2506,7 +2510,10 @@ describe('Task7 complete native split receipts', () => {
           observedIds.push(...children.map(x => x.id))
           for (const child of children) expect(inside.items.some(x => x.orderId === child.id)).toBe(true)
           for (const id of f.itemIds) expect(inside.items.find(x => x.id === id)!.orderId).not.toBe(f.order.id)
-          expect(Number(inside.charges.find(x => x.type === 'PERCENTAGE')!.amount)).toBe(action === 'splitOrder' ? 10 : 4)
+          // T-S (hz:cf2c4372:D4): separar deja cada cargo en dos partes de su mismo tipo.
+          if (action === 'splitOrder')
+            expect(inside.charges.map(x => x.type).sort()).toEqual(['FIXED_AMOUNT', 'FIXED_AMOUNT', 'PERCENTAGE', 'PERCENTAGE'])
+          else expect(inside.charges).toEqual([])
         },
       )
       expect(observedIds.length).toBe(action === 'splitOrder' ? 1 : 2)
@@ -2596,6 +2603,9 @@ describe('Task7 complete native split receipts', () => {
         seat: 2,
       }))
     await prisma.orderItem.createMany({ data: added })
+    // T-S (hz:cf2c4372:D4): la cabecera al día, como la deja cualquier escritor real; separar exige que lo de antes cuadre al centavo.
+    const { recalculateOrderTotals } = await import('@/services/mobile/comp-item.mobile.service')
+    await prisma.$transaction(tx => recalculateOrderTotals(f.order.id, 0, 0, tx))
     const ids = [...f.itemIds, ...added.map(x => x.id)],
       i = operationInput<SplitAction>({ action: 'splitOrder', refs: { orderId: f.order.id }, payload: { itemIds: ids } })
     const r = await callHttp(i, 'post', path(i), { itemIds: ids })
@@ -2655,7 +2665,7 @@ describe('Task7 complete native split receipts', () => {
   })
   test.each(actions)('Task7 %s real controller response over 1MiB rolls back all children and fences only rejection', async action => {
     const f = await splitFixture(action, true)
-    await automaticCharges(f)
+    if (action === 'splitOrder') await automaticCharges(f) // por puesto, con un cobro puesto se rechaza (hz:bbceb700:D9)
     await prisma.order.update({ where: { id: f.order.id }, data: { orderNumber: 'é'.repeat(524289) } })
     const before = await snapshot(f),
       service = await import('@/services/mobile/http-operation.mobile.service'),
@@ -4403,7 +4413,15 @@ describe('Task5 receipt coverage', () => {
     await prisma.serviceCharge.updateMany({ where: { venueId, autoApplyMinCovers: { not: null } }, data: { active: false } })
     const f = await detailsFixture('updateOrderDetails')
     const rule = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Task5 automatic', type: 'FIXED_AMOUNT', value: 10, taxable: false, autoApplyMinCovers: 8 },
+      data: {
+        venueId,
+        name: 'Task5 automatic',
+        type: 'FIXED_AMOUNT',
+        value: 10,
+        taxable: false,
+        autoApplyMinCovers: 8,
+        updatedAt: new Date(0),
+      },
     })
     const manual = await prisma.orderServiceCharge.create({
       data: {
@@ -4569,7 +4587,15 @@ describe('Task5 receipt coverage', () => {
   test('Task5 threshold captures changed surviving automatic percentage plus manual and actual created ID', async () => {
     const f = await coversFixture()
     const rule = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Surviving percentage', type: 'PERCENTAGE', value: 5, taxable: false, autoApplyMinCovers: 1 },
+      data: {
+        venueId,
+        name: 'Surviving percentage',
+        type: 'PERCENTAGE',
+        value: 5,
+        taxable: false,
+        autoApplyMinCovers: 1,
+        updatedAt: new Date(0),
+      },
     })
     const survivor = await prisma.orderServiceCharge.create({
       data: {
@@ -4805,10 +4831,26 @@ async function task8MergeRollbackSeed(sourceId: string, targetId: string, target
   await prisma.order.update({ where: { id: targetId }, data: { covers: 2, tableId: targetTableId } })
   await prisma.table.update({ where: { id: targetTableId }, data: { currentOrderId: targetId, status: 'OCCUPIED' } })
   const survivorRule = await prisma.serviceCharge.create({
-    data: { venueId, name: `Task8 survivor ${randomUUID()}`, type: 'PERCENTAGE', value: 5, taxable: false, autoApplyMinCovers: 1 },
+    data: {
+      venueId,
+      name: `Task8 survivor ${randomUUID()}`,
+      type: 'PERCENTAGE',
+      value: 5,
+      taxable: false,
+      autoApplyMinCovers: 1,
+      updatedAt: new Date(0),
+    },
   })
   const removedRule = await prisma.serviceCharge.create({
-    data: { venueId, name: `Task8 obsolete ${randomUUID()}`, type: 'FIXED_AMOUNT', value: 11, taxable: false, autoApplyMinCovers: 2 },
+    data: {
+      venueId,
+      name: `Task8 obsolete ${randomUUID()}`,
+      type: 'FIXED_AMOUNT',
+      value: 11,
+      taxable: false,
+      autoApplyMinCovers: 2,
+      updatedAt: new Date(0),
+    },
   })
   const { syncAutomaticServiceCharges } = await import('@/services/mobile/service-charge.mobile.service')
   await syncAutomaticServiceCharges(venueId, sourceId)
@@ -4825,6 +4867,7 @@ async function task8MergeRollbackSeed(sourceId: string, targetId: string, target
       value: 7,
       taxable: false,
       autoApplyMinCovers: 1,
+      updatedAt: new Date(0),
     },
   })
   return { promotionId: sold.orderPromotionId, survivorRule, removedRule, createdRule }
@@ -5171,8 +5214,8 @@ describe('Task8 native guard controls and observed rollback TDD', () => {
                   row.updatedAt.getTime(),
                 )
               }
-              // Baseline algorithm retains the historical parent; item associations move, snapshots do not.
-              expect(after.promotions).toEqual(before.promotions)
+              // hz:cf2c4372:D4: la instancia del combo sigue a sus productos (antes se quedaba en la cuenta cancelada); nada más cambia.
+              expect(after.promotions).toEqual(before.promotions.map(row => ({ ...row, orderId: target.id })))
               expect(after.charges.filter(row => row.id !== newCharge.id)).toEqual(
                 expectedSurvivors.sort((a, b) => a.id.localeCompare(b.id)),
               )
@@ -5373,7 +5416,10 @@ async function task8Bind(orderId: string, tableId: string, paymentStatus: 'PENDI
   await prisma.table.update({ where: { id: tableId }, data: { status: 'OCCUPIED', currentOrderId: orderId } })
 }
 async function task8WaiterGraph(holderPid: number, expected: number) {
-  return task8Eventually(async () => {
+  // La misma doble lectura de `task8ObserveBlockedBy`: la que DESCUBRE a los detenidos puede traer el texto de su consulta anterior (la
+  // espera se lee en vivo; el texto, de la foto). El primer candado lo sostiene la prueba, así que siguen detenidos: el texto sale de una
+  // foto tomada cuando ya esperaban.
+  const detenidos = async () => {
     const rows = await prisma.$queryRaw<Array<{ pid: number; blockers: number[]; query: string }>>`
       WITH RECURSIVE blocked AS (
         SELECT pid FROM pg_stat_activity WHERE ${holderPid}::int=ANY(pg_blocking_pids(pid))
@@ -5381,7 +5427,9 @@ async function task8WaiterGraph(holderPid: number, expected: number) {
       ) SELECT a.pid,pg_blocking_pids(a.pid) blockers,a.query FROM pg_stat_activity a JOIN blocked b ON b.pid=a.pid
       WHERE a.datname=current_database() AND a.wait_event_type='Lock'`
     return rows.length >= expected ? rows : undefined
-  })
+  }
+  await task8Eventually(detenidos)
+  return task8Eventually(detenidos)
 }
 async function task8HoldOrders(ids: string[]) {
   const holder = new PrismaClient({ datasources: { db: { url: testDatabaseUrl } } })
@@ -6159,7 +6207,10 @@ test('Task8 real PIN override preserves auth actor in merge receipt; resolve con
   const f = await task8Route('mergeOrders'),
     access = await staffAccess(readerId),
     prior = await prisma.venueSettings.findUnique({ where: { venueId } }),
-    manager = await prisma.staffVenue.findUniqueOrThrow({ where: { staffId_venueId: { staffId: managerId, venueId } } })
+    manager = await prisma.staffVenue.findUniqueOrThrow({
+      where: { staffId_venueId: { staffId: managerId, venueId } },
+      select: { pin: true },
+    })
   const set = await prisma.permissionSet.create({ data: { venueId, name: randomUUID(), permissions: ['orders:read', 'tables:read'] } })
   const { createPermissionOverride } = await import('@/services/mobile/permission-override.mobile.service')
   try {
@@ -6381,7 +6432,8 @@ test.each(task9UniqueCells)('Task9 I1 $action $ordering: real callback behind ob
         )
         expect(after.items.filter(row => row.orderId === source.id)).toHaveLength(0)
         expect(after.items.filter(row => row.orderId === target.id)).toHaveLength(6)
-        expect(after.promotions).toEqual(before.promotions)
+        // hz:cf2c4372:D4: la instancia del combo sigue a sus productos; nada más cambia.
+        expect(after.promotions).toEqual(before.promotions.map(row => ({ ...row, orderId: target.id })))
         const created = after.charges.find(row => row.serviceChargeId === mergeFixture.createdRule.id)!
         expect(after.charges.filter(row => row.orderId === source.id || row.id === removed.id)).toHaveLength(0)
         expect(after.charges).toHaveLength(expectedSurvivors.length + 1)

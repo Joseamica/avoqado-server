@@ -111,7 +111,7 @@ export const purchase = async (req: Request, res: Response, next: NextFunction):
       return
     }
 
-    const { tokenAmount } = validation.data
+    const { tokenAmount, paymentMethodId } = validation.data
 
     // Get venue's Stripe customer, payment method, and currency
     const venue = await prisma.venue.findUnique({
@@ -143,7 +143,8 @@ export const purchase = async (req: Request, res: Response, next: NextFunction):
       customer: venue.stripeCustomerId,
       auto_advance: false, // We'll manually finalize
       collection_method: 'charge_automatically',
-      default_payment_method: venue.stripePaymentMethodId,
+      // La que enseñó la ventana (Stripe rechaza una que no sea de este cliente); sin ella, la predeterminada (hz:99e19f75:D21).
+      default_payment_method: paymentMethodId ?? venue.stripePaymentMethodId,
       metadata: {
         type: 'chatbot_tokens_purchase',
         venueId,

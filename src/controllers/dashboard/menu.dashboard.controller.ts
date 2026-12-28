@@ -19,6 +19,7 @@ import {
 } from '../../schemas/dashboard/menu.schema'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import { esPanelConSucursal } from '../../services/access/duenoDeEstaOrganizacion'
 
 // Helper to check venue access against authContext.
 // 🔴 Usa el chequeo BARATO (select { id }), nunca getVenueById: cargar el venue completo
@@ -31,7 +32,8 @@ async function checkVenueAccess(
 ): Promise<void> {
   // SUPERADMIN can access any venue (skip org check) — sólo si la base lo confirma, no por lo que diga el token (hz:0817eb11:D6).
   const skipOrgCheck = await esSuperadminDeLaSesion(session)
-  await venueService.assertVenueAccessible(orgIdFromAuth, venueIdFromParams, { skipOrgCheck })
+  // La sesión puede ser de otra organización: el panel abre la última sucursal usada sin cambiarla (hz:76b83345:D3).
+  await venueService.assertVenueAccessible(orgIdFromAuth, venueIdFromParams, { skipOrgCheck, oOperativa: esPanelConSucursal(session) })
 }
 
 export async function getMenusHandler(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {

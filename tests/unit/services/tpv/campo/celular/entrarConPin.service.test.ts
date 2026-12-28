@@ -13,6 +13,9 @@ import { motivoDeSesionInvalidada } from '@/utils/passwordChangeGuard'
 import { verificarAccesoDeCampo } from '@/services/tpv/campo/celular/tokenDeCampo'
 import { entrarConPin, esperaTrasFallos, renovarSesionDeCelular } from '@/services/tpv/campo/celular/entrarConPin.service'
 import { entrarConPinSchema, renovarSesionSchema } from '@/schemas/tpv/campo.schema'
+import express from 'express'
+import request from 'supertest'
+import campoRouter from '@/routes/campo.tpv.routes'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -20,6 +23,13 @@ jest.mock('@/utils/prismaClient', () => ({
     celularDeCampo: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), updateMany: jest.fn() },
     refreshGrant: { findUnique: jest.fn() },
     $transaction: jest.fn(),
+  },
+}))
+jest.mock('@/services/tpv/campo/celular/credencial', () => ({
+  ...jest.requireActual('@/services/tpv/campo/celular/credencial'),
+  autenticarCelular: (req: any, res: any, next: () => void) => {
+    res.locals.celular = JSON.parse(req.headers['x-celular'])
+    next()
   },
 }))
 jest.mock('@/services/auth/refreshGrant.service', () => ({
@@ -378,5 +388,22 @@ describe('esquemas', () => {
     expect(ok(renovarSesionSchema, { refreshToken: 'a'.repeat(64) })).toBe(true)
     expect(ok(renovarSesionSchema, { refreshToken: 'a'.repeat(63) })).toBe(false)
     expect(ok(renovarSesionSchema, { refreshToken: jwt.sign({}, 'x') })).toBe(false)
+  })
+})
+
+describe('celular de campo · la bitácora guarda la dirección de la persona', () => {
+  it('POST /entrar', async () => {
+    const app = express()
+    app.use(express.json())
+    app.use('/campo', campoRouter)
+
+    const r = await request(app)
+      .post('/campo/entrar')
+      .set('x-celular', JSON.stringify({ ...fila(), pinBloqueadoHasta: null }))
+      .set('CF-Connecting-IP', '203.0.113.16')
+      .send({ pin: PIN })
+
+    expect(r.status).toBe(200)
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: '203.0.113.16' }))
   })
 })

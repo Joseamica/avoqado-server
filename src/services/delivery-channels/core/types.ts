@@ -378,6 +378,9 @@ export interface DirectDeliveryAdapter {
   /** Pausa o reanuda la tienda: deja de recibir pedidos sin desaparecer de la app. */
   setStoreStatus?(paused: boolean, storeId: string, motivo?: string): Promise<ActionResult>
 
+  /** `true` = del lado del proveedor la pausa se acaba sola: `renovarPausas` la repite mientras el canal siga pausado. */
+  readonly pausaConVencimiento?: boolean
+
   /**
    * «Integrada sí/no»: le dice al proveedor si los pedidos de esta tienda llegan por la integración (`true`) o se atienden a
    * mano en su portal de aliados (`false`). NO pausa ni reanuda la tienda (eso es `setStoreStatus`).

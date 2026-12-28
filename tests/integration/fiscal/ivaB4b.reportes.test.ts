@@ -960,3 +960,20 @@ describe('B4b · el ISR acumulado corre todos sus meses en UNA foto: un cambio d
     expect(r.ingresosAcumCents).toBe(0)
   })
 })
+
+it('🔴 hz:28d26371:D1 · una cuenta mixta con cobro por servicio: el estado de resultados le pone el 16 %, y devolver el grano no toca IVA', async () => {
+  const { x, cafe, grano } = await negocioMixto()
+  const o = await orden(x.venueId, [
+    { productId: cafe, precio: '116' },
+    { productId: grano, precio: '100' },
+  ])
+  await prisma.orderServiceCharge.create({
+    data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: 23.2, amount: new Prisma.Decimal('23.20') },
+  })
+  const p = await pagar(x.venueId, o.id, '239.20')
+  const antes = await getIncomeStatement(x.venueId, JUNIO)
+  expect(antes.revenue).toMatchObject({ ivaCents: 1920, taxableBaseCents: 22000 })
+  await pagar(x.venueId, o.id, '-100', { type: 'REFUND', cuando: minutos(5), processorData: porArticulo(o.items[1], 10000, grano, p.id) })
+  const despues = await getIncomeStatement(x.venueId, JUNIO)
+  expect(despues.revenue).toMatchObject({ ivaCents: 1920, taxableBaseCents: 12000 })
+})

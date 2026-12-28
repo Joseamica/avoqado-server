@@ -4,6 +4,7 @@ import { NotFoundError, BadRequestError } from '../../errors/AppError'
 import logger from '../../config/logger'
 import { resolveAudience } from './audience.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { ponerAlDiaLasFotos } from '../planesLibres/conciliadorDelTier.service'
 
 /**
  * Rastro de lo que el superadmin le manda a los negocios.
@@ -73,6 +74,10 @@ export async function publishAnnouncement(id: string, performedBy?: string): Pro
     logger.info('Anuncio ya encolado, no se repite', { announcementId: id })
     return { delivered: anuncio.deliveredCount, alreadyPublished: true }
   }
+
+  // Planes libres B4: «Gratis» no se decide con fotos de hace unos minutos, o le llegaría a quien acaba de contratar. Va ANTES del
+  // claim y sin transacción: si no se pudo revisar (503), el anuncio sigue como estaba y se reintenta (el programado, solo).
+  if (anuncio.targetPlanTiers.includes(PlanTier.GRATIS)) await ponerAlDiaLasFotos()
 
   // CAS por estado: un `archive` concurrente no puede quedar sobrescrito a PUBLISHED —
   // ARCHIVED no encaja en ninguno de los dos brazos.

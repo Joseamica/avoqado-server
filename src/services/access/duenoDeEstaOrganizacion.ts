@@ -14,6 +14,7 @@
 import prisma from '../../utils/prismaClient'
 import { esSuperadminDeLaSesion } from './rolVigente'
 import { ForbiddenError } from '../../errors/AppError'
+import { esSucursalReal } from '../../utils/sucursalDelToken'
 
 export async function esDuenoDeEstaOrganizacionOSuperadmin(
   sesion: { userId?: string; role?: string } | undefined | null,
@@ -50,6 +51,16 @@ export type SesionDelPanel = {
  */
 export function esSesionDelPanel(sesion: SesionDelPanel): boolean {
   return !sesion.isImpersonating && sesion.venueId !== 'support-personal' && !sesion.origen && !sesion.terminalSerialNumber
+}
+
+/**
+ * El panel de la propia persona, ya con sucursal: `checkPermission` contra la sucursal de la liga (`:venueId`) basta, aunque sea de otra
+ * organización que la de la sesión (hz:0817eb11:D4). Un PIN de gerente prestado (`X-Permission-Override`) autoriza el PERMISO en esa
+ * sucursal, no a esta persona: no cuenta (Codex r1 #2 de hz:82a72277:D2).
+ */
+export function esPanelConSucursal(sesion: SesionDelPanel | undefined | null): boolean {
+  const conPinPrestado = !!(sesion as { overrideAuthorizedBy?: string } | undefined | null)?.overrideAuthorizedBy
+  return !!sesion && !conPinPrestado && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)
 }
 
 /**

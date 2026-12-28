@@ -54,8 +54,9 @@ const TIERS: PlanPagado[] = ['PRO', 'PREMIUM']
 const PERIODOS: Periodicidad[] = ['monthly', 'annual']
 
 /**
- * Firma las ocho opciones de una versión ya leída (quien llama la lee una sola vez). A7: `ligaToken` (la `?liga=` del alta) abre el
- * plan OCULTO que la tiene (`planDisponibleParaVender`) y se firma sólo en el comprobante de ESE plan; nunca se guarda en el progreso.
+ * Firma las ocho opciones de una versión ya leída (quien llama la lee una sola vez). A7: `ligaToken` (la `?liga=` del alta, o la que se
+ * guardó con la cuenta) abre el plan OCULTO que la tiene (`planDisponibleParaVender`) y se firma sólo en el comprobante de ESE plan; el
+ * comprobante nunca se guarda en el progreso.
  */
 export function cotizarOferta(vigente: OfertaVigente, organizationId: string, ahora: Date = new Date(), ligaToken?: string): OfertaDelAlta {
   const alcance = `org:${organizationId}`

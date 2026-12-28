@@ -20,7 +20,7 @@ import {
 import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
-import { nombreEnElRecibo } from '../shared/nombreDelPago'
+import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '../shared/nombreDelPago'
 import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 // Main function to generate and store a digital receipt
@@ -202,7 +202,8 @@ export async function generateAndStoreReceipt(
       tipAmount: tipAmount,
       totalAmount: baseAmount + tipAmount, // Standardized calculation
       method: payment.method.toString(),
-      ...nombreEnElRecibo(payment),
+      ...nombreEnElRecibo((await conNombreDelCobro(db, payment.venueId, [payment]))[0]),
+      ...mesesEnElRecibo(payment.processorData),
       status: payment.status.toString(),
       createdAt: payment.createdAt.toISOString(), // Convert to string for consistency
       // Redondeo de efectivo (UN contrato con el recibo de la TPV): pesos con signo, sólo si hubo.
@@ -223,7 +224,7 @@ export async function generateAndStoreReceipt(
     },
     order: {
       id: order.id,
-      number: typeof order.orderNumber === 'number' ? order.orderNumber : 0,
+      number: order.orderNumber,
       items: agruparCombos<ReceiptDataSnapshot['order']['items'][number]>(
         orderItemsWithModifiers.map(item => {
           // Prefer denormalized productName (always set at create time, survives
@@ -355,7 +356,9 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       // Receipt info
       receiptUrl: `${process.env.FRONTEND_URL}/receipts/public/${receipt.accessKey}`,
       receiptNumber: receipt.accessKey.slice(-4).toUpperCase(),
-      orderNumber: order.number?.toString() || undefined,
+      // El folio corto que enseñan el panel y las apps (`filtroPorFolio`). El recibo de la terminal y del POS lo guarda en `orderNumber`;
+      // el del panel, en `number`, donde los viejos traen 0: sin folio, el correo no pinta el renglón (hz:828283a6:D4).
+      orderNumber: (order.orderNumber || order.number || undefined)?.toString().slice(-6),
       // Order items (D8: también los del recibo de la terminal, que van fuera de `order`)
       items: productosDelSnapshot(dataSnapshot),
       // Totals (IVA por producto, plan 7): misma regla de cuadre que el ticket (subtotal − descuento + cargo + IVA + propina = total)
@@ -375,6 +378,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       paymentMethod: payment.method,
       // Tal como se congeló en el recibo; uno viejo no lo trae y sale «Otro método».
       paymentMethodName: typeof payment.tenderLabel === 'string' ? payment.tenderLabel : undefined,
+      ...mesesEnElRecibo(payment),
       paymentDate,
       // People
       processedBy: dataSnapshot?.processedBy?.name || undefined,

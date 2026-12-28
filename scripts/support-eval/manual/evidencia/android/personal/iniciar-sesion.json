@@ -1,49 +1,49 @@
 {
   "pagina": "android/personal/iniciar-sesion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8",
+  "sourceRef": "90209f2fe957941d57b5428c9d005435d3927148",
   "version": "2.25.80",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 201,
+      "linea": 294,
       "cita": "label = { Text(\"Correo electrónico\") },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 242,
+      "linea": 335,
       "cita": "text = \"Siguiente\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 332,
+      "linea": 425,
       "cita": "label = { Text(\"Contraseña\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 191,
+      "linea": 284,
       "cita": "text = \"Iniciar sesión\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 369,
+      "linea": 462,
       "cita": "text = \"¿Olvidaste tu contraseña?\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 270,
+      "linea": 363,
       "cita": "Text(text = \"Continuar con Google\", style = MaterialTheme.typography.titleMedium)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt",
-      "linea": 233,
+      "linea": 300,
       "cita": "entrarConGoogle.pedirPase(activity, config)"
     },
     {
@@ -57,6 +57,24 @@
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/EntrarConGoogle.kt",
       "linea": 27,
       "cita": "TEXTO_CAJA_BLOQUEADA ="
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
+      "linea": 216,
+      "cita": "text = \"¿A qué sucursal vas a entrar?\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
+      "linea": 232,
+      "cita": "placeholder = \"Buscar sucursal\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
+      "linea": 221,
+      "cita": "text = \"La próxima vez, este aparato entra directo. Puedes cambiarla en Más › Sucursal.\","
     }
   ],
   "permisos": [],
@@ -65,14 +83,19 @@
     {
       "afirmacion": "Si aparece «Sin conexión: conéctate a internet para entrar con Google.»: entrar con Google necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 673
+      "linea": 789
+    },
+    {
+      "afirmacion": "Si aparece «Sin conexión con Avoqado: revisa tu internet y vuelve a tocar la sucursal.»: la pregunta sigue y basta tocarla otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 793
     }
   ],
   "rutas": [
     {
       "ruta": "Entrar con Google comparte el intento con contraseña y huella",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt",
-      "linea": 215
+      "linea": 282
     },
     {
       "ruta": "Si aparece: entrar con Google no disponible en este aparato",
@@ -82,12 +105,12 @@
     {
       "ruta": "Antes: huella o rostro",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
-      "linea": 217
+      "linea": 310
     },
     {
       "ruta": "Si aparece: no se pudo guardar tu sesión",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 665
+      "linea": 781
     }
   ],
   "aparato": {

@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.46
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
 deviceTested: 2026-11-25
 keywords:
   - no sale el descuento
@@ -46,6 +46,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 - Si el descuento del cupón ya no sale en la lista de descuentos, es a propósito: un descuento que tiene un código de cupón sólo se da con su código, aquí en *Cupones*. En una cuenta de *Mesas* se teclea en *Acciones* › *Descuentos* › *Cupón* (en una versión anterior del POS ese botón no está).
 - Si el código no es válido, debajo sale por qué; revisa que esté bien escrito y vigente. Si dice que no tienes permiso, tu usuario no puede canjear cupones.
 - En *Mesas*, si dice «Este cupón ya está en la cuenta.», ya entró (por ejemplo, se tocó dos veces): revísalo en «Aplicados».
+- «Mesa 5: No se pudo confirmar. Revisa la cuenta», en el plano de *Mesas*: saliste de la mesa antes de que se validara. Ábrela: si el cupón no está en «Aplicados», ponlo otra vez.
 - En *Mesas*, si dice «Esta cuenta se está cobrando: aplica el cupón antes de cobrar.», primero pon el cupón y después cobra.
 - En *Mesas*, si dice «Esta cuenta tiene cambios guardados en el aparato que todavía no suben…», espera a que suban (con internet tarda segundos) y vuelve a intentarlo. Si habla de «un cobro en efectivo por revisar», lo resuelve un gerente en *Operaciones por revisar*.
 - En *Mesas*, si la cuenta ya tiene un abono, el cupón no se pone: el cupón va antes de cobrar.

@@ -203,7 +203,7 @@ describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
   it('PRUEBA local del Básico → planId BASICO_2, su nombre, pagado hasta, gracia y planLocal', async () => {
     conGanador(ganador())
     prismaMock.contratoLocal.findUnique.mockResolvedValue({ endsAt: DIC_31 } as never)
-    const estado = await getPlanState(V, { skipPauseOffer: true })
+    const estado = await getPlanState(V)
     expect(estado).toMatchObject({
       planId: 'BASICO_2',
       planName: 'Básico',
@@ -234,7 +234,7 @@ describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
       }),
     )
     prismaMock.contratoLocal.findUnique.mockResolvedValue({ endsAt: DIC_31 } as never)
-    const estado = await getPlanState(V, { skipPauseOffer: true })
+    const estado = await getPlanState(V)
     expect(estado.finDeGracia).toBe(FEB_10.toISOString())
     expect(estado.planLocal).toMatchObject({ tipo: 'CORTESIA', hasta: DIC_31.toISOString(), finDeGracia: ENE_3.toISOString() })
   })
@@ -242,33 +242,33 @@ describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
   it('una PRORROGA no tiene gracia: planLocal.finDeGracia = su fin', async () => {
     conGanador(ganador({ tipo: 'PRORROGA' }))
     prismaMock.contratoLocal.findUnique.mockResolvedValue({ endsAt: DIC_31 } as never)
-    const estado = await getPlanState(V, { skipPauseOffer: true })
+    const estado = await getPlanState(V)
     expect(estado.planLocal).toMatchObject({ tipo: 'PRORROGA', finDeGracia: DIC_31.toISOString() })
   })
 
   it('un contrato HÍBRIDO que manda → su plan, planLocal null', async () => {
     conGanador(ganador({ fuente: 'HIBRIDO', tipo: null, contratoId: 'chybrid0000000000000000001' }))
-    const estado = await getPlanState(V, { skipPauseOffer: true })
+    const estado = await getPlanState(V)
     expect(estado).toMatchObject({ planId: 'BASICO_2', planLocal: null })
     expect(prismaMock.contratoLocal.findUnique).not.toHaveBeenCalled()
   })
 
   it('igual que antes: sin contrato nuevo el estado no trae la llave planId', async () => {
-    const estado = await getPlanState(V, { skipPauseOffer: true })
+    const estado = await getPlanState(V)
     for (const k of ['planId', 'pagadoHasta', 'finDeGracia', 'planLocal']) expect(estado).not.toHaveProperty(k)
   })
 
   // Codex b1b r31 #1: la consulta de más, aunque fuera la última, podía tumbar la pantalla con el plan clásico ya calculado.
   it('🔴 sin la marca, ni se pregunta: aunque la consulta de contratos fallara, «Tu plan» carga', async () => {
     mockNuevos.mockRejectedValue(new Error('P2024'))
-    await expect(getPlanState(V, { skipPauseOffer: true })).resolves.not.toHaveProperty('planId')
+    await expect(getPlanState(V)).resolves.not.toHaveProperty('planId')
     expect(mockNuevos).not.toHaveBeenCalled()
   })
 
   it('grandfathered: el de hoy, sin leer contratos nuevos', async () => {
     conGanador(ganador())
     prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true, conContratosNuevos: true } as never)
-    const estado = await getPlanState(V, { skipPauseOffer: true })
+    const estado = await getPlanState(V)
     expect(mockNuevos).not.toHaveBeenCalled()
     expect(estado).not.toHaveProperty('planId')
   })

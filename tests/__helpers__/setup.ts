@@ -313,6 +313,8 @@ const prismaMock: any = {
   // entry, `prisma.orderServiceCharge` is undefined and mergeOrders/split/
   // recalculateOrderTotals (which all read/write it) throw.
   orderServiceCharge: createMockModel(),
+  // T-S (hz:cf2c4372:D4): separar una cuenta guarda aquí su desenlace.
+  separacionDeCuenta: createMockModel(),
   // Upsell "¿Algo más?" — este registro es MANUAL: sin la entrada aquí,
   // `prisma.upsellRule` es undefined y cualquier test que lo toque truena.
   upsellRule: createMockModel(),
@@ -418,6 +420,7 @@ const prismaMock: any = {
   // Custom tender types (VenueTenderType catalog + append-only revisions)
   venueTenderType: createMockModel(),
   venueTenderTypeRevision: createMockModel(),
+  serviceCharge: createMockModel(),
   // Organization dashboard models
   cashDeposit: createMockModel(),
   stockAlertConfig: createMockModel(),
@@ -429,6 +432,7 @@ const prismaMock: any = {
   organizationSalesGoalConfig: createMockModel(),
   organizationAttendanceConfig: createMockModel(),
   terminal: createMockModel(),
+  retiredTerminalSerial: createMockModel(),
   // Menú del aparato (31-oct-2026): la regla de qué menús muestra un aparato lee `terminalMenu.findMany`, y los fixtures POS de
   // `settingsEnvelope.test.ts` la llaman sin saberlo. Este mock es una LISTA FIJA: sin esta entrada revientan con «Cannot read
   // properties of undefined (reading 'findMany')» en vez de fallar por su aserción. Su default (`[]`) va más abajo.
@@ -452,7 +456,8 @@ const prismaMock: any = {
   venueScaleSettings: createMockModel(),
   scaleProfile: createMockModel(),
   // Reservation / Booking models
-  reservation: createMockModel(),
+  // `fields` sin enumerar: hay suites que recorren el modelo y reinician cada función.
+  reservation: Object.defineProperty(createMockModel(), 'fields', { value: {} }),
   reservationNoShowCorrection: createMockModel(),
   kioskCheckInChallenge: createMockModel(),
   kioskCheckInAttempt: createMockModel(),
@@ -491,12 +496,14 @@ const prismaMock: any = {
   // Credit Pack models
   creditPack: createMockModel(),
   creditPackItem: createMockModel(),
+  creditPackItemProduct: createMockModel(),
   creditPackPurchase: createMockModel(),
   creditPackLineTitular: createMockModel(),
   folioPackAbsorption: createMockModel(),
   folioPackNotice: createMockModel(),
   externalRefundCapture: createMockModel(),
   creditItemBalance: createMockModel(),
+  creditItemBalanceProduct: createMockModel(),
   creditTransaction: createMockModel(),
   // Catálogo central. 🔴 Faltaban, y el mock tiene LISTA FIJA: en cuanto la limpieza de demos
   // empezó a borrarlos, sus pruebas tronaban con «Cannot read properties of undefined».
@@ -574,6 +581,7 @@ const prismaMock: any = {
   // MCP tool-call audit (12h bad-experience audit cron)
   mcpToolCall: createMockModel(),
   mcpFeedback: createMockModel(),
+  mcpConfirmationReceipt: createMockModel(),
   // Sale verification (PlayTelecom SIM-sale documentation / back-office review)
   saleVerification: createMockModel(),
   // Live demo sessions (demo.dashboard.avoqado.io)
@@ -708,9 +716,13 @@ prismaMock.orderItem.findFirst.mockResolvedValue(null)
 // sobres en caminos que muchas pruebas recorren sin saberlo. Sin sobres por default, igual que antes de la función.
 prismaMock.giftCard.findMany.mockResolvedValue([])
 prismaMock.giftCardActivity.findMany.mockResolvedValue([])
+// hz:a5bfc2b4:D1: anular la cuenta de un pedido en línea busca los créditos de paquete que gastó; por omisión, ninguno.
+prismaMock.creditTransaction.groupBy.mockResolvedValue([])
 // IVA por producto B2: los escritores de descuentos sincronizan los repartos leyendo las filas de la orden
 // (`sincronizarRepartos`). Mismo patrón que `orderItem`: una orden sin filas, salvo que la prueba diga otra cosa.
 prismaMock.orderDiscount.findMany.mockResolvedValue([])
+// hz:cf2c4372:D4: separar una cuenta lee las separaciones que ya tuvo. Por default ninguna.
+prismaMock.separacionDeCuenta.findMany.mockResolvedValue([])
 prismaMock.inventoryPosting.create.mockResolvedValue({ id: 'posting-default', status: 'PENDING' })
 // Sellos tardíos R11-2: la decisión «A» de las ligas de cliente (`ventaYaCobradaBajoCandado`) suma los cobros capturados de
 // una venta abierta. Por default ninguno (la venta abierta sigue abierta), para que las pruebas de ligas que no ejercitan esa
@@ -747,6 +759,9 @@ prismaMock.hybridContract.findMany.mockResolvedValue([])
 // Por default ninguno: un negocio de hoy, que contesta igual que antes.
 prismaMock.venue.findMany.mockResolvedValue([])
 prismaMock.contratoLocal.findMany.mockResolvedValue([])
+// El estado común (B4) pregunta además, en lote, por la tarjeta guardada y por el aviso de cobro fallido: por default, ninguno.
+prismaMock.cobroAlVencer.findMany.mockResolvedValue([])
+prismaMock.avisoDelPlan.findMany.mockResolvedValue([])
 // Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
 // (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.groupBy.mockResolvedValue([])
@@ -770,6 +785,8 @@ prismaMock.venueSettings.findUnique.mockResolvedValue(null)
 // sessions yet (auth.permisosDeLaApp.test.ts, auth.loginSuspendedVenue.test.ts) keep passing;
 // tests exercising the Session itself override with their own mockResolvedValue.
 prismaMock.session.create.mockResolvedValue({ id: 'session-mock-default' })
+// hz:4c6cc82a:D1: cada petición pregunta quién es SUPERADMIN (`sesionDeSuperadmin`). Por default, nadie.
+prismaMock.staff.findMany.mockResolvedValue([])
 // Parte A (sesiones revocables) — Task 10: idem, para el primer RefreshGrant que el login
 // emite justo después (issueGrant). Mismo motivo que el default de session.create arriba.
 prismaMock.refreshGrant.create.mockResolvedValue({ id: 'refresh-grant-mock-default' })
@@ -855,6 +872,17 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 jest.mock('@/services/shared/versionDeCajas', () => ({
   subirVersionDeCajas: jest.fn().mockResolvedValue(BigInt(1)),
   leerVersionDeCajas: jest.fn().mockResolvedValue(BigInt(0)),
+}))
+
+// hz:39ee10e9:D4: el recibo que hace que una confirmación del asistente se aplique una sola vez son tres accesos más a la base en cada
+// herramienta del catálogo. Aquí una confirmación vigente aplica y una vista previa no avisa; el de verdad lo prueba la integración
+// (`mcp/confirmacionUnaVez.integration.test.ts`).
+jest.mock('@/mcp/confirmationReceipt', () => ({
+  aplicarUnaVez: async ({ vigente }: { vigente: boolean }, aplicar: () => Promise<unknown>) => (vigente ? aplicar() : null),
+  avisoDeCambioRepetido: async () => null,
+  aplicarYAnotar: async (_de: unknown, aplicar: () => Promise<unknown>) => aplicar(),
+  huellaDeLlavePropia: () => 'llave',
+  haceCuanto: () => '1 min',
 }))
 
 console.log('Jest global setup file loaded.')

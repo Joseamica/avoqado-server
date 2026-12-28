@@ -283,8 +283,13 @@ describe('assignTable — cuenta con nombre en una ficha de barra', () => {
 describe('cuentaAparteParaRondaTardia — el nombre de la ficha viaja a la cuenta aparte', () => {
   function rondaTardiaEn(isTabSlot: boolean) {
     prismaMock.table.findFirst.mockResolvedValue({ id: TABLE, number: 'Barra 1', status: 'AVAILABLE', isTabSlot } as any)
+    prismaMock.serviceCharge.findMany.mockResolvedValue([])
     prismaMock.order.findFirst.mockImplementation((async (args: any) =>
-      args.where.rondaTardiaDeId ? null : args.where.id === 'pagada' ? { customerName: 'Juan' } : null) as any)
+      args.where.rondaTardiaDeId
+        ? null
+        : args.where.id === 'pagada'
+          ? { customerName: 'Juan', cobrosPorServicioQuitados: [] }
+          : null) as any)
     prismaMock.order.create.mockResolvedValue({ id: 'aparte', orderNumber: 'ORD-APARTE', version: 1 } as any)
     prismaMock.staff.findUnique.mockResolvedValue({ firstName: 'A', lastName: 'B' } as any)
   }

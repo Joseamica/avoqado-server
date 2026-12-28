@@ -10,6 +10,7 @@
 jest.mock('@/services/tpv/paymentEffects.service', () => ({
   ...jest.requireActual('@/services/tpv/paymentEffects.service'),
   enqueuePaymentCommissionInTx: jest.fn().mockResolvedValue(undefined),
+  enqueuePaymentEffect: jest.fn(jest.requireActual('@/services/tpv/paymentEffects.service').enqueuePaymentEffect),
 }))
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
@@ -33,6 +34,7 @@ jest.mock('@/services/shared/paymentShiftClaim', () => ({
 
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { consultarVentaDeLaMaquina, registrarVentaDeLaMaquina, type CierreDeLaMaquina } from '@/services/cashMachine/ventaDeLaMaquina'
+import { enqueuePaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { claimShiftForCapturedPayment } from '@/services/shared/paymentShiftClaim'
 import { prismaMock } from '../../../__helpers__/setup'
 import { CARRITO, D, PC, REF, VENUE, cierre, lector, prepararArnes, type Arnes } from '../../../__helpers__/arnesDeLaMaquina'
@@ -67,6 +69,19 @@ describe('registrarVentaDeLaMaquina · PAGADO', () => {
     })
     expect(prismaMock.order.create.mock.calls[0][0].data).toMatchObject({ externalId: `maquina-${REF}`, tableId: null })
     expect(prismaMock.order.updateMany.mock.calls[0][0].data).toMatchObject({ paymentStatus: 'PAID', status: 'COMPLETED' })
+  })
+
+  // hz:e37ffebf:D4: las estrellas van en el carrito congelado y nacen con el pago; lo que no se entiende no estorba al dinero.
+  it.each([
+    ['«4», como la manda la caja', '4', [4]],
+    ['ausente (caja vieja)', undefined, []],
+    ['que no es calificación', { estrellas: 4 }, []],
+  ])('la calificación %s: la venta se registra y deja su reseña si la hay', async (_caso, reviewRating, esperado) => {
+    const r = await vender({}, { ...(CARRITO as object), reviewRating })
+    expect(r.status).toBe(200)
+    expect(pagoCreado()).toMatchObject({ amount: 187.5 })
+    const efectos = (enqueuePaymentEffect as jest.Mock).mock.calls.map(c => c[1]).filter(e => e.kind === 'REVIEW')
+    expect(efectos.map(e => e.payload.rating)).toEqual(esperado)
   })
 
   it('🔴 cambio que faltó (250) → CAMBIO; la respuesta trae el acuse TERMINADO, el dueño, el desenlace y qué se debe', async () => {

@@ -8,7 +8,6 @@ import prisma from '../../utils/prismaClient'
 import AppError from '../../errors/AppError'
 import { canalesAlCrear } from '../notifications/avisosSinCobro'
 import logger from '../../config/logger'
-import { filterDeliverableRecipients } from '../../utils/undeliverableEmail'
 
 /**
  * Template variables interface
@@ -27,6 +26,8 @@ interface NotificationPayload {
   title: string
   message: string
   actionUrl?: string
+  /** El botón del correo, si lleva a otro lado que la campana. No se guarda: puede ser una liga privada (hz:7ec64f51:D4). */
+  emailActionUrl?: string
   actionLabel?: string
   entityType?: string
   entityId?: string
@@ -131,6 +132,7 @@ export async function entregarNotificacion(
     include: { recipient: { select: { id: true; email: true; phone: true; firstName: true; lastName: true } } }
   }>,
   channels: NotificationChannel[],
+  emailActionUrl?: string,
 ) {
   const results = {
     inApp: false,
@@ -171,7 +173,7 @@ export async function entregarNotificacion(
 
         case NotificationChannel.EMAIL:
           // TODO: Integrate with email service (SendGrid, AWS SES, etc.)
-          results.email = await sendEmailNotification(notification)
+          results.email = await sendEmailNotification(notification, emailActionUrl)
           break
 
         case NotificationChannel.SMS:
@@ -268,7 +270,7 @@ export async function sendNotification(payload: NotificationPayload): Promise<an
       },
     })
 
-    const results = await entregarNotificacion(notification, channels)
+    const results = await entregarNotificacion(notification, channels, payload.emailActionUrl)
 
     return { notification, results }
   } catch (error) {
@@ -277,87 +279,16 @@ export async function sendNotification(payload: NotificationPayload): Promise<an
   }
 }
 
+/** En la campana la liga es relativa al panel; en un correo, sin dominio, el botón no abre nada (hz:7ec64f51:D1). */
+function ligaCompleta(actionUrl?: string | null): string | undefined {
+  return actionUrl?.startsWith('/') ? `${process.env.FRONTEND_URL || 'https://dashboard.avoqado.io'}${actionUrl}` : actionUrl || undefined
+}
+
 /**
  * Send email notification via Resend
  */
-async function sendEmailNotification(notification: any): Promise<boolean> {
+async function sendEmailNotification(notification: any, actionUrl: string | null = notification.actionUrl): Promise<boolean> {
   try {
-    // Handle KYC submission notifications specially (send to admin team)
-    if (notification.type === NotificationType.NEW_KYC_SUBMISSION) {
-      const venueName = notification.metadata?.venueName || 'Unknown Venue'
-      const venueId = notification.entityId || notification.metadata?.venueId || ''
-      const actionUrl = notification.actionUrl || ''
-
-      logger.info(`📧 Preparing KYC notification email for venue: ${venueName}`)
-
-      // Get all SUPERADMINs (role is stored in StaffVenue, not Staff)
-      const superadminAssignments = await prisma.staffVenue.findMany({
-        where: {
-          role: 'SUPERADMIN',
-        },
-        include: {
-          staff: {
-            select: { email: true },
-          },
-        },
-      })
-
-      // Get the OWNER of the venue
-      const venueOwner = await prisma.staffVenue.findFirst({
-        where: {
-          venueId,
-          role: 'OWNER',
-        },
-        include: {
-          staff: {
-            select: { email: true },
-          },
-        },
-      })
-
-      // Collect all recipient emails
-      const recipients: string[] = []
-
-      // Always CC the onboarding alias so the team has a permanent record
-      // even if the SUPERADMIN role assignments change.
-      const onboardingAlias = process.env.ONBOARDING_NOTIFICATIONS_EMAIL || 'onboarding@avoqado.io'
-      recipients.push(onboardingAlias)
-
-      // Add all superadmin emails (extract unique emails from assignments)
-      const superadminEmails = [...new Set(superadminAssignments.map(sv => sv.staff.email))]
-      recipients.push(...superadminEmails)
-
-      // Add venue owner email (if exists)
-      if (venueOwner?.staff?.email) {
-        recipients.push(venueOwner.staff.email)
-      }
-
-      // Remove duplicates (in case a superadmin is also the owner)
-      // ...then drop the provably-undeliverable ones. The OWNER address comes
-      // straight from `Staff`, so demo/seed venues put `owner@owner.com` here —
-      // a third party's domain, which both bounces and leaks the venue name.
-      // Filtered at the caller, not inside the sender, because this is where the
-      // list is built from the database.
-      const uniqueRecipients = filterDeliverableRecipients([...new Set(recipients)], 'kycSubmissionNotification')
-
-      if (uniqueRecipients.length === 0) {
-        logger.warn('📧 No deliverable recipients for KYC submission notification', { venueId })
-        return false
-      }
-
-      logger.info(`📧 Found ${uniqueRecipients.length} recipients for KYC notification:`)
-      logger.info(`   - ${onboardingAlias} (onboarding alias)`)
-      logger.info(`   - ${superadminEmails.length} SUPERADMIN(s)`)
-      logger.info(`   - ${venueOwner ? '1 OWNER' : '0 OWNER'}`)
-
-      return await resendService.sendKycSubmissionNotification({
-        venueName,
-        venueId,
-        actionUrl,
-        recipients: uniqueRecipients,
-      })
-    }
-
     // Generic notification email (send to recipient)
     if (!notification.recipient?.email) {
       logger.warn(`No email address for recipient ${notification.recipientId}`)
@@ -371,7 +302,7 @@ async function sendEmailNotification(notification: any): Promise<boolean> {
       notification.title,
       notification.title,
       notification.message,
-      notification.actionUrl,
+      ligaCompleta(actionUrl),
       notification.actionLabel,
     )
   } catch (error) {
@@ -560,8 +491,10 @@ export async function sendLowStockAlertNotification(
         type: notificationType,
         title,
         message,
+        // Con «/»: las apps del POS sólo así abren Inventario; el DASHBOARD la pone en la sucursal del aviso (hz:dffff673:D2).
         actionUrl: `/inventory/raw-materials?highlight=${rawMaterialId}`,
-        actionLabel: 'Gestionar Inventario',
+        emailActionUrl: ligaCompleta(`/venues/${venue.slug}/inventory/raw-materials?highlight=${rawMaterialId}`),
+        actionLabel: 'Gestionar inventario',
         entityType: 'RawMaterial',
         entityId: rawMaterialId,
         metadata: {

@@ -125,6 +125,13 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
     }
   })
 
+  it.each([
+    ['«Predeterminado» lleva quién la cambió (B4 P6)', 'setVenueDefaultPaymentMethod'],
+    ['«Eliminar» lleva quién la borró (hz:126035cb:D16)', 'detachVenuePaymentMethod'],
+  ] as const)('🔴 %s, para su renglón de bitácora', async (_, fn) => {
+    expect(await opcionesDeLaLlamada(fn, fn, sesionDelPanel)).toEqual({ skipOrgCheck: true, staffId: 'duena' })
+  })
+
   it('regresión: la búsqueda por slug sigue filtrando por la organización de la sesión (sin :venueId no hay otra barrera)', async () => {
     const req = { params: { slug: 'sucursal-b' }, authContext: sesionDelPanel } as unknown as Request<any>
     await controlador.getVenueBySlug(req, makeRes(), jest.fn())

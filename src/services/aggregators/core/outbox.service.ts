@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { Prisma } from '@prisma/client'
+import { AggregatorConnection, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { utcTs } from '@/utils/sqlDates'
@@ -137,7 +137,10 @@ export async function claimPassOutbox(limit: number, now: Date): Promise<Array<{
 
 type OutboxRowWithConnection = Prisma.AggregatorOutboxGetPayload<{ include: { connection: true } }>
 
-function ctxOf(conn: OutboxRowWithConnection['connection']): ConnectionCtx {
+/** Lo que recibe el adaptador, con la llave ya descifrada (lanza si no se puede descifrar). */
+export function ctxOf(
+  conn: Pick<AggregatorConnection, 'id' | 'venueId' | 'provider' | 'externalPlaceId' | 'credentialCiphertext' | 'config'>,
+): ConnectionCtx {
   return {
     id: conn.id,
     venueId: conn.venueId,
@@ -173,7 +176,8 @@ type Outcome = ActionResult | { skipped: string }
  *   o la sesión no tiene ocurrencia viva que tocar. Una validación saltada por conexión no activa la re-encola el
  *   barrido de visitas al reactivarse.
  * - `FAILED` con espera creciente, o `DEAD_LETTER` tras `MAX_ATTEMPTS` o con un error no reintentable.
- * Un 401 (`UNAUTHORIZED`) marca la conexión `REVOKED` y la fila `SKIPPED` (al reconectar se vuelve a encolar).
+ * Un 401 (`UNAUTHORIZED`) marca la conexión `REVOKED` y la fila `SKIPPED` (al reconectar se vuelven a encolar las clases y las
+ * visitas en plazo; una respuesta de reserva no: el proveedor la niega solo).
  */
 export async function runPassOutboxRow(id: string, claimToken: string, now: Date): Promise<void> {
   const row = await prisma.aggregatorOutbox.findFirst({ where: { id, claimToken }, include: { connection: true } })
@@ -443,6 +447,7 @@ async function syncSession(row: OutboxRowWithConnection, adapter: PassAdapter, c
         await cancelPassBookingsOfReplacedOccurrence(
           { id: row.connectionId, venueId: row.venueId, provider: row.connection.provider },
           classSessionId,
+          prevOccurrenceId,
           replacedAt,
           now,
         )

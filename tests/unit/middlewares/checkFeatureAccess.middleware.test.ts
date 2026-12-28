@@ -183,12 +183,38 @@ describe('checkFeatureAccess Middleware - Critical Tests', () => {
       expect(statusMock).toHaveBeenCalledWith(403)
       expect(jsonMock).toHaveBeenCalledWith({
         error: 'Feature trial expired',
-        message: 'Your trial for Inventory Management has expired. Please add a payment method to continue using this feature.',
+        message:
+          'La prueba de esta función ya terminó. Pídele al dueño del negocio que la active desde el dashboard (Configuración → Plan).',
         featureCode: 'INVENTORY',
         featureName: 'Inventory Management',
         trialExpired: true,
         expirationDate: pastDate,
       })
+    })
+
+    it('suspendida por un pago fallido: el texto en español y las mismas banderas (hz:1e91f553:D6)', async () => {
+      const hace = new Date(Date.now() - 86_400_000)
+      ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValueOnce({
+        active: true,
+        endDate: null,
+        suspendedAt: hace,
+        gracePeriodEndsAt: hace,
+        paymentFailureCount: 3,
+        feature: { code: 'INVENTORY_TRACKING', name: 'Inventory Management' },
+      })
+
+      await checkFeatureAccess('INVENTORY_TRACKING')(mockReq as Request, mockRes as Response, mockNext)
+
+      expect(statusMock).toHaveBeenCalledWith(403)
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: 'Subscription suspended',
+          message:
+            'La función «Inventario FIFO, recetas y costeo» está suspendida por un pago fallido. Pídele al dueño del negocio que actualice el método de pago desde el dashboard (Configuración → Plan).',
+          featureCode: 'INVENTORY_TRACKING',
+          suspended: true,
+        }),
+      )
     })
 
     it('should block access when trial expires exactly now', async () => {
@@ -241,7 +267,7 @@ describe('checkFeatureAccess Middleware - Critical Tests', () => {
       expect(statusMock).toHaveBeenCalledWith(403)
       expect(jsonMock).toHaveBeenCalledWith({
         error: 'Feature not available',
-        message: 'This venue does not have access to the PREMIUM feature. Please subscribe to enable this feature.',
+        message: 'Esta función no viene en tu plan. Pídele al dueño del negocio que la active desde el dashboard (Configuración → Plan).',
         featureCode: 'PREMIUM',
         subscriptionRequired: true,
       })
@@ -259,7 +285,7 @@ describe('checkFeatureAccess Middleware - Critical Tests', () => {
       expect(statusMock).toHaveBeenCalledWith(403)
       expect(jsonMock).toHaveBeenCalledWith({
         error: 'Feature not available',
-        message: 'This venue does not have access to the NONEXISTENT feature. Please subscribe to enable this feature.',
+        message: 'Esta función no viene en tu plan. Pídele al dueño del negocio que la active desde el dashboard (Configuración → Plan).',
         featureCode: 'NONEXISTENT',
         subscriptionRequired: true,
       })

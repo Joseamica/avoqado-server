@@ -103,7 +103,7 @@ jest.mock('@/services/shared/cashDrawerPosting', () => {
 })
 
 import prisma from '@/utils/prismaClient'
-import { CashDrawerReconcilerJob } from '@/jobs/cash-drawer-reconciler.job'
+import { CashDrawerReconcilerJob, defaults as barridoReal } from '@/jobs/cash-drawer-reconciler.job'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { claimPaymentEffects, runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { readShiftPaymentsForClose } from '@/services/tpv/shift.tpv.service'
@@ -265,9 +265,19 @@ const cerrarContadaSinTocarElTurno = (n: Negocio, cajaId: string) =>
     data: { status: 'CLOSED', closedAt: new Date(), closedByStaffId: n.staffId, actualAmount: new Prisma.Decimal(1000) },
   })
 
-/** El barrido de caja como si ya hubiera pasado su espera (3 min tras el cobro). */
-const correrElBarrido = () =>
-  new CashDrawerReconcilerJob({ cron: { start: jest.fn(), stop: jest.fn() }, now: () => new Date(Date.now() + 4 * 60_000) }).runNow()
+/**
+ * El barrido de caja como si ya hubiera pasado su espera (3 min tras el cobro), con el SQL real y sólo las filas de este negocio. El de
+ * verdad es global y toma 200 por vuelta: con más de 200 efectivos sin cajón de otros archivos en la misma base, no llegaba a ésta.
+ */
+const correrElBarrido = (n: Negocio) => {
+  const suyas = <T extends { venueId: string }>(filas: T[]) => filas.filter(fila => fila.venueId === n.venueId)
+  return new CashDrawerReconcilerJob({
+    cron: { start: jest.fn(), stop: jest.fn() },
+    now: () => new Date(Date.now() + 4 * 60_000),
+    findUnpostedCashPayments: async (desde, hasta) => suyas(await barridoReal.findUnpostedCashPayments(desde, hasta, 100_000)),
+    findUnpostedCashRefunds: async (desde, hasta) => suyas(await barridoReal.findUnpostedCashRefunds(desde, hasta, 100_000)),
+  }).runNow()
+}
 
 const ventasDelTurno = async (shiftId: string) => Number((await prisma.shift.findUniqueOrThrow({ where: { id: shiftId } })).totalSales)
 
@@ -434,7 +444,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
   it('mesa abierta sin red: OPEN_TABLE → ADD_ITEMS → PAY_CASH con la caja A y B ya abierto ⇒ la cuenta y el cobro aparte', async () => {
     const { n, a, b } = await aCerradaYBAbierta()
     const mesa = await prisma.table.create({
-      data: { venueId: n.venueId, number: `M-${randomUUID().slice(0, 6)}`, capacity: 4, qrCode: randomUUID() },
+      data: { venueId: n.venueId, number: `M-${randomUUID()}`, capacity: 4, qrCode: randomUUID() },
     })
     const local = `local-${randomUUID()}`
     const acks = await processIntents({
@@ -722,7 +732,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
     expect(await ventasDeCaja(a.cajaId)).toBe(0)
 
-    await correrElBarrido()
+    await correrElBarrido(n)
 
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await ventasDeCaja(cajaB)).toBe(0)
@@ -744,7 +754,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     // v12 §3 (B3): ya en línea entra a A, como «llegó después»; el barrido no la repite.
     expect(await llegaronDespues(a.cajaId)).toBe(1)
 
-    await correrElBarrido()
+    await correrElBarrido(n)
 
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await ventasDeCaja(b.cajaId)).toBe(0)
@@ -771,7 +781,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
       cajaDeLaVentaCerrada: vieja.id,
       cajaDeLaVenta: vieja.id,
     })
-    await correrElBarrido()
+    await correrElBarrido(n)
     expect(await ventasDeCaja(vieja.id)).toBe(1)
   })
 
@@ -790,7 +800,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
     const firmada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
     expect(Number(firmada.overShort)).toBe(0)
-    await correrElBarrido()
+    await correrElBarrido(n)
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
   })
@@ -811,7 +821,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
       await prisma.cashDrawerEvent.count({ where: { sessionId: a.cajaId, type: 'PAY_IN', localId: `srv-third-party:${paymentId}` } }),
     ).toBe(1)
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
-    await correrElBarrido()
+    await correrElBarrido(n)
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
   })
@@ -823,7 +833,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     await cerrarAContadaYT(n, a)
     const antes = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
     await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
-    await correrElBarrido()
+    await correrElBarrido(n)
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await llegaronDespues(a.cajaId)).toBe(1)
     const cajaA = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
@@ -1136,7 +1146,7 @@ describe('vc-r7 #2 · el cobro en línea con su caja (/pay y /fast)', () => {
       expect(await overShortDe(a.cajaId)).toBe(0)
       expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId: pago.id })])
       // El barrido tampoco lo mete en B ni en el corte firmado de A.
-      await correrElBarrido()
+      await correrElBarrido(n)
       expect(await ventasDeCaja(b.cajaId)).toBe(0)
       // v12 §3: los $80 van debajo del corte firmado de A («llegó después»); su diferencia no cambia.
       expect(await ventasDeCaja(a.cajaId)).toBe(1)

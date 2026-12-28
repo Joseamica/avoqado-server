@@ -21,8 +21,13 @@ import bcrypt from 'bcryptjs'
 import { verifyAuthenticationResponse, generateAuthenticationOptions } from '@simplewebauthn/server'
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server'
 import { loginWithEmail, verifyPasskeyAssertion, generatePasskeyChallenge } from '../../../../src/services/mobile/auth.mobile.service'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+import { googleLogin, login, passkeyVerify } from '../../../../src/controllers/mobile/auth.mobile.controller'
 
 jest.mock('@/services/auth/session.service')
+jest.mock('@/services/auth/google/paseDeGoogleDelPos', () => ({ leerPaseDeAndroid: jest.fn().mockResolvedValue({ sub: 'g-1' }) }))
+jest.mock('@/services/auth/google/cuentaDeGoogle', () => ({ cuentaDeGoogle: jest.fn() }))
+jest.mock('@/services/auth/google/ligarCuentaConGoogle', () => ({ ligarCuentaConGoogle: jest.fn().mockResolvedValue({ aplicada: true }) }))
 
 // El módulo real haría una petición WebAuthn de verdad. Sólo nos importa que
 // `verifyPasskeyAssertion` reciba una aserción "válida" — la criptografía de WebAuthn
@@ -84,9 +89,11 @@ function staffFixture(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   jest.spyOn(bcrypt, 'compare').mockImplementation(() => Promise.resolve(true) as any)
+  prismaMock.$queryRaw.mockResolvedValue([{ fallos: 0 }]) // `comprobarContrasena`: entró y la cuenta quedó en cero
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access-token')
   jest.spyOn(jwtService, 'generateRefreshToken').mockReturnValue('refresh-token')
   prismaMock.staff.update.mockResolvedValue({})
+  prismaMock.staff.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.venueRolePermission.findMany.mockResolvedValue([])
   prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
   createSessionMock.mockResolvedValue({ id: 'sess-nueva' })
@@ -163,7 +170,7 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     prismaMock.staffPasskey.update.mockResolvedValue({})
   })
 
-  async function conUnaAsercionValida(staff: ReturnType<typeof staffFixture>) {
+  async function conUnaAsercionValida(staff: ReturnType<typeof staffFixture>, deviceId?: string) {
     prismaMock.staffPasskey.findUnique.mockResolvedValue({
       id: 'pk_1',
       credentialId: 'cred-1',
@@ -175,8 +182,14 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     // El challenge vive en un Map privado del módulo — sembrarlo es la única forma de
     // llegar a verifyPasskeyAssertion sin repetir la criptografía real de WebAuthn.
     const { challengeKey } = await generatePasskeyChallenge()
-    return verifyPasskeyAssertion(CREDENTIAL, challengeKey)
+    return verifyPasskeyAssertion(CREDENTIAL, challengeKey, undefined, deviceId)
   }
+
+  it('descarta la sesión si la llave dejó de estar registrada mientras se completaba la entrada', async () => {
+    prismaMock.staff.updateMany.mockResolvedValueOnce({ count: 0 })
+    await expect(conUnaAsercionValida(staffFixture())).rejects.toThrow('Passkey no registrado')
+    expect(sessionService.revokeSession).toHaveBeenCalledWith('sess-nueva', 'passkey_revoked')
+  })
 
   it('crea una Session BIOMETRIC y mete su id como sid del token', async () => {
     const r = await conUnaAsercionValida(staffFixture())
@@ -197,6 +210,29 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     expect(consulta.include.staff.select.venues.include.venue.select).toMatchObject({ operationalRole: true, salesEnabled: true })
   })
 
+  it('🔴 hz:77a30fe8:D8 · una sucursal suspendida llega como «no vende»', async () => {
+    const abierta = { ...VENUE, salesEnabled: true }
+    const suspendida = { ...VENUE, id: 'venue_otra', status: 'SUSPENDED', salesEnabled: true }
+
+    const r = await conUnaAsercionValida(
+      staffFixture({ venues: [staffVenue({ venue: abierta }), staffVenue({ venueId: 'venue_otra', venue: suspendida })] }),
+    )
+
+    expect(Object.fromEntries(r.staff.venues.map(v => [v.id, v.salesEnabled]))).toEqual({ [VENUE_ID]: true, venue_otra: false })
+  })
+
+  it('hz:23ae0a89:D1 · con dos sucursales, la huella también entra a la última que usó ese aparato y la manda primero', async () => {
+    const otra = staffVenue({ venueId: 'venue_otra', venue: { ...VENUE, id: 'venue_otra' }, startDate: new Date('2026-02-01') })
+    prismaMock.terminal.findFirst.mockResolvedValueOnce({ venueId: 'venue_otra' })
+
+    const r = await conUnaAsercionValida(staffFixture({ venues: [staffVenue({ startDate: new Date('2026-01-01') }), otra] }), 'tablet-1')
+
+    expect(prismaMock.terminal.findFirst.mock.calls.at(-1)[0].where).toMatchObject({ deviceUid: 'tablet-1' })
+    expect(r.selectedVenueId).toBe('venue_otra')
+    expect(r.staff.venues.map((v: { id: string }) => v.id)).toEqual(['venue_otra', VENUE_ID])
+    expect(sessionService.createSession).toHaveBeenLastCalledWith(expect.objectContaining({ venueId: 'venue_otra', deviceId: 'tablet-1' }))
+  })
+
   it('pasa el sid de la sesión a access y refresh token', async () => {
     createSessionMock.mockResolvedValue({ id: 'sess-passkey' })
 
@@ -207,5 +243,58 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
       pos: true,
     })
     expect(jwtService.generateRefreshToken).toHaveBeenCalledWith('staff_heidi', 'org_1', undefined, VENUE_ID, { sid: 'sess-passkey' })
+  })
+})
+
+// hz:3171ad3c:D2 · detrás de Cloudflare `req.ip` es el borde; la persona viaja en CF-Connecting-IP.
+const IP_DE_LA_PERSONA = '203.0.113.13'
+const peticion = (over: Record<string, unknown> = {}, cabeceras: Record<string, string> = {}) =>
+  ({
+    body: {},
+    params: {},
+    cookies: {},
+    ip: '172.70.0.1',
+    get: () => undefined,
+    ...over,
+    headers: { 'cf-connecting-ip': IP_DE_LA_PERSONA, ...cabeceras },
+  }) as any
+const respuesta = () => {
+  const res: any = {}
+  for (const k of ['status', 'json', 'cookie', 'clearCookie']) res[k] = jest.fn(() => res)
+  return res
+}
+
+describe('app · la bitácora guarda la dirección de la persona', () => {
+  it('contraseña', async () => {
+    prismaMock.staff.findUnique.mockResolvedValue(staffFixture())
+    await login(peticion({ body: { email: 'heidi@amaena.com', password: 'la-contraseña' } }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STAFF_LOGIN',
+        ipAddress: IP_DE_LA_PERSONA,
+        data: expect.objectContaining({ method: 'password' }),
+      }),
+    )
+  })
+
+  it('passkey', async () => {
+    ;(generateAuthenticationOptions as jest.Mock).mockResolvedValue({ challenge: 'challenge-ip', timeout: 300000 })
+    ;(verifyAuthenticationResponse as jest.Mock).mockResolvedValue({ verified: true, authenticationInfo: { newCounter: 1 } })
+    prismaMock.staffPasskey.findUnique.mockResolvedValue({ id: 'pk_1', publicKey: 'bGxhdmU=', counter: 0, staff: staffFixture() })
+    prismaMock.staffPasskey.update.mockResolvedValue({})
+    const { challengeKey } = await generatePasskeyChallenge()
+    const body = { credential: { id: 'cred-1', response: {} }, challengeKey }
+    await passkeyVerify(peticion({ body }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA, data: expect.objectContaining({ method: 'passkey' }) }),
+    )
+  })
+
+  it('Google', async () => {
+    ;(jest.requireMock('@/services/auth/google/cuentaDeGoogle').cuentaDeGoogle as jest.Mock).mockResolvedValue(staffFixture())
+    await googleLogin(peticion({ body: { state: 's', codeVerifier: 'v' } }), respuesta(), jest.fn())
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STAFF_LOGIN', ipAddress: IP_DE_LA_PERSONA, data: expect.objectContaining({ method: 'google' }) }),
+    )
   })
 })

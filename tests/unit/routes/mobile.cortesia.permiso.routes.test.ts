@@ -19,7 +19,9 @@ import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { hasPermission } from '@/lib/permissions'
+import { fabricaConcede } from '@/lib/permissions'
+import { filaConcede } from '@/lib/permisosDelRol'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { requiredPermissionForIntent } from '@/services/mobile/sync.mobile.service'
 
 function permissionOf(router: any, method: string, path: string): { auth: boolean; permission?: string } | undefined {
@@ -29,7 +31,13 @@ function permissionOf(router: any, method: string, path: string): { auth: boolea
     if (!routeLayers.some(rl => rl.method === method)) continue
     const handlers = routeLayers.map(rl => rl.handle)
     const permissionLayer = routeLayers.find(rl => typeof (rl.handle as any)?.requiredPermission === 'string')
-    return { auth: handlers.includes(authenticateTokenMiddleware), permission: (permissionLayer?.handle as any)?.requiredPermission }
+    // Permisos 4e-5 (hz:1c2e2347:D7): «Cortesía en la cuenta» pide su permiso por `conAutorizacionAtada` (un solo permiso, o el PIN atado).
+    const atada: string[] | undefined = (routeLayers.find(rl => Array.isArray((rl.handle as any)?.requiredPermissions))?.handle as any)
+      ?.requiredPermissions
+    return {
+      auth: handlers.includes(authenticateTokenMiddleware),
+      permission: (permissionLayer?.handle as any)?.requiredPermission ?? (atada?.length === 1 ? atada[0] : undefined),
+    }
   }
   return undefined
 }
@@ -54,21 +62,21 @@ describe('Cortesía en el POS de mesas pide orders:comp', () => {
 
   it('de fábrica: mesero, cajero y cocina ya no regalan; gerente para arriba sí', () => {
     for (const role of [StaffRole.WAITER, StaffRole.CASHIER, StaffRole.KITCHEN, StaffRole.HOST]) {
-      expect(hasPermission(role, null, 'orders:comp')).toBe(false)
+      expect(fabricaConcede(role, 'orders:comp')).toBe(false)
     }
     for (const role of [StaffRole.MANAGER, StaffRole.ADMIN, StaffRole.OWNER]) {
-      expect(hasPermission(role, null, 'orders:comp')).toBe(true)
+      expect(fabricaConcede(role, 'orders:comp')).toBe(true)
     }
   })
 
   it('el dueño se lo puede dar a un mesero desde el panel con la casilla «Cortesía» (orders:comp, 4d)', () => {
-    expect(hasPermission(StaffRole.WAITER, ['orders:comp'], 'orders:comp')).toBe(true)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['orders:comp']), 'orders:comp')).toBe(true)
     // 4d: el nombre viejo de la terminal ya no la concede por sí solo (Codex código r1 #2).
-    expect(hasPermission(StaffRole.WAITER, ['tpv-orders:comp'], 'orders:comp')).toBe(false)
+    expect(filaConcede(StaffRole.WAITER, listaExacta(StaffRole.WAITER, ['tpv-orders:comp']), 'orders:comp')).toBe(false)
   })
 
   it('regresión: el resto de la cuenta del mesero sigue en orders:update', () => {
     expect(permissionOf(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/details')!.permission).toBe('orders:update')
-    expect(hasPermission(StaffRole.WAITER, null, 'orders:update')).toBe(true)
+    expect(fabricaConcede(StaffRole.WAITER, 'orders:update')).toBe(true)
   })
 })

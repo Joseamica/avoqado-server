@@ -99,7 +99,7 @@ describe('create_products', () => {
         ],
       }),
     )
-    expect(mockRequirePermission).toHaveBeenCalledWith('products:create', 'v1')
+    expect(mockRequirePermission).toHaveBeenCalledWith('menu:create', 'v1')
     expect(out.requiresConfirmation).toBe(true)
     expect(out.ready).toEqual([
       {
@@ -225,16 +225,11 @@ describe('create_products', () => {
     const vista = parse(await call({ venueId: 'v1', items }))
     const confirmar = { venueId: 'v1', items, confirm: true, expectedSourceFingerprint: vista.expectedSourceFingerprint }
     expect(parse(await call(confirmar))).toMatchObject({ ok: true, created: 1 })
-    // La segunda vez (p. ej. la respuesta de la primera se perdió), el SKU que sale del nombre ya lo ocupa el producto recién creado:
-    // no es un error, ya quedó.
+    // Repetir esa confirmación lo contesta su recibo (hz:39ee10e9:D4) y no llega aquí. Si llega, otra persona lo creó en medio, quizá con
+    // otro precio: no se dice que quedó, y la vista previa nueva dirá que ya existe.
     mockProductFindMany.mockResolvedValueOnce([{ sku: vista.ready[0].sku, gtin: null, name: 'Blusa Lino', deletedAt: null }])
     const otra = parse(await call(confirmar))
-    expect(otra).toEqual({
-      ok: true,
-      created: 0,
-      invalid: [expect.objectContaining({ row: 1, problem: 'SKU_YA_USADO' })],
-      message: YA_EXISTEN,
-    })
+    expect(otra).toMatchObject({ ok: false, stale: true, needsInput: true, created: 0, invalid: [{ row: 1, problem: 'SKU_YA_USADO' }] })
     expect(mockCreateProduct).toHaveBeenCalledTimes(1)
   })
 

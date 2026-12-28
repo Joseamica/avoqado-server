@@ -59,6 +59,7 @@ cierra y sale en gris). No quites ese campo.
 | `crm:plantillas` · `crm:preparar`                           | subir una imagen                                                                                                                                                                                                                                                 |
 | `crm:ver-campanas` (la traen también `preparar` y `mandar`) | lista, detalle y conteo de campañas (también `crm_campaign_status`)                                                                                                                                                                                              |
 | `crm:ver-campanas`                                          | `GET /campaigns/:id/recipients` «Ver quiénes» (sólo en BORRADOR, 409 si no): una consulta SQL por página, `LIMIT` ≤ 100 impuesto en el servidor, cursor opaco, **sin total** (la pantalla usa el «Le llega a N»); las bajas se quitan en SQL con `sqlBloqueado`. |
+| `crm:ver-campanas`                                          | `GET /campaigns/:id/deliveries?estado=FALLIDO\|OMITIDO\|DESCONOCIDO` (también `crm_campaign_undelivered`): a quién no le llegó y por qué, `LIMIT` ≤ 100. Quien se eliminó del CRM sale sin datos; por eso el cursor es el id de la entrega, nunca su correo.     |
 | `crm:preparar`                                              | crear y editar una campaña, y su prueba                                                                                                                                                                                                                          |
 | `crm:preparar`                                              | `GET /campaign-people?q=` «Agregar»: sólo personas **visibles** del CRM (nunca archivada, oculto ni equipo), frase sin acentos, 20 filas + `hayMas`; dice `aceptoCorreos`, `bloqueado` y `agregable` (`sqlCorreoAgregable`, la del PATCH)                        |
 | `crm:plantillas` · `crm:preparar`                           | `GET /test-recipients`: a quién mandar la prueba (sólo nombres, nunca correos)                                                                                                                                                                                   |
@@ -79,6 +80,10 @@ resueltos, después de bajas, en el orden del recorrido: correo `COLLATE "C"`). 
 deliveries; si cambiaron las PERSONAS (aunque el total sea igual) es 409 `CRM_CAMPANA_PUBLICO_CAMBIO` («El público cambió: revisa otra
 vez»), y si sólo creció sigue siendo `CRM_CAMPANA_PUBLICO_CRECIO`. Un token firmado antes del despliegue (sin `conjuntoHash`) se valida como
 siempre.
+
+🔴 **503 `PLANES_SIN_REVISAR`:** con «Gratis» entre los planes del público, la vista previa y «Mandar» de un borrador corren antes la pasada
+del conciliador; si truena o deja una foto del plan sin guardar, `ponerAlDiaLasFotos` (`planesLibres/conciliadorDelTier.service.ts`)
+contesta ese 503 y no se cuenta ni se manda nada.
 
 ## 🔴 La liga de baja de «Envíame una prueba» es REAL
 
@@ -193,10 +198,10 @@ gastar).
 
 ## MCP (`src/mcp/tools/crm.ts`)
 
-`crm_list_email_templates` y `crm_campaign_status`: de **lectura**, sólo SUPERADMIN, sólo en `/mcp` (nunca en el catálogo certificado).
-Mandar una campaña o un correo por MCP no existe a propósito: es masivo y no se deshace. En `crm_campaign_status`, `desconocidos` quiere
-decir «no sabemos si salieron»: Resend lo aceptó y no se guardó el resultado, pasaron más de 23 h desde el primer intento, se agotaron los
-seis intentos (Ruling 11: la fila no guarda si alguno llegó a Resend), Resend rechazó un **reintento** (el intento anterior pudo salir)
-**o** Resend ya tenía la llave con otro contenido. Nunca se lee como entregado; `FALLIDO` sólo cuando se sabe que no salió: un rechazo en el
-primer intento. En «Envíame una prueba», un 5xx de Resend (`application_error`, `internal_server_error`, `service_unavailable`) o la llave
-en conflicto también es «no sabemos si salió».
+`crm_list_email_templates`, `crm_campaign_status` y `crm_campaign_undelivered`: de **lectura**, sólo SUPERADMIN, sólo en `/mcp` (nunca en el
+catálogo certificado). Mandar una campaña o un correo por MCP no existe a propósito: es masivo y no se deshace. En `crm_campaign_status`,
+`desconocidos` quiere decir «no sabemos si salieron»: Resend lo aceptó y no se guardó el resultado, pasaron más de 23 h desde el primer
+intento, se agotaron los seis intentos (Ruling 11: la fila no guarda si alguno llegó a Resend), Resend rechazó un **reintento** (el intento
+anterior pudo salir) **o** Resend ya tenía la llave con otro contenido. Nunca se lee como entregado; `FALLIDO` sólo cuando se sabe que no
+salió: un rechazo en el primer intento. En «Envíame una prueba», un 5xx de Resend (`application_error`, `internal_server_error`,
+`service_unavailable`) o la llave en conflicto también es «no sabemos si salió».

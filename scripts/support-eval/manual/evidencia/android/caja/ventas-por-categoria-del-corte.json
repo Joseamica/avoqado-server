@@ -1,0 +1,167 @@
+{
+  "pagina": "android/caja/ventas-por-categoria-del-corte",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82",
+  "version": "rama feat/hz310453f8-d3-corte-por-categoria en 9d543ef83 (sale en 2.25.85 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 771,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 84,
+      "cita": "HISTORY(\"Historial\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 34,
+      "cita": "const val TITULO = \"Ventas por categoría\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 37,
+      "cita": "const val SUBTITULO = \"Lo cobrado en este corte, ya con descuentos.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 75,
+      "cita": "listOfNotNull(r.nombre, r.unidades?.takeIf { it != 0 }?.let { Plurales.contar(it, \"unidad\", \"unidades\") }).joinToString(\" · \")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 683,
+      "cita": "ReportRow(label = \"Total\", value = formatCurrency(ventas.totalCents), isBold = true)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 594,
+      "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 81,
+      "cita": "p.printLine(TITULO.uppercase())"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1212,
+      "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 91,
+      "cita": "const val OCULTO_CIEGO = \"Se revelan al cerrar la caja.\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4209
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión la pantalla dice que no se pudieron consultar y que el corte no cambia",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 39
+    },
+    {
+      "afirmacion": "Sin conexión el papel sale igual y dice que esa parte aparecerá al volver a imprimirlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 40
+    },
+    {
+      "afirmacion": "Sin red no se pregunta: el papel sale al momento",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 281
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«No suma igual…»: sólo si el total no es el de «Ventas netas»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 44
+    },
+    {
+      "ruta": "«Suma todas las formas de pago…»: el corte salió sin su desglose",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt",
+      "linea": 47
+    },
+    {
+      "ruta": "Conteo a ciegas: con la caja abierta el SERVIDOR no manda importes",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 78
+    },
+    {
+      "ruta": "Ventas sin producto (importe libre), Cargos por servicio y Devoluciones van aparte",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 157
+    },
+    {
+      "ruta": "Sin categorizar: producto sin categoría",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 126
+    },
+    {
+      "ruta": "Cada producto se cuenta en el corte del cobro que lo pagó",
+      "archivo": "avoqado-server/src/services/mobile/categoriasDelCorte.service.ts",
+      "linea": 66
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Tableta Sunmi OrderPAD 3 (CPAD) del laboratorio del Alien",
+    "version": "2.25.84-dev, copia de PRUEBA compilada del commit 9d543ef83, contra un SERVIDOR local propio con Toxiproxy delante y base desechable",
+    "apkSha256": "aff18fbe5bd98c7165882ed1255c03cb5e42ae4606ff01972b041bd60699a934",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/tab-01-parcial-a-ciegas.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/tab-02-corte-cerrado.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/tab-04-sin-wifi-corte.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/tab-05-vuelve-el-wifi-se-completa.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/tab-07-corte-de-windows-en-la-tableta.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/tab-08-colgado-impreso.png",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/papel-tab-01-58mm.txt",
+      "docs/audit/2026-12-22-ventas-por-categoria-en-el-corte/full-testing/papel-tab-02-colgado.txt"
+    ],
+    "filasCreadas": [
+      "CashDrawerSession cmxzbnesj000pwakksj72xupc: fondo $100, venta de $220 más $22 de propina, cerrada con $342 y diferencia $0; Total de «Ventas por categoría» $220.00 = Ventas netas, en pantalla y en papel de 58 mm",
+      "CashDrawerSession cmxzbrvqr001twakk5fnis9yp: una venta en línea ($50) y otra con el WiFi apagado ($70), cerrada sin WiFi con $220; al volver, los dos cobros entraron antes del cierre, diferencia $0 y Total $120.00"
+    ],
+    "nota": "Sólo efectivo, en una sucursal de prueba de una base desechable. WiFi apagado de verdad. El papel se leyó en una impresora de prueba en la red que guarda lo que recibe. NO PROBADO: el papel en una impresora física, imprimir con el WiFi apagado (la impresora estaba en esa red) y cerrar la caja en la tableta con el servidor colgado (se vio en WINDOWS, que es el mismo código)."
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

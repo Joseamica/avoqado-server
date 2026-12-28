@@ -31,6 +31,15 @@ describe('Founder 3-oct: cobrar una cuenta CANCELADA (el núcleo del servidor)',
       expect(error).toMatchObject({ statusCode: 400, code: 'ORDER_CANCELLED_NO_NEW_CHARGE', message: MENSAJE_CUENTA_CANCELADA })
     }
   })
+  it('🔴 hz:14c40593:D4: la que se juntó con otra dice dónde seguir, con el mismo código', () => {
+    expect(() => rechazarCobroNuevoSobreCancelada('CANCELLED', 'otra')).toThrow(
+      expect.objectContaining({
+        statusCode: 400,
+        code: 'ORDER_CANCELLED_NO_NEW_CHARGE',
+        message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
+      }),
+    )
+  })
   it('control: una viva no se rechaza', () => {
     expect(() => rechazarCobroNuevoSobreCancelada('PENDING')).not.toThrow()
   })

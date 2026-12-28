@@ -9,8 +9,8 @@ requiredPermissions:
 money: true
 versionMin: 2.25.14
 sourceRepo: avoqado-android
-sourceRef: 64c05b18b94c069f5d3afa42fd8fb12fa4db7f42
-deviceTested: 2026-11-18
+sourceRef: f5fde817f81cb580886f9b704e5363d8ff83812c
+deviceTested: 2026-12-24
 keywords:
   - dividir cuenta
   - dividir importe
@@ -18,6 +18,10 @@ keywords:
   - partes iguales
   - por producto
   - monto personalizado
+  - la comanda sale dos veces al dividir la cuenta
+  - la cocina recibe repetido lo que falta por cobrar
+  - se quitó la propina al dividir
+  - la cuenta cambió mientras se cobraba
 ---
 
 ## Antes de empezar
@@ -38,8 +42,11 @@ En el carrito de *Cobrar*, usa *Dividir importe* para cobrar por separado. Para 
 - Si en *Partes iguales* vuelve a salir *Número de personas* en vez de *Faltan por pagar*, lo que se debe cambió (pidieron algo más u otra caja cobró) o saliste de la mesa: pon cuántas personas faltan y sigue.
 - Si tu versión es anterior a la 2.25.81, después de cada cobro el *Número de personas* empieza otra vez en 2: ajústalo a las que faltan.
 - En una mesa, si en *Acciones* › *Dividir la cuenta* › *En partes iguales* sale «Hay pagos preparados sin registrar…», toca *Pagar*, regístralos o quítalos, y luego divide la cuenta.
+- En una mesa, si al cobrar una parte con la terminal sale «La cuenta … cambió mientras se cobraba: ahora falta $…», otra caja la bajó (una cortesía, un descuento o un pago). No se cobró nada: toca *Cancelar* y divide otra vez lo que falta. Con una versión anterior a la 2.25.88 no avisa y puede cobrar de más: revisa lo que falta antes de cobrar.
+- Al dividir *Por producto* en *Cobrar*, la cocina recibe todos los productos con el primer cobro. Desde la 2.25.87, los cobros que siguen no los repiten: si entre uno y otro agregas un producto o le cambias la nota a uno, sale otra comanda sólo con eso. Con una versión anterior, la cocina recibe otra vez lo que faltaba por cobrar: avísale que no lo prepare de nuevo y actualiza la app.
 - Con un solo renglón en la venta no sale *Por producto*: usa *Partes iguales* o *Monto personalizado*.
 - Si la venta lleva una membresía, sale «Las membresías se cobran en un solo pago…»: cóbrala por separado o quítala del carrito para dividir.
+- En una mesa, desde la 2.25.87, si ya elegiste propina y divides en *Partes iguales* o *Monto personalizado*, sale «Al dividir se quita la propina de $… que ya estaba elegida.»: cada persona elige la suya con *+ Agregar propina* antes de pagar. Con una versión anterior no se quita y la acaba pagando la última persona: toca *Propina ✎*, elige *Sin propina* y luego divide.
 
 ## Sin internet
 

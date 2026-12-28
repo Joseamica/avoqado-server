@@ -4,8 +4,6 @@ import { NotFoundError } from '../../../../src/errors/AppError'
 import {
   getVenueRoleConfigs,
   updateVenueRoleConfigs,
-  getRoleDisplayName,
-  getRoleDisplayNames,
   resetRoleConfig,
   resetAllRoleConfigs,
   DEFAULT_ROLE_DISPLAY_NAMES,
@@ -156,39 +154,6 @@ describe('VenueRoleConfig Dashboard Service', () => {
 
       // Both SUPERADMIN and CASHIER should be processed
       expect(prismaMock.$transaction).toHaveBeenCalled()
-    })
-  })
-
-  describe('getRoleDisplayName', () => {
-    it('should return custom display name if configured', async () => {
-      const mockConfig = { displayName: 'Promotor' }
-      prismaMock.venueRoleConfig.findUnique.mockResolvedValue(mockConfig as any)
-
-      const result = await getRoleDisplayName('venue-123', StaffRole.CASHIER)
-
-      expect(result).toBe('Promotor')
-    })
-
-    it('should return default display name if not configured', async () => {
-      prismaMock.venueRoleConfig.findUnique.mockResolvedValue(null)
-
-      const result = await getRoleDisplayName('venue-123', StaffRole.CASHIER)
-
-      expect(result).toBe(DEFAULT_ROLE_DISPLAY_NAMES[StaffRole.CASHIER])
-    })
-  })
-
-  describe('getRoleDisplayNames', () => {
-    it('should return custom and default names for multiple roles', async () => {
-      const mockConfigs = [{ role: StaffRole.CASHIER, displayName: 'Promotor' }]
-      prismaMock.venueRoleConfig.findMany.mockResolvedValue(mockConfigs as any)
-
-      const roles = [StaffRole.CASHIER, StaffRole.WAITER, StaffRole.ADMIN]
-      const result = await getRoleDisplayNames('venue-123', roles)
-
-      expect(result.get(StaffRole.CASHIER)).toBe('Promotor')
-      expect(result.get(StaffRole.WAITER)).toBe(DEFAULT_ROLE_DISPLAY_NAMES[StaffRole.WAITER])
-      expect(result.get(StaffRole.ADMIN)).toBe(DEFAULT_ROLE_DISPLAY_NAMES[StaffRole.ADMIN])
     })
   })
 

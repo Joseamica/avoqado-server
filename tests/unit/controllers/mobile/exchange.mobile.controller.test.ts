@@ -15,6 +15,7 @@ import { createExchangeSchema, exchangeIdParamsSchema, cancelExchangeSchema } fr
 import { createExchange, completeExchange, cancelExchange } from '@/controllers/mobile/exchange.mobile.controller'
 import * as service from '@/services/exchanges/exchange.service'
 import { ExchangeError } from '@/services/exchanges/exchangeErrors'
+import { getContext, runWithContext } from '@/observability/executionContext'
 
 const venueId = 'c0000000000000000000000001'
 const staffId = 'c0000000000000000000000002'
@@ -33,6 +34,7 @@ const validBody = () => ({
 })
 const app = express()
 app.use(express.json())
+app.use((_req, _res, next) => runWithContext({ correlationId: 'c1', source: 'http', entrypoint: 'prueba' }, next))
 app.use((req, _res, next) => {
   req.authContext = { userId: staffId, venueId, orgId: 'c0000000000000000000000006', role: 'CASHIER' }
   next()
@@ -130,6 +132,16 @@ describe('exchange mobile endpoint', () => {
     expect(mockCreate).toHaveBeenCalledWith({ venueId, actorStaffId: staffId, body, posSinSoloSaldo: true })
   })
 
+  it('varias cajas: el «Cambio» queda en la caja que dijo el aparato', async () => {
+    let pedida
+    mockCreate.mockImplementationOnce(async () => {
+      pedida = getContext()?.cajaDelCobroPedida
+      return { exchange: {}, replay: false } as Awaited<ReturnType<typeof service.createExchange>>
+    })
+    const { status } = await post({ ...validBody(), cajaDelCobro: 'NINGUNA' })
+    expect([status, pedida]).toEqual([201, 'NINGUNA'])
+  })
+
   // D1: la ruta del POS dice si la app es una publicada que no sabe de «Sólo saldo a favor» (ANDROID/WINDOWS ≤ 95, iOS ≤ 41, o sin
   // cabeceras, como las peticiones de arriba). Sólo esta ruta lo marca.
   it.each([
@@ -216,6 +228,10 @@ describe('exchange mobile endpoint', () => {
     ['fractional cents', { settlement: { kind: 'COLLECT', method: 'CASH', expectedDifferenceCents: 1.5 } }],
     ['unsafe cents', { settlement: { kind: 'COLLECT', method: 'CASH', expectedDifferenceCents: Number.MAX_SAFE_INTEGER + 1 } }],
     ['offline replay', { isOfflineReplay: true }],
+    [
+      'offline replay of collected cash',
+      { isOfflineReplay: true, settlement: { kind: 'COLLECT', method: 'CASH', expectedDifferenceCents: 100 } },
+    ],
     ['unknown reason', { returned: [{ orderItemId: itemId, quantity: 1, restock: true, reason: 'COLOR' }] }],
     ['zero quantity', { taken: [{ productId, quantity: 0 }] }],
     ['fractional quantity', { returned: [{ orderItemId: itemId, quantity: 1.5, restock: true, reason: 'SIZE' }] }],

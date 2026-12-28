@@ -84,7 +84,7 @@ export function registerReviewTools(server: McpServer, scope: McpScope) {
       confirm: z.boolean().optional().describe('Must be true to actually publish the public reply; without it you get a preview'),
     },
     async ({ reviewId, responseText, confirm }) => {
-      // Scope-check the review by venue (submitResponse does not) so you can't reply to another tenant's review.
+      // Scope-check the review by venue to learn its venue for the permission gate, so you can't reply to another tenant's review.
       const review = await prisma.review.findFirst({
         where: { id: reviewId, venueId: { in: scope.allowedVenueIds } },
         select: { venueId: true },
@@ -100,7 +100,7 @@ export function registerReviewTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        const updated = await submitResponse(reviewId, responseText)
+        const updated = await submitResponse(review.venueId, reviewId, responseText)
         await auditMcpWrite(scope, {
           action: 'REVIEW_RESPONDED',
           entity: 'Review',

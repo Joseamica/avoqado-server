@@ -18,36 +18,24 @@ import { motivoContrasenaInvalida } from '../utils/contrasenaNueva'
 // Más permisivo en desarrollo para poder probar a mano.
 const isDevelopment = process.env.NODE_ENV !== 'production'
 
-/** Marca de `res.locals` con la que `/contact` pide que el 429 salga en JSON y en español. */
-const RESPUESTA_EN_JSON = 'limiteDeCodigoEnJson'
-
-/** Adivinar el código: 5 intentos por correo cada 15 minutos (en desarrollo, 50). */
+/**
+ * Adivinar el código: 5 intentos por correo cada 15 minutos (en desarrollo, 50), entre todas las puertas que lo aceptan.
+ *
+ * 🔴 El 429 va en JSON con `message`: en texto plano, el panel no lo encontraba y decía «Código inválido o expirado» a quien
+ * ya traía el código correcto.
+ */
 export const limiteIntentosDeCodigo = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: isDevelopment ? 50 : 5, // Dev: 50/15min, Prod: 5/15min
-  message: 'Too many verification attempts. Please try again later.',
+  message: {
+    success: false,
+    code: 'DEMASIADOS_INTENTOS',
+    message: 'Hiciste demasiados intentos. Espera 15 minutos y pide un código nuevo.',
+  },
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: llavePorCorreoOIp,
-  handler: (_req, res, _next, options) => {
-    if (res.locals[RESPUESTA_EN_JSON]) {
-      res.status(options.statusCode).json({
-        success: false,
-        code: 'DEMASIADOS_INTENTOS',
-        message: 'Hiciste demasiados intentos. Espera 15 minutos y vuelve a intentarlo con el código más reciente.',
-      })
-      return
-    }
-    // Idéntico al manejador por defecto de express-rate-limit: onboarding no cambia.
-    res.status(options.statusCode).send(options.message)
-  },
 })
-
-/** MISMA instancia (mismo contador) que `limiteIntentosDeCodigo`, pero el 429 sale en JSON y en español: para `/public/alta/verificar`. */
-export const limiteIntentosDeCodigoEnAlta: RequestHandler = (req, res, next) => {
-  res.locals[RESPUESTA_EN_JSON] = true
-  return limiteIntentosDeCodigo(req, res, next)
-}
 
 /**
  * Una contraseña que la regla rechaza se contesta ANTES de los límites: no es un intento de adivinar el código,
@@ -63,7 +51,7 @@ export const contrasenaValidaEnAlta: RequestHandler = (req, res, next) => {
 
 /**
  * Tope DIARIO de intentos de código por correo en `/public/alta/verificar`: 15 cada 24 h (en desarrollo, 150).
- * Va DESPUÉS de `limiteIntentosDeCodigoEnAlta` (5 cada 15 min): sin él, 5 por ventana serían ~480 al día.
+ * Va DESPUÉS de `limiteIntentosDeCodigo` (5 cada 15 min): sin él, 5 por ventana serían ~480 al día.
  */
 // ponytail: en memoria, se reinicia con cada despliegue; contador por código (columna nueva) si hace falta
 export const limiteDiarioDeIntentosDeCodigoEnAlta = rateLimit({
@@ -92,28 +80,19 @@ export const limiteDiarioSiAltaConCodigo: RequestHandler = (req, res, next) =>
  * Mandar códigos al correo de alguien: 3 por correo por hora (en desarrollo, 20).
  *
  * UNA sola instancia (y por tanto UN solo contador por correo) para `/onboarding/resend-verification`
- * y `/public/contact`. Su respuesta de siempre es texto plano; sólo si la petición viene marcada por
- * `limiteEnviosDeCodigoEnContacto` contesta el JSON en español de la landing.
+ * y `/public/contact`.
  */
 export const limiteEnviosDeCodigo = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: isDevelopment ? 20 : 3, // Dev: 20/hour, Prod: 3/hour
-  message: 'Too many resend requests. Please try again later.',
+  message: {
+    success: false,
+    code: 'DEMASIADOS_ENVIOS',
+    message: 'Ya te mandamos varios códigos. Usa el último que te llegó o espera una hora para pedir otro.',
+  },
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: llavePorCorreoOIp,
-  handler: (_req, res, _next, options) => {
-    if (res.locals[RESPUESTA_EN_JSON]) {
-      res.status(options.statusCode).json({
-        success: false,
-        code: 'DEMASIADOS_ENVIOS',
-        message: 'Ya te mandamos varios códigos. Espera unos minutos y revisa tu correo.',
-      })
-      return
-    }
-    // Idéntico al manejador por defecto de express-rate-limit: onboarding no cambia.
-    res.status(options.statusCode).send(options.message)
-  },
 })
 
 /**
@@ -121,14 +100,10 @@ export const limiteEnviosDeCodigo = rateLimit({
  *
  * 🔴 Sólo cuenta con el interruptor `ALTA_LANDING_CON_CODIGO` PRENDIDO: apagado, `/contact` no manda
  * ningún código y no debe gastar el presupuesto de nadie (el comportamiento es el de hoy). Prendido
- * usa la MISMA instancia que `/onboarding/resend-verification` (contador compartido por correo) y,
- * al topar, contesta JSON en español en vez del texto en inglés.
+ * usa la MISMA instancia que `/onboarding/resend-verification` (contador compartido por correo).
  */
-export const limiteEnviosDeCodigoEnContacto: RequestHandler = (req, res, next) => {
-  if (!altaLandingConCodigo()) return next()
-  res.locals[RESPUESTA_EN_JSON] = true
-  return limiteEnviosDeCodigo(req, res, next)
-}
+export const limiteEnviosDeCodigoEnContacto: RequestHandler = (req, res, next) =>
+  altaLandingConCodigo() ? limiteEnviosDeCodigo(req, res, next) : next()
 
 /**
  * `/public/contact`: los mismos 5 por minuto que el `writeLimit` compartido, pero por CORREO.

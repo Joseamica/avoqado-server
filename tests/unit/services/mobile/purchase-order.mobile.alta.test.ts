@@ -147,7 +147,7 @@ describe('alta de la tablet con el alta del panel', () => {
       }),
       'staff-1',
       'internal',
-      { rechazarUnidadIncompatible: true, correoAlProveedor: false, fuente: 'MOBILE' },
+      { rechazarUnidadIncompatible: true, fuente: 'MOBILE' },
     )
   })
 
@@ -180,7 +180,7 @@ describe('alta de la tablet con el alta del panel', () => {
     ])
     expect(cuerpoAlPanel().operationId).toBeUndefined()
     expect(cuerpoAlPanel().status).toBe('DRAFT')
-    expect(opcionesDelPanel()).toEqual({ rechazarUnidadIncompatible: true, correoAlProveedor: false, fuente: 'MOBILE' })
+    expect(opcionesDelPanel()).toEqual({ rechazarUnidadIncompatible: true, fuente: 'MOBILE' })
   })
 
   // La tablet vieja no enseña ni manda la unidad: «2» pensando en 2 bolsas entraba como 2 kg (Codex, antes de publicar, r2 #1).

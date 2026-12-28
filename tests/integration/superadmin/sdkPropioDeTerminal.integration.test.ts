@@ -12,6 +12,7 @@ import { randomUUID } from 'crypto'
 import type { Request, Response } from 'express'
 import { Prisma, TerminalType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { broadcastTpvCommand } from '@/communication/sockets'
 import { getTerminalConfig } from '@/controllers/tpv/terminal.tpv.controller'
 import {
   afiliacionesQueEntregaConfig,
@@ -19,9 +20,14 @@ import {
   elegibilidadDelSdkPropio,
   huellaDeLaTerminal,
 } from '@/services/superadmin/sdkPropioDeTerminal.service'
+import { tpvCommandQueueService } from '@/services/tpv/command-queue.service'
 
 // Lo mismo que simula la prueba vecina de /config (angelpayIdentity): fuera de la base, nada que ver con las afiliaciones.
-jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null) },
+  broadcastTpvCommand: jest.fn(),
+}))
 jest.mock('@/communication/sockets/managers/socketManager', () => ({
   __esModule: true,
   default: { getServer: jest.fn(() => null), getBroadcastingService: jest.fn(() => null) },
@@ -37,6 +43,7 @@ const SERIAL_MISMATCH = 'TERMINAL_SERIAL_MISMATCH'
 const NOT_ELIGIBLE = 'TERMINAL_NOT_ELIGIBLE_FOR_IN_HOUSE_SDK'
 const SIN_BLUMON = 'No tiene una afiliación de Blumon activa que le llegue a la terminal'
 const FORMATO = 'La serie no tiene el formato de una PAX'
+const APP_VIEJA = 'La app de la terminal todavía no reporta el motor propio: actualízala y ábrela con internet'
 
 const sufijo = randomUUID().slice(0, 8)
 let orgId: string | undefined
@@ -78,6 +85,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
+  avisos.mockReset()
   await prisma.order.deleteMany({ where: { id: { in: orderIds } } })
   await prisma.activityLog.deleteMany({ where: { entity: 'Terminal', entityId: { in: terminalIds } } })
   await prisma.venuePaymentConfig.deleteMany({ where: { venueId: { in: [venueId, venueHerenciaId, venueDeLaOrgId].filter(Boolean) } } })
@@ -116,10 +124,21 @@ type DatosTerminal = {
   brand?: string | null
   assignedMerchantIds?: string[]
   venueId?: string
+  systemInfo?: Prisma.InputJsonObject
 }
+/** La app con el motor completo dice en cada latido quién usa su lector, y recibe comandos con el protocolo 2. */
+const CON_LA_APP_NUEVA = { systemInfo: { lectorDeTarjetas: 'SDK' }, commandProtocolVersion: 2 }
 async function terminal(datos: DatosTerminal = {}) {
   const t = await prisma.terminal.create({
-    data: { venueId, name: 'Caja 1', type: TerminalType.TPV_ANDROID, brand: 'PAX', serialNumber: nuevaSerie(), ...datos },
+    data: {
+      venueId,
+      name: 'Caja 1',
+      type: TerminalType.TPV_ANDROID,
+      brand: 'PAX',
+      serialNumber: nuevaSerie(),
+      ...CON_LA_APP_NUEVA,
+      ...datos,
+    },
   })
   terminalIds.push(t.id)
   return t
@@ -142,6 +161,8 @@ const estado = async (id: string) =>
   (await prisma.terminal.findUniqueOrThrow({ where: { id }, select: { inHouseSdkEnabled: true } })).inHouseSdkEnabled
 const bitacoras = (id: string) =>
   prisma.activityLog.findMany({ where: { entity: 'Terminal', entityId: id }, orderBy: { createdAt: 'asc' } })
+const comandos = (terminalId: string) => prisma.tpvCommandQueue.findMany({ where: { terminalId }, orderBy: { createdAt: 'asc' } })
+const avisos = broadcastTpvCommand as jest.Mock
 const prendidaAMano = (id: string) => prisma.terminal.update({ where: { id }, data: { inHouseSdkEnabled: true } })
 
 /** Otra conexión abre una transacción, corre `pasos` y la deja abierta hasta que se llame a la función que devuelve. */
@@ -198,7 +219,7 @@ describe('cambiarSdkPropioDeTerminal — prender', () => {
         procedencia: 'superadmin-rest',
         extra: { vistaPrevia: 'v1' },
       }),
-    ).resolves.toEqual({ changed: true, enabled: true })
+    ).resolves.toEqual({ changed: true, enabled: true, reinicia: true })
 
     // D6: el UPDATE sólo toca el apagador; la identidad queda igual (si no, el disparador lo apagaría en el mismo UPDATE).
     const guardada = await prisma.terminal.findUniqueOrThrow({ where: { id: t.id } })
@@ -218,7 +239,7 @@ describe('cambiarSdkPropioDeTerminal — prender', () => {
     await prisma.venuePaymentConfig.create({ data: { venueId: venueHerenciaId, primaryAccountId: await afiliacion('BLUMON') } })
     const t = await terminal({ venueId: venueHerenciaId })
     await expect(elegibilidadDelSdkPropio(prisma, t.id)).resolves.toEqual({ elegible: true })
-    await expect(prender(t)).resolves.toEqual({ changed: true, enabled: true })
+    await expect(prender(t)).resolves.toEqual({ changed: true, enabled: true, reinicia: true })
     expect(await estado(t.id)).toBe(true)
   })
 
@@ -267,6 +288,7 @@ describe('cambiarSdkPropioDeTerminal — prender', () => {
     ['serie sin prefijo', { serialNumber: '9900000101' }, 'BLUMON', FORMATO],
     ['sólo afiliaciones AngelPay', {}, 'ANGELPAY', SIN_BLUMON],
     ['afiliación Blumon inactiva', {}, 'BLUMON_INACTIVA', SIN_BLUMON],
+    ['una app que no reporta el motor', { systemInfo: { platform: 'Android' } }, 'BLUMON', APP_VIEJA],
   ])('no elegible: %s ⇒ 409 TERMINAL_NOT_ELIGIBLE_FOR_IN_HOUSE_SDK, sin cambios ni bitácora', async (_caso, datos, cuenta, razon) => {
     const merchant = cuenta === 'BLUMON_INACTIVA' ? await afiliacion('BLUMON', false) : await afiliacion(cuenta)
     const t = await terminal({ ...datos, assignedMerchantIds: [merchant] })
@@ -308,17 +330,28 @@ describe('cambiarSdkPropioDeTerminal — prender', () => {
     expect(await estado(t.id)).toBe(false)
     expect(await bitacoras(t.id)).toHaveLength(0)
 
-    await expect(conEstado(huella)).resolves.toEqual({ changed: true, enabled: true })
+    await expect(conEstado(huella)).resolves.toEqual({ changed: true, enabled: true, reinicia: true })
     await apagar(t.id)
-    await expect(prender(t)).resolves.toEqual({ changed: true, enabled: true }) // sin estadoEsperado, como la ruta REST
+    await expect(prender(t)).resolves.toEqual({ changed: true, enabled: true, reinicia: true }) // sin estadoEsperado, como la ruta REST
+  })
+
+  it('dos cuentas de Blumon ⇒ no prende (el motor trabaja con una) y sí se puede apagar', async () => {
+    const t = await terminal({ assignedMerchantIds: [await afiliacion('BLUMON'), await afiliacion('BLUMON')] })
+    await expect(prender(t)).rejects.toMatchObject({
+      statusCode: 409,
+      code: NOT_ELIGIBLE,
+      message: 'Tiene 2 cuentas de Blumon: el motor propio sólo trabaja con una',
+    })
+    await prendidaAMano(t.id)
+    await expect(apagar(t.id)).resolves.toEqual({ changed: true, enabled: false, reinicia: true })
   })
 
   it('el mismo valor dos veces ⇒ una sola bitácora (prender y apagar)', async () => {
     const t = await paxElegible()
-    expect(await prender(t)).toEqual({ changed: true, enabled: true })
+    expect(await prender(t)).toEqual({ changed: true, enabled: true, reinicia: true })
     expect(await prender(t)).toEqual({ changed: false, enabled: true })
     expect(await bitacoras(t.id)).toHaveLength(1)
-    expect(await apagar(t.id)).toEqual({ changed: true, enabled: false })
+    expect(await apagar(t.id)).toEqual({ changed: true, enabled: false, reinicia: true })
     expect(await apagar(t.id)).toEqual({ changed: false, enabled: false })
     expect((await bitacoras(t.id)).map(l => l.action)).toEqual(['TERMINAL_IN_HOUSE_SDK_ENABLED', 'TERMINAL_IN_HOUSE_SDK_DISABLED'])
   })
@@ -336,7 +369,7 @@ describe('cambiarSdkPropioDeTerminal — apagar', () => {
   it('apagar sin serieEsperada ⇒ permitido, bitácora DISABLED con su procedencia', async () => {
     const t = await paxElegible()
     await prender(t)
-    await expect(apagar(t.id)).resolves.toEqual({ changed: true, enabled: false })
+    await expect(apagar(t.id)).resolves.toEqual({ changed: true, enabled: false, reinicia: true })
     expect(await estado(t.id)).toBe(false)
     const logs = await bitacoras(t.id)
     expect(logs.map(l => l.action)).toEqual(['TERMINAL_IN_HOUSE_SDK_ENABLED', 'TERMINAL_IN_HOUSE_SDK_DISABLED'])
@@ -428,6 +461,100 @@ describe('cambiarSdkPropioDeTerminal — apagar', () => {
   })
 })
 
+describe('la terminal se reinicia sola (hito 3, entrega 4)', () => {
+  it('prender y apagar encolan cada uno un RESTART marcado; repetir el valor, ninguno', async () => {
+    const t = await paxElegible()
+    await prender(t)
+    await prender(t)
+    await apagar(t.id)
+    await apagar(t.id)
+    const encolados = await comandos(t.id)
+    expect(encolados).toHaveLength(2)
+    for (const c of encolados) {
+      expect(c).toMatchObject({
+        commandType: 'RESTART',
+        venueId,
+        requestedBy: staffId,
+        requestedByName: 'Prueba Apagador',
+        expiresAt: null,
+      })
+      expect(c.payload).toMatchObject({ motivo: 'MOTOR_DE_COBRO', _deliveryProtocol: 2 })
+    }
+  })
+
+  it('el aviso por socket sale después de guardar: la terminal que pregunta ya encuentra el comando', async () => {
+    const t = await paxElegible()
+    const alAvisar: Promise<unknown>[] = []
+    avisos.mockImplementation((_terminal, _venue, c) => {
+      alAvisar.push(prisma.tpvCommandQueue.findUnique({ where: { id: c.commandId } })) // otra conexión
+    })
+    await prender(t)
+    const [comando] = await comandos(t.id)
+    expect(avisos).toHaveBeenCalledTimes(1)
+    expect(avisos).toHaveBeenCalledWith(t.serialNumber, venueId, {
+      type: 'RESTART',
+      requestedBy: staffId,
+      commandId: comando.id,
+      correlationId: comando.correlationId,
+      payload: { _deliveryProtocol: 2 },
+    })
+    await expect(alAvisar[0]).resolves.toMatchObject({ id: comando.id })
+  })
+
+  it('el RESTART que ya había pedido otra persona sigue en la fila', async () => {
+    const t = await paxElegible()
+    const { commandId } = await tpvCommandQueueService.queueCommand({
+      terminalId: t.id,
+      venueId,
+      commandType: 'RESTART',
+      requestedBy: 'otra-persona',
+    })
+    await prender(t)
+    const encolados = await comandos(t.id)
+    expect(encolados.map(c => c.id)).toContain(commandId)
+    expect(encolados).toHaveLength(2)
+    expect(encolados.find(c => c.id === commandId)).toMatchObject({ status: 'PENDING', requestedBy: 'otra-persona' })
+  })
+
+  it('si la transacción se deshace no queda ajuste, bitácora, comando ni aviso', async () => {
+    const t = await paxElegible()
+    const historial = jest.spyOn(tpvCommandQueueService as any, 'createHistoryEntry').mockRejectedValue(new Error('falló el historial'))
+    try {
+      await expect(prender(t)).rejects.toThrow('falló el historial')
+    } finally {
+      historial.mockRestore()
+    }
+    expect(await estado(t.id)).toBe(false)
+    expect(await bitacoras(t.id)).toHaveLength(0)
+    expect(await comandos(t.id)).toHaveLength(0)
+    expect(avisos).not.toHaveBeenCalled()
+  })
+
+  it('con la terminal mudándose de sucursal no prende, y apagar se guarda aunque no se pueda pedir el reinicio', async () => {
+    const t = await paxElegible()
+    await prisma.tpvCommandQueue.create({
+      data: {
+        terminalId: t.id,
+        venueId,
+        commandType: 'FACTORY_RESET',
+        status: 'PENDING',
+        payload: { _migrationIntent: { toVenueId: venueHerenciaId, assignedMerchantIds: [] } },
+        requestedBy: 'otra-persona',
+      },
+    })
+    await expect(prender(t)).rejects.toMatchObject({ statusCode: 409, code: 'TERMINAL_MIGRATION_PENDING' })
+    expect(await estado(t.id)).toBe(false)
+    expect(await bitacoras(t.id)).toHaveLength(0)
+
+    await prendidaAMano(t.id)
+    await expect(apagar(t.id)).resolves.toEqual({ changed: true, enabled: false, reinicia: false })
+    expect(await estado(t.id)).toBe(false)
+    expect((await bitacoras(t.id)).map(l => l.action)).toEqual(['TERMINAL_IN_HOUSE_SDK_DISABLED'])
+    expect((await comandos(t.id)).map(c => c.commandType)).toEqual(['FACTORY_RESET'])
+    expect(avisos).not.toHaveBeenCalled()
+  })
+})
+
 describe('el candado: FOR NO KEY UPDATE (Codex r1 #2)', () => {
   it('el escritor toma la fila con FOR NO KEY UPDATE (nunca FOR UPDATE) y su UPDATE sólo toca el apagador', async () => {
     const t = await paxElegible()
@@ -463,7 +590,7 @@ describe('el candado: FOR NO KEY UPDATE (Codex r1 #2)', () => {
         opciones,
       )) as never)
     try {
-      await expect(prender(t)).resolves.toEqual({ changed: true, enabled: true })
+      await expect(prender(t)).resolves.toEqual({ changed: true, enabled: true, reinicia: true })
     } finally {
       espia.mockRestore()
     }

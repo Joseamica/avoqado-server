@@ -20,6 +20,12 @@ Fields: `{ userId: string, orgId: string, venueId: string, role: StaffRole }` So
 
 EVERY database query MUST filter by `venueId` or `orgId`. No exceptions.
 
+## 🔴 Campos que una fila completa NO trae (`serverOnlyOmit` en `src/utils/prismaClient.ts`)
+
+`StaffVenue.pin`, las llaves de Google, las ligas del KYC y otros llegan `undefined` si nadie los pide, y TypeScript no avisa. Pídelos por su
+nombre: `select: { pin: true }` u `omit: { pin: false }`. Sin pedirlos fallan callados: en un `where`, `undefined` quita la condición; en un
+`if`, dice «no tiene PIN» de quien sí tiene.
+
 ## Money = Decimal, Never Float — and PESOS 1:1 (NOT cents)
 
 ```typescript
@@ -150,11 +156,12 @@ USE_RENDER_DB=false npx prisma migrate deploy
 Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statement por archivo, nombres de índice): memoria del server
 `migracion-a-mano-en-base-compartida`. Nunca edites un `.sql` ya aplicado.
 
-🔴 **Permisos (hz:e255fb63:D3, fase 3c): ya no se crean filas heredadas de `VenueRolePermission`.** La base exige `exactSince`
-(CHECK `VenueRolePermission_exactSince_not_null`); toda fila nueva es lista exacta, y en pruebas se siembra con
-`tests/__helpers__/listaExacta.ts`. La reversión es sólo hacia adelante: no se quita el CHECK para volver al cálculo viejo.
-Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
-`…_agregar` falla sin cambiar nada (se repite tras `prisma migrate resolve --rolled-back <esa migración>`).
+🔴 **Permisos (hz:e255fb63:D3 y hz:a3cf9914:D29): toda fila de `VenueRolePermission` es lista exacta.** El código sólo nombra
+`exactPermissions` (en pruebas, `tests/__helpers__/listaExacta.ts`). `permissions`, `deniedPermissions` y `exactSince` son `@ignore` y las
+llena la base sola (`SET DEFAULT`), para que el SERVIDOR anterior siga funcionando durante la publicación; se borran en otra publicación.
+Una base con filas de antes de la fase 3c (la local, una copia vieja) las convierte con el script de esa fase ANTES de traer este código
+(`git show <commit anterior a hz:a3cf9914:D29>:scripts/permisos-f3-migrar-a-lista-exacta.ts`), o su migración `…_agregar` falla sin cambiar
+nada.
 
 ## 🔴 Sucursal con las ventas apagadas: la BASE niega la venta nueva (hz:ddfcd1d0:D5, 7-dic-2026)
 
@@ -209,9 +216,10 @@ positivo, restante mayor que la entrada, existencias negativas, total de la cuen
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 
 **ANY edit to `prisma/schema.prisma` — fields, enums, indexes, not just new models — MUST end with `npm run schema:map`, and the regenerated
-`docs/SCHEMA_MAP.md` goes in the SAME commit as the schema change.** The map embeds `schema.prisma:LINE` anchors, so even a one-field edit
-shifts every anchor below it. CI (`.github/workflows/schema-map.yml`) regenerates on push as a safety net, but work here often sits in local
-unpushed commits for days — never leave it to CI to fix it "later".
+`docs/SCHEMA_MAP.md` goes in the SAME commit as the schema change.** The map lists each model under its domain, with no line numbers or
+counts on purpose (they made every pair of branches conflict), so a field, enum or index normally leaves it unchanged. To jump to a model:
+`grep -n "^model AccountMapping " prisma/schema.prisma`. CI (`.github/workflows/schema-map.yml`) regenerates on push as a safety net, but
+work here often sits in local unpushed commits for days — never leave it to CI to fix it "later".
 
 **Additionally, when you ADD or RENAME a `model Foo {}`:**
 

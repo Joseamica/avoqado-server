@@ -3,7 +3,7 @@ import { offboardVenueStripeConnect } from '../../services/superadmin/stripeConn
 
 export async function offboardVenue(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await offboardVenueStripeConnect(req.params.venueId, (req as any).user?.id)
+    const result = await offboardVenueStripeConnect(req.params.venueId, (req as any).authContext?.userId)
     res.json({ success: true, data: result })
   } catch (error) {
     next(error)

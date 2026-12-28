@@ -26,6 +26,7 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
     deductStockFIFO: jest.fn(),
     deductStockFIFOInTx: jest.fn(),
     crearLoteEnTx: jest.fn(),
+    leerSaldoConCandado: jest.fn(),
   }
 })
 
@@ -34,6 +35,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     rawMaterial: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
+    activityLog: { create: jest.fn() },
     lowStockAlert: { findFirst: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
   },

@@ -4,6 +4,7 @@ import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -18,7 +19,14 @@ import {
   storesAsNonzeroRecipeQuantityV1,
 } from '@/services/dashboard/recipe-cost-calculator'
 import { areUnitsCompatible } from '@/utils/unitConversion'
-import { recipeInventoryFingerprint, setProductInventoryMethod } from '@/services/dashboard/productInventoryIntegration.service'
+import {
+  type LoQueCambiaElMetodo,
+  recipeInventoryFingerprint,
+  setProductInventoryMethod,
+} from '@/services/dashboard/productInventoryIntegration.service'
+import { ensayar, soloSiEs } from '@/utils/ensayar'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
+import { verbo } from './existencias'
 
 /** Never return an unbounded pantry to the model — a large venue would blow the context. */
 const RAW_MATERIAL_PAGE_CAP = 100
@@ -207,6 +215,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
           trackInventory: true,
           inventoryMethod: true,
           recipe: { select: { id: true, updatedAt: true, _count: { select: { lines: true } } } },
+          inventory: { select: { currentStock: true } },
         },
       })
       if (!p?.recipe || !p.recipe._count.lines)
@@ -224,33 +233,57 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
           recipeDeductionEnabled: true,
           message: 'El descuento por receta ya está activo.',
         })
-      if (!confirm)
+      const huella = recipeInventoryFingerprint(p)
+      const activar = (como: { expectedSourceFingerprint: string; revisar: (hizo: LoQueCambiaElMetodo) => void }) =>
+        setProductInventoryMethod(venueId, productId, 'RECIPE', { staffId: scope.staffId, source: 'customer-mcp', ...como })
+      try {
+        // Corre completo y se deshace: si con esto deja de sincronizarse con Shopify lo dice el mismo servicio.
+        const va = (await ensayar<LoQueCambiaElMetodo>(revisar => activar({ expectedSourceFingerprint: huella, revisar })))!
+        const otro = cayoEnOtro([huella, va])
+        if (otro) return otro
+        if (!confirm) {
+          const n = p.recipe._count.lines
+          const habia = Number(p.inventory?.currentStock ?? 0)
+          return text({
+            ok: true,
+            requiresConfirmation: true,
+            expectedSourceFingerprint: huella,
+            change: {
+              productId,
+              product: p.name,
+              from: { trackInventory: p.trackInventory, inventoryMethod: p.inventoryMethod },
+              to: { trackInventory: true, inventoryMethod: 'RECIPE' },
+            },
+            message: [
+              `Desde ahora, cada venta pagada de «${p.name}» descuenta ${n === 1 ? 'el ingrediente' : `los ${n} ingredientes`} de su receta.`,
+              p.trackInventory
+                ? `Deja de descontar sus propias existencias: ${verbo(habia, 'queda', 'quedan')} en ${habia}, sin moverse.`
+                : 'Hoy no descuenta nada al venderse.',
+              ...(va.sueltaShopify
+                ? [
+                    'Deja de sincronizar sus existencias con Shopify: lo que todavía no se le manda ya no se manda, y un envío que iba en camino puede llegar.',
+                  ]
+                : []),
+              'No cambia las ventas anteriores ni las existencias de hoy.',
+            ].join(' '),
+          })
+        }
+        if (!expectedSourceFingerprint) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
+        const result = await activar({ expectedSourceFingerprint, revisar: soloSiEs(va, x => x) })
         return text({
-          ok: true,
-          requiresConfirmation: true,
-          expectedSourceFingerprint: recipeInventoryFingerprint(p),
-          change: {
+          ...{
+            ok: result.success,
+            venueId,
             productId,
-            product: p.name,
-            from: { trackInventory: p.trackInventory, inventoryMethod: p.inventoryMethod },
-            to: { trackInventory: true, inventoryMethod: 'RECIPE' },
+            inventoryMethod: result.inventoryMethod,
+            recipeDeductionEnabled: true,
+            changed: true,
           },
-          message: `En esta sucursal, activar el descuento por receta de "${p.name}" para ventas futuras pagadas. No modifica ventas anteriores ni existencias actuales. Confirma este cambio de método.`,
+          message: `Listo: cada venta pagada de «${p.name}» ya descuenta su receta.${va.sueltaShopify ? ' Sus existencias dejaron de sincronizarse con Shopify.' : ''}`,
         })
-      if (!expectedSourceFingerprint) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
-      const result = await setProductInventoryMethod(venueId, productId, 'RECIPE', {
-        staffId: scope.staffId,
-        source: 'customer-mcp',
-        expectedSourceFingerprint,
-      })
-      return text({
-        ok: result.success,
-        venueId,
-        productId,
-        inventoryMethod: result.inventoryMethod,
-        recipeDeductionEnabled: true,
-        changed: true,
-      })
+      } catch (err) {
+        return text(porQueNo(err))
+      }
     },
   )
 
@@ -409,7 +442,12 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
         .array(
           z.object({
             ingredient: z.string().min(1).describe('Ingredient name (or id) exactly as it appears in list_raw_materials'),
-            quantity: z.number().positive().describe(`How much of it PER RECIPE (min ${MIN_STORABLE_RECIPE_QUANTITY})`),
+            quantity: z
+              .number()
+              .positive()
+              .transform(sinRuido(3))
+              .refine(...hastaDecimales(3))
+              .describe(`How much of it PER RECIPE (min ${MIN_STORABLE_RECIPE_QUANTITY}, up to 3 decimals)`),
             unit: z
               .string()
               .min(1)
@@ -576,6 +614,13 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
       // 6. Preview unless confirmed. A recipe changes what EVERY future sale deducts from
       //    stock, so the operator gets to see which ingredient each name resolved to — and in
       //    which unit it is stored — before that becomes true.
+      // Con su costo: una compra a otro precio mientras se revisa la guardaría en $15 habiendo enseñado $10 (hz:39ee10e9:D4, Codex r11 #1).
+      const otro = cayoEnOtro([
+        resolvedProduct.product.id,
+        resolvedLines.map(l => [l.rawMaterialId, l.rawMaterialUnit, l.costPerUnit]),
+        receta.costoPorPorcion,
+      ])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: true,

@@ -1,15 +1,14 @@
 import { StaffRole, PlanTier, VenueType } from '@prisma/client'
 import prisma from '../../../../src/utils/prismaClient'
-import { resolveAudience, countAudience, staffMatchesAudience } from '../../../../src/services/announcements/audience.service'
+import { resolveAudience, countAudience } from '../../../../src/services/announcements/audience.service'
 
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
-  default: { staffVenue: { findMany: jest.fn(), groupBy: jest.fn(), findFirst: jest.fn() } },
+  default: { staffVenue: { findMany: jest.fn(), groupBy: jest.fn() } },
 }))
 
 const mockFindMany = prisma.staffVenue.findMany as unknown as jest.Mock
 const mockGroupBy = prisma.staffVenue.groupBy as unknown as jest.Mock
-const mockFindFirst = prisma.staffVenue.findFirst as unknown as jest.Mock
 
 const sinFiltros = {
   audienceRoles: [StaffRole.OWNER],
@@ -40,7 +39,7 @@ describe('audience.service', () => {
     })
     const where = mockFindMany.mock.calls[0][0].where
     expect(where.role).toEqual({ in: [StaffRole.OWNER, StaffRole.ADMIN] })
-    expect(where.venue.planTier).toEqual({ in: [PlanTier.PRO] })
+    expect(where.venue.OR).toHaveLength(1)
     expect(where.venue.id).toEqual({ in: ['v1'] })
     expect(where.venue.type.in).toEqual(expect.arrayContaining([VenueType.SALON, VenueType.SPA]))
     expect(where.venue.type.in).not.toContain(VenueType.RESTAURANT)
@@ -71,57 +70,17 @@ describe('audience.service', () => {
     expect(mockFindMany).not.toHaveBeenCalled()
   })
 
-  // 🔴 Decision del founder (27-ago), y salio de un caso real: publico un anuncio
-  // filtrando por GRATIS y no le llego a 11 de sus 14 negocios activos, porque tienen
-  // `planTier` NULL. El dashboard les pinta la etiqueta "Free", asi que la diferencia
-  // entre "sin plan" y "Gratis" es invisible desde afuera.
-  it('un venue SIN plan cuenta como GRATIS', async () => {
+  // Qué negocio entra a cada plan se prueba contra Postgres (`informes-y-listas.integration.test.ts`): aquí, sólo cómo se junta.
+  it('cada plan pedido agrega su propia condición y ninguna otra', async () => {
     mockFindMany.mockResolvedValue([])
-    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.GRATIS] })
-    const where = mockFindMany.mock.calls[0][0].where
-    expect(where.venue.OR).toEqual([{ planTier: { in: [PlanTier.GRATIS] } }, { planTier: null }])
-    expect(where.venue.planTier).toBeUndefined()
-  })
-
-  it('filtrar por PRO NO arrastra a los que no tienen plan', async () => {
-    mockFindMany.mockResolvedValue([])
-    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.PRO] })
-    const where = mockFindMany.mock.calls[0][0].where
-    expect(where.venue.planTier).toEqual({ in: [PlanTier.PRO] })
-    expect(where.venue.OR).toBeUndefined()
-  })
-
-  it('GRATIS junto a otro plan tambien incluye a los sin plan', async () => {
-    mockFindMany.mockResolvedValue([])
-    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.GRATIS, PlanTier.PRO] })
-    const where = mockFindMany.mock.calls[0][0].where
-    expect(where.venue.OR).toEqual([{ planTier: { in: [PlanTier.GRATIS, PlanTier.PRO] } }, { planTier: null }])
-  })
-
-  // ===== REGRESION / RIESGO DE NEGOCIO =====
-  it('el filtro por plan sigue acotando: PREMIUM no alcanza a nadie mas', async () => {
-    mockFindMany.mockResolvedValue([])
-    await resolveAudience({ ...sinFiltros, targetPlanTiers: [PlanTier.PREMIUM] })
-    const where = mockFindMany.mock.calls[0][0].where
-    expect(where.venue.planTier).toEqual({ in: [PlanTier.PREMIUM] })
-  })
-})
-
-describe('staffMatchesAudience — la autoridad de lectura', () => {
-  beforeEach(() => jest.clearAllMocks())
-
-  it('usa EXACTAMENTE el mismo filtro que el reparto, mas el staffId', async () => {
-    mockFindFirst.mockResolvedValue({ id: 'sv1' })
-    await staffMatchesAudience('s1', { ...sinFiltros, targetPlanTiers: [PlanTier.PRO] })
-    const where = mockFindFirst.mock.calls[0][0].where
-    expect(where.staffId).toBe('s1')
-    expect(where.active).toBe(true)
-    expect(where.staff.active).toBe(true)
-    expect(where.venue.planTier).toEqual({ in: [PlanTier.PRO] })
-  })
-
-  it('sin vinculo que cumpla, NO pertenece', async () => {
-    mockFindFirst.mockResolvedValue(null)
-    await expect(staffMatchesAudience('atacante', sinFiltros)).resolves.toBe(false)
+    const condiciones = async (targetPlanTiers: PlanTier[]) => {
+      mockFindMany.mockClear()
+      await resolveAudience({ ...sinFiltros, targetPlanTiers })
+      return mockFindMany.mock.calls[0][0].where.venue.OR
+    }
+    expect(await condiciones([PlanTier.GRATIS])).toHaveLength(1)
+    expect(await condiciones([PlanTier.GRATIS, PlanTier.PRO])).toHaveLength(2)
+    // Enterprise no tiene fila ni contrato: sólo lo dice la columna.
+    expect(await condiciones([PlanTier.ENTERPRISE])).toEqual([{ planTier: PlanTier.ENTERPRISE }])
   })
 })

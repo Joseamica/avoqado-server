@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 
 import * as shiftTpvService from '../../services/tpv/shift.tpv.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 const openOperationSchema = z.object({
   operationId: z
@@ -140,7 +141,7 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
     const result = await shiftTpvService.closeShiftForVenueWithResult(venueId, shiftId, req.body ?? {}, {
       orgId,
       actorStaffId: req.authContext?.userId,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers['user-agent'],
       ...(operation ? { operation } : {}),
       ...(autorizacionDelCierre ? { autorizacionDelCierre } : {}),
@@ -268,6 +269,7 @@ export async function getShiftsSummary(req: Request, res: Response, next: NextFu
       staffId: req.query.staffId as string,
       startTime: req.query.startTime as string,
       endTime: req.query.endTime as string,
+      soloCompletadasAlCorte: req.query.soloCompletadasAlCorte === 'true',
     }
 
     // 5. Call service with clean data (Controller delegates)

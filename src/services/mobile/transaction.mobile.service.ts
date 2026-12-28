@@ -8,30 +8,30 @@
 
 import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
-import { nombreDelPago } from '@/services/shared/nombreDelPago'
+import { conNombreDelCobro, nombreDelPago } from '@/services/shared/nombreDelPago'
 import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
-import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { devueltoParaElDetalle, listRefundsForPayment } from '../dashboard/refund.dashboard.service'
+import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import {
+  COBROS_DE_VENTA,
   comprobanteDelPago,
   cortesiaEnCeroDe,
   sinCargosDeApp,
   totalDelRenglonEnElTicket,
   totalesSinLaCortesia,
 } from '../shared/ticketTotals'
+import { leerReparto } from '../shared/repartoDescuento'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { nombresDeLosCombos } from '../shared/combosDelRecibo'
-import { seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
+import { esTarjetaDePedidoEnLinea } from '../online-ordering/card/guards'
+import { quienDevuelve, seDevuelveEnTerminal, sePuedeEscogerComoDevolver } from '../tpv/terminalRefundTarget'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
-import {
-  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
-  isReservationPrepaymentTenderKind,
-} from '../reservation/reservationPrepaymentPredicates'
+import { mensajeDelPagoEnLinea, isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
 import { tiemposDeLaVenta } from './tiemposDeLaVenta'
 import { opcionDeSaldoAFavor, saldosAFavorDeReembolsos } from '../storeCredit/storeCreditRefund.service'
@@ -119,6 +119,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
         amount: true,
         tipAmount: true,
         method: true,
+        type: true,
         // hz:9509ef76:D6: con qué se pagó un `OTHER` (`nombreDelPago`).
         tenderLabel: true,
         externalSource: true,
@@ -162,7 +163,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
   )
 
   return {
-    data: payments.map(p => ({
+    data: (await conNombreDelCobro(prisma, venueId, payments)).map(p => ({
       id: p.id,
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
@@ -206,6 +207,81 @@ const reimpresionDeSaldo = (s: { customerName: string; amountCents: number } | u
 /** Pesos → centavos enteros (la convención del carril de reembolso). */
 const toCents = (pesos: unknown): number => Math.round(Number(pesos ?? 0) * 100)
 
+/** Lo que hay que leer de cada descuento para saber si fue un regalo (`queSeRegalo`). */
+const DESCUENTO_DE_LA_VENTA = {
+  id: true,
+  type: true,
+  amount: true,
+  isManual: true,
+  discountId: true,
+  couponCodeId: true,
+  loyaltyTransactionId: true,
+  appliedToItemIds: true,
+  reparto: true,
+  discount: { select: { type: true } },
+} satisfies Prisma.OrderDiscountSelect
+
+type VentaConDescuentos = {
+  orderDiscounts: Prisma.OrderDiscountGetPayload<{ select: typeof DESCUENTO_DE_LA_VENTA }>[]
+  _count: { payments: number }
+}
+
+/**
+ * hz:14c40593:D21: ¿qué renglones se regalaron? El que trae `isCortesia`, el que un descuento de cortesía del catálogo dejó en $0, y todos
+ * si la venta se regaló completa: quedó en $0 sin otro cobro y la mayor parte de lo que se le quitó a la cuenta fue cortesía. Con puntos,
+ * cupón, un premio de sellos o un descuento del catálogo no se regaló.
+ *
+ * La «Cortesía» de toda la venta en Cobrar no marca sus renglones y se guarda igual que un descuento libre de la cuenta; por eso un descuento
+ * libre por todo el total también dice que sí. Sin filas (ventas de antes de guardarlas), sí, como lo leían las apps.
+ */
+async function queSeRegalo(cobro: { amount: unknown; tipAmount: unknown }, venta: VentaConDescuentos | null | undefined) {
+  const filas = venta?.orderDiscounts ?? []
+  // En «Cobrar», la cortesía del catálogo viaja como importe: sólo el catálogo dice que lo era.
+  const esCortesia = (f: (typeof filas)[number]) => f.type === 'COMP' || f.discount?.type === 'COMP'
+  // Un cupón o un descuento del catálogo a toda la cuenta también trae los ids de sus renglones: manda el reparto guardado.
+  const esDeLaCuenta = (f: (typeof filas)[number]) =>
+    (leerReparto(f.reparto)?.alcance ?? (f.appliedToItemIds.length > 0 ? 'DIRIGIDO' : 'CUENTA')) === 'CUENTA'
+
+  const seRegaloCompleta = async (): Promise<boolean> => {
+    if (Number(cobro.amount) !== 0 || Number(cobro.tipAmount) < 0 || (venta?._count.payments ?? 0) > 0) return false
+    if (filas.length === 0) return true
+    const libres = filas.filter(
+      f =>
+        esDeLaCuenta(f) &&
+        !esCortesia(f) &&
+        f.isManual &&
+        !f.discountId &&
+        !f.couponCodeId &&
+        !f.loyaltyTransactionId &&
+        f.appliedToItemIds.length === 0, // Con ids fue uno del catálogo que después se borró.
+    )
+    // El premio de sellos escribe la misma fila que un descuento libre: sólo lo distingue su `StampReward`.
+    const premios = libres.length
+      ? await prisma.stampReward.findMany({
+          where: { orderDiscountId: { in: libres.map(f => f.id) } },
+          select: { orderDiscountId: true },
+          take: libres.length, // `orderDiscountId` es único: a lo más un premio por fila.
+        })
+      : []
+    const cortesiasDeLaCuenta = filas.filter(
+      f => esDeLaCuenta(f) && (esCortesia(f) || (libres.includes(f) && !premios.some(p => p.orderDiscountId === f.id))),
+    )
+    // Lo que ya vive en su producto (una rebaja, un precio a mano, un producto regalado) no cuenta de ningún lado: no dejó la venta en $0.
+    const yaEnSuProducto = (f: (typeof filas)[number]) => leerReparto(f.reparto)?.espejo ?? f.appliedToItemIds.length > 0
+    const loDemas = filas.filter(f => !cortesiasDeLaCuenta.includes(f) && !esCortesia(f) && !yaEnSuProducto(f))
+    const suma = (fs: typeof filas) => fs.reduce((total, f) => total + toCents(f.amount), 0)
+    return suma(cortesiasDeLaCuenta) > suma(loDemas)
+  }
+
+  const completa = await seRegaloCompleta()
+  return (item: { id: string; isCortesia: boolean; total: unknown; discountAmount: unknown }): boolean =>
+    item.isCortesia ||
+    (completa && Number(item.total) > 0) ||
+    (Number(item.discountAmount) > 0 &&
+      Number(item.discountAmount) >= Number(item.total) &&
+      filas.some(f => esCortesia(f) && f.appliedToItemIds.includes(item.id)))
+}
+
 /**
  * Get full transaction detail with order items.
  */
@@ -239,6 +315,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       authorizationNumber: true,
       createdAt: true,
       processorData: true,
+      processorId: true,
       orderId: true,
       processedBy: {
         select: {
@@ -258,6 +335,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
             take: 1,
           },
           orderNumber: true,
+          // hz:14c40593:D21: qué se regaló (`queSeRegalo`).
+          orderDiscounts: { select: DESCUENTO_DE_LA_VENTA },
+          _count: { select: { payments: { where: COBROS_DE_VENTA } } },
           // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
           type: true,
           table: { select: { number: true, isTabSlot: true } },
@@ -271,6 +351,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               // D41 «C»: para pintar la cortesía en $0 a su bruto en la reimpresión (`totalEnElTicket`).
               isCortesia: true,
               discountAmount: true,
+              // hz:14c40593:D19: la app de reparto retiró el producto después del cobro.
+              removedAt: true,
               orderPromotionId: true,
               weightQuantity: true,
               // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
@@ -304,12 +386,13 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
   const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
   const nombresDeCombos = await nombresDeLosCombos(prisma, payment.order?.items ?? [])
+  const seRegalo = await queSeRegalo(payment, payment.order)
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
   const refunds = payment.status !== 'PENDING' && payment.status !== 'REFUNDED' ? await listRefundsForPayment(venueId, payment.id) : []
   // C2 A-R4: lo que cobró cada artículo, con el MISMO cargador que usa el escritor de devoluciones (la pantalla y el servidor no difieren).
-  const cobrado = payment.orderId ? await leerCobradoDeLaOrden(prisma, payment.orderId) : null
+  const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId, toCents(payment.amount)) : null
   // IVA por producto, plan 7a: el MISMO comprobante que vio el cliente (r2 R2-9). Sólo aquí, con el cobro ya comprobado dentro del
   // negocio de la ruta (sin IDOR): del recibo digital si existe; si no, de la orden y el pago.
   const { totales: totalesDelTicket, ordenDelRecibo, snapshotDelRecibo } = await comprobanteDelPago(prisma, paymentId)
@@ -356,26 +439,9 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const remainingRefundableSale = Math.min(remainingRefundableCents, Math.max(0, originalSaleCents - ventaDevueltaCents)) / 100
   const remainingRefundableTip = Math.min(remainingRefundableCents, Math.max(0, originalTipCents - propinaDevueltaCents)) / 100
 
-  // Aggregate per-orderItemId refund totals across all refunds for this payment.
-  // Used by the mobile UI to mark lines as "Reembolsado" / "N de X ya reembolsado"
-  // and to clamp the stepper max to the remaining refundable quantity per line.
-  type PerItemRefund = { quantity: number; amount: number }
-  const refundedByOrderItemId = new Map<string, PerItemRefund>()
-  for (const refund of refunds) {
-    const pd = (refund.processorData as Record<string, unknown> | null) ?? {}
-    const refundedItems = Array.isArray(pd.refundedItems) ? (pd.refundedItems as Array<Record<string, unknown>>) : []
-    for (const ri of refundedItems) {
-      const orderItemId = typeof ri.orderItemId === 'string' ? ri.orderItemId : null
-      if (!orderItemId) continue
-      const qty = Number(ri.quantity) || 0
-      const amountCents =
-        typeof ri.amountCents === 'number' ? ri.amountCents : typeof ri.amount === 'number' ? Math.round(ri.amount * 100) : 0
-      const current = refundedByOrderItemId.get(orderItemId) ?? { quantity: 0, amount: 0 }
-      current.quantity += qty
-      current.amount += amountCents / 100
-      refundedByOrderItemId.set(orderItemId, current)
-    }
-  }
+  // Lo ya devuelto de cada renglón en TODA la cuenta, no sólo desde este cobro (hz:801a9cf9:D2): «Reembolsado», «N de X ya reembolsado» y
+  // el tope del contador salen de lo mismo que revisa el escritor.
+  const devuelto = await devueltoParaElDetalle(venueId, payment.orderId, async () => refunds)
 
   return {
     id: payment.id,
@@ -412,8 +478,16 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // Aditivo (30-sep-2026): ¿la devolución se abre en la terminal? Sólo la tarjeta que cobró NUESTRA terminal;
     // todo lo demás se reembolsa como el efectivo. Misma regla que acepta `refund-request` (`seDevuelveEnTerminal`).
     refundOnTerminal: seDevuelveEnTerminal(payment),
+    // Aditivo (hz:801a9cf9:D2): la cuenta tiene otro cobro, así que lo que se devuelve puede salir de los dos (`refund/preview`).
+    hasOtherPayments: (payment.order?._count?.payments ?? 0) > 1,
     // Aditivo (30-sep-2026): ¿el cajero puede escoger con qué devolver? Misma regla que valida el reembolso.
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
+    // Aditivo (hz:801a9cf9:D5): quién le regresa el dinero al cliente (la app de reparto, Pedidos en línea o la gaveta); null = la cajera
+    // por fuera, como siempre. Va aparte de `refundBlockedReason`, que en las apps instaladas también apaga «Cambio».
+    refundReturnedBy: quienDevuelve(
+      cobroParaDevolver,
+      await esTarjetaDePedidoEnLinea(prisma, { venueId, orderId: payment.orderId, processorId: payment.processorId }),
+    ),
     // Aditivo (tarjetas de regalo, 1a): la devolución de este cobro regresa al saldo de la tarjeta (las apps 1b lo dicen así).
     refundToGiftCardBalance: isGiftCardTenderKind(payment.tenderType?.systemKind),
     // Aditivo (hz:d97109a2:D1): la marca de la lista, para que el detalle y la reimpresión digan «Tarjeta de regalo», no «Otro».
@@ -422,14 +496,14 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     esPagadoEnLinea: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind),
     // Aditivo (hz:fa9494ad:D14): por qué este cobro NO se devuelve desde la caja (hoy sólo el anticipo pagado en línea); null = sí.
     refundBlockedReason: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind)
-      ? MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
+      ? mensajeDelPagoEnLinea(payment.processorData)
       : null,
     // Aditivo (saldo a favor, spec §5.5): ¿la cajera puede escoger «Saldo a favor»? Si no, el POS lo pinta en gris con `reason`.
     storeCreditOption: opcionDeSaldoAFavor(cobroParaDevolver),
     // Aditivo: en la devolución a saldo, a quién se abonó (reimpresión del ticket).
     ...reimpresionDeSaldo(saldo),
     // El mismo nombre que la lista, la cuenta y el recibo: lo pagado dentro de una app o en otra terminal no guarda `tenderLabel`.
-    tenderLabel: nombreDelPago(payment),
+    tenderLabel: nombreDelPago((await conNombreDelCobro(prisma, venueId, [payment]))[0]),
     // Aditivo (IVA por producto, plan 7a, D3; r1 #1, #2, #9; r2 R2-6, R2-9; r3 R3-11): el comprobante COMPLETO —subtotal, cargo,
     // IVA agregado, propina, total y si es devolución—, el mismo que el recibo digital. La reimpresión lo usa tal cual y no vuelve
     // a leer `amount`/`tipAmount` (que siguen aquí arriba, vivos, como siempre).
@@ -452,10 +526,11 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       }
     }),
     items: (payment.order?.items ?? []).map(item => {
-      const prior = refundedByOrderItemId.get(item.id) ?? { quantity: 0, amount: 0 }
+      const ya = devuelto.get(item.id)
+      // Lo devuelto de él con su parte del servicio (hz:28d26371:D3), como `chargedTotal`.
+      const prior = { quantity: ya?.quantity ?? 0, amount: ((ya?.amountCents ?? 0) + (ya?.serviceChargeCents ?? 0)) / 100 }
       const refundedQty = Math.min(prior.quantity, item.quantity)
       const remainingQty = Math.max(0, item.quantity - refundedQty)
-      const chargedTotal = chargedTotalDe(cobrado, item.id)
       return {
         id: item.id,
         productName: item.productName ?? item.product?.name ?? 'Producto',
@@ -467,7 +542,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
         totalEnElTicket: totalDelRenglonEnElTicket(item, cortesiaDelTicket > 0 ? totalesDelTicket : null),
         // C2 A-R4 (aditivo, opcional): lo que cobró el renglón completo; se omite si la venta no es atribuible (A-R3).
         // Los POS usan `chargedTotal ?? total` en la misma cuenta por unidades que hace el servidor al devolver.
-        ...(chargedTotal === undefined ? {} : { chargedTotal }),
+        // hz:28d26371:D3: ya trae su parte del servicio en %; `chargedServiceCharge` dice cuánto.
+        ...devolvibleDe(cobrado, item.id),
         productImageUrl: item.product?.imageUrl ?? null,
         trackInventory: item.product?.trackInventory ?? false,
         refundedQty,
@@ -488,6 +564,10 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
             }
           : {}),
         ...(item.weightQuantity != null ? { weightQuantity: Number(item.weightQuantity) } : {}),
+        // Aditivos, sólo para decirlo en la pantalla: los importes no cambian. `regalado` viaja siempre, para que la app distinga «no se
+        // regaló» de un SERVIDOR viejo. No se manda `isCortesia` en todos: cambiaría la reimpresión de las apps publicadas.
+        regalado: seRegalo(item),
+        ...(item.removedAt ? { retirado: true } : {}),
         // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
         ...tiempos.get(item.id),
       }

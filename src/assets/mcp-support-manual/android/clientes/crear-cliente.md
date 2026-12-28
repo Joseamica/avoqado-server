@@ -7,7 +7,7 @@ task: crear-cliente
 requiredPermissions:
   - customers:create
 sourceRepo: avoqado-android
-sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 keywords:
   - dar de alta un cliente
   - nuevo cliente
@@ -32,7 +32,7 @@ keywords:
 
 - Si *Guardar* está apagado, falta el *Teléfono* o el *Correo electrónico*: escribe al menos uno de los dos (en versiones anteriores dejaba tocarlo y salía «No se pudo crear el cliente»).
 - Si sale «Ya existe un cliente con el teléfono…», ese cliente ya está dado de alta: búscalo en la lista.
-- Desde una venta ya cobrada, una devolución a saldo a favor o un cambio, *Crear* puede salir con un candado: pide el código de un encargado que pueda dar de alta clientes.
+- Desde una venta ya cobrada, una devolución a saldo a favor o un cambio, *Crear* puede salir con un candado: pide el PIN de un gerente que pueda dar de alta clientes.
 
 ## Sin internet
 

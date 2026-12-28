@@ -3,6 +3,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 
 const mockReservationFindFirst = jest.fn()
 const mockProductFindMany = jest.fn()
+const mockCuentaPrevista = jest.fn()
 
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/mcp/guard', () => ({
@@ -24,6 +25,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   completeReservation: jest.fn(),
   markNoShow: jest.fn(),
 }))
+jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({ cuentaPrevista: (...a: unknown[]) => mockCuentaPrevista(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -74,6 +76,8 @@ describe('reservation_detail', () => {
       depositAmount: 200,
       depositStatus: 'PAID',
       depositPaidAt: new Date('2026-06-05T10:00:00Z'),
+      depositRequestedAt: null,
+      refundStatus: null,
       // hz:cf6cbc51:D1: lo que el cliente aceptó pagar en la cita al reservar
       cobroAceptado: { v: 1, total: '450.00', hoy: '200.00', enLaCita: '250.00', precioVariable: false },
       checkedInAt: null,
@@ -108,6 +112,25 @@ describe('reservation_detail', () => {
     // A table-only reservation has no services → skip the product lookup entirely
     expect(mockProductFindMany).not.toHaveBeenCalled()
     expect(JSON.stringify(out)).not.toContain('depositProcessorRef')
+  })
+
+  // hz:0e9fdf20:D1 (R10)
+  it('descuenta el anticipo que pidió el personal y ya se pagó', async () => {
+    mockReservationFindFirst.mockResolvedValueOnce({
+      confirmationCode: 'ABC123',
+      status: 'CONFIRMED',
+      startsAt: new Date('2026-06-10T20:00:00Z'),
+      endsAt: new Date('2026-06-10T22:00:00Z'),
+      createdAt: new Date('2026-06-01T10:00:00Z'),
+      depositRequestedAt: new Date('2026-06-02T10:00:00Z'),
+      depositAmount: 200,
+      depositStatus: 'PAID',
+      refundStatus: null,
+      cobroAceptado: { v: 1, total: '450.00', hoy: '0.00', enLaCita: '450.00', precioVariable: false },
+    })
+    const out = parse(await call({ venueId: 'v1', confirmationCode: 'ABC123' }))
+    expect(out.reservation.amountDueAtAppointment).toBe(250)
+    expect(mockReservationFindFirst.mock.calls[0][0].select).toMatchObject({ depositRequestedAt: true, refundStatus: true })
   })
 
   it('returns the FULL ordered service list for a multi-service appointment (regression)', async () => {
@@ -154,5 +177,24 @@ describe('reservation_detail', () => {
     // Modifier surfaced, tagged to its service, price in pesos (major units)
     expect(out.reservation.modifiers).toEqual([{ name: 'Gel semipermanente', productId: 'p-manipedi', quantity: 1, price: 220 }])
     expect((mockProductFindMany.mock.calls[0][0] as { where: { id: { in: string[] } } }).where.id.in).toEqual(['p-baby', 'p-manipedi'])
+  })
+
+  // hz:0e9fdf20:D8: tras subir el precio, el asistente decía el de hoy y la ficha del panel el que va a cobrar la llegada.
+  it('🔴 dice el precio que va a cobrar la llegada, no el del catálogo de hoy', async () => {
+    mockReservationFindFirst.mockResolvedValueOnce({
+      id: 'r1',
+      confirmationCode: 'ABC123',
+      status: 'CONFIRMED',
+      startsAt: new Date('2026-07-14T15:30:00Z'),
+      endsAt: new Date('2026-07-14T16:30:00Z'),
+      createdAt: new Date('2026-07-11T21:45:00Z'),
+      productId: 'p-corte',
+      productIds: ['p-corte'],
+    })
+    mockProductFindMany.mockResolvedValueOnce([{ id: 'p-corte', name: 'Corte', price: 350, duration: 60 }])
+    mockCuentaPrevista.mockResolvedValueOnce({ precios: new Map([['p-corte', 300]]) })
+    const out = parse(await call({ venueId: 'v1', confirmationCode: 'ABC123' }))
+    expect(out.reservation.services).toEqual([{ name: 'Corte', price: 300, durationMin: 60 }])
+    expect(mockCuentaPrevista).toHaveBeenCalledWith(expect.anything(), { venueId: 'v1', reservationId: 'r1' })
   })
 })

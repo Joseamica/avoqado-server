@@ -28,6 +28,15 @@ describe('parámetros del catálogo de directorio', () => {
     expect(Object.keys(directoryInputSchema('create_category', esquema) ?? {}).sort()).toEqual(['description', 'name', 'venueId'])
   })
 
+  // hz:99e19f75:D2: el MCP manual acepta $0 en una clase o una cita; el certificado conserva la entrada que se revisó.
+  it('set_menu_item_price sigue pidiendo un precio mayor a cero en el directorio', () => {
+    const esquema = { venueId: z.string(), name: z.string(), price: z.number().nonnegative().describe('nuevo') }
+    const certificado = z.object(directoryInputSchema('set_menu_item_price', esquema)!)
+    expect(certificado.safeParse({ venueId: 'v', name: 'Yoga', price: 0 }).success).toBe(false)
+    expect(certificado.safeParse({ venueId: 'v', name: 'Yoga', price: 120 }).success).toBe(true)
+    expect(certificado.shape.price.description).toBe('New price in major units (e.g. 120 for $120.00)')
+  })
+
   // hz:5e629f81:D4: la ubicación en almacén es nueva en el MCP manual.
   it('update_raw_material pierde «storageLocation» en el directorio', () => {
     const esquema = { venueId: z.string(), name: z.string().optional(), storageLocation: z.string().nullable().optional() }

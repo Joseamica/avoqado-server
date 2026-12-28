@@ -22,7 +22,8 @@ const TOPE_POR_CORRIDA = 500
 /** Plan pagado VIGENTE (fila activa o contrato sin terminar): no crece con cada negocio que alguna vez pagó. */
 const CON_PLAN_PAGADO: Prisma.VenueWhereInput[] = [
   { features: { some: { active: true, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } } } },
-  { hybridContracts: { some: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } } } },
+  // Planes libres (B4): el contrato de un plan nuevo no lleva nivel, sólo su `planId`.
+  { hybridContracts: { some: { endedAt: null, OR: [{ planTier: { in: ['PRO', 'PREMIUM'] } }, { planId: { not: null } }] } } },
 ]
 
 type CronHandle = Pick<CronJob, 'start' | 'stop'>

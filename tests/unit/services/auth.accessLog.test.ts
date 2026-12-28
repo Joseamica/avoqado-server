@@ -144,9 +144,9 @@ describe('dashboard logout', () => {
   })
 })
 
-describe('all four login paths write to the access log', () => {
+describe('all login paths write to the access log', () => {
   const paths: Array<[string, string, string]> = [
-    ['dashboard, password', 'services/dashboard/auth.service.ts', "method: 'password'"],
+    ['dashboard, password and email code', 'services/dashboard/auth.service.ts', "method: byCode ? 'email_code' : 'password'"],
     ['dashboard, Google', 'services/dashboard/googleOAuth.service.ts', "method: 'google'"],
     ['TPV, PIN', 'services/tpv/auth.tpv.service.ts', "method: 'pin'"],
     ['mobile (iOS/Android)', 'services/mobile/auth.mobile.service.ts', "source: 'mobile'"],
@@ -156,6 +156,13 @@ describe('all four login paths write to the access log', () => {
     const source = read(file)
     expect(source).toContain("action: 'STAFF_LOGIN'")
     expect(source).toContain(marker)
+  })
+
+  it('dashboard distinguishes the two proofs passed to its shared login writer', () => {
+    const source = read('services/dashboard/auth.service.ts')
+    expect(source).toContain('dashboardSession(loginData, { password }, origin)')
+    expect(source).toContain('dashboardSession({ email }, { verifiedStaffId: staffId }, origin)')
+    expect(source).toContain("const byCode = 'verifiedStaffId' in proof")
   })
 
   it('mobile tells passkey apart from password', () => {
@@ -179,7 +186,7 @@ describe('all four login paths write to the access log', () => {
     // That is high-frequency noise and it is already covered by ACCOUNT_LOCKED, which is
     // the anomaly an owner actually audits. If someone adds LOGIN_FAILED, let it be on
     // purpose and not by accident.
-    const source = read('services/dashboard/auth.service.ts')
+    const source = read('services/dashboard/auth.service.ts') + read('services/auth/comprobarContrasena.ts')
     expect(source).not.toContain("action: 'LOGIN_FAILED'")
     expect(source).toContain("action: 'ACCOUNT_LOCKED'")
   })

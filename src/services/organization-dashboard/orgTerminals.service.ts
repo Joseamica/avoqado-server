@@ -138,6 +138,7 @@ export async function createTerminalForOrg(
 
   const result = await superadminCreateTerminal({
     ...data,
+    serieBloqueada: undefined, // sólo la consola del superadmin desbloquea una serie (hz:7d798c6d:D7)
     staffId,
     // 🔴 Lo que el alta anexa SOLA por serial (P1-1, Codex, 15-oct): SIEMPRE acotado a los comercios de ESTA
     // organización —un serial virtual de Blumon de otra org no tiene fila `Terminal`, así que nada más lo frenaba—,
@@ -172,6 +173,8 @@ export async function updateTerminalForOrg(
     assignedMerchantIds?: string[]
   },
   staffId?: string,
+  /** El puesto de la sesión: sólo un superadmin saca de RETIRED o activa sin código (hz:7d798c6d:D3). */
+  role?: string,
 ) {
   const terminal = await validateTerminalInOrg(terminalId, orgId)
 
@@ -184,7 +187,7 @@ export async function updateTerminalForOrg(
 
   // Acotada a la organización: si la terminal pasó a otra entre la validación y la escritura, 404 (auditoría de
   // Codex del spec «pantalla del cliente», 4ª ronda, 2026-09-17). Lo mismo en borrar, asignar comercios y el código.
-  const result = await superadminUpdateTerminal(terminalId, data, undefined, { organizationId: orgId })
+  const result = await superadminUpdateTerminal(terminalId, data, { staffId, role }, { organizationId: orgId })
 
   logAction({
     staffId,
@@ -206,7 +209,7 @@ export async function deleteTerminalForOrg(orgId: string, terminalId: string, st
 
   logger.info('[OrgTerminals] Deleting terminal', { orgId, terminalId })
 
-  const result = await superadminDeleteTerminal(terminalId, undefined, { organizationId: orgId })
+  const result = await superadminDeleteTerminal(terminalId, { staffId }, { organizationId: orgId })
 
   logAction({
     staffId,
@@ -242,7 +245,7 @@ export async function generateActivationCodeForOrg(orgId: string, terminalId: st
 }
 
 /**
- * Send remote activation command for a terminal within the organization
+ * Activa a distancia, sin código, una terminal de la organización
  */
 export async function sendRemoteActivationForOrg(orgId: string, terminalId: string, staffId: string) {
   await validateTerminalInOrg(terminalId, orgId)
@@ -476,7 +479,7 @@ export async function assignMerchantsForOrg(orgId: string, terminalId: string, m
 
   logger.info('[OrgTerminals] Assigning merchants', { orgId, terminalId, merchantCount: merchantIds.length })
 
-  const result = await superadminUpdateTerminal(terminalId, { assignedMerchantIds: merchantIds }, undefined, { organizationId: orgId })
+  const result = await superadminUpdateTerminal(terminalId, { assignedMerchantIds: merchantIds }, { staffId }, { organizationId: orgId })
 
   logAction({
     staffId,

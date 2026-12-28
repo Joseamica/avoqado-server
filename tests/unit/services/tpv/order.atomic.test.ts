@@ -21,6 +21,7 @@ jest.mock('@/services/modules/module.service', () => ({
   MODULE_CODES: { SERIALIZED_INVENTORY: 'SERIALIZED_INVENTORY' },
 }))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({
+  articuloDanado: jest.requireActual('@/services/serialized-inventory/serializedInventory.service').articuloDanado,
   serializedInventoryService: { scan: jest.fn(), register: jest.fn(), buildOrderItemData: jest.fn(), markAsSold: jest.fn() },
 }))
 // Tarjetas de regalo: este doble de transacción no modela sobres; la guardia de cuentas de tarjetas tiene su propia
@@ -82,6 +83,7 @@ function db() {
       q?.raw?.join('').includes('"OrderDiscount"') || q?.raw?.join('').includes('"KdsOrderItem"') ? [] : [{ id: 'order' }],
     ),
     order: {
+      findFirst: jest.fn(async () => null), // ninguna nació al llegar a una cita (`esperaAlCobroEnLaCita`)
       findUnique: jest.fn(async () => order()),
       findUniqueOrThrow: jest.fn(async () => order()),
       update: jest.fn(async () => order()),
@@ -110,7 +112,7 @@ function db() {
     },
     // B2c T4 (P5): la cortesía de la terminal crea su fila espejo con quien la otorga (StaffVenue) y el recorte puede retirar filas.
     staffVenue: { findFirst: jest.fn(async () => null) },
-    orderServiceCharge: { findMany: jest.fn(async () => []), update: jest.fn() },
+    orderServiceCharge: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null), update: jest.fn() },
     // «Anular producto» (Codex r1 #1): la ronda lee las lápidas de lo anulado (`OrderAction` VOID con `externalIds`).
     orderAction: { create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
     // Codex r2 #7: `ITEM_VOIDED` (bitácora del dueño) va dentro de la transacción de la anulación.
@@ -226,7 +228,10 @@ describe('new atomic writers', () => {
     tx.serializedItem.findUnique.mockResolvedValue(null)
     await addSerializedItemToOrder('venue', 'order', { serialNumber: 'NEW', categoryId: 'category', price: 20 }, 1, 'staff')
     expect(serializedInventoryService.register).toHaveBeenCalledWith(expect.anything(), tx)
-    expect(serializedInventoryService.markAsSold).toHaveBeenCalledWith('venue', 'NEW', expect.any(String), tx, { staffId: 'staff' })
+    expect(serializedInventoryService.markAsSold).toHaveBeenCalledWith('venue', 'NEW', expect.any(String), tx, {
+      staffId: 'staff',
+      fichaId: expect.anything(),
+    })
   })
 })
 
@@ -286,6 +291,14 @@ describe('validation and historical amounts', () => {
     expect(tx.serializedItem.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'serial', OR: [{ venueId: 'venue' }, { venueId: null, organizationId: 'org' }] } }),
     )
+  })
+  // hz:3d4be3d8:D4: el escaneo lo vio disponible y alguien lo marcó dañado mientras esta venta esperaba la cuenta.
+  it('serial rereads DAMAGED and rejects before creating a line', async () => {
+    tx.serializedItem.findFirst.mockResolvedValue({ ...serial, status: 'DAMAGED' })
+    await expect(addSerializedItemToOrder('venue', 'order', { serialNumber: 'SERIAL', price: 20 }, 1, 'staff')).rejects.toThrow(
+      'marcado como dañado',
+    )
+    expect(tx.orderItem.create).not.toHaveBeenCalled()
   })
   it('serial moved outside the tenant is not replaced with the preflight snapshot', async () => {
     tx.serializedItem.findFirst.mockResolvedValue(null)

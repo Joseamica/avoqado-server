@@ -218,6 +218,15 @@
       "paginas": []
     },
     {
+      "id": "accion:nav:Checkout/tipo-de-pedido",
+      "tipo": "accion",
+      "nombre": "Tipo de pedido",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt:343",
+      "quienLaVe": "Todos en Cobrar con productos en el carrito, menos en giros sin comida (CheckoutViewModel.kt:619). Las líneas son del commit a44bdff05110fa32b526552d9c6dd0f06ef160fd (hz:0dc01bdd:D3), posterior a la ref de este inventario: su página lleva versionMin.",
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/cobro/para-llevar-entrega-o-recoger"]
+    },
+    {
       "id": "accion:nav:Checkout/cobrar",
       "tipo": "accion",
       "nombre": "Cobrar",
@@ -1848,7 +1857,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt:817",
       "quienLaVe": "Todos con la mesa abierta, en el menú de tres puntos, salvo «solo lectura» (TableOrderScreen.kt:453-482); con productos ya enviados (TableOrderScreen.kt:476)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/mesas/separar-cuenta"]
     },
     {
       "id": "nav:Tables",
@@ -1873,8 +1882,8 @@
       "id": "accion:nav:Tables/marcar-accion-resuelta",
       "tipo": "accion",
       "nombre": "Marcar resuelta",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt:194",
-      "quienLaVe": "Permiso payments:refund (QuarantineViewModel.kt:102); sin él «Pide a un gerente que la marque como resuelta» (QuarantineSheet.kt:203)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt:140",
+      "quienLaVe": "Permiso payments:refund (QuarantineViewModel.kt:102); sin él «Pide a un gerente que las marque como resueltas.» (QuarantineSheet.kt:70)",
       "equipos": ["PAX", "NEXGO"],
       "paginas": []
     },
@@ -2022,13 +2031,55 @@
       "tipo": "accion",
       "nombre": "Ya llegó (Se prepara al llegar)",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:435",
-      "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» al final (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
+      "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» arriba de la lista (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
       "equipos": [
         "PAX",
         "NEXGO"
       ],
       "paginas": [
         "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego-pagado",
+      "tipo": "accion",
+      "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:479",
+      "quienLaVe": "En «Pedidos por pagar», sección «Se prepara al llegar · N» arriba de la lista (PorPagarScreen.kt:304), en el renglón con «Pagado» (:469); pide sólo `orders:update` (avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:68) y no trae *Cancelar pedido*. Las líneas son del commit ec1568491 de la TPV, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
+    },
+    {
+      "id": "extra:preparar-ya-la-salida",
+      "tipo": "accion",
+      "nombre": "Preparar ya (Salen solos a su hora)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:671",
+      "quienLaVe": "En «Pedidos por pagar», abajo de «Por entregar», grupo «Salen solos a su hora» (PorPagarScreen.kt:339): los ya pagados que esperan la salida de su clase. Con red se ve siempre; sin `orders:update`, pide el PIN de un gerente.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"
+      ]
+    },
+    {
+      "id": "pantalla:cuentas-por-cobrar",
+      "tipo": "pantalla",
+      "nombre": "Cuentas por cobrar",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt:68",
+      "quienLaVe": "En el inicio, junto a «Cobrar» y con su misma condición (app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:930); la lista pide `orders:read` y «Cobrar», `payments:create`. Las líneas son del commit 27dfdeef3121fd300c3b4e699297fe3d6f8984ea (hz:0e9fdf20:D11), posterior a la ref de este inventario: su página lleva versionMin.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/cobro/cuentas-por-cobrar"
       ]
     }
   ]

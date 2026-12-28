@@ -1,6 +1,10 @@
 // Task 5 — descuento en ligas: un solo cálculo de cobro en los cuatro caminos.
 // La clienta paga exactamente base − descuento + propina; si la página mostró otro total → 409 y NO se cobra.
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getVatRateBps: jest.fn().mockResolvedValue(1600) }))
 jest.mock('@/services/mercado-pago/connection.service', () => ({
   loadCredentials: jest.fn().mockResolvedValue({ accessToken: 'fixture', publicKey: 'pk', mpUserId: 1, expiresAt: new Date('2099-01-01') }),

@@ -1,5 +1,6 @@
 import { getAvailableSlots, checkConflicts } from '@/services/dashboard/reservationAvailability.service'
 import * as assignmentService from '@/services/dashboard/appointmentStaffAssignment.service'
+import { formatInTimeZone } from 'date-fns-tz'
 import { prismaMock, primeReservationStaffMocks } from '@tests/__helpers__/setup'
 
 // ---- Helpers ----
@@ -116,17 +117,31 @@ function primeStaffAwareAvailability(
   prismaMock.reservation.groupBy.mockResolvedValue([])
 }
 
+// staff-1 trabaja en la sucursal y no tiene clases ni apartados. Sin agenda por personal, quién está libre también lee estas tablas
+// (hz:dfe25992:D38).
+function primeSinOcupaciones() {
+  prismaMock.staffVenue.findMany.mockResolvedValue([
+    { staffId: 'staff-1', venueId: VENUE_ID, active: true, staff: { active: true } },
+  ] as any)
+  prismaMock.classSession.findMany.mockResolvedValue([])
+  prismaMock.slotHold.findMany.mockResolvedValue([])
+}
+
 describe('Reservation Availability Service', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     primeReservationStaffMocks()
     // Default: no external busy blocks. Tests opt in by overriding.
     prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
+    primeSinOcupaciones()
     // Default: el catálogo no resuelve ningún servicio de cita, así que la
     // duración canónica no aplica y manda la que pidió el caller. Los tests de
     // citas lo sobrescriben con sus productos.
     prismaMock.product.findMany.mockResolvedValue([])
   })
+
+  // `resetAllMocks` deja los `spyOn` puestos y sin implementación: la siguiente prueba correría sin la función real.
+  afterEach(() => jest.restoreAllMocks())
 
   // ==========================================
   // getAvailableSlots
@@ -282,6 +297,37 @@ describe('Reservation Availability Service', () => {
       expect(twoPm).toBeUndefined()
     })
 
+    describe('hz:dfe25992:D38: ocupado en otra sucursal a las 12', () => {
+      const conDosPersonas = () => {
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.table.findMany.mockResolvedValue([])
+        prismaMock.staff.findMany.mockResolvedValue([createMockStaff({ id: 'staff-1' }), createMockStaff({ id: 'staff-2' })])
+        return jest
+          .spyOn(assignmentService, 'findLegacyStaffAvailabilityForDayWindows')
+          .mockImplementation(async (_db, args) =>
+            args.windows.map(window => new Set(args.staffIds.filter(id => id !== 'staff-1' || window.startsAt.getUTCHours() !== 12))),
+          )
+      }
+      const alas = (slots: Awaited<ReturnType<typeof getSlots>>, hour: number) => slots.find(slot => slot.startsAt.getUTCHours() === hour)
+
+      it('sin elegir persona, la hora sale y sólo se quita a quien está ocupado', async () => {
+        const quienEstaLibre = conDosPersonas()
+        const result = await getSlots()
+
+        expect(alas(result, 12)!.availableStaff.map(member => member.id)).toEqual(['staff-2'])
+        expect(alas(result, 11)!.availableStaff.map(member => member.id)).toEqual(['staff-1', 'staff-2'])
+        expect(quienEstaLibre).toHaveBeenCalledTimes(1)
+        expect(quienEstaLibre.mock.calls[0][1].staffIds).toEqual(['staff-1', 'staff-2'])
+      })
+
+      it('con esa persona elegida, la hora no sale; con la otra, sí', async () => {
+        conDosPersonas()
+        expect(alas(await getSlots({ staffId: 'staff-1' }), 12)).toBeUndefined()
+        expect(alas(await getSlots({ staffId: 'staff-1' }), 11)).toBeDefined()
+        expect(alas(await getSlots({ staffId: 'staff-2' }), 12)).toBeDefined()
+      })
+    })
+
     it('should respect product capacity and onlineCapacityPercent', async () => {
       // Product with capacity 10, online at 50% = effective 5
       // 5 reservations × partySize 2 = 10 occupied >> 5 effective capacity
@@ -432,6 +478,152 @@ describe('Reservation Availability Service', () => {
         const result = await getSlots({ ignoreMinNotice: true }, conAviso)
         expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
       })
+
+      it('«Crear cita» del panel: con `includePast`, la hora que ya empezó sale con las mesas libres de ese momento', async () => {
+        jest.setSystemTime(new Date(`${TEST_DATE}T11:02:00.000Z`))
+        const once = `${TEST_DATE}T11:00:00.000Z`
+        const horas = (slots: { startsAt: Date }[]) => slots.map(slot => slot.startsAt.toISOString())
+        expect(horas(await getSlots({ ignoreMinNotice: true }, conAviso))).not.toContain(once)
+
+        const result = await getSlots({ ignoreMinNotice: true, includePast: true }, conAviso)
+        expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T08:00:00.000Z`)
+        expect(result.find(slot => slot.startsAt.toISOString() === once)?.availableTables).toHaveLength(1)
+      })
+    })
+
+    it('con los turnos del día guardados al revés (primero la tarde), sigue viendo las citas que ya hay', async () => {
+      const ranges = [
+        { open: '16:00', close: '20:00' },
+        { open: '09:00', close: '13:00' },
+      ]
+      const operatingHours = Object.fromEntries(
+        Object.keys(defaultModuleConfig.operatingHours).map(dia => [dia, { enabled: true, ranges }]),
+      )
+      prismaMock.reservation.findMany.mockResolvedValue([])
+      prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+      prismaMock.staff.findMany.mockResolvedValue([])
+
+      const result = await getSlots({}, { ...defaultModuleConfig, operatingHours })
+
+      expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
+      const { where } = prismaMock.reservation.findMany.mock.calls[0][0] as any
+      expect(where.blockedEndsAt.gt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
+      expect(where.startsAt.lt.toISOString()).toBe(`${TEST_DATE}T20:00:00.000Z`)
+    })
+
+    describe('hz:dfe25992:D33 · un bar que cierra a las 2 de la mañana', () => {
+      const TZ = 'America/Mexico_City'
+      const VIERNES = '2027-01-15'
+      const SABADO = '2027-01-16'
+      const cerrado = { enabled: false, ranges: [] }
+      const bar = (dias: Record<string, unknown> = {}) => ({
+        scheduling: { ...defaultModuleConfig.scheduling, slotIntervalMin: 60 },
+        operatingHours: {
+          monday: cerrado,
+          tuesday: cerrado,
+          wednesday: cerrado,
+          thursday: cerrado,
+          friday: { enabled: true, ranges: [{ open: '21:00', close: '02:00' }] },
+          saturday: cerrado,
+          sunday: cerrado,
+          ...dias,
+        },
+      })
+      const horas = async (dia: string, options: any = {}, config: any = bar()) =>
+        (await getAvailableSlots(VENUE_ID, dia, options, config, TZ)).map(slot => formatInTimeZone(slot.startsAt, TZ, "yyyy-MM-dd'T'HH:mm"))
+
+      beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        jest.setSystemTime(new Date('2027-01-10T18:00:00.000Z'))
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+        prismaMock.staff.findMany.mockResolvedValue([])
+      })
+      afterEach(() => jest.useRealTimers())
+
+      it('sin pedir nada (POS, panel, página vieja): cada hora sale en su fecha verdadera', async () => {
+        expect(await horas(VIERNES)).toEqual(['2027-01-15T21:00', '2027-01-15T22:00', '2027-01-15T23:00'])
+        expect(await horas(SABADO)).toEqual(['2027-01-16T00:00', '2027-01-16T01:00'])
+      })
+
+      it('la página nueva (`serviceDay`): el viernes trae su noche completa y el sábado cerrado no trae nada', async () => {
+        expect(await horas(VIERNES, { serviceDay: true })).toEqual([
+          '2027-01-15T21:00',
+          '2027-01-15T22:00',
+          '2027-01-15T23:00',
+          '2027-01-16T00:00',
+          '2027-01-16T01:00',
+        ])
+        expect(await horas(SABADO, { serviceDay: true })).toEqual([])
+      })
+
+      it('`serviceDay` a las 00:10 del sábado: «hoy» todavía ofrece lo que queda de la noche del viernes', async () => {
+        jest.setSystemTime(new Date('2027-01-16T06:10:00.000Z'))
+        expect(await horas(SABADO, { serviceDay: true })).toEqual(['2027-01-16T01:00'])
+      })
+
+      it('una cita larga no se pasa de las 2:00', async () => {
+        expect(await horas(SABADO, { fixedDurationMin: 90 })).toEqual(['2027-01-16T00:00'])
+      })
+
+      it('busca las reservas de toda la noche, también después de la medianoche', async () => {
+        await horas(VIERNES, { serviceDay: true })
+        const { where } = prismaMock.reservation.findMany.mock.calls[0][0] as any
+        expect(where.blockedEndsAt.gt.toISOString()).toBe('2027-01-16T03:00:00.000Z')
+        expect(where.startsAt.lt.toISOString()).toBe('2027-01-16T08:00:00.000Z')
+      })
+
+      it('🔴 con máximo 5 días de anticipación, la noche del último día no ofrece las horas que el alta rechazaría', async () => {
+        // «Ahora» es domingo 10 a las 12:00; el viernes 15 a mediodía es el tope.
+        const base = bar({ friday: { enabled: true, ranges: [{ open: '11:00', close: '14:00' }] } })
+        const config = { ...base, scheduling: { ...base.scheduling, maxAdvanceDays: 5 } }
+        expect(await horas(VIERNES, {}, config)).toEqual(['2027-01-15T11:00', '2027-01-15T12:00'])
+        expect(await horas(VIERNES, { ignoreMinNotice: true }, config)).toHaveLength(3)
+      })
+
+      it('al atrasarse el reloj en la frontera, la 1:30 que pasa dos veces sale una sola vez', async () => {
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        const config = bar({ saturday: { enabled: true, ranges: [{ open: '23:30', close: '03:00' }] } })
+        const slots = await getAvailableSlots(VENUE_ID, '2027-11-06', { serviceDay: true } as any, config, 'America/Tijuana')
+        expect(slots.map(slot => formatInTimeZone(slot.startsAt, 'America/Tijuana', 'HH:mm'))).toEqual(['23:30', '00:30', '01:30'])
+      })
+
+      it('🔴 y si la primera 1:30 ya está ocupada, se ofrece la segunda, que está libre', async () => {
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        const config = bar({ sunday: { enabled: true, ranges: [{ open: '00:30', close: '03:00' }] } })
+        prismaMock.reservation.findMany.mockResolvedValue([
+          createMockReservation({
+            startsAt: new Date('2027-11-07T08:30:00.000Z'),
+            endsAt: new Date('2027-11-07T09:30:00.000Z'),
+            blockedEndsAt: new Date('2027-11-07T09:30:00.000Z'),
+          }),
+        ])
+        const slots = await getAvailableSlots(VENUE_ID, '2027-11-07', { partySize: 2 }, config as any, 'America/Tijuana')
+        expect(slots.map(slot => slot.startsAt.toISOString())).toEqual(['2027-11-07T07:30:00.000Z', '2027-11-07T09:30:00.000Z'])
+      })
+
+      it.each(['2027-13-01', '2027-02-29', '2027-04-31'])('%s no existe: «fecha inválida», no un error del servidor', async fecha => {
+        await expect(horas(fecha)).rejects.toThrow('Fecha de disponibilidad inválida')
+      })
+
+      it('el 29 de febrero de un año bisiesto sí existe', async () => {
+        const config = bar({ tuesday: { enabled: true, ranges: [{ open: '09:00', close: '10:00' }] } })
+        config.scheduling = { ...config.scheduling, maxAdvanceDays: 0 } as any
+        expect(await horas('2028-02-29', {}, config)).toEqual(['2028-02-29T09:00'])
+      })
+
+      it('la última hora del día que cierra a la medianoche', async () => {
+        const config = bar({ friday: { enabled: true, ranges: [{ open: '21:00', close: '00:00' }] } })
+        expect(await horas(VIERNES, {}, config)).toEqual(['2027-01-15T21:00', '2027-01-15T22:00', '2027-01-15T23:00'])
+        expect(await horas(SABADO, {}, config)).toEqual([])
+      })
+
+      it('regresión: sin madrugada, pedir con o sin `serviceDay` da lo mismo', async () => {
+        const config = bar({ friday: { enabled: true, ranges: [{ open: '09:00', close: '12:00' }] } })
+        const esperado = ['2027-01-15T09:00', '2027-01-15T10:00', '2027-01-15T11:00']
+        expect(await horas(VIERNES, {}, config)).toEqual(esperado)
+        expect(await horas(VIERNES, { serviceDay: true }, config)).toEqual(esperado)
+      })
     })
 
     it('should use custom slot interval from module config', async () => {
@@ -463,7 +655,9 @@ describe('Reservation Availability Service', () => {
         prismaMock.staff.findMany.mockResolvedValue([createMockStaff({ id: 'staff-1' })])
         const organizationWindows = jest
           .spyOn(assignmentService, 'findLegacyStaffAvailabilityForDayWindows')
-          .mockImplementation(async (_db, args) => args.windows.map(window => window.startsAt.getUTCHours() !== 12))
+          .mockImplementation(async (_db, args) =>
+            args.windows.map(window => new Set(window.startsAt.getUTCHours() === 12 ? [] : args.staffIds)),
+          )
 
         const result = await getSlots({
           staffId: 'staff-1',
@@ -477,7 +671,7 @@ describe('Reservation Availability Service', () => {
           prismaMock,
           expect.objectContaining({
             venueId: VENUE_ID,
-            staffId: 'staff-1',
+            staffIds: ['staff-1'],
             excludeReservationId: 'reservation-self',
           }),
         )
@@ -574,9 +768,10 @@ describe('Reservation Availability Service', () => {
         // 14:00 slot blocked by the staff-personal external event
         const twoPm = result.find(s => s.startsAt.getUTCHours() === 14)
         expect(twoPm).toBeUndefined()
+        expect(result.find(s => s.startsAt.getUTCHours() === 13)).toBeDefined() // y sólo ésa
       })
 
-      it('does not query staff-personal blocks when no staffId is requested', async () => {
+      it('sin persona elegida, lo que esconde la hora es sólo el calendario del negocio (el de cada quien sólo la quita de la lista)', async () => {
         prismaMock.reservation.findMany.mockResolvedValue([])
         prismaMock.table.findMany.mockResolvedValue([createMockTable()])
         prismaMock.staff.findMany.mockResolvedValue([createMockStaff()])
@@ -687,6 +882,47 @@ describe('Reservation Availability Service', () => {
 
         expect(result.find(slot => slot.startsAt.getUTCHours() === 12)).toMatchObject({ available: false, reason: 'FULL' })
         expect(result.find(slot => slot.startsAt.getUTCHours() === 11)).not.toHaveProperty('available')
+      })
+
+      it('hz:dfe25992:D33 · la 1:30 que pasa dos veces, con la primera llena y la segunda libre: el panel ve una, la libre', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        try {
+          const llena = createMockReservation({
+            startsAt: new Date('2027-11-07T08:30:00.000Z'),
+            endsAt: new Date('2027-11-07T09:30:00.000Z'),
+            productId: 'product-1',
+            product: { type: 'APPOINTMENTS_SERVICE' },
+            tableId: null,
+          })
+          primeStaffAwareAvailability({
+            existingReservations: [llena],
+            candidates: [
+              {
+                id: 'sv-a',
+                staffId: 'staff-a',
+                startDate: new Date('2024-01-01T00:00:00.000Z'),
+                venue: { organizationId: 'org-1', timezone: 'America/Tijuana' },
+                staff: { id: 'staff-a', firstName: 'Ana', lastName: 'Alfa' },
+              },
+            ],
+          })
+          const domingo = { enabled: true, ranges: [{ open: '01:30', close: '03:30' }] }
+          const config = { ...staffAwareConfig(1), operatingHours: { ...defaultModuleConfig.operatingHours, sunday: domingo } }
+          const slots = await getAvailableSlots(
+            VENUE_ID,
+            '2027-11-07',
+            { productId: 'product-1', productIds: ['product-1'], includeFull: true },
+            config as any,
+            'America/Tijuana',
+          )
+          expect(slots.map(s => [s.startsAt.toISOString(), s.available ?? true])).toEqual([
+            ['2027-11-07T09:30:00.000Z', true],
+            ['2027-11-07T10:30:00.000Z', true],
+          ])
+        } finally {
+          jest.useRealTimers()
+        }
       })
 
       it('omits a pacing-full slot without includeFull', async () => {
@@ -1053,6 +1289,7 @@ describe('Reservation Availability · fichas de barra (isTabSlot)', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     primeReservationStaffMocks()
+    primeSinOcupaciones()
     prismaMock.externalBusyBlock.findMany.mockResolvedValue([])
     prismaMock.product.findMany.mockResolvedValue([])
   })

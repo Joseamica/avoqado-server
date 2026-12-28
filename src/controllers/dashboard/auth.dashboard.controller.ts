@@ -1,25 +1,30 @@
 import { NextFunction, Request, Response } from 'express'
+import { ipDelCliente } from '@/utils/clientIp'
 import { confirmarCambioDeCorreo, solicitarCambioDeCorreo } from '../../services/dashboard/cambioDeCorreo.service'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
 import { ponerCookiesDeSesion } from '../../utils/cookiesDeSesion'
 import prisma from '../../utils/prismaClient' // Corrected import path
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { AuthenticationError, GoneError } from '../../errors/AppError'
 import { StaffRole, VenueStatus } from '@prisma/client'
 import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import logger from '../../config/logger'
+import { requestEmailCode } from '../../services/dashboard/emailCode.service'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
-import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, efectivosDeFila } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
-import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
+import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { esChoqueDePin } from '../../services/invitation.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
-import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
+import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
+import { superadminSinSesion } from '../../services/access/sesionDeSuperadmin'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -34,10 +39,13 @@ import {
 import { activarSiPendiente, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession, isSessionAliveCached } from '@/services/auth/sessionCache'
 import { faseDelRolloutLegacy } from '@/middlewares/authenticateToken.middleware'
+import { esperaParaCambiarPinPropio } from '@/middlewares/pin-login-rate-limit.middleware'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
+import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { zonaValida } from '@/utils/datetime'
 import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCatalogAccess.service'
+import { organizacionesDelDueno, panelDeLaSesion, type BusinessPanel } from '@/services/negocios/sucursalesDelDueno'
 
 /**
  * Simple deep merge for module config objects.
@@ -157,46 +165,44 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       })
     }
 
-    // 🔴 hz:f26b3afc:D2: la misma revisión de SESIÓN que `authenticateTokenMiddleware` (token revocado por `jti`, sesión
-    // `sid` cerrada, o fase 4 sin `sid`). Sin esto los datos daban 401 y esta ruta decía `authenticated: true`: el panel
-    // iba del login al inicio y de regreso, en ciclo.
-    const sesionCerrada =
-      (await isJtiRevoked(decoded.jti)) || (decoded.sid ? !(await isSessionAliveCached(decoded.sid)) : faseDelRolloutLegacy() >= 4)
+    // 🔴 hz:f26b3afc:D2, hz:0817eb11:D6, hz:89b928ef:D1 y hz:4c6cc82a:D1: esta ruta no pasa por `authenticateTokenMiddleware`, así que
+    // hace SUS mismas revisiones: token revocado (`jti`), sesión cerrada (`sid`) o fase 4 sin ella; quien actúa en «Ver como», o el dueño
+    // de un token SUPERADMIN, lo sigue siendo en la base; y la entrada de una persona SUPERADMIN trae su propia sesión. Si aquí dijera
+    // `authenticated: true` a lo que la API contesta 401, el panel iría del login al inicio y de regreso, en ciclo.
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
+    const superadmin = superadminPorConfirmar(decoded)
+    let sesionCerrada = false
+    let sigueSiendoSuperadmin = true
+    try {
+      sesionCerrada =
+        (await isJtiRevoked(decoded.jti)) || (decoded.sid ? !(await isSessionAliveCached(decoded.sid)) : faseDelRolloutLegacy() >= 4)
+      if (!sesionCerrada && superadmin) sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
+      if (!sesionCerrada && sigueSiendoSuperadmin) sesionCerrada = await superadminSinSesion(decoded, req)
+    } catch (error) {
+      logger.error('[AUTH] 📊 No se pudo confirmar la sesión', { staffId: decoded.sub, error })
+      return res
+        .status(503)
+        .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+    }
     if (sesionCerrada) {
       logger.info('[AUTH] 📊 Session closed - returning unauthenticated', { conSid: !!decoded.sid })
       res.clearCookie('accessToken')
       return res.status(200).json({ authenticated: false, user: null, message: 'Sesión cerrada. Inicia sesión de nuevo.' })
     }
 
-    // 🔴 H0 (28-oct): el alta ya se termina sin el navegador (el cobro, el aviso de Stripe o el barrido). Quien vuelve con la
-    // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
-    // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
 
-    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
-    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
-    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
-    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
-    const superadmin = superadminPorConfirmar(decoded)
-    let sigueSiendoSuperadmin = true
-    if (superadmin) {
-      try {
-        sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
-      } catch (error) {
-        logger.error('[AUTH] 📊 No se pudo confirmar al superadmin del token', { staffId: superadmin, error })
-        return res
-          .status(503)
-          .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
-      }
-    }
     if (!sigueSiendoSuperadmin) {
       res.clearCookie('accessToken')
       return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
     }
 
+    // La sesión nació sin sucursal (a media alta o con una invitación pendiente) y la persona ya tiene una: el alta se terminó sin el
+    // navegador (H0, 28-oct) o aceptó una invitación, que no da sesión (hz:99e19f75:D9, D22). Aquí recibe la suya; sin esto, el asistente
+    // de IA y Google Calendar le fallaban hasta 24 h. Nunca tumba el estado de sesión.
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
-      const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
-        logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })
+      const sucursal = await sucursalParaSesionSinSucursal(sesion.userId).catch(error => {
+        logger.warn('[AUTH] 📊 No se pudo buscar la sucursal de una sesión sin sucursal', { error })
         return null
       })
       if (sucursal) await renovarSesionConLaSucursal(sesion, res, sucursal)
@@ -241,6 +247,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
                 type: true, // Business type for sector-aware UI terminology
                 status: true, // Single source of truth for venue state
                 kycStatus: true, // Include KYC status for access control
+                onboardingCompletedAt: true, // Sólo la trae la sucursal que creó el alta propia; la del equipo, no (hz:99e19f75:D9)
                 // Contact & Address fields (needed for TPV purchase wizard pre-fill)
                 address: true,
                 city: true,
@@ -456,17 +463,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
     let allVenues: VenueWithFeatures[] = []
 
-    // Batch-fetch role display names for all direct venues (one query per venue)
-    const uniqueDirectRoles = [...new Set(staff.venues.map(sv => sv.role))] as StaffRole[]
-    const roleDisplayNamesByVenue = new Map<string, Map<StaffRole, string>>()
-    await Promise.all(
-      staff.venues.map(async sv => {
-        if (!roleDisplayNamesByVenue.has(sv.venue.id)) {
-          const displayNames = await getRoleDisplayNames(sv.venue.id, uniqueDirectRoles)
-          roleDisplayNamesByVenue.set(sv.venue.id, displayNames)
-        }
-      }),
-    )
+    const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venue.id, role: sv.role })))
 
     const directVenues: VenueWithFeatures[] = staff.venues.map(sv => ({
       id: sv.venue.id,
@@ -477,7 +474,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       timezone: zonaValida(sv.venue.timezone), // sin ella todo el panel usaba la hora de CDMX en cualquier sucursal (D4)
       type: sv.venue.type, // Business type for sector-aware UI
       role: sv.role,
-      roleDisplayName: roleDisplayNamesByVenue.get(sv.venue.id)?.get(sv.role) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
+      roleDisplayName: roleDisplayNames.get(`${sv.venue.id}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
       status: sv.venue.status, // Single source of truth
       kycStatus: sv.venue.kycStatus, // Include KYC status
       features: sv.venue.features, // Incluir las features
@@ -617,10 +614,10 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     } else if (isOwner) {
       // For OWNER, fetch all venues from organizations where user has OWNER role
       // This fixes the bug where primary org was used instead of the org where user is OWNER
-      const ownerOrgIds = staff.organizations.filter(so => so.role === 'OWNER').map(so => so.organizationId)
+      const ownerOrgIds = organizacionesDelDueno(staff.organizations, staff.venues)
 
       if (ownerOrgIds.length === 0) {
-        // Fallback: if no OrgRole.OWNER, use the org from their OWNER StaffVenue
+        // Ni membresía OWNER ni ficha OWNER con membresía activa: la organización de su primera ficha OWNER.
         const ownerVenue = staff.venues.find(sv => sv.role === StaffRole.OWNER)
         if (ownerVenue?.venue.organizationId) {
           ownerOrgIds.push(ownerVenue.venue.organizationId)
@@ -634,7 +631,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
         const orgVenues = await prisma.venue.findMany({
           where: {
             organizationId: { in: ownerOrgIds },
-            active: true,
+            // Suspender apaga `active`: sin esto, a su dueño se le desaparece y no puede reactivarla (hz:627e2d60:D8).
+            OR: [{ active: true }, { status: { in: SUSPENDED_VENUE_STATUSES } }],
           },
           select: {
             id: true,
@@ -766,11 +764,11 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
 
       // Un Conjunto de Permisos es su lista exacta, la misma con la que autoriza el servidor (hz:58b9ff48:D2). Sin conjunto, por el
-      // lector único: una lista exacta se lee como es; una fila heredada, como siempre (hz:e255fb63:D3).
+      // lector único (hz:e255fb63:D3).
       const asignacion = staff.venues.find(sv => sv.venue.id === venue.id)
       const permissions = asignacion?.permissionSet
         ? resolveStaffVenuePermissions(asignacion)
-        : efectivosDeFilaParaLaSesionDelPanel(venue.role as StaffRole, customPerms)
+        : efectivosDeFila(venue.role as StaffRole, customPerms)
 
       return {
         ...venue,
@@ -785,7 +783,18 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // gate on this flag instead, otherwise a mid-onboarding OWNER with a provisional
     // venue would be bounced into a half-built dashboard.
     const primaryStaffOrgForOnboarding = staff.organizations.find(so => so.isPrimary) ?? staff.organizations[0]
-    const onboardingCompleted = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
+    // Su alta quedó a medias, pero el equipo ya le creó una sucursal ahí y ella la aceptó como dueña: entra a su panel (hz:99e19f75:D9).
+    // Se decide aquí y NO marcando la organización: esa marca en null es lo que recupera un alta ya pagada (`altas-a-medio-pago`), frena un
+    // segundo cobro mientras el primero va en vuelo y le da su código a quien se registró desde la landing.
+    const altaTerminada = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
+    const onboardingCompleted =
+      altaTerminada ||
+      staff.venues.some(
+        sv =>
+          sv.role === StaffRole.OWNER &&
+          sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
+          sv.venue.onboardingCompletedAt === null,
+      )
 
     // V2 wizard detection: resolve wizardVersion whenever onboarding is incomplete
     // (not only when there are zero venues — a provisional venue would otherwise
@@ -835,6 +844,23 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       }),
     )
 
+    // «Todos mis negocios». Tres formas en la respuesta: sin el campo = no le toca; null = no se pudo leer; objeto = leído.
+    let businessPanel: BusinessPanel | null | undefined
+    if (highestRole === StaffRole.OWNER && !sesion.isImpersonating && directVenues.length >= 2) {
+      try {
+        const conMarcaBlanca = new Set<string>()
+        for (const venue of directVenues) {
+          if (venue.organizationId && venue.modules?.some(m => m.enabled && m.module?.code === 'WHITE_LABEL_DASHBOARD')) {
+            conMarcaBlanca.add(venue.organizationId)
+          }
+        }
+        businessPanel = await panelDeLaSesion(staff.id, conMarcaBlanca)
+      } catch (error) {
+        logger.warn('[AUTH] 📊 No se pudo leer el panel de varios negocios', { userId: staff.id, error })
+        businessPanel = null
+      }
+    }
+
     // Formatear respuesta
     const userPayload = {
       id: staff.id,
@@ -852,6 +878,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       lastLogin: staff.lastLoginAt,
       venues: enrichedVenues, // Use enriched venues with permissions
       organizationMemberships,
+      ...(businessPanel !== undefined && { businessPanel }),
     }
 
     // Disable caching for sensitive auth status data
@@ -889,6 +916,56 @@ export const getAuthStatus = async (req: Request, res: Response) => {
   }
 }
 
+function setLoginCookies(res: Response, accessToken: string, refreshToken: string, rememberMe: boolean) {
+  // Cookie maxAge must match JWT expiration to prevent premature logout
+  // JWT expires in: 24h (normal) or 30 days (rememberMe)
+  const accessTokenMaxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  const refreshTokenMaxAge = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
+
+  // Establecer cookies
+  res.cookie('accessToken', accessToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+    sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
+    maxAge: accessTokenMaxAge,
+    path: '/',
+    // No domain specified for cross-domain deployment (Cloudflare + Render)
+  })
+
+  res.cookie('refreshToken', refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+    sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
+    maxAge: refreshTokenMaxAge,
+    path: '/',
+    // No domain specified for cross-domain deployment (Cloudflare + Render)
+  })
+}
+
+export async function requestEmailCodeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await requestEmailCode(req.body))
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function verifyEmailCodeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await authService.loginWithEmailCode(req.body, { ipAddress: ipDelCliente(req), userAgent: req.get('user-agent') })
+    setLoginCookies(res, result.accessToken, result.refreshToken, false)
+    res.json({
+      success: true,
+      user: result.staff,
+      businessCreated: result.businessCreated,
+      recoveredSignup: result.recoveredSignup,
+      ...('pendingInvitations' in result ? { pendingInvitations: result.pendingInvitations } : {}),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function dashboardLoginController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     logger.info('[AUTH] 🔐 Login attempt started', { email: req.body.email })
@@ -896,36 +973,14 @@ export async function dashboardLoginController(req: Request, res: Response, next
     const rememberMe = loginData.rememberMe === true
 
     // Llamar al servicio
-    const { accessToken, refreshToken, staff } = await authService.loginStaff(loginData, {
-      ipAddress: req.ip,
+    const result = await authService.loginStaff(loginData, {
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
+    const { accessToken, refreshToken, staff } = result
     logger.info('[AUTH] 🔐 Login service success', { staffId: staff.id, email: staff.email })
 
-    // Cookie maxAge must match JWT expiration to prevent premature logout
-    // JWT expires in: 24h (normal) or 30 days (rememberMe)
-    const accessTokenMaxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-    const refreshTokenMaxAge = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
-
-    // Establecer cookies
-    res.cookie('accessToken', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
-      sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
-      maxAge: accessTokenMaxAge,
-      path: '/',
-      // No domain specified for cross-domain deployment (Cloudflare + Render)
-    })
-
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
-      sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
-      maxAge: refreshTokenMaxAge,
-      path: '/',
-      // No domain specified for cross-domain deployment (Cloudflare + Render)
-    })
-
+    setLoginCookies(res, accessToken, refreshToken, rememberMe)
     logger.info('[AUTH] 🔐 Login complete - cookies set', { staffId: staff.id })
 
     // Respuesta exitosa
@@ -937,6 +992,8 @@ export async function dashboardLoginController(req: Request, res: Response, next
       user: staff, // Ya viene sanitizado del servicio
       accessToken, // For mobile apps (stored in Keychain/SecureStorage)
       refreshToken, // For mobile apps
+      // Igual que la entrada con Google: sin esto la pantalla nunca lleva a la invitación pendiente (hz:99e19f75:D15).
+      ...('pendingInvitations' in result ? { pendingInvitations: result.pendingInvitations } : {}),
     })
   } catch (error) {
     logger.error('[AUTH] 🔐 Login failed', { email: req.body?.email, error })
@@ -1035,7 +1092,7 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
                 entity: 'Staff',
                 entityId: payload.sub,
                 data: { source: 'dashboard', reason: 'logout_all_devices' },
-                ipAddress: req.ip,
+                ipAddress: ipDelCliente(req),
                 userAgent: req.get?.('user-agent'),
               })
             } catch (revokeError) {
@@ -1061,7 +1118,7 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
             entity: 'Staff',
             entityId: payload.sub,
             data: { source: 'dashboard', allDevices: revokedEverywhere },
-            ipAddress: req.ip,
+            ipAddress: ipDelCliente(req),
             userAgent: req.get?.('user-agent'),
           })
         }
@@ -1137,6 +1194,8 @@ export async function switchVenueController(req: Request, res: Response, next: N
   }
 }
 
+const PIN_OCUPADO = 'Este PIN ya está en uso por otro miembro del equipo.'
+
 export async function updateAccountController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const updateData = req.body as UpdateAccountDto
@@ -1162,8 +1221,13 @@ export async function updateAccountController(req: Request, res: Response, next:
     const pinValue = updateData.pin === '' || updateData.pin === null ? null : updateData.pin
     let pinCambia = pinValue !== undefined
     if (venueId && pinValue) {
-      const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId }, select: { pin: true } })
-      pinCambia = actual?.pin !== pinValue
+      const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId, active: true }, select: { pin: true } })
+      // La dueña ve sucursales donde no está en el equipo: ahí no hay dónde guardar su PIN y antes se le decía que quedó (hz:99e19f75:D25).
+      if (!actual) {
+        res.status(400).json({ success: false, message: 'Para tener un PIN aquí, primero agrégate al equipo de esta sucursal.' })
+        return
+      }
+      pinCambia = actual.pin !== pinValue
       let motivo = pinCambia ? motivoPinNuevoInvalido(pinValue) : null
       if (motivo) {
         // Una pestaña vieja abierta en OTRA sucursal reenvía el PIN que la persona tiene allá (la sucursal de la sesión pudo
@@ -1176,6 +1240,26 @@ export async function updateAccountController(req: Request, res: Response, next:
       }
       if (motivo) {
         res.status(400).json({ success: false, message: motivo })
+        return
+      }
+      // El tope va antes de buscar el PIN en el equipo (hz:4c6cc82a:D9).
+      const espera = pinCambia ? esperaParaCambiarPinPropio(staffId) : 0
+      if (espera) {
+        const horas = Math.ceil(espera / 3600)
+        res.status(429).json({
+          success: false,
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: `No se guardó nada: probaste demasiados PIN. Deja el que tenías para guardar lo demás. Podrás cambiarlo en ${horas} ${horas === 1 ? 'hora' : 'horas'} o pedírselo a tu gerente.`,
+          retryAfter: espera,
+        })
+        return
+      }
+      // También cuentan las fichas apagadas: la base no deja repetir su PIN (@@unique([venueId, pin])).
+      if (
+        pinCambia &&
+        (await prisma.staffVenue.findFirst({ where: { venueId, pin: pinValue, staffId: { not: staffId } }, select: { id: true } }))
+      ) {
+        res.status(400).json({ success: false, message: PIN_OCUPADO })
         return
       }
     }
@@ -1223,24 +1307,34 @@ export async function updateAccountController(req: Request, res: Response, next:
       // El mismo corte que el restablecimiento por correo: todo token emitido antes muere
       // (Codex H7, 24-sep). Sin esto, quien ya tenía la sesión —el motivo típico del cambio— seguía dentro.
       updateFields.lastPasswordReset = new Date()
+      updateFields.passkeys = { deleteMany: {} }
     }
 
-    // Actualizar el staff
-    const updatedStaff = await prisma.staff.update({
-      where: { id: staffId },
-      data: updateFields,
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        phone: true,
-        emailVerified: true,
-        photoUrl: true,
-        createdAt: true,
-        updatedAt: true,
+    // Los datos de la persona y su PIN (en StaffVenue) se guardan juntos: si alguien más ganó ese PIN, no queda nada a medias.
+    const updatedStaff = await withDeadlockRetry(
+      async tx => {
+        const guardado = await tx.staff.update({
+          where: { id: staffId },
+          data: updateFields,
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            emailVerified: true,
+            photoUrl: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        })
+        if (venueId && pinValue !== undefined && pinCambia) {
+          await tx.staffVenue.updateMany({ where: { staffId, venueId }, data: { pin: pinValue } })
+        }
+        return guardado
       },
-    })
+      { etiqueta: 'updateAccount' },
+    )
 
     // Contraseña cambiada: cerrar las demás sesiones y darle tokens NUEVOS a ésta, emitidos después
     // del corte, para no echar a la persona de la pantalla desde la que la cambió.
@@ -1258,7 +1352,7 @@ export async function updateAccountController(req: Request, res: Response, next:
         entity: 'Staff',
         entityId: staffId,
         data: { via: 'perfil', sesionesCerradas: true },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       })
       const orgIdActual = req.authContext?.orgId
@@ -1272,33 +1366,6 @@ export async function updateAccountController(req: Request, res: Response, next:
           logger.warn('[AUTH] No se pudo renovar la sesión tras cambiar la contraseña', { staffId, err })
         }
       }
-    }
-
-    // Handle PIN update (stored on StaffVenue, not Staff). Sin cambio no se toca.
-    if (venueId && pinValue !== undefined && pinCambia) {
-      // Check PIN uniqueness in this venue (if setting a new PIN)
-      if (pinValue) {
-        const existingPinUser = await prisma.staffVenue.findFirst({
-          where: {
-            venueId,
-            pin: pinValue,
-            active: true,
-            staffId: { not: staffId },
-          },
-        })
-        if (existingPinUser) {
-          res.status(400).json({
-            success: false,
-            message: 'Este PIN ya está en uso por otro miembro del equipo.',
-          })
-          return
-        }
-      }
-
-      await prisma.staffVenue.updateMany({
-        where: { staffId, venueId },
-        data: { pin: pinValue },
-      })
     }
 
     logger.info(`Staff profile updated successfully`, {
@@ -1316,6 +1383,10 @@ export async function updateAccountController(req: Request, res: Response, next:
       emailChangePending: correoPendiente,
     })
   } catch (error) {
+    if (esChoqueDePin(error)) {
+      res.status(400).json({ success: false, message: PIN_OCUPADO })
+      return
+    }
     logger.error('Error updating staff profile:', error)
     next(error)
   }
@@ -1341,7 +1412,7 @@ export async function confirmEmailChange(req: Request, res: Response, next: Next
  */
 export async function entrarConBoleto(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { accessToken, refreshToken } = await canjearBoletoDeAlta(req.body.boleto)
+    const { accessToken, refreshToken } = await canjearBoletoDeAlta(req.body.boleto, ipDelCliente(req))
     ponerCookiesDeSesion(res, accessToken, refreshToken)
     res.status(200).json({ success: true })
   } catch (error) {

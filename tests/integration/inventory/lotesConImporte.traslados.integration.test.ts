@@ -24,7 +24,8 @@ import {
   receiveInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
-import { quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
+import { markExpiredBatches, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
+import { venueStartOfDay } from '@/utils/datetime'
 import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
@@ -100,12 +101,20 @@ describe('lotes con importe · traslados (T7)', () => {
   }
 
   /** Un lote de origen. `importe` sólo se siembra si viene (prendido: crear lotes con importe es de T5). */
-  async function loteDeOrigen(rm: string, unit: Unit, q: string, costo: string, importe: string | null, diasAtras: number) {
+  async function loteDeOrigen(
+    rm: string,
+    unit: Unit,
+    q: string,
+    costo: string,
+    importe: string | null,
+    diasAtras: number,
+    venueId = origenVenue,
+  ) {
     return (
       await prisma.stockBatch.create({
         data: {
           rawMaterialId: rm,
-          venueId: origenVenue,
+          venueId,
           batchNumber: `L-${tag()}`,
           initialQuantity: N(q),
           remainingQuantity: N(q),
@@ -178,6 +187,22 @@ describe('lotes con importe · traslados (T7)', () => {
         take: 10,
       })
     ).map(m => txt(m.costImpact))
+  const AYER = () => new Date(Date.now() - DIA)
+  /** La fecha de lo que va en camino ya pasó cuando llega (salió vigente); también la de sus lotes, si ya llegó una parte. */
+  const caducarEnCamino = async (itemId: string, expirationDate = AYER()) => {
+    await prisma.stockBatch.updateMany({ where: { transferAllocationsIn: { some: { itemId } } }, data: { expirationDate } })
+    await prisma.interVenueTransferAllocation.updateMany({ where: { itemId }, data: { expirationDate } })
+  }
+  /** El historial del insumo: [tipo, cantidad, saldo antes, saldo después, importe]. */
+  const kardex = async (rm: string) =>
+    (
+      await prisma.rawMaterialMovement.findMany({
+        where: { rawMaterialId: rm },
+        select: { type: true, quantity: true, previousStock: true, newStock: true, costImpact: true },
+        orderBy: { createdAt: 'asc' },
+        take: 10,
+      })
+    ).map(m => [m.type, txt(m.quantity), txt(m.previousStock), txt(m.newStock), txt(m.costImpact)])
   const diferencias = async (itemId: string) =>
     (
       await prisma.interVenueTransferVarianceLine.findMany({
@@ -278,6 +303,185 @@ describe('lotes con importe · traslados (T7)', () => {
       if (prendido) {
         expect(await pagoDeDeuda(a, '10.00')).toBe('0.00')
         expect(await pagoDeDeuda(l.id, '0')).toBe('6.67')
+      }
+    })
+
+    // ── hz:nube0000:na8087e3: el lote salió vigente y caducó en camino ──
+
+    /** 3 kg de $10 en camino a una sucursal que ya tiene 5 kg a $2 en su lote. */
+    async function quesoEnCamino() {
+      const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+      const destino = await insumo(destinoVenue, Unit.KILOGRAM, '5', '2')
+      await loteDeOrigen(destino, Unit.KILOGRAM, '5', '2', prendido ? '10.00' : null, 1, destinoVenue)
+      await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
+      return { destino, t: await despachar(origen, destino, '3') }
+    }
+    const todo = prendido ? '10' : '9.9999'
+
+    it('🔴 lo que caducó ayer en camino sale de la venta al recibirlo, con la misma baja de la madrugada', async () => {
+      const { destino, t } = await quesoEnCamino()
+      await caducarEnCamino(t.itemId)
+
+      await recibir(t, '3')
+      expect((await insumoDe(destino)).saldo).toBe('5') // ya, sin esperar a la madrugada
+      await markExpiredBatches(destinoVenue) // que tampoco la repite
+
+      // El costo sí promedia lo que se recibió con precio, como siempre: sólo cambia CUÁNDO se da de baja.
+      expect(await insumoDe(destino)).toEqual({ saldo: '5', costo: prendido ? '2.5' : '2.4999875' })
+      const [deAntes, llego] = await lotes(destino)
+      expect([deAntes.q, deAntes.status]).toEqual(['5', BatchStatus.ACTIVE])
+      expect([llego.q, llego.rv, llego.status]).toEqual(['3', prendido ? '10' : null, BatchStatus.EXPIRED])
+      expect(await kardex(destino)).toEqual([
+        ['TRANSFER_IN', '3', '5', '8', todo],
+        ['SPOILAGE', '-3', '8', '5', `-${todo}`],
+      ])
+      if (prendido) expect(await pagoDeDeuda(llego.id, '0')).toBe('0.00')
+    })
+
+    it.each([
+      ['a las 00:00 en punto, caduca HOY: se vende el resto del día, como lo del anaquel', 0, '8', BatchStatus.ACTIVE],
+      ['un milisegundo antes, caducó AYER: sale de la venta', -1, '5', BatchStatus.EXPIRED],
+    ])('el límite es el inicio de hoy · %s', async (_caso, ms, saldo, estado) => {
+      const { destino, t } = await quesoEnCamino()
+      await caducarEnCamino(t.itemId, new Date(venueStartOfDay().getTime() + ms))
+
+      await recibir(t, '3')
+
+      expect((await insumoDe(destino)).saldo).toBe(saldo)
+      expect((await lotes(destino)).map(l => l.status)).toEqual([BatchStatus.ACTIVE, estado])
+    })
+
+    // Una recepción que se captura días después: ya se vendió de esa mercancía (el saldo quedó en negativo) y la fecha ya pasó.
+    it('🔴 con el destino en negativo, lo caducado paga primero lo ya vendido y sólo el resto es merma', async () => {
+      const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+      const destino = await insumo(destinoVenue, Unit.KILOGRAM, '-2', '5')
+      await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
+      const t = await despachar(origen, destino, '3')
+      await caducarEnCamino(t.itemId)
+
+      await recibir(t, '3')
+
+      expect((await insumoDe(destino)).saldo).toBe('0')
+      const [l] = await lotes(destino)
+      expect([l.q, l.rv, l.status]).toEqual(['1', prendido ? '3.33' : null, BatchStatus.EXPIRED])
+      expect(await kardex(destino)).toEqual([
+        ['TRANSFER_IN', '3', '-2', '1', todo],
+        ['SPOILAGE', '-1', '1', '0', prendido ? '-3.33' : '-3.3333'],
+      ])
+      if (prendido) expect(await pagoDeDeuda(l.id, '0')).toBe('6.67')
+    })
+
+    it('🔴 en partes: si la fecha pasa entre las dos recepciones, la segunda no revive el lote y sale completo', async () => {
+      const { destino, t } = await quesoEnCamino()
+      await recibir(t, '1')
+      expect((await insumoDe(destino)).saldo).toBe('6')
+      await caducarEnCamino(t.itemId) // pasó la medianoche y la pasada de las 2:17 todavía no corre
+
+      await recibir(t, '2')
+
+      expect((await insumoDe(destino)).saldo).toBe('5')
+      const [, llego] = await lotes(destino)
+      expect([llego.q, llego.rv, llego.status]).toEqual(['3', prendido ? '10' : null, BatchStatus.EXPIRED])
+      expect(await costosDe(destino, RawMaterialMovementType.SPOILAGE)).toEqual([`-${todo}`])
+    })
+
+    /** Dos insumos en el mismo traslado, 3 kg de cada uno; `recibir` manda uno solo, siempre con la llave de ese insumo. */
+    async function dosInsumosEnCamino() {
+      const filas = []
+      for (let i = 0; i < 2; i++) {
+        const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+        const destino = await insumo(destinoVenue, Unit.KILOGRAM, '0', '5')
+        await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.00' : null, 2)
+        filas.push({ sourceRawMaterialId: origen, destinationRawMaterialId: destino, quantity: '3' })
+      }
+      const t = await createInterVenueTransfer(
+        origenVenue,
+        { mode: InterVenueTransferMode.PUSH, sourceVenueId: origenVenue, destinationVenueId: destinoVenue, items: filas },
+        staffId,
+      )
+      const items = filas.map(({ destinationRawMaterialId: destino }) => {
+        const itemId = t.items.find(i => i.destinationRawMaterialId === destino)!.id
+        const entrega = { idempotencyKey: itemId, items: [{ itemId, quantity: '3' }] }
+        return { itemId, destino, recibir: () => receiveInterVenueTransfer(destinoVenue, t.id, entrega, staffId) }
+      })
+      await dispatchInterVenueTransfer(
+        origenVenue,
+        t.id,
+        { idempotencyKey: randomUUID(), items: items.map(({ itemId }) => ({ itemId, quantity: '3' })) },
+        staffId,
+      )
+      return { id: t.id, items }
+    }
+
+    it('🔴 si la baja falla, lo recibido vale, y repetir ESA recepción la termina una sola vez, aunque en medio haya entrado otra', async () => {
+      const { id, items } = await dosInsumosEnCamino()
+      const [caduco, otro] = items
+      await caducarEnCamino(caduco.itemId)
+      const seCae = jest.spyOn(prisma.stockBatch, 'findMany').mockRejectedValueOnce(new Error('se cayó la base'))
+      try {
+        await expect(caduco.recibir()).resolves.toMatchObject({ id })
+      } finally {
+        seCae.mockRestore()
+      }
+      await otro.recibir()
+      expect((await insumoDe(caduco.destino)).saldo).toBe('3') // recibido y todavía a la venta: el otro no es suyo
+
+      await caduco.recibir()
+      await caduco.recibir()
+
+      expect((await insumoDe(caduco.destino)).saldo).toBe('0')
+      expect(await costosDe(caduco.destino, RawMaterialMovementType.SPOILAGE)).toEqual([`-${todo}`])
+      expect((await insumoDe(otro.destino)).saldo).toBe('3')
+    })
+
+    // Un negocio abierto de noche: lo que llegó ayer venció a las 22:00 y la pasada de las 2:17 todavía no corre.
+    it('cada recepción mira sólo lo que llegó en ELLA: ni otra parte del traslado ni repetir la de ayer dan de baja lo que venció anoche', async () => {
+      const { id, items } = await dosInsumosEnCamino()
+      const [deAyer, deHoy] = items
+      await deAyer.recibir()
+      await prisma.interVenueTransferReceipt.updateMany({ where: { transferId: id }, data: { receivedAt: AYER() } })
+      await caducarEnCamino(deAyer.itemId, new Date(venueStartOfDay().getTime() - 2 * 3_600_000))
+
+      await deHoy.recibir()
+      await deAyer.recibir()
+
+      expect((await lotes(deAyer.destino)).map(l => [l.q, l.status])).toEqual([['3', BatchStatus.ACTIVE]])
+      await markExpiredBatches(destinoVenue) // a ése le toca la madrugada
+      expect((await insumoDe(deAyer.destino)).saldo).toBe('0')
+    })
+
+    // La primera parte se va entera a lo ya vendido y su lote queda AGOTADO, no dado de baja: la segunda sigue pagando esa deuda.
+    // $10.01 no se parte exacto entre 3 kg: lo que queda se valúa con el envío completo, o un centavo cambiaba de lado al recibir en partes.
+    it.each([
+      ['caduca HOY (ya pasó su hora)', '-1', 0, '2', '2', '6.67', BatchStatus.ACTIVE],
+      ['caduca HOY (ya pasó su hora)', '-2', 0, '1', '1', '3.34', BatchStatus.ACTIVE],
+      ['caducó AYER', '-1', -1, '0', '2', '6.67', BatchStatus.EXPIRED],
+      ['caducó AYER', '-2', -1, '0', '1', '3.34', BatchStatus.EXPIRED],
+      ['caducó AYER', '-3', -1, '0', '0', '0', BatchStatus.DEPLETED],
+    ])('🔴 en dos partes da lo mismo que junta · %s, saldo inicial %s', async (_caso, inicial, ms, saldo, q, importe, status) => {
+      for (const partes of [['3'], ['1', '2']]) {
+        const origen = await insumo(origenVenue, Unit.KILOGRAM, '3', '3.3333')
+        const destino = await insumo(destinoVenue, Unit.KILOGRAM, inicial, '5')
+        await loteDeOrigen(origen, Unit.KILOGRAM, '3', '3.3333', prendido ? '10.01' : null, 2)
+        const t = await despachar(origen, destino, '3')
+        await caducarEnCamino(t.itemId, new Date(venueStartOfDay().getTime() + ms))
+
+        for (const parte of partes) await recibir(t, parte)
+
+        const sale = prendido ? importe : txt(N(q).mul('3.3333'))
+        expect({
+          partes,
+          saldo: (await insumoDe(destino)).saldo,
+          lotes: (await lotes(destino)).map(l => [l.q, l.rv, l.status]),
+          merma: (await kardex(destino))
+            .filter(([tipo]) => tipo === RawMaterialMovementType.SPOILAGE)
+            .map(([, kg, , , costo]) => [kg, costo]),
+        }).toEqual({
+          partes,
+          saldo,
+          lotes: [[q, prendido ? importe : null, status]],
+          merma: status === BatchStatus.EXPIRED ? [[`-${q}`, `-${sale}`]] : [],
+        })
       }
     })
 

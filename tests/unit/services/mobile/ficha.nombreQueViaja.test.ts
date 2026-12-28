@@ -28,6 +28,7 @@ function origen(isTabSlot: boolean, items: Array<{ id: string; seat?: number }>)
     paymentStatus: 'PENDING',
     tableId: 'ficha-1',
     covers: 2,
+    cobrosPorServicioQuitados: [],
     servedById: 's1',
     type: 'DINE_IN',
     paidAmount: 0,
@@ -54,6 +55,12 @@ beforeEach(() => {
   prismaMock.onlineOrder.findFirst.mockResolvedValue(null)
   prismaMock.order.create.mockResolvedValue({ id: 'nueva', orderNumber: 'A-2', version: 1 } as any)
   prismaMock.orderItem.updateMany.mockResolvedValue({ count: 1 } as any)
+  // T-S (hz:cf2c4372:D4): lo que separar lee para partir, exigir que cuadre y sacar la huella; aquí sin cargos, sin canjes y en ceros.
+  prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  prismaMock.couponRedemption.findMany.mockResolvedValue([])
+  prismaMock.order.findMany.mockResolvedValue([])
+  prismaMock.order.findUnique.mockResolvedValue({ id: 'origen' } as any)
+  prismaMock.serviceCharge.findMany.mockResolvedValue([])
 })
 
 const nombreCreado = (n = 0) => (prismaMock.order.create.mock.calls[n][0] as any).data.customerName

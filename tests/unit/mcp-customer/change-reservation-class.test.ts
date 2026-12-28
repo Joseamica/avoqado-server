@@ -14,6 +14,7 @@ const mockProvenance = jest.fn()
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   rescheduleClassReservation: (...a: unknown[]) => mockChange(...a),
   cancelReservation: (...a: unknown[]) => mockCancel(...a),
+  clasesAlCancelar: async () => [],
   reservaCambiada: (...a: unknown[]) => mockCambiada(...a),
 }))
 jest.mock('@/utils/prismaClient', () => ({
@@ -210,6 +211,12 @@ describe('change_reservation_class', () => {
 
 // hz:ea4f509b:D2 (Codex r4 #1): el operador pide cancelar con el código de la reserva de ANTES de un cambio de clase.
 describe('cancel_reservation de una reserva que se cambió de clase', () => {
+  const COMPLETA = {
+    startsAt: new Date('2099-01-01T18:00:00Z'),
+    partySize: 1,
+    guestName: 'Ana',
+    venue: { timezone: 'America/Mexico_City' },
+  }
   const cancelar = async (args: Record<string, unknown>) =>
     JSON.parse((await handlers.get('cancel_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', ...args }, {})).content[0].text)
 
@@ -252,17 +259,32 @@ describe('cancel_reservation de una reserva que se cambió de clase', () => {
     [{ depositStatus: 'PAID', refundStatus: 'PENDING' }, 'sigue en proceso'],
     [{ depositStatus: 'PAID', refundStatus: 'FAILED' }, 'falló'],
     [{ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 'ya se devolvió'],
+    // hz:0e9fdf20:D5: lo reclamó a su banco, y su banco se lo regresó. El negocio no le devolvió nada.
+    [{ depositStatus: 'DISPUTED', refundStatus: null }, 'El cliente reclamó este pago a su banco.'],
+    [{ depositStatus: 'REFUNDED', refundStatus: null }, 'El banco le regresó su depósito al cliente.'],
   ])('ya cancelada con depósito %o → «%s», sin cancelar otra vez', async (deposito, texto) => {
     mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CANCELLED', changedToReservationId: null, ...deposito })
     const r = await cancelar({ confirm: true })
     expect(r).toMatchObject({ ok: true, alreadyCancelled: true, ...deposito })
     expect(r.message).toContain(texto)
     expect(r.message).not.toContain('no se devolvió nada')
+    if (!deposito.refundStatus) expect(r.message).not.toContain('ya se devolvió')
+    expect(Object.keys(r)).toEqual(['ok', 'alreadyCancelled', 'confirmationCode', 'depositStatus', 'refundStatus', 'message'])
     expect(mockCancel).not.toHaveBeenCalled()
   })
 
+  it('la cancela con su pago reclamado: lo dice, sin prometer una devolución', async () => {
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null, ...COMPLETA })
+    mockCancel.mockResolvedValue({ id: 'r1', status: 'CANCELLED', depositStatus: 'DISPUTED', refundStatus: null, yaEstabaCancelada: false })
+    expect(await cancelar({ confirm: true })).toMatchObject({
+      ok: true,
+      message:
+        'La reserva RES-1 de Ana quedó cancelada. El cliente reclamó este pago a su banco. No se le avisó: no dejó correo ni teléfono.',
+    })
+  })
+
   it('🔴 la cancela otro mientras tanto (el servicio dice que ya estaba) → ok con «ya estaba cancelada», sin registrar otra', async () => {
-    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null })
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null, ...COMPLETA })
     mockCancel.mockResolvedValue({ id: 'r1', confirmationCode: 'RES-1', status: 'CANCELLED', creditsRefunded: 0, yaEstabaCancelada: true })
     const r = await cancelar({ confirm: true })
     expect(r).toMatchObject({ ok: true, alreadyCancelled: true })
@@ -271,7 +293,7 @@ describe('cancel_reservation de una reserva que se cambió de clase', () => {
 
   it('el error del servicio llega con su código', async () => {
     const { ConflictError } = jest.requireActual('@/errors/AppError')
-    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null })
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null, ...COMPLETA })
     mockCancel.mockRejectedValue(new ConflictError('La reserva cambió: ahora está cancelada.', 'RESERVATION_CHANGED'))
     expect(await cancelar({ confirm: true })).toMatchObject({ ok: false, code: 'RESERVATION_CHANGED' })
   })

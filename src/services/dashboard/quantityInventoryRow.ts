@@ -23,6 +23,16 @@ export function isNonInventoriable(type: unknown, trackInventory: unknown): bool
   return trackInventory === true && NON_INVENTORIABLE_TYPES.includes(String(type ?? ''))
 }
 
+export const PRECIO_MAYOR_A_CERO = 'El precio debe ser mayor a cero'
+
+/**
+ * hz:99e19f75:D2 · Una clase o una cita pueden ser gratis (cooperación voluntaria, primera valoración); lo demás no se vende en $0. UNA
+ * regla para el alta (Zod), la edición (con el tipo que queda guardado) y el MCP.
+ */
+export function aceptaPrecioCero(type: unknown): boolean {
+  return type === 'CLASS' || type === 'APPOINTMENTS_SERVICE'
+}
+
 /**
  * hz:fadcb147:D29 — cada venta de un producto «por cantidad» congela `Product.cost` por unidad de venta: pieza, o kilo si se
  * vende por peso (hz:7dc9092c:D1). Si la forma de venta cambia y el costo no viene en la MISMA petición, el de la pieza quedaría

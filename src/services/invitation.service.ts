@@ -14,6 +14,7 @@ import { assertCanAddSeatsBulk, lockSeatCap } from './access/seatCap.service'
 import { motivoContrasenaInvalida } from '../utils/contrasenaNueva'
 import { esCorreoDemo } from './demo/candadoDemo'
 import { esCuentaProvisional } from './cuentaProvisional'
+import { comprobarContrasena } from './auth/comprobarContrasena'
 
 interface AcceptInvitationData {
   firstName?: string
@@ -30,7 +31,8 @@ interface AcceptInvitationResult {
     lastName: string
     organizationId: string | null
   }
-  tokens: {
+  /** No viene cuando la persona repite una invitación que ya aceptó: una liga usada no da sesión. */
+  tokens?: {
     accessToken: string | null
     refreshToken: string
   }
@@ -114,6 +116,8 @@ export async function getInvitationByToken(token: string) {
     roleDisplayName, // Custom role name from venue settings (if configured)
     organizationName: invitation.organization.name,
     venueName: invitation.venue?.name || null,
+    /** Dos sucursales del mismo negocio pueden llamarse igual: el panel abre ésta. */
+    venueId: invitation.venue?.id ?? null,
     inviterName: `${invitation.invitedBy.firstName} ${invitation.invitedBy.lastName}`,
     expiresAt: invitation.expiresAt.toISOString(),
     status: invitation.status,
@@ -129,7 +133,7 @@ export async function getInvitationByToken(token: string) {
 }
 
 // P2002 del único (venueId, pin): `meta.target` trae las columnas o el nombre del índice (ver turnoDeCaja.ts).
-function esChoqueDePin(error: unknown): boolean {
+export function esChoqueDePin(error: unknown): boolean {
   const e = error as { code?: string; meta?: { target?: unknown } } | null
   const target = e?.code === 'P2002' ? e.meta?.target : undefined
   return Array.isArray(target) ? target.includes('pin') : typeof target === 'string' && target.includes('_pin_')
@@ -169,11 +173,63 @@ export function retenerSucursales(
     ORDER BY "id" FOR KEY SHARE`
 }
 
+/**
+ * Quien ya tiene cuenta demuestra que es suya con su contraseña. Cuenta los fallos y bloquea igual que el inicio de sesión
+ * (hz:99e19f75:D13), y va antes de la transacción para que un rechazo no borre el fallo. Regresa el hash que comprobó; `null` si no
+ * había nada que comprobar (liga que ya no sirve, usuario demo o cuenta sin contraseña): eso lo contesta la aceptación.
+ */
+async function comprobarContrasenaDeQuienAcepta(token: string, contrasena: string): Promise<string | null> {
+  const invitacion = await prisma.invitation.findFirst({
+    where: { token, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() } },
+    select: { email: true },
+  })
+  if (!invitacion || esCorreoDemo(invitacion.email)) return null
+  const staff = await prisma.staff.findUnique({
+    where: { email: invitacion.email.toLowerCase() },
+    select: { id: true, password: true, lockedUntil: true, venues: { where: { active: true }, select: { venueId: true }, take: 1 } },
+  })
+  if (!staff?.password) return null
+  const cuenta = { id: staff.id, password: staff.password, lockedUntil: staff.lockedUntil }
+  if (!(await comprobarContrasena(cuenta, contrasena, staff.venues[0]?.venueId ?? null))) {
+    throw new AppError('Contraseña incorrecta', 401)
+  }
+  return staff.password
+}
+
+/**
+ * La persona repite una invitación que ELLA ya aceptó porque se perdió la respuesta (hz:dffff673:D3): se le contesta que sí, sin tocar
+ * nada. Tiene que demostrar que es ella, con su contraseña (cuenta los fallos, como arriba) o con su sesión si no mandó ninguna, y
+ * seguir HOY con esa sucursal. `null` = a quien pregunta no se le dice que se aceptó.
+ */
+async function repetirLaQueYaAcepto(token: string, contrasena?: string, sesionStaffId?: string): Promise<AcceptInvitationResult | null> {
+  const invitacion = await prisma.invitation.findFirst({
+    where: { token, status: InvitationStatus.ACCEPTED },
+    select: { organizationId: true, venueId: true, acceptedById: true },
+  })
+  if (!invitacion?.acceptedById || !invitacion.venueId) return null
+  const staff = await prisma.staff.findFirst({
+    where: { id: invitacion.acceptedById, active: true, venues: { some: { venueId: invitacion.venueId, active: true } } },
+    select: { id: true, email: true, firstName: true, lastName: true, password: true, lockedUntil: true },
+  })
+  if (!staff) return null
+  const { password, lockedUntil, ...persona } = staff
+  if (contrasena && password) {
+    if (!(await comprobarContrasena({ id: staff.id, password, lockedUntil }, contrasena, invitacion.venueId))) {
+      throw new AppError('Contraseña incorrecta', 401)
+    }
+  } else if (sesionStaffId !== staff.id) {
+    return null
+  }
+  return { user: { ...persona, organizationId: invitacion.organizationId } }
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
   opciones: { sesionStaffId?: string } = {},
 ): Promise<AcceptInvitationResult> {
+  const hashComprobado = userData.password ? await comprobarContrasenaDeQuienAcepta(token, userData.password) : null
+
   // Hash the password OUTSIDE the transaction (bcrypt is ~250ms of CPU and needs no DB state) —
   // never hold a pooled connection open while hashing. Only existing users without a password and
   // brand-new users consume it. null when no password was provided (existing user verifying via PIN).
@@ -277,29 +333,9 @@ export async function acceptInvitation(
       const existingStaffOrgId = existingStaff?.organizations?.[0]?.organizationId
       const isCrossOrgInvitation = existingStaff && existingStaffOrgId !== invitation.organizationId
 
-      // Validate PIN if provided (stored as PLAIN TEXT for fast TPV login)
-      // ⚠️ PIN is NOT hashed - auth.tpv.service.ts does plain text comparison
-      let validatedPin: string | null = null
-      if (userData.pin) {
-        // Check if PIN is already used in this venue (plain text comparison).
-        // Cuenta filas activas E inactivas de OTRAS personas (el único @@unique([venueId, pin]) las bloquea
-        // a todas) y excluye la fila de la propia persona, para que pueda reescribir su mismo PIN.
-        if (invitation.venueId) {
-          const existingPinUser = await tx.staffVenue.findFirst({
-            where: {
-              venueId: invitation.venueId,
-              pin: userData.pin, // Plain text comparison
-              ...(existingStaff ? { staffId: { not: existingStaff.id } } : {}),
-            },
-          })
-
-          if (existingPinUser) {
-            throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
-          }
-        }
-
-        validatedPin = userData.pin // Store as plain text
-      }
+      // PIN en texto plano a propósito (founder, 15-ago): la TPV lo compara tal cual. Si ya es de otra ficha de la sucursal, prendida o
+      // apagada, lo dice la base al guardar (@@unique([venueId, pin])), con lo demás ya revisado: no buscarlo antes (hz:8747f06c:D1).
+      const validatedPin = userData.pin || null
 
       // Create or reuse the staff record
       let staff
@@ -308,8 +344,8 @@ export async function acceptInvitation(
         // This allows existing users to accept invitations by verifying their password
         // instead of going through the full login flow (which fails if they have no active venues)
         if (existingStaff.password && userData.password) {
-          const isPasswordValid = await bcrypt.compare(userData.password, existingStaff.password)
-          if (!isPasswordValid) {
+          // Ya se comprobó arriba. Si no es la misma, la cuenta cambió en ese instante: se vuelve a intentar.
+          if (existingStaff.password !== hashComprobado) {
             throw new AppError('Contraseña incorrecta', 401)
           }
         } else if (existingStaff.password && !userData.password) {
@@ -409,7 +445,7 @@ export async function acceptInvitation(
       } else {
         // Brand new user - require firstName, lastName, password
         if (!userData.firstName || !userData.lastName || !hashedPassword) {
-          throw new AppError('Se requiere nombre, apellido y contrasena para crear una cuenta nueva', 400)
+          throw new AppError('Se requiere nombre, apellido y contraseña para crear una cuenta nueva', 400)
         }
 
         // Validate password rule for NEW accounts only (8-128 chars, not a common one; no composition rules).
@@ -466,6 +502,7 @@ export async function acceptInvitation(
         // the loop below decides create-vs-update in memory.
         const existingAssignments = await tx.staffVenue.findMany({
           where: { staffId: staff.id, venueId: { in: venueIds } },
+          omit: { pin: false }, // va en el `where` de abajo
         })
         const existingByVenue = new Map(existingAssignments.map(a => [a.venueId, a]))
 
@@ -646,14 +683,20 @@ export async function acceptInvitation(
       maxWait: 10000, // wait up to 10s to acquire a pooled connection before giving up
       timeout: 30000, // allow the multi-venue (inviteToAllVenues) fan-out to finish; default was 5s
     },
-  ).catch((error: unknown) => {
-    // Dos personas eligen el mismo PIN casi al mismo tiempo: las dos pasan la consulta de arriba y la base frena a
-    // la segunda (@@unique([venueId, pin])). Se le contesta lo mismo que a la consulta, no un 500.
+  ).catch(async (error: unknown) => {
+    // Ya no está pendiente: ¿la aceptó esta misma persona? Va después de la transacción para que cuente también el envío que
+    // esperó a que el primero terminara.
+    const yaAceptada =
+      error instanceof AppError && error.statusCode === 404
+        ? await repetirLaQueYaAcepto(token, userData.password, opciones.sesionStaffId)
+        : null
+    if (yaAceptada) return { ...yaAceptada, aceptada: null }
+    // El PIN ya es de otra ficha de la sucursal, también si dos personas lo eligen a la vez (@@unique([venueId, pin])).
     if (esChoqueDePin(error)) throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
     throw error
   })
 
-  if (aceptada.venueId) {
+  if (aceptada?.venueId) {
     logAction({
       staffId: aceptada.staffId,
       venueId: aceptada.venueId,

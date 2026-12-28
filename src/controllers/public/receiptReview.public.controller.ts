@@ -1,6 +1,5 @@
 import { NextFunction, Request, Response } from 'express'
 import { submitReceiptReview, canSubmitReview, getReceiptReview } from '../../services/tpv/receiptReview.tpv.service'
-import { BadRequestError } from '../../errors/AppError'
 import logger from '../../config/logger'
 
 /**
@@ -10,16 +9,19 @@ import logger from '../../config/logger'
 export async function submitReviewFromReceipt(req: Request<{ accessKey: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { accessKey } = req.params
-    const { overallRating, foodRating, serviceRating, ambienceRating, comment, customerName, customerEmail, customerPhone } = req.body
-
-    // Validate required fields
-    if (!overallRating) {
-      throw new BadRequestError('Overall rating is required')
-    }
-
-    if (typeof overallRating !== 'number' || overallRating < 1 || overallRating > 5) {
-      throw new BadRequestError('Overall rating must be a number between 1 and 5')
-    }
+    const {
+      overallRating,
+      foodRating,
+      serviceRating,
+      ambienceRating,
+      comment,
+      customerName,
+      customerEmail,
+      customerPhone,
+      fromDevice,
+      asked,
+      answers,
+    } = req.body
 
     // Submit the review
     const result = await submitReceiptReview({
@@ -32,6 +34,9 @@ export async function submitReviewFromReceipt(req: Request<{ accessKey: string }
       customerName,
       customerEmail,
       customerPhone,
+      fromDevice,
+      asked,
+      answers,
     })
 
     logger.info('Review submitted from receipt successfully', {
@@ -59,13 +64,15 @@ export async function submitReviewFromReceipt(req: Request<{ accessKey: string }
 
 /**
  * Check if review can be submitted for receipt
- * GET /api/public/receipt/:accessKey/review/status
+ * GET /api/public/receipt/:accessKey/review/status?pantalla=cliente|terminal
  */
 export async function checkReviewStatus(req: Request<{ accessKey: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { accessKey } = req.params
 
-    const result = await canSubmitReview(accessKey)
+    const { pantalla } = req.query
+
+    const result = await canSubmitReview(accessKey, pantalla === 'cliente' || pantalla === 'terminal' ? pantalla : undefined)
 
     res.status(200).json({
       success: true,

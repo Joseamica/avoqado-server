@@ -4,6 +4,7 @@ import AppError from '../../errors/AppError'
 import { CreatePricingPolicyDto, UpdatePricingPolicyDto } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Get pricing policy for a product
@@ -141,6 +142,7 @@ export async function createPricingPolicy(venueId: string, productId: string, da
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PRICING_POLICY_CREATED',
     entity: 'PricingPolicy',
@@ -221,6 +223,7 @@ export async function updatePricingPolicy(venueId: string, productId: string, da
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PRICING_POLICY_UPDATED',
     entity: 'PricingPolicy',

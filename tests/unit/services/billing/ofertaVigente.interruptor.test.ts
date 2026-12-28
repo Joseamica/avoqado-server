@@ -5,17 +5,18 @@
 import logger from '@/config/logger'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { definicionDePrueba, definicionV2DePrueba, punteroA } from '@tests/__helpers__/planOfferFixtures'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
+
+// En el código está prendido: aquí se simula el despliegue que lo regresó a `false`. Lo demás del módulo, real.
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  PLANES_LIBRES_LISTOS: false,
+}))
 
 const pointer = prismaMock.planOfferPointer.findUnique as jest.Mock
 const errores = () => (logger.error as jest.Mock).mock.calls.filter(c => String(c[0]).includes('PLANES_LIBRES_LISTOS'))
 
 describe('ofertaVigente con el interruptor apagado', () => {
-  it('el interruptor está apagado en este código (si se prende, esta prueba ya no aplica)', () => {
-    expect(PLANES_LIBRES_LISTOS).toBe(false)
-  })
-
   it('con la v1 vigente no grita nada', async () => {
     pointer.mockResolvedValue(punteroA('ver_v3', 3, definicionDePrueba()))
     await ofertaVigente()

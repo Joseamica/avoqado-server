@@ -91,7 +91,8 @@ const REVISADOS: Record<string, Veces & { porque: Porque; puerta?: RegExp }> = {
   // La compra híbrida aceptada: cotizar y aceptar pasan por `exigirCompraNuevaPermitida` (un `planId`, PLAN_FUERA_DE_VENTA apagado),
   // «Tu plan» por `cotizarPlan` y las rutas nuevas por `soloConPlanesLibres`; la del apunte de cobro atiende el contrato que lo dejó.
   'src/services/planesLibres/entregaDePlan.ts': { contrato: 1, marca: 1, porque: 'entrega' },
-  'src/services/launchCampaigns/hybridDelivery.service.ts': { contrato: 5, porque: 'entrega' },
+  // El sexto (B4 P6) copia a un contrato que ya existe la baja que alguien programó o quitó en Stripe (`cancelAt`): ni crea ni revive.
+  'src/services/launchCampaigns/hybridDelivery.service.ts': { contrato: 6, porque: 'entrega' },
   // El `apunte`: devuelve a PENDIENTE (o cierra) el apunte cuya compra no se cobró; el mismo apunte, con su plan.
   'src/services/launchCampaigns/hybridProvision.service.ts': { contrato: 1, marca: 1, apunte: 1, porque: 'entrega' },
   // La prórroga copia un contrato v2 que acaba de terminar (sin su `ofertaNumero` no nace); el corte y el inicio procesado.

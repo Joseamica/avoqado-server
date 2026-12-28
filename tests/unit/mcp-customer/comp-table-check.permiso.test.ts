@@ -36,6 +36,7 @@ describe('comp_table_check', () => {
     await handlers.get('comp_table_check')!({ venueId: 'v1', number: '8', reason: 'Reclamo' }, {})
     expect(mockRequirePermission).toHaveBeenCalledWith('orders:comp', 'v1')
     expect(mockRequirePermission).not.toHaveBeenCalledWith('orders:update', 'v1')
+    expect(mockCompWholeOrder).toHaveBeenCalledWith(expect.objectContaining({ staffId: 's1' })) // la Bitácora dice quién (hz:00e03653:D9)
   })
 
   it('sin el permiso no regala nada', async () => {

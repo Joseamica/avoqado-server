@@ -25,7 +25,7 @@ describe('Paquetes del POS: llave y foto en el borde', () => {
     currency: 'MXN',
     active: true,
     validityDays: 30,
-    items: [{ id: 'i-1', productId: 'prod-1', quantity: 10 }],
+    items: [{ id: 'i-1', productId: 'prod-1', quantity: 10, product: { id: 'prod-1', name: 'Hatha', type: 'CLASS' } }],
   }
 
   const res = () => {

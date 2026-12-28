@@ -1,11 +1,17 @@
+import { ANTICIPO_DE_LA_CITA, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import {
+  esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
   sinReversoDelAnticipo,
   MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
   RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
+  DEPOSIT_ALREADY_SETTLED,
+  MENSAJE_LA_CITA_YA_SE_COBRO,
+  MOTIVO_OTRO_COBRO_DE_LA_CITA,
   reservaTraeAnticipoPorAplicar,
 } from '@/services/reservation/reservationPrepaymentPredicates'
-import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
+import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -20,17 +26,18 @@ import { prepareExchangeInTx, finishExchangeInTx, type ExchangeTxOutcome, type E
 import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchanges/exchangeSettle'
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
-import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
+import { esLlaveDeRonda } from './llaveDeRonda'
+import { candadoDeLaLlave, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
-import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
   ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaUnidaDeLaLlegada,
+  errorDeCitaUnida,
   leerReservaDeHoy,
+  rechazoPorLaCuentaDeLaCita,
   RESERVATION_ORDER_EXISTS,
   RESERVATION_ORDER_MERGED,
-  textoDeCitaConCuenta,
-  textoDeCuentaUnida,
   tomarReservaDeHoy,
   UNICO_CUENTA_DE_LA_RESERVA,
 } from '@/services/reservation/createOrderFromReservation'
@@ -52,6 +59,38 @@ import type { ContratoDePrecio, OrderStatus, OriginSystem, PaymentStatus, Paymen
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
+import type { DejarHuella } from './sync.mobile.service'
+import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
+import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
+import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
+import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
+import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
+import { baseDelCargo, cobrosQueNoVuelvenEnTx, SE_LEE_COMO_AUTOMATICO, seRetiraSolo } from '../shared/cargoPorRenglones'
+import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
+import {
+  adoptarSeparacionSinLlave,
+  conRechazoEnSuReserva,
+  llaveConOtrosProductos,
+  respuestaGuardada,
+  resultadoDeSeparar,
+  tomarLlaveDeSeparar,
+  type CerrarRechazo,
+} from './separarCuenta/separarEnLaCola'
+import { exigirSeparacionesRevisadasEnTx, juntarLoQueNoVioElCobro, SeSeparoLaCuenta } from './separarCuenta/juntarLoQueNoVio'
+import {
+  exigirQueNadaCambioEnTx,
+  fundirPartesEnTx,
+  laParejaSeparadaEnTx,
+  partesQueSeJuntanEnTx,
+  reglasDeSusSeparacionesEnTx,
+  reponerLoDeAntesEnTx,
+  SEPARACION_CON_ABONO,
+  separadaDe,
+  type PedidoDeUnir,
+} from './separarCuenta/unirPartes'
+import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, juntadaCon, SeJuntoLaCuenta } from '../shared/cuentaUnida'
+import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
 import AppError, {
   BadRequestError,
   ConflictError,
@@ -83,11 +122,13 @@ import {
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
 import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
-import { NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
+import { cargosDeAppVigentes, NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
 import { despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
+import { NO_RETENIDA_HASTA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { marcasDeRetenida, notaMientrasEspera, retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 // Reuse the SAME helpers the TPV order/fast endpoints use so the mobile cash
 // response carries an identical `digitalReceipt` shape — mobile and TPV never
 // drift on how the receipt QR (accessKey + receiptUrl + autofactura) is built.
@@ -119,16 +160,19 @@ import {
 } from '../shared/discount.service'
 import {
   apartarUsoDeMesaEnTx,
-  devolverUsoDelDescuentoEnTx,
+  devolverUsoDeLaFilaQueSeQuitaEnTx,
   etiquetarFilaDelImporteLibreEnTx,
   sumarUsosDeVentaEnTx,
   tomarDescuentoEnTx,
+  tomarFilas,
 } from '../shared/usoDelDescuento'
 import {
   anotarCortesiaEnTx,
   anotarEnvioEnTx,
   cortesiaYaDadaEnTx,
   DESCUENTO_YA_APLICADO,
+  exigirAlgoPendienteEnTx,
+  nadaPendiente,
   envioYaHechoEnTx,
   firmaDelManual,
   type DescuentoManualDeMesa,
@@ -138,12 +182,14 @@ import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 import {
   aCentavos,
+  basesDeLosPorcentajes,
   comoJson,
   esFilaDeValeV7,
   leerReparto,
   nuevoRepartoDeCuenta,
   porcentajeEnCentavos,
   repartirConTopes,
+  seRecalculaComoPorcentajeDeCuenta,
 } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
@@ -194,8 +240,8 @@ import {
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
-import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
-import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular, type EsperadoDeUnir } from '../shared/lugarEsperado'
+import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
+import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
   clienteDelFiado,
@@ -204,6 +250,7 @@ import {
   exigirClientesApartados,
   exigirUnSoloCliente,
   metodoNormalizado,
+  seCocinaConElPrimerPago,
 } from '../shared/porCobrar'
 import {
   ORDER_LOCK_WAIT_BUDGET,
@@ -303,26 +350,24 @@ import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import {
   CODIGO_PRECIO_CAMBIADO,
   cambiosDeOrdenExistente,
-  clasificarLinea,
+  decidirPrecios,
   horaDeLaVenta,
-  precioDeExtraMostrado,
   precioMostradoValido,
-  preciosDeExtrasQueFueronVigentes,
-  preciosQueFueronVigentes,
-  ventanaDeLaLinea,
+  rastroDePreciosRespetados,
   type CambioDePrecio,
+  type PrecioRespetado,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { cajaDelPago } from '../shared/cajaDelAparato'
-import { nombreDelPago } from '../shared/nombreDelPago'
+import { conNombreDelCobro, nombreDelPago } from '../shared/nombreDelPago'
 import { fichaVigenteEnTx, idVigente } from '../customer/fichaVigente'
+import { CUENTA_YA_POR_PUESTO } from './yaEstabaHecho'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO,
   CUENTA_CON_COBRO_SIN_DIVIDIR,
-  CUENTA_CON_COBRO_SIN_SEPARAR,
   CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
@@ -622,6 +667,8 @@ export interface CreatedOrderResponse {
   stampReward?: StampRewardOnOrderResult
   id: string
   orderNumber: string
+  /** Sólo al reintentar una venta que ya existía y que debe OTRO cliente que el mandado ahora (hz:f240839f:D14). */
+  otherCustomer?: DeOtroCliente
   status: string
   paymentStatus: string
   subtotal: number
@@ -686,6 +733,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -712,6 +760,8 @@ export interface ListOrdersInput {
   paymentStatus?: string
   /** «Ver el historial de ventas de todo el equipo»: sin él, lo que aún debe de todos y, del historial, sólo lo propio. */
   alcance?: AlcanceDeHistorial
+  /** La caja conoce las pagadas que se preparan al llegar (`pideLosPagados`). Sin esto no recibe las que nunca llegaron. */
+  pagadosAlLlegar?: boolean
 }
 
 export interface OrderSummaryResponse {
@@ -753,6 +803,8 @@ export interface OrderSummaryResponse {
   esDeVales?: boolean
   /** D39 (aditivo): `Order.payLater`, el mismo del detalle. La copia sin red de Pedidos lo guarda; null = no se sabe. */
   payLater?: boolean | null
+  /** Aditivo: la misma marca del detalle; su comanda todavía no se ofrece. */
+  retenidaHastaLlegada?: true
 }
 
 export interface OrderDetailResponse {
@@ -807,12 +859,19 @@ export interface OrderDetailResponse {
   discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
+  /** hz:c17d3715:D7, aditivo: los cargos vigentes de un pedido de app (bolsa, envío), que ya van dentro de `total`. 0 = no lleva. */
+  deliveryFee: number
   serviceCharges: Array<{ id: string; serviceChargeId: string | null; name: string; amount: number; isAutomatic: boolean }>
   /** Optimistic concurrency del add-round: el POS refresca su sesión con esto. */
   version: number
   createdAt: Date
   /** hz:b7db38c8:D2: ids de las cuentas que se juntaron en ésta («Fusionar cuentas»), también en cadena. */
   cuentasUnidas: string[]
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1), aditivo: ya se pagó y se prepara a la hora en que termina su clase; mientras tanto no se ofrece
+   * «Reimprimir comanda». Igual el pagado con tarjeta que se prepara al llegar, hasta «Ya llegó» (hz:be9ff982:D1). Sólo viene en `true`.
+   */
+  retenidaHastaLlegada?: true
   items: Array<{
     id: string
     productId: string | null
@@ -844,7 +903,26 @@ export interface OrderDetailResponse {
     createdAt: Date
     isCortesia: boolean
     cortesiaReason: string | null
+    /**
+     * hz:14c40593:D4 (aditivo): lo que vale este producto en su cuenta, en CENTAVOS, con su parte de los descuentos y de los cargos por
+     * servicio: lo que se cobraría si se separa solo. null (en todos) = no se puede decir al centavo.
+     */
+    parteCents?: number | null
+    /** hz:97e5caff:D4 (aditivo): se agregó a la cuenta de una cita desde el POS y todavía se puede cancelar (`voidOrderItem`). */
+    sePuedeCancelar?: boolean
+    /** hz:4e5813dd:D2 (aditivo): lo retiró la app de reparto (`OrderItem.removedAt`); sólo viene si es así. Su importe no cambia. */
+    retirado?: true
   }>
+  /** hz:14c40593:D4 (aditivo): por qué esta cuenta no se puede separar, con el texto que contestaría separar; null = se puede. */
+  noSePuedeSeparar?: string | null
+  /**
+   * hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta y con qué llave, para ofrecer «Deshacer separación» en cualquier aparato; null = de
+   * ninguna. `noSePuedeDeshacer`: por qué ya no, con el texto que contestaría deshacer (la otra ya se cobró o se cerró, o una de las dos tiene
+   * un abono); null = se puede.
+   */
+  separadaDe?: { orderId: string; orderNumber: string; newLocalOrderId: string | null; noSePuedeDeshacer: string | null } | null
+  /** hz:14c40593:D4 (aditivo): la cuenta donde hoy se cobra lo de ésta, si se juntó con otra; null = no se juntó. */
+  juntadaCon?: { orderId: string; orderNumber: string } | null
   payments: Array<{
     id: string
     amount: number
@@ -910,6 +988,11 @@ export interface OrderDetailResponse {
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
+  /**
+   * hz:nube0000:na59c6c6 (aditivo): el POS puede agregarle productos desde «Cuentas» y cobrar su resto aunque ya traiga un abono. Sólo la
+   * cuenta abierta que nació al llegar a una cita: la venta de una caja puede tener su resto en el carrito de otra (Q67).
+   */
+  aceptaProductos?: boolean
   /**
    * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
    * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
@@ -982,6 +1065,8 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       { NOT: { onlineOrder: { is: { paymentMode: 'CARD_ONLINE', charge: { isNot: { status: 'CAPTURED' } } } } } },
       // Tienda híbrida (T11): un folio por pagar se cobra desde la lista de folios de la caja, no desde aquí.
       NO_ES_FOLIO_POR_PAGAR,
+      // hz:be9ff982:D1: una caja sin actualizar reimprimiría la comanda de la pagada que nunca llegó. Lista y conteo, igual que `getOrder`.
+      ...(input.pagadosAlLlegar ? [] : [NO_RETENIDA_HASTA_LLEGADA]),
     ],
   }
 
@@ -1045,6 +1130,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
     }),
     prisma.order.count({ where }),
   ])
+  const marca = await marcasDeRetenida(prisma, venueId, orders, new Date())
 
   const data: OrderSummaryResponse[] = orders.map((order: any) => {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
@@ -1077,6 +1163,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       esDeVales: order.areaDeliveryCode != null || order.areaTicketCode != null || (order.items ?? []).some((i: any) => esRenglonDeVale(i)),
       // D39 (Codex r2 #5): sin red, Pedidos arma la cuenta con esta fila; con `payLater` enseña «Recompensas» en gris con su texto.
       payLater: order.payLater ?? null,
+      ...marca(order.id),
     }
   })
 
@@ -1745,86 +1832,17 @@ export async function buildOrderItemsData(
     throw sinAprobacionDelDescuento()
   }
 
-  // «Se cobra el precio que vio el cliente» (`precioQueVioElCliente.ts`): el precio de cada línea es el de la base, salvo
-  // que la tablet haya mostrado uno MENOR que fue real en su ventana. Cada línea se decide sola (el mismo producto puede
-  // venir dos veces con precios distintos), y cada extra de la línea también. Sin activación, `precioDeLinea` es
-  // `product.price`, los extras su `price`, y nada más cambia.
-  const precioDeLinea: Prisma.Decimal[] = productInputs.map(item => products.find(p => p.id === item.productId)!.price)
-  // Los extras respetados de cada línea, por `modifierId`; los demás se cobran a su precio de hoy.
-  const precioDeExtra: Array<Map<string, Prisma.Decimal>> = productInputs.map(() => new Map())
-  const respetadas = new Set<number>()
-  const cambiosDePrecio: CambioDePrecio[] = []
-  if (precioMostrado) {
-    const { horaDeLaVenta, llegada } = precioMostrado
-    // Cada precio a decidir: el del producto (`modifierId` null) y, si la línea trae `catalogAt`, el de cada extra suyo.
-    const precios = productInputs.flatMap((item, k) => {
-      const catalogAt = typeof item.catalogAt === 'string' ? new Date(item.catalogAt) : null
-      const precio = (modifierId: string | null, actual: Prisma.Decimal, mostradoCents: number | null) => {
-        const actualCents = Math.round(Number(actual) * 100)
-        const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada })
-        return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto }
-      }
-      const extras = catalogAt
-        ? [...new Set(Array.isArray(item.modifierIds) ? item.modifierIds : [])].flatMap(id => {
-            const extra = modifiers.find(m => m.id === id)
-            return extra ? [precio(id, extra.price, precioDeExtraMostrado(item.displayedModifierPrices, id))] : []
-          })
-        : []
-      return [precio(null, precioDeLinea[k], precioMostradoValido(item.displayedUnitPrice)), ...extras]
+  // «Se cobra el precio que vio el cliente» (`decidirPrecios`): el precio de cada línea es el de la base, salvo que la tablet haya
+  // mostrado uno MENOR que fue real en su ventana; cada extra de la línea, igual. Sin activación, `precios` es `null`: cada línea va a
+  // `product.price`, los extras a su `price`, y nada más cambia.
+  const precios = precioMostrado ? await decidirPrecios(venueId, productInputs, { products, modifiers }, precioMostrado, cliente) : null
+  const cambiosDePrecio: CambioDePrecio[] = precios?.cambios ?? []
+  // En línea el cajero todavía no cobra: se le dice el total nuevo antes de tomar el dinero. Desde la cola, nunca.
+  if (precioMostrado?.rechazarSiNoSeReconoce && precios?.sinReconocer) {
+    throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
+      priceChanges: cambiosDePrecio,
     })
-    const buscar = precios.filter(l => l.veredicto === 'BUSCAR')
-    const deProducto = buscar.filter(l => l.modifierId === null)
-    const deExtra = buscar.filter(l => l.modifierId !== null)
-    const ventana = (l: (typeof buscar)[number]) => ({
-      mostradoCents: l.mostradoCents!,
-      ...ventanaDeLaLinea(l.catalogAt!, horaDeLaVenta, llegada),
-    })
-    const vigentesDeProducto = deProducto.length
-      ? await preciosQueFueronVigentes(
-          venueId,
-          deProducto.map(l => ({ productId: l.item.productId, ...ventana(l) })),
-          cliente,
-        )
-      : []
-    const vigentesDeExtra = deExtra.length
-      ? await preciosDeExtrasQueFueronVigentes(
-          venueId,
-          deExtra.map(l => ({ modifierId: l.modifierId!, ...ventana(l) })),
-          cliente,
-        )
-      : []
-    const respetados = new Set([...deProducto.filter((_, j) => vigentesDeProducto[j]), ...deExtra.filter((_, j) => vigentesDeExtra[j])])
-    for (const l of respetados) {
-      const mostrado = new Prisma.Decimal(l.mostradoCents!).div(100)
-      if (l.modifierId !== null) precioDeExtra[l.k].set(l.modifierId, mostrado)
-      else {
-        respetadas.add(l.k)
-        precioDeLinea[l.k] = mostrado
-      }
-    }
-    let sinReconocer = false
-    for (const l of precios) {
-      if (l.mostradoCents === null || l.mostradoCents === l.actualCents || respetados.has(l)) continue
-      // Bajó ⇒ se cobra el actual y sólo se avisa. Subió sin reconocerse ⇒ el actual, y en línea se rechaza.
-      if (l.veredicto !== 'BAJO') sinReconocer = true
-      cambiosDePrecio.push({
-        externalId: typeof l.item.externalId === 'string' ? l.item.externalId : null,
-        productId: l.item.productId,
-        productName: products.find(p => p.id === l.item.productId)!.name,
-        ...(l.modifierId !== null ? { modifierId: l.modifierId } : {}),
-        catalogAt: typeof l.item.catalogAt === 'string' ? l.item.catalogAt : null,
-        displayedUnitPriceCents: l.mostradoCents,
-        unitPriceCents: l.actualCents,
-      })
-    }
-    // En línea el cajero todavía no cobra: se le dice el total nuevo antes de tomar el dinero. Desde la cola, nunca.
-    if (precioMostrado.rechazarSiNoSeReconoce && sinReconocer) {
-      throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
-        priceChanges: cambiosDePrecio,
-      })
-    }
   }
-  const preciosRespetados: PrecioRespetado[] = []
 
   // Calculate totals and prepare items data.
   // NOTE: Prices are treated as tax-inclusive (Mexico: IVA is already in price).
@@ -1840,7 +1858,8 @@ export async function buildOrderItemsData(
     const notasDelRenglon = notasDeLasPartes(item.modifierNotes, itemModifierIds)
 
     // Calculate modifier total — cada extra a su precio decidido (el que vio el cliente, si se respetó).
-    const precioDelExtra = (modifierId: string) => precioDeExtra[k].get(modifierId) ?? modifiers.find(m => m.id === modifierId)?.price
+    const decidido = precios?.decididas[k]
+    const precioDelExtra = (modifierId: string) => decidido?.extras.get(modifierId) ?? modifiers.find(m => m.id === modifierId)?.price
     const modifierTotal = itemModifierIds.reduce((sum, modifierId) => {
       const precio = precioDelExtra(modifierId)
       return sum + (precio ? Number(precio) : 0)
@@ -1854,7 +1873,7 @@ export async function buildOrderItemsData(
     const rawWeightKg = item.weightQuantity != null ? Number(item.weightQuantity) : null
     if (product.soldByWeight) {
       if (rawWeightKg == null || !Number.isFinite(rawWeightKg) || rawWeightKg <= 0) {
-        throw new BadRequestError(`El producto "${product.name}" se vende por peso; envía weightQuantity en kilogramos.`)
+        throw new BadRequestError(`El producto "${product.name}" se vende por peso: captura los kilos.`)
       }
       if (rawWeightKg < 0.001 || rawWeightKg > 99.999) {
         throw new BadRequestError(`El peso para "${product.name}" está fuera de rango (0.001–99.999 kg).`)
@@ -1863,7 +1882,7 @@ export async function buildOrderItemsData(
         throw new BadRequestError(`Las líneas por peso llevan cantidad 1 — cada pesada es una línea (producto "${product.name}").`)
       }
     } else if (rawWeightKg != null) {
-      throw new BadRequestError(`El producto "${product.name}" no se vende por peso; no envíes weightQuantity.`)
+      throw new BadRequestError(`El producto "${product.name}" no se vende por peso: agrégalo por pieza.`)
     }
     // Quantize to the PERSISTED precision (weightQuantity is Decimal(12,3)) BEFORE
     // the money math, so total == round(price × stored weight) always holds — a
@@ -1875,37 +1894,10 @@ export async function buildOrderItemsData(
     // Weighted: base = la cuenta de las apps, round(kg × centavos/kg), + modifiers (quantity is 1); iOS < 1.15.2 y la TPV,
     // la vieja (`importePorPesoDeLaPeticionCents`).
     // El precio es el de la LÍNEA (el respetado o el de la base); peso, extras y descuento de línea no cambian.
-    const precio = precioDeLinea[k]
+    const precio = decidido?.producto ?? product.price
     const lineBase = product.soldByWeight
       ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100
       : Number(precio) * item.quantity
-    if (respetadas.has(k)) {
-      preciosRespetados.push({
-        externalId: typeof item.externalId === 'string' ? item.externalId : null,
-        productId: product.id,
-        producto: product.name,
-        cantidad: item.quantity,
-        pesoKg: product.soldByWeight ? weightKg : null,
-        precioRespetado: Number(precio),
-        precioActual: Number(product.price),
-        horaDelCatalogo: new Date(item.catalogAt!).toISOString(),
-      })
-    }
-    for (const [modifierId, precioRespetado] of precioDeExtra[k]) {
-      const extra = modifiers.find(m => m.id === modifierId)!
-      preciosRespetados.push({
-        externalId: typeof item.externalId === 'string' ? item.externalId : null,
-        productId: product.id,
-        producto: product.name,
-        modifierId,
-        extra: extra.name,
-        cantidad: item.quantity * itemModifierIds.filter(id => id === modifierId).length,
-        pesoKg: null,
-        precioRespetado: Number(precioRespetado),
-        precioActual: Number(extra.price),
-        horaDelCatalogo: new Date(item.catalogAt!).toISOString(),
-      })
-    }
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
 
@@ -1991,6 +1983,8 @@ export async function buildOrderItemsData(
     }
   })
 
+  const preciosRespetados = precios ? rastroDePreciosRespetados(productInputs, precios.decididas, { products, modifiers }) : []
+
   // Custom line items ("Otro importe"): no productId, client-provided name + unitPrice (cents).
   const customItemsData = customInputs.map(item => {
     const unitPrice = (item.unitPrice ?? 0) / 100 // cents -> decimal
@@ -2067,23 +2061,6 @@ function roundPesos(value: number): number {
   return Math.round(value * 100) / 100
 }
 
-/**
- * Una línea (o un extra de ella, con `modifierId`) cobrada al precio MENOR que vio el cliente (rastro
- * `ORDER_PREVIOUS_PRICE_HONORED`). Dinero en pesos; en un extra, por unidad del extra y `cantidad` = las que se cobraron.
- */
-export type PrecioRespetado = {
-  externalId: string | null
-  productId: string
-  producto: string
-  modifierId?: string
-  extra?: string
-  cantidad: number
-  pesoKg: number | null
-  precioRespetado: number
-  precioActual: number
-  horaDelCatalogo: string
-}
-
 /** Enums del body validados ANTES de tocar la DB (la creación de mostrador y `pay-new-order`). */
 function validarOrigenYTipoDeVenta(input: Pick<CreateOrderInput, 'source' | 'orderType'>): void {
   // Enums del body validados ANTES de tocar la DB: un `source`/`orderType` inventado llegaba a
@@ -2097,7 +2074,7 @@ function validarOrigenYTipoDeVenta(input: Pick<CreateOrderInput, 'source' | 'ord
   }
 }
 
-/** Lo que la venta de mostrador resuelve ANTES de su transacción. Sólo LEE, con `prisma` (una transacción no pide otra conexión). */
+/** Lo que la venta de mostrador resuelve ANTES de su transacción: vence la liga del anticipo en Stripe (hz:0e9fdf20:D1). */
 export interface PreparacionDeVenta {
   precioMostrado: { horaDeLaVenta: Date; llegada: Date | undefined; rechazarSiNoSeReconoce: boolean; revisaPorRenglon: boolean }
   enLaCola: boolean
@@ -2310,17 +2287,22 @@ export async function prepararVentaDeMostrador(
   // so an unknown/foreign reservationId is simply dropped with a warning.
   let linkedReservationId: string | null = null
   if (input.reservationId) {
-    const reservation = await prisma.reservation.findFirst({
-      where: { id: input.reservationId, venueId },
-      select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
+    // hz:0e9fdf20:D1: la de HOY, por si la cambiaron de clase con el carrito armado: la liga se fue con ella.
+    let reservation = await prisma.reservation.findFirst({
+      where: { id: await leerReservaDeHoy(prisma, { reservationId: input.reservationId, venueId }), venueId },
+      select: ANTICIPO_DE_LA_CITA,
     })
+    // hz:0e9fdf20:D1: la CLIENTA puede tener abierta la liga que le mandó el personal: se vence aquí para que no la pague después de esta venta.
+    if (reservation && !enLaCola) reservation = await cerrarLigaViva({ venueId, reservationId: reservation.id }, reservation)
     // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
     // «Llegó» la devolvería con el total completo. La de la cola se rechaza bajo el candado (`crearVentaDeMostradorEnTx`): ahí, si su
     // dinero ya se recibió, abre su caso (hz:e1c9f36f:D3, Codex r4 #7).
-    if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
-      throw await rechazoPorElAnticipo(prisma, { reservationId: reservation.id, venueId })
+    const porElAnticipo =
+      reservation && !enLaCola ? await rechazoPorElAnticipo(prisma, { reservationId: reservation.id, venueId }, reservation) : null
+    if (porElAnticipo) throw porElAnticipo
     if (reservation) {
-      linkedReservationId = reservation.id
+      // hz:0e9fdf20:D1: el folio del CARRITO, no el de hoy: con él se nombra el caso de dinero de esta venta.
+      linkedReservationId = input.reservationId
     } else {
       logger.warn(
         `[createOrderWithItems] reservationId ${input.reservationId} not found in venue ${venueId}; order created without reservation link`,
@@ -2419,14 +2401,6 @@ function firmasDelDescuentoLibre(
   }
 }
 
-/** hz:e1c9f36f:D3 · El 409 de la venta ligada a una cita cuya cuenta ya se juntó con otra. */
-function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): ConflictError {
-  return new ConflictError(
-    textoDeCuentaUnida(destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
-    RESERVATION_ORDER_MERGED,
-  )
-}
-
 /** hz:539f3754:D1 · El carrito de la cita se armó para otras personas que las que dice HOY su reserva. */
 export const RESERVATION_PARTY_SIZE_CHANGED = 'RESERVATION_PARTY_SIZE_CHANGED'
 
@@ -2459,35 +2433,27 @@ const lugaresDelCarrito = (items: CreateOrderItemInput[], productId: string | nu
   !productId ? null : items.reduce((n, i) => (!i.promotionRef && i.productId === productId ? n + (Number(i.quantity) || 0) : n), 0)
 
 /** hz:e1c9f36f:D3 · Los rechazos por los que la venta ligada a una cita no nace: su servicio se cobra en otra cuenta. */
-const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
+const RECHAZOS_DE_LA_CITA = [
+  RESERVATION_ORDER_MERGED,
+  RESERVATION_ORDER_EXISTS,
+  RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
+  DEPOSIT_ALREADY_SETTLED,
+]
 const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
   error instanceof ConflictError && RECHAZOS_DE_LA_CITA.includes(error.code ?? '')
 
 /**
- * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
- * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
- */
-async function rechazoPorLaCuentaDeLaCita(
-  tx: Prisma.TransactionClient,
-  { reservationId, venueId }: { reservationId: string; venueId: string },
-): Promise<ConflictError | null> {
-  const propia = await tx.order.findFirst({
-    where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-    select: { orderNumber: true, status: true, paymentStatus: true },
-  })
-  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
-  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
-  return unida && errorDeCitaUnida(unida.destino)
-}
-
-/**
- * El rechazo de una cita con anticipo pagado en línea. Si su llegada ya abrió la cuenta, el anticipo está aplicado ahí y `depositStatus`
- * sigue en PAID: se dice cuál es esa cuenta, no «marca su llegada» (hz:62375354:D2, Codex r3 #4).
+ * El rechazo de una cita con anticipo pagado en línea, o que ya dijeron cobrada en la caja (hz:0e9fdf20:D1). Null = se puede. Si su
+ * llegada ya abrió la cuenta, el anticipo está aplicado ahí y `depositStatus` sigue en PAID: se dice cuál es esa cuenta, no «marca su
+ * llegada» (hz:62375354:D2, Codex r3 #4).
  */
 async function rechazoPorElAnticipo(
   tx: Prisma.TransactionClient,
   cita: { reservationId: string; venueId: string },
-): Promise<ConflictError> {
+  reserva: Parameters<typeof reservaTraeAnticipoPorAplicar>[0],
+): Promise<ConflictError | null> {
+  if (reserva.depositSettledAt) return new ConflictError(MENSAJE_LA_CITA_YA_SE_COBRO, DEPOSIT_ALREADY_SETTLED)
+  if (!reservaTraeAnticipoPorAplicar(reserva)) return null
   // Si releer la cuenta falla, el «no» del anticipo vale igual: un 500 la caja lo toma por falta de red y da por cobrado el efectivo (Codex r4 #4).
   const porSuCuenta = await rechazoPorLaCuentaDeLaCita(tx, cita).catch(error => {
     logger.warn('[citas] no se pudo leer la cuenta de una cita con anticipo; se rechaza por el anticipo', { ...cita, error })
@@ -2498,8 +2464,9 @@ async function rechazoPorElAnticipo(
 
 /**
  * hz:62375354:D2 · ¿La venta de este carrito se rechazaría HOY por su cita? El POS lo pregunta al abrir el cobro, antes de que la cajera
- * reciba el dinero. Sólo lee, y contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
+ * reciba el dinero. Contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
  * respuesta y la venta otra caja puede ganarle. Null = se puede (también un folio desconocido: la venta sólo le quita la liga).
+ * hz:0e9fdf20:D1: antes vence la liga del anticipo que pidió el personal, para que la CLIENTA no la pague mientras le cobran.
  */
 export async function rechazoDeCobrarLaCita(
   venueId: string,
@@ -2507,18 +2474,28 @@ export async function rechazoDeCobrarLaCita(
   /** hz:539f3754:D1: con cuántas personas se armó el carrito y cuántos lugares trae hoy; sin él no se revisan las personas. */
   carrito?: { personas: number; lugares: number },
 ): Promise<{ code: string; message: string } | null> {
+  await cerrarLigaViva({ venueId, reservationId: await leerReservaDeHoy(prisma, { reservationId: folioDelCarrito, venueId }) })
   const rechazo = await prisma.$transaction(
     async tx => {
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })
       const reserva = await tx.reservation.findFirst({
         where: { id: reservationId, venueId },
-        select: { depositStatus: true, depositAmount: true, refundStatus: true, partySize: true, guestName: true, productId: true },
+        select: {
+          depositStatus: true,
+          depositAmount: true,
+          depositSettledAt: true,
+          refundStatus: true,
+          partySize: true,
+          guestName: true,
+          productId: true,
+        },
       })
       if (!reserva) return null
       const cita = { reservationId, venueId }
-      if (reservaTraeAnticipoPorAplicar(reserva)) return rechazoPorElAnticipo(tx, cita)
       return (
-        (await rechazoPorLaCuentaDeLaCita(tx, cita)) ?? (carrito ? rechazoPorLasPersonas(reserva, carrito.personas, carrito.lugares) : null)
+        (await rechazoPorElAnticipo(tx, cita, reserva)) ??
+        (await rechazoPorLaCuentaDeLaCita(tx, cita)) ??
+        (carrito ? rechazoPorLasPersonas(reserva, carrito.personas, carrito.lugares) : null)
       )
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -2573,7 +2550,7 @@ async function rechazoDeVentaDeCitaUnida(
       venueId,
       amount: null,
       reservationId,
-      expectedState: { motivo: rechazo.message },
+      expectedState: { motivo: rechazo.code === DEPOSIT_ALREADY_SETTLED ? MOTIVO_OTRO_COBRO_DE_LA_CITA : rechazo.message },
       observedState: {
         externalId,
         metodoDePago: input.metodoDePago ?? null,
@@ -2689,10 +2666,10 @@ export async function crearVentaDeMostradorEnTx(
     linkedReservationId = await tomarReservaDeHoy(tx, { reservationId: linkedReservationId, venueId })
     const reserva = await tx.reservation.findFirst({
       where: { id: linkedReservationId, venueId },
-      select: { depositStatus: true, depositAmount: true, refundStatus: true },
+      select: { depositStatus: true, depositAmount: true, depositSettledAt: true, refundStatus: true },
     })
-    if (reserva && reservaTraeAnticipoPorAplicar(reserva))
-      throw await rechazoPorElAnticipo(tx, { reservationId: linkedReservationId, venueId })
+    const porElAnticipo = reserva && (await rechazoPorElAnticipo(tx, { reservationId: linkedReservationId, venueId }, reserva))
+    if (porElAnticipo) throw porElAnticipo
     // hz:e1c9f36f:D3: la cuenta de su llegada ya se juntó con otra y su servicio va allá; ligarle otra venta lo cobraría dos veces
     // (el índice de «una cuenta viva por reserva» ya no la ve). Como el anticipo, también desde la cola: queda visible en cuarentena.
     const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId: linkedReservationId, venueId })
@@ -4039,6 +4016,8 @@ async function responderConOrdenExistente(
   input: CreateOrderInput,
   carrera = false,
 ): Promise<CreatedOrderResponse> {
+  // La venta de «Cobrar» de la terminal que sube con otro tipo de pedido (hz:0dc01bdd:D3): gana lo último que eligió la cajera.
+  if (orden.source === 'TPV' && input.orderType) await corregirElTipoDeCobrar(venueId, orden.id, input.orderType)
   const llave = normalizeExternalId(input.externalId)
   // S5: con la petición guardada de su combo, responde con ella y nunca vuelve a canjear (aunque el cuerpo ya no traiga el premio).
   const guardada = leerPeticionGuardada(orden.stampRewardRequest)
@@ -4086,7 +4065,8 @@ async function responderConOrdenExistente(
   )
   // El primer intento ya avisó (si llegó a hacerlo): el aviso se deduplica por llave.
   avisarPrecioNoReconocido(venueId, input, orden, cambios)
-  return cambios.length ? { ...respuesta, priceChanges: cambios } : respuesta
+  const otherCustomer = await deOtroCliente(prisma, orden.id, input.customerId)
+  return { ...respuesta, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
 }
 
 /**
@@ -4094,15 +4074,21 @@ async function responderConOrdenExistente(
  *
  * @param venueId Venue ID (tenant isolation)
  * @param orderId Order ID
+ * @param caja `pagadosAlLlegar`: como en `listOrders`; sin eso, la pagada que nunca llegó no existe para ella (hz:be9ff982:D1)
  * @returns Order with items and payment status
  */
-export async function getOrder(venueId: string, orderId: string): Promise<OrderDetailResponse> {
+export async function getOrder(
+  venueId: string,
+  orderId: string,
+  caja: Pick<ListOrdersInput, 'pagadosAlLlegar'> = {},
+): Promise<OrderDetailResponse> {
   logger.info(`📱 [ORDER.MOBILE] Getting order ${orderId} | venue=${venueId}`)
 
   const order = await prisma.order.findUnique({
     where: {
       id: orderId,
       venueId,
+      ...(caja.pagadosAlLlegar ? {} : NO_RETENIDA_HASTA_LLEGADA),
     },
     include: {
       table: { select: { number: true, isTabSlot: true } },
@@ -4161,8 +4147,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT },
+        select: {
+          id: true,
+          amount: true,
+          reparto: true,
+          type: true,
+          aplicacionId: true,
+          taxReduction: true,
+          ...NOMBRE_DEL_DESCUENTO_SELECT,
+        },
       },
+      // Sólo para saber si la cuenta se puede separar (`noSePuedeSeparar`); no viajan.
+      orderCustomers: { select: { customerId: true, isPrimary: true } },
+      areaTicketCheckoutSession: { select: { id: true } },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
       promotions: {
@@ -4188,6 +4185,11 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // hz:b7db38c8:D2 (aditivo): las cuentas que se juntaron en ésta; el POS frena «Pagar» por lo que le rechazaron de ellas.
   const { cuentasUnidasEn } = await import('./unirCuentas.mobile.service')
   const cuentasUnidas = await cuentasUnidasEn(prisma, venueId, orderId)
+  const retenida = await retenidaHastaSuHora(
+    prisma,
+    { id: orderId, venueId, source: order.source, paymentStatus: order.paymentStatus },
+    new Date(),
+  )
 
   // Flatten modifiers for mobile response
   const flattenedOrder = flattenOrderModifiers(order)
@@ -4200,6 +4202,24 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // Rappi 2b: un pedido con repartidor propio en efectivo debe además propina y tarifa de Rappi (null en todo lo demás). Una venta ya
   // cerrada no vuelve a pedir nada a la caja (Codex código r1 #5): si se saldó con otro medio, la tarifa la concilia el gerente.
   const reparto = esVentaCerrada(flattenedOrder.paymentStatus) ? null : saldoDeCobroDeReparto(flattenedOrder, completados)
+  // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, con las cuentas y la regla de separar.
+  const partes = partesDeLosRenglones(order)
+  const [porQueNo, salioDe, quedoEn] = await Promise.all([
+    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () => balance.paidAmount.greaterThan(0)).catch(
+      error => {
+        // Un dato raro no impide abrir la cuenta ni cobrarla; separar lo vuelve a revisar.
+        logger.error(`[ORDER.MOBILE] No se pudo saber si ${orderId} se puede separar; la cuenta abre sin decirlo`, { venueId, error })
+        return null
+      },
+    ),
+    // De cuál salió y con cuál se juntó no se callan: sin eso, el aparato no reconoce su propia cuenta y la podría cobrar otra vez.
+    separadaDe(prisma, venueId, order),
+    juntadaCon(prisma, venueId, order.mergedIntoOrderId),
+  ])
+  const aceptaProductos =
+    esCuentaDeUnaLlegada(flattenedOrder) &&
+    !esVentaCerrada(flattenedOrder.paymentStatus) &&
+    !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status)
 
   return {
     id: flattenedOrder.id,
@@ -4247,7 +4267,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
     customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
-    covers: flattenedOrder.covers ?? null,
+    covers: comensalesParaLaApp(flattenedOrder.covers),
     orderType: flattenedOrder.type,
     // Applied ORDER-level discounts, for the check panel's Descuentos list.
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
@@ -4261,17 +4281,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       congeladoPorVales: esFilaDeValeV7(d.reparto),
     })),
     serviceChargeAmount: Number(flattenedOrder.serviceChargeAmount ?? 0),
+    deliveryFee: cargosDeAppVigentes(flattenedOrder),
     serviceCharges: (flattenedOrder.serviceCharges || []).map((sc: any) => ({
       id: sc.id,
       serviceChargeId: sc.serviceChargeId ?? null,
       name: sc.name,
       amount: Number(sc.amount),
-      isAutomatic: sc.isAutomatic,
+      isAutomatic: SE_LEE_COMO_AUTOMATICO,
     })),
     // Cada mutación del panel incrementa Order.version: exponerla deja al POS
     // refrescar su sesión y evita el 409 fantasma al Enviar (auditoría).
     version: flattenedOrder.version,
     cuentasUnidas,
+    ...(retenida ? { retenidaHastaLlegada: true as const } : {}),
     createdAt: flattenedOrder.createdAt,
     items: flattenedOrder.items.map((item: any) => ({
       id: item.id,
@@ -4286,7 +4308,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
       // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
       categoryId: item.product?.categoryId ?? null,
-      notes: item.notes || null,
+      notes: notaMientrasEspera(retenida?.aviso, item.notes),
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
       // por RONDA — (course, sentToKitchenAt) — con encabezado repetible
@@ -4302,20 +4324,30 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       sentToKitchenAt: item.sentToKitchenAt ?? null,
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
+      parteCents: partes?.get(item.id) ?? null,
+      sePuedeCancelar: aceptaProductos && esLlaveDeRonda(item.externalId) && !item.orderPromotionId,
+      ...(item.removedAt ? { retirado: true as const } : {}),
     })),
-    payments: (flattenedOrder.payments || [])
-      .filter((p: any) => !esAnticipoEnLinea(p))
-      .map((p: any) => ({
-        id: p.id,
-        amount: Number(p.amount),
-        tipAmount: Number(p.tipAmount),
-        method: p.method,
-        status: p.status,
-        createdAt: p.createdAt,
-        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-        tenderLabel: nombreDelPago(p),
-      })),
+    noSePuedeSeparar: porQueNo,
+    separadaDe: salioDe,
+    juntadaCon: quedoEn,
+    payments: (
+      await conNombreDelCobro<any>(
+        prisma,
+        venueId,
+        (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)),
+      )
+    ).map((p: any) => ({
+      id: p.id,
+      amount: Number(p.amount),
+      tipAmount: Number(p.tipAmount),
+      method: p.method,
+      status: p.status,
+      createdAt: p.createdAt,
+      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      tenderLabel: nombreDelPago(p),
+    })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
@@ -4345,6 +4377,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
+    aceptaProductos,
     externalId: flattenedOrder.externalId ?? null,
   }
 }
@@ -4391,7 +4424,7 @@ export async function updateOrderDetailsInTransaction(
   // quedó se resuelve aquí, bajo el candado de la cuenta, antes de comparar la titular y copiar su nombre.
   if (input.customerId) input = { ...input, customerId: (await fichaVigenteEnTx(tx, venueId, input.customerId)).id }
   // Pedidos en línea fase 2: los comensales mueven los cargos automáticos; un pedido de tarjeta sin cobrar tiene un total fijo.
-  if (input.covers != null) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  if (input.covers != null) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
@@ -4402,7 +4435,7 @@ export async function updateOrderDetailsInTransaction(
     throw new BadRequestError('La cuenta ya está cerrada')
   }
   // 🔴 R4-2 (ronda 4 post-QA de sellos tardíos; decisión «A»): una venta YA COBRADA puede no estar COMPLETED (la liquidó el panel
-  // con `settleOrder`, que no cambia el estado, o el PUT del panel le cambió el estado). `Order.customerId` es el respaldo
+  // antes del 26-dic-2026, cuando no cambiaba el estado, o el PUT del panel se lo cambió). `Order.customerId` es el respaldo
   // heredado de la lealtad: cambiar el cliente de una venta cobrada sin `payments:create` ⇒ 403 y no se guarda nada (la misma
   // regla que el PUT del panel). Decidido bajo el candado de la venta, tomado arriba. `null` = «sin cambio» (ver abajo).
   if (input.customerId !== undefined && input.customerId !== null) {
@@ -4475,7 +4508,7 @@ export async function updateOrderDetailsInTransaction(
     data: {
       name: updated.customerName,
       notes: updated.specialRequests,
-      covers: updated.covers,
+      covers: comensalesParaLaApp(updated.covers),
       customerId: updated.customerId,
       orderType: updated.type,
     },
@@ -4514,11 +4547,12 @@ export async function updateOrderDetails(
 
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
-type OpcionesDelDescuentoDeMesa = {
+export type OpcionesDelDescuentoDeMesa = {
   enLaCola?: boolean
   autorizadoPor?: string
   horaDelToque?: Date
   sinAplicarDescuentos?: 'aprobacion' | 'cortesia'
+  baseDeLaCola?: string[]
 }
 
 /**
@@ -4582,10 +4616,17 @@ export async function applyOrderDiscountInTransaction(
    * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
    * D21 (Codex r3 #3): `sinAplicarDescuentos` = la guardia de la ruta no pidió `discounts:apply` porque ESE descuento pedía aprobación o
    * regalaba (`mesaSinAplicarDescuentos`); aquí se vuelve a juzgar con lo leído bajo el candado.
+   * D15 (hz:a3cf9914:D15): `baseDeLaCola` = los renglones que la caja veía al darla sin red; una cortesía cubre sólo esos. D23: con ella
+   * el reenvío del MISMO toque ya lo contestó su recibo (`aplicarDescuentoConRecibo`): si llega aquí es OTRO toque, y «ya está» lo decide
+   * sólo `exigirAlgoPendienteEnTx`, una vez.
    */
   opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
+  // 🔴 hz:a3cf9914:D23: con la lista de lo que veía la caja, una cuenta cancelada, pagada o con abono no contesta aquí: se guarda el motivo
+  // (`noSePuede`) y decide `exigirAlgoPendienteEnTx`, abajo, con el descuento ya leído. Sin la lista, lo de siempre.
+  const vistosEnLaCola = typeof discountId === 'string' ? opciones.baseDeLaCola : undefined
+  let noSePuede: Error | undefined
 
   // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
   // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
@@ -4598,13 +4639,16 @@ export async function applyOrderDiscountInTransaction(
   try {
     existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
   } catch (error) {
-    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
+    if ((error as { code?: string })?.code !== 'ORDER_CANCELLED_NO_EDIT') throw error
+    if (!vistosEnLaCola && (await yaDadaEnLaCola()))
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-    throw error
+    if (!vistosEnLaCola) throw error
+    existe = true // la cuenta existe y ya está apartada
+    noSePuede = error as Error
   }
   if (!existe) throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  const enLinea = await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {
@@ -4679,13 +4723,17 @@ export async function applyOrderDiscountInTransaction(
     // con tope de 200 ms (que deja ese tope en el resto de la transacción).
     if (
       opciones.enLaCola &&
+      !vistosEnLaCola &&
       typeof discountId === 'string' &&
       ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
     )
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
-    if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
-    if (conAbono) throw new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
+    noSePuede ??=
+      order.paymentStatus === 'PAID' || !conAbono
+        ? new BadRequestError('No se puede descontar una orden ya pagada')
+        : new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
+    if (!vistosEnLaCola) throw noSePuede
   }
 
   // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
@@ -4737,6 +4785,8 @@ export async function applyOrderDiscountInTransaction(
     // hz:433063d4:D18: con paquete, regala si deja en $0 lo que no es paquete (el paquete se sigue cobrando a su precio).
     const regala =
       (sinPaquete === null ? aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) : (await sinPaqueteEnTx())!) <= 0
+    // hz:a5bfc2b4:D1: y una cortesía se frena si el pedido trae algo del paquete.
+    if (regala && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
     const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
     if (autorizo) await tx.orderDiscount.update({ where: { id: fila.id }, data: { authorizedById: autorizo } })
@@ -4820,7 +4870,12 @@ export async function applyOrderDiscountInTransaction(
   // sigue rebajando la cuenta y su reenvío sale hecho, no «inactivo». En línea, el orden de siempre (más abajo).
   // D16 (Codex r2 #3): en línea, un descuento DE CUENTA ya puesto dice «ya está aplicado» antes que la vigencia y el tope: si esta mesa
   // gastó el último uso, tocarlo otra vez decía «agotado». Uno de producto o categoría sigue con el alcance primero (D3, abajo).
-  if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
+  // 🔴 hz:a3cf9914:D23: con la lista de lo que veía la caja, decide UNA sola pieza y aquí: ni la constancia ni «ya está aplicado». Quién puede
+  // regalar se dice siempre, se deba algo o no.
+  if (vistosEnLaCola) {
+    if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
+    await exigirAlgoPendienteEnTx(tx, { venueId, orderId, discount, vistos: vistosEnLaCola, noSePuede })
+  } else if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
   // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
   // la clienta de la cuenta puede usar hoy. hz:9520ac8a:D4: el premio de referidos (el permanente no tiene cupón) es de UNA clienta, con
   // la misma excepción (la lista del POS ya no lo trae). La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a
@@ -4842,6 +4897,8 @@ export async function applyOrderDiscountInTransaction(
   const vigenteAlTocar =
     !!toque && (!discount.validFrom || discount.validFrom <= toque) && (!discount.validUntil || discount.validUntil >= toque)
   validateDiscountActive(discount, { horaDeLaVenta: vigenteAlTocar ? toque : undefined, enLaCola: opciones.enLaCola })
+  // hz:a5bfc2b4:D1: la del catálogo que regala es una cortesía: la guarda de arriba, ahora sin `soloRebaja`.
+  if (discount.type === 'COMP' && enLinea) await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   // D1 (hz:f34960c5:D1): el tipo se lee bajo el candado; regalar la cuenta pide el permiso de cortesía, como `/comp` y D14.
   if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
   // D4 (hz:f34960c5:D4): también bajo el candado; el de la ruta ya pidió el PIN si hacía falta.
@@ -4912,7 +4969,15 @@ export async function applyOrderDiscountInTransaction(
     }
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
-    const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
+    // D15: la que llega por la cola con los renglones que la caja veía regala sólo esos (lo que otra caja agregó se cobra).
+    const r = await compWholeOrderInTransaction(tx, {
+      venueId,
+      orderId,
+      reason,
+      staffId,
+      captureBenefits: true,
+      ...(vistosEnLaCola ? { soloRenglones: vistosEnLaCola } : {}),
+    })
     // La constancia de que esta cortesía ya regaló esta cuenta, en la misma transacción (Codex de publicación r8 #1).
     await anotarCortesiaEnTx(tx, venueId, orderId, discountId)
     return {
@@ -4968,9 +5033,28 @@ export async function applyOrderDiscountInTransaction(
   // de $10 descontaba $30). En el reparto sólo viaja el de un %: el recálculo re-deriva los % y conserva el importe de un fijo.
   const topeDelCatalogo = discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
-  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
+  // D15 (Codex r1 #4 y r2 #1): la cortesía CON tope que llega de la cola con lo que veía la caja se queda en esos platillos: no descuenta
+  // más que ellos y se reparte SÓLO sobre ellos (la base del reparto), así que lo que otra caja agregó —aunque luego anulen lo visto— se
+  // cobra. En el reparto viaja lo que dio la mesa (`tope`, el importe con que nació): cada recálculo parte de ahí y nunca lo pasa (Codex r2 #1, r3 #1). Sin la lista, como D13-B. La lista trae ≤ 500 (`TOPE_BASE_DE_LA_COLA`); el `take` sólo acota.
+  const vistos =
+    discount.type === 'COMP' && vistosEnLaCola
+      ? await tx.orderItem.findMany({
+          where: {
+            orderId,
+            isCortesia: false,
+            creditPackId: null, // hz:433063d4:D18: el paquete se cobra a su precio
+            OR: [{ id: { in: vistosEnLaCola } }, { externalId: { in: vistosEnLaCola } }],
+          },
+          select: { id: true, total: true },
+          take: 500,
+        })
+      : null
+  const loQueVeiaLaCaja = vistos ? vistos.reduce((s, v) => s + Number(v.total), 0) : Infinity
+  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable, loQueVeiaLaCaja)
   // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
-  if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
+  // D23: de la cola con lo que veía la caja, eso es «nada pendiente»: la cuenta no debe nada de productos.
+  if (discount.type === 'COMP' && amount <= 0)
+    throw vistosEnLaCola ? nadaPendiente() : new BadRequestError('La cuenta ya no tiene nada por descontar')
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
@@ -4990,7 +5074,13 @@ export async function applyOrderDiscountInTransaction(
       value: discount.value,
       amount,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
-      reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope })),
+      reparto: comoJson(
+        nuevoRepartoDeCuenta({
+          conPromociones: true,
+          tope,
+          ...(vistos ? { base: vistos.map(v => v.id), guardaLoQueCabe: true, tope: amount } : {}),
+        }),
+      ),
       appliedById: aplico,
       ...(aprobo ? { authorizedById: aprobo } : {}),
       ...motivo,
@@ -5001,7 +5091,13 @@ export async function applyOrderDiscountInTransaction(
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
   // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (el recálculo ordena por
   // `createdAt`, la hora del ALTA de cada fila —medido: no la del inicio de su transacción—, y recorta primero la más nueva).
-  const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
+  const quedo = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true, reparto: true } })
+  const final = quedo?.amount ?? row.amount
+  // Codex r4 #2 (D15): lo que dio la mesa es lo que quedó tras ese recálculo (un % ya puesto ocupaba parte de lo que la caja veía): si
+  // después lo quitan, la cortesía no crece.
+  if (vistos && quedo && aCentavos(final) < aCentavos(amount)) {
+    await tx.orderDiscount.update({ where: { id: row.id }, data: { reparto: { ...(quedo.reparto as object), tope: Number(final) } } })
+  }
   // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
   // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
   // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
@@ -5011,6 +5107,8 @@ export async function applyOrderDiscountInTransaction(
   // un % de 0.004, un tope de $0, un fijo que nace en $0). Dice sólo lo que siempre es cierto; las causas posibles
   // (combos o promociones con un %, valor o tope en 0, otro descuento que ya cubre) las explica la guía del soporte.
   if (aCentavos(final) <= 0) {
+    // D23: lo mismo para la cola con la lista (Codex r6 #3): lo dice este recálculo, no un cálculo aparte que no conoce valor ni tope.
+    if (vistosEnLaCola) throw nadaPendiente()
     throw new BadRequestError(
       aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
         ? 'La cuenta ya no tiene nada por descontar'
@@ -5145,7 +5243,7 @@ export async function removeOrderDiscountInTransaction(
   )
     throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
-  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
+  await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId }, { soloRebaja: true })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
     select: {
@@ -5193,7 +5291,9 @@ export async function removeOrderDiscountInTransaction(
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
-  if (row.usoContado && row.discountId) await devolverUsoDelDescuentoEnTx(tx, venueId, row.discountId)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una parte de una aplicación separada con una hermana que todavía descuenta en otra cuenta le pasa su marca y no devuelve nada.
+  await devolverUsoDeLaFilaQueSeQuitaEnTx(tx, venueId, row, 'marca')
   // R7-1 (ruling de B2 «al retirar un descuento, antes de borrarlo»): el recálculo de abajo es Σ filas, así que un resto de
   // cabecera sin fila se perdería con ésta; se congela antes de devolver, revertir y borrar.
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
@@ -5409,16 +5509,63 @@ function horaRealHeredada(horaDelOrigen: Date | null | undefined): { clientCreat
   return horaDelOrigen ? conHoraRealDelAparato({ isOfflineReplay: true, createdAtLocal: horaDelOrigen }, llegadaDeLaPeticion()) : {}
 }
 
+/** Lo que se le pasa a separar desde cada entrada (Task 3, R6-6). */
+export type OpcionesDeSeparar = {
+  /** La llave del aparato: el id local de la cuenta nueva. Con ella hay UN desenlace por llave (`desenlaceDeLaLlave`). */
+  newLocalOrderId?: string
+  /** La cola sin red deja su huella en la misma transacción. */
+  dejarHuella?: DejarHuella
+  /**
+   * La cola sin red, con llave: su propia reserva no cuenta como «en curso» y un rechazo del negocio la cierra en la misma transacción
+   * (`conRechazoEnSuReserva`).
+   */
+  cola?: { reserva: string; cerrarRechazo: CerrarRechazo }
+}
+
+/** La respuesta original de una separación; se guarda en `SeparacionDeCuenta.respuesta` y se repite tal cual. */
+export type RespuestaDeSeparar = {
+  source: { id: string; orderNumber: string }
+  newOrder: { id: string; orderNumber: string; version: number }
+  movedCount: number
+  sourceTotals: { total: number; version: number }
+  newTotals: { total: number; version: number }
+  movedItemIds: string[]
+  movedPromotionIds: string[]
+}
+
 export async function splitOrderItemsInTransaction(
   tx: TxConReintento,
   venueId: string,
   orderId: string,
   itemIds: string[],
   staffId?: string,
-  strictItems = false,
-) {
+  opciones: OpcionesDeSeparar = {},
+): Promise<RespuestaDeSeparar & { repetida: boolean }> {
   if (!Array.isArray(itemIds) || itemIds.length === 0) {
     throw new BadRequestError('itemIds es requerido')
+  }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // (1) La llave primero: con su candado, lo que ya pasó con ella decide antes de tocar la mesa. Así la repetición no choca con una mesa
+  // que cambió después, y dos envíos de la misma llave nunca separan dos veces.
+  const llave = opciones.newLocalOrderId
+  if (llave) {
+    await tomarLlaveDeSeparar(tx, venueId, llave)
+    const desenlace = await desenlaceDeLaLlave(tx, venueId, llave, opciones.cola?.reserva)
+    if (desenlace && 'aplicada' in desenlace) {
+      const hecha = desenlace.aplicada
+      const pedidos = [...new Set(itemIds)].sort()
+      if (hecha.sourceOrderId !== orderId || pedidos.join('\u0000') !== hecha.movidos.join('\u0000')) {
+        throw llaveConOtrosProductos(hecha.newOrderId)
+      }
+      return { ...respuestaGuardada(hecha), repetida: true }
+    }
+    if (desenlace && 'cerrada' in desenlace) {
+      const { message, errorCode, origenOrderId } = desenlace.cerrada
+      throw new ConflictError(message, errorCode, { origenOrderId })
+    }
+    if (desenlace && 'enCurso' in desenlace) {
+      throw new ConflictError('Esta separación todavía se está procesando. Espera unos segundos y vuelve a intentarlo.', 'SEPARAR_EN_CURSO')
+    }
   }
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
   // Negocio → Cliente → mesa (`apartarClientesDelFiado`).
@@ -5431,6 +5578,12 @@ export async function splitOrderItemsInTransaction(
     if (error instanceof NotFoundError && error.message === 'Venue not found') throw new NotFoundError('Order not found')
     throw error
   }
+  // Con la mesa tomada: ¿la llamada directa sin llave (las apps de hoy) ya separó esto y se perdió su respuesta?
+  const yaSeparada = llave && opciones.cola ? await adoptarSeparacionSinLlave(tx, { venueId, orderId, itemIds, llave }) : null
+  if (yaSeparada) {
+    await opciones.dejarHuella?.(tx, { orderId, separacionId: yaSeparada.id })
+    return { ...respuestaGuardada(yaSeparada), repetida: true }
+  }
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
@@ -5440,7 +5593,9 @@ export async function splitOrderItemsInTransaction(
     select: {
       id: true,
       orderNumber: true,
+      createdAt: true,
       clientCreatedAt: true,
+      cobrosPorServicioQuitados: true,
       status: true,
       paymentStatus: true,
       tableId: true,
@@ -5455,55 +5610,72 @@ export async function splitOrderItemsInTransaction(
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      mergedIntoOrderId: true,
       // Ficha de barra: el nombre de la cuenta viaja a la parte separada.
       customerName: true,
       table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
-      items: { select: { id: true, orderPromotionId: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
-      orderDiscounts: { select: { id: true } },
-      serviceCharges: { select: { id: true, isAutomatic: true } },
+      // Cabecera de dinero de antes: la invariante y `SeparacionDeCuenta.antes`.
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      taxAmount: true,
+      total: true,
+      remainingBalance: true,
+      tipAmount: true,
+      // En el orden de la original (`createdAt`, `id`): el centavo que sobra al partir va al primero.
+      items: {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          orderPromotionId: true,
+          areaTicketLineId: true,
+          releasedAreaTicketLineId: true,
+          giftCardId: true,
+          total: true,
+          discountAmount: true,
+          creditPackId: true,
+          isCortesia: true,
+          taxAmount: true,
+          ivaTratamiento: true,
+          product: { select: { taxRate: true, ivaTratamiento: true, categoryId: true } },
+        },
+      },
     },
   })
   if (!source) throw new NotFoundError('Order not found')
-  if (source.payLater === true) {
-    exigirClientesApartados(clientesApartados, source, 'dividía')
-    clienteDelFiado(source) // una cuenta con dos clientes no se divide (FIADO_CON_DOS_CLIENTES)
-  }
-  // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
-  // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
-  rechazarSiEsImportada(source)
-  await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'divisiones de cuenta')
-  if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
-    throw new BadRequestError('La cuenta ya está cerrada')
-  }
-  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
-    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede separar una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_SEPARAR)
-  }
-  // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
-  rechazarSiLaCuentaTieneVales(source)
-  // 🔴 MONEY (auditoría): mismos guards que fusionar — un descuento/canje/cargo
-  // se calculó sobre la cuenta COMPLETA; partirla cambiaría la base en silencio.
-  if (source.orderDiscounts.length > 0) {
-    throw new BadRequestError(
-      'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.',
-    )
-  }
-  if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
-    throw new BadRequestError('Quita los cobros por servicio antes de separar la cuenta.')
-  }
+  // (3) Los descuentos del catálogo de la cuenta, en el orden de los candados (llave → mesa → Discount) y ANTES de leer sus filas
+  // completas: otra mesa con una parte de la misma aplicación mueve la marca `usoContado` bajo ese candado.
+  const referencias = await tx.orderDiscount.findMany({
+    where: { orderId: source.id },
+    select: { discountId: true },
+    orderBy: { id: 'asc' },
+    take: TOPE_DE_FILAS_AL_SEPARAR,
+  })
+  const descuentosDelCatalogo = [...new Set(referencias.map(f => f.discountId).filter((id): id is string => id != null))]
+  if (descuentosDelCatalogo.length > 0) await tomarFilas(tx, venueId, descuentosDelCatalogo)
+  // Filas completas: cada parte es una copia ENTERA de su fila (`partirDescuento`, `partirCargo`).
+  const filas = await tx.orderDiscount.findMany({ where: { orderId: source.id }, orderBy: { id: 'asc' }, take: TOPE_DE_FILAS_AL_SEPARAR })
+  const cargos = await tx.orderServiceCharge.findMany({
+    where: { orderId: source.id },
+    orderBy: { id: 'asc' },
+    take: TOPE_DE_FILAS_AL_SEPARAR,
+  })
 
+  if (source.payLater === true) exigirClientesApartados(clientesApartados, source, 'dividía')
+  // (4) Lo que la cuenta trae y no deja separarla: la misma regla que `getOrder` dice antes de cobrar.
+  const base = await exigirQueSePuedaSeparar(tx, source, filas, cargos, () => abonoDeLaCuentaEnTx(tx, venueId, source))
+
+  // Todo o nada, venga por donde venga: si otro aparato ya se llevó uno de los elegidos, no se separa ninguno.
   const sourceItemIds = new Set(source.items.map(i => i.id))
-  if (strictItems) {
-    if (new Set(itemIds).size !== itemIds.length)
-      throw new BadRequestError('No repitas productos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
-    if (itemIds.some(id => !sourceItemIds.has(id)))
-      throw new BadRequestError('Todos los productos deben pertenecer a esta cuenta', 'SPLIT_ITEM_NOT_IN_SOURCE')
-  }
-  const toMove = itemIds.filter(id => sourceItemIds.has(id))
-  if (toMove.length === 0) throw new BadRequestError('Los productos no pertenecen a esta cuenta')
-  if (toMove.length >= sourceItemIds.size) {
+  const movingSet = new Set(itemIds)
+  if (movingSet.size !== itemIds.length) throw new BadRequestError('No repitas productos al separar la cuenta', 'SPLIT_DUPLICATE_ITEM_IDS')
+  if (itemIds.some(id => !sourceItemIds.has(id)))
+    throw new BadRequestError(
+      'Uno de los productos ya no está en esta cuenta. Ábrela otra vez y elige de nuevo.',
+      'SPLIT_ITEM_NOT_IN_SOURCE',
+    )
+  if (movingSet.size >= sourceItemIds.size) {
     throw new BadRequestError('Debe quedar al menos un producto en la cuenta original')
   }
 
@@ -5511,7 +5683,6 @@ export async function splitOrderItemsInTransaction(
   // sólo el refresco de un combo dejaría la instancia (OrderPromotion) en el
   // origen mientras sus líneas viven en dos cheques — cada uno vería un
   // subconjunto "completo" y el guard de reembolso dejaría de proteger.
-  const movingSet = new Set(toMove)
   const promoLineCount = new Map<string, { total: number; moving: number }>()
   for (const item of source.items) {
     if (!item.orderPromotionId) continue
@@ -5528,7 +5699,11 @@ export async function splitOrderItemsInTransaction(
     if (count.moving === count.total && count.moving > 0) movedPromotionIds.push(orderPromotionId)
   }
 
+  // Lo que cobraba cada renglón antes de separar: después debe ser lo mismo, esté donde esté (invariante 2).
+  const cobradoAntes = await leerCobradoDeLaOrden(tx, source.id)
+
   const nombreDeLaCuenta = nombreDeFicha(source)
+  const cobrosPorServicioQuitados = await cobrosQueNoVuelvenEnTx(tx, venueId, source)
   const created = await tx.order.create({
     data: {
       venueId,
@@ -5540,6 +5715,7 @@ export async function splitOrderItemsInTransaction(
       shiftId: source.shiftId,
       tableId: source.tableId,
       covers: source.covers,
+      cobrosPorServicioQuitados,
       ...(nombreDeLaCuenta ? { customerName: nombreDeLaCuenta } : {}),
       // D30: el folio lo pone la base (`order_number_next()`); el `ORD-<ms>-<4 al azar>` de antes podía repetirse.
       servedById: source.servedById,
@@ -5566,7 +5742,7 @@ export async function splitOrderItemsInTransaction(
   })
 
   await tx.orderItem.updateMany({
-    where: { id: { in: toMove }, orderId: source.id },
+    where: { id: { in: itemIds }, orderId: source.id },
     data: { orderId: created.id },
   })
   await vincularAlDuenoDelFiado(tx, source)
@@ -5581,45 +5757,173 @@ export async function splitOrderItemsInTransaction(
     })
   }
 
+  // (5) Cada descuento y cada cargo se parte con los centavos que CADA PRODUCTO ya tenía (T-S): la parte de la original se queda en su
+  // fila y la de la nueva nace como copia de la fila, con la misma aplicación. Nada se recalcula.
+  const tasaPb = Object.fromEntries(source.items.map(it => [it.id, Math.round(tasaDelRenglon(it) * 10000)] as const))
+  // Lo que le quedaba a cada renglón en el turno de cada %, ANTES de mover: dice hasta cuándo valen los centavos que se le guardan.
+  const bases = basesDeLosPorcentajes(source.items, filas)
+  const vale = baseDelCargo(source.items, []) // sin descuentos: el total de cada renglón que cobra
+  let reduccionQueSale = 0
+  for (const f of filas) {
+    // La primera vez la fila ES la aplicación: su id, la cuenta donde nació y su cliente (también null) viajan a las dos partes.
+    const fila = f.aplicacionId
+      ? f
+      : { ...f, aplicacionId: f.id, nacioEnOrderId: f.nacioEnOrderId ?? source.id, beneficiarioCustomerId: source.customerId }
+    // Un % de toda la cuenta lo sigue llevando lo que se agregue después, en cualquiera de las dos (`esParteDePorcentaje`).
+    const crece = seRecalculaComoPorcentajeDeCuenta({ ...f, reparto: null })
+    const { queda, sale } = partirDescuento(fila, movingSet, tasaPb, crece ? (bases.get(f.id) ?? null) : null, vale)
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // El canje que la original ya tenía de este cupón (registrado antes de separar) pasa a ser el de la aplicación: cobrar la nueva no
+    // canjea otra vez. Si la aplicación ya tiene su canje, no se toca.
+    const aplicacion = fila.aplicacionId ?? f.id
+    if (fila.couponCodeId && !(await tx.couponRedemption.findFirst({ where: { aplicacionId: aplicacion }, select: { id: true } }))) {
+      await tx.couponRedemption.updateMany({
+        where: { orderId: source.id, couponCodeId: fila.couponCodeId, aplicacionId: null },
+        data: { aplicacionId: aplicacion },
+      })
+    }
+    await tx.orderDiscount.update({
+      where: { id: f.id },
+      data: {
+        amount: queda.amount,
+        taxReduction: queda.taxReduction,
+        // Una lista vacía quiere decir «toda la cuenta»: el % aplicado a ciertos productos que se van todos conserva la suya y no crece.
+        appliedToItemIds: queda.appliedToItemIds.length > 0 ? queda.appliedToItemIds : f.appliedToItemIds,
+        usoContado: queda.usoContado,
+        reparto: comoJson(queda.reparto),
+        aplicacionId: queda.aplicacionId,
+        nacioEnOrderId: queda.nacioEnOrderId,
+        beneficiarioCustomerId: queda.beneficiarioCustomerId,
+      },
+    })
+    // Sin productos de esta fila en lo que se va, no hay parte que crear; la de un % sí, en $0 (sólo se va un combo): lo que llegue después
+    // la lleva.
+    if (!crece && Object.keys(sale.reparto.renglones).length === 0) continue
+    reduccionQueSale += aCentavos(sale.taxReduction)
+    // La copia conserva `createdAt`: es el orden en que se aplicaron, y la cascada de dos % va por él.
+    const { id: _id, orderId: _orderId, ...copia } = sale
+    await tx.orderDiscount.create({
+      data: { ...copia, orderId: created.id, reparto: comoJson(sale.reparto) } as Prisma.OrderDiscountUncheckedCreateInput,
+    })
+  }
+  // Un % ya partido cobra lo guardado de los renglones vivos y lo suyo de lo agregado y de lo que cambió de precio; uno fijo, todo lo
+  // guardado (`centavosDelCargoPartido`). Los centavos de un renglón en cortesía se parten con él (en un %, si se la quitan, vuelven).
+  const vivosDelCargo = new Set(Object.keys(base))
+  for (const sc of cargos) {
+    const { queda, sale } = partirCargo({ ...sc, aplicacionId: sc.aplicacionId ?? sc.id }, base, movingSet, vivosDelCargo)
+    await tx.orderServiceCharge.update({
+      where: { id: sc.id },
+      data: { amount: queda.amount, renglones: queda.renglones, aplicacionId: queda.aplicacionId },
+    })
+    const { id: _id, createdAt: _createdAt, orderId: _orderId, ...copia } = sale
+    await tx.orderServiceCharge.create({
+      data: { ...copia, orderId: created.id } as Prisma.OrderServiceChargeUncheckedCreateInput,
+    })
+  }
+  // IVA aparte: el IVA de lo que se va (menos lo que su parte de descuento le restó) viaja con sus renglones.
+  const antesSinPropina = totalSinPropinaDeLaCabecera(source)
+  if (source.contratoDePrecio === 'IVA_APARTE') {
+    const ivaQueSale = source.items.filter(it => movingSet.has(it.id)).reduce((s, it) => s + aCentavos(it.taxAmount), 0) - reduccionQueSale
+    await tx.order.update({
+      where: { id: source.id },
+      data: { taxAmount: new Prisma.Decimal(aCentavos(source.taxAmount) - ivaQueSale).div(100) },
+    })
+    await tx.order.update({ where: { id: created.id }, data: { taxAmount: new Prisma.Decimal(ivaQueSale).div(100) } })
+  }
+
   // D3 «D» (Codex r5 #1, r6 #5): con la terminal cobrando, separar dejaría el origen debajo de lo que va a cobrar; lo decide la puerta
   // común, DESPUÉS de los rechazos definitivos de arriba (si fuera antes, la cola esperaría por algo que ya no va a pasar).
-  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx, 0, { venueId })
+  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx, 0, { venueId, antesSinPropina })
   const dst = await recalculateOrderTotals(created.id, 0, 0, tx)
-  return {
-    source,
+
+  // (6) La invariante: si algo no cuadra al centavo, no se separa nada.
+  await exigirQueLaSeparacionCuadre(tx, source, created.id, cobradoAntes)
+
+  const respuesta: RespuestaDeSeparar = {
+    source: { id: source.id, orderNumber: source.orderNumber },
     newOrder: created,
-    movedCount: toMove.length,
-    sourceTotals: src,
-    newTotals: dst,
-    movedItemIds: toMove,
+    movedCount: itemIds.length,
+    sourceTotals: { total: src.total, version: src.version },
+    newTotals: { total: dst.total, version: dst.version },
+    movedItemIds: itemIds,
     movedPromotionIds,
   }
+  // (7) Un desenlace por llave, con lo de antes (para «Deshacer») y la huella de cada cuenta justo después. Un servicio que ya le habían
+  // quitado tampoco vuelve solo en la que sale.
+  const retirados = [...(await reglasDeSusSeparacionesEnTx(tx, venueId, source.id))].filter(id =>
+    cargos.every(c => c.serviceChargeId !== id),
+  )
+  const separacion = await tx.separacionDeCuenta.create({
+    data: {
+      venueId,
+      sourceOrderId: source.id,
+      newOrderId: created.id,
+      newLocalOrderId: llave ?? null,
+      movidos: [...movingSet].sort(),
+      respuesta: respuesta as unknown as Prisma.InputJsonValue,
+      huellaOrigen: await huellaDeLaCuentaEnTx(tx, source.id),
+      huellaNueva: await huellaDeLaCuentaEnTx(tx, created.id),
+      antes: JSON.parse(
+        JSON.stringify({
+          cuenta: {
+            subtotal: source.subtotal,
+            discountAmount: source.discountAmount,
+            serviceChargeAmount: source.serviceChargeAmount,
+            taxAmount: source.taxAmount,
+            total: source.total,
+            remainingBalance: source.remainingBalance,
+          },
+          descuentos: filas,
+          cargos,
+          retirados,
+        }),
+      ) as Prisma.InputJsonValue,
+    },
+    select: { id: true },
+  })
+  // (8)
+  await opciones.dejarHuella?.(tx, { orderId: source.id, separacionId: separacion.id })
+  return { ...respuesta, repetida: false }
 }
 
-export async function splitOrderItems(venueId: string, orderId: string, itemIds: string[], staffId?: string) {
+export async function splitOrderItems(
+  venueId: string,
+  orderId: string,
+  itemIds: string[],
+  staffId?: string,
+  opciones: OpcionesDeSeparar = {},
+) {
   if (!Array.isArray(itemIds) || itemIds.length === 0) {
     throw new BadRequestError('itemIds es requerido')
   }
 
-  const { source, newOrder, movedCount, sourceTotals, newTotals } = await withDeadlockRetry(
-    tx => splitOrderItemsInTransaction(tx, venueId, orderId, itemIds, staffId),
+  const { cola, newLocalOrderId: llave } = opciones
+  const fin = await withDeadlockRetry(
+    async tx => {
+      const separar = () => splitOrderItemsInTransaction(tx, venueId, orderId, itemIds, staffId, opciones)
+      return cola && llave
+        ? conRechazoEnSuReserva(tx, { venueId, llave, cerrarRechazo: cola.cerrarRechazo }, separar)
+        : { hecha: await separar() }
+    },
     { etiqueta: 'splitOrderItems', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  if ('rechazo' in fin) throw fin.rechazo // ya quedó guardado en su reserva
+  const { source, newOrder, movedCount, repetida } = fin.hecha
 
-  void (await import('../dashboard/activity-log.service')).logAction({
-    action: 'ORDER_SPLIT',
-    entity: 'Order',
-    entityId: source.id,
-    staffId,
-    venueId,
-    data: { newOrderId: newOrder.id, newOrderNumber: newOrder.orderNumber, items: movedCount },
-  })
-  avisarQueCambioLaCuenta(venueId, source.id) // hz:d9cc7052:D2: la mesa pasó a tener otra cuenta y ésta debe menos
-
-  return {
-    source: { id: source.id, orderNumber: source.orderNumber, total: sourceTotals.total, version: sourceTotals.version },
-    created: { id: newOrder.id, orderNumber: newOrder.orderNumber, total: newTotals.total, version: newTotals.version },
+  // Una repetición devuelve lo que ya pasó: no se audita ni se avisa otra vez.
+  if (!repetida) {
+    void (await import('../dashboard/activity-log.service')).logAction({
+      action: 'ORDER_SPLIT',
+      entity: 'Order',
+      entityId: source.id,
+      staffId,
+      venueId,
+      data: { newOrderId: newOrder.id, newOrderNumber: newOrder.orderNumber, items: movedCount },
+    })
+    avisarQueCambioLaCuenta(venueId, source.id) // hz:d9cc7052:D2: la mesa pasó a tener otra cuenta y ésta debe menos
   }
+
+  return resultadoDeSeparar(fin.hecha)
 }
 
 /**
@@ -5656,7 +5960,9 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
     select: {
       id: true,
       orderNumber: true,
+      createdAt: true,
       clientCreatedAt: true,
+      cobrosPorServicioQuitados: true,
       status: true,
       paymentStatus: true,
       tableId: true,
@@ -5677,7 +5983,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
       orderDiscounts: { select: { id: true } },
-      serviceCharges: { select: { id: true, isAutomatic: true } },
+      serviceCharges: { select: { id: true, isAutomatic: true, aplicacionId: true } },
     },
   })
   if (!source) throw new NotFoundError('Order not found')
@@ -5707,6 +6013,18 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
     throw new BadRequestError('Quita los cobros por servicio antes de dividir por puesto.')
   }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Un cargo que ya se partió guarda sus centavos por producto: dividir por puesto lo volvería a calcular sobre cada cuenta. Y si lo quitaron,
+  // la cuenta del asiento no lo sabría (no trae separación) y se lo pondría otra vez en su primera ronda.
+  if (source.serviceCharges.some(sc => sc.aplicacionId != null) || (await reglasDeSusSeparacionesEnTx(tx, venueId, source.id)).size > 0) {
+    throw new BadRequestError(
+      'Esta cuenta ya se separó con su cobro por servicio: no se puede dividir por puesto. Separa los productos en otra cuenta.',
+    )
+  }
+  // El automático tampoco (hz:bbceb700:D9): cada asiento es de una persona, así que la parte del servicio de los demás no la pagaría nadie.
+  if (source.serviceCharges.length > 0) {
+    throw new BadRequestError('Esta cuenta trae un cobro por servicio: para dividirla, separa los productos en otra cuenta.')
+  }
 
   // Agrupar por asiento; las líneas sin asiento no se mueven.
   const bySeat = new Map<number, string[]>()
@@ -5719,7 +6037,11 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   const seats = [...bySeat.keys()].sort((a, b) => a - b)
   if (seats.length < 2) {
-    throw new BadRequestError('Se necesitan al menos dos asientos con productos para dividir por puesto')
+    // Con uno solo no queda nada que dividir: casi siempre, la cola repite una división que ya entró (hz:dcc82294:D6).
+    throw new BadRequestError(
+      'Se necesitan al menos dos asientos con productos para dividir por puesto',
+      seats.length === 1 ? CUENTA_YA_POR_PUESTO : undefined,
+    )
   }
 
   // El asiento más bajo se queda en la cuenta original.
@@ -5731,6 +6053,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // Antes era `<tronco>-S<asiento>`, y la TPV (desde 2.9.1) nombra la foto de verificación con las últimas 8 cifras del folio SIN
   // letras: `ORD-0000000000001-S2` daba `00000012`, las mismas que la orden 12 (auditoría de apps viejas, 18-nov).
   const nombreDeLaCuenta = nombreDeFicha(source)
+  const cobrosPorServicioQuitados = await cobrosQueNoVuelvenEnTx(tx, venueId, source)
   for (const seat of seatsToMove) {
     const itemIds = bySeat.get(seat) as string[]
     const newOrder = await tx.order.create({
@@ -5745,6 +6068,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
         // Un cheque POR ASIENTO es de UNA persona: heredar los covers de la
         // mesa inflaría el conteo y dispararía cargos automáticos por grupo.
         covers: 1,
+        cobrosPorServicioQuitados,
         customerName: nombreDeLaCuenta ? `${nombreDeLaCuenta} · Asiento ${seat}` : `Asiento ${seat}`,
         servedById: source.servedById,
         type: source.type,
@@ -5827,6 +6151,9 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
  * cambiaría el cobro en silencio, y descartarlos regalaría (o cobraría de más).
  * Se pide quitarlos primero, con el motivo explícito. Los cobros AUTOMÁTICOS por
  * comensales se re-aplican solos en el destino, así que esos no estorban.
+ *
+ * La excepción son las partes de una cuenta separada (T-S): ya son centavos de cada producto, así que se juntan con ellos
+ * (`fundirPartesEnTx`) y, con `deshacerSeparacion`, vuelve la cuenta de antes (`reponerLoDeAntesEnTx`).
  */
 export async function mergeOrdersInTransaction(
   tx: TxConReintento,
@@ -5836,9 +6163,9 @@ export async function mergeOrdersInTransaction(
   staffId?: string,
   /**
    * Rutas de unir del POS (y su cola) y de la TPV: `porCuenta` = el cliente une cuenta por cuenta (`rechazarUnionDePosViejo`);
-   * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`). El MCP no lo pasa.
+   * `esperado` (Ola 4) = dónde vio el destino y el origen (`exigirLugarEsperado`); `deshacerSeparacion` = la pareja exacta que se separó.
    */
-  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
+  unir?: PedidoDeUnir,
 ) {
   if (targetOrderId === sourceOrderId) {
     throw new BadRequestError('No se puede fusionar una cuenta consigo misma')
@@ -5858,6 +6185,10 @@ export async function mergeOrdersInTransaction(
     const kdsOrderIds = [targetOrderId, ...(await cuentasDeSusComandas(tx, venueId, sourceOrderId))]
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [targetOrderId, sourceOrderId], kdsOrderIds })
   } catch (error) {
+    // «Deshacer» que esperó mientras la cobraban: igual que abajo, la pareja se contesta antes que el lugar.
+    if (unir?.deshacerSeparacion && error instanceof OrderTableTopologyChanged) {
+      await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId)
+    }
     // Ola 5: con `esperado`, la cuenta que desapareció o cambió de mesa mientras se tomaban los candados ⇒ ORDER_MOVED definitivo.
     if (esperados) await juzgarFalloDelCandado(tx, venueId, esperados, error)
     // Failed topology discovery performs no mutation; identify the original missing-side DTO.
@@ -5869,6 +6200,9 @@ export async function mergeOrdersInTransaction(
     }
     throw error
   }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // «Deshacer»: la pareja se contesta antes que el lugar o una cuenta ya cancelada (ya se deshizo, o una de las dos ya se cobró o se cerró).
+  const separacion = unir?.deshacerSeparacion ? await laParejaSeparadaEnTx(tx, venueId, targetOrderId, sourceOrderId) : null
   // Ola 4: bajo ese mismo candado y antes de escribir, el destino y el origen siguen vivos donde el POS los vio (409 ORDER_MOVED).
   if (esperados) await exigirLugarEsperado(tx, venueId, esperados)
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: targetOrderId, additionalOrderIds: [sourceOrderId] })
@@ -5900,12 +6234,16 @@ export async function mergeOrdersInTransaction(
         paidAmount: true,
         tipAmount: true,
         tableId: true,
+        total: true,
         // D3 (Codex r7 #1): el total del destino ANTES de juntar, para la puerta.
         subtotal: true,
         discountAmount: true,
         serviceChargeAmount: true,
         contratoDePrecio: true,
         taxAmount: true,
+        covers: true,
+        cobrosPorServicioQuitados: true,
+        serviceCharges: { select: { serviceChargeId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
         ...valesDeLaCuenta,
       },
     }),
@@ -5914,14 +6252,20 @@ export async function mergeOrdersInTransaction(
       select: {
         id: true,
         orderNumber: true,
+        total: true,
         status: true,
         paymentStatus: true,
         tableId: true,
         customerName: true,
         table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
-        orderDiscounts: { select: { id: true }, take: 1 },
-        serviceCharges: { where: { isAutomatic: false }, select: { id: true, isAutomatic: true }, take: 1 },
+        orderDiscounts: { select: { aplicacionId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
+        serviceCharges: {
+          select: { id: true, serviceChargeId: true, isAutomatic: true, aplicacionId: true },
+          take: TOPE_DE_FILAS_AL_SEPARAR,
+        },
+        covers: true,
+        cobrosPorServicioQuitados: true,
         ...valesDeLaCuenta,
       },
     }),
@@ -5940,25 +6284,32 @@ export async function mergeOrdersInTransaction(
     }
     // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (las dos, bajo el candado de arriba).
     if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
-      throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar`)
+      if (separacion) throw new ConflictError(SEPARACION_CON_ABONO, 'SEPARACION_COBRADA')
+      throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.`)
     }
   }
   // 🔴 R14-1 (founder, 17-oct): ni la venta de vales se junta en otra (su sesión quedaba huérfana y sus renglones fuera de su vale) ni
   // otra cuenta se junta en ella (decisión de esta ronda: la sesión y su saldo lo soportarían, pero la cuenta con vales no se junta).
   rechazarSiLaCuentaTieneVales(target, source)
 
+  if (separacion) await exigirQueNadaCambioEnTx(tx, venueId, separacion)
   if (source._count.items === 0) {
     throw new BadRequestError('La cuenta origen no tiene productos')
   }
-  if (source.orderDiscounts.length > 0) {
-    throw new BadRequestError(
-      'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
-    )
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una sola vez: con la cuenta tomada (`FOR UPDATE`) nadie le inserta un descuento ni un cargo a media unión (su llave foránea espera).
+  const conPartes = [...source.orderDiscounts, ...source.serviceCharges].some(f => f.aplicacionId)
+  if (!separacion && !conPartes) {
+    if (source.orderDiscounts.length > 0) {
+      throw new BadRequestError(
+        'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
+      )
+    }
+    if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
+      throw new BadRequestError('Quita los cobros por servicio de la cuenta origen antes de fusionarla.')
+    }
   }
-  const manualCharges = source.serviceCharges.filter(sc => !sc.isAutomatic)
-  if (manualCharges.length > 0) {
-    throw new BadRequestError('Quita los cobros por servicio de la cuenta origen antes de fusionarla.')
-  }
+  const partes = !separacion && conPartes ? await partesQueSeJuntanEnTx(tx, venueId, target.id, source.id) : null
 
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
   const freshSource = await tx.order.findFirst({
@@ -5983,8 +6334,6 @@ export async function mergeOrdersInTransaction(
       rondaTardiaDeId: true,
       rondaTardiaAparato: true,
       _count: { select: { items: true } },
-      orderDiscounts: { select: { id: true }, take: 1 },
-      serviceCharges: { where: { isAutomatic: false }, select: { id: true, isAutomatic: true }, take: 1 },
     },
   })
   const freshTarget = await tx.order.findFirst({
@@ -6022,9 +6371,6 @@ export async function mergeOrdersInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, targetOrderId, 'uniones con otra cuenta')
   if (freshSource._count.items === 0) {
     throw new BadRequestError('La cuenta origen no tiene productos')
-  }
-  if (freshSource.orderDiscounts.length > 0 || freshSource.serviceCharges.some(sc => !sc.isAutomatic)) {
-    throw new BadRequestError('La cuenta origen recibió descuentos o cobros durante la fusión — vuelve a intentar')
   }
   // 🔴 Un fiado no se pierde al juntar (hz:01185fe7:D2): la cuenta que queda, si es fiado, queda a nombre de su cliente y con
   // su vínculo. Si una de las dos es fiado y son de clientes DISTINTOS no se juntan, en cualquier sentido (founder 27-oct,
@@ -6110,6 +6456,7 @@ export async function mergeOrdersInTransaction(
     }
   }
   const priorTargetCharges = await targetChargeAmounts()
+  if (partes) await fundirPartesEnTx(tx, target.id, partes)
   // D25: primero lo del origen que está en comandas ajenas vuelve a las suyas (una cuenta ya dividida antes, Codex r1 #5); después de
   // mover los renglones, sus comandas pendientes pasan al destino, que es donde viven ahora (el origen se cancela abajo).
   await ponerComandasConSuCuenta(tx, venueId, source.id)
@@ -6118,8 +6465,29 @@ export async function mergeOrdersInTransaction(
     data: { orderId: target.id },
   })
   await ponerComandasConSuCuenta(tx, venueId, source.id)
-  // Los cobros automáticos del origen se van con él: el destino re-evalúa
-  // los suyos por comensales en el recálculo.
+  // La INSTANCIA de cada combo sigue a sus productos, como al separar: si se quedaba en el origen cancelado, «Quitar combo» no la
+  // encontraba en la cuenta que queda. La que el destino ya tiene (una ronda repetida) se queda: es única por cuenta.
+  if (promotionIds.size > 0) {
+    const yaEsta = await tx.orderPromotion.findMany({ where: { orderId: target.id }, select: { instanceId: true }, take: 2000 })
+    await tx.orderPromotion.updateMany({
+      where: { id: { in: [...promotionIds] }, orderId: source.id, instanceId: { notIn: yaEsta.map(p => p.instanceId) } },
+      data: { orderId: target.id },
+    })
+  }
+  // El automático del origen pasa al destino con su valor (hz:bbceb700:D9: juntar una mesa de 8 con una de 2 lo perdía), salvo que el destino
+  // ya lo traiga o ahí se lo hayan quitado. Las partes de un cargo separado ya pasaron (`fundirPartesEnTx`); lo demás se va con el origen.
+  const cargosQuePasan = separacion
+    ? []
+    : source.serviceCharges.filter(
+        c =>
+          seRetiraSolo(c) &&
+          c.serviceChargeId != null &&
+          !target.cobrosPorServicioQuitados.includes(c.serviceChargeId) &&
+          target.serviceCharges.every(t => t.serviceChargeId !== c.serviceChargeId),
+      )
+  if (cargosQuePasan.length > 0) {
+    await tx.orderServiceCharge.updateMany({ where: { id: { in: cargosQuePasan.map(c => c.id) } }, data: { orderId: target.id } })
+  }
   await tx.orderServiceCharge.deleteMany({ where: { orderId: source.id } })
 
   // Codex r5 #3: el IVA aparte del origen viaja con sus renglones; el origen cancelado queda fiscalmente no cobrable. Sólo el
@@ -6133,6 +6501,11 @@ export async function mergeOrdersInTransaction(
     where: { id: target.id },
     data: {
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
+      cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
+      // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
+      ...(cargosQuePasan.length > 0
+        ? { covers: (target.covers ?? source.covers) === null ? null : Math.max(target.covers ?? 0, source.covers ?? 0) }
+        : {}),
       // Si una de las dos era fiado, lo que queda es fiado: la deuda no se esconde al juntar (`shared/porCobrar.ts`).
       payLater: combinarPayLater(freshTarget.payLater, freshSource.payLater),
       ...(duenoQueQueda && !freshTarget.customerId ? { customerId: duenoQueQueda } : {}),
@@ -6189,10 +6562,15 @@ export async function mergeOrdersInTransaction(
     select: { tableId: true },
   })
 
-  const totals = await recalculateOrderTotals(target.id, 0, Number(freshTarget.paidAmount || 0), tx)
-  const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
   const chargeCapture: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
-  const finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture, false)) ?? totals
+  let finalTotals: { total: number; version: number }
+  if (separacion) {
+    finalTotals = await reponerLoDeAntesEnTx(tx, separacion)
+  } else {
+    const totals = await recalculateOrderTotals(target.id, 0, Number(freshTarget.paidAmount || 0), tx)
+    const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
+    finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture, false)) ?? totals
+  }
   // D3 «D» (Codex r7 #1): UNA comparación del total FINAL del destino contra el de antes de juntar (sin propina), no contra el
   // intermedio: si baja con la terminal cobrándolo, espera; si sube (un cargo automático viejo que se va), entra.
   await alBajarElTotalEnTx(tx, {
@@ -6238,6 +6616,7 @@ export async function mergeOrdersInTransaction(
     hadBoundTable: Boolean(boundTable),
     tpvTableFreed,
     affectedRefs,
+    separacionId: separacion?.id,
   }
 }
 
@@ -6245,6 +6624,7 @@ export async function publishMergedOrders(
   venueId: string,
   result: Awaited<ReturnType<typeof mergeOrdersInTransaction>>,
   staffId?: string,
+  motivo?: string,
 ): Promise<void> {
   const { source, target, itemsCount } = result
   // D2 (Codex r4 #3): la cuenta destino cambió de total (productos y quizá el cargo por comensales); la de origen avisa abajo.
@@ -6275,22 +6655,38 @@ export async function publishMergedOrders(
     entityId: target.id,
     staffId,
     venueId,
-    data: { sourceOrderId: source.id, sourceOrderNumber: source.orderNumber, items: itemsCount },
+    data: {
+      sourceOrderId: source.id,
+      sourceOrderNumber: source.orderNumber,
+      items: itemsCount,
+      ...(result.separacionId ? { deshacerSeparacion: true, separacionId: result.separacionId } : {}),
+      ...(motivo ? { motivo } : {}),
+    },
   })
 }
 
+/**
+ * `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. `dentroDeLaTx`: lo que tiene que
+ * quedar escrito junto con la unión (recibe cómo estaban las dos cuentas bajo su candado); si falla, no se juntan.
+ */
 export async function mergeOrders(
   venueId: string,
   targetOrderId: string,
   sourceOrderId: string,
   staffId?: string,
-  unir?: { porCuenta: boolean; esperado?: EsperadoDeUnir },
+  unir?: PedidoDeUnir,
+  motivo?: string,
+  dentroDeLaTx?: (tx: TxConReintento, union: Awaited<ReturnType<typeof mergeOrdersInTransaction>>) => Promise<unknown>,
 ) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
-    etiqueta: 'mergeOrders',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
-  await publishMergedOrders(venueId, result, staffId)
+  const result = await withDeadlockRetry(
+    tx =>
+      mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir).then(async union => {
+        await dentroDeLaTx?.(tx, union)
+        return union
+      }),
+    { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
+  )
+  await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }
 
@@ -6361,6 +6757,11 @@ export interface CashPaymentInput {
    */
   mesaAjena?: { ownerId: string; ownerName: string }
   /**
+   * S7: la cuenta que cobró el aparato, si se juntó con ésta mientras el dinero viajaba. Con ella ya se sabe que es dinero ya cobrado.
+   * Marca INTERNA, nunca del body.
+   */
+  cuentaPedida?: string
+  /**
    * 🔴 R5-1 (Codex r4): la propiedad de mesa dejó pasar esta petición SÓLO para recuperar el pago que ya tiene su llave (el reintento
    * de un cobro confirmado sobre una mesa que ahora es de otro). Marca INTERNA: la pone `checkTableOwnership` en `res.locals` o el
    * reducer, nunca el body. Si ese pago ya no es un cobro completado de esta orden (lo borraron entre la consulta del middleware y
@@ -6378,7 +6779,7 @@ export interface CashPaymentInput {
    * 🔴 R6-3 (Codex r5 #3): la propiedad de mesa estaba encendida cuando se autorizó la petición. El middleware (o el reducer) la revisó
    * ANTES del candado; si la cuenta cambia de dueño en esa ventana (una reasignación usa el mismo candado de la orden), el cobro la
    * vuelve a revisar bajo el candado con la MISMA regla: `puedeCobrarAjena` = `staffCanManageAllTables` con los overrides de cobro
-   * (`tables:pay-any`/`tables:manage-all`). Marca INTERNA (res.locals o el reducer), nunca el body.
+   * (`tables:pay-any`/`tables:manage-all`) o el PIN del gerente para esa cuenta. Marca INTERNA (res.locals o el reducer), nunca el body.
    */
   propiedadDeMesa?: { userId: string; puedeCobrarAjena: () => Promise<boolean> }
   /**
@@ -6418,6 +6819,13 @@ export interface CashPaymentInput {
    */
   saldoEsperadoSinRed?: { antesCents: number; deviceId: string | null }
   /**
+   * S11: el saldo y la versión de la cuenta que tenía en pantalla quien cobró, y su aparato. Sólo dicen si conocía una separación que hizo
+   * otro (`juntarLoQueNoVioElCobro`); nunca rechazan el cobro ni cambian su importe.
+   */
+  loQueVio?: { saldoCents?: number; version?: number; aparato: string | null }
+  /** S11: cuántas separaciones de esta cuenta ya se revisaron para este cobro. Marca INTERNA, nunca del body. */
+  separacionesRevisadas?: number
+  /**
    * 🔴 hz:52819893:D3 · lo que faltaba de la cuenta (centavos, sin propina) según la caja que armó ESTE cobro: el
    * `preBillBalance.remainingBalanceCents` que leyó justo antes (ANDROID, pago mixto de Mesas; el mismo dato que su tarjeta manda a
    * `terminal-payment`). Sólo pesa en el efectivo de cajón EN VIVO: si desde esa lectura lo que falta BAJÓ (otra caja abonó) y este
@@ -6432,12 +6840,16 @@ export interface CashPaymentInput {
    */
   cashRoundingCents?: number
   cashRoundingMode?: CashRoundingModeTS
+  /** Las estrellas del cliente (1 a 5, ya leídas con `calificacionDelCobro`). Dejan la reseña del pago, como con tarjeta. */
+  reviewRating?: number
 }
 
 export interface CashPaymentResponse {
   paymentId: string
   orderId: string
   orderNumber: string
+  /** S7: dónde quedó el dinero, si la cuenta pedida (`orderId`) se juntó con otra. El folio y el saldo son de ésta. */
+  cuentaAparte?: { orderId: string; orderNumber: string }
   /** Lo REGISTRADO como pago, en centavos. Efectivo de cajón se limita al saldo; capturas externas conservan el importe real. */
   amount: number
   tipAmount: number
@@ -6743,6 +7155,8 @@ export interface CuentaBajoCandado {
     discountAmount: Prisma.Decimal
     serviceChargeAmount: Prisma.Decimal
     status: OrderStatus
+    mergedIntoOrderId: string | null
+    remainingBalance: Prisma.Decimal | null
     contratoDePrecio: ContratoDePrecio
     taxAmount: Prisma.Decimal
     originSystem: OriginSystem
@@ -6752,6 +7166,8 @@ export interface CuentaBajoCandado {
     /** Rappi 2b: el carril de efectivo con dinero de terceros (lo lee el cobro con saldo para rechazarlo). */
     thirdPartyCashDue: Prisma.Decimal | null
   }>
+  /** `esCobroNuevo`, ya con el medio resuelto: false = dinero ya cobrado. */
+  readonly cobroNuevo: boolean
   readonly previousPayments: ReadonlyArray<
     Readonly<{
       amount: Prisma.Decimal
@@ -6841,6 +7257,8 @@ export interface AbonoEnTxEntrada {
   turnoDelServidor?: boolean
   /** hz:52819893:D3: `CashPaymentInput.expectedRemainingCents`. */
   expectedRemainingCents?: number
+  /** `CashPaymentInput.reviewRating`. */
+  reviewRating?: number
 }
 
 export interface AbonoEnTx {
@@ -6859,6 +7277,8 @@ export interface AbonoEnTx {
   ventaCerrada: boolean
   /** Pedidos en línea 1c (S1): la cuenta estaba CANCELADA y este dinero capturado la reabrió ⇒ quien llama no arma la comanda. */
   reabiertaDeCancelada: boolean
+  /** hz:fb02e3e1:D7: la app mandó la comanda con este pago aunque no salde ⇒ quien llama la arma tras el commit. */
+  comandaConElAbono: boolean
   /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado (un folio sólo de paquetes, «Entregado»): se publica tras el commit. */
   folioCambiado?: FolioCambiado
   /**
@@ -7027,6 +7447,10 @@ export async function registrarAbonoEnTx(
     // saldo es un cobro NUEVO»); hoy es el único que llega con el tender ya resuelto (`resuelto`). Inalcanzable hoy —el cobro con
     // saldo rechaza las ventas con vales—, pero falla CERRADO como antes del núcleo compartido.
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
+    paraElCaso: {
+      cobrado: new Prisma.Decimal(efectivoFisicoCents(amount, tip, redondeoPedido)).dividedBy(100),
+      metodoDePago: effectiveMethod,
+    },
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
   // 🔴 Founder 1-dic «Sí, como Toast» (hz:52819893:D10; antes «B», hz:3642d917:D6): NINGÚN rechazo en vivo se recuerda por llave, ni
@@ -7047,6 +7471,8 @@ export async function registrarAbonoEnTx(
       // P12 (Codex r2, r5): el saldo suma el IVA que va aparte y una cancelada no lo debe; sin estas tres el cobro
       // móvil daba por saldada con $100 una cuenta de $100 + $16.
       status: true,
+      mergedIntoOrderId: true,
+      remainingBalance: true,
       contratoDePrecio: true,
       taxAmount: true,
       // Tarea 6a: una cancelada de Avoqado se reabre con cualquier dinero ya capturado; una externa, sólo cuando hoy salía
@@ -7059,6 +7485,9 @@ export async function registrarAbonoEnTx(
       version: true,
       areaTicketCode: true,
       tableId: true,
+      // hz:fb02e3e1:D7: con `source`, si la cocina la recibe con su primer pago.
+      payLater: true,
+      externalId: true,
       // R6-3: la propiedad de mesa, releída bajo el candado.
       servedById: true,
       servedBy: { select: { firstName: true, lastName: true } },
@@ -7134,7 +7563,7 @@ export async function registrarAbonoEnTx(
 
   // Tarea A7: el cobro con saldo bloquea aquí sus sobres (Order → sobres → turno) y valida el monto contra el saldo.
   // `payCashOrder` consulta aquí la terminal antes del primer cierre en $0.
-  await entrada.trasCandadoDeOrden?.(tx, { fresh, previousPayments })
+  await entrada.trasCandadoDeOrden?.(tx, { fresh, previousPayments, cobroNuevo })
 
   // 🔴 La aritmética canónica, ya no una copia local en FLOAT.
   //
@@ -7164,7 +7593,7 @@ export async function registrarAbonoEnTx(
   // hz:52819893:D6 (Codex r2 #1): este rechazo NO se recuerda: una cancelada se reabre con dinero ya capturado y ANDROID conserva la
   // llave en «Reintentar»; su reenvío de la cola con dinero real recibiría el 400 viejo.
   if (cobroNuevo && claseDeEstado(fresh.status) === 'CANCELADA') {
-    rechazarCobroNuevoSobreCancelada(fresh.status)
+    rechazarCobroNuevoSobreCancelada(fresh.status, fresh.mergedIntoOrderId)
   }
   // Codex r13 #1: ¿lo cobrado cubre lo que la cuenta debe TAL COMO ESTÁ? Es lo que hoy decide el cierre. Con el importe bruto:
   // el recorte al saldo (abajo) da el mismo `isFullyPaid`.
@@ -7203,6 +7632,8 @@ export async function registrarAbonoEnTx(
   // ya retiró las comandas; cobrarla no es pedirla otra vez. Vale para toda cuenta cancelada, no sólo la web.
   const reabiertaDeCancelada = estado !== fresh.status
   const marcarCocinaAqui = marcarCocina && !reabiertaDeCancelada
+  // hz:fb02e3e1:D7: la app ya mandó la comanda con este abono.
+  const comandaConElAbono = marcarCocinaAqui && !esVentaCerrada(fresh.paymentStatus) && seCocinaConElPrimerPago(fresh)
   // La cuenta con el estado con el que RECIBE este dinero: los dos saldos se calculan con él (el cierre, con `estado`). La reapertura
   // no toca `version`, así que la CAS de abajo sigue amarrada a la versión leída.
   // 🔴 R4-2 (Codex r3; la misma raíz que la terminal): la cancelada CERRADA sigue cancelada (R2-2) pero se calcula como cuando se
@@ -7356,7 +7787,7 @@ export async function registrarAbonoEnTx(
       ...(saldaAqui ? { status: 'COMPLETED' as const } : {}),
       ...(saldaAqui ? { loyaltyEligibleAt: new Date(), loyaltyStaffId: effectiveStaffId } : {}),
       ...(saldaAqui && entrada.isOfflineReplay ? { loyaltySaleAt: horaDeLaVenta(entrada, new Date()) } : {}),
-      ...(saldaAqui && marcarCocinaAqui ? { kitchenPendingAt: new Date() } : {}),
+      ...((saldaAqui && marcarCocinaAqui) || comandaConElAbono ? { kitchenPendingAt: new Date() } : {}),
       paidAmount: new Prisma.Decimal(totalPaidIncludingTip),
       remainingBalance: cobro.remainingBalance,
       tipAmount: totalTip,
@@ -7444,6 +7875,7 @@ export async function registrarAbonoEnTx(
     sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
     turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
     clientCreatedAt: horaDelAparatoDelCobro,
+    deTerminal: !!entrada.terminalSerial,
   })
 
   const newPayment = await tx.payment.create({
@@ -7639,6 +8071,17 @@ export async function registrarAbonoEnTx(
       },
     })
   }
+  // hz:e37ffebf:D4: la calificación del cliente, con el mismo efecto durable y la misma llave que la terminal: una reseña por pago.
+  if (entrada.reviewRating !== undefined) {
+    await enqueuePaymentEffect(tx, {
+      venueId,
+      paymentId: newPayment.id,
+      orderId,
+      kind: 'REVIEW',
+      dedupeKey: 'review:' + newPayment.id + ':v1',
+      payload: { rating: entrada.reviewRating, servedById: effectiveStaffId ?? null },
+    })
+  }
   // Referido: obligación durable con el dinero, como la terminal (`payment.tpv.service.ts`). Si el proceso muere antes
   // de la llamada directa de abajo, el worker de efectos la completa; el consumidor deduplica.
   if (efectosDeSaldar) {
@@ -7690,6 +8133,7 @@ export async function registrarAbonoEnTx(
     isFullyPaid: efectosDeSaldar,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    comandaConElAbono,
     ...(folioCambiado.estado ? { folioCambiado } : {}),
     cuentaPropiaVivaAlCobrar: claseDeEstado(fresh.status) === 'VIVA' && fresh.originSystem === 'AVOQADO' && fresh.source !== 'RAPPI',
     aplicadoCents,
@@ -7767,11 +8211,31 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       createdById: true,
       venue: { select: { salesEnabled: true } },
       originSystem: true,
+      mergedIntoOrderId: true,
     },
   })
 
   if (!order) {
     throw new NotFoundError('Order not found')
+  }
+  // S7 (hz:14c40593:D4): se juntó mientras el dinero viajaba ⇒ se cobra donde quedaron sus productos. Un $0 no es dinero: como hoy.
+  // En vivo, si es un cobro nuevo o dinero ya cobrado (una transferencia) se sabe bajo el candado: ahí se lanza `SeJuntoLaCuenta`.
+  const cuentaPedida = input.cuentaPedida ?? orderId
+  const sigueASusProductos = cuentaPedida !== orderId
+  const yaCobrado = input.isOfflineReplay === true || input.cuentaPedida !== undefined
+  const quedoEn = hayDineroQueSeGuarda(amount, tip)
+    ? await cuentaDeLoQueYaPaso(prisma, venueId, order, input.idempotencyKey, !yaCobrado)
+    : null
+  if (quedoEn) {
+    const cobro = await payCashOrder(venueId, quedoEn.id, {
+      ...input,
+      mesaAjena: undefined,
+      separacionesRevisadas: undefined,
+      // La versión que leyó es de la cuenta que pidió: con la de otra no se compara.
+      loQueVio: input.loQueVio && { ...input.loQueVio, version: undefined },
+      cuentaPedida,
+    })
+    return { ...cobro, orderId, cuentaAparte: cobro.cuentaAparte ?? { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
   }
   if (order.areaTicketCheckoutSession && !input.idempotencyKey) {
     throw new BadRequestError('Las ventas con vales requieren idempotencyKey. Reintenta el mismo pago con una llave estable.')
@@ -7803,7 +8267,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     // hz:bdd815fd:D2 (encargo 8cfa9e): un saldo que la terminal ya sabía que iba a quedar (abono parcial de Mesas, que la TPV manda
     // por la cola también con red) no es «una venta sin conexión que no cuadra». Lo decide `abonoEsperadoAlCobrar`, sólo en el cobro
     // nuevo; el reintento avisa como antes. El sobrepago avisa siempre, como antes.
-    if ((saldoCents > 1 && !abonoQueLaTerminalEsperaba) || sobrepagoCents > 1) {
+    // S7: lo que falta en la cuenta a la que siguió a sus productos tampoco es un saldo que no cuadre.
+    if ((saldoCents > 1 && !abonoQueLaTerminalEsperaba && !sigueASusProductos) || sobrepagoCents > 1) {
       avisarSiEsDeLaColaDeTerminal(venueId, input, 'PRECIO_CAMBIADO', {
         ...delAviso,
         motivo:
@@ -7980,12 +8445,16 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   })
   const effectiveStaffId = vendedor.staffId
   const vendedorDeBaja = vendedor.deBaja
-  const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] = vendedorDeBaja
-    ? async (tx, cobro) => {
-        await input.dentroDeLaTx?.(tx, cobro)
-        await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
-      }
-    : input.dentroDeLaTx
+  const dentroDeLaTx: CashPaymentInput['dentroDeLaTx'] =
+    vendedorDeBaja || sigueASusProductos
+      ? async (tx, cobro) => {
+          await input.dentroDeLaTx?.(tx, cobro)
+          if (vendedorDeBaja) await anotarVendedorDeBajaEnTx(tx, venueId, vendedorDeBaja, { ...cobro, sesion: input.sesionStaffId })
+          if (sigueASusProductos) {
+            await anotarCobroEnCuentaJuntada(tx, { venueId, staffId: effectiveStaffId, cuentaPedida, ...cobro, importe: amount / 100 })
+          }
+        }
+      : input.dentroDeLaTx
   // El gate se resuelve una sola vez y FUERA de la transacción monetaria: una
   // caída de settings jamás revierte un Payment real.
   const reconciliationEnabled = await resolvePaymentShiftReconciliationEnabled(prisma, venueId)
@@ -8034,6 +8503,9 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // 🔴 R2-1: la cola de Android/Windows ≤ 2.23 (H1) manda el TOTAL de la cuenta; para ella, el cobro de antes de S1/S2 (el núcleo lo
   // decide con `colaConDefectoH1`; aquí, el aviso de sobrepago de después del commit).
   const conH1 = input.isOfflineReplay === true && input.colaConDefectoH1 === true
+  // S11: sólo dinero ya cobrado, y no el de esa cola vieja, que siempre manda el total.
+  const vio =
+    input.isOfflineReplay === true && !conH1 ? { ...input.loQueVio, cents: Math.max(amount, input.loQueVio?.saldoCents ?? 0) } : null
   const tenderRef =
     input.tenderTypeId != null && input.tenderRevision != null ? { ref: { id: input.tenderTypeId, revision: input.tenderRevision } } : null
   let paymentResult: AbonoEnTx | undefined
@@ -8074,6 +8546,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
               expectedRemainingCents: input.expectedRemainingCents,
+              reviewRating: input.reviewRating,
               trasCandadoDeOrden:
                 amount === 0 && tip === 0
                   ? txCandado =>
@@ -8084,7 +8557,11 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
                           mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
                         },
                       )
-                  : undefined,
+                  : async (txCandado, { fresh, cobroNuevo }) => {
+                      const yaSeBusco = yaCobrado && order.mergedIntoOrderId
+                      if (fresh.mergedIntoOrderId && !cobroNuevo && !yaSeBusco) throw new SeJuntoLaCuenta()
+                      if (vio) await exigirSeparacionesRevisadasEnTx(txCandado, venueId, fresh, vio, input.separacionesRevisadas)
+                    },
             },
             reconciliationEnabled,
           )
@@ -8093,6 +8570,11 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       )
       break // ganamos la transición
     } catch (err: any) {
+      if (err instanceof SeJuntoLaCuenta) return payCashOrder(venueId, orderId, { ...input, cuentaPedida })
+      if (err instanceof SeSeparoLaCuenta && vio) {
+        const separacionesRevisadas = await juntarLoQueNoVioElCobro(venueId, orderId, effectiveStaffId, vio)
+        return payCashOrder(venueId, orderId, { ...input, separacionesRevisadas })
+      }
       // 🛡️ Carrera IDEMPOTENTE: si dos requests con la MISMA idempotencyKey pasan
       // el findUnique de arriba (ninguna había commiteado aún), la segunda choca
       // en el índice único (P2002); la atrapamos y devolvemos el pago ganador —
@@ -8214,7 +8696,8 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // 🔴 D5 · bloque P: la tablet cobró la mesa sin red creyendo otro saldo (otra tablet le agregó o le cobró algo, o una escritura
   // propia de desenlace incierto). Sólo rastro para el gerente, después del commit: el cobro ya quedó como siempre. No reemplaza al
   // aviso de sobrepago. Sólo aquí: los retornos idempotentes de arriba no crearon un cobro nuevo. Montos en pesos, como la bitácora.
-  const esperado = input.saldoEsperadoSinRed
+  // S7: si siguió a sus productos a otra cuenta, el saldo de ésta no es el que esperaba el aparato: no se comparan.
+  const esperado = sigueASusProductos ? undefined : input.saldoEsperadoSinRed
   if (esperado && Math.abs(esperado.antesCents - paymentResult.saldoAntesCents) > 1) {
     void (await import('../dashboard/activity-log.service')).logAction({
       action: 'COBRO_SIN_RED_CON_DIFERENCIA',
@@ -8462,10 +8945,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     }
   }
 
-  // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al quedar la venta PAGADA. Después del commit; si falla, la marca
-  // `kitchenPendingAt` queda y el barrido la arma. `armarComandasTrasCommit` nunca lanza.
+  // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al quedar la venta PAGADA, o con el primer pago si es de «Cobrar» de la app
+  // (`comandaConElAbono`). Después del commit; si falla, la marca `kitchenPendingAt` queda y el barrido la arma. Nunca lanza.
   // S1: una cancelada reabierta por dinero capturado no vuelve a la cocina (`reabiertaDeCancelada`).
-  if (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada) {
+  if (paymentResult.comandaConElAbono || (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada)) {
     await armarComandasTrasCommit(venueId, orderId, 'PAID')
   }
   publicarFolioCambiado(venueId, orderId, paymentResult.folioCambiado)
@@ -8575,6 +9058,8 @@ export interface PayGiftCardBalanceInput {
   staffId: string
   /** `X-Device-Id`. */
   deviceId: string | null
+  /** Estrellas del cliente (1 a 5); no entra a la huella: un reenvío sin ellas es el mismo cobro. */
+  reviewRating?: number
 }
 
 export interface PayGiftCardBalanceResult {
@@ -8781,6 +9266,7 @@ export async function payGiftCardBalanceOnOrder(
     deviceId: input.deviceId ?? null,
     marcarCocina,
     cliente: order.customer ? { id: order.customer.id, firstName: order.customer.firstName, lastName: order.customer.lastName } : null,
+    reviewRating: input.reviewRating,
   }
 
   let hecho: AbonoConSaldoEnTx
@@ -8863,6 +9349,7 @@ export interface ContextoDeCobroConSaldo {
   cliente: { id: string; firstName: string | null; lastName: string | null } | null
   /** Sólo `pay-new-order` (S2b): la huella del cuerpo, que se guarda en el REDEEM. */
   operationHash?: string
+  reviewRating?: number
 }
 
 type CanjeConSaldo = Array<{ giftCardId: string; amount: Prisma.Decimal; balanceAfter: Prisma.Decimal }>
@@ -8917,13 +9404,14 @@ export async function prepararAbonoConSaldoEnTx(
       method: 'OTHER',
       idempotencyKey: ctx.idempotencyKey,
       isOfflineReplay: false,
+      reviewRating: ctx.reviewRating,
       tender: { resuelto: tenderResuelto },
       canal: CANAL_DEL_COBRO_CON_SALDO,
       // Bajo el candado de la Order y ANTES de que el núcleo reclame el turno: aquí se rechaza todo lo que no puede
       // pagar y se bloquea el sobre (E4: Order → sobre → turno; ruling 5). Después del turno no se toma ningún sobre.
       trasCandadoDeOrden: async (txCandado, cuenta) => {
         // Un cobro con saldo es un cobro NUEVO: sobre una cancelada no se registra (el núcleo la reabriría).
-        rechazarCobroNuevoSobreCancelada(cuenta.fresh.status)
+        rechazarCobroNuevoSobreCancelada(cuenta.fresh.status, cuenta.fresh.mergedIntoOrderId)
         // Rappi 2b (T7): releído bajo el candado (la lectura de arriba fue sin él).
         rechazarAccionDeCobroSobreRappiEnEfectivo(cuenta.fresh)
         // Codex #1 (cierre): el candado de la Order serializa escrituras, no el desenlace del banco. Con un cobro de terminal
@@ -9083,7 +9571,9 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
       })
     }
   }
-  if (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada) await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  if (abono.comandaConElAbono || (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada)) {
+    await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  }
   publicarFolioCambiado(venueId, orderId, abono.folioCambiado)
 
   const broadcastingService = socketManager.getBroadcastingService()
@@ -9136,6 +9626,8 @@ export interface PayGiftCardOnNewOrderInput
   deviceId: string | null
   /** Q110: el usuario de la sesión, quien PROCESA el cobro. `staffId` sigue siendo el vendedor de la cuenta (Q76). */
   procesadoPor: string
+  /** Como en `PayGiftCardBalanceInput`: es del cobro y no entra a la huella. */
+  reviewRating?: number
 }
 
 /**
@@ -9739,7 +10231,7 @@ export async function payGiftCardOnNewOrder(
   // La venta como la crearía `POST /orders`, con lo que esta ruta NO acepta puesto por el server: la cuenta nace con la llave
   // del cobro, en línea, sin mesa (las mesas usan `pay-gift-card`) y sin propina de orden (`tip` es la propina DEL COBRO). Mesa,
   // `externalId` e `isOfflineReplay` ya los rechaza el esquema con 400 (`payNewOrderSchema`); pisarlos aquí es la segunda red.
-  const { idempotencyKey: _llave, proof, amount: _monto, tip: _propina, deviceId, procesadoPor, ...datosDeLaVenta } = input
+  const { idempotencyKey: _llave, proof, amount: _monto, tip: _propina, deviceId, procesadoPor, reviewRating, ...datosDeLaVenta } = input
   const venta: CreateOrderInput = {
     ...datosDeLaVenta,
     externalId: llaveDeLaCuentaConSaldo(llave),
@@ -9835,6 +10327,7 @@ export async function payGiftCardOnNewOrder(
             // La cuenta nace con su cliente primario (`orderCustomers`): la lealtad lo lee de ahí; esto es sólo el respaldo.
             cliente: prep.normalizedCustomerId ? { id: prep.normalizedCustomerId, firstName: null, lastName: null } : null,
             operationHash: huella,
+            reviewRating,
           }
           const cobro = await prepararAbonoConSaldoEnTx(tx, ctx, tomada.ahora)
           const abono = await registrarAbonoEnTx(tx, cobro.contexto, cobro.entrada, reconciliationEnabled)
@@ -9930,6 +10423,8 @@ export interface VentaQueCobroLaMaquina<T> {
   procesadoPor: string
   /** Hora física del cierre (para reportes, D93); `null` = desconocida. */
   horaDelCierre: Date | null
+  /** Estrellas del cliente (1 a 5), del carrito congelado. */
+  reviewRating?: number
   /** El turno de la venta (A, ya validado por el servidor con inicio y fin) o, sin turno conocido, `porConciliar` (nunca el vivo). */
   turno: { shiftIdDeLaVenta: string | null; porConciliar: boolean }
   /** Dentro de la MISMA transacción, con el pago ya escrito: el cierre de la máquina. */
@@ -9999,6 +10494,7 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
           isOfflineReplay: true,
           ...(v.horaDelCierre ? { horaDelAparato: v.horaDelCierre.getTime() } : {}),
           llegada,
+          reviewRating: v.reviewRating,
           tender: null,
           cashMachineRef: v.referenceCC,
           shiftIdDeLaVenta: v.turno.shiftIdDeLaVenta ?? undefined,
@@ -10467,7 +10963,7 @@ export async function attachCustomerToOrder(
   orderId: string,
   customerId: string,
   staffId?: string | null,
-  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string } = {},
+  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string; sinReemplazar?: boolean } = {},
 ) {
   const pedido = customerId?.trim()
 
@@ -10703,6 +11199,8 @@ export async function cancelOrderInTransaction(
     comprobarBajoElCandado?: (tx: TxConReintento) => Promise<void>
     /** Ola 4: dónde vio la cuenta quien anula (el POS); ver `exigirLugarEsperado`. */
     esperado?: EsperadoDeAnular
+    /** «Cancelar cuenta» de una PERSONA: la que se juntó se rechaza. Lo que cancela el sistema (una cita, la limpieza) no lo pasa. */
+    rechazarJuntada?: boolean
   },
 ) {
   logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${reason || 'none'}`)
@@ -10728,11 +11226,14 @@ export async function cancelOrderInTransaction(
   // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
   // hz:95925cb6:D16: la que ya está anulada no «cambió de lugar»: es la misma anulación repetida (D1), no una franja por revisar.
   // La que se UNIÓ a otra también queda CANCELLED, pero nadie anuló sus productos: sigue siendo ORDER_MOVED (Codex r1 #2).
-  if (
-    opcionesDeGuardia?.esperado &&
-    (!yaEstabaCancelada || (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0)
-  )
+  const seJunto =
+    yaEstabaCancelada &&
+    (opcionesDeGuardia?.esperado || opcionesDeGuardia?.rechazarJuntada) &&
+    (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0
+  if (opcionesDeGuardia?.esperado && (!yaEstabaCancelada || seJunto))
     await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
+  // hz:14c40593:D4: contestar «cancelada» era falso: sus productos se siguen cobrando en la otra.
+  if (seJunto) throw new BadRequestError(MENSAJE_CUENTA_JUNTADA, 'ORDER_CANCELLED_NO_EDIT')
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -10918,7 +11419,8 @@ export async function cancelOrder(
       }
     : dentroDeLaTx
   const result = await withDeadlockRetry(
-    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, esperado ? { esperado } : undefined),
+    // «Pedidos en línea» también entra por aquí, y un folio nunca se junta (`assertNotFolioInTx`).
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, { esperado, rechazarJuntada: true }),
     { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
   await publishCancelledOrder(venueId, result, performedBy, reason, undefined, {

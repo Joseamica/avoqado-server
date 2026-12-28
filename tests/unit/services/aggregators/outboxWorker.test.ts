@@ -771,9 +771,9 @@ describe('runPassOutboxRow', () => {
       const spy = jest.spyOn(ingestion, 'cancelPassBookingsOfReplacedOccurrence').mockResolvedValue(1)
       const a = arrange('occ-2')
       await runPassOutboxRow('o1', 'tk', NOW)
-      expect(spy).toHaveBeenCalledWith({ id: 'c1', venueId: 'v1', provider: 'TOTALPASS' }, 's1', expect.any(Date), NOW)
+      expect(spy).toHaveBeenCalledWith({ id: 'c1', venueId: 'v1', provider: 'TOTALPASS' }, 's1', 'occ-1', expect.any(Date), NOW)
       // El corte se toma ANTES de llamar al proveedor: las reservas de la ocurrencia nueva no se tocan.
-      const replacedAt = spy.mock.calls[0][2] as Date
+      const replacedAt = spy.mock.calls[0][3] as Date
       expect(replacedAt.getTime()).toBeLessThanOrEqual(Date.now())
       expect(spy.mock.invocationCallOrder[0]).toBeGreaterThan((a.publishSession as jest.Mock).mock.invocationCallOrder[0])
       expect(lastFinish().data.status).toBe('DONE')
@@ -991,7 +991,7 @@ describe('runPassOutboxRow', () => {
       )
       await runPassOutboxRow('o1', 'tk', NOW)
       expect(a.publishSession.mock.calls[0][2]).toEqual({ externalOccurrenceId: 'occ-1', publishedStartsAt: old })
-      expect(cancel).toHaveBeenCalledWith({ id: 'c1', venueId: 'v1', provider: 'TOTALPASS' }, 's1', expect.any(Date), NOW)
+      expect(cancel).toHaveBeenCalledWith({ id: 'c1', venueId: 'v1', provider: 'TOTALPASS' }, 's1', 'occ-1', expect.any(Date), NOW)
       expect(lastFinish().data.status).toBe('DONE')
     })
   })

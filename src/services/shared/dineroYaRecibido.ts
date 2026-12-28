@@ -52,7 +52,8 @@ const delBanco = (v: unknown) => texto(v) && !/^offline/i.test(v.trim())
  * Codex r4 #1: ¿el registro trae la evidencia de que el BANCO aprobó la tarjeta? Tarjeta COMPLETED, autorización o referencia del
  * procesador (no la del chip sin banco) y afiliación. La misma que pide el permiso de «Cobrar» para una tarjeta ya cobrada.
  * Codex r5 #1: el aviso FIRMADO de AngelPay que dice APROBADO es la palabra del banco aunque no traiga `transactionId`.
- * `registradoVia: 'webhook'` sólo lo pone su receptor (`angelpay-webhook.service.ts`); el esquema de la terminal no deja pasar ese campo.
+ * `registradoVia: 'webhook'` sólo lo pone el servidor (el receptor de AngelPay y, con el aviso de Blumon de una venta del motor,
+ * `avisoDelMotor.ts`); el esquema de la terminal no deja pasar ese campo.
  */
 export function tarjetaConEvidenciaDelBanco(p: RegistroDeTarjeta): boolean {
   return (

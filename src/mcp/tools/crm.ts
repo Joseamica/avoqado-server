@@ -11,7 +11,7 @@
  * fields filled and never overwritten (45), «sólo avanza» except to «Perdido» (46), reasons resolved by name, and writes
  * that a re-run of the routine does not repeat.
  *
- * Email (phase 2, plan task 8): two READ-ONLY tools, the templates and the status of the campaigns. Sending a campaign or an
+ * Email (phase 2, plan task 8): three READ-ONLY tools: the templates, the status of the campaigns, and who one did not reach. Sending a campaign or an
  * email is NOT here on purpose — it is mass and cannot be undone, so only a person does it, from the screens.
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -47,10 +47,11 @@ import {
   USA,
   type Condicion,
   type Estado,
+  type Nivel,
   type Usa,
 } from '@/services/crm/clientCodes'
 import { listClients } from '@/services/crm/clients.service'
-import { getCampaign, listCampaigns } from '@/services/crm/email/campaigns.service'
+import { getCampaign, listCampaigns, listDeliveries } from '@/services/crm/email/campaigns.service'
 import { listTemplates } from '@/services/crm/email/templates.service'
 import { deleteAccount, ErasedIdentityError, sameName } from '@/services/crm/erase.service'
 import { addContact, removeContact, updateAccount, updateContact, type PersonaVista } from '@/services/crm/ficha.service'
@@ -64,6 +65,7 @@ import prisma from '@/utils/prismaClient'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import type { McpScope } from '../scope'
+import { yaCambio } from '../loQueSeVio'
 import { text } from '../respond'
 
 const WHATSAPP = 'WHATSAPP'
@@ -106,13 +108,21 @@ const USA_TEXTO: Record<Usa, string> = {
 const CONDICION_TEXTO: Record<Condicion, string> = {
   PAGADO: 'pagado',
   CAMPANA: 'campaña',
+  POR_RENOVAR: 'en sus 3 días para renovar',
   PRUEBA_CON_TARJETA: 'prueba con tarjeta',
   PRUEBA_SIN_TARJETA: 'prueba sin tarjeta',
   CORTESIA: 'cortesía',
+  PRORROGA: 'prórroga',
   DE_ANTES: 'cliente de antes',
   GRATIS: 'gratis',
 }
-const NIVEL_TEXTO = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } as const
+const NIVEL_TEXTO: Record<Nivel, string> = {
+  FREE: 'Gratis',
+  PRO: 'Pro',
+  PREMIUM: 'Premium',
+  OTRO: 'Otro plan',
+  POR_CONFIRMAR: 'Plan por confirmar',
+}
 const ESTADO_TEXTO: Record<Estado, string> = {
   ALTA_SIN_TARJETA: 'Alta sin tarjeta',
   COBRA: 'Cobra (último cobro en 30 días)',
@@ -120,10 +130,12 @@ const ESTADO_TEXTO: Record<Estado, string> = {
   NUNCA: 'Nunca ha cobrado',
 }
 const usaTexto = (value: string) => USA_TEXTO[value as Usa] ?? value
-/** C1b: what the client leaves Avoqado, said in words (the level only: the monthly amount is known only to Stripe). */
+/** C1b: what the client leaves Avoqado, said in words (the plan only: the monthly amount is known only to Stripe). */
 function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | null {
   if (!ingreso) return null
-  const mensualidad = ingreso.mensualidad ? `Mensualidad (${NIVEL_TEXTO[ingreso.mensualidad as keyof typeof NIVEL_TEXTO]})` : ''
+  const mensualidad = ingreso.mensualidad
+    ? `Mensualidad (${ingreso.mensualidadNombre ?? NIVEL_TEXTO[ingreso.mensualidad as Nivel] ?? NIVEL_TEXTO.OTRO})`
+    : ''
   switch (ingreso.codigo) {
     case 'AMBOS':
       return `${mensualidad} y transacciones con tarjeta por Avoqado`
@@ -132,7 +144,8 @@ function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | 
     case 'TRANSACCIONES':
       return 'Transacciones con tarjeta por Avoqado'
     default:
-      return 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'
+      // Sin saber su plan no se afirma que no paga: pudo contratar hace un minuto.
+      return ingreso.porConfirmar ? 'Ingreso por confirmar' : 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'
   }
 }
 const OPORTUNIDAD_TEXTO: Record<string, string> = {
@@ -155,7 +168,7 @@ function cliente(row: FilaDeClientes) {
     organizacion: row.name,
     usa: usaTexto(usa.visto),
     aviso: usa.aviso ? `Escrito a mano: ${usaTexto(usa.visto)}; lo medido dice: ${usaTexto(usa.medido)}` : null,
-    plan: `${NIVEL_TEXTO[plan.nivel]}${condicion}${plan.pagoVencido ? ' · pago vencido' : ''}${plan.variaPorSucursal ? ' · varía por sucursal' : ''}${campana}`,
+    plan: `${plan.nombre ?? NIVEL_TEXTO[plan.nivel]}${condicion}${plan.pagoVencido ? ' · pago vencido' : ''}${plan.variaPorSucursal ? ' · varía por sucursal' : ''}${campana}`,
     estado: ESTADO_TEXTO[estado.codigo as Estado] ?? estado.codigo,
     ultimoCobro: fecha(estado.ultimoCobroAt, 'yyyy-MM-dd'),
     dueno: row.cuenta ? (row.cuenta.owner?.name ?? 'Sin dueño') : row.cuentaAjena ? 'De otra persona' : 'Sin cuenta en el CRM',
@@ -842,22 +855,24 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       conLlave(scope, 'crm:configurar', async access => {
         requireWriteScopeAlways(scope, 'crm:configurar', 'elimina un negocio del CRM de ventas')
         if (!access.isSuperadmin) return { ok: false, error: 'Sólo el superadmin puede eliminar un negocio del CRM.' }
+        const account = await prisma.crmAccount.findUnique({
+          where: { id },
+          select: {
+            name: true,
+            source: true,
+            stage: { select: { name: true } },
+            _count: { select: { contacts: true, activities: true, timelineEvents: true } },
+          },
+        })
+        if (!account) return { ok: false, error: 'Ese negocio ya no está en el CRM.' }
+        // The token signs `confirmName`: it must be the name this preview shows, or a name that changed afterwards could
+        // be confirmed without anybody seeing it (Codex r2 H4). The deletion compares it again under the lock.
+        if (!sameName(confirmName, account.name)) {
+          return { ok: false, error: `El nombre no coincide: este negocio se llama «${account.name}».` }
+        }
+        const otro = yaCambio([id, account._count])
+        if (otro) return otro
         if (confirm !== true) {
-          const account = await prisma.crmAccount.findUnique({
-            where: { id },
-            select: {
-              name: true,
-              source: true,
-              stage: { select: { name: true } },
-              _count: { select: { contacts: true, activities: true, timelineEvents: true } },
-            },
-          })
-          if (!account) return { ok: false, error: 'Ese negocio ya no está en el CRM.' }
-          // The token signs `confirmName`: it must be the name this preview shows, or a name that changed afterwards could
-          // be confirmed without anybody seeing it (Codex r2 H4). The deletion compares it again under the lock.
-          if (!sameName(confirmName, account.name)) {
-            return { ok: false, error: `El nombre no coincide: este negocio se llama «${account.name}».` }
-          }
           return {
             requiresConfirmation: true,
             negocio: account.name,
@@ -943,7 +958,12 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
         .enum([...USA, 'AVISO'], { errorMap: () => ({ message: `Usa es ${[...USA, 'AVISO'].join(', ')}` }) })
         .optional()
         .describe('Qué usa: AMBOS, TERMINAL, POS, NO_IDENTIFICADO, NINGUNO, o AVISO (alguien lo escribió a mano y difiere de lo medido)'),
-      nivel: z.enum(NIVELES, { errorMap: () => ({ message: `El nivel es ${NIVELES.join(', ')}` }) }).optional(),
+      nivel: z
+        .enum(NIVELES, { errorMap: () => ({ message: `El nivel es ${NIVELES.join(', ')}` }) })
+        .optional()
+        .describe(
+          'FREE, PRO, PREMIUM, OTRO (otro plan de pago: su nombre sale en «plan») o POR_CONFIRMAR (acaba de contratar o no se pudo leer)',
+        ),
       estado: z
         .enum(ESTADOS, { errorMap: () => ({ message: `El estado es ${ESTADOS.join(', ')}` }) })
         .optional()
@@ -1061,6 +1081,30 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
         if (campaignId) return { ok: true, campana: campana(await getCampaign(campaignId)) }
         const { rows, nextCursor, total } = await listCampaigns({ cursor, limit, status })
         return { ok: true, total, hayMas: nextCursor !== null, siguiente: nextCursor, campanas: rows.map(campana) }
+      }),
+  )
+
+  server.tool(
+    'crm_campaign_undelivered',
+    'A quién no le llegó una campaña de correo del CRM ya mandada, y por qué: nombre, negocio, correo y motivo de cada persona, de ' +
+      '50 en 50 (hasta 100). estado elige cuáles: FALLIDO (los fallidos de crm_campaign_status: no salió o rebotó), OMITIDO (no se ' +
+      'le mandó: baja, rebote anterior o campaña cancelada) o DESCONOCIDO (no sabemos si salió). Quien se eliminó del CRM sale sin ' +
+      'datos. Sólo lectura: esta herramienta no manda correos ni campañas; eso lo hace una persona desde las pantallas del ' +
+      'SUPERADMIN. ' +
+      SOLO,
+    {
+      campaignId: z.string().cuid('El id de la campaña no es válido').describe('La campaña (su id sale en crm_campaign_status)'),
+      estado: z
+        .enum(['FALLIDO', 'OMITIDO', 'DESCONOCIDO'], { errorMap: () => ({ message: 'El estado es FALLIDO, OMITIDO o DESCONOCIDO' }) })
+        .describe('FALLIDO, OMITIDO o DESCONOCIDO'),
+      cursor: pageCursor.optional().describe('El «siguiente» de la página anterior'),
+      limit: pageLimit.optional().describe('Cuántas personas traer, de 1 a 100 (50 si no lo dices)'),
+    },
+    async ({ campaignId, estado, cursor, limit }) =>
+      // La misma llave que tocar el número en la pantalla.
+      conLlave(scope, 'crm:ver-campanas', async () => {
+        const { rows, nextCursor, hasMore } = await listDeliveries(campaignId, { estado, cursor, limit })
+        return { ok: true, hayMas: hasMore, siguiente: nextCursor, personas: rows }
       }),
   )
 

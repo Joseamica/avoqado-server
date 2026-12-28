@@ -758,7 +758,7 @@ describe('los demás candados', () => {
     it('exige la compra ACTIVA releída bajo su candado: si se devolvió mientras esperaba, no gasta la clase', async () => {
       const c = await compra()
       const { resultado } = await mientrasEspera(c.saldos[0], () => canjearAMano(c.saldos[0]), marcarDevuelta(c.id))
-      expect(resultado.error).toMatchObject({ statusCode: 400, message: 'La compra de creditos ya no esta activa' })
+      expect(resultado.error).toMatchObject({ statusCode: 400, message: 'La compra de créditos ya no está activa' })
       expect(await restan(c.saldos[0])).toBe(3)
       expect(await estado(c.id)).toBe('REFUNDED')
       expect(await prisma.creditTransaction.count({ where: { creditPackPurchaseId: c.id } })).toBe(0)
@@ -930,7 +930,7 @@ describe('los demás candados', () => {
         rescheduledBy: staffId,
         audiencia: 'PERSONAL',
       }),
-    ).rejects.toMatchObject({ statusCode: 400, message: 'Los creditos ya no estan activos' })
+    ).rejects.toMatchObject({ statusCode: 400, message: 'Los créditos ya no están activos' })
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({
       status: 'CONFIRMED',
       classSessionId: vieja.id,

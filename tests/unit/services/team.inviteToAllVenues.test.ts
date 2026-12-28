@@ -180,6 +180,53 @@ describe('Invite to All Venues Feature', () => {
     })
   })
 
+  // Codex P5 r2 #4: el alta recorre todas las sucursales, y el rechazo de una que no es la abierta no decía cuál.
+  describe('con una sucursal llena, el mensaje nombra la que no es la abierta', () => {
+    const invitarATodas = (llena: string) => {
+      prismaMock.venue.findUnique.mockImplementation((async ({ where }: any) => ({
+        ...mockVenue,
+        id: where.id,
+        seatCapExempt: where.id !== llena,
+      })) as any)
+      prismaMock.venue.findMany.mockResolvedValue([
+        { id: mockVenueId, name: 'Test Venue' },
+        { id: 'venue-2', name: 'Centro' },
+      ] as any)
+      prismaMock.venueFeature.findMany.mockResolvedValue([])
+      prismaMock.staffVenue.findUnique.mockResolvedValue(null)
+      prismaMock.invitation.count.mockResolvedValue(0)
+      return inviteTeamMember(mockVenueId, mockInviterStaffId, {
+        firstName: 'Partner',
+        lastName: 'User',
+        role: StaffRole.ADMIN,
+        type: 'tpv-only',
+        pin: '1234',
+        inviteToAllVenues: true,
+      })
+    }
+
+    it('🔴 otra sucursal llena: dice cuál', async () => {
+      prismaMock.staffVenue.count.mockResolvedValue(2)
+      await expect(invitarATodas('venue-2')).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'SEAT_CAP_REACHED',
+        message: expect.stringMatching(/^«Centro» llegó al límite de 2 usuarios del plan Gratis \(/),
+      })
+    })
+
+    it.each([
+      ['desde antes', [2]],
+      ['entre la primera revisión y su turno', [1, 2]],
+    ])('la abierta, llena %s: el mensaje de hoy', async (_cuando, activos) => {
+      activos.forEach(n => prismaMock.staffVenue.count.mockResolvedValueOnce(n))
+      await expect(invitarATodas(mockVenueId)).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'SEAT_CAP_REACHED',
+        message: expect.stringMatching(/^Llegaste al límite de 2 usuarios del plan Gratis \(/),
+      })
+    })
+  })
+
   describe('Email invitation with inviteToAllVenues', () => {
     it('should store inviteToAllVenues flag in permissions JSON', async () => {
       prismaMock.staff.findUnique

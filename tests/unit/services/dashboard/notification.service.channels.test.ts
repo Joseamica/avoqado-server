@@ -1,15 +1,10 @@
 /**
- * Tests for the `notification.service` channel-resolution logic and the
- * KYC-submission recipient list.
+ * Tests for the `notification.service` channel-resolution logic.
  *
- * Covers two regressions reported on 2026-05-27:
- *   1. Bug F — `KYC_APPROVED` notifications stored only `[IN_APP]` because the
- *      default preference object overrode the caller's requested EMAIL channel.
- *   2. Item B — `hola@avoqado.io` was only a fallback recipient for new-KYC
- *      submissions; it should always be CC'd so the admin team has a record
- *      regardless of who holds the SUPERADMIN role in the DB.
+ * Bug F (2026-05-27) — `KYC_APPROVED` notifications stored only `[IN_APP]` because the default preference object overrode the
+ * caller's requested EMAIL channel. (El correo interno de documentos vive en `kycReview.avisos.test.ts` desde hz:7ec64f51:D6.)
  */
-import { NotificationType, NotificationChannel, NotificationPriority } from '@prisma/client'
+import { AlertType, NotificationType, NotificationChannel, NotificationPriority } from '@prisma/client'
 
 // --- Mocks (must run before importing the SUT) ------------------------------
 
@@ -22,7 +17,6 @@ jest.mock('../../../../src/communication/sockets', () => ({
 
 jest.mock('../../../../src/services/resend.service', () => ({
   __esModule: true,
-  sendKycSubmissionNotification: jest.fn().mockResolvedValue(true),
   sendNotificationEmail: jest.fn().mockResolvedValue(true),
 }))
 
@@ -41,8 +35,10 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   default: {
     notificationPreference: { findUnique: jest.fn() },
     notification: { create: jest.fn(), update: jest.fn() },
-    staffVenue: { findMany: jest.fn(), findFirst: jest.fn() },
     staff: { findUnique: jest.fn() },
+    staffVenue: { findMany: jest.fn() },
+    rawMaterial: { findUnique: jest.fn() },
+    venue: { findUnique: jest.fn() },
   },
 }))
 
@@ -50,7 +46,11 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
 
 import prisma from '../../../../src/utils/prismaClient'
 import * as resendService from '../../../../src/services/resend.service'
-import { getNotificationPreferences, sendNotification } from '../../../../src/services/dashboard/notification.service'
+import {
+  getNotificationPreferences,
+  sendLowStockAlertNotification,
+  sendNotification,
+} from '../../../../src/services/dashboard/notification.service'
 
 const prismaMock = prisma as any
 const resendMock = resendService as jest.Mocked<typeof resendService>
@@ -165,78 +165,69 @@ describe('sendNotification channel resolution', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// NEW_KYC_SUBMISSION email recipients — item B
-// ---------------------------------------------------------------------------
-describe('NEW_KYC_SUBMISSION email recipients', () => {
-  it('always includes onboarding@avoqado.io alongside superadmins and venue owner', async () => {
-    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-    prismaMock.staffVenue.findMany.mockResolvedValue([{ staff: { email: 'super@avoqado.io' } }])
-    prismaMock.staffVenue.findFirst.mockResolvedValue({ staff: { email: 'owner@negocio.mx' } })
-
-    await sendNotification({
-      recipientId: 'staff-1',
-      venueId: 'venue-1',
-      type: NotificationType.NEW_KYC_SUBMISSION,
-      title: '🆕 New KYC Submission',
-      message: 'Negocio X enviado KYC',
-      entityId: 'venue-1',
-      metadata: { venueName: 'Negocio X', venueId: 'venue-1' },
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-    })
-
-    expect(resendMock.sendKycSubmissionNotification).toHaveBeenCalledTimes(1)
-    const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
-    expect(passed.recipients).toContain('onboarding@avoqado.io')
-    expect(passed.recipients).toContain('super@avoqado.io')
-    expect(passed.recipients).toContain('owner@negocio.mx')
-  })
-
-  it('still emails onboarding@avoqado.io when no SUPERADMIN exists and there is no owner', async () => {
-    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-    prismaMock.staffVenue.findMany.mockResolvedValue([])
-    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-
-    await sendNotification({
-      recipientId: 'staff-1',
-      venueId: 'venue-1',
-      type: NotificationType.NEW_KYC_SUBMISSION,
-      title: '🆕',
-      message: 'x',
-      entityId: 'venue-1',
-      metadata: { venueName: 'Negocio Y', venueId: 'venue-1' },
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-    })
-
-    const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
-    expect(passed.recipients).toEqual(['onboarding@avoqado.io'])
-  })
-
-  it('respects ONBOARDING_NOTIFICATIONS_EMAIL env override for KYC submissions too', async () => {
-    const prev = process.env.ONBOARDING_NOTIFICATIONS_EMAIL
-    process.env.ONBOARDING_NOTIFICATIONS_EMAIL = 'leads@avoqado.io'
+describe('el botón del correo', () => {
+  it.each([
+    ['/venues/x/home', 'https://panel.test/venues/x/home'],
+    ['https://youtu.be/abc', 'https://youtu.be/abc'],
+    ['exports/1', 'exports/1'],
+    [undefined, undefined],
+  ])('«%s» llega como «%s»: sin dominio no abre nada desde un correo (hz:7ec64f51:D1)', async (actionUrl, esperado) => {
+    const antes = process.env.FRONTEND_URL
+    process.env.FRONTEND_URL = 'https://panel.test'
     try {
       prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-      prismaMock.staffVenue.findMany.mockResolvedValue([])
-      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-
       await sendNotification({
         recipientId: 'staff-1',
         venueId: 'venue-1',
-        type: NotificationType.NEW_KYC_SUBMISSION,
-        title: '🆕',
-        message: 'x',
-        entityId: 'venue-1',
-        metadata: { venueName: 'Negocio Z', venueId: 'venue-1' },
-        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        type: NotificationType.KYC_APPROVED,
+        title: 't',
+        message: 'm',
+        actionUrl,
+        actionLabel: 'Abrir',
+        channels: [NotificationChannel.EMAIL],
       })
-
-      const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
-      expect(passed.recipients).toContain('leads@avoqado.io')
+      expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toBe(esperado)
+      // La campana sigue recibiendo la relativa: el panel la resuelve sola.
+      expect(prismaMock.notification.create.mock.calls[0][0].data.actionUrl).toBe(actionUrl)
     } finally {
-      // Restore so we don't leak state into sibling tests.
-      if (prev === undefined) delete process.env.ONBOARDING_NOTIFICATIONS_EMAIL
-      else process.env.ONBOARDING_NOTIFICATIONS_EMAIL = prev
+      if (antes === undefined) delete process.env.FRONTEND_URL
+      else process.env.FRONTEND_URL = antes
     }
+  })
+
+  it('la liga privada va sólo en el botón del correo: nunca se guarda en la campana (hz:7ec64f51:D4)', async () => {
+    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+    const liga = 'https://panel.test/documentos/eyJ2Ijoi#token=clave'
+    await sendNotification({
+      recipientId: 'staff-1',
+      venueId: 'venue-1',
+      type: NotificationType.KYC_REJECTED,
+      title: 'Necesitamos otra vez un documento',
+      message: 'La foto salió borrosa',
+      actionUrl: '/venues/luna/settings/local/documents',
+      emailActionUrl: liga,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+    })
+    expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toBe(liga)
+    expect(JSON.stringify([prismaMock.notification.create.mock.calls, prismaMock.notification.update.mock.calls])).not.toContain('token=')
+  })
+})
+
+describe('sendLowStockAlertNotification — a dónde lleva (hz:dffff673:D2)', () => {
+  it('la campana conserva la «/» (las apps del POS sólo la entienden así) y el correo abre la sucursal', async () => {
+    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+    prismaMock.rawMaterial.findUnique.mockResolvedValue({ id: 'rm-1', name: 'Leche', sku: 'L1', category: 'DAIRY' })
+    prismaMock.staffVenue.findMany.mockResolvedValue([{ staffId: 'staff-1' }])
+    prismaMock.venue.findUnique.mockResolvedValue({ slug: 'luna' })
+
+    await sendLowStockAlertNotification('venue-1', 'rm-1', AlertType.LOW_STOCK, 2, 'L', 5)
+
+    expect(prismaMock.notification.create.mock.calls[0][0].data).toMatchObject({
+      actionUrl: '/inventory/raw-materials?highlight=rm-1',
+      actionLabel: 'Gestionar inventario',
+    })
+    expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toMatch(
+      /^https?:\/\/[^/]+\/venues\/luna\/inventory\/raw-materials\?highlight=rm-1$/,
+    )
   })
 })

@@ -12,6 +12,7 @@
  */
 import { Prisma, type DepositoRecibido, type SalidaBancaria } from '@prisma/client'
 import cuid from 'cuid'
+import { addMonths } from 'date-fns'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -185,12 +186,20 @@ export const salidaDeMas = (salidaCents: number, sedebianCents: number, deMasCen
   `Esta transferencia fue de ${pesos(salidaCents)} y se debían ${pesos(sedebianCents)}: guardamos ${pesos(deMasCents)} como salida de más y abrimos su caso`
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
-/** «4-ene» en la zona del negocio. */
+/**
+ * «4-ene» en la zona del negocio. A más de 6 meses lleva su año, «6-nov-2027»: con 12 meses pagados por adelantado, «el 6-nov» parece el
+ * noviembre que viene. Una fecha pasada nunca lo lleva.
+ */
 export function fechaCorta(d: Date, timezone: string | null | undefined): string {
-  const partes = new Intl.DateTimeFormat('en-US', { timeZone: zonaValida(timezone), day: 'numeric', month: 'numeric' }).formatToParts(d)
-  const dia = partes.find(p => p.type === 'day')?.value
-  const mes = Number(partes.find(p => p.type === 'month')?.value)
-  return `${dia}-${MESES[mes - 1]}`
+  const partes = new Intl.DateTimeFormat('en-US', {
+    timeZone: zonaValida(timezone),
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+  }).formatToParts(d)
+  const parte = (tipo: 'day' | 'month' | 'year') => partes.find(p => p.type === tipo)?.value
+  const corta = `${parte('day')}-${MESES[Number(parte('month')) - 1]}`
+  return d > addMonths(new Date(), 6) ? `${corta}-${parte('year')}` : corta
 }
 
 const centsAPesos = (cents: number) => (cents / 100).toFixed(2)

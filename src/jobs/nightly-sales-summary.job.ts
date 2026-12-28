@@ -23,8 +23,8 @@ import { sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion
 import emailService from '../services/email.service'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
-import { lineModifiersSql, lineRevenueAsChargedSql } from '../services/dashboard/lineRevenue'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
+import { repartirPorCategoria } from '../services/shared/ventasPorCategoria'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
 import { FRONTEND_URL } from '../config/env'
@@ -529,91 +529,35 @@ export function reconcileCategoryBreakdown(
   return rows
 }
 
-/** Items sold on a line: 0 once the delivery provider removed it. */
-const lineUnitsCountSql = `(CASE WHEN oi."removedAt" IS NULL THEN oi.quantity ELSE 0 END)`
-/** Price × units sold + modifiers, before any discount (removed or not): the fallback weight. */
-const lineListValueSql = `(oi."unitPrice" * COALESCE(oi."weightQuantity", oi.quantity) + ${lineModifiersSql()})`
-
 /**
  * Get sales breakdown by category — every category, net desc (`reconcileCategoryBreakdown` folds the tail). Bounded by
  * the venue's own categories (one row each).
  *
  * D21 (Codex r1 #1, #2): each ORDER's net — the same one the headline sums, subtotal − LEAST(discount, subtotal) + the IVA
- * charged on top — is shared out to its categories in proportion to what each line earned (`lineRevenueAsChargedSql`). The lines
- * alone do not add up to the order when the discount lives only on the order (a Rappi/Uber promotion the venue pays, an
- * account discount from before the per-line split) or when a weighed line was rounded when charged (2 × 0.333 kg at
- * $199.99 charged $133.20, the lines say $133.19). Square shares order discounts the same way. Cents are rounded so the
- * categories add up exactly to the orders' net (largest remainder).
- *
- * A line the delivery provider removed sold no ITEMS, but it keeps its weight: the order's subtotal still has it and its
- * refund takes it back out in «Devoluciones», like the headline. Without it, its value would land on the other lines.
- * A cortesía weighs 0. When the lines earned nothing between them but the order charged something, the order is shared by
- * list value instead; an order whose every line is a cortesía cannot be shared and is left out, like an order with no lines.
+ * charged on top — is shared out to its categories; how it is shared lives in `repartirPorCategoria` (the POS cash-drawer
+ * closeout shares the same way). An order that cannot be shared (no lines, or every line a cortesía) is left out.
  */
 export async function getCategoryBreakdown(
   venueId: string,
   startDate: Date,
   endDate: Date,
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
-  const result = await prisma.$queryRaw<Array<{ name: string; items_sold: unknown; net_sales: unknown }>>`
-    WITH lines AS (
+  const categories = await repartirPorCategoria(prisma, {
+    nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
+    cuentas: Prisma.sql`
       SELECT
-        oi."orderId" AS order_id,
-        COALESCE(c.name, 'Sin categorizar') AS name,
-        ${Prisma.raw(lineUnitsCountSql)} AS quantity,
-        -- A cortesía earned nothing (Codex r2 #1: a comped combo piece reads $101 in the line formula): weight 0.
-        CASE WHEN oi."isCortesia" THEN 0 ELSE ${Prisma.raw(lineRevenueAsChargedSql())} END AS revenue,
-        CASE WHEN oi."isCortesia" THEN 0 ELSE ${Prisma.raw(lineListValueSql)} END AS list_value,
-        o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS order_net
-      FROM "OrderItem" oi
-      JOIN "Order" o ON oi."orderId" = o.id
-      LEFT JOIN "Product" p ON oi."productId" = p.id
-      LEFT JOIN "MenuCategory" c ON p."categoryId" = c.id
+        o.id AS order_id,
+        o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
+      FROM "Order" o
       WHERE o."venueId" = ${venueId}
         AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D93: la hora real, la misma del resumen de arriba
         -- D21: the SAME orders as the headline net sales (getSalesSummary «1. Gross Sales»): it counted PENDING and DELETED
         -- orders and gift-card sales, which the headline does not (27 orders, $5,455.50 too many in av-db-25).
         -- D6 (21-nov-2026): and only the collected ones (base de caja): an open account is «Sin cobrar», not a sale.
         AND ${Prisma.raw(sqlCuentaQueEsVenta('o'))}
-    ),
-    shared AS (
-      SELECT
-        name, quantity, revenue, list_value, order_net,
-        SUM(revenue) OVER (PARTITION BY order_id) AS order_revenue,
-        SUM(list_value) OVER (PARTITION BY order_id) AS order_list_value
-      FROM lines
-    )
-    SELECT
-      name,
-      COALESCE(SUM(quantity), 0) AS items_sold,
-      COALESCE(SUM(CASE
-        WHEN order_revenue > 0 THEN order_net * revenue / order_revenue
-        -- Codex r2 #2: lines that earned ~0 between them (weighed lines rounded when charged, a discount of almost all)
-        -- still sold what the order charged: share it by list value.
-        WHEN order_list_value > 0 THEN order_net * list_value / order_list_value
-        ELSE 0
-      END), 0) AS net_sales
-    FROM shared
-    GROUP BY name
-    ORDER BY net_sales DESC
-  `
-
-  // Largest remainder: round each category down to the cent, then hand the missing cents to the biggest fractions, so
-  // Σ categories = the orders' net to the cent (rounding each one on its own could leave a cent over or short).
-  const exact = result.map(r => Number(r.net_sales) * 100)
-  const floors = exact.map(Math.floor)
-  let missing = Math.round(exact.reduce((s, v) => s + v, 0)) - floors.reduce((s, v) => s + v, 0)
-  for (const i of exact.map((_, i) => i).sort((a, b) => exact[b] - floors[b] - (exact[a] - floors[a]))) {
-    if (missing <= 0) break
-    floors[i] += 1
-    missing -= 1
-  }
-
-  return result.map((r, i) => ({
-    name: r.name,
-    itemsSold: Number(r.items_sold),
-    netSales: floors[i] / 100,
-  }))
+    `,
+  })
+  return categories.map(c => ({ name: c.nombre, itemsSold: c.unidades, netSales: c.total }))
 }
 
 /**

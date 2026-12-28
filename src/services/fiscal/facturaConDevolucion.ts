@@ -52,6 +52,8 @@ export type DevolucionFiscal = {
   salesRefundCents: number
   tipo: TipoDeDevolucion
   articulos: Array<{ orderItemId: string; amountCents: number }> | null
+  /** hz:28d26371:D3: lo que además regresó de su parte del servicio (sólo con `ARTICULOS` y si hubo). */
+  servicioCents?: number
 }
 /** Lo que toma la factura del caso 2: los productos que quedan, las filas D16 del ticket y lo que se factura de cada tasa. */
 export type BaseDeRemanentes = { remanentes: ConceptoReal[]; filasD16: string[][]; bruto: Partial<Record<TratamientoDeNota, number>> }
@@ -79,11 +81,18 @@ export function leerDevolucion(p: { id: string; amount: unknown; processorData: 
   if (congelado) return { ...base, tipo: 'ENTREGA' }
   if (esDevolucionPorImporte(p.processorData, salesRefundCents)) return { ...base, tipo: 'IMPORTE' }
   const items = refundedItemsDe(p.processorData)
+  const servicioCents = items.reduce((s, x) => s + (x.serviceChargeCents ?? 0), 0)
   const legibles =
-    items.every(x => x.orderItemId.length > 0 && Number.isInteger(x.amountCents) && x.amountCents >= 0) &&
-    items.reduce((s, x) => s + x.amountCents, 0) === salesRefundCents
+    items.every(
+      x => x.orderItemId.length > 0 && [x.amountCents, x.serviceChargeCents ?? 0].every(cents => Number.isInteger(cents) && cents >= 0),
+    ) && items.reduce((s, x) => s + x.amountCents, servicioCents) === salesRefundCents
   if (!legibles) return { ...base, tipo: 'ILEGIBLE' }
-  return { ...base, tipo: 'ARTICULOS', articulos: items.map(x => ({ orderItemId: x.orderItemId, amountCents: x.amountCents })) }
+  return {
+    ...base,
+    tipo: 'ARTICULOS',
+    articulos: items.map(x => ({ orderItemId: x.orderItemId, amountCents: x.amountCents })),
+    ...(servicioCents ? { servicioCents } : {}),
+  }
 }
 
 /**
@@ -131,7 +140,8 @@ export function remanentesDeLaVenta(
   const porRenglon = new Map<string, Partial<Record<TratamientoDeNota, number>>>()
   const devuelto: Partial<Record<TratamientoDeNota, number>> = {}
   for (const d of devoluciones) {
-    if (d.tipo !== 'ARTICULOS' || !d.articulos) return null
+    // hz:28d26371:D3: con servicio devuelto queda sólo una parte de ese concepto, y aquí un concepto sale entero o no sale: total + nota.
+    if (d.tipo !== 'ARTICULOS' || !d.articulos || d.servicioCents) return null
     for (const a of d.articulos) {
       if (a.amountCents === 0) continue // una cortesía devuelta no acredita nada (C2, ronda 1 I-1)
       const t = tratamientoDe.get(a.orderItemId)

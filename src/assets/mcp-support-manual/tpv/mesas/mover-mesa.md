@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 60f3e38ed9146329deaf0a2d901454050c8ccaa0
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 keywords:
   - no sale la barra en mover mesa
   - mover mesa
@@ -20,6 +20,7 @@ keywords:
   - moviéndose a mesa
   - la mesa sigue ocupada después de moverla
   - actualizando mesas
+  - me equivoqué de mesa al moverla
 ---
 
 ## Antes de empezar
@@ -28,21 +29,23 @@ Se hace desde la cuenta de la mesa: en *Mesas*, toca la mesa y luego *Ver cuenta
 
 ## Pasos
 
-1. En la cuenta de la mesa, toca *Más acciones* (los tres puntos de arriba) y luego *Mover mesa*.
-2. Toca la mesa libre a la que se pasa la cuenta: sale «Cuenta movida a Mesa …».
+1. En la cuenta de la mesa, toca *Más acciones* (los tres puntos de arriba) y luego *Mover a otra mesa* (en versiones anteriores, *Mover mesa*).
+2. Toca la mesa libre a la que se pasa la cuenta: sale marcada. Las mesas salen por área, con cuántos lugares tiene cada una.
+3. Toca *Mover a …*: sale «Cuenta movida a …». En versiones anteriores se mueve al tocar la mesa, sin confirmar.
 
 ## Problemas frecuentes
 
 - «No hay mesas libres en este momento.»: la cuenta sólo se mueve a una mesa libre.
-- Los lugares de barra no salen en *Mover mesa*: la cuenta sólo se mueve a una mesa.
-- «No se pudo verificar qué mesas están libres — revisa tu conexión.»: revisa el internet y toca *Reintentar*.
+- Las cuentas sin mesa (la barra) no salen en la lista: la cuenta sólo se mueve a una mesa.
+- «No se pudo ver qué mesas están libres. Revisa la conexión.»: revisa el internet y toca *Reintentar*.
+- La moviste a otra por error: repite los pasos y elige la mesa correcta.
 
 ## Sin internet
 
-Si la conexión se cae al mover, sale «Sin conexión — movimiento a Mesa … guardado; se sincronizará solo»: el cambio quedó guardado en la terminal.
+Si la conexión se cae al mover, sale «Sin conexión — movimiento a … guardado; se sincronizará solo»: el cambio quedó guardado en la terminal.
 
 - En *Mesas*, la mesa nueva ya muestra la cuenta y la de antes sigue ocupada con «Moviéndose a Mesa …»: no la uses para otros clientes. Al tocarla sale «Se movió a Mesa … sin internet. Se confirma al volver la conexión.» y *Ver cuenta en Mesa …* abre la misma cuenta.
 - Al volver la conexión, la mesa de antes dice «Actualizando mesas…» unos segundos y después queda libre.
 - Si mientras tanto otra terminal ocupó la mesa nueva, el movimiento no se hace y la cuenta sigue en la mesa de antes.
-- *Mover mesa* no ofrece las mesas que esta terminal abrió sin internet.
+- *Mover a otra mesa* no ofrece las mesas que esta terminal abrió sin internet.
 - En versiones anteriores a la 2.24.2, la mesa de antes aparece libre hasta que vuelve la conexión: no la uses para otros clientes.

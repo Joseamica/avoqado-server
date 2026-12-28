@@ -80,7 +80,11 @@ jest.mock(
   () => new Proxy({}, { get: () => (_req: any, res: any) => res.json({ ok: true }) }),
 )
 jest.mock('@/services/dashboard/venueCheckout.service', () => new Proxy({}, { get: () => jest.fn() }))
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({ getVatRateBps: jest.fn().mockResolvedValue(1600) }))
 jest.mock('@/services/mercado-pago/connection.service', () => ({
   loadCredentials: jest.fn().mockResolvedValue({ accessToken: 'fixture', publicKey: 'pk', mpUserId: 1, expiresAt: new Date('2099-01-01') }),
@@ -112,37 +116,42 @@ const CAMINOS = [
   ['MercadoPago', 'mp-payment-intent', 'MERCADO_PAGO', {}],
 ] as const
 
+/** Una liga de $1,000 con 15 % de descuento, cobrable por `code`. */
+function ligaCobrable(code: string) {
+  prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+  prismaMock.paymentLink.findUnique.mockResolvedValue({
+    id: 'cplink00000000000000000001',
+    shortCode: 'abc12345',
+    venueId: 'cvenue0000000000000000001',
+    purpose: 'PAYMENT',
+    title: 'Clase',
+    amountType: 'FIXED',
+    amount: new Decimal(1000),
+    currency: 'MXN',
+    isReusable: true,
+    expiresAt: null,
+    status: 'ACTIVE',
+    paymentCount: 0,
+    customFields: null,
+    tippingConfig: null,
+    discount: { v: 1, origen: 'MANUAL', discountId: null, type: 'PERCENTAGE', value: 15, name: 'Buen Fin' },
+    items: [],
+    ecommerceMerchant: {
+      id: 'cmerch0000000000000000001',
+      provider: { code },
+      chargesEnabled: true,
+      platformFeeBps: 100,
+      providerCredentials: { connectAccountId: 'acct_fixture' },
+    },
+  } as any)
+}
+
 describe.each(CAMINOS)('%s: POST /payment-links/:shortCode/%s', (_n, ruta, code, extra) => {
   beforeEach(() => {
     createStripePi.mockReset()
     providerCreateCheckout.mockReset()
     providerTokenize.mockReset()
-    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
-    prismaMock.paymentLink.findUnique.mockResolvedValue({
-      id: 'cplink00000000000000000001',
-      shortCode: 'abc12345',
-      venueId: 'cvenue0000000000000000001',
-      purpose: 'PAYMENT',
-      title: 'Clase',
-      amountType: 'FIXED',
-      amount: new Decimal(1000),
-      currency: 'MXN',
-      isReusable: true,
-      expiresAt: null,
-      status: 'ACTIVE',
-      paymentCount: 0,
-      customFields: null,
-      tippingConfig: null,
-      discount: { v: 1, origen: 'MANUAL', discountId: null, type: 'PERCENTAGE', value: 15, name: 'Buen Fin' },
-      items: [],
-      ecommerceMerchant: {
-        id: 'cmerch0000000000000000001',
-        provider: { code },
-        chargesEnabled: true,
-        platformFeeBps: 100,
-        providerCredentials: { connectAccountId: 'acct_fixture' },
-      },
-    } as any)
+    ligaCobrable(code)
   })
 
   it('expectedTotal distinto → 409 con código y desglose, sin llamar al proveedor', async () => {
@@ -161,5 +170,35 @@ describe.each(CAMINOS)('%s: POST /payment-links/:shortCode/%s', (_n, ruta, code,
     expect(providerCreateCheckout).not.toHaveBeenCalled()
     expect(providerTokenize).not.toHaveBeenCalled()
     expect(prismaMock.checkoutSession.create).not.toHaveBeenCalled()
+  })
+})
+
+// hz:8c06746c:D1 — la ruta es pública: quien arma la petición a mano no decide a dónde manda Stripe al cliente que ya pagó.
+describe('Stripe hosted: a dónde vuelve el cliente al pagar', () => {
+  const baseDeAntes = process.env.CHECKOUT_BASE_URL
+  afterEach(() => {
+    if (baseDeAntes === undefined) delete process.env.CHECKOUT_BASE_URL
+    else process.env.CHECKOUT_BASE_URL = baseDeAntes
+  })
+
+  it.each([
+    ['ajena', 'https://pay.avoqado.io.trampa.test', undefined, 'https://pay.avoqado.io'],
+    ['ajena, con la página de pago configurada', 'https://trampa.test', 'https://pagos.demo.test/', 'https://pagos.demo.test'],
+    ['sin forma de dirección', 'no-es-una-direccion', undefined, 'https://pay.avoqado.io'],
+    ['ausente', undefined, undefined, 'https://pay.avoqado.io'],
+  ])('dirección %s: la compra sigue y vuelve a la página de pago de Avoqado', async (_n, returnUrl, configurada, base) => {
+    if (configurada) process.env.CHECKOUT_BASE_URL = configurada
+    else delete process.env.CHECKOUT_BASE_URL
+    providerCreateCheckout.mockReset().mockResolvedValue({ id: 'cs_1', url: 'https://checkout.stripe.com/c/1', expiresAt: new Date() })
+    ligaCobrable('STRIPE_CONNECT')
+    const res = await request(app)
+      .post('/api/v1/public/payment-links/abc12345/stripe-checkout')
+      .set('CF-Connecting-IP', `198.51.100.${++visitor}`)
+      .send({ returnUrl })
+    expect(res.status).toBeLessThan(300)
+    expect(providerCreateCheckout.mock.calls[0][1]).toMatchObject({
+      successUrl: `${base}/abc12345?status=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl: `${base}/abc12345?status=cancelled`,
+    })
   })
 })

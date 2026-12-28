@@ -13,6 +13,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '../../../src/mcp/catalog'
+import { issueConfirmation } from '../../../src/mcp/confirmation'
 import { registerProcurementTools } from '../../../src/mcp/tools/procurement'
 import type { McpScope } from '../../../src/mcp/scope'
 import { prismaMock } from '../../__helpers__/setup'
@@ -316,18 +317,20 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
 
 it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resend from %s', async state => {
   const args = { venueId: 'v1', purchaseOrderId: 'po1' }
-  mockEmailReview.mockResolvedValueOnce({
+  mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-123',
-    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor', supplierEmail: 'pedidos@proveedor.mx' },
     autoReorderReview: { state },
   })
   const preview = parse(await call('resend_purchase_order_email', { ...args, confirm: true }))
   expect(preview).toMatchObject({
     requiresConfirmation: true,
     confirmationKey: expect.any(String),
-    preview: 'OC-123 · ¿Reenviar el pedido a Proveedor? Si ya lo recibió, le llegará otra vez.',
+    supplierEmail: 'pedidos@proveedor.mx',
+    preview: 'OC-123 · ¿Reenviar el pedido a Proveedor, al correo pedidos@proveedor.mx? Si ya lo recibió, le llegará otra vez.',
   })
   expect(mockResend).not.toHaveBeenCalled()
+  prismaMock.purchaseOrder.findFirst.mockResolvedValue({ supplier: { email: ' pedidos@proveedor.mx ' } })
   mockResend.mockResolvedValueOnce({ state: 'FAILED', uncertain: true }).mockResolvedValueOnce({ state: 'SENT' })
   const confirmation = { ...args, confirm: true, confirmationKey: preview.confirmationKey, previewToken: preview.previewToken }
   expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({
@@ -337,7 +340,28 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
   })
   expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({ ok: true, emailState: 'SENT' })
   expect(mockResend).toHaveBeenCalledTimes(2)
-  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' })
+  expect(mockResend).toHaveBeenCalledWith('v1', 'po1', 's1', preview.confirmationKey, { source: 'customer-mcp' }, preview.supplierEmail)
+})
+
+it('hz:3d4be3d8:D2: si el correo del proveedor cambió después de la vista previa, no se manda a la dirección nueva', async () => {
+  const args = { venueId: 'v1', purchaseOrderId: 'po1' }
+  mockEmailReview.mockResolvedValue({
+    orderNumber: 'OC-1',
+    autoReorderResend: { blockedReason: null, supplierName: 'P', supplierEmail: 'viejo@proveedor.mx' },
+  })
+  const { confirmationKey, previewToken } = parse(await call('resend_purchase_order_email', args))
+  prismaMock.purchaseOrder.findFirst.mockResolvedValue({ supplier: { email: 'nuevo@proveedor.mx' } })
+  expect(parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey, previewToken })).ok).toBe(false)
+  expect(mockResend).not.toHaveBeenCalled()
+})
+
+it('hz:3d4be3d8:D2: una vista previa que no dijo el correo no manda nada: pide otra', async () => {
+  const args = { venueId: 'v1', purchaseOrderId: 'po1' }
+  const confirmationKey = 'd1f0c0de-0000-4000-8000-000000000001'
+  const previewToken = issueConfirmation(scope, 'resend_purchase_order_email', { ...args, confirmationKey })
+  prismaMock.purchaseOrder.findFirst.mockResolvedValue({ supplier: { email: 'pedidos@proveedor.mx' } })
+  expect(parse(await call('resend_purchase_order_email', { ...args, confirm: true, confirmationKey, previewToken })).ok).toBe(false)
+  expect(mockResend).not.toHaveBeenCalled()
 })
 
 it('shows why a cancelled order cannot be resent', async () => {
@@ -353,9 +377,9 @@ it.each([
   { venueId: 'v1', purchaseOrderId: 'po2' },
   { venueId: 'v2', purchaseOrderId: 'po1' },
 ])('r31-3: refuses to execute a confirmation for another destination %j', async other => {
-  mockEmailReview.mockResolvedValueOnce({
+  mockEmailReview.mockResolvedValue({
     orderNumber: 'OC-A',
-    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor' },
+    autoReorderResend: { blockedReason: null, supplierName: 'Proveedor', supplierEmail: 'pedidos@proveedor.mx' },
   })
   const preview = parse(await call('resend_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
   const result = parse(

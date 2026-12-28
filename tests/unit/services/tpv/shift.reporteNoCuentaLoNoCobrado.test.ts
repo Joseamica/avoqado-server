@@ -129,7 +129,7 @@ describe('🔴 (a) el reporte pide sólo cobros COMPLETED', () => {
 
     await getShiftsSummary('venue-1')
 
-    expect(turnosFindMany().mock.calls[0][0].include.payments.where.status).toBe('COMPLETED')
+    expect(turnosFindMany().mock.calls[0][0].include.payments.where.AND[0].status).toBe('COMPLETED')
   })
 
   it('REGRESIÓN — getShiftsSummary sigue pidiendo COMPLETED en los cobros HUÉRFANOS', async () => {
@@ -141,8 +141,7 @@ describe('🔴 (a) el reporte pide sólo cobros COMPLETED', () => {
 
     await getShiftsSummary('venue-1')
 
-    expect(pagoFindMany.mock.calls[0][0].where.status).toBe('COMPLETED')
-    expect(pagoFindMany.mock.calls[0][0].where.shiftId).toBeNull()
+    expect(pagoFindMany.mock.calls[0][0].where.AND[0]).toMatchObject({ status: 'COMPLETED', shiftId: null })
   })
 })
 

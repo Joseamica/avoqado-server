@@ -40,6 +40,7 @@ import { normalizeTerminalBrand } from '../../lib/providerDeviceCompatibility'
 import { logAction } from '../dashboard/activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
 import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { calificacionAlNacer } from '../../utils/calificacion'
 
 /** Plataformas que pueden auto-registrarse. Espeja `X-Device-Platform`. */
 export type DevicePlatformHeader = 'IOS' | 'ANDROID' | 'DESKTOP'
@@ -237,6 +238,7 @@ export async function ensureDeviceTerminal(params: {
         lastStaffId: staffId,
         // F0-B (Task 11): nace con su número de compilación, si lo mandó.
         systemInfo: systemInfoConVersionDeLaApp(tipo, null, identity),
+        ...(await calificacionAlNacer(prisma, venueId)),
       },
       select: { id: true, name: true },
     })
@@ -302,6 +304,21 @@ export async function registerDeviceSeen(params: {
   identity: DeviceIdentity
 }): Promise<RegisterDeviceResult | null> {
   return ensureDeviceTerminal(params)
+}
+
+/**
+ * Alguien entró a esta sucursal con este aparato, o se cambió a ella (hz:23ae0a89:D1): ahí entra la siguiente persona. Va aparte del
+ * registro porque quien pierde el alta contra otra petición sólo relee su fila. Nunca regresa la fecha y nunca lanza.
+ */
+export async function anotarEntradaDelPos(venueId: string, deviceUid: string, cuando: Date): Promise<void> {
+  try {
+    await prisma.terminal.updateMany({
+      where: { venueId, deviceUid, OR: [{ lastPosEntryAt: null }, { lastPosEntryAt: { lt: cuando } }] },
+      data: { lastPosEntryAt: cuando },
+    })
+  } catch (error) {
+    logger.error(`[DEVICE REGISTRY] No se anotó la entrada del aparato (no bloqueante) | venue=${venueId}`, error)
+  }
 }
 
 // ─── IVA por producto (spec planes 6-7, §5.5, D12): sesión del POS sin identidad de aparato ─────────────────────────────

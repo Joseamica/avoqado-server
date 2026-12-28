@@ -24,6 +24,7 @@ import {
 import { toKdsModifierLabels } from '../kds/kdsModifierLabels'
 import { venueTienePantallaDeCocina } from '../kds/kitchenDisplayStations'
 import { authorKitchenTickets } from '../kds/kitchenTicketAuthoring.service'
+import { KITCHEN_STALENESS_MS } from '../kds/kitchenTicketPlanning'
 import { RECIENTES_VENTANA_MS, recallPreparationTicket } from '../kds/kitchenPreparation.service'
 
 // Use string constants instead of Prisma enum to avoid runtime import issues with tsx
@@ -351,6 +352,11 @@ export async function listCerradasRecientes(venueId: string, stationId?: string)
  * los que el SERVIDOR ya cerró: existen y el tablero activo de esa pantalla ya no los manda (archivados, v1 terminados, entregados o
  * con papel de respaldo). Un folio que el SERVIDOR no tiene nunca sale aquí: la caja puede seguir sin red. Sin ventana de tiempo,
  * porque la copia vive 12 h en la tablet y el barrido de las 4 a. m. cierra cientos a la vez; el tope lo pone la pregunta (100).
+ *
+ * hz:74e85c6b:D2: en Mostrador, el aviso «salió en papel» que llegó antes que su venta todavía no cierra nada: no se sabe si se prepara por
+ * producto, y ahí el papel no quita la comanda de la pantalla. Con un abono se arma hasta que se liquida la cuenta: la cocina se quedaba sin
+ * ella. A las 12 h sí: si su venta no llegó, la tarjeta se quedaría para siempre. Una mesa no lo necesita: su ronda va en la misma cola,
+ * delante de su papel, y si no está es que se rechazó.
  */
 export const KDS_FOLIOS_POR_PREGUNTA_MAX = 100
 
@@ -369,7 +375,17 @@ export async function listFoliosCerrados(
   // instante, así una comanda que nace en medio nunca sale como cerrada. Si alguna condición da desconocido (NULL), la fila no
   // sale: conservar una copia de más es el lado seguro.
   const filas = await prisma.kdsOrder.findMany({
-    where: { venueId, sourceKey: { in: pedidos }, NOT: activo },
+    where: {
+      venueId,
+      sourceKey: { in: pedidos },
+      NOT: activo,
+      OR: [
+        { NOT: { sourceKey: { startsWith: 'sale:' } } },
+        { orderId: { not: null } },
+        { status: { not: KdsStatus.NEW } },
+        { createdAt: { lt: new Date(Date.now() - KITCHEN_STALENESS_MS) } },
+      ],
+    },
     select: { sourceKey: true },
     take: pedidos.length,
   })
@@ -497,7 +513,9 @@ export function formatKdsOrderConVenta(o: any, venta?: VentaDeComanda | null): K
   // Sólo el reparto de PROVEEDOR llegó solo: una «Entrega» marcada en la caja ya salió en papel al cobrarla.
   const esReparto = venta?.type === 'DELIVERY' && venta.conProveedor
   const needsAcceptance = Boolean(venta && faltaAceptar(venta))
-  const base = formatKdsOrder({ ...o, esDeMarketplace: esReparto }, needsAcceptance)
+  // hz:0dc01bdd:D1: el tipo sale de la cuenta viva, como la mesa. El de la comanda es una copia de cuando se escribió: con el WiFi lento la
+  // ronda llega antes que «Para llevar», y la pantalla se quedaba con «En el local» mientras el papel decía «Para llevar».
+  const base = formatKdsOrder({ ...o, orderType: venta?.type ?? o.orderType, esDeMarketplace: esReparto }, needsAcceptance)
   return venta ? anexarCapacidades(anexarMesaYTiempos(base, o, venta), o, venta) : base
 }
 
@@ -560,7 +578,7 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
   const upperStatus = newStatus.toUpperCase()
 
   if (!VALID_STATUSES.includes(upperStatus)) {
-    throw new BadRequestError(`Estado invalido: ${newStatus}. Valores: ${VALID_STATUSES.join(', ')}`)
+    throw new BadRequestError(`Estado inválido: ${newStatus}. Valores: ${VALID_STATUSES.join(', ')}`)
   }
 
   const existing = await prisma.kdsOrder.findFirst({
@@ -579,7 +597,8 @@ export async function updateKdsOrderStatus(venueId: string, orderId: string, new
   if (upperStatus === KdsStatus.PREPARING && !existing.startedAt) {
     updateData.startedAt = now
   }
-  if (upperStatus === KdsStatus.COMPLETED) {
+  // Volver a marcarla no le cambia la hora en que quedó lista.
+  if (upperStatus === KdsStatus.COMPLETED && existing.status !== KdsStatus.COMPLETED) {
     updateData.completedAt = now
   }
 
@@ -637,7 +656,7 @@ export async function bumpKdsOrder(venueId: string, orderId: string): Promise<Kd
     where: { id: orderId, venueId, preparationVersion: 0 },
     data: {
       status: KdsStatus.COMPLETED,
-      completedAt: new Date(),
+      ...(existing.status !== KdsStatus.COMPLETED && { completedAt: new Date() }),
     },
     include: { items: true },
   })

@@ -1,10 +1,19 @@
 // src/services/online-ordering/card/estadoPublico.ts
 /**
- * D661: lo que la CLIENTA ve de su tarjeta y de su devolución, en UNA sola definición para el seguimiento público (`order.service.ts`) y
- * para «Mi cuenta» (`customerPortal.public.service.ts`, Ruling 55). Módulo puro: sin base ni efectos (así «Mi cuenta» no carga el
+ * D661: lo que la CLIENTA ve de su pedido, de su tarjeta y de su devolución, en UNA sola definición para el seguimiento público
+ * (`order.service.ts`) y para «Mi cuenta» (`customerPortal.public.service.ts`, Ruling 55). Módulo puro: sin base ni efectos (así «Mi cuenta» no carga el
  * servicio de pedidos para leerlo).
  */
-import { OnlineOrderCardRefundStatus, OnlineOrderChargeStatus, PaymentMethod, type Prisma } from '@prisma/client'
+import {
+  OnlineOrderCardRefundStatus,
+  OnlineOrderChargeStatus,
+  PaymentMethod,
+  type OnlineOrder,
+  type OnlineOrderStatus,
+  type Prisma,
+} from '@prisma/client'
+import { esperaLlegada } from '../alLlegar/visibilidad'
+import { haciaAfuera } from '../constants'
 
 /**
  * Fase 2: lo que el comensal ve de su tarjeta. `CONFIRMING` = cobrando al aceptar. S4 (Codex plan r1 #3): `RELEASING` = la liberación
@@ -18,6 +27,46 @@ export const PUBLIC_CARD_STATUS: Partial<Record<OnlineOrderChargeStatus, PublicC
   RELEASING: 'RELEASING',
   RELEASED: 'RELEASED',
 }
+
+/**
+ * hz:be9ff982:D1: el pedido que ya pagó con tarjeta y se prepara cuando ella llegue. `pagado`: Stripe ya cobró (mientras lo confirma es
+ * `false`, con `cardStatus: 'CONFIRMING'`). `valeHasta`: ISO de hasta cuándo puede llegar. `vencido`: esa hora ya pasó.
+ */
+export type AlLlegarPublico = { pagado: boolean; valeHasta: string; vencido: boolean }
+
+type EnEspera = Pick<OnlineOrder, 'status' | 'salidaDeReservaId' | 'pickupDeadlineAt'> & {
+  charge: { status: OnlineOrderChargeStatus } | null
+}
+export const ESTADO_PUBLICO_SELECT = {
+  status: true,
+  salidaDeReservaId: true,
+  pickupDeadlineAt: true,
+  charge: { select: { status: true } },
+} satisfies Prisma.OnlineOrderSelect
+
+/**
+ * hz:be9ff982:D1: el estado de un pedido como le sale a la clienta, en TODA respuesta que lo diga: el interno (`AWAITING_ARRIVAL`) nunca sale
+ * crudo. El de la salida de una clase usa el mismo estado, ya se cobró en caja y no trae `alLlegar`.
+ */
+export function estadoPublicoDeAlLlegar(o: EnEspera, ahora: Date): { status: OnlineOrderStatus; alLlegar?: AlLlegarPublico } {
+  const status = haciaAfuera(o.status)
+  if (!esperaLlegada(o) || !o.pickupDeadlineAt) return { status }
+  return {
+    status,
+    alLlegar: {
+      pagado: o.charge?.status === OnlineOrderChargeStatus.CAPTURED,
+      valeHasta: o.pickupDeadlineAt.toISOString(),
+      vencido: o.pickupDeadlineAt.getTime() <= ahora.getTime(),
+    },
+  }
+}
+
+/**
+ * ¿`enEspera` («ya está pagado y todavía no se prepara») dice lo mismo que `alLlegar`? Sin cobrar, vencido o con su devolución en camino o
+ * hecha, no: ahí decide `alLlegar`. Al que no lo trae (el de salida) no le cambia nada.
+ */
+export const sigueEnEspera = (alLlegar: AlLlegarPublico | undefined, o?: Pick<OnlineOrder, 'refundRequestedAt' | 'refundedAt'>): boolean =>
+  !alLlegar || (alLlegar.pagado && !alLlegar.vencido && !o?.refundRequestedAt && !o?.refundedAt)
 
 /**
  * D661 (Task 4): lo que la clienta ve de su devolución. `PENDING` = en camino; `DONE` = hecha; `REVERSED` = el banco la regresó y

@@ -275,14 +275,26 @@ describe('Hallazgo D3 · aprobado exacto, recuperación financiera real', () => 
           )
         return false
       })
+    // Con 1 o 2 filas todos los índices cuestan casi igual (8.19 contra 8.20) y el planeador recorría entero uno sin «Index Cond»,
+    // según lo que otras pruebas hubieran dejado en esta base (hz:develop0:7b0fb649). Con volumen y medida, el costo sí distingue.
+    const relleno = Array.from({ length: 2_000 }, () => ({
+      provider: 'PAYMENT_PROCESSOR' as const,
+      eventId: `d3-relleno-${cuid()}`,
+      type: 'relleno',
+      payload: {},
+      status: 'PROCESSED' as const,
+    }))
+    eventKeys.push(...relleno.map(r => r.eventId))
+    await prisma.providerEventLog.createMany({ data: relleno })
+    await prisma.$executeRawUnsafe('ANALYZE "ProviderEventLog"')
     for (const selector of selectors) {
       const plan = await prisma.$queryRaw(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${selector}`)
       console.log('[D3 selector default EXPLAIN]', JSON.stringify(plan))
       // Lo que se protege: sin lectura completa, la consulta SÍ puede llegar por índice.
       const sinLecturaCompleta = await explicar(selector, ['enable_seqscan'])
-      // Salió vacío UNA vez en ~490 corridas de develop (run 47633167744, 6-dic) y el registro sólo traía el plan de arriba:
-      // si vuelve a pasar, queda el plan que falló para saber qué eligió el planeador (hz:a001a134:D2).
-      if (accesosPorIndice(sinLecturaCompleta).length === 0) console.log('[D3 selector sin seqscan EXPLAIN]', JSON.stringify(sinLecturaCompleta))
+      // Si vuelve a salir vacío, queda el plan que falló para saber qué eligió el planeador (hz:a001a134:D2).
+      if (accesosPorIndice(sinLecturaCompleta).length === 0)
+        console.log('[D3 selector sin seqscan EXPLAIN]', JSON.stringify(sinLecturaCompleta))
       expect(accesosPorIndice(sinLecturaCompleta)).not.toHaveLength(0)
       // Las dos formas, forzadas, para que ninguna dependa de lo que el planeador elija ese día.
       const bitmap = await explicar(selector, ['enable_seqscan', 'enable_indexscan', 'enable_indexonlyscan'])

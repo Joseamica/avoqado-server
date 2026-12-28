@@ -34,7 +34,7 @@ import { addContact, removeContact, updateAccount, updateContact } from '@/servi
 import { addActivity } from '@/services/crm/activities.service'
 import { applyEntry } from '@/services/crm/inbound.service'
 import { NotFoundError } from '@/errors/AppError'
-import { getCampaign, listCampaigns } from '@/services/crm/email/campaigns.service'
+import { getCampaign, listCampaigns, listDeliveries } from '@/services/crm/email/campaigns.service'
 import { listTemplates } from '@/services/crm/email/templates.service'
 import { getReports } from '@/services/crm/reports.service'
 import { listClients } from '@/services/crm/clients.service'
@@ -85,6 +85,7 @@ jest.mock('@/services/crm/email/templates.service', () => ({
 jest.mock('@/services/crm/email/campaigns.service', () => ({
   ...jest.requireActual('@/services/crm/email/campaigns.service'),
   listCampaigns: jest.fn(),
+  listDeliveries: jest.fn(),
   getCampaign: jest.fn(),
 }))
 
@@ -104,6 +105,7 @@ const CRM_TOOLS = [
   'crm_list_clients',
   'crm_list_email_templates',
   'crm_campaign_status',
+  'crm_campaign_undelivered',
   'crm_whatsapp_chats',
   'crm_whatsapp_thread',
 ]
@@ -121,6 +123,7 @@ const EFFECTS: Record<string, 'read' | 'write'> = {
   crm_list_clients: 'read',
   crm_list_email_templates: 'read',
   crm_campaign_status: 'read',
+  crm_campaign_undelivered: 'read',
   crm_whatsapp_chats: 'read',
   crm_whatsapp_thread: 'read',
 }
@@ -172,6 +175,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   crm_list_clients: {},
   crm_list_email_templates: {},
   crm_campaign_status: {},
+  crm_campaign_undelivered: { campaignId: cuid('camp'), estado: 'FALLIDO' },
   crm_whatsapp_chats: {},
   crm_whatsapp_thread: { phone: '+525512345678' },
 }
@@ -371,6 +375,38 @@ describe('CRM MCP — crm_list_clients', () => {
     })
   })
 
+  it('planes nuevos: dice el nombre real del plan y de la mensualidad; sin nombre, «Otro plan», nunca undefined', async () => {
+    const [fila] = PAGE.rows
+    const con = (plan: object, ingreso: object) => ({ ...fila, plan: { ...fila.plan, ...plan }, ingreso: { ...fila.ingreso, ...ingreso } })
+    const mensualidad = { codigo: 'MENSUALIDAD', mensualidad: 'OTRO' }
+    ;(listClients as jest.Mock).mockResolvedValue({
+      ...PAGE,
+      rows: [
+        con({ nivel: 'OTRO', nombre: 'Básico', condicion: 'PAGADO' }, { ...mensualidad, mensualidadNombre: 'Básico' }),
+        con({ nivel: 'OTRO', condicion: 'POR_RENOVAR', pagoVencido: true }, mensualidad),
+        con({ nivel: 'PRO', nombre: 'Pro Plus', condicion: 'PRORROGA' }, { mensualidad: 'PRO', mensualidadNombre: 'Pro Plus' }),
+        con({ nivel: 'POR_CONFIRMAR', condicion: null }, { codigo: 'NINGUNO', mensualidad: null, porConfirmar: true }),
+        // Una tienda en cortesía Pro y otra por confirmar: lo dice el ingreso, no el nivel.
+        con({ nivel: 'PRO', condicion: 'CORTESIA' }, { codigo: 'NINGUNO', mensualidad: null, porConfirmar: true }),
+        con({ nivel: 'FREE', condicion: 'GRATIS' }, { codigo: 'NINGUNO', mensualidad: null }),
+        con({ nivel: 'PREMIUM', condicion: 'PAGADO' }, { ...mensualidad, mensualidad: 'PREMIUM' }),
+      ],
+    })
+    const { call } = setup()
+    const answer = await call('crm_list_clients', { nivel: 'OTRO' })
+    expect(listClients).toHaveBeenCalledWith(ADMIN, expect.objectContaining({ nivel: 'OTRO' }))
+    expect(answer.clientes.map((c: { plan: string; ingreso: string }) => [c.plan, c.ingreso])).toEqual([
+      ['Básico · pagado', 'Mensualidad (Básico)'],
+      ['Otro plan · en sus 3 días para renovar · pago vencido', 'Mensualidad (Otro plan)'],
+      ['Pro Plus · prórroga', 'Mensualidad (Pro Plus) y transacciones con tarjeta por Avoqado'],
+      ['Plan por confirmar', 'Ingreso por confirmar'],
+      ['Pro · cortesía', 'Ingreso por confirmar'],
+      ['Gratis · gratis', 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'],
+      ['Premium · pagado', 'Mensualidad (Premium)'],
+    ])
+    expect(JSON.stringify(answer)).not.toContain('undefined')
+  })
+
   it('C1b: sin ingreso en la fila (servidor sin C1b en el arreglo de prueba) no inventa nada', async () => {
     ;(listClients as jest.Mock).mockResolvedValue({ ...PAGE, rows: [{ ...PAGE.rows[0], ingreso: undefined }] })
     const { call } = setup()
@@ -453,6 +489,7 @@ describe('CRM MCP — access', () => {
       listClients,
       listTemplates,
       listCampaigns,
+      listDeliveries,
       getCampaign,
       listChats,
       getThread,
@@ -479,6 +516,7 @@ describe('CRM MCP — access', () => {
       listClients,
       listTemplates,
       listCampaigns,
+      listDeliveries,
       getCampaign,
     ])
       expect(service).not.toHaveBeenCalled()
@@ -1390,6 +1428,15 @@ describe('CRM MCP — email (read only)', () => {
     })
   })
 
+  it('crm_campaign_undelivered: who a sent campaign did not reach and why, a page at a time', async () => {
+    const fila = { email: 'a@x.mx', nombre: 'Ana', negocio: 'Estética Ana', motivo: 'Rebotó: esa dirección no existe o no acepta correos' }
+    ;(listDeliveries as jest.Mock).mockResolvedValue({ rows: [fila], nextCursor: cuid('sig'), hasMore: true })
+    const answer = await setup().call('crm_campaign_undelivered', { campaignId: CAMP, estado: 'FALLIDO', limit: 1 })
+    expect(listDeliveries).toHaveBeenCalledWith(CAMP, { estado: 'FALLIDO', limit: 1 })
+    expect(answer).toEqual({ ok: true, hayMas: true, siguiente: cuid('sig'), personas: [fila] })
+    expect(auditMcpWrite).not.toHaveBeenCalled()
+  })
+
   it('crm_campaign_status: a campaign that does not exist comes back ok:false with its code, not as a crash', async () => {
     ;(getCampaign as jest.Mock).mockRejectedValue(new NotFoundError('Esa campaña no existe', 'CRM_CAMPANA_NOT_FOUND'))
     expect(await setup().call('crm_campaign_status', { campaignId: CAMP })).toEqual({
@@ -1460,7 +1507,7 @@ describe('CRM MCP — email (read only)', () => {
 
   it('they say that sending is not here: a campaign or an email is irreversible and mass, so only a person sends it from the screens', () => {
     const { descriptions } = setup()
-    for (const name of ['crm_list_email_templates', 'crm_campaign_status']) {
+    for (const name of ['crm_list_email_templates', 'crm_campaign_status', 'crm_campaign_undelivered']) {
       expect(descriptions[name]).toMatch(/no (manda|envía)/i)
       expect(descriptions[name]).toMatch(/SUPERADMIN|pantalla/i)
     }
@@ -1474,6 +1521,8 @@ describe('CRM MCP — email (read only)', () => {
         ['crm_list_email_templates', { limit: 500 }],
         ['crm_list_email_templates', { limit: 0 }],
         ['crm_list_email_templates', { cursor: 'no-es-un-id' }],
+        ['crm_campaign_undelivered', { campaignId: CAMP, estado: 'ENVIADO' }],
+        ['crm_campaign_undelivered', { campaignId: CAMP, estado: 'FALLIDO', limit: 500 }],
         ['crm_campaign_status', { limit: 101 }],
         ['crm_campaign_status', { campaignId: 'no-es-un-id' }],
         ['crm_campaign_status', { status: 'ENVIADOS' }],

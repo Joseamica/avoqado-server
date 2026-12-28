@@ -3,6 +3,7 @@ import * as providerCostStructureService from '../../services/superadmin/provide
 import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * ProviderCostStructure Controller
@@ -145,7 +146,7 @@ export async function createProviderCostStructure(req: Request, res: Response, n
         amexRate: costStructure.amexRate,
         internationalRate: costStructure.internationalRate,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -256,7 +257,7 @@ export async function updateProviderCostStructure(req: Request, res: Response, n
         amexRate: costStructure.amexRate,
         internationalRate: costStructure.internationalRate,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 

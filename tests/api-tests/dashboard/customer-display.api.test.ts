@@ -351,8 +351,9 @@ describe('🔴 la subida: TODO se decide antes de leer el archivo (spec §5.4, P
     const res = await como('OWNER')
       .post(`${RUTA}/assets?kind=logo`)
       .attach('file', PNG, 'x.png')
-      .field('relleno1', 'a'.repeat(512 * 1024))
-      .field('relleno2', 'a'.repeat(512 * 1024))
+      // Chicos: se rechaza al primer campo, y en macOS un cuerpo grande a medio mandar daba `write EPIPE` en vez del 422.
+      .field('relleno1', 'a')
+      .field('relleno2', 'a')
     expect(res.status).toBe(422)
     expect(res.body.code).toBe('CUSTOMER_DISPLAY_UPLOAD_INVALID')
     expect(res.body.details).toEqual({ multerCode: 'LIMIT_FIELD_COUNT' })

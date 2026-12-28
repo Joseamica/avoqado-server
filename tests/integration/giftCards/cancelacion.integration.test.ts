@@ -122,18 +122,25 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
 
   it('estadoDeCancelacionDeVenta (lo que pinta el detalle del dashboard) sale de la MISMA regla que iniciar', async () => {
     const libre = await venta()
-    await expect(estadoDeCancelacionDeVenta(venueId, libre.orderId)).resolves.toEqual({ allowed: true, reason: null, message: null })
+    await expect(estadoDeCancelacionDeVenta(venueId, libre.orderId)).resolves.toEqual({
+      allowed: true,
+      reason: null,
+      message: null,
+      desde: null,
+    })
     await iniciarCancelacionDeVenta(venueId, libre.orderId, { staffId, operationKey: 'cancelar-estado-0001' })
     await expect(estadoDeCancelacionDeVenta(venueId, libre.orderId)).resolves.toEqual({
       allowed: false,
       reason: 'IN_PROGRESS',
       message: null,
+      desde: expect.any(String),
     })
     const ayer = await venta({ cobradaEn: new Date(Date.now() - 30 * 60 * 60 * 1000) })
     await expect(estadoDeCancelacionDeVenta(venueId, ayer.orderId)).resolves.toEqual({
       allowed: false,
       reason: 'NOT_SAME_DAY',
       message: expect.any(String),
+      desde: null,
     })
     const usada = await venta()
     await sembrarCanje({ venueId, staffId, giftCardIds: usada.giftCardIds, total: 100, conSaldo: 100 })
@@ -141,6 +148,7 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       allowed: false,
       reason: 'ALREADY_USED',
       message: expect.any(String),
+      desde: null,
     })
     // Ya devuelta: «ya se canceló», no «otro día» ni «ya se usó».
     await issueRefund({ venueId, paymentId: libre.pagos[0].id, amount: 50000, reason: 'CANCELLED_ORDER', staffId })
@@ -148,15 +156,22 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       allowed: false,
       reason: 'ALREADY_CANCELLED',
       message: expect.any(String),
+      desde: null,
     })
     // Una cuenta que no es de tarjetas, o de otro negocio: sin venta que cancelar.
     const { orderId: mercancia } = await crearCuentaDeMercancia({ venueId, staffId, total: 100 })
-    await expect(estadoDeCancelacionDeVenta(venueId, mercancia)).resolves.toEqual({ allowed: false, reason: null, message: null })
+    await expect(estadoDeCancelacionDeVenta(venueId, mercancia)).resolves.toEqual({
+      allowed: false,
+      reason: null,
+      message: null,
+      desde: null,
+    })
     const otro = await crearNegocioDePrueba('b2-cancelacion-otro')
     await expect(estadoDeCancelacionDeVenta(otro.venueId, usada.orderId)).resolves.toEqual({
       allowed: false,
       reason: null,
       message: expect.any(String),
+      desde: null,
     })
   })
 
@@ -275,6 +290,7 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       allowed: false,
       reason: null,
       message: expect.stringContaining('bloqueada por otro motivo'),
+      desde: null,
     })
     await expect(
       issueRefund({ venueId, paymentId: v.pagos[0].id, amount: 50000, reason: 'CANCELLED_ORDER', staffId }),
@@ -439,7 +455,12 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       expect.objectContaining({ staffId, venueId, entity: 'Order', data: { giftCardIds: v.giftCardIds } }),
     ])
     // Liberada, la venta se puede volver a cancelar.
-    await expect(estadoDeCancelacionDeVenta(venueId, v.orderId)).resolves.toEqual({ allowed: true, reason: null, message: null })
+    await expect(estadoDeCancelacionDeVenta(venueId, v.orderId)).resolves.toEqual({
+      allowed: true,
+      reason: null,
+      message: null,
+      desde: null,
+    })
 
     await iniciarCancelacionDeVenta(venueId, v.orderId, { staffId, operationKey: 'cancelar-liberar-0002' })
     // ⭐ (D4, estado de HOY): el reintento TARDÍO de la primera liberación (misma llave) no suelta la cancelación nueva y tampoco
@@ -464,6 +485,8 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       liberarCancelacionDeVenta(venueId, v.orderId, { staffId, operationKey: 'liberar-venta-0002', confirmacionNoDevuelto: true }),
     ).rejects.toMatchObject({
       code: 'GIFT_CARD_SALE_ALREADY_CANCELLED',
+      // Permisos 4e-3 (hz:1c2e2347:D7): sin decir que el dinero ya se devolvió: desde la terminal pudo devolverse sólo una parte.
+      message: 'Esta venta ya se canceló: no hay nada que liberar.',
     })
     expect((await prisma.giftCard.findUniqueOrThrow({ where: { id: v.giftCardIds[0] } })).status).toBe('DEACTIVATED')
   })
@@ -507,6 +530,7 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       allowed: false,
       reason: 'IN_PROGRESS',
       message: null,
+      desde: expect.any(String),
     })
   })
 
@@ -565,6 +589,7 @@ describe('B2 · cancelar la venta de una tarjeta de regalo', () => {
       allowed: false,
       reason: 'NOT_PAID',
       message: expect.stringContaining('cancela la cuenta desde el POS'),
+      desde: null,
     })
     expect(await bloqueosDe(v.giftCardIds)).toHaveLength(0)
   })

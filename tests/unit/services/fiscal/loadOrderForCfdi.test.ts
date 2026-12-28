@@ -657,6 +657,33 @@ describe('loadOrderForCfdiFromDb', () => {
     expect([bundle!.subtotalCents, bundle!.taxCents, bundle!.totalCents]).toEqual([205, 33, 238])
   })
 
+  it('🔴 hz:28d26371:D4: $85 con 15 % cobrados en $72.25 (hoy el PAC daría un centavo distinto y se detenía) ⇒ se factura por $72.25', async () => {
+    const productos = [
+      {
+        productName: 'X',
+        quantity: 1,
+        unitPrice: D(85),
+        discountAmount: D(12.75),
+        total: D(85),
+        weightQuantity: null,
+        modifiers: [],
+        product: P,
+      },
+    ]
+    orderMock.mockResolvedValue(
+      anOrder({ subtotal: D(85), taxAmount: D(0), total: D(72.25), discountAmount: D(12.75), payments: [pago(72.25)], items: productos }),
+    )
+    cfgMock.mockResolvedValue(aConfig({ autofacturaEnabled: true }))
+    const bundle = await loadOrderForCfdiFromDb('o1')
+    expect(bundle!.unsupportedReasons ?? []).toEqual([])
+    expect(bundle!.totalCents).toBe(7225)
+    expect(bundle!.subtotalCents + bundle!.taxCents).toBe(7225)
+    const [descuento] = bundle!.order.items.map(i => i.discountAmount)
+    expect(descuento.minus(12.75).abs().lt(0.02)).toBe(true)
+    expect(descuento.decimalPlaces()).toBeGreaterThan(2)
+    expect(descuento.decimalPlaces()).toBeLessThanOrEqual(6)
+  })
+
   // B3a ronda final F3 (Codex final #3): el motivo que el GET público de autofactura enseña sale de AQUÍ.
   it('control — 🔴 F3: 2 × $1.04 con IVA aparte ($0.17 de IVA cada uno, cobro $2.42): el PAC da $2.41 y no hay ajuste ⇒ motivo con las dos cantidades', async () => {
     const pieza = (productName: string) => ({

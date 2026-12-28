@@ -14,8 +14,9 @@
  *     vista previa, se rechaza, porque no es lo que el operador vio;
  *   · resuelve, no adivina: un nombre que coincide con varios artículos devuelve los candidatos.
  *
- * La vista previa NO calcula cuánto se descontaría: `inventory:log-waste` no concede
- * `inventory:read`, y enseñar el descuento sería una consulta de existencias disfrazada.
+ * La vista previa dice cuánto se descuenta, cuánto queda «sin existencia» y cuánto cuesta (hz:39ee10e9:D9) SÓLO a quien tiene
+ * `inventory:read`; `inventory:log-waste` no lo concede, y enseñárselo a los demás sería una consulta de existencias disfrazada:
+ * a ellos se les dice la regla.
  *
  * Auditoría: `logWaste` escribe `INVENTORY_WASTE_LOGGED` dentro de su transacción con
  * `source: 'MCP'`. La tool NO llama `auditMcpWrite`: sería una segunda fila para la misma merma
@@ -24,28 +25,42 @@
  */
 import { randomUUID } from 'crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import { operationHash } from '@/utils/operationHash'
 import { ForbiddenError, ValidationError } from '@/errors/AppError'
 import type { UserAccess } from '@/services/access/access.service'
-import { getWasteAccess, hasWastePermission, logWaste, prepareWaste, recoverByKey } from '@/services/shared/inventoryWaste.service'
-import type { WasteInput } from '@/services/shared/inventoryWaste.service'
+import {
+  ensayarMerma,
+  getWasteAccess,
+  hasWastePermission,
+  prepareWaste,
+  recoverByKey,
+  registrarLaMermaVista,
+} from '@/services/shared/inventoryWaste.service'
+import type { LoQueHaceLaMerma, WasteInput } from '@/services/shared/inventoryWaste.service'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 import { findWasteItem, listWasteItems, listWasteReports } from '@/services/shared/inventoryWasteRead.service'
 import type { WasteItem } from '@/services/shared/inventoryWasteRead.service'
 import { isWasteReasonCode, WASTE_REASON_CODES, WASTE_REASONS } from '@/services/shared/wasteReasons'
 import type { WasteReasonCode } from '@/services/shared/wasteReasons'
 import { parseWasteSchema, WasteQuerySchema } from '@/schemas/mobile/inventoryWaste.mobile.schema'
 import type { McpScope } from '../scope'
-import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
+import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from '../confirmation'
+import { YA_CAMBIO } from '../loQueSeVio'
+import { haceCuanto } from '../confirmationReceipt'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
+import { cantidadLegible, suAviso, unidadLegible } from './existencias'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 
 const FEATURE = 'INVENTORY_TRACKING'
 const PERMISSION = 'inventory:log-waste'
+const VER_INVENTARIO = 'inventory:read'
 const DEFAULT_TZ = 'America/Mexico_City'
 /** Cuántos candidatos se enseñan cuando un nombre es ambiguo. */
 const CANDIDATE_CAP = 10
@@ -60,55 +75,34 @@ const REASON_LIST = MCP_REASON_CODES.map(code => `${code} = ${WASTE_REASONS[code
 const STRICT_DECIMAL = /^\d+(?:\.\d+)?$/
 const LOCAL_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 
-/** Unidades que se dicen con abreviatura (invariable). */
-const UNIT_ABBR: Record<string, string> = {
-  GRAM: 'g',
-  KILOGRAM: 'kg',
-  MILLIGRAM: 'mg',
-  POUND: 'lb',
-  OUNCE: 'oz',
-  TON: 't',
-  MILLILITER: 'ml',
-  LITER: 'L',
-  METER: 'm',
-  CENTIMETER: 'cm',
-  MILLIMETER: 'mm',
+/** Lo que sale de existencias, lo que no alcanzó y lo que cuesta; `ya` = ya se guardó. */
+function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya: boolean): string[] {
+  const { deducted, unrecorded, costImpact, costState } = exacto
+  const [sale, falta] = [Number(deducted), Number(unrecorded)]
+  const di = (q: string | number) => cantidadLegible(new Prisma.Decimal(q), unit)
+  const verbo = (n: number, uno: string, varios: string, yaUno: string, yaVarios: string) =>
+    ya ? (n === 1 ? yaUno : yaVarios) : n === 1 ? uno : varios
+  return [
+    ...(sale > 0
+      ? [
+          `${verbo(sale, 'Se descuenta', 'Se descuentan', 'Se descontó', 'Se descontaron')} ${di(deducted)} de existencias: hoy ${ya ? 'quedan' : 'quedarían'} ${di(quedan)}.`,
+        ]
+      : []),
+    ...(falta > 0
+      ? [
+          `No ${ya ? 'había' : 'hay'} ${sale > 0 ? 'más' : 'existencia que descontar'}: ${di(unrecorded)} ${verbo(falta, 'se anota', 'se anotan', 'se anotó', 'se anotaron')} como «sin existencia».`,
+        ]
+      : []),
+    ...(costImpact !== null
+      ? [`En el reporte de mermas suma ${formatoPesos(Number(costImpact))}${costState === 'PARTIAL' ? '; lo demás va sin costo' : ''}.`]
+      : sale > 0
+        ? ['En el reporte de mermas va sin costo.']
+        : []),
+    ...suAviso(aviso, quedan, unit, ya),
+  ]
 }
-
-/** Unidades que se dicen con palabra: [singular, plural]. */
-const UNIT_WORDS: Record<string, [string, string]> = {
-  UNIT: ['unidad', 'unidades'],
-  PIECE: ['pieza', 'piezas'],
-  DOZEN: ['docena', 'docenas'],
-  CASE: ['caja', 'cajas'],
-  BOX: ['caja', 'cajas'],
-  BAG: ['bolsa', 'bolsas'],
-  BOTTLE: ['botella', 'botellas'],
-  CAN: ['lata', 'latas'],
-  JAR: ['frasco', 'frascos'],
-  CUP: ['taza', 'tazas'],
-  TABLESPOON: ['cucharada', 'cucharadas'],
-  TEASPOON: ['cucharadita', 'cucharaditas'],
-  GALLON: ['galón', 'galones'],
-  QUART: ['cuarto de galón', 'cuartos de galón'],
-  PINT: ['pinta', 'pintas'],
-  FLUID_OUNCE: ['onza líquida', 'onzas líquidas'],
-  INCH: ['pulgada', 'pulgadas'],
-  FOOT: ['pie', 'pies'],
-}
-
-function cantidadLegible(quantity: Prisma.Decimal, unit: string): string {
-  const q = quantity.toString()
-  const abbr = UNIT_ABBR[unit]
-  if (abbr) return `${q} ${abbr}`
-  const words = UNIT_WORDS[unit]
-  if (words) return `${q} ${quantity.eq(1) ? words[0] : words[1]}`
-  return `${q} ${unit}`
-}
-
-function unidadLegible(unit: string): string {
-  return UNIT_ABBR[unit] ?? UNIT_WORDS[unit]?.[1] ?? unit
-}
+/** Para quien puede registrar merma pero no ver el inventario. */
+const LA_REGLA = 'Se descuenta lo que haya en existencia; lo que no alcance queda anotado «sin existencia».'
 
 const COST_STATE_LABEL: Record<string, string> = {
   KNOWN: 'Con costo',
@@ -323,7 +317,7 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
 
         // El mismo folio con los mismos datos ya aplicado: se devuelve tal cual, sin registrar otra vez.
         const recovered = await recoverByKey(venueId, payload.idempotencyKey, scope.staffId, payload.payloadHash)
-        if (recovered) return text({ ok: true, report: recovered })
+        if (recovered) return text({ ok: true, report: recovered, message: 'Esta merma ya estaba registrada: no se descontó otra vez.' })
 
         if (!validConfirmation(args.previewDigest, scope, 'log_waste', previewBinding(venueId, payload))) {
           throw new ValidationError(
@@ -334,7 +328,22 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
 
         const blocked = await writeGates(venueId, access)
         if (blocked) return blocked
-        return text({ ok: true, report: await logWaste(venueId, scope.staffId, input) })
+        try {
+          // La vista previa de una versión anterior, o de quien no ve el inventario, no trae nada que comparar.
+          const visto = loFirmado(args.previewDigest as string)?.cae
+          const { report, hizo } = await registrarLaMermaVista(venueId, scope.staffId, input, visto)
+          return text({
+            ok: true,
+            report,
+            message: [
+              `Listo: quedó registrada la merma de ${cantidadLegible(payload.quantity, payload.unit)} de «${hizo.articulo}».`,
+              ...(hasWastePermission(access, VER_INVENTARIO) ? loQueSale(hizo, payload.unit, true) : []),
+            ].join(' '),
+          })
+        } catch (err) {
+          if ((err as { code?: string })?.code === LO_VISTO_CAMBIO) return text(YA_CAMBIO)
+          throw err
+        }
       }
 
       // ── Vista previa ──────────────────────────────────────────────────────────────────────
@@ -392,24 +401,37 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
       }
 
       // `prepareWaste` valida cantidad, motivo y nota ANTES de emitir un folio.
-      const payload = prepareWaste(
-        scope.staffId,
-        wasteInput(
-          {
-            itemType: item.itemType,
-            itemId: item.itemId,
-            unit: item.unit,
-            quantity: args.quantity,
-            reasonCode: args.reasonCode,
-            note: args.note,
-          },
-          randomUUID(),
-        ),
+      const input = wasteInput(
+        {
+          itemType: item.itemType,
+          itemId: item.itemId,
+          unit: item.unit,
+          quantity: args.quantity,
+          reasonCode: args.reasonCode,
+          note: args.note,
+        },
+        randomUUID(),
       )
+      const payload = prepareWaste(scope.staffId, input)
       const cantidad = cantidadLegible(payload.quantity, payload.unit)
       const motivo = WASTE_REASONS[payload.reasonCode].label
       const tipo = item.itemType === 'PRODUCT' ? 'Producto' : 'Insumo'
-      const nota = payload.note ? `, nota: «${payload.note}»` : ''
+      // Cada vista previa trae otro folio: quien perdió la respuesta y pide otra la restaría dos veces (hz:39ee10e9:D4).
+      const igual = await prisma.inventoryWasteReport.findFirst({
+        where: {
+          venueId,
+          status: 'APPLIED',
+          [item.itemType === 'PRODUCT' ? 'productId' : 'rawMaterialId']: item.itemId,
+          declaredQuantity: payload.quantity,
+          reasonCode: payload.reasonCode,
+          createdAt: { gte: new Date(Date.now() - 3_600_000) },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      })
+      const yaHayUna = igual ? `Ojo: hace ${haceCuanto(igual.createdAt)} ya se registró una merma igual. ¿Ésta es otra?` : ''
+
+      const va = hasWastePermission(access, VER_INVENTARIO) ? await ensayarMerma(venueId, scope.staffId, input) : null
 
       return text({
         ok: false,
@@ -423,10 +445,15 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
           nota: payload.note,
           folio: payload.idempotencyKey,
         },
-        message:
-          `Vas a registrar una merma de ${cantidad} de «${item.name}» (${tipo.toLowerCase()}), motivo: ${motivo}${nota}. ` +
-          'Se descuenta de la existencia hasta donde alcance; lo que no haya queda anotado como «sin existencia». No se puede deshacer. ' +
-          `Folio: ${payload.idempotencyKey}. Confirma con el operador y, sólo con su sí, vuelve a llamar con los datos de confirmationPayload tal cual (confirm:true).`,
+        message: [
+          ...(yaHayUna ? [yaHayUna] : []),
+          `Se registra una merma de ${cantidad} de «${item.name}» (${tipo.toLowerCase()}). Motivo: ${motivo}.`,
+          ...(payload.note ? [`Nota: «${payload.note}».`] : []),
+          ...(va ? loQueSale(va, payload.unit, false) : [LA_REGLA]),
+          'No se puede deshacer desde aquí.',
+        ].join(' '),
+        confirmationInstruction:
+          'Enséñale message y, sólo con su sí, vuelve a llamar con los datos de confirmationPayload tal cual (confirm:true, el folio y su huella).',
         confirmationPayload: {
           venueId,
           itemType: item.itemType,
@@ -436,7 +463,12 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
           reasonCode: payload.reasonCode,
           ...(payload.note !== null ? { note: payload.note } : {}),
           idempotencyKey: payload.idempotencyKey,
-          previewDigest: issueConfirmation(scope, 'log_waste', previewBinding(venueId, payload)),
+          previewDigest: issueConfirmation(
+            scope,
+            'log_waste',
+            previewBinding(venueId, payload),
+            va ? { cae: operationHash(va.exacto) } : undefined,
+          ),
           confirm: true,
         },
       })

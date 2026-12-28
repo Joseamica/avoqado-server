@@ -5,6 +5,7 @@
 import prisma from '@/utils/prismaClient'
 import {
   attachIntent,
+  cancelarSesionDelIntento,
   consumeHoldInTx,
   freezeIntentParams,
   takeOrReuseHold,
@@ -12,7 +13,7 @@ import {
 } from '@/services/dashboard/paymentLinkStockHold.service'
 
 const s = `hold-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-let venueId: string, orgId: string, staffId: string, linkId: string, groupId: string, categoryId: string
+let venueId: string, orgId: string, staffId: string, linkId: string, groupId: string, categoryId: string, canalId: string
 
 /** Talla de la familia con su existencia (la escritura de `productGroupId` pide la marca del escritor único). */
 async function talla(nombre: string, stock: number): Promise<string> {
@@ -62,6 +63,7 @@ beforeAll(async () => {
       providerCredentials: {},
     },
   })
+  canalId = canal.id
   linkId = (
     await prisma.paymentLink.create({
       data: {
@@ -82,6 +84,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!venueId) return
   await prisma.paymentLinkStockHold.deleteMany({ where: { venueId } })
+  await prisma.checkoutSession.deleteMany({ where: { ecommerceMerchant: { venueId } } })
   await prisma.paymentLink.deleteMany({ where: { venueId } })
   await prisma.ecommerceMerchant.deleteMany({ where: { venueId } })
   await prisma.inventory.deleteMany({ where: { venueId } })
@@ -188,4 +191,63 @@ it('soltar entre el congelado y el ligado: la ficha suelta ni se congela ni acep
   await tomar(l, 'tok-carrera-2')
   const r = await congelar(h3.id)
   expect(r).toMatchObject({ status: 'RELEASED', intentParams: null })
+})
+
+/** hz:dfe25992:D5: con `canceled` confirmado por Stripe, la sesión de ESE intento deja de decir «Pago pendiente». */
+describe('cancelarSesionDelIntento', () => {
+  const sesion = (sessionId: string, status: string, paymentLinkId = linkId) =>
+    prisma.checkoutSession.create({
+      data: {
+        sessionId,
+        ecommerceMerchantId: canalId,
+        paymentLinkId,
+        amount: 500,
+        currency: 'MXN',
+        status: status as any,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    })
+  const estado = (sessionId: string) =>
+    prisma.checkoutSession.findUniqueOrThrow({ where: { sessionId }, select: { status: true, cancelledAt: true } })
+
+  it('PENDING → CANCELLED con su hora; repetirlo no cambia nada', async () => {
+    const { hold } = await tomar(await talla('CS', 1), 'tok-cancela')
+    await sesion(`pi_cs_${s}`, 'PENDING')
+    expect(await cancelarSesionDelIntento(hold.id, `pi_cs_${s}`)).toEqual({ count: 1 })
+    const primera = await estado(`pi_cs_${s}`)
+    expect(primera).toEqual({ status: 'CANCELLED', cancelledAt: expect.any(Date) })
+    expect(await cancelarSesionDelIntento(hold.id, `pi_cs_${s}`)).toEqual({ count: 0 })
+    expect(await estado(`pi_cs_${s}`)).toEqual(primera)
+  })
+
+  it.each(['PROCESSING', 'CHARGING', 'COMPLETED', 'EXPIRED', 'FAILED'])('nunca pisa %s', async status => {
+    const { hold } = await tomar(await talla(`N${status}`, 1), `tok-no-${status}`)
+    const id = `pi_${status}_${s}`
+    await sesion(id, status)
+    expect(await cancelarSesionDelIntento(hold.id, id)).toEqual({ count: 0 })
+    expect(await estado(id)).toEqual({ status, cancelledAt: null })
+  })
+
+  it('no toca la sesión de otra liga ni otra sesión de la misma liga', async () => {
+    const { hold } = await tomar(await talla('OT', 1), 'tok-otra')
+    const otraLiga = await prisma.paymentLink.create({
+      data: {
+        shortCode: Math.random().toString(36).slice(2, 10),
+        venueId,
+        ecommerceMerchantId: canalId,
+        createdById: staffId,
+        title: 'Otra',
+        amountType: 'FIXED',
+        amount: 100,
+        purpose: 'PAYMENT',
+      },
+    })
+    await sesion(`pi_ajena_${s}`, 'PENDING', otraLiga.id)
+    await sesion(`pi_vecina_${s}`, 'PENDING')
+    await sesion(`pi_mia_${s}`, 'PENDING')
+    expect(await cancelarSesionDelIntento(hold.id, `pi_ajena_${s}`)).toEqual({ count: 0 })
+    expect(await cancelarSesionDelIntento(hold.id, `pi_mia_${s}`)).toEqual({ count: 1 })
+    expect((await estado(`pi_ajena_${s}`)).status).toBe('PENDING')
+    expect((await estado(`pi_vecina_${s}`)).status).toBe('PENDING')
+  })
 })

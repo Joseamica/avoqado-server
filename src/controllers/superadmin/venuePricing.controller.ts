@@ -5,6 +5,7 @@ import { BadRequestError } from '../../errors/AppError'
 import { AccountType } from '@prisma/client'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { leerConfirmaciones } from '../../services/shared/candadoDePosiciones'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * VenuePricing Controller
@@ -93,7 +94,7 @@ export async function createVenuePaymentConfig(req: Request, res: Response, next
         preferredProcessor,
         positionChanges: config.positionChanges,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -152,7 +153,7 @@ export async function deleteVenuePaymentConfig(req: Request, res: Response, next
       entity: 'VenuePaymentConfig',
       entityId: venueId,
       data: { venueId, positionChanges },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -202,7 +203,7 @@ export async function updateVenuePaymentConfig(req: Request, res: Response, next
         preferredProcessor,
         positionChanges: config.positionChanges,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -356,11 +357,11 @@ export async function createVenuePricingStructure(req: Request, res: Response, n
 
     logger.info('Venue pricing structure created via API', {
       pricingStructureId: pricingStructure.id,
-      createdBy: (req as any).user?.uid,
+      createdBy: (req as any).authContext?.userId,
     })
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'VENUE_PRICING_CREATED',
       entity: 'VenuePricingStructure',
       entityId: pricingStructure.id,
@@ -372,7 +373,7 @@ export async function createVenuePricingStructure(req: Request, res: Response, n
         amexRate: pricingStructure.amexRate,
         internationalRate: pricingStructure.internationalRate,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -422,7 +423,7 @@ export async function createFlatRatePricingStructure(req: Request, res: Response
     logger.info('Flat-rate venue pricing structure created via API', {
       pricingStructureId: pricingStructure.id,
       flatRate,
-      createdBy: (req as any).user?.uid,
+      createdBy: (req as any).authContext?.userId,
     })
 
     res.status(201).json({
@@ -479,11 +480,11 @@ export async function updateVenuePricingStructure(req: Request, res: Response, n
 
     logger.info('Venue pricing structure updated via API', {
       pricingStructureId: id,
-      updatedBy: (req as any).user?.uid,
+      updatedBy: (req as any).authContext?.userId,
     })
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'VENUE_PRICING_UPDATED',
       entity: 'VenuePricingStructure',
       entityId: id,
@@ -495,7 +496,7 @@ export async function updateVenuePricingStructure(req: Request, res: Response, n
         amexRate: pricingStructure.amexRate,
         internationalRate: pricingStructure.internationalRate,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -520,7 +521,7 @@ export async function deactivatePricingStructure(req: Request, res: Response, ne
 
     logger.info('Venue pricing structure deactivated via API', {
       pricingStructureId: id,
-      deactivatedBy: (req as any).user?.uid,
+      deactivatedBy: (req as any).authContext?.userId,
     })
 
     res.json({
@@ -544,7 +545,7 @@ export async function deleteVenuePricingStructure(req: Request, res: Response, n
 
     logger.warn('Venue pricing structure deleted via API', {
       pricingStructureId: id,
-      deletedBy: (req as any).user?.uid,
+      deletedBy: (req as any).authContext?.userId,
     })
 
     res.json({

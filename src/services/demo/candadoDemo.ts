@@ -332,6 +332,7 @@ export const PANEL_PERMITIDAS: ReadonlySet<string> = new Set([
   'rh',
   'role-config',
   'role-permissions',
+  'service-charges',
   'settings',
   'settlement-incidents',
   'shifts',
@@ -426,6 +427,8 @@ export const APP_PERMITIDAS: ReadonlySet<string> = new Set([
   'inventory',
   'kds',
   'kiosk',
+  // Qué comandas debe este aparato (hz:ffa5d034:D3): el aviso del gerente, igual que en un negocio real.
+  'kitchen-pending',
   'measurement-units',
   'online-orders',
   'order-operations',

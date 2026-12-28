@@ -138,4 +138,9 @@ describe('las tools con la vigente', () => {
     expect(r).toMatchObject({ page: 1, pageSize: 50 })
     expect(r.totalPages).toBe(Math.ceil(r.total / 50))
   })
+
+  it('planes libres (B4): venue_entitlements dice cuál es el plan de la sucursal cuando `tier` es sólo para apps anteriores', () => {
+    const { descripciones } = capturar(registerFeatureTools as never)
+    expect(descripciones.get('venue_entitlements')).toContain('Si viene planName, ése es su plan')
+  })
 })

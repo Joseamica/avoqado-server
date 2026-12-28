@@ -182,7 +182,8 @@ async function readCandidates(now: Date, readEntry: ReadCandidates): Promise<{ i
       status: S.AUTHORIZED,
       OR: [
         { onlineOrderId: null },
-        { onlineOrder: { status: { notIn: LIVE_ONLINE } } },
+        // hz:be9ff982:D1: el que espera a que ella llegue también sigue vivo (nace con su cargo en CAPTURING: no debería llegar aquí).
+        { onlineOrder: { status: { notIn: LIVE_ONLINE }, NOT: { status: OnlineOrderStatus.AWAITING_ARRIVAL, salidaDeReservaId: null } } },
         // La caja canceló la cuenta y la sincronización R2 todavía no cierra el pedido en línea.
         { onlineOrder: { order: { status: { in: [OrderStatus.CANCELLED, OrderStatus.DELETED] } } } },
       ],

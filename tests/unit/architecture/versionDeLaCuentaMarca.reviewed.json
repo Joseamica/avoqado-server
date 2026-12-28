@@ -29,6 +29,11 @@
     "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y su primera escritura es el propio CAS con version +1 (vale de área).",
     "sitios": 1
   },
+  "services/mobile/comp-item.mobile.service.ts#compWholeOrderInTransaction": {
+    "clase": "COMPARA_ANTES",
+    "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y compara la versión que vio el gerente antes de cualquier escritura de la cortesía.",
+    "sitios": 1
+  },
   "services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction": {
     "clase": "COMPARA_ANTES",
     "motivo": "Compara antes de escribir la cuenta: aparta la cuenta y compara la versión que vio la app antes de cualquier escritura del canje de puntos.",

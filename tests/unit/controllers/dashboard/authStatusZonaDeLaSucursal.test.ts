@@ -13,7 +13,7 @@ import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 jest.mock('jsonwebtoken')
 jest.mock('@/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }))
 jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
-  getRoleDisplayNames: jest.fn(async () => new Map()),
+  getRoleDisplayNamesForVenues: jest.fn(async () => new Map()),
   DEFAULT_ROLE_DISPLAY_NAMES: {},
 }))
 jest.mock('@/services/master-catalog/masterCatalogAccess.service', () => ({
@@ -24,6 +24,8 @@ jest.mock('@/services/access/rolVigente', () => ({
   ...jest.requireActual('@/services/access/rolVigente'),
   esSuperadminReal: jest.fn(async () => true),
 }))
+// hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su caso: authStatus.superadminVigente.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -182,5 +184,31 @@ describe('/auth/status y el PIN (hz:c2c36bfb:D3)', () => {
     const r = await estado()
     expect(r.user.venues.find((v: any) => v.id === 'v1').pin).toBeNull()
     expect(JSON.stringify(r)).not.toContain('4321')
+  })
+})
+
+describe('/auth/status le deja al dueño de la organización su sucursal suspendida (hz:627e2d60:D8)', () => {
+  it('una heredada (sin puesto propio) sigue en su lista al suspenderla; una cerrada no', async () => {
+    const deLaOrganizacion = [
+      { ...sucursal('abierta', 'America/Mexico_City'), active: true },
+      { ...sucursal('suspendida', 'America/Mexico_City'), active: false, status: 'SUSPENDED' },
+      { ...sucursal('suspendida-por-avoqado', 'America/Mexico_City'), active: false, status: 'ADMIN_SUSPENDED' },
+      { ...sucursal('cerrada', 'America/Mexico_City'), active: false, status: 'CLOSED' },
+    ]
+    db.staff.findUnique.mockResolvedValue(staffCon('OWNER', [sucursal('abierta', 'America/Mexico_City')]))
+    // Filtra como la base: suspender deja `active: false`.
+    db.venue.findMany.mockImplementation(async ({ where }: any) =>
+      deLaOrganizacion.filter(v =>
+        (where.OR ?? [where]).some(
+          (c: any) => (c.active === undefined || c.active === v.active) && (!c.status || c.status.in.includes(v.status)),
+        ),
+      ),
+    )
+    const payload = await estado()
+    expect(payload.user.venues.map((v: any) => [v.id, v.status, v.role])).toEqual([
+      ['abierta', 'ACTIVE', 'OWNER'],
+      ['suspendida', 'SUSPENDED', 'OWNER'],
+      ['suspendida-por-avoqado', 'ADMIN_SUSPENDED', 'OWNER'],
+    ])
   })
 })

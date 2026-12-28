@@ -1,12 +1,12 @@
 {
-  "//": "Typecheck R\u00c1PIDO con TypeScript 7 (compilador nativo en Go): mismo alcance que tsconfig.json y que `npm run typecheck` (src, prisma, tests y scripts; desde el 16-dic, hz:a001a134:D6) pero con module preserve (acepta los import = require de las pruebas) y moduleResolution bundler, que acepta los ~125 import() din\u00e1micos sin extensi\u00f3n que nodenext rechaza. NO emite nada y NO lo usa el build de producci\u00f3n (ese sigue en TS 5.8 + commonjs, sin cambios). Uso: npm run typecheck:fast. El compilador NO se instala como dependencia (colisionar\u00eda con el TS 5.8 de eslint/ts-jest): se invoca con npx -p. La verdad pre-commit sigue siendo tsconfig.typecheck.json (TS 5.8, sem\u00e1ntica id\u00e9ntica al build). Del 16 al 23-dic corre en SOMBRA en el CI (job \u00abSombra TypeScript 7\u00bb, s\u00f3lo informa) para comparar sus errores con los del oficial.",
+  "//": "El typecheck oficial (`npm run typecheck`) desde el 23-dic (founder; hz:a001a134:D6): TypeScript 7, el compilador nativo en Go. Revisa los mismos archivos que tsconfig.json y con sus mismas reglas (lo vigila tests/unit/scripts/buildSinTipos.test.ts); sólo cambia moduleResolution bundler (acepta los ~125 import() dinámicos sin extensión que nodenext rechaza). No emite nada: el build de producción, eslint, ts-jest y ts-node siguen en TS 5.8, y el CI vuelve a revisar src y prisma con él al comparar el build. TypeScript 7 NUNCA se instala como dependencia (chocaría con el 5.8 en node_modules/.bin/tsc): se invoca con npx -p. El script de npm lo corre en 2 partes (tsconfig.ts7-1.json y tsconfig.ts7-2.json) y con --checkers 1: de una pasada pide 12.7 GB, con los 4 hilos de fábrica 18, y el runner de GitHub tiene 16.",
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"],
       "@tests/*": ["./tests/*"]
     },
     "target": "es2020",
-    "module": "preserve",
+    "module": "commonjs",
     "moduleResolution": "bundler",
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,

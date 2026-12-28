@@ -118,7 +118,7 @@ const LABEL: Record<ReservationStatus, string> = {
   CHECKED_IN: 'Llegó',
   COMPLETED: 'Completada',
   CANCELLED: 'Cancelada',
-  NO_SHOW: 'No llegó',
+  NO_SHOW: 'No se presentó',
 }
 
 it('parity: the count and the order are those of the panel list for today; with 7 today, 5 rows and «y 2 más»', async () => {

@@ -6,6 +6,7 @@
  * Lo que se vigila de verdad: que nada se repita y que limpiar no corte una transacción sana.
  */
 import { Client } from 'pg'
+import logger from '@/config/logger'
 import { runWithContext, type RequestCancellation } from '@/observability/executionContext'
 
 const APLICACION = `base-reiniciada-${process.pid}`
@@ -26,14 +27,34 @@ const guardado = async () => (await admin.query(`SELECT n FROM ${TABLA} ORDER BY
 const conexiones = async () =>
   Number((await admin.query(`SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, [APLICACION])).rows[0].count)
 
-/** La limpieza corre aparte: se espera a que las muertas ya no estorben. */
-const yaLimpio = () => espera(150)
+/** Con tope: en el CI cargado una espera fija se quedaba corta y la prueba fallaba a ratos (hz:10fba840:D3). */
+async function hasta(listo: () => boolean | Promise<boolean>) {
+  for (const tope = Date.now() + 10_000; !(await listo()); await espera(20)) if (Date.now() > tope) throw new Error('no llegó a tiempo')
+}
+
+/** La limpieza corre aparte: se espera a que termine la última que empezó (al terminar lo dice en el log). */
+const terminadas = () => (logger.warn as jest.Mock).mock.calls.filter(([texto]) => String(texto).startsWith('[base-reiniciada]')).length
+async function yaLimpio() {
+  await espera(150)
+  await hasta(() => terminadas() === veces())
+}
+
+/** Cierra las conexiones de ESTE archivo que cumplan el filtro y espera a que se hayan ido de verdad. */
+async function cerrar(filtro = 'true', ...valores: unknown[]) {
+  const { rows } = await admin.query(
+    `SELECT pid, pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND ${filtro}`,
+    [APLICACION, ...valores],
+  )
+  const pids = rows.map(f => f.pid)
+  await hasta(async () => (await admin.query(`SELECT 1 FROM pg_stat_activity WHERE pid = ANY($1)`, [pids])).rowCount === 0)
+  await espera(50) // que el cierre llegue a este proceso
+  return pids.length
+}
 
 /** Llena el juego de conexiones y las mata cuando ya están en reposo: lo que deja un reinicio de la base. */
 async function reiniciarLaBase(cuantas = 4) {
   await Promise.all(Array.from({ length: cuantas }, () => prisma.$queryRaw`SELECT pg_sleep(0.15)::text`))
-  await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND state = 'idle'`, [APLICACION])
-  await espera(50)
+  await cerrar(`state = 'idle'`)
 }
 
 beforeAll(async () => {
@@ -81,6 +102,23 @@ describe('tras un reinicio de la base', () => {
     for (let i = 0; i < 12; i++) await expect(codigo(prisma.$queryRaw`SELECT 1`)).resolves.toBe('bien')
   })
 
+  // Lo que hacía fallar a ratos a las vecinas (hz:10fba840:D3): la despedida de Postgres (57P01) no se reconocía, y una sana recién usada
+  // tapaba a las muertas de abajo. Aquí se arma siempre igual: cuatro muertas, una sana encima y la limpieza la dispara un 57P01.
+  it('con una sana encima de las muertas, la limpieza las saca todas y seis a la vez salen bien', async () => {
+    const antes = veces()
+    await Promise.all(Array.from({ length: 6 }, () => prisma.$queryRaw`SELECT pg_sleep(0.15)::text`))
+    const cortada = Promise.resolve(prisma.$queryRaw`SELECT pg_sleep(20)::text`).then(() => 'bien', String)
+    await espera(50)
+    const [{ sana }] = await prisma.$queryRaw<{ sana: number }[]>`SELECT pg_backend_pid() AS sana`
+    await expect(cerrar(`state = 'idle' AND pid <> $2`, sana)).resolves.toBe(4)
+    await cerrar(`state = 'active'`)
+    await expect(cortada).resolves.toContain('57P01')
+    await yaLimpio()
+    expect(veces()).toBe(antes + 1)
+    const r = await Promise.all(Array.from({ length: 6 }, () => codigo(prisma.venue.count())))
+    expect(r).toEqual(Array(6).fill('bien'))
+  })
+
   it('una escritura suelta contesta su error, no se repite, y la siguiente entra una vez', async () => {
     await reiniciarLaBase()
     await expect(codigo(escribir(prisma, 'a'))).resolves.toBe('P1017')
@@ -101,8 +139,7 @@ describe('tras un reinicio de la base', () => {
   it('una transacción que ya había empezado NO se repite ni guarda la mitad; lo siguiente sale bien', async () => {
     const trabajo = jest.fn(async (tx: any) => {
       await escribir(tx, 'primera mitad')
-      await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1`, [APLICACION])
-      await espera(50)
+      await cerrar()
       await escribir(tx, 'segunda mitad')
     })
     await expect(codigo(prisma.$transaction(trabajo))).resolves.not.toBe('bien')

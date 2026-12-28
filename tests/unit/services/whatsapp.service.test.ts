@@ -1,6 +1,7 @@
 import {
   CODIGOS_DE_PLANTILLA_NO_DISPONIBLE,
   sendGiftCardDeliveryWhatsApp,
+  sendPaymentLinkShareWhatsApp,
   sendPurchaseConfirmationWhatsApp,
   sendReceiptWhatsApp,
   sendReservationCancelledWhatsApp,
@@ -40,6 +41,29 @@ describe('sendReceiptWhatsApp (backward-compat after refactor)', () => {
     await expect(
       sendReceiptWhatsApp('+525512345678', { venueName: 'T', totalAmount: '100', receiptUrl: 'https://x.io/r' }),
     ).rejects.toThrow(/Error al enviar WhatsApp/)
+  })
+})
+
+describe('sendPaymentLinkShareWhatsApp', () => {
+  it('sólo quien pide un tope lo lleva (hz:0e9fdf20:D1); la liga de pago de siempre sale igual', async () => {
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'test-phone-id'
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token'
+    const mandar = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ messages: [{ id: 'wamid.LIGA' }] }) })
+    global.fetch = mandar as unknown as typeof global.fetch
+    const liga = { venueName: 'Un negocio', concepto: 'Curso — $100.00 MXN', paymentLinkUrl: 'https://x.io/l' }
+
+    await sendPaymentLinkShareWhatsApp('+525512345678', liga)
+    await sendPaymentLinkShareWhatsApp('+525512345678', liga, 10_000)
+
+    const [[, sinTope], [, conTope]] = mandar.mock.calls
+    expect(sinTope).not.toHaveProperty('signal')
+    expect(conTope.signal).toBeInstanceOf(AbortSignal)
+    expect(conTope.body).toBe(sinTope.body)
+    expect(JSON.parse(sinTope.body).template).toEqual({
+      name: 'payment_link_share',
+      language: { code: 'es_MX' },
+      components: [{ type: 'body', parameters: Object.values(liga).map(text => ({ type: 'text', text })) }],
+    })
   })
 })
 

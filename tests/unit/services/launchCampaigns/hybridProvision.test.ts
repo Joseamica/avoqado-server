@@ -2,8 +2,10 @@ import { prismaMock } from '../../../__helpers__/setup'
 const create = jest.fn()
 const list = jest.fn()
 const retrieve = jest.fn()
+const productsCreate = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
+    products: { create: (...args: unknown[]) => productsCreate(...args) },
     subscriptions: {
       create: (...args: unknown[]) => create(...args),
       list: (...args: unknown[]) => list(...args),
@@ -92,6 +94,49 @@ beforeEach(() => {
   create.mockReset().mockResolvedValue(sub)
 })
 describe('provisioning the accepted intent', () => {
+  describe('hz:e5b93316:D6: el renglón de lo que se descuenta en la factura', () => {
+    const PRODUCTO = 'avoqado_descuento_no_usado'
+    const conCredito = { ...purchase, quote: { ...purchase.quote, credit: '100.00', dueNow: '279.50' } }
+    const producto = () => create.mock.calls[0][0].add_invoice_items[0].price_data.product
+    beforeEach(() => {
+      productsCreate.mockReset().mockResolvedValue({ id: PRODUCTO })
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(conCredito)
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue(null)
+      create.mockResolvedValue({ ...sub, latest_invoice: { ...sub.latest_invoice, total: 27950, amount_due: 27950 } })
+    })
+    it('dice qué es, y no el nombre de una de las funciones que compró', async () => {
+      await provisionHybridPurchase('venue', 'purchase')
+      expect(productsCreate).toHaveBeenCalledWith(
+        { id: PRODUCTO, name: 'Descuento por lo que ya habías pagado y no usaste' },
+        { timeout: 15000, maxNetworkRetries: 0 },
+      )
+      expect(producto()).toBe(PRODUCTO)
+    })
+    it('si el producto ya estaba en Stripe, sigue; con otro error, no crea la suscripción', async () => {
+      productsCreate.mockRejectedValue(Object.assign(new Error('ya existe'), { code: 'resource_already_exists' }))
+      await expect(provisionHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'PAYMENT_PENDING' })
+      create.mockClear()
+      productsCreate.mockRejectedValue(new Error('sin red'))
+      await expect(provisionHybridPurchase('venue', 'purchase')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+      expect(create).not.toHaveBeenCalled()
+    })
+    it('una compra que ya había empezado manda lo mismo que la primera vez', async () => {
+      const guardada = { add_invoice_items: [{ price_data: { product: 'prod_test' } }] }
+      prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', request: guardada })
+      await provisionHybridPurchase('venue', 'purchase')
+      expect(producto()).toBe('prod_test')
+      expect(productsCreate).not.toHaveBeenCalled()
+    })
+    it('sin nada que descontar no crea el producto ni lee la operación', async () => {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(purchase)
+      create.mockResolvedValue(sub)
+      prismaMock.hybridBillingOperation.findUnique.mockClear()
+      await provisionHybridPurchase('venue', 'purchase')
+      expect(create.mock.calls[0][0].add_invoice_items).toBeUndefined()
+      expect(productsCreate).not.toHaveBeenCalled()
+      expect(prismaMock.hybridBillingOperation.findUnique).not.toHaveBeenCalled()
+    })
+  })
   it('expires an untouched accepted purchase before recording any provider operation', async () => {
     const expired = { ...purchase, quotedById: 'staff', paymentExpiresAt: new Date(Date.now() - 1) }
     prismaMock.hybridPurchase.findUnique.mockResolvedValue(expired)

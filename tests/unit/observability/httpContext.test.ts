@@ -192,3 +192,24 @@ describe('requestLoggerMiddleware — la llegada de la petición (D93)', () => {
     expect(vista!).toBeLessThanOrEqual(Date.now())
   })
 })
+
+describe('requestLoggerMiddleware — el reloj del aparato (`x-device-time`, hz:nube0000:na45839e)', () => {
+  const relojDe = (valor?: string) => {
+    let visto: number | undefined
+    const next = jest.fn(() => {
+      visto = getContext()?.relojDelAparato
+    }) as unknown as NextFunction
+    requestLoggerMiddleware(buildReq({ headers: { 'x-device-time': valor } } as Partial<Request>), buildRes().res, next)
+    expect(next).toHaveBeenCalledTimes(1)
+    return visto
+  }
+
+  it('deja los milisegundos que manda el aparato', () => {
+    expect(relojDe('1766415600000')).toBe(1766415600000)
+  })
+
+  // Node junta un encabezado repetido como «a, b».
+  it.each([undefined, '', '0', '-5', 'Infinity', 'las tres', '1766415600000, 1766415600001'])('ignora «%s»', valor => {
+    expect(relojDe(valor)).toBeUndefined()
+  })
+})

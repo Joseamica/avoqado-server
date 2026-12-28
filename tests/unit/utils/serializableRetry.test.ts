@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 
 import { ConflictError } from '@/errors/AppError'
 import {
+  isDatabaseUnavailableError,
   isDeadlockError,
   isModelLockTimeoutError,
   isRetryableDbError,
@@ -101,6 +102,37 @@ describe('serializableRetry', () => {
       expect(isRetryableDbError(bloqueoMutuo)).toBe(false)
       expect(isModelLockTimeoutError(bloqueoMutuo)).toBe(false)
     })
+  })
+
+  // Planes libres B4 (Codex código r3 H2): «la base no contesta» en las tres formas de Prisma. Lo demás es del dato o de la consulta.
+  describe('isDatabaseUnavailableError', () => {
+    const deModelo = (sqlState: string) =>
+      new Prisma.PrismaClientUnknownRequestError(
+        `ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "${sqlState}", message: "x", severity: "ERROR", detail: None, column: None, hint: None }), transient: false })`,
+        { clientVersion: '6.19.3' },
+      )
+    it.each([
+      ['sin conexión', { code: 'P1001' }],
+      ['sin conexión libre en el pool', { code: 'P2024' }],
+      ['la transacción de Prisma ya se cerró', { code: 'P2028' }],
+      ['transacción abortada, consulta cruda', { code: 'P2010', meta: { code: '25P02' } }],
+      ['transacción abortada, consulta de modelo', deModelo('25P02')],
+      ['transacción abortada, directo', { code: '25P02' }],
+      ['statement_timeout', { code: 'P2010', meta: { code: '57014' } }],
+      ['la base se apaga', deModelo('57P01')],
+      ['demasiadas conexiones', { code: '53300' }],
+      ['se cayó la conexión', { code: 'P2010', meta: { code: '08006' } }],
+    ])('sí: %s', (_, error) => expect(isDatabaseUnavailableError(error)).toBe(true))
+
+    it.each([
+      ['una columna que no existe', { code: 'P2010', meta: { code: '42703' } }],
+      ['un dato que no se puede leer', { code: 'P2023' }],
+      ['un duplicado', { code: 'P2002' }],
+      ['un duplicado, consulta de modelo', deModelo('23505')],
+      ['un error nuestro', new ConflictError('x')],
+      ['el mismo texto fuera de Prisma', new Error('PostgresError { code: "25P02"')],
+      ['nada', null],
+    ])('no: %s', (_, error) => expect(isDatabaseUnavailableError(error)).toBe(false))
   })
 
   it('treats maxRetries as the total attempt count and eventually resolves', async () => {

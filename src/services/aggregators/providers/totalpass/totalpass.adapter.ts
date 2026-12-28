@@ -47,6 +47,13 @@ async function readPlace(
 
 const placeName = (place: any): string | undefined => (typeof place.name === 'string' ? place.name : undefined)
 
+/**
+ * ¿TotalPass espera el «sí» de Avoqado en cada reserva de la sucursal? Vale para TODAS sus clases, también las que no publicó
+ * Avoqado: prendida y sin nadie que conteste, las niega a los 15 min (medido el 24-dic-2026).
+ */
+const setSlotConfirmation = async (ctx: ConnectionCtx, on: boolean): Promise<ActionResult> =>
+  verdict(await totalPassCall(ctx, 'BOOKING', 'PUT', '/partner/places/update-configs', { hasSlotConfirmation: on }))
+
 /** Campos de una ocurrencia que TotalPass deja editar sin cancelar reservas (contrato §3.6); el alta los lleva igual. */
 function occurrenceDetails(p: SessionPublication, now: Date) {
   // La ventana exige min < max a nivel minuto; con menos de 1 min de margen se omite.
@@ -86,8 +93,6 @@ export const totalPassAdapter: PassAdapter = {
     if (!p.ok) return p
     const { place, externalPlaceId } = p
 
-    const confirm = await totalPassCall(ctx, 'BOOKING', 'PUT', '/partner/places/update-configs', { hasSlotConfirmation: true })
-    if (!confirm.ok) return verdict(confirm)
     const sub = await totalPassCall(ctx, 'BOOKING', 'POST', '/partner/webhook/subscribe', { webhook_url: urls.booking })
     if (!sub.ok) return verdict(sub)
 
@@ -95,13 +100,20 @@ export const totalPassAdapter: PassAdapter = {
     // devuelve es siempre el de la llamada que falló (nunca uno que tape la causa original).
     const current = await totalPassCall(ctx, 'CHECKIN', 'GET', '/partner/webhook/get')
     if (!current.ok) return verdict(current)
-    const hooks: unknown[] = Array.isArray((current.data as any)?.webhooks) ? (current.data as any).webhooks : []
-    const exists = hooks.some((w: any) => w?.webhook_type === 'CHECKIN')
+    // TotalPass contesta la lista pelona con `webhookType` (medido el 22-dic-2026); su documentación decía
+    // `{ webhooks: [{ webhook_type }] }`. Se aceptan las dos: no reconocerlo lleva a `create` y a un 400 al reconectar.
+    const data = current.data as any
+    const hooks: unknown[] = Array.isArray(data) ? data : Array.isArray(data?.webhooks) ? data.webhooks : []
+    const exists = hooks.some((w: any) => (w?.webhookType ?? w?.webhook_type) === 'CHECKIN')
     const checkinHook = { webhook_url: urls.checkin, webhook_type: 'CHECKIN' }
     const chk = exists
       ? await totalPassCall(ctx, 'CHECKIN', 'PUT', '/partner/webhook/update', checkinHook)
       : await totalPassCall(ctx, 'CHECKIN', 'POST', '/partner/webhook/create', checkinHook)
     if (!chk.ok) return verdict(chk)
+
+    // Al final: prendida antes de suscribir, un fallo a la mitad dejaría a la sucursal esperando un «sí» que nadie da.
+    const confirm = await setSlotConfirmation(ctx, true)
+    if (!confirm.ok) return confirm
 
     // Sólo lo necesario: la respuesta de /partner/plans repite la placeApiKey.
     const planList = Array.isArray(place.Plans) ? place.Plans : []
@@ -112,6 +124,10 @@ export const totalPassAdapter: PassAdapter = {
       data: { plans: planList.map((p: any) => ({ id: p?.id ?? null, name: p?.name ?? null, code: p?.code ?? null })) },
     }
   },
+
+  // Los webhooks se quedan: apuntan a la URL vieja, que al desconectar deja de ser de alguien (404); reconectar suscribe la nueva.
+  teardown: ctx => setSlotConfirmation(ctx, false),
+  undoTeardown: ctx => setSlotConfirmation(ctx, true),
 
   async publishSession(ctx, p, prev) {
     const planId = Number(p.externalPlanId)

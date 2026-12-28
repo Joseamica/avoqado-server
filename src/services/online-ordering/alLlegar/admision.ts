@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { ventanaAlLlegar } from '../hours'
-import type { AcceptingState } from '../types'
+import type { AcceptingState, OnlineOrderingConfig } from '../types'
 import { estadoDeCajas } from './cajaSignal.service'
 
 /** Por qué la configuración o el estado de la tienda no dejan «al llegar» (ni la tarjeta con la caja apagada): ver `salidaDeAdmision`. */
@@ -55,3 +55,22 @@ export async function admisionAlLlegar(
   const ventana = ventanaAlLlegar(state.config.hours, now, timezone)
   return ventana ? { permitido: true, ...ventana } : { permitido: false, motivo: 'SIN_VENTANA' }
 }
+
+/**
+ * El estado de la tienda con el que se decide un «al llegar» AL ESCRIBIRLO, con los ajustes releídos bajo los candados. Sin
+ * `getAcceptingStatus`: usa el cliente global y la pausa sola, y éste es un cuerpo reintentable (S5b). Con `alCrear` sólo frenan el apagado
+ * y la pausa de verdad, que se leen de la fila releída; caja, horario y saturación no cuentan (Codex r11 R9-01).
+ */
+export function estadoAlEscribir(alCotizar: AcceptingState, config: OnlineOrderingConfig, ahora: Date): AcceptingState {
+  if (!config.enabled) return { status: 'DISABLED', reason: 'NOT_ENABLED', config }
+  const pausada = config.manualPause || (!!config.pausedUntil && new Date(config.pausedUntil) > ahora)
+  return pausada ? { status: 'PAUSED', reason: 'MANUAL_PAUSE', config } : { ...alCotizar, config }
+}
+
+/** ¿La ventana de hoy es la que vio la clienta? Sin `valeHastaVisto`, no. */
+export const mismaVentana = (
+  hoy: { valeHasta: Date; abrimos: Date | null },
+  visto: { abrimosVisto?: string | null; valeHastaVisto?: string },
+): boolean =>
+  hoy.valeHasta.getTime() === Date.parse(visto.valeHastaVisto ?? '') &&
+  (hoy.abrimos?.getTime() ?? null) === (visto.abrimosVisto ? Date.parse(visto.abrimosVisto) : null)

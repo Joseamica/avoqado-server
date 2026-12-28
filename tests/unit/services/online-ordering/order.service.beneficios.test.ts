@@ -13,6 +13,7 @@ import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
 
 jest.mock('@/services/online-ordering/presence.service', () => ({ __esModule: true, getAcceptingStatus: jest.fn() }))
 jest.mock('@/services/online-ordering/quote.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/quote.service'),
   __esModule: true,
   quoteCart: jest.fn(),
   toPublicQuote: jest.fn((q: any) => ({

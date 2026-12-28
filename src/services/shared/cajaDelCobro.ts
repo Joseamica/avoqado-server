@@ -18,7 +18,7 @@ import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
 import { enrichContext, getContext } from '../../observability/executionContext'
 import { type Caja, cajaKey, elAparatoDeLaPeticion } from './cajaDelAparato'
-import { llegadaDeLaPeticion } from './horaRealDelAparato'
+import { horaDelToque, horaPorEdad, llegadaDeLaPeticion } from './horaRealDelAparato'
 
 const PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
 const NINGUNA: Caja = { tipo: 'NINGUNA' }
@@ -150,7 +150,8 @@ export function horaDelCobro(e: {
 export async function prepararCajaDelCobro(
   db: Db,
   venueId: string,
-  entrada: Omit<EntradaDeLaCaja, 'cajaDelCobro' | 'deLaCola'> & { clientCreatedAt: Date | null },
+  /** `deTerminal`: la sesión es de una TPV. Si la borraron antes de que subiera su cola, su cobro conserva la hora (hz:4c6cc82a:D5). */
+  entrada: Omit<EntradaDeLaCaja, 'cajaDelCobro' | 'deLaCola'> & { clientCreatedAt: Date | null; deTerminal?: boolean },
 ): Promise<Caja> {
   const ctx = getContext()
   // Fuera de una petición (un job, un script) no hay a quién dejárselo: el pago queda como hoy, sin consultar nada.
@@ -161,7 +162,7 @@ export async function prepararCajaDelCobro(
   const hora = horaDelCobro({
     deLaCola,
     clientCreatedAt: entrada.clientCreatedAt,
-    tipo: aparato?.tipo ?? null,
+    tipo: aparato?.tipo ?? (entrada.deTerminal ? 'TPV_ANDROID' : null),
     versionCode: aparato?.versionCode ?? null,
     llegada: llegadaDeLaPeticion(),
   })
@@ -172,10 +173,32 @@ export async function prepararCajaDelCobro(
 /** ¿La petición dijo su caja (`cajaDelCobro`)? Las apps que no la mandan (anteriores a «varias cajas») siguen las reglas de antes. */
 export const laPeticionDijoSuCaja = (): boolean => getContext()?.cajaDelCobroPedida !== undefined
 
-/** Lo que dijo ESTE cobro. Cada intento del lote lo vuelve a marcar: nada del anterior (ni lo pedido ni lo preparado) se hereda. */
-export function marcarCobroDeLaPeticion(cobro: { cajaDelCobro: string | null | undefined; deLaCola: boolean }): void {
-  enrichContext({ cajaDelCobroPedida: cobro.cajaDelCobro ?? undefined, deLaCola: cobro.deLaCola, cobroPreparado: undefined })
+/**
+ * Lo que dijo ESTE cobro, y a qué hora se tocó en el aparato (`toque`, la usa la cocina). Cada intento del lote lo vuelve a marcar: nada
+ * del anterior (ni lo pedido, ni lo preparado, ni su hora) se hereda.
+ */
+export function marcarCobroDeLaPeticion(cobro: {
+  cajaDelCobro: string | null | undefined
+  deLaCola: boolean
+  createdAtLocal: unknown
+  edadDelIntentoMs?: unknown
+}): void {
+  enrichContext({
+    cajaDelCobroPedida: cobro.cajaDelCobro ?? undefined,
+    deLaCola: cobro.deLaCola,
+    cobroPreparado: undefined,
+    toque: { hora: horaDelToque(cobro.createdAtLocal) ?? horaPorEdad(cobro.edadDelIntentoMs) },
+  })
 }
+
+/** Lo mismo, leído del cuerpo: la única lectura de las rutas que cobran. */
+export const marcarCobroDelCuerpo = (cuerpo: Request['body']): void =>
+  marcarCobroDeLaPeticion({
+    cajaDelCobro: cuerpo?.cajaDelCobro,
+    deLaCola: cuerpo?.isOfflineReplay === true,
+    createdAtLocal: cuerpo?.createdAtLocal,
+    edadDelIntentoMs: cuerpo?.edadDelIntentoMs,
+  })
 
 export const cajaDelCobroSchema = z.union([z.literal('PRINCIPAL'), z.literal('NINGUNA'), z.string().cuid()], {
   errorMap: () => ({ message: 'cajaDelCobro debe ser PRINCIPAL, NINGUNA o el id de una caja' }),
@@ -198,6 +221,6 @@ export function cajaDelCobroDelCuerpo(req: Request, _res: Response, next: NextFu
   if (valor != null && !cajaDelCobroSchema.safeParse(valor).success) {
     return next(new BadRequestError('Error de validación: cajaDelCobro debe ser PRINCIPAL, NINGUNA o el id de una caja'))
   }
-  marcarCobroDeLaPeticion({ cajaDelCobro: valor ?? null, deLaCola: req.body?.isOfflineReplay === true })
+  marcarCobroDelCuerpo(req.body)
   next()
 }

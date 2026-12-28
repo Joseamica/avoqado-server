@@ -51,9 +51,10 @@ import dashboardRoutes from '@/routes/dashboard.routes'
 const VENUE_A = 'venue-a'
 const VENUE_B = 'venue-b'
 
+const terminals = [{ id: 't-1', name: 'Caja 1', serialNumber: 'AVQD-1', activationCode: 'K7P2QX', status: 'PENDING_ACTIVATION' }]
 const ORDERS = [
-  { id: 'ord-a', venueId: VENUE_A, orderNumber: 'AVO-0001', paymentMethod: 'SPEI', paymentStatus: 'AWAITING_PROOF' },
-  { id: 'ord-b', venueId: VENUE_B, orderNumber: 'AVO-0002', paymentMethod: 'SPEI', paymentStatus: 'AWAITING_PROOF' },
+  { id: 'ord-a', terminals, venueId: VENUE_A, orderNumber: 'AVO-0001', paymentMethod: 'SPEI', paymentStatus: 'AWAITING_PROOF' },
+  { id: 'ord-b', terminals, venueId: VENUE_B, orderNumber: 'AVO-0002', paymentMethod: 'SPEI', paymentStatus: 'AWAITING_PROOF' },
 ]
 
 /** Membresías con los roles REALES de `permissions.ts`: WAITER tiene `tpv:read`, no `tpv:create`. */
@@ -195,6 +196,13 @@ describe('TPV Shop: regresión — el dueño de A sigue usando la tienda de A', 
     const res = await request(makeApp()).get(`/api/v1/dashboard/venues/${VENUE_A}/tpv-orders/ord-a`).set(as('owner-a', 'OWNER'))
     expect(res.status).toBe(200)
     expect(res.body.data.id).toBe('ord-a')
+    expect(res.body.data.terminals).toEqual(terminals)
+  })
+
+  it('🔴 un mesero de A ve el pedido y su terminal, pero no el código con que se activa (hz:7d798c6d:D1)', async () => {
+    const res = await request(makeApp()).get(`/api/v1/dashboard/venues/${VENUE_A}/tpv-orders/ord-a`).set(as('waiter-a', 'WAITER'))
+    expect(res.status).toBe(200)
+    expect(res.body.data.terminals).toEqual([{ ...terminals[0], activationCode: null }])
   })
 
   it('crea un pedido SPEI para A → 201', async () => {

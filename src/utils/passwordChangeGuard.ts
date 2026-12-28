@@ -193,6 +193,15 @@ export async function motivoDeConcesionInvalidada(
 }
 
 /**
+ * ¿Lo que se le dio a esta persona en `emitidaSegundos` (el `iat`) es anterior a su corte? Igual que `motivoDeConcesionInvalidada`, pero un
+ * error de la base LANZA: para la cola de la terminal un «no» es definitivo (rechaza un cobro ya hecho) y un error es «vuelve a intentar».
+ */
+export async function concesionCortada(staffId: string, emitidaSegundos: number): Promise<boolean> {
+  const corte = await ultimoCambio(staffId, { fresco: true })
+  return corte !== null && emitidaSegundos * 1000 <= corte.fecha.getTime()
+}
+
+/**
  * ¿Hay que echar esta sesion? Se usa en el middleware de autenticacion.
  *
  * Si la consulta falla, deja pasar: la base caida no puede convertirse en un

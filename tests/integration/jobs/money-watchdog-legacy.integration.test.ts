@@ -23,7 +23,8 @@ const tables = {
   // D1 (vale cancelado que se vuelve a cobrar): el renglón de un vale revendido en otra cuenta no descuenta aquí.
   OrderItem: 'id text, "orderId" text, "productId" text, "areaTicketLineId" text, "releasedAreaTicketLineId" text',
   // B2c F2: «descuento excede el consumo» compara la cabecera con la suma de sus filas.
-  OrderDiscount: '"orderId" text, amount numeric',
+  // hz:427d8cf9:D1: «descuento mal repartido» compara lo que guarda cada fila con lo que repartió entre los productos.
+  OrderDiscount: '"orderId" text, amount numeric, reparto jsonb',
   Product: 'id text, "venueId" text, "trackInventory" boolean, "inventoryMethod" text',
   Recipe: '"productId" text',
   OrderItemModifier: '"orderItemId" text, "modifierId" text',
@@ -253,6 +254,60 @@ describe.each(['UTC', 'America/Mexico_City'])('historical watchdog SQL under %s'
   it('control — F2: una cabecera que no cuadra con sus filas (160 contra 100) sí alarma', async () => {
     await cuentaRegaladaSobreUnFijo([100])
     expect(await checks()).toContain('DESCUENTO EXCEDE EL CONSUMO')
+  })
+
+  // hz:427d8cf9:D1: el descuento que se cobró ≠ el que se repartió entre los productos. Pesos en `monto`, centavos en `renglones`.
+  async function cuentaConDescuento(subtotal: number, filas: Array<{ monto: number; reparto: unknown }>, status = 'COMPLETED') {
+    await seedOrder({ tracked: false, status })
+    const descuento = filas.reduce((s, f) => s + f.monto, 0)
+    await client.query(
+      `UPDATE pg_temp."Order" SET subtotal = $1::numeric, "discountAmount" = $2::numeric, total = GREATEST(0, $1::numeric - $2::numeric)`,
+      [subtotal, descuento],
+    )
+    await client.query(`UPDATE pg_temp."Order" SET "paidAmount" = total`)
+    await payment({ amount: Math.max(0, subtotal - descuento) })
+    for (const f of filas)
+      await client.query(`INSERT INTO pg_temp."OrderDiscount" VALUES ('order', $1::numeric, $2::jsonb)`, [
+        f.monto,
+        JSON.stringify(f.reparto),
+      ])
+  }
+  const reparte = (renglones: Record<string, unknown>) => ({ v: 1, alcance: 'CUENTA', renglones })
+  const MAL_REPARTIDO = 'DESCUENTO MAL REPARTIDO'
+
+  it.each([
+    ['guarda $20 y repartió $19.99', 100, [{ monto: 20, reparto: reparte({ a: 1000, b: 999 }) }]],
+    ['guarda $20 y no repartió nada', 100, [{ monto: 20, reparto: reparte({}) }]],
+    ['repartió un centavo de más', 100, [{ monto: 20, reparto: reparte({ a: 2001 }) }]],
+    ['topado a la cuenta, y aun así reparte menos que la cuenta', 50, [{ monto: 80, reparto: reparte({ a: 3000 }) }]],
+  ])('🔴 el descuento cobrado no es el repartido: %s', async (_caso, subtotal, filas) => {
+    await cuentaConDescuento(subtotal, filas)
+    expect(await checks()).toEqual([MAL_REPARTIDO])
+  })
+
+  it.each([
+    ['cuadra al centavo', 100, [{ monto: 20, reparto: reparte({ a: 1001, b: 999 }) }]],
+    [
+      'dos descuentos que cuadran juntos',
+      100,
+      [
+        { monto: 20, reparto: reparte({ a: 2000 }) },
+        { monto: 7.35, reparto: reparte({ b: 735 }) },
+      ],
+    ],
+    // Anularon un producto: el fijo conserva sus $80, la cuenta vale $50 y reparte $50. El cliente paga $0, lo correcto.
+    ['un fijo mayor que lo que quedó en la cuenta', 50, [{ monto: 80, reparto: reparte({ a: 5000 }) }]],
+    ['una fila de antes, sin reparto', 100, [{ monto: 20, reparto: null }]],
+    ['un reparto que no se puede leer', 100, [{ monto: 20, reparto: { v: 1, renglones: 'x' } }]],
+    ['un renglón que no es número', 100, [{ monto: 20, reparto: reparte({ a: 'x' }) }]],
+  ])('no grita si al cliente se le cobró bien: %s', async (_caso, subtotal, filas) => {
+    await cuentaConDescuento(subtotal, filas)
+    expect(await checks()).toEqual([])
+  })
+
+  it('una cuenta cancelada no cobró nada: no se revisa su reparto', async () => {
+    await cuentaConDescuento(100, [{ monto: 20, reparto: reparte({}) }], 'CANCELLED')
+    expect(await checks()).not.toContain(MAL_REPARTIDO)
   })
 
   it('does not hide a tip mismatch when an imported refund coexists with a completed payment', async () => {

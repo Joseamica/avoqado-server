@@ -85,7 +85,7 @@ describe('configure_referral — happy paths', () => {
 
     const out = parse(await call({ venueId: 'v1', rewardCouponExpiryDays: 60, confirm: true }))
 
-    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { rewardCouponExpiryDays: 60 }, tiers: undefined })
+    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { rewardCouponExpiryDays: 60 }, tiers: undefined, staffId: 's1' })
     expect(mockActivate).not.toHaveBeenCalled()
     expect(mockAudit).toHaveBeenCalledTimes(1)
     expect(mockAudit.mock.calls[0][1]).toMatchObject({
@@ -104,7 +104,7 @@ describe('configure_referral — happy paths', () => {
     const tiers = [{ tierLevel: 1 as const, rewardType: ReferralRewardType.PERCENT_COUPON, rewardPercent: 15 }]
     await call({ venueId: 'v1', tiers, confirm: true })
 
-    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: {}, tiers })
+    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: {}, tiers, staffId: 's1' })
   })
 
   it('rejects an empty edit (no scalar fields, no tiers) without calling the service', async () => {
@@ -255,6 +255,8 @@ describe('configure_referral — confirm-gate (high-impact economics writes)', (
     expect(out.ok).toBe(false)
     expect(out.requiresConfirmation).toBe(true)
     expect(out.preview).toEqual(expect.any(Array))
+    // hz:3d4be3d8:D2: prenderlo toca a clientes que ya existían.
+    expect(out.message).toContain('le creará su código a cada cliente que todavía no tenga uno')
     expect(mockActivate).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -282,13 +284,27 @@ describe('configure_referral — confirm-gate (high-impact economics writes)', (
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
+  it('un mensaje con un dato que no existe se rechaza antes de pedir el «sí» (hz:5f9d6fb6:D1)', async () => {
+    mockFindUnique.mockResolvedValue({ id: 'cfg1', active: true, tierRewards: [] })
+    const out = parse(await call({ venueId: 'v1', tierUpMessageTemplate: 'Hola {{customerName}}' }))
+    expect(out.requiresConfirmation).toBeUndefined()
+    expect(out.error).toContain('El mensaje de subida de nivel usa {{customerName}}, que no existe. Puedes usar {{nombre}}')
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('un mensaje viejo no impide pausar: al pausar ni se guarda (hz:5f9d6fb6:D1, Codex r1 #4)', async () => {
+    mockFindUnique.mockResolvedValue({ id: 'cfg1', active: true, tierRewards: [] })
+    const out = parse(await call({ venueId: 'v1', active: false, welcomeMessageTemplate: 'Hola {{customerName}}' }))
+    expect(out.requiresConfirmation).toBe(true)
+  })
+
   it('ongoing edit WITH confirm:true applies the change and audits', async () => {
     mockFindUnique.mockResolvedValueOnce({ id: 'cfg1', active: true, newCustomerDiscountPercent: 10 })
     mockFindUnique.mockResolvedValueOnce({ id: 'cfg1', active: true }) // post-update refetch
 
     const out = parse(await call({ venueId: 'v1', newCustomerDiscountPercent: 5, confirm: true }))
 
-    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { newCustomerDiscountPercent: 5 }, tiers: undefined })
+    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { newCustomerDiscountPercent: 5 }, tiers: undefined, staffId: 's1' })
     expect(mockAudit).toHaveBeenCalledTimes(1)
     expect(out).toMatchObject({ ok: true })
   })

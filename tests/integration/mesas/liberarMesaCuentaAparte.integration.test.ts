@@ -88,8 +88,7 @@ async function crearNegocio(propiedad: boolean): Promise<Negocio> {
 }
 
 async function mesa(n: Negocio): Promise<string> {
-  return (await prisma.table.create({ data: { venueId: n.venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } }))
-    .id
+  return (await prisma.table.create({ data: { venueId: n.venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 /** La otra cuenta: la abrió en línea otro mesero DESPUÉS de que el aparato abrió la mesa sin red, con un producto. */
 async function otraCuenta(n: Negocio, tableId: string): Promise<string> {
@@ -268,7 +267,12 @@ describe('D75 · «Liberar mesa» de la cuenta aparte', () => {
       const local = randomUUID()
       const tpv = `PAX-A910S-${randomUUID().slice(0, 6)}`
 
-      const acks = await replay(libre, [open(t, Date.now() - 60_000, local), add(libre, local), pay(local, 24000), clear(t)], libre.mesero, tpv)
+      const acks = await replay(
+        libre,
+        [open(t, Date.now() - 60_000, local), add(libre, local), pay(local, 24000), clear(t)],
+        libre.mesero,
+        tpv,
+      )
 
       expect(acks[3]).toMatchObject({ status: 'ACKED', result: { mesaSinCambios: true } })
     })
@@ -297,7 +301,11 @@ describe('D75 · «Liberar mesa» de la cuenta aparte', () => {
 
       const [ack] = await replay(libre, [clear(t)], libre.mesero, `otro-aparato-${randomUUID().slice(0, 6)}`)
 
-      expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: `Cannot clear table with unpaid order ${numeroB}` })
+      expect(ack).toMatchObject({
+        status: 'REJECTED',
+        errorCode: 'BUSINESS_RULE',
+        message: `Cannot clear table with unpaid order ${numeroB}`,
+      })
     })
 
     it('control · mesa con una sola cuenta (la suya, pagada, sin cuenta aparte) → se libera como hoy', async () => {
@@ -330,7 +338,14 @@ describe('D75 · «Liberar mesa» de la cuenta aparte', () => {
       // B con importe de verdad (ADD_ITEMS recalcula el total), ANTES de la cuenta aparte.
       const [conProducto] = await replay(
         libre,
-        [{ id: randomUUID(), seq: ++seq, type: 'ADD_ITEMS' as const, payload: { orderId: b, items: [{ productId: libre.productId, quantity: 1 }] } }],
+        [
+          {
+            id: randomUUID(),
+            seq: ++seq,
+            type: 'ADD_ITEMS' as const,
+            payload: { orderId: b, items: [{ productId: libre.productId, quantity: 1 }] },
+          },
+        ],
         libre.otro,
       )
       expect(conProducto.status).toBe('ACKED')

@@ -8,6 +8,8 @@
  *   Suscripciones «Dar prueba»        → grantVenuePlanTrial  (superadmin/subscription.service)
  *   Suscripciones «Activar»           → activateVenuePlan    (superadmin/subscription.service)
  *
+ * La quinta, la cortesía de un plan nuevo (`darCortesia`), se prueba en `planesLibres/cortesia` (unitaria e integración).
+ *
  * Qué negocio cuenta como «atorado» lo decide `terminarAltaPorPlanRegalado` (probado aparte): aquí sólo que se llama
  * DESPUÉS de conceder, con quien lo hizo, y nunca si el regalo falló o fue «Gratis».
  */

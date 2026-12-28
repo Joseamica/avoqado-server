@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
+import { pesosPositivos } from '../common/giftCard.common.schema'
 import { rejectBodyCustomerId } from '../common/publicIdentity.schema'
 import { esFechaHoraValida, esHoraSinZona, fechaHoraDelNegocio } from '@/utils/fechaHoraDelNegocio'
 
@@ -20,8 +21,9 @@ const timeRangeSchema = z
     },
     { required_error: 'El rango horario es requerido', invalid_type_error: 'El rango horario debe ser un objeto' },
   )
-  .refine(data => data.close > data.open, {
-    message: 'La hora de cierre debe ser posterior a la hora de apertura',
+  // Cerrar «antes» de abrir (18:00 a 02:00) es cerrar al día siguiente (hz:dfe25992:D33; se lee en `ratoAbierto`).
+  .refine(data => data.close !== data.open, {
+    message: 'La hora de cierre debe ser distinta a la de apertura',
   })
 
 export const dayScheduleSchema = z.object(
@@ -43,18 +45,49 @@ export const dayScheduleSchema = z.object(
   },
 )
 
-export const weeklyScheduleSchema = z.object(
-  {
-    monday: dayScheduleSchema,
-    tuesday: dayScheduleSchema,
-    wednesday: dayScheduleSchema,
-    thursday: dayScheduleSchema,
-    friday: dayScheduleSchema,
-    saturday: dayScheduleSchema,
-    sunday: dayScheduleSchema,
-  },
-  { required_error: 'El horario semanal es requerido', invalid_type_error: 'El horario semanal debe ser un objeto' },
-)
+const DIAS_DE_LA_SEMANA = [
+  ['monday', 'lunes'],
+  ['tuesday', 'martes'],
+  ['wednesday', 'miércoles'],
+  ['thursday', 'jueves'],
+  ['friday', 'viernes'],
+  ['saturday', 'sábado'],
+  ['sunday', 'domingo'],
+] as const
+
+export const weeklyScheduleSchema = z
+  .object(
+    {
+      monday: dayScheduleSchema,
+      tuesday: dayScheduleSchema,
+      wednesday: dayScheduleSchema,
+      thursday: dayScheduleSchema,
+      friday: dayScheduleSchema,
+      saturday: dayScheduleSchema,
+      sunday: dayScheduleSchema,
+    },
+    { required_error: 'El horario semanal es requerido', invalid_type_error: 'El horario semanal debe ser un objeto' },
+  )
+  // Sólo se revisa el turno que cruza la medianoche: dos turnos encimados del mismo día siempre se han podido guardar, y rechazarlos ahora
+  // le impediría a ese negocio guardar cualquier otro ajuste de reservas.
+  .superRefine((semana, ctx) => {
+    DIAS_DE_LA_SEMANA.forEach(([dia, nombre], i) => {
+      const [siguiente, nombreSiguiente] = DIAS_DE_LA_SEMANA[(i + 1) % 7]
+      if (!semana[dia].enabled) return
+      semana[dia].ranges.forEach((noche, n) => {
+        if (noche.close >= noche.open) return
+        const delMismoDia = semana[dia].ranges.find((otro, j) => j !== n && (otro.close > noche.open || otro.close < otro.open))
+        const delSiguiente = semana[siguiente].enabled ? semana[siguiente].ranges.find(otro => otro.open < noche.close) : undefined
+        const encimado = delMismoDia ?? delSiguiente
+        if (!encimado) return
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [dia, 'ranges', n],
+          message: `El horario del ${nombre} cierra a las ${noche.close} del ${nombreSiguiente} y se encima con el turno del ${delMismoDia ? nombre : nombreSiguiente} de las ${encimado.open}`,
+        })
+      })
+    })
+  })
 
 export const operatingHoursSchema = weeklyScheduleSchema.optional()
 
@@ -65,7 +98,7 @@ export const localDateStringSchema = z
     const [year, month, day] = value.split('-').map(Number)
     const parsed = new Date(Date.UTC(year, month - 1, day))
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
-  }, 'Fecha invalida')
+  }, 'Fecha inválida')
 
 export const staffScheduleExceptionSchema = z
   .object(
@@ -97,8 +130,8 @@ export const staffScheduleExceptionSchema = z
       if (!value.endTime) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endTime'], message: 'La hora final es requerida' })
       }
-      if (value.startTime && value.endTime && value.endTime <= value.startTime) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endTime'], message: 'La hora final debe ser posterior a la inicial' })
+      if (value.startTime && value.endTime && value.endTime === value.startTime) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endTime'], message: 'La hora final debe ser distinta a la inicial' })
       }
     } else if (value.startTime !== undefined || value.endTime !== undefined) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['startTime'], message: 'Una excepción OFF no acepta horas' })
@@ -162,7 +195,7 @@ export const getReservationsQuerySchema = z.object({
       const valid = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
       for (const v of values) {
         if (!valid.includes(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado invalido: ${v}` })
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Estado inválido: ${v}` })
           return z.NEVER
         }
       }
@@ -234,6 +267,10 @@ export const getAvailabilityQuerySchema = z
     productId: bookedProductIdWireSchema.optional(),
     productIds: bookedProductIdsWireSchema.optional(),
     includeFull: availabilityBooleanSchema.optional(),
+    // Sólo la atiende el panel (`SlotOptions.includePast`).
+    includePast: availabilityBooleanSchema.optional(),
+    // Sólo la atiende la página de reservas (`SlotOptions.serviceDay`).
+    serviceDay: availabilityBooleanSchema.optional(),
     windowSemantics: availabilityWindowSemanticsSchema.optional(),
     type: z.enum(['class', 'appointment']).optional(),
   })
@@ -287,6 +324,16 @@ export const reservationModifierSelectionsSchema = z
     }),
   )
   .max(100)
+
+/** hz:dfe25992:D27: qué mesas necesita otra reserva a esa hora exacta (o, al editar, en el rato de `reservationId`). */
+export const getReservedTablesQuerySchema = z
+  .object({
+    reservationId: z.string().min(1).optional(),
+    startsAt: z.string().datetime({ offset: true, message: 'La fecha de inicio no es válida' }).optional(),
+    duration: z.coerce.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
+    productId: z.string().min(1).optional(),
+  })
+  .refine(q => q.reservationId || q.startsAt, { message: 'La fecha de inicio es requerida', path: ['startsAt'] })
 
 export const createReservationBodySchema = z
   .object({
@@ -391,6 +438,12 @@ const fechaHoraDeReagendar = (requerido: string) =>
 // Opcional: las pantallas ya publicadas no la mandan.
 const horaDeLaClaseVista = z.string().datetime({ offset: true, message: 'La hora de la clase no es válida' }).optional()
 
+// hz:0e9fdf20:D4: la hora de la cita que enseñaba la pantalla (la que mandó el SERVIDOR, tal cual) cuando una persona dijo qué se hace con su
+// depósito. La lee el controlador, no la ruta: cancelar y «No se presentó» aceptan cualquier cuerpo. También la usa «Reagendar» (hz:4088e050:D6).
+export const horaDeLaCitaVista = z
+  .string({ invalid_type_error: 'La hora de la cita no es válida' })
+  .datetime({ offset: true, message: 'La hora de la cita no es válida' })
+
 // hz:ea4f509b:D2 (dirección B, 7-dic): la llave de ESTE cambio de clase. La pantalla manda una por cambio y la repite sólo al reintentar.
 // Opcional: las pantallas ya publicadas no la mandan.
 const llaveDelCambio = z
@@ -415,6 +468,12 @@ export const rescheduleBodySchema = z
     notificationChannel: rescheduleNotificationChannelSchema.optional(),
     customMessage: z.string().max(500).optional(),
     allowOverCapacity: z.boolean({ invalid_type_error: 'allowOverCapacity debe ser true o false' }).optional(),
+    // hz:4088e050:D3: la duración que eligió la persona. Sin ella (apps ya instaladas), una cita por profesionista dura lo mismo.
+    duration: z.number().int().min(1, 'La duración mínima es 1 minuto').max(1440, 'La duración máxima es 1440 minutos').optional(),
+    // hz:4088e050:D6: el horario del que partió la pantalla. Si alguien ya se lo cambió, 409 APPOINTMENT_TIME_CHANGED y no se guarda.
+    // Opcionales: las apps ya instaladas no los mandan.
+    expectedStartsAt: horaDeLaCitaVista.optional(),
+    expectedEndsAt: horaDeLaCitaVista.optional(),
   })
   // Sólo se comparan dos horas del mismo tipo (las dos sin zona, o las dos con zona): mezcladas, el
   // orden depende de la zona del negocio y lo revisa el servicio.
@@ -427,6 +486,11 @@ export const rescheduleBodySchema = z
       path: ['endsAt'],
     },
   )
+  // Con media hora vista no se sabe si alguien ya le cambió la otra media.
+  .refine(data => (data.expectedStartsAt === undefined) === (data.expectedEndsAt === undefined), {
+    message: 'El horario que se veía va completo: inicio y fin',
+    path: ['expectedEndsAt'],
+  })
 
 // hz:ea4f509b:D2 (7-dic): el código de la reserva que la página tiene en pantalla. Sin él, el SERVIDOR toma la reserva dueña de la liga
 // (página vieja). Si el validador lo tirara, una página al día recibiría 409 «tu reserva cambió» para siempre.
@@ -440,9 +504,26 @@ export const cancelBodySchema = z.object({
   expectedCreditsRefunded: z.number().int().min(0).max(10_000).optional(),
 })
 
+// hz:0e9fdf20:D1: la CLIENTA paga el anticipo que pidió el personal. Como al reservar, una dirección que no sirve se ignora.
+export const publicDepositCheckoutBodySchema = z.object({
+  successUrl: z.string().max(2048).optional(),
+  cancelUrl: z.string().max(2048).optional(),
+})
+
+// hz:0e9fdf20:D1: el tope (lo que va a cobrar la cita) lo pone el servicio.
+export const requestDepositBodySchema = z.object({
+  amount: pesosPositivos('el importe'),
+  sendWhatsApp: z.boolean({ invalid_type_error: 'Indica si quieres mandarlo por WhatsApp' }).optional(),
+})
+
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.
 const textoCorto = (campo: string) => z.string().trim().max(280, `${campo} no puede pasar de 280 caracteres`).nullish()
 export const undoNoShowBodySchema = z.object({ reason: textoCorto('El motivo') })
+// hz:nube0000:na59c6c6: `expectedCheckedInAt` = la hora de llegada que enseñaba la pantalla. Si la reserva ya trae otra, 409.
+export const undoCheckInBodySchema = z.object({
+  reason: textoCorto('El motivo'),
+  expectedCheckedInAt: z.string().datetime('La hora de llegada no es válida').nullish(),
+})
 export const resolveNoShowCorrectionBodySchema = z.object({ note: textoCorto('La nota') })
 
 export const publicRescheduleBodySchema = z
@@ -467,6 +548,7 @@ export const publicRescheduleBodySchema = z
 // but scoped by cancelSecret server-side so it can exclude the moving reservation.
 export const rescheduleAvailabilityQuerySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date debe ser YYYY-MM-DD'),
+  serviceDay: availabilityBooleanSchema.optional(),
 })
 
 // Reschedule hold (appointments): reserve the target slot for ~10 min before confirm.
@@ -520,7 +602,8 @@ export const updateReservationSettingsBodySchema = z
     depositFixedAmount: z.number().min(0).nullable().optional(),
     depositPercentage: z.number().int().min(0).max(100).nullable().optional(),
     depositPartySizeGte: z.number().int().min(1).max(1000).nullable().optional(),
-    depositPaymentWindow: z.number().int().min(1).max(168).nullable().optional(),
+    // En MINUTOS (tope 24 h), también `deposits.paymentWindowHrs` a pesar de su nombre: `minutosParaPagarElAnticipo`.
+    depositPaymentWindow: z.number().int().min(1).max(1440).nullable().optional(),
     waitlistEnabled: z.boolean().optional(),
     waitlistMaxSize: z.number().int().min(1).max(5000).optional(),
     waitlistPriorityMode: waitlistPriorityModeSchema.optional(),
@@ -563,7 +646,7 @@ export const updateReservationSettingsBodySchema = z
         percentageOfTotal: z.number().int().min(0).max(100).nullable().optional(),
         fixedAmount: z.number().min(0).nullable().optional(),
         requiredForPartySizeGte: z.number().int().min(1).max(1000).nullable().optional(),
-        paymentWindowHrs: z.number().int().min(1).max(168).nullable().optional(),
+        paymentWindowHrs: z.number().int().min(1).max(1440).nullable().optional(),
       })
       .optional(),
     cancellation: z
@@ -669,6 +752,8 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       // trusted row from its authoritative checks and deletes it best-effort
       // after commit. Atomic consumption arrives with the Release A protocol.
       holdId: z.string().optional(),
+      // hz:a71fa74a:D7: el apartado que la página pidió sin saber si quedó (se perdió la respuesta). Vivo, se usa; si no, se reserva sin él.
+      holdIdSinConfirmar: z.string().max(100).optional(),
       modifierSelections: reservationModifierSelectionsSchema.optional(),
       // Syntax and hostname policy are enforced by the checkout controller.
       // Keep malformed candidates parseable so they can be ignored in favor of
@@ -804,6 +889,11 @@ export const publicCreateHoldBodySchema = z
     classSessionId: z.string().optional(),
     partySize: z.number().int().min(1).max(100).optional(),
     fingerprint: z.string().max(200).optional(),
+    // hz:a71fa74a:D7: el número (cuid v1) que escogió la página, para saber cuál es su apartado aunque no le llegue la respuesta.
+    holdId: z
+      .string({ invalid_type_error: 'holdId debe ser texto' })
+      .regex(/^c[a-z0-9]{24}$/, 'holdId inválido')
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.classSessionId) return

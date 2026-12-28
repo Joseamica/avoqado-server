@@ -242,10 +242,24 @@ describe('C1 · cuadrarLaGlobal — la regla del founder en la global, con la fu
       montos: { totalCents: cobrado },
     })
   })
-  it('🔴 G8 detenida (Paso 7): «falta» un centavo y ningún movimiento de descuentos lo da ⇒ se detiene con el motivo de la 6b (nunca se timbra distinto)', () => {
+  it('🔴 G8 (Paso 7): «falta» un centavo y ningún centavo ENTERO de descuento lo da ⇒ una fracción en el ticket que ya trae descuento (hz:28d26371:D4), y lo congelado se reproduce igual', () => {
     const { items, cobrado } = casoG8Detenida()
     expect(regla.documentoSegunElPac(items.flatMap(regla.conceptosDesdeElPayload)).totalCents).toBe(cobrado - 1)
-    expect(cuadrarLaGlobal(items, cobrado, sin)).toMatchObject({ ok: false, motivo: expect.stringMatching(/moviendo centavos/) })
+    const g = cuadrarLaGlobal(items, cobrado, sin) as Extract<ReturnType<typeof cuadrarLaGlobal>, { ok: true }>
+    expect(g).toMatchObject({ ok: true, ajustes: [{ indice: 1, deCents: 18904 }], montos: { totalCents: cobrado } })
+    expect(Number.isInteger(g.ajustes[0].aCents)).toBe(false)
+    expect(g.items[1].discountDecimal).toMatch(/^\d+\.\d{6}$/)
+    expect(aplicarAjustes(items, JSON.parse(JSON.stringify(g.ajustes)), cobrado, sin)).toEqual(g.items)
+    // Un ajuste alterado se rechaza: más de 4 decimales, negativo, texto o NaN.
+    for (const aCents of [18903.12345, -1, '18903.5', NaN, null])
+      expect(aplicarAjustes(items, [{ indice: 1, deCents: 18904, aCents: aCents as number }], cobrado, sin)).toBeNull()
+  })
+  it('🔴 «falta» un centavo y ningún concepto trae descuento ⇒ se detiene con el motivo de la 6b (nunca se inventa un descuento con fracción)', () => {
+    const { items, cobrado } = casoG8Detenida()
+    const sinDescuento = items.map(it => ({ ...it, discountCents: 0 }))
+    const total = regla.documentoSegunElPac(sinDescuento.flatMap(regla.conceptosDesdeElPayload)).totalCents
+    expect(total).toBe(cobrado + 18904) // sin descuento, el PAC da lo cobrado: el centavo sólo nace con uno
+    expect(cuadrarLaGlobal(sinDescuento, total + 1, { ...sin, cobradoPorTasa: undefined })).toMatchObject({ ok: false })
   })
   it('🔴 un concepto con varias tasas con descuento ⇒ inválido (nunca se manda)', () => {
     const [mezclado] = conceptosDeOrdenGlobal(orden({ porTratamiento: { IVA_16: 16000, IVA_0: 10000 } }))

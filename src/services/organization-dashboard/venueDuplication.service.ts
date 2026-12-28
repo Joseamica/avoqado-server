@@ -9,7 +9,7 @@
  * Con tope de usuarios (Gratis), quien no cabe se copia apagado (`apagarAQuienNoCabe`).
  * No se copia: conexiones (Google, Stripe), `VenueFeature`, `VenueCommission` ni nada transaccional.
  */
-import { NotificationChannel, NotificationType, OrgRole, Prisma, PrismaClient, StaffRole, VenueStatus } from '@prisma/client'
+import { NotificationChannel, NotificationType, OrgRole, PlanTier, Prisma, PrismaClient, StaffRole, VenueStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -145,7 +145,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
 
       const modelo = await tx.venue.findFirst({
         where: { id: templateVenueId, organizationId: orgId },
-        select: { ...COLUMNAS_DE_LA_MODELO, id: true, name: true },
+        select: { ...COLUMNAS_DE_LA_MODELO, id: true, name: true, conContratosNuevos: true },
       })
       if (!modelo) throw new NotFoundError('No encontramos esa tienda en tu negocio')
       if (modelo.status !== VenueStatus.ACTIVE || !modelo.active) {
@@ -223,7 +223,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
         )
       }
 
-      const { id: _id, name: _name, ...copiadas } = modelo
+      const { id: _id, name: _name, conContratosNuevos, ...copiadas } = modelo
       // hz:ddfcd1d0:D5: un almacén de modelo da una TIENDA que vende; cualquier otra modelo (HYBRID, ventas apagadas) se copia tal cual.
       const columnas =
         copiadas.operationalRole === 'CEDIS' ? { ...copiadas, operationalRole: 'STORE' as const, salesEnabled: true } : copiadas
@@ -241,6 +241,8 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
         longitude: a.longitude,
         organizationId: orgId,
         name: input.name.trim(),
+        // Planes libres (B4): en una modelo con la marca, `planTier` sale de su contrato, que no se copia: la nueva nace en Gratis.
+        planTier: conContratosNuevos ? PlanTier.GRATIS : columnas.planTier,
         status: VenueStatus.ACTIVE,
         active: true,
       })
@@ -327,9 +329,8 @@ function copia<T>(modelo: Prisma.ModelName, fila: object, venueId: string): T {
 
 async function copiarConfiguracion(tx: Prisma.TransactionClient, desde: string, hacia: string): Promise<void> {
   const where = { venueId: desde }
-  // Los puestos de la sucursal nueva nacen con el candado de todo escritor de permisos (hz:e255fb63:D3): si el script de la lista
-  // exacta corre a la vez, esta copia espera y lee las filas de la modelo YA convertidas; nunca copia una heredada vieja después
-  // de que el script decidió que ya no quedaba ninguna. Las cuatro columnas se copian tal cual.
+  // Los puestos de la sucursal nueva nacen con el candado de todo escritor de permisos (hz:e255fb63:D3): si una migración de permisos
+  // corre a la vez, esta copia espera y lee la lista de la modelo ya cambiada.
   for (const role of Object.values(StaffRole).sort()) await candadosDePuestos(tx, [hacia], role)
   const [settings, modulos, pago, tarifas, puestos, permisos] = await Promise.all([
     tx.venueSettings.findUnique({ where }),

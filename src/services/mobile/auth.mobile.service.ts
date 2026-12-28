@@ -12,12 +12,15 @@ import { AuthMethod, type Prisma, type VenueStatus, type Session } from '@prisma
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
-import bcrypt from 'bcryptjs'
-import { AuthenticationError, ForbiddenError } from '../../errors/AppError'
+import { AuthenticationError, BadRequestError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
+import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
+import { huellaDeContrasena } from '@/services/onboarding/boletoDeAlta'
+import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
+import { leerRefreshDelPos } from '@/services/auth/refreshDelPos'
 import { issueGrant, rotateGrant } from '@/services/auth/refreshGrant.service'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
@@ -64,9 +67,15 @@ export function refreshGrantExpiry(rememberMe?: boolean): Date {
 // PASSKEY (WebAuthn) AUTHENTICATION
 // ============================================================================
 
-// In-memory challenge store (use Redis in production for multi-instance)
-// Challenge expires after 5 minutes
-const challengeStore = new Map<string, { challenge: string; expiresAt: number }>()
+// Una autorización de alta no sirve para entrar ni para otra cuenta.
+const challengeStore = new Map<
+  string,
+  {
+    challenge: string
+    expiresAt: number
+    registration?: { staffId: string; huella: string }
+  }
+>()
 
 // Relying Party configuration.
 // Default MUST match the mobile apps' hardcoded RP (iOS PasskeyManager uses
@@ -132,6 +141,7 @@ export async function verifyPasskeyAssertion(
   challengeKey?: string,
   rememberMe?: boolean,
   deviceId?: string,
+  ipAddress?: string,
 ) {
   logger.info(`🔐 [PASSKEY] Verifying assertion for credential: ${credential.id.substring(0, 20)}...`)
 
@@ -140,7 +150,7 @@ export async function verifyPasskeyAssertion(
 
   if (challengeKey) {
     const storedChallenge = challengeStore.get(challengeKey)
-    if (!storedChallenge) {
+    if (!storedChallenge || storedChallenge.registration) {
       throw new AuthenticationError('Challenge expirado o inválido. Por favor intenta de nuevo.')
     }
     if (Date.now() > storedChallenge.expiresAt) {
@@ -155,7 +165,7 @@ export async function verifyPasskeyAssertion(
     // This is less secure but provides backward compatibility
     const now = Date.now()
     for (const [key, value] of challengeStore.entries()) {
-      if (value.expiresAt > now) {
+      if (!value.registration && value.expiresAt > now) {
         expectedChallenge = value.challenge
         challengeStore.delete(key)
         break
@@ -269,6 +279,7 @@ export async function verifyPasskeyAssertion(
   }
 
   // 6. Check venue access
+  staff.venues = await ordenarSucursalesParaEntrar(staff.id, staff.venues, deviceId)
   const selectedVenue = pickOperationalVenueForLogin(staff.venues)
 
   // 6.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos. El passkey
@@ -299,15 +310,19 @@ export async function verifyPasskeyAssertion(
   // "reutilizado" para toda sesión nacida de un passkey. Una familia nueva por sesión.
   await issueGrant(session.id, crypto.randomUUID(), refreshToken, refreshGrantExpiry(rememberMe))
 
-  // 8. Update last login
-  await prisma.staff.update({
-    where: { id: staff.id },
+  // Al terminar, la misma llave debe seguir vigente aunque se haya cambiado la contraseña en paralelo.
+  const login = await prisma.staff.updateMany({
+    where: { id: staff.id, active: true, passkeys: { some: { id: passkey.id } } },
     data: {
       lastLoginAt: new Date(),
       failedLoginAttempts: 0,
       lockedUntil: null,
     },
   })
+  if (!login.count) {
+    await revokeSession(session.id, 'passkey_revoked')
+    throw new AuthenticationError('Passkey no registrado. Por favor usa otro método de autenticación.')
+  }
 
   // 8.1. Owner-facing access log. `lastLoginAt` only keeps the most recent sign-in: there
   // is no history. Fire-and-forget write that does NOT touch the shape of the response, so
@@ -319,6 +334,7 @@ export async function verifyPasskeyAssertion(
     entity: 'Staff',
     entityId: staff.id,
     data: { source: 'mobile', method: 'passkey', role: selectedVenue.role },
+    ipAddress,
   })
 
   // 9. Fetch custom role permissions
@@ -359,7 +375,7 @@ export async function verifyPasskeyAssertion(
           timezone: sv.venue.timezone,
           // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
           operationalRole: sv.venue.operationalRole,
-          salesEnabled: sv.venue.salesEnabled,
+          salesEnabled: vendeAhora(sv.venue),
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -400,13 +416,23 @@ function cleanupExpiredChallenges() {
  * logged in (email/password) — a passkey is an additional credential, not
  * an account.
  */
-export async function generatePasskeyRegistrationOptions(staffId: string) {
+export async function generatePasskeyRegistrationOptions(staffId: string, password: unknown, venueId: string | null = null) {
+  if (typeof password !== 'string' || !password) {
+    throw new BadRequestError('Confirma tu contraseña para registrar la llave de acceso.')
+  }
   const staff = await prisma.staff.findUnique({
     where: { id: staffId },
-    select: { id: true, email: true, firstName: true, lastName: true, active: true },
+    select: { id: true, email: true, firstName: true, lastName: true, active: true, password: true, lockedUntil: true },
   })
   if (!staff || !staff.active) {
     throw new AuthenticationError('Cuenta no válida')
+  }
+
+  if (
+    !staff.password ||
+    !(await comprobarContrasena({ id: staffId, password: staff.password, lockedUntil: staff.lockedUntil }, password, venueId))
+  ) {
+    throw new BadRequestError('Verifica tu contraseña para registrar la llave de acceso.')
   }
 
   // Exclude already-registered credentials so the authenticator doesn't
@@ -438,6 +464,7 @@ export async function generatePasskeyRegistrationOptions(staffId: string) {
   const challengeKey = crypto.randomBytes(16).toString('hex')
   challengeStore.set(challengeKey, {
     challenge: options.challenge,
+    registration: { staffId, huella: huellaDeContrasena(staff.password) },
     expiresAt: Date.now() + 5 * 60 * 1000,
   })
   cleanupExpiredChallenges()
@@ -467,29 +494,12 @@ export async function verifyPasskeyRegistration(
 ) {
   logger.info(`🔐 [PASSKEY] Verifying registration for staff: ${staffId}`)
 
-  // Resolve the expected challenge (same lifecycle as authentication)
-  let expectedChallenge: string | undefined
-  if (challengeKey) {
-    const stored = challengeStore.get(challengeKey)
-    if (!stored || Date.now() > stored.expiresAt) {
-      challengeStore.delete(challengeKey)
-      throw new AuthenticationError('Challenge expirado o inválido. Por favor intenta de nuevo.')
-    }
-    expectedChallenge = stored.challenge
-    challengeStore.delete(challengeKey)
-  } else {
-    const now = Date.now()
-    for (const [key, value] of challengeStore.entries()) {
-      if (value.expiresAt > now) {
-        expectedChallenge = value.challenge
-        challengeStore.delete(key)
-        break
-      }
-    }
-    if (!expectedChallenge) {
-      throw new AuthenticationError('No se encontró un challenge válido. Por favor intenta de nuevo.')
-    }
+  const stored = challengeKey && challengeStore.get(challengeKey)
+  if (!challengeKey || !stored || stored.registration?.staffId !== staffId || Date.now() >= stored.expiresAt) {
+    throw new BadRequestError('Confirma tu contraseña de nuevo para registrar la llave de acceso.')
   }
+  challengeStore.delete(challengeKey)
+  const { challenge: expectedChallenge, registration } = stored
 
   let verification
   try {
@@ -509,27 +519,32 @@ export async function verifyPasskeyRegistration(
   }
 
   const info = verification.registrationInfo
-  const passkey = await prisma.staffPasskey.upsert({
-    where: { credentialId: info.credential.id },
-    create: {
-      staffId,
-      credentialId: info.credential.id,
-      publicKey: Buffer.from(info.credential.publicKey).toString('base64'),
-      counter: info.credential.counter,
-      credentialType: 'public-key',
-      deviceName: deviceName || null,
-      deviceType: info.credentialDeviceType === 'singleDevice' ? 'platform' : 'multiDevice',
-      aaguid: info.aaguid || null,
+  const passkey = await withDeadlockRetry(
+    async tx => {
+      // El cambio de contraseña y el alta se ordenan por la misma fila de Staff.
+      const [current] = await tx.$queryRaw<
+        { password: string | null }[]
+      >`SELECT password FROM "Staff" WHERE id = ${staffId} AND active FOR UPDATE`
+      if (!current?.password || huellaDeContrasena(current.password) !== registration.huella) {
+        throw new BadRequestError('Confirma tu contraseña de nuevo para registrar la llave de acceso.')
+      }
+      return tx.staffPasskey.create({
+        data: {
+          staffId,
+          credentialId: info.credential.id,
+          publicKey: Buffer.from(info.credential.publicKey).toString('base64'),
+          counter: info.credential.counter,
+          credentialType: 'public-key',
+          deviceName: deviceName || null,
+          deviceType: info.credentialDeviceType === 'singleDevice' ? 'platform' : 'multiDevice',
+          aaguid: info.aaguid || null,
+        },
+      })
     },
-    update: {
-      // Re-registration of the same credential (shouldn't happen with
-      // excludeCredentials, but harmless): refresh key material + counter.
-      publicKey: Buffer.from(info.credential.publicKey).toString('base64'),
-      counter: info.credential.counter,
-      deviceName: deviceName || null,
-    },
-  })
+    { etiqueta: 'verifyPasskeyRegistration' },
+  )
 
+  void logAction({ staffId, venueId: null, action: 'PASSKEY_REGISTERED', entity: 'Staff', entityId: staffId, data: {} })
   logger.info(`🔐 [PASSKEY] Registered credential ${passkey.credentialId.substring(0, 12)}… for staff ${staffId}`)
 
   return {
@@ -582,7 +597,6 @@ export const STAFF_DEL_LOGIN_POS = {
   photoUrl: true,
   phone: true,
   lockedUntil: true,
-  failedLoginAttempts: true,
   createdAt: true,
   lastLoginAt: true,
   venues: {
@@ -622,7 +636,14 @@ export type StaffDelLoginPos = Prisma.StaffGetPayload<{ select: typeof STAFF_DEL
  * @param rememberMe - Whether to extend token expiration (30 days vs 24 hours)
  * @returns Login result with tokens and user data
  */
-export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string) {
+export async function loginWithEmail(
+  email: string,
+  password: string,
+  rememberMe?: boolean,
+  deviceId?: string,
+  puedeElegir = false,
+  ipAddress?: string,
+) {
   logger.info(`🔐 [MOBILE AUTH] Login attempt for: ${email}`)
 
   // 1. Find staff with all active venues
@@ -639,33 +660,9 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new AuthenticationError('Tu cuenta está desactivada')
   }
 
-  // 2. Check if account is locked
-  if (staff.lockedUntil && new Date() < staff.lockedUntil) {
-    const minutesLeft = Math.ceil((staff.lockedUntil.getTime() - Date.now()) / 60000)
-    throw new ForbiddenError(`Cuenta bloqueada temporalmente. Intenta de nuevo en ${minutesLeft} minuto${minutesLeft > 1 ? 's' : ''}.`)
-  }
-
-  // 3. Verify password
-  const passwordMatch = await bcrypt.compare(password, staff.password)
-  if (!passwordMatch) {
-    // Increment failed attempts
-    const newAttempts = staff.failedLoginAttempts + 1
-    const updates: any = { failedLoginAttempts: newAttempts }
-
-    // Lock account after 5 failed attempts (60 minute lockout)
-    if (newAttempts >= 5) {
-      updates.lockedUntil = new Date(Date.now() + 60 * 60 * 1000)
-      await prisma.staff.update({
-        where: { id: staff.id },
-        data: updates,
-      })
-      throw new ForbiddenError('Cuenta bloqueada por demasiados intentos fallidos. Intenta de nuevo en 60 minutos.')
-    }
-
-    await prisma.staff.update({
-      where: { id: staff.id },
-      data: updates,
-    })
+  // 2-3. Contraseña, con la cuenta de fallos y el bloqueo que comparten todas las entradas (hz:99e19f75:D13)
+  const cuenta = { id: staff.id, password: staff.password, lockedUntil: staff.lockedUntil }
+  if (!(await comprobarContrasena(cuenta, password, staff.venues[0]?.venueId ?? null))) {
     throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
   }
 
@@ -674,21 +671,30 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new ForbiddenError('Por favor verifica tu correo electrónico antes de iniciar sesión.')
   }
 
-  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId)
+  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir, ipAddress)
 }
 
 /**
  * Pasos 5–9 del login del POS: venue operativo, Session, tokens, primer RefreshGrant, última entrada,
  * bitácora y respuesta. `metodo` decide AuthMethod y lo que se limpia (hz:6bfcd3a1:D1).
+ *
+ * [puedeElegir]: la app sabe preguntar a qué sucursal entrar (hz:23ae0a89:D3). Con dos o más y un aparato donde nadie ha entrado a
+ * ninguna de ellas, la respuesta trae `elegirSucursalEntre` (la sugerida primero) y la entrada queda a medias: ni se anota el aparato ni
+ * va a la bitácora hasta que la app renueve con la elegida (`refreshAccessToken`, `entrando`).
  */
 export async function emitirSesionDelPos(
-  staff: StaffDelLoginPos,
+  cuenta: StaffDelLoginPos,
   metodo: 'password' | 'google',
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
+  puedeElegir = false,
+  ipAddress?: string,
 ) {
   // 5. Check venue access
+  const staff = { ...cuenta, venues: await ordenarSucursalesParaEntrar(cuenta.id, cuenta.venues, deviceId) }
   const selectedVenue = pickOperationalVenueForLogin(staff.venues, 'NO_VENUE_ACCESS')
+  const operativas = staff.venues.filter(sv => puedeEntrarALaApp(sv.venue)).map(sv => sv.venueId)
+  const preguntar = puedeElegir && operativas.length > 1 && !(await ultimaSucursalDelAparato(deviceId, operativas))
 
   // 5.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos, que es lo
   // que hace que revocarla (cerrar sesión desde otro lado) signifique algo de verdad.
@@ -717,25 +723,21 @@ export async function emitirSesionDelPos(
   // por sesión.
   await issueGrant(session.id, crypto.randomUUID(), refreshToken, refreshGrantExpiry(rememberMe))
 
-  // 7. Update last login and reset failed attempts
-  await prisma.staff.update({
-    where: { id: staff.id },
-    data: {
-      lastLoginAt: new Date(),
-      // Sólo la contraseña lleva cuenta de intentos fallidos.
-      ...(metodo === 'password' ? { failedLoginAttempts: 0, lockedUntil: null } : {}),
-    },
-  })
+  // 7. Update last login (la cuenta de fallos sólo la escribe `comprobarContrasena`)
+  await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } })
 
   // 7.1. Owner-facing access log — see the note on the passkey sign-in above.
-  void logAction({
-    staffId: staff.id,
-    venueId: selectedVenue.venueId,
-    action: 'STAFF_LOGIN',
-    entity: 'Staff',
-    entityId: staff.id,
-    data: { source: 'mobile', method: metodo, role: selectedVenue.role },
-  })
+  if (!preguntar) {
+    void logAction({
+      staffId: staff.id,
+      venueId: selectedVenue.venueId,
+      action: 'STAFF_LOGIN',
+      entity: 'Staff',
+      entityId: staff.id,
+      data: { source: 'mobile', method: metodo, role: selectedVenue.role },
+      ipAddress,
+    })
+  }
 
   // 8. Fetch custom role permissions
   const venueIds = staff.venues.map(sv => sv.venueId)
@@ -775,7 +777,7 @@ export async function emitirSesionDelPos(
           timezone: sv.venue.timezone,
           // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
           operationalRole: sv.venue.operationalRole,
-          salesEnabled: sv.venue.salesEnabled,
+          salesEnabled: vendeAhora(sv.venue),
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -792,11 +794,69 @@ export async function emitirSesionDelPos(
     // La sucursal a la que quedó atada la sesión — la MISMA variable que ya eligió el
     // token, nunca recalculada. Aditivo: `staff.venues[]` sigue completo salvo los negocios a medio alta (D7).
     selectedVenueId: selectedVenue.venueId,
+    ...(preguntar && { elegirSucursalEntre: operativas }),
   }
 }
 
 function puedeEntrarALaApp(venue: VenueConAlta): boolean {
   return OPERATIONAL_VENUE_STATUSES.includes(venue.status) && !altaSinTerminar(venue)
+}
+
+/**
+ * hz:77a30fe8:D8: lo que el POS sabe de cada sucursal es «vende o no vende». Una suspendida o cerrada no vende hoy: si la persona se
+ * cambia a ella, «Cobrar» y «Mesas» lo dicen. No toca `Venue.salesEnabled`; al reactivarla, la siguiente renovación la prende.
+ */
+const vendeAhora = (venue: { salesEnabled: boolean; status: VenueStatus }) =>
+  venue.salesEnabled && OPERATIONAL_VENUE_STATUSES.includes(venue.status)
+
+/**
+ * Las sucursales de la persona con la que le toca al entrar en primer lugar (hz:23ae0a89:D1). La base las devolvía sin orden y
+ * quien tiene dos negocios caía en uno u otro. Le toca, en este orden: la última que usó ESTE aparato; en un aparato nuevo, la
+ * de la entrada más reciente de la persona; y sin historial, la primera que le dieron.
+ *
+ * 🔴 La elegida va primero también en la respuesta: iOS y ANDROID anterior al 26-nov abren `user.venues[0]`, no `selectedVenueId`;
+ * en otro lugar, la app abriría una sucursal con la llave de otra. Por eso las que no operan van siempre al final.
+ */
+export async function ordenarSucursalesParaEntrar<T extends { venueId: string; startDate: Date; venue: VenueConAlta }>(
+  staffId: string,
+  venues: T[],
+  deviceId: string | undefined,
+): Promise<T[]> {
+  const operativas = venues.filter(sv => puedeEntrarALaApp(sv.venue))
+  const demas = venues.filter(sv => !puedeEntrarALaApp(sv.venue))
+  if (operativas.length < 2) return [...operativas, ...demas]
+
+  operativas.sort((a, b) => a.startDate.getTime() - b.startDate.getTime() || a.venueId.localeCompare(b.venueId))
+  const ids = operativas.map(sv => sv.venueId)
+  const ultima = (await ultimaSucursalDelAparato(deviceId, ids)) ?? (await ultimaSucursalDeLaPersona(staffId, ids))
+  return [...operativas.filter(sv => sv.venueId === ultima), ...operativas.filter(sv => sv.venueId !== ultima), ...demas]
+}
+
+/** Donde alguien entró o se cambió por última vez con este aparato (`asegurarAparatoAlEntrar`), aunque el panel lo haya retirado. */
+async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: string[]): Promise<string | undefined> {
+  const deviceUid = deviceId?.trim()
+  if (!deviceUid) return undefined
+  const aparato = await prisma.terminal.findFirst({
+    where: { deviceUid, venueId: { in: venueIds }, lastPosEntryAt: { not: null } },
+    orderBy: { lastPosEntryAt: 'desc' },
+    select: { venueId: true },
+  })
+  return aparato?.venueId
+}
+
+/**
+ * `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. Un relevo por
+ * PIN que nunca se usó (`pendienteDeUso`) no cuenta.
+ * ponytail: dónde ENTRÓ la última vez, no dónde trabajó al último (una sesión más vieja que sigue abierta en otro aparato no cuenta);
+ * sólo es la sugerencia para la PRIMERA entrada en un aparato: ahí la app nueva pregunta (hz:23ae0a89:D3) y la vieja entra a ésta.
+ */
+async function ultimaSucursalDeLaPersona(staffId: string, venueIds: string[]): Promise<string | undefined> {
+  const sesion = await prisma.session.findFirst({
+    where: { staffId, pendienteDeUso: false, OR: [{ venueId: { in: venueIds } }, { venuesConLlave: { hasSome: venueIds } }] },
+    orderBy: { createdAt: 'desc' },
+    select: { venueId: true, venuesConLlave: true },
+  })
+  return sesion ? [sesion.venueId, ...sesion.venuesConLlave].filter(id => venueIds.includes(id)).at(-1) : undefined
 }
 
 /**
@@ -851,14 +911,12 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
  *   traía el refresh token.
  * @returns New access token and optionally new refresh token
  */
-export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string) {
+export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false, ipAddress?: string) {
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
-  let payload: jwtService.RefreshTokenPayload
-  try {
-    payload = jwtService.verifyRefreshToken(refreshToken)
-  } catch {
+  const payload = await leerRefreshDelPos(refreshToken)
+  if (!payload) {
     logger.warn('🔐 [MOBILE AUTH] Invalid refresh token')
     throw new AuthenticationError('Token de refresco inválido o expirado')
   }
@@ -909,6 +967,15 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     if (session.authMethod === AuthMethod.PIN && requestedVenueId && requestedVenueId !== session.venueId) {
       throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
     }
+  } else {
+    // hz:1122f93f:D4: las que quedan de antes de las sesiones revocables no tienen huella: al cambiar la llave tendrían que volver a entrar.
+    // Se cuentan antes de cambiarla (cada una vive 7 días desde su última renovación).
+    logger.warn('🔐 [MOBILE AUTH] Refresh sin sesión (entrada vieja)', { staffId: payload.sub, venueId: payload.venueId })
+  }
+
+  // hz:4c6cc82a:D1: a la persona SUPERADMIN sin su sesión no se le renueva: la entrada nueva daría 401 y la app se quedaría en ciclo.
+  if (await superadminSinSesion(payload)) {
+    throw new AuthenticationError('Tu sesión ya no es válida. Vuelve a iniciar sesión.', codigoDeSesionCerrada(null))
   }
 
   // 2. Find the staff
@@ -985,6 +1052,13 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   if (requested && !OPERATIONAL_VENUE_STATUSES.includes(requested.venue.status)) {
     throw new ForbiddenError('Esta sucursal no está operativa')
   }
+  // hz:77a30fe8:D8 (23-dic): la sucursal de la sesión dejó de operar. Si la persona tenía otra, caer a ella le daba una llave de B a una
+  // tablet que sigue pintando y cobrando en A, sin límite. Se corta con el motivo de SU sucursal, tenga otras o no, y al volver a entrar
+  // cae en la que opera. Es 401 y no 403: las apps publicadas cierran la sesión con los dos, pero con 403 ANDROID deja además un aviso
+  // falso de «No tienes permiso». Va antes de la guarda de PIN para que también lea el motivo.
+  if (!requested && sesionEn && !OPERATIONAL_VENUE_STATUSES.includes(sesionEn.venue.status)) {
+    throw new AuthenticationError(venueStatusMessage(sesionEn.venue.status), 'VENUE_NOT_OPERATIONAL')
+  }
   if (operationalVenues.length === 0) {
     if (staff.venues.every(sv => altaSinTerminar(sv.venue))) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
     throw new ForbiddenError('Ninguna de tus sucursales está operativa')
@@ -993,8 +1067,8 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   const carried = venueDeLaSesion ? operationalVenues.find(v => v.venueId === venueDeLaSesion) : undefined
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
 
-  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si la de una sesión por PIN deja de operar, la caída a
-  // `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
+  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si a una sesión por PIN le quitan el acceso a la suya, la caída
+  // a `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
   if (session?.authMethod === AuthMethod.PIN && selectedVenue.venueId !== session.venueId) {
     throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
   }
@@ -1021,7 +1095,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // perdidas y relevos, y la sucursal de entrada dejaba de poder sacarla). Pero «Sacar aparato» en la sucursal a la que se
   // cambió tiene que encontrarla: se anota en la lista, que sólo crece, la sucursal que la tablet PIDIÓ o cuya llave PRESENTA
   // (ya la tiene), ANTES de guardar la llave nueva: así una retransmisión sólo puede entregar la llave de esa sucursal con la
-  // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (la de la llave ya no opera) NO se anota: la respuesta
+  // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (ya no tiene acceso a la de la llave) NO se anota: la respuesta
   // puede perderse y nunca llegar (Codex r2 y r3 #2); se anota en la siguiente renovación, cuando la tablet presente su llave.
   // Si la fila ya no está viva (la sacaron entre la lectura y aquí), no se rota ni sale nada: el 401 de siempre.
   const anotable = requested ?? carried
@@ -1078,6 +1152,19 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
 
   logger.info(`🔐 [MOBILE AUTH] Token refreshed for: ${staff.email}`)
 
+  // hz:23ae0a89:D3: aquí termina la entrada de quien eligió sucursal; en la bitácora va la elegida, no la sugerida.
+  if (entrando && requested) {
+    void logAction({
+      staffId: staff.id,
+      venueId: requested.venueId,
+      action: 'STAFF_LOGIN',
+      entity: 'Staff',
+      entityId: staff.id,
+      data: { source: 'mobile', method: session?.authMethod.toLowerCase() ?? 'password', role: requested.role },
+      ipAddress,
+    })
+  }
+
   return {
     accessToken: newAccessToken,
     refreshToken: newRefreshToken,
@@ -1089,7 +1176,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     marcasDeSucursal: staff.venues.map(sv => ({
       venueId: sv.venueId,
       operationalRole: sv.venue.operationalRole,
-      salesEnabled: sv.venue.salesEnabled,
+      salesEnabled: vendeAhora(sv.venue),
     })),
   }
 }
@@ -1152,12 +1239,7 @@ export async function deleteOwnAccount(staffId: string): Promise<void> {
  */
 export async function cerrarSesionDelPos(refreshToken: unknown): Promise<boolean> {
   if (typeof refreshToken !== 'string' || !refreshToken) return false
-  let sid: string | undefined
-  try {
-    sid = jwtService.verifyRefreshToken(refreshToken).sid
-  } catch {
-    return false
-  }
+  const sid = (await leerRefreshDelPos(refreshToken))?.sid
   if (!sid) return false
   // hz:4e87da3e:D2 N1: si «Cerrar sesión» es el primer uso de una sesión de relevo pendiente, primero cierra a quien salió.
   await activarSiPendiente(sid)

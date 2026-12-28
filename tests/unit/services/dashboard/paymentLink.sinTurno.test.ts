@@ -20,6 +20,7 @@
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
 }))
 jest.mock('nanoid', () => ({ nanoid: jest.fn(() => 'abc12345') }))
 

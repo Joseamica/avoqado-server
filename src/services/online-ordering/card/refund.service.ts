@@ -47,10 +47,14 @@ import {
   issueRefund,
   writeRefundInTx,
   type CobroBloqueado,
+  type IssueRefundInput,
   type RefundReason,
 } from '@/services/dashboard/refund.dashboard.service'
 import { abonarSaldoAFavorEnTx } from '@/services/giftCards/giftCardLedger'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { casoCerrado } from '@/services/payments/reclamoDeVenta'
+import { EL_CLIENTE_RECLAMO, errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import { getProvider } from '@/services/payments/provider-registry'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
 import type {
@@ -59,23 +63,45 @@ import type {
   RefundState,
   VerifiedWebhookEvent,
 } from '@/services/payments/providers/provider.interface'
-import { postPayOutInTx } from '@/services/shared/cashDrawerPosting'
+import { cajaAbiertaBloqueadaEnTx, postPayOutInTx } from '@/services/shared/cashDrawerPosting'
 import { cajaDelCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
-import { ajustarRepartoAComponentesRestantes } from '@/services/shared/devueltoDeUnCobro'
+import { ajustarRepartoAComponentesRestantes, centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '@/services/storeCredit/primerSobreLock'
 import { prepararMediosDeSaldoAFavor, resolveStoreCreditTenderInTx, storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
-import { MAX_CART_LINES, PRINT_CLAIM_TTL_MS, tienePreparables } from '../constants'
+import {
+  CARD_REFUND_KEY_PATTERN,
+  CARD_REFUND_REASONS,
+  MAX_CART_LINES,
+  PRINT_CLAIM_TTL_MS,
+  tienePreparables,
+  type EfectoDeDevolucion,
+} from '../constants'
 import { comandaAdmitida } from '../printClaim.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
+import { marcaDelCorte } from './guards'
 import type { CardDraftRequest } from './draft.service'
-import { DEVOLUCION_ANOTADA, ENTREGABLE, YA_ENTREGADO, cerrarComoDevueltoEnTx } from './devuelto'
+import {
+  DEVOLUCION_ANOTADA,
+  EFECTO_SELECT,
+  ENTREGABLE,
+  EN_ESPERA,
+  EN_ESPERA_WHERE,
+  YA_ENTREGADO,
+  cerrarComoDevueltoEnTx,
+  creditoAlDevolver,
+  efectoDeDevolucion,
+  quedaDevuelto,
+  regresarPaqueteAntesDeDevolverEnTx,
+} from './devuelto'
+import { leerCargoDeLiga, porFueraSegunStripe } from './leerPorFuera'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
+import { devueltoPorFueraCents } from './porFuera'
 
-/** Los motivos que el panel puede escoger (el de las apps de reparto no aplica aquí). */
-export const CARD_REFUND_REASONS = ['RETURNED_GOODS', 'ACCIDENTAL_CHARGE', 'CANCELLED_ORDER', 'FRAUDULENT_CHARGE', 'OTHER'] as const
+export { hayDevolucionPorFuera } from './porFuera'
+
 /** Sin renglón del libro todavía: su monto sigue reservado y bloquea otra devolución del mismo cargo. */
 const NO_LEDGER_YET: R[] = [R.REQUESTED, R.SENDING, R.PENDING, R.SUCCEEDED]
 /** Lo que el recorrido vuelve a mirar. */
@@ -92,7 +118,7 @@ const LATE_CHECKS_MS = [HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY]
 /** «Ya no se revisa»: fuera de toda pasada del recorrido. */
 export const NEVER_AGAIN = new Date('9999-12-31T00:00:00.000Z')
 const PAYOUT_REASON = 'Reembolso de pedido en línea (falló la tarjeta)'
-const KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/
+const PAYOUT_REASON_LIGA = 'Reembolso de liga de pago (falló la tarjeta)'
 
 /** `SENDING`/`PENDING`: cada minuto los primeros 15, luego cada 15. */
 const nextPendingCheck = (createdAt: Date, now: Date) =>
@@ -118,7 +144,7 @@ function nextCheckAfterError(row: Row, now: Date): Date {
   const late = nextLateCheck(ledgerBase(row), now)
   return late < soon ? late : soon
 }
-const pesos = (cents: number) => fromStripeAmount(cents).toFixed(2)
+export const pesos = (cents: number) => fromStripeAmount(cents).toFixed(2)
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500)
 /**
  * Stripe contestó «no» a la solicitud: la devolución NO existe (evidencia, no silencio). Sólo un 400/404: un 409
@@ -129,24 +155,63 @@ const stripeRejected = (error: unknown) => {
   return e?.type === 'StripeInvalidRequestError' && (e.statusCode === 400 || e.statusCode === 404)
 }
 
+/** hz:866db0a4:D5: lo que quien reembolsó una liga escogió además del importe; se anota igual cuando Stripe confirma. */
+export type DetalleDeLiga = Pick<IssueRefundInput, 'items' | 'restockItemIds' | 'tipRefundCents'>
+
 type Row = OnlineOrderCardRefund
-type Cur = { row: Row; alerted: boolean }
+/** `enLaPeticion`: quien lo pidió está esperando la respuesta y lee ahí mismo si no salió; si no, se le avisa al negocio. */
+type Cur = { row: Row; alerted: boolean; enLaPeticion?: boolean }
 
 const load = (id: string) => prisma.onlineOrderCardRefund.findUnique({ where: { id } })
 
-/** El cargo de la fila con su pedido (la foto del comercio va en el cargo) y si el pedido es de «Nadie» (D661). */
+/**
+ * hz:866db0a4:D5: las filas del MISMO cobro: el cargo de un pedido o el cobro de una liga. Nunca se filtra con `chargeId` suelto: en una
+ * liga es null y juntaría las de todas.
+ */
+const delMismoCobro = (row: Pick<Row, 'id' | 'chargeId' | 'paymentId'>): { chargeId: string } | { paymentId: string } => {
+  if (row.paymentId) return { paymentId: row.paymentId }
+  if (row.chargeId) return { chargeId: row.chargeId }
+  throw new Error(`devolución ${row.id} sin cargo ni cobro`)
+}
+
+type CobroOriginal = { id: string; feeAmount: Prisma.Decimal }
+
+/**
+ * De quién es la fila: su orden, su PaymentIntent, la cuenta de Stripe que cobró (la foto del cargo, o la de la fila en una liga), si el
+ * pedido es de «Nadie» (D661) y su cobro en el libro. El de una liga se busca por su id: una de monto se guarda `FAST`, no `REGULAR`.
+ */
 async function chargeOf(row: Row) {
+  if (row.paymentId) {
+    const pago = await prisma.payment.findUnique({
+      where: { id: row.paymentId },
+      select: { id: true, orderId: true, processorId: true, ecommerceMerchantId: true, feeAmount: true },
+    })
+    if (!pago?.orderId || !pago.processorId) throw new Error(`cobro ${row.paymentId} sin orden o sin PaymentIntent`)
+    return {
+      orderId: pago.orderId,
+      nadie: false,
+      paymentIntentId: pago.processorId,
+      merchant: chargeMerchant({ ecommerceMerchantId: pago.ecommerceMerchantId ?? '', merchantSnapshot: row.merchantSnapshot }),
+      cobro: async (): Promise<CobroOriginal | null> => pago,
+    }
+  }
   const charge = await prisma.onlineOrderCharge.findUnique({
-    where: { id: row.chargeId },
+    where: { id: row.chargeId! },
     include: { onlineOrder: { select: { orderId: true, requiresAcceptance: true } } },
   })
   if (!charge?.onlineOrder || !charge.paymentIntentId) throw new Error(`cargo ${row.chargeId} sin pedido o sin PaymentIntent`)
+  const { orderId, requiresAcceptance } = charge.onlineOrder
+  const { paymentIntentId } = charge
   return {
-    charge,
-    orderId: charge.onlineOrder.orderId,
-    nadie: charge.onlineOrder.requiresAcceptance === false,
-    paymentIntentId: charge.paymentIntentId,
+    orderId,
+    nadie: requiresAcceptance === false,
+    paymentIntentId,
     merchant: chargeMerchant(charge),
+    cobro: (): Promise<CobroOriginal | null> =>
+      prisma.payment.findFirst({
+        where: { venueId: row.venueId, orderId, processorId: paymentIntentId, type: PaymentType.REGULAR },
+        select: { id: true, feeAmount: true },
+      }),
   }
 }
 
@@ -171,7 +236,7 @@ async function moveTo(
  * Stripe no devolvió (`FAILED`/`CANCELED`, sólo con su evidencia). D661 (Task 5, r5 #4): el desenlace y, en «Nadie», el retiro de la
  * reserva de ESTE intento van bajo el candado de la orden y en la MISMA transacción: si el proceso muere después, el pedido no se queda
  * «Devolviendo…» para siempre. Con la reserva retirada vuelve a ser entregable y la cocina retoma. Fuera de la transacción: bitácora y,
- * si había reserva, aviso al negocio.
+ * si había reserva, aviso al negocio. Una liga (hz:866db0a4:D5) avisa siempre que el fallo no salga en la misma petición.
  */
 async function terminarSinDevolver(
   cur: Cur,
@@ -187,7 +252,11 @@ async function terminarSinDevolver(
     }
     const cas = await tx.onlineOrderCardRefund.updateMany({ where: { id: row.id, status: row.status }, data: { ...data, status: to } })
     if (cas.count !== 1) return { won: false as const }
-    const retirada = await retirarReservaEnTx(tx, { venueId: row.venueId, orderId, chargeId: row.chargeId, cardRefundId: row.id, now })
+    if (row.alertedAt) await cerrarCasoAtorado(tx, row, now, 'Stripe confirmó que ese reembolso no salió; el negocio ya fue avisado.')
+    // Una liga no aparta ningún pedido por entregar.
+    const retirada = row.chargeId
+      ? await retirarReservaEnTx(tx, { venueId: row.venueId, orderId, chargeId: row.chargeId, cardRefundId: row.id, now })
+      : null
     return { won: true as const, retirada }
   }, ORDER_LOCK_WAIT_BUDGET)
   cur.row = (await load(row.id))!
@@ -215,26 +284,63 @@ async function terminarSinDevolver(
       onlineStatus: out.retirada.status,
       now,
     })
-    void sendVenueNotification(
-      row.venueId,
-      {
-        type: 'PAYMENT_FAILED',
-        title: 'No se pudo reembolsar un pedido a la tarjeta',
-        // D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado; sólo lo por entregar vuelve a «Por entregar».
-        message: YA_ENTREGADO.includes(out.retirada.status)
-          ? `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido sigue como «No lo recogió»; si la clienta lo reclama, devuélvelo otra vez.`
-          : `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido vuelve a «Por entregar»; si la clienta no lo quiere, devuélvelo otra vez.`,
-        entityType: 'OnlineOrderCardRefund',
-        entityId: row.id,
-        priority: 'HIGH',
-        metadata: { orderId, cardRefundId: row.id },
-      },
-      ['OWNER', 'ADMIN', 'MANAGER'],
-    ).catch(error =>
-      logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }),
+    avisarAlNegocio(
+      row,
+      'No se pudo reembolsar un pedido a la tarjeta',
+      `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido ${comoQueda(out.retirada)}, devuélvelo otra vez.`,
+      orderId,
+    )
+  }
+  if (row.paymentId && !cur.enLaPeticion) {
+    avisarAlNegocio(
+      row,
+      'No salió un reembolso a la tarjeta',
+      data.lastError === YA_HECHO_EN_STRIPE
+        ? `Ese cobro ya tiene un reembolso hecho directo en tu Stripe: para no devolverlo dos veces, estos $${pesos(row.amountCents)} no se mandaron. Abre el pago y anota ahí el que hiciste; no le regreses el dinero otra vez.`
+        : data.lastError === EL_CLIENTE_RECLAMO
+          ? `El cliente reclamó este cobro a su banco y Stripe detuvo el reembolso de $${pesos(row.amountCents)}: no se movió dinero ni se anotó nada. No se lo des por otro lado, le podría llegar dos veces: contesta el reclamo en tu Stripe.`
+          : to === 'FAILED' && cur.row.stripeRefundId
+            ? `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente y ya no deja mandar otro a esa tarjeta: no se movió dinero ni se anotó nada. Devuélveselo de otra forma y anótalo en el pago.`
+            : `Stripe no pudo regresar $${pesos(row.amountCents)} a la tarjeta del cliente: no se movió dinero ni se anotó nada. Abre el pago para intentarlo otra vez o devolverlo de otra forma.`,
+      orderId,
     )
   }
   return true
+}
+
+/** `lastError` de una liga que no se re-envió porque el negocio ya la había reembolsado en su Stripe. */
+const YA_HECHO_EN_STRIPE = 'reembolsado directo en Stripe mientras no llegaba'
+
+/** Campana al dueño y a los gerentes, sin esperarla y sin tumbar nada si falla. Con enlace al pago (una liga) o al pedido. */
+function avisarAlNegocio(row: Row, title: string, message: string, orderId?: string): void {
+  void sendVenueNotification(
+    row.venueId,
+    {
+      type: 'PAYMENT_FAILED',
+      title,
+      message,
+      entityType: 'OnlineOrderCardRefund',
+      entityId: row.id,
+      priority: 'HIGH',
+      metadata: { orderId, cardRefundId: row.id },
+      ...(row.paymentId
+        ? { actionUrl: `payments/${row.paymentId}`, actionLabel: 'Ver pago' }
+        : orderId
+          ? { actionUrl: `orders/${orderId}`, actionLabel: 'Ver pedido' }
+          : {}),
+    },
+    ['OWNER', 'ADMIN', 'MANAGER'],
+  ).catch(error => logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }))
+}
+
+type Retirada = { orderNumber: string; status: OnlineOrderStatus; arrivedAt: Date | null; efecto: EfectoDeDevolucion | null }
+
+/** Cómo queda el pedido si el banco no aceptó devolverlo. D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado. */
+function comoQueda(r: Retirada): string {
+  if (r.efecto === 'EN_ESPERA') return 'sigue esperando a que llegue; si el cliente no lo quiere'
+  if (r.efecto === 'SIN_LLEGADA') return 'sigue como «Pagado · sin llegada registrada»; si el cliente lo reclama'
+  if (r.efecto === 'POR_ENTREGAR') return 'vuelve a «Por entregar»; si el cliente no lo quiere'
+  return `sigue como «${marcaDelCorte(r)}»; si el cliente lo reclama`
 }
 
 /**
@@ -242,15 +348,21 @@ async function terminarSinDevolver(
  * sigue viva o ya quedó anotada, la reserva no es suya). Vuelve a dejar escrita la marca de cocina (`kitchenPendingAt`): mientras la
  * reserva vivió no se armó comanda nueva y el barrido de cocina pudo rendirse (r6 #3); el armado sólo agrega lo que falte.
  * D661 (B3): la reserva de un «No lo recogió» (la puso el papel) también se quita: vuelve a pedir su comanda si sigue en su ventana.
- * Su cocina no se rearma: nadie lo va a recoger.
+ * Su cocina no se rearma: nadie lo va a recoger. hz:be9ff982:D1: ni la de quien todavía no llega, que vuelve a esperar.
  */
 async function retirarReservaEnTx(
   tx: Prisma.TransactionClient,
   i: { venueId: string; orderId: string; chargeId: string; cardRefundId: string; now: Date },
-): Promise<{ orderNumber: string; status: OnlineOrderStatus } | null> {
+): Promise<Retirada | null> {
   const pedido = await tx.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
-    select: { id: true, status: true, requiresAcceptance: true, refundRequestedAt: true, order: { select: { orderNumber: true } } },
+    select: {
+      ...EFECTO_SELECT,
+      id: true,
+      refundRequestedAt: true,
+      arrivedAt: true,
+      order: { select: { orderNumber: true } },
+    },
   })
   if (pedido?.requiresAcceptance !== false || !pedido.refundRequestedAt) return null
   const otra = await tx.onlineOrderCardRefund.findFirst({
@@ -264,7 +376,7 @@ async function retirarReservaEnTx(
       orderId: i.orderId,
       venueId: i.venueId,
       requiresAcceptance: false,
-      status: { in: [...ENTREGABLE, ...YA_ENTREGADO] },
+      ...(EN_ESPERA.includes(pedido.status) ? EN_ESPERA_WHERE : { status: { in: [...ENTREGABLE, ...YA_ENTREGADO] } }),
       refundRequestedAt: { not: null },
       refundedAt: null,
     },
@@ -274,15 +386,25 @@ async function retirarReservaEnTx(
   if (ENTREGABLE.includes(pedido.status)) {
     await tx.order.updateMany({ where: { id: i.orderId, venueId: i.venueId }, data: { kitchenPendingAt: i.now } })
   }
-  return { orderNumber: pedido.order.orderNumber, status: pedido.status }
+  // `arrivedAt` sin excluir los de salida (ahí es otra hora): éstos se pagan en caja y nunca llegan a una devolución a la tarjeta.
+  return {
+    orderNumber: pedido.order.orderNumber,
+    status: pedido.status,
+    arrivedAt: pedido.arrivedAt,
+    efecto: efectoDeDevolucion(pedido, i.now),
+  }
 }
 
 /**
- * El cierre «Devuelto» en su propia transacción (con el presupuesto del candado de la orden) y, ya confirmado, el aviso a la bandeja.
+ * El cierre «Devuelto» en su propia transacción (con el presupuesto del candado de la orden; se repite si se traba, porque puede regresar el
+ * crédito de un paquete) y, ya confirmado, el aviso a la bandeja.
  * `true` si ESTA llamada lo cerró. Lo usan la devolución al anotarse y el barrido de cierres.
  */
 export async function cerrarComoDevuelto(i: { venueId: string; orderId: string; now: Date; staffId: string | null }): Promise<boolean> {
-  const cierre = await prisma.$transaction(tx => cerrarComoDevueltoEnTx(tx, i), ORDER_LOCK_WAIT_BUDGET)
+  const cierre = await withDeadlockRetry(tx => cerrarComoDevueltoEnTx(tx, i), {
+    etiqueta: 'cerrarComoDevuelto',
+    ...ORDER_LOCK_WAIT_BUDGET,
+  })
   if (!cierre.cerrado) return false
   emitOnlineOrderUpdated({
     venueId: i.venueId,
@@ -300,16 +422,48 @@ async function touch(cur: Cur, nextCheckAt: Date): Promise<void> {
   cur.row = { ...cur.row, nextCheckAt }
 }
 
-/** 🚨 una sola vez: un envío sin id o un `succeeded` sin renglón de más de 15 min necesita a una persona. Su monto sigue reservado. */
-async function maybeAlertStuck(cur: Cur, now: Date, why: string): Promise<void> {
-  const { row } = cur
-  if (row.status !== R.SENDING && row.status !== R.SUCCEEDED) return
-  if (row.alertedAt || now.getTime() - row.createdAt.getTime() < FAST_WINDOW_MS) return
-  const won = await prisma.onlineOrderCardRefund.updateMany({
-    where: { id: row.id, status: row.status, alertedAt: null },
-    data: { alertedAt: now },
+const llaveDelAtorado = (row: Row) => `oocr:STUCK:${row.id}`
+
+/** Se destrabó solo: su caso ya no necesita a nadie. El que ya cerró una persona se queda como ella lo dejó. */
+const cerrarCasoAtorado = (db: Prisma.TransactionClient, row: Row, now: Date, resolution: string) =>
+  db.moneyAnomaly.updateMany({
+    where: { category: 'PAYMENT_LINK_CARD_REFUND_STUCK', stripeEventId: llaveDelAtorado(row), resolvedAt: null },
+    data: casoCerrado(now, resolution),
   })
-  if (won.count !== 1) return
+
+/**
+ * 🚨 una sola vez: un envío sin id o un `succeeded` sin renglón de más de 15 min necesita a una persona. Su monto sigue reservado.
+ * hz:866db0a4:D5: en una liga abre además un caso de dinero y avisa al negocio, también si va en camino y el `error` de Stripe es
+ * definitivo (la cuenta se desconectó). Un `pending` sin ese error sólo espera a que a la cuenta le entre saldo; y el primer tropiezo al
+ * anotar uno que Stripe apenas completó no cuenta (`primerTropiezo`): casi siempre se anota al siguiente.
+ */
+async function maybeAlertStuck(cur: Cur, now: Date, why: string, error?: unknown, primerTropiezo = false): Promise<void> {
+  const { row } = cur
+  if (primerTropiezo && row.paymentId && row.status === R.SUCCEEDED) return
+  const sinRemedio = !!row.paymentId && row.status === R.PENDING && errorPermanenteDelIntento(error)
+  if (row.status !== R.SENDING && row.status !== R.SUCCEEDED && !sinRemedio) return
+  if (row.alertedAt || now.getTime() - row.createdAt.getTime() < FAST_WINDOW_MS) return
+  const amount = pesos(row.amountCents)
+  const won = await prisma.$transaction(async tx => {
+    const cas = await tx.onlineOrderCardRefund.updateMany({
+      where: { id: row.id, status: row.status, alertedAt: null },
+      data: { alertedAt: now },
+    })
+    if (cas.count !== 1) return false
+    if (row.paymentId)
+      await abrirCasos(tx, [
+        {
+          category: 'PAYMENT_LINK_CARD_REFUND_STUCK',
+          key: llaveDelAtorado(row),
+          venueId: row.venueId,
+          amount,
+          expectedState: { paymentId: row.paymentId, cardRefundId: row.id },
+          observedState: { status: row.status, stripeRefundId: row.stripeRefundId, amount, error: why },
+        },
+      ])
+    return true
+  })
+  if (!won) return
   cur.row = { ...cur.row, alertedAt: now }
   cur.alerted = true
   logger.error('🚨 [OnlineOrderCardRefund] devolución atorada: necesita a una persona', {
@@ -324,8 +478,18 @@ async function maybeAlertStuck(cur: Cur, now: Date, why: string): Promise<void> 
     action: 'ONLINE_ORDER_CARD_REFUND_STUCK',
     entity: 'OnlineOrderCardRefund',
     entityId: row.id,
-    data: { status: row.status, why, amount: pesos(row.amountCents), stripeRefundId: row.stripeRefundId },
+    data: { status: row.status, why, amount, stripeRefundId: row.stripeRefundId },
   })
+  if (!row.paymentId) return
+  avisarAlNegocio(
+    row,
+    'Un reembolso a la tarjeta necesita revisión',
+    row.status === R.SUCCEEDED
+      ? `Stripe ya regresó $${amount} a la tarjeta del cliente, pero no pudimos anotarlo en la venta. No se lo des por otro lado: Avoqado ya lo está revisando.`
+      : row.status === R.SENDING
+        ? `Todavía no sabemos si salió el reembolso de $${amount} a la tarjeta del cliente. No se lo des por otro lado: Avoqado lo sigue intentando y le podría llegar dos veces. En el pago verás en qué queda.`
+        : `No pudimos confirmar con Stripe el reembolso de $${amount} a la tarjeta del cliente. Búscalo en tu Stripe antes de dárselo por otro lado: le podría llegar dos veces.`,
+  )
 }
 
 const STATUS_OF: Record<RefundState['status'], R> = {
@@ -337,18 +501,20 @@ const STATUS_OF: Record<RefundState['status'], R> = {
 /** Tras saber el estado de Stripe: `succeeded` sigue de inmediato; `pending` espera; los fallos terminan. */
 const afterStripe = (to: R, row: Row, now: Date) => ({ nextCheckAt: to === R.PENDING ? nextPendingCheck(row.createdAt, now) : now })
 
-/** `REQUESTED` → `SENDING` (sólo quien gana el CAS llama a Stripe) → lo que Stripe conteste. */
+/**
+ * `REQUESTED` → `SENDING` (sólo quien gana el CAS llama a Stripe) → lo que Stripe conteste. hz:866db0a4:D5: si el proceso murió antes de
+ * mandar la de una liga, el negocio la pudo hacer en su Stripe mientras tanto: pasado ese rato va por `findSent`, con su misma revisión.
+ */
 async function send(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promise<void> {
-  const won = await prisma.onlineOrderCardRefund.updateMany({
-    where: { id: cur.row.id, status: R.REQUESTED },
-    data: { status: R.SENDING, nextCheckAt: nextPendingCheck(cur.row.createdAt, now), lastSentAt: now },
-  })
+  const tarde = !!cur.row.paymentId && now.getTime() - cur.row.createdAt.getTime() > RESEND_AFTER_MS
+  const data = { status: R.SENDING, nextCheckAt: nextPendingCheck(cur.row.createdAt, now), lastSentAt: tarde ? null : now }
+  const won = await prisma.onlineOrderCardRefund.updateMany({ where: { id: cur.row.id, status: R.REQUESTED }, data })
   if (won.count !== 1) {
     cur.row = (await load(cur.row.id))!
     return
   }
-  cur.row = { ...cur.row, status: R.SENDING, nextCheckAt: nextPendingCheck(cur.row.createdAt, now), lastSentAt: now }
-  await callStripeRefund(cur, now, limites)
+  cur.row = { ...cur.row, ...data }
+  await (tarde ? findSent : callStripeRefund)(cur, now, limites)
 }
 
 /**
@@ -356,12 +522,9 @@ async function send(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promi
  * codex-r3, Ruling 73): con `limites` (el recorrido), su plazo duro: si se cumple, la fila sigue `SENDING` y se busca/reenvía igual.
  */
 async function callStripeRefund(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promise<void> {
-  const { orderId, paymentIntentId, merchant } = await chargeOf(cur.row)
+  const { orderId, paymentIntentId, merchant, cobro: elCobro } = await chargeOf(cur.row)
   // Codex r3 #3: un cobro hecho a mano en Stripe no trae comisión de la plataforma; no se pide devolver una que no existe.
-  const cobro = await prisma.payment.findFirst({
-    where: { venueId: cur.row.venueId, orderId, processorId: paymentIntentId, type: PaymentType.REGULAR },
-    select: { feeAmount: true },
-  })
+  const cobro = await elCobro()
   const params = {
     paymentIntentId,
     amount: cur.row.amountCents,
@@ -402,6 +565,19 @@ async function findSent(cur: Cur, now: Date, limites?: ProviderRequestLimits): P
   // MISMA clave. El CAS sobre `lastSentAt` deja un solo re-envío por pasada aunque dos ejecutores lleguen a la vez.
   const lastSent = cur.row.lastSentAt ?? cur.row.createdAt
   if (now.getTime() - lastSent.getTime() > RESEND_AFTER_MS) {
+    // hz:866db0a4:D5: una liga la pudo reembolsar el negocio en su Stripe mientras la nuestra no llegaba: mandarla ahora la devolvería dos
+    // veces. Se termina sin mover dinero y se avisa que falta anotar aquélla.
+    if (cur.row.paymentId) {
+      const pago = await prisma.payment.findUniqueOrThrow({
+        where: { id: cur.row.paymentId },
+        select: { id: true, processorData: true },
+      })
+      const { sinAnotarCents } = await porFueraSegunStripe(pago, { amountRefundedCents: 0, refunds })
+      if (sinAnotarCents > 0) {
+        await moveTo(cur, R.FAILED, { lastError: YA_HECHO_EN_STRIPE }, now)
+        return
+      }
+    }
     const won = await prisma.onlineOrderCardRefund.updateMany({
       where: { id: cur.row.id, status: R.SENDING, stripeRefundId: null, lastSentAt: cur.row.lastSentAt },
       data: { lastSentAt: now, nextCheckAt: nextPendingCheck(cur.row.createdAt, now) },
@@ -439,14 +615,14 @@ async function poll(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promi
  * muere antes del CAS, la siguiente pasada recupera el MISMO renglón.
  */
 async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Promise<void> {
-  const { orderId, nadie, paymentIntentId, merchant } = await chargeOf(cur.row)
+  const { orderId, nadie, paymentIntentId, merchant, cobro } = await chargeOf(cur.row)
   if (cur.row.feeRefundedCents == null) {
     const provider = getProvider(merchant)
     const total = await (limites
       ? provider.getApplicationFeeRefundedCents(merchant, paymentIntentId, limites)
       : provider.getApplicationFeeRefundedCents(merchant, paymentIntentId))
     const prior = await prisma.onlineOrderCardRefund.aggregate({
-      where: { chargeId: cur.row.chargeId, status: { in: WITH_LEDGER }, id: { not: cur.row.id } },
+      where: { ...delMismoCobro(cur.row), status: { in: WITH_LEDGER }, id: { not: cur.row.id } },
       _sum: { feeRefundedCents: true },
     })
     let fee = total - (prior._sum.feeRefundedCents ?? 0)
@@ -465,15 +641,13 @@ async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Pro
     cur.row = (await load(cur.row.id))!
     if (cur.row.status !== R.SUCCEEDED) return
   }
-  const payment = await prisma.payment.findFirst({
-    where: { venueId: cur.row.venueId, orderId, processorId: paymentIntentId, type: PaymentType.REGULAR },
-    select: { id: true },
-  })
-  if (!payment) throw new Error(`no se encontró el cobro de Stripe ${paymentIntentId} del pedido ${orderId}`)
+  const payment = await cobro()
+  if (!payment) throw new Error(`no se encontró el cobro de Stripe ${paymentIntentId} de la orden ${orderId}`)
   const ledger = await issueRefund({
     venueId: cur.row.venueId,
     paymentId: payment.id,
     amount: cur.row.amountCents,
+    ...(cur.row.detalle as DetalleDeLiga | null),
     reason: cur.row.reason as RefundReason,
     staffId: cur.row.staffId,
     note: `Stripe ${cur.row.stripeRefundId}`,
@@ -492,6 +666,11 @@ async function record(cur: Cur, now: Date, limites?: ProviderRequestLimits): Pro
     nextCheckAt: new Date(now.getTime() + MIN),
   })
   if (won) {
+    // Si el proceso muere aquí, el caso se queda abierto y lo cierra una persona.
+    if (cur.row.paymentId && cur.row.alertedAt)
+      await cerrarCasoAtorado(prisma, cur.row, now, 'Ya quedó anotado solo.').catch(error =>
+        logger.warn('⚠️ [OnlineOrderCardRefund] su caso «se atoró» no se cerró', { cardRefundId: cur.row.id, error: errorText(error) }),
+      )
     void logAction({
       staffId: cur.row.staffId,
       venueId: cur.row.venueId,
@@ -564,7 +743,8 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
       where: { id: row.id, status: R.RECORDED },
       data: { status: R.REVERSED, lastError: s.failureReason, nextCheckAt: row.stampReversedAt ? NEVER_AGAIN : now },
     })
-    if (moved.count !== 1) return false
+    if (moved.count !== 1) return null
+    const pedido = row.paymentId ? null : await tx.order.findUniqueOrThrow({ where: { id: s.orderId }, select: { orderNumber: true } })
     await tx.onlineOrderCardRefundReversal.create({
       data: {
         venueId: row.venueId,
@@ -576,11 +756,12 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
         detectedAt: now,
       },
     })
-    const [original] = await tx.$queryRaw<Array<{ id: string; processorData: Prisma.JsonValue }>>`
-      SELECT id, "processorData" FROM "Payment"
-      WHERE "venueId" = ${row.venueId} AND "orderId" = ${s.orderId} AND "processorId" = ${s.paymentIntentId}
-        AND type = CAST(${PaymentType.REGULAR} AS "PaymentType")
-      FOR UPDATE`
+    const suCobro = row.paymentId
+      ? Prisma.sql`id = ${row.paymentId}`
+      : Prisma.sql`"orderId" = ${s.orderId} AND "processorId" = ${s.paymentIntentId} AND type = CAST(${PaymentType.REGULAR} AS "PaymentType")`
+    const [original] = await tx.$queryRaw<Array<{ id: string; processorData: Prisma.JsonValue }>>(
+      Prisma.sql`SELECT id, "processorData" FROM "Payment" WHERE "venueId" = ${row.venueId} AND ${suCobro} FOR UPDATE`,
+    )
     if (original) {
       const data = (
         original.processorData && typeof original.processorData === 'object' && !Array.isArray(original.processorData)
@@ -609,18 +790,17 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
         },
       })
     }
-    await tx.moneyAnomaly.createMany({
-      data: [
-        {
-          category: 'ONLINE_ORDER_CARD_REFUND_REVERSED',
-          stripeEventId: `oocr:REVERSED:${row.stripeRefundId}`,
-          expectedState: { venueId: row.venueId, orderId: s.orderId, cardRefundId: row.id, refundPaymentId: row.refundPaymentId },
-          observedState: { stripeRefundId: row.stripeRefundId, amount, failureReason: s.failureReason },
-        },
-      ],
-      skipDuplicates: true,
-    })
-    return true
+    await abrirCasos(tx, [
+      {
+        category: 'ONLINE_ORDER_CARD_REFUND_REVERSED',
+        key: `oocr:REVERSED:${row.stripeRefundId}`,
+        venueId: row.venueId,
+        amount,
+        expectedState: { venueId: row.venueId, orderId: s.orderId, cardRefundId: row.id, refundPaymentId: row.refundPaymentId },
+        observedState: { stripeRefundId: row.stripeRefundId, amount, failureReason: s.failureReason },
+      },
+    ])
+    return { pedido }
   }, ORDER_LOCK_WAIT_BUDGET)
   cur.row = (await load(row.id))!
   if (!won) return
@@ -644,19 +824,12 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
       failureReason: s.failureReason,
     },
   })
-  void sendVenueNotification(
-    row.venueId,
-    {
-      type: 'PAYMENT_FAILED',
-      title: 'Falló un reembolso a tarjeta',
-      message: `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.`,
-      entityType: 'OnlineOrderCardRefund',
-      entityId: row.id,
-      priority: 'HIGH',
-      metadata: { orderId: s.orderId, cardRefundId: row.id },
-    },
-    ['OWNER', 'ADMIN', 'MANAGER'],
-  ).catch(error => logger.error('[OnlineOrderCardRefund] no se pudo avisar al negocio', { cardRefundId: row.id, error: errorText(error) }))
+  avisarAlNegocio(
+    row,
+    'Falló un reembolso a tarjeta',
+    `El reembolso de $${amount}${won.pedido ? ` del pedido ${won.pedido.orderNumber}` : ''} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Antes de devolvérselo de otra forma, abre el ${won.pedido ? 'pedido' : 'pago'} y registra cómo.`,
+    s.orderId,
+  )
 }
 
 /**
@@ -664,10 +837,15 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
  * error no cambia el estado financiero: anota `lastError`, mueve `nextCheckAt` (r5 #4) y se re-lanza. D661 (ronda 2 de codex-r3,
  * Ruling 73): `limites` sólo los pasa el recorrido (corre bajo la bandera del job del conciliador): cada llamada a Stripe, con su plazo.
  */
-async function advance(id: string, now: Date, limites?: ProviderRequestLimits): Promise<{ status: R; alerted: boolean }> {
+async function advance(
+  id: string,
+  now: Date,
+  limites?: ProviderRequestLimits,
+  enLaPeticion = false,
+): Promise<{ status: R; alerted: boolean }> {
   const row = await load(id)
   if (!row) throw new NotFoundError('Reembolso no encontrado')
-  const cur: Cur = { row, alerted: false }
+  const cur: Cur = { row, alerted: false, enLaPeticion }
   try {
     switch (cur.row.status) {
       case R.REQUESTED:
@@ -701,8 +879,9 @@ async function advance(id: string, now: Date, limites?: ProviderRequestLimits): 
     await prisma.onlineOrderCardRefund
       .updateMany({ where: { id: cur.row.id, status: cur.row.status }, data: { lastError, nextCheckAt } })
       .catch(() => undefined)
+    const primerTropiezo = cur.row.lastError === null
     cur.row = { ...cur.row, lastError }
-    await maybeAlertStuck(cur, now, lastError).catch(() => undefined)
+    await maybeAlertStuck(cur, now, lastError, error, primerTropiezo).catch(() => undefined)
     if (nextCheckAt === NEVER_AGAIN && WITH_LEDGER.includes(cur.row.status) && !cur.row.stampReversedAt) {
       await alertStampGivenUp(cur, lastError).catch(() => undefined)
     }
@@ -786,8 +965,11 @@ export interface CardRefundRequest {
   expectedLatestRefundId: string | null
   /** D661: `CARD` por omisión. */
   destino?: CardRefundDestino
-  /** D661 (MCP): lo que dijo la vista previa (el pedido se cierra «Devuelto»); se revalida bajo el candado. */
-  efectoEsperado?: { cierraComoDevuelto: boolean }
+  /**
+   * Lo que vio quien confirma; se revalida bajo el candado. D661 (MCP): si el pedido se cierra «Devuelto». hz:be9ff982:D1: el efecto con
+   * su nombre, obligatorio en un pedido «al llegar».
+   */
+  efectoEsperado?: { cierraComoDevuelto?: boolean; efecto?: EfectoDeDevolucion }
 }
 export interface CardRefundResult {
   status: CardRefundOutcome
@@ -800,42 +982,7 @@ export interface CardRefundResult {
 type Solicitud = CardRefundRequest & { amountCents: number; note: string | null; requestHash: string; destino: CardRefundDestino }
 
 /** Una devolución que Stripe todavía cuenta: viva o hecha (una fallida o cancelada no devolvió nada). */
-const DEVOLUCION_VIVA_EN_STRIPE = new Set<RefundState['status']>(['PENDING', 'SUCCEEDED'])
-
-/**
- * D661 (Task 6, Ruling 28): cuánto devolvió Stripe de este cargo por fuera de Avoqado (directo en Stripe), en centavos: sus
- * devoluciones vivas (hechas o pendientes) que no son de las filas de ESTE cargo, más lo que `amount_refunded` traiga por encima de
- * TODAS las listadas (la lista viene completa). D668: «todas», también las fallidas y canceladas: Stripe no documenta si
- * `amount_refunded` descuenta una devolución que falló, y si la siguiera sumando cada devolución revertida se leería «por fuera».
- * `nuestras`: id de cada fila de este cargo → su `stripeRefundId` (null si aún no lo sabemos). Una devolución es nuestra si su metadata
- * nombra una fila Y es la que esa fila guardó (D668, Codex r1 #2: otra devolución con la metadata copiada de la fallida es de fuera).
- * Una fila sin id todavía es dueña de UNA sola: si dos devoluciones distintas la nombran, ninguna cuenta como nuestra (Codex r2 #2;
- * nuestros re-envíos usan la misma clave, así que Stripe nunca nos da dos).
- */
-const filaNombrada = (r: ChargeRefunds['refunds'][number]) =>
-  r.metadata?.type === 'online_order_refund' ? r.metadata.cardRefundId : undefined
-function devueltoPorFueraCents(estado: ChargeRefunds, nuestras: ReadonlyMap<string, string | null>): number {
-  const reclamos = new Map<string, Set<string>>()
-  for (const r of estado.refunds) {
-    const id = filaNombrada(r)
-    if (id !== undefined) reclamos.set(id, (reclamos.get(id) ?? new Set()).add(r.refundId))
-  }
-  let ajenasVivas = 0
-  let listadas = 0
-  for (const r of estado.refunds) {
-    listadas += r.amountCents
-    const id = filaNombrada(r)
-    const guardada = id === undefined ? undefined : nuestras.get(id)
-    const nuestra = guardada === r.refundId || (guardada === null && reclamos.get(id!)!.size === 1)
-    if (DEVOLUCION_VIVA_EN_STRIPE.has(r.status) && !nuestra) ajenasVivas += r.amountCents
-  }
-  return ajenasVivas + Math.max(0, estado.amountRefundedCents - listadas)
-}
-
-/** D661 (Task 6, Ruling 28): ¿alguien devolvió este cargo por fuera de Avoqado (directo en Stripe)? */
-export function hayDevolucionPorFuera(estado: ChargeRefunds, nuestras: ReadonlyMap<string, string | null>): boolean {
-  return devueltoPorFueraCents(estado, nuestras) > 0
-}
+type CargoEnStripe = { paymentIntentId: string; merchant: ReturnType<typeof chargeMerchant> }
 
 const MENSAJE_POR_FUERA =
   'Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe. Aquí no se devolvió ni se abonó nada.'
@@ -847,22 +994,15 @@ const MENSAJE_POR_FUERA =
  * (`mensaje` recibe lo devuelto por fuera, en pesos).
  */
 async function exigirSinDevolucionPorFuera(
-  charge: {
-    id: string
-    venueId: string
-    paymentIntentId: string
-    ecommerceMerchantId: string
-    merchantSnapshot: Prisma.JsonValue
-  },
+  { chargeId, venueId, paymentIntentId, merchant }: CargoEnStripe & { chargeId: string; venueId: string },
   mensaje: (porFuera: string) => string = () => MENSAJE_POR_FUERA,
 ): Promise<void> {
-  const merchant = chargeMerchant(charge)
   let estado: ChargeRefunds
   try {
-    estado = await getProvider(merchant).getChargeRefunds(merchant, charge.paymentIntentId)
+    estado = await getProvider(merchant).getChargeRefunds(merchant, paymentIntentId)
   } catch (error) {
     logger.warn('⚠️ [OnlineOrderCardRefund] no se pudo leer el cargo en Stripe: no se devuelve sin saberlo', {
-      chargeId: charge.id,
+      chargeId,
       error: errorText(error),
     })
     throw new ServiceUnavailableError(
@@ -879,7 +1019,7 @@ async function exigirSinDevolucionPorFuera(
   ]
   const nuestras = nombradas.length
     ? await prisma.onlineOrderCardRefund.findMany({
-        where: { venueId: charge.venueId, chargeId: charge.id, id: { in: nombradas } },
+        where: { venueId, chargeId, id: { in: nombradas } },
         select: { id: true, stripeRefundId: true },
         take: nombradas.length,
       })
@@ -887,8 +1027,8 @@ async function exigirSinDevolucionPorFuera(
   const porFuera = devueltoPorFueraCents(estado, new Map(nuestras.map(r => [r.id, r.stripeRefundId])))
   if (!porFuera) return
   logger.error('🚨 [OnlineOrderCardRefund] el cargo ya tiene una devolución hecha fuera de Avoqado: no se devuelve otra vez', {
-    chargeId: charge.id,
-    venueId: charge.venueId,
+    chargeId,
+    venueId,
     amountRefunded: pesos(estado.amountRefundedCents),
     porFuera: pesos(porFuera),
   })
@@ -932,7 +1072,12 @@ async function antesDeLosCandados(s: Solicitud): Promise<void> {
     )
   }
   if (cargo.status === OnlineOrderChargeStatus.CAPTURED && cargo.paymentIntentId) {
-    await exigirSinDevolucionPorFuera({ ...cargo, paymentIntentId: cargo.paymentIntentId })
+    await exigirSinDevolucionPorFuera({
+      chargeId: cargo.id,
+      venueId: cargo.venueId,
+      paymentIntentId: cargo.paymentIntentId,
+      merchant: chargeMerchant(cargo),
+    })
   }
   if (s.destino === 'STORE_CREDIT') await prepararMediosDeSaldoAFavor(s.venueId)
 }
@@ -944,7 +1089,7 @@ type Decision =
       replay: false
       charge: OnlineOrderCharge
       cobro: CobroBloqueado
-      /** El pedido que esta solicitud reservó (sólo «Nadie» por entregar). */
+      /** El pedido que esta solicitud reservó (sólo «Nadie» por entregar o en espera). */
       reservado: { orderNumber: string; status: OnlineOrderStatus; at: Date } | null
       /** La hora de la decisión (la de la reserva, la del renglón y la del cierre). */
       ahora: Date
@@ -955,11 +1100,11 @@ type Decision =
 /**
  * Bajo el candado de la orden, lo que comparten los dos destinos (sin escribir nada salvo la reserva): 1) la repetición primero (misma
  * llave del cliente en este cargo; otra solicitud con la misma llave → 409, sin avanzar nada); 2) otra devolución en curso del cargo →
- * 409; 3) cargo `CAPTURED` y el importe cabe en lo que queda por devolver del cobro de Stripe según el cálculo de siempre (cuenta todo
+ * 409, y con uno que el banco regresó sin cerrar, también; 3) cargo `CAPTURED` y el importe cabe en lo que queda por devolver del cobro de Stripe según el cálculo de siempre (cuenta todo
  * REFUND del libro, también un «Cambio» con saldo a favor) menos lo reservado por las filas sin renglón (ruling 2). En «Nadie»: 100 %
- * (`FULL_REFUND_ONLY`), el efecto que vio el MCP se revalida (`REFUND_EFFECT_CHANGED`) y, si el pedido está por entregar, se reserva
- * aquí mismo — con el papel de la comanda saliendo no (`PRINT_IN_FLIGHT`, Ruling 9; también fuera de la ventana, Ruling 44). Candados:
- * Order → Payment → OnlineOrder.
+ * (`FULL_REFUND_ONLY`), el efecto que vio quien confirma se revalida (`REFUND_EFFECT_CHANGED`) y, si el pedido está por entregar o
+ * espera a que lleguen por él, se reserva aquí mismo — con el papel de la comanda saliendo no (`PRINT_IN_FLIGHT`, Ruling 9; también
+ * fuera de la ventana, Ruling 44). Candados: Order → Payment → OnlineOrder.
  * D661 (Task 6): el saldo a favor sólo es de «Nadie» (`REFUND_DESTINATION_NOT_AVAILABLE` en «Mi equipo») y pide la clienta del pago.
  */
 async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud): Promise<Decision> {
@@ -969,10 +1114,9 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   const online = await tx.onlineOrder.findFirst({
     where: { orderId: s.orderId, venueId: s.venueId },
     select: {
+      ...EFECTO_SELECT,
       id: true,
       paymentMode: true,
-      requiresAcceptance: true,
-      status: true,
       printClaimedAt: true,
       printedAt: true,
       notPickedUpAt: true,
@@ -995,6 +1139,10 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
     }
     return { replay: true, id: previa.id }
   }
+  // hz:be9ff982:D1: un pedido «al llegar» cambia de efecto solo (llega, vence): quien no lo vio (un panel viejo) no puede confirmarlo.
+  if (online.pickupDeadlineAt && !s.efectoEsperado?.efecto) {
+    throw new BadRequestError('Actualiza la página para devolver este pedido', 'REFUND_EFFECT_REQUIRED')
+  }
   // D661: en «Nadie» la tienda promete el saldo a favor; «Mi equipo» sigue sólo a la tarjeta (con parciales, sin reserva ni cierre).
   const nadie = online.requiresAcceptance === false
   let saldo: SaldoDelPago | null = null
@@ -1009,7 +1157,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
     if (!borrador.customerId) {
       throw new GiftCardError(
         'STORE_CREDIT_CUSTOMER_REQUIRED',
-        'Este pedido no tiene una clienta con cuenta: no hay a quién abonarle el saldo a favor. Puedes devolverlo a su tarjeta; no se aplicó nada.',
+        'Este pedido no tiene un cliente con cuenta: no hay a quién abonarle el saldo a favor. Puedes devolverlo a su tarjeta; no se aplicó nada.',
         400,
       )
     }
@@ -1037,6 +1185,17 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   if (enCurso) {
     throw new ConflictError('Ya hay un reembolso en curso de este pedido; espera a que termine.', 'CARD_REFUND_IN_PROGRESS')
   }
+  // hz:866db0a4:D9: primero se cierra el que el banco regresó. A esa tarjeta Stripe ya no deja mandar otro (medido el 28-oct y el 25-dic).
+  const rebote = await tx.onlineOrderCardRefund.findFirst({
+    where: { chargeId: charge.id, status: R.REVERSED },
+    select: { amountCents: true },
+  })
+  if (rebote) {
+    throw new ConflictError(
+      `El banco regresó un reembolso de $${pesos(rebote.amountCents)} de este pedido. Registra primero, en «Reembolsar por otro medio», cómo se lo vas a devolver al cliente.`,
+      'CARD_REFUND_REVERSAL_OPEN',
+    )
+  }
   if (charge.status !== OnlineOrderChargeStatus.CAPTURED || !charge.paymentIntentId) {
     throw new BadRequestError('Este pedido todavía no se cobró con tarjeta; no hay nada que devolver.', 'CARD_NOT_CAPTURED')
   }
@@ -1059,15 +1218,18 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   if (nadie && s.amountCents < disponible) {
     throw new BadRequestError(`Este pedido se devuelve completo: $${pesos(disponible)}. No se aplicó nada.`, 'FULL_REFUND_ONLY')
   }
-  // Se reserva (y, anotada, se cierra «Devuelto» desde la reserva) el que todavía está por entregar.
-  const reserva = nadie && ENTREGABLE.includes(online.status)
-  if (s.efectoEsperado && s.efectoEsperado.cierraComoDevuelto !== reserva) {
+  // Se reserva (y, anotada, se cierra «Devuelto» desde la reserva) el que todavía está por entregar o espera a que lleguen por él.
+  const reservadaEn = new Date()
+  const efecto = efectoDeDevolucion(online, reservadaEn)
+  const reserva = quedaDevuelto(efecto)
+  const visto = s.efectoEsperado
+  if ((visto?.efecto ?? efecto) !== efecto || (visto?.cierraComoDevuelto ?? reserva) !== reserva) {
     throw new ConflictError(
-      'El pedido cambió desde la vista previa (se entregó, se cerró o ya no se puede entregar). Pide una vista previa nueva. No se aplicó nada.',
+      'El pedido cambió desde que lo revisaste (llegó, venció, se entregó o se cerró). Revísalo otra vez y confirma de nuevo; no se aplicó nada.',
       'REFUND_EFFECT_CHANGED',
+      { efecto, cierraComoDevuelto: reserva },
     )
   }
-  const reservadaEn = new Date()
   // Ruling 9: con un reclamo de papel en vuelo no se devuelve (la comanda puede estar saliendo ahora). D661 (D, Ruling 44): en «Nadie»,
   // a cualquier destino y aunque la regla del papel ya no admita reclamos NUEVOS: el fin de la ventana de 2 h de un «No lo recogió»
   // sólo frena los nuevos; el que ganó justo antes sigue imprimiendo hasta 90 s.
@@ -1084,7 +1246,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
         id: online.id,
         requiresAcceptance: false,
         paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
-        status: { in: reserva ? ENTREGABLE : YA_ENTREGADO },
+        ...(EN_ESPERA.includes(online.status) ? EN_ESPERA_WHERE : { status: { in: reserva ? ENTREGABLE : YA_ENTREGADO } }),
         refundRequestedAt: null,
         refundedAt: null,
         OR: [
@@ -1123,7 +1285,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
  * devolver un pedido «Nadie» a cualquier destino se revisa en Stripe que nadie lo haya devuelto por fuera (Ruling 28).
  */
 export async function refundCardOnlineOrder(i: CardRefundRequest): Promise<CardRefundResult> {
-  if (!KEY_PATTERN.test(i.idempotencyKey)) {
+  if (!CARD_REFUND_KEY_PATTERN.test(i.idempotencyKey)) {
     throw new BadRequestError('La llave de idempotencia debe tener de 8 a 64 caracteres alfanuméricos, guiones o guiones bajos')
   }
   if (!(CARD_REFUND_REASONS as readonly string[]).includes(i.reason)) throw new BadRequestError('Motivo inválido')
@@ -1170,23 +1332,45 @@ export async function refundCardOnlineOrder(i: CardRefundRequest): Promise<CardR
     })
   }
 
+  return avanzarYContestar(decided.id, decided.replay)
+}
+
+/** Con la fila ya guardada: habla con Stripe y contesta cómo va. Si avanzar truena, la termina el recorrido y se contesta `UNKNOWN`. */
+export async function avanzarYContestar(id: string, replay: boolean): Promise<CardRefundResult> {
   try {
-    await advanceCardRefund(decided.id)
+    await advance(id, new Date(), undefined, true)
   } catch (error) {
     logger.warn('⚠️ [OnlineOrderCardRefund] la devolución quedó en duda; el recorrido la termina', {
-      cardRefundId: decided.id,
+      cardRefundId: id,
       error: errorText(error),
     })
   }
-  const row = (await load(decided.id))!
+  return comoVaLaDevolucion(id, replay)
+}
+
+/** Cómo va una devolución a la tarjeta. Sólo lee: no habla con Stripe ni la mueve. */
+export async function comoVaLaDevolucion(id: string, replay: boolean): Promise<CardRefundResult> {
+  const row = (await load(id))!
   return {
     status: OUTCOME_OF[row.status],
     cardRefundStatus: row.status,
     cardRefundId: row.id,
     refundId: row.refundPaymentId,
-    replay: decided.replay,
+    replay,
   }
 }
+
+/** hz:be9ff982:D1: qué le haría la devolución a este pedido ahora, para enseñarlo antes de confirmar. `null`: «Mi equipo», no lo cierra. */
+export async function efectoDeDevolverUnPedido(venueId: string, orderId: string): Promise<EfectoDeDevolucion | null> {
+  const online = await prisma.onlineOrder.findFirst({
+    where: { venueId, orderId, paymentMode: OnlineOrderPaymentMode.CARD_ONLINE },
+    select: EFECTO_SELECT,
+  })
+  return online && efectoDeDevolucion(online, new Date())
+}
+
+/** hz:24d26862:D8: y con el crédito de su paquete, si algo se pagó con él. */
+export const creditoDeDevolverUnPedido = (venueId: string, orderId: string) => creditoAlDevolver(prisma, { venueId, orderId })
 
 const NOTA_SALDO_A_FAVOR = 'Saldo a favor (pedido en línea)'
 
@@ -1219,7 +1403,8 @@ export async function porDevolverDeUnPedido(venueId: string, orderId: string): P
  * `REQUESTED`: el recorrido de Stripe no la toma), el renglón REFUND por `writeRefundInTx` (medio de sistema «Saldo a favor»: fuera
  * del cajón y del banco) con su abono al sobre de la clienta, sus efectos y el cierre «Devuelto»—. Si cualquier escritura falla, no
  * queda nada. Candados: «primer-sobre» primero (como exige `writeRefundInTx` con saldo a favor), después Order → Payment →
- * OnlineOrder (`decidirDevolucionEnTx`) → la clienta y su sobre (`prepararSobreDeSaldoAFavorEnTx`, dentro del núcleo).
+ * OnlineOrder (`decidirDevolucionEnTx`) → los créditos de su paquete (`regresarPaqueteAntesDeDevolverEnTx`) → la clienta y su sobre
+ * (`prepararSobreDeSaldoAFavorEnTx`, dentro del núcleo).
  *
  * D661 (C4): va por el núcleo (`writeRefundInTx`), no por `issueRefund`, y se salta A PROPÓSITO tres cosas de `issueRefund`:
  * - el gancho de tarjetas de regalo (`alRegistrarReembolsoEnTx`): el cobro de un pedido en línea es un cargo de Stripe, nunca un pago
@@ -1238,6 +1423,7 @@ async function devolverASaldoAFavor(s: Solicitud): Promise<CardRefundResult> {
       const d = await decidirDevolucionEnTx(tx, s)
       if (d.replay) return { replay: true as const, id: d.id }
       const clienta = d.saldo! // `decidirDevolucionEnTx` la exige con STORE_CREDIT
+      await regresarPaqueteAntesDeDevolverEnTx(tx, { venueId: s.venueId, orderId: s.orderId })
       const fila = await tx.onlineOrderCardRefund.create({
         data: {
           venueId: s.venueId,
@@ -1374,27 +1560,74 @@ async function devolverASaldoAFavor(s: Solicitud): Promise<CardRefundResult> {
   return { status: 'RECORDED', cardRefundStatus: R.RESOLVED, cardRefundId: out.id, refundId: out.refundPaymentId, replay: false }
 }
 
-const filaDeOtroMedio = (i: { venueId: string; orderId: string; cardRefundId: string }) => ({
+/** `STRIPE`: el negocio lo repitió directo en su Stripe. Sólo en una liga; se guarda `CREDIT_CARD` (regresó a la tarjeta). */
+type MedioDelRebote = 'CASH' | 'BANK_TRANSFER' | 'STRIPE'
+/** De qué cobro es el rebote: el de un pedido en línea, o el de una liga (hz:866db0a4:D5). */
+type RebotePorCerrar = { venueId: string; cardRefundId: string } & ({ orderId: string } | { paymentId: string; method: MedioDelRebote })
+
+const filaDeOtroMedio = (i: RebotePorCerrar) => ({
   id: i.cardRefundId,
   venueId: i.venueId,
-  charge: { onlineOrder: { orderId: i.orderId } },
+  ...('paymentId' in i ? { paymentId: i.paymentId } : { charge: { onlineOrder: { orderId: i.orderId } } }),
 })
+
+/**
+ * hz:866db0a4:D5 (punto 8): con qué se puede cerrar el rebote de una liga, según lo que Stripe enseña por fuera que ningún renglón explica.
+ * Si ya lo repitió en su Stripe, no se registra que además se lo dio por otro lado; y «directo en mi Stripe» sólo si de verdad está ahí.
+ */
+async function exigirMedioDelRebote(db: Prisma.TransactionClient, row: Row, method: MedioDelRebote, estado: ChargeRefunds): Promise<void> {
+  const cobro = await db.payment.findUniqueOrThrow({
+    where: { id: row.paymentId! },
+    select: { id: true, processorData: true, amount: true, tipAmount: true },
+  })
+  const { libreCents } = await porFueraSegunStripe(cobro, estado, db)
+  const loCubre = libreCents >= row.amountCents
+  if (method === 'STRIPE') {
+    if (loCubre) return
+    throw new ConflictError(
+      `No encontramos en tu Stripe un reembolso de $${pesos(row.amountCents)} de este cobro que falte anotar. Di por dónde se lo devolviste.`,
+      'NOT_FOUND_IN_STRIPE',
+    )
+  }
+  if (libreCents > 0) {
+    const porAnotarCents = toStripeAmount(cobro.amount.add(cobro.tipAmount)) - centavosDevueltosDeclarados(cobro.processorData)
+    const queHacer = loCubre
+      ? 'Si es éste, elige «Ya lo hice en mi Stripe»; si es otro, anótalo primero en el pago.'
+      : libreCents <= porAnotarCents
+        ? 'Anota primero ésos en el pago.'
+        : `Completa ahí los $${pesos(row.amountCents - libreCents)} que faltan y elige «Ya lo hice en mi Stripe».`
+    throw new ConflictError(
+      `Este cobro ya tiene $${pesos(libreCents)} reembolsados directo en tu Stripe: no le des los $${pesos(row.amountCents)} otra vez. ${queHacer}`,
+      'REVERSAL_ALREADY_IN_STRIPE',
+    )
+  }
+}
 
 /**
  * D668: lo que se le pregunta a Stripe ANTES de pagarle otra vez al cliente por otro medio, fuera de toda transacción. Sólo si la
  * devolución está `REVERSED`: con una devolución hecha por fuera de Avoqado → 409 `EXTERNAL_REFUND_DETECTED`; sin respuesta → 503.
- * `true` si se le preguntó (bajo el candado, una `REVERSED` que no se preguntó no se paga). La usan la resolución y la vista previa del MCP.
+ * `null` si no se le preguntó (bajo el candado, una `REVERSED` que no se preguntó no se paga). La usan la resolución y la vista previa
+ * del MCP. De una liga regresa lo que Stripe contestó, para decidir con eso otra vez bajo el candado; `estado: null` si la cuenta que
+ * cobró ya no está conectada: no hay a quién preguntarle, y quien dice que lo dio en efectivo o por transferencia sí puede cerrarlo.
  */
-export async function revisarStripeAntesDeOtroMedio(i: { venueId: string; orderId: string; cardRefundId: string }): Promise<boolean> {
+export async function revisarStripeAntesDeOtroMedio(i: RebotePorCerrar): Promise<{ estado: ChargeRefunds | null } | null> {
   const fila = await prisma.onlineOrderCardRefund.findFirst({ where: filaDeOtroMedio(i) })
-  if (fila?.status !== R.REVERSED) return false
-  const { charge, paymentIntentId } = await chargeOf(fila)
+  if (fila?.status !== R.REVERSED) return null
+  const cargo = await chargeOf(fila)
+  if ('paymentId' in i) {
+    const estado = await leerCargoDeLiga({ ...cargo, paymentId: i.paymentId }).catch(error => {
+      if (i.method !== 'STRIPE' && (error as AppError).code === 'CHARGED_WITH_OTHER_STRIPE_ACCOUNT') return null
+      throw error
+    })
+    if (estado) await exigirMedioDelRebote(prisma, fila, i.method, estado)
+    return { estado }
+  }
   await exigirSinDevolucionPorFuera(
-    { ...charge, paymentIntentId },
+    { ...cargo, chargeId: fila.chargeId!, venueId: fila.venueId },
     porFuera =>
       `Este cobro ya tiene $${porFuera} devueltos directo en Stripe, por fuera de Avoqado: no le des los $${pesos(fila.amountCents)} otra vez. Revisa en Stripe si al cliente ya le llegó. Aquí no se pagó ni se registró nada.`,
   )
-  return true
+  return { estado: null }
 }
 
 /**
@@ -1404,22 +1637,28 @@ export async function revisarStripeAntesDeOtroMedio(i: { venueId: string; orderI
  * D668: antes, fuera de la transacción, se le pregunta a Stripe (la misma lectura que Ruling 28): si el cargo ya tiene una devolución
  * hecha por fuera de Avoqado, completa o parcial, no se paga ni se registra nada (409 `EXTERNAL_REFUND_DETECTED`; sin respuesta, 503).
  * No se cierra sola: Avoqado no sabe si esa devolución es la de esta reversa. Una repetición no le pregunta a Stripe.
+ * hz:866db0a4:D5: en una liga también vale «directo en mi Stripe» (`exigirMedioDelRebote`), y en efectivo sin caja abierta se registra
+ * sin salida de caja: un negocio que sólo vende por liga no tiene caja.
  */
-export async function resolveReversedCardRefund(i: {
-  venueId: string
-  orderId: string
-  cardRefundId: string
-  method: 'CASH' | 'BANK_TRANSFER'
-  staffId: string
-  note?: string | null
-}): Promise<{ status: 'RESOLVED'; replay: boolean }> {
-  if (i.method !== 'CASH' && i.method !== 'BANK_TRANSFER') throw new BadRequestError('El método debe ser CASH o BANK_TRANSFER')
+export async function resolveReversedCardRefund(
+  i: { venueId: string; cardRefundId: string; staffId: string; note?: string | null } & (
+    | { orderId: string; method: 'CASH' | 'BANK_TRANSFER' }
+    | { paymentId: string; method: MedioDelRebote }
+  ),
+): Promise<{ status: 'RESOLVED'; replay: boolean }> {
+  const deLiga = 'paymentId' in i
+  if (i.method !== 'CASH' && i.method !== 'BANK_TRANSFER' && !(deLiga && i.method === 'STRIPE'))
+    throw new BadRequestError('El método debe ser CASH o BANK_TRANSFER')
   const note = i.note?.trim() || null
   const now = new Date()
   const filaDeLaDevolucion = filaDeOtroMedio(i)
-  let preguntadoAStripe: boolean
+  const orderId = deLiga
+    ? (await prisma.payment.findFirst({ where: { id: i.paymentId, venueId: i.venueId }, select: { orderId: true } }))?.orderId
+    : i.orderId
+  if (!orderId) throw new NotFoundError('Pago no encontrado')
+  let stripe: Awaited<ReturnType<typeof revisarStripeAntesDeOtroMedio>>
   try {
-    preguntadoAStripe = await revisarStripeAntesDeOtroMedio(i)
+    stripe = await revisarStripeAntesDeOtroMedio(i)
   } catch (error) {
     // Codex r1 #5: otra solicitud la resolvió mientras se le preguntaba a Stripe; eso es una repetición, no «no se aplicó nada».
     const ahora = await prisma.onlineOrderCardRefund.findFirst({ where: filaDeLaDevolucion, select: { status: true } })
@@ -1427,7 +1666,7 @@ export async function resolveReversedCardRefund(i: {
     throw error
   }
   const out = await prisma.$transaction(async tx => {
-    if (!(await lockExistingOrderForPayment(tx, { venueId: i.venueId, orderId: i.orderId }))) {
+    if (!(await lockExistingOrderForPayment(tx, { venueId: i.venueId, orderId }))) {
       throw new NotFoundError('Pedido no encontrado')
     }
     const row = await tx.onlineOrderCardRefund.findFirst({ where: filaDeLaDevolucion })
@@ -1438,26 +1677,37 @@ export async function resolveReversedCardRefund(i: {
       throw new ConflictError('Este reembolso no está pendiente de pagarse por otro medio.', 'CARD_REFUND_NOT_REVERSED')
     }
     // D668: se volvió REVERSED después de la lectura de arriba, sin preguntarle a Stripe: no se paga a ciegas.
-    if (!preguntadoAStripe) {
+    if (!stripe) {
       throw new ConflictError('El reembolso cambió mientras se resolvía. Intenta de nuevo.', 'CARD_REFUND_CHANGED')
     }
-    const cashDrawerEventId =
-      i.method === 'CASH'
-        ? await postPayOutInTx(tx, {
-            venueId: i.venueId,
-            // Varias cajas (D-M15): de la caja del aparato que paga; sin aparato (el panel), de la principal.
-            caja: await cajaDelCobroDeLaPeticion(tx, i.venueId),
-            amount: fromStripeAmount(row.amountCents),
-            reason: PAYOUT_REASON,
-            idempotencyKey: `oocr-payout:${row.id}`,
-            staffId: i.staffId,
-            orderId: i.orderId,
-          })
-        : null
+    // Otra vez con lo que Stripe contestó, ya bajo el candado: un reembolso suyo no cierra dos rebotes, ni uno que ya se anotó a mano.
+    if (stripe.estado) await exigirMedioDelRebote(tx, row, i.method, stripe.estado)
+    let cashDrawerEventId: string | null = null
+    if (i.method === 'CASH') {
+      // Varias cajas (D-M15): de la caja del aparato que paga; sin aparato (el panel), de la principal.
+      const caja = await cajaDelCobroDeLaPeticion(tx, i.venueId)
+      if (!deLiga || (await cajaAbiertaBloqueadaEnTx(tx, i.venueId, caja))) {
+        cashDrawerEventId = await postPayOutInTx(tx, {
+          venueId: i.venueId,
+          caja,
+          amount: fromStripeAmount(row.amountCents),
+          reason: deLiga ? PAYOUT_REASON_LIGA : PAYOUT_REASON,
+          idempotencyKey: `oocr-payout:${row.id}`,
+          staffId: i.staffId,
+          orderId,
+        })
+      }
+    }
     const moved = await tx.onlineOrderCardRefund.updateMany({ where: { id: row.id, status: R.REVERSED }, data: { status: R.RESOLVED } })
     const resolved = await tx.onlineOrderCardRefundReversal.updateMany({
       where: { cardRefundId: row.id, resolvedAt: null },
-      data: { resolvedMethod: i.method, resolvedByStaffId: i.staffId, resolvedAt: now, resolvedNote: note, cashDrawerEventId },
+      data: {
+        resolvedMethod: i.method === 'STRIPE' ? 'CREDIT_CARD' : i.method,
+        resolvedByStaffId: i.staffId,
+        resolvedAt: now,
+        resolvedNote: note,
+        cashDrawerEventId,
+      },
     })
     // Bajo el candado de la orden nadie más resuelve; si aun así cambió, se revierte todo (también la salida de caja).
     if (moved.count !== 1 || resolved.count !== 1)
@@ -1473,7 +1723,7 @@ export async function resolveReversedCardRefund(i: {
       entity: 'OnlineOrderCardRefund',
       entityId: i.cardRefundId,
       data: {
-        orderId: i.orderId,
+        orderId,
         method: i.method,
         amount: pesos(out.row.amountCents),
         note,
@@ -1485,9 +1735,13 @@ export async function resolveReversedCardRefund(i: {
 }
 
 /** Las devoluciones a la tarjeta de un pedido (para el panel y el MCP), la más reciente primero; un pedido real trae un puñado. */
-export async function listCardRefunds(venueId: string, orderId: string) {
+export const listCardRefunds = (venueId: string, orderId: string) => listar({ venueId, charge: { onlineOrder: { orderId } } })
+/** hz:866db0a4:D5: las del cobro de una liga. */
+export const listLigaCardRefunds = (venueId: string, paymentId: string) => listar({ venueId, paymentId })
+
+async function listar(where: Prisma.OnlineOrderCardRefundWhereInput) {
   const rows = await prisma.onlineOrderCardRefund.findMany({
-    where: { venueId, charge: { onlineOrder: { orderId } } },
+    where,
     include: { reversal: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 50,
@@ -1509,7 +1763,8 @@ export async function listCardRefunds(venueId: string, orderId: string) {
       ? {
           failureReason: r.reversal.failureReason,
           detectedAt: r.reversal.detectedAt.toISOString(),
-          resolvedMethod: r.reversal.resolvedMethod,
+          // Una liga que el negocio repitió directo en su Stripe se guarda «regresó a la tarjeta».
+          resolvedMethod: r.reversal.resolvedMethod === 'CREDIT_CARD' ? ('STRIPE' as const) : r.reversal.resolvedMethod,
           resolvedAt: r.reversal.resolvedAt?.toISOString() ?? null,
           resolvedNote: r.reversal.resolvedNote,
         }
@@ -1536,7 +1791,12 @@ export async function handleStripeRefundEvent(event: VerifiedWebhookEvent): Prom
     const row = id
       ? await prisma.onlineOrderCardRefund.findUnique({
           where: { id },
-          select: { id: true, charge: { select: { id: true, venueId: true, merchantSnapshot: true } } },
+          select: {
+            id: true,
+            venueId: true,
+            merchantSnapshot: true,
+            charge: { select: { id: true, venueId: true, merchantSnapshot: true } },
+          },
         })
       : null
     if (!row) {
@@ -1544,7 +1804,7 @@ export async function handleStripeRefundEvent(event: VerifiedWebhookEvent): Prom
       return
     }
     // Codex r1 C2: de otra cuenta o de otro modo no se avanza nada; `advanceCardRefund` relee Stripe con los ids de la FILA.
-    if (await isForeignStripeEvent(event, row.charge)) return
+    if (await isForeignStripeEvent(event, row.charge ?? row)) return
     await advanceCardRefund(row.id)
     return
   }

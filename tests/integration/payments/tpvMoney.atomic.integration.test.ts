@@ -131,7 +131,9 @@ beforeAll(async () => {
   const group = await prisma.modifierGroup.create({ data: { venueId, name: 'Extras' } })
   modifierId = (await prisma.modifier.create({ data: { groupId: group.id, name: 'Extra', price: 5 } })).id
   chargeId = (
-    await prisma.serviceCharge.create({ data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10, autoApplyMinCovers: 8 } })
+    await prisma.serviceCharge.create({
+      data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10, autoApplyMinCovers: 8, updatedAt: new Date(0) },
+    })
   ).id
 })
 beforeEach(() => jest.spyOn(moduleService, 'isModuleEnabled').mockResolvedValue(true))

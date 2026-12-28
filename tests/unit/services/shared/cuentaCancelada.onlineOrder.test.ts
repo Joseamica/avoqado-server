@@ -412,7 +412,7 @@ describe('S1 — la regla dentro de `reabrirSiRecibeDinero` (transacción simula
   // 🔴 Fix r1, ruling 4 (revisión r0 #1; Codex plan r2 #4): el panel canceló la cuenta y el pedido sigue ABIERTO porque nadie leyó la
   // bandeja. Un pago PARCIAL la reabre: el pedido se cierra igual que si la bandeja hubiera leído antes (`cancelledOrderSync.ts`), con
   // el mismo `tx`. Sin esto quedaba «En preparación», cobrable e IMPRIMIBLE en la cocina (`printClaim.service.ts`).
-  it.each(['PENDING_ACCEPTANCE', 'ACCEPTED', 'READY'])(
+  it.each(['PENDING_ACCEPTANCE', 'AWAITING_ARRIVAL', 'ACCEPTED', 'READY'])(
     'dashboard cancel without an inbox read in between + partial captured cash ⇒ the OnlineOrder (%s) ends CANCELLED_BY_STAFF through the tx',
     async abierto => {
       const b = nuevaBase({ online: abierto })
@@ -1038,9 +1038,9 @@ describe('S9 v5 (U1) — notarDineroEnFolioCerradoEnTx: dinero que ENTRA a un fo
       staffId: GERENTE,
       ...extra,
     })
-  const S9 = 'Pedido #WK7QX: se cobró después de vencer y se respetó su precio; su beneficio de $85.00 ya había regresado a la clienta.'
+  const S9 = 'Pedido #WK7QX: se cobró después de vencer y se respetó su precio; su beneficio de $85.00 ya había regresado al cliente.'
   const D2 =
-    'Pedido #WK7QX: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $85.00 ya había regresado a la clienta. Decide si lo devuelves o reabres la cuenta.'
+    'Pedido #WK7QX: llegó un cobro después de cancelarse y la cuenta sigue cancelada; su beneficio de $85.00 ya había regresado al cliente. Decide si lo devuelves o reabres la cuenta.'
 
   it('fuera de WEB: cero consultas (la ruta caliente de la terminal y el POS)', async () => {
     const { tx } = txNota({ cortesia: 85 })

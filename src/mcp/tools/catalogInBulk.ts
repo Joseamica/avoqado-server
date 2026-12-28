@@ -505,7 +505,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_prices_by_code',
-    'Change the price of MANY products of a venue you can access in one go (1-300 rows of { code, price }). Each code is found like find_products_by_code (barcode or SKU). Price in pesos WITH tax included — what the customer pays — with at most 2 decimals. By DEFAULT it only PREVIEWS: current → new price per product, how many already had that price, and the codes not found, ambiguous, archived, repeated, or two codes of the same product (those are never changed). Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint the preview returns. If any of those prices changed in the meantime, or a code now belongs to another product, it applies NOTHING and asks for a new preview. It applies product by product and reports what was applied and what failed; repeating the same request is safe (what is already applied comes back as unchanged). This WRITES — requires products:update.',
+    'Change the price of MANY products of a venue you can access in one go (1-300 rows of { code, price }). Each code is found like find_products_by_code (barcode or SKU). Price in pesos WITH tax included — what the customer pays — with at most 2 decimals. By DEFAULT it only PREVIEWS: current → new price per product, how many already had that price, and the codes not found, ambiguous, archived, repeated, or two codes of the same product (those are never changed). Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint the preview returns. If any of those prices changed in the meantime, or a code now belongs to another product, it applies NOTHING and asks for a new preview. It applies product by product and reports what was applied and what failed; repeating the same request is safe (what is already applied comes back as unchanged). This WRITES — requires menu:update.',
     {
       venueId: venueInput(),
       items: z
@@ -518,7 +518,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, items, expectedSourceFingerprint, confirm }) => {
       const where = guard.venueFilter(venueId)
-      guard.requirePermission('products:update', venueId)
+      guard.requirePermission('menu:update', venueId)
       const codes = items.map(i => limpiarCodigo(i.code))
       const precioDe = new Map(items.map((i, n) => [codes[n], new Prisma.Decimal(i.price)]))
       const r = resolverCodigos(codes, await productosPorCodigo(where, codes))
@@ -553,11 +553,13 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
                 resumen +
                 ' Revisa los códigos (un código de barras va sin espacios) antes de seguir.'
               : 'Ningún producto de la lista se puede actualizar.' + resumen + ' Revisa la lista antes de seguir.',
+          ...(confirm ? { stale: true, applied: 0 } : {}),
           ...sinResolver(r),
           sameProductTwice,
         })
       // En las respuestas de abajo `message` va antes de `changes` y de las listas: si un cliente recorta, el aviso no se pierde.
-      if (cambios.length === 0)
+      // Al confirmar, si ya no hay cambios es porque algo cambió desde la vista previa: abajo se dice, no «listo» (Codex r4 #10).
+      if (cambios.length === 0 && (!confirm || expectedSourceFingerprint === fingerprint))
         return text({
           ok: true,
           message: `Los ${unicos.length} producto(s) encontrados ya tienen ese precio: no hay nada que cambiar.` + resumen,
@@ -578,7 +580,9 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           changes,
           ...resueltos,
         })
-      if (expectedSourceFingerprint !== fingerprint) return text(VISTA_VIEJA)
+      // Con lo que quedó fuera y por qué: si no, no se sabe qué cambió (Codex r5 #7).
+      if (expectedSourceFingerprint !== fingerprint)
+        return text({ ...VISTA_VIEJA, message: VISTA_VIEJA.error + resumen, applied: 0, ...resueltos })
       const applied: Array<{ productId: string; sku: string; from: number; to: number; inactive?: true }> = []
       const failed: Array<{ code: string; sku: string; name: string; error: string }> = []
       for (const c of cambios) {
@@ -630,7 +634,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_products',
-    'Create MANY new products in a venue you can access in one go (1-100 rows): name, price in pesos WITH tax included, and the category BY NAME (it must already exist: see menu_categories, or create it with create_category). Optional: SKU (letters without accents, digits, - and _; if omitted it is derived from the name, shown in the preview, and two rows without SKU must have different names) and barcode (EAN/UPC, up to 14 characters, no spaces). By default each product tracks stock by piece starting at 0 (trackStock:false to skip). By DEFAULT it only PREVIEWS which rows are ready and which have a problem: missing category, SKU or barcode already used in the venue (archived products count too), or repeated in your list. Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint to create the ready rows. Repeating the same list does not create duplicates (those rows come back as already used). This WRITES — requires products:create.',
+    'Create MANY new products in a venue you can access in one go (1-100 rows): name, price in pesos WITH tax included, and the category BY NAME (it must already exist: see menu_categories, or create it with create_category). Optional: SKU (letters without accents, digits, - and _; if omitted it is derived from the name, shown in the preview, and two rows without SKU must have different names) and barcode (EAN/UPC, up to 14 characters, no spaces). By default each product tracks stock by piece starting at 0 (trackStock:false to skip). By DEFAULT it only PREVIEWS which rows are ready and which have a problem: missing category, SKU or barcode already used in the venue (archived products count too), or repeated in your list. Show it to the operator; then call again with confirm:true and the expectedSourceFingerprint to create the ready rows. Repeating the same list does not create duplicates (those rows come back as already used). This WRITES — requires menu:create.',
     {
       venueId: venueInput(),
       items: z
@@ -674,7 +678,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, items, expectedSourceFingerprint, confirm }) => {
       const where = guard.venueFilter(venueId)
-      guard.requirePermission('products:create', venueId)
+      guard.requirePermission('menu:create', venueId)
       const revision = await revisarAltas(where, items)
       if ('error' in revision) return text({ ok: false, error: revision.error })
       const { ready, invalid, availableCategories, todoYaExiste } = revision
@@ -688,6 +692,8 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       const resueltos = { invalid, ...(availableCategories ? { availableCategories } : {}) }
       // Todo lo de la lista ya existe (cada SKU o código ya usado lo usa un producto con su mismo nombre): lo normal al reenviar una
       // confirmación cuya respuesta se perdió. No es un error. Si el que lo usa se llama distinto, es la respuesta de siempre.
+      // Confirmando es al revés: había algo que crear y alguien lo creó antes, quizá con otro precio (Codex r4 #10).
+      if (ready.length === 0 && todoYaExiste && confirm) return text({ ...VISTA_VIEJA, created: 0, ...resueltos })
       if (ready.length === 0 && todoYaExiste)
         return text({
           ok: true,
@@ -699,6 +705,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       if (ready.length === 0)
         return text({
           ok: false,
+          ...(confirm ? { stale: true } : {}),
           created: 0,
           ready: listos,
           ...resueltos,
@@ -713,7 +720,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           ...resueltos,
           message: `Esto creará ${ready.length} producto(s)${invalid.length ? ` y dejará fuera ${invalid.length} con problema` : ''}. Muéstrale la lista al operador; con su autorización vuelve a llamar con confirm:true.`,
         })
-      if (expectedSourceFingerprint !== fingerprint) return text(VISTA_VIEJA)
+      if (expectedSourceFingerprint !== fingerprint) return text({ ...VISTA_VIEJA, created: 0, ...resueltos })
       const created: Array<{ row: number; productId: string; sku: string; barcode: string | null; name: string; price: number }> = []
       const failed: Array<{ row: number; name: string; error: string }> = []
       let gobierno: string | null = null
@@ -915,9 +922,11 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           ok: false,
           needsInput: true,
           message: 'Ningún producto de la lista se puede cargar.' + resumen + ' Revisa la lista antes de seguir.',
+          ...(confirm ? { stale: true, applied: 0 } : {}),
           ...resueltos,
         })
-      if (cambios.length === 0)
+      // Al confirmar, si ya no hay cambios es porque algo cambió desde la vista previa: abajo se dice, no «listo» (Codex r4 #10).
+      if (cambios.length === 0 && (!confirm || expectedSourceFingerprint === fingerprint))
         return text({
           ok: true,
           message: `Los ${contables.length} producto(s) ya tienen esa existencia: no hay nada que cambiar.` + resumen,
@@ -941,7 +950,14 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       // «Pide otra vista previa y confírmala» volvería a fijar el conteo viejo encima de la venta que la huella atrapó: aquí se dice
       // qué revisar antes (Codex H1, revisión final I1).
       if (expectedSourceFingerprint !== fingerprint)
-        return text({ ...VISTA_VIEJA, error: EXISTENCIA_VIEJA_ERROR, message: EXISTENCIA_VIEJA })
+        return text({
+          ...VISTA_VIEJA,
+          error: EXISTENCIA_VIEJA_ERROR,
+          message: EXISTENCIA_VIEJA + resumen,
+          applied: 0,
+          unchanged: reporte.unchanged,
+          ...resueltos,
+        })
 
       // El conteo del POS hace lo difícil: relee con candado, resta lo apartado en Shopify, aplaza lo que se está sincronizando, sella
       // cada línea al aplicarla (nunca dos veces) y firma cada movimiento COUNT con quien confirmó.

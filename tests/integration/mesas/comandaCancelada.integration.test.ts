@@ -30,7 +30,7 @@ async function negocio(nombre: string) {
 
 /** Una mesa con una ronda de dos tacos en dos renglones: sus llaves y sus ids. */
 async function ronda() {
-  const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
   const orderId = (await assignTable(venueId, t, mesera, 2)).order.id
   const r = randomUUID()
   const llaves = [`sync:${r}:0`, `sync:${r}:1`]

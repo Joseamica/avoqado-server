@@ -18,7 +18,11 @@ jest.mock('@/services/access/planNotification.service', () => ({
   resolvePlanNotificationTarget: jest.fn(),
 }))
 const mockEstado = jest.fn()
-jest.mock('@/services/stripe.service', () => ({ __esModule: true, estadoDeLaSuscripcion: (id: string) => mockEstado(id) }))
+const mockCancelo = jest.fn()
+jest.mock('@/services/stripe.service', () => ({
+  __esModule: true,
+  suscripcionVigente: async (id: string) => ({ status: await mockEstado(id), yaCancelo: mockCancelo(id) }),
+}))
 let mockListos = false
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
@@ -59,6 +63,7 @@ describe('PlanWinbackJob.runNow', () => {
     })
     mockPrisma.venueFeature.update.mockResolvedValue({})
     mockEstado.mockReset().mockResolvedValue('past_due')
+    mockCancelo.mockReset().mockReturnValue(false)
   })
 
   afterEach(() => sendSpy.mockRestore())
@@ -97,6 +102,16 @@ describe('PlanWinbackJob.runNow', () => {
     expect(mockEstado).toHaveBeenCalledWith('sub_1')
     expect(sendSpy).not.toHaveBeenCalled()
     expect(mockPrisma.venueFeature.update).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:126035cb:D25: ya la había cancelado → ni sale ni se sella; al que no canceló sí le llega', async () => {
+    mockPrisma.venueFeature.findMany.mockResolvedValue([vfRow(), vfRow({ id: 'vf2', stripeSubscriptionId: 'sub_2' })])
+    mockCancelo.mockImplementation((id: string) => id === 'sub_1')
+
+    await new PlanWinbackJob().runNow()
+
+    expect(sendSpy).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.venueFeature.update.mock.calls.map(([q]) => q.where.id)).toEqual(['vf2'])
   })
 
   it('Stripe no contesta → no sale ni se sella (mañana se reintenta) y el siguiente negocio sí se atiende', async () => {

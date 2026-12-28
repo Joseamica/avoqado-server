@@ -9,11 +9,12 @@
  * Lo que no se puede revertir solo queda como pendiente para una persona en la corrección.
  *
  * La reserva queda `CHECKED_IN` y nace UNA `ReservationNoShowCorrection` (su `reservationId` es único): es la
- * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan).
+ * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan): la de quien
+ * ya pagó su depósito o su anticipo la abre después cada puerta (`abrirCuentaDelAnticipo`, hz:0e9fdf20:D1 y D4).
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { Prisma, PrismaClient, ReservationCheckInMethod } from '@prisma/client'
+import { Prisma, PrismaClient, type Reservation, ReservationCheckInMethod } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
@@ -30,7 +31,14 @@ import {
 } from './checkIn.service'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
+import { conQueEntraron } from './conQueEntro'
 import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
+import { totalDeLaLlegada } from './cuentaDeLaLlegada'
+import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
+import { llegadaDaElSello } from '@/services/wallet/llegadaDaElSello'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
+import { operationHash } from '@/utils/operationHash'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
 export const NO_SHOW_UNDO_PASS_BOOKING = 'NO_SHOW_UNDO_PASS_BOOKING'
@@ -63,12 +71,14 @@ type PlanInput = {
     depositStatus: string | null
     /** Lo que la reserva guardó al reservar (también «paga en sucursal», con `depositStatus` null). Si existe, manda sobre el precio de hoy. */
     depositAmount?: unknown | null
+    /** Con la devolución pedida, hecha o fallida, el depósito ya no paga la clase. */
+    refundStatus: string | null
     noShowFeeAmount: unknown | null
     noShowFeeCapturedAt: Date | null
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
     product?: { price: unknown } | null
   }
-  /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL): «Inscribir y cobrar» del POS. */
+  /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL) y su clase no se devolvió: «Inscribir y cobrar» del POS. */
   paidOrder?: boolean
   creditTxs: PlanCreditTx[]
   balances: PlanBalance[]
@@ -91,6 +101,23 @@ function owedByBalance(creditTxs: PlanCreditTx[]): Map<string, number> {
 /** Decimal de Prisma (o número) → número con 2 decimales; null si no hay monto. Sólo para mostrar: nada se suma con esto. */
 const pesos = (v: unknown): number | null => (v == null ? null : Math.round(Number(v) * 100) / 100)
 
+/**
+ * Una clase se paga con paquete, con depósito o con una venta en caja; una de $0 no se debe. Si no, «cóbrala en caja».
+ * «De $0» lo dice primero lo que la reserva guardó al reservar (`depositAmount`, p. ej. «paga en sucursal» con
+ * `depositStatus` null), no el catálogo de hoy (Codex r4 #1).
+ * ponytail: sin monto guardado, el precio de HOY del producto es la única señal: un cambio de precio entre reservar y
+ * corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
+ */
+export function clasePagada(
+  r: Pick<PlanInput['reservation'], 'depositStatus' | 'depositAmount' | 'refundStatus' | 'product'>,
+  creditTxs: { type: string }[],
+  paidOrder?: boolean,
+): boolean {
+  const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
+  const deposito = PAID_DEPOSIT.includes(r.depositStatus ?? '') && r.refundStatus == null
+  return creditTxs.some(t => t.type === 'REDEEM') || deposito || !!paidOrder || free
+}
+
 function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: PlanInput) {
   // En orden de id de saldo: así «el primer paquete» no depende del orden de las transacciones.
   const takes = [...owedByBalance(creditTxs)]
@@ -102,14 +129,7 @@ function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: Pl
     })
   const pending: UndoNoShowPending[] = []
   if (takes.some(t => t.take < t.owed)) pending.push('CREDIT_NOT_RECONSUMED')
-  // Una clase se paga con paquete, con depósito o con una venta en caja; una de $0 no se debe. Si no, «cóbrala en caja».
-  // «De $0» lo dice primero lo que la reserva guardó al reservar (`depositAmount`, p. ej. «paga en sucursal» con
-  // `depositStatus` null), no el catálogo de hoy (Codex r4 #1).
-  // ponytail: sin monto guardado, el precio de HOY del producto es la única señal: un cambio de precio entre reservar y
-  // corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
-  const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
-  const paid = creditTxs.some(t => t.type === 'REDEEM') || PAID_DEPOSIT.includes(r.depositStatus ?? '') || paidOrder || free
-  if (r.classSessionId && !paid) pending.push('CLASS_UNPAID')
+  if (r.classSessionId && !clasePagada(r, creditTxs, paidOrder)) pending.push('CLASS_UNPAID')
   if (r.noShowFeeCapturedAt) pending.push('FEE_CAPTURED')
   const clearFee = r.noShowFeeAmount != null && !r.noShowFeeCapturedAt
   const restoreDeposit = r.depositStatus === 'FORFEITED'
@@ -151,6 +171,7 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
     select: {
       id: true,
       remainingQuantity: true,
+      unlimited: true,
       creditPackPurchaseId: true,
       // Una sola lectura: el nombre del paquete viaja con el saldo (sin consulta aparte).
       creditPackPurchase: { select: { status: true, expiresAt: true, customerId: true, creditPack: { select: { name: true } } } },
@@ -172,7 +193,7 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
  * hay a lo más una) pagada o con abono. Si se juntó con otra, cuenta la que la recibió (hz:e1c9f36f:D3): ahí va su servicio. Sólo se
  * pregunta para una clase: lo demás no puede quedar «clase no pagada».
  */
-async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {
+export async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {
   if (!classSessionId) return false
   const unida = await cuentaUnidaDeLaLlegada(client, { reservationId, venueId })
   if (unida) {
@@ -184,6 +205,29 @@ async function hasPaidOrder(client: Client, venueId: string, reservationId: stri
     select: { id: true },
   })
   return order != null
+}
+
+/** Lo que `conQueEntraron` necesita de la reserva y de su clase. */
+const PARA_VER_SI_SE_DEVOLVIO = { id: true, price: true, requireCreditForBooking: true } satisfies Prisma.ProductSelect
+type ReservaDeClase = {
+  classSessionId: string | null
+  partySize: number
+  depositStatus: string | null
+  depositAmount: Prisma.Decimal | null
+  refundStatus: string | null
+  depositSettledAt: Date | null
+  product: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean } | null
+}
+
+/**
+ * Pagada en caja y sin devolver. Una devolución no cambia `paymentStatus`: la cuenta sigue PAID y «Sí llegó» callaba «clase sin pagar»
+ * (hz:2d212ea6:D5). La regla de qué se devolvió es la de la lista de la clase. Una cortesía no se vuelve a cobrar: cuenta como pagada.
+ */
+async function claseCobradaEnCaja(client: Client, venueId: string, reservationId: string, r: ReservaDeClase) {
+  if (!(await hasPaidOrder(client, venueId, reservationId, r.classSessionId))) return false
+  if (!r.product) return true
+  const entro = await conQueEntraron(venueId, [{ ...r, id: reservationId, aggregatorBooking: null }], r.product, client)
+  return entro.get(reservationId)?.kind !== 'REFUNDED'
 }
 
 function notApplicable(status: string) {
@@ -208,14 +252,17 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
     select: {
       status: true,
       classSessionId: true,
+      partySize: true,
       depositStatus: true,
       depositAmount: true,
+      refundStatus: true,
+      depositSettledAt: true,
       noShowFeeAmount: true,
       noShowFeeCapturedAt: true,
-      product: { select: { price: true } },
+      product: { select: PARA_VER_SI_SE_DEVOLVIO },
     },
   })
-  if (!r) throw new NotFoundError('Reservacion no encontrada')
+  if (!r) throw new NotFoundError('Reservación no encontrada')
   if (r.status !== 'NO_SHOW') throw notApplicable(r.status)
   // hz:a029cb6b:D17 — la ventana no promete un re-descuento que el POST va a rechazar.
   if (r.classSessionId) {
@@ -224,7 +271,7 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
   }
   await assertNotPassBooking(client, reservationId)
   const { creditTxs, balances } = await readCredits(client, venueId, reservationId, false)
-  const paidOrder = await hasPaidOrder(client, venueId, reservationId, r.classSessionId)
+  const paidOrder = await claseCobradaEnCaja(client, venueId, reservationId, r)
   return planUndoNoShow({ reservation: r, paidOrder, creditTxs, balances, now })
 }
 
@@ -242,15 +289,54 @@ export interface UndoNoShowCommand {
   byStaffId?: string | null
   /** Id de la operación de una cola sin red (ver `CheckInCommand.opId`). */
   opId?: string
+  /** hz:0e9fdf20:D1: acaban de contestar que en la caja ya se cobró. */
+  yaCobrada?: boolean
+  /** Correrlo y deshacerlo (`ensayarSiLlego`). */
+  ensayo?: true
+  /** `operationHash` del `corregido` que enseñó `ensayarSiLlego`. Si al guardar no es eso mismo, no se guarda nada. */
+  visto?: string
+}
+
+/** hz:39ee10e9:D9 · Lo que cambia con «Sí llegó»: se enseña antes de confirmar y se compara al guardar. */
+export interface LoQueSeCorrige {
+  plan: UndoNoShowPlan
+  /** Paquete por paquete, cómo queda con lo que se le vuelve a descontar. */
+  paquetes: Array<{
+    paquete: string
+    vuelven: number
+    ilimitado: boolean
+    /** De ese servicio; `null` si le descuenta de varios. */
+    quedan: number | null
+    seAcaba: boolean
+    vence: Date | null
+    cambiaDeVigencia: boolean
+  }>
+  lugares: { tenia: number; quitados: number }
+}
+/** Lo que pasa DESPUÉS de guardar, con lo que hay hoy: la cuenta que se abre con lo que pagó en línea y el sello de su llegada. */
+export interface LoQueVieneAlLlegar {
+  cuenta: { total: number; pagado: number } | null
+  sello: boolean
+}
+/** Lo que lanza un ensayo al terminar: deshace su transacción. */
+class EnsayoDeSiLlego extends Error {
+  constructor(
+    readonly corregido: LoQueSeCorrige,
+    readonly despues: LoQueVieneAlLlegar,
+  ) {
+    super('Ensayo de «Sí llegó»: no se escribió nada')
+  }
 }
 
 export interface UndoNoShowResult {
   outcome: 'UNDONE' | 'ALREADY_UNDONE'
-  reservation: unknown
+  reservation: Reservation
   plan: UndoNoShowPlan
   correction: { id: string; pending: string[]; resolvedAt: Date | null }
   /** Lugares que tenía y ya ocupa otra reserva de la clase: la corrección no se los regresa (el panel lo dice; Codex r2 #5). */
   lugaresQuitados?: string[]
+  /** Cómo quedó, sólo con `visto`: el panel y las apps no lo usan. */
+  corregido?: LoQueSeCorrige
 }
 
 /**
@@ -278,9 +364,9 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
-    include: { product: { select: { price: true } } },
+    include: { product: { select: PARA_VER_SI_SE_DEVOLVIO } },
   })
-  if (!current) throw new NotFoundError('Reservacion no encontrada')
+  if (!current) throw new NotFoundError('Reservación no encontrada')
   const existing = await tx.reservationNoShowCorrection.findUnique({ where: { reservationId } })
 
   if (current.status === 'CHECKED_IN' && existing) {
@@ -293,11 +379,11 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     }
   }
   if (current.status !== 'NO_SHOW') throw notApplicable(current.status)
-  if (existing) throw new ConflictError('Esta reservacion ya se corrigio una vez', NO_SHOW_UNDO_NOT_APPLICABLE)
+  if (existing) throw new ConflictError('Esta reservación ya se corrigió una vez', NO_SHOW_UNDO_NOT_APPLICABLE)
   await assertNotPassBooking(tx, reservationId)
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
-  const paidOrder = await hasPaidOrder(tx, venueId, reservationId, current.classSessionId)
+  const paidOrder = cmd.yaCobrada || (await claseCobradaEnCaja(tx, venueId, reservationId, current))
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
   // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de
@@ -359,8 +445,10 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
       ...(lugaresLibres ? { spotIds: lugaresLibres } : {}),
     },
   })
-  if (cas.count === 0) throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
+  if (cas.count === 0) throw new ConflictError('La reservación cambió mientras se corregía', NO_SHOW_UNDO_NOT_APPLICABLE)
 
+  const agotadas = new Set<string>()
+  let vigencias = new Map<string, Date | null>()
   if (takes.length > 0) {
     // `CreditTransaction.createdById` apunta a StaffVenue; el kiosco no tiene.
     const createdById =
@@ -387,12 +475,36 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         where: { creditPackPurchaseId: row.creditPackPurchaseId, remainingQuantity: { gt: 0 } },
       })
       if (left === 0) {
+        agotadas.add(row.creditPackPurchaseId)
         await tx.creditPackPurchase.updateMany({ where: { id: row.creditPackPurchaseId, status: 'ACTIVE' }, data: { status: 'EXHAUSTED' } })
       }
     }
     // hz:79185340:D6: la clase vuelve a contar como uso, y con ella la fecha de una vigencia desde la primera clase.
-    await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
+    vigencias = await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
   }
+
+  const paquetes = new Map<string, LoQueSeCorrige['paquetes'][number]>()
+  for (const { id, take } of takes) {
+    const { creditPackPurchaseId: compra, creditPackPurchase: p, remainingQuantity, unlimited } = rows.find(r => r.id === id)!
+    const otro = paquetes.get(compra)
+    const vence = vigencias.has(compra) ? vigencias.get(compra)! : p.expiresAt
+    paquetes.set(compra, {
+      paquete: p.creditPack.name,
+      vuelven: (otro?.vuelven ?? 0) + take,
+      ilimitado: unlimited,
+      quedan: otro ? null : remainingQuantity - take,
+      seAcaba: agotadas.has(compra),
+      vence,
+      cambiaDeVigencia: vence?.getTime() !== p.expiresAt?.getTime(),
+    })
+  }
+  const corregido: LoQueSeCorrige = {
+    plan,
+    paquetes: [...paquetes.values()],
+    lugares: { tenia: previos.length, quitados: lugaresLibres ? previos.length - lugaresLibres.length : 0 },
+  }
+  if (cmd.ensayo) throw new EnsayoDeSiLlego(corregido, await loQueViene(tx, venueId, reservationId))
+  if (cmd.visto !== undefined && cmd.visto !== operationHash(corregido)) throw loVistoCambio()
 
   const correction = await tx.reservationNoShowCorrection.create({
     data: {
@@ -438,8 +550,44 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     reservation,
     plan,
     correction: { id: correction.id, pending: correction.pending, resolvedAt: correction.resolvedAt },
+    ...(cmd.visto !== undefined ? { corregido } : {}),
     ...(lugaresLibres ? { lugaresQuitados: previos.filter(id => !lugaresLibres!.includes(id)) } : {}),
   }
+}
+
+/** Lo que harían después `abrirCuentaDelAnticipo` y el barrido de sellos con la reserva ya marcada «Llegó». */
+async function loQueViene(tx: Prisma.TransactionClient, venueId: string, reservationId: string): Promise<LoQueVieneAlLlegar> {
+  const [r, config, suya, unida] = await Promise.all([
+    tx.reservation.findUniqueOrThrow({
+      where: { id: reservationId },
+      select: { customerId: true, depositStatus: true, depositAmount: true, refundStatus: true, depositSettledAt: true },
+    }),
+    tx.loyaltyConfig.findUnique({ where: { venueId } }),
+    tx.order.findFirst({ where: { venueId, reservationId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, select: { id: true } }),
+    cuentaUnidaDeLaLlegada(tx, { reservationId, venueId }),
+  ])
+  const total = reservaTraeAnticipoPorAplicar(r) && !suya && !unida ? await totalDeLaLlegada(tx, { venueId, reservationId }) : null
+  return {
+    cuenta: total && { total: Number(total), pagado: Number(Prisma.Decimal.min(r.depositAmount!, total)) },
+    sello: !!config?.stampsEnabled && !!r.customerId && (await llegadaDaElSello(tx, { venueId, reservationId, config })).da,
+  }
+}
+
+/**
+ * hz:39ee10e9:D9 · `undoNoShow` de verdad y sin escribir nada: lo que cambiaría, o el rechazo que daría al guardar. `null`: ya estaba
+ * corregida.
+ */
+export async function ensayarSiLlego(
+  cmd: Omit<UndoNoShowCommand, 'ensayo' | 'visto'>,
+): Promise<{ corregido: LoQueSeCorrige; despues: LoQueVieneAlLlegar } | null> {
+  try {
+    await prisma.$transaction(tx => undoNoShow(tx, { ...cmd, ensayo: true }))
+  } catch (error) {
+    if (!(error instanceof EnsayoDeSiLlego)) throw error
+    const { corregido, despues } = error
+    return { corregido, despues: { ...despues, sello: despues.sello && (await venueHasFeatureAccess(cmd.venueId, 'LOYALTY_PROGRAM')) } }
+  }
+  return null
 }
 
 /** «Marcar resuelto»: cierra el pendiente con quién, cuándo y una nota. Repetirlo devuelve la fecha de la primera vez. */
@@ -458,7 +606,7 @@ export async function resolveNoShowCorrection(
     })
     if (count === 0) {
       const existing = await tx.reservationNoShowCorrection.findFirst({ where: { venueId, reservationId }, select: { resolvedAt: true } })
-      if (!existing?.resolvedAt) throw new NotFoundError('Esta reservacion no tiene una correccion de «No asistió»')
+      if (!existing?.resolvedAt) throw new NotFoundError('Esta reservación no tiene una corrección de «No se presentó»')
       return { resolvedAt: existing.resolvedAt }
     }
     const organizationId = await venueOrganizationId(tx, venueId)

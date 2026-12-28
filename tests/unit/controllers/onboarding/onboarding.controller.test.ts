@@ -225,6 +225,50 @@ describe('GET progress — planQuote con una oferta v2 (Planes libres, A1)', () 
   })
 })
 
+describe('GET progress — la liga de un plan oculto que se guardó con la cuenta', () => {
+  const GUARDADA = 'liga_de_la_cuenta_0001'
+  const DE_LA_PETICION = 'liga_abierta_despues_2'
+  /** Pro oculto con la guardada y Premium con la otra: lo que sale a la venta dice con cuál se cotizó. */
+  const aLaVenta = async (v2SetupData: unknown, query?: object) => {
+    const onboardingProgressService = jest.requireMock('../../../../src/services/onboarding/onboardingProgress.service')
+    const ensureVenue = jest.requireMock('../../../../src/services/onboarding/ensureVenue.service')
+    const prisma = jest.requireMock('../../../../src/utils/prismaClient').default
+    onboardingProgressService.getOnboardingProgress.mockResolvedValue({ id: 'p1', launchCampaignId: null, termsVersion: null, v2SetupData })
+    onboardingProgressService.getOnboardingCompletionPercentage.mockResolvedValue(0)
+    ensureVenue.ensureVenueForOnboarding.mockResolvedValue(null)
+    const d = definicionV2DePrueba()
+    Object.assign(d.planes[2], { estado: 'OCULTO', ligaToken: GUARDADA })
+    Object.assign(d.planes[3], { estado: 'OCULTO', ligaToken: DE_LA_PETICION })
+    prisma.planOfferPointer.findUnique.mockResolvedValueOnce(punteroA('cv4', 4, d))
+
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis() }
+    await getOnboardingProgress({ params: { organizationId: 'org_1' }, query } as unknown as Request, res as unknown as Response, jest.fn())
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
+    const { PRO, PREMIUM } = res.json.mock.calls[0][0].progress.planQuote.oferta.planes
+    return [PRO.onSale && 'PRO', PREMIUM.onSale && 'PREMIUM'].filter(Boolean)
+  }
+  const conGuardada = { hybrid: { ligaDelPlan: GUARDADA } }
+
+  it('🔴 sin `?liga=` (otro aparato), cotiza con la guardada', async () => {
+    expect(await aLaVenta(conGuardada)).toEqual(['PRO'])
+  })
+
+  it('🔴 la de la petición manda: pudo abrir otra liga después', async () => {
+    expect(await aLaVenta(conGuardada, { liga: DE_LA_PETICION })).toEqual(['PREMIUM'])
+  })
+
+  it.each([[['a', 'b']], ['x'.repeat(65)], ['']])('una `?liga=` que no es una clave (%p) no tapa la guardada', async liga => {
+    expect(await aLaVenta(conGuardada, { liga })).toEqual(['PRO'])
+  })
+
+  it.each([[null], [{}], [{ step2: {} }], [{ hybrid: { hybridOfferSlug: 'x' } }], [{ hybrid: { ligaDelPlan: 7 } }]])(
+    'sin una guardada (%p) no se ofrece ningún plan oculto',
+    async v2SetupData => {
+      expect(await aLaVenta(v2SetupData)).toEqual([])
+    },
+  )
+})
+
 describe('GET progress — negocio sugerido (27-oct)', () => {
   const pedir = async (acquisitionSource: string | null, org: { name: string; phone: string | null } | null) => {
     const onboardingProgressService = jest.requireMock('../../../../src/services/onboarding/onboardingProgress.service')

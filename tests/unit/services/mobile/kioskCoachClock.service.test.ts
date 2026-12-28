@@ -355,7 +355,7 @@ describe('checada repetida (r4, dirección del founder: «A», como los relojes 
     expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
   })
 
-  it('busca la última checada de ESTA persona en ESTA sucursal, de los últimos 5 min, sin las salidas automáticas u olvidadas', async () => {
+  it('busca la última checada de ESTA persona en ESTA sucursal, de los últimos 5 min, sin las salidas automáticas, olvidadas o agregadas a mano', async () => {
     await checar()
 
     const desde = new Date(AHORA.getTime() - 5 * MIN)
@@ -373,7 +373,14 @@ describe('checada repetida (r4, dirección del founder: «A», como los relojes 
       take: 1,
     })
     expect(prismaMock.timeEntry.findMany).toHaveBeenCalledWith({
-      where: { staffId: STAFF, venueId: VENUE, status: 'CLOCKED_OUT', autoClockOut: false, clockOutTime: { gte: desde } },
+      where: {
+        staffId: STAFF,
+        venueId: VENUE,
+        status: 'CLOCKED_OUT',
+        autoClockOut: false,
+        agregadaAMano: false,
+        clockOutTime: { gte: desde },
+      },
       select,
       orderBy: { clockOutTime: 'desc' },
       take: 1,

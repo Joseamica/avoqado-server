@@ -30,7 +30,7 @@ export async function getPublicReceipt(req: Request<{ accessKey: string }>, res:
     const receipt = await getDigitalReceiptByAccessKey(accessKey)
 
     if (!receipt) {
-      throw new NotFoundError('Receipt not found')
+      throw new NotFoundError('No encontramos este ticket.')
     }
 
     // Check if client wants JSON response

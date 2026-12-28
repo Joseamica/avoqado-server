@@ -2,7 +2,7 @@ import { z } from 'zod'
 import dotenv from 'dotenv'
 import logger from './logger'
 import { revisarConfiguracionCritica } from './configCheck'
-import { dropEmptyValues } from './envHelpers'
+import { dropEmptyValues, fechaDeCalendario } from './envHelpers'
 
 // Load .env file FIRST (before any validation)
 dotenv.config()
@@ -35,6 +35,8 @@ const envSchema = z.object({
   // AUTHENTICATION (REQUIRED)
   // ─────────────────────────────────────────────────────────────────────────
   ACCESS_TOKEN_SECRET: z.string().min(16, 'ACCESS_TOKEN_SECRET must be at least 16 characters'),
+  // Sólo mientras dura un cambio de `ACCESS_TOKEN_SECRET`: con ella se LEE lo que ya salió firmado (`utils/llavesParaLeer.ts`); no da acceso.
+  ACCESS_TOKEN_SECRET_ANTERIOR: z.string().min(16, 'ACCESS_TOKEN_SECRET_ANTERIOR must be at least 16 characters').optional(),
   REFRESH_TOKEN_SECRET: z.string().optional(),
   SESSION_SECRET: z.string().min(16, 'SESSION_SECRET must be at least 16 characters'),
   COOKIE_SECRET: z.string().min(16, 'COOKIE_SECRET must be at least 16 characters'),
@@ -98,6 +100,16 @@ const envSchema = z.object({
 
   // Resend (Email)
   RESEND_API_KEY: z.string().optional(),
+  // Correos de los 30 días de prueba (hz:7ec64f51:D3): sólo a los negocios dados de alta desde este día (`YYYY-MM-DD`, en la zona de cada
+  // uno). Sin ella, o mal escrita, no sale ninguno; mal escrita además lo grita en el log, sin tumbar el arranque.
+  CORREOS_DE_LA_PRUEBA_DESDE: z
+    .string()
+    .optional()
+    .transform(valor => {
+      const fecha = valor ? fechaDeCalendario(valor) : null
+      if (valor && !fecha) logger.error(`🔴 CORREOS_DE_LA_PRUEBA_DESDE=«${valor}» no es una fecha YYYY-MM-DD: esos correos quedan apagados`)
+      return fecha ?? undefined
+    }),
   EMAIL_FROM: z.string().optional(),
   // Carril de campañas de correo a clientes (Fase 1A): dirección FIJA del subdominio de
   // marketing. Vive separada de OTP/recibos (EMAIL_FROM) a propósito — un venue que abusa del
@@ -418,6 +430,8 @@ const envSchema = z.object({
   /** Override base URL (defaults to facturapi prod in the SDK). Rarely needed. */
   FACTURAPI_BASE_URL: z.string().url().optional(),
   /** 32-byte hex key used to encrypt per-emisor facturapi live keys at rest (FiscalEmisor.providerKeyEnc). */
+  /** Cifra las credenciales de los comercios (`merchantAccount.service.ts`). Aquí sólo para que la revisión diga si está puesta. */
+  MERCHANT_CREDENTIALS_ENCRYPTION_KEY: z.string().optional(),
   FISCAL_PROVIDER_KEY: z.string().length(64, 'FISCAL_PROVIDER_KEY must be a 32-byte hex string (64 chars)').optional(),
 
   // ─────────────────────────────────────────────────────────────────────────

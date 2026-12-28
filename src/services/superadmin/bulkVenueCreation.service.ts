@@ -4,6 +4,10 @@ import { generateValidatedSlug } from '../../utils/slugify'
 import { Prisma, VenueType, FeeType, TerminalType, EntityType, AccountType, TransactionCardType, SettlementDayType } from '@prisma/client'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { calificacionAlNacer } from '@/utils/calificacion'
+import { serieDeUnaRetirada } from '@/services/shared/terminalScopedWrites'
+import { SERIE_DE_UNA_RETIRADA } from '@/utils/serieRetirada'
+import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -140,6 +144,9 @@ export interface BulkCreateVenuesOutput {
 
 // ── Service ──────────────────────────────────────────────────────────
 
+/** Las terminales de cobro, con «AVQD-» como las manda el aparato: sin él, nadie puede entrar con su PIN (hz:710814b0:D6). */
+const serieGuardada = (t: TerminalInput) => normalizeTerminalSerialNumber(t.serialNumber, t.type)
+
 export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<BulkCreateVenuesOutput> {
   const { defaults, venues } = data
 
@@ -148,28 +155,34 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
 
   // 2. Pre-validate serial numbers against DB
   const allSerials = venues.flatMap((v, i) =>
-    (v.terminals || []).map((t, ti) => ({ serial: t.serialNumber, venueIndex: i, terminalIndex: ti })),
+    (v.terminals || []).map((t, ti) => ({ serial: t.serialNumber, guardada: serieGuardada(t), venueIndex: i, terminalIndex: ti })),
   )
 
   if (allSerials.length > 0) {
     // Check for duplicates within the batch
     const serialSet = new Set<string>()
-    for (const { serial, venueIndex, terminalIndex } of allSerials) {
-      if (serialSet.has(serial)) {
+    for (const { serial, guardada, venueIndex, terminalIndex } of allSerials) {
+      if (serialSet.has(guardada)) {
         throw new ValidationError(`Número de serie duplicado en el lote: ${serial}`, venueIndex, `terminals[${terminalIndex}].serialNumber`)
       }
-      serialSet.add(serial)
+      serialSet.add(guardada)
+    }
+
+    const retirada = await serieDeUnaRetirada(allSerials.map(s => s.guardada))
+    if (retirada) {
+      const { venueIndex, terminalIndex, serial } = allSerials.find(s => s.guardada === retirada)!
+      throw new ValidationError(`${serial}: ${SERIE_DE_UNA_RETIRADA}`, venueIndex, `terminals[${terminalIndex}].serialNumber`)
     }
 
     // Check against existing DB serials
     const existingTerminals = await prisma.terminal.findMany({
-      where: { serialNumber: { in: allSerials.map(s => s.serial) } },
+      where: { serialNumber: { in: allSerials.flatMap(s => formasGuardadasDeLaSerie(s.guardada)) } },
       select: { serialNumber: true },
     })
 
     if (existingTerminals.length > 0) {
       const existingSet = new Set(existingTerminals.map(t => t.serialNumber))
-      const conflict = allSerials.find(s => existingSet.has(s.serial))!
+      const conflict = allSerials.find(s => formasGuardadasDeLaSerie(s.guardada).some(f => existingSet.has(f)))!
       throw new ValidationError(
         `El número de serie ya existe: ${conflict.serial}`,
         conflict.venueIndex,
@@ -301,13 +314,14 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
           const terminal = await tx.terminal.create({
             data: {
               venueId: venue.id,
-              serialNumber: terminalInput.serialNumber,
+              serialNumber: serieGuardada(terminalInput),
               name: terminalInput.name,
               type: terminalInput.type,
               sinCaja: (await cajaPorDefectoDelNegocio(tx, venue.id, terminalInput.type)).sinCaja,
               brand: terminalInput.brand || null,
               model: terminalInput.model || null,
               status: 'INACTIVE',
+              ...(await calificacionAlNacer(tx, venue.id)),
             },
           })
           terminalResults.push({
@@ -390,6 +404,7 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
               cutoffTime,
               cutoffTimezone,
               effectiveFrom,
+              createdBy: data.superadminStaffId,
             },
           })
           totalSettlementConfigs++

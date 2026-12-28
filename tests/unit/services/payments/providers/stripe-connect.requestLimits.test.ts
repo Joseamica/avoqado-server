@@ -229,6 +229,23 @@ describe('StripeConnectProvider con el SDK real: nuestro plazo duro (D661 · B, 
     expect(t.envios.filter(e => e.method === 'POST').map(e => [e.path, e.timeout])).toEqual([['/v1/refunds', 80_000]])
     expect(t.envios.filter(e => e.method === 'GET').map(e => e.timeout)).toEqual([80_000, 80_000, 80_000, 80_000])
   })
+
+  it('hz:be9ff982:D1: cerrar la página de pago con el tope de quien espera (5 s) se rinde a los 5 s y cada envío lleva ese límite; sin él, la petición de siempre', async () => {
+    const t = transporteQueCuelga()
+    const a = adaptador(t.client)
+    const conTope = desenlaceDe(a.expireAuthorizationCheckout(merchant as never, 'cs_1', { timeoutMs: 5_000, plazoMs: 5_000 }))
+    const deSiempre = desenlaceDe(a.expireAuthorizationCheckout(merchant as never, 'cs_2'))
+    await jest.advanceTimersByTimeAsync(4_999)
+    expect(conTope.v).toBe('pendiente')
+    await jest.advanceTimersByTimeAsync(1)
+    expect(conTope.v).toBeInstanceOf(PlazoAgotado)
+    await jest.advanceTimersByTimeAsync(10 * 60_000)
+    expect(deSiempre.v).toBe('pendiente')
+    expect(t.envios).toEqual([
+      { method: 'POST', path: '/v1/checkout/sessions/cs_1/expire', timeout: 5_000 },
+      { method: 'POST', path: '/v1/checkout/sessions/cs_2/expire', timeout: 80_000 },
+    ])
+  })
 })
 
 describe('StripeConnectProvider.getChargeRefunds: la lista acotada (D668, Codex r1 #3)', () => {

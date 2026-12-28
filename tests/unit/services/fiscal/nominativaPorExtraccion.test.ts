@@ -100,8 +100,11 @@ describe('C3 · conceptosRemanentes — lo que queda, artículo por artículo', 
   // M7 (controlador, medido en el reporte de la tarea): «completo» ⇔ |acreditado − facturado| ≤ |ajuste| de su tasa en la asignación de
   // los reales; esa diferencia queda registrada. El ticket del plan (C3-18): $65 − $2.50 al 16 % + 2 tortas de $58, donde el ajuste del
   // PAC deja lo facturado de cada artículo a un centavo de lo que se cobró de él.
-  describe('M7 · devuelto completo por LO COBRADO (decisión A de C2), con el ajuste del PAC en la tasa', () => {
-    const ticket = [real('pan', 'IVA_16', '65.000000', 1, 250), real('torta', 'IVA_16', '58.000000', 2)]
+  // hz:28d26371:D4: el segundo ticket sólo cuadra con una fracción de centavo ($85 con 15 % + $280 sin descuento).
+  describe.each([
+    ['con el ajuste del PAC en la tasa', [real('pan', 'IVA_16', '65.000000', 1, 250), real('torta', 'IVA_16', '58.000000', 2)]],
+    ['con fracción de centavo en la tasa', [real('pan', 'IVA_16', '85.000000', 1, 1275), real('torta', 'IVA_16', '280.000000')]],
+  ])('M7 · devuelto completo por LO COBRADO (decisión A de C2), %s', (_, ticket) => {
     const cobradoDe = (id: string) => montoComercialCents(ticket.filter(r => r.orderItemId === id).map(conceptoDeReal))
     const cobrado = { IVA_16: cobradoDe('pan') + cobradoDe('torta') }
     const asig = asignacionDeReales(ticket, cobrado, [])!
@@ -208,6 +211,17 @@ describe('C3 · nominativaPorExtraccion — productos reales, cuadrada y concord
     }) as any
     expect(r.montos?.totalCents).toBe(6250)
     expect(Math.abs(r.items[0].discountCents - 250)).toBeLessThanOrEqual(1) // el ajuste es un centavo de redondeo, nunca un descuento inventado
+  })
+  it('🔴 hz:28d26371:D4: $85 con 15 % ($72.25), que ningún centavo entero cuadra ⇒ la factura del cliente sale por $72.25', () => {
+    const pan = [real('pan', 'IVA_16', '85.000000', 1, 1275)]
+    const r = nominativaPorExtraccion({ filasD16: [], reales: pan, claves, extraido: extraidoDe({ IVA_16: 7225 }) }) as any
+    expect(r.motivo).toBeUndefined()
+    expect(r.montos.totalCents).toBe(7225)
+    expect(r.items[0].discountDecimal).toMatch(/^12\.\d{6}$/)
+    expect(r.items[0].discountCents).toBe(Math.round(Number(r.items[0].discountDecimal) * 100))
+    expect(r.montosPorRenglon).toEqual([{ orderItemId: 'pan', totalCents: 7225, porTratamiento: { IVA_16: 7225 } }])
+    // Y la devolución por artículos de ese ticket ya tiene con qué repartir.
+    expect(montosDeReales(pan, { IVA_16: 7225 }, [])!.get('pan')!.totalCents).toBe(7225)
   })
   it('🔴 C3-9: un centavo de diferencia en la base del 16 % se acepta y queda registrado con su signo', () => {
     const r = nominativaPorExtraccion({

@@ -19,7 +19,7 @@
  * 4. NON_OPERATIONAL_STATUSES: Venues blocked from operations
  */
 
-import { VenueStatus } from '@prisma/client'
+import { StaffRole, VenueStatus } from '@prisma/client'
 
 // =============================================================================
 // DEMO vs PRODUCTION Classification
@@ -82,6 +82,13 @@ export const OPERATIONAL_VENUE_STATUSES: VenueStatus[] = [
  * - Maintain active connections
  */
 export const NON_OPERATIONAL_VENUE_STATUSES: VenueStatus[] = [VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED]
+
+/**
+ * hz:627e2d60:D8: suspended venues their OWNER/ADMIN can still open in the dashboard, to see until when the plan is paid and to
+ * reactivate it (founder, 22-dic). With Google they already could; with a password they were locked out. The rest of the staff cannot.
+ */
+export const SUSPENDED_VENUE_STATUSES: VenueStatus[] = [VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED]
+export const ROLES_THAT_OPEN_A_SUSPENDED_VENUE: StaffRole[] = [StaffRole.OWNER, StaffRole.ADMIN]
 
 // =============================================================================
 // ANALYTICS Classification

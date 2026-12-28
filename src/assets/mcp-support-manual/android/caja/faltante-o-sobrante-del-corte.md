@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 1a387141c74d7460ff32c7d9d376864be8260ace
+sourceRef: 96063bea93a74153d4e9ee9712bb5eb972450f72
 deviceTested: 2026-12-17
 keywords:
   - faltante
@@ -25,6 +25,7 @@ keywords:
   - ingresos y egresos
   - retiro no registrado
   - entrada no registrada
+  - faltante por lo cobrado antes de abrir
 ---
 
 ## Antes de empezar
@@ -40,6 +41,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si el papel del corte dice «Incluye $… cobrados antes de abrir la caja» y el *Faltante* es por esa misma cantidad, no falta dinero: al abrir se contó también en el *Monto inicial*, y el sistema ya lo había sumado. La próxima vez, escribe sólo el fondo, sin lo ya cobrado.
 - Si al cerrar se dejó fondo para mañana, el *Conteo real* es todo lo que había antes de retirar, y debajo salen *Fondo para mañana* y *Retiro calculado*.
 - Si aparece «¿Contaste lo que quedó dentro del cajón?» al cerrar, lo escrito es igual a lo que se acaba de retirar o al efectivo cobrado en esa caja: con *Volver a contar* se corrige antes de cerrar.
 - Si al cerrar con *Dejar fondo para mañana* dice «Escribiste $…, que es justo el fondo.», se escribió sólo el fondo: cuenta todo el cajón, también la venta del día, y el POS dice cuánto retirar.

@@ -11,7 +11,8 @@ import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '
  * en esta fase: queda registrado aquí hasta que una persona lo cierra («Devuelto» o «Explicado»).
  *
  * Abre UN caso por cuenta cuando la reserva (de la misma sucursal) trae el anticipo por aplicar —la misma regla que la llegada,
- * `reservaTraeAnticipoPorAplicar`—, la cuenta no tiene «Pagado en línea» neto (la misma suma que el Resumen de ventas) y además:
+ * `reservaTraeAnticipoPorAplicar`, sin mirar `depositSettledAt`: esa cuenta sigue viva por el total (hz:0e9fdf20:D1)—, la cuenta no
+ * tiene «Pagado en línea» neto (la misma suma que el Resumen de ventas) y además:
  *  (a) el anticipo se pagó DESPUÉS de nacer la cuenta (el POS la ligó antes del pago, o el aviso del pago llegó tras la llegada),
  *      con una holgura: la fecha del pago se sella antes de que su escritura espere a la cuenta (o es la del procesador), así que
  *      puede quedar unos instantes ANTES de la cuenta que no lo vio; o
@@ -122,7 +123,9 @@ export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.Transact
        AND (res."depositPaidAt" > "Order"."createdAt" - make_interval(mins => ${HOLGURA_DEL_PAGO_MIN}) OR ${DESHECHA})
        AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || "Order".id AND m.category = $4)
      ORDER BY "Order"."createdAt", "Order".id
-     LIMIT ${ANTICIPOS_POR_CORRIDA}`,
+     LIMIT ${ANTICIPOS_POR_CORRIDA}
+     -- hz:0e9fdf20:D5: como en depositosRechazados.ts: la que alguien está cambiando se ve en la siguiente corrida.
+     FOR NO KEY UPDATE OF res SKIP LOCKED`,
     DIAS_DE_ANTICIPOS_SIN_APLICAR,
     PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
     llaveDeAnticipoSinAplicar(''),

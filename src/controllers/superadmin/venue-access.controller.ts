@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { grantVenueAccessBatch, listVenueAccessCandidates } from '@/services/dashboard/venue-access.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * List the staff candidates for granting access to a venue.
@@ -30,7 +31,7 @@ export const grant = async (req: Request, res: Response, next: NextFunction) => 
     const authContext = (req as any).authContext
     const data = await grantVenueAccessBatch(venueId, grants, {
       staffId: authContext?.userId,
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
     return res.status(200).json({ data, message: 'Access granted' })

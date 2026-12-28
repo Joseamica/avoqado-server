@@ -219,7 +219,9 @@ export async function setProductInventoryMethod(req: Request, res: Response, nex
     const { venueId, productId } = req.params
     const { inventoryMethod } = req.body
 
-    const result = await productInventoryService.setProductInventoryMethod(venueId, productId, inventoryMethod)
+    const result = await productInventoryService.setProductInventoryMethod(venueId, productId, inventoryMethod, {
+      staffId: req.authContext?.userId,
+    })
 
     res.json({
       success: true,
@@ -341,7 +343,8 @@ export async function getRecipeCostVariances(req: Request, res: Response, next: 
     const { minVariancePercentage, sort } = req.query
 
     const result = await recipeRecalculationService.getRecipeCostVariances(venueId, {
-      minVariancePercentage: minVariancePercentage === undefined || minVariancePercentage === '' ? undefined : Number(minVariancePercentage),
+      minVariancePercentage:
+        minVariancePercentage === undefined || minVariancePercentage === '' ? undefined : Number(minVariancePercentage),
       sort: sort as 'highest' | 'lowest' | 'alphabetical' | undefined,
     })
 

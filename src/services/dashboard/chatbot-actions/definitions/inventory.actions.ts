@@ -151,7 +151,7 @@ export const inventoryActions: ActionDefinition[] = [
       },
     },
     serviceAdapter: async (params, context) => {
-      return rawMaterialService.createRawMaterial(context.venueId, params as any)
+      return rawMaterialService.createRawMaterial(context.venueId, params as any, { staffId: context.userId })
     },
     previewTemplate: {
       title: 'Crear insumo: {{name}}',
@@ -241,7 +241,7 @@ export const inventoryActions: ActionDefinition[] = [
     },
     serviceAdapter: async (params, context) => {
       const { entityId, ...updateData } = params as any
-      return rawMaterialService.updateRawMaterial(context.venueId, entityId as string, updateData)
+      return rawMaterialService.updateRawMaterial(context.venueId, entityId as string, updateData, context.userId)
     },
     previewTemplate: {
       title: 'Actualizar insumo: {{name}}',

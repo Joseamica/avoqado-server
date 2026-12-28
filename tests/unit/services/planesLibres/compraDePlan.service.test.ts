@@ -32,7 +32,7 @@ import { REPARTOS_V1, codigosDelPlan, loQueDaElContrato } from '@/services/acces
 import { inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
 import { evaluarCompatibilidad } from '@/services/access/obligacionesDeCobro'
 import { elPlanConcede } from '@/services/access/basePlan.service'
-import { exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
+import { exigirQueSeCobreHoy, puedeComprarOtroPlan, suscripcionQueReemplaza } from '@/services/planesLibres/compraDePlan.service'
 
 const ahora = new Date('2027-01-10T18:00:00.000Z')
 
@@ -104,6 +104,46 @@ describe('E2 · la identidad comercial de un contrato v2', () => {
     expect(clasico.length).toBeGreaterThan(1)
     // Y sin el campo (los lectores de siempre), igual que antes.
     expect(loQueDaElContrato({ planTier: 'PRO', featureCodes: ['CFDI'], createdAt }, REPARTOS_V1)).toEqual(clasico)
+  })
+})
+
+describe('H4 · ¿puede comprar OTRO plan hoy, y qué suscripción reemplazaría?', () => {
+  const contrato = prismaMock.hybridContract.findFirst as jest.Mock
+  const estado = (manda: object, obligacion: object | null = null) =>
+    ({ manda, obligacion }) as Parameters<typeof suscripcionQueReemplaza>[1]
+  /** Cancelada en Stripe, ya observada: no hay qué reemplazar, y sus días pagados se respetan (409 PLAN_PAGADO_VIGENTE). */
+  const SIN_CANCELADAS = { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } }
+  beforeEach(() => {
+    mockListos = true
+    contrato.mockReset().mockResolvedValue({ stripeSubscriptionId: 'sub_h' })
+    prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([] as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
+    mockPagados.mockReset().mockResolvedValue([])
+  })
+
+  it('la que manda; si no, la de su obligación; si no, la de su último contrato pagado y abierto', async () => {
+    expect(await suscripcionQueReemplaza('venue', estado({ fuente: 'HIBRIDO', contratoId: 'hc_1' }))).toBe('sub_h')
+    expect(contrato.mock.calls[0][0].where).toEqual({ id: 'hc_1', venueId: 'venue', purchase: SIN_CANCELADAS })
+    const suya = { tipo: 'SUSCRIPCION', stripeSubscriptionId: 'sub_o' }
+    expect(await suscripcionQueReemplaza('venue', estado({ fuente: 'LOCAL', contratoId: 'cl_1' }, suya))).toBe('sub_o')
+    expect(contrato).toHaveBeenCalledTimes(1)
+    expect(await suscripcionQueReemplaza('venue', estado({ fuente: 'NINGUNO', contratoId: null }))).toBe('sub_h')
+    expect(contrato.mock.calls[1][0].where).toMatchObject({
+      venueId: 'venue',
+      planId: { not: null },
+      endedAt: null,
+      purchase: SIN_CANCELADAS,
+    })
+    contrato.mockResolvedValue(null)
+    expect(await suscripcionQueReemplaza('venue', estado({ fuente: 'NINGUNO', contratoId: null }))).toBeNull()
+  })
+
+  it('lo contesta la regla que rechaza la compra; un error que no es su rechazo sube', async () => {
+    mockPagados.mockResolvedValue([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_h', hasta: new Date('2027-01-30T18:00:00.000Z') }])
+    expect(await puedeComprarOtroPlan('venue', ahora, 'sub_h')).toBe(true)
+    expect(await puedeComprarOtroPlan('venue', ahora, null)).toBe(false)
+    mockPagados.mockRejectedValue(new Error('la base no contesta'))
+    await expect(puedeComprarOtroPlan('venue', ahora, null)).rejects.toThrow('la base no contesta')
   })
 })
 

@@ -401,10 +401,16 @@ describe('OrgTerminals Service', () => {
       prismaMock.terminal.findUnique.mockResolvedValue(mockTerminal)
       ;(superadminUpdateTerminal as jest.Mock).mockResolvedValue({ ...mockTerminal, name: 'Updated' })
 
-      const result = await updateTerminalForOrg(orgId, terminalId, { name: 'Updated' })
+      const result = await updateTerminalForOrg(orgId, terminalId, { name: 'Updated' }, staffId, 'MANAGER')
 
       // La escritura va acotada a la organización (4ª auditoría de Codex, C1): si la terminal ya pasó a otra, 404.
-      expect(superadminUpdateTerminal).toHaveBeenCalledWith(terminalId, { name: 'Updated' }, undefined, { organizationId: orgId })
+      // Y lleva el puesto: sólo un superadmin saca de RETIRED o activa sin código (hz:7d798c6d:D3).
+      expect(superadminUpdateTerminal).toHaveBeenCalledWith(
+        terminalId,
+        { name: 'Updated' },
+        { staffId, role: 'MANAGER' },
+        { organizationId: orgId },
+      )
       expect(result.name).toBe('Updated')
     })
 
@@ -420,9 +426,9 @@ describe('OrgTerminals Service', () => {
       prismaMock.terminal.findUnique.mockResolvedValue(mockTerminal)
       ;(superadminDeleteTerminal as jest.Mock).mockResolvedValue({ success: true })
 
-      const result = await deleteTerminalForOrg(orgId, terminalId)
+      const result = await deleteTerminalForOrg(orgId, terminalId, staffId)
 
-      expect(superadminDeleteTerminal).toHaveBeenCalledWith(terminalId, undefined, { organizationId: orgId })
+      expect(superadminDeleteTerminal).toHaveBeenCalledWith(terminalId, { staffId }, { organizationId: orgId })
       expect(result.success).toBe(true)
     })
   })
@@ -518,11 +524,16 @@ describe('OrgTerminals Service', () => {
         assignedMerchantIds: ['merch-1'],
       })
 
-      const result = await assignMerchantsForOrg(orgId, terminalId, ['merch-1'])
+      const result = await assignMerchantsForOrg(orgId, terminalId, ['merch-1'], staffId)
 
-      expect(superadminUpdateTerminal).toHaveBeenCalledWith(terminalId, { assignedMerchantIds: ['merch-1'] }, undefined, {
-        organizationId: orgId,
-      })
+      expect(superadminUpdateTerminal).toHaveBeenCalledWith(
+        terminalId,
+        { assignedMerchantIds: ['merch-1'] },
+        { staffId },
+        {
+          organizationId: orgId,
+        },
+      )
       expect(result.assignedMerchantIds).toEqual(['merch-1'])
     })
 
@@ -541,9 +552,9 @@ describe('OrgTerminals Service', () => {
         assignedMerchantIds: [],
       })
 
-      const result = await assignMerchantsForOrg(orgId, terminalId, [])
+      const result = await assignMerchantsForOrg(orgId, terminalId, [], staffId)
 
-      expect(superadminUpdateTerminal).toHaveBeenCalledWith(terminalId, { assignedMerchantIds: [] }, undefined, { organizationId: orgId })
+      expect(superadminUpdateTerminal).toHaveBeenCalledWith(terminalId, { assignedMerchantIds: [] }, { staffId }, { organizationId: orgId })
       expect(result.assignedMerchantIds).toEqual([])
     })
   })

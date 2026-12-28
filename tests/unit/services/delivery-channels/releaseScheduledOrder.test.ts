@@ -6,7 +6,10 @@
 import prisma from '@/utils/prismaClient'
 import { releaseScheduledOrder } from '@/services/delivery-channels/core/releaseScheduledOrder.service'
 
-jest.mock('@/services/kds/kitchenDisplayStations', () => ({ estacionDePantallaParaReparto: jest.fn().mockResolvedValue('est1') }))
+jest.mock('@/services/kds/kitchenDisplayStations', () => ({
+  estacionDePantallaParaReparto: jest.fn().mockResolvedValue('est1'),
+  cocinaEnPantalla: jest.fn().mockResolvedValue(true),
+}))
 jest.mock('@/services/shared/paymentShiftClaim', () => ({ lockExistingOrderForPayment: jest.fn().mockResolvedValue(true) }))
 jest.mock('@/services/delivery-channels/core/lineRemoval.service', () => ({ marcarRetirosEnComandas: jest.fn() }))
 
@@ -50,7 +53,13 @@ describe('releaseScheduledOrder · renglones de la comanda', () => {
 
     const filas = (prisma.kdsOrder.create as jest.Mock).mock.calls[0][0].data.items.create
     expect(filas).toEqual([
-      expect.objectContaining({ orderItemId: 'i1', productId: 'p1', categoryId: 'c1', notes: 'sin cebolla', modifiers: '["2x Extra queso"]' }),
+      expect.objectContaining({
+        orderItemId: 'i1',
+        productId: 'p1',
+        categoryId: 'c1',
+        notes: 'sin cebolla',
+        modifiers: '["2x Extra queso"]',
+      }),
       expect.objectContaining({ orderItemId: 'i2', productId: 'p2', categoryId: 'c2', notes: null, modifiers: null }),
     ])
     expect(prisma.product.findMany).toHaveBeenCalledTimes(1)

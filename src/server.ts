@@ -26,6 +26,7 @@ import { startAreaTicketExternalReconciliationJob } from './jobs/areaTicketExter
 import { startPlaytelecomEventSimReassignmentJob } from './jobs/playtelecomEventSimReassignment.job'
 import { tpvHealthMonitorJob } from './jobs/tpv-health-monitor.job'
 import { subscriptionCancellationJob } from './jobs/subscription-cancellation.job'
+import { cobroDeSuspendidasJob } from './jobs/cobro-de-suspendidas.job'
 import { planRenewalReminderJob } from './jobs/plan-renewal-reminder.job'
 import { planWinbackJob } from './jobs/plan-winback.job'
 import { settlementDetectionJob } from './jobs/settlement-detection.job'
@@ -77,6 +78,7 @@ import { crmDailyDigestJob } from './jobs/crm-daily-digest.job'
 import { crmGmailRepliesJob } from './jobs/crm-gmail-replies.job'
 import { crmSweepJob } from './jobs/crm-sweep.job'
 import { metaConversionesJob } from './jobs/meta-conversiones.job'
+import { correosDeLaPruebaJob } from './jobs/correos-de-la-prueba.job'
 import { platformChargeDigestJob } from './jobs/platform-charge-digest.job'
 import { altasAMediasJob } from './jobs/altas-a-medias.job'
 import { kioskOutreachJob } from './jobs/kiosk-outreach.job'
@@ -246,6 +248,7 @@ const gracefulShutdown = async (signal: string) => {
       // Stop subscription cancellation job
       logger.info('Stopping subscription cancellation job...')
       subscriptionCancellationJob.stop()
+      cobroDeSuspendidasJob.stop()
 
       // Stop plan renewal reminder + win-back jobs
       logger.info('Stopping plan renewal reminder job...')
@@ -358,6 +361,7 @@ const gracefulShutdown = async (signal: string) => {
       // CRM propio: barrido de reparación y primer dinero, y el aviso diario de pendientes
       crmSweepJob.stop()
       metaConversionesJob.stop()
+      correosDeLaPruebaJob.stop()
       crmDailyDigestJob.stop()
       crmCampaignSenderJob.stop()
       crmGmailRepliesJob.stop()
@@ -661,6 +665,8 @@ const startApplication = async (retries = 3) => {
 
       // Start subscription cancellation job
       subscriptionCancellationJob.start()
+      // hz:627e2d60:D8: una sucursal suspendida no se renueva (cada hora, minuto 41)
+      cobroDeSuspendidasJob.start()
 
       // Start plan renewal reminder job (daily 09:00)
       planRenewalReminderJob.start()
@@ -774,6 +780,7 @@ const startApplication = async (retries = 3) => {
       crmSweepJob.start()
       // Meta Conversions API: cuenta creada, primera venta y primer pago de las altas que llegaron por Meta (cada 15 min; sin token, nada)
       metaConversionesJob.start()
+      correosDeLaPruebaJob.start()
       // CRM propio: «Tus pendientes de hoy» a cada vendedor (lunes a viernes, 8:30; hasta las 11:00 retoma lo que quedó a medias)
       crmDailyDigestJob.start()
       // CRM propio: el remitente de las campañas masivas (cada minuto, con el tope diario; MARKETING_KILL_SWITCH lo apaga)

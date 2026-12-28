@@ -73,14 +73,25 @@ beforeAll(() => {
 })
 
 const PERIODO = { desde: '2026-05-01T06:00:00.000Z', hasta: '2026-06-01T06:00:00.000Z', meses: '05', anio: 2026 }
+/** Lo que haría el «sí» (`loQueSeTimbraria`): el cálculo real se prueba contra la base en `integration/mcp/ensena/facturaGlobal`. */
+const HOY = { intento: null, ventas: 3, completo: true, totalCents: 34800, taxCents: 4800, motivo: null, zona: 'America/Mexico_City' }
 const VISTA_COMPLEMENTARIA = {
+  hoy: HOY,
+  folioPrincipal: 'G5',
   periodo: PERIODO,
   estadoPrincipal: 'TIMBRADA',
   corregidasPendientes: { n: 3, completo: true },
   siguienteLlave: 'k-c2',
   motivo: null,
 }
-const VISTA_PRINCIPAL = { periodo: PERIODO, estado: 'SIN_GLOBAL', cfdiId: null, ventas: { n: 7, completo: false }, motivo: null }
+const VISTA_PRINCIPAL = {
+  hoy: { ...HOY, ventas: 7, completo: false },
+  periodo: PERIODO,
+  estado: 'SIN_GLOBAL',
+  cfdiId: null,
+  ventas: { n: 7, completo: false },
+  motivo: null,
+}
 const TIMBRADA = {
   status: 'STAMPED',
   cfdi: { id: 'g-c2', uuid: 'U2', serie: 'G', folio: '7', entrada: { ajustes: [], complementariaDe: 'g1' } },
@@ -94,7 +105,7 @@ const TIMBRADA = {
 beforeEach(() => {
   jest.clearAllMocks()
   mockVenuesWithFeatureAccess.mockResolvedValue(new Set(['v1']))
-  mockEmisorFindMany.mockResolvedValue([{ id: 'e1', rfc: 'AAA010101AAA', legalName: 'Café' }])
+  mockEmisorFindMany.mockResolvedValue([{ id: 'e1', rfc: 'AAA010101AAA', legalName: 'Café', csdStatus: 'ACTIVE' }])
   mockVistaPreviaComplementaria.mockResolvedValue(VISTA_COMPLEMENTARIA)
   mockVistaPreviaPrincipal.mockResolvedValue(VISTA_PRINCIPAL)
   mockEmitirComplementaria.mockResolvedValue(TIMBRADA)
@@ -113,10 +124,11 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
       confirmationArgs: { venueId: 'v1', tipo: 'COMPLEMENTARIA', principalCfdiId: 'g1', confirm: true },
     })
     expect(r).not.toHaveProperty('needsConfirmation')
-    expect(r.message).toMatch(/irreversible/)
-    // OF-1 (T9 N-2): promete sólo lo que hace. El paso 2 recalcula la vista pero no la compara con la mostrada.
-    expect(r.message).not.toMatch(/huella|Si algo cambia antes/)
-    expect(r.message).toContain('con otros argumentos el token no sirve y no se hace nada')
+    // El texto es para la persona (hz:39ee10e9:D9): de quién, qué días, cuánto y que no se deshace; nada de argumentos ni de token.
+    expect(r.message).toBe(
+      'Se timbra ante el SAT la factura global complementaria de la G5 (ventas del 1 de mayo de 2026 al 31 de mayo de 2026) de tu RFC AAA010101AAA (Café). Hoy son 3 ventas por $348.00, con $48.00 de IVA. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura. Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.',
+    )
+    expect(r).toMatchObject({ totalMxn: 348, ivaMxn: 48 })
     expect(mockVistaPreviaComplementaria).toHaveBeenCalledWith(
       expect.objectContaining({ venueId: 'v1', emisorId: 'e1', principalId: 'g1' }),
     )
@@ -132,8 +144,25 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
       estado: 'SIN_GLOBAL',
       ventas: { n: 7, completo: false },
     })
-    expect(r.message).toMatch(/al menos 7/)
+    expect(r.message).toContain('Hoy son al menos 7 ventas por al menos $348.00, con al menos $48.00 de IVA.')
+    expect(r.importesParciales).toBe(true)
     expect(mockVistaPreviaPrincipal).toHaveBeenCalledWith(expect.objectContaining({ venueId: 'v1', emisorId: 'e1', desde: PERIODO.desde }))
+    expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
+  })
+  it('lo que el motor va a detener se dice en la vista previa: sin ventas, montos que no cuadran o el certificado inactivo', async () => {
+    const args = { venueId: 'v1', tipo: 'PRINCIPAL', desde: PERIODO.desde }
+    mockVistaPreviaPrincipal.mockResolvedValue({
+      ...VISTA_PRINCIPAL,
+      ventas: { n: 0, completo: true },
+      hoy: { ...HOY, ventas: 0, totalCents: 0, taxCents: 0 },
+    })
+    expect(parse(await call(args))).toEqual({ ok: false, error: 'No hay ventas por facturar en este periodo.' })
+    mockVistaPreviaPrincipal.mockResolvedValue({ ...VISTA_PRINCIPAL, hoy: { ...HOY, motivo: 'no cuadra' } })
+    expect(parse(await call(args))).toEqual({ ok: false, error: 'no cuadra' })
+    mockVistaPreviaPrincipal.mockResolvedValue(VISTA_PRINCIPAL)
+    mockEmisorFindMany.mockResolvedValue([{ id: 'e1', rfc: 'AAA010101AAA', legalName: 'Café', csdStatus: 'EXPIRED' }])
+    expect(parse(await call(args))).toMatchObject({ ok: false, error: expect.stringContaining('certificado de sello digital') })
+    expect(parse(await call({ ...args, confirm: true }))).toMatchObject({ ok: false })
     expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
   })
   it('🔴 con confirm y COMPLEMENTARIA ⇒ `emitirGlobalComplementaria` con `principalId`; se audita CFDI_GLOBAL_ISSUED con su principal', async () => {
@@ -174,6 +203,15 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
       ok: false,
       status: 'VALIDATION_FAILED',
       motivo: 'no cuadra',
+    })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+  it('si al confirmar ya no quedaban ventas, no dice que se emitió (hz:39ee10e9:D4, Codex r4 #9)', async () => {
+    mockEmitirComplementaria.mockResolvedValue({ status: 'NOTHING_TO_INVOICE', excluidas: {} })
+    expect(parse(await call({ venueId: 'v1', tipo: 'COMPLEMENTARIA', principalCfdiId: 'g1', confirm: true }))).toMatchObject({
+      ok: false,
+      status: 'NOTHING_TO_INVOICE',
+      motivo: 'No hay ventas por facturar en este periodo.',
     })
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -240,7 +278,7 @@ describe('emit_global_invoice — ronda 1 (I3, m4 de la revisión de la T11)', (
       status: 'STAMPED',
       yaTimbrada: true,
       folio: 'G7',
-      message: expect.stringMatching(/ya estaba timbrada/),
+      message: expect.stringMatching(/^Esta factura global ya estaba timbrada por \$[\d,.]+, con \$[\d,.]+ de IVA; no se emitió otra\.$/),
     })
     expect(mockAudit).not.toHaveBeenCalled()
   })

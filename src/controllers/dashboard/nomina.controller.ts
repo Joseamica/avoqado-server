@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express'
 import { type PayrollPeriodicity } from '@prisma/client'
 
+import { BadRequestError } from '../../errors/AppError'
 import {
   computePayrollPreview,
   createEmployee,
@@ -8,7 +9,6 @@ import {
   runPayroll,
   type CreateEmployeeInput,
 } from '../../services/fiscal/nomina.service'
-import { stampPayrollReceipts } from '../../services/fiscal/nominaCfdi.service'
 import { currentPeriod } from '../../services/fiscal/trialBalance.service'
 
 /**
@@ -82,16 +82,10 @@ export async function runPayrollController(
   }
 }
 
-/** POST /accounting/payroll/:payrollRunId/stamp — timbra los recibos de nómina (CFDI) de la corrida. */
-export async function stampPayrollController(
-  req: Request<{ venueId: string; payrollRunId: string }>,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
-    const staffId = (req as any).authContext?.userId ?? null
-    res.status(200).json(await stampPayrollReceipts(req.params.venueId, req.params.payrollRunId, { staffId }))
-  } catch (error) {
-    next(error)
-  }
+/**
+ * POST /accounting/payroll/:payrollRunId/stamp — timbrar recibos de nómina no se ofrece hasta construirlo completo (founder, 26-dic;
+ * hz:9bf53679:D2). Contesta claro a un panel abierto desde antes. El servicio (`nominaCfdi.service`) se conserva para construir encima.
+ */
+export async function stampPayrollController(_req: Request, _res: Response, next: NextFunction): Promise<void> {
+  next(new BadRequestError('Avoqado todavía no timbra los recibos de nómina: los calcula y los timbra tu contador.'))
 }

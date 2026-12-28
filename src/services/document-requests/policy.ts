@@ -70,14 +70,72 @@ export function getRequirements(provider: string, entityType: string) {
   }
   return rows
 }
+// El PDF sin lo que va dentro de cada «stream … endstream»: ahí hay fotos comprimidas y cualquier nombre sale por azar.
+// Un solo recorrido, en tiempo lineal: la ruta es pública. Sólo cuenta el stream de la norma (ISO 32000-1, 7.3.8.1): tras el «>>» de su
+// diccionario y con salto de línea (algunos escáneres escriben espacio + salto o CR solo, y los lectores los abren). En un comentario o
+// en un texto entre paréntesis no cuenta, y sin «endstream» no se quita nada.
+function withoutStreamContent(pdf: string) {
+  const streamStart = />>[ \t\f\r\n]*stream[ \t]*(?:\r\n?|\n)/y
+  let kept = ''
+  let from = 0
+  let depth = 0
+  for (let i = 0; i < pdf.length; i++) {
+    const c = pdf[i]
+    if (c === '(') depth++
+    else if (depth) {
+      if (c === '\\') i++
+      else if (c === ')') depth--
+    } else if (c === '%') {
+      while (i < pdf.length && pdf[i] !== '\n' && pdf[i] !== '\r') i++
+    } else if (c === '>') {
+      streamStart.lastIndex = i
+      if (!streamStart.test(pdf)) continue
+      const end = pdf.indexOf('endstream', streamStart.lastIndex)
+      if (end === -1) break
+      const outside = pdf.slice(from, streamStart.lastIndex)
+      // Un stream de objetos sin comprimir trae partes legibles del PDF: ése sí se revisa.
+      kept += outside.includes('/ObjStm') && !outside.includes('/Filter') ? pdf.slice(from, end) : outside
+      from = end
+      i = end + 'endstream'.length - 1
+    }
+  }
+  return kept + pdf.slice(from)
+}
+// -999 si no es un dígito: la suma de los dos queda negativa.
+const hexDigit = (c: number) => (c >= 48 && c <= 57 ? c - 48 : (c | 32) >= 97 && (c | 32) <= 102 ? (c | 32) - 87 : -999)
+// Los «#xx» de los nombres (/Java#53cript), byte por byte: con un replace, 8 MB de «#41» ocupaban el SERVIDOR más de un segundo.
+function decodeNames(pdf: string) {
+  const bytes = Buffer.from(pdf, 'latin1')
+  let length = 0
+  for (let i = 0; i < bytes.length; i++) {
+    let byte = bytes[i]
+    if (byte === 0x23) {
+      const code = hexDigit(bytes[i + 1]) * 16 + hexDigit(bytes[i + 2])
+      if (code >= 0) {
+        byte = code
+        i += 2
+      }
+    }
+    bytes[length++] = byte
+  }
+  return bytes.toString('latin1', 0, length)
+}
+// /OpenAction dice qué pasa al abrir el PDF. Un destino «[…]» sólo elige página y zoom, nunca es una acción (ISO 32000-1, tabla 28): lo
+// escriben copiadoras y generadores de PDF, y entra. Si trae una acción o apunta a otro objeto, entra sólo cuando en TODO el archivo, también
+// dentro de los streams, no hay otra acción que /GoTo (son todas las de la tabla 198) ni objetos comprimidos donde no se alcance a ver. Con
+// mayúsculas exactas, como las leen los lectores: si no, los bytes de una foto grande darían más rechazos por azar.
+const OPENS_WITH_ACTION = /\/OpenAction\b(?![\0\s]*\[)/i
+const MAY_NOT_BE_GOTO =
+  /\/(ObjStm|XRef|JavaScript|Launch|GoToR|GoToE|GoToDp|GoTo3DView|Thread|URI|Sound|Movie|Hide|Named|SubmitForm|ResetForm|ImportData|SetOCGState|Rendition|Trans|RichMediaExecute)\b/
 export function validateFile(file: { originalname: string; mimetype: string; buffer: Buffer; size: number }) {
   if (!file.size || file.size > LIMITS.maxFileBytes || file.size !== file.buffer.length)
     throw new BadRequestError('Archivo vacío o mayor de 8 MiB')
   const ext = file.originalname.split('.').pop()?.toLowerCase()
   const b = file.buffer
   const pdf = b.subarray(0, 5).toString() === '%PDF-'
-  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff && b[b.length - 2] === 0xff && b[b.length - 1] === 0xd9
-  const png = b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && b.subarray(-8, -4).toString() === 'IEND'
+  // Sin exigir que terminen en FF D9 o IEND: Samsung (fotos y capturas) y las fotos con movimiento guardan datos después de la imagen.
+  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+  const png = b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && b.includes('IEND')
   if (
     !(
       (pdf && ext === 'pdf' && file.mimetype === 'application/pdf') ||
@@ -87,9 +145,14 @@ export function validateFile(file: { originalname: string; mimetype: string; buf
   )
     throw new BadRequestError('Sólo se aceptan archivos PDF, JPEG y PNG válidos')
   if (pdf) {
-    const content = b.toString('latin1').replace(/#([a-f0-9]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const raw = b.toString('latin1')
+    const content = decodeNames(withoutStreamContent(raw))
     // shortcut: detects visible active names; compressed malicious payloads need a dedicated scanner.
-    if (!/%%EOF\s*$/.test(content) || /\/(JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|Filespec|RichMedia|XFA|Encrypt)\b/i.test(content))
+    if (
+      !/%%EOF\s*$/.test(content) ||
+      /\/(JavaScript|JS|Launch|AA|EmbeddedFile|Filespec|RichMedia|XFA|Encrypt)\b/i.test(content) ||
+      (OPENS_WITH_ACTION.test(content) && MAY_NOT_BE_GOTO.test(decodeNames(raw)))
+    )
       throw new BadRequestError('Este PDF tiene contenido activo, adjuntos o una estructura no admitida; exporta un PDF simple')
   }
   return {

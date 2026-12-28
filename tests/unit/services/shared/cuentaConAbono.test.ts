@@ -12,6 +12,7 @@ import {
   CUENTA_DEBAJO_DE_LO_COBRADO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
+  rechazarQuitarConAbonoEnTx,
   rechazarSiTieneAbonoEnTx,
   tieneAbonoEnTx,
   totalSinPropinaDeLaCabecera,
@@ -102,5 +103,34 @@ describe('totalSinPropinaDeLaCabecera', () => {
   it('mercancía + cargo + IVA aparte, sin la propina', () => {
     expect(totalSinPropinaDeLaCabecera({ ...base, contratoDePrecio: null, taxAmount: 16 }).toNumber()).toBe(111)
     expect(totalSinPropinaDeLaCabecera({ ...base, contratoDePrecio: 'IVA_INCLUIDO', taxAmount: 16 }).toNumber()).toBe(95)
+  })
+})
+
+describe('hz:97e5caff:D4: quitar lo agregado a la cuenta de una cita (`sinElAnticipo`)', () => {
+  /** Un `tx` que contesta distinto si le piden dejar fuera lo «Pagado en línea» (el filtro `OR` de `reservationPrepaymentMarks`). */
+  const cobros = (deLaCaja: unknown[], conAnticipo: unknown[]) =>
+    ({ payment: { groupBy: jest.fn(async ({ where }: any) => (where.OR ? deLaCaja : conAnticipo)) } }) as any
+  const cabecera = (paidAmount: number) => ({ paymentStatus: 'PARTIAL', paidAmount, tipAmount: 0 })
+  const cuenta = { venueId: 'v', orderId: 'o' }
+  const anticipo = fila('REGULAR', 100)
+
+  it('sólo el anticipo: se deja; sin la bandera (Mesas, TPV) ese mismo cobro sigue frenando', async () => {
+    const t = cobros([], [anticipo])
+    await expect(rechazarQuitarConAbonoEnTx(t, { ...cuenta, sinElAnticipo: true }, cabecera(100))).resolves.toBeUndefined()
+    await expect(rechazarQuitarConAbonoEnTx(t, cuenta, cabecera(100))).rejects.toMatchObject({ code: CUENTA_CON_ABONO })
+  })
+
+  it('anticipo y además un abono de la caja: no', async () => {
+    const t = cobros([fila('REGULAR', 50)], [fila('REGULAR', 150)])
+    await expect(rechazarQuitarConAbonoEnTx(t, { ...cuenta, sinElAnticipo: true }, cabecera(150))).rejects.toMatchObject({
+      code: CUENTA_CON_ABONO,
+    })
+  })
+
+  it('el resumen dice más de lo que explican los cobros (un pago anotado sólo ahí): no', async () => {
+    const t = cobros([], [anticipo])
+    await expect(rechazarQuitarConAbonoEnTx(t, { ...cuenta, sinElAnticipo: true }, cabecera(130))).rejects.toMatchObject({
+      code: CUENTA_CON_ABONO,
+    })
   })
 })

@@ -504,6 +504,44 @@ describe('mintRescheduleAppointmentHold', () => {
     expect(prismaMock.slotHold.create).not.toHaveBeenCalled()
   })
 
+  describe('hz:dfe25992:D33 · un bar que cierra a las 2 de la mañana', () => {
+    // 2026-09-02 es miércoles; el jueves está cerrado.
+    const mover = async (hora: string) => {
+      const config = settings({ staffAware: true, pacing: 1 })
+      config.operatingHours = {
+        ...config.operatingHours,
+        wednesday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+        thursday: { enabled: false, ranges: [] },
+      }
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(config)
+      prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+      prismaMock.$queryRaw.mockResolvedValueOnce([reservation()] as any).mockResolvedValueOnce([sibling] as any)
+      prismaMock.slotHold.create.mockImplementation(async ({ data }: any) => ({ id: 'hold-new', expiresAt: data.expiresAt, staffId: null }))
+      return mintRescheduleAppointmentHold({
+        venueId,
+        reservationId: 'reservation-1',
+        requestedStartsAt: new Date(hora),
+        clock: () => mintCheckedAt,
+      })
+    }
+
+    it.each([
+      ['las 23:00 del miércoles', '2026-09-03T05:00:00.000Z'],
+      ['las 23:30, que termina a las 0:30', '2026-09-03T05:30:00.000Z'],
+      ['la 1:00 a. m. del jueves, que termina justo al cerrar', '2026-09-03T07:00:00.000Z'],
+    ])('se aparta %s', async (_nombre, hora) => {
+      await expect(mover(hora)).resolves.toMatchObject({ id: 'hold-new' })
+    })
+
+    it.each([
+      ['la 1:30, que terminaría después de cerrar', '2026-09-03T07:30:00.000Z'],
+      ['la 1:07, que no es de las horas que se ofrecen', '2026-09-03T07:07:00.000Z'],
+      ['las 10:00 del jueves cerrado', '2026-09-03T16:00:00.000Z'],
+    ])('no se aparta %s', async (_nombre, hora) => {
+      await expect(mover(hora)).rejects.toMatchObject({ statusCode: 409, message: 'Ese horario ya no está disponible, elige otro.' })
+    })
+  })
+
   it('rereads settings/R/siblings and repeats every lock and staff gate after a serialization retry', async () => {
     const first = reservation({ duration: 60 })
     const second = reservation({ duration: 90 })
@@ -555,6 +593,7 @@ describe('reschedule policy and locked hold identity', () => {
     partySize: 2,
     classSessionId: null,
     status: 'CONFIRMED',
+    updatedAt: startsAt,
   }
   const taggedHold = {
     id: 'hold-reschedule',
@@ -657,7 +696,6 @@ describe('reschedule policy and locked hold identity', () => {
     ['party change', { partySize: 3 }, {}],
     ['product change', { productIds: [productId] }, {}],
     ['staff change', { staffId: 'staff-2' }, {}],
-    ['cancelled parent', {}, { status: 'CANCELLED' }],
   ])('rejects %s as Spanish 409 and never deletes the candidate', async (_label, holdOverride, reservationOverride) => {
     prismaMock.$queryRaw.mockResolvedValue([{ ...taggedHold, ...holdOverride }] as any)
 
@@ -672,6 +710,62 @@ describe('reschedule policy and locked hold identity', () => {
       }),
     ).rejects.toMatchObject({ statusCode: 409, message: expect.any(String) })
     expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+  })
+
+  // hz:dfe25992:D31: con apartado ya no hay otra revisión antes: si aquí se dijera «Tu reserva temporal ya no es válida», ella no sabría por qué.
+  const conReglas = (cancellation: Partial<ReturnType<typeof settings>['cancellation']>) => ({
+    ...settings(),
+    cancellation: { ...settings().cancellation, ...cancellation },
+  })
+  const enMediaHora = new Date(checkedAt.getTime() + 30 * 60_000)
+  it.each([
+    ['cancelada', { status: 'CANCELLED' }, {}, 'Esta reservación ya no se puede cambiar.'],
+    [
+      'a menos del plazo',
+      { startsAt: enMediaHora },
+      { minHoursBeforeStart: 2 },
+      'No puedes cambiar el horario con menos de 2 horas de anticipación.',
+    ],
+    [
+      'el negocio ya no lo permite',
+      {},
+      { allowCustomerReschedule: false },
+      'Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.',
+    ],
+  ] as const)('%s: 400 con su razón, y no toca el apartado', async (_caso, cambios, reglas, message) => {
+    prismaMock.$queryRaw.mockResolvedValue([taggedHold] as any)
+
+    await expect(
+      lockAndValidateRescheduleAppointmentHold(prismaMock, {
+        venueId,
+        holdId: taggedHold.id,
+        reservation: { ...reservation, ...cambios },
+        requestedStartsAt,
+        settings: conReglas(reglas),
+        clock: () => checkedAt,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message })
+    expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('su cita empezó, con el anticipo que pidió el personal sin usar: ya no la cambia ella (hz:0e9fdf20:D1)', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([taggedHold] as any)
+    prismaMock.reservation.count.mockResolvedValue(1)
+    const confirma = (empieza: Date, reglas = settings()) =>
+      lockAndValidateRescheduleAppointmentHold(prismaMock, {
+        venueId,
+        holdId: taggedHold.id,
+        reservation: { ...reservation, startsAt: empieza, endsAt: new Date(empieza.getTime() + 60 * 60_000) },
+        requestedStartsAt,
+        settings: reglas,
+        clock: () => checkedAt,
+      })
+
+    await expect(confirma(checkedAt)).rejects.toMatchObject({ statusCode: 400, message: 'Tu cita ya empezó. Llama al negocio' })
+    await expect(confirma(new Date(checkedAt.getTime() - 1), conReglas({ minHoursBeforeStart: 0 }))).rejects.toMatchObject({
+      message: 'Tu cita ya empezó. Llama al negocio', // y no «con menos de 0 horas»
+    })
+    await expect(confirma(new Date(checkedAt.getTime() + 60_000))).resolves.toMatchObject({ id: taggedHold.id })
   })
 })
 

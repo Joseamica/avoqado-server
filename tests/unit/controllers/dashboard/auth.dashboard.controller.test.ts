@@ -25,6 +25,7 @@ jest.mock('../../../../src/services/dashboard/auth.service', () => ({
 jest.mock('../../../../src/utils/prismaClient', () => ({
   staff: {
     findUnique: jest.fn(),
+    findMany: jest.fn(async () => []), // nadie es SUPERADMIN (hz:4c6cc82a:D1)
   },
   venue: {
     findMany: jest.fn(),
@@ -313,6 +314,23 @@ describe('Dashboard Auth Controller', () => {
         refreshToken: mockRefreshToken,
       })
       expect(next).not.toHaveBeenCalled()
+    })
+
+    // hz:99e19f75:D15 — el servicio las calculaba y aquí se perdían: sin ellas el panel manda a la persona invitada al
+    // asistente para abrir un negocio, en vez de a su invitación.
+    it('passes the pending invitations through to the dashboard', async () => {
+      const pendingInvitations = [{ id: 'inv-1', token: 'tok-1', organizationName: 'Org', venueName: 'Sucursal' }]
+      const res = mockResponse()
+      ;(authService.loginStaff as jest.Mock).mockResolvedValue({
+        accessToken: mockAccessToken,
+        refreshToken: mockRefreshToken,
+        staff: mockStaff,
+        pendingInvitations,
+      })
+
+      await authController.dashboardLoginController(mockRequest({}, mockLoginData) as Request, res as Response, mockNext)
+
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pendingInvitations }))
     })
 
     it('should set secure cookies if NODE_ENV is production', async () => {

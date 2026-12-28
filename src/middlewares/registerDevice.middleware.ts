@@ -55,6 +55,7 @@ import logger from '../config/logger'
 import { resolveUserRoleForVenue } from './checkPermission.middleware'
 import {
   POS_SIN_APARATO_MUESTREO_MS,
+  anotarEntradaDelPos,
   registerDeviceSeen,
   registerPosSinAparato,
   type DeviceIdentity,
@@ -168,15 +169,22 @@ const ALTA_AL_ENTRAR_TOPE_MS = 2_000
  * DEVICE_NOT_FOUND y 409 DEVICE_NOT_REGISTERED en los ocho lugares que lo exigen. La raíz es el momento del alta, no
  * cada uno de esos lugares. Nunca lanza y nunca frena más que [ALTA_AL_ENTRAR_TOPE_MS]; si no alcanza, todo sigue como
  * antes (el pasivo lo da de alta en la primera petición).
+ *
+ * Y es el ÚNICO lugar que anota a qué sucursal entra este aparato la próxima vez (hz:23ae0a89:D1): por aquí pasan sólo las entradas y los
+ * cambios de sucursal, nunca una consulta.
  */
 export async function asegurarAparatoAlEntrar(req: Request, venueId: string | undefined, staffId: string | undefined): Promise<void> {
   try {
     const identity = readDeviceIdentityFromRequest(req)
     if (!identity || !venueId || !staffId) return
 
+    const entro = new Date()
     let tope: ReturnType<typeof setTimeout> | undefined
     const dadoDeAlta = await Promise.race([
-      registerDeviceSeen({ venueId, staffId, identity }).then(r => r !== null),
+      registerDeviceSeen({ venueId, staffId, identity }).then(async r => {
+        if (r) await anotarEntradaDelPos(venueId, identity.deviceUid, entro)
+        return r !== null
+      }),
       new Promise<boolean>(resolve => {
         tope = setTimeout(() => resolve(false), ALTA_AL_ENTRAR_TOPE_MS)
       }),

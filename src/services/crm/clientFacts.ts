@@ -12,6 +12,8 @@
  */
 import { Prisma } from '@prisma/client'
 import { utcTs } from '../../utils/sqlDates'
+import { VIGENCIA_DE_LA_FOTO_MS } from '../planesLibres/fotoDelPlan'
+import { NIVELES_DE_MAYOR_A_MENOR } from './clientCodes'
 import { REAL_VENUE_SQL, VENUE_HAS_MONEY_SQL } from './realVenueSql'
 
 export {
@@ -132,16 +134,83 @@ const reservationChargedFrom = (paymentSource: Prisma.Sql, desde: Date) => Prism
 const anyRealVenue = (condition: Prisma.Sql) =>
   Prisma.sql`EXISTS (SELECT 1 FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND (${condition}))`
 
-/** The venue `v` holds `tier` today: a classic row in its access window, or a commercial grant in force. */
-const nivelDeLaSucursalSql = (tier: 'PRO' | 'PREMIUM', now: Date) => Prisma.sql`(EXISTS (
+/** The venue `v` holds the classic `tier` today: a classic row in its access window, or a commercial grant in force. */
+const nivelClasicoSql = (tier: 'PRO' | 'PREMIUM', now: Date) => Prisma.sql`(EXISTS (
       SELECT 1 FROM "VenueFeature" vf JOIN "Feature" ft ON ft."id" = vf."featureId"
       WHERE vf."venueId" = v."id" AND ft."code" = ${tier === 'PREMIUM' ? Prisma.sql`'PLAN_PREMIUM'` : Prisma.sql`'PLAN_PRO'`}
         AND ${ventanaDeAccesoSql('vf', now)}
     )
     OR ${concesionComercialSql('v', now, tier)})`
 
-/** A real venue of `o` holds `tier` today. */
-const nivelSql = (tier: 'PRO' | 'PREMIUM', now: Date) => anyRealVenue(nivelDeLaSucursalSql(tier, now))
+// ── Planes libres B4 (P5): el plan nuevo de una sucursal, de su `FotoDelPlan` (`planesLibres/fotoDelPlan.ts`) ────────────
+
+/** La foto `fp` está vigente: legible y leída hace MENOS de 15 minutos. Es la única copia de esta regla en SQL. */
+export const fotoVigenteSql = (now: Date) =>
+  Prisma.sql`(fp."legible" AND fp."leidaEn" > ${utcTs(new Date(now.getTime() - VIGENCIA_DE_LA_FOTO_MS))})`
+
+/**
+ * La sucursal `v` tiene contratos nuevos y su foto, vigente o no, cumple `condition` (sobre `fp`). Sin la marca no se busca nada.
+ * Es una subconsulta escalar y no un EXISTS a propósito: con EXISTS, Postgres recorre la tabla completa; así va siempre por la llave
+ * (medido con EXPLAIN).
+ */
+export const conFilaSql = (condition: Prisma.Sql) => Prisma.sql`(v."conContratosNuevos" AND (
+      SELECT ${condition} FROM "FotoDelPlan" fp WHERE fp."venueId" = v."id"
+    ) IS TRUE)`
+
+/** Lo mismo, sólo con su foto vigente. */
+export const conFotoSql = (now: Date, condition: Prisma.Sql) => conFilaSql(Prisma.sql`${fotoVigenteSql(now)} AND (${condition})`)
+
+/**
+ * La sucursal `v` puede contar como «Gratis»: no tiene contratos nuevos, o su foto vigente dice que no usa, no ha pagado ni se le cobra
+ * ninguno (sin foto vigente no se sabe, y no cuenta). Falta la otra mitad, que no use ni pague un plan clásico: esa la pone cada lista.
+ * La preguntan las campañas del CRM (SQL) y los anuncios (Prisma): una prueba compara las dos formas, no cambies sólo una.
+ * Quien está comprando y todavía no paga cuenta como «Gratis» (22-dic: `docs/audit/2026-12-04-planes-libres/direccion.md` del workspace).
+ */
+export const sinPlanNuevoSql = (now: Date) =>
+  Prisma.sql`(NOT v."conContratosNuevos" OR ${conFotoSql(now, Prisma.sql`fp."nivel" IS NULL AND NOT fp."yaPago" AND fp."cobroTipo" IS NULL`)})`
+export const sinPlanNuevoWhere = (now: Date): Prisma.VenueWhereInput => ({
+  OR: [
+    { conContratosNuevos: false },
+    {
+      fotoDelPlan: {
+        is: {
+          legible: true,
+          leidaEn: { gt: new Date(now.getTime() - VIGENCIA_DE_LA_FOTO_MS) },
+          nivel: null,
+          yaPago: false,
+          cobroTipo: null,
+        },
+      },
+    },
+  ],
+})
+
+/**
+ * El nivel que dan los contratos nuevos a la sucursal `v`: el de su plan nuevo; `POR_CONFIRMAR` si está marcada y no hay foto vigente
+ * (se pregunta por la MARCA: la que la pasada aún no lee nunca sale como Gratis); o NULL si manda su plan clásico.
+ */
+export const nivelNuevoSql = (now: Date) => Prisma.sql`(CASE WHEN v."conContratosNuevos" THEN NULLIF(COALESCE((
+      SELECT COALESCE(fp."nivel", 'CLASICO') FROM "FotoDelPlan" fp WHERE fp."venueId" = v."id" AND ${fotoVigenteSql(now)}
+    ), 'POR_CONFIRMAR'), 'CLASICO') END)`
+
+/** El nivel (`NIVELES`) de la sucursal `v` hoy: lo preguntan igual el filtro, el total, la celda y la ficha. */
+export const nivelDeLaSucursalSql = (now: Date) => Prisma.sql`COALESCE(${nivelNuevoSql(now)},
+    CASE WHEN ${nivelClasicoSql('PREMIUM', now)} THEN 'PREMIUM' WHEN ${nivelClasicoSql('PRO', now)} THEN 'PRO' ELSE 'FREE' END)`
+
+const NIVELES_SQL = Prisma.raw(`ARRAY[${NIVELES_DE_MAYOR_A_MENOR.map(nivel => `'${nivel}'`).join(', ')}]`)
+/** 1 es el nivel más alto. */
+export const ordenDelNivelSql = (nivel: Prisma.Sql) => Prisma.sql`array_position(${NIVELES_SQL}, ${nivel})`
+
+/** `esMensualidad` (`planesLibres/fotoDelPlan.ts`) en SQL, sobre la foto `fp`. Una prueba las compara: no cambies sólo una. */
+const ES_MENSUALIDAD_SQL = Prisma.sql`fp."cobroTipo" = 'SUSCRIPCION' AND fp."cobroEstado" IN ('AL_DIA', 'COBRANDO')`
+
+/** La sucursal `v` debe: su cobro nuevo falló o está en revisión (como en «Suscripciones»), o su fila clásica está en su gracia. */
+export const pagoVencidoSql = (now: Date) => Prisma.sql`(${conFotoSql(now, Prisma.sql`fp."cobroEstado" IN ('FALLO', 'REVISAR')`)}
+    OR EXISTS (
+      SELECT 1 FROM "VenueFeature" vf JOIN "Feature" ft ON ft."id" = vf."featureId"
+      WHERE vf."venueId" = v."id" AND ft."code" IN ('PLAN_PRO', 'PLAN_PREMIUM')
+        AND ${ventanaDeAccesoSql('vf', now)} AND vf."gracePeriodEndsAt" >= ${utcTs(now)}
+    ))`
 
 // ── Ingreso (C1b): lo que cada cliente le deja a Avoqado ─────────────────────────────────────────────────────────────
 
@@ -189,7 +258,7 @@ const cobroEnLaVentana = (desde: Date, condition: Prisma.Sql) => Prisma.sql`EXIS
 )`
 
 /**
- * Does the venue `v` pay Avoqado a monthly plan of `tier` (or of any paid tier)? What the database knows is charged, without
+ * Does the venue `v` pay Avoqado a CLASSIC monthly plan of `tier` (or of any paid tier)? What the database knows is charged, without
  * Stripe and without picking «the» plan row (that choice stays in JS, `planesPorSucursal`; C1's guard forbids a second one):
  * - a classic plan row with a Stripe subscription, in its access window (`ventanaDeAccesoSql`) and not a trial — the rule of
  *   `derivePlanState`: an end in the future is a trial unless a collection grace is in force (then it is overdue, still billed);
@@ -199,7 +268,7 @@ const cobroEnLaVentana = (desde: Date, condition: Prisma.Sql) => Prisma.sql`EXIS
  * charging origins at once (a paid Pro and a Premium trial with card) it says what is charged; the Plan cell keeps the
  * platform's choice of row.
  */
-function pagaSql(now: Date, tier?: 'PRO' | 'PREMIUM'): Prisma.Sql {
+export function pagaSql(now: Date, tier?: 'PRO' | 'PREMIUM'): Prisma.Sql {
   const codigos =
     tier === 'PREMIUM' ? Prisma.sql`'PLAN_PREMIUM'` : tier === 'PRO' ? Prisma.sql`'PLAN_PRO'` : Prisma.sql`'PLAN_PRO', 'PLAN_PREMIUM'`
   const niveles = tier === 'PREMIUM' ? Prisma.sql`'PREMIUM'` : tier === 'PRO' ? Prisma.sql`'PRO'` : Prisma.sql`'PRO', 'PREMIUM'`
@@ -215,23 +284,45 @@ function pagaSql(now: Date, tier?: 'PRO' | 'PREMIUM'): Prisma.Sql {
         WHERE hc."venueId" = v."id" AND hc."endedAt" IS NULL AND hc."planTier" IN (${niveles})
           AND (hc."cancelAt" IS NULL OR hc."cancelAt" > ${utcTs(now)})
       )
-      AND (${nivelDeLaSucursalSql('PRO', now)} OR ${nivelDeLaSucursalSql('PREMIUM', now)})
+      AND (${nivelClasicoSql('PRO', now)} OR ${nivelClasicoSql('PREMIUM', now)})
     )
   )`
 }
 
 /**
- * «Ingreso» (C1b) over an Organization aliased `o`, three standalone expressions with no column of the lateral: the lateral
+ * «Ingreso» (C1b) over an Organization aliased `o`, standalone expressions with no column of the lateral: the lateral
  * puts them in `f.*` for the filter, and the page selects these SAME expressions for its cell, so Postgres computes them only
  * for the rows of the page (after the sort and the limit) unless a filter asks for them.
- * - `mensualidad`: `PREMIUM` / `PRO`, the highest paid plan Avoqado charges a real venue (`pagaSql`), or null.
- * - `ingreso`: `INGRESOS` — that, card money through Avoqado in the window (`pagoPorAvoqadoSql`), both or neither.
+ * - `mensualidad`: `PREMIUM` / `PRO` / `OTRO`, the highest paid plan Avoqado charges ANY real venue — classic (`pagaSql`) or new (its
+ *   foto) —, or null.
+ * - `nueva`: de los planes nuevos que se le cobran, el de mayor nivel y, entre iguales, el de mayor importe al mes (`{ nivel, nombre }`);
+ *   o null.
+ * - `ingreso`: `INGRESOS` — that, card money through Avoqado in the window (`pagoPorAvoqadoSql`), both or neither. `POR_CONFIRMAR` en vez
+ *   de `NINGUNO` si alguna sucursal real está marcada y sin foto vigente: pudo contratar hace un minuto. Se pregunta por la MARCA de cada
+ *   sucursal (como `nivelNuevoSql`) y no por el nivel de la organización, que otra sucursal puede subir. El filtro `NINGUNO` no lo trae.
  * - `pista`: `PISTAS_DE_INGRESO` — a card recorded outside Avoqado in the window, else (with no card through Avoqado) only
  *   drawer cash in the window, else null. Asked in order, so a client with card through Avoqado never reads its whole window.
  */
-export function ingresoSql(now: Date): { ingreso: Prisma.Sql; mensualidad: Prisma.Sql; pista: Prisma.Sql } {
+export function ingresoSql(now: Date): Record<'ingreso' | 'mensualidad' | 'nueva' | 'pista', Prisma.Sql> {
   const desde = new Date(now.getTime() - WINDOW_MS)
-  const paga = anyRealVenue(pagaSql(now))
+  const cobraNuevo = conFotoSql(now, ES_MENSUALIDAD_SQL)
+  // Un anual, entre 12: como «Suscripciones».
+  const alMes = Prisma.sql`fp."cobroCents" / CASE WHEN fp."cobroIntervalo" = 'YEARLY' THEN 12.0 ELSE 1 END`
+  const nuevaDe = (nivel: Prisma.Sql) => conFotoSql(now, Prisma.sql`${ES_MENSUALIDAD_SQL} AND fp."cobroNivel" = ${nivel}`)
+  // Un solo agregado y no un EXISTS por nivel: así la página lee sólo las sucursales de sus renglones.
+  const mensualidad = Prisma.sql`(
+      SELECT (ARRAY['PREMIUM', 'PRO', 'OTRO'])[MIN(CASE
+        WHEN ${pagaSql(now, 'PREMIUM')} OR ${nuevaDe(Prisma.sql`'PREMIUM'`)} THEN 1
+        WHEN ${pagaSql(now)} OR ${nuevaDe(Prisma.sql`'PRO'`)} THEN 2
+        WHEN ${cobraNuevo} THEN 3 END)]
+      FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+    )`
+  // Un agregado, por lo mismo: con EXISTS, Postgres leía la foto de todos los negocios para pintar una página (medido con EXPLAIN).
+  const porConfirmar = Prisma.sql`(
+      SELECT bool_or(v."conContratosNuevos" AND NOT ${conFotoSql(now, Prisma.sql`TRUE`)})
+      FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+    )`
+  const paga = anyRealVenue(Prisma.sql`${pagaSql(now)} OR ${cobraNuevo}`)
   const porAvoqado = anyRealVenue(cobroEnLaVentana(desde, pagoPorAvoqadoSql('p')))
   const otraTerminal = anyRealVenue(
     cobroEnLaVentana(
@@ -242,9 +333,15 @@ export function ingresoSql(now: Date): { ingreso: Prisma.Sql; mensualidad: Prism
   const efectivo = anyRealVenue(cobroEnLaVentana(desde, efectivoDeCajonSql))
   const noEfectivo = anyRealVenue(cobroEnLaVentana(desde, Prisma.sql`NOT ${efectivoDeCajonSql}`))
   return {
-    mensualidad: Prisma.sql`(CASE WHEN ${anyRealVenue(pagaSql(now, 'PREMIUM'))} THEN 'PREMIUM' WHEN ${paga} THEN 'PRO' END)`,
+    mensualidad,
+    nueva: Prisma.sql`(
+      SELECT jsonb_build_object('nivel', fp."cobroNivel", 'nombre', fp."cobroNombre") FROM "Venue" v JOIN "FotoDelPlan" fp ON fp."venueId" = v."id"
+      WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL} AND v."conContratosNuevos" AND ${fotoVigenteSql(now)} AND ${ES_MENSUALIDAD_SQL}
+      ORDER BY ${ordenDelNivelSql(Prisma.sql`fp."cobroNivel"`)}, ${alMes} DESC NULLS LAST, v."createdAt", v."id"
+      LIMIT 1
+    )`,
     ingreso: Prisma.sql`(CASE WHEN ${porAvoqado} THEN (CASE WHEN ${paga} THEN 'AMBOS' ELSE 'TRANSACCIONES' END)
-      ELSE (CASE WHEN ${paga} THEN 'MENSUALIDAD' ELSE 'NINGUNO' END) END)`,
+      ELSE (CASE WHEN ${paga} THEN 'MENSUALIDAD' WHEN ${porConfirmar} THEN 'POR_CONFIRMAR' ELSE 'NINGUNO' END) END)`,
     pista: Prisma.sql`(CASE WHEN ${otraTerminal} THEN 'TARJETA_OTRA_TERMINAL'
       WHEN ${porAvoqado} THEN NULL
       WHEN ${efectivo} AND NOT ${noEfectivo} THEN 'SOLO_EFECTIVO' END)`,
@@ -283,9 +380,10 @@ function pagosPorAvoqado(now: Date, moneda: Prisma.Sql): Prisma.Sql {
  *   `TPV_IOS` device (`Payment.terminalId`), asked after the order so a TPV order answers without reading `Payment`; or a
  *   reservation charged from the terminal. POS: an `AVOQADO_ANDROID` / `AVOQADO_IOS` order (Windows sends ANDROID), or a
  *   reservation charged from the apps. Charged without a device to blame: `NO_IDENTIFICADO`, never «sin ventas».
- * - Level: the `tier` of `getVenuePlanInfo` per venue (PREMIUM before PRO), the highest of its real venues.
+ * - Level: `nivelDeLaSucursalSql` per venue (its new plan, or the classic `tier` of `getVenuePlanInfo`), the highest of its real
+ *   venues in the order of `NIVELES_DE_MAYOR_A_MENOR`.
  * - Estado: 🟠 `altaPendienteSql`, then a charge in the window, then a charge ever, then never.
- * - Ingreso (C1b): `f."mensualidad"` (`PREMIUM` / `PRO`: the highest paid plan Avoqado charges a real venue, else null), `f."ingreso"` (`INGRESOS`: that, card money through Avoqado in the window, both or neither) and
+ * - Ingreso (C1b): `f."mensualidad"` (`PREMIUM` / `PRO` / `OTRO`: the highest paid plan Avoqado charges a real venue, else null), `f."ingreso"` (`INGRESOS`: that, card money through Avoqado in the window, both or neither; or `POR_CONFIRMAR`) and
  *   `f."pistaIngreso"` (`PISTAS_DE_INGRESO`: a card recorded outside Avoqado, or only drawer cash in the window, or null).
  */
 export function clientFactsLateral(now: Date): Prisma.Sql {
@@ -327,7 +425,10 @@ export function clientFactsLateral(now: Date): Prisma.Sql {
           ) lc
           WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
         ) AS "ultimoCobroAt",
-        CASE WHEN ${nivelSql('PREMIUM', now)} THEN 'PREMIUM' WHEN ${nivelSql('PRO', now)} THEN 'PRO' ELSE 'FREE' END AS "nivel"
+        COALESCE((
+          SELECT (${NIVELES_SQL})[MIN(${ordenDelNivelSql(nivelDeLaSucursalSql(now))})]
+          FROM "Venue" v WHERE v."organizationId" = o."id" AND ${REAL_VENUE_SQL}
+        ), 'FREE') AS "nivel"
     ) x
   ) f ON true`
 }

@@ -50,12 +50,13 @@ async function alta(nombre: string, features: string[] = []) {
   const invitaciones = await prisma.invitation.findMany({ where: { venueId: r.venueId }, orderBy: { createdAt: 'asc' } })
   return { venueId: r.venueId as string, paso: r.steps.find((s: any) => s.step === 'invitations'), invitaciones }
 }
+let ultimoPin = 1000 // uno distinto por persona: al azar, dos del mismo negocio sacaron el mismo y la segunda no pudo entrar
 const aceptar = (token: string) =>
   acceptInvitation(token, {
     firstName: 'Q',
     lastName: 'A',
     password: 'Contrasena-9281',
-    pin: String(Math.floor(1000 + Math.random() * 8999)),
+    pin: String(++ultimoPin),
   } as any)
 const activos = (venueId: string) => prisma.staffVenue.count({ where: { venueId, active: true } })
 

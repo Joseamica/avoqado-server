@@ -106,4 +106,4 @@ export function descuentoDeOtraClientaWhere(venueId: string, clienteDeLaCuenta: 
  */
 export const CAMBIO_DE_CLIENTA_CON_ABONO = 'CAMBIO_DE_CLIENTA_CON_ABONO'
 export const TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO =
-  'Esta cuenta ya recibió un pago y lleva un descuento o un canje que sólo es de la clienta actual, así que no se puede cambiar de clienta. Cóbrala a su nombre: el saldo lo puede pagar cualquiera.'
+  'Esta cuenta ya recibió un pago y lleva un descuento o un canje que sólo es del cliente actual, así que no se puede cambiar de cliente. Cóbrala a su nombre: el saldo lo puede pagar cualquiera.'

@@ -1,9 +1,9 @@
 /**
  * Apagador del SDK propio (fase 3, bloque 2a): `Terminal.inHouseSdkEnabled` dice si una PAX cobra con nuestro motor.
  * `cambiarSdkPropioDeTerminal` es la ÚNICA función que lo escribe (la ruta REST del SUPERADMIN y la herramienta MCP la
- * llaman). Ningún camino de dinero lee la columna todavía. El disparador de Postgres la apaga solo si cambia la identidad
- * física (serie, tipo o marca) o la terminal se muda de negocio (`venueId`); por eso este escritor nunca toca la identidad ni
- * el negocio en el mismo UPDATE.
+ * llaman). Cada cambio encola además el reinicio de la terminal, que es cuando el lector cambia de manos. El disparador de
+ * Postgres la apaga solo si cambia la identidad física (serie, tipo o marca) o la terminal se muda de negocio (`venueId`); por
+ * eso este escritor nunca toca la identidad ni el negocio en el mismo UPDATE.
  *
  * Orden de candados del escritor: primero la fila del ACTOR (`Staff … FOR KEY SHARE`), después la terminal
  * (`Terminal … FOR NO KEY UPDATE`). La bitácora necesita la fila del actor (llave foránea), y la limpieza de una demo y el
@@ -12,9 +12,11 @@
 import { createHash } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { ConflictError, NotFoundError } from '@/errors/AppError'
+import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
+import { broadcastTpvCommand } from '@/communication/sockets'
 import { isProviderCompatibleWithBrand } from '@/lib/providerDeviceCompatibility'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
+import { type CommandQueueResult, tpvCommandQueueService } from '@/services/tpv/command-queue.service'
 
 /** D3: sobre la serie GUARDADA (ya normalizada). `AVQD-UNKNOWN` y el respaldo de Android `AVQD-0000ABCD…` no pasan. */
 export const SERIE_FISICA_DE_PAX = /^AVQD-\d{10}$/
@@ -53,7 +55,7 @@ export async function afiliacionesQueEntregaConfig(
 export async function elegibilidadDelSdkPropio(tx: Prisma.TransactionClient, terminalId: string): Promise<ElegibilidadDelSdkPropio> {
   const terminal = await tx.terminal.findUnique({
     where: { id: terminalId },
-    select: { venueId: true, type: true, brand: true, serialNumber: true, assignedMerchantIds: true },
+    select: { venueId: true, type: true, brand: true, serialNumber: true, assignedMerchantIds: true, systemInfo: true },
   })
   if (!terminal) throw new NotFoundError('Terminal no encontrada')
   if (terminal.type !== 'TPV_ANDROID') return { elegible: false, razon: 'No es una terminal Android' }
@@ -62,9 +64,12 @@ export async function elegibilidadDelSdkPropio(tx: Prisma.TransactionClient, ter
   if (!terminal.serialNumber || !SERIE_FISICA_DE_PAX.test(terminal.serialNumber)) {
     return { elegible: false, razon: 'La serie no tiene el formato de una PAX' }
   }
-  const afiliaciones = await afiliacionesQueEntregaConfig(tx, terminal)
-  if (!afiliaciones.some(ma => ma.provider.code === 'BLUMON')) {
-    return { elegible: false, razon: 'No tiene una afiliación de Blumon activa que le llegue a la terminal' }
+  const cuentas = (await afiliacionesQueEntregaConfig(tx, terminal)).filter(ma => ma.provider.code === 'BLUMON').length
+  if (cuentas === 0) return { elegible: false, razon: 'No tiene una afiliación de Blumon activa que le llegue a la terminal' }
+  if (cuentas > 1) return { elegible: false, razon: `Tiene ${cuentas} cuentas de Blumon: el motor propio sólo trabaja con una` }
+  // La versión que sabe todo lo del SDK es la que ya reporta quién usa su lector (`systemInfo` se guarda completo en cada latido).
+  if (!(terminal.systemInfo as { lectorDeTarjetas?: string } | null)?.lectorDeTarjetas) {
+    return { elegible: false, razon: 'La app de la terminal todavía no reporta el motor propio: actualízala y ábrela con internet' }
   }
   return { elegible: true }
 }
@@ -92,6 +97,36 @@ export function contarCambiosDelApagador(cliente: Prisma.TransactionClient, term
   return cliente.activityLog.count({ where: { entity: 'Terminal', entityId: terminalId, action: { in: ACCIONES_DEL_APAGADOR } } })
 }
 
+/**
+ * El reinicio que hace efectivo el cambio, en la MISMA transacción. Con este `motivo` la terminal anota primero quién usará su lector y
+ * sólo reinicia si cambia (`CommandExecutor` de la TPV). Apagar nunca espera a la fila de comandos: si no lo admite (la terminal se está
+ * mudando), el ajuste se guarda igual y lo toma al abrir la app.
+ */
+async function pedirElReinicio(
+  tx: Prisma.TransactionClient,
+  terminal: { id: string; venueId: string },
+  actor: { id: string; firstName: string; lastName: string },
+  enabled: boolean,
+): Promise<CommandQueueResult | null> {
+  try {
+    return await tpvCommandQueueService.queueCommand(
+      {
+        terminalId: terminal.id,
+        venueId: terminal.venueId,
+        commandType: 'RESTART',
+        payload: { motivo: 'MOTOR_DE_COBRO' },
+        requestedBy: actor.id,
+        requestedByName: `${actor.firstName} ${actor.lastName}`,
+      },
+      tx,
+    )
+  } catch (error) {
+    // `queueCommand` lanza sus `AppError` antes de escribir; un error de la base ya dejó inservible la transacción.
+    if (enabled || !(error instanceof AppError)) throw error
+    return null
+  }
+}
+
 export async function cambiarSdkPropioDeTerminal(entrada: {
   terminalId: string
   enabled: boolean
@@ -105,7 +140,12 @@ export async function cambiarSdkPropioDeTerminal(entrada: {
   reason?: string | null
   procedencia: 'superadmin-rest' | 'mcp'
   extra?: Record<string, string>
-}): Promise<{ changed: boolean; enabled: boolean }> {
+}): Promise<{
+  changed: boolean
+  enabled: boolean
+  /** Sólo si cambió: ¿se le pidió a la terminal que se reinicie? */
+  reinicia?: boolean
+}> {
   const { terminalId, enabled } = entrada
 
   // Apagar una ya apagada no toma candado (Codex r2 #2): una lectura ordinaria no espera al latido ni a nadie.
@@ -115,14 +155,16 @@ export async function cambiarSdkPropioDeTerminal(entrada: {
     if (!actual.inHouseSdkEnabled) return { changed: false, enabled: false }
   }
 
-  return prisma.$transaction(async tx => {
+  const { comando, serie, venueId, ...resultado } = await prisma.$transaction(async tx => {
     // Primero el ACTOR (Codex b2a r1 #4): la bitácora necesita su fila (llave foránea `staffId`), y la limpieza de una demo y
     // el borrado de personal toman `Staff` y después `Terminal`. Tomarlo aquí, antes de la terminal, deja un solo orden
     // (Staff, luego Terminal) y nunca un abrazo. `FOR KEY SHARE` es lo mismo que tomaría la llave foránea: no choca con quien
     // sólo edita la ficha de la persona (`FOR NO KEY UPDATE`), pero SÍ espera a un `FOR UPDATE` de `Staff` (la baja de personal,
     // la liga de soporte) y a un `UPDATE` que cambie una columna de `Staff` con índice único (p. ej. el correo), hasta que
     // terminen. Sólo espera: como el orden es el mismo, no hay abrazo.
-    const [actor] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Staff" WHERE id = ${entrada.staffId} FOR KEY SHARE`
+    const [actor] = await tx.$queryRaw<
+      { id: string; firstName: string; lastName: string }[]
+    >`SELECT id, "firstName", "lastName" FROM "Staff" WHERE id = ${entrada.staffId} FOR KEY SHARE`
     if (!actor) throw new NotFoundError('Usuario no encontrado')
 
     // FOR NO KEY UPDATE (Codex r1 #2): ordena a dos escritores y choca con los UPDATE de la ficha, pero NO con el
@@ -131,7 +173,7 @@ export async function cambiarSdkPropioDeTerminal(entrada: {
       { id: string; venueId: string; serialNumber: string | null; type: string; brand: string | null; inHouseSdkEnabled: boolean }[]
     >`SELECT id, "venueId", "serialNumber", type::text AS type, brand, "inHouseSdkEnabled" FROM "Terminal" WHERE id = ${terminalId} FOR NO KEY UPDATE`
     if (!fila) throw new NotFoundError('Terminal no encontrada')
-    if (fila.inHouseSdkEnabled === enabled) return { changed: false, enabled }
+    if (fila.inHouseSdkEnabled === enabled) return { changed: false, enabled, comando: null }
 
     if (enabled) {
       // Literal y antes de la elegibilidad (Codex r1 #1, r2 #1): una serie guardada nula siempre cae aquí.
@@ -169,6 +211,18 @@ export async function cambiarSdkPropioDeTerminal(entrada: {
         data: { ...entrada.extra, reason: entrada.reason ?? null, procedencia: entrada.procedencia, serialNumber: fila.serialNumber },
       },
     })
-    return { changed: true, enabled }
+    const comando = await pedirElReinicio(tx, fila, actor, enabled)
+    return { changed: true, enabled, reinicia: comando !== null, comando, serie: fila.serialNumber, venueId: fila.venueId }
   })
+  // Después del commit: antes, la terminal podría preguntar y encontrar la fila vacía. Es sólo prisa: el latido lo entrega igual.
+  if (comando?.deliveryProtocolVersion === 2) {
+    broadcastTpvCommand(serie || terminalId, venueId!, {
+      type: 'RESTART',
+      requestedBy: entrada.staffId,
+      commandId: comando.commandId,
+      correlationId: comando.correlationId,
+      payload: { _deliveryProtocol: 2 },
+    })
+  }
+  return resultado
 }

@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 7606ebf9a17f1083348e296f5a7103f8f4588dfa
+sourceRef: 735419ea6f8b9590365a52b43a735735619afced
 keywords:
   - bloqueo de pantalla
   - se bloquea la pantalla
@@ -20,6 +20,8 @@ keywords:
   - PIN incorrecto
   - PIN equivocados espera
   - por ahora sólo entra
+  - se bloquea mientras la uso
+  - se bloquea mientras escribo
   - quitar el bloqueo
   - apagar el bloqueo
   - cerrar sesión
@@ -27,6 +29,7 @@ keywords:
   - pon tu dedo o escribe tu PIN
   - el teclado no escribe el PIN
   - no puedo escribir el PIN con el teclado
+  - da clic para escribir tu PIN
 ---
 
 ## Antes de empezar
@@ -51,11 +54,14 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 - Si aparece «3 PIN equivocados: espera … s», espera a que acabe la cuenta: mientras, no entra nadie, tampoco quien tiene la sesión.
 - Si aparece «Por ahora sólo entra …: hay 1 operación sin enviar» (o «… operaciones sin enviar»), sólo quien tiene la sesión puede entrar; las demás personas, cuando esas operaciones se manden.
 - Si nadie recuerda el PIN, da clic en *Cerrar sesión* y entra con correo y contraseña. El PIN de cada persona lo cambia un administrador en el panel, en el equipo; con internet ya sólo sirve el nuevo.
+- Si se tapa mientras alguien la está usando en una ventana (una cita, un aviso, un calendario), la caja tiene una versión anterior: escribe tu PIN, sigues donde estabas, y actualiza la caja.
 - Si un producto quedó en el carrito sin cobrar, la caja sí se tapa; al volver a entrar, el carrito sigue igual.
 - Si sale «Para activar el bloqueo en este aparato necesitas un PIN: pídeselo a un administrador», quien tiene la sesión no tiene PIN y el aparato no se tapa hasta que tenga uno.
 - Si sale «Vuelve a iniciar sesión con tu contraseña en este aparato para activar el bloqueo», da clic en *Cerrar sesión* y entra con correo y contraseña.
 - Si sale «Sólo un administrador o propietario puede cambiarlo. Pídeselo, o lo cambian desde el DASHBOARD.», tu rol no puede mover el ajuste.
 - Si al minimizar la caja el candado se esconde, vuelve a aparecer al regresar a ella.
+- Si sale «Pantalla bloqueada. Da clic para escribir tu PIN.», da clic ahí y escríbelo.
+- Si estás en otro programa cuando se bloquea, el candado espera sobre la caja (desde la versión 2.25.88): regresa a ella y escribe tu PIN.
 - Si después de entrar otra persona la computadora regresa a iniciar sesión, entra con correo y contraseña.
 
 ## Sin internet

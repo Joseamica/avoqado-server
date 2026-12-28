@@ -674,3 +674,26 @@ describe('lo que quedó sin pagar se anula al cancelar (Codex cobranza r1 #1)', 
     expect(mockCanceledEmail).not.toHaveBeenCalled()
   })
 })
+
+// Medido en Stripe de prueba (24-dic): `canceled_at` conserva la hora en que ELLA la canceló; si la cancela este job, es igual a `ended_at`.
+describe('hz:126035cb:D25 · quien ya la había cancelado no recibe «cancelada… por problemas de pago»', () => {
+  const FIN = 1798156088
+  beforeEach(() => {
+    ;(prisma.venueFeature.findMany as jest.Mock)
+      .mockReset()
+      .mockImplementation(async (args: any) => (args?.where?.suspendedAt ? [suspendida] : []))
+    updateMany().mockReset().mockResolvedValue({ count: 1 })
+    mockCanceledEmail.mockClear()
+    mockAnular.mockReset().mockResolvedValue(undefined)
+  })
+
+  it.each([
+    ['🔴 la canceló ella hace 10 días → se limpia sin correo', FIN - 10 * 86_400, 0],
+    ['no la había cancelado → le llega, como hoy', FIN, 1],
+  ])('%s', async (_caso, canceled_at, correos) => {
+    mockSubCancel.mockReset().mockResolvedValue({ id: 'sub_vieja', status: 'canceled', canceled_at, ended_at: FIN, latest_invoice: null })
+    await new SubscriptionCancellationJob().runNow()
+    expect(updateMany()).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stripeSubscriptionId: null }) }))
+    expect(mockCanceledEmail).toHaveBeenCalledTimes(correos)
+  })
+})

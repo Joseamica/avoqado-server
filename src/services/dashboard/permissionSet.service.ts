@@ -2,11 +2,11 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import {
   DEFAULT_PERMISSIONS,
+  NIVELES_DE_PARTIDA,
   validatePermissionFormat,
   ungrantablePermissions,
   conHistorialDelEquipo,
   permissionListGrants,
-  resolvePermissions,
 } from '../../lib/permissions'
 import { permisosConocidos, sinNombresQueNoSeGuardan } from '../../lib/permisosDelRol'
 import { loQueNecesita } from '../../lib/dependenciasDelEditor'
@@ -16,6 +16,7 @@ import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 const MAX_PERMISSION_SETS_PER_VENUE = 20
 
@@ -40,14 +41,12 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
   }
 }
 
-const NIVELES_DE_PARTIDA = ['CASHIER', 'MANAGER', 'ADMIN'] as const
-
 /**
  * La lista con la que el editor abre un nivel: su fábrica con las dependencias YA marcadas (hz:58b9ff48:D2). Un conjunto es lista
  * exacta, así que lo que el nivel necesita para funcionar tiene que venir marcado y verse; la fábrica cruda («Inicio» sin
  * «Analítica») sólo la manda un panel de antes de este cambio, y recibe «Recarga la página».
  */
-const plantillaDelNivel = (nivel: (typeof NIVELES_DE_PARTIDA)[number]): string[] => [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])]
+const plantillaDelNivel = (nivel: (typeof NIVELES_DE_PARTIDA)[number]): string[] => [...DEFAULT_PERMISSIONS[nivel]]
 
 /** Sin nivel (panel viejo): pasa si cuadra con alguno de los niveles de fábrica; si con ninguno, el error del primero. */
 function exigirContraAlgunNivel(lista: readonly string[]): void {
@@ -65,7 +64,7 @@ function exigirContraAlgunNivel(lista: readonly string[]): void {
 
 /**
  * Privilege-escalation guard: a caller may only put permissions in a set that their own
- * role already grants. Without this, an ADMIN could fold `*:*` (or OWNER-only perms) into
+ * role, or a level the editor offers them, grants. Without this, an ADMIN could fold `*:*` (or OWNER-only perms) into
  * a set and assign it to exceed their level — the same escalation `canAssignRole` blocks
  * on the role path. `callerRole` is optional: absent = internal/system caller (no ceiling).
  */
@@ -73,7 +72,8 @@ function assertCanGrant(callerRole: StaffRole | undefined, permissions: string[]
   if (!callerRole) return
   const ungrantable = ungrantablePermissions(callerRole, permissions)
   if (ungrantable.length > 0) {
-    throw new ForbiddenError(`No puedes otorgar permisos que tu rol no tiene: ${ungrantable.join(', ')}`)
+    // El código le dice al panel que este motivo sí se enseña junto al título (hz:76b83345:D1).
+    throw new ForbiddenError(`No puedes otorgar permisos que tu rol no tiene: ${ungrantable.join(', ')}`, 'TECHO_DE_PERMISOS')
   }
 }
 
@@ -198,6 +198,7 @@ export async function update(venueId: string, id: string, data: UpdatePermission
   })
 
   void logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PERMISSION_SET_UPDATED',
     entity: 'permission-set',
@@ -298,6 +299,7 @@ export async function remove(venueId: string, id: string, callerRole?: StaffRole
   })
 
   void logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PERMISSION_SET_DELETED',
     entity: 'permission-set',

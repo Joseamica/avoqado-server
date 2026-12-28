@@ -33,7 +33,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
  */
 export async function revisarEliminacion(db: Db, venueId: string, customerId: string): Promise<RevisionDeEliminacion> {
   const ahora = new Date()
-  const [ficha, sellos, premios, cuentas, paquetes, reservas, espera, saldo] = await Promise.all([
+  const [ficha, sellos, premios, cuentas, paquetes, reservas, reclamos, espera, saldo] = await Promise.all([
     db.customer.findFirst({ where: { id: customerId, venueId }, select: { loyaltyPoints: true } }),
     db.stampCard.aggregate({ where: { venueId, customerId, completedAt: null }, _sum: { stampsEarned: true } }),
     db.stampReward.count({ where: { venueId, customerId, status: 'PENDING' } }),
@@ -62,10 +62,10 @@ export async function revisarEliminacion(db: Db, venueId: string, customerId: st
           // Ya llegó y el servicio se alargó más allá de su hora (Codex código r2 #5): sigue atendiéndose. Tope de 12 h para que una
           // llegada vieja que nadie cerró no frene la baja para siempre.
           { status: 'CHECKED_IN', endsAt: { gte: new Date(ahora.getTime() - 12 * 3600_000) } },
-          { depositStatus: 'DISPUTED' },
         ],
       },
     }),
+    db.reservation.count({ where: { venueId, customerId, depositStatus: 'DISPUTED' } }),
     db.reservationWaitlistEntry.count({ where: { venueId, customerId, status: { in: ['WAITING', 'NOTIFIED'] } } }),
     // El saldo a favor CONGELADO también es dinero de la clienta (Codex r1 #2): se suma el `balance`, no lo que hoy se puede gastar.
     db.$queryRaw<Array<{ saldo: Prisma.Decimal | null }>>`
@@ -99,6 +99,9 @@ export async function revisarEliminacion(db: Db, venueId: string, customerId: st
       tipo: 'RESERVA',
       texto: `Tiene ${plural(reservas, 'reserva o cita por venir', 'reservas o citas por venir')}. Cancélala o termínala antes.`,
     })
+  // hz:0e9fdf20:D5: aparte de sus citas por venir, porque ésta no se quita cancelando nada: la resuelve el banco.
+  if (reclamos > 0)
+    frenos.push({ tipo: 'RESERVA', texto: 'Reclamó un pago a su banco y todavía no se resuelve. Espera a que el banco conteste.' })
   if (espera > 0) frenos.push({ tipo: 'LISTA_DE_ESPERA', texto: 'Está en la lista de espera. Quítala de la lista antes.' })
 
   return { puntos: ficha.loyaltyPoints, sellos: sellos._sum.stampsEarned ?? 0, premios, frenos }

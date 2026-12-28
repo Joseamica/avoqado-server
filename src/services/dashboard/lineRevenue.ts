@@ -76,7 +76,8 @@ export const lineBaseSql = (alias = 'oi'): string => `(${alias}."unitPrice" * ${
 /** How many pieces each stored extra was charged for — see `lineModifiersSql`. `porPieza` = Σ(price × quantity) of the line. */
 const piezasDelExtraSql = (alias: string, porPieza: string): string =>
   `(CASE WHEN ${alias}."originSystem" <> 'DELIVERY_PLATFORM' ` +
-  `AND ABS(${alias}."total" - (${alias}."unitPrice" + ${porPieza}) * ${alias}."quantity") < 0.005 THEN ${alias}."quantity" ELSE 1 END)`
+  `AND ABS((CASE WHEN ${alias}."total" = 0 THEN ${alias}."discountAmount" ELSE ${alias}."total" END) ` +
+  `- (${alias}."unitPrice" + ${porPieza}) * ${alias}."quantity") < 0.005 THEN ${alias}."quantity" ELSE 1 END)`
 
 /**
  * Σ of the line's modifiers. They live in their own table, so this is a
@@ -90,8 +91,9 @@ const piezasDelExtraSql = (alias: string, porPieza: string): string =>
  *    (`originSystem = DELIVERY_PLATFORM`, the provider sends the line's extras). Those count ONCE.
  * The line's OWN `total` decides, never its order: every per-piece writer stores `total = (unitPrice + Σ) × quantity`, and a
  * reservation line keeps its per-line `total` (`unitPrice × quantity [+ Σ]`) even after the cashier merges or splits it into an
- * order without a reservation (Codex r1). A line whose `total` was rewritten (a courtesy leaves 0) counts its extras once, as
- * before this fix. Old demo TPV/QR lines (2025) store `total` without the extras: once, unchanged.
+ * order without a reservation (Codex r1). A line given away in full keeps `total = 0` and moves what it was charged to
+ * `discountAmount` (POS courtesy), so there the discount decides (hz:dffff673:D1): counting the extra once left 2 gifted
+ * pieces at −$20 of sales. Old demo TPV/QR lines (2025) store `total` without the extras: once, unchanged.
  */
 export const lineModifiersSql = (alias = 'oi'): string =>
   `COALESCE((SELECT SUM(m."price" * m."quantity") * ${piezasDelExtraSql(alias, 'SUM(m."price" * m."quantity")')} FROM "OrderItemModifier" m WHERE m."orderItemId" = ${alias}."id"), 0)`
@@ -158,7 +160,7 @@ interface LineLike {
   orderPromotionId?: string | null
   weightQuantity?: unknown
   modifiers?: Array<{ price: unknown; quantity?: number }> | null
-  /** `OrderItem.total` and `OrderItem.originSystem`: they say how the extras were stored (see `lineModifiersSql`). */
+  /** `OrderItem.total` (with `discountAmount` when it is 0) and `originSystem` say how the extras were stored (see `lineModifiersSql`). */
   total?: unknown
   originSystem?: string | null
 }
@@ -175,15 +177,18 @@ export function lineBase(item: LineLike): number {
 
 /** Σ of the line's modifiers, times the pieces they were charged for — see `lineModifiersSql`. */
 export function lineModifiers(item: Omit<LineLike, 'id'>): number {
-  const porPieza = (item.modifiers ?? []).reduce((sum, m) => sum + Number(m.price ?? 0) * (m.quantity ?? 1), 0)
-  return porPieza * piezasDelExtra(item, porPieza)
+  return extrasPorPieza(item) * piezasDelExtra(item)
 }
 
-/** Twin of `piezasDelExtraSql`. */
-function piezasDelExtra(item: Omit<LineLike, 'id'>, porPieza: number): number {
+const extrasPorPieza = (item: Pick<LineLike, 'modifiers'>): number =>
+  (item.modifiers ?? []).reduce((sum, m) => sum + Number(m.price ?? 0) * (m.quantity ?? 1), 0)
+
+/** Twin of `piezasDelExtraSql`. Needs ALL the line's extras, also the ones deleted from the menu. */
+export function piezasDelExtra(item: Omit<LineLike, 'id'>): number {
   if (item.originSystem === 'DELIVERY_PLATFORM') return 1
-  const porPiezaDelRenglon = (Number(item.unitPrice ?? 0) + porPieza) * item.quantity
-  return Math.abs(Number(item.total ?? 0) - porPiezaDelRenglon) < 0.005 ? item.quantity : 1
+  const porPiezaDelRenglon = (Number(item.unitPrice ?? 0) + extrasPorPieza(item)) * item.quantity
+  const cobrado = Number(item.total ?? 0) || Number(item.discountAmount ?? 0)
+  return Math.abs(cobrado - porPiezaDelRenglon) < 0.005 ? item.quantity : 1
 }
 
 /** LIST value before the discount, modifiers included — see `lineGrossSql`. */

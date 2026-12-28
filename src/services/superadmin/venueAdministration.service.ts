@@ -5,6 +5,7 @@ import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { getValidTransitions } from '@/services/dashboard/superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { SocketEventType } from '@/communication/sockets/types'
 import {
@@ -331,6 +332,7 @@ export async function updateVenueStatus(venueId: string, input: UpdateVenueStatu
       entityId: venueId,
       data: { changes: result.changes, ...(parsed.reason ? { reason: parsed.reason } : {}) },
     })
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: la renovación del plan sigue al estado
     notify(venueId)
     return getVenueAdministration(venueId)
   } catch (error) {

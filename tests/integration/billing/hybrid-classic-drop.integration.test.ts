@@ -12,6 +12,11 @@ jest.mock('@/services/stripe.service', () => ({
   },
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
 }))
+// With nothing due today, the quote also says which card the next charges go to: the customer's default one.
+jest.mock('@/services/billing/tarjetaQueCobraria', () => ({
+  clienteDeStripeVivo: async (id: string) => ({ id }),
+  tarjetaQueCobraria: async () => ({ id: 'pm_cd', tipo: 'payment_method', brand: 'visa', last4: '4242' }),
+}))
 import { Prisma } from '@prisma/client'
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
 import { inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
@@ -194,5 +199,6 @@ describe('classic Pro → Gratis keeping one function (spec §4.2: HYBRID_DROP i
     expect(quote.creditBalanceAfter).toBe(Prisma.Decimal.max(0, credit.sub(LIST_PRICE)).toFixed(2))
     if (label === 'monthly') expect(Number(quote.dueNow)).toBeGreaterThan(0)
     else expect(quote.dueNow).toBe('0.00')
+    expect(purchase.paymentCard).toEqual(label === 'monthly' ? null : { last4: '4242', brand: 'visa' })
   })
 })

@@ -29,6 +29,7 @@ import { updateSettings } from '@/services/online-ordering/settings.service'
 import { acceptOnlineOrder, markOnlineOrderDelivered } from '@/services/online-ordering/transitions.service'
 import { TENDER_SEMANTICS_SELECT, paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import * as libreta from '@/services/giftCards/giftCardLedger'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 // El guardia global rechaza `av-db-25` y hosts remotos; esta suite exige además una base desechable o la propia de la fase.
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -826,7 +827,9 @@ describe('D661 · tarea 6: devolver a saldo a favor un pedido «Nadie» (integra
     const reservado = await enLinea(p.orderId)
     expect(reservado.refundRequestedAt).not.toBeNull()
 
-    const cierre = await prisma.$transaction(tx => cerrarComoDevueltoEnTx(tx, { venueId: venueId!, orderId: p.orderId, now: new Date() }))
+    const cierre = await withDeadlockRetry(tx => cerrarComoDevueltoEnTx(tx, { venueId: venueId!, orderId: p.orderId, now: new Date() }), {
+      etiqueta: 'itest',
+    })
     expect(cierre).toEqual({ cerrado: false })
     expect(await enLinea(p.orderId)).toMatchObject({ status: 'ACCEPTED', refundedAt: null, refundRequestedAt: reservado.refundRequestedAt })
     expect(await cierres(p.onlineOrderId)).toBe(0)

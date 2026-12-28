@@ -7,7 +7,7 @@ task: leer-mensajes
 requiredPermissions: []
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: b9f22154905a5887c93fe3010932b70d1e505e19
 keywords:
   - mensajes
   - avisos
@@ -26,4 +26,4 @@ El botón *Mensajes* sale en el inicio salvo que el negocio lo apague para la te
 2. Si quieres, filtra con *Todos*, *No vistos* o *Vistos*, y toca un mensaje.
 3. En un *Anuncio*, toca *Entendido* si sale; si no, toca *Cerrar*.
 4. En una *Encuesta*, elige tu respuesta y toca *Enviar respuesta*.
-5. En una *Accion*, toca el botón del mensaje.
+5. En una *Acción*, toca el botón del mensaje.

@@ -19,7 +19,11 @@ jest.mock('stripe', () => {
 import { prismaMock } from '../../../__helpers__/setup'
 
 // El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('@/utils/serializableRetry', () => ({
   withSerializableRetry: jest.fn((fn: any) => fn(prismaMock)),
   withDeadlockRetry: jest.fn((fn: any) => fn(prismaMock)),
@@ -80,8 +84,8 @@ const compraGuardada = (extra: Record<string, unknown> = {}) => ({
   creditPack: { name: 'Paquete 20', currency: 'MXN' },
   venue: { name: 'Un negocio', timezone: 'America/Mexico_City' },
   itemBalances: [
-    { originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga' } },
-    { originalQuantity: 99999, unlimited: true, product: { name: 'Pilates' } },
+    { originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga', type: 'CLASS' }, alsoCovers: [] },
+    { originalQuantity: 99999, unlimited: true, product: { name: 'Pilates', type: 'CLASS' }, alsoCovers: [] },
   ],
   ...extra,
 })
@@ -266,6 +270,8 @@ describe('getKioskPackCheckoutStatus', () => {
         // La moneda del COBRO, no la del paquete (que la dueña pudo cambiar después).
         currency: 'USD',
         expiresAt: '2026-12-30T15:00:00.000Z',
+        // hz:05efe1a4:D2: con esto la pantalla dice «clases» o «créditos», y «primera clase» o «primera cita».
+        productTypes: ['CLASS'],
         purchasedAt: '2026-11-30T15:00:00.000Z',
         venueName: 'Un negocio',
         // r1 #14: la zona de la sucursal, para que el celular formatee las fechas como la D3.
@@ -287,6 +293,27 @@ describe('getKioskPackCheckoutStatus', () => {
     prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ daysFromFirstClass: null }) as any)
     const normal = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
     expect(normal.purchase).not.toHaveProperty('daysFromFirstClass')
+  })
+
+  it('hz:05efe1a4:D2 · el recibo dice los tipos de TODO lo que cubre cada renglón, y los lee de la base', async () => {
+    const facial = { originalQuantity: 8, unlimited: false, product: { name: 'Facial', type: 'APPOINTMENTS_SERVICE' }, alsoCovers: [] }
+    const conYoga = { ...facial, alsoCovers: [{ productId: 'yoga', product: { name: 'Yoga', type: 'CLASS' } }] }
+    for (const [itemBalances, tipos] of [
+      [[facial], ['APPOINTMENTS_SERVICE']],
+      [
+        [conYoga, facial],
+        ['APPOINTMENTS_SERVICE', 'CLASS'],
+      ],
+    ]) {
+      prismaMock.creditPackPurchase.findFirst.mockResolvedValue(compraGuardada({ itemBalances }) as any)
+      const out = await getKioskPackCheckoutStatus({ venueId: VENUE_ID, sessionId: 'cs_test_1' })
+      expect(out.purchase?.productTypes).toEqual(tipos)
+    }
+    const { select } = prismaMock.creditPackPurchase.findFirst.mock.calls[0][0] as any
+    expect(select.itemBalances.select).toMatchObject({
+      product: { select: { type: true } },
+      alsoCovers: { select: { product: { select: { type: true } } } },
+    })
   })
 
   it('compra de antes del 30-nov (sin moneda guardada) → la del paquete', async () => {

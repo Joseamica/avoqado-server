@@ -38,7 +38,7 @@
 import { Request } from 'express'
 
 export function ipDelCliente(req: Request): string | undefined {
-  const cf = req.headers['cf-connecting-ip']
+  const cf = req.headers?.['cf-connecting-ip']
   if (typeof cf === 'string' && cf.trim()) return cf.trim()
 
   return req.ip
@@ -49,8 +49,10 @@ export function ipDelCliente(req: Request): string | undefined {
  *
  * 🔴 El correo primero no es un detalle: es lo único que identifica a una PERSONA. La IP —aunque se
  * resuelva bien— sigue siendo compartida por una oficina, un café o una red móvil entera.
+ *
+ * Un texto de más de 254 letras no es un correo: cuenta por IP. No lo recortes ni midas antes de `trim()` (hz:b1dd1933:D3).
  */
 export function llavePorCorreoOIp(req: Request): string {
   const correo = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
-  return correo || ipDelCliente(req) || 'desconocida'
+  return (correo.length <= 254 && correo) || ipDelCliente(req) || 'desconocida'
 }

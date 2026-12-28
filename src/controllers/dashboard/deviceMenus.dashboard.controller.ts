@@ -5,14 +5,18 @@
 import { NextFunction, Request, Response } from 'express'
 import * as venueService from '../../services/dashboard/venue.dashboard.service'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import { esPanelConSucursal } from '../../services/access/duenoDeEstaOrganizacion'
 import { listDeviceMenuOptions, listDeviceMenus, setTerminalMenus } from '../../services/devices/deviceMenus.service'
 
-/** El negocio de la URL es de la organización del token (SUPERADMIN entra a cualquiera), como `menu.dashboard.controller`. */
+/** El negocio de la URL es de la organización del token, o el panel lo abrió desde la liga (SUPERADMIN entra a cualquiera), como `menu.dashboard.controller`. */
 async function checkVenueAccess(req: Request): Promise<void> {
   const auth = (req as any).authContext as { userId?: string; orgId?: string; role?: string } | undefined
   if (!auth?.orgId) throw new Error('Authentication context not found. Organization ID is missing.')
   // hz:0817eb11:D6: «SUPERADMIN» lo confirma la base, no el token (24 h).
-  await venueService.assertVenueAccessible(auth.orgId, req.params.venueId, { skipOrgCheck: await esSuperadminDeLaSesion(auth) })
+  await venueService.assertVenueAccessible(auth.orgId, req.params.venueId, {
+    skipOrgCheck: await esSuperadminDeLaSesion(auth),
+    oOperativa: esPanelConSucursal(auth),
+  })
 }
 
 const h =

@@ -1,9 +1,12 @@
 import { Prisma } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import logger from '@/config/logger'
-import { closesAt, isValidOrderingHours, proximaApertura } from '../hours'
-import { ventaDevuelta } from './lugarEnLaBarra'
+import { EXCHANGE_REFUND_ROLE } from '@/services/exchanges/exchangeMarks'
+import { isValidOrderingHours, isWithinHours, proximaApertura } from '../hours'
 import { clasesDeSalida, plazoDe, type ClaseDeSalida, type PlazosDeSalida } from './proyeccion'
-import { ventanaDeSalida } from './ventanaDeSalida'
+import { ultimaDevolucion, ventaDevuelta } from './ventaDevuelta'
+import { horaDePreparar, ventanaDeSalida } from './ventanaDeSalida'
 
 /** Lo que hay que revisar antes de prepararlo. Viaja como dato porque la barra y la clienta leen textos distintos. */
 export type AvisoDeSalida = 'CLASE_CANCELADA' | 'BARRA_CERRADA' | 'CON_DEVOLUCION'
@@ -18,17 +21,58 @@ const PARA_LA_BARRA: Record<AvisoDeSalida, string> = {
 export const textoParaLaBarra = (avisos: AvisoDeSalida[]): string | null => avisos.map(a => PARA_LA_BARRA[a]).join(' · ') || null
 
 export interface EsperaDeSalida {
-  /** A qué hora sale a la cocina; `null` sólo si la reserva ya no existe: toca ya. */
+  /** A qué hora sale a la cocina; `null` sólo si la reserva o su clase ya no existen: toca ya. */
   sale: Date | null
-  /** Su clase de hoy; cancelada, con la hora que tenía. `undefined` sólo si la reserva ya no existe. */
+  /** Su clase de hoy; cancelada, con la hora que tenía. `undefined` sólo si la reserva o su clase ya no existen. */
   hoy: PlazosDeSalida | undefined
+  /** Esa salida como la lee la barra (`HH:mm`, en la zona del negocio); no viene si no hay clase o su zona no se entiende. */
+  hora?: string
+  /** La zona del negocio, para saber si salió otro día; viene con `hora`. */
+  zona?: string
   /** Primero el de su clase (cancelada o, si sigue en pie, barra cerrada) y luego el de la devolución; vacío si no hay nada que revisar. */
   avisos: AvisoDeSalida[]
   /** La venta se devolvió completa: ya no se prepara. */
   devuelta: boolean
+  /** Su venta trae el crédito de un «Cambio»: queda en cero sin que a ella le regresaran dinero. */
+  conCambio: boolean
+  /** Cuándo se le devolvió dinero por última vez, aunque fuera en parte; `null` si nunca. */
+  ultimaDevolucion: Date | null
+  /** Su clase, o su lugar en ella, se canceló. */
+  cancelada: boolean
+  /** Y ella pagó antes de que se cancelara. Falso si no quedó una de las dos horas. */
+  pagoAntes: boolean
 }
 
+/**
+ * La nota que leen el papel, la caja y la pantalla de cocina: lo que hay que revisar, para qué salida es y lo que pidió ella. La hora va
+ * sólo si salió a su hora: la barra lo recibe unos minutos antes y, sin ella, la llama y nadie contesta; el que salió antes («Preparar ya»)
+ * es de quien ya está ahí. Si sale otro día (cobro sin internet que sube tarde, barra cerrada) dice de cuál, o parecería de hoy. Devuelta completa cuando ya se había soltado, lo dice igual que la parcial: la barra puede tenerlo en la mano. Se
+ * arma al leer y no se guarda. Lo que no es de salida se queda con su nota tal cual.
+ */
+export function notaDeSalida(e: EsperaDeSalida | undefined, arrivedAt: Date | null, nota: string | null): string | null {
+  if (!e) return nota
+  const aSuHora = e.hora && e.sale && arrivedAt && arrivedAt >= e.sale
+  const avisos: AvisoDeSalida[] = e.devuelta && arrivedAt ? ['CON_DEVOLUCION'] : e.avisos
+  return [textoParaLaBarra(avisos), aSuHora && paraCualSalida(e, arrivedAt), nota].filter(Boolean).join(' · ') || null
+}
+
+function paraCualSalida({ hora, zona, hoy }: EsperaDeSalida, solto: Date): string {
+  const dia = (d: Date) => formatInTimeZone(d, zona!, 'yyyy-MM-dd')
+  return dia(solto) === dia(hoy!.salida)
+    ? `Para la salida de las ${hora}`
+    : `Para la salida del ${formatInTimeZone(hoy!.salida, zona!, 'EEEE d', { locale: es })} a las ${hora}`
+}
+
+/** ¿Ya toca el que se pagó antes y espera? */
 export const tocaPreparar = (e: EsperaDeSalida, ahora: Date): boolean => !e.sale || e.sale <= ahora
+
+/**
+ * ¿Toca al pagarlo? También si su clase ya terminó, aunque el horario diga que la barra está cerrada, o si pagó cuando ya estaba cancelada:
+ * está en la barra y ya no va a entrar a nada. Quien pagó antes de que se cancelara conserva su hora, aunque su cobro suba después. Cancelada
+ * y devuelta completa no: «aceptar» la cierra sin prepararla.
+ */
+export const tocaAlPagar = (e: EsperaDeSalida, ahora: Date): boolean =>
+  tocaPreparar(e, ahora) || (e.cancelada && !e.devuelta && !e.pagoAntes) || (!!e.hoy && e.hoy.salida <= ahora)
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): a qué hora sale a la cocina cada pedido ya pagado, y con qué avisos. La hora no depende de cuándo se
@@ -43,47 +87,67 @@ export async function esperasDeSalida(
   const deSalida = filas.filter(f => f.salidaDeReservaId)
   if (deSalida.length === 0) return new Map()
   const clases = new Map((await clasesDeSalida(db, deSalida)).map(c => [c.id, c]))
-  const ventas = new Map((await leerDevoluciones(db, deSalida)).map(v => [v.orderId, v]))
+  const ventas = new Map((await leerVentas(db, deSalida)).map(v => [v.orderId, v]))
+  const registrados = new Set<string>()
   return new Map(
     deSalida.map(f => {
       const [clase, venta] = [clases.get(f.id), ventas.get(f.orderId)]
-      const deSuClase = clase ? horaDeSalir(clase, f.venueId) : { sale: null, hoy: undefined, avisos: [] }
-      const devuelta = venta?.devuelta ?? false
-      const deLaVenta: AvisoDeSalida[] = venta?.conDevolucion ? ['CON_DEVOLUCION'] : []
+      const deSuClase = clase ? horaDeSalir(clase, f.venueId, registrados) : { sale: null, hoy: undefined, avisos: [] }
+      const { devuelta, conCambio, ultimaDevolucion } = venta ?? { devuelta: false, conCambio: false, ultimaDevolucion: null }
+      const deLaVenta: AvisoDeSalida[] = ultimaDevolucion ? ['CON_DEVOLUCION'] : []
       // Devuelta completa ya no se prepara: no hay nada que revisar.
-      return [f.id, { ...deSuClase, avisos: devuelta ? [] : [...deSuClase.avisos, ...deLaVenta], devuelta }]
+      const avisos = devuelta ? [] : [...deSuClase.avisos, ...deLaVenta]
+      const pagoAntes = !!venta?.pagadaEn && !!clase?.canceladaEn && venta.pagadaEn < clase.canceladaEn
+      return [f.id, { ...deSuClase, avisos, devuelta, conCambio, ultimaDevolucion, cancelada: !!clase && !clase.enPie, pagoAntes }]
     }),
   )
 }
 
-/** Su salida menos lo que tarda, nunca antes de que empiece la clase; con la barra cerrada a esa hora, cuando abra, aunque ella ya se haya ido. */
-function horaDeSalir(c: ClaseDeSalida, venueId: string): Pick<EsperaDeSalida, 'sale' | 'hoy' | 'avisos'> {
-  const quiere = new Date(Math.max(c.salida.getTime() - c.prepMinutes * 60_000, c.empieza.getTime()))
+/** Su `horaDePreparar`; con la barra cerrada a esa hora, cuando abra, aunque ella ya se haya ido. */
+function horaDeSalir(
+  c: ClaseDeSalida,
+  venueId: string,
+  registrados: Set<string>,
+): Pick<EsperaDeSalida, 'sale' | 'hoy' | 'hora' | 'zona' | 'avisos'> {
+  const quiere = horaDePreparar(c)
   const cancelada: AvisoDeSalida[] = c.enPie ? [] : ['CLASE_CANCELADA']
+  let hora: string | undefined
   try {
-    if (!isValidOrderingHours(c.hours)) throw new Error('El horario de la tienda no se puede leer')
-    // Si no abre en 7 días, a su salida: tarde o temprano sale.
-    const sale = closesAt(c.hours, quiere, c.timezone) ? quiere : (proximaApertura(c.hours, quiere, c.timezone) ?? c.salida)
-    const cerrada = c.enPie && !closesAt(c.hours, c.salida, c.timezone)
-    return { sale, hoy: plazoDe(c, ventanaDeSalida(c)), avisos: cerrada ? ['BARRA_CERRADA'] : cancelada }
+    hora = formatInTimeZone(c.salida, c.timezone, 'HH:mm')
+    if (c.hours && !isValidOrderingHours(c.hours)) throw new Error('El horario de la tienda no se puede leer')
+    // Sin horario no hay restricción: a su hora. Y si no abre en 7 días, a su salida: tarde o temprano sale.
+    const sale =
+      !c.hours || isWithinHours(c.hours, quiere, c.timezone) ? quiere : (proximaApertura(c.hours, quiere, c.timezone) ?? c.salida)
+    const cerrada = c.enPie && !isWithinHours(c.hours, c.salida, c.timezone)
+    return { sale, hoy: plazoDe(c, ventanaDeSalida(c)), hora, zona: c.timezone, avisos: cerrada ? ['BARRA_CERRADA'] : cancelada }
   } catch (error) {
-    logger.error('[OnlineOrdering] horario o zona ilegibles: el pedido de salida sale a la hora de su clase', {
-      id: c.id,
-      venueId,
-      timezone: c.timezone,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return { sale: quiere, hoy: plazoDe(c, null), avisos: cancelada }
+    // Una vez por negocio: todos sus pedidos comparten horario y zona.
+    if (!registrados.has(venueId)) {
+      registrados.add(venueId)
+      logger.error('[OnlineOrdering] horario o zona ilegibles: sus pedidos de salida salen a la hora de su clase', {
+        venueId,
+        timezone: c.timezone,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    return { sale: quiere, hoy: plazoDe(c, null), hora, zona: c.timezone, avisos: cancelada }
   }
 }
 
-/** De la venta de cada pedido: si se devolvió completa y si tiene alguna devolución (la de sólo propina no cuenta). */
-const leerDevoluciones = (db: Prisma.TransactionClient, filas: Array<{ venueId: string; orderId: string }>) =>
-  db.$queryRaw<Array<{ orderId: string; devuelta: boolean; conDevolucion: boolean }>>(Prisma.sql`
-    SELECT o.id AS "orderId", (${ventaDevuelta}) AS devuelta,
+/**
+ * De la venta de cada pedido: cuándo pagó ella (la hora del aparato si le cobró sin red; anterior al pedido no es creíble: reloj atrasado),
+ * si se devolvió completa, si trae un «Cambio» y su última devolución.
+ */
+const leerVentas = (db: Prisma.TransactionClient, filas: Array<{ venueId: string; orderId: string }>) =>
+  db.$queryRaw<
+    Array<{ orderId: string; pagadaEn: Date | null; devuelta: boolean; conCambio: boolean; ultimaDevolucion: Date | null }>
+  >(Prisma.sql`
+    SELECT o.id AS "orderId",
+      CASE WHEN o."loyaltySaleAt" >= o."createdAt" THEN o."loyaltySaleAt" ELSE o."loyaltyEligibleAt" END AS "pagadaEn",
+      (${ventaDevuelta}) AS devuelta, ${ultimaDevolucion} AS "ultimaDevolucion",
       EXISTS (
         SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = o."venueId" AND p.status = 'COMPLETED'
-          AND p.type = 'REFUND' AND p.amount < 0
-      ) AS "conDevolucion"
+          AND p.type = 'REFUND' AND p."processorData"->'exchange'->>'role' = ${EXCHANGE_REFUND_ROLE.CREDIT}
+      ) AS "conCambio"
     FROM unnest(${filas.map(f => f.orderId)}::text[], ${filas.map(f => f.venueId)}::text[]) AS f("orderId", "venueId")
     JOIN "Order" o ON o.id = f."orderId" AND o."venueId" = f."venueId"`)

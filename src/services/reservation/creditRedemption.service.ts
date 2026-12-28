@@ -10,6 +10,7 @@
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
+import { cubreElProducto, OTRAS_IDS } from '@/services/credits/coberturaDelSaldo'
 import {
   type Audiencia,
   LUGAR_DEL_PASE,
@@ -171,7 +172,7 @@ export async function requireSessionCustomerForCredits(
   }
   const customer = await tx.customer.findFirst({ where: { id: input.sessionCustomerId, venueId: input.venueId }, select: { id: true } })
   if (!customer) {
-    throw new BadRequestError('No se encontro el cliente para canjear creditos')
+    throw new BadRequestError('No se encontró el cliente para canjear créditos')
   }
   return customer
 }
@@ -199,16 +200,16 @@ const TEXTOS: Record<
   }
 > = {
   CLASE: {
-    sinSaldo: () => 'Balance de credito no encontrado',
-    otroProducto: 'El credito no corresponde al producto de esta clase',
-    noAlcanza: (d, n) => `No tienes suficientes creditos. Disponibles: ${d}, necesarios: ${n}. Compra mas creditos para continuar.`,
+    sinSaldo: () => 'Balance de crédito no encontrado',
+    otroProducto: 'El crédito no corresponde al producto de esta clase',
+    noAlcanza: (d, n) => `No tienes suficientes créditos. Disponibles: ${d}, necesarios: ${n}. Compra más créditos para continuar.`,
     reason: n => `Reserva de ${n} lugares`,
   },
   CITA: {
-    sinSaldo: id => `Balance de credito no encontrado: ${id}`,
-    otroProducto: 'El credito no corresponde a los servicios reservados',
-    noAlcanza: (d, n) => `No tienes suficientes creditos. Disponibles: ${d}, necesarios: ${n}.`,
-    reason: n => `Reserva de ${n} creditos`,
+    sinSaldo: id => `Balance de crédito no encontrado: ${id}`,
+    otroProducto: 'El crédito no corresponde a los servicios reservados',
+    noAlcanza: (d, n) => `No tienes suficientes créditos. Disponibles: ${d}, necesarios: ${n}.`,
+    reason: n => `Reserva de ${n} créditos`,
   },
 }
 
@@ -224,7 +225,7 @@ const TEXTOS: Record<
  */
 /**
  * hz:58b8415a:D2: «Requiere crédito para reservar» en una CITA en línea de un solo servicio: necesita, entre los saldos que se van
- * a canjear, uno de SU producto (en clases ya se exige al dar de alta). Va antes de crear la cita o abrir su liga de anticipo:
+ * a canjear, uno que CUBRA su producto (en clases ya se exige al dar de alta). Va antes de crear la cita o abrir su liga de anticipo:
  * así ninguna cita de un servicio «sólo con créditos» nace sin canje. Recepción, panel y POS no pasan por aquí.
  */
 export async function exigirCreditoDeLosServicios(
@@ -248,11 +249,11 @@ export async function exigirCreditoDeLosServicios(
     balanceIds.length > 0
       ? await db.creditItemBalance.findMany({
           where: { id: { in: balanceIds }, creditPackPurchase: { venueId } },
-          select: { productId: true },
+          select: { productId: true, ...OTRAS_IDS },
           take: balanceIds.length,
         })
       : []
-  const sinSaldo = exigen.filter(p => !saldos.some(s => s.productId === p.id))
+  const sinSaldo = exigen.filter(p => !saldos.some(s => cubreElProducto(s, p.id)))
   if (sinSaldo.length > 0) {
     throw new BadRequestError(
       'Este servicio se paga con créditos: entra a tu cuenta en la página de reservas del negocio y usa o compra un paquete.',
@@ -294,7 +295,7 @@ export async function redeemCreditsForReservation(
     /** Sólo informativos; NO identifican al dueño de los créditos. */
     customerEmail?: string
     customerPhone?: string
-    /** Cada saldo debe ser de uno de estos productos (nunca un balanceId de otro servicio). */
+    /** Cada saldo debe cubrir alguno de estos productos, también con sus clases adicionales (nunca un balanceId de otro servicio). */
     expectedProductIds?: string[]
     /** Sólo elige los textos. Default `CITA`. */
     contexto?: ContextoDeCanje
@@ -353,7 +354,15 @@ export async function redeemCreditsForReservation(
     }
     const balance = balances[0]
 
-    if (args.expectedProductIds && !args.expectedProductIds.includes(balance.productId)) {
+    // hz:cf6cbc51:D5: si no es la primera clase del saldo, basta con que sea una de las adicionales.
+    if (
+      args.expectedProductIds &&
+      !args.expectedProductIds.includes(balance.productId) &&
+      !(await tx.creditItemBalanceProduct.findFirst({
+        where: { creditItemBalanceId: balanceId, productId: { in: args.expectedProductIds } },
+        select: { productId: true },
+      }))
+    ) {
       throw new BadRequestError(textos.otroProducto)
     }
 
@@ -363,13 +372,13 @@ export async function redeemCreditsForReservation(
     })
     const validarCompra = () => {
       if (!purchase || purchase.customerId !== customer.id) {
-        throw new BadRequestError('Credito no valido para este cliente')
+        throw new BadRequestError('Crédito no válido para este cliente')
       }
       if (purchase.status !== CreditPurchaseStatus.ACTIVE) {
-        throw new BadRequestError('Los creditos ya no estan activos')
+        throw new BadRequestError('Los créditos ya no están activos')
       }
       if (purchase.expiresAt && purchase.expiresAt < new Date() && !(args.recanjeDeUnCambio && !balance.unlimited)) {
-        throw new BadRequestError('Los creditos han expirado')
+        throw new BadRequestError('Los créditos han expirado')
       }
     }
 

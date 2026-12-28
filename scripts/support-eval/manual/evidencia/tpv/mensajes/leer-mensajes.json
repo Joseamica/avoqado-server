@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/mensajes/leer-mensajes",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "b9f22154905a5887c93fe3010932b70d1e505e19",
+  "version": "2.25.0",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 984,
+      "linea": 990,
       "cita": "label = \"Mensajes\","
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1394,
+      "linea": 1663,
       "cita": "onMessageClick = { tpvMessageViewModel.selectMessage(it) }"
     },
     {
@@ -68,7 +68,7 @@
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/messaging/presentation/components/TpvMessageDialog.kt",
       "linea": 143,
-      "cita": "\"ACTION\" -> \"Accion\""
+      "cita": "\"ACTION\" -> \"Acción\""
     },
     {
       "paso": 5,
@@ -84,12 +84,12 @@
     {
       "ruta": "Antes: la tarjeta Mensajes la apaga la configuración de la terminal (showMessages)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 782
+      "linea": 791
     },
     {
       "ruta": "Antes: el número cuenta los pendientes",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 784
+      "linea": 793
     }
   ],
   "aparato": {

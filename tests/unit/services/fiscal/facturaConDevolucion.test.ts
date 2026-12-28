@@ -71,6 +71,23 @@ describe('F6 · leerDevolucion — un Payment REFUND como lo guardan la TPV y el
       leerDevolucion({ id: 'r1', amount: -58, processorData: { refundedItems: [{ orderItemId: 'pan', quantity: 4, amountCents: 5800 }] } }),
     ).toEqual({ id: 'r1', salesRefundCents: 5800, tipo: 'ARTICULOS', articulos: [{ orderItemId: 'pan', amountCents: 5800 }] })
   })
+  it('🔴 hz:28d26371:D3 · con su parte del servicio ⇒ ARTICULOS: producto + servicio suman lo devuelto; ilegible ⇒ ILEGIBLE', () => {
+    const leer = (serviceChargeCents: unknown, amount = -63.8) =>
+      leerDevolucion({
+        id: 'r1',
+        amount,
+        processorData: { refundedItems: [{ orderItemId: 'pan', amountCents: 5800, serviceChargeCents }] },
+      })
+    expect(leer(580)).toEqual({
+      id: 'r1',
+      salesRefundCents: 6380,
+      tipo: 'ARTICULOS',
+      articulos: [{ orderItemId: 'pan', amountCents: 5800 }],
+      servicioCents: 580,
+    })
+    expect(leer(500).tipo).toBe('ILEGIBLE')
+    expect(leer('x', -58).tipo).toBe('ILEGIBLE')
+  })
   it('fila vieja con `amount` en pesos por artículo ⇒ se lee igual que `refundedItemsDe`', () => {
     expect(
       leerDevolucion({ id: 'r1', amount: -58, processorData: { refundedItems: [{ orderItemId: 'pan', amount: 58 }] } }).articulos,
@@ -206,6 +223,9 @@ describe('F6 · remanentesDeLaVenta — decisión 2 con `conceptosRemanentes` de
   })
   it('una devolución que no es por artículos en la lista ⇒ `null`', () => {
     expect(remanentesDeLaVenta(ticket, [porImporte('r1', 5000)])).toBeNull()
+  })
+  it('🔴 hz:28d26371:D3 · el pan volvió con su servicio ⇒ `null`: queda parte del servicio y ningún concepto la dice (total + nota)', () => {
+    expect(remanentesDeLaVenta(ticket, [{ ...porArticulos('r1', [['pan', 5800]]), salesRefundCents: 6380, servicioCents: 580 }])).toBeNull()
   })
   it('un artículo que no es de la venta ⇒ `null`', () => {
     expect(remanentesDeLaVenta(ticket, [porArticulos('r1', [['otro', 5800]])])).toBeNull()

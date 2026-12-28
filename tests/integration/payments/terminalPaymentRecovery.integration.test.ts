@@ -1309,6 +1309,29 @@ describe('cancelOrder y la admisión de un cobro comparten el lock de la orden',
     expect(directEmit).not.toHaveBeenCalled()
   })
 
+  it('🔴 a merged order says where to keep going, with a flag for the app, also when the same request is sent again', async () => {
+    const destino = await nuevaOrden()
+    const orden = await nuevaOrden({ status: 'CANCELLED', mergedIntoOrderId: destino.id })
+    const terminalId = `${fixture}-orden-juntada`
+    ;(terminalRegistry.getTerminal as jest.Mock).mockImplementation((id: string) => ({
+      terminalId: id,
+      venueId,
+      socketId: 'fixture-socket',
+      terminalPaymentAckVersion: 1,
+    }))
+    const requestId = nextRequest()
+    const cobro = { requestId, venueId, terminalId, amountCents: 10000, requestedBy: fixture, orderId: orden.id }
+    for (let vez = 0; vez < 2; vez += 1) {
+      await expect(terminalPaymentService.sendPaymentToTerminal(cobro)).rejects.toMatchObject({
+        statusCode: 400,
+        code: 'ORDER_CANCELLED_NO_NEW_CHARGE',
+        message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
+        details: { requestId, juntada: true },
+      })
+    }
+    expect(directEmit).not.toHaveBeenCalled()
+  })
+
   it('cancelOrder waits for an in-progress admission and then refuses: the order never ends CANCELLED under a live charge', async () => {
     const orden = await nuevaOrden()
     const admision = retenerOrden(orden.id, t =>

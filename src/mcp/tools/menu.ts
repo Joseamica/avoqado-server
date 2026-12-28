@@ -3,6 +3,7 @@ import { rechazoPorMinimo } from '@/services/menus/minimoDelGrupo'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { updateProduct, createProduct, getProduct } from '@/services/dashboard/product.dashboard.service'
@@ -15,7 +16,9 @@ import {
   ajustarRepeticionDelGrupo,
 } from '@/services/dashboard/menu.dashboard.service'
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
+import { aceptaPrecioCero } from '@/services/dashboard/quantityInventoryRow'
 import { auditMcpWrite } from '../audit'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { AREA_MAX } from '@/services/menus/areaDeReportes'
 import { planGateMessage } from '../planGate'
 import { ProductType, type IvaTratamiento } from '@prisma/client'
@@ -65,7 +68,7 @@ async function matchProductsByName(venueWhere: { venueId: { in: string[] } }, na
       deletedAt: null,
       ...(resolvedId ? { id: resolvedId } : { name: { contains: name, mode: 'insensitive' as const } }),
     },
-    select: { id: true, name: true, active: true, price: true, ivaTratamiento: true },
+    select: { id: true, name: true, type: true, active: true, price: true, ivaTratamiento: true },
     take: 10,
   })
 }
@@ -131,7 +134,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_menu_item_active',
-    'Enable or disable ("86") a menu item in a venue you can access, found by name. Disabled items stop showing/selling — a customer-visible change, so by DEFAULT it only PREVIEWS (current → new state); call again with confirm:true to apply. This WRITES — requires products:update. If the name matches several items it returns the matches so you can be specific.',
+    'Enable or disable ("86") a menu item in a venue you can access, found by name. Disabled items stop showing/selling — a customer-visible change, so by DEFAULT it only PREVIEWS (current → new state); call again with confirm:true to apply. This WRITES — requires menu:update. If the name matches several items it returns the matches so you can be specific.',
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       name: z.string().min(1).describe('Menu item name or part of it, e.g. "Carnitas"'),
@@ -142,7 +145,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, name, active, confirm, resolvedProductId, expectedSourceFingerprint }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if out of scope
-      guard.requirePermission('products:update', venueId) // write gate (per-venue role)
+      guard.requirePermission('menu:update', venueId) // write gate (per-venue role)
       const matches = await matchProductsByName(where, name, confirm ? resolvedProductId : undefined)
       if (matches.length === 0) return text({ ok: false, error: `No menu item matching "${name}" in that venue.` })
       if (matches.length > 1)
@@ -206,18 +209,23 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_menu_item_price',
-    'Change the price of a menu item in a venue you can access, found by name. Price is in the venue currency (major units, e.g. 120 = $120.00). This is a customer-visible change, so by DEFAULT it only PREVIEWS (current price → new price); call again with confirm:true to actually change it. This WRITES — requires products:update. If the name matches several items it returns the matches so you can be specific.',
+    'Change the price of a menu item in a venue you can access, found by name. Price is in the venue currency (major units, e.g. 120 = $120.00). This is a customer-visible change, so by DEFAULT it only PREVIEWS (current price → new price); call again with confirm:true to actually change it. This WRITES — requires menu:update. If the name matches several items it returns the matches so you can be specific.',
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       name: z.string().min(1).describe('Menu item name or part of it, e.g. "Carnitas"'),
-      price: z.number().positive().describe('New price in major units (e.g. 120 for $120.00)'),
+      price: z
+        .number()
+        .nonnegative()
+        .transform(sinRuido(2))
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .describe('New price in major units (e.g. 120 for $120.00). 0 = free, only for a class or a bookable service'),
       resolvedProductId: z.string().optional().describe('ID exacto devuelto por la vista previa'),
       expectedSourceFingerprint: z.string().optional().describe('Huella exacta devuelta por la vista previa'),
       confirm: z.boolean().optional().describe('Must be true to actually change the price; without it you get a preview'),
     },
     async ({ venueId, name, price, confirm, resolvedProductId, expectedSourceFingerprint }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if out of scope
-      guard.requirePermission('products:update', venueId) // write gate (per-venue role)
+      guard.requirePermission('menu:update', venueId) // write gate (per-venue role)
       const matches = await matchProductsByName(where, name, confirm ? resolvedProductId : undefined)
       if (matches.length === 0) return text({ ok: false, error: `No menu item matching "${name}" in that venue.` })
       if (matches.length > 1)
@@ -226,6 +234,11 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           ambiguous: true,
           error: `"${name}" matches several items — be more specific.`,
           matches: matches.map(m => m.name),
+        })
+      if (price === 0 && !aceptaPrecioCero(matches[0].type))
+        return text({
+          ok: false,
+          error: `"${matches[0].name}" no puede quedar en $0: sólo una clase o un servicio con cita puede ser gratis.`,
         })
       const currentPrice = Number(matches[0].price)
       const product = matches[0]
@@ -276,7 +289,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_product_iva',
-    'IVA por producto (16 %, 0 % o Exento) de un local a tu alcance; todos los planes. Con SÓLO venueId es el DIAGNÓSTICO: si el IVA por producto está encendido, qué impediría encenderlo hoy (bloqueos, cada uno con cómo arreglarlo), los avisos de aparatos que imprimen el IVA mal y las facturas viejas por revisar. Con name + iva cambia el IVA de ese producto: por defecto sólo PREVISUALIZA (actual → nuevo; si el local está apagado, que lo encenderá y lo que la revisión diría hoy); con confirm:true lo cambia. La primera vez que un producto pasa a 0 % o Exento, Avoqado revisa todo y enciende el local solo, o responde lo que falta. El precio NO cambia. Cambiar requiere products:update.',
+    'IVA por producto (16 %, 0 % o Exento) de un local a tu alcance; todos los planes. Con SÓLO venueId es el DIAGNÓSTICO: si el IVA por producto está encendido, qué impediría encenderlo hoy (bloqueos, cada uno con cómo arreglarlo), los avisos de aparatos que imprimen el IVA mal y las facturas viejas por revisar. Con name + iva cambia el IVA de ese producto: por defecto sólo PREVISUALIZA (actual → nuevo; si el local está apagado, que lo encenderá y lo que la revisión diría hoy); con confirm:true lo cambia. La primera vez que un producto pasa a 0 % o Exento, Avoqado revisa todo y enciende el local solo, o responde lo que falta. El precio NO cambia. Cambiar requiere menu:update.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       name: z.string().min(1).optional().describe('Nombre del producto o parte de él. Sin name ni iva: diagnóstico'),
@@ -302,7 +315,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           dondeSeCambia: DONDE_SE_CAMBIA_EL_IVA,
         })
       }
-      guard.requirePermission('products:update', venueId)
+      guard.requirePermission('menu:update', venueId)
       const matches = await matchProductsByName(where, name, confirm ? resolvedProductId : undefined)
       if (matches.length === 0) return text({ ok: false, error: `No hay un producto que coincida con "${name}" en ese local.` })
       if (matches.length > 1)
@@ -495,7 +508,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           calories: p.calories,
           hasImage: !!p.imageUrl,
           // Pago por adelantado al reservar (hz:cf6cbc51:D1): 'inherit' sigue la regla del negocio (reservation_settings);
-          // 'required' cobra al reservar, 'at_venue' en el local, 'optional' elige la clienta. Se cambia en el servicio, en el DASHBOARD.
+          // 'required' cobra al reservar, 'at_venue' en el local, 'optional' (viejo, ya no se ofrece) no pide prepago. Se cambia en el servicio, en el DASHBOARD.
           ...(p.type === 'CLASS' || p.type === 'APPOINTMENTS_SERVICE' ? { upfrontPayment: p.upfrontPolicy ?? 'inherit' } : {}),
           inventoryTracking: p.trackInventory ? p.inventoryMethod : null,
           // Venta por peso: when true, `price` is the price PER KILOGRAM and the
@@ -566,7 +579,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_product',
-    'Create a NEW product / service / class in a venue you can access: name, price, type (product / food_or_beverage / service / class / event / digital / donation) and the category it belongs to (BY NAME — must already exist; see menu_categories). Optionally description, SKU (auto-generated from the name if omitted), durationMinutes (for services/classes), isAlcoholic (for food_or_beverage), brand (the brand of the product, e.g. "Sabritas" — not the supplier; only for reports, and an existing brand of the venue with the same name ignoring case, accents and extra spaces is reused as it is written). This WRITES — requires products:create. If a required type-specific field is missing the service says so.',
+    'Create a NEW product / service / class in a venue you can access: name, price, type (product / food_or_beverage / service / class / event / digital / donation) and the category it belongs to (BY NAME — must already exist; see menu_categories). Optionally description, SKU (auto-generated from the name if omitted), durationMinutes (for services/classes), isAlcoholic (for food_or_beverage), brand (the brand of the product, e.g. "Sabritas" — not the supplier; only for reports, and an existing brand of the venue with the same name ignoring case, accents and extra spaces is reused as it is written). This WRITES — requires menu:create. If a required type-specific field is missing the service says so.',
     {
       venueId: z.string().describe('Venue to create the item in (must be in your scope)'),
       name: z.string().min(1).describe('Item name, e.g. "Corte de cabello"'),
@@ -596,7 +609,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, name, price, type, category, description, sku, durationMinutes, isAlcoholic, soldByWeight, brand }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
-      guard.requirePermission('products:create', venueId) // write gate (per-venue role)
+      guard.requirePermission('menu:create', venueId) // write gate (per-venue role)
 
       // A bookable item with no duration is silently destructive: the booking
       // flow sums service durations to size the appointment, so a NULL one adds

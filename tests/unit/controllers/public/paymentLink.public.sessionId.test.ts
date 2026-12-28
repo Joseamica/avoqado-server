@@ -6,7 +6,7 @@ jest.mock('@/services/dashboard/paymentLink.service', () => ({
 }))
 
 import { createCheckout, completeCharge } from '@/controllers/public/paymentLink.public.controller'
-import { ConflictError, PaymentOutcomeUnknownError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, PaymentOutcomeUnknownError } from '@/errors/AppError'
 
 const res = () => {
   const r: any = {}
@@ -38,4 +38,23 @@ it('regresión: un error común sigue igual (sin campos nuevos que no apliquen)'
   const r = res()
   await completeCharge({ params: { shortCode: 'abc' }, body: { sessionId: 'cs_pl_s1' } } as any, r)
   expect(r.json).toHaveBeenCalledWith({ success: false, error: 'boom' })
+})
+
+it('🔴 un rechazo definitivo llega con su código, y otro 400 («ya fue procesado») sin él (hz:77a30fe8:D4)', async () => {
+  const r = res()
+  mockComplete.mockRejectedValueOnce(new BadRequestError('Fondos insuficientes', 'PAYMENT_NOT_CHARGED'))
+  await completeCharge({ params: { shortCode: 'abc' }, body: { sessionId: 'cs_pl_s1' } } as any, r)
+  expect(r.status).toHaveBeenLastCalledWith(400)
+  expect(r.json).toHaveBeenLastCalledWith({ success: false, error: 'Fondos insuficientes', code: 'PAYMENT_NOT_CHARGED' })
+
+  // El negocio se suspendió entre abrir el cobro y cobrar: tampoco se cobró, y la página conserva este texto.
+  mockComplete.mockRejectedValueOnce(
+    new BadRequestError('Este negocio no está recibiendo pagos en línea por ahora.', 'VENUE_NOT_OPERATIONAL'),
+  )
+  await completeCharge({ params: { shortCode: 'abc' }, body: { sessionId: 'cs_pl_s1' } } as any, r)
+  expect(r.json).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'VENUE_NOT_OPERATIONAL' }))
+
+  mockComplete.mockRejectedValueOnce(new BadRequestError('Este pago ya fue procesado'))
+  await completeCharge({ params: { shortCode: 'abc' }, body: { sessionId: 'cs_pl_s1' } } as any, r)
+  expect(r.json).toHaveBeenLastCalledWith({ success: false, error: 'Este pago ya fue procesado' })
 })

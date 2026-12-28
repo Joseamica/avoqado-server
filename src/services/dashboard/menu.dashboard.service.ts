@@ -25,12 +25,16 @@ import {
   UpdateModifierDto,
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
-import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
+import AppError, { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
 import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
+import { crearYMarcar } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
+import { areUnitsCompatible, quantityInUnit } from '../../utils/unitConversion'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
-import { TX_DEL_AREA, areaBajoCandado, areasGuardadas } from '../menus/areaDeReportes'
+import { toMinutes } from '../mobile/menu.mobile.service'
+import { ONLINE_PRODUCT_WHERE } from '../online-ordering/menu.service'
+import { TX_DEL_AREA, areaBajoCandado, areasGuardadas, claveDeNombre } from '../menus/areaDeReportes'
 import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
 import { exigirGrupoVendible, motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
@@ -63,6 +67,7 @@ import {
 } from '../product-variants/groupWriterTx'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { nombreDelPlanParaTexto } from '@/mcp/planGate'
+import { getUnitAbbreviation } from '../labels/labelPdfRenderer'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { ETIQUETA_DE_IVA, TRATAMIENTOS_OFRECIDOS_V1 } from '../fiscal/ivaTratamiento'
@@ -79,6 +84,7 @@ import {
   assertLegacyCatalogGovernanceForVenue,
   writeLegacyServiceProductCreationAuditForVenue,
 } from '../master-catalog/catalogGovernance.service'
+import { getContext } from '@/observability/executionContext'
 
 // Sin tipo de retorno explícito: lo lee la TPV (`/tpv/venues/:venueId/menus`) y cada producto lleva los 4 campos de variantes.
 export async function getMenus(venueId: string) {
@@ -322,7 +328,14 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     })
   }
 
-  logAction({ venueId, action: 'MENU_CATEGORY_CREATED', entity: 'MenuCategory', entityId: category.id, data: { name: category.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_CATEGORY_CREATED',
+    entity: 'MenuCategory',
+    entityId: category.id,
+    data: { name: category.name },
+  })
 
   return category
 }
@@ -395,8 +408,159 @@ export async function listMenuCategoriesForVenue(venueId: string): Promise<MenuC
   })
 }
 
+/** A dónde pasan los productos que el dueño quita de una categoría (hz:5fad4f26:D11). El panel compara con este mismo texto. */
+export const SIN_CATEGORIA = 'Sin categoría'
+
+/**
+ * La «Sin categoría» del negocio, dentro de la transacción del guardado. Se reusa la que ya ve el dueño (el mismo nombre sin
+ * mayúsculas ni acentos: «Sin categoria» es ésta; si hay dos, la que está a la venta); una que eliminó se vuelve a mostrar,
+ * prendida, como al crearla a mano; si no hay, se crea sin menú (los menús los pone quien la usa).
+ */
+export async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
+  const datos = { id: true, name: true, displayOrder: true, active: true, parentId: true } as const
+  const conEseNombre = async (
+    deletedAt: Prisma.MenuCategoryWhereInput['deletedAt'],
+    orderBy: Prisma.MenuCategoryOrderByWithRelationInput[],
+  ) => {
+    // La base no quita acentos: se le piden las que empiezan igual y aquí se comparan con la regla de siempre.
+    const parecidas = await tx.menuCategory.findMany({
+      where: { venueId, name: { contains: 'sin categor', mode: 'insensitive' }, deletedAt },
+      orderBy,
+      take: 20,
+      select: datos,
+    })
+    return parecidas.find(c => claveDeNombre(c.name) === claveDeNombre(SIN_CATEGORIA))
+  }
+  const visible = () => conEseNombre(null, [{ active: 'desc' }, { id: 'asc' }])
+
+  const ya = await visible()
+  if (ya) return { ...ya, creada: false }
+  // Dos guardados a la vez (en dos categorías) crearían dos.
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`sin-categoria:${venueId}`}))::text`
+  const trasEsperar = await visible()
+  if (trasEsperar) return { ...trasEsperar, creada: false }
+
+  const eliminada = await conEseNombre({ not: null }, [{ deletedAt: 'desc' }, { id: 'asc' }])
+  if (eliminada) {
+    const otraVez = await tx.menuCategory.update({ where: { id: eliminada.id }, data: { active: true, deletedAt: null }, select: datos })
+    return { ...otraVez, creada: true }
+  }
+  // ponytail: si otra categoría ya usa el slug (otro nombre que da el mismo), lleva sufijo. Una «Sin categoría» creada a mano en
+  // el mismo instante no toma este candado y haría fallar el guardado (se reintenta y la reusa).
+  const slug = generateSlug(SIN_CATEGORIA)
+  const ocupado = await tx.menuCategory.findUnique({ where: { venueId_slug: { venueId, slug } }, select: { id: true } })
+  // Al final: con el orden 0 de fábrica saldría en la caja antes que las que el dueño ordenó (como los grupos, hz:960ee149:D1).
+  const ultima = await tx.menuCategory.findFirst({
+    where: { venueId, deletedAt: null },
+    orderBy: { displayOrder: 'desc' },
+    select: { displayOrder: true },
+  })
+  const nueva = await tx.menuCategory.create({
+    data: {
+      venueId,
+      name: SIN_CATEGORIA,
+      slug: ocupado ? `${slug}-${Date.now().toString(36)}` : slug,
+      displayOrder: ultima ? Math.min(ultima.displayOrder + 1, 2_147_483_647) : 0,
+    },
+    select: datos,
+  })
+  return { ...nueva, creada: true }
+}
+
+type HorarioDeMenu = Pick<Menu, 'startDate' | 'endDate' | 'availableDays' | 'availableFrom' | 'availableUntil'>
+
+/** El horario de un menú como lo lee la tienda (`appliesNow`): '' = a toda hora, que en el panel son los 7 días y sin horas. */
+function horarioEnLaTienda(m: HorarioDeMenu): string {
+  const dias = new Set(m.availableDays)
+  const [desde, hasta] = [toMinutes(m.availableFrom), toMinutes(m.availableUntil)]
+  return [
+    m.startDate && `desde ${m.startDate.toISOString()}`,
+    m.endDate && `hasta ${m.endDate.toISOString()}`,
+    dias.size % 7 !== 0 && [...dias].sort().join(),
+    desde !== null && hasta !== null && `${desde}-${hasta}`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/**
+ * Quitar productos de una categoría (hz:5fad4f26:D11, founder 2-dic): como en Square y Toast no se borran ni se esconden, pasan a
+ * «Sin categoría» y se siguen vendiendo (`Product.categoryId` es obligatorio). Sólo los de la lista que SIGUEN vivos en esta
+ * categoría: una ficha abierta desde antes no toca lo que otro movió. Para que la caja la vea donde veía la de origen, «Sin
+ * categoría» se suma a los menús de la de origen y de sus padres: Mesas y «Menú del aparato» muestran las categorías de cada menú
+ * (y Mesas, las hijas de ésas); la TPV, todas las activas. Lo que «Sin categoría» YA tenía no cambia por esto: ni se prende lo que
+ * el dueño pausó, ni se le mueve el horario de la tienda en línea. Va en la transacción del guardado. `null` = no se movió nada.
+ */
+async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string, categoryId: string, ids: string[]) {
+  const productos = await tx.product.findMany({
+    where: { id: { in: ids }, venueId, categoryId, deletedAt: null },
+    select: { id: true, name: true },
+    orderBy: { id: 'asc' },
+    take: ids.length,
+  })
+  if (productos.length === 0) return null
+  const destino = await sinCategoriaDelNegocio(tx, venueId)
+  if (destino.id === categoryId) return null // la ficha de la propia «Sin categoría»: no hay a dónde mandarlos
+
+  // Pausada, lo que llega dejaría de venderse en línea. Vacía, se prende; con productos no: volvería a vender lo que el dueño pausó.
+  const prendida = !destino.active
+  if (prendida) {
+    if ((await tx.product.count({ where: { venueId, categoryId: destino.id, deletedAt: null } })) > 0)
+      throw new ConflictError(
+        `Los productos que quitas pasan a «${destino.name}», y está pausada. Actívala y vuelve a guardar, o agrégalos a otra categoría.`,
+      )
+    await tx.menuCategory.update({ where: { id: destino.id }, data: { active: true } })
+    destino.active = true
+  }
+
+  // Los menús de la de origen y los que «Sin categoría» ya tiene. `orden`: el lugar que sigue en cada uno, para que quede al final
+  // y no antes de las que el dueño ordenó. `enLinea` y el horario: lo que mira la tienda en línea (`loadCategoryVisibility`).
+  const menus = await tx.$queryRaw<Array<HorarioDeMenu & { menuId: string; orden: number; yaEsta: boolean; enLinea: boolean }>>`
+    WITH RECURSIVE cadena(id, "parentId", nivel) AS (
+      SELECT id, "parentId", 1 FROM "MenuCategory" WHERE id = ${categoryId} AND "venueId" = ${venueId}
+      UNION ALL
+      SELECT c.id, c."parentId", cadena.nivel + 1 FROM "MenuCategory" c JOIN cadena ON c.id = cadena."parentId"
+       WHERE c."venueId" = ${venueId} AND cadena.nivel < 50
+    )
+    SELECT m.id AS "menuId",
+           LEAST(MAX(todas."displayOrder")::bigint + 1, 2147483647)::int AS orden,
+           bool_or(todas."categoryId" = ${destino.id}) AS "yaEsta",
+           m.active AND m."appliesToOnline" AS "enLinea",
+           m."startDate", m."endDate", m."availableDays", m."availableFrom", m."availableUntil"
+      FROM "Menu" m JOIN "MenuCategoryAssignment" todas ON todas."menuId" = m.id
+     WHERE m."venueId" = ${venueId}
+     GROUP BY m.id
+    HAVING bool_or(todas."categoryId" = ${destino.id} OR todas."categoryId" IN (SELECT id FROM cadena))`
+  let nuevos = menus.filter(m => !m.yaEsta)
+  // La tienda vende una categoría en las horas de sus menús en línea, o a toda hora si no está en ninguno. A un menú con otro horario
+  // no se suma si «Sin categoría» ya vende algo en línea (lo pausado cuenta: puede volver). ponytail: ni aunque quepa en el suyo.
+  const enLinea = menus.filter(m => m.enLinea)
+  const suyas = new Set(enLinea.filter(m => m.yaEsta).map(horarioEnLaTienda))
+  const aTodaHora = suyas.size > 0 ? suyas.has('') : enLinea.some(m => horarioEnLaTienda(m) === '')
+  const leCambiaLasHoras = (m: (typeof menus)[number]) => m.enLinea && !aTodaHora && !suyas.has(horarioEnLaTienda(m))
+  if (
+    nuevos.some(leCambiaLasHoras) &&
+    (await tx.product.count({ where: { venueId, categoryId: destino.id, ...ONLINE_PRODUCT_WHERE, active: undefined } })) > 0
+  )
+    nuevos = nuevos.filter(m => !leCambiaLasHoras(m))
+  if (nuevos.length > 0) {
+    await tx.menuCategoryAssignment.createMany({
+      data: nuevos.map(({ menuId, orden }) => ({ menuId, categoryId: destino.id, displayOrder: orden })),
+      skipDuplicates: true,
+    })
+  }
+  await tx.product
+    .updateMany({ where: { id: { in: productos.map(p => p.id) }, venueId, categoryId }, data: { categoryId: destino.id } })
+    .catch(rechazoDelEscritorUnico)
+  return { destino: { ...destino, prendida }, productos }
+}
+
 export async function updateMenuCategory(venueId: string, categoryId: string, data: UpdateMenuCategoryDto): Promise<MenuCategory> {
-  // Variantes (A9): igual que al crear — antes de tocar nada. Sólo cuentan los que CAMBIARÍAN de categoría (Codex #7).
+  // Productos quitados con la ✕ (hz:5fad4f26:D11). Uno que también viene entre los elegidos se queda.
+  const elegidos = new Set((data.avoqadoProducts ?? []).map(p => p.value))
+  const quitados = [...new Set(data.removedProductIds ?? [])].filter(id => !elegidos.has(id))
+  // Variantes (A9): igual que al crear — antes de tocar nada. Sólo cuentan los que CAMBIARÍAN de categoría (Codex #7): de los
+  // elegidos, los que no están aquí; de los quitados, los que sí.
   await assertNoGroupedProducts(
     prisma,
     venueId,
@@ -404,6 +568,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     'la categoría',
     { categoryId },
   )
+  await assertNoGroupedProducts(prisma, venueId, quitados, 'la categoría', { categoryId: { not: categoryId } })
   const category = await prisma.menuCategory.findUnique({
     where: { id: categoryId, venueId, deletedAt: null }, // una eliminada no se edita (ni se vuelve a prender por aquí)
   })
@@ -490,7 +655,10 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     // Prisma treats undefined as 'do not update'.
   }
 
-  // Las escrituras de la edición, sobre `db`: el cliente de siempre o, si el guardado trae área, la transacción del área.
+  // Lo que pasó a «Sin categoría» en este guardado (para la bitácora y el aviso a los aparatos).
+  let movidos = null as Awaited<ReturnType<typeof moverASinCategoria>>
+
+  // Las escrituras de la edición, sobre `db`: el cliente de siempre o, si el guardado trae área o quitados, una transacción.
   const escribir = async (db: Prisma.TransactionClient) => {
     // Menús de la categoría: por DIFERENCIA (hz:5fad4f26:D1, auditoría). Antes se borraban TODAS sus asignaciones y se recreaban
     // con orden 0, así que cualquier guardado de la ficha (renombrarla, ponerle área) la movía dentro de sus menús. Ahora sólo se
@@ -508,6 +676,9 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       await db.product.updateMany({ where: { id: { in: productIds }, venueId }, data: { categoryId } }).catch(rechazoDelEscritorUnico)
     }
 
+    // Productos quitados: pasan a «Sin categoría» (siempre dentro de una transacción, ver abajo).
+    if (quitados.length > 0) movidos = await moverASinCategoria(db, venueId, categoryId, quitados)
+
     // `deletedAt: null` también en la ESCRITURA (Codex r1 #12): si la eliminaron entre la lectura y aquí, 404 y no se prende. Si
     // este mismo guardado movió un producto vivo a ella, la base ya la volvió a mostrar: es lo que el dueño pidió.
     return db.menuCategory.update({ where: { id: categoryId, venueId, deletedAt: null }, data: updateData }).catch(e => {
@@ -520,18 +691,25 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
   // toca y escribe como siempre). Con texto se reusa la equivalente que el negocio ya tenga («panaderia» guarda «Panadería»). Se
   // resuelve bajo el candado del negocio y va en la MISMA transacción que el resto del guardado (menús, productos y la ficha): si
   // algo falla (la espera del candado, un dato que la base rechaza) no queda el nombre cambiado ni el menú movido.
+  // Con productos quitados (hz:5fad4f26:D11), igual: «Sin categoría», sus menús y los productos movidos van con el resto.
+  const conArea = data.reportArea !== undefined
   const updatedCategory =
-    data.reportArea !== undefined
-      ? await prisma.$transaction(async tx => {
-          updateData.reportArea = await areaBajoCandado(
-            tx,
-            PresupuestoDeEspera.para(TX_DEL_AREA.timeout),
-            venueId,
-            data.reportArea,
-            categoryId,
-          )
-          return escribir(tx)
-        }, TX_DEL_AREA)
+    conArea || quitados.length > 0
+      ? await prisma.$transaction(
+          async tx => {
+            if (conArea) {
+              updateData.reportArea = await areaBajoCandado(
+                tx,
+                PresupuestoDeEspera.para(TX_DEL_AREA.timeout),
+                venueId,
+                data.reportArea,
+                categoryId,
+              )
+            }
+            return escribir(tx)
+          },
+          conArea ? TX_DEL_AREA : undefined,
+        )
       : await escribir(prisma)
 
   // 🔌 REAL-TIME: Broadcast category update via Socket.IO
@@ -562,9 +740,41 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       action,
       affectedItemCount: productCount,
     })
+
+    // Los quitados llegaron a «Sin categoría»: también se avisa de ella, como de una categoría a la que se agregan productos.
+    if (movidos) {
+      const { destino } = movidos
+      broadcastingService.broadcastMenuCategoryUpdated(venueId, {
+        categoryId: destino.id,
+        categoryName: destino.name,
+        action: destino.creada ? 'CREATED' : destino.prendida ? 'ENABLED' : 'UPDATED',
+        displayOrder: destino.displayOrder,
+        active: destino.active,
+        parentId: destino.parentId,
+        affectedItemCount: await prisma.product.count({ where: { categoryId: destino.id, deletedAt: null } }),
+      })
+    }
   }
 
+  if (movidos?.destino.creada || movidos?.destino.prendida) {
+    const { destino } = movidos
+    logAction({
+      staffId: getContext()?.userId,
+      venueId,
+      action: destino.creada ? 'MENU_CATEGORY_CREATED' : 'MENU_CATEGORY_UPDATED',
+      entity: 'MenuCategory',
+      entityId: destino.id,
+      data: {
+        name: destino.name,
+        ...(destino.prendida ? { active: true } : {}),
+        automatica: true,
+        motivo: 'productos quitados de otra categoría',
+        desde: categoryId,
+      },
+    })
+  }
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MENU_CATEGORY_UPDATED',
     entity: 'MenuCategory',
@@ -574,6 +784,10 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       // Sólo cuando el área cambió: de cuál a cuál (null = sin área).
       ...(data.reportArea !== undefined && updatedCategory.reportArea !== category.reportArea
         ? { reportArea: { from: category.reportArea, to: updatedCategory.reportArea } }
+        : {}),
+      // Los que se quitaron y a dónde pasaron (hz:5fad4f26:D11).
+      ...(movidos
+        ? { productosQuitados: { a: { id: movidos.destino.id, name: movidos.destino.name }, productos: movidos.productos } }
         : {}),
     },
   })
@@ -732,6 +946,7 @@ export async function deleteMenuCategory(venueId: string, categoryId: string): P
   }
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MENU_CATEGORY_DELETED',
     entity: 'MenuCategory',
@@ -753,7 +968,7 @@ export async function reorderMenuCategories(venueId: string, reorderData: Reorde
   // You might want to verify all IDs exist and belong to the venue before transaction for stricter validation.
   const result = await prisma.$transaction(transactions)
 
-  logAction({ venueId, action: 'MENU_CATEGORIES_REORDERED', entity: 'MenuCategory' })
+  logAction({ staffId: getContext()?.userId, venueId, action: 'MENU_CATEGORIES_REORDERED', entity: 'MenuCategory' })
 
   return result
 }
@@ -843,7 +1058,14 @@ export async function createMenu(venueId: string, data: CreateMenuDto): Promise<
     },
   })
 
-  logAction({ venueId, action: 'MENU_CREATED', entity: 'Menu', entityId: menu.id, data: { name: menu.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_CREATED',
+    entity: 'Menu',
+    entityId: menu.id,
+    data: { name: menu.name },
+  })
 
   return menu
 }
@@ -867,7 +1089,7 @@ export async function getMenuById(venueId: string, menuId: string): Promise<Menu
                     include: {
                       group: {
                         include: {
-                          modifiers: { where: { active: true } },
+                          modifiers: { where: { active: true }, orderBy: { id: 'asc' } },
                         },
                       },
                     },
@@ -1050,7 +1272,14 @@ export async function deleteMenu(venueId: string, menuId: string): Promise<Menu>
     where: { id: menuId },
   })
 
-  logAction({ venueId, action: 'MENU_DELETED', entity: 'Menu', entityId: deletedMenu.id, data: { name: deletedMenu.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_DELETED',
+    entity: 'Menu',
+    entityId: deletedMenu.id,
+    data: { name: deletedMenu.name },
+  })
 
   return deletedMenu
 }
@@ -1127,7 +1356,14 @@ export async function cloneMenu(venueId: string, menuId: string, data: CloneMenu
   // Return the cloned menu with its categories
   const result = await getMenuById(venueId, clonedMenu.id)
 
-  logAction({ venueId, action: 'MENU_CLONED', entity: 'Menu', entityId: clonedMenu.id, data: { name: clonedMenu.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_CLONED',
+    entity: 'Menu',
+    entityId: clonedMenu.id,
+    data: { name: clonedMenu.name },
+  })
 
   return result
 }
@@ -1142,7 +1378,7 @@ export async function reorderMenus(venueId: string, reorderData: ReorderMenusDto
 
   const result = await prisma.$transaction(transactions)
 
-  logAction({ venueId, action: 'MENUS_REORDERED', entity: 'Menu' })
+  logAction({ staffId: getContext()?.userId, venueId, action: 'MENUS_REORDERED', entity: 'Menu' })
 
   return result
 }
@@ -1273,6 +1509,8 @@ export async function getModifierGroups(venueId: string, query: ModifierGroupQue
     orderBy: order as any,
     include: {
       modifiers: {
+        // El orden en que se capturaron, como en la tienda en línea: sin esto, editar un extra lo mandaba al final (hz:e6676f0f:D1).
+        orderBy: { id: 'asc' },
         include: {
           // ✅ WORLD-CLASS: Include raw material info for inventory tracking
           rawMaterial: {
@@ -1306,35 +1544,44 @@ export async function createModifierGroup(venueId: string, data: CreateModifierG
   )
   if (motivo) throw new BadRequestError(motivo)
 
-  const created = await prisma.modifierGroup.create({
-    data: {
-      venue: { connect: { id: venueId } },
-      name: data.name,
-      description: data.description ?? undefined,
-      required: data.required ?? false,
-      allowMultiple: data.allowMultiple ?? false,
-      allowRepeat: data.allowRepeat ?? false,
-      minSelections: data.minSelections ?? 0,
-      maxSelections: data.maxSelections ?? undefined,
-      displayOrder: data.displayOrder ?? 0,
-      active: data.active ?? true,
-      ...(data.modifiers && data.modifiers.length
-        ? {
-            modifiers: {
-              create: data.modifiers.map(m => ({
-                name: m.name,
-                price: m.price,
-                active: m.active ?? true,
-                sku: m.sku ?? null,
-              })),
-            },
-          }
-        : {}),
-    },
-    include: { modifiers: true },
-  })
+  const created = await crearYMarcar('create_modifier_group', db =>
+    db.modifierGroup.create({
+      data: {
+        venue: { connect: { id: venueId } },
+        name: data.name,
+        description: data.description ?? undefined,
+        required: data.required ?? false,
+        allowMultiple: data.allowMultiple ?? false,
+        allowRepeat: data.allowRepeat ?? false,
+        minSelections: data.minSelections ?? 0,
+        maxSelections: data.maxSelections ?? undefined,
+        displayOrder: data.displayOrder ?? 0,
+        active: data.active ?? true,
+        ...(data.modifiers && data.modifiers.length
+          ? {
+              modifiers: {
+                create: data.modifiers.map(m => ({
+                  name: m.name,
+                  price: m.price,
+                  active: m.active ?? true,
+                  sku: m.sku ?? null,
+                })),
+              },
+            }
+          : {}),
+      },
+      include: { modifiers: { orderBy: { id: 'asc' } } },
+    }),
+  )
 
-  logAction({ venueId, action: 'MODIFIER_GROUP_CREATED', entity: 'ModifierGroup', entityId: created.id, data: { name: created.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_GROUP_CREATED',
+    entity: 'ModifierGroup',
+    entityId: created.id,
+    data: { name: created.name },
+  })
 
   return created
 }
@@ -1344,6 +1591,8 @@ export async function getModifierGroupById(venueId: string, modifierGroupId: str
     where: { id: modifierGroupId, venueId, active: true },
     include: {
       modifiers: {
+        // El orden en que se capturaron, como en la tienda en línea: sin esto, editar un extra lo mandaba al final (hz:e6676f0f:D1).
+        orderBy: { id: 'asc' },
         include: {
           rawMaterial: {
             select: { id: true, name: true, unit: true, currentStock: true },
@@ -1420,7 +1669,11 @@ export async function updateModifierGroup(
           }
         })
       }
-      return tx.modifierGroup.update({ where: { id: modifierGroupId, active: true }, data: updateData, include: { modifiers: true } })
+      return tx.modifierGroup.update({
+        where: { id: modifierGroupId, active: true },
+        data: updateData,
+        include: { modifiers: { orderBy: { id: 'asc' } } },
+      })
     })
     .catch((e: unknown) => {
       if ((e as { code?: string }).code === 'P2025')
@@ -1428,7 +1681,14 @@ export async function updateModifierGroup(
       throw e
     })
 
-  logAction({ venueId, action: 'MODIFIER_GROUP_UPDATED', entity: 'ModifierGroup', entityId: updated.id, data: { name: updated.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_GROUP_UPDATED',
+    entity: 'ModifierGroup',
+    entityId: updated.id,
+    data: { name: updated.name },
+  })
 
   return updated
 }
@@ -1477,6 +1737,7 @@ export async function ajustarRepeticionDelGrupo(
     }
   })
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MODIFIER_GROUP_UPDATED',
     entity: 'ModifierGroup',
@@ -1508,13 +1769,20 @@ export async function deleteModifierGroup(venueId: string, modifierGroupId: stri
     await tx.modifierGroup.update({ where: { id: modifierGroupId }, data: { active: false } })
   })
 
-  logAction({ venueId, action: 'MODIFIER_GROUP_DELETED', entity: 'ModifierGroup', entityId: existing.id, data: { name: existing.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_GROUP_DELETED',
+    entity: 'ModifierGroup',
+    entityId: existing.id,
+    data: { name: existing.name },
+  })
 }
 
 async function findVenueRawMaterialForModifier(venueId: string, rawMaterialId: string) {
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
-    select: { id: true, avgCostPerUnit: true },
+    select: { id: true, name: true, unit: true, avgCostPerUnit: true },
   })
   if (!rawMaterial) {
     throw new NotFoundError('No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.')
@@ -1683,11 +1951,34 @@ const linkAndRawMaterialError = () =>
     'MODIFIER_LINK_AND_RAW_MATERIAL',
   )
 
+/**
+ * Costo de un extra: su cantidad, en la unidad del insumo, por el costo promedio (hz:00e03653:D10: 30 g de un insumo de $100/kg son $3;
+ * sin convertir salían $3,000). `null` = no hay costo que calcular: falta la cantidad, o esa unidad no se convierte (ml de algo en kilos).
+ */
 function modifierCost(
-  rawMaterial: { avgCostPerUnit: Prisma.Decimal } | null,
+  rawMaterial: { avgCostPerUnit: Prisma.Decimal; unit: Unit } | null,
   quantityPerUnit: Prisma.Decimal | number | null | undefined,
+  unit: Unit | null | undefined,
 ): Prisma.Decimal | null {
-  return rawMaterial && quantityPerUnit ? rawMaterial.avgCostPerUnit.mul(quantityPerUnit) : null
+  if (!rawMaterial || !quantityPerUnit) return null
+  return quantityInUnit(quantityPerUnit, unit, rawMaterial.unit)?.mul(rawMaterial.avgCostPerUnit) ?? null
+}
+
+/**
+ * hz:e8c8a280:D4: un extra en mililitros de un insumo que se guarda en kilos se guardaba callado, y al vender ese insumo no bajaba nunca.
+ * Sin unidad propia (`null`) la cantidad va en la del insumo.
+ */
+function assertUnidadDelExtraSeConvierte(
+  nombreDelExtra: string,
+  unit: Unit | null | undefined,
+  rawMaterial: { name: string; unit: Unit },
+): void {
+  if (!unit || areUnitsCompatible(unit, rawMaterial.unit)) return
+  const unidad = getUnitAbbreviation(rawMaterial.unit)
+  throw new BadRequestError(
+    `El insumo «${rawMaterial.name}» se guarda en ${unidad} y la unidad del extra «${nombreDelExtra}» es de otro tipo: al venderlo no bajaría del inventario. Elige una unidad que se convierta a ${unidad}.`,
+    'MODIFIER_UNIT_INCOMPATIBLE',
+  )
 }
 
 /**
@@ -1712,8 +2003,9 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
 
   if (data.rawMaterialId && data.linkedProductId) throw linkAndRawMaterialError()
   const rawMaterial = data.rawMaterialId ? await findVenueRawMaterialForModifier(venueId, data.rawMaterialId) : null
+  if (rawMaterial) assertUnidadDelExtraSeConvierte(data.name, data.unit, rawMaterial)
   const linkedProduct = data.linkedProductId ? await findLinkableProductForModifier(venueId, data.linkedProductId) : null
-  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit) : linkedProduct?.cost)
+  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit, data.unit) : linkedProduct?.cost)
 
   const modifier = await prisma.modifier.create({
     data: {
@@ -1730,7 +2022,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
             quantityPerUnit: data.quantityPerUnit ?? null,
             unit: data.unit ?? null,
             ...(data.inventoryMode ? { inventoryMode: data.inventoryMode } : {}),
-            cost: modifierCost(rawMaterial, data.quantityPerUnit),
+            cost: modifierCost(rawMaterial, data.quantityPerUnit, data.unit),
           }
         : {}),
       ...(linkedProduct ? { linkedProduct: { connect: { id: linkedProduct.id } }, cost: linkedProduct.cost } : {}),
@@ -1738,6 +2030,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MODIFIER_CREATED',
     entity: 'Modifier',
@@ -1816,7 +2109,7 @@ export async function updateModifier(
 
   // ✅ WORLD-CLASS: Inventory configuration for modifiers (Toast/Square pattern)
   let needsCostRecalculation = false
-  let rawMaterialForCost: { avgCostPerUnit: Prisma.Decimal } | null = null
+  let rawMaterialForCost: { name: string; avgCostPerUnit: Prisma.Decimal; unit: Unit } | null = null
 
   if (data.rawMaterialId !== undefined) {
     // Validate raw material exists in the venue if provided
@@ -1834,25 +2127,35 @@ export async function updateModifier(
     if (data.quantityPerUnit !== null) needsCostRecalculation = true
     else updateData.cost = null // sin cantidad no hay costo: no se deja el viejo ni se calcula con la cantidad anterior
   }
-  if (data.unit !== undefined) updateData.unit = data.unit
+  if (data.unit !== undefined) {
+    updateData.unit = data.unit
+    needsCostRecalculation = true // la misma cantidad en otra unidad cuesta otra cosa
+  }
   // null = el extra se quedó sin inventario. El modo es columna obligatoria (default ADDITION): se deja como está.
   if (data.inventoryMode != null) updateData.inventoryMode = data.inventoryMode
 
-  // ✅ AUTO-CALCULATE COST: avgCostPerUnit × quantityPerUnit
+  // ✅ AUTO-CALCULATE COST: avgCostPerUnit × quantityPerUnit (en la unidad del insumo)
   if (needsCostRecalculation) {
-    // Get raw material data if we don't have it yet (quantityPerUnit changed but rawMaterialId didn't)
-    if (!rawMaterialForCost && existing.rawMaterialId) {
+    // Get raw material data if we don't have it yet (quantityPerUnit or unit changed but rawMaterialId didn't). El que QUEDA: si esta
+    // petición lo quita, no se calcula con el anterior.
+    if (!rawMaterialForCost && effectiveRawMaterialId) {
       rawMaterialForCost = await prisma.rawMaterial.findUnique({
-        where: { id: existing.rawMaterialId },
-        select: { avgCostPerUnit: true },
+        where: { id: effectiveRawMaterialId },
+        select: { name: true, avgCostPerUnit: true, unit: true },
       })
     }
 
     // Calculate cost if we have both raw material and quantity
     // null = la cantidad se borró en esta misma petición: NO cae a la guardada.
     const effectiveQuantity = data.quantityPerUnit === undefined ? existing.quantityPerUnit : data.quantityPerUnit
-    const cost = modifierCost(rawMaterialForCost, effectiveQuantity)
-    if (cost) updateData.cost = cost
+    const effectiveUnit = data.unit === undefined ? existing.unit : data.unit
+    // Sólo si esta petición cambia la unidad o el insumo: el panel y la tablet reenvían todo, y a un extra viejo mal ligado se le tiene que
+    // poder cambiar el nombre o el precio.
+    if (rawMaterialForCost && (effectiveUnit !== existing.unit || effectiveRawMaterialId !== existing.rawMaterialId)) {
+      assertUnidadDelExtraSeConvierte(data.name ?? existing.name, effectiveUnit, rawMaterialForCost)
+    }
+    // Con insumo, el costo es el que sale hoy, también si es ninguno: dejar el viejo sería el de otra cantidad u otra unidad.
+    if (rawMaterialForCost) updateData.cost = modifierCost(rawMaterialForCost, effectiveQuantity, effectiveUnit)
   }
 
   // Codex r3 #3: con un platillo ligado (y sin insumo), el costo del extra ES el del platillo. El DASHBOARD manda
@@ -1902,6 +2205,7 @@ export async function updateModifier(
   )
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MODIFIER_UPDATED',
     entity: 'Modifier',
@@ -1945,7 +2249,14 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
     { etiqueta: 'deleteModifier' },
   )
 
-  logAction({ venueId, action: 'MODIFIER_DELETED', entity: 'Modifier', entityId: existing.id, data: { name: existing.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_DELETED',
+    entity: 'Modifier',
+    entityId: existing.id,
+    data: { name: existing.name },
+  })
 }
 
 export async function assignModifierGroupToProduct(

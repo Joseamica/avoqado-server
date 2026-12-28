@@ -87,6 +87,25 @@ describe('D661 (Ruling 71) · un pedido cerrado sin entregarse tiene su propio 4
     expect(markOnlineOrderDelivered).toHaveBeenCalledWith({ venueId: 'v1', orderId: 'ord1', staffId: 'staff1' })
   })
 
+  it('hz:be9ff982:D1: si llegó y el corte lo cerró, el mismo código, con «Llegó · nadie marcó Entregado» y su hora; devuelto, el texto de siempre', async () => {
+    const llego = { notPickedUpAt: HORA, arrivedAt: '2026-11-20T18:00:00.000Z' }
+    const DICE = 'Este pedido se cerró como «Llegó · nadie marcó Entregado» al terminar el día: no se marca entregado. No se aplicó nada.'
+    for (const [marcas, error] of [
+      [llego, DICE],
+      [{ ...llego, refundRequestedAt: HORA }, CERRADO_SIN_ENTREGAR],
+      [{ ...llego, refundedAt: HORA }, CERRADO_SIN_ENTREGAR],
+    ] as const) {
+      ;(markOnlineOrderDelivered as jest.Mock).mockResolvedValue({ outcome: 'STALE', status: 'COMPLETED', ...marcas })
+      for (const base of Object.values(PUERTAS)) {
+        const r = await request(app).post(`${base}/delivered`).send({})
+        expect({ status: r.status, body: r.body }).toEqual({
+          status: 409,
+          body: { success: false, code: 'ORDER_CLOSED_NOT_DELIVERED', status: 'COMPLETED', ...marcas, error },
+        })
+      }
+    }
+  })
+
   it('lo demás sigue como hoy: «Devolviendo…» de uno por entregar y un COMPLETED sin marcas → 409 ORDER_STATE_CHANGED; el segundo toque de «Entregado» → 200', async () => {
     for (const [puerta, base] of Object.entries(PUERTAS)) {
       ;(markOnlineOrderDelivered as jest.Mock).mockResolvedValueOnce({ outcome: 'STALE', status: 'READY', refundRequestedAt: HORA })

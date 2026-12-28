@@ -1,7 +1,8 @@
 // Montado en dashboard.routes.ts con `authenticateTokenMiddleware` a nivel router.
-import { Router, type NextFunction, type Request, type Response } from 'express'
+import { Router } from 'express'
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { permisoParaCerrarUnRebote } from '@/middlewares/permisoDeReembolso.middleware'
 import { validateRequest } from '@/middlewares/validation'
 import * as orders from '@/controllers/mobile/onlineOrders.mobile.controller'
 import * as admin from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
@@ -48,8 +49,9 @@ router.get('/menu/products', validateRequest(menuProductsSchema), checkPermissio
 router.post('/pause', validateRequest(pauseSchema), checkPermission('online-orders:pause'), orders.pause)
 
 // La bandeja del panel comparte manejadores con las apps; late sólo si su página de bandeja manda `x-online-orders-tray: 1`
-// (permitida en CORS, H2) y quien mira tiene `orders:update` efectivo (H3).
-router.get('/orders', validateRequest(inboxSchema), checkPermission('orders:read'), orders.inbox)
+// (permitida en CORS, H2) y quien mira tiene `orders:update` efectivo (H3). hz:be9ff982:D1: además trae `pagadosEnEspera`, que la de
+// las apps no lleva.
+router.get('/orders', validateRequest(inboxSchema), checkPermission('orders:read'), orders.inboxPanel)
 // Tienda híbrida (T12): la misma lista de folios, sin latido (el panel no cuenta como caja). ANTES de `/orders/:orderId`, o «to-pay» se leería como id.
 router.get('/orders/to-pay', validateRequest(toPaySchema), checkPermission('orders:read'), orders.toPayPanel)
 // S3 (clientes): UN pedido por su cuenta, para devolver a la tarjeta después de las 24 h de la bandeja. Sin plan (R14).
@@ -59,6 +61,13 @@ router.post('/orders/:orderId/accept', validateRequest(acceptSchema), checkPermi
 router.post('/orders/:orderId/reject', validateRequest(rejectSchema), checkPermission('orders:update'), orders.reject)
 router.post('/orders/:orderId/ready', validateRequest(orderActionSchema), checkPermission('orders:update'), orders.ready)
 router.post('/orders/:orderId/delivered', validateRequest(orderActionSchema), checkPermission('orders:update'), orders.delivered)
+// Pedir sin caja prendida, pagado con tarjeta: venció sin llegada registrada y el dueño dice que sí se lo llevaron.
+router.post(
+  '/orders/:orderId/entregado-sin-llegada',
+  validateRequest(orderActionSchema),
+  checkPermission('orders:update'),
+  orders.entregadoSinLlegadaPanel,
+)
 router.post('/orders/:orderId/cancel', validateRequest(orderActionSchema), checkPermission('orders:cancel-unpaid'), orders.cancel)
 // Pedir sin caja prendida: cancelar un pedido guardado desde el panel (mismo permiso; sin plan, R14).
 router.post(
@@ -76,24 +85,10 @@ router.get(
   admin.listCardRefundsHandler,
 )
 router.post('/orders/:orderId/card-refund', validateRequest(cardRefundSchema), checkPermission('payments:refund'), admin.refundCardHandler)
-/**
- * F2: «Devolver por otro medio» en EFECTIVO saca billetes del cajón por un cobro que fue con tarjeta: pide `payments:refund-to-cash`
- * EN LUGAR de `payments:refund`, como «Devolver con: Efectivo de la caja» del POS (`permisoDeReembolso`, mobile.routes). UNA sola
- * revisión por petición (el código del encargado es de un solo uso). Va después de validar el cuerpo.
- */
-const revisarReembolso = checkPermission('payments:refund')
-const revisarDevolverEnEfectivo = checkPermission('payments:refund-to-cash')
-const permisoParaResolver = Object.assign(
-  (req: Request, res: Response, next: NextFunction) =>
-    (req.body as { method?: unknown } | undefined)?.method === 'CASH'
-      ? revisarDevolverEnEfectivo(req, res, next)
-      : revisarReembolso(req, res, next),
-  { requiredPermission: 'payments:refund' },
-)
 router.post(
   '/orders/:orderId/card-refund/:refundId/resolve',
   validateRequest(cardRefundResolveSchema),
-  permisoParaResolver,
+  permisoParaCerrarUnRebote,
   admin.resolveCardRefundHandler,
 )
 

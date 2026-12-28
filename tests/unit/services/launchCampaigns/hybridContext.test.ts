@@ -8,7 +8,7 @@ import {
 import { inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
 beforeEach(() => {
   prismaMock.venueFeature.findMany.mockResolvedValue([])
-  prismaMock.capabilityGrant.groupBy.mockResolvedValue([])
+  prismaMock.capabilityGrant.findMany.mockResolvedValue([])
 })
 describe('hybrid browser recovery and onboarding boundary', () => {
   it('does not bypass another unresolved purchase by supplying a previously completed one', async () => {
@@ -18,7 +18,7 @@ describe('hybrid browser recovery and onboarding boundary', () => {
   it('keeps manual and complimentary access outside bundle slots', async () => {
     jest.mocked(inventarioDeObligaciones).mockResolvedValue({ vivas: [], detalle: {}, conCambiosProgramados: [], clientes: [] })
     prismaMock.venueFeature.findMany.mockResolvedValue([{ feature: { code: 'CFDI' } }] as any)
-    prismaMock.capabilityGrant.groupBy.mockResolvedValue([{ featureCode: 'LOYALTY_PROGRAM' }] as any)
+    prismaMock.capabilityGrant.findMany.mockResolvedValue([{ featureCode: 'LOYALTY_PROGRAM' }] as any)
     const result = await getHybridReplacementOptions('venue')
     expect(result.standaloneFeatureCodes).toEqual(expect.arrayContaining(['CHATBOT', 'CFDI', 'LOYALTY_PROGRAM']))
   })

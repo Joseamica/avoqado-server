@@ -4,6 +4,7 @@ import {
   sePuedeEscogerComoDevolver,
   sinSaldoAFavorPorque,
   devolverConEfectivo,
+  quienDevuelve,
 } from '@/services/tpv/terminalRefundTarget'
 
 const completedCardPayment = {
@@ -316,5 +317,38 @@ describe('«Pagado en línea» (anticipo de una reserva): no se devuelve desde l
   it('regresión: el mismo cobro con un medio propio del negocio SÍ se puede escoger y SÍ puede ir a saldo a favor', () => {
     expect(sePuedeEscogerComoDevolver({ ...pagadoEnLinea, tenderSystemKind: null })).toBe(true)
     expect(sinSaldoAFavorPorque({ ...pagadoEnLinea, tenderSystemKind: null })).toBeNull()
+  })
+})
+
+describe('quienDevuelve — ¿quién le regresa el dinero al cliente? (hz:801a9cf9:D5)', () => {
+  const base = {
+    method: 'OTHER',
+    source: 'APP',
+    externalSource: null,
+    tenderSatFormaPago: null,
+    fundsFlow: 'EXTERNAL_RECORDED',
+    tenderTypeId: 't1',
+    tenderCountsAsCash: false,
+  }
+
+  it('🔴 lo cobrado por una app de reparto lo devuelve la app, no la cajera', () => {
+    expect(quienDevuelve({ ...base, source: 'DELIVERY_PLATFORM', externalSource: 'UBER_EATS' }, false)).toBe('DELIVERY_APP')
+  })
+
+  it('la tarjeta de un pedido en línea se devuelve desde Pedidos en línea', () => {
+    expect(quienDevuelve({ ...base, method: 'CREDIT_CARD', source: 'WEB', fundsFlow: 'AVOQADO_SETTLED' }, true)).toBe('ONLINE_ORDERS')
+  })
+
+  it('una forma de pago propia que cuenta como efectivo sale de la caja, y el efectivo también', () => {
+    expect(quienDevuelve({ ...base, fundsFlow: 'CASH_DRAWER', tenderCountsAsCash: true }, false)).toBe('CASH_DRAWER')
+    expect(quienDevuelve({ ...base, method: 'CASH', fundsFlow: null, tenderTypeId: null, tenderCountsAsCash: null }, false)).toBe(
+      'CASH_DRAWER',
+    )
+  })
+
+  it('lo demás sigue como hoy: la tarjeta de otra terminal, la transferencia y la liga de pago', () => {
+    expect(quienDevuelve({ ...base, method: 'CREDIT_CARD', source: 'OTHER' }, false)).toBeNull()
+    expect(quienDevuelve({ ...base, method: 'BANK_TRANSFER' }, false)).toBeNull()
+    expect(quienDevuelve({ ...base, method: 'CREDIT_CARD', source: 'WEB', fundsFlow: 'AVOQADO_SETTLED' }, false)).toBeNull()
   })
 })

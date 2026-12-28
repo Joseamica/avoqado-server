@@ -87,6 +87,8 @@ export interface SwitchUserParams {
   /** hz:4e87da3e:D2 · la app que pide el relevo (`x-device-platform`, `x-app-version`, tal como llegan). OBLIGATORIO para que
    *  ningún llamador olvide el corte (C1): decide si la sesión de quien sale se cierra ya o al primer uso de quien entra. */
   app: { plataforma: unknown; version: unknown }
+  /** Desde dónde se tecleó el PIN, sólo para la bitácora. */
+  ipAddress?: string
 }
 
 /**
@@ -367,6 +369,7 @@ export async function switchUserByPin(params: SwitchUserParams) {
       staffId: staffVenue.staffId,
       venueId,
       data: { sesionSaliente: sesionActualId, staffSaliente: staffSalienteId ?? null, method: 'pin' },
+      ipAddress: params.ipAddress,
     })
 
   logger.info(`🔐 [SWITCH-USER] ${staffVenue.staff.email} tomó el aparato | venue=${venueId}`)

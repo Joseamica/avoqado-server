@@ -6,11 +6,12 @@
  */
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
+import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { planQueManda } from './planQueManda'
-import { pagadosQueNoSeReemplazan } from './compraDePlan.service'
+import { puedeComprarOtroPlan } from './compraDePlan.service'
 import { primerPlanQueLeSirve } from './planQueLeSirve'
 
 /** Doble clic o tres toques seguidos de la misma persona a la misma función cuentan UNO si caen dentro de este margen. */
@@ -24,10 +25,11 @@ const yaLaTiene = (venueId: string, code: string) =>
   code === 'COMMISSIONS' ? venueHasCommissionsAccess(venueId) : venueHasFeatureAccess(venueId, code)
 
 /**
- * Anota que `staffId` tocó `featureCode`, una función que su plan no incluye. Una función que no existe es 400 `FUNCION_DESCONOCIDA`
- * (nadie ensucia la tabla con códigos inventados). Con planes libres apagado, o si el negocio ya la tiene hoy por cualquier camino (su
- * plan, una compra suelta, una concesión, cliente de antes), no se anota nada (Codex b1d r1 #6, r2 #3). El candado por persona+función hace que tres clics en el mismo
- * segundo, incluso concurrentes, cuenten uno. Sin ActivityLog: es un evento frecuente.
+ * Anota que `staffId` tocó `featureCode`, una función que su plan no incluye. «Existe» es estar en el catálogo, del que se arman los
+ * planes (no en la tabla `Feature`: a varias que el panel cierra les falta su fila); otra es 400 `FUNCION_DESCONOCIDA` (nadie ensucia la
+ * tabla con códigos inventados). Con planes libres apagado, o si el negocio ya la tiene hoy por cualquier camino (su plan, una compra
+ * suelta, una concesión, cliente de antes), no se anota nada (Codex b1d r1 #6, r2 #3). El candado por persona+función hace que tres
+ * clics en el mismo segundo, incluso concurrentes, cuenten uno. Sin ActivityLog: es un evento frecuente.
  *
  * ponytail: las filas se guardan para siempre, a lo más una por persona y función por minuto; si la tabla crece, agregar una purga
  * (los toques de más de 30 días ya no cuentan para nada).
@@ -39,8 +41,7 @@ export async function registrarToqueCerrado(
   ahora: Date = new Date(),
 ): Promise<void> {
   if (!PLANES_LIBRES_LISTOS) return
-  const existe = await prisma.feature.findUnique({ where: { code: featureCode }, select: { id: true } })
-  if (!existe) throw new BadRequestError('Esa función no existe.', 'FUNCION_DESCONOCIDA')
+  if (!FEATURE_CATALOG.some(e => e.featureCode === featureCode)) throw new BadRequestError('Esa función no existe.', 'FUNCION_DESCONOCIDA')
   if (await yaLaTiene(venueId, featureCode)) return
 
   await prisma.$transaction(async tx => {
@@ -62,7 +63,7 @@ export async function registrarToqueCerrado(
 export async function sugerenciaDeSubida(
   venueId: string,
   ahora: Date,
-  reemplaza: readonly string[] = [],
+  reemplaza: string | null = null,
 ): Promise<{ planId: string; planName: string } | null> {
   const [actual, oferta, toques] = await Promise.all([
     // Sólo el botón «Sube a…» de un correo: lee degradando (ola 12).
@@ -81,8 +82,8 @@ export async function sugerenciaDeSubida(
   // Ola r6 (H): como la compra se lo vendería a ELLA (`primerPlanQueLeSirve`): nunca su plan, nunca Gratis, nunca una versión sin la función.
   const arriba = await primerPlanQueLeSirve(oferta, venueId, p => p.rango > actual.rango && p.features.some(f => tocadas.has(f)))
   if (!arriba) return null
-  // Ola r7 (ronda 1, M3): con días pagados que esa compra no reemplaza (`reemplaza`: la suscripción que cobra hoy, si la hay), la
-  // cotización contestaría 409: la MISMA regla decide no ofrecerlo.
-  if ((await pagadosQueNoSeReemplazan(prisma, venueId, ahora, reemplaza)).length) return null
+  // «Sube a…» abre la misma compra que «Elegir»: la MISMA regla que la rechazaría (su 409) decide no ofrecerlo, en «Tu plan» y en el
+  // correo (ola r7, ronda 1, M3). `reemplaza`: la suscripción que esa compra reemplazaría, si se sabe.
+  if (!(await puedeComprarOtroPlan(venueId, ahora, reemplaza))) return null
   return { planId: arriba.id, planName: arriba.displayName }
 }

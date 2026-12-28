@@ -18,6 +18,7 @@ import logger from '@/config/logger'
 import { phonesMatch, phoneLast10, normalizarTelefonoMx, formaLegadaDeTelefonoMx } from '@/utils/phone'
 import { ponerNombreSiFalta, splitName } from '@/services/customer/customerName'
 import { enmascararDestino } from '@/services/giftCards/giftCardEntrega'
+import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { mismoCorreo } from '@/utils/mismoNombre'
 
 type Db = PrismaClient | Prisma.TransactionClient
@@ -291,6 +292,7 @@ export async function ligarContacto(
   }
   if (ficha[campo]) return { ficha, ligado: false, aviso }
 
+  if (campo === 'phone') await olvidarLigasEnviadas(tx, { venueId, customerId: ficha.id })
   const escrito = await tx.customer.updateMany({
     where: { id: ficha.id, venueId, OR: [{ [campo]: null }, { [campo]: '' }] },
     data: { [campo]: c.valor },

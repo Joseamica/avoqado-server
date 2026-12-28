@@ -23,7 +23,11 @@ const D = (v: Decimal.Value) => new Decimal(v)
 function armarTx(saldo: Decimal.Value, costoVigente: Decimal.Value = '2.5', unidad = 'GRAM') {
   const insumo = { id: RM, venueId: VENUE, name: 'Harina', unit: unidad, currentStock: D(999), costPerUnit: D(costoVigente) }
   return {
-    rawMaterial: { findFirst: jest.fn().mockResolvedValue(insumo) },
+    rawMaterial: {
+      findFirst: jest.fn().mockResolvedValue(insumo),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ negativeStockQuantity: null, negativeStockValue: null }),
+      update: jest.fn(),
+    },
     stockBatch: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'lote-nuevo', batchNumber: 'B-1', ...data })),

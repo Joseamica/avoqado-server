@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { adapterFor } from './adapterRegistry'
 import { ingestBookingCancelled, ingestBookingRequested } from './bookingIngestion.service'
+import { receivesEvents } from './inboundEvent.service'
 import { ingestCheckin } from './visit.service'
 
 /** La espera entre intentos crece 2^n minutos y se topa aquí. */
@@ -18,16 +19,14 @@ const PENDING_RETRY_MS = 60e3
  * enruta a la ingesta que toca. Deja el evento en:
  *
  * - `PROCESSED`: se ingirió (o la ingesta lo vio como duplicado).
- * - `IGNORED`: el adaptador no lo entiende (con su motivo) o la conexión está `PAUSED`/`REVOKED` (un estudio en pausa
- *   no recibe reservas).
+ * - `IGNORED`: el adaptador no lo entiende (con su motivo) o la conexión no recibe (`receivesEvents`: en pausa o desconectada).
  * - `FAILED`: la ingesta (o el propio adaptador) truena ⇒ `attemptCount + 1` y otro intento en 2^n minutos (tope 60),
  *   hasta `MAX_EVENT_ATTEMPTS`. Igual una cancelación de una reserva que aún no tenemos (`NOT_FOUND`): la reserva puede
  *   estar esperando su reintento, y si la cancelación se diera por procesada, la reserva entraría después y dejaría un
  *   lugar fantasma. Con la conexión todavía `PENDING` (llegó una reserva entre suscribir los webhooks y
- *   activar) también FAILED, sin ingerir, con otro intento fijo en 1 minuto (cuenta para el tope). Si el payload trae
- *   otra sucursal que la de la conexión, FAILED sin reintento (`nextAttemptAt: null`): repetirlo no lo va a arreglar.
+ *   activar) también FAILED, sin ingerir, con otro intento fijo en 1 minuto (cuenta para el tope).
  *
- * Un FAILED sin `nextAttemptAt` (sucursal ajena o intentos agotados) es terminal: no se vuelve a tocar.
+ * Un FAILED sin `nextAttemptAt` (intentos agotados) es terminal: no se vuelve a tocar.
  *
  * Nunca rechaza la promesa: el webhook lo llama sin esperar y el job de reintentos lo llama en lote.
  */
@@ -43,7 +42,16 @@ export async function processInboundEvent(eventId: string, now: Date = new Date(
         status: true,
         attemptCount: true,
         nextAttemptAt: true,
-        connection: { select: { id: true, venueId: true, provider: true, externalPlaceId: true, confirmMode: true, status: true } },
+        connection: {
+          select: {
+            id: true,
+            venueId: true,
+            provider: true,
+            credentialCiphertext: true,
+            confirmMode: true,
+            status: true,
+          },
+        },
       },
     })
   } catch (err) {
@@ -59,7 +67,7 @@ export async function processInboundEvent(eventId: string, now: Date = new Date(
       await markFailed(ev, 'conexión PENDING: se reintenta', PENDING_RETRY_MS, now)
       return
     }
-    if (conn.status !== 'ACTIVE') {
+    if (!receivesEvents(conn)) {
       await markEvent(ev.id, { status: 'IGNORED', error: `conexión ${conn.status}`, processedAt: now, nextAttemptAt: null })
       logger.info(`[PASES] evento ${ev.id} ignorado: conexión ${conn.status}`)
       return
@@ -72,18 +80,8 @@ export async function processInboundEvent(eventId: string, now: Date = new Date(
       return
     }
 
-    // Seguridad: la URL con secreto ya identificó la conexión; un payload de otra sucursal no se ingiere.
-    if (conn.externalPlaceId && parsed.placeId && parsed.placeId !== conn.externalPlaceId) {
-      await markEvent(ev.id, {
-        status: 'FAILED',
-        error: `sucursal ${parsed.placeId} ≠ ${conn.externalPlaceId}`.slice(0, MAX_ERROR_CHARS),
-        processedAt: now,
-        nextAttemptAt: null,
-      })
-      logger.error(`[PASES] evento ${ev.id}: la sucursal del payload no es la de la conexión ${conn.id}`)
-      return
-    }
-
+    // De qué estudio es ya lo dijo la URL con secreto, que cambia al desconectar. `parsed.placeId` NO se compara: TotalPass manda ahí la
+    // `place_api_key`, que el estudio cambia cuando quiere (medido en producción, 24-dic-2026), y compararla tiraba avisos buenos.
     if (parsed.kind === 'BOOKING_REQUESTED') await ingestBookingRequested(conn, parsed, now)
     else if (parsed.kind === 'BOOKING_CANCELLED') {
       if ((await ingestBookingCancelled(conn, parsed, now)) === 'NOT_FOUND') {

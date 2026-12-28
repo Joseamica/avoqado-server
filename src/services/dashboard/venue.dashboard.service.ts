@@ -71,6 +71,8 @@ import {
 } from '../stripe.service'
 import { autorizarObligacionNueva } from '../access/autorizarObligacionNueva'
 import { exigirPrecioDeStripe, resolverPrecioDelPlan } from '../billing/precioDelPlan'
+import { tarjetasDelPlan } from '../billing/tarjetaDelPlan'
+import { quitarSiYaNoHayConQueCobrar } from '../planesLibres/cobroAlVencer/tarjeta.service'
 import { exigirNombreDelPlanAlDia } from '../billing/nombreDelPlanEnStripe'
 import {
   MENSAJE_PLAN_NO_CONFIGURADO,
@@ -107,7 +109,9 @@ import { TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS, cleanDemoData } from '../onboarding/dem
 import { deleteOnboardingProgress } from '../onboarding/onboardingProgress.service'
 import { OPERATIONAL_VENUE_STATUSES, canDeleteVenue, isDemoVenue, isTrialVenue } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 import { asegurarCuentasDeCobroDelAlta } from './cuentasDeCobroDelAlta'
+import { getContext } from '@/observability/executionContext'
 
 export async function createVenueForOrganization(orgId: string, venueData: CreateVenueDto): Promise<Venue> {
   let slugToUse = venueData.slug
@@ -243,15 +247,23 @@ export async function getVenueById(
  * otros) antes de operar sobre un venue. Antes llamaban a `getVenueById`, que carga
  * el objeto completo con sus relaciones: pagar ese costo sólo para verificar
  * existencia fue la causa del incidente del 2026-09-01. Esto consulta UN campo.
+ *
+ * `oOperativa` (`esPanelConSucursal`): acepta además una sucursal operativa de OTRA organización; suspendida o cerrada, no: rumbo A
+ * del founder (hz:82a72277:D2), como `sinFiltroParaEscribir`, en la misma consulta (hz:76b83345:D3).
  */
-export async function assertVenueAccessible(orgId: string, venueId: string, options?: { skipOrgCheck?: boolean }): Promise<void> {
-  const whereClause: any = { id: venueId }
+export async function assertVenueAccessible(
+  orgId: string,
+  venueId: string,
+  options?: { skipOrgCheck?: boolean; oOperativa?: boolean },
+): Promise<void> {
+  const where: Prisma.VenueWhereInput = { id: venueId }
   if (!options?.skipOrgCheck) {
-    whereClause.organizationId = orgId
+    if (options?.oOperativa) where.OR = [{ organizationId: orgId }, { status: { in: OPERATIONAL_VENUE_STATUSES } }]
+    else where.organizationId = orgId
   }
 
   const venue = await prisma.venue.findFirst({
-    where: whereClause,
+    where,
     select: { id: true },
   })
   if (!venue) {
@@ -658,6 +670,10 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       await tx.exchangeCreditLink.deleteMany({ where: { venueId } })
       await tx.exchange.deleteMany({ where: { venueId } })
 
+      // Reembolsos a la tarjeta (hz:866db0a4:D5): la reversa → su fila → el cobro de la liga o el cargo del pedido, los dos con RESTRICT.
+      await tx.onlineOrderCardRefundReversal.deleteMany({ where: { venueId } })
+      await tx.onlineOrderCardRefund.deleteMany({ where: { venueId } })
+
       // 1. Delete OrderItems (depends on Orders)
       const orderIds = await tx.order.findMany({
         where: { venueId },
@@ -941,6 +957,7 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
 
   // Auditoría y archivos DESPUÉS de confirmar: un borrado rechazado no deja rastro falso ni archivos borrados.
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'VENUE_DELETED',
     entity: 'Venue',
@@ -1814,6 +1831,8 @@ async function guardarEstadoSiNoCambio(
       entityId: venueId,
       data: { previousStatus: estadoLeido, newStatus: data.status, reason: data.suspensionReason },
     })
+    // hz:627e2d60:D8: suspender o cerrar detiene la renovación del plan; reactivar la regresa. Sin esperarla: lo que falle, el barrido.
+    void conciliarSinFrenar(venueId)
     return guardada
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
@@ -2736,7 +2755,7 @@ async function exigirSinAceptacionPendiente(venueId: string, customerId: string)
   if (!viva) return null
   let pendiente: { id: string; tier: string; interval: string } | null
   try {
-    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId, { skipPauseOffer: true })
+    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId)
     pendiente = await aceptacionSinUsar(venueId, planState, suscripcion, customerId, ahora, {})
   } catch (error) {
     logger.warn('plan-checkout: no se pudo saber si la aceptación de la demo ya se usó; se trata como sin usar', {
@@ -2781,7 +2800,7 @@ async function exigirSinAceptacionNueva(tx: Prisma.TransactionClient, venueId: s
  * @param orgId - Organization ID
  * @param venueId - Venue ID
  * @param options - Optional parameters
- * @returns Array of payment methods
+ * @returns Array of payment methods; `cobroDelPlan` dice si con ella se cobra el plan (`tarjetasDelPlan`)
  */
 export async function listVenuePaymentMethods(
   orgId: string,
@@ -2797,6 +2816,7 @@ export async function listVenuePaymentMethods(
       id: true,
       stripeCustomerId: true,
       stripePaymentMethodId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2809,6 +2829,8 @@ export async function listVenuePaymentMethods(
     return []
   }
 
+  // En paralelo y con tope: la lista no espera más ni se cae por este dato (hz:126035cb:D13).
+  let delPlan = tarjetasDelPlan(venueId, venue.conContratosNuevos)
   const paymentMethods = await listPaymentMethods(venue.stripeCustomerId)
 
   // Auto-set first payment method as default if none is set. Sólo si quien la abre puede ADMINISTRAR tarjetas en esta sucursal: ver
@@ -2833,9 +2855,14 @@ export async function listVenuePaymentMethods(
       venueId,
       paymentMethodId: firstPaymentMethod.id,
     })
+
+    // Acaba de cambiar la predeterminada, la que cobra un plan sin tarjeta propia: lo leído antes ya no vale.
+    delPlan = tarjetasDelPlan(venueId, venue.conContratosNuevos)
   }
 
-  return paymentMethods
+  // `null` = con ésa no se cobra el plan; sin el campo = no se sabe, y la pantalla no afirma nada.
+  const cobros = await delPlan
+  return cobros ? paymentMethods.map(pm => ({ ...pm, cobroDelPlan: cobros.get(pm.id) ?? null })) : paymentMethods
 }
 
 /**
@@ -2850,7 +2877,7 @@ export async function detachVenuePaymentMethod(
   orgId: string,
   venueId: string,
   paymentMethodId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; staffId?: string } = {},
 ) {
   const venue = await prisma.venue.findFirst({
     where: {
@@ -2860,6 +2887,7 @@ export async function detachVenuePaymentMethod(
     select: {
       id: true,
       stripeCustomerId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2871,8 +2899,29 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  const tarjeta = await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  // hz:b3728f6e:D1: si un cobro falla después, la dueña sabe quién la borró y cuál era.
+  await logAction({
+    staffId: options.staffId,
+    venueId,
+    action: 'TARJETA_ELIMINADA',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { tarjeta, stripePaymentMethodId: paymentMethodId },
+  })
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
+
+  // `Venue.stripePaymentMethodId` se queda a propósito: vacío, la lista pondría sola otra como predeterminada y el plan se cobraría a una
+  // tarjeta que nadie eligió (hz:126035cb:D16; workspace, docs/audit/2026-12-23-tarjeta-borrada-plan/promesa.md).
+  if (!venue.conContratosNuevos || !options.staffId) return
+  // Ya está borrada: si esto falla, el día del cobro lo descubre y le avisa a la dueña, como antes.
+  await quitarSiYaNoHayConQueCobrar(venueId, options.staffId, venue.stripeCustomerId).catch(error =>
+    logger.warn('Métodos de pago: la tarjeta se borró, pero no se pudo quitar el cobro que la esperaba', {
+      venueId,
+      paymentMethodId,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
 }
 
 /**
@@ -2887,7 +2936,7 @@ export async function setVenueDefaultPaymentMethod(
   orgId: string,
   venueId: string,
   paymentMethodId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; staffId?: string } = {},
 ) {
   const venue = await prisma.venue.findFirst({
     where: {
@@ -2897,6 +2946,7 @@ export async function setVenueDefaultPaymentMethod(
     select: {
       id: true,
       stripeCustomerId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2909,18 +2959,39 @@ export async function setVenueDefaultPaymentMethod(
   }
 
   await setDefaultPaymentMethod(venue.stripeCustomerId, paymentMethodId)
-  // Sólo la suscripción del plan clásico: las sueltas y los contratos conservan la tarjeta que se eligió para cada uno.
+  // La suscripción de su plan, el de hoy o uno nuevo (con `planId`), pasa a cobrarse con ella. Las funciones sueltas y las campañas (sin
+  // `planId`) conservan la tarjeta que se eligió para cada una.
   const plan = await prisma.venueFeature.findMany({
     where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: { stripeSubscriptionId: true },
     take: PAID_PLAN_TIER_CODES.length,
   })
-  for (const { stripeSubscriptionId } of plan) await cobrarConLaPredeterminada(stripeSubscriptionId!)
+  const nuevos = venue.conContratosNuevos
+    ? await prisma.hybridContract.findMany({
+        where: { venueId, planId: { not: null }, endedAt: null },
+        select: { stripeSubscriptionId: true },
+        orderBy: { id: 'desc' },
+        take: 20,
+      })
+    : []
+  const stripeSubscriptionIds: string[] = []
+  for (const id of new Set([...plan, ...nuevos].map(p => p.stripeSubscriptionId!)))
+    if (await cobrarConLaPredeterminada(id)) stripeSubscriptionIds.push(id)
 
   // Update venue record with the default payment method ID
   await prisma.venue.update({
     where: { id: venueId },
     data: { stripePaymentMethodId: paymentMethodId },
+  })
+
+  // B4 P6: ante un cargo reclamado, quién la cambió, cuándo y qué se cobra con ella desde entonces.
+  await logAction({
+    staffId: options.staffId,
+    venueId,
+    action: 'TARJETA_PREDETERMINADA_CAMBIADA',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { stripePaymentMethodId: paymentMethodId, stripeSubscriptionIds },
   })
 
   logger.info('✅ Default payment method set for venue', { venueId, paymentMethodId })

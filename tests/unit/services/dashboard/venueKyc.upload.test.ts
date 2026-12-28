@@ -81,9 +81,15 @@ describe('🔴 subir documentos KYC tras una aprobación manual', () => {
 
   it('🔴 en REJECTED sigue sin poder tocar un documento YA aprobado', async () => {
     // Esta restricción no se relaja: en un rechazo solo se corrige lo rechazado.
+    givenVenue({ kycStatus: 'REJECTED', kycRejectedDocuments: ['ineUrl'], comprobanteDomicilioUrl: 'https://almacen/ya-aprobado.pdf' })
+
+    await expect(upload()).rejects.toThrow(/ya está bien/)
+  })
+
+  it('en REJECTED sí se sube uno que FALTA: nunca existió, así que no hay nada aprobado que cuidar (hz:7ec64f51:D4)', async () => {
     givenVenue({ kycStatus: 'REJECTED', kycRejectedDocuments: ['ineUrl'] })
 
-    await expect(upload()).rejects.toThrow(/Cannot modify approved document/)
+    await expect(upload()).resolves.toMatchObject({ documentKey: 'comprobanteDomicilioUrl' })
   })
 })
 

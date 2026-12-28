@@ -2,6 +2,7 @@
  * hz:0817eb11:D6 — el SUPERADMIN del token no abre el negocio de otro si la base ya no lo confirma.
  */
 import type { NextFunction, Request, Response } from 'express'
+import { prismaMock } from '@tests/__helpers__/setup'
 
 jest.mock('@/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }))
 jest.mock('@/services/dashboard/modifierInventoryAnalytics.service', () => ({
@@ -15,7 +16,8 @@ jest.mock('@/services/access/rolVigente', () => ({ esSuperadminDeLaSesion: jest.
 import { getModifierUsageStatsHandler } from '@/controllers/dashboard/modifierInventoryAnalytics.controller'
 import * as analytics from '@/services/dashboard/modifierInventoryAnalytics.service'
 import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
-import { ForbiddenError } from '@/errors/AppError'
+import { NotFoundError } from '@/errors/AppError'
+import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 
 // El token es de OTRO negocio (venue-token) y la URL pide venue-ajeno.
 const req = (role: string) =>
@@ -42,11 +44,19 @@ describe('analítica de modificadores — cruce de negocio', () => {
     expect(next).not.toHaveBeenCalled()
   })
 
-  it('🔴 el token dice SUPERADMIN y la base ya no: 403 y no toca el negocio ajeno', async () => {
+  // Desde hz:76b83345:D4 lo mide la misma regla que a cualquier sesión del panel (antes, 403 por ser otra sucursal). Que su puesto de
+  // hoy le dé el permiso ahí lo decide antes `checkPermission`, que lee la base.
+  it('🔴 el token dice SUPERADMIN y la base ya no: no se salta el filtro y no toca el negocio ajeno', async () => {
     jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(false)
+    prismaMock.venue.findFirst.mockResolvedValue(null)
     const next = jest.fn() as NextFunction
     await getModifierUsageStatsHandler(req('SUPERADMIN'), res(), next)
-    expect(next).toHaveBeenCalledWith(expect.any(ForbiddenError))
+    expect(prismaMock.venue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'venue-ajeno', OR: [{ organizationId: 'org-1' }, { status: { in: OPERATIONAL_VENUE_STATUSES } }] },
+      }),
+    )
+    expect(next).toHaveBeenCalledWith(expect.any(NotFoundError))
     expect(analytics.getModifierUsageStats).not.toHaveBeenCalled()
   })
 })

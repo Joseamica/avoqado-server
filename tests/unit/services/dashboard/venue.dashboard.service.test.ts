@@ -1,4 +1,4 @@
-import { updateVenue } from '../../../../src/services/dashboard/venue.dashboard.service'
+import { setVenueDefaultPaymentMethod, updateVenue } from '../../../../src/services/dashboard/venue.dashboard.service'
 import { NotFoundError } from '../../../../src/errors/AppError'
 
 // Mock Stripe service to prevent initialization errors
@@ -7,6 +7,8 @@ jest.mock('../../../../src/services/stripe.service', () => ({
   getOrCreateStripeCustomer: jest.fn(),
   createTrialSubscriptions: jest.fn(),
   cancelStripeSubscription: jest.fn(),
+  setDefaultPaymentMethod: jest.fn(),
+  cobrarConLaPredeterminada: jest.fn(),
 }))
 
 // Mock activity log service (fire-and-forget, no need to assert)
@@ -23,6 +25,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    venueFeature: { findMany: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(jest.requireMock('../../../../src/utils/prismaClient').default)),
   },
@@ -48,6 +51,7 @@ import { apagarVentasSoloSinEstrenar, exigirSucursalSinEstrenar, VENUE_ALREADY_S
 import { deleteFileFromStorage } from '../../../../src/services/storage.service'
 import { ConflictError } from '../../../../src/errors/AppError'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
+import { cobrarConLaPredeterminada } from '../../../../src/services/stripe.service'
 
 describe('Venue Dashboard Service', () => {
   const mockPrismaVenueFindFirst = prisma.venue.findFirst as jest.Mock
@@ -55,6 +59,41 @@ describe('Venue Dashboard Service', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+  })
+
+  // B4 P6: ante un cargo reclamado, quién cambió la tarjeta, cuándo y qué se cobra con ella desde entonces. También con el plan de hoy.
+  describe('setVenueDefaultPaymentMethod («Predeterminado»)', () => {
+    const cobrar = cobrarConLaPredeterminada as jest.Mock
+    const elegir = () => setVenueDefaultPaymentMethod('org-123', 'venue-456', 'pm_1', { staffId: 'duena' })
+
+    beforeEach(() => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ id: 'venue-456', stripeCustomerId: 'cus_1', conContratosNuevos: false })
+      ;(prisma.venueFeature.findMany as jest.Mock).mockResolvedValue(
+        ['sub_viva', 'sub_terminada'].map(stripeSubscriptionId => ({ stripeSubscriptionId })),
+      )
+      cobrar.mockReset().mockImplementation(async (id: string) => id === 'sub_viva')
+    })
+
+    it('🔴 deja su renglón, ya guardada: quién, qué tarjeta y sólo las suscripciones que pasaron a cobrarse con ella', async () => {
+      await elegir()
+
+      expect(logAction).toHaveBeenCalledTimes(1)
+      expect(logAction).toHaveBeenCalledWith({
+        staffId: 'duena',
+        venueId: 'venue-456',
+        action: 'TARJETA_PREDETERMINADA_CAMBIADA',
+        entity: 'Venue',
+        entityId: 'venue-456',
+        data: { stripePaymentMethodId: 'pm_1', stripeSubscriptionIds: ['sub_viva'] },
+      })
+      expect(mockPrismaVenueUpdate.mock.invocationCallOrder[0]).toBeLessThan((logAction as jest.Mock).mock.invocationCallOrder[0])
+    })
+
+    it('si Stripe no la cambió, no deja renglón', async () => {
+      cobrar.mockRejectedValue(new Error('Stripe 503'))
+      await expect(elegir()).rejects.toThrow('Stripe 503')
+      expect(logAction).not.toHaveBeenCalled()
+    })
   })
 
   describe('updateVenue', () => {

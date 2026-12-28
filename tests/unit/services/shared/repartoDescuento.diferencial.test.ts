@@ -216,6 +216,7 @@ function cuentaAlAzar(azar: () => number) {
           base: azar() < 0.3 ? destinos : null,
           tope: azar() < 0.2 ? pesos(3000) : null,
           sobreLoRebajado: azar() < 0.7, // hz:feb65e93:D1: también filas de antes, que deben seguir igual que develop
+          naceDePorcentaje: azar() < 0.4, // hz:39c8d06e:D4: un premio de sellos en % (en una fila que ya es % no cambia nada)
         }),
         createdAt,
       }
@@ -341,6 +342,9 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
     let medioCentavo = 0
     let topadas = 0
     let deCuenta = 0
+    let premiosQueBajan = 0
+    const enLaBase = (reparto: Record<string, number> | undefined, base: ReadonlySet<string>) =>
+      Object.entries(reparto ?? {}).reduce((s, [id, c]) => s + (base.has(id) ? c : 0), 0)
     for (let i = 0; i < CASOS; i++) {
       const { renglones, filas } = cuentaAlAzar(azar)
       const exacto = importesDeDevelopEnCentavos(renglones, filas)
@@ -384,7 +388,17 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       let yaRebajado = 0
       const ms = (f: (typeof filas)[number]) => (f.createdAt ? new Date(f.createdAt).getTime() : 0)
       const porFecha = (a: (typeof filas)[number], b: (typeof filas)[number]) => ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-      for (const f of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(porFecha)) {
+      const esPremioEnPorcentaje = (f: (typeof filas)[number]) =>
+        !seRecalculaComoPorcentajeDeCuenta(f) && !!leerReparto(f.reparto)?.naceDePorcentaje
+      const sinPromo = new Set(renglones.filter(x => !x.orderPromotionId).map(x => x.id))
+      for (const f of filas.filter(x => seRecalculaComoPorcentajeDeCuenta(x) || esPremioEnPorcentaje(x)).sort(porFecha)) {
+        if (esPremioEnPorcentaje(f)) {
+          // hz:39c8d06e:D4: el premio en % baja la base de los que vienen después en lo que de verdad puso fuera de los combos.
+          const puso = enLaBase(finalesNuevos.get(f.id)?.renglones, sinPromo)
+          if (puso > 0) premiosQueBajan++
+          yaRebajado += puso
+          continue
+        }
         if (!leerReparto(f.reparto)?.sobreLoRebajado) {
           yaRebajado += aCentavos(exacto.montosRederivados.get(f.id)!)
           continue
@@ -437,5 +451,83 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
     expect(medioCentavo).toBeGreaterThan(0)
     expect(topadas).toBeGreaterThan(0) // el generador de verdad ejercita el tope del ámbito
     expect(deCuenta).toBeGreaterThan(0) // y un % de cuenta sobre lo ya rebajado
+    expect(premiosQueBajan).toBeGreaterThan(100) // y un premio en % que baja la base de los que siguen
+  })
+
+  // hz:39c8d06e:D4, la regla del founder dicha como propiedad: un premio de sellos del P % y un Q % de toda la cuenta cobran lo mismo en
+  // cualquier orden (salvo centavos de redondeo), con combos y con un producto ya rebajado. El importe del premio lo pone el canje: P % de
+  // lo que la cuenta debe en ese momento, y ahí se queda. La igualdad es de poner los dos una vez sobre la misma cuenta: con un FIJO de
+  // cuenta anterior, un % con tope, o una cuenta que cambia después (un producto más, una cortesía, quitar el % y volver a ponerlo), el
+  // orden sí cuenta, porque el premio no se recalcula y el % de cuenta ignora un fijo (founder, 9-dic). Lo que siempre vale es la regla: el
+  // % va sobre lo que dejó el premio que se puso antes.
+  // El redondeo: el reparto le da los centavos que sobran a los renglones con más fracción. Si todos caen del lado de los productos (o del
+  // de los combos) se corren hasta un cuarto de los renglones, más el centavo del propio %. El caso 0 es el de Codex r1 #3 (4 centavos).
+  it('premio del P % y Q % de toda la cuenta: en los dos órdenes se cobra lo mismo, y el segundo descuento nunca sube la cuenta', () => {
+    const azar = mulberry32(22122026)
+    const entero = (min: number, max: number) => min + Math.floor(azar() * (max - min + 1))
+    const reloj = (k: number) => new Date(Date.UTC(2026, 11, 22, 0, 0, k))
+    for (let i = 0; i < 5_000; i++) {
+      const parejo = i === 0
+      const cuantos = parejo ? 32 : azar() < 0.05 ? entero(5, 40) : entero(1, 4)
+      const renglones: RenglonParaReparto[] = Array.from({ length: cuantos }, (_, k) => {
+        const combo = parejo ? k >= 16 : azar() < 0.3 // su total ya es neto (`aportacionCents`): nunca lleva rebaja propia
+        const total = parejo ? (combo ? 19.9 : 29.9) : entero(100, 50_000) / 100
+        return {
+          id: `r${k}`,
+          total,
+          discountAmount: !parejo && !combo && azar() < 0.2 ? entero(0, Math.floor(total * 50)) / 100 : 0,
+          orderPromotionId: combo ? 'op' : null,
+          isCortesia: false,
+          productId: `p${k}`,
+          product: { categoryId: 'c1' },
+        }
+      })
+      // El descuento propio de un renglón va en su fila espejo, como en la caja.
+      const propias: FilaParaRecorte[] = renglones
+        .filter(r => Number(r.discountAmount) > 0)
+        .map((r, k) => ({
+          id: `espejo${k}`,
+          type: 'FIXED_AMOUNT',
+          value: Number(r.discountAmount),
+          amount: Number(r.discountAmount),
+          appliedToItemIds: [r.id],
+          reparto: nuevoRepartoDirigido(r.discountAmount, { [r.id]: r.discountAmount }, { espejo: true }),
+          createdAt: reloj(0),
+        }))
+      const subtotal = renglones.reduce((s, r) => s + aCentavos(r.total), 0)
+      const debe = (filas: FilaParaRecorte[]) => subtotal - aCentavos(importesDeLasFilas(renglones, filas).descuento)
+      const [p, q] = parejo ? [15, 50] : [entero(1, 90), entero(1, 90)]
+      const premio = (sobreCents: number, k: number): FilaParaRecorte => {
+        const amount = Math.round((sobreCents * p) / 100) / 100
+        const reparto = nuevoRepartoDeCuenta({ conPromociones: true, naceDePorcentaje: true })
+        return { id: 'premio', type: 'FIXED_AMOUNT', value: amount, amount, appliedToItemIds: [], reparto, createdAt: reloj(k) }
+      }
+      const deCuenta = (k: number): FilaParaRecorte => ({
+        id: 'cuenta',
+        type: 'PERCENTAGE',
+        value: q,
+        amount: 0,
+        appliedToItemIds: [],
+        reparto: nuevoRepartoDeCuenta({ conPromociones: false }),
+        createdAt: reloj(k),
+      })
+      const sinNada = debe(propias)
+      const premioPrimero = [...propias, premio(sinNada, 1)]
+      const cuentaPrimero = [...propias, deCuenta(1)]
+      const a = debe([...premioPrimero, deCuenta(2)])
+      const b = debe([...cuentaPrimero, premio(debe(cuentaPrimero), 2)])
+      expect({ caso: i, p, q, cerca: Math.abs(a - b) <= Math.ceil(cuantos / 4) + 1 }).toEqual({ caso: i, p, q, cerca: true })
+      if (parejo) expect([a, b]).toEqual([47_400, 47_396])
+      // Codex r2: contra una cuenta aparte, en centavos y sin tolerancia. Con el % primero, siempre; con el premio primero, si no hay combos.
+      const pct = (base: number, cuanto: number) => Math.round((base * cuanto) / 100)
+      const normales = renglones.filter(r => !r.orderPromotionId).reduce((t, r) => t + aCentavos(r.total) - aCentavos(r.discountAmount), 0)
+      const trasElPorciento = sinNada - pct(normales, q)
+      expect({ caso: i, b }).toEqual({ caso: i, b: trasElPorciento - pct(trasElPorciento, p) })
+      const trasElPremio = sinNada - pct(sinNada, p)
+      if (normales === sinNada) expect({ caso: i, a }).toEqual({ caso: i, a: trasElPremio - pct(trasElPremio, q) })
+      expect([debe(cuentaPrimero), debe(premioPrimero)]).toEqual([trasElPorciento, trasElPremio])
+      expect(a).toBeLessThanOrEqual(trasElPremio)
+      expect(Math.min(a, b)).toBeGreaterThanOrEqual(0)
+    }
   })
 })

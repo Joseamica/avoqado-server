@@ -85,8 +85,18 @@ export const CreateMenuCategorySchema = z.object({
 })
 export type CreateMenuCategoryDto = z.infer<typeof CreateMenuCategorySchema>['body']
 
+/** Tope de productos que se quitan en un guardado de la ficha. */
+export const MAX_PRODUCTOS_QUITADOS = 1000
+
 export const UpdateMenuCategorySchema = z.object({
-  body: CreateMenuCategorySchema.shape.body.partial(), // All fields optional
+  body: CreateMenuCategorySchema.shape.body.partial().extend({
+    // Los que el dueño quitó con la ✕ (hz:5fad4f26:D11): pasan a «Sin categoría». Explícitos, para que una ficha abierta desde
+    // antes no saque lo que otro agregó mientras tanto. Sin la lista no se saca nada (un panel viejo sigue igual).
+    removedProductIds: z
+      .array(existingId('El ID del producto no es válido'))
+      .max(MAX_PRODUCTOS_QUITADOS, `No se pueden quitar más de ${MAX_PRODUCTOS_QUITADOS} productos a la vez`)
+      .optional(),
+  }), // All fields optional
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),
     categoryId: existingId('El ID de la categoría no es válido'),

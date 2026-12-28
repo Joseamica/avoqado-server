@@ -26,6 +26,8 @@ import {
   claseDeEstado,
   computeOrderBalance,
   computeStoredOrderTotal,
+  cubreElTotal,
+  diferenciaEnCentavos,
   estadoAlRecibirDinero,
   impuestoQueSeCobraAparte,
 } from '@/services/shared/orderBalance'
@@ -455,5 +457,35 @@ describe('D19 — lo reabierto de un reembolso se resta de lo cobrado', () => {
 
     expect(balance.paidAmount.toString()).toBe('100')
     expect(balance.reopenedAmount.toString()).toBe('0')
+  })
+})
+
+describe('con pesos `number`, la misma regla que computeOrderBalance (hz:nube0000:na386bd5)', () => {
+  // 20 − 19.99 da 0.010000000000001563: contra 0.01, un centavo exacto contaba como más de uno.
+  it.each([
+    [20, 19.99, 1],
+    [19.99, 20, -1],
+    [20, 19.98, 2],
+    [2.14, 2.13, 1],
+    [0.1 + 0.2, 0.3, 0],
+  ])('%d − %d son %d centavos', (a, b, centavos) => {
+    expect(diferenciaEnCentavos(a, b)).toBeCloseTo(centavos, 10)
+  })
+
+  it('con un tercer decimal, cada importe se redondea por separado antes de restar', () => {
+    expect(diferenciaEnCentavos(4.995, 4.98)).toBe(2)
+    expect(diferenciaEnCentavos(20.085, 20.1)).toBe(-1)
+  })
+
+  it('para cada total de $0.05 a $300.00, contesta igual que computeOrderBalance de 3 centavos de menos a 3 de más', () => {
+    const distintos: string[] = []
+    for (let total = 5; total <= 30000; total += 7) {
+      for (let dif = -3; dif <= 3; dif++) {
+        const pagado = total + dif
+        const canonico = computeOrderBalance(order({ subtotal: (total / 100).toFixed(2) }), [pay((pagado / 100).toFixed(2))]).isFullyPaid
+        if (cubreElTotal(total / 100, pagado / 100) !== canonico) distintos.push(`${total}/${pagado}`)
+      }
+    }
+    expect(distintos).toEqual([])
   })
 })

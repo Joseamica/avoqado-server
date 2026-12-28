@@ -14,6 +14,7 @@
  * 2. REGRESSION TESTS — la identidad nunca sale del cuerpo; la fila acreditada o retenida no se pisa
  */
 import prisma from '@/utils/prismaClient'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 import { NO_INSTRUMENT_PERMISSION, NoInstrumentResolutionError, resolveNoInstrument } from '@/services/tpv/no-instrument-resolution.service'
 
 const prismaMock = prisma as any
@@ -180,7 +181,12 @@ describe('resolveNoInstrument — la declaración del cajero cierra el intento c
     expect(cas.values).toEqual(expect.arrayContaining(['row-1', 'TIMED_OUT']))
     // B0-1 (20-oct): el juego ÚNICO de vetos de dinero (`sinVetoDeDineroSql`) — APROBADO vinculado, Payment ligado, evidencia de
     // conciliación PENDING y contradicción de procedencia del intento —, el mismo que llevan la ventana y la declaración del cajero.
-    expect(cas.anidado.match(/NOT EXISTS/g)).toHaveLength(4)
+    // El quinto (24-dic, hz:4583764e:D4) va dentro de los APROBADO: el aviso de Blumon que aprobó un folio del motor propio ligado a la
+    // solicitud veta igual, salvo que una persona haya cerrado su caso como «Devuelto».
+    expect(cas.anidado.match(/NOT EXISTS/g)).toHaveLength(5)
+    expect(cas.anidado).toMatch(
+      /LIKE 'blumon-tpv-%'[\s\S]*"TerminalPaymentAttemptLink"[\s\S]*NOT EXISTS \(SELECT 1 FROM "MoneyAnomaly"[\s\S]*'DEVUELTO'/,
+    )
     // Codex servidor r1 · F1 (21-oct): y ningún Payment con la llave de sus intentos (la regla única de la llave, cualquier estado).
     expect(cas.anidado).toMatch(/NOT \(EXISTS \(\s*SELECT p\."id" FROM "Payment" p\s*WHERE regexp_replace\(p\."idempotencyKey"/)
     expect(cas.anidado).toMatch(/"ProviderEventLog"[\s\S]*"TerminalPaymentAttemptLink"[\s\S]*= 'APROBADO'/)
@@ -306,8 +312,8 @@ describe('resolveNoInstrument — la declaración del cajero cierra el intento c
     nadaEscrito()
   })
 
-  it('5. el permiso negado explícitamente en VenueRolePermission.deniedPermissions → 403 aunque el rol lo traiga', async () => {
-    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: [], deniedPermissions: [NO_INSTRUMENT_PERMISSION] })
+  it('5. el permiso quitado al puesto en ese negocio → 403 aunque el rol lo traiga', async () => {
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('MANAGER', [], [NO_INSTRUMENT_PERMISSION]))
     await rechaza(resolveNoInstrument(identidad, declaracion()), 'SUPERVISOR_AUTHORIZATION_REQUIRED', 403)
     nadaEscrito()
   })

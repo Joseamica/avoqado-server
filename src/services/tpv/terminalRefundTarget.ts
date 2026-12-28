@@ -31,6 +31,8 @@ export interface CobroParaDevolver {
   tenderSystemKind?: string | null
   /** Máquina de efectivo (A6): el folio de la QuickPay. Opcional y ausente = como siempre. Ver `devuelveEfectivoDeLaMaquina`. */
   cashMachineRef?: string | null
+  /** Del anticipo de una reserva: quién lo pidió decide a dónde se manda a devolverlo (`mensajeDelPagoEnLinea`). */
+  processorData?: unknown
 }
 
 /**
@@ -157,6 +159,10 @@ export function resolveTerminalRefundTarget(payment: RefundablePaymentSnapshot |
  */
 const CANALES_EN_LINEA = new Set(['WEB', 'QR', 'SDK', 'DASHBOARD_TEST'])
 
+/** Lo cobrado con una liga o un checkout: su dinero lo tiene el procesador en línea, nunca estuvo en el local. */
+export const seCobroEnLinea = (payment: { method: string; source: string | null }): boolean =>
+  payment.method !== 'CASH' && CANALES_EN_LINEA.has(payment.source ?? '')
+
 export function sePuedeEscogerComoDevolver(payment: CobroParaDevolver): boolean {
   // Tarjetas de regalo (spec §5.5): lo pagado con saldo sólo regresa al saldo. Nunca efectivo ni transferencia, aunque lo pida una app vieja.
   if (payment.tenderSystemKind === TenderSystemKind.GIFT_CARD) return false
@@ -217,6 +223,22 @@ export function sinSaldoAFavorPorque(payment: CobroParaDevolver): string | null 
   // El cobro de una app de reparto lo devuelve la app: ese dinero nunca estuvo en el local.
   if (payment.source === 'DELIVERY_PLATFORM') return 'Lo cobrado por una app de reparto se devuelve desde la app.'
   return null
+}
+
+/**
+ * hz:801a9cf9:D5 · ¿Quién le regresa el dinero al cliente, si no es la cajera por fuera? Viaja en el detalle del cobro (`refundReturnedBy`)
+ * para que la caja no le pida entregar un dinero que devuelve otro:
+ *  · `ONLINE_ORDERS`: la tarjeta de un pedido en línea; la caja no lo puede reembolsar (`esTarjetaDePedidoEnLinea`);
+ *  · `CASH_DRAWER`: sale de la gaveta y el corte lo descuenta solo;
+ *  · `DELIVERY_APP`: lo cobró la app de reparto, y ella lo devuelve.
+ * `null` = lo de siempre. El panel sigue el mismo criterio (hz:866db0a4:D2).
+ */
+export type QuienDevuelve = 'DELIVERY_APP' | 'ONLINE_ORDERS' | 'CASH_DRAWER'
+
+export function quienDevuelve(payment: CobroParaDevolver, esTarjetaDePedido: boolean): QuienDevuelve | null {
+  if (esTarjetaDePedido) return 'ONLINE_ORDERS'
+  if (paymentCountsAsDrawerCash(payment)) return 'CASH_DRAWER'
+  return payment.source === 'DELIVERY_PLATFORM' ? 'DELIVERY_APP' : null
 }
 
 /** El rechazo de «Sólo saldo a favor» al devolver a la tarjeta (código STORE_CREDIT_ONLY). */

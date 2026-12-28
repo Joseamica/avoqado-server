@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express'
-import { marcarCobroDeLaPeticion } from '../../services/shared/cajaDelCobro'
+import { marcarCobroDelCuerpo } from '../../services/shared/cajaDelCobro'
 import * as exchangeService from '../../services/exchanges/exchange.service'
 import { esPosSinSoloSaldo } from '../../services/storeCredit/posSinSoloSaldo'
 
@@ -32,7 +32,7 @@ export async function completeExchange(req: Request, res: Response, next: NextFu
 }
 
 export async function createExchange(req: Request, res: Response, next: NextFunction): Promise<void> {
-  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
+  marcarCobroDelCuerpo(req.body) // varias cajas (D-M4)
   try {
     const { exchange, replay } = await exchangeService.createExchange({
       venueId: req.params.venueId,

@@ -5,6 +5,7 @@
  * El listado (Prisma) y su resumen (SQL) se espejan; la paridad contra Postgres está en
  * `tests/integration/dashboard/listSummary-sql-parity.integration.test.ts`.
  */
+import { Prisma } from '@prisma/client'
 import { buildOrdersWhereClause } from '@/services/dashboard/order.dashboard.service'
 import { ordersSqlScope } from '@/services/dashboard/orderSummary.dashboard.service'
 import { palabrasDeBusqueda } from '@/services/dashboard/listSummary.shared'
@@ -27,6 +28,12 @@ describe('búsqueda de ventas por nombre completo del cliente (D2)', () => {
   it('el orden no importa y los espacios de más no estorban («  lópez   ana »)', () => {
     const where = buildOrdersWhereClause(VENUE, { search: '  lópez   ana ' })
     expect(ramaDeNombreCompleto(where)).toEqual([palabra('lópez'), palabra('ana')])
+  })
+
+  it('un importe con centavos viaja exacto: Prisma manda el número 9.71 como 9.710000000000001 y no encontraba la venta (hz:0dc01bdd:D7)', () => {
+    const porImporte = (buildOrdersWhereClause(VENUE, { search: '9.71' }).OR as any[]).find(r => r.total)?.total
+    expect(porImporte.gte).toBeInstanceOf(Prisma.Decimal)
+    expect([String(porImporte.gte), String(porImporte.lt)]).toEqual(['9.71', '10.71'])
   })
 
   it('una sola palabra no agrega la rama nueva (queda como antes)', () => {
@@ -63,7 +70,7 @@ describe('búsqueda de ventas por nombre completo del cliente (D2)', () => {
 
   it('el resumen con una sola palabra no cambia', () => {
     const sql = ordersSqlScope(VENUE, { search: 'Ana' })
-    expect(sql.values.filter(v => v === '%Ana%')).toHaveLength(4) // folio, nombre, apellido y teléfono
+    expect(sql.values.filter(v => v === '%Ana%')).toHaveLength(7) // folio, y nombre, apellido y teléfono en la lista y en la cabecera
   })
 
   it('palabrasDeBusqueda tiene tope: un texto de cien palabras no arma cien comparaciones', () => {

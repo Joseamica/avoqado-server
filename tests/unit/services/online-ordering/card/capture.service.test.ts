@@ -417,6 +417,16 @@ describe('failCapture', () => {
     await expect(failCapture('ch1', { staffId: null })).resolves.toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
   })
 
+  it('hz:be9ff982:D1: si ese pedido espera a que ella llegue, responde «Por entregar»: nunca un estado que las apps no conocen', async () => {
+    ;(rejectOnlineOrder as jest.Mock).mockImplementationOnce(async (i: any) => {
+      prismaMock.onlineOrderCharge.updateMany.mockResolvedValueOnce({ count: 0 })
+      await i.afterCas(prismaMock, OK_CAS)
+      return { outcome: 'OK', status: 'REJECTED' }
+    })
+    prismaMock.onlineOrder.findFirst.mockResolvedValue({ status: 'AWAITING_ARRIVAL' } as any)
+    await expect(failCapture('ch1', { staffId: null })).resolves.toEqual({ outcome: 'STALE', status: 'ACCEPTED' })
+  })
+
   it('D661 · A4: Stripe no cobró (rechazo de la tarjeta): bitácora ONLINE_ORDER_CARD_CAPTURE_FAILED sin motivo, como hoy', async () => {
     ;(logAction as jest.Mock).mockClear()
     ;(logger.warn as jest.Mock).mockClear()

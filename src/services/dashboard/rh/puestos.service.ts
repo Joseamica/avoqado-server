@@ -215,7 +215,7 @@ export async function puestosSugeridos(venueId: string): Promise<Array<{ name: s
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } })
   if (!venue) throw new NotFoundError('Sucursal no encontrada')
   const porRol = SECTOR_ROLE_DEFAULTS[categoryOfVenueType(venue.type)]?.es ?? {}
-  // Dos roles pueden compartir nombre (en SERVICES, CASHIER y HOST son «Recepcionista»): un chip por nombre, gana el primer rol.
+  // Un chip por nombre: si dos roles del giro compartieran nombre, gana el primer rol.
   const candidatos = new Map<string, { name: string; suggestedRole: StaffRole }>()
   for (const [role, name] of Object.entries(porRol) as Array<[StaffRole, string]>) {
     if (!candidatos.has(name.toLowerCase())) candidatos.set(name.toLowerCase(), { name, suggestedRole: role })

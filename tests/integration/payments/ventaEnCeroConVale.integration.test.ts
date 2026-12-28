@@ -216,13 +216,14 @@ describe('venta de $0 de la terminal: su vale de inventario', () => {
     expect(await existencias()).toEqual(antes)
 
     aplicar.mockRestore()
-    // El barredor de verdad, 4 min después (a los 3 retoma un vale pendiente), y otra pasada que ya no encuentra nada.
+    // El barredor de verdad, 4 min después (a los 3 retoma un vale pendiente), hasta que llegue a éste, y otra pasada que ya no lo
+    // encuentra. Toma 25, los más viejos primero: con 50 pendientes de otras suites en la misma base, dos pasadas no llegaban.
     const barredor = new InventoryPostingSweeperJob({
       cron: { start: jest.fn(), stop: jest.fn() },
       now: () => new Date(Date.now() + 4 * 60_000),
       apply: vales.applySalePosting,
     })
-    await barredor.runNow()
+    for (let i = 0; i < 20 && (await valesDe(orden.id))[0].status !== 'APPLIED'; i++) await barredor.runNow()
     await barredor.runNow()
     expect((await valesDe(orden.id))[0].status).toBe('APPLIED')
     expect((await existencias()).polvo).toBeCloseTo(antes.polvo - 0.2, 3)

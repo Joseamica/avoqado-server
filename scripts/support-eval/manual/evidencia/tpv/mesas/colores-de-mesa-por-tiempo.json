@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/mesas/colores-de-mesa-por-tiempo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "7153b5ae0e23f76d62420e8bb4948ab03a8cff33",
-  "version": "2.24.1 (main, con los colores por tiempo, sin publicar; hz:d9cc7052:D2)",
+  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
@@ -19,20 +19,20 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
-      "linea": 42,
+      "linea": 46,
       "cita": "minutos >= ajuste.orangeMinutes -> NivelDeEspera.NARANJA"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
-      "linea": 41,
+      "linea": 45,
       "cita": "minutos >= ajuste.redMinutes -> NivelDeEspera.ROJO"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
-      "linea": 36,
-      "cita": "}.minOrNull()"
+      "linea": 37,
+      "cita": ".maxByOrNull { it.minutos }"
     },
     {
       "paso": 1,
@@ -49,19 +49,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
-      "linea": 40,
+      "linea": 44,
       "cita": "!ajuste.enabled"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 180,
+      "linea": 199,
       "cita": "body.settings?.tableTimeColors"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt",
-      "linea": 300,
+      "linea": 344,
       "cita": "AvoqadoPullToRefresh("
     }
   ],
@@ -77,12 +77,12 @@
     {
       "afirmacion": "Los minutos y la hora quedan en la memoria de la app y siguen avanzando sin red",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/ColoresPorTiempo.kt",
-      "linea": 31
+      "linea": 32
     },
     {
       "afirmacion": "Una respuesta sin los minutos conserva los últimos",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 185
+      "linea": 204
     }
   ],
   "rutas": [],

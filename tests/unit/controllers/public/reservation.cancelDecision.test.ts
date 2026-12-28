@@ -73,6 +73,12 @@ describe('computeCancelDecision', () => {
     expect(d).toEqual({ allowed: true, reason: null })
   })
 
+  it('ya empezó y trae el anticipo que pidió el personal: no, aunque el negocio no tenga mínimo (hz:0e9fdf20:D1)', () => {
+    const cita = { startsAt: hoursFromNow(-0.5), allowCustomerCancel: true, minHoursBeforeStart: null, empezoConAnticipo: true }
+    expect(computeCancelDecision({ ...cita, status: 'CONFIRMED' })).toEqual({ allowed: false, reason: 'ALREADY_STARTED' })
+    expect(computeCancelDecision({ ...cita, status: 'CHECKED_IN' }).reason).toBe('NOT_CANCELLABLE_STATUS')
+  })
+
   it('checks gates in order: toggle off wins over a too-late window', () => {
     const d = computeCancelDecision({
       status: 'CONFIRMED',

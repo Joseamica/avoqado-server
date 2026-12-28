@@ -182,6 +182,7 @@ describe('vales por área — prendido = R1', () => {
   beforeEach(() => {
     primePaidCheckout()
     fijarInterruptorDeLotes(new Date())
+    prismaMock.rawMaterial.findUniqueOrThrow.mockResolvedValue({ negativeStockQuantity: null, negativeStockValue: null } as never)
   })
   afterEach(() => fijarInterruptorDeLotes(null))
 

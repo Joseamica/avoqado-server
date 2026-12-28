@@ -27,6 +27,7 @@ import {
   hasOrganizationAccess,
   userHasVenueAccess,
   createStaffOrganizationMembership,
+  esDuenoDeLaOrganizacion,
 } from '../../../src/services/staffOrganization.service'
 
 describe('StaffOrganization Service', () => {
@@ -185,6 +186,29 @@ describe('StaffOrganization Service', () => {
           }),
         }),
       )
+    })
+  })
+
+  describe('esDuenoDeLaOrganizacion', () => {
+    const SE_FUE = new Date('2026-12-01T12:00:00Z')
+    // Quien se queda en la primera lectura deja la segunda preparada: sin esto le tocaría a la prueba siguiente.
+    afterEach(() => (prisma.staffVenue.findFirst as jest.Mock).mockReset())
+    it.each([
+      ['dueño de la organización', { isActive: true, role: 'OWNER', leftAt: null }, false, true],
+      ['cuenta vieja: miembro y dueño de una sucursal suya', { isActive: true, role: 'MEMBER', leftAt: null }, true, true],
+      ['miembro sin sucursal propia', { isActive: true, role: 'MEMBER', leftAt: null }, false, false],
+      ['🔴 dueño que ya se fue, con la membresía todavía activa', { isActive: true, role: 'OWNER', leftAt: SE_FUE }, true, false],
+      ['🔴 cuenta vieja que ya se fue', { isActive: true, role: 'MEMBER', leftAt: SE_FUE }, true, false],
+      ['membresía apagada', { isActive: false, role: 'OWNER', leftAt: null }, true, false],
+      ['sin membresía', null, true, false],
+    ])('%s', async (_caso, membresia, tieneSucursalPropia, esperado) => {
+      // Como la base: sólo vienen los campos que se piden.
+      ;(prisma.staffOrganization.findUnique as jest.Mock).mockImplementationOnce(
+        async ({ select }: { select: Record<string, boolean> }) =>
+          membresia && Object.fromEntries(Object.entries(membresia).filter(([campo]) => select[campo])),
+      )
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(tieneSucursalPropia ? { id: 'sv-1' } : null)
+      expect(await esDuenoDeLaOrganizacion('staff-1', 'org-1')).toBe(esperado)
     })
   })
 

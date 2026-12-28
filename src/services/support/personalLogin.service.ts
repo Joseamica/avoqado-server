@@ -17,7 +17,7 @@ export async function createSupportPersonalLogin(
   const accessToken = jwtService.generateAccessToken(staff.id, scope, scope, StaffRole.VIEWER, rememberMe, { sid: session.id })
   const refreshToken = jwtService.generateRefreshToken(staff.id, scope, rememberMe, scope, { sid: session.id })
   await issueGrant(session.id, randomUUID(), refreshToken, refreshGrantExpiry(rememberMe))
-  await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date(), failedLoginAttempts: 0, lockedUntil: null } })
+  await prisma.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } })
   return {
     accessToken,
     refreshToken,

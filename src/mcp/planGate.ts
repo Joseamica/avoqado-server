@@ -1,5 +1,6 @@
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import logger from '@/config/logger'
+import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { CODIGOS_EDITABLES, planMinimoDe, type PlanTier } from '@/services/access/repartoDePlanes'
 import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
 import { vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
@@ -91,15 +92,21 @@ export interface FrasesDelCandado {
 /**
  * Ola r6 (seguimiento): los candados que decían «plan Pro» escrito a mano (tarjetas de regalo, pases, ligas por prenda, pantalla de
  * cocina, reportes avanzados, pago al personal). Con planes libres (el interruptor y una v2 vigente), el plan que la compra le
- * vendería a ESE negocio (`nombreDelPlanParaTexto`); sin negocio, sin nombre. Apagado o con la v1, «Pro»: develop byte por byte.
+ * vendería a ESE negocio (`nombreDelPlanParaTexto`); sin negocio, sin nombre. Apagado o con la v1, `deHoy`: develop byte por byte
+ * (B4 P5: el candado que hoy dice «PRO», «PREMIUM» o «Premium» lo pasa).
  */
-export async function fraseDelCandado(code: string, venueId: string | undefined, f: FrasesDelCandado): Promise<string> {
-  if (!PLANES_LIBRES_LISTOS) return f.conPlan('Pro')
+export async function fraseDelCandado(
+  code: string,
+  venueId: string | undefined,
+  f: FrasesDelCandado,
+  deHoy: string = 'Pro',
+): Promise<string> {
+  if (!PLANES_LIBRES_LISTOS) return f.conPlan(deHoy)
   if (!venueId) {
     const conV2 = await vigenteV2ParaMostrar().catch(() => null)
-    return conV2 && f.sinNombre ? f.sinNombre : f.conPlan('Pro')
+    return conV2 && f.sinNombre ? f.sinNombre : f.conPlan(deHoy)
   }
-  const plan = await nombreDelPlanParaTexto(code, 'Pro', venueId)
+  const plan = await nombreDelPlanParaTexto(code, deHoy, venueId)
   return plan === null ? f.retirada : plan === 'ESCRIBENOS' ? f.escribenos : f.conPlan(plan)
 }
 
@@ -127,6 +134,29 @@ export async function textoDePlanRequerido(featureCode: string, capability: stri
   if (plan?.gratis) return `${capability}: esta función no está disponible en este local (requiere ${featureCode}).`
   const incluido = plan ? `, que trae el plan ${plan.nombre}` : ''
   return `${capability}: el plan actual de este local no incluye esta función (requiere ${featureCode}${incluido}). El dueño puede subir de plan en el dashboard (Configuración → Plan).`
+}
+
+const PEDIRLO = 'desde el dashboard (Configuración → Plan).'
+
+/**
+ * El `message` del 403 de `checkFeatureAccess` y de los que copian su forma. Las apps y el panel lo enseñan tal cual, así que va en
+ * español y sin la clave interna (ésa viaja en `featureCode`, que es lo que comparan). `caso`: su prueba suelta venció o se suspendió.
+ */
+export async function mensajeSinFuncion(
+  featureCode: string,
+  venueId: string | undefined,
+  caso?: 'PRUEBA_VENCIDA' | 'SUSPENDIDA',
+): Promise<string> {
+  const nombre = FEATURE_CATALOG.find(f => f.featureCode === featureCode)?.names.es
+  const [La, la] = nombre ? [`La función «${nombre}»`, `la función «${nombre}»`] : ['Esta función', 'esta función']
+  const activar = `Pídele al dueño del negocio que la active ${PEDIRLO}`
+  if (caso === 'PRUEBA_VENCIDA') return `La prueba de ${la} ya terminó. ${activar}`
+  if (caso === 'SUSPENDIDA')
+    return `${La} está suspendida por un pago fallido. Pídele al dueño del negocio que actualice el método de pago ${PEDIRLO}`
+  const plan = await planQueLaTrae(featureCode, venueId)
+  if (plan === null) return `${La} ya no se incluye en los planes.`
+  if (plan === 'ESCRIBENOS') return `${La} no viene en tu plan. Escríbenos para agregarla.`
+  return plan && !plan.gratis ? `${La} viene en el plan ${plan.nombre}. ${activar}` : `${La} no viene en tu plan. ${activar}`
 }
 
 /**

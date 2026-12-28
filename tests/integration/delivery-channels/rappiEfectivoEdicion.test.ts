@@ -47,7 +47,14 @@ describe('Rappi 2b: lo automático no rearma el total de un pedido de Rappi', ()
       data: { venueId, provider: DeliveryProvider.RAPPI, externalLocationId: `rappi-edicion-it-${sufijo}`, webhookSecret: 'x' },
     })
     await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio grupos', type: 'PERCENTAGE', value: new Prisma.Decimal(10), autoApplyMinCovers: 2 },
+      data: {
+        venueId,
+        name: 'Servicio grupos',
+        type: 'PERCENTAGE',
+        value: new Prisma.Decimal(10),
+        autoApplyMinCovers: 2,
+        updatedAt: new Date(0),
+      },
     })
   })
 

@@ -90,7 +90,7 @@ describe('set_prices_by_code', () => {
         ],
       }),
     )
-    expect(mockRequirePermission).toHaveBeenCalledWith('products:update', 'v1')
+    expect(mockRequirePermission).toHaveBeenCalledWith('menu:update', 'v1')
     expect(out.requiresConfirmation).toBe(true)
     expect(out.changes).toEqual([{ code: '8445000000017', sku: 'MAILEN-M', name: 'Vestido Mailen M', from: 1000, to: 1290.5 }])
     expect(out.unchanged).toBe(1)
@@ -104,6 +104,23 @@ describe('set_prices_by_code', () => {
     expect(typeof out.expectedSourceFingerprint).toBe('string')
     expect(mockUpdateProduct).not.toHaveBeenCalled()
     expect(mockLogAction).not.toHaveBeenCalled()
+  })
+
+  it('confirmando, lo que se iba a cambiar ya no está: no dice «no hay nada que cambiar» (hz:39ee10e9:D4, Codex r4 #10)', async () => {
+    mockProductFindMany.mockResolvedValueOnce([p2])
+    const out = parse(
+      await call({
+        venueId: 'v1',
+        items: [
+          { code: 'MAILEN-L', price: 1200 },
+          { code: 'ARCHIVADO-EN-MEDIO', price: 5 },
+        ],
+        confirm: true,
+        expectedSourceFingerprint: 'la-de-la-vista-previa',
+      }),
+    )
+    expect(out).toMatchObject({ ok: false, stale: true, needsInput: true, applied: 0, notFound: ['ARCHIVADO-EN-MEDIO'] })
+    expect(out.message).toContain('Quedaron fuera: sin encontrar 1')
   })
 
   it('si nada cambia, contesta ok sin pedir confirmación: cuántos ya tenían ese precio y qué quedó fuera', async () => {

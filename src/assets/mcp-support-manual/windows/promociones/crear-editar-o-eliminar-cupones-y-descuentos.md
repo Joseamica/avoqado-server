@@ -47,4 +47,4 @@ keywords:
 - Desde la 2.25.68, si tu puesto no puede ver los descuentos, en un cupón nuevo *Descuento* sale apagado con «Tu puesto no puede ver los descuentos: no puedes elegir a cuál aplica el cupón.» y *Crear* no se deja tocar: pide ese permiso en *Roles y permisos*.
 - Si *Descuentos* o *Cupones* dice «Tu puesto puede crear descuentos pero no ver la lista.» (o lo mismo de cupones), tu puesto puede crear pero no ver la lista: el permiso de verla también se da en *Roles y permisos* (desde la 2.25.68; en versiones anteriores, al abrir la lista sale un aviso de permiso que pide PIN).
 - Si un cupón dice *Expirado*, ya pasó su vigencia; *Activo* o *Inactivo* dice si se puede usar.
-- Con «Requiere aprobacion» prendido en un descuento, al aplicarlo en la caja lo autoriza un encargado.
+- Con «Requiere aprobación» prendido en un descuento, al aplicarlo en la caja lo autoriza un encargado.

@@ -999,6 +999,7 @@ export async function suscripcionVigente(subscriptionId: string, opciones?: Stri
     status: suscripcion.status,
     trialEnd: suscripcion.trial_end ? new Date(suscripcion.trial_end * 1000) : null,
     terminadaEn: suscripcion.ended_at ? new Date(suscripcion.ended_at * 1000) : null,
+    yaCancelo: !!(suscripcion.cancel_at_period_end || suscripcion.cancel_at),
     ultimaFactura: typeof suscripcion.latest_invoice === 'string' ? suscripcion.latest_invoice : (suscripcion.latest_invoice?.id ?? null),
     metadata: suscripcion.metadata ?? {},
     ...itemsDeSuscripcion(suscripcion),
@@ -1011,6 +1012,8 @@ export interface SuscripcionVigente {
   trialEnd: Date | null
   /** hz:e0fc2249:D1: cuándo terminó de verdad (`ended_at`), no cuándo se pidió cancelar (`canceled_at`). Nulo si sigue viva. */
   terminadaEn?: Date | null
+  /** hz:126035cb:D25: la dueña ya la canceló y termina sola: no se le escribe para que pague y no pierda su plan. */
+  yaCancelo?: boolean
   /** hz:e0fc2249:D1: su última factura (la única que la cancelación automática puede registrar como caso). */
   ultimaFactura?: string | null
   /** Task 9: la de la MISMA foto (lleva la versión de entrada de un cambio de plan que todavía no se ligó). */
@@ -1981,33 +1984,6 @@ export async function applySubscriptionCoupon(subscriptionId: string, coupon: st
 }
 
 /**
- * Pause collection on a subscription (the retention "pause" offer): Stripe stops generating
- * payable invoices while the subscription stays alive, so the venue keeps its data/config.
- * Uses behavior 'mark_uncollectible' (invoices are still created but immediately marked
- * uncollectible — no charge, no dunning). `resumesAt` is a unix-seconds resume timestamp;
- * Stripe auto-resumes collection then. Does NOT touch the VenueFeature row.
- *
- * @param subscriptionId - Stripe subscription ID
- * @param resumesAt - Date when collection auto-resumes
- * @returns the updated Stripe subscription
- */
-export async function pauseSubscriptionCollection(subscriptionId: string, resumesAt: Date): Promise<Stripe.Subscription> {
-  const updated = await retry(
-    () =>
-      stripe.subscriptions.update(subscriptionId, {
-        pause_collection: { behavior: 'mark_uncollectible', resumes_at: Math.floor(resumesAt.getTime() / 1000) },
-      }),
-    {
-      retries: 3,
-      shouldRetry: shouldRetryStripeError,
-      context: 'stripe.pauseSubscriptionCollection',
-    },
-  )
-  logger.info(`✅ Paused collection on subscription ${subscriptionId} until ${resumesAt.toISOString()}`)
-  return updated
-}
-
-/**
  * Retrieve a subscription and return the typed summary the plan endpoint needs.
  * The period end comes from `subscriptionPeriod`: the pinned API (2025-09-30.clover) carries it
  * only on the item, never on the subscription.
@@ -2059,9 +2035,11 @@ export async function retrievePlanSubscription(
    * los recordatorios (`noHabraCobro`).
    */
   noHabraCobro: boolean
+  /** Su renovación se está cobrando: Stripe deja la factura del mes en borrador cerca de una hora, con el periodo ya corrido al siguiente. */
+  cobrando?: true
 }> {
-  // D5: el detalle del cupón viene en la MISMA llamada (expand): sin él, `discounts` sólo trae ids.
-  const params = { expand: ['discounts.source.coupon.applies_to'] }
+  // D5: el detalle del cupón viene en la MISMA llamada (expand): sin él, `discounts` sólo trae ids. Igual la última factura.
+  const params = { expand: ['discounts.source.coupon.applies_to', 'latest_invoice'] }
   const acotada = opciones.timeoutMs !== undefined
   const sub = acotada
     ? await stripe.subscriptions.retrieve(subscriptionId, params, { timeout: opciones.timeoutMs, maxNetworkRetries: 0 })
@@ -2097,6 +2075,7 @@ export async function retrievePlanSubscription(
     trialEnd,
     ...(diasDeLaPrueba(sub.trial_start, sub.trial_end) !== undefined ? { trialDays: diasDeLaPrueba(sub.trial_start, sub.trial_end) } : {}),
     noHabraCobro: noHabraCobro(sub, trialEnd ? trialEnd.getTime() : Date.now()),
+    ...(typeof sub.latest_invoice === 'object' && sub.latest_invoice?.status === 'draft' ? { cobrando: true as const } : {}),
   }
 }
 
@@ -2109,8 +2088,11 @@ export type ResumenDeLaSuscripcionDelPlan = Awaited<ReturnType<typeof retrievePl
  * llama omite el campo, nunca inventa una modalidad. Planes editables (B2, Task 6): de la MISMA lectura salen la modalidad y, con
  * una prueba sin tarjeta, qué tarjeta cobraría (antes era `modalidadDeLaSuscripcion`, que leía sólo la modalidad).
  */
-export async function suscripcionConTopeCorto(subscriptionId: string): Promise<Stripe.Subscription> {
-  return stripe.subscriptions.retrieve(subscriptionId, {}, { timeout: 5_000, maxNetworkRetries: 0 })
+export async function suscripcionConTopeCorto(
+  subscriptionId: string,
+  params: Stripe.SubscriptionRetrieveParams = {},
+): Promise<Stripe.Subscription> {
+  return stripe.subscriptions.retrieve(subscriptionId, params, { timeout: 5_000, maxNetworkRetries: 0 })
 }
 
 /** El id del producto de un precio de Stripe, venga como id o expandido. */
@@ -2617,8 +2599,9 @@ export async function listPaymentMethods(customerId: string): Promise<
  *
  * @param customerId - Stripe customer ID of the venue
  * @param paymentMethodId - Stripe payment method ID
+ * @returns cuál era («visa ••4242»), o null si no es una tarjeta
  */
-export async function detachPaymentMethod(customerId: string, paymentMethodId: string) {
+export async function detachPaymentMethod(customerId: string, paymentMethodId: string): Promise<string | null> {
   const tarjeta = await stripe.paymentMethods.retrieve(paymentMethodId).catch((error: any) => {
     if (stripeAfirmaQueNoExiste(error)) return null
     throw error
@@ -2627,6 +2610,7 @@ export async function detachPaymentMethod(customerId: string, paymentMethodId: s
   if (cliente !== customerId) throw new NotFoundError('Método de pago no encontrado')
   await stripe.paymentMethods.detach(paymentMethodId)
   logger.info(`✅ Payment method ${paymentMethodId} detached`)
+  return tarjeta?.card ? `${tarjeta.card.brand} ••${tarjeta.card.last4}` : null
 }
 
 /**
@@ -2647,11 +2631,13 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
 /**
  * La dueña marcó «Predeterminado» en el panel: el plan pasa a cobrarse con esa tarjeta, como hace el portal de Stripe (medido
  * 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior, que la suscripción trae como propia.
+ * Contesta si la movió, para el renglón de bitácora.
  */
-export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<void> {
+export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<boolean> {
   // La fila conserva el id de una suscripción ya terminada, y a ésa Stripe no le deja cambiar la tarjeta.
-  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return
+  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return false
   await stripe.subscriptions.update(subscriptionId, { default_payment_method: '' })
+  return true
 }
 
 /**
@@ -2843,24 +2829,48 @@ async function escribirPlanDeCobranzaConCas(
 
 /**
  * Con un cobro fallido, la tarjeta con la que la dueña pague (la página de la factura de Stripe) queda como la del plan. Sin esto la
- * suscripción guardaba la vieja y el mes siguiente volvía a fallar (medido en Stripe de prueba, 21-dic-2026). Las que creamos nosotros ya
- * nacen así; las de Checkout, no. Se pide al fallar el cobro y otra vez al abrir la página de pagos, por si aquella no alcanzó a
- * guardarse. Nunca detiene la cobranza ni la página.
+ * suscripción guardaba la vieja y el mes siguiente volvía a fallar (medido en Stripe de prueba, 21 y 23-dic-2026). Se pide en dos lados:
+ * - en la suscripción (`on_subscription`): las que creamos nosotros ya nacen así; las de Checkout, no;
+ * - en el cobro de su factura abierta (`setup_future_usage`): si su cuenta ya tiene una predeterminada, sin esto Stripe no la guarda.
+ * Se pide al fallar el cobro, al abrir la página de pagos y en «Pagar ahora», por si antes no alcanzó a guardarse. Nunca detiene la
+ * cobranza ni la página: una suscripción que falle tampoco deja a las demás sin pedirlo. `opciones` son las de cada llamada a Stripe.
  */
-async function guardarLaTarjetaConQuePague(de: { subscriptionId: string } | { customer: string }): Promise<void> {
-  try {
-    const ids =
-      'subscriptionId' in de
-        ? [de.subscriptionId]
-        : (await stripe.subscriptions.list({ customer: de.customer, status: 'past_due', limit: 100 })).data
-            .filter(sub => sub.payment_settings?.save_default_payment_method !== 'on_subscription')
-            .map(sub => sub.id)
-    for (const id of ids) await stripe.subscriptions.update(id, { payment_settings: { save_default_payment_method: 'on_subscription' } })
-  } catch (error) {
+export async function guardarLaTarjetaConQuePague(
+  de: { subscriptionId: string } | { customer: string },
+  ...opciones: [Stripe.RequestOptions?]
+): Promise<void> {
+  const noSePudo = (error: unknown) =>
     logger.warn('⚠️ Cobranza: no se pudo pedir a Stripe que guarde la tarjeta con la que pague', {
       ...de,
       error: error instanceof Error ? error.message : 'Unknown error',
     })
+  let deben: Stripe.Subscription[]
+  try {
+    deben =
+      'subscriptionId' in de
+        ? [await stripe.subscriptions.retrieve(de.subscriptionId, { expand: ['latest_invoice.confirmation_secret'] }, ...opciones)]
+        : (
+            await stripe.subscriptions.list(
+              { customer: de.customer, status: 'past_due', limit: 100, expand: ['data.latest_invoice.confirmation_secret'] },
+              ...opciones,
+            )
+          ).data
+  } catch (error) {
+    noSePudo(error)
+    return
+  }
+  for (const sub of deben) {
+    try {
+      if (sub.payment_settings?.save_default_payment_method !== 'on_subscription')
+        await stripe.subscriptions.update(sub.id, { payment_settings: { save_default_payment_method: 'on_subscription' } }, ...opciones)
+      const factura = sub.latest_invoice
+      const secreto =
+        factura && typeof factura === 'object' && factura.status === 'open' ? factura.confirmation_secret?.client_secret : undefined
+      // El id del cobro es lo que va antes de `_secret`.
+      if (secreto) await stripe.paymentIntents.update(secreto.split('_secret')[0], { setup_future_usage: 'off_session' }, ...opciones)
+    } catch (error) {
+      noSePudo(error)
+    }
   }
 }
 
@@ -2870,8 +2880,12 @@ type FilaPorAvisar = FilaConVentana & {
   venue: { name: string; slug: string; organization: { email: string } }
 }
 
-/** El correo «Tu suscripción ha sido suspendida», al suspender por la fecha o en el 4.º intento. Nunca lanza. */
-async function avisarSuspension(fila: FilaPorAvisar, subscriptionId: string, now: Date): Promise<void> {
+/**
+ * El correo «Tu suscripción ha sido suspendida», al suspender por la fecha o en el 4.º intento. Nunca lanza. A quien ya la canceló no: su
+ * correo de cancelación ya le dijo hasta cuándo la conserva y que no se le intentaría cobrar (hz:126035cb:D25).
+ */
+async function avisarSuspension(fila: FilaPorAvisar, subscriptionId: string, now: Date, yaCancelo: boolean | undefined): Promise<void> {
+  if (yaCancelo) return
   try {
     // Resolve recipient (venue.email → owner → org), keeping org email as last-resort fallback.
     const target = await resolvePlanNotificationTarget(fila.venueId)
@@ -2918,8 +2932,8 @@ export async function suspenderPorGraciaVencida(venueFeatureId: string): Promise
   const now = new Date()
   if (!fila?.stripeSubscriptionId || !fila.active || fila.suspendedAt || !fila.gracePeriodEndsAt || daAcceso(fila, now)) return false
   const subscriptionId = fila.stripeSubscriptionId
-  const estado = await estadoDeLaSuscripcion(subscriptionId)
-  if (estado !== 'past_due' && estado !== 'unpaid') return false
+  const { status, yaCancelo } = await suscripcionVigente(subscriptionId)
+  if (status !== 'past_due' && status !== 'unpaid') return false
 
   await escribirPlanDeCobranzaConCas(fila, { suspendedAt: now, active: false }, { subscriptionId })
   void logAction({
@@ -2929,7 +2943,7 @@ export async function suspenderPorGraciaVencida(venueFeatureId: string): Promise
     venueId: fila.venueId,
     data: { featureCode: fila.feature.code, subscriptionId, motivo: 'GRACIA_VENCIDA' },
   })
-  await avisarSuspension(fila, subscriptionId, now)
+  await avisarSuspension(fila, subscriptionId, now, yaCancelo)
   return true
 }
 
@@ -3034,13 +3048,16 @@ export async function handlePaymentFailure(
   // 20-sep). La salida no es gestionar esa relectura: es no necesitarla. La suspensión se decide
   // aquí y viaja en el MISMO `updateData`.
   let suspendePorImpago = false
+  let yaCancelo: boolean | undefined
   // Ya suspendida (por la fecha): no se vuelve a sellar, que correría la cancelación, ni se avisa dos veces.
   if (attemptCount === 4 && !venueFeature.suspendedAt) {
     // Quitar el acceso también se decide con el ESTADO VIGENTE, no con este aviso: un aviso de
     // fallo ATRASADO llega después de que el cliente se puso al corriente. Si Stripe no contesta
     // se PROPAGA: suspender a ciegas le quita el producto a alguien que quizá ya pagó.
     // (6ª auditoría de Codex, 19-sep.)
-    const estadoVigente = await estadoDeLaSuscripcion(subscriptionId)
+    const vigente = await suscripcionVigente(subscriptionId)
+    const estadoVigente = vigente.status
+    yaCancelo = vigente.yaCancelo
     if (estadoVigente === 'active' || estadoVigente === 'trialing') {
       logger.warn('⚠️ Aviso de fallo ATRASADO: la suscripción está al corriente, NO se suspende', {
         subscriptionId,
@@ -3187,7 +3204,7 @@ export async function handlePaymentFailure(
 
       logger.warn(`⛔ SUSPENDED: Feature ${venueFeature.feature.name} for venue ${venueFeature.venue.name}`)
 
-      await avisarSuspension(venueFeature, subscriptionId, now)
+      await avisarSuspension(venueFeature, subscriptionId, now, yaCancelo)
       break
     }
 
@@ -3274,5 +3291,4 @@ export default {
   retrievePlanSubscription,
   subscriptionHasActiveDiscount,
   applySubscriptionCoupon,
-  pauseSubscriptionCollection,
 }

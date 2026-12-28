@@ -47,6 +47,7 @@ import {
   getShiftsSummary,
   readShiftPaymentsForClose,
 } from '@/services/tpv/shift.tpv.service'
+import { getHistoricalSummaries, HistoricalGrouping } from '@/services/tpv/historical-reports.service'
 import { aggregateGiftCardLoads, aggregatePaymentsByMethod } from '@/services/legacy/mergedPayments.service'
 import { registerSalesTools } from '@/mcp/tools/sales'
 import { registerOverviewTools } from '@/mcp/tools/overview'
@@ -329,6 +330,16 @@ describe('B5 · turno (R3): la venta de tarjetas no es venta del turno; su efect
     // r1 (Fix 2): las ventas por cajero y la tendencia dicen lo mismo que la cabecera.
     expect(r.staffSales.reduce((suma, s) => suma + s.totalSales, 0)).toBe(500)
     expect(r.salesTrend.reduce((suma, punto) => suma + punto.value, 0)).toBe(500)
+
+    // El Historial de la terminal dice lo mismo que su Resumen: ni la venta ni la orden de tarjetas cuentan (hz:3f3a16d1:D1).
+    const { periods } = await getHistoricalSummaries(
+      venueId,
+      HistoricalGrouping.DAILY,
+      new Date(Date.now() - 60 * 60_000),
+      new Date(Date.now() + 60 * 60_000),
+    )
+    expect(periods.reduce((suma, p) => suma + p.totalSales, 0)).toBe(500)
+    expect(periods.reduce((suma, p) => suma + p.totalOrders, 0)).toBe(r.summary.ordersCount)
   })
 
   it('🔴 cierre: el cursor real trae la marca de tarjetas y la aritmética del cierre la excluye de totalSales', async () => {

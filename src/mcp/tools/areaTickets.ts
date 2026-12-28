@@ -222,7 +222,8 @@ export function registerAreaTicketTools(server: McpServer, scope: McpScope): voi
           fulfillmentArea: { select: { id: true, name: true } },
           order: { select: { id: true, orderNumber: true, areaDeliveryCode: true } },
           externalSettlement: { select: { status: true, referenceAmount: true, externalAmount: true } },
-          _count: { select: { lines: true } },
+          // Sin los renglones que la caja quitó del vale (quedan en 0): no se entregan.
+          _count: { select: { lines: { where: { quantity: { gt: 0 } } } } },
         },
         // `issuedAt`, no `paidAt`: un vale EXTERNAL nunca tiene `paidAt` (esa
         // columna solo la escribe la transición AVOQADO→PAID), así que ordenar

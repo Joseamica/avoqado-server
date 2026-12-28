@@ -568,6 +568,21 @@ export function zonaValida(timezone: string | null | undefined): string {
   return timezone && isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE
 }
 
+/** «12 de enero a las 8:44 a.m.», en la zona del negocio: hasta cuándo o desde cuándo se puede algo. Un día sin hora se queda corto. */
+export function fechaConHora(instante: Date, timezone: string | null | undefined): string {
+  const timeZone = zonaValida(timezone)
+  const dia = instante.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone })
+  const hora = instante.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone })
+  return `${dia} a ${hora.startsWith('1:') ? 'la' : 'las'} ${hora}`
+}
+
+/** En qué zona se lee el día de una fecha de orden de compra: la del negocio o, si el panel viejo guardó un día sin hora, la universal. */
+export function zonaDeLaOrden(instante: Date, timezone: string | null | undefined): string {
+  // ponytail: medianoche UTC exacta = el panel viejo, que ya era un día de calendario. Una hora real del SERVIDOR en ese
+  // milisegundo exacto saldría un día después; para borrar esta regla, corregir esas filas en la base (igual que el DASHBOARD).
+  return instante.getTime() % 86_400_000 === 0 ? 'UTC' : zonaValida(timezone)
+}
+
 /**
  * El DÍA de una fecha de orden de compra (la de orden o la de entrega esperada), formateado en español, para lo que lee el
  * proveedor (PDF y correo). Misma regla que el DASHBOARD (`fechasDeLaOrden.ts` › `diaDeLaOrden`): el panel nuevo guarda la
@@ -580,10 +595,7 @@ export function fechaDeLaOrden(
   opciones: Intl.DateTimeFormatOptions = {},
 ): string {
   const instante = new Date(valor)
-  // ponytail: medianoche UTC exacta = el panel viejo, que ya era un día de calendario. Una hora real del SERVIDOR en ese
-  // milisegundo exacto saldría un día después; para borrar esta regla, corregir esas filas en la base (igual que el DASHBOARD).
-  const diaDeCalendario = instante.getTime() % 86_400_000 === 0
-  return instante.toLocaleDateString('es-MX', { ...opciones, timeZone: diaDeCalendario ? 'UTC' : zonaValida(timezone) })
+  return instante.toLocaleDateString('es-MX', { ...opciones, timeZone: zonaDeLaOrden(instante, timezone) })
 }
 
 /**

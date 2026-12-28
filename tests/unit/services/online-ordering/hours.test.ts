@@ -254,6 +254,23 @@ describe('proximaApertura (shake al salir: cuándo vuelve a abrir la barra)', ()
     expect(proximaApertura({ ...nunca, tuesday: partido }, martes('21:30'), TZ)).toEqual(new Date('2026-12-29T07:00:00-06:00'))
     expect(proximaApertura(nunca, martes('21:30'), TZ)).toBeNull()
   })
+
+  it('franja de madrugada (20:00–02:00): en cuanto cierra, la de esa noche', () => {
+    const noche = day(true, [['20:00', '02:00']])
+    expect(proximaApertura({ ...nunca, monday: noche, tuesday: noche }, martes('02:00'), TZ)).toEqual(martes('20:00'))
+  })
+
+  it('el reloj se adelanta: se salta la apertura de las 02:30, que ese día no existe', () => {
+    // Tijuana, domingo 8-mar-2026: a las 02:00 PST salta a 03:00 PDT. A la 01:00 PST todavía no abre.
+    const abre = (...domingo: Array<[string, string]>) =>
+      proximaApertura(
+        { ...nunca, sunday: day(true, domingo), monday: day(true, [['02:30', '05:00']]) },
+        new Date('2026-03-08T01:00:00-08:00'),
+        'America/Tijuana',
+      )
+    expect(abre(['02:30', '05:00'], ['12:00', '18:00'])).toEqual(new Date('2026-03-08T12:00:00-07:00'))
+    expect(abre(['02:30', '05:00'])).toEqual(new Date('2026-03-09T02:30:00-07:00'))
+  })
 })
 
 describe('ventanaAlLlegar (pedir sin caja prendida: hasta cuándo vale y cuándo abrimos)', () => {

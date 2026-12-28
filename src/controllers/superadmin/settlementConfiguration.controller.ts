@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import * as settlementConfigService from '../../services/superadmin/settlementConfiguration.service'
 import { BadRequestError } from '../../errors/AppError'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { ipDelCliente } from '@/utils/clientIp'
 
 /**
  * SettlementConfiguration Controller (Superadmin)
@@ -92,7 +93,7 @@ export async function createSettlementConfiguration(req: Request, res: Response,
     const { merchantAccountId, cardType, settlementDays, settlementDayType, cutoffTime, cutoffTimezone, effectiveFrom, notes } = req.body
 
     // Get user ID from auth middleware
-    const createdBy = (req as any).user?.id
+    const createdBy = (req as any).authContext?.userId
 
     // Validate required fields
     if (!merchantAccountId) {
@@ -136,7 +137,7 @@ export async function createSettlementConfiguration(req: Request, res: Response,
     })
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'SETTLEMENT_CONFIG_CREATED',
       entity: 'SettlementConfiguration',
       entityId: configuration.id,
@@ -146,7 +147,7 @@ export async function createSettlementConfiguration(req: Request, res: Response,
         settlementDays: configuration.settlementDays,
         settlementDayType: configuration.settlementDayType,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -184,7 +185,7 @@ export async function updateSettlementConfiguration(req: Request, res: Response,
     const configuration = await settlementConfigService.updateSettlementConfiguration(id, updateData)
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'SETTLEMENT_CONFIG_UPDATED',
       entity: 'SettlementConfiguration',
       entityId: id,
@@ -194,7 +195,7 @@ export async function updateSettlementConfiguration(req: Request, res: Response,
         settlementDays: configuration.settlementDays,
         settlementDayType: configuration.settlementDayType,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 
@@ -236,7 +237,7 @@ export async function bulkCreateSettlementConfigurations(req: Request, res: Resp
     const { merchantAccountId, configs, effectiveFrom } = req.body
 
     // Get user ID from auth middleware
-    const createdBy = (req as any).user?.id
+    const createdBy = (req as any).authContext?.userId
 
     // Validate required fields
     if (!merchantAccountId) {
@@ -259,12 +260,12 @@ export async function bulkCreateSettlementConfigurations(req: Request, res: Resp
     )
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'SETTLEMENT_CONFIG_BULK_CREATED',
       entity: 'SettlementConfiguration',
       entityId: merchantAccountId,
       data: { merchantAccountId, count: configurations.length },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.headers?.['user-agent'],
     })
 

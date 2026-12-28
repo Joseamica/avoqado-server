@@ -7,11 +7,18 @@ jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
   ...jest.requireActual('@/services/credits/vigenciaDesdePrimeraClase'),
   recalcularVigenciaDeReservas: jest.fn(async () => undefined),
 }))
+// Con qué entró cada persona se prueba contra Postgres (integration/classSession/lista-de-la-clase).
+jest.mock('@/services/reservation/conQueEntro', () => ({
+  PARA_SABER_CON_QUE_ENTRO: { depositStatus: true, depositAmount: true, checkedInAt: true, statusLog: true },
+  horaDeLlegada: jest.fn(() => null),
+  conQueEntraron: jest.fn(async (_venueId: string, personas: { id: string }[]) => new Map(personas.map(p => [p.id, { kind: 'NONE' }]))),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({
   __esModule: true,
   assertVenueSalesEnabled: jest.fn(),
 }))
 
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 // Quitar a un asistente ES cancelar su reserva: el camino real se prueba en tests/integration/classSession/quitar-asistente.test.ts.
@@ -31,6 +38,13 @@ jest.mock('@/services/reservation/avisosDeClase', () => ({
   __esModule: true,
   avisarClaseMovida: jest.fn().mockResolvedValue(undefined),
   avisarClaseCancelada: jest.fn().mockResolvedValue(undefined),
+  avisarDecisionDelDeposito: jest.fn().mockResolvedValue(undefined),
+}))
+
+// La devolución se prueba contra la base real (integration/reservations/deposito-en-linea-clase); aquí, cuánto se le espera.
+jest.mock('@/services/payments/devolucionDelDeposito', () => ({
+  ...jest.requireActual('@/services/payments/devolucionDelDeposito'),
+  devolverDepositoPedido: jest.fn().mockResolvedValue(undefined),
 }))
 
 jest.mock('@/services/dashboard/appointmentStaffAssignment.service', () => ({
@@ -56,7 +70,8 @@ import { cancelReservation } from '@/services/dashboard/reservation.dashboard.se
 import { assertOrganizationStaffAvailability, lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import * as passCapacity from '@/services/aggregators/passCapacity.service'
-import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
+import { avisarClaseCancelada, avisarClaseMovida, avisarDecisionDelDeposito } from '@/services/reservation/avisosDeClase'
+import { devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 
 // ---- Constants ----
 
@@ -151,6 +166,7 @@ const makeLockedSession = (overrides: Record<string, any> = {}) => ({
 
 describe('ClassSession Dashboard Service', () => {
   beforeEach(() => {
+    prismaMock.aggregatorConnection.findMany.mockResolvedValue([]) // negocio sin pases
     prismaMock.product.findFirst.mockReset()
     prismaMock.staffVenue.findFirst.mockReset()
     prismaMock.classSession.findFirst.mockReset()
@@ -179,6 +195,11 @@ describe('ClassSession Dashboard Service', () => {
   })
 
   describe('getClassSession', () => {
+    beforeEach(() => {
+      prismaMock.reservation.findMany.mockResolvedValue([])
+      prismaMock.reservation.count.mockResolvedValue(0)
+      prismaMock.reservation.groupBy.mockReset().mockResolvedValue([])
+    })
     const conPase = (overrides: Record<string, any> = {}) =>
       makeSession({
         reservations: [
@@ -338,7 +359,7 @@ describe('ClassSession Dashboard Service', () => {
 
       const result = await getClassSession(VENUE_ID, SESSION_ID)
 
-      expect(result.noShows).toEqual(faltas)
+      expect(result.noShows).toEqual(faltas.map(f => ({ ...f, arrivedAt: null, access: { kind: 'NONE' } })))
       expect(result.noShowsTotal).toBe(1)
       expect(result.enrolled).toBe(5) // igual que antes: las apps viejas cuentan con reservations/enrolled
       expect(result.available).toBe(5)
@@ -347,7 +368,21 @@ describe('ClassSession Dashboard Service', () => {
       expect(args.where).toEqual({ venueId: VENUE_ID, classSessionId: SESSION_ID, status: 'NO_SHOW' })
       expect(args.take).toBe(500)
       expect(Object.keys(args.select).sort()).toEqual(
-        ['aggregatorBooking', 'confirmationCode', 'customer', 'guestName', 'guestPhone', 'id', 'noShowAt', 'partySize', 'status'].sort(),
+        [
+          'aggregatorBooking',
+          'checkedInAt',
+          'confirmationCode',
+          'customer',
+          'depositAmount',
+          'depositStatus',
+          'guestName',
+          'guestPhone',
+          'id',
+          'noShowAt',
+          'partySize',
+          'status',
+          'statusLog',
+        ].sort(),
       )
       expect(args.select.aggregatorBooking).toEqual({ select: { id: true, provider: true } })
     })
@@ -366,6 +401,18 @@ describe('ClassSession Dashboard Service', () => {
         where: { venueId: VENUE_ID, classSessionId: SESSION_ID, status: 'NO_SHOW' },
       })
       expect(result.enrolled).toBe(5) // reservations/enrolled no cambian
+    })
+
+    it('el anticipo sólo sirve para decidir con qué entró: no sale en la respuesta (hz:99e19f75:D14)', async () => {
+      const [primera] = makeSession().reservations
+      prismaMock.classSession.findFirst.mockResolvedValue(
+        makeSession({ reservations: [{ ...primera, depositStatus: 'PAID', depositAmount: 250 }] }),
+      )
+      const [r] = (await getClassSession(VENUE_ID, SESSION_ID)).reservations
+      expect(r).toHaveProperty('access')
+      expect(r).not.toHaveProperty('depositStatus')
+      expect(r).not.toHaveProperty('depositAmount')
+      expect(r).not.toHaveProperty('statusLog')
     })
 
     it('should return enrolled=0 and available=capacity when no active reservations', async () => {
@@ -417,6 +464,7 @@ describe('ClassSession Dashboard Service', () => {
 
   describe('getClassSessions', () => {
     const range = { dateFrom: new Date('2030-01-11'), dateTo: new Date('2030-01-11') } as any
+    beforeEach(() => prismaMock.reservation.groupBy.mockReset().mockResolvedValue([]))
 
     it('agrega passes por sesión cuando hay una conexión de pases activa (una sola llamada, sin N+1)', async () => {
       const spy = jest
@@ -502,6 +550,27 @@ describe('ClassSession Dashboard Service', () => {
       const out = await getClassSessions(VENUE_ID, range, 'America/Mexico_City')
 
       expect(out[0]).toMatchObject({ enrolled: 2, available: 8 })
+    })
+
+    it('hz:2d212ea6:D4 · las «Completada» van en `completedSeats`, con una sola consulta, sin tocar enrolled ni available', async () => {
+      jest.spyOn(passCapacity, 'passesForSessions').mockResolvedValueOnce(null)
+      const clase = { productId: PRODUCT_ID, status: 'SCHEDULED', capacity: 40, startsAt: new Date(), reservations: [] }
+      prismaMock.classSession.findMany.mockResolvedValueOnce([
+        { ...clase, id: 's1' },
+        { ...clase, id: 's2', reservations: [{ partySize: 1, aggregatorBooking: null }] },
+      ] as any)
+      prismaMock.reservation.groupBy.mockResolvedValueOnce([{ classSessionId: 's1', _sum: { partySize: 12 } }] as any)
+
+      const out = await getClassSessions(VENUE_ID, range, 'America/Mexico_City')
+
+      expect(out[0]).toMatchObject({ enrolled: 0, available: 40, completedSeats: 12 })
+      expect(out[1]).toMatchObject({ enrolled: 1, available: 39, completedSeats: 0 })
+      expect(prismaMock.reservation.groupBy).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith({
+        by: ['classSessionId'],
+        where: { venueId: VENUE_ID, classSessionId: { in: ['s1', 's2'] }, status: 'COMPLETED' },
+        _sum: { partySize: true },
+      })
     })
 
     it('el include pide sólo reservas vivas y el id y proveedor de su reserva de pase', async () => {
@@ -1349,7 +1418,7 @@ describe('ClassSession Dashboard Service', () => {
       const cancelledSession = makeSession({ status: 'CANCELLED' })
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(1)
-      prismaMock.reservation.updateManyAndReturn.mockResolvedValue([
+      prismaMock.reservation.updateManyAndReturn.mockResolvedValueOnce([]).mockResolvedValueOnce([
         { id: 'res-a', depositStatus: null },
         { id: 'res-b', depositStatus: null },
       ])
@@ -1404,21 +1473,117 @@ describe('ClassSession Dashboard Service', () => {
     it('🔴 deja pedida la devolución de los depósitos ya pagados dentro de la misma transacción', async () => {
       prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
       prismaMock.$executeRaw.mockResolvedValueOnce(1)
-      prismaMock.reservation.updateManyAndReturn.mockResolvedValue([
-        { id: 'res-a', depositStatus: null },
-        { id: 'res-b', depositStatus: 'PAID' },
-      ])
-      prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 })
+      // Primero se pide la devolución (la de «No asistió» también, hz:0e9fdf20:D4) y luego se cancela a quien seguía.
+      prismaMock.reservation.updateManyAndReturn
+        .mockResolvedValueOnce([
+          { id: 'res-b', depositAmount: new Prisma.Decimal(250) },
+          { id: 'res-falta', depositAmount: new Prisma.Decimal(250) },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'res-a', depositStatus: null },
+          { id: 'res-b', depositStatus: 'PAID' },
+        ])
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
       prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
       prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
       prismaMock.reservation.findFirst.mockResolvedValue(null)
 
-      await cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
+      const { depositRefunds } = await cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
 
-      expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
-        where: { id: { in: ['res-b'] }, venueId: VENUE_ID, depositStatus: 'PAID', depositProcessorRef: { not: null }, refundStatus: null },
-        data: expect.objectContaining({ refundStatus: 'PENDING', refundFailedReason: null }),
+      expect(prismaMock.reservation.updateManyAndReturn.mock.calls[0][0]).toMatchObject({
+        where: {
+          venueId: VENUE_ID,
+          classSessionId: SESSION_ID,
+          status: { in: ['PENDING', 'CONFIRMED', 'NO_SHOW'] },
+          depositStatus: 'PAID',
+          depositProcessorRef: { not: null },
+          refundStatus: null,
+          depositSettledAt: null,
+        },
+        data: { refundStatus: 'PENDING', refundFailedReason: null },
+      })
+      expect(depositRefunds).toEqual({ count: 2, total: new Prisma.Decimal(500) })
+    })
+
+    describe('hz:0e9fdf20:D4: a quien pagó se le avisa después de intentar su devolución', () => {
+      const devolver = jest.mocked(devolverDepositoPedido)
+      /** A quién se le ha avisado hasta ahora, en su orden. */
+      const avisados = () => ({
+        cancelada: jest.mocked(avisarClaseCancelada).mock.calls.flatMap(([a]) => a.reservationIds),
+        noAsistio: jest.mocked(avisarDecisionDelDeposito).mock.calls.flatMap(([a]) => a.reservationIds),
+      })
+      const unRato = () => new Promise(listo => setImmediate(listo))
+      const pagada = (id: string, status: string) => ({ id, status, depositAmount: new Prisma.Decimal(250) })
+
+      beforeEach(() => {
+        jest.mocked(avisarClaseCancelada).mockClear()
+        jest.mocked(avisarDecisionDelDeposito).mockClear()
+        devolver.mockReset().mockResolvedValue(undefined as never)
+        prismaMock.classSession.findFirst.mockResolvedValue(makeSession())
+        prismaMock.$executeRaw.mockResolvedValueOnce(1)
+        prismaMock.reservation.updateManyAndReturn
+          .mockResolvedValueOnce([pagada('res-b', 'CONFIRMED'), pagada('res-falta', 'NO_SHOW'), pagada('res-c', 'PENDING')])
+          .mockResolvedValueOnce([
+            { id: 'res-a', depositStatus: null },
+            { id: 'res-b', depositStatus: 'PAID' },
+            { id: 'res-c', depositStatus: 'PAID' },
+          ])
+        prismaMock.creditTransaction.findMany.mockResolvedValue([])
+        prismaMock.classSession.findUniqueOrThrow.mockResolvedValue(makeSession({ status: 'CANCELLED' }))
+        prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
+      })
+      afterEach(() => jest.useRealTimers())
+
+      it('quien no pagó se entera ya; cada quien que pagó, al terminar SU intento, también si falla', async () => {
+        const fin: Record<string, { resolve: () => void; reject: (e: Error) => void }> = {}
+        devolver.mockImplementation(id => new Promise((resolve, reject) => (fin[id] = { resolve: resolve as () => void, reject })))
+        const cancelar = cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID)
+
+        await unRato()
+        expect(avisados()).toEqual({ cancelada: ['res-a'], noAsistio: [] })
+        fin['res-b'].resolve()
+        await unRato()
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b'], noAsistio: [] })
+        fin['res-falta'].reject(new Error('sin base'))
+        await unRato()
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b'], noAsistio: ['res-falta'] })
+        fin['res-c'].resolve()
+
+        expect((await cancelar).status).toBe('CANCELLED')
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b', 'res-c'], noAsistio: ['res-falta'] })
+      })
+
+      it('🔴 con Stripe sano se intentan todas, aunque juntas pasen de 10 s', async () => {
+        jest.useFakeTimers()
+        const doce = Array.from({ length: 12 }, (_, i) => `res-${i}`)
+        prismaMock.reservation.updateManyAndReturn
+          .mockReset()
+          .mockResolvedValueOnce(doce.map(id => pagada(id, 'CONFIRMED')))
+          .mockResolvedValueOnce(doce.map(id => ({ id, depositStatus: 'PAID' })))
+        devolver.mockImplementation(() => new Promise(listo => setTimeout(listo, 1_000)) as never)
+        const contesto = jest.fn()
+        void cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID).then(contesto)
+
+        await jest.advanceTimersByTimeAsync(12_000)
+
+        expect(devolver.mock.calls.map(([id]) => id)).toEqual(doce)
+        expect(contesto).toHaveBeenCalled()
+        expect(avisados()).toEqual({ cancelada: doce, noAsistio: [] })
+      })
+
+      it('🔴 con Stripe mudo sólo se espera a la primera, 10 s: las demás quedan pedidas y todos los avisos salen', async () => {
+        jest.useFakeTimers()
+        devolver.mockImplementation(() => new Promise(() => undefined))
+        const contesto = jest.fn()
+        void cancelClassSession(VENUE_ID, SESSION_ID, STAFF_ID).then(contesto)
+
+        await jest.advanceTimersByTimeAsync(9_999)
+        expect(contesto).not.toHaveBeenCalled()
+        await jest.advanceTimersByTimeAsync(1)
+
+        expect(contesto).toHaveBeenCalledWith(expect.objectContaining({ status: 'CANCELLED' }))
+        expect(devolver.mock.calls.map(([id]) => id)).toEqual(['res-b'])
+        expect(avisados()).toEqual({ cancelada: ['res-a', 'res-b', 'res-c'], noAsistio: ['res-falta'] })
       })
     })
 
@@ -1556,6 +1721,23 @@ describe('ClassSession Dashboard Service', () => {
       }
     })
 
+    it('hz:dfe25992:D15: la bitácora dice quién la inscribió, igual que una cita', async () => {
+      mockSessionAndEnrolled(sessionRow, 3)
+      prismaMock.reservation.create.mockResolvedValue(makeReservation())
+
+      await addAttendee(VENUE_ID, SESSION_ID, addAttendeeDto as any, STAFF_ID)
+
+      expect(logActionMock).toHaveBeenCalledTimes(1)
+      expect(logActionMock).toHaveBeenCalledWith({
+        staffId: STAFF_ID,
+        venueId: VENUE_ID,
+        action: 'RESERVATION_CREATED',
+        entity: 'Reservation',
+        entityId: RESERVATION_ID,
+        data: { status: 'CONFIRMED', confirmationCode: 'RES-ABC123' },
+      })
+    })
+
     it('should default partySize to 1 when not specified', async () => {
       mockSessionAndEnrolled(sessionRow, 0)
       prismaMock.reservation.create.mockResolvedValue(makeReservation({ partySize: 1 }))
@@ -1662,11 +1844,12 @@ describe('ClassSession Dashboard Service', () => {
           id: PRODUCT_ID,
           name: 'Yoga Class',
           sku: 'YOGA-001',
-          price: opts.price,
+          price: new Prisma.Decimal(opts.price),
           taxRate: 0,
           category: { name: 'Wellness' },
         } as any,
       ])
+      prismaMock.$queryRaw.mockResolvedValue([]) // sin historial de precios (hz:0e9fdf20:D8): rige el de hoy
       prismaMock.order.create.mockResolvedValueOnce({ id: orderId } as any)
       prismaMock.orderItem.create.mockResolvedValue({ id: 'orderitem-001' } as any)
     }
@@ -1799,7 +1982,7 @@ describe('ClassSession Dashboard Service', () => {
           }),
         )
         expect(cancelReservationMock).toHaveBeenCalledTimes(1)
-        expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio')
+        expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio', {})
         expect(prismaMock.reservation.update).not.toHaveBeenCalled()
         expect(result).toBe(cancelada)
       },
@@ -1822,7 +2005,7 @@ describe('ClassSession Dashboard Service', () => {
 
       const result = await removeAttendee(VENUE_ID, SESSION_ID, RESERVATION_ID, STAFF_ID)
 
-      expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio')
+      expect(cancelReservationMock).toHaveBeenCalledWith(VENUE_ID, RESERVATION_ID, STAFF_ID, 'Quitado de la clase por el negocio', {})
       expect(result).toMatchObject({ status: 'CANCELLED', yaEstabaCancelada: true })
     })
 

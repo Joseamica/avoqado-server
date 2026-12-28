@@ -281,7 +281,7 @@ export function registerExchangeTools(server: McpServer, scope: McpScope): void 
         .describe('true sólo tras la confirmación expresa del operador'),
     },
     async ({ venueId, exchangeId, note, confirm }) => {
-      const venueFilter = guard.venueFilter(venueId)
+      guard.venueFilter(venueId)
       requireWriteScopeAlways(scope, 'payments:refund', 'registra la revisión de un cambio')
       guard.requirePermission('payments:refund', venueId)
       // The catalog's signed confirmation (configureToolCatalog) binds venue, exchange and note to the preview.
@@ -300,24 +300,24 @@ export function registerExchangeTools(server: McpServer, scope: McpScope): void 
           },
         })
       }
-      const row = await prisma.exchange.findFirst({
-        where: { ...venueFilter, id: exchangeId },
-        select: { id: true, status: true, reviewReason: true, reviewedAt: true },
-      })
-      if (!row) throw new NotFoundError('No se encontró el cambio')
+      const row = await getExchangeForDashboard({ venueId, exchangeId })
       if (row.reviewedAt) throw new ConflictError('Este cambio ya fue revisado', 'EXCHANGE_ALREADY_REVIEWED')
       if (row.status !== 'NEEDS_REVIEW') throw new ConflictError('Este cambio no está por revisar', 'EXCHANGE_NOT_IN_REVIEW')
+      const cual = `el cambio de la venta ${row.originalOrderNumber ?? 'sin folio'} por la ${row.newOrderNumber ?? 'sin folio'}${row.staffName ? `, que hizo ${row.staffName}` : ''}`
       return text({
         ok: false,
         requiresConfirmation: true,
         preview: {
           cambio: row.id,
+          ventaOriginal: row.originalOrderNumber,
+          ventaNueva: row.newOrderNumber,
+          loHizo: row.staffName,
           estado: row.status,
           motivoDeRevision: row.reviewReason,
           revisado: !!row.reviewedAt,
           nota: note,
         },
-        message: `Vas a marcar revisado el cambio ${row.id}, de «Por revisar» a «Revisado», con la nota «${note}». No mueve dinero ni existencias. Confirma con el operador antes de continuar.`,
+        message: `Vas a marcar revisado ${cual}, de «Por revisar» a «Revisado», con la nota «${note}». No mueve dinero ni existencias. Confirma con el operador antes de continuar.`,
       })
     },
   )
