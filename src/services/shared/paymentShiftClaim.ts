@@ -437,11 +437,12 @@ export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shif
  * El turno en que se vendió, el que el cobro respeta (D4), o `null` = como si no viniera (el vivo, como hoy):
  *  · el que mandó la terminal es el vivo OPEN ⇒ ése (aunque la orden sea de un turno anterior: una cuenta abierta que se cobra hoy);
  *  · no es un turno de este negocio ⇒ `null` (Codex servidor r1 #1: un id inventado sacaba el efectivo del arqueo);
- *  · a la hora del cobro había UN solo turno abierto en esa caja ⇒ ése. La terminal sin internet no se entera de que la caja cerró y volvió a
- *    abrir, y la cuenta que nace al subir la cola toma el turno de la LLEGADA (hz:4c6cc82a:D11);
- *  · la hora no lo prueba ⇒ como siempre: el de la orden (Codex servidor r1 #2: la terminal la creó EN LÍNEA y la respuesta se perdió) o, si no
- *    tiene, el de la terminal. Pasa si la terminal no manda su reloj, si a esa hora no había caja abierta, o si salen dos: los turnos de una
- *    caja no se enciman, así que alguna de sus horas está mal (Codex r5 y r6).
+ *  · se cobró antes de que cerrara el que mandó la terminal ⇒ ése. La cuenta que nace al subir la cola toma el turno de la LLEGADA, no el del
+ *    cobro (hz:4c6cc82a:D11);
+ *  · si no, o si la terminal no manda su reloj ⇒ como siempre: el de la orden (Codex servidor r1 #2: la terminal la creó EN LÍNEA y la respuesta
+ *    se perdió) o, si no tiene, el de la terminal.
+ * 🔴 No busca «qué turno estaba abierto a esa hora»: las aperturas traen la hora de otros aparatos, y con una mal elegía la caja de alguien más
+ * (Codex r5 a r7).
  */
 async function turnoDeLaVentaQueSeRespeta(
   tx: PaymentShiftTransaction,
@@ -458,39 +459,25 @@ async function turnoDeLaVentaQueSeRespeta(
   if (input.cajaCapturada || input.turnoDelServidor) return pedido
   const declarado = await tx.shift.findFirst({
     where: { id: pedido, venueId: input.venueId },
-    select: { startTime: true, cashRegisterId: true },
+    select: { endTime: true },
   })
   if (!declarado) return null
   if (!input.orderId) return pedido
   const ctx = getContext()
   const cobrado = ctx?.relojDelAparato ? ctx.toque?.hora : null // corregida por el reloj del aparato
-  if (cobrado) {
-    const sinCerrar = [{ endTime: null }, { endTime: { gte: cobrado } }]
-    const abiertos = await tx.shift.findMany({
+  if (cobrado && (!declarado.endTime || cobrado <= declarado.endTime)) {
+    // Un cierre sin internet se fecha al llegar, pero trae a qué hora se hizo: sólo sirve para NO moverlo.
+    const cerradoAntes = await tx.tpvShiftOperation.findFirst({
       where: {
         venueId: input.venueId,
-        cashRegisterId: declarado.cashRegisterId,
-        AND: [{ OR: [{ id: pedido }, { startTime: { gt: declarado.startTime, lte: cobrado } }] }, { OR: sinCerrar }],
-      },
-      select: { id: true },
-      take: 5,
-    })
-    // Un cierre hecho sin internet se fecha al llegar; la terminal que lo hizo manda a qué hora cerró de verdad.
-    const cerradosAntes = await tx.tpvShiftOperation.findMany({
-      where: {
-        venueId: input.venueId,
-        shiftId: { in: abiertos.map(t => t.id) },
+        shiftId: pedido,
         kind: 'CLOSE',
         state: 'APPLIED',
-        AND: [
-          { requestJson: { path: ['isOfflineReplay'], equals: true } },
-          { requestJson: { path: ['closedAtLocal'], lt: cobrado.toISOString() } },
-        ],
+        requestJson: { path: ['closedAtLocal'], lt: cobrado.toISOString() },
       },
-      select: { shiftId: true },
+      select: { id: true },
     })
-    const vigentes = abiertos.filter(t => !cerradosAntes.some(c => c.shiftId === t.id))
-    if (vigentes.length === 1) return vigentes[0].id
+    if (!cerradoAntes) return pedido
   }
   const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shiftId: true } })
   return orden?.shiftId ?? pedido
