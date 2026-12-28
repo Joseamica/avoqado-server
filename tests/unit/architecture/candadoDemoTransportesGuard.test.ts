@@ -62,6 +62,10 @@ describe('candado demo: los transportes de mensajes', () => {
 const EXTERIOR = /from '(?:stripe|googleapis|axios|openai|resend|firebase-admin[^']*|http2|@anthropic-ai\/sdk)'|\bfetch\(/
 const POR_QUE_NO_LO_ALCANZA: Array<[prefijo: string, razon: string]> = [
   [
+    'communication/sockets/relevoDeServidor.ts',
+    'se pregunta a sí mismo, en la dirección pública de Avoqado, qué servidor atiende: no lleva datos',
+  ],
+  [
     'services/support/answer.service.ts',
     'IA de ayuda pública de Avoqado: sólo elige secciones; no opera un negocio ni envía WhatsApp. El envío posterior pasa por omitirPorDemo en whatsapp.service',
   ],

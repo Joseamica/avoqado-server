@@ -135,7 +135,7 @@
       "loops": 0,
       "reason": "hz:nube0000:na59c6c6: las Orders de UNA reserva ya tomada, en UNA sentencia, createdAt DESC/id DESC."
     },
-    "src/services/terminal-payment.service.ts#TerminalPaymentService.sendPaymentToTerminal": {
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.cobrarEnTerminal": {
       "count": 1,
       "loops": 0,
       "reason": "Una Order por operación; el llamador abre una transacción por venta o reentra una Order ya poseída."
@@ -227,7 +227,7 @@
     }
   },
   "callers": {
-    "src/controllers/mobile/terminal-payment.mobile.controller.ts#sendTerminalPayment#sendPaymentToTerminal": {
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.sendPaymentToTerminal#cobrarEnTerminal": {
       "count": 1,
       "loops": 0,
       "reason": "Una Order por operación; el llamador abre una transacción por venta o reentra una Order ya poseída."
