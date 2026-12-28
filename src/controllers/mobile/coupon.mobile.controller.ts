@@ -13,7 +13,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
 import { logAction } from '../../services/dashboard/activity-log.service'
-import { conCambios, conValor } from '../../services/dashboard/cambiosDeDescuento'
+import { cambiosDeDescuento, valorDeDescuento } from '../../services/dashboard/cambiosDeDescuento'
 import { esPremioDeReferidos, PREMIO_SIN_CUPON_NUEVO, validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
 import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
@@ -163,13 +163,13 @@ export async function createCoupon(req: Request, res: Response) {
     logger.info(`Coupon created (mobile): ${normalizedCode} for discount ${discount.name}`)
 
     // La misma acción que anota el panel; el origen dice que fue desde la caja (hz:2eb4740a:D3).
-    void conValor(coupon.discount).logAction({
+    void logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'COUPON_CREATED',
       entity: 'Coupon',
       entityId: coupon.id,
-      data: { code: coupon.code, source: 'MOBILE' },
+      data: { code: coupon.code, source: 'MOBILE', value: valorDeDescuento(coupon.discount) },
     })
 
     return res.status(201).json({
@@ -276,13 +276,13 @@ export async function updateCoupon(req: Request, res: Response) {
 
     logger.info(`Coupon updated (mobile): ${coupon.code}`)
 
-    void conCambios(existing, coupon, req.body).logAction({
+    void logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'COUPON_UPDATED',
       entity: 'Coupon',
       entityId: coupon.id,
-      data: { code: coupon.code, source: 'MOBILE' },
+      data: { code: coupon.code, source: 'MOBILE', ...cambiosDeDescuento(existing, coupon, req.body) },
     })
 
     return res.json({

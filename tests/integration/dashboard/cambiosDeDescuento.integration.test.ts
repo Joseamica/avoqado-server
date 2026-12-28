@@ -25,6 +25,7 @@ afterAll(async () => {
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.discount.deleteMany({ where: { venueId } })
+  await prisma.customerGroup.deleteMany({ where: { venueId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
   await prisma.organization.deleteMany({ where: { id: venueId } })
 })
@@ -39,6 +40,7 @@ const bitacora = async (entityId: string) => {
 
 it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y nada', async () => {
   const d = await nuevo({ maxDiscountAmount: 200 })
+  const grupo = await prisma.customerGroup.create({ data: { venueId, name: 'Frecuentes' }, select: { id: true } })
   const cambio = {
     type: 'FIXED_AMOUNT' as const,
     value: 50,
@@ -52,6 +54,9 @@ it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y n
     daysOfWeek: [1, 2],
     timeFrom: '18:00',
     requiresApproval: true,
+    customerGroupId: grupo.id,
+    getDiscountPercent: 50,
+    isStackable: true,
   }
   await updateDiscount(venueId, d.id, cambio)
   await updateDiscount(venueId, d.id, cambio)
@@ -70,11 +75,14 @@ it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y n
         { productIds: '0 → 2 (+2)' },
         { minSpend: '— → $99.50' },
         { maxAmount: '$200.00 → —' },
-        { tope: '— → 5' },
+        { maxTotalUses: '— → 5' },
         { endsAt: { antes: null, despues: '2027-01-01T05:59:59.999Z' } },
         { daysOfWeek: 'todos → lun, mar' },
         { timeFrom: '— → 18:00' },
         { requiresApproval: true },
+        { customerGroup: 'Frecuentes' },
+        { getDiscountPercent: '— → 50 %' },
+        { isStackable: true },
       ],
     },
     { name: 'Martes' },
@@ -103,7 +111,7 @@ it('🔴 un cupón: crear, cambiar y dos personas que lo apagan y lo renombran a
   await updateCouponCode(venueId, c.id, { code: codigo, minPurchaseAmount: 250.5, maxUses: 3 })
   expect(await bitacora(c.id)).toEqual([
     { code: codigo, value: '10 %' },
-    { code: codigo, changes: [{ minSpend: '$100.00 → $250.50' }, { tope: '— → 3' }] },
+    { code: codigo, changes: [{ minSpend: '$100.00 → $250.50' }, { maxUses: '— → 3' }] },
   ])
   // Tocan campos distintos: ninguna estorba a la otra.
   await Promise.all([updateCouponCode(venueId, c.id, { active: false }), updateCouponCode(venueId, c.id, { code: `${codigo}-B` })])

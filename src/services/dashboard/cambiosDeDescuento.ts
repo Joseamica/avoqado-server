@@ -3,19 +3,19 @@
  *
  * - Compara la fila leída con la que quedó, y sólo en los campos que trae el cambio: lo que otra persona movió en medio no se le cuelga a
  *   ésta. Límite aceptado: si dos personas guardan el mismo campo en el mismo instante, el «antes» puede ser el de justo antes de la otra.
- * - Las llaves (`tipo`, `tope`, `minSpend`…) son las que el panel ya traduce en `activityLog.detailKeys`, y cada cambio va en su propio
+ * - Las llaves (`tipo`, `minSpend`, `maxUses`…) son las que el panel traduce en `activityLog.detailKeys`, y cada cambio va en su propio
  *   objeto porque así los pinta en orden. Prendido, tipo y alcance llevan sólo el valor nuevo, que es lo que el panel sabe traducir; las
  *   fechas van en ISO para que salgan en la hora del negocio, y en `antes`/`despues` (no `from`/`to`): Postgres guarda las llaves de un
  *   JSON de la más corta a la más larga, y con `to` primero se leía «Después: … · Antes: …».
  */
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
-import { logAction, LogActionParams } from './activity-log.service'
 
 type Fila = Record<string, unknown>
 type Dato = string | boolean | { antes: string | null; despues: string | null }
 
+const porciento = (v: unknown) => `${Number(v)} %`
 export const valorDeDescuento = (d: { type?: unknown; value?: unknown }) =>
-  d.type === 'FIXED_AMOUNT' ? formatoPesos(Number(d.value)) : `${Number(d.value)} %`
+  d.type === 'FIXED_AMOUNT' ? formatoPesos(Number(d.value)) : porciento(d.value)
 
 const texto = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v))
 const pesos = (v: unknown) => (v === null || v === undefined ? '—' : formatoPesos(Number(v)))
@@ -70,8 +70,8 @@ const ANOTADOS: [string, string, Compara][] = [
   ['targetModifierGroupIds', 'grupo', cuantos('targetModifierGroupIds')],
   ['minPurchaseAmount', 'minSpend', flecha(f => pesos(f.minPurchaseAmount))],
   ['maxDiscountAmount', 'maxAmount', flecha(f => pesos(f.maxDiscountAmount))],
-  ['maxTotalUses', 'tope', flecha(f => texto(f.maxTotalUses))],
-  ['maxUses', 'tope', flecha(f => texto(f.maxUses))],
+  ['maxTotalUses', 'maxTotalUses', flecha(f => texto(f.maxTotalUses))],
+  ['maxUses', 'maxUses', flecha(f => texto(f.maxUses))],
   ['maxUsesPerCustomer', 'maxUsesPerCustomer', flecha(f => texto(f.maxUsesPerCustomer))],
   ['validFrom', 'startsAt', fechas('validFrom')],
   ['validUntil', 'endsAt', fechas('validUntil')],
@@ -80,28 +80,26 @@ const ANOTADOS: [string, string, Compara][] = [
   ['timeUntil', 'timeUntil', flecha(f => texto(f.timeUntil))],
   ['requiresApproval', 'requiresApproval', soloElNuevo('requiresApproval', Boolean)],
   ['isAutomatic', 'isAutomatic', soloElNuevo('isAutomatic', Boolean)],
+  // Sólo la fila que quedó trae el nombre del grupo: del anterior se sabría el id, y ése no se enseña.
+  ['customerGroupId', 'customerGroup', (a, d) => (a.customerGroupId === d.customerGroupId ? null : texto((d.customerGroup as Fila)?.name))],
+  ['buyQuantity', 'buyQuantity', flecha(f => texto(f.buyQuantity))],
+  ['getQuantity', 'getQuantity', flecha(f => texto(f.getQuantity))],
+  ['getDiscountPercent', 'getDiscountPercent', flecha(f => (f.getDiscountPercent == null ? '—' : porciento(f.getDiscountPercent)))],
+  ['buyItemIds', 'buyItemIds', cuantos('buyItemIds')],
+  ['getItemIds', 'getItemIds', cuantos('getItemIds')],
+  ['isStackable', 'isStackable', soloElNuevo('isStackable', Boolean)],
+  ['applyBeforeTax', 'applyBeforeTax', soloElNuevo('applyBeforeTax', Boolean)],
 ]
 
-/** `cambio` es lo que mandó quien edita: un campo que no trae no es suyo. Volverlo cortesía (`type`) también mueve el valor. */
-export function cambiosDeDescuento(antes: Fila, despues: Fila, cambio: Fila): Record<string, Dato>[] {
-  return ANOTADOS.flatMap(([campo, llave, compara]) => {
-    const loTrae = cambio[campo] !== undefined || (campo === 'value' && cambio.type !== undefined)
+/**
+ * Para el `data` del asiento: `{ changes }`, o `{}` si se guardó igual. `cambio` es lo que mandó quien edita: un campo que no trae no es
+ * suyo. Volverlo cortesía (`type`) también mueve el valor.
+ */
+export function cambiosDeDescuento(antes: Fila, despues: Fila, cambio: object): { changes?: Record<string, Dato>[] } {
+  const changes = ANOTADOS.flatMap(([campo, llave, compara]) => {
+    const loTrae = (cambio as Fila)[campo] !== undefined || (campo === 'value' && (cambio as Fila).type !== undefined)
     const dato = loTrae ? compara(antes, despues) : null
     return dato === null ? [] : [{ [llave]: dato }]
   })
-}
-
-/** `logAction` con algo más en su `data`. Se llama `.logAction(` para que `bitacoraDiceQuien` siga viendo quién firma cada asiento. */
-const conDatos = (extra: Record<string, unknown>) => ({
-  logAction: ({ data, ...asiento }: LogActionParams) =>
-    logAction({ ...asiento, data: { ...(data as object), ...extra } as LogActionParams['data'] }),
-})
-
-/** Al crear: cuánto descuenta. */
-export const conValor = (descuento: { type?: unknown; value?: unknown }) => conDatos({ value: valorDeDescuento(descuento) })
-
-/** Al cambiar: qué cambió. Si se guardó igual, el asiento queda sin `changes`. */
-export const conCambios = (antes: Fila, despues: Fila, cambio: object) => {
-  const changes = cambiosDeDescuento(antes, despues, cambio as Fila)
-  return conDatos(changes.length > 0 ? { changes } : {})
+  return changes.length > 0 ? { changes } : {}
 }

@@ -17,6 +17,14 @@ const descuento = {
   targetModifierIds: [] as string[],
   targetModifierGroupIds: [] as string[],
   isAutomatic: false,
+  isStackable: false,
+  applyBeforeTax: true,
+  customerGroupId: 'g1' as string | null,
+  buyQuantity: 1 as number | null,
+  getQuantity: 1 as number | null,
+  getDiscountPercent: D(100) as Prisma.Decimal | null,
+  buyItemIds: ['p1'],
+  getItemIds: [] as string[],
   minPurchaseAmount: null as Prisma.Decimal | null,
   maxDiscountAmount: D(200) as Prisma.Decimal | null,
   validFrom: null as Date | null,
@@ -42,7 +50,7 @@ const cupon = {
 }
 /** Lo que se guardó = lo que había + el cambio, como lo hace la base. */
 const alCambiar = (antes: Record<string, unknown>, cambio: Record<string, unknown>) =>
-  cambiosDeDescuento(antes, { ...antes, ...cambio }, cambio)
+  cambiosDeDescuento(antes, { ...antes, ...cambio }, cambio).changes
 
 describe('valorDeDescuento', () => {
   it.each([
@@ -71,15 +79,17 @@ describe('cambiosDeDescuento', () => {
       daysOfWeek: [2, 1],
       active: true,
     }
-    expect(alCambiar(antes, mismo)).toEqual([])
+    expect(cambiosDeDescuento(antes, { ...antes, ...mismo }, mismo)).toEqual({})
   })
 
   it('🔴 lo que otra persona cambió en medio no se le cuelga a ésta: sólo cuenta lo que trae su cambio', () => {
-    expect(cambiosDeDescuento(descuento, { ...descuento, value: D(50), active: false }, { active: false })).toEqual([{ active: false }])
+    expect(cambiosDeDescuento(descuento, { ...descuento, value: D(50), active: false }, { active: false }).changes).toEqual([
+      { active: false },
+    ])
   })
 
   it('volverlo cortesía o monto fijo dice el tipo nuevo y el valor, aunque sólo se haya mandado el tipo', () => {
-    expect(cambiosDeDescuento(descuento, { ...descuento, type: 'COMP', value: D(100) }, { type: 'COMP' })).toEqual([
+    expect(cambiosDeDescuento(descuento, { ...descuento, type: 'COMP', value: D(100) }, { type: 'COMP' }).changes).toEqual([
       { tipo: 'CORTESIA' },
       { value: '10 % → 100 %' },
     ])
@@ -121,7 +131,7 @@ describe('cambiosDeDescuento', () => {
       { grupo: '0 → 1 (+1)' },
       { minSpend: '— → $100.00' },
       { maxAmount: '$200.00 → —' },
-      { tope: '5 → —' },
+      { maxTotalUses: '5 → —' },
       { maxUsesPerCustomer: '— → 1' },
       { startsAt: { antes: null, despues: '2026-12-28T06:00:00.000Z' } },
       { endsAt: { antes: '2027-01-01T05:59:59.999Z', despues: null } },
@@ -131,6 +141,35 @@ describe('cambiosDeDescuento', () => {
       { requiresApproval: true },
       { isAutomatic: true },
     ])
+  })
+
+  it('🔴 lo que mueve dinero no parece un guardado vacío: compra X lleva Y, acumulable, impuestos y grupo de clientes', () => {
+    const cambio = {
+      buyQuantity: 2,
+      getQuantity: null,
+      getDiscountPercent: 50,
+      buyItemIds: ['p1', 'p2'],
+      getItemIds: ['p3'],
+      isStackable: true,
+      applyBeforeTax: false,
+    }
+    expect(alCambiar(descuento, cambio)).toEqual([
+      { buyQuantity: '1 → 2' },
+      { getQuantity: '1 → —' },
+      { getDiscountPercent: '100 % → 50 %' },
+      { buyItemIds: '1 → 2 (+1)' },
+      { getItemIds: '0 → 1 (+1)' },
+      { isStackable: true },
+      { applyBeforeTax: false },
+    ])
+  })
+
+  it('🔴 el grupo de clientes sale con su nombre nuevo, nunca con un id; quitarlo es «—»', () => {
+    const otro = { customerGroupId: 'g2' }
+    const quedo = { ...descuento, ...otro, customerGroup: { id: 'g2', name: 'Frecuentes' } }
+    expect(cambiosDeDescuento(descuento, quedo, otro)).toEqual({ changes: [{ customerGroup: 'Frecuentes' }] })
+    expect(alCambiar(descuento, { customerGroupId: null, customerGroup: null })).toEqual([{ customerGroup: '—' }])
+    expect(alCambiar(descuento, { customerGroupId: 'g1' })).toBeUndefined()
   })
 
   it('un cupón: código, prendido, topes, mínimo y fechas', () => {
@@ -147,17 +186,17 @@ describe('cambiosDeDescuento', () => {
       { code: 'PAN10 → PAN20' },
       { active: false },
       { minSpend: '$100.00 → $0.00' },
-      { tope: '— → 50' },
+      { maxUses: '— → 50' },
       { maxUsesPerCustomer: '1 → —' },
       { endsAt: { antes: null, despues: '2027-01-01T05:59:59.999Z' } },
     ])
   })
 
   it('una lista NULL en la base cuenta como vacía', () => {
-    expect(alCambiar({ ...descuento, targetItemIds: null, daysOfWeek: null }, { targetItemIds: [], daysOfWeek: [] })).toEqual([])
+    expect(alCambiar({ ...descuento, targetItemIds: null, daysOfWeek: null }, { targetItemIds: [], daysOfWeek: [] })).toBeUndefined()
   })
 
   it('lo que no se anota (prioridad, descripción…) no inventa un cambio', () => {
-    expect(alCambiar(descuento, { priority: 3, description: 'x' })).toEqual([])
+    expect(alCambiar(descuento, { priority: 3, description: 'x' })).toBeUndefined()
   })
 })

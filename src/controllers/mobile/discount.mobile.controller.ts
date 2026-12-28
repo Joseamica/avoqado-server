@@ -10,7 +10,8 @@
 import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { conCambios, conValor } from '../../services/dashboard/cambiosDeDescuento'
+import { logAction } from '../../services/dashboard/activity-log.service'
+import { cambiosDeDescuento, valorDeDescuento } from '../../services/dashboard/cambiosDeDescuento'
 import logger from '../../config/logger'
 import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
 import {
@@ -219,13 +220,13 @@ export async function createDiscount(req: Request, res: Response) {
     logger.info(`Discount created (mobile): ${discount.name} (${discount.id}) for venue ${venueId}`)
 
     // La misma acción que anota el panel; el origen dice que fue desde la caja (hz:2eb4740a:D3).
-    void conValor(discount).logAction({
+    void logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'DISCOUNT_CREATED',
       entity: 'Discount',
       entityId: discount.id,
-      data: { name: discount.name, source: 'MOBILE' },
+      data: { name: discount.name, source: 'MOBILE', value: valorDeDescuento(discount) },
     })
 
     return res.status(201).json({
@@ -372,13 +373,13 @@ export async function updateDiscount(req: Request, res: Response) {
 
     logger.info(`Discount updated (mobile): ${discount.name} (${discount.id})`)
 
-    void conCambios(existing, discount, req.body).logAction({
+    void logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'DISCOUNT_UPDATED',
       entity: 'Discount',
       entityId: discount.id,
-      data: { name: discount.name, source: 'MOBILE' },
+      data: { name: discount.name, source: 'MOBILE', ...cambiosDeDescuento(existing, discount, req.body) },
     })
 
     return res.json({

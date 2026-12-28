@@ -1,6 +1,7 @@
 /**
- * hz:2eb4740a:D3 (ronda 1): las puertas que crean y cambian un descuento o un cupón (panel y tableta) anotan lo mismo en la Bitácora: al
- * crear, el valor; al cambiar, qué cambió. El MCP crea por los servicios del panel y no cambia ninguno.
+ * hz:2eb4740a:D3: crear y cambiar un descuento o un cupón queda en la Bitácora igual desde el panel y desde la tableta: quién fue, el valor
+ * al crear y qué cambió al cambiar; la tableta agrega su origen. Lo que se rechaza o falla no deja nada.
+ * Borrar un DESCUENTO no va aquí: lo anota la misma transacción que lo borra (hz:2eb4740a:D1).
  */
 import { Request, Response } from 'express'
 import { Prisma } from '@prisma/client'
@@ -24,6 +25,7 @@ const descuento = {
   scope: 'ORDER',
   targetItemIds: ['p1'],
   targetCategoryIds: [],
+  customerGroupId: null,
   minPurchaseAmount: null,
   validFrom: null,
   validUntil: null,
@@ -42,86 +44,134 @@ const cupon = {
   discount: { id: 'd1', name: 'Martes', type: 'PERCENTAGE', value: D(10) },
 }
 
-/** Por la tableta: contesta con error en vez de lanzarlo. */
-const movil = async (accion: (req: Request, res: Response) => unknown, params: Cuerpo, body: Cuerpo) => {
+/** Por la tableta: el código con que contestó. La Bitácora se firma con la persona (`userId`), no con su ficha en la sucursal. */
+const movil = async (accion: (req: Request, res: Response) => unknown, params: Cuerpo, body: Cuerpo = {}): Promise<number> => {
   const res: any = { statusCode: 200, status: (n: number) => ((res.statusCode = n), res), json: () => res }
-  await accion({ params: { venueId: 'v1', ...params }, body, authContext: { userId: 'gerente-1' } } as unknown as Request, res)
-  if (res.statusCode >= 400) throw Object.assign(new Error('rechazado'), { statusCode: res.statusCode })
+  const authContext = { userId: 'gerente-1', staffVenueId: 'ficha-1' }
+  await accion({ params: { venueId: 'v1', ...params }, body, authContext } as unknown as Request, res)
+  return res.statusCode
 }
-
-const cambiarDescuento: [string, (body: Cuerpo) => Promise<unknown>, object][] = [
-  ['panel', body => descuentos.updateDiscount('v1', 'd1', body as any), {}],
-  ['tableta', body => movil(movilDescuentos.updateDiscount, { discountId: 'd1' }, body), { source: 'MOBILE' }],
-]
-const cambiarCupon: [string, (body: Cuerpo) => Promise<unknown>, object][] = [
-  ['panel', body => cupones.updateCouponCode('v1', 'k1', body as any), {}],
-  ['tableta', body => movil(movilCupones.updateCoupon, { couponId: 'k1' }, body), { source: 'MOBILE' }],
-]
-const datos = () => bitacora.mock.calls.map(([asiento]) => asiento.data)
+const enLaTableta = {
+  crearDescuento: (body: Cuerpo) => movil(movilDescuentos.createDiscount, {}, body),
+  cambiarDescuento: (body: Cuerpo) => movil(movilDescuentos.updateDiscount, { discountId: 'd1' }, body),
+  crearCupon: (body: Cuerpo) => movil(movilCupones.createCoupon, {}, body),
+  cambiarCupon: (body: Cuerpo) => movil(movilCupones.updateCoupon, { couponId: 'k1' }, body),
+  borrarCupon: () => movil(movilCupones.deleteCoupon, { couponId: 'k1' }),
+}
+const enElPanel = {
+  crearDescuento: (body: Cuerpo) => descuentos.createDiscount('v1', body as any, undefined, 'gerente-1'),
+  cambiarDescuento: (body: Cuerpo) => descuentos.updateDiscount('v1', 'd1', body as any),
+  crearCupon: (body: Cuerpo) => cupones.createCouponCode('v1', body as any),
+  cambiarCupon: (body: Cuerpo) => cupones.updateCouponCode('v1', 'k1', body as any),
+}
+const PUERTAS = [
+  ['panel', enElPanel, {}],
+  ['tableta', enLaTableta, { source: 'MOBILE' }],
+] as const
 
 beforeEach(() => {
   bitacora.mockReset()
   prismaMock.discount.findFirst.mockResolvedValue(descuento as never)
+  prismaMock.customerGroup.findFirst.mockResolvedValue({ id: 'g1' } as never)
   prismaMock.couponCode.findFirst.mockResolvedValue(cupon as never)
   prismaMock.couponCode.findUnique.mockResolvedValue(null as never)
-  // La base guarda lo que hay + lo que se le manda.
-  prismaMock.discount.update.mockImplementation((({ data }: any) => Promise.resolve({ ...descuento, ...data })) as never)
+  prismaMock.discount.create.mockResolvedValue(descuento as never)
+  prismaMock.couponCode.create.mockResolvedValue(cupon as never)
+  prismaMock.couponCode.delete.mockResolvedValue(cupon as never)
+  // La base guarda lo que hay + lo que se le manda; el grupo vuelve con su nombre.
+  const customerGroup = { id: 'g1', name: 'Frecuentes' }
+  prismaMock.discount.update.mockImplementation((({ data }: any) => Promise.resolve({ ...descuento, ...data, customerGroup })) as never)
   prismaMock.couponCode.update.mockImplementation((({ data }: any) => Promise.resolve({ ...cupon, ...data })) as never)
 })
 
-describe.each(cambiarDescuento)('cambiar un descuento · %s', (_puerta, cambiar, origen) => {
-  it('🔴 de 10 % a 50 % se lee en la Bitácora', async () => {
-    await cambiar({ value: 50 })
-    expect(datos()).toEqual([{ name: 'Martes', ...origen, changes: [{ value: '10 % → 50 %' }] }])
+describe.each(PUERTAS)('desde %s', (_puerta, puerta, origen) => {
+  const datos = () => bitacora.mock.calls.map(([asiento]) => asiento.data)
+
+  it('🔴 crear anota el valor: el del descuento y, en un cupón, el de su descuento', async () => {
+    await puerta.crearDescuento({ name: 'Martes', type: 'PERCENTAGE', value: 10 })
+    await puerta.crearCupon({ discountId: 'd1', code: 'pan10' })
+    expect(datos()).toEqual([
+      { name: 'Martes', ...origen, value: '10 %' },
+      { code: 'PAN10', ...origen, value: '10 %' },
+    ])
   })
 
-  it('🔴 mandar el formulario completo anota sólo lo que cambió', async () => {
-    await cambiar({ name: 'Martes', type: 'PERCENTAGE', value: 10, scope: 'ORDER', targetItemIds: ['p1', 'p2'], active: false })
-    expect(datos()).toEqual([{ name: 'Martes', ...origen, changes: [{ active: false }, { productIds: '1 → 2 (+1)' }] }])
+  it.each<[string, Cuerpo, object]>([
+    ['de 10 % a 50 %', { value: 50 }, { changes: [{ value: '10 % → 50 %' }] }],
+    [
+      'el formulario completo anota sólo lo que cambió',
+      { name: 'Martes', type: 'PERCENTAGE', value: 10, scope: 'ORDER', targetItemIds: ['p1', 'p2'], active: false },
+      { changes: [{ active: false }, { productIds: '1 → 2 (+1)' }] },
+    ],
+    ['el grupo de clientes, por su nombre', { customerGroupId: 'g1' }, { changes: [{ customerGroup: 'Frecuentes' }] }],
+    ['guardar sin cambiar nada queda sin lista de cambios', { name: 'Martes', value: 10 }, {}],
+  ])('🔴 cambiar un descuento: %s', async (_caso, body, cambios) => {
+    await puerta.cambiarDescuento(body)
+    expect(datos()).toEqual([{ name: 'Martes', ...origen, ...cambios }])
   })
 
-  it('guardar sin cambiar nada queda como antes, sin lista de cambios', async () => {
-    await cambiar({ name: 'Martes', value: 10 })
-    expect(datos()).toEqual([{ name: 'Martes', ...origen }])
+  it.each<[string, Cuerpo, object]>([
+    [
+      'código, tope y mínimo',
+      { code: 'pan20', maxUses: 50, minPurchaseAmount: 200, active: true },
+      { code: 'PAN20', changes: [{ code: 'PAN10 → PAN20' }, { minSpend: '$100.00 → $200.00' }, { maxUses: '— → 50' }] },
+    ],
+    ['guardar sin cambiar nada queda sin lista de cambios', { code: 'pan10', active: true }, { code: 'PAN10' }],
+  ])('🔴 cambiar un cupón: %s', async (_caso, body, dato) => {
+    await puerta.cambiarCupon(body)
+    expect(datos()).toEqual([{ ...origen, ...dato }])
   })
 })
 
-describe.each(cambiarCupon)('cambiar un cupón · %s', (_puerta, cambiar, origen) => {
-  it('🔴 código, tope y mínimo, con el antes y el después', async () => {
-    await cambiar({ code: 'pan20', maxUses: 50, minPurchaseAmount: 200, active: true })
-    expect(datos()).toEqual([
-      { code: 'PAN20', ...origen, changes: [{ code: 'PAN10 → PAN20' }, { minSpend: '$100.00 → $200.00' }, { tope: '— → 50' }] },
+describe('desde la tableta', () => {
+  it('🔴 cada asiento dice quién, qué hizo y sobre cuál', async () => {
+    await enLaTableta.crearDescuento({ name: 'Martes', type: 'PERCENTAGE', value: 10 })
+    await enLaTableta.cambiarDescuento({ active: false })
+    await enLaTableta.crearCupon({ discountId: 'd1', code: 'PAN10' })
+    await enLaTableta.cambiarCupon({ active: false })
+    await enLaTableta.borrarCupon()
+    expect(bitacora.mock.calls.map(([a]) => [a.staffId, a.venueId, a.action, a.entity, a.entityId])).toEqual([
+      ['gerente-1', 'v1', 'DISCOUNT_CREATED', 'Discount', 'd1'],
+      ['gerente-1', 'v1', 'DISCOUNT_UPDATED', 'Discount', 'd1'],
+      ['gerente-1', 'v1', 'COUPON_CREATED', 'Coupon', 'k1'],
+      ['gerente-1', 'v1', 'COUPON_UPDATED', 'Coupon', 'k1'],
+      ['gerente-1', 'v1', 'COUPON_DELETED', 'Coupon', 'k1'],
     ])
+    expect(bitacora.mock.calls[4][0].data).toEqual({ code: 'PAN10', source: 'MOBILE' })
   })
 
-  it('guardar sin cambiar nada queda como antes, sin lista de cambios', async () => {
-    await cambiar({ code: 'pan10', active: true })
-    expect(datos()).toEqual([{ code: 'PAN10', ...origen }])
+  it('lo rechazado (400, 404, 409) o lo que la base no guardó (500) no deja nada', async () => {
+    const [noEncontrado, baseCaida] = [Object.assign(new Error('No record'), { code: 'P2025' }), new Error('base caída')]
+    const nuevo = { name: 'Martes', type: 'PERCENTAGE', value: 10 }
+    const codigos = [await enLaTableta.crearDescuento({ ...nuevo, value: 150 }), await enLaTableta.cambiarDescuento({ value: 150 })]
+    codigos.push(
+      await enLaTableta.crearCupon({ discountId: 'd1', code: 'PAN10', maxUses: 0 }),
+      await enLaTableta.cambiarCupon({ maxUses: -1 }),
+    )
+    expect(codigos).toEqual([400, 400, 400, 400])
+
+    prismaMock.discount.update.mockRejectedValueOnce(noEncontrado)
+    prismaMock.couponCode.update.mockRejectedValueOnce(noEncontrado)
+    expect([await enLaTableta.cambiarDescuento({ value: 50 }), await enLaTableta.cambiarCupon({ maxUses: 5 })]).toEqual([409, 409])
+
+    prismaMock.discount.create.mockRejectedValue(baseCaida)
+    prismaMock.discount.update.mockRejectedValue(baseCaida)
+    prismaMock.couponCode.create.mockRejectedValue(baseCaida)
+    prismaMock.couponCode.update.mockRejectedValue(baseCaida)
+    prismaMock.couponCode.delete.mockRejectedValue(baseCaida)
+    const caidos = [await enLaTableta.crearDescuento(nuevo), await enLaTableta.cambiarDescuento({ value: 50 })]
+    caidos.push(await enLaTableta.crearCupon({ discountId: 'd1', code: 'PAN10' }), await enLaTableta.cambiarCupon({ maxUses: 5 }))
+    expect([...caidos, await enLaTableta.borrarCupon()]).toEqual([500, 500, 500, 500, 500])
+
+    prismaMock.discount.findFirst.mockResolvedValue(null as never)
+    prismaMock.couponCode.findFirst.mockResolvedValue(null as never)
+    const ajenos = [await enLaTableta.cambiarDescuento({ value: 50 }), await enLaTableta.cambiarCupon({ maxUses: 5 })]
+    expect([...ajenos, await enLaTableta.borrarCupon()]).toEqual([404, 404, 404])
+    expect(bitacora).not.toHaveBeenCalled()
   })
-})
 
-describe('crear anota el valor', () => {
-  const fijo = { ...descuento, type: 'FIXED_AMOUNT', value: D(50) }
-
-  it('🔴 un descuento, en el panel y en la tableta', async () => {
-    prismaMock.discount.create.mockResolvedValue(fijo as never)
-    const body = { name: 'Martes', type: 'FIXED_AMOUNT', value: 50 }
-    await descuentos.createDiscount('v1', body as any)
-    await movil(movilDescuentos.createDiscount, {}, body)
-    expect(datos()).toEqual([
-      { name: 'Martes', value: '$50.00' },
-      { name: 'Martes', source: 'MOBILE', value: '$50.00' },
-    ])
-  })
-
-  it('🔴 un cupón: el valor de su descuento, en el panel y en la tableta', async () => {
-    prismaMock.couponCode.create.mockResolvedValue(cupon as never)
-    const body = { discountId: 'd1', code: 'PAN10' }
-    await cupones.createCouponCode('v1', body as any)
-    await movil(movilCupones.createCoupon, {}, body)
-    expect(datos()).toEqual([
-      { code: 'PAN10', value: '10 %' },
-      { code: 'PAN10', source: 'MOBILE', value: '10 %' },
-    ])
+  it('la respuesta no espera a la Bitácora', async () => {
+    bitacora.mockReturnValue(new Promise(() => {}))
+    expect(await enLaTableta.cambiarDescuento({ value: 50 })).toBe(200)
   })
 })
