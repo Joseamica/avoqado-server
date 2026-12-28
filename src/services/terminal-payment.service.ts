@@ -78,6 +78,7 @@ import { TECHO_DE_LA_RANURA_MS, techoCumplidoSql, TOPE_DEL_BARRIDO_DEL_TECHO, VE
 import { computeOrderBalance } from './shared/orderBalance'
 import { isCardOnlineOrderInTx, MENSAJE_PAGADO_CON_TARJETA, ONLINE_ORDER_PAID_BY_CARD } from './online-ordering/card/guards'
 import { exigirCancelacionParaDevolverEnTerminal } from './giftCards/giftCardCancel.service'
+import { INSTANCIA } from '../utils/instancia'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { logAction } from './dashboard/activity-log.service'
 import { sendOpsAlert } from './alerts/opsAlert.service'
@@ -400,6 +401,8 @@ const BARRIDO_DE_LAS_CANCELADAS_MS = 3 * 60 * 60_000
  * recorrido y cubre con holgura el peor registro tardío medido (65 s – 3 h). Más antiguo que eso es conciliación manual.
  */
 const HORIZONTE_DE_LA_RED_DURABLE_MS = 7 * 24 * 60 * 60_000
+/** Una terminal que nadie ha usado en este rato no tiene nada en pantalla: un cobro (150 s) y una devolución abierta (3 min) caben de sobra. */
+const TERMINAL_QUIETA_MS = 5 * 60_000
 const RELEASE_FAILURE_CODES = ['AUTO_RELEASED', 'MANUAL_RELEASE']
 /**
  * Los MARCADORES con los que la ventana de confirmación RETIENE una fila TIMED_OUT (siguen UNRESOLVED: orden y ranura bloqueadas,
@@ -542,6 +545,8 @@ export type TerminalDeliveryRecord = {
   socketId: string
   at: string
   replay: boolean
+  /** Qué SERVIDOR la hizo (`INSTANCIA.id`): al publicar conviven dos. Ausente en las entregas anteriores a este campo. */
+  proceso?: string
 }
 export function leerProcedencia(value: unknown): TerminalDeliveryRecord[] | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -556,6 +561,15 @@ export function leerProcedencia(value: unknown): TerminalDeliveryRecord[] | null
       ((d as TerminalDeliveryRecord).protocol === 'LEGACY' || (d as TerminalDeliveryRecord).protocol === 'DURABLE'),
   )
   return legibles ? (deliveries as TerminalDeliveryRecord[]) : null
+}
+
+/**
+ * ¿El último que le mandó este cobro a la terminal fue OTRO servidor? Entonces «no está conectada aquí» no prueba que se fue: puede estar
+ * cobrando con él (hz:fefe1a4f:D5). Si la entrega no dice quién fue, se trata como propia.
+ */
+const laEntregoOtroServidor = (deliveryProvenance: unknown): boolean => {
+  const proceso = leerProcedencia(deliveryProvenance)?.at(-1)?.proceso
+  return proceso !== undefined && proceso !== INSTANCIA.id
 }
 
 /* ── §8 C.1: el vocabulario de la LISTA BLANCA. Vive ARRIBA de los predicados a propósito: los `const` tienen zona
@@ -1810,6 +1824,8 @@ class TerminalPaymentService {
   private contradiccionesDeLaRed = new Set<string>()
   private pendingReceiptPrints = new Map<string, PendingReceiptPrint>()
   private pendingRefundRequests = new Map<string, PendingRefundRequest>()
+  /** terminal normalizada → cuándo le pidió ESTE proceso su último cobro, impresión o devolución. */
+  private ultimoUso = new Map<string, number>()
   /** Las aperturas ya pedidas, por su número (`requestRefundOnTerminal`). */
   private aperturasDeDevolucion = new Map<string, { de: string; respuesta: Promise<TerminalRefundResult> }>()
 
@@ -1821,6 +1837,30 @@ class TerminalPaymentService {
       select: { id: true },
     })
     return active !== null
+  }
+
+  /** Se llama ANTES de tocar la base: hasta que la fila queda guardada, y con una impresión o una devolución, sólo se sabe por aquí. */
+  private anotarUso(terminalId: string): void {
+    this.ultimoUso.set(normalizeTerminalId(terminalId), Date.now())
+  }
+
+  /** ¿ESTE proceso le pidió algo hace poco? Sin esperas. */
+  terminalRecienUsada(terminalId: string): boolean {
+    return Date.now() - (this.ultimoUso.get(normalizeTerminalId(terminalId)) ?? 0) < TERMINAL_QUIETA_MS
+  }
+
+  /**
+   * Las terminales con un cobro en vuelo, o que se movió hace poco (terminara como terminara). El que nunca le llegó no cuenta: si no, el
+   * «no está conectada» que le sale a la cajera en pleno relevo dejaría a esa terminal otros 90 s con el viejo.
+   */
+  async terminalesUsadasHacePoco(): Promise<Set<string>> {
+    const filas = await prisma.terminalPaymentRequest.groupBy({
+      by: ['terminalId'],
+      where: {
+        OR: [{ status: { in: IN_FLIGHT } }, { deliveryAttempts: { gt: 0 }, updatedAt: { gte: new Date(Date.now() - TERMINAL_QUIETA_MS) } }],
+      },
+    })
+    return new Set(filas.map(f => f.terminalId))
   }
 
   /** Normalized terminalIds that currently hold a slot (batch for the picker). */
@@ -1861,6 +1901,7 @@ class TerminalPaymentService {
    */
   async sendPaymentToTerminal(request: TerminalPaymentRequest): Promise<TerminalPaymentResult> {
     const { terminalId, venueId } = request
+    this.anotarUso(terminalId)
 
     // NOTE: a registry socketId can be STALE (terminal dropped ungracefully; the HTTP
     // heartbeat preserves the old id — terminal-registry.ts). The emit below is
@@ -2624,6 +2665,7 @@ class TerminalPaymentService {
       socketId,
       at: new Date().toISOString(),
       replay,
+      proceso: INSTANCIA.id,
     }
     try {
       const count = await prisma.$executeRaw`
@@ -6673,6 +6715,7 @@ class TerminalPaymentService {
    */
   async printReceiptOnTerminal(request: TerminalReceiptPrintRequest): Promise<TerminalReceiptPrintResult> {
     const { terminalId, venueId } = request
+    this.anotarUso(terminalId)
     const terminalEntry = terminalRegistry.getTerminal(terminalId)
     if (!terminalEntry) {
       throw new Error(`La terminal ${terminalId} no está conectada`)
@@ -6765,6 +6808,7 @@ class TerminalPaymentService {
    */
   async requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
     const { requestId } = request
+    this.anotarUso(request.terminalId)
     if (!requestId) return this.abrirDevolucionEnTerminal(request)
     const de = [request.venueId, request.paymentId, request.terminalId].join('|')
     const yaPedida = this.aperturasDeDevolucion.get(requestId)
@@ -9150,6 +9194,7 @@ class TerminalPaymentService {
             amountCents: true,
             tipCents: true,
             deliveryAttempts: true,
+            deliveryProvenance: true,
           },
         }),
       { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:findSentWithoutFinal' },
@@ -9178,15 +9223,18 @@ class TerminalPaymentService {
     for (const f of filas) {
       try {
         const entry = terminalRegistry.getTerminal(f.terminalId)
+        const topeCumplido = (f.acknowledgedAt?.getTime() ?? 0) + TOPE_DE_UNA_LLAMADA_AL_SDK_MS <= now.getTime()
         if (!entry?.socketId || entry.venueId !== f.venueId) {
           // R2-7 (c): la primera pasada que la ve fuera sólo lo anota; entra si ≥ 10 s después sigue fuera.
           const vista = this.sinConexionVista.get(f.terminalId)
           if (vista === undefined) this.sinConexionVista.set(f.terminalId, now.getTime())
-          else if (now.getTime() - vista >= sinRespuestaMs()) await entrar(f, 'TERMINAL_GONE')
+          // Puede estar cobrando con el otro servidor, que la vigila; pasado el tope de una llamada al SDK ya no, y se cierra aquí.
+          else if (now.getTime() - vista >= sinRespuestaMs() && (topeCumplido || !laEntregoOtroServidor(f.deliveryProvenance)))
+            await entrar(f, 'TERMINAL_GONE')
           continue
         }
         this.sinConexionVista.delete(f.terminalId)
-        if ((f.acknowledgedAt?.getTime() ?? 0) + TOPE_DE_UNA_LLAMADA_AL_SDK_MS <= now.getTime()) {
+        if (topeCumplido) {
           await entrar(f, 'NO_RESPONSE')
           continue
         }
@@ -9277,9 +9325,15 @@ class TerminalPaymentService {
     return entradas
   }
 
-  /** La terminal (re)conectó a ESTE proceso: su observación de «sin conexión» del vigía se borra (R3-9). */
+  /**
+   * La terminal (re)conectó a ESTE proceso: su observación de «sin conexión» del vigía se borra (R3-9), y también la revisión de los 10 s.
+   * Si quedara, al publicar podría vencer cuando el viejo ya la soltó (hz:fefe1a4f:D5) y dar por ida a una que está en el nuevo.
+   */
   alConectarseLaTerminal(terminalId: string): void {
-    this.sinConexionVista.delete(normalizeTerminalId(terminalId))
+    const llave = normalizeTerminalId(terminalId)
+    this.sinConexionVista.delete(llave)
+    clearTimeout(this.desconexiones.get(llave))
+    this.desconexiones.delete(llave)
   }
 
   alDesconectarseLaTerminal(terminalId: string, venueId: string): void {
@@ -9292,10 +9346,11 @@ class TerminalPaymentService {
       void (async () => {
         const filas = await prisma.terminalPaymentRequest.findMany({
           where: { terminalId: llave, venueId, status: { in: IN_FLIGHT } },
-          select: { requestId: true, deliveryAttempts: true },
+          select: { requestId: true, deliveryAttempts: true, deliveryProvenance: true },
           take: 10,
         })
         for (const f of filas) {
+          if (laEntregoOtroServidor(f.deliveryProvenance)) continue // volvió, pero al servidor nuevo: ese cobro lo sigue él
           // Apps viejas #2 (23-nov): si volvió mientras se leían sus filas, no «se fue»: su cobro se le reentrega. Y una reentrega
           // registrada después de la lectura gana (el mismo candado de R4-B): nunca se cancela un cobro recién entregado.
           if (terminalRegistry.getTerminal(terminalId)?.socketId) return
