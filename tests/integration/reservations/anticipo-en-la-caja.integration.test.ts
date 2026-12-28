@@ -434,17 +434,22 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
           const c = await cita(extra)
           expect(await preguntar(c.id, 'RECEIVED', randomUUID())).toMatchObject({
             status: 409,
-            body: { code: 'DEPOSIT_ATTEMPT_DISCARDED', message: `No quedó registrado. ${porque} Si ya te dio el dinero, regrésaselo.` },
+            body: {
+              code: 'DEPOSIT_ATTEMPT_DISCARDED',
+              message: `No quedó registrado. ${porque} Si ya te dio el dinero y nadie se lo ha regresado, regrésaselo.`,
+            },
           })
           expect(await movimientos(c)).toHaveLength(0)
         },
       )
 
-      it('otra caja lo recibió y ya lo devolvió, o el negocio se lo quedó: tampoco dice que lo reciba otra vez', async () => {
-        const devuelta = await conAnticipo()
-        await devolver(devuelta.id)
+      // Codex código r4: dos cajas anotan la misma transferencia. Con «regrésaselo», la segunda se la devolvía otra vez desde el banco.
+      it('otra caja lo recibió y ya lo devolvió, o el negocio se lo quedó: dice quién, y nunca que lo reciba o lo regrese otra vez', async () => {
+        const devuelta = await conAnticipo({ paidWith: 'TRANSFER', cashSessionId: undefined })
+        expect((await devolver(devuelta.id, { paidWith: 'TRANSFER', cashSessionId: undefined })).status).toBe(200)
+        await prisma.reservation.update({ where: { id: devuelta.id }, data: { status: 'CANCELLED' } })
         expect(await preguntar(devuelta.id, 'RECEIVED', randomUUID())).toMatchObject(
-          descartado(/^No quedó registrado\. Ya se devolvió un anticipo de esta cita\..* Si ya te dio el dinero, regrésaselo\.$/),
+          descartado(/^Ya se devolvió: \$300 por transferencia, .*No entregues otra vez\.$/),
         )
         const quedada = await conAnticipo()
         await prisma.reservation.update({ where: { id: quedada.id }, data: { status: 'NO_SHOW', depositStatus: 'FORFEITED' } })

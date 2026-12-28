@@ -9,7 +9,15 @@ import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { revisarCita, vencerSuLiga, yaLoPago } from './anticipoDelPersonal.service'
-import { cajaQueVio, type EnLaCaja, loQueRegistroEsteToque, RECIBIDO, registrarEnLaCajaEnTx, yaSeRegistro } from './anticipoEnLaCaja'
+import {
+  cajaQueVio,
+  DEVUELTO,
+  type EnLaCaja,
+  loQueRegistroEsteToque,
+  RECIBIDO,
+  registrarEnLaCajaEnTx,
+  yaSeRegistro,
+} from './anticipoEnLaCaja'
 import { avisarCitaConfirmada } from './avisoDeCitaConfirmada'
 import { enPesos } from './preguntaDelAnticipo'
 
@@ -31,17 +39,17 @@ export const sinLaNotaDeQueDebeTodo = (notas: string | null) => notas?.replace(N
 const yaLoDejo = ({ depositStatus }: Reservation) => depositStatus === 'PAID' || depositStatus === 'FORFEITED'
 
 /**
- * «Revisar» no encontró ese toque: qué hace quien ya tiene el dinero en la mano. Con «recíbelo otra vez» de una cita que ya pagó por su liga, lo
- * intentaba para nada (Codex código r3 #2). Con la cita tomada.
+ * «Revisar» no encontró ese toque: qué hace quien cree que ya tiene el dinero (Codex código r3 #2). Si otra caja lo registró, se dice quién y
+ * nada más: dos pueden estar viendo la misma transferencia, y con «regrésaselo» saldría dos veces (r4). Con la cita tomada.
  */
 export async function siNoQuedoRecibido(tx: Prisma.TransactionClient, cita: Reservation) {
-  if (cita.depositPaidWith && yaLoDejo(cita)) return (await yaSeRegistro(tx, cita, RECIBIDO)).message
+  if (cita.depositPaidWith) return (await yaSeRegistro(tx, cita, cita.refundStatus ? DEVUELTO : RECIBIDO)).message
   const { id: reservationId, venueId } = cita
   const no = yaLoDejo(cita)
     ? yaLoPago()
     : (await revisarCita(tx, { venueId, reservationId, cobraEnLinea: () => true, enLaCaja: true })).rechazo
   return no
-    ? `No quedó registrado. ${no.message} Si ya te dio el dinero, regrésaselo.`
+    ? `No quedó registrado. ${no.message} Si ya te dio el dinero y nadie se lo ha regresado, regrésaselo.`
     : 'No quedó registrado. Si ya te dio el dinero, recíbelo otra vez.'
 }
 
