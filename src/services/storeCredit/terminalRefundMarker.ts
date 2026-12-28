@@ -19,7 +19,7 @@ const VIGENCIA_MS = 3 * 60_000
  * Una por APERTURA: lo que registra una terminal no suelta lo que está abierto en otra, y un «no la abrí» quita sólo la suya, sin tener que
  * recordar cuál había antes (hz:801a9cf9:D2).
  */
-let marcas: { paymentId: string; terminal: string; apertura: string; vence: number }[] = []
+let marcas: { paymentId: string; terminal: string; apertura: string; vence: number; enviada: boolean }[] = []
 
 /** Los cobros con la marca viva; de paso olvida las vencidas (la lista no crece sin fin). */
 function marcadosVivos(): string[] {
@@ -28,10 +28,18 @@ function marcadosVivos(): string[] {
   return [...new Set(marcas.map(marca => marca.paymentId))]
 }
 
-/** Al mandar el comando a la terminal. `apertura` es su `requestId`, para quitarla si contesta que no la abrió. */
-export function marcarDevolucionEnTerminal(paymentId: string, terminal = '', apertura = ''): void {
+/**
+ * Antes de mandar el comando a la terminal (`enviada: false`, y luego `aperturaEnviada`). `apertura` es su `requestId`, para quitarla si
+ * contesta que no la abrió.
+ */
+export function marcarDevolucionEnTerminal(paymentId: string, terminal = '', apertura = '', enviada = true): void {
   marcadosVivos()
-  marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS })
+  marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS, enviada })
+}
+
+/** El comando sale ahora: desde aquí cuentan sus 3 minutos y ya puede ser la que registre la terminal. */
+export function aperturaEnviada(apertura: string): void {
+  marcas = marcas.map(marca => (marca.apertura === apertura ? { ...marca, enviada: true, vence: Date.now() + VIGENCIA_MS } : marca))
 }
 
 /** La terminal contestó que NO abrió esa apertura, aunque conteste tarde. Cada número se manda una sola vez (`requestRefundOnTerminal`). */
@@ -39,9 +47,12 @@ export function olvidarAperturaRechazada(apertura: string): void {
   if (apertura) marcas = marcas.filter(marca => marca.apertura !== apertura)
 }
 
-/** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero. */
+/** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero.
+ * La que todavía no se le manda se queda: lo que registró fue otra (Codex r28). */
 export function olvidarDevolucionEnTerminal(paymentId: string, terminal?: string | null): void {
-  marcas = marcas.filter(marca => marca.paymentId !== paymentId || (!!terminal && marca.terminal !== terminalIdentityKey(terminal)))
+  marcas = marcas.filter(
+    marca => marca.paymentId !== paymentId || !marca.enviada || (!!terminal && marca.terminal !== terminalIdentityKey(terminal)),
+  )
 }
 
 export function hayDevolucionEnTerminal(paymentId: string): boolean {

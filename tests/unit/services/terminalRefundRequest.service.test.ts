@@ -445,6 +445,41 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
       expect(emit.mock.calls[0][1].maxRefundableCents).toBe(7000)
     })
 
+    // Codex r28: la terminal acaba de registrar la devolución ANTERIOR de ese cobro; no puede soltar la que todavía no se le manda.
+    it.each([['AVQD-T1'], [undefined]])(
+      '🔴 si mientras tanto se registra una devolución anterior (terminal %s), ésta sigue protegida',
+      async serie => {
+        alBloquear(50)
+        const bloquear = prismaMock.$queryRaw.getMockImplementation()
+        prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+          const filas = await bloquear(q)
+          olvidarDevolucionEnTerminal('pay-cruce', serie)
+          return filas
+        })
+        ackWith('opened')
+        await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))
+        expect(hayDevolucionEnTerminal('pay-cruce')).toBe(true)
+        // Ya mandada, lo que registre la terminal sí la suelta.
+        olvidarDevolucionEnTerminal('pay-cruce', serie)
+        expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+      },
+    )
+
+    it('si soporte movió el cobro a otra cuenta mientras tanto, no sale nada y no queda marca', async () => {
+      alBloquear(0)
+      const bloquear = prismaMock.$queryRaw.getMockImplementation()
+      prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+        const filas = await bloquear(q)
+        prismaMock.payment.findUnique.mockResolvedValue({ ...conVenta, orderId: 'otra-cuenta' })
+        return filas
+      })
+      await expect(terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))).rejects.toMatchObject({
+        statusCode: 400,
+      })
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+    })
+
     it('si no se pudo mirar (la venta sigue ocupada), no sale nada y no queda marca', async () => {
       prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
         if (/FOR UPDATE/.test(q.join('?'))) throw new Error('timeout')
