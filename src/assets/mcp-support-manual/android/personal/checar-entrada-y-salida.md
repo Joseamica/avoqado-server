@@ -6,7 +6,7 @@ category: personal
 task: checar-entrada-y-salida
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: a06a2ea423006c9d3c1f010c750807adac5be9ea
 keywords:
   - checar entrada
   - checador
@@ -19,6 +19,10 @@ keywords:
   - este aparato no está dado de alta
   - el celular no me deja checar
   - salida olvidada
+  - checar sin internet
+  - se fue el internet y no puedo checar
+  - no conoce mi PIN
+  - no me deja iniciar mi descanso
 ---
 
 ## Antes de empezar
@@ -44,4 +48,9 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 
 ## Sin internet
 
-- Si aparece «Sin conexión. El reloj necesita internet…», identifícate otra vez cuando vuelva la red y lee lo que dice debajo de tu nombre antes de volver a tocar el botón: puede que sí haya quedado.
+- Desde la versión 2.25.88 también se checa sin internet, si ya habías puesto tu PIN en el *Reloj checador* de ese aparato con internet. Toca *Entrada*, *Terminar descanso* o *Salida* como siempre: el aviso dice «Sin conexión: se guardó en este aparato y sube sola» y queda con la hora en que lo tocaste.
+- *Iniciar descanso* sí pide internet: «Sin conexión: para iniciar tu descanso se necesita internet». Tócalo cuando vuelva la red; si ya te fuiste a tu descanso, avísale a tu gerente.
+- «Sin conexión: es lo último que supo este aparato. ¿No es así?»: checaste en otro aparato. Toca abajo lo que te toque: *Marcar entrada*, *Marcar salida* o *Terminar descanso*.
+- «Este aparato todavía no conoce tu PIN: la primera vez necesita internet»: checa en el aparato donde siempre lo haces, o avísale a tu gerente para que anote tu hora.
+- Si al volver el internet sale «1 operación necesita revisión», un gerente la abre: en *Checadas* ve de quién es, la hora y por qué no entró. *Reintentar* la manda otra vez; *Descartar* la borra de ese aparato y no cuenta.
+- En una versión anterior, el reloj necesita internet: identifícate otra vez cuando vuelva la red y lee lo que dice debajo de tu nombre antes de tocar otra vez el botón: puede que sí haya quedado.
