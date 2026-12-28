@@ -128,3 +128,17 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
   })
 })
+
+// hz:0f02ba7c:D5 (Codex r5 #2): la base falla al leer el comercio de una; las demás se consultan en esta misma vuelta.
+it('no se pudo leer el comercio de una reserva: la siguiente se consulta igual', async () => {
+  jest.clearAllMocks()
+  const porPagar = (id: string) => ({ id, venueId: 'venue-1', ecommerceMerchantId: null, checkoutSessionId: `cs_${id}` })
+  prismaMock.reservation.findMany.mockResolvedValueOnce([porPagar('res-2'), porPagar('res-1')] as any).mockResolvedValueOnce([])
+  prismaMock.ecommerceMerchant.findFirst.mockRejectedValueOnce(new Error('sin conexión')).mockResolvedValueOnce({ id: 'com-1' } as any)
+  const getPaymentStatus = jest.fn().mockResolvedValue({ status: 'PENDING' })
+  jest.spyOn(providerRegistry, 'getProvider').mockReturnValue({ getPaymentStatus } as any)
+
+  await (new ReservationDepositReconciliationJob() as any).reconcileCheckoutSessions()
+
+  expect(getPaymentStatus.mock.calls.map(c => c[1])).toEqual(['cs_res-1'])
+})

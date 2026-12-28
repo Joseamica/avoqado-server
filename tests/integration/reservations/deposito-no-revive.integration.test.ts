@@ -134,6 +134,7 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       const ids = (await prisma.reservation.findMany({ where: { venueId }, select: { id: true } })).map(r => r.id)
       await step(() => prisma.moneyAnomaly.deleteMany({ where: { reservationId: { in: ids } } }))
       await step(() => prisma.processedStripeEvent.deleteMany({ where: { account: 'acct_simulado' } }))
+      await step(() => prisma.processedStripeEvent.deleteMany({ where: { stripeEventId: { startsWith: `reconciliation:cs_${RUN}` } } }))
       await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
       await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
       await step(() => prisma.product.deleteMany({ where: { venueId } }))
@@ -529,22 +530,34 @@ describe('D20 0b — el cobro de un depósito no revive lo cerrado (integration,
       expect((await anomalias(r.id)).map(a => a.resolvedAt !== null)).toEqual([true])
     })
 
-    it('regresión de la conciliación: vencer el plazo de una reserva que una persona ya canceló no cambia quién la canceló', async () => {
+    // hz:0f02ba7c:D5: con página de pago decide Stripe, no el reloj.
+    it('regresión de la conciliación: vencer el depósito de una reserva que una persona ya canceló no cambia quién la canceló', async () => {
       const { reservationDepositReconciliationJob } = await import('@/jobs/reservation-deposit-reconciliation.job')
-      const r = await mkReservation({
+      const cancelada = {
         status: 'CANCELLED',
         cancelledBy: 'staff-1',
         cancelledAt: new Date(),
         depositExpiresAt: new Date(Date.now() - 60_000),
-      })
-      await (reservationDepositReconciliationJob as any).expirePastDueReservations()
-      const fila = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
-      expect(fila.depositStatus).toBe('EXPIRED')
-      expect(fila.cancelledBy).toBe('staff-1')
+      } as const
+      const r = await mkReservation(cancelada)
+      const sinPagina = await mkReservation({ ...cancelada, checkoutSessionId: null })
+      const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
+
+      provider.getPaymentStatus.mockResolvedValue({ status: 'PENDING' })
+      await reservationDepositReconciliationJob.reconcileNow()
+      expect(await leer(sinPagina.id)).toMatchObject({ depositStatus: 'EXPIRED', cancelledBy: 'staff-1' })
+      expect((await leer(r.id)).depositStatus).toBe('PENDING')
+
+      provider.getPaymentStatus.mockImplementation(async (_: unknown, sesion: string) => ({
+        status: sesion === r.checkoutSessionId ? 'EXPIRED' : 'PENDING',
+      }))
+      await reservationDepositReconciliationJob.reconcileNow()
+      expect(await leer(r.id)).toMatchObject({ status: 'CANCELLED', depositStatus: 'EXPIRED', cancelledBy: 'staff-1' })
+
       // …y por eso, si después llega el pago, NO se re-confirma.
       provider.getPaymentStatus.mockResolvedValue(pagado())
       await expect(finalizeDepositCheckoutForConsumer(consumerId!, r.checkoutSessionId!)).rejects.toThrow(/cancelada/)
-      expect((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('CANCELLED')
+      expect((await leer(r.id)).status).toBe('CANCELLED')
     })
 
     it('y si la devolución no se completa, queda la alerta (y la app no duplica la alerta)', async () => {
