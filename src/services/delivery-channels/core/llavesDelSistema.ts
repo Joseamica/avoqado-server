@@ -27,6 +27,8 @@ export const LLAVES_DEL_SISTEMA = [
   'cerradaEnElProveedor',
   // D1 (16-nov): ids de productos que alguien ya vio y dejó fuera del canal. Sólo los suma `marcarRevisados` del PATCH.
   'productosRevisados',
+  // Lo que ya se marcó agotado allá (lo lleva `syncChannelAvailability`): sin este registro nadie lo vuelve a ofrecer.
+  'soldOutSkus',
 ] as const
 export type LlaveDelSistema = (typeof LLAVES_DEL_SISTEMA)[number]
 

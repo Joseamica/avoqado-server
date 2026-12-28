@@ -114,6 +114,9 @@ async function revocacionesDeLaTienda(tx: Tx, storeId: string): Promise<number> 
  * consentimiento, `revocationVersion + 1`). Antes, sin vínculo el evento se tiraba y la tienda se
  * re-otorgaba al nacer. Devuelve los vínculos deshabilitados.
  *
+ * También olvida la huella del menú (hz:8e9e1f77:D1): sin permiso, el negocio pudo cambiar su carta a mano. Con la huella vieja, al
+ * reconectar se daba por publicada y nunca se volvía a mandar.
+ *
  * ponytail: `lower(btrim(...))` sin índice — una fila por tienda conectada y el evento es raro.
  */
 export async function revocarTienda(storeId: string): Promise<Array<{ id: string; venueId: string }>> {
@@ -129,7 +132,7 @@ export async function revocarTienda(storeId: string): Promise<Array<{ id: string
       UPDATE "DeliveryChannelLink"
          SET "status" = 'DISABLED', "ownerAuthorizedAt" = NULL, "ownerAuthorizedEnvironment" = NULL,
              "ownerAuthorizedStoreId" = NULL, "ownerAuthorizedClientId" = NULL, "ownerAuthorizedByIntentId" = NULL,
-             "revocationVersion" = "revocationVersion" + 1, "updatedAt" = ${utcTs(ahora)}
+             "revocationVersion" = "revocationVersion" + 1, "lastMenuHash" = NULL, "updatedAt" = ${utcTs(ahora)}
        WHERE "provider" = 'UBER_EATS' AND lower(btrim("externalLocationId")) = ${clave}
        RETURNING "id", "venueId"`
   })
