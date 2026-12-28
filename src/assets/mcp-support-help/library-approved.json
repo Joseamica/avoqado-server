@@ -400,7 +400,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "947aaf78a6a8d9330235701e0937bae2f52867a72a89fe61798dc6532acbe02c",
+      "sha256": "cb3f91c7a737fe9e857dd213cf2be5bbd0a042e9ced9f100fa6040b0cebe13c2",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -417,7 +417,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "59813f598aae3ed012d302ca079533e19666f144284f23de41f7e4372031d68e",
+      "sha256": "8e75e89175105a5d81f54aa485787b8c533a249fba9be0502bd4aed1f5892bca",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1919,7 +1919,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "6327ed0d3faadf6a600667fc2d0fc0b987f399f3853244d9ddaef62821e5f900",
+      "sha256": "df005bdb75f9aabfef04ac52d48520afb016d2e95c6dd4da3c6bcc5849abdd62",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1943,7 +1943,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "4f4a038e28d9029eeef20b2d61589b57a1eba247e8b378e331370203da267172",
+      "sha256": "3254100f66a3459c7f5c6dfed09b224090025bbf476ebcabbd39055f68bea184",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2415,7 +2415,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "266728505332256167fcb11636937ab5b65591d69ecdbc321758fe93db4935c6",
+      "sha256": "4307ea018e12e5b920c8b81bf1cbd1b89ee2833ad5d9b12194025069bbbf9acc",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2432,7 +2432,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "03cee083c2948ef356c14701c56e94de2c67bae1e23f665382ba5f9a274fccde",
+      "sha256": "c6355572ff6752457301989f1cd489a60a813cb2c2047c42dbd5f3b2e96d53aa",
       "requiredPermissions": [
         "orders:update"
       ],

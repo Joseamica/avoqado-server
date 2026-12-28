@@ -328,8 +328,8 @@ describe('undo_table_check_split', () => {
 describe('las descripciones dicen qué pasa con los descuentos', () => {
   const SE_REPARTEN =
     'A percentage or fixed-amount discount on the whole check and the automatic service charge are divided between both checks with the items.'
-  const NO_SE_SEPARA =
-    'Refused when the check has a payment, a loyalty reward, a courtesy recorded as a discount, a discount on only some items, a service charge added by hand, or a promotion that would be split.'
+  const NO_SE_SEPARA = (deAlgunos: string) =>
+    `Refused when the check has a payment, a loyalty reward, a courtesy recorded as a discount, ${deAlgunos} discount on only some items, a service charge added by hand, or a promotion that would be split.`
   const SE_JUNTAN = 'The shares of a discount or service charge left by an earlier split move with their items.'
   const NO_SE_JUNTA = [
     'any other discount or a service charge added by hand',
@@ -338,9 +338,14 @@ describe('las descripciones dicen qué pasa con los descuentos', () => {
   const certificado = (tool: string): string => DIRECTORY_DESCRIPTIONS[tool]
 
   it('split_table_check: el descuento de la cuenta y el servicio automático se reparten; lo demás se niega', () => {
-    for (const texto of [descriptions.get('split_table_check'), certificado('split_table_check')]) {
-      expect(texto).toContain(SE_REPARTEN)
-      expect(texto).toContain(NO_SE_SEPARA)
+    for (const texto of [descriptions.get('split_table_check'), certificado('split_table_check')]) expect(texto).toContain(SE_REPARTEN)
+    expect(descriptions.get('split_table_check')).toContain(NO_SE_SEPARA('any other'))
+    expect(certificado('split_table_check')).toContain(NO_SE_SEPARA('a')) // el certificado no se toca
+  })
+
+  it('el que la caja puso sola en un producto (hz:3d4be3d8:D3) se va con él en las tres', () => {
+    for (const tool of ['split_table_check', 'split_table_check_by_seat', 'merge_table_check']) {
+      expect(descriptions.get(tool)).toMatch(/discount that the register put on one item by itself(:.*)? moves with that item/)
     }
   })
 
