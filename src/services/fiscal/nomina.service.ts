@@ -398,6 +398,7 @@ export interface RunPayrollResult {
 export interface NominaPorGuardar {
   /** Ya se había corrido y sólo falta su póliza: los importes son los guardados, sin renglones por persona. */
   soloPoliza: boolean
+  organizationId: string
   rfc: string
   fechaPago: string
   lines: PayrollPreviewLine[]
@@ -558,7 +559,17 @@ export async function runPayroll(
       const tz = venue?.timezone || DEFAULT_TZ
       const fechaGuardada = formatInTimeZone(existing.fechaPago, tz, 'yyyy-MM-dd')
       const isnCents = isnFor(existing.totalPercepcionesCents)
-      if (detener({ soloPoliza: true, rfc: scope.rfc, fechaPago: fechaGuardada, lines: [], totals: existingTotals, isnCents }))
+      if (
+        detener({
+          soloPoliza: true,
+          organizationId: scope.organizationId,
+          rfc: scope.rfc,
+          fechaPago: fechaGuardada,
+          lines: [],
+          totals: existingTotals,
+          isnCents,
+        })
+      )
         return { ...base, alreadyExists: true, payrollRunId: existing.id, totals: existingTotals, isnCents }
       const lines = buildPayrollJournalLines(acct, {
         percepcionesCents: existing.totalPercepcionesCents,
@@ -611,7 +622,17 @@ export async function runPayroll(
   for (const m of mapResult.mappings) if (m.account) acct.set(m.movementType, m.account.id)
   const missing = PAYROLL_MOVEMENTS.filter(m => !acct.has(m))
   if (missing.length > 0) return { ...base, missingMappings: missing }
-  if (detener({ soloPoliza: false, rfc: scope.rfc, fechaPago, lines: preview.lines, totals: preview.totals, isnCents: base.isnCents }))
+  if (
+    detener({
+      soloPoliza: false,
+      organizationId: scope.organizationId,
+      rfc: scope.rfc,
+      fechaPago,
+      lines: preview.lines,
+      totals: preview.totals,
+      isnCents: base.isnCents,
+    })
+  )
     return base
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })

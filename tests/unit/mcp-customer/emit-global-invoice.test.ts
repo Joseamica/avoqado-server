@@ -126,7 +126,7 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
     expect(r).not.toHaveProperty('needsConfirmation')
     // El texto es para la persona (hz:39ee10e9:D9): de quién, qué días, cuánto y que no se deshace; nada de argumentos ni de token.
     expect(r.message).toBe(
-      'Se timbra ante el SAT la factura global complementaria de la G5 (ventas del 1 de mayo de 2026 al 31 de mayo de 2026) de tu RFC AAA010101AAA (Café). Hoy son 3 ventas por $348.00, con $48.00 de IVA; se facturan las que haya al confirmar. Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.',
+      'Se timbra ante el SAT la factura global complementaria de la G5 (ventas del 1 de mayo de 2026 al 31 de mayo de 2026) de tu RFC AAA010101AAA (Café). Hoy son 3 ventas por $348.00, con $48.00 de IVA. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura. Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.',
     )
     expect(r).toMatchObject({ totalMxn: 348, ivaMxn: 48 })
     expect(mockVistaPreviaComplementaria).toHaveBeenCalledWith(
@@ -144,7 +144,8 @@ describe('emit_global_invoice — dos pasos, `cfdi:configure`, feature CFDI', ()
       estado: 'SIN_GLOBAL',
       ventas: { n: 7, completo: false },
     })
-    expect(r.message).toContain('Hoy son al menos 7 ventas por $348.00')
+    expect(r.message).toContain('Hoy son al menos 7 ventas por al menos $348.00, con al menos $48.00 de IVA.')
+    expect(r.importesParciales).toBe(true)
     expect(mockVistaPreviaPrincipal).toHaveBeenCalledWith(expect.objectContaining({ venueId: 'v1', emisorId: 'e1', desde: PERIODO.desde }))
     expect(mockIssueGlobalForEmisor).not.toHaveBeenCalled()
   })
@@ -277,7 +278,7 @@ describe('emit_global_invoice — ronda 1 (I3, m4 de la revisión de la T11)', (
       status: 'STAMPED',
       yaTimbrada: true,
       folio: 'G7',
-      message: expect.stringMatching(/ya estaba timbrada/),
+      message: expect.stringMatching(/^Esta factura global ya estaba timbrada por \$[\d,.]+, con \$[\d,.]+ de IVA; no se emitió otra\.$/),
     })
     expect(mockAudit).not.toHaveBeenCalled()
   })

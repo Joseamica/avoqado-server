@@ -234,7 +234,7 @@ ensena('emit_global_invoice', 'la de un mes cerrado', ['venueId', 'emisorId', 't
     mensaje: [
       { dice: `Se timbra ante el SAT la factura global ${LOS_DIAS} ${DE_QUIEN}.`, guarda: factura(348, 48) },
       {
-        dice: 'Hoy son 2 ventas por $348.00, con $48.00 de IVA; se facturan las que haya al confirmar.',
+        dice: 'Hoy son 2 ventas por $348.00, con $48.00 de IVA. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.',
         guarda: [factura(348, 48), ...ampara(una, otra)],
       },
       { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },
@@ -261,7 +261,7 @@ ensena('emit_global_invoice', 'la complementaria', ['venueId', 'tipo=COMPLEMENTA
         guarda: factura(174, 24, '2', { entrada: expect.objectContaining({ complementariaDe: pedir.principalCfdiId }) }),
       },
       {
-        dice: 'Hoy es 1 venta por $174.00, con $24.00 de IVA; se facturan las que haya al confirmar.',
+        dice: 'Hoy es 1 venta por $174.00, con $24.00 de IVA. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.',
         guarda: [factura(174, 24, '2'), ...ampara(tarde)],
       },
       { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },
@@ -331,7 +331,7 @@ ensena('emit_global_invoice', 'el SAT rechazó el intento anterior', ['venueId',
         ],
       },
       {
-        dice: 'Si no, se timbra una nueva. Hoy son 2 ventas por $348.00, con $48.00 de IVA; se facturan las que haya al confirmar.',
+        dice: 'Si no, se timbra una nueva. Hoy son 2 ventas por $348.00, con $48.00 de IVA. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.',
         guarda: [terminada({}, montos(174, 24), montos(348, 48)), ...ampara(una, otra)],
       },
       { dice: IRREVERSIBLE, regla: 'se cancela con otra herramienta, ante el SAT' },

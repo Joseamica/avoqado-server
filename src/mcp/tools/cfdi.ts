@@ -1029,11 +1029,11 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
             : `la factura global ${lasFechas}`
         const [totalMxn, ivaMxn] = [(hoy?.totalCents ?? 0) / 100, (hoy?.taxCents ?? 0) / 100]
         const alMenos = vista.ventas.completo ? '' : 'al menos '
-        const cuantas = `${alMenos}${ventasDichas(vista.ventas.n)} por ${formatoPesos(totalMxn)}, con ${formatoPesos(ivaMxn)} de IVA`
+        const cuantas = `${alMenos}${ventasDichas(vista.ventas.n)} por ${alMenos}${formatoPesos(totalMxn)}, con ${alMenos}${formatoPesos(ivaMxn)} de IVA`
         const irreversible = 'Ya timbrada no se puede deshacer: sólo se cancela ante el SAT.'
         const seToman = ninguna
           ? 'Hoy no hay ventas por facturar en ese periodo.'
-          : `Hoy ${vista.ventas.n === 1 && !alMenos ? 'es' : 'son'} ${cuantas}; se facturan las que haya al confirmar.`
+          : `Hoy ${vista.ventas.n === 1 && !alMenos ? 'es' : 'son'} ${cuantas}. Al confirmar entran las que ya estén pagadas en esas fechas, sean de ese RFC y no tengan otra factura.`
         const mensaje =
           hoy?.intento === 'ENVIADA'
             ? [
@@ -1056,6 +1056,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           ventas: vista.ventas,
           totalMxn,
           ivaMxn,
+          ...(alMenos ? { importesParciales: true } : {}),
           // T9 ronda 1: exactamente lo que firma el catálogo + confirm (la entrada del paso 1).
           confirmationArgs: argsDeConfirmacion(args),
           message: mensaje.join(' '),
@@ -1086,7 +1087,9 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
           yaTimbrada: true,
           folio: `${r.cfdi.serie ?? ''}${r.cfdi.folio ?? ''}` || null,
           uuid: r.cfdi.uuid,
-          message: 'Esta factura global ya estaba timbrada; no se emitió otra.',
+          totalMxn: (r.cfdi.totalCents ?? 0) / 100,
+          ivaMxn: (r.cfdi.taxCents ?? 0) / 100,
+          message: `Esta factura global ya estaba timbrada por ${formatoPesos((r.cfdi.totalCents ?? 0) / 100)}, con ${formatoPesos((r.cfdi.taxCents ?? 0) / 100)} de IVA; no se emitió otra.`,
           excluidas,
           ...(r.complementariaDe ? { complementariaDe: r.complementariaDe } : {}),
         })

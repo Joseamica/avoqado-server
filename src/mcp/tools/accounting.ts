@@ -33,7 +33,7 @@ import {
   updateFixedAsset,
 } from '@/services/fiscal/fixedAsset.service'
 import { generateDepreciationForVenue } from '@/services/fiscal/fixedAssetDepreciation.service'
-import { createEmployee, listEmployees, type NominaPorGuardar, runPayroll } from '@/services/fiscal/nomina.service'
+import { createEmployee, listEmployees, type NominaPorGuardar, runPayroll, type RunPayrollResult } from '@/services/fiscal/nomina.service'
 import { getFiscalReadiness } from '@/services/fiscal/fiscalReadiness.service'
 import { contabilidadPausada, MOTIVO_CONTABILIDAD_IVA_MIXTO } from '@/services/fiscal/exclusionContable'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
@@ -43,10 +43,11 @@ import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { listStatements } from '@/services/dashboard/bankReconciliation.service'
-import { closePeriod, listPeriodLocks, reopenPeriod } from '@/services/fiscal/accountingPeriodLock.service'
+import { closePeriod, isPeriodLocked, listPeriodLocks, reopenPeriod } from '@/services/fiscal/accountingPeriodLock.service'
 import type { McpScope } from '../scope'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
+import { isUserFacingError } from '../instrument'
 import { planGateMessage } from '../planGate'
 import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
@@ -98,6 +99,17 @@ const basesAparte = (r: {
   baseNoObjeto: pesos(r.noObjetoBaseCents ?? 0),
   ingresoSinIva: pesos(r.ingresosSinIvaCents ?? r.taxableBaseCents),
 })
+
+/** A cuántas personas nombra el mensaje de la nómina; todas van siempre en `preview.personas`. */
+const EN_EL_MENSAJE_DE_NOMINA = 10
+/** Lo que hoy impide registrar la póliza de una nómina, en llano; `null` si nada. */
+async function porQueNoEntraLaPoliza({ organizationId, rfc, fechaPago }: NominaPorGuardar): Promise<string | null> {
+  if (await contabilidadPausada(organizationId)) return MOTIVO_CONTABILIDAD_IVA_MIXTO
+  const mes = fechaPago.slice(0, 7)
+  return (await isPeriodLocked(organizationId, rfc, mes))
+    ? `La contabilidad de ${mesLargo(mes)} está cerrada: primero hay que abrirla.`
+    : null
+}
 
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -1687,19 +1699,47 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       // Se compara el cálculo que se va a guardar, justo antes de guardarlo: con otro sueldo u otra persona se detiene (hz:39ee10e9:D9).
       let v: NominaPorGuardar | undefined
       let otro: ReturnType<typeof cayoEnOtro> = null
-      const r = await runPayroll(venueId, per, cada, fechaPago, { staffId: scope.staffId }, porGuardar => {
-        v = porGuardar
-        otro = cayoEnOtro([per, porGuardar])
-        return !confirm || !!otro
-      })
+      let faltaLaPoliza: string | undefined
+      let r: RunPayrollResult
+      try {
+        r = await runPayroll(venueId, per, cada, fechaPago, { staffId: scope.staffId }, porGuardar => {
+          v = porGuardar
+          otro = cayoEnOtro([per, porGuardar])
+          return !confirm || !!otro
+        })
+      } catch (err) {
+        // La nómina y su póliza se guardan por separado: si sólo falló la póliza, la nómina ya quedó y se dice (Codex dinero r1 B11).
+        const laQueSeIbaAGuardar = v as NominaPorGuardar | undefined
+        if (!laQueSeIbaAGuardar || laQueSeIbaAGuardar.soloPoliza) throw err
+        const { organizationId, rfc, totals, isnCents } = laQueSeIbaAGuardar
+        const llave = { organizationId, rfc, period: per, periodicidad: cada }
+        const quedo = await prisma.payrollRun
+          .findUnique({ where: { organizationId_rfc_period_periodicidad: llave }, select: { id: true, posted: true } })
+          .catch(() => null)
+        if (!quedo || quedo.posted) throw err
+        faltaLaPoliza =
+          (await porQueNoEntraLaPoliza(laQueSeIbaAGuardar).catch(() => null)) ??
+          (isUserFacingError(err) ? (err as Error).message : 'No se pudo registrar en este momento.')
+        logger.warn('[MCP] payroll_run: la nómina quedó guardada sin su póliza', { venueId, error: (err as Error).message })
+        r = {
+          ...{ needsFiscalSetup: false, missingMappings: [], alreadyExists: false, payrollRunId: quedo.id, posted: false },
+          ...{ totals, isnCents },
+        }
+      }
       if (!v) otro = cayoEnOtro([per, r]) // el mes que se VIO, aunque se confirme pasada la medianoche
       if (otro) return otro
       if (v && !confirm) {
         const { soloPoliza, rfc, lines, totals: t, isnCents } = v
         const $ = (cents: number) => formatoPesos(cents / 100)
         const nomina = `nómina ${cada.toLowerCase()} de ${mesLargo(per)}`
-        const personas = lines.slice(0, 20)
-        const faltan = lines.length - personas.length
+        const faltan = lines.length - EN_EL_MENSAJE_DE_NOMINA
+        // Con el mes cerrado o la contabilidad en pausa la nómina sí se guarda, pero su póliza no: se dice antes, no al fallar.
+        const sinPoliza = await porQueNoEntraLaPoliza(v)
+        if (soloPoliza && sinPoliza)
+          return text({
+            ok: false,
+            error: `La ${nomina} ya está corrida, pero su póliza contable todavía no se puede registrar. ${sinPoliza}`,
+          })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1710,7 +1750,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
             periodicidad: cada,
             rfc,
             empleados: t.empleados,
-            personas: personas.map(l => ({
+            personas: lines.map(l => ({
               nombre: l.nombre,
               percepciones: pesos(l.totalPercepcionesCents),
               subsidio: pesos(l.subsidioCents),
@@ -1724,12 +1764,17 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
             imssObrero: pesos(t.imssCents),
             neto: pesos(t.netoCents),
             isn: pesos(isnCents),
+            ...(sinPoliza ? { polizaPendiente: sinPoliza } : {}),
           },
           message: soloPoliza
             ? `La ${nomina} ya se había corrido (${cuantas(t.empleados)}, ${$(t.netoCents)} a pagar), pero le faltó su póliza contable: se registra ahora con esos mismos importes y fecha del ${diaLargo(v.fechaPago)}. No se calcula otra vez.`
-            : `Se corre la ${nomina}, con fecha de pago ${diaLargo(fechaPago)}, para ${cuantas(t.empleados)} de tu RFC ${rfc}: ${enLista([...personas.map(l => `${l.nombre} (${$(l.netoCents)})`), ...(faltan ? [`${cuantas(faltan)} más`] : [])])}. ` +
+            : `Se corre la ${nomina}, con fecha de pago ${diaLargo(fechaPago)}, para ${cuantas(t.empleados)} de tu RFC ${rfc}: ${enLista([...lines.slice(0, EN_EL_MENSAJE_DE_NOMINA).map(l => `${l.nombre} (${$(l.netoCents)})`), ...(faltan > 0 ? [`${cuantas(faltan)} más`] : [])])}. ` +
+              (faltan > 0 ? 'Antes de confirmar te puedo decir cuánto le toca a cada una. ' : '') +
               `Son ${$(t.percepcionesCents)} de sueldos, menos ${$(t.isrCents)} de ISR${t.subsidioCents ? ` (ya con ${$(t.subsidioCents)} de subsidio para el empleo)` : ''} y ${$(t.imssCents)} del IMSS: quedan ${$(t.netoCents)} a pagar. ` +
-              `Se registra su póliza contable; aquí no se le paga a nadie ni se timbran recibos. ` +
+              (sinPoliza
+                ? `Se guarda la nómina, pero su póliza contable queda pendiente. ${sinPoliza} `
+                : `Se registra su póliza contable. `) +
+              `Aquí no se le paga a nadie ni se timbran recibos. ` +
               (isnCents ? `Aparte, al negocio le tocan ${$(isnCents)} de impuesto sobre nómina. ` : '') +
               `Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.`,
         })
@@ -1753,6 +1798,11 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         ok: true,
         yaExistia: r.alreadyExists,
         ...(v ? {} : { mensaje: 'Esta nómina ya estaba corrida y con su póliza: no se calculó ni se registró otra vez.' }),
+        ...(faltaLaPoliza
+          ? {
+              mensaje: `La nómina quedó guardada, pero falta su póliza contable. ${faltaLaPoliza} Cuando se pueda, pide otra vez esta misma nómina: sólo se registra la póliza, no se calcula de nuevo.`,
+            }
+          : {}),
         polizaPosteada: r.posted,
         empleados: r.totals.empleados,
         percepciones: pesos(r.totals.percepcionesCents),

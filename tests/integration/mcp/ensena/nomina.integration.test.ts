@@ -21,6 +21,7 @@ const borrar = async () => {
   await prisma.journalEntry.deleteMany({ where })
   await prisma.employee.deleteMany({ where })
   await prisma.fiscalEmisor.deleteMany({ where: { venueId: mundo.m.venueId } })
+  await prisma.accountingPeriodLock.deleteMany({ where })
 }
 afterEach(borrar)
 
@@ -55,7 +56,7 @@ const interno = (): NonNullable<Caso['interno']> => ({
   'JournalEntry.createdById': [mundo.m.owner, 'quien la corre es quien confirma'],
 })
 const FINAL = 'Es una estimación, el cálculo definitivo lo hace tu nominista, y ya corrida no se vuelve a calcular.'
-const POLIZA = 'Se registra su póliza contable; aquí no se le paga a nadie ni se timbran recibos.'
+const POLIZA = 'Se registra su póliza contable. Aquí no se le paga a nadie ni se timbran recibos.'
 const c = (pesos: number) => Math.round(pesos * 100)
 type Linea = { nombre: string; percepciones: number; subsidio: number; isrRetenido: number; imssObrero: number; neto: number }
 const linea = (l: Linea): Efecto => ({
@@ -270,12 +271,54 @@ it('ya corrida y con su póliza: lo dice, sin pedir el sí ni guardar nada', asy
   expect(await prisma.payrollRun.count({ where: { rfc } })).toBe(1)
 })
 
-it('con más de 20 personas nombra a 20 y dice cuántas faltan', async () => {
+it('con más de 10 personas nombra a 10, dice cuántas faltan y las trae a todas', async () => {
   for (let i = 1; i <= 22; i++) await persona(`P${String(i).padStart(2, '0')}`, 9000, 'SEMANAL')
   const v = await correr({ periodicidad: 'SEMANAL' })
   expect(v.message).toContain('para 22 personas de tu RFC')
-  expect(v.message).toContain('P20 ($2,003.68) y 2 personas más.')
-  expect(v.preview).toMatchObject({ empleados: 22, personas: expect.objectContaining({ length: 20 }) })
+  expect(v.message).toContain('P10 ($2,003.68) y 12 personas más. Antes de confirmar te puedo decir cuánto le toca a cada una.')
+  expect(v.preview.empleados).toBe(22)
+  expect(v.preview.personas.map((p: Linea) => [p.nombre, p.neto])).toEqual(
+    Array.from({ length: 22 }, (_, i) => [`P${String(i + 1).padStart(2, '0')}`, 2003.68]),
+  )
+})
+
+describe('con la contabilidad del mes cerrada, la nómina se guarda y su póliza no', () => {
+  const CERRADA = 'La contabilidad de julio de 2026 está cerrada: primero hay que abrirla.'
+  const cerrar = () =>
+    prisma.accountingPeriodLock.create({
+      data: { organizationId: mundo.m.orgId, rfc, period: '2026-07', status: 'CLOSED', closedAt: new Date() },
+    })
+  const quedo = () => prisma.payrollRun.findFirst({ where: { rfc }, select: { posted: true, totalNetoCents: true } })
+
+  it('🔴 lo dice antes, y al terminar no parece que haya fallado todo', async () => {
+    await persona('Ana Prueba', 20000)
+    await cerrar()
+    const v = await correr()
+    expect(v.message).toContain(`Se guarda la nómina, pero su póliza contable queda pendiente. ${CERRADA} Aquí no se le paga a nadie`)
+    expect(v.preview.polizaPendiente).toBe(CERRADA)
+    const hecho = await si(v)
+    expect(hecho).toMatchObject({ ok: true, yaExistia: false, polizaPosteada: false, neto: 17141.35 })
+    expect(hecho.mensaje).toBe(
+      `La nómina quedó guardada, pero falta su póliza contable. ${CERRADA} Cuando se pueda, pide otra vez esta misma nómina: sólo se registra la póliza, no se calcula de nuevo.`,
+    )
+    expect(await quedo()).toEqual({ posted: false, totalNetoCents: 1714135 })
+    // Pedirla otra vez con el mes todavía cerrado no pide un «sí» que no puede cumplir.
+    expect(await correr()).toEqual({
+      ok: false,
+      error: `La nómina mensual de julio de 2026 ya está corrida, pero su póliza contable todavía no se puede registrar. ${CERRADA}`,
+    })
+    await prisma.accountingPeriodLock.deleteMany({ where: { rfc } })
+    expect(await si(await correr())).toMatchObject({ ok: true, yaExistia: true, polizaPosteada: true, neto: 17141.35 })
+  })
+
+  it('🔴 se cerró después de la vista previa: también lo dice', async () => {
+    await persona('Ana Prueba', 20000)
+    const v = await correr()
+    expect(v.message).toContain(POLIZA)
+    await cerrar()
+    expect((await si(v)).mensaje).toContain(`La nómina quedó guardada, pero falta su póliza contable. ${CERRADA}`)
+    expect(await quedo()).toEqual({ posted: false, totalNetoCents: 1714135 })
+  })
 })
 
 it.each([
