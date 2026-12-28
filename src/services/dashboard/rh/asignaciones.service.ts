@@ -1,6 +1,7 @@
 import { Prisma, WorkRelation } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../../errors/AppError'
+import type { Revisar } from '../../../utils/ensayar'
 import { withSerializableRetry } from '../../../utils/serializableRetry'
 import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 import { fechaComoDbDate, dbDateComoFecha, sumarDias } from '../staffPay/periodos'
@@ -120,6 +121,9 @@ async function asignacionConCandado(tx: Tx, venueId: string, assignmentId: strin
   return actual
 }
 
+/** hz:39ee10e9:D9 · `porOtroPuesto`: aunque en éste no cheque, ya sale en Turnos, Puntualidad y Nómina por otro que tiene hoy (`checaAsistencia`). */
+export type AsignacionHecha = AsignacionDto & { porOtroPuesto: boolean }
+
 export async function asignarPuesto(input: {
   venueId: string
   staffId: string
@@ -128,6 +132,7 @@ export async function asignarPuesto(input: {
   fecha?: Fecha
   tracksAttendance?: boolean
   actorId: string
+  revisar?: Revisar<AsignacionHecha>
 }): Promise<AsignacionDto> {
   await asegurarSedeNoMarcaBlanca(input.venueId)
   return withSerializableRetry(async tx => {
@@ -155,6 +160,18 @@ export async function asignarPuesto(input: {
       entityId: a.id,
       data: { staffId: input.staffId, positionId: input.positionId, relation: input.relation ?? null, desde },
     })
+    if (input.revisar) {
+      const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: input.venueId }, select: { timezone: true } })
+      const hoy = fechaComoDbDate(hoyDeLaSede(timezone))
+      const otro = await tx.staffAssignment.findFirst({
+        where: {
+          ...{ venueId: input.venueId, staffId: input.staffId, id: { not: a.id }, tracksAttendance: true },
+          ...{ effectiveFrom: { lte: hoy }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: hoy } }] },
+        },
+        select: { id: true },
+      })
+      input.revisar({ ...aDto(a), porOtroPuesto: !!otro })
+    }
     return aDto(a)
   })
 }

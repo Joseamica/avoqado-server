@@ -93,6 +93,9 @@ const LES_FALTA: Record<string, string[]> = {
     'expectedSourceFingerprint',
   ],
   enable_recipe_inventory: ['expectedSourceFingerprint'],
+  create_product_with_variants: ['expectedSourceFingerprint'],
+  set_supplier_price: ['expectedPricingId'],
+  assign_staff_position: [],
   // El folio lo pone la vista previa. Los demás motivos sólo quedan anotados; «Caducó» sí cambia de qué lote sale y va probado.
   log_waste: [
     'idempotencyKey',

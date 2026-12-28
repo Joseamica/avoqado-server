@@ -1,3 +1,4 @@
+import type { Revisar } from '@/utils/ensayar'
 import { Supplier, SupplierPricing, Prisma, Unit } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError } from '../../errors/AppError'
@@ -286,7 +287,10 @@ export async function deleteSupplier(venueId: string, supplierId: string, staffI
  * Add or update supplier pricing for a raw material
  */
 /** $28.00, o $0.0048 si tiene más decimales: redondear a 2 diría «$0.00» de un insumo por gramo (Codex r3 #3). */
-const precioEnTexto = (precio: Decimal) => (precio.decimalPlaces() <= 2 ? precio.toFixed(2) : precio.toString())
+export const precioEnTexto = (precio: Decimal) => (precio.decimalPlaces() <= 2 ? precio.toFixed(2) : precio.toString())
+
+/** hz:39ee10e9:D9 · Lo que cambia al ponerle precio a un insumo: la tarifa que se va, la que queda y la programada en que termina. */
+export type TarifaQueCambia = { antes: SupplierPricing | null; queda: SupplierPricing; siguiente: SupplierPricing | null }
 
 export async function createSupplierPricing(
   venueId: string,
@@ -309,7 +313,7 @@ export async function createSupplierPricing(
      */
     replacesPricingId?: string | null
   },
-  actor?: { staffId?: string; source?: string },
+  actor?: { staffId?: string; source?: string; revisar?: Revisar<TarifaQueCambia> },
 ): Promise<SupplierPricing> {
   // Verify supplier exists and belongs to venue
   const supplier = await prisma.supplier.findFirst({
@@ -346,6 +350,8 @@ export async function createSupplierPricing(
     let inicio = desde
     let hasta: Date | undefined // con `onlyIfMissing`, dónde termina la nueva si hay una programada
     let condiciones: { minimumQuantity: Decimal; bulkDiscount: Decimal | null } | undefined // D2: las de la tarifa que reemplaza
+    let antes: SupplierPricing | null = null
+    let siguiente: SupplierPricing | null = null
     const cambiaPrecio = data.replacesPricingId !== undefined
     if (data.onlyIfMissing || cambiaPrecio) {
       // D2 (Codex r2 #7, r3 #2 y r4 #2): a un proveedor dado de baja no se le guarda precio, ni el que el DUEÑO escribió ni el costo
@@ -404,7 +410,11 @@ export async function createSupplierPricing(
         where: { ...tarifaVigente(ahora), supplierId, rawMaterialId: data.rawMaterialId },
         data: { active: false, effectiveTo: ahora },
       })
-      if (proxima && !(data.effectiveTo && new Date(data.effectiveTo) < proxima.effectiveFrom)) hasta = proxima.effectiveFrom
+      antes = deHoy
+      if (proxima && !(data.effectiveTo && new Date(data.effectiveTo) < proxima.effectiveFrom)) {
+        hasta = proxima.effectiveFrom
+        siguiente = proxima
+      }
     } else if (inicio > ahora) {
       // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
       // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
@@ -440,6 +450,7 @@ export async function createSupplierPricing(
         rawMaterial: true,
       },
     })
+    actor?.revisar?.({ antes, queda: creada, siguiente })
     return { pricing: creada, creada: true }
   })
   const pricing = resultado.pricing

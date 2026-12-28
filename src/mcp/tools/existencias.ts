@@ -55,6 +55,9 @@ export function unidadLegible(unit: string): string {
   return UNIT_ABBR[unit] ?? UNIT_WORDS[unit]?.[1] ?? unit
 }
 
+/** «por kg», «por pieza». */
+export const porUnidad = (unit: string) => `por ${cantidadLegible(new Prisma.Decimal(1), unit).slice(2)}`
+
 /** hz:39ee10e9:D9 · Lo que entra o sale de existencias, dicho igual en producción, ajustes, lotes retenidos y traslados. */
 export const di = (cantidad: number, unidad: string) => cantidadLegible(new Prisma.Decimal(cantidad), unidad)
 /** «Entra 1 pieza», «Entran 40 piezas». */
