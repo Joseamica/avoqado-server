@@ -3,6 +3,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
+import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
 import type { OperatingHours, ReservationConfig } from './reservationSettings.service'
 
 const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
@@ -103,11 +104,6 @@ export interface FindLegacyStaffAvailabilityForDayWindowsArgs {
   excludeHoldId?: string
 }
 
-interface TimeInterval {
-  startsAt: Date
-  endsAt: Date
-}
-
 interface AllocationCandidate {
   id: string
   staffId: string
@@ -137,19 +133,9 @@ function noAvailableStaff(): ConflictError {
   return new ConflictError('No hay profesionistas disponibles para este horario')
 }
 
-function timeRangeToInterval(localDate: string, timezone: string, open: unknown, close: unknown): TimeInterval | null {
-  if (typeof open !== 'string' || typeof close !== 'string' || !TIME_PATTERN.test(open) || !TIME_PATTERN.test(close) || close <= open) {
-    return null
-  }
-  const startsAt = fromZonedTime(`${localDate}T${open}:00`, timezone)
-  const endsAt = fromZonedTime(`${localDate}T${close}:00`, timezone)
-  if (!validDate(startsAt) || !validDate(endsAt) || startsAt.getTime() >= endsAt.getTime()) return null
-  return { startsAt, endsAt }
-}
-
-function normalizedIntervals(intervals: TimeInterval[]): TimeInterval[] {
+function normalizedIntervals(intervals: Rato[]): Rato[] {
   const ordered = [...intervals].sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
-  const result: TimeInterval[] = []
+  const result: Rato[] = []
   for (const interval of ordered) {
     const previous = result[result.length - 1]
     if (!previous || interval.startsAt.getTime() > previous.endsAt.getTime()) {
@@ -161,19 +147,19 @@ function normalizedIntervals(intervals: TimeInterval[]): TimeInterval[] {
   return result
 }
 
-function scheduleDayIntervals(schedule: OperatingHours, weekday: string, localDate: string, timezone: string): TimeInterval[] | null {
+function scheduleDayIntervals(schedule: OperatingHours, localDate: string, timezone: string): Rato[] | null {
   if (!schedule || typeof schedule !== 'object') return null
-  const day = (schedule as unknown as Record<string, unknown>)[weekday]
+  const day = (schedule as unknown as Record<string, unknown>)[diaDeLaSemana(localDate)]
   if (!day || typeof day !== 'object') return null
   const candidate = day as { enabled?: unknown; ranges?: unknown }
   if (typeof candidate.enabled !== 'boolean' || !Array.isArray(candidate.ranges)) return null
   if (!candidate.enabled) return []
 
-  const intervals: TimeInterval[] = []
+  const intervals: Rato[] = []
   for (const range of candidate.ranges) {
     if (!range || typeof range !== 'object') return null
     const persisted = range as { open?: unknown; close?: unknown }
-    const interval = timeRangeToInterval(localDate, timezone, persisted.open, persisted.close)
+    const interval = ratoAbierto(localDate, timezone, persisted.open, persisted.close)
     if (!interval) return null
     intervals.push(interval)
   }
@@ -206,7 +192,7 @@ function isValidPersistedException(exception: StaffScheduleExceptionWindow): boo
     typeof exception.endTime === 'string' &&
     TIME_PATTERN.test(exception.startTime) &&
     TIME_PATTERN.test(exception.endTime) &&
-    exception.endTime > exception.startTime
+    exception.endTime !== exception.startTime
   )
 }
 
@@ -221,37 +207,33 @@ export function isLiveSlotHold(hold: LiveSlotHoldInput, checkedAt: Date, exclude
   return Boolean(hold.heldForReservation && LIVE_RESCHEDULE_PARENT_STATUSES.includes(hold.heldForReservation.status as ReservationStatus))
 }
 
-export function staffScheduleAllowsWindow(args: {
-  startsAt: Date
-  endsAt: Date
+interface HorarioDeLaPersona {
   timezone: string
   weekly: OperatingHours | null
   exceptions: StaffScheduleExceptionWindow[]
   venueOperatingHours: OperatingHours
-}): boolean {
+}
+
+/** Los turnos de esa persona que EMPIEZAN en esa fecha, con el descanso o el horario especial de esa fecha; null si lo guardado está mal. */
+function turnosDeLaPersona(persona: HorarioDeLaPersona, localDate: string): Rato[] | null {
+  const applicable = persona.exceptions.filter(exception => exception.startDate <= localDate && exception.endDate >= localDate)
+  if (applicable.some(exception => exception.kind === 'OFF')) return []
+  if (applicable.length === 0) return scheduleDayIntervals(persona.weekly ?? persona.venueOperatingHours, localDate, persona.timezone)
+  const especiales = applicable.map(exception => ratoAbierto(localDate, persona.timezone, exception.startTime, exception.endTime))
+  return especiales.every(rato => rato !== null) ? especiales : null
+}
+
+export function staffScheduleAllowsWindow(args: HorarioDeLaPersona & { startsAt: Date; endsAt: Date }): boolean {
   try {
     if (!validDate(args.startsAt) || !validDate(args.endsAt) || args.startsAt.getTime() >= args.endsAt.getTime()) return false
     const localDate = formatInTimeZone(args.startsAt, args.timezone, 'yyyy-MM-dd')
-    const weekday = formatInTimeZone(args.startsAt, args.timezone, 'EEEE').toLowerCase()
     if (!Array.isArray(args.exceptions) || args.exceptions.some(exception => !isValidPersistedException(exception))) return false
-    const applicable = args.exceptions.filter(exception => exception.startDate <= localDate && exception.endDate >= localDate)
+    const turnos = turnosDeLaPersona(args, localDate)
+    if (!turnos) return false
+    // Y la noche que empezó ayer: a la 1:00 a. m. del sábado atiende quien trabajó el viernes (hz:dfe25992:D33).
+    const anoche = turnosDeLaPersona(args, otroDia(localDate, -1)) ?? []
 
-    if (applicable.some(exception => exception.kind === 'OFF')) return false
-    const hourExceptions = applicable.filter(exception => exception.kind === 'HOURS')
-    let intervals: TimeInterval[] | null
-    if (hourExceptions.length > 0) {
-      intervals = []
-      for (const exception of hourExceptions) {
-        const interval = timeRangeToInterval(localDate, args.timezone, exception.startTime, exception.endTime)
-        if (!interval) return false
-        intervals.push(interval)
-      }
-    } else {
-      intervals = scheduleDayIntervals(args.weekly ?? args.venueOperatingHours, weekday, localDate, args.timezone)
-    }
-    if (!intervals) return false
-
-    return normalizedIntervals(intervals).some(
+    return normalizedIntervals([...anoche, ...turnos]).some(
       interval => interval.startsAt.getTime() <= args.startsAt.getTime() && interval.endsAt.getTime() >= args.endsAt.getTime(),
     )
   } catch {
@@ -433,7 +415,7 @@ async function assertLoadedStaffEligible(
         staffVenueId: member.id,
         venueId: args.venueId,
         startDate: { lte: localDate },
-        endDate: { gte: localDate },
+        endDate: { gte: otroDia(localDate, -1) },
       },
       select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
     }),
@@ -490,11 +472,6 @@ function groupVenuesByStaff(memberships: { staffId: string; venueId: string }[])
     venuesByStaff.set(membership.staffId, venueIds)
   }
   return venuesByStaff
-}
-
-function nextLocalDate(localDate: string): string {
-  const [year, month, day] = localDate.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10)
 }
 
 function candidateSupportsProducts(mappingsByMember: Map<string, Set<string>>, candidateId: string, productCount: number): boolean {
@@ -676,7 +653,7 @@ export async function findEligibleStaffForDayWindows(
         venueId: args.venueId,
         staffVenueId: { in: staffVenueIds },
         startDate: { lte: lastLocalDate },
-        endDate: { gte: firstLocalDate },
+        endDate: { gte: otroDia(firstLocalDate, -1) },
       },
       select: { staffVenueId: true, startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
     }),
@@ -747,7 +724,7 @@ export async function findEligibleStaffForDayWindows(
         status: { in: ACTIVE_RESERVATION_STATUSES },
         startsAt: {
           gte: fromZonedTime(`${firstLocalDate}T00:00:00`, timezone),
-          lt: fromZonedTime(`${nextLocalDate(firstLocalDate)}T00:00:00`, timezone),
+          lt: fromZonedTime(`${otroDia(firstLocalDate, 1)}T00:00:00`, timezone),
         },
         ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
       },
@@ -864,7 +841,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
         venueId: args.venueId,
         staffVenueId: { in: staffVenueIds },
         startDate: { lte: localDate },
-        endDate: { gte: localDate },
+        endDate: { gte: otroDia(localDate, -1) },
       },
       select: { staffVenueId: true, startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
     }),
@@ -930,7 +907,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
         status: { in: ACTIVE_RESERVATION_STATUSES },
         startsAt: {
           gte: fromZonedTime(`${localDate}T00:00:00`, timezone),
-          lt: fromZonedTime(`${nextLocalDate(localDate)}T00:00:00`, timezone),
+          lt: fromZonedTime(`${otroDia(localDate, 1)}T00:00:00`, timezone),
         },
         ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
       },

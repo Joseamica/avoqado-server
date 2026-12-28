@@ -1,8 +1,9 @@
 import { Prisma, ReservationStatus } from '@prisma/client'
-import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz'
 import prisma from '../../utils/prismaClient'
 import { getDefaultOperatingHours, isStaffAware, type OperatingHours, type ReservationConfig } from './reservationSettings.service'
 import { BadRequestError } from '../../errors/AppError'
+import { otroDia, ratosDelDia } from '../reservation/ratoAbierto'
 import {
   findEligibleStaffForDayWindows,
   findLegacyStaffAvailabilityForDayWindows,
@@ -120,6 +121,12 @@ export interface SlotOptions {
    * y su personal. Nunca se llena desde una consulta pública.
    */
   includePast?: boolean
+  /**
+   * hz:dfe25992:D33: con un horario que cierra después de la medianoche, la página de reservas pide la NOCHE completa del día (el viernes
+   * trae hasta la 1:00 a. m. del sábado). Sin esto cada hora sale en su fecha verdadera: el POS y «Crear cita» del panel pegan la hora a la
+   * fecha elegida, y con la noche completa guardarían la 1:00 a. m. un día antes.
+   */
+  serviceDay?: boolean
 }
 
 export interface AvailableSlot {
@@ -207,31 +214,40 @@ export async function getAvailableSlots(
   const onlineCapacityPercent = moduleConfig?.scheduling?.onlineCapacityPercent ?? 100
   const pacingMax = moduleConfig?.scheduling?.pacingMaxPerSlot ?? null
 
-  // Get operating hours for this day of week
   const operatingHours: OperatingHours = moduleConfig?.operatingHours ?? getDefaultOperatingHours()
-  const { dateStr, dayKey } = resolveVenueCalendarDate(date, venueTimezone)
-  const daySchedule = operatingHours[dayKey]
-
-  if (!daySchedule.enabled || daySchedule.ranges.length === 0) {
-    return [] // Venue closed on this day
-  }
+  const { dateStr } = resolveVenueCalendarDate(date, venueTimezone)
+  // A la 1:00 a. m. del sábado sigue abierta la noche del viernes. Por fecha verdadera siempre cuenta; por noche, sólo si «hoy» ya es sábado.
+  const cuentaLaNocheDeAyer = !options.serviceDay || dateStr === formatInTimeZone(checkedAt, venueTimezone, 'yyyy-MM-dd')
+  const turnos = [
+    ...(cuentaLaNocheDeAyer ? ratosDelDia(operatingHours, otroDia(dateStr, -1), venueTimezone) : []).map(rato => ({
+      ...rato,
+      entero: false,
+    })),
+    ...ratosDelDia(operatingHours, dateStr, venueTimezone).map(rato => ({ ...rato, entero: options.serviceDay === true })),
+  ]
 
   // Un slot que ya no se puede reservar (pasado o dentro del aviso mínimo) no
   // debe OFRECERSE: antes solo createReservation lo validaba (422) y los
   // pickers mostraban horas imposibles que morían al confirmar.
   const minNoticeMin = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.minNoticeMin ?? 0)
   const earliestBookable = options.includePast ? new Date(0) : new Date(checkedAt.getTime() + minNoticeMin * 60000)
+  // Y el último día, las horas de más tarde que ahora (`enforceBookingWindow` las rechaza al guardar).
+  const maxDias = options.ignoreMinNotice ? 0 : (moduleConfig?.scheduling?.maxAdvanceDays ?? 0)
+  const latestBookable = maxDias > 0 ? checkedAt.getTime() + maxDias * 86_400_000 : Infinity
 
   // For each time range, generate slot start times (converted to UTC)
   const slotStarts: Date[] = []
-  for (const range of daySchedule.ranges) {
-    const rangeStart = fromZonedTime(`${dateStr}T${range.open}:00`, venueTimezone)
-    const rangeEnd = fromZonedTime(`${dateStr}T${range.close}:00`, venueTimezone)
-
-    const cursor = new Date(rangeStart)
-    while (cursor.getTime() + defaultDuration * 60000 <= rangeEnd.getTime()) {
-      if (cursor.getTime() >= earliestBookable.getTime()) {
-        slotStarts.push(new Date(cursor))
+  // En su hora local: al atrasarse el reloj (frontera norte) la 1:30 pasa dos veces, y quien elige sólo ve «1:30».
+  const yaOfrecidas = new Set<string>()
+  for (const turno of turnos) {
+    const cursor = new Date(turno.startsAt)
+    while (cursor.getTime() + defaultDuration * 60000 <= turno.endsAt.getTime()) {
+      if (cursor.getTime() >= earliestBookable.getTime() && cursor.getTime() <= latestBookable) {
+        const local = formatInTimeZone(cursor, venueTimezone, "yyyy-MM-dd'T'HH:mm")
+        if (!yaOfrecidas.has(local) && (turno.entero || local.startsWith(dateStr))) {
+          yaOfrecidas.add(local)
+          slotStarts.push(new Date(cursor))
+        }
       }
       cursor.setTime(cursor.getTime() + slotInterval * 60000)
     }

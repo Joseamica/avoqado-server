@@ -23,7 +23,7 @@ import {
   resolveChargeableStripeMerchant as resolveActiveStripeMerchant,
   canVenueChargeOnline,
 } from '../../services/payments/ecommerceCapability'
-import { formatInTimeZone, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import emailService from '../../services/email.service'
 import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '../../services/whatsapp.service'
@@ -85,6 +85,7 @@ import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
+import { nocheDelDia } from '@/services/reservation/ratoAbierto'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -110,7 +111,8 @@ type UpfrontPolicy = Exclude<(typeof UPFRONT_POLICY_VALUES)[number], 'inherit'>
 
 /**
  * Whether a class session's [startsAt, endsAt) interval lies entirely within
- * one of the operating-hours ranges for that day of week. Used by the public
+ * one of the operating-hours ranges open at that time (hz:dfe25992:D33: 1am
+ * on Saturday belongs to Friday's 18:00–02:00). Used by the public
  * class listing to hide sessions an admin created outside of the venue's
  * operating hours (e.g. a 6am Pilates when operatingHours starts at 9am).
  *
@@ -118,31 +120,7 @@ type UpfrontPolicy = Exclude<(typeof UPFRONT_POLICY_VALUES)[number], 'inherit'>
  * showing the session — better to expose it than silently hide.
  */
 function classSessionFitsOperatingHours(startsAt: Date, endsAt: Date, operatingHours: OperatingHours, timezone: string): boolean {
-  const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-  // Convert both endpoints to venue-local wall-clock to compare against the
-  // operatingHours config (which is stored as HH:MM strings in venue tz).
-  const startLocal = toZonedTime(startsAt, timezone)
-  const endLocal = toZonedTime(endsAt, timezone)
-  const dayKey = DAY_KEYS[startLocal.getDay()]
-  const day = operatingHours[dayKey]
-  if (!day || !day.enabled || day.ranges.length === 0) return false
-  // HH:MM helpers
-  const toMinutes = (d: Date) => d.getHours() * 60 + d.getMinutes()
-  const parseHHMM = (s: string) => {
-    const [h, m] = s.split(':').map(Number)
-    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0)
-  }
-  const startMin = toMinutes(startLocal)
-  // Session that crosses midnight: pin endMin to 24h so we only match against
-  // ranges that span past midnight — there are none in the current schema,
-  // so a midnight-crossing session is implicitly hidden.
-  const endMin = startLocal.toDateString() === endLocal.toDateString() ? toMinutes(endLocal) : 24 * 60
-  for (const r of day.ranges) {
-    const open = parseHHMM(r.open)
-    const close = parseHHMM(r.close)
-    if (startMin >= open && endMin <= close) return true
-  }
-  return false
+  return nocheDelDia(operatingHours, startsAt, timezone).some(rato => rato.startsAt <= startsAt && rato.endsAt >= endsAt)
 }
 
 /**
@@ -867,7 +845,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
   try {
     const { venueSlug } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const { date, dateFrom, dateTo, duration, partySize, staffId, productId, productIds, includeFull, windowSemantics, type } =
+    const { date, dateFrom, dateTo, duration, partySize, staffId, productId, productIds, includeFull, windowSemantics, serviceDay, type } =
       req.query as any
 
     const settings = await getReservationSettings(venue.id)
@@ -1062,6 +1040,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         productIds: canonicalProducts.productIds,
         includeFull,
         windowSemantics,
+        serviceDay,
       },
       settings,
       tz,
@@ -2439,7 +2418,7 @@ async function assertCanReschedule(
 export async function getRescheduleAvailability(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
-    const { date } = req.query as { date?: string }
+    const { date, serviceDay } = req.query as { date?: string; serviceDay?: boolean }
     if (!date) throw new BadRequestError('date es requerido (YYYY-MM-DD)')
 
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
@@ -2460,6 +2439,7 @@ export async function getRescheduleAvailability(req: Request, res: Response, nex
         staffId: reservation.assignedStaffId ?? undefined,
         excludeReservationId: reservation.id,
         fixedDurationMin: reservation.duration,
+        serviceDay,
       },
       settings,
       tz,

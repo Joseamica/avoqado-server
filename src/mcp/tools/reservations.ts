@@ -1595,8 +1595,17 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue that owns the professional membership (must be in your scope)'),
       staffVenueId: z.string().min(1).describe('Membership id (staffVenueId from list_staff) of the professional in this venue'),
-      weekly: weeklyScheduleSchema.nullable().describe('Complete weekly schedule; null inherits venue operating hours'),
-      exceptions: z.array(staffScheduleExceptionSchema).max(30).describe('Complete replacement list of OFF/HOURS date exceptions'),
+      weekly: weeklyScheduleSchema
+        .nullable()
+        .describe(
+          'Complete weekly schedule; null inherits venue operating hours. A range whose close is earlier than its open ends the next day (18:00 to 02:00), and belongs to the day it opens',
+        ),
+      exceptions: z
+        .array(staffScheduleExceptionSchema)
+        .max(30)
+        .describe(
+          'Complete replacement list of OFF/HOURS date exceptions. An endTime earlier than startTime ends the next day; OFF covers the whole night that starts that day',
+        ),
       confirm: z.boolean().optional().describe('Must be true to write; otherwise returns a preview'),
     },
     async ({ venueId, staffVenueId, weekly, exceptions, confirm }) => {
