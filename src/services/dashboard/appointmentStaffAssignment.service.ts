@@ -56,6 +56,7 @@ export interface LegacyStaffEligibilityArgs {
   staffId: string
   startsAt: Date
   endsAt: Date
+  blockedEndsAt?: Date
   checkedAt: Date
   excludeReservationId?: string
   excludeHoldId?: string
@@ -352,6 +353,7 @@ export async function assertLegacyStaffEligible(tx: Prisma.TransactionClient, ar
     staffId: member.staffId,
     startsAt: args.startsAt,
     endsAt: args.endsAt,
+    blockedEndsAt: args.blockedEndsAt,
     checkedAt: args.checkedAt,
     excludeReservationId: args.excludeReservationId,
     excludeHoldId: args.excludeHoldId,

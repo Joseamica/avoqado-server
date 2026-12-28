@@ -226,6 +226,27 @@ describe('dos a la vez', () => {
   })
 })
 
+describe('su propio apartado', () => {
+  // La página no supo si su apartado quedó y mandó la reserva sin él; el apartado se guardó justo antes que la cita (Codex r1 #4).
+  it.each([
+    ['con un lugar', null],
+    ['con dos, y la preparación de otra en el primero', 2],
+  ])('🔴 si llegó tarde, no le quita el lugar a su misma cita: %s', async (_caso, pacingMaxPerSlot) => {
+    const id = await servicio(15)
+    await ajustar({ pacingMaxPerSlot })
+    if (pacingMaxPerSlot) await reservar([id], '10:00')
+    const suyo = (await apartar([id], '11:00')).body.holdId
+    const { startsAt, endsAt } = rato('11:00')
+    await createReservation(
+      venueId!,
+      { startsAt: new Date(startsAt), endsAt: new Date(endsAt), duration: 60, productId: id, guestName: 'Ana' },
+      { writeOrigin: 'PUBLIC', numeroDeApartado: suyo },
+    ).finally(() => ajustar({ pacingMaxPerSlot: null }))
+    expect(await agenda()).toContain('11:00 12:00 12:15')
+    expect(await prisma.slotHold.count({ where: { venueId } })).toBe(0)
+  })
+})
+
 describe('cambiar de hora desde su liga', () => {
   it('🔴 no se cambia, con apartado ni sin él, a la preparación de otra; sí a las 11:15', async () => {
     const id = await servicio(15)
@@ -369,6 +390,17 @@ describe('agenda por profesionista', () => {
     }
     expect(estados[0]).toBe(201)
     expect(await agenda()).toEqual([queda])
+  })
+
+  it('🔴 tampoco al cambiar de hora: apartó las 10:00 y mientras otra reservó las 11:00 con la misma persona', async () => {
+    const id = await servicio(15)
+    const staffId = await alta(id)
+    const suya = await reservar([id], '15:00', 60, { staffId })
+    const cambio = await apartarCambio(suya.body.cancelSecret, '10:00')
+    expect(cambio.status).toBe(201)
+    expect((await reservar([id], '11:00', 60, { staffId })).status).toBe(201)
+    expect((await mover(suya.body.cancelSecret, '10:00', cambio.body.holdId)).status).toBe(409)
+    expect(await agenda()).toEqual(['11:00 12:00 12:15', '15:00 16:00 16:15'])
   })
 
   it('RECEPCIÓN con cupo: a las 11:00 con otra persona no le sale un aviso nuevo de «horario lleno»', async () => {
