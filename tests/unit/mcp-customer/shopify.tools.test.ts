@@ -117,10 +117,19 @@ const RESUMEN = { emparejados: 30, cambian: 4, nuevos: 2, sinPareja: 1, porDecid
 const mockGuardo = jest.fn()
 const mockPidio = jest.fn()
 const REVISAR = { revisar: expect.any(Function) }
-const queda = (elegidas: number) => ({ elegidas, huella: `huella-${elegidas}` })
+/** Los productos de la vista (`conFilas`), como los devuelve el servicio ya elegidos: los de este guardado van con `nueva`. */
+let mockFilas: any[] = []
+const queda = (elegidas: number, i: any = {}) => {
+  const filas = mockFilas.flatMap(({ variantLinkId, name, sku, avoqadoQty, shopifyQty, quedara, eleccion }) => {
+    const elige = i.elecciones?.find((e: any) => e.variantLinkId === variantLinkId)?.choice ?? (eleccion ? undefined : i.todos)
+    const choice = elige === 'AVOQADO' && !Number.isInteger(Number(avoqadoQty)) ? undefined : (elige ?? eleccion)
+    return choice ? [{ variantLinkId, name, sku, choice, avoqadoQty, shopifyQty, quedara, nueva: !!elige }] : []
+  })
+  return { elegidas, deAvoqado: filas.filter(f => f.choice === 'AVOQADO').length, huella: `huella-${elegidas}`, filas }
+}
 const alGuardar = (guardadas: number, porDecidir: number, elegidas = guardadas) => {
   mockConnect.saveConnectChoices.mockImplementation(async (i: any) => {
-    i.revisar({ guardadas, porDecidir, ...queda(elegidas) })
+    i.revisar({ guardadas, porDecidir, ...queda(elegidas, i) })
     mockGuardo(i)
     return { guardadas, porDecidir }
   })
@@ -566,7 +575,7 @@ describe('herramientas MCP de Shopify', () => {
     const { call } = await conectar()
     const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' })
     expect(p).toMatchObject({ ok: false, requiresConfirmation: true, resumen: RESUMEN })
-    expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 50, filtro: 'ELEGIDOS' })
+    expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 1, filtro: 'TODOS' })
     expect(r).toMatchObject({ ok: true, solicitado: true })
     expect(mockPidio).toHaveBeenCalledTimes(1)
     expect(p.confirmationArguments).toEqual({ venueId: 'centro', expectedSourceFingerprint: HUELLA })
@@ -833,14 +842,16 @@ describe('herramientas MCP de Shopify', () => {
     }
     const ELECCION = { variantLinkId: 'vl1', choice: 'AVOQADO' }
     const VISTA_ELECCION = { variantLinkId: 'vl1', choice: 'AVOQADO', expectedAvoqadoQty: '5', expectedShopifyQty: 6 }
-    const conFilas = (filas: unknown[], porDecidir: number) =>
-      mockConnect.getConnectReview.mockResolvedValue({
+    const conFilas = (filas: unknown[], porDecidir: number) => {
+      mockFilas = filas
+      return mockConnect.getConnectReview.mockResolvedValue({
         items: filas,
         total: filas.length,
         nextOffset: null,
         resumen: { ...RESUMEN, porDecidir },
         conexion: VISTA_CONEXION,
       })
+    }
 
     it('la vista previa enseña «actual → nuevo» por producto y ata elecciones y cantidades vistas; al confirmar guarda (con la conexión vista) y aplica', async () => {
       conFilas([FILA], 1)
@@ -848,7 +859,7 @@ describe('herramientas MCP de Shopify', () => {
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
       expect(p.message).toBe(
-        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta. Si antes cambia un número elegido, no se aplica y se vuelve a pedir que elijas. Desde ahí, cada venta o devolución se refleja en los dos lados.',
+        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta. Se aplica producto por producto: si antes de llegar a uno cambia su número, ahí se detiene, lo ya aplicado se queda así y se vuelve a pedir que elijas lo que falte. Desde ahí, cada venta o devolución se refleja en los dos lados.',
       )
       expect(r.mensaje).toBe(
         'Se guardó 1 elección y ya se está aplicando la conexión: las existencias se ponen por partes en los próximos minutos.',
@@ -900,7 +911,7 @@ describe('herramientas MCP de Shopify', () => {
         faltanPorDecidir: 30,
         cambios: [{ cambio: 'Avoqado 5 → 6' }],
       })
-      expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 50, filtro: 'POR_DECIDIR' })
+      expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 1, filtro: 'TODOS' })
       expect(p.message).toContain(
         'En los 30 productos que faltan por elegir se queda el número de Shopify. La lista trae los primeros 1; los demás se pueden revisar antes de confirmar.',
       )
@@ -1017,16 +1028,20 @@ describe('herramientas MCP de Shopify', () => {
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro' })
       expect(p).toMatchObject({ ok: false, requiresConfirmation: true, cambios: [{ producto: 'Camisa · M', eleccion: 'AVOQADO' }] })
-      expect(p.message).toContain('Se respeta la elección ya guardada. «Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión')
+      expect(p.message).toContain(
+        'Se aplica lo que ya estaba elegido en 1 producto: «Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión',
+      )
     })
 
     it('🔴 P2-b · con «todos», nada por elegir y una elección «Avoqado» vigente: conserva el prefijo y dice que se respeta lo guardado', async () => {
-      conFilas([], 0)
+      conFilas([{ ...FILA, eleccion: 'AVOQADO' }], 0)
       alGuardar(0, 0, 1)
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', todos: 'SHOPIFY' })
       expect(p.explicacion).toContain('No falta ningún producto por elegir. ')
-      expect(p.explicacion).toContain('También se aplica la elección que ya estaba guardada.')
+      expect(p.explicacion).toContain(
+        'También se aplica lo que ya estaba elegido en 1 producto: «Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado.',
+      )
       expect(r).toMatchObject({ ok: true, solicitado: true })
     })
 

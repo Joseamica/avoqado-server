@@ -370,7 +370,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     // P2-4: aplicar y desconectar atan la confirmación al enlace y a su GENERACIÓN, y el servicio los revalida al escribir.
     expect(mcp.match(/expectedSourceFingerprint: huellaField\(\)/g)).toHaveLength(2)
     expect(mcp).toContain('`${c.shopDomain}|${c.locationName}|${c.linkId}|${c.generation}|${c.tokenVersion}`')
-    expect(mcp.match(/expected: \{ linkId: connection\.linkId, generation: connection\.generation \}/g)).toHaveLength(2)
+    expect(mcp.match(/expected: \{ linkId: (connection|vista)\.linkId, generation: \1\.generation \}/g)).toHaveLength(2)
     contieneTodas([
       'atan su confirmación a la tienda, la ubicación, el enlace y la generación que se vieron',
       'contesta 409 `SHOPIFY_CONEXION_CAMBIO`',
@@ -818,7 +818,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
       '«Avoqado» exige Avoqado entero Y la diferencia entera',
       '`motivoAvoqadoNoSeManda(…)` (`shopify.constants.ts`) es el único predicado',
       'La diferencia sola no basta',
-      'dice que se respetan las elecciones ya guardadas (también «Avoqado»)',
+      'Enseña las que se aplican, también las que ya estaban elegidas (con «Avoqado» o con Shopify)',
     ])
     const conexion = leer(`${SHOPIFY}/shopify.connect.service.ts`)
     const piezas = cuerpo(conexion, 'function sqlDeVista(')
@@ -829,7 +829,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     enOrden(cuerpo(conexion, 'export async function requestApplyShopifyConnect('), [
       'contarPorDecidir(prisma',
       'throw faltanDecisiones(',
-      'prisma.shopifyLocationLink.updateMany(',
+      'tx.shopifyLocationLink.updateMany(',
     ])
     // P2-a: Avoqado entero Y la diferencia entera, con el MISMO predicado, en las cuatro puertas (guardar, `todos` en SQL, aplicar y MCP).
     const constantes = leer(`${SHOPIFY}/shopify.constants.ts`)
@@ -841,9 +841,11 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     expect(cuerpo(leer(`${SHOPIFY}/shopify.mirror.service.ts`), 'async function decisionBajoCandado(')).toContain(
       "d.connectChoice === 'AVOQADO' && motivoAvoqadoNoSeManda(A, pendientes.plus(S)) !== null",
     )
-    expect(leer('src/mcp/tools/shopify.ts')).toContain('motivoAvoqadoNoSeManda(f!.avoqadoQty, f!.quedara!) : null')
+    expect(leer('src/mcp/tools/shopify.ts')).toContain('motivoAvoqadoNoSeManda(f.avoqadoQty, f.quedara!) : null')
     // P2-b: la vista previa del MCP sin nada por elegir ya no afirma que cada producto tomará Shopify.
     expect(leer('src/mcp/tools/shopify.ts')).not.toContain('Cada producto emparejado tomará')
+    // hz:39ee10e9:D9: lo que se enseña y lo que protege la huella salen de la misma lectura.
+    expect(cuerpo(conexion, 'async function loElegido(')).toMatch(/AS huella,[\s\S]*AS filas/)
     // Guardar: sucursal y tienda FOR SHARE, la vista comparada YA con los candados, después las parejas por id (§10.3).
     enOrden(cuerpo(conexion, 'export async function saveConnectChoices('), [
       'FROM "ShopifyLocationLink" WHERE "venueId" = ${i.venueId} FOR SHARE',
@@ -1152,14 +1154,14 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     // ancla de línea ahí no se puede sostener sin romper esta prueba por un cambio ajeno.
     const de = (f: string) => `${SHOPIFY}/shopify.${f}.ts`
     const anclas: Record<string, [string, string]> = {
-      'shopify.connect.service.ts:117': [de('connect.service'), 'export async function startShopifyConnect('],
-      'connect.service.ts:1732': [de('connect.service'), 'export async function disconnectShopify('],
-      'connect.service.ts:861': [de('connect.service'), 'async function aCuarentenaPorReligar('],
+      'shopify.connect.service.ts:118': [de('connect.service'), 'export async function startShopifyConnect('],
+      'connect.service.ts:1794': [de('connect.service'), 'export async function disconnectShopify('],
+      'connect.service.ts:862': [de('connect.service'), 'async function aCuarentenaPorReligar('],
       'shopify.crypto.ts:34': [de('crypto'), 'export function formaDeFirmaOAuth('],
       'catalog.service.ts:71': [de('catalog.service'), 'export const FILTRO_ESTADO'],
       'catalog.service.ts:434': [de('catalog.service'), 'async function bloquearProductos('],
-      'reconcile.service.ts:1290': [de('reconcile.service'), 'tx.shopifyStockOutbox.create('],
-      'reconcile.service.ts:735': [de('reconcile.service'), 'async function abrirRevision('],
+      'reconcile.service.ts:1295': [de('reconcile.service'), 'tx.shopifyStockOutbox.create('],
+      'reconcile.service.ts:736': [de('reconcile.service'), 'async function abrirRevision('],
       'mirror.service.ts:5': [de('mirror.service'), 'Invariante operativo'],
       'mirror.service.ts:372': [de('mirror.service'), 'export async function marcarFaltaPermiso('],
       'outbox.service.ts:169': [de('outbox.service'), 'async function conFilaPropia'],
@@ -1169,7 +1171,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     }
     // Las cortas (`:N`) son del archivo que la regla acaba de nombrar.
     const cortas: Record<string, [string, string]> = {
-      '`:72`': [de('connect.service'), 'const tiendasPiloto'],
+      '`:73`': [de('connect.service'), 'const tiendasPiloto'],
       '`:49`': [de('crypto'), 'export function verifyOAuthQueryHmac('],
       '`:1330`': [de('catalog.service'), 'export async function archivarPareja('],
     }

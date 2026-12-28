@@ -28,6 +28,7 @@ import {
   disconnectShopify,
   getConnectReview,
   type EleccionVista,
+  type FilaElegida,
   type LoElegido,
   requestApplyShopifyConnect,
   saveConnectChoices,
@@ -412,8 +413,6 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
         if (confirm !== true || expectedSourceFingerprint === undefined || (pedidas.length > 0 && expectedElecciones === undefined)) {
           if (connection.estado !== 'POR_APLICAR')
             return text({ ok: false, estado: connection.estado, error: NO_LISTA_PARA_APLICAR[connection.estado] })
-          type Fila = Awaited<ReturnType<typeof getConnectReview>>['items'][number]
-          let elegidos: Array<{ f: Fila; choice: Eleccion }> = []
           let cuerpo: Cuerpo | null = null
           let resumen: Awaited<ReturnType<typeof getConnectReview>>['resumen']
           if (pedidas.length > 0) {
@@ -423,7 +422,7 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
             if (filas.some(({ f }) => !f?.requiereDecision || f.shopifyQty === null || f.quedara === null)) {
               return text({ ok: false, needsInput: true, question: VUELVE_A_VER })
             }
-            elegidos = filas.map(({ f, choice }) => ({ f: f!, choice }))
+            const elegidos = filas.map(({ f, choice }) => ({ f: f!, choice }))
             // P2-a: «Avoqado» exige Avoqado entero Y la diferencia entera (el mismo predicado que el servicio al guardar y aplicar).
             const noEntera = elegidos
               .map(({ f, choice }) => ({ f, motivo: choice === 'AVOQADO' ? motivoAvoqadoNoSeManda(f.avoqadoQty, f.quedara!) : null }))
@@ -445,8 +444,7 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
               })),
             }
           } else {
-            const v = await getConnectReview({ venueId, offset: 0, limit: 50, filtro: todos ? 'POR_DECIDIR' : 'ELEGIDOS' })
-            resumen = v.resumen
+            resumen = (await getConnectReview({ venueId, offset: 0, limit: 1, filtro: 'TODOS' })).resumen
             if (!todos && resumen.porDecidir > 0) {
               return text({
                 ok: false,
@@ -455,10 +453,6 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
                 question: `Faltan ${resumen.porDecidir} productos por decidir (requiereDecision en shopify_connect_preview, filtro CAMBIAN). Pregúntale al usuario, uno por uno o para todos, si se queda el número de Avoqado o el de Shopify, y pásalo en elecciones o en todos.`,
               })
             }
-            elegidos = v.items
-              .map(f => ({ f, choice: todos ?? f.eleccion! }))
-              // Lo que tiene decimales no se elige con «Avoqado»: se queda por elegir, y se dice abajo.
-              .filter(({ f, choice }) => !todos || choice === 'SHOPIFY' || motivoAvoqadoNoSeManda(f.avoqadoQty, f.quedara!) === null)
             cuerpo = todos ? { todos } : null
           }
           const va = await ensayo(cuerpo)
@@ -466,32 +460,41 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
           cayoEnOtro(exacto(va))
           const guardadas = va.guardadas ?? 0
           const faltan = va.porDecidir ?? 0
-          if (todos && resumen.porDecidir > 0 && guardadas === 0) {
+          if (todos && faltan > 0 && guardadas === 0) {
             return text({
               ok: false,
               codigo: 'SHOPIFY_DIFERENCIA_NO_ENTERA',
               error: `En ${productos(faltan)} que ${verbo(faltan, 'falta', 'faltan')} por elegir no se puede usar el número de Avoqado: tiene decimales y Shopify sólo cuenta piezas enteras. Corrige su stock a piezas enteras o elige SHOPIFY.`,
             })
           }
-          const cuantas = cuerpo ? guardadas : va.elegidas
-          const deAvoqado = elegidos.filter(x => x.choice === 'AVOQADO').length
+          // Lo que se enseña sale de la MISMA lectura que se protege. Si todavía no se aplica, sólo lo que se guarda ahora (Codex existencias r1 H1 y H2).
+          const [nuevas, yaElegidas] = [va.filas.filter(f => f.nueva), va.filas.filter(f => !f.nueva)]
+          const lista = faltan ? nuevas : va.filas
+          const ya = va.elegidas - guardadas
+          const nuevasDeAvoqado = todos ? (todos === 'AVOQADO' ? guardadas : 0) : pedidas.filter(x => x.choice === 'AVOQADO').length
+          const unoPorUno = (filas: FilaElegida[]) => filas.map(f => quedaAsi(f, f.choice))
+          const porNumero = (total: number, deAvoqado: number) =>
+            `en ${total - deAvoqado} se queda el número de Shopify y en ${deAvoqado} el de Avoqado.`
+          const lasYaElegidas =
+            ya <= UNO_POR_UNO && yaElegidas.length === ya ? unoPorUno(yaElegidas) : [porNumero(ya, va.deAvoqado - nuevasDeAvoqado)]
           const mensaje = [
             ...(todos && !guardadas ? ['No falta ningún producto por elegir.'] : []),
-            ...(!cuerpo && cuantas
-              ? [`${verbo(cuantas, 'Se respeta la elección ya guardada.', `Se respetan las ${cuantas} elecciones ya guardadas.`)}`]
-              : []),
-            ...(cuantas > UNO_POR_UNO
+            ...(guardadas > UNO_POR_UNO
               ? [
                   todos
-                    ? `En los ${productos(cuantas)} que faltan por elegir se queda el número de ${todos === 'AVOQADO' ? 'Avoqado' : 'Shopify'}.`
-                    : elegidos.length < cuantas
-                      ? ''
-                      : `En ${elegidos.length - deAvoqado} se queda el número de Shopify y en ${deAvoqado} el de Avoqado.`,
-                  elegidos.length < cuantas
-                    ? `La lista trae los primeros ${elegidos.length}; los demás se pueden revisar antes de confirmar.`
-                    : '',
-                ].filter(Boolean)
-              : elegidos.map(({ f, choice }) => quedaAsi(f, choice))),
+                    ? `En los ${productos(guardadas)} que faltan por elegir se queda el número de ${todos === 'AVOQADO' ? 'Avoqado' : 'Shopify'}.`
+                    : `De los ${productos(guardadas)}, ${porNumero(guardadas, nuevasDeAvoqado)}`,
+                ]
+              : unoPorUno(nuevas)),
+            ...(ya && !faltan
+              ? [
+                  `${cuerpo ? 'También se' : 'Se'} ${verbo(ya, 'aplica lo que ya estaba elegido en 1 producto', `aplica lo que ya estaba elegido en ${ya} productos`)}:`,
+                  ...lasYaElegidas,
+                ]
+              : []),
+            ...(lista.length < (faltan ? guardadas : va.elegidas)
+              ? [`La lista trae los primeros ${lista.length}; los demás se pueden revisar antes de confirmar.`]
+              : []),
             ...(faltan
               ? [
                   todos
@@ -499,13 +502,13 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
                     : `Todavía ${verbo(faltan, 'falta', 'faltan')} ${productos(faltan)} por elegir: por ahora sólo se guarda y no se aplica nada.`,
                 ]
               : [
-                  ...(cuerpo && va.elegidas > guardadas
+                  'La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta.',
+                  // Así lo hace el trabajador: por producto, y al primero que cambió regresa a la vista previa (Codex existencias r1 H3).
+                  ...(va.elegidas
                     ? [
-                        `También se ${verbo(va.elegidas - guardadas, 'aplica la elección que ya estaba guardada', `aplican las ${va.elegidas - guardadas} elecciones que ya estaban guardadas`)}.`,
+                        'Se aplica producto por producto: si antes de llegar a uno cambia su número, ahí se detiene, lo ya aplicado se queda así y se vuelve a pedir que elijas lo que falte.',
                       ]
                     : []),
-                  'La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta.',
-                  ...(va.elegidas ? ['Si antes cambia un número elegido, no se aplica y se vuelve a pedir que elijas.'] : []),
                   'Desde ahí, cada venta o devolución se refleja en los dos lados.',
                 ]),
           ].join(' ')
@@ -517,11 +520,12 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
             expectedSourceFingerprint: huellaDe(connection),
             ...(todos ? { todos } : {}),
             resumen,
-            ...(elegidos.length
+            ...(lista.length
               ? {
-                  cambios: elegidos.map(({ f, choice }) => ({
-                    ...{ producto: f.name, sku: f.sku, eleccion: choice, avoqado: f.avoqadoQty, shopify: f.shopifyQty },
-                    cambio: cambioDe(f, choice),
+                  cambios: lista.map(f => ({
+                    ...{ producto: f.name, sku: f.sku, eleccion: f.choice, avoqado: f.avoqadoQty, shopify: f.shopifyQty },
+                    ...(cuerpo && !f.nueva ? { yaElegida: true } : {}),
+                    cambio: cambioDe(f, f.choice),
                   })),
                 }
               : {}),

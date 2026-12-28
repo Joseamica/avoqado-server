@@ -1128,8 +1128,22 @@ type FilaVista = {
   eleccion: EleccionConexion | null
 }
 type ContextoVista = { id: string; generation: number; tokenVersion: number }
-/** hz:39ee10e9:D9 · Lo que se autoriza al aplicar: cuántos productos tienen una elección vigente y la huella de todas (cuál, qué y con qué números). */
-export type LoElegido = { elegidas: number; huella: string }
+/** Un producto con su elección vigente y los números con que se eligió; `nueva`: la de este guardado. */
+export type FilaElegida = {
+  variantLinkId: string
+  name: string
+  sku: string
+  choice: EleccionConexion
+  avoqadoQty: string
+  shopifyQty: number
+  quedara: string
+  nueva: boolean
+}
+/**
+ * hz:39ee10e9:D9 · Lo que se autoriza al aplicar: las elecciones vigentes, cuántas se quedan con el número de Avoqado, la huella de
+ * todas (cuál, qué y con qué números) y las primeras `MAX_ELECCIONES`. Sale de UNA lectura: lo que se enseña es lo que se protege.
+ */
+export type LoElegido = { elegidas: number; deAvoqado: number; huella: string; filas: FilaElegida[] }
 
 /**
  * D1: las piezas de SQL que la vista previa, guardar y contar lo que falta leen IGUAL.
@@ -1249,14 +1263,23 @@ export async function contarPorDecidir(db: Prisma.TransactionClient, link: Conte
   return r?.n ?? 0
 }
 
-/** Las elecciones vigentes, en todas las páginas. Agregado: acotado por diseño. */
-async function loElegido(db: Prisma.TransactionClient, link: ContextoVista): Promise<LoElegido> {
-  const { DESDE, DECIDE, VIGENTE } = sqlDeVista(link)
+/** Las elecciones vigentes, en todas las páginas; `nuevas`, las de este guardado, que salen primero. Agregado: acotado por diseño. */
+async function loElegido(db: Prisma.TransactionClient, link: ContextoVista, nuevas: string[] = []): Promise<LoElegido> {
+  const { DESDE, QUEDARA, DECIDE, VIGENTE } = sqlDeVista(link)
   const [r] = await db.$queryRaw<LoElegido[]>`
-    SELECT count(*)::int AS elegidas,
-           COALESCE(md5(string_agg(concat_ws(':', v.id, v."connectChoice", v."connectSeenAvoqadoQty", v."connectSeenShopifyQty"), ',' ORDER BY v.id)), '') AS huella
-      ${DESDE} WHERE v."locationLinkId" = ${link.id} AND ${DECIDE} AND ${VIGENTE}`
-  return r
+    WITH e AS (
+      SELECT v.id AS "variantLinkId", p.name, p.sku, v."connectChoice"::text AS choice, v."connectSeenAvoqadoQty"::text AS "avoqadoQty",
+             v."connectSeenShopifyQty" AS "shopifyQty", ${QUEDARA}::text AS quedara, v.id = ANY(${nuevas}::text[]) AS nueva
+        ${DESDE} JOIN "Product" p ON p.id = v."productId"
+       WHERE v."locationLinkId" = ${link.id} AND ${DECIDE} AND ${VIGENTE}
+    )
+    SELECT count(*)::int AS elegidas, (count(*) FILTER (WHERE choice = 'AVOQADO'))::int AS "deAvoqado",
+           COALESCE(md5(string_agg(concat_ws(':', "variantLinkId", choice, "avoqadoQty", "shopifyQty"), ',' ORDER BY "variantLinkId")), '') AS huella,
+           COALESCE((SELECT json_agg(x) FROM (SELECT * FROM e ORDER BY nueva DESC, name, "variantLinkId" LIMIT ${MAX_ELECCIONES}) x), '[]') AS filas
+      FROM e`
+  // Como `getConnectReview`: sin los ceros que guarda la columna.
+  const entero = (n: string) => new Prisma.Decimal(n).toString()
+  return { ...r, filas: r.filas.map(f => ({ ...f, avoqadoQty: entero(f.avoqadoQty), quedara: entero(f.quedara) })) }
 }
 
 const faltanDecisiones = (n: number) =>
@@ -1320,8 +1343,8 @@ export async function saveConnectChoices(
     }
     const ctx = { id: l.id, generation: l.generation, tokenVersion: s.tokenVersion }
     const { DESDE, QUEDARA, DECIDE, VIGENTE } = sqlDeVista(ctx)
-    const revisar = async (guardadas: number) =>
-      i.revisar?.({ guardadas, porDecidir: await contarPorDecidir(tx, ctx), ...(await loElegido(tx, ctx)) })
+    const revisar = async (nuevas: string[]) =>
+      i.revisar?.({ guardadas: nuevas.length, porDecidir: await contarPorDecidir(tx, ctx), ...(await loElegido(tx, ctx, nuevas)) })
 
     if (i.todos) {
       // Las candidatas por id (§10.3) y, en UNA sentencia, la misma opción con lo que hay AHORA como «lo que se vio».
@@ -1337,7 +1360,7 @@ export async function saveConnectChoices(
         i.todos === 'AVOQADO'
           ? Prisma.sql`AND inv."currentStock" = trunc(inv."currentStock") AND (inv."currentStock" - ${QUEDARA}) = trunc(inv."currentStock" - ${QUEDARA})`
           : Prisma.empty
-      const guardadas = await tx.$executeRaw`
+      const nuevas = await tx.$queryRaw<Array<{ id: string }>>`
         UPDATE "ShopifyVariantLink" w
            SET "connectChoice" = ${i.todos}::"ShopifyReviewChoice",
                "connectChoiceGeneration" = ${l.generation},
@@ -1347,8 +1370,9 @@ export async function saveConnectChoices(
                "connectChoiceById" = ${i.staffId}
           FROM (SELECT v.id, inv."currentStock" AS a, v."importedAvailable" AS s ${DESDE}
                  WHERE v."locationLinkId" = ${l.id} AND ${DECIDE} AND NOT ${VIGENTE} ${entero}) x
-         WHERE w.id = x.id`
-      await revisar(guardadas)
+         WHERE w.id = x.id RETURNING w.id`
+      const guardadas = nuevas.length
+      await revisar(nuevas.map(w => w.id))
       return { linkId: l.id, organizationId: s.organizationId, ctx, guardadas, data: { todos: i.todos, guardadas } }
     }
 
@@ -1400,7 +1424,7 @@ export async function saveConnectChoices(
       })
       hechas.push({ productId: f.productId, eleccion: e.choice, avoqado: visto.toString(), shopify: e.expectedShopifyQty })
     }
-    await revisar(hechas.length)
+    await revisar(ids)
     return { linkId: l.id, organizationId: s.organizationId, ctx, guardadas: hechas.length, data: { elecciones: hechas } }
   }, TX_LARGA)
   // Un «en todos» que no encontró a nadie no cambió nada: un no-op no se registra.

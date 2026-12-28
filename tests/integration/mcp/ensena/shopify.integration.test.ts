@@ -2,7 +2,7 @@
 import type { FiltroVistaPrevia } from '@/services/commerce-channels/shopify/shopify.connect.service'
 import { registerRecipeTools } from '@/mcp/tools/recipes'
 import { registerShopifyTools } from '@/mcp/tools/shopify'
-import { getConnectReview } from '@/services/commerce-channels/shopify/shopify.connect.service'
+import * as connectService from '@/services/commerce-channels/shopify/shopify.connect.service'
 import { createTokenCipher } from '@/lib/token-encryption'
 import prisma from '@/utils/prismaClient'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
@@ -230,7 +230,8 @@ it('shopify_review_resolve · si se atora otro envío o cambian las existencias 
 // ─── Elegir y aplicar la conexión ──────────────────────────────────────────────────────────────────────────
 const APLICA =
   'La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta.'
-const SI_CAMBIA = 'Si antes cambia un número elegido, no se aplica y se vuelve a pedir que elijas.'
+const SI_CAMBIA =
+  'Se aplica producto por producto: si antes de llegar a uno cambia su número, ahí se detiene, lo ya aplicado se queda así y se vuelve a pedir que elijas lo que falte.'
 const DESDE_AHI = 'Desde ahí, cada venta o devolución se refleja en los dos lados.'
 const REGLA = 'lo hace después el trabajador de Shopify: tests/integration/shopify/{conexion,eleccion}.integration.test.ts'
 const alAplicar = (t: Tienda): Caso['mensaje'] => [
@@ -254,7 +255,7 @@ const internoDeElegir = (): Caso['interno'] => ({
   'ShopifyVariantLink.connectChoiceTokenVersion': 'de qué conexión es la elección',
 })
 const resumenDe = async (t: Tienda, filtro: FiltroVistaPrevia = 'TODOS') =>
-  (await getConnectReview({ venueId: t.venueId, offset: 0, limit: 1, filtro })).resumen
+  (await connectService.getConnectReview({ venueId: t.venueId, offset: 0, limit: 1, filtro })).resumen
 const cambio = (p: { name: string; sku: string }, eleccion: string, avoqado: string, shopify: number, texto: string) => ({
   ...{ producto: p.name, sku: p.sku, eleccion, avoqado, shopify, cambio: texto },
 })
@@ -314,14 +315,14 @@ ensena(
     const t = await tienda('REVIEWING')
     const faltan = []
     for (let i = 1; i <= 6; i++) faltan.push(await ligado(t, `Falta ${i}`, i, { shopify: i + 10 }))
-    await ligado(t, 'Ya elegido', 2, { shopify: 8, pareja: eligio('AVOQADO', 2, 8) })
+    const ya = await ligado(t, 'Ya elegido', 2, { shopify: 8, pareja: eligio('AVOQADO', 2, 8) })
     const mensaje: Caso['mensaje'] = [
       {
         dice: 'En los 6 productos que faltan por elegir se queda el número de Shopify.',
         guarda: faltan.map((p, i) => elegido(p, 'SHOPIFY', i + 1, i + 11)),
       },
       {
-        dice: 'También se aplica la elección que ya estaba guardada.',
+        dice: 'También se aplica lo que ya estaba elegido en 1 producto: «S-Ya elegido»: Shopify pasa de 8 a 2, como dice Avoqado.',
         sigueIgual: { tabla: 'ShopifyVariantLink', es: { connectChoice: 'AVOQADO', connectSeenAvoqadoQty: 2, connectSeenShopifyQty: 8 } },
       },
       ...alAplicar(t),
@@ -332,7 +333,10 @@ ensena(
       mensaje,
       datos: {
         ...{ venueId: t.venueId, expectedSourceFingerprint: t.huella, todos: 'SHOPIFY', resumen: await resumenDe(t), faltanPorDecidir: 6 },
-        cambios: faltan.map((p, i) => cambio(p, 'SHOPIFY', String(i + 1), i + 11, `Avoqado ${i + 1} → ${i + 11}`)),
+        cambios: [
+          ...faltan.map((p, i) => cambio(p, 'SHOPIFY', String(i + 1), i + 11, `Avoqado ${i + 1} → ${i + 11}`)),
+          { ...cambio(ya, 'AVOQADO', '2', 8, 'Shopify 8 → 2 (Avoqado se queda en 2)'), yaElegida: true },
+        ],
         ...dicho(mensaje),
       },
       conocidos: [t.venueId, mundo.m.owner, 1],
@@ -385,7 +389,7 @@ ensena('shopify_connect_apply', 'sin nada por elegir: aplica lo que ya se había
   const a = await ligado(t, 'Camisa', 5, { shopify: 6, pareja: eligio('SHOPIFY', 5, 6) })
   const mensaje: Caso['mensaje'] = [
     {
-      dice: 'Se respeta la elección ya guardada. «S-Camisa»: Avoqado pasa de 5 a 6, como dice Shopify.',
+      dice: 'Se aplica lo que ya estaba elegido en 1 producto: «S-Camisa»: Avoqado pasa de 5 a 6, como dice Shopify.',
       sigueIgual: {
         tabla: 'ShopifyVariantLink',
         es: { productId: a.id, connectChoice: 'SHOPIFY', connectSeenAvoqadoQty: 5, connectSeenShopifyQty: 6 },
@@ -408,6 +412,35 @@ ensena('shopify_connect_apply', 'sin nada por elegir: aplica lo que ya se había
       mensaje: 'Ya se está aplicando la conexión: las existencias se ponen por partes en los próximos minutos.',
     },
   }
+})
+
+it('🔴 shopify_connect_apply · más de 50: dice cuántos se quedan con cada número y que la lista no trae todos', async () => {
+  const t = await tienda('REVIEWING')
+  for (let i = 1; i <= 52; i++)
+    await ligado(t, `Ya ${String(i).padStart(2, '0')}`, i, { shopify: i + 1, pareja: eligio(i <= 2 ? 'AVOQADO' : 'SHOPIFY', i, i + 1) })
+  const a = await ligado(t, 'Zapato', 5, { shopify: 6 })
+  const vista = await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'AVOQADO' })
+  expect(vista.message).toContain(
+    '«S-Zapato»: Shopify pasa de 6 a 5, como dice Avoqado. También se aplica lo que ya estaba elegido en 52 productos: en 50 se queda el número de Shopify y en 2 el de Avoqado. La lista trae los primeros 50; los demás se pueden revisar antes de confirmar.',
+  )
+  expect(vista.cambios).toHaveLength(50)
+  // Lo de ahora va primero, aunque por su nombre iría al final.
+  expect(vista.cambios[0]).toEqual(cambio(a, 'AVOQADO', '5', 6, 'Shopify 6 → 5 (Avoqado se queda en 5)'))
+  expect(vista.cambios[1]).toMatchObject({ producto: 'S-Ya 01', yaElegida: true })
+})
+
+it('🔴 shopify_connect_apply · se vende una pieza mientras se arma la vista previa: enseña lo que protege', async () => {
+  const t = await tienda('REVIEWING')
+  const a = await ligado(t, 'Camisa', 10, { shopify: 6 })
+  const real = connectService.saveConnectChoices
+  const guardar = jest.spyOn(connectService, 'saveConnectChoices').mockImplementationOnce(async (...x) => {
+    await prisma.inventory.update({ where: { productId: a.id }, data: { currentStock: 9 } })
+    return real(...x)
+  })
+  const vista = await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'AVOQADO' })
+  guardar.mockRestore()
+  expect(vista.message).toContain('«S-Camisa»: Shopify pasa de 6 a 9, como dice Avoqado.')
+  expect(vista.cambios).toMatchObject([{ avoqado: '9', shopify: 6 }])
 })
 
 it('shopify_connect_apply · si se vende algo o alguien elige otra cosa antes del «sí», no guarda ni aplica', async () => {
