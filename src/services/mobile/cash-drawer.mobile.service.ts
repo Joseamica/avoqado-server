@@ -2324,7 +2324,7 @@ function formatSession(session: any, incluirEsperado = false, llaves?: Map<strin
  * del aparato descartado: ver `cajaDelCobro.horaDelCobro`). Es sólo para enseñarla: `createdAt` sigue siendo la LLEGADA, que es la que
  * leen las reglas de dinero (founder, 16-nov: docs/decisiones-de-producto/precedentes.md, «Hora de un cobro hecho sin internet»).
  */
-function formatEvent(event: any, llaves?: Map<string, DatosDelCobro>) {
+export function formatEvent(event: any, llaves?: Map<string, DatosDelCobro>) {
   return {
     id: event.id,
     sessionId: event.sessionId,

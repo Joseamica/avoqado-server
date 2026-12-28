@@ -27,6 +27,8 @@ import {
   productStaffParamsSchema,
   replaceStaffScheduleBodySchema,
   replaceProductStaffBodySchema,
+  payBackDepositBodySchema,
+  receiveDepositBodySchema,
   requestDepositBodySchema,
   undoCheckInBodySchema,
   undoNoShowBodySchema,
@@ -219,6 +221,21 @@ router.post('/:id/deposit-request/send', conClave, checkPermission('reservations
 router.delete('/:id/deposit-request', conClave, checkPermission('reservations:update'), controller.removeDepositRequest)
 router.post('/:id/deposit-request/refund', conClave, checkPermission('reservations:cancel'), controller.refundDepositRequest)
 router.post('/:id/deposit-request/keep', conClave, checkPermission('reservations:cancel'), controller.keepDeposit)
+// hz:0e9fdf20:D24 — lo que se deja y se devuelve en la caja. No piden editar citas: cobra quien cobra, y devuelve quien reembolsa.
+router.post(
+  '/:id/deposit-request/received',
+  conClave,
+  checkPermission('payments:create'),
+  validateRequest(z.object({ body: receiveDepositBodySchema })),
+  controller.receiveDeposit,
+)
+router.post(
+  '/:id/deposit-request/pay-back',
+  conClave,
+  checkPermission('payments:refund'),
+  validateRequest(z.object({ body: payBackDepositBodySchema })),
+  controller.payBackDeposit,
+)
 router.post('/:id/deposit-request/settled', conClave, checkPermission('reservations:update'), controller.settleDepositRequest)
 
 // ---- State Transitions ----

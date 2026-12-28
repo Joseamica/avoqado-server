@@ -7,6 +7,7 @@ import { Prisma, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
+import { COMO_LO_DEJO } from './reservationPrepaymentPredicates'
 import type { CobroAceptado } from './saldoEnLaCita'
 
 type Db = Pick<Prisma.TransactionClient, 'reservation'>
@@ -17,6 +18,9 @@ export const enPesos = (d: Prisma.Decimal) =>
 
 export const loPidioElPersonal = (cita: Pick<Reservation, 'depositRequestedAt'>) => cita.depositRequestedAt != null
 /** Lo que pide el personal es un «anticipo»; lo que se paga al reservar en línea, un «depósito» (hz:0e9fdf20:D4). */
+/** «en línea», «en efectivo» o «por transferencia» (hz:0e9fdf20:D24). */
+export const comoLoPago = (cita: Pick<Reservation, 'depositPaidWith'>) =>
+  cita.depositPaidWith ? COMO_LO_DEJO[cita.depositPaidWith] : 'en línea'
 export const palabraDelDeposito = (cita: Pick<Reservation, 'depositRequestedAt'>) => (loPidioElPersonal(cita) ? 'anticipo' : 'depósito')
 
 /**

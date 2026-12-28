@@ -3,12 +3,15 @@ import * as reservationService from '../../services/dashboard/reservation.dashbo
 import {
   cobradoSoloLoQueFaltaba,
   devolverAnticipo,
+  devolverYDecir,
   mandarLigaDelAnticipo,
   pedirAnticipo,
   quedarseConElDeposito,
   quitarAnticipo,
   reenviarLigaDelAnticipo,
 } from '../../services/reservation/anticipoDelPersonal.service'
+import { formatEvent } from '../../services/mobile/cash-drawer.mobile.service'
+import { recibirAnticipo } from '../../services/reservation/recibirAnticipo.service'
 import {
   abrirCuentaDelAnticipo,
   checkInReservationAndOpenOrder,
@@ -400,6 +403,49 @@ export async function refundDepositRequest(req: Request, res: Response, next: Ne
     const source = deriveCheckInSource(req.headers['x-device-platform'])
     const guardada = await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId, answersDepositQuestion, source })
     res.json({ reservation: await laFichaDespuesDe(guardada) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/received (hz:0e9fdf20:D24) → `{ reservation, cashEvent }`
+ * El CLIENTE lo dejó en la caja. `cashEvent`: el movimiento de caja, para el corte de ese aparato; `null` si fue por transferencia.
+ */
+export async function receiveDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { amount, paidWith, cashSessionId, expectedRequestedAt } = req.body
+    const { cita, cashEvent } = await recibirAnticipo({
+      venueId: resolveVenueId(req),
+      reservationId: req.params.id,
+      staffId: (req as any).authContext.userId,
+      amount,
+      paidWith,
+      cashSessionId,
+      pedidoEl: expectedRequestedAt ? new Date(expectedRequestedAt) : null,
+    })
+    res.json({ reservation: await laFichaDespuesDe(cita), cashEvent: cashEvent && formatEvent(cashEvent) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/pay-back (hz:0e9fdf20:D24) → `{ reservation, cashEvent }`
+ * Un 200 quiere decir «entrégalo ahora», y sale una sola vez: quien repite o llega segundo recibe 409 con quién lo devolvió.
+ */
+export async function payBackDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { paidWith, cashSessionId, answersDepositQuestion } = req.body
+    const { cita, cashEvent } = await devolverYDecir({
+      venueId: resolveVenueId(req),
+      reservationId: req.params.id,
+      staffId: (req as any).authContext.userId,
+      answersDepositQuestion,
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+      enLaCaja: { paidWith, cashSessionId },
+    })
+    res.json({ reservation: await laFichaDespuesDe(cita), cashEvent: cashEvent ? formatEvent(cashEvent) : null })
   } catch (error) {
     next(error)
   }

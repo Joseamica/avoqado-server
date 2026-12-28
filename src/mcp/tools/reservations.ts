@@ -56,6 +56,7 @@ import {
 import { depositDecisionDe } from '@/services/reservation/anticipoDelPersonal.service'
 import { revisarHoraVista } from '@/services/reservation/decisionDelDeposito'
 import {
+  comoLoPago,
   DEPOSIT_NEEDS_ANSWER,
   depositoSinDecidir,
   enPesos,
@@ -308,7 +309,11 @@ async function laReserva(r: ReservaPorNombrar): Promise<string> {
   return `la reserva ${r.confirmationCode} de ${deQuienEs(r)}${reservo ? `: ${reservo}` : ''}${personas}, el ${cuandoEs(r.startsAt, r.venue.timezone)}`
 }
 /** Lo que se va con una llegada. `hecho`: ya se deshizo. */
-function loDeshecho(d: LoQueSeDeshace, r: Pick<Reservation, 'depositStatus' | 'depositAmount' | 'refundStatus'>, hecho = false): string[] {
+function loDeshecho(
+  d: LoQueSeDeshace,
+  r: Pick<Reservation, 'depositStatus' | 'depositAmount' | 'depositPaidWith' | 'refundStatus'>,
+  hecho = false,
+): string[] {
   const { cuenta } = d
   const regresan = enCantidades(cuenta?.existencias ?? [])
   const nombres = (premios: string[]) => `su${premios.length > 1 ? 's premios' : ' premio'} ${enLista(premios.map(p => `«${p}»`))}`
@@ -321,7 +326,7 @@ function loDeshecho(d: LoQueSeDeshace, r: Pick<Reservation, 'depositStatus' | 'd
     r.depositStatus === 'PAID' &&
       !r.refundStatus &&
       r.depositAmount &&
-      `Los ${enPesos(r.depositAmount)} que pagó en línea siguen pagados en la reserva.`,
+      `Los ${enPesos(r.depositAmount)} que pagó ${comoLoPago(r)} siguen pagados en la reserva.`,
     regresan.length > 0 && `${hecho ? 'Regresó' : 'Regresa'} a existencias ${nombradas(regresan)}.`,
     cuenta?.conPagoEnLinea && (hecho ? SE_AJUSTA_APARTE : BAJA_CON_LA_DEVOLUCION),
     d.puntosQueRegresan > 0 &&
@@ -373,9 +378,12 @@ const SE_AVISA_LO_PENDIENTE = 'Después se les avisa a los encargados del negoci
 const comoQuedaSuCuenta = (total: number, falta: number) =>
   falta > 0 ? `${mxn(total)} y faltan ${mxn(falta)}` : `${mxn(total)} y ya queda pagada`
 /** Cómo quedó su cuenta tras la llegada, si trae lo que pagó en línea o si no se pudo abrir. */
-async function suCuentaAlLlegar(r: Pick<Reservation, 'depositAmount'>, { orderId, orderError }: { orderId?: string; orderError?: string }) {
+async function suCuentaAlLlegar(
+  r: Pick<Reservation, 'depositAmount' | 'depositPaidWith'>,
+  { orderId, orderError }: { orderId?: string; orderError?: string },
+) {
   if (orderError)
-    return ` Su cuenta no se pudo abrir: no le cobres el total, porque ya pagó ${enPesos(r.depositAmount!)} en línea. Pídelo otra vez para abrirla.`
+    return ` Su cuenta no se pudo abrir: no le cobres el total, porque ya pagó ${enPesos(r.depositAmount!)} ${comoLoPago(r)}. Pídelo otra vez para abrirla.`
   const cuenta =
     orderId &&
     (await prisma.order.findUnique({
@@ -392,7 +400,7 @@ async function suCuentaAlLlegar(r: Pick<Reservation, 'depositAmount'>, { orderId
     .filter(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
     .reduce((suma, p) => suma + Number(p.amount), 0)
   if (enLinea <= 0) return ''
-  return ` Su cuenta ${cuenta.orderNumber} ya trae los ${mxn(enLinea)} que pagó en línea: es de ${comoQuedaSuCuenta(Number(cuenta.total), Number(cuenta.remainingBalance))}.`
+  return ` Su cuenta ${cuenta.orderNumber} ya trae los ${mxn(enLinea)} que pagó ${comoLoPago(r)}: es de ${comoQuedaSuCuenta(Number(cuenta.total), Number(cuenta.remainingBalance))}.`
 }
 /** Qué pasa con las clases de su paquete al cancelar. `hecho`: ya se canceló. */
 function loDeSuPaquete(p: LoQueRegresa, tz: string, hecho = false): string {
@@ -449,7 +457,10 @@ function comoSeLeAvisa(
   return `No se le ${hecho ? 'avisó' : 'avisa'}: no dejó ${correo && whatsApp ? 'correo ni teléfono' : 'correo'}.`
 }
 
-type ConDeposito = Pick<Reservation, 'id' | 'venueId' | 'depositAmount' | 'depositStatus' | 'depositSettledAt' | 'refundStatus'>
+type ConDeposito = Pick<
+  Reservation,
+  'id' | 'venueId' | 'depositAmount' | 'depositStatus' | 'depositSettledAt' | 'depositPaidWith' | 'refundStatus'
+>
 const sigueSinDecidirse = async (r: ConDeposito) =>
   r.depositStatus === 'PAID' && !r.refundStatus && (await depositoSinDecidir(prisma, { venueId: r.venueId, reservationId: r.id }))
 /**
@@ -461,6 +472,9 @@ async function loQueFalta(r: ConDeposito, puede = true): Promise<string> {
   if (r.refundStatus === 'PENDING') return 'La devolución de su depósito sigue en proceso; se termina sola.'
   if (r.refundStatus === 'FAILED') return 'La devolución de su depósito falló: revísala en el panel, en el detalle de la reservación.'
   if (!(await sigueSinDecidirse(r))) return ''
+  // hz:0e9fdf20:D24: no se decide al cancelar ni al marcarla.
+  if (r.depositPaidWith)
+    return `Dejó ${enPesos(r.depositAmount!)} ${comoLoPago(r)} y quedan por decidir: en su cita, en el punto de venta, se le devuelven o el negocio se los queda.`
   const quien = puede
     ? 'pregunta al operador qué se hace con ellos y vuelve a llamar con deposit, o que lo conteste en la ficha de la cita, en el panel'
     : 'lo contesta alguien que pueda cancelar citas'
@@ -1028,12 +1042,14 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           : 'no hay nada que decidir; vuelve a llamar sin deposit'
         return text({ ok: false, code: 'DEPOSIT_OPTION_NOT_AVAILABLE', options, error: `Sobre lo que pagó en línea, ${cuales}.` })
       }
-      if (!deposit && (yaEstaba || decision?.onCancel === 'ASK')) {
+      // hz:0e9fdf20:D24: lo que dejó en la caja no se decide al cancelar (`cancelOptions` vacías): se cancela y queda por decidir.
+      const enLaCaja = !yaEstaba && !!reservation.depositPaidWith
+      if (!deposit && !enLaCaja && (yaEstaba || decision?.onCancel === 'ASK')) {
         const yaEmpezo = !yaEstaba && reservation.startsAt <= new Date()
         return text(preguntaPorSuDeposito(reservation, options, yaEmpezo ? textoPrimeroDi(reservation) : undefined))
       }
       const ahora = new Date()
-      const conSuDinero = decision && (deposit || decision.onCancel) ? (deposit ?? 'refund') : null
+      const conSuDinero = decision && !enLaCaja && (deposit || decision.onCancel) ? (deposit ?? 'refund') : null
       const paquetes = yaEstaba ? [] : await clasesAlCancelar(reservation, scope.staffId, ahora)
       const tz = reservation.venue.timezone
       const cual = await laReserva(reservation)

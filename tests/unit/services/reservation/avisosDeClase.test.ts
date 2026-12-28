@@ -476,6 +476,14 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
     ['nunca lo pagó', { depositStatus: 'EXPIRED', depositPaidAt: null }, {}, null, true, true],
     ['devolución pedida', { refundStatus: 'PENDING' }, {}, `Estudio Demo canceló tu reservación. ${YA_PEDIDA}`, true, true],
     ['devuelto', DEVUELTO, {}, `Estudio Demo canceló tu reservación. ${REGRESA}`, true, true],
+    [
+      'devuelto en la caja (D24)',
+      { ...DEVUELTO, depositPaidWith: 'CASH' },
+      {},
+      'Estudio Demo canceló tu reservación. Te regresamos los $300 en efectivo.',
+      true,
+      true,
+    ],
     ['clase entera', { ...DEVUELTO, classSessionId: 'cs1' }, { tipo: 'CLASE' }, `Estudio Demo canceló la clase. ${REGRESA}`, true, true],
     ['el banco no la aceptó', { refundStatus: 'FAILED' }, {}, null, true, true],
     ['se queda, 1 h antes con plazo de 2', RETENIDO, {}, `${SE_QUEDA} porque se canceló con menos de 2 h.`, true, false],
@@ -576,6 +584,7 @@ describe('hz:0e9fdf20:D4 · qué pasó con lo que pagó en línea', () => {
     it.each<[string, Fila, string]>([
       ['devolución pedida', { refundStatus: 'PENDING' }, `Ya pedimos que te regresen los ${LO_SUYO}.`],
       ['devuelto, no asistió', { ...NO_ASISTIO, ...DEVUELTO }, `Te regresamos los ${LO_SUYO}.`],
+      ['devuelto por transferencia (D24)', { ...DEVUELTO, depositPaidWith: 'TRANSFER' }, `Te regresamos los ${LO_SUYO} por transferencia.`],
       ['se queda, no asistió', { ...NO_ASISTIO, ...RETENIDO }, `${SE_LO_QUEDA} cita del martes 13 de mayo porque no asististe.`],
       ['se queda, cancelada tarde', RETENIDO, `${SE_LO_QUEDA} cita del martes 13 de mayo porque se canceló con menos de 2 h.`],
       ['de una clase', { ...NO_ASISTIO, ...DEVUELTO, classSessionId: 'cs1' }, 'Te regresamos los $300 de tu clase del martes 13 de mayo.'],

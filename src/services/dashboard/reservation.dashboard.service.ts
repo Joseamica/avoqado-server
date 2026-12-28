@@ -1428,7 +1428,7 @@ async function transitionReservation(
       }
       // hz:0e9fdf20:D1: lo pudo pagar después de la lista del cierre automático.
       if (await depositoSinDecidir(tx, { venueId, reservationId }))
-        throw new ConflictError('Trae dinero pagado en línea: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
+        throw new ConflictError('Trae un pago por adelantado: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
     }
     // Lo del cierre automático ya se revisó arriba.
     const horaDeQuienDecide = by === 'SYSTEM' ? undefined : startsAtVisto
@@ -1786,10 +1786,17 @@ export async function cancelReservation(
         if (opciones.deposit || cita.startsAt > decididaEn || !(await depositoSinDecidir(tx, llave))) return
         const suya = await tx.reservation.findFirstOrThrow({
           where: { id: reservationId, venueId },
-          select: { guestName: true, customer: { select: { firstName: true } }, depositAmount: true, depositRequestedAt: true },
+          select: {
+            guestName: true,
+            customer: { select: { firstName: true } },
+            depositAmount: true,
+            depositRequestedAt: true,
+            depositPaidWith: true,
+          },
         })
         // hz:0e9fdf20:D4: lo que pagó al reservar no detiene al personal: una app sin D4 nunca recibe un 409 que no conocía.
-        if (loPidioElPersonal(suya)) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
+        // D24: tampoco lo que dejó en la caja: cancelar no devuelve nada solo, y queda por decidir.
+        if (loPidioElPersonal(suya) && !suya.depositPaidWith) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
       },
       !!opciones.deposit,
     )
