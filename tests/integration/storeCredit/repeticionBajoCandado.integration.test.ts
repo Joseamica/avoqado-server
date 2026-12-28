@@ -23,7 +23,10 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { createExchange, type CreateExchangeBody } from '@/services/exchanges/exchange.service'
 import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/storeCreditRefund.service'
-import { marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import { hayDevolucionEnTerminal, marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import { terminalPaymentService } from '@/services/terminal-payment.service'
+import socketManager from '@/communication/sockets/managers/socketManager'
+import { terminalRegistry } from '@/communication/sockets/terminal-registry'
 import { seedClothingSale } from '../exchanges/seedExchange'
 import { pidDe } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -146,6 +149,56 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
+/**
+ * hz:801a9cf9:D2 (Codex r27): el MISMO cobro, a saldo en una caja y a la terminal en otra. En orden uno siempre rechaza al otro; a la vez la
+ * terminal leía lo que quedaba antes de que la primera guardara, y el dinero podía salir dos veces.
+ */
+describe('🔴 abrir la devolución en la terminal mientras otra caja pasa ese cobro a saldo · Postgres real', () => {
+  const emit = jest.fn((_evento: string, p: { requestId: string }) =>
+    setImmediate(() => terminalPaymentService.handleRefundRequestResult({ requestId: p.requestId, status: 'opened' })),
+  )
+  const abrir = (s: Seed) =>
+    terminalPaymentService.requestRefundOnTerminal({
+      terminalId: 'AVQD-CRUCE',
+      venueId: s.venueId,
+      paymentId: s.payments[0].id,
+      requestedBy: s.seller.id,
+    })
+  beforeEach(() => emit.mockClear())
+  afterEach(() => jest.restoreAllMocks())
+
+  async function aLaVez(centavos: number) {
+    const s = await seed({ card: true })
+    jest
+      .spyOn(terminalRegistry, 'getTerminal')
+      .mockReturnValue({ socketId: 'sock-cruce', venueId: s.venueId, terminalId: 'cruce' } as ReturnType<
+        typeof terminalRegistry.getTerminal
+      >)
+    jest.spyOn(socketManager, 'getServer').mockReturnValue({ to: () => ({ emit }) } as never)
+    const [saldo, terminal] = await cruzar(
+      candadoDeLaClienta(s),
+      () => issuePosRefund(reembolso(s, { amount: centavos })),
+      async () => undefined,
+      () => abrir(s),
+    )
+    valorDe(saldo, 'el saldo')
+    expect(await prisma.payment.count({ where: { venueId: s.venueId, type: 'REFUND' } })).toBe(1)
+    return { s, terminal }
+  }
+
+  it('la otra devolvió todo: la terminal no recibe nada', async () => {
+    const { s, terminal } = await aLaVez(50000)
+    expect(terminal).toMatchObject({ status: 'rejected', reason: { statusCode: 400 } })
+    expect(emit).not.toHaveBeenCalled()
+    expect(hayDevolucionEnTerminal(s.payments[0].id)).toBe(false)
+  })
+
+  it('la otra devolvió una parte: la terminal sólo puede con lo que queda', async () => {
+    const { terminal } = await aLaVez(15000)
+    expect(valorDe(terminal, 'la terminal')).toMatchObject({ status: 'opened', maxRefundableCents: 35000 })
+  })
+})
+
 describe('🔴 la repetición con la misma llave contesta lo que la primera escribió · Postgres real', () => {
   it('Reembolso a saldo: la terminal abre la devolución mientras A espera; B (misma llave, otra cajera) espera a A y la repite — un solo reembolso y un solo abono', async () => {
     const s = await seed({ card: true })
@@ -247,7 +300,7 @@ describe('I2: con destino saldo a favor, un rechazo de siempre sin prefijo sale 
     const s = await seed()
     await issuePosRefund(reembolso(s, { amount: 40000, reason: 'ACCIDENTAL_CHARGE', refundMethod: undefined, customerId: undefined }))
 
-    await expect(issuePosRefund(reembolso(s, { amount: 20000 }))).rejects.toMatchObject({
+    await expect(issuePosRefund(reembolso(s, { amount: 20000, vioLasDevoluciones: true }))).rejects.toMatchObject({
       statusCode: 400,
       code: 'STORE_CREDIT_REJECTED',
       message: 'No se puede devolver $200.00: de este cobro sólo quedan $100.00 por devolver.',

@@ -832,6 +832,7 @@ export async function devolverPaquete(
     ...(titular ? { customerId: titular } : {}),
     reason: 'RETURNED_GOODS',
     note: 'Devolver paquete',
+    vioLasDevoluciones: true, // las compara `paquete`
     // Antes que los topes del importe: «la terminal ya devolvió dinero de este folio» dice más que «sólo le quedan $0.00».
     reglasBajoCandado: async tx => void (await exigirQueSePuedaDevolverEnTx(tx, renglon)),
     paquete: {

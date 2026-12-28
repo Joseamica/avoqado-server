@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d1451d7f7d6eb77cba82593731d763d0a5051f67",
+  "sourceRef": "1885287e6661ab962d42723d30a92e87a16e4641",
   "version": "main",
   "pasos": [
     {
@@ -43,19 +43,19 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1062,
+      "linea": 1058,
       "cita": "label={t('settings.publicBooking.enabled')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 951,
+      "linea": 952,
       "cita": "\"enabled\": \"Habilitar reservaciones online\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1018,
+      "linea": 1014,
       "cita": "{isPending ? tCommon('loading') : t('actions.saveChanges')}"
     },
     {
@@ -91,25 +91,25 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditAvailabilityDialog.tsx",
-      "linea": 142,
+      "linea": 145,
       "cita": "return reservationService.updateSettings(venueId, { operatingHours: hours })"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditAvailabilityDialog.tsx",
-      "linea": 296,
+      "linea": 302,
       "cita": "{t('availability.done', { defaultValue: 'Listo' })}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1195,
+      "linea": 1191,
       "cita": "label={t('settings.scheduling.minNotice')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 776,
+      "linea": 777,
       "cita": "\"minNotice\": \"Aviso mínimo\","
     },
     {
@@ -121,67 +121,67 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1680,
+      "linea": 1676,
       "cita": "<SettingRow label={t('settings.scheduling.capacityMode')} tooltip={t('settings.scheduling.capacityModeHelp')}>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 781,
+      "linea": 782,
       "cita": "\"capacityMode\": \"Capacidad para citas\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 785,
+      "linea": 786,
       "cita": "\"perStaff\": \"Personal disponible\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1703,
+      "linea": 1699,
       "cita": "label={t('settings.publicBooking.showStaffPicker')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 953,
+      "linea": 954,
       "cita": "\"showStaffPicker\": \"Permitir que el cliente elija profesionista\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 110,
+      "linea": 112,
       "cita": "<h3 className=\"text-sm font-semibold\">{t('settings.staffing.serviceMappingTitle')}</h3>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 819,
+      "linea": 820,
       "cita": "\"serviceMappingTitle\": \"Profesionistas por servicio\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 289,
+      "linea": 291,
       "cita": "<h3 className=\"text-sm font-semibold\">{t('settings.staffing.scheduleTitle')}</h3>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 833,
+      "linea": 834,
       "cita": "\"scheduleTitle\": \"Horario del profesionista\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1714,
-      "cita": "{venueId ? <ReservationStaffConfiguration venueId={venueId} venueHours={operatingHours} /> : null}"
+      "linea": 1710,
+      "cita": "{venueId ? <ReservationStaffConfiguration venueId={venueId} venueHours={settings?.operatingHours ?? null} /> : null}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 718,
+      "linea": 719,
       "cita": "\"appointments\": \"Citas\","
     },
     {
@@ -217,7 +217,7 @@
     {
       "paso": 6,
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 987,
+      "linea": 952,
       "cita": "const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)"
     },
     {
@@ -248,7 +248,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4931
+      "linea": 4933
     },
     {
       "featureCode": "RESERVATIONS",
@@ -266,12 +266,12 @@
     {
       "ruta": "Paso 1: con la reserva en línea apagada el SERVIDOR no la ofrece",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 871
+      "linea": 836
     },
     {
       "ruta": "Paso 1: texto",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 872
+      "linea": 837
     },
     {
       "ruta": "Paso 2: día cerrado = sin horarios",
@@ -281,7 +281,7 @@
     {
       "ruta": "Paso 2: el día se marca con una casilla",
       "archivo": "src/pages/Reservations/components/EditAvailabilityDialog.tsx",
-      "linea": 164
+      "linea": 170
     },
     {
       "ruta": "Paso 3: aviso mínimo",
@@ -296,7 +296,7 @@
     {
       "ruta": "Paso 3 (T11-7): la consulta de clases por día y servicio no usa el aviso mínimo, por eso la frase dice «de cita»",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 987
+      "linea": 952
     },
     {
       "ruta": "Paso 4: cuándo se cuenta el personal",
@@ -316,47 +316,47 @@
     {
       "ruta": "Problema: el personal y su horario están en la pestaña Citas de Ajustes › General",
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1714
+      "linea": 1710
     },
     {
       "ruta": "Problema: secciones",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 819
+      "linea": 820
     },
     {
       "ruta": "Problema: secciones",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 833
+      "linea": 834
     },
     {
       "ruta": "Problema: ver asignaciones pide equipo y menú",
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 521
+      "linea": 524
     },
     {
       "ruta": "Problema: ver horarios pide equipo",
       "archivo": "src/pages/Reservations/components/ReservationStaffConfiguration.tsx",
-      "linea": 530
+      "linea": 533
     },
     {
       "ruta": "Problema: textos",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 821
+      "linea": 822
     },
     {
       "ruta": "Problema: textos",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 835
+      "linea": 836
     },
     {
       "ruta": "Problema: Máximo por horario",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 789
+      "linea": 790
     },
     {
       "ruta": "Problema: Máximo por horario en la pestaña General",
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1148
+      "linea": 1144
     },
     {
       "ruta": "Problema: al llegar al máximo la hora deja de salir",
@@ -371,7 +371,7 @@
     {
       "ruta": "Paso 4: pestaña Citas",
       "archivo": "src/pages/Reservations/ReservationSettings.tsx",
-      "linea": 1672
+      "linea": 1668
     },
     {
       "ruta": "Problema: Horarios disponibles",
@@ -401,7 +401,7 @@
     {
       "ruta": "Problema: al cambiar de hora sin su mesa libre, queda sin mesa",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 3013
+      "linea": 3065
     },
     {
       "ruta": "Problema: 2 h hasta 4, 2 h 30 hasta 6 y 3 h de 7 en adelante, o los minutos de «Duración de la mesa»",
@@ -421,32 +421,32 @@
     {
       "ruta": "Problema: Cambio único está apagado y dice «Muy pronto»",
       "archivo": "src/pages/Reservations/components/EditAvailabilityDialog.tsx",
-      "linea": 261
+      "linea": 267
     },
     {
       "ruta": "Problema: el horario se repite todas las semanas",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 428
+      "linea": 429
     },
     {
       "ruta": "Problema: cerrar «antes» de abrir es cerrar al día siguiente",
       "archivo": "src/pages/OnlineOrdering/lib/hours.ts",
-      "linea": 25
+      "linea": 32
     },
     {
       "ruta": "Problema: el renglón que dice a qué hora de qué día cierra",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 422
+      "linea": 423
     },
     {
       "ruta": "Problema: encimado con el día siguiente",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 423
+      "linea": 424
     },
     {
       "ruta": "Problema: Listo se apaga mientras haya un horario encimado o sin hora válida",
       "archivo": "src/pages/Reservations/components/EditAvailabilityDialog.tsx",
-      "linea": 292
+      "linea": 298
     },
     {
       "ruta": "Problema: la noche completa sale al elegir el día en que abre",

@@ -19,8 +19,14 @@ jest.mock('@/services/storeCredit/storeCreditTender', () => ({
 import { issueRefund, type IssueRefundInput } from '@/services/dashboard/refund.dashboard.service'
 import { prepararMediosDeSaldoAFavor } from '@/services/storeCredit/storeCreditTender'
 import { issuePosRefund, type PosRefundInput } from '@/services/storeCredit/storeCreditRefund.service'
-import { hayDevolucionEnTerminal, marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import {
+  hayDevolucionEnTerminal,
+  marcarDevolucionEnTerminal,
+  olvidarAperturaRechazada,
+  olvidarDevolucionEnTerminal,
+} from '@/services/storeCredit/terminalRefundMarker'
 import { centavosQueNoPasaronPorElBanco, duplicadoCents } from '@/services/exchanges/exchangeTerminalRefund'
+import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '@/services/exchanges/exchangeMarks'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'cmvixy2n100006kwa5fvmb7r7'
@@ -51,6 +57,39 @@ describe('la marca «la terminal está devolviendo este cobro»', () => {
     expect(hayDevolucionEnTerminal('cobro-renueva')).toBe(true)
     jest.advanceTimersByTime(60_000)
     expect(hayDevolucionEnTerminal('cobro-renueva')).toBe(false)
+  })
+
+  // hz:801a9cf9:D2 (Codex r5 #1): el registro de una devolución anterior llegaba tarde y soltaba la que otra terminal tiene abierta.
+  it('🔴 lo que registra una terminal no suelta lo que está abierto en otra', () => {
+    marcarDevolucionEnTerminal('cobro-dos', 'AVQD-ABC1')
+    marcarDevolucionEnTerminal('cobro-dos', 'xyz2')
+
+    olvidarDevolucionEnTerminal('cobro-dos', 'abc1') // el mismo número, sin el prefijo
+    expect(hayDevolucionEnTerminal('cobro-dos')).toBe(true)
+    olvidarDevolucionEnTerminal('cobro-dos', 'AVQD-XYZ2')
+    expect(hayDevolucionEnTerminal('cobro-dos')).toBe(false)
+  })
+
+  it('si no se sabe qué terminal la registró, ese cobro queda libre: su devolución ya cuenta', () => {
+    marcarDevolucionEnTerminal('cobro-sin-serie', 'abc1')
+    marcarDevolucionEnTerminal('cobro-ajeno', 'abc1')
+
+    olvidarDevolucionEnTerminal('cobro-sin-serie')
+    expect(hayDevolucionEnTerminal('cobro-sin-serie')).toBe(false)
+    expect(hayDevolucionEnTerminal('cobro-ajeno')).toBe(true)
+  })
+
+  it('🔴 un «no la abrí» quita sólo esa apertura, y una sin número no quita nada', () => {
+    marcarDevolucionEnTerminal('cobro-reabre', 'abc1', 'primera')
+    marcarDevolucionEnTerminal('cobro-reabre', 'abc1', 'segunda')
+    marcarDevolucionEnTerminal('cobro-sin-numero', 'abc1')
+
+    olvidarAperturaRechazada('')
+    expect(hayDevolucionEnTerminal('cobro-sin-numero')).toBe(true)
+    olvidarAperturaRechazada('segunda')
+    expect(hayDevolucionEnTerminal('cobro-reabre')).toBe(true)
+    olvidarAperturaRechazada('primera')
+    expect(hayDevolucionEnTerminal('cobro-reabre')).toBe(false)
   })
 })
 
@@ -124,7 +163,6 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
       tenderCountsAsCash: null,
       tenderType: null,
     })
-    prismaMock.exchangeCreditLink.count.mockResolvedValue(0)
     // El núcleo corre `reglasBajoCandado` con el cobro bloqueado y DESPUÉS de reconocer la llave (S10, I1); aquí con la base de prueba.
     issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
       await input.reglasBajoCandado?.(prismaMock as never, { original: { tenderSystemKind: null } } as never)
@@ -139,25 +177,70 @@ describe('con la marca viva, el saldo a favor de ese cobro se rechaza', () => {
     await expect(issuePosRefund(pedir())).rejects.toMatchObject({
       statusCode: 409,
       code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',
-      message: expect.stringContaining('La terminal está devolviendo este cobro'),
+      message: expect.stringContaining('La terminal está devolviendo un cobro de esta compra'),
     })
     // S10 (I1): ya no rechaza afuera con una lectura sin candado; la regla la corre el núcleo, y su transacción no escribe nada.
     expect(issueRefundMock).toHaveBeenCalledTimes(1)
     expect(issueRefundMock.mock.calls[0][0].reglasBajoCandado).toEqual(expect.any(Function))
   })
 
-  it('también si la terminal está devolviendo la RAÍZ de un crédito de cambio', async () => {
+  it('🔴 también si la terminal está devolviendo OTRO cobro de la compra: el de la misma cuenta o el de una ligada por un «Cambio»', async () => {
     marcarDevolucionEnTerminal(RAIZ)
-    prismaMock.exchangeCreditLink.count.mockResolvedValue(1)
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 'venta-1' }, { id: 'venta-original' }])
+    prismaMock.payment.count.mockResolvedValue(1)
+    issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
+      await input.reglasBajoCandado?.(
+        prismaMock as never,
+        { original: { id: CREDITO, orderId: 'venta-1', tenderSystemKind: null } } as never,
+      )
+      return resultado
+    })
 
-    await expect(issuePosRefund(pedir({ paymentId: CREDITO }))).rejects.toMatchObject({
-      code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',
+    await expect(issuePosRefund(pedir({ paymentId: CREDITO }))).rejects.toMatchObject({ code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
+    // Se busca entre los marcados (acotado por las marcas, no por la historia), con la transacción del núcleo.
+    expect(prismaMock.payment.count).toHaveBeenCalledWith({
+      where: { venueId: VENUE, orderId: { in: ['venta-1', 'venta-original'] }, id: { in: expect.arrayContaining([RAIZ]) } },
     })
-    // La raíz se busca entre los cobros marcados, por el vínculo del crédito (acotado por las marcas, no por la historia), con la
-    // transacción del núcleo.
-    expect(prismaMock.exchangeCreditLink.count).toHaveBeenCalledWith({
-      where: { venueId: VENUE, originPaymentId: { in: expect.arrayContaining([RAIZ]) }, creditPaymentId: CREDITO },
-    })
+    prismaMock.payment.count.mockReset()
+    prismaMock.$queryRaw.mockReset()
+  })
+
+  // Alguien (el dueño con el asistente, la terminal, otra caja) devolvió $100; una hoja abierta desde antes pide los mismos $100 a saldo.
+  it('🔴 si de esa compra salió dinero hace menos de 3 minutos, quien no dice qué vio espera: sea quien sea y también desde la cuenta de un Cambio', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-27T12:00:00Z') })
+    try {
+      issueRefundMock.mockImplementation(async (input: IssueRefundInput) => {
+        await input.reglasBajoCandado?.(
+          prismaMock as never,
+          { original: { id: input.paymentId, orderId: 'venta-1', tenderSystemKind: null } } as never,
+        )
+        return resultado
+      })
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'venta-1' }, { id: 'venta-original' }])
+      // Las marcas que dejaron las pruebas de arriba siguen vivas: sólo cuentan las devoluciones.
+      prismaMock.payment.count.mockImplementation((async (q: { where: { type?: string } }) => (q.where.type === 'REFUND' ? 1 : 0)) as never)
+      const paymentId = 'cobro-de-liga'
+      await expect(issuePosRefund(pedir({ paymentId }))).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_RECENT_REFUND' })
+      expect(prismaMock.payment.count).toHaveBeenCalledWith({
+        where: {
+          venueId: VENUE,
+          type: 'REFUND',
+          orderId: { in: ['venta-1', 'venta-original'] },
+          createdAt: { gt: new Date('2026-12-27T11:57:00Z') },
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+        },
+      })
+      prismaMock.payment.count.mockClear()
+      await expect(issuePosRefund(pedir({ paymentId, vioLasDevoluciones: true }))).resolves.toBeDefined()
+      expect(prismaMock.payment.count).not.toHaveBeenCalledWith({ where: expect.objectContaining({ type: 'REFUND' }) })
+      expect(issueRefundMock.mock.calls.at(-1)![0]).not.toHaveProperty('vioLasDevoluciones')
+      prismaMock.payment.count.mockResolvedValue(0)
+      await expect(issuePosRefund(pedir({ paymentId }))).resolves.toBeDefined()
+    } finally {
+      prismaMock.payment.count.mockReset()
+      prismaMock.$queryRaw.mockReset()
+      jest.useRealTimers()
+    }
   })
 
   it('sin marca de ese cobro pasa igual que hoy', async () => {

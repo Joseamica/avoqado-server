@@ -62,7 +62,7 @@ jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   issueRefund: (...a: unknown[]) => mockIssue(...(a as [])),
   centavosQueLeQuedanAlCobro: (...a: unknown[]) => mockQuedan(...(a as [])),
   exigirImporteSinAjusteDeLaApp: (...a: unknown[]) => mockSinAjuste(...(a as [])),
-  devolucionesDeLaCuentaEnTx: (...a: unknown[]) => mockYaDevueltas(...(a as [])),
+  devolucionesDeLaCompraEnTx: (...a: unknown[]) => mockYaDevueltas(...(a as [])),
   exigirDevolucionesVistasEnTx: (...a: unknown[]) => mockExigirVistas(...(a as [])),
 }))
 jest.mock('@/services/exchanges/exchangeTx', () => ({ chainRefundSemanticsInTx: (...a: unknown[]) => mockChain(...a) }))
@@ -151,7 +151,7 @@ describe('hz:9bf53679:D4: confirmar sobre las devoluciones que se vieron', () =>
   it('la vista previa las lee ANTES de medir lo que queda y las regresa arriba', async () => {
     mockYaDevueltas.mockResolvedValueOnce(['r0'])
     expect(parse(await call(base))).toMatchObject({ requiresConfirmation: true, devolucionesVistas: ['r0'] })
-    expect(mockYaDevueltas).toHaveBeenCalledWith(expect.anything(), 'v1', 'o1', 'pay-1')
+    expect(mockYaDevueltas).toHaveBeenCalledWith(expect.anything(), 'v1', 'o1')
     expect(mockYaDevueltas.mock.invocationCallOrder[0]).toBeLessThan(mockQuedan.mock.invocationCallOrder[0])
   })
 
@@ -170,7 +170,7 @@ describe('hz:9bf53679:D4: confirmar sobre las devoluciones que se vieron', () =>
     expect(mockExigirVistas).toHaveBeenCalledWith(tx, {
       venueId: 'v1',
       orderId: 'o1',
-      origen: 'pay-1',
+      compra: true,
       devolucionesDelFolioVistas: comparadas,
     })
   })

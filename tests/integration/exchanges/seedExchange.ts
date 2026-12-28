@@ -15,6 +15,10 @@ import { terminalIdentityKey } from '@/utils/terminalSerial'
  */
 export const medirTablasDeVentas = () => prisma.$executeRawUnsafe('ANALYZE "Payment", "Order", "OrderItem", "ExchangeCreditLink"')
 
+/** Ya pasaron los 3 minutos en que una app que no dice qué devoluciones vio espera para pasar algo a saldo a favor (hz:801a9cf9:D2). */
+export const pasarLosTresMinutos = (venueId: string) =>
+  prisma.payment.updateMany({ where: { venueId, type: 'REFUND' }, data: { createdAt: new Date(Date.now() - 4 * 60_000) } })
+
 export async function seedClothingSale(
   opts: { paid?: number; list?: number; payments?: number[]; card?: boolean; quantity?: number } = {},
 ) {

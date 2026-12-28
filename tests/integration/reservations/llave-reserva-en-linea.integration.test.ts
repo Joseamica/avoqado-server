@@ -5,7 +5,6 @@
  */
 import bcrypt from 'bcryptjs'
 import request from 'supertest'
-import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
@@ -75,6 +74,13 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   publishPushNotification: jest.fn().mockResolvedValue(undefined),
 }))
 
+// Abierto siempre: las fechas salen de hoy y el horario de fábrica cierra el domingo.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
 const RUN = Date.now()
 const slug = `itest-llave-${RUN}`
 let orgId: string | undefined
@@ -158,6 +164,7 @@ beforeAll(async () => {
       maxAdvanceDays: 60,
       capacityMode: 'pacing',
       pacingMaxPerSlot: 5,
+      operatingHours: todoElDia,
       // La mesa y el evento piden $200 de anticipo; la cita y la clase se pagan completas.
       depositMode: 'deposit',
       depositFixedAmount: 200,
@@ -817,12 +824,6 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
   })
 
   it('negocio con personal y ella no eligió profesionista: la que le tocó no la hace otra', async () => {
-    const todoElDia = Object.fromEntries(
-      ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
-        dia,
-        { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
-      ]),
-    )
     const lupe = await prisma.staff.create({ data: { email: `lupe-${RUN}@example.test`, firstName: 'Lupe', lastName: 'QA', active: true } })
     try {
       const { id: staffVenueId } = await prisma.staffVenue.create({
@@ -830,12 +831,12 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
       })
       await prisma.productStaff.create({ data: { venueId: venueId!, productId: citaId, staffVenueId } })
       await prisma.staffSchedule.create({ data: { venueId: venueId!, staffVenueId, weekly: todoElDia } })
-      await prisma.reservationSettings.update({ where: { venueId }, data: { capacityMode: 'per_staff', operatingHours: todoElDia } })
+      await prisma.reservationSettings.update({ where: { venueId }, data: { capacityMode: 'per_staff' } })
       const { pedido, primera } = await primerEnvio()
       expect((await laCita()).bloqueAceptado).toMatchObject({ assignedStaffId: lupe.id })
       expect((await reservar(pedido)).body).toEqual(primera.body)
     } finally {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { capacityMode: 'pacing', operatingHours: Prisma.DbNull } })
+      await prisma.reservationSettings.update({ where: { venueId }, data: { capacityMode: 'pacing' } })
       await prisma.reservationCheckout.deleteMany({ where: { venueId } })
       await prisma.slotHold.deleteMany({ where: { venueId } })
       await prisma.staffVenue.deleteMany({ where: { staffId: lupe.id } })

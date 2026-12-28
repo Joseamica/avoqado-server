@@ -748,10 +748,11 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // the widget hides those money surfaces (free booking still works) so the
     // customer never sees a "pay"/"buy" button that would just dead-end at
     // checkout. Single source of truth: canVenueChargeOnline (Stripe Connect today).
-    const [canCharge, reservationsEntitled, tableBooking] = await Promise.all([
+    const [canCharge, reservationsEntitled, tableBooking, horarioDelDueno] = await Promise.all([
       canVenueChargeOnline(venue.id),
       venueHasFeatureAccess(venue.id, 'RESERVATIONS'),
       mesaEnLinea(prisma, venue, settings),
+      horarioPuestoPorElNegocio(venue.id, settings.operatingHours),
     ])
     const bookingCapabilities = buildReservationBookingCapabilities({
       settings,
@@ -776,6 +777,8 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // that want to branch (e.g. skip the doomed relay POST for wa.me venues).
       chat: { mode: chatMode, canMessage },
       operatingHours: settings.operatingHours,
+      // hz:7adb287b:D4: false = es el horario de fábrica, que no esconde clases: el calendario de clases no apaga días con él.
+      operatingHoursSetByVenue: horarioDelDueno !== null,
       payments: settings.payments,
       // Whether the venue can collect money online (has a chargeable e-commerce
       // rail). Widget gate for the pre-pay step + credit-pack storefront.

@@ -145,6 +145,7 @@ function fixedReservationEndsAt(reservation: LockedRescheduleReservation, starts
   return new Date(startsAt.getTime() + reservation.duration * 60_000)
 }
 
+/** ¿Esa hora es una de las que ofrece el horario del negocio? */
 function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: ReservationConfig, timezone: string): boolean {
   try {
     const intervalMin = settings.scheduling.slotIntervalMin
@@ -165,6 +166,21 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
 /** hz:dfe25992:D22: ¿el negocio recibe a esa hora a un grupo que tendría su mesa `dura` minutos? Lo mismo al guardar y al cambiar de horario. */
 export const recibeGrupoALas = (startsAt: Date, dura: number, settings: ReservationConfig, timezone: string): boolean =>
   targetFitsVenueGrid(startsAt, new Date(startsAt.getTime() + minutosAntesDeCerrar(dura) * 60_000), settings, timezone)
+
+/**
+ * hz:7adb287b:D1: el dueño pudo cambiar el horario con la página abierta. `endsAt` es el fin que se va a guardar, sin la limpieza, como en la
+ * lista. Sólo para la clienta: recepción sí puede fuera de horario.
+ */
+export async function exigirHorarioDelNegocio(
+  tx: Prisma.TransactionClient,
+  a: { venueId: string; startsAt: Date; endsAt: Date; settings: ReservationConfig },
+): Promise<void> {
+  const venue = await tx.venue.findUnique({ where: { id: a.venueId }, select: { timezone: true } })
+  if (!venue) throw new NotFoundError('Negocio no encontrado')
+  if (!targetFitsVenueGrid(a.startsAt, a.endsAt, a.settings, venue.timezone)) {
+    throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+  }
+}
 
 export function assertReschedulePolicy(
   reservation: Pick<LockedRescheduleReservation, 'status' | 'startsAt'>,
@@ -246,6 +262,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
 
       const settings = await getReservationSettings(input.venueId, tx)
       let heldEndsAt: Date
+      let offeredEndsAt = input.endsAt
 
       if (input.windowSemantics === 'base') {
         const resolved = await resolveAppointmentWindow(tx, {
@@ -257,12 +274,14 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           settings,
         })
         heldEndsAt = resolved.finalEndsAt
+        offeredEndsAt = resolved.finalEndsAt
       } else {
-        await resolveCanonicalAppointmentDuration(tx, {
+        const { canonicalBaseDurationMin } = await resolveCanonicalAppointmentDuration(tx, {
           venueId: input.venueId,
           productIds,
           settings,
         })
+        offeredEndsAt = new Date(Math.max(input.endsAt.getTime(), input.startsAt.getTime() + canonicalBaseDurationMin * 60_000))
         await assertLegacyAppointmentDurationFloor(tx, {
           venueId: input.venueId,
           productIds,
@@ -306,6 +325,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
         }
       }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
+      await exigirHorarioDelNegocio(tx, { ...input, endsAt: offeredEndsAt, settings })
 
       if (input.staffId && settings.publicBooking.showStaffPicker !== true) {
         throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')

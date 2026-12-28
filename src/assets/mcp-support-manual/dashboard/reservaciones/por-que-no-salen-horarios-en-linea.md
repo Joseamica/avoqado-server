@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: d1451d7f7d6eb77cba82593731d763d0a5051f67
+sourceRef: 1885287e6661ab962d42723d30a92e87a16e4641
 keywords:
   - no salen horarios
   - no pueden agendar en línea
@@ -48,9 +48,9 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 - Tu página ofreció una mesa con gente sentada: abre la cuenta de quien llega sin reservar en cuanto se siente, o sube *Aviso mínimo* a 2 horas.
 - Un grupo grande no ve ninguna hora: en línea sólo caben grupos hasta tu mesa más grande. Para juntar mesas, apúntalo tú.
 - Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación también ocupa lugar en línea.
-- «Este horario ya no está disponible. Por favor elige otro horario.»: otro grupo ganó la última mesa. Al volver a pedir las horas, ésa ya no sale.
 - Al cliente que cambia su horario desde su liga sólo le salen las horas donde cabe su grupo. Si la mesa que le pusiste está ocupada a la hora nueva, su reservación queda sin mesa: asígnale otra.
 - El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas*. Para verlos se necesita permiso para ver el menú y el equipo.
 - Si cierras después de la medianoche, escríbelo tal cual en *Editar disponibilidad*: viernes de 18:00 a 02:00. Debajo sale «Viernes: cierra a las 2:00 del sábado». En tu página, quien elige el viernes ve también esas horas de la madrugada, aunque el sábado esté cerrado. En el *Calendario* del panel salen el sábado, que es su fecha.
-- Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora.
+- Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora, o a un día le falta una hora («Jueves: falta una hora»). Pon la hora que falta o quita ese horario.
+- «Este horario ya no está disponible»: otra persona ganó esa hora o la última mesa, o cambiaste tu horario mientras ella reservaba. Que elija otra de la lista, que ya sale corregida.
 - El horario de *Editar disponibilidad* se repite todas las semanas. *Cambio único*, para una sola fecha, todavía no se puede usar: dice «Muy pronto».
