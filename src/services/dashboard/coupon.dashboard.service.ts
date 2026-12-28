@@ -679,7 +679,8 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
  * @param orderTotal - Order total (for min purchase check)
  * @param customerId - Customer ID (for per-customer limit check)
  * @param db - Previews use the global client; the TPV apply passes its Order-locked transaction
- * @param opciones.yaPuesto - The coupon was accepted earlier and this is the charge: its days and hours no longer reject it
+ * @param opciones.yaPuesto - The coupon was accepted earlier and this is the charge: `true`, its days and hours no longer reject it;
+ *   a `Date`, they are read at that moment (when the customer placed the order)
  */
 export async function validateCouponCode(
   venueId: string,
@@ -687,7 +688,7 @@ export async function validateCouponCode(
   orderTotal?: number,
   customerId?: string,
   db: Prisma.TransactionClient = prisma,
-  opciones: { yaPuesto?: boolean } = {},
+  opciones: { yaPuesto?: boolean | Date } = {},
 ): Promise<CouponValidationResult> {
   const normalizedCode = code.toUpperCase().trim()
 
@@ -779,7 +780,8 @@ export async function validateCouponCode(
 
   // hz:2eb4740a:D4: los días y horas de su descuento, en la hora del negocio. Sólo al PONERLO: lo puesto a las 6:59 y cobrado a las 7:10
   // se respeta (en la caja la venta se crea después de recibir el efectivo).
-  if (!opciones.yaPuesto && !isWithinVenueSchedule(coupon.discount, now, coupon.discount.venue?.timezone)) {
+  const alPonerlo = opciones.yaPuesto instanceof Date ? opciones.yaPuesto : now
+  if (opciones.yaPuesto !== true && !isWithinVenueSchedule(coupon.discount, alPonerlo, coupon.discount.venue?.timezone)) {
     const horario = horarioEnPalabras(coupon.discount)
     return { valid: false, error: `Coupon is out of schedule. Valid: ${horario}`, errorCode: 'OUT_OF_SCHEDULE', horario }
   }

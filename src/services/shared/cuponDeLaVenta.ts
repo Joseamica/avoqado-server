@@ -59,8 +59,8 @@ export const CUPON_DIRIGIDO_EN_CAJA = 'Este cupón sólo aplica a ciertos produc
  * tras los descuentos de renglón: la misma base que el monto, para que el mínimo y la rebaja midan lo mismo. Sin base (la venta trae
  * combos que todavía no se arman) el mínimo lo revisa quien la conozca, con `minimo`.
  *
- * `yaPuesto` (hz:2eb4740a:D4): la caja y la terminal lo validaron al teclearlo y aquí ya cobran; su horario no lo rechaza. La tienda en
- * línea no lo manda: pedir es el momento en que la clienta lo usa.
+ * `yaPuesto` (hz:2eb4740a:D4): la caja y la terminal lo validaron al teclearlo y aquí ya cobran; su horario no lo rechaza. En la tienda en
+ * línea lo pone la clienta al pedir: con una fecha, su horario se mira a esa hora.
  */
 export async function cuponDeLaVenta(
   db: Prisma.TransactionClient,
@@ -68,7 +68,7 @@ export async function cuponDeLaVenta(
   codigo: string,
   basePesos: number | undefined,
   customerId: string | null | undefined,
-  opciones: { yaPuesto?: boolean } = {},
+  opciones: { yaPuesto?: boolean | Date } = {},
 ): Promise<CuponDeLaVenta> {
   const v = await validateCouponCode(venueId, codigo, basePesos, customerId ?? undefined, db, opciones)
   if (!v.valid || !v.coupon) throw new BadRequestError(textoDeRechazoDeCupon(v))

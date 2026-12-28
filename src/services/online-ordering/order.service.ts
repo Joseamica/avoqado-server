@@ -558,8 +558,8 @@ export async function writeOnlineOrderInTx(
     pickupDeadlineAt?: Date
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
-    /** `cuponYaPuesto` (hz:2eb4740a:D4): el pedido se hizo antes con ese cupón y aquí sólo nace su cuenta; su horario ya no lo rechaza. */
-    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null; cuponYaPuesto?: true } | null
+    /** `cuponYaPuesto` (hz:2eb4740a:D4): el pedido se hizo antes con ese cupón y aquí sólo nace su cuenta; ver `aplicarBeneficiosEnTx`. */
+    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null; cuponYaPuesto?: true | Date } | null
     /**
      * Lo cubierto con su paquete: `GASTAR` = se gasta aquí, con esta cuenta (si ya no alcanza, `PaqueteNoAlcanza` revierte todo);
      * `YA_GASTADO` = lo gastó el guardado al pedir. Obligatorio: quien llama lo decide.

@@ -205,7 +205,7 @@ async function aplicarCuponEnTx(
     codigo: string
     simulacion: boolean
     usosPropios: ReadonlyMap<string, number>
-    yaPuesto?: boolean
+    yaPuesto?: boolean | Date
   },
 ): Promise<{ discountId: string; couponCodeId: string; monto: number }> {
   const order = await tx.order.findFirst({
@@ -301,8 +301,11 @@ export async function aplicarBeneficiosEnTx(
     orderId: string
     customerId: string
     eleccion: EleccionDeBeneficios
-    /** hz:2eb4740a:D4: el pedido ya se había hecho con este cupón (tarjeta autorizada, «Ya llegó»): su horario ya no lo rechaza. */
-    cuponYaPuesto?: true
+    /**
+     * hz:2eb4740a:D4: el pedido ya se había hecho con este cupón. `true` (tarjeta autorizada): se revisó al empezar a pagar y su horario ya
+     * no lo rechaza. Fecha («Ya llegó»): su horario se mira a la hora en que pidió, porque al guardarlo nadie lo revisó.
+     */
+    cuponYaPuesto?: true | Date
   },
   opciones: { tolerante?: true; premiosOfrecidos?: PremioOfrecible[]; puntosOfrecidos?: number } = {},
 ): Promise<{

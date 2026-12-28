@@ -656,7 +656,7 @@ describe('Coupon Dashboard Service', () => {
       enUtc: string,
       horario: Record<string, unknown>,
       timezone = 'America/Mexico_City',
-      opciones?: { yaPuesto: boolean },
+      opciones?: { yaPuesto: boolean | Date },
     ) => {
       jest.useFakeTimers({ now: new Date(enUtc), doNotFake: ['nextTick', 'setImmediate'] })
       prismaMock.couponCode.findFirst.mockResolvedValue({
@@ -696,6 +696,13 @@ describe('Coupon Dashboard Service', () => {
 
     it('lo ya puesto no se rechaza por la hora: se cobra después de que terminó', async () => {
       expect(await validar('2026-12-29T01:10:00Z', LUN_A_VIE_5_A_7, undefined, { yaPuesto: true })).toMatchObject({ valid: true })
+    })
+
+    it('con la hora en que se pidió, el horario se mira a ESA hora: 6:59 entra, 7:10 no, aunque se cobre a otra', async () => {
+      const cobradoAlOtroDia = '2026-12-30T00:00:00Z' // martes 6:00 pm: a esta hora sí valdría
+      const pidio = (enUtc: string) => validar(cobradoAlOtroDia, LUN_A_VIE_5_A_7, undefined, { yaPuesto: new Date(enUtc) })
+      expect(await pidio('2026-12-29T00:59:00Z')).toMatchObject({ valid: true })
+      expect(await pidio('2026-12-29T01:10:00Z')).toMatchObject({ valid: false, errorCode: 'OUT_OF_SCHEDULE' })
     })
 
     it('pide a la base los días, las horas y la zona (sin eso la regla no corre nunca)', async () => {
