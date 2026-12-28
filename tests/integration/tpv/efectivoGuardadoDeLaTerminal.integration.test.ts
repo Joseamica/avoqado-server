@@ -20,6 +20,20 @@ jest.mock('@/communication/sockets', () => ({
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
   broadcastTpvStatusUpdate: jest.fn(),
 }))
+// Corre una vez, entre que el cobro lee la terminal y guarda el pago; sin gancho, todo como siempre.
+const mockVentana: { gancho: null | (() => Promise<unknown>) } = { gancho: null }
+jest.mock('@/services/kds/kitchenDisplayStations', () => {
+  const real = jest.requireActual('@/services/kds/kitchenDisplayStations')
+  return {
+    ...real,
+    debeMarcarCocina: jest.fn(async (...args: unknown[]) => {
+      const gancho = mockVentana.gancho
+      mockVentana.gancho = null
+      await gancho?.()
+      return real.debeMarcarCocina(...args)
+    }),
+  }
+})
 
 beforeAll(asegurarBaseDePrueba)
 
@@ -77,14 +91,15 @@ async function cobro(n: Negocio, shiftIdDeLaVenta?: string, seq = 1) {
   return { id: cuid(), seq, type: 'PAY_CASH', payload: { orderId, amountCents: 5000, tipCents: 0, method: 'CASH', shiftIdDeLaVenta } }
 }
 
-/** Sube la cola como la terminal: su sesión firmada (la entrada con PIN mete la serie en el token) y su serie como aparato. */
-const subir = (n: Negocio, intents: object[], serial = n.serial) =>
+/** La sesión firmada de la terminal: la entrada con PIN mete la serie en el token. */
+const sesion = (n: Negocio, serial = n.serial) =>
+  `Bearer ${generateAccessToken({ userId: n.staffId, staffId: n.staffId, venueId: n.venueId, orgId: n.orgId, role: 'OWNER', terminalSerialNumber: serial })}`
+
+/** Sube la cola como la terminal: su sesión y su serie como aparato. */
+const subir = (n: Negocio, intents: object[], serial = n.serial, sucursal = n.venueId) =>
   request(app)
-    .post(`/api/v1/tpv/venues/${n.venueId}/sync/intents`)
-    .set(
-      'Authorization',
-      `Bearer ${generateAccessToken({ userId: n.staffId, staffId: n.staffId, venueId: n.venueId, orgId: n.orgId, role: 'OWNER', permissions: [], correlationId: cuid(), terminalSerialNumber: serial } as any)}`,
-    )
+    .post(`/api/v1/tpv/venues/${sucursal}/sync/intents`)
+    .set('Authorization', sesion(n, serial))
     .send({ deviceId: serial, intents })
 const acuses = async (r: ReturnType<typeof subir>) => {
   const { status, body } = await r
@@ -127,6 +142,7 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado en la terminal queda en las ven
     await acuses(subir(n, [intent]))
 
     expect(primero.status).toBe('ACKED')
+    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(1)
     const guardados = await pagos(n)
     expect(guardados).toHaveLength(1)
     expect(guardados[0]).toMatchObject({ status: 'COMPLETED', shiftId: null, posRawData: { ventaDeTurnoCerrado: cerrado } })
@@ -138,9 +154,12 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado en la terminal queda en las ven
     const n = await negocio()
     const intent = await cobro(n, await turno(n))
     await poner(n, 'RETIRED')
-    await Promise.all([acuses(subir(n, [intent])), acuses(subir(n, [intent]))])
-    expect((await acuses(subir(n, [intent])))[0].status).toBe('ACKED')
-    expect(await pagos(n)).toHaveLength(1)
+    const dos = (await Promise.all([acuses(subir(n, [intent])), acuses(subir(n, [intent]))])).flat()
+    const [pago, ...otros] = await pagos(n)
+    expect(otros).toHaveLength(0)
+    // Uno de los dos lo guardó; el otro contesta con ese mismo pago o pide esperar, nunca un rechazo.
+    expect(dos.filter(a => a.status === 'REJECTED')).toEqual([])
+    expect(new Set(dos.filter(a => a.status === 'ACKED').map(a => a.result?.paymentId))).toEqual(new Set([pago.id]))
   })
 
   it('la borraron de la lista después de retirarla: el cobro entra igual', async () => {
@@ -153,6 +172,21 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado en la terminal queda en las ven
     const guardados = await pagos(n)
     expect(guardados).toHaveLength(1)
     expect(guardados[0]).toMatchObject({ status: 'COMPLETED', shiftId })
+  })
+
+  it('la borran justo mientras entra el cobro: se vuelve a intentar y queda un pago', async () => {
+    const n = await negocio()
+    const shiftId = await turno(n)
+    const intent = await cobro(n, shiftId)
+    await poner(n, 'RETIRED')
+    mockVentana.gancho = () => deleteTerminal(n.terminalId)
+
+    expect((await acuses(subir(n, [intent])))[0]).toMatchObject({ status: 'RETRY' })
+    expect(mockVentana.gancho).toBeNull()
+    expect(await pagos(n)).toHaveLength(0)
+
+    expect((await acuses(subir(n, [intent])))[0].status).toBe('ACKED')
+    expect(await pagos(n)).toMatchObject([{ status: 'COMPLETED', shiftId, terminalId: null }])
   })
 
   it('la cola entera de una mesa: abrir, ronda y cobro, en su orden', async () => {
@@ -185,7 +219,7 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado en la terminal queda en las ven
       ['ACKED', undefined],
       ['ACKED', undefined],
     ])
-    expect(await pagos(n)).toHaveLength(1)
+    expect((await pagos(n)).map(p => p.shiftId)).toEqual([shiftId])
     expect(await prisma.order.findFirstOrThrow({ where: { venueId: n.venueId } })).toMatchObject({ paymentStatus: 'PAID' })
   })
 
@@ -215,6 +249,14 @@ describe('hz:4c6cc82a:D5 · lo de otro negocio se sigue rechazando', () => {
     await poner(otro, 'RETIRED')
     await deleteTerminal(otro.terminalId)
     await rechazado(n, await cobro(n, await turno(n)), otro.serial)
+  })
+
+  it('la sesión de otra sucursal contra la ruta de ésta: no entra', async () => {
+    const [n, otro] = [await negocio(), await negocio()]
+    const intent = await cobro(n, await turno(n))
+    await poner(otro, 'RETIRED')
+    expect((await subir(otro, [intent], otro.serial, n.venueId)).status).toBe(403)
+    expect(await pagos(n)).toHaveLength(0)
   })
 
   it('una serie que nadie dio de alta', async () => {

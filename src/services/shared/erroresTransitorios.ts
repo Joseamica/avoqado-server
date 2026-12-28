@@ -33,9 +33,11 @@ export const CODIGOS_TRANSITORIOS: ReadonlySet<string> = new Set([
  * #2 de D25). Un `P2010` con otro SQLSTATE (un SQL roto) sigue siendo definitivo.
  * También el choque de «una cuenta por reserva» (hz:e1c9f36f:D3, Codex r3 #2): sólo sale cuando la otra cuenta de la cita nació en ese
  * mismo instante; el reintento ya la ve y registra el dinero.
+ * Y el P2003 de `Payment.terminalId` (hz:4c6cc82a:D5): borraron la terminal entre leerla y guardar el pago; el reintento lo guarda sin
+ * ella, como `ON DELETE SET NULL` deja los que ya existían. Cualquier otra llave foránea sigue siendo definitiva.
  */
 export function esErrorTransitorio(error: unknown): boolean {
-  const e = error as { errorCode?: unknown; code?: unknown } | null
+  const e = error as { errorCode?: unknown; code?: unknown; meta?: { constraint?: unknown } } | null
   const codigo = e?.errorCode ?? e?.code
   if (typeof codigo === 'string' && CODIGOS_TRANSITORIOS.has(codigo)) return true
   return (
@@ -43,6 +45,7 @@ export function esErrorTransitorio(error: unknown): boolean {
     (isDeadlockError(error) ||
       isRetryableDbError(error) ||
       isModelLockTimeoutError(error) ||
+      (e?.code === 'P2003' && e.meta?.constraint === 'Payment_terminalId_fkey') ||
       esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA))
   )
 }
