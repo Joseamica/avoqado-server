@@ -1,6 +1,6 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { BadRequestError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import { generateAccessToken, generateRefreshToken, firmarAutorTpv, verifyToken, StaffRole } from '../../security'
 import { v4 as uuidv4 } from 'uuid'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
@@ -17,6 +17,33 @@ import { createSession } from '../auth/session.service'
 
 const TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 30 // 30 days
 const TERMINAL_DESACTIVADA = 'Terminal ha sido desactivado y no puede ser utilizado. Contacta soporte.'
+
+const TERMINAL_INACTIVA = 'Esta terminal está inactiva y nadie puede entrar en ella. Para volver a usarla, escribe a soporte de Avoqado.'
+
+/**
+ * ¿Se puede entrar con PIN en esta terminal? Primero la terminal y después la persona (hz:4c6cc82a:D2).
+ */
+export async function terminalQuePuedeEntrar(venueId: string, serialNumber: string): Promise<void> {
+  const terminal = await prisma.terminal.findUnique({
+    where: { serialNumber },
+    select: { status: true, activatedAt: true, venueId: true },
+  })
+
+  if (!terminal) {
+    // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
+    if (await serieBloqueada(serialNumber)) throw new UnauthorizedError(TERMINAL_DESACTIVADA)
+    throw new NotFoundError('Terminal no encontrado')
+  }
+  if (terminal.venueId !== venueId) throw new NotFoundError('Terminal no encontrado para esta sucursal')
+  if (!terminal.activatedAt) {
+    logger.warn(`Login attempt on non-activated terminal: ${serialNumber} for venue ${venueId}`)
+    throw new UnauthorizedError('Terminal no activado. Por favor, contacta al administrador para activar este terminal.')
+  }
+  if (terminal.status === 'RETIRED') throw new UnauthorizedError(TERMINAL_DESACTIVADA)
+  // En una terminal ya activada, «Inactiva» sólo la pone una persona: ni el latido ni la falta de conexión la escriben (hz:4c6cc82a:D2).
+  // 409 y no 401: el reloj checador de la terminal lee un 401 como «PIN incorrecto».
+  if (terminal.status === 'INACTIVE') throw new ConflictError(TERMINAL_INACTIVA, 'TERMINAL_INACTIVA')
+}
 
 /**
  * Staff sign-in using PIN for TPV access
@@ -40,6 +67,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
   if (!serialNumber) {
     throw new BadRequestError('Número de serie es requerido')
   }
+
+  await terminalQuePuedeEntrar(venueId, serialNumber)
 
   // Find staff member with matching PIN in this venue
   // ⚠️ IMPORTANT: Do NOT filter by venue.status here - we need to distinguish
@@ -93,51 +122,6 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     logger.warn(`Login blocked: venue ${venueId} is ${staffVenue.venue.status}`)
     throw new UnauthorizedError(message)
   }
-
-  // ✅ SECURITY: Validate terminal activation status
-  const terminal = await prisma.terminal.findUnique({
-    where: {
-      serialNumber: serialNumber,
-    },
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      activatedAt: true,
-      venueId: true,
-    },
-  })
-
-  if (!terminal) {
-    // hz:7d798c6d:D7: borrada estando retirada contesta igual que retirada
-    if (await serieBloqueada(serialNumber)) throw new UnauthorizedError(TERMINAL_DESACTIVADA)
-    throw new NotFoundError('Terminal no encontrado')
-  }
-
-  // Verify terminal belongs to the requested venue
-  if (terminal.venueId !== venueId) {
-    throw new NotFoundError('Terminal no encontrado para esta sucursal')
-  }
-
-  if (!terminal.activatedAt) {
-    logger.warn(`Login attempt on non-activated terminal: ${serialNumber} for venue ${venueId}`)
-    throw new UnauthorizedError('Terminal no activado. Por favor, contacta al administrador para activar este terminal.')
-  }
-
-  // ✅ Square/Toast Pattern: Only block RETIRED terminals
-  // INACTIVE is temporary (no heartbeats) and terminal can recover automatically
-  // When user logs in → app starts → HeartbeatWorker runs → status becomes ACTIVE
-  if (terminal.status === 'RETIRED') {
-    throw new UnauthorizedError(TERMINAL_DESACTIVADA)
-  }
-
-  // ⚠️ DO NOT block login for INACTIVE status - this creates a deadlock:
-  // 1. User logs out → HeartbeatWorker stops
-  // 2. After 2 min → Backend marks terminal as INACTIVE
-  // 3. User tries login → Would fail if we check INACTIVE here
-  // 4. Terminal can't recover because it needs login to start HeartbeatWorker
-  //
-  // Instead: Allow login → App starts → HeartbeatWorker sends heartbeat → Status becomes ACTIVE
 
   // hz:ddfcd1d0:D5 (Codex r12 #4): una terminal de cobro no entra a una sucursal con las ventas apagadas. Sin esto, una terminal
   // activada o movida ahí después del apagado cobraba en Pago rápido y el SERVIDOR tenía que registrar ese dinero.

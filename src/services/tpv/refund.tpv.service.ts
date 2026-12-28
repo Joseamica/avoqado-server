@@ -133,6 +133,8 @@ interface RefundRequestData {
    * Gson omite los nulos). Sin llave el camino se comporta EXACTAMENTE como antes.
    */
   idempotencyKey?: string | null
+  /** La terminal que la registra, de su sesión firmada: sólo suelta SU marca de «está devolviendo» (hz:801a9cf9:D2). */
+  terminalSerial?: string | null
   /** Sólo del servidor (`avisoDelMotor.ts`), nunca de una petición: Blumon canceló el cobro y el cliente ya se llevó la mercancía. */
   noRegresaAlInventario?: boolean
 }
@@ -1512,7 +1514,7 @@ export async function recordRefund(
 
   const result = transactionResult.refundPayment
   const postCommitAuthority = transactionResult.postCommitAuthority
-  olvidarDevolucionEnTerminal(refundData.originalPaymentId)
+  olvidarDevolucionEnTerminal(refundData.originalPaymentId, refundData.terminalSerial)
 
   // D649 segunda vuelta: la sesión de vales estaba tomada por otra caja al reabrir el saldo; se sube ahora, ya sin la cuenta. Sin
   // `await`: espera a que esa otra transacción termine. No lanza.

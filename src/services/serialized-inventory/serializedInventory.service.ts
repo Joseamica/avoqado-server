@@ -58,6 +58,16 @@ export function articuloDanado(serialNumber: string): ConflictError {
   return new ConflictError(`«${serialNumber}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`, 'ITEM_DAMAGED')
 }
 
+const mismaSerie = (serialNumber: string) => ({
+  serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] },
+})
+/** La ficha de su organización con esa serie. Si la hay, la serie es el mismo artículo en todas sus sucursales; si no, en cada una es otro. */
+export const fichaDeLaOrganizacion = (client: Pick<Prisma.TransactionClient, 'serializedItem'>, venueId: string, serialNumber: string) =>
+  client.serializedItem.findFirst({
+    where: { ...mismaSerie(serialNumber), venueId: null, organization: { venues: { some: { id: venueId } } } },
+    select: { organizationId: true },
+  })
+
 /**
  * Una misma serie puede tener varias fichas: la de la organización y la que crea la carga de existencias de cada sucursal. Se vende una,
  * pero el daño pudo quedar en otra (`markAsDamaged` marca la de la sucursal; las perdidas se marcaron por script en la de la organización):
@@ -68,17 +78,11 @@ export async function danadoEnSuOtraFicha(
   client: Prisma.TransactionClient,
   { venueId, organizationId, serialNumber }: Pick<SerializedItem, 'venueId' | 'organizationId' | 'serialNumber'>,
 ): Promise<boolean> {
-  const mismaSerie = { serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] } }
-  const deLaOrganizacion = venueId
-    ? await client.serializedItem.findFirst({
-        where: { ...mismaSerie, venueId: null, organization: { venues: { some: { id: venueId } } } },
-        select: { organizationId: true },
-      })
-    : { organizationId }
+  const deLaOrganizacion = venueId ? await fichaDeLaOrganizacion(client, venueId, serialNumber) : { organizationId }
   const suyas = deLaOrganizacion
     ? [{ organizationId: deLaOrganizacion.organizationId }, { venue: { organizationId: deLaOrganizacion.organizationId! } }]
     : [{ venueId }]
-  const danadas = await client.serializedItem.count({ where: { ...mismaSerie, status: 'DAMAGED', OR: suyas } })
+  const danadas = await client.serializedItem.count({ where: { ...mismaSerie(serialNumber), status: 'DAMAGED', OR: suyas } })
   return danadas > 0
 }
 
@@ -121,6 +125,11 @@ export interface OrderItemData {
 // Manages items with unique barcodes (SIMs, jewelry, electronics).
 // IMPORTANT: SerializedItem does NOT have price - price is captured at sale.
 // ==========================================
+/** Cómo estaba una ficha cuando alguien la vio; ver `markAsReturned`. */
+type FichaVista = Partial<
+  Pick<SerializedItem, 'id' | 'status' | 'custodyState' | 'orderItemId' | 'assignedPromoterId' | 'assignedSupervisorId'>
+>
+
 export class SerializedInventoryService {
   constructor(private db: PrismaClient = prisma) {}
 
@@ -844,11 +853,13 @@ export class SerializedInventoryService {
    * Reverting status → 'RETURNED' also resets custodyState back up the chain
    * to 'ADMIN_HELD'. No promoter/supervisor retains custody after a return
    * (business assumption — refund triage happens at the org level).
+   *
+   * `visto`: cómo estaba la ficha cuando se confirmó (hz:39ee10e9:D9). Si ya no está así (la vendieron justo antes), P2025 y no se toca.
    */
-  async markAsReturned(venueId: string, serialNumber: string): Promise<SerializedItem> {
+  async markAsReturned(venueId: string, serialNumber: string, visto?: FichaVista): Promise<SerializedItem> {
     serialNumber = await this.resolveStoredSerial(venueId, serialNumber)
     return this.db.serializedItem.update({
-      where: { venueId_serialNumber: { venueId, serialNumber } },
+      where: { venueId_serialNumber: { venueId, serialNumber }, ...(visto && { AND: visto }) },
       data: {
         status: 'RETURNED',
         orderItemId: null,
@@ -870,10 +881,10 @@ export class SerializedInventoryService {
    * custodyState moves to 'ADMIN_HELD' with the custody assignments cleared,
    * mirroring a `STAFF_TERMINATED`/`DAMAGED_SIM` collect-to-admin path.
    */
-  async markAsDamaged(venueId: string, serialNumber: string): Promise<SerializedItem> {
+  async markAsDamaged(venueId: string, serialNumber: string, visto?: FichaVista): Promise<SerializedItem> {
     serialNumber = await this.resolveStoredSerial(venueId, serialNumber)
     return this.db.serializedItem.update({
-      where: { venueId_serialNumber: { venueId, serialNumber } },
+      where: { venueId_serialNumber: { venueId, serialNumber }, ...(visto && { AND: visto }) },
       data: {
         status: 'DAMAGED',
         custodyState: 'ADMIN_HELD',
@@ -896,7 +907,7 @@ export class SerializedInventoryService {
    * returned/damaged. Falls back to the normalized serial when nothing matches,
    * so a genuinely-missing item still surfaces the same P2025 not-found on update.
    */
-  private async resolveStoredSerial(venueId: string, serialNumber: string): Promise<string> {
+  async resolveStoredSerial(venueId: string, serialNumber: string): Promise<string> {
     const normalized = normalizeSerial(serialNumber)
     const trimmed = serialNumber.trim()
     const variants = Array.from(new Set([normalized, trimmed, trimmed.toLowerCase()]))

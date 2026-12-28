@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "868d9046809f93024510814cd7b13ee8a354601d",
+  "sourceRef": "50b767468c24cd1bda1ab0923d0a580a10c21a41",
   "version": "develop (hz:866db0a4:D5)",
   "pasos": [
     {
@@ -19,67 +19,67 @@
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 359,
+      "linea": 376,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 383,
+      "linea": 400,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 924,
+      "linea": 929,
       "cita": "\"items\": \"Reembolsar productos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 925,
+      "linea": 930,
       "cita": "\"amount\": \"Reembolsos por importe\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 989,
+      "linea": 1014,
       "cita": "\"toCard\": \"A su tarjeta\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 992,
+      "linea": 1017,
       "cita": "\"justRecord\": \"Sólo anotarlo: ya se lo devolví de otra forma\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1016,
+      "linea": 1259,
       "cita": "{t('refund.amount.reason', { defaultValue: 'Motivo del reembolso' })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1040,
+      "linea": 1283,
       "cita": "{t('refund.items.includeTip', { defaultValue: 'Incluir propina en el reembolso' })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 448,
+      "linea": 609,
       "cita": ": t('refund.confirm', { defaultValue: 'Reembolsar' })"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 1008,
+      "linea": 1033,
       "cita": "\"title\": \"Reembolsado a la tarjeta\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 991,
+      "linea": 1016,
       "cita": "\"arrives\": \"Le llega en 5 a 10 días hábiles, según su banco\","
     }
   ],
@@ -87,7 +87,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4229
+      "linea": 4250
     }
   ],
   "plan": [],
@@ -101,32 +101,32 @@
     {
       "ruta": "En camino: el aviso y que no se lo den por otro lado",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1025
+      "linea": 1050
     },
     {
       "ruta": "En camino: no deja hacer otro",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 371
+      "linea": 388
     },
     {
       "ruta": "El banco lo regresó: el aviso del pago",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1027
+      "linea": 1052
     },
     {
       "ruta": "El banco lo regresó: «¿Cómo se lo vas a devolver?»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1038
+      "linea": 1063
     },
     {
       "ruta": "El banco lo regresó: «Sí, registrar»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1049
+      "linea": 1074
     },
     {
       "ruta": "El banco lo regresó: se registra antes de dar el dinero",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1052
+      "linea": 1077
     },
     {
       "ruta": "El banco lo regresó: Stripe no deja mandar otro a esa tarjeta",
@@ -151,7 +151,7 @@
     {
       "ruta": "No se hizo: no salió ni se anotó",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1012
+      "linea": 1037
     },
     {
       "ruta": "Problema: ya lo reembolsó desde su Stripe",
@@ -161,7 +161,7 @@
     {
       "ruta": "Problema: el botón «Anotar» con lo que falta",
       "archivo": "src/locales/es/payment.json",
-      "linea": 994
+      "linea": 1019
     },
     {
       "ruta": "Problema: se cobró con otra cuenta de Stripe",
@@ -176,12 +176,12 @@
     {
       "ruta": "Problema: no sabemos si quedó",
       "archivo": "src/locales/es/payment.json",
-      "linea": 996
+      "linea": 1021
     },
     {
       "ruta": "Problema: «Ya lo hice en mi Stripe» y allá no está",
       "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
-      "linea": 1569
+      "linea": 1585
     }
   ],
   "aparato": {

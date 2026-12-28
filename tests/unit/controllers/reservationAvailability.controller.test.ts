@@ -35,6 +35,13 @@ const endsAt = new Date(`${date}T16:00:00.000Z`)
 const ordinarySlot = { startsAt, endsAt, availableTables: [], availableStaff: [] }
 const fullSlot = { ...ordinarySlot, available: false as const, reason: 'FULL' as const }
 
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
 const settings = {
   scheduling: {
     slotIntervalMin: 15,
@@ -49,7 +56,7 @@ const settings = {
   },
   publicBooking: { enabled: true, requirePhone: false, requireEmail: false, requireAccount: false, showStaffPicker: true },
   cancellation: { allowCustomerReschedule: true, minHoursBeforeStart: null },
-  operatingHours: {},
+  operatingHours: todoElDia,
 } as any
 
 function responseMock() {
@@ -2734,6 +2741,90 @@ describe('reservation availability controller boundaries', () => {
     })
   })
 
+  describe('hz:dfe25992:D33 · la noche que cruza la medianoche', () => {
+    const pedir = async (controlador: any, params: any, query: any) => {
+      const availability = jest.spyOn(availabilityService, 'getAvailableSlots').mockResolvedValue([ordinarySlot])
+      const next = jest.fn()
+      await controlador({ params, query } as any, responseMock(), next)
+      expect(next).not.toHaveBeenCalled()
+      return availability.mock.calls[0][2]
+    }
+
+    it('la página de reservas pide la noche completa, al reservar y al cambiar el horario', async () => {
+      jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue({
+        id: 'reservation-1',
+        venueId: 'venue-1',
+        status: 'CONFIRMED',
+        startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+        duration: 60,
+        productId: 'product-1',
+        productIds: ['product-1'],
+        assignedStaffId: 'staff-1',
+        classSessionId: null,
+        venue: { timezone: 'UTC' },
+      } as any)
+      expect(await pedir(publicController.getAvailability, { venueSlug: 'venue' }, { date, serviceDay: true })).toMatchObject({
+        serviceDay: true,
+      })
+      jest.mocked(availabilityService.getAvailableSlots).mockClear()
+      expect(
+        await pedir(
+          publicController.getRescheduleAvailability,
+          { venueSlug: 'venue', cancelSecret: fijo('secret') },
+          { date, serviceDay: true },
+        ),
+      ).toMatchObject({ serviceDay: true })
+    })
+
+    it('🔴 el panel nunca: «Crear cita» pega la hora a la fecha elegida y guardaría la 1:00 a. m. un día antes', async () => {
+      expect(await pedir(dashboardController.getAvailability, { venueId: 'venue-1' }, { date, serviceDay: true })).not.toHaveProperty(
+        'serviceDay',
+      )
+    })
+
+    it('el horario de clases enseña la que cabe en la noche y esconde la que se pasa o cae en el día cerrado', async () => {
+      const cerrado = { enabled: false, ranges: [] }
+      const operatingHours = {
+        monday: cerrado,
+        tuesday: cerrado,
+        wednesday: cerrado,
+        thursday: cerrado,
+        friday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+        saturday: cerrado,
+        sunday: cerrado,
+      }
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({ ...settings, operatingHours } as any)
+      prismaMock.reservationSettings.findUnique.mockResolvedValue({ operatingHours } as any)
+      const clase = (id: string, desde: string, hasta: string) => ({
+        id,
+        startsAt: new Date(desde),
+        endsAt: new Date(hasta),
+        capacity: 10,
+        reservations: [],
+        assignedStaff: null,
+        product: { id: 'product-1', name: 'Clase', imageUrl: null },
+      })
+      // 2027-01-15 es viernes.
+      prismaMock.classSession.findMany.mockResolvedValue([
+        clase('viernes-noche', '2027-01-15T23:30:00.000Z', '2027-01-16T00:30:00.000Z'),
+        clase('madrugada', '2027-01-16T01:00:00.000Z', '2027-01-16T02:00:00.000Z'),
+        clase('se-pasa', '2027-01-16T01:30:00.000Z', '2027-01-16T02:30:00.000Z'),
+        clase('sabado', '2027-01-16T10:00:00.000Z', '2027-01-16T11:00:00.000Z'),
+      ] as any)
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.getAvailability(
+        { params: { venueSlug: 'venue' }, query: { type: 'class', dateFrom: '2027-01-15', dateTo: '2027-01-16' } } as any,
+        res,
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json.mock.calls[0][0].slots.map((s: any) => s.classSessionId)).toEqual(['viernes-noche', 'madrugada'])
+    })
+  })
+
   it('dashboard normalizes and forwards canonical products plus every new option', async () => {
     const availability = jest.spyOn(availabilityService, 'getAvailableSlots').mockResolvedValue([ordinarySlot])
     const req: any = {
@@ -2962,7 +3053,7 @@ describe('reservation availability controller boundaries', () => {
       publicBooking: { ...settings.publicBooking, showStaffPicker: false },
     })
     prismaMock.product.findMany.mockResolvedValue(
-      expectedProductIds.map(id => ({ id, type: 'APPOINTMENTS_SERVICE', duration: 60, durationMinutes: null })) as any,
+      expectedProductIds.map(id => ({ id, type: 'APPOINTMENTS_SERVICE', duration: 3, durationMinutes: null })) as any,
     )
     prismaMock.productModifierGroup.findMany.mockResolvedValue([])
     prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
@@ -3173,6 +3264,80 @@ describe('reservation availability controller boundaries', () => {
         },
       ],
     })
+  })
+
+  it('la clase de ese día que el alta rechazaría por anticipación no se ofrece (hz:dfe25992:D33)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ type: 'CLASS' })
+    const clase = (id: string, horas: number) => ({
+      classSessionId: id,
+      startsAt: new Date(Date.now() + horas * 3_600_000),
+      endsAt: new Date(Date.now() + (horas + 1) * 3_600_000),
+      duration: 60,
+      capacity: 10,
+      enrolled: 0,
+      remaining: 10,
+      available: true,
+      takenSpotIds: [],
+    })
+    jest.spyOn(availabilityService, 'getClassSessionSlots').mockResolvedValue([clase('ya', 1), clase('si', 24), clase('lejos', 24 * 7 + 1)])
+    jest
+      .spyOn(settingsService, 'getReservationSettings')
+      .mockResolvedValue({ ...settings, scheduling: { ...settings.scheduling, maxAdvanceDays: 7, minNoticeMin: 120 } })
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getAvailability(
+      { params: { venueSlug: 'venue' }, query: { date, productId: 'class-product' } } as any,
+      res,
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect((res.json as jest.Mock).mock.calls[0][0].slots.map((s: any) => s.classSessionId)).toEqual(['si'])
+  })
+
+  // hz:dfe25992:D33: al cambiar una clase se puede tocar el sábado cerrado por la noche del viernes; de él, sólo lo que la lista enseña.
+  it.each([
+    ['cerrado, con su horario puesto', false, true, ['madrugada']],
+    ['cerrado, pero el dueño nunca tocó el horario (es el de fábrica)', false, false, ['madrugada', 'se-pasa', 'diez']],
+    ['abierto: una clase fuera de horario se sigue ofreciendo', true, true, ['madrugada', 'se-pasa', 'diez']],
+  ])('clases de un sábado %s', async (_nombre, abierto, puesto, esperadas) => {
+    const cerrado = { enabled: false, ranges: [] }
+    const operatingHours = {
+      ...{ monday: cerrado, tuesday: cerrado, wednesday: cerrado, thursday: cerrado, sunday: cerrado },
+      friday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+      saturday: abierto ? { enabled: true, ranges: [{ open: '18:00', close: '20:00' }] } : cerrado,
+    }
+    jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+      ...settings,
+      scheduling: { ...settings.scheduling, minNoticeMin: 0, maxAdvanceDays: 0 },
+      operatingHours,
+    } as any)
+    prismaMock.reservationSettings.findUnique.mockResolvedValue({ operatingHours: puesto ? operatingHours : null } as any)
+    prismaMock.product.findFirst.mockResolvedValue({ type: 'CLASS' })
+    const clase = (classSessionId: string, desde: string, hasta: string) => ({
+      ...{ classSessionId, duration: 60, capacity: 10, enrolled: 0, remaining: 10, available: true, takenSpotIds: [] },
+      startsAt: new Date(desde),
+      endsAt: new Date(hasta),
+    })
+    jest
+      .spyOn(availabilityService, 'getClassSessionSlots')
+      .mockResolvedValue([
+        clase('madrugada', '2027-01-16T01:00:00.000Z', '2027-01-16T02:00:00.000Z'),
+        clase('se-pasa', '2027-01-16T01:30:00.000Z', '2027-01-16T02:30:00.000Z'),
+        clase('diez', '2027-01-16T10:00:00.000Z', '2027-01-16T11:00:00.000Z'),
+      ])
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getAvailability(
+      { params: { venueSlug: 'venue' }, query: { date: '2027-01-16', productId: 'class-product' } } as any,
+      res,
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect((res.json as jest.Mock).mock.calls[0][0].slots.map((s: any) => s.classSessionId)).toEqual(esperadas)
   })
 
   it('public reschedule preserves stored duration/current staff and canonical persisted products', async () => {

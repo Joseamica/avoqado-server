@@ -3,6 +3,7 @@
  * Cosas de UNA sucursal que se escribían en otra, por la RUTA real (app + token) y contra Postgres REAL:
  * - hz:99e19f75:D25 · el PIN de «Perfil» se guardaba en la sucursal de la sesión, no en la que la persona tiene en pantalla.
  * - hz:adc7c2e8:D1 · con el PIN ocupado, «Perfil» decía error pero lo demás ya se había guardado.
+ * - hz:4c6cc82a:D9 · cambiar el PIN propio en «Perfil» tiene tope por persona.
  * - hz:99e19f75:D26 · responder una reseña no revisaba que fuera del negocio de quien la responde.
  *
  * Correr: TZ=UTC TEST_DATABASE_URL="<base de prueba>" npx jest --selectProjects=integration \
@@ -236,6 +237,94 @@ describe('D25 · el PIN de «Perfil» es de la sucursal en pantalla', () => {
       expect((await guardarPerfil(token(ana, norte, 'WAITER'), norte, { pin: '4567' })).status).toBe(200)
       expect(await pinEn(ana, norte)).toBe('4567')
     })
+  })
+})
+
+// Cada prueba estrena personas, así que estrena cuenta. Todas llaman desde la misma IP.
+describe('hz:4c6cc82a:D9 · cambiar el PIN propio: 10 veces en 24 horas por persona', () => {
+  const TOPE =
+    'No se guardó nada: probaste demasiados PIN. Deja el que tenías para guardar lo demás. Podrás cambiarlo en 24 horas o pedírselo a tu gerente.'
+  const enNorte = (id: string, body: object) => guardarPerfil(token(id, norte, 'WAITER'), norte, body)
+  /** Cambia el PIN `veces` veces, yendo y viniendo entre dos. Deja puesto 7001 o 7002. */
+  const cambiar = async (id: string, veces: number) => {
+    const estados = []
+    for (let i = 1; i <= veces; i++) estados.push((await enNorte(id, { pin: i % 2 ? '7001' : '7002' })).status)
+    return estados
+  }
+
+  it('🔴 cuentan los guardados, los repetidos y los que no se guardan por otra cosa; el siguiente se frena y no guarda nada', async () => {
+    const ana = await persona('ana', [{ venueId: norte, role: 'WAITER', pin: '1111' }])
+    await persona('beto', [{ venueId: norte, role: 'WAITER', pin: '4567' }])
+    expect(await cambiar(ana, 6)).toEqual(Array(6).fill(200))
+    for (let i = 0; i < 3; i++) expect((await enNorte(ana, { pin: '4567' })).status).toBe(400)
+    const mala = await enNorte(ana, { pin: '7009', old_password: 'No-es-esta-1', password: 'Nueva-Clave-5678' })
+    expect([mala.status, mala.body.message]).toEqual([400, 'La contraseña actual es incorrecta.'])
+
+    for (const pin of ['4567', '7010']) {
+      const r = await enNorte(ana, { firstName: 'Otra', pin })
+      expect([r.status, r.body.code, r.body.message]).toEqual([429, 'RATE_LIMIT_EXCEEDED', TOPE])
+      expect(r.body.retryAfter).toBeGreaterThan(24 * 3600 - 60)
+      expect(r.body.retryAfter).toBeLessThanOrEqual(24 * 3600)
+    }
+    expect(await pinEn(ana, norte)).toBe('7002')
+    expect((await prisma.staff.findUnique({ where: { id: ana } }))?.firstName).toBe('ana')
+  })
+
+  it('con el tope agotado, lo demás se sigue guardando: sin PIN, con el que ya tiene y al borrarlo', async () => {
+    const ana = await persona('ana', [{ venueId: norte, role: 'WAITER', pin: '1111' }])
+    await cambiar(ana, 10)
+    expect((await enNorte(ana, { pin: '7001' })).status).toBe(429)
+    expect((await enNorte(ana, { firstName: 'Ana María', phone: '5512345678' })).status).toBe(200)
+    expect((await enNorte(ana, { lastName: 'Ruiz', pin: '7002' })).status).toBe(200)
+    expect((await enNorte(ana, { pin: null })).status).toBe(200)
+    expect((await enNorte(ana, { pin: '7002' })).status).toBe(429)
+    expect((await enNorte(ana, { old_password: 'Vieja-1234', password: 'Nueva-Clave-5678' })).status).toBe(200)
+    expect(await prisma.staff.findUnique({ where: { id: ana } })).toMatchObject({
+      firstName: 'Ana María',
+      lastName: 'Ruiz',
+      phone: '5512345678',
+    })
+  })
+
+  it('reenviar el PIN que ya tiene, o cambiar otra cosa, no gasta', async () => {
+    const ana = await persona('ana', [{ venueId: norte, role: 'WAITER', pin: '1111' }])
+    for (let i = 0; i < 12; i++) expect((await enNorte(ana, i % 2 ? { pin: '1111' } : { firstName: `Ana ${i}` })).status).toBe(200)
+    expect(await cambiar(ana, 10)).toEqual(Array(10).fill(200))
+  })
+
+  it('la cuenta es de la persona: sigue en otra sucursal y en otra sesión, y no estorba a quien comparte su red', async () => {
+    const ana = await persona('ana', [
+      { venueId: norte, role: 'WAITER', pin: '1111' },
+      { venueId: sur, role: 'CASHIER', pin: '2222' },
+    ])
+    const beto = await persona('beto', [{ venueId: norte, role: 'WAITER', pin: '3333' }])
+    await cambiar(ana, 10)
+    expect((await guardarPerfil(token(ana, norte, 'WAITER'), sur, { pin: '4567' })).status).toBe(429)
+    expect((await guardarPerfil(token(ana, sur, 'CASHIER', { origen: 'POS' }), sur, { pin: '4567' })).status).toBe(429)
+    expect(await pinEn(ana, sur)).toBe('2222')
+    expect((await enNorte(beto, { pin: '4567' })).status).toBe(200)
+  })
+
+  it('🔴 quince a la vez: sólo diez se revisan', async () => {
+    const ana = await persona('ana', [{ venueId: norte, role: 'WAITER', pin: '1111' }])
+    await persona('beto', [{ venueId: norte, role: 'WAITER', pin: '4567' }])
+    const r = await Promise.all(Array.from({ length: 15 }, () => enNorte(ana, { pin: '4567' })))
+    expect(r.map(x => x.status).sort()).toEqual([...Array(10).fill(400), ...Array(5).fill(429)])
+  })
+
+  it('a las 24 horas puede otra vez, y el aviso dice lo que falta', async () => {
+    const ana = await persona('ana', [{ venueId: norte, role: 'WAITER', pin: '1111' }])
+    await cambiar(ana, 10)
+    const real = Date.now
+    const enHoras = (h: number) => jest.spyOn(Date, 'now').mockImplementation(() => real.call(Date) + h * 3600_000)
+    try {
+      enHoras(23.5)
+      expect((await enNorte(ana, { pin: '7001' })).body.message).toContain('Podrás cambiarlo en 1 hora o ')
+      enHoras(24.1)
+      expect((await enNorte(ana, { pin: '7001' })).status).toBe(200)
+    } finally {
+      jest.restoreAllMocks()
+    }
   })
 })
 

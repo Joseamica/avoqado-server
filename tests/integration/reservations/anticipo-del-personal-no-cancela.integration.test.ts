@@ -401,7 +401,7 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
     const sinLiga = (id: string) => (tarea as unknown as { vencerSinLiga(id: string): Promise<void> }).vencerSinLiga(id)
     const puertas: Array<[string, Partial<Prisma.ReservationUncheckedCreateInput>, (r: Reservation) => Promise<unknown>]> = [
       ['el aviso de Stripe', {}, r => processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))],
-      ['el plazo', { depositExpiresAt: new Date(Date.now() - HORA) }, () => tarea.reconcileNow()],
+      ['el plazo', { depositExpiresAt: new Date(Date.now() - HORA), checkoutSessionId: null }, () => tarea.reconcileNow()],
       ['la cita que nunca tuvo liga', { checkoutSessionId: null }, r => sinLiga(r.id)],
     ]
 
@@ -455,8 +455,8 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
       expect(await leer(r.id)).toMatchObject(canceladaPorElSistema)
     })
 
-    it('por la tarea, con el plazo vencido: se cancela', async () => {
-      const r = await cita({ depositExpiresAt: new Date(Date.now() - HORA) })
+    it('por la tarea, con el plazo vencido y sin liga: se cancela', async () => {
+      const r = await cita({ depositExpiresAt: new Date(Date.now() - HORA), checkoutSessionId: null })
       await tarea.reconcileNow()
       expect(await leer(r.id)).toMatchObject(canceladaPorElSistema)
     })

@@ -809,8 +809,13 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         return (await laPagina((await pedida({ classSessionId: clase.id, ...extra })).cancelSecret)).reschedule
       }
 
-      it('con el anticipo pendiente no se ofrece, y dice por qué', async () => {
-        expect(await enUnaClase({})).toMatchObject({ allowed: false, reason: 'DEPOSIT_PENDING', kind: 'class' })
+      it.each([
+        ['pendiente', {}, 'DEPOSIT_PENDING'],
+        // hz:0f02ba7c:D9: también lo que se paga al reservar en línea: cambiarla ya se negaba.
+        ['pendiente de una reserva en línea', { depositRequestedAt: null }, 'DEPOSIT_PENDING'],
+        ['en disputa', { depositStatus: 'DISPUTED' as const }, 'DEPOSIT_DISPUTED'],
+      ])('con el anticipo %s no se ofrece, y dice por qué', async (_caso, extra, reason) => {
+        expect(await enUnaClase(extra)).toMatchObject({ allowed: false, reason, kind: 'class' })
       })
 
       it.each([
@@ -823,11 +828,8 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         expect(await enUnaClase(extra)).toMatchObject({ allowed: false, reason: 'DEPOSIT_REFUNDED', kind: 'class' })
       })
 
-      it.each([
-        ['ya pagado', { depositStatus: 'PAID' as const }],
-        ['pendiente de una reserva en línea', { depositRequestedAt: null }],
-      ])('%s: como siempre', async (_caso, extra) => {
-        const reschedule = await enUnaClase(extra)
+      it('ya pagado: como siempre', async () => {
+        const reschedule = await enUnaClase({ depositStatus: 'PAID' })
         expect(reschedule.allowed).toBe(true)
         expect(reschedule).not.toHaveProperty('reason')
       })

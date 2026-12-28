@@ -68,6 +68,29 @@ describe('D9 · cerrar la llave de «Pagar después»', () => {
     expect(await cerradas(llave)).toBe(0)
   })
 
+  it('hz:f240839f:D14: la venta que ya existía dice si la debe OTRO cliente, al reintentar y al cerrar la llave', async () => {
+    const [ana, bea] = await Promise.all(['Ana', 'Bea'].map(firstName => prisma.customer.create({ data: { venueId, firstName } })))
+    const llave = `pay-later:${venueId}-otra`
+    const de = (customerId: string) => ({ ...(venta(llave) as object), customerId }) as never
+    const creada = await crearEnMovil(venueId, de(ana.id))
+    expect(creada).not.toHaveProperty('otherCustomer')
+    const deAna = { name: 'Ana', orderNumber: creada.orderNumber }
+
+    // «Detalles de la cuenta» puede decir otra cosa: manda quien la debe (su vínculo primario).
+    for (const enDetalles of [ana.id, null, bea.id]) {
+      await prisma.order.update({ where: { id: creada.id }, data: { customerId: enDetalles } })
+      await expect(crearEnMovil(venueId, de(bea.id))).resolves.toMatchObject({ id: creada.id, otherCustomer: deAna })
+      await expect(liberarLlaveDePagarDespues(venueId, llave, staffId, bea.id)).resolves.toMatchObject({ order: { otherCustomer: deAna } })
+      expect(await crearEnMovil(venueId, de(ana.id))).not.toHaveProperty('otherCustomer')
+      const suya = await liberarLlaveDePagarDespues(venueId, llave, staffId, ana.id)
+      expect(suya.released === false && suya.order).not.toHaveProperty('otherCustomer')
+    }
+    // Una app anterior no manda el cliente al cerrar la llave: la respuesta es la de siempre.
+    const vieja = await liberarLlaveDePagarDespues(venueId, llave, staffId)
+    expect(vieja.released === false && vieja.order).not.toHaveProperty('otherCustomer')
+    expect(await cuentas(llave)).toBe(1)
+  })
+
   it('crear y cerrar al mismo tiempo: queda la cuenta o la llave cerrada, nunca las dos', async () => {
     for (let i = 0; i < 6; i++) {
       const llave = `pay-later:${venueId}-c${i}`

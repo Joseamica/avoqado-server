@@ -149,6 +149,8 @@ beforeEach(() => {
     return f ? filaCompleta(f) : null
   }) as any)
   prismaMock.plantillaDactilar.findUnique.mockImplementation((async ({ where }: any) => huellas[where.staffVenueId] ?? null) as any)
+  // El aparato está dado de alta en la sucursal: el checador sólo revisa el PIN desde uno suyo (hz:4c6cc82a:D2).
+  prismaMock.terminal.findUnique.mockResolvedValue({ status: 'ACTIVE' } as any)
   prismaMock.venueRolePermission.findFirst.mockResolvedValue(null)
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(null)
   prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
@@ -201,6 +203,7 @@ function llamar(r: Ruta, cuerpo: Record<string, unknown>, ip = '10.11.0.1', sesi
   const t = r.conSesion ? (sesion ?? token()) : undefined
   let req = request(app).post(`${BASE}${r.url}`).set('X-Forwarded-For', ip)
   if (t) req = req.set('Authorization', `Bearer ${t}`).set('X-Device-Id', APARATO)
+  else req = req.set('X-Device-Id', APARATO).set('X-Device-Platform', 'ANDROID')
   return req.send(cuerpo)
 }
 

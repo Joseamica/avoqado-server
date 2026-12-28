@@ -333,29 +333,9 @@ export async function acceptInvitation(
       const existingStaffOrgId = existingStaff?.organizations?.[0]?.organizationId
       const isCrossOrgInvitation = existingStaff && existingStaffOrgId !== invitation.organizationId
 
-      // Validate PIN if provided (stored as PLAIN TEXT for fast TPV login)
-      // ⚠️ PIN is NOT hashed - auth.tpv.service.ts does plain text comparison
-      let validatedPin: string | null = null
-      if (userData.pin) {
-        // Check if PIN is already used in this venue (plain text comparison).
-        // Cuenta filas activas E inactivas de OTRAS personas (el único @@unique([venueId, pin]) las bloquea
-        // a todas) y excluye la fila de la propia persona, para que pueda reescribir su mismo PIN.
-        if (invitation.venueId) {
-          const existingPinUser = await tx.staffVenue.findFirst({
-            where: {
-              venueId: invitation.venueId,
-              pin: userData.pin, // Plain text comparison
-              ...(existingStaff ? { staffId: { not: existingStaff.id } } : {}),
-            },
-          })
-
-          if (existingPinUser) {
-            throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
-          }
-        }
-
-        validatedPin = userData.pin // Store as plain text
-      }
+      // PIN en texto plano a propósito (founder, 15-ago): la TPV lo compara tal cual. Si ya es de otra ficha de la sucursal, prendida o
+      // apagada, lo dice la base al guardar (@@unique([venueId, pin])), con lo demás ya revisado: no buscarlo antes (hz:8747f06c:D1).
+      const validatedPin = userData.pin || null
 
       // Create or reuse the staff record
       let staff
@@ -711,8 +691,7 @@ export async function acceptInvitation(
         ? await repetirLaQueYaAcepto(token, userData.password, opciones.sesionStaffId)
         : null
     if (yaAceptada) return { ...yaAceptada, aceptada: null }
-    // Dos personas eligen el mismo PIN casi al mismo tiempo: las dos pasan la consulta de arriba y la base frena a
-    // la segunda (@@unique([venueId, pin])). Se le contesta lo mismo que a la consulta, no un 500.
+    // El PIN ya es de otra ficha de la sucursal, también si dos personas lo eligen a la vez (@@unique([venueId, pin])).
     if (esChoqueDePin(error)) throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
     throw error
   })

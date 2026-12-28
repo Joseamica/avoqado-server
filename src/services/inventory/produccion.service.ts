@@ -14,6 +14,7 @@ import prisma from '@/utils/prismaClient'
 import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { crearLoteEnTx, deductStockFIFOInTx, tomarLotesSinEsperar } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import type { Revisar } from '@/utils/ensayar'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { centavos } from '@/services/inventory/importeDelLote'
 import { modoDeLotesEnTx } from '@/services/inventory/modoDeLotes'
@@ -56,6 +57,30 @@ export interface ResultadoDeProduccion {
 }
 
 type Guardado = Omit<ResultadoDeProduccion, 'replayed'>
+
+/** hz:39ee10e9:D9 · Lo que entra de cada insumo, para enseñarlo antes de confirmar y compararlo al guardar. */
+export interface LoQueEntra {
+  rawMaterialId: string
+  name: string
+  unit: Unit
+  entra: number
+  quedan: number
+  /** Lo que se fue a cubrir ventas que lo dejaron en negativo. */
+  cubre: number
+  costo: number
+  caduca: Date | null
+}
+/** Lo que sale de cada insumo al deshacer; lo que falta para lo producido ya había caducado. */
+export interface LoQueSale {
+  rawMaterialId: string
+  name: string
+  unit: Unit
+  producido: number
+  sale: number
+  habia: number
+  /** Lo que ya no estaba en su lote (se vendió, se tiró…) y se quita de otros. `null`: una producción sin lote no lo sabe. */
+  yaUsado: number | null
+}
 
 type InsumoBloqueado = {
   id: string
@@ -161,6 +186,7 @@ export async function registrarProduccion(
   origen: 'DASHBOARD' | 'MCP' = 'DASHBOARD',
   /** Por el MCP: `mcpProvenance(scope)`, qué app lo pidió (evidencia si un cliente dice «yo no fui»). Va al final de los datos. */
   procedencia?: Record<string, string>,
+  revisar?: Revisar<LoQueEntra[]>,
 ): Promise<ResultadoDeProduccion> {
   const requestHash = huellaDeProduccion(items)
   const yaGuardada = await leerGuardada(venueId, idempotencyKey)
@@ -259,6 +285,7 @@ export async function registrarProduccion(
         }
 
         const producidos: RenglonProducido[] = []
+        const entro: LoQueEntra[] = []
         for (const r of renglones) {
           const insumo = porId.get(r.rawMaterialId)!
           // El mismo lote que una entrada manual (`adjustStock`): al costo del insumo, con caducidad si es perecedero, y pagando
@@ -286,6 +313,8 @@ export async function registrarProduccion(
             select: { currentStock: true },
           })
           const nuevo = new Prisma.Decimal(actualizado.currentStock)
+          // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+          const costImpact = importe ?? new Prisma.Decimal(lote.costPerUnit).mul(r.quantity)
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: insumo.id,
@@ -296,8 +325,7 @@ export async function registrarProduccion(
               unit: insumo.unit,
               previousStock: nuevo.sub(r.quantity),
               newStock: nuevo,
-              // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
-              costImpact: importe ?? new Prisma.Decimal(lote.costPerUnit).mul(r.quantity),
+              costImpact,
               reason: 'Producción',
               // No es el id de un reembolso: el costo de ventas no la toma por un regreso (`cogs.service.ts`).
               reference: `produccion:${run.id}`,
@@ -313,6 +341,13 @@ export async function registrarProduccion(
             batchId: lote.id,
             previousRunId: insumo.lastProductionRunId,
           })
+          // Sólo si alguien lo va a mirar: el panel no lo pide.
+          if (revisar)
+            entro.push({
+              ...{ rawMaterialId: insumo.id, name: insumo.name, unit: insumo.unit, entra: r.quantity, quedan: nuevo.toNumber() },
+              cubre: new Prisma.Decimal(r.quantity).sub(lote.remainingQuantity).toNumber(),
+              ...{ costo: Number(costImpact), caduca: lote.expirationDate },
+            })
         }
 
         const resultado: Guardado = { runId: run.id, items: producidos }
@@ -320,6 +355,7 @@ export async function registrarProduccion(
           where: { id: run.id },
           data: { result: resultado as unknown as Prisma.InputJsonValue },
         })
+        revisar?.(entro)
         return resultado
       },
       { etiqueta: 'registrarProduccion' },
@@ -506,6 +542,7 @@ export async function deshacerProduccion(
   runId: string,
   origen: 'DASHBOARD' | 'MCP' = 'DASHBOARD',
   procedencia?: Record<string, string>,
+  revisar?: Revisar<LoQueSale[]>,
 ): Promise<ResultadoDeDeshacer> {
   const r = await withSerializableRetry(
     async tx => {
@@ -531,9 +568,16 @@ export async function deshacerProduccion(
 
       const ids = renglones.map(i => i.rawMaterialId)
       const filas = await tx.$queryRaw<
-        Array<{ id: string; name: string; active: boolean; deletedAt: Date | null; costPerUnit: Prisma.Decimal }>
+        Array<{
+          id: string
+          name: string
+          active: boolean
+          deletedAt: Date | null
+          costPerUnit: Prisma.Decimal
+          currentStock: Prisma.Decimal
+        }>
       >`
-        SELECT id, name, active, "deletedAt", "costPerUnit"
+        SELECT id, name, active, "deletedAt", "costPerUnit", "currentStock"
           FROM "RawMaterial"
          WHERE "venueId" = ${venueId} AND id IN (${Prisma.join(ids)})
          ORDER BY id
@@ -600,12 +644,18 @@ export async function deshacerProduccion(
       }
 
       const items: ResultadoDeDeshacer['items'] = []
+      const salio: LoQueSale[] = []
       for (const i of renglones) {
         // Sin lote (corridas de antes del 7-dic), lo que falte se debe al costo de hoy.
         const lote = lotes.get(i.rawMaterialId)
         // Lo que ya salió como caducado no se vuelve a quitar; sólo lo que se usó o sigue en existencia (Codex r5 #5).
         const caducado = lote?.caducado ?? new Prisma.Decimal(0)
         const aQuitar = new Prisma.Decimal(i.quantity).sub(caducado)
+        salio.push({
+          ...{ rawMaterialId: i.rawMaterialId, name: i.name, unit: i.unit, producido: Number(i.quantity), sale: aQuitar.toNumber() },
+          habia: Number(porId.get(i.rawMaterialId)!.currentStock),
+          yaUsado: lote ? (lote.loUsado?.cantidad.toNumber() ?? 0) : null,
+        })
         const yaCaducado = caducado.greaterThan(0) ? { alreadyExpired: caducado.toString() } : {}
         if (aQuitar.lessThanOrEqualTo(0)) {
           items.push({ rawMaterialId: i.rawMaterialId, name: i.name, unit: i.unit, quantity: i.quantity, ...yaCaducado })
@@ -636,6 +686,7 @@ export async function deshacerProduccion(
         where: { id: runId },
         data: { undoneAt, undoneById: staffId ?? null, result: { ...guardado, deshecha: items } as unknown as Prisma.InputJsonValue },
       })
+      revisar?.(salio)
       return { runId, alreadyUndone: false, undoneAt: undoneAt.toISOString(), items }
     },
     { reintentarInterbloqueo: true, etiqueta: 'deshacerProduccion' },

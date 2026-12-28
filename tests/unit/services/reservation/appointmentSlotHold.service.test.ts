@@ -116,6 +116,7 @@ describe('mintNormalAppointmentHold', () => {
     jest.spyOn(assignmentService, 'lockAppointmentVenue').mockResolvedValue()
     jest.spyOn(assignmentService, 'resolveStaffAssignment').mockResolvedValue('staff-1')
     jest.spyOn(availabilityService, 'countAppointmentOccupancy').mockResolvedValue({ reservations: 0, holds: 0 })
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
     prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
     prismaMock.slotHold.create.mockImplementation(async ({ data }: any) => ({
       id: 'hold-1',
@@ -161,6 +162,66 @@ describe('mintNormalAppointmentHold', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  // hz:7adb287b:D1: la clienta cargó las horas y el dueño adelantó el cierre (o apagó el día) antes de que ella tocara la suya.
+  describe('el horario del negocio, que pudo cambiar con la página abierta', () => {
+    const martes = (ranges: { open: string; close: string }[], enabled = true) => {
+      const base = settings({ staffAware: false })
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+        ...base,
+        operatingHours: { ...base.operatingHours, tuesday: { enabled, ranges } },
+      })
+    }
+    const apartar = (windowSemantics?: 'base') =>
+      mintNormalAppointmentHold({ venueId, startsAt, endsAt: rawEndsAt, productIds: [productId], windowSemantics })
+
+    it.each([undefined, 'base' as const])('🔴 cerró antes (ventana %s): 409 y no aparta', async ventana => {
+      martes([{ open: '08:00', close: '09:30' }]) // la cita es de 9:00 a 10:00
+      await expect(apartar(ventana)).rejects.toMatchObject({
+        statusCode: 409,
+        message: 'Este horario ya no está disponible. Por favor elige otro horario.',
+      })
+      expect(prismaMock.slotHold.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 apagó el día: 409', async () => {
+      martes([{ open: '08:00', close: '22:00' }], false)
+      await expect(apartar('base')).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('la última que cabe entra con su extra, aunque la limpieza termine después de cerrar; 🔴 si el extra ya no cabe, 409', async () => {
+      martes([{ open: '08:00', close: '10:15' }]) // con el extra termina 10:15
+      await expect(apartar('base')).resolves.toMatchObject({ id: 'hold-1' })
+      martes([{ open: '08:00', close: '10:00' }])
+      await expect(apartar('base')).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('el mismo pedido otra vez recibe el apartado que ya tenía, aunque el horario cambiara', async () => {
+      martes([{ open: '08:00', close: '09:30' }])
+      const previo = {
+        id: 'hold-0',
+        venueId,
+        startsAt,
+        endsAt: finalEndsAt,
+        productIds: [productId],
+        staffId: null,
+        expiresAt: new Date('2999-01-01T00:00:00.000Z'),
+        heldForReservationId: null,
+        reservationCheckout: null,
+      }
+      prismaMock.slotHold.findUnique.mockResolvedValue(previo as any)
+      await expect(
+        mintNormalAppointmentHold({
+          id: 'hold-0',
+          venueId,
+          startsAt,
+          endsAt: rawEndsAt,
+          productIds: [productId],
+          windowSemantics: 'base',
+        }),
+      ).resolves.toMatchObject({ id: 'hold-0' })
+    })
   })
 
   it('keeps a legacy raw interval and null marker after validating its duration floor and modifiers', async () => {
@@ -502,6 +563,44 @@ describe('mintRescheduleAppointmentHold', () => {
 
     expect(prismaMock.slotHold.deleteMany).not.toHaveBeenCalled()
     expect(prismaMock.slotHold.create).not.toHaveBeenCalled()
+  })
+
+  describe('hz:dfe25992:D33 · un bar que cierra a las 2 de la mañana', () => {
+    // 2026-09-02 es miércoles; el jueves está cerrado.
+    const mover = async (hora: string) => {
+      const config = settings({ staffAware: true, pacing: 1 })
+      config.operatingHours = {
+        ...config.operatingHours,
+        wednesday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+        thursday: { enabled: false, ranges: [] },
+      }
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(config)
+      prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+      prismaMock.$queryRaw.mockResolvedValueOnce([reservation()] as any).mockResolvedValueOnce([sibling] as any)
+      prismaMock.slotHold.create.mockImplementation(async ({ data }: any) => ({ id: 'hold-new', expiresAt: data.expiresAt, staffId: null }))
+      return mintRescheduleAppointmentHold({
+        venueId,
+        reservationId: 'reservation-1',
+        requestedStartsAt: new Date(hora),
+        clock: () => mintCheckedAt,
+      })
+    }
+
+    it.each([
+      ['las 23:00 del miércoles', '2026-09-03T05:00:00.000Z'],
+      ['las 23:30, que termina a las 0:30', '2026-09-03T05:30:00.000Z'],
+      ['la 1:00 a. m. del jueves, que termina justo al cerrar', '2026-09-03T07:00:00.000Z'],
+    ])('se aparta %s', async (_nombre, hora) => {
+      await expect(mover(hora)).resolves.toMatchObject({ id: 'hold-new' })
+    })
+
+    it.each([
+      ['la 1:30, que terminaría después de cerrar', '2026-09-03T07:30:00.000Z'],
+      ['la 1:07, que no es de las horas que se ofrecen', '2026-09-03T07:07:00.000Z'],
+      ['las 10:00 del jueves cerrado', '2026-09-03T16:00:00.000Z'],
+    ])('no se aparta %s', async (_nombre, hora) => {
+      await expect(mover(hora)).rejects.toMatchObject({ statusCode: 409, message: 'Ese horario ya no está disponible, elige otro.' })
+    })
   })
 
   it('rereads settings/R/siblings and repeats every lock and staff gate after a serialization retry', async () => {

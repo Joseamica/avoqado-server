@@ -13,6 +13,8 @@ keywords:
   - no acepta mi pin
   - mi pin no funciona
   - no puedo entrar a la terminal
+  - esta terminal está inactiva
+  - terminal inactiva
 ---
 
 ## Antes de empezar
@@ -24,3 +26,7 @@ Si aparece «Pin Incorrecto», puede ser que el PIN no sea el de esta sucursal, 
 1. En *Ingresa tu PIN*, vuelve a teclear el PIN y toca *Ir*.
 2. Si sigue igual, pide al administrador que revise en el panel el PIN de esa persona y que su acceso a esta sucursal esté activo.
 3. Si el PIN y el acceso están bien y sigue igual, la cuenta de la persona puede estar desactivada: reactivarla lo hace el equipo de Avoqado.
+
+## Problemas frecuentes
+
+- «Esta terminal está inactiva y nadie puede entrar en ella. Para volver a usarla, escribe a soporte de Avoqado.»: no es tu PIN. La terminal quedó marcada como inactiva y no se reactiva sola, ni reiniciándola: volver a activarla lo hace el equipo de Avoqado. Mientras tanto, usa otra terminal.

@@ -39,6 +39,7 @@ import {
 import { activarSiPendiente, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession, isSessionAliveCached } from '@/services/auth/sessionCache'
 import { faseDelRolloutLegacy } from '@/middlewares/authenticateToken.middleware'
+import { esperaParaCambiarPinPropio } from '@/middlewares/pin-login-rate-limit.middleware'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -1239,6 +1240,18 @@ export async function updateAccountController(req: Request, res: Response, next:
       }
       if (motivo) {
         res.status(400).json({ success: false, message: motivo })
+        return
+      }
+      // El tope va antes de buscar el PIN en el equipo (hz:4c6cc82a:D9).
+      const espera = pinCambia ? esperaParaCambiarPinPropio(staffId) : 0
+      if (espera) {
+        const horas = Math.ceil(espera / 3600)
+        res.status(429).json({
+          success: false,
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: `No se guardó nada: probaste demasiados PIN. Deja el que tenías para guardar lo demás. Podrás cambiarlo en ${horas} ${horas === 1 ? 'hora' : 'horas'} o pedírselo a tu gerente.`,
+          retryAfter: espera,
+        })
         return
       }
       // También cuentan las fichas apagadas: la base no deja repetir su PIN (@@unique([venueId, pin])).

@@ -13,7 +13,7 @@ import { NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { devueltoParaElDetalle, listRefundsForPayment } from '../dashboard/refund.dashboard.service'
+import { devolucionesDeLaCompraEnTx, devueltoParaElDetalle, listRefundsForPayment } from '../dashboard/refund.dashboard.service'
 import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import {
@@ -390,6 +390,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
+  // Antes que lo demás de la devolución: si entra una mientras se arma el detalle, el POS no dice haber visto lo que no pinta.
+  const devolucionesDelFolio = payment.orderId ? await devolucionesDeLaCompraEnTx(prisma, venueId, payment.orderId) : []
   const refunds = payment.status !== 'PENDING' && payment.status !== 'REFUNDED' ? await listRefundsForPayment(venueId, payment.id) : []
   // C2 A-R4: lo que cobró cada artículo, con el MISMO cargador que usa el escritor de devoluciones (la pantalla y el servidor no difieren).
   const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId, toCents(payment.amount)) : null
@@ -465,6 +467,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     referenceNumber: payment.referenceNumber,
     authorizationNumber: payment.authorizationNumber,
     createdAt: payment.createdAt.toISOString(),
+    // Aditivo (hz:801a9cf9:D2): con él, la caja sabe que un reembolso sin confirmar de otro cobro es de esta misma cuenta.
+    orderId: payment.orderId,
     orderNumber: payment.order?.orderNumber ?? null,
     staffName: payment.processedBy ? `${payment.processedBy.firstName ?? ''} ${payment.processedBy.lastName ?? ''}`.trim() : null,
     // Aditivos (D4, mesas40): opcionales; sin orden o sin mesa, null.
@@ -513,6 +517,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     // D1 «fotocopia del ticket», aditivo y APARTE de ticketTotals (las apps viejas no la ven): los renglones que imprimió el cobro de
     // esta parte. La reimpresión los pinta en vez de «Pago parcial». Sin copia, la llave no existe.
     lineasDelTicket: lineasDelTicket ?? undefined,
+    // Aditivo (hz:801a9cf9:D2): las de TODA la cuenta, para que el POS diga cuáles vio al reembolsar (`devolucionesDelFolioVistas`).
+    devolucionesDelFolio,
     refunds: refunds.map(refund => {
       const processorData = (refund.processorData as Record<string, unknown>) || {}
       return {

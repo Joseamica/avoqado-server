@@ -4,7 +4,7 @@
  * Mounted at /dashboard/organizations/:orgId/sim-custody from dashboard.routes.ts.
  *
  * Pipeline per endpoint:
- *   authenticateToken → rate-limit → idempotency (bulk only) → checkPermission → controller
+ *   authenticateToken → módulo → rate-limit → idempotency (bulk only) → checkPermission → controller
  *
  * New admin bulk endpoints also gate on SERIALIZED_INVENTORY module:
  *   authenticateToken → requireSerializedInventoryModule → checkPermission →
@@ -15,6 +15,7 @@ import { Router, Request, Response, NextFunction } from 'express'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryOrg } from '../../middlewares/requireSerializedInventory.middleware'
 import { simCustodyIdempotency } from '../../middlewares/simCustodyIdempotency.middleware'
 import { moduleService, MODULE_CODES } from '../../services/modules/module.service'
 import { SIM_CUSTODY_ERROR_CODES } from '../../lib/sim-custody-error-codes'
@@ -83,6 +84,7 @@ router.use('/sim-custody', requireHeaderVenueInRouteOrg)
 router.post(
   '/sim-custody/assign-to-supervisor',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   bulkLimiter,
   simCustodyIdempotency({ required: true }),
   checkPermission('sim-custody:assign-to-supervisor'),
@@ -92,6 +94,7 @@ router.post(
 router.post(
   '/sim-custody/assign-to-promoter',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   bulkLimiter,
   simCustodyIdempotency({ required: true }),
   checkPermission('sim-custody:assign-to-promoter'),
@@ -104,6 +107,7 @@ router.post(
 router.post(
   '/sim-custody/assign-to-promoter-direct',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   bulkLimiter,
   simCustodyIdempotency({ required: true }),
   checkPermission('sim-custody:assign-to-promoter-direct'),
@@ -113,6 +117,7 @@ router.post(
 router.post(
   '/sim-custody/collect-from-promoter',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   singleLimiter,
   simCustodyIdempotency({ required: false }),
   checkPermission('sim-custody:collect-from-promoter'),
@@ -122,13 +127,14 @@ router.post(
 router.post(
   '/sim-custody/collect-from-supervisor',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   singleLimiter,
   simCustodyIdempotency({ required: false }),
   checkPermission('sim-custody:collect-from-supervisor'),
   collectFromSupervisor,
 )
 
-router.get('/sim-custody/events', authenticateTokenMiddleware, singleLimiter, listEvents)
+router.get('/sim-custody/events', authenticateTokenMiddleware, requireSerializedInventoryOrg, singleLimiter, listEvents)
 
 // ─── Module gate ──────────────────────────────────────────────────────────────
 //

@@ -5,7 +5,7 @@
  */
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
-import { cubreElProducto, OTRAS_IDS, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
+import { cubreElProducto, OTRAS_IDS, OTRAS_NOMBRES, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
 import { CREDIT_UNLIMITED_LEAVES_OUT, exigirPeriodo } from '@/services/credits/ilimitado'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
@@ -233,6 +233,28 @@ export async function gastoCreditosDePaquete(db: Prisma.TransactionClient, venue
     compras.length > 0 &&
     (await db.creditPackPurchase.count({ where: { id: { in: compras }, status: { not: CreditPurchaseStatus.REFUNDED } } })) > 0
   )
+}
+
+/** Lo que regresaría `regresarPaqueteEnTx`, sin candados: de cada saldo, cuántas unidades y de qué clases (hz:39ee10e9:D9). */
+export async function creditosPorRegresar(
+  db: Prisma.TransactionClient,
+  { venueId, orderId }: { venueId: string; orderId: string },
+): Promise<{ balanceId: string; unidades: number; clases: string[] }[]> {
+  const gastado = new Map<string, number>()
+  for (const { creditItemBalanceId: id, _sum } of await netoGastado(db, venueId, await movimientosDeLaCuenta(db, orderId)))
+    gastado.set(id, (gastado.get(id) ?? 0) - _sum.quantity!)
+  if (gastado.size === 0) return []
+  const saldos = await db.creditItemBalance.findMany({
+    where: { id: { in: [...gastado.keys()] }, creditPackPurchase: { venueId, status: { not: CreditPurchaseStatus.REFUNDED } } },
+    select: { id: true, product: { select: { name: true } }, ...OTRAS_NOMBRES },
+    orderBy: { id: 'asc' },
+    take: gastado.size,
+  })
+  return saldos.map(s => ({
+    balanceId: s.id,
+    unidades: gastado.get(s.id)!,
+    clases: [s.product.name, ...s.alsoCovers.map(o => o.product.name)],
+  }))
 }
 
 /**
