@@ -290,6 +290,11 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     expect((await pedir(key, conCupon, clienta)).status).toBe(409) // la misma llave repite la decisión
 
     await prisma.discount.update({ where: { id: discount.id }, data: { daysOfWeek: [diaDe(0)] } })
+    // Codex r4 #1: uno que todavía no empieza salía de la revisión antes de mirar su horario, y al llegar entraba. Tampoco se guarda.
+    await prisma.discount.update({ where: { id: discount.id }, data: { validFrom: new Date(Date.now() + 86_400_000) } })
+    expect((await pedir(llave(), conCupon, clienta)).status).toBe(409)
+    await prisma.discount.update({ where: { id: discount.id }, data: { validFrom: null } })
+
     const aTiempo = llave()
     expect((await pedir(aTiempo, conCupon, clienta)).status).toBe(201)
     expect((await guardadoDe(aTiempo))!.request).toMatchObject({ beneficios: { cupon: `MIER${RUN}` } })

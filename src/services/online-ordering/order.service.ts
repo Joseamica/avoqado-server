@@ -1177,9 +1177,9 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
         quote: toPublicQuote(quote),
       })
     }
-    // hz:2eb4740a:D4: el cupón se PONE al pedir, y un guardado no canjea nada hasta que llega: los días y horas del cupón se miran aquí. Lo
-    // demás del cupón (vigencia, usos, mínimo) se sigue decidiendo al llegar.
-    if (alLlegar && eleccion?.cupon && (await validateCouponCode(input.venueId, eleccion.cupon)).errorCode === 'OUT_OF_SCHEDULE') {
+    // hz:2eb4740a:D4: el cupón se PONE al pedir, y un guardado no canjea nada hasta que llega: si hoy no sirve (sus días y horas, su
+    // vigencia, sus usos) se dice aquí, como en el pedido normal. Al llegar su horario ya no se mira; lo demás, sí.
+    if (alLlegar && eleccion?.cupon && !(await validateCouponCode(input.venueId, eleccion.cupon)).valid) {
       throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, 'CUPON', horaDeVenta)
     }
     if (requiresAcceptance) {
