@@ -380,6 +380,17 @@ describe('lo de la caja queda a nombre de quien lo hizo, aunque lo entregue otra
     expect(await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).toMatchObject({ staffId: betoId })
   })
 
+  it('🔴 la apertura, igual aunque lo hayan dado de baja antes de que suba', async () => {
+    const { ana, credencial } = await betoYaNoPuedeEntrar()
+    await prisma.staffVenue.updateMany({ where: { staffId: betoId }, data: { active: false } })
+
+    const id = await abrir(ana, { staffId: betoId, firmaDelAutor: credencial })
+
+    const s = await guardada(id)
+    expect(s).toMatchObject({ openedByStaffId: betoId, openedByName: 'Beto Caja' })
+    expect(await prisma.shift.findUniqueOrThrow({ where: { id: s.shiftId! } })).toMatchObject({ staffId: betoId })
+  })
+
   it('🔴 aunque además lo hayan dado de baja: la firma dice quién contó, no lo deja entrar', async () => {
     const { ana, credencial } = await betoYaNoPuedeEntrar()
     const id = await abrir(ana)

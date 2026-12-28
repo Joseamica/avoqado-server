@@ -636,16 +636,20 @@ async function fichasALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: 
  * después del candado del turno, sin candado de fila propio (decisión del founder, 3-dic, «A»): si a esa persona la dan de baja en
  * el mismo instante, la apertura queda a su nombre igual, porque sí la abrió. Es la misma ventana que el cierre (D2) y que cada
  * `checkPermission`; un candado de fila aquí podía trabarse con la edición del dueño desde el SUPERADMIN (Codex r2).
+ *
+ * hz:45c542ef:D4: con [yaComprobado] (la firma de lo que hizo sin internet, `autorDelMovimiento`) sólo se leen sus datos: si la dieron de
+ * baja antes de que la apertura subiera, sigue siendo quien abrió, igual que en el cierre.
  */
 async function miembroActivo(
   tx: Prisma.TransactionClient,
   venueId: string,
   staffId: string,
+  yaComprobado: boolean,
 ): Promise<{ id: string; firstName: string | null; lastName: string | null; posStaffId: string | null } | null> {
   const filas = await tx.$queryRaw<Array<{ id: string; firstName: string | null; lastName: string | null; posStaffId: string | null }>>(
     Prisma.sql`SELECT s.id, s."firstName", s."lastName", sv."posStaffId"
-                 FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId"
-                WHERE sv."staffId" = ${staffId} AND sv."venueId" = ${venueId} AND sv.active AND s.active`,
+                 FROM "Staff" s LEFT JOIN "StaffVenue" sv ON sv."staffId" = s.id AND sv."venueId" = ${venueId}
+                WHERE s.id = ${staffId} AND (${yaComprobado} OR (sv.active AND s.active))`,
   )
   return filas?.[0] ?? null
 }
@@ -755,7 +759,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
 
     // Quién abrió (ver «QUIÉN ABRIÓ» arriba), leído ya dentro de la transacción.
     if (declarado && declarado !== staffId) {
-      const quienToco = parametros.declarado?.comprobado === false ? null : await miembroActivo(tx, venueId, declarado)
+      const comprobado = parametros.declarado?.comprobado
+      const quienToco = comprobado === false ? null : await miembroActivo(tx, venueId, declarado, comprobado === true)
       declaradoComprobado = quienToco !== null
       if (quienToco) {
         quienAbrio = quienToco.id
