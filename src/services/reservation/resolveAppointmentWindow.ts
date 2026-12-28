@@ -12,7 +12,7 @@ export const MAX_BOOKED_PRODUCTS = 20
 const MAX_FINAL_DURATION_MIN = 1_440
 const BASE_WINDOW_TOLERANCE_MS = 60_000
 /** Tope del buffer post-servicio. Cuatro horas ya es un turno completo. */
-const MAX_BUFFER_AFTER_MIN = 240
+export const MAX_BUFFER_AFTER_MIN = 240
 
 type ReservationDbClient = PrismaClient | Prisma.TransactionClient
 
@@ -172,6 +172,30 @@ export async function resolveBufferAfterMin(db: ReservationDbClient, args: { ven
 /** `endsAt` + buffer. Único lugar donde se compone el fin de bloque. */
 export function applyBufferToEndsAt(endsAt: Date, bufferAfterMin: number): Date {
   return bufferAfterMin > 0 ? new Date(endsAt.getTime() + bufferAfterMin * 60_000) : endsAt
+}
+
+/**
+ * hz:bea1acdf:D1: cada apartado con el fin que ocupará su cita. Guarda el que ve la clienta (contra ése se compara al confirmar) y aquí se le
+ * suma la preparación de sus servicios; el de una cita por pagar ya la trae dentro.
+ */
+export async function conSuPreparacion<T extends { endsAt: Date; productIds: string[]; reservationCheckout: { id: string } | null }>(
+  db: ReservationDbClient,
+  venueId: string,
+  apartados: T[],
+): Promise<T[]> {
+  const ids = stableDedupe(apartados.filter(a => !a.reservationCheckout).flatMap(a => a.productIds))
+  if (ids.length === 0) return apartados
+  const servicios = await db.product.findMany({
+    where: { venueId, id: { in: ids }, type: 'APPOINTMENTS_SERVICE', bufferAfterMin: { gt: 0 } },
+    select: { id: true, bufferAfterMin: true },
+    take: ids.length,
+  })
+  const preparacion = new Map(servicios.map(s => [s.id, sanitizeBufferAfterMin(s.bufferAfterMin)]))
+  return apartados.map(a =>
+    a.reservationCheckout
+      ? a
+      : { ...a, endsAt: applyBufferToEndsAt(a.endsAt, Math.max(0, ...a.productIds.map(id => preparacion.get(id) ?? 0))) },
+  )
 }
 
 /** Cuánto dura un servicio de cita o un evento al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */

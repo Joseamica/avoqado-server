@@ -11,9 +11,11 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/service
 import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
+  applyBufferToEndsAt,
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
+  resolveBufferAfterMin,
 } from '@/services/reservation/resolveAppointmentWindow'
 import type { ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
@@ -43,6 +45,8 @@ export interface MintNormalAppointmentHoldInput {
   customerId?: string | null
   /** hz:a71fa74a:D7: el número que escogió la página; sin él lo pone la base. */
   id?: string
+  /** hz:bea1acdf:D1: el apartado que la misma clienta pidió antes, sin saber si quedó. Si llegó, éste toma su lugar. */
+  reemplaza?: string
 }
 
 export interface MintedNormalAppointmentHold {
@@ -248,7 +252,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
 
       const settings = await getReservationSettings(input.venueId, tx)
       // hz:390a177e:D1: se aparta el rato que se revisa y que después se guarda: lo que dura hoy, con sus extras una vez.
-      const { finalEndsAt: heldEndsAt } = await resolveAppointmentWindow(tx, {
+      const { finalEndsAt: heldEndsAt, blockedEndsAt } = await resolveAppointmentWindow(tx, {
         venueId: input.venueId,
         productIds,
         startsAt: input.startsAt,
@@ -290,6 +294,11 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           return { id: previo.id, expiresAt: previo.expiresAt, staffId: previo.staffId }
         }
       }
+      if (input.reemplaza) {
+        await tx.slotHold.deleteMany({
+          where: { id: input.reemplaza, venueId: input.venueId, heldForReservationId: null, reservationCheckout: null },
+        })
+      }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
       await exigirHorarioDelNegocio(tx, { ...input, endsAt: heldEndsAt, settings })
 
@@ -328,6 +337,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           venueId: input.venueId,
           startsAt: input.startsAt,
           endsAt: heldEndsAt,
+          blockedEndsAt,
           checkedAt,
         })
         if (reservations + holds >= globalLimit) {
@@ -448,6 +458,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,
         endsAt: derivedEndsAt,
+        blockedEndsAt: applyBufferToEndsAt(derivedEndsAt, await resolveBufferAfterMin(tx, { venueId: input.venueId, productIds })),
         checkedAt,
         excludeReservationId: reservation.id,
       })

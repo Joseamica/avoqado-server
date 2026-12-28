@@ -5545,6 +5545,7 @@ describe('rescheduleAppointmentReservation', () => {
       staffId: 'staff-1',
       startsAt: newStart,
       endsAt: newEnd,
+      blockedEndsAt: newEnd, // sin preparación, ocupa hasta que termina (hz:bea1acdf:D1)
       checkedAt: new Date('2026-08-01T10:00:00.000Z'),
       excludeReservationId: 'res-appt-1',
       excludeHoldId: 'h1',
@@ -6130,9 +6131,13 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         id: { not: 'hold-self' },
       },
       select: {
+        startsAt: true,
+        endsAt: true,
         expiresAt: true,
+        productIds: true,
         heldForReservationId: true,
         heldForReservation: { select: { status: true } },
+        reservationCheckout: { select: { id: true } },
       },
     })
   })

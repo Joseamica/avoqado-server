@@ -701,7 +701,12 @@ export async function createReservation(
         const limite = isStaffAware(settings)
           ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
           : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-        const { reservations, holds } = await countAppointmentOccupancy(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt })
+        const { reservations, holds } = await countAppointmentOccupancy(tx, {
+          venueId,
+          startsAt: data.startsAt,
+          endsAt: finalEndsAt,
+          blockedEndsAt,
+        })
         if (reservations + holds >= limite) {
           throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
         }
@@ -792,7 +797,7 @@ export async function createReservation(
             checkedAt,
             settings,
             requestedStaffId: effectiveAssignedStaffId ?? undefined,
-            excludeHoldId: undefined,
+            excludeHoldId: context.numeroDeApartado,
           })
         } else if (!lockedHold && effectiveAssignedStaffId) {
           const membership = await validateLegacyStaffMembership(tx, venueId, effectiveAssignedStaffId)
@@ -802,7 +807,7 @@ export async function createReservation(
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
             checkedAt,
-            excludeHoldId: undefined,
+            excludeHoldId: context.numeroDeApartado,
           })
         }
 
@@ -817,6 +822,9 @@ export async function createReservation(
             venueId,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            ...(esDelCliente && { blockedEndsAt }),
+            // hz:bea1acdf:D1: el suyo pudo guardarse justo antes que esta cita (`numeroDeApartado`): no le quita el lugar a ella misma.
+            excludeHoldId: context.numeroDeApartado,
             checkedAt,
           })
           const occupancy = reservations + holds
@@ -2456,6 +2464,7 @@ export async function updateReservation(
         venueId,
         startsAt: newStartsAt,
         endsAt: newEndsAt,
+        ...(context.writeOrigin === 'PUBLIC' && { blockedEndsAt: effectiveBlockedEndsAt }),
         checkedAt,
         excludeReservationId: reservation.id,
       })
@@ -2969,6 +2978,14 @@ async function rescheduleAppointmentWithHold(args: {
       return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
     }
 
+    // La reserva que se mueve también aporta su buffer a la comparación.
+    // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
+    // exactamente el mismo resultado.
+    const rescheduledBlockedEndsAt = applyBufferToEndsAt(
+      lockedHold.endsAt,
+      await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
+    )
+
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
@@ -2979,6 +2996,7 @@ async function rescheduleAppointmentWithHold(args: {
         productIds: lockedHold.productIds,
         startsAt: newStartsAt,
         endsAt: lockedHold.endsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
         checkedAt: lockedHold.checkedAt,
         settings,
         excludeReservationId: reservation.id,
@@ -2990,6 +3008,7 @@ async function rescheduleAppointmentWithHold(args: {
         staffId: lockedHold.staffId,
         startsAt: newStartsAt,
         endsAt: lockedHold.endsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
         checkedAt: lockedHold.checkedAt,
         excludeReservationId: reservation.id,
         excludeHoldId: lockedHold.id,
@@ -3006,17 +3025,9 @@ async function rescheduleAppointmentWithHold(args: {
       }
     }
 
-    // La reserva que se mueve también aporta su buffer a la comparación.
-    // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
-    // exactamente el mismo resultado.
-    const rescheduledBlockedEndsAt = applyBufferToEndsAt(
-      lockedHold.endsAt,
-      await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
-    )
-
-    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. Las revisiones de
-    // arriba sólo llegan al fin del servicio: la preparación invadía la cita que otra clienta está pagando. El apartado propio es
-    // de reagendar, no de pago: no se excluye nada.
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. La revisión de
+    // arriba mide los apartados sólo hasta el fin del servicio: la preparación invadía la cita que otra clienta está pagando. El
+    // apartado propio es de reagendar, no de pago: no se excluye nada.
     if (
       reservation.assignedStaffId &&
       (await choqueConApartadoDePago(tx, {
