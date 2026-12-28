@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-26
+lastVerified: 2026-12-28
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
@@ -20,6 +20,8 @@ keywords:
   - falta activar la terminal
   - la terminal no aparece
   - terminal activa pero no cobra
+  - terminal inactiva
+  - nadie puede entrar en la terminal
 ---
 
 ## Antes de empezar
@@ -39,7 +41,7 @@ Los datos siempre dependen del local activo. Si administras varias sucursales, c
 
 ## Problemas frecuentes
 
-Si la terminal no aparece, puede no estar asignada al local correcto. Si aparece pendiente, falta completar activación. Si aparece activa pero no cobra, revisa conexión y estado físico. Si los pagos no coinciden, filtra **Ventas > Transacciones** por fecha y terminal cuando el filtro esté disponible.
+Si la terminal no aparece, puede no estar asignada al local correcto. Si aparece pendiente, falta completar activación. Si dice **Inactiva**, nadie puede entrar en ella con su PIN, aunque tenga internet: para volver a usarla, escribe a soporte de Avoqado con el identificador de la terminal y, mientras, cobra con otra. Si aparece activa pero no cobra, revisa conexión y estado físico. Si los pagos no coinciden, filtra **Ventas > Transacciones** por fecha y terminal cuando el filtro esté disponible.
 
 ## Diagnóstico rápido de una terminal
 
