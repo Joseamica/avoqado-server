@@ -269,7 +269,7 @@ describe('qué contesta la repetición', () => {
         userId: req.get('x-quien') ?? duena,
         realUserId: actor ?? req.get('x-quien') ?? duena,
         orgId,
-        venueId,
+        venueId: req.get('x-sucursal') ?? venueId,
         role: 'OWNER',
       } as any
       next()
@@ -475,6 +475,23 @@ describe('qué contesta la repetición', () => {
     const sola = await huella({ 'x-quien': socia })
     expect(await huella({ 'x-quien': socia })).toBe(sola)
     expect(await huella({ 'x-quien': duena, 'x-actor': socia })).not.toBe(sola)
+  })
+
+  // El panel no le cuenta a quien entra después lo que dejó otra persona (hz:dffff673:D9, Codex código r8 #4).
+  it('la primera mitad de la huella es la persona, en cualquier sucursal y también en «Ver como»; la otra, su sesión', async () => {
+    const huella = async (cabeceras: Record<string, string>) => {
+      const h = (await request(rutas).get('/json').set(cabeceras)).headers['x-envio-unico']
+      return [h.slice(0, 8), h.slice(8)]
+    }
+    const [persona, sesionSuya] = await huella({ 'x-quien': socia })
+    for (const otraSesion of [
+      { 'x-quien': socia, 'x-sucursal': 'otra' },
+      { 'x-quien': duena, 'x-actor': socia },
+    ]) {
+      const [p, s] = await huella(otraSesion)
+      expect([p === persona, s === sesionSuya]).toEqual([true, false])
+    }
+    expect((await huella({ 'x-quien': duena }))[0]).not.toBe(persona)
   })
 
   it('la base no deja apartarlo: 503 y no se hace', async () => {

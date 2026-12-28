@@ -66,11 +66,10 @@ export function recibirEnvio(req: Request, res: Response, next: NextFunction): v
 }
 
 /** De quién es esta sesión: si cambia (otra persona, otra sucursal, «Ver como»), el panel ya no manda otra vez lo que había mandado. */
+const mitad = (...partes: unknown[]) => createHash('sha256').update(JSON.stringify(partes)).digest('hex').slice(0, 8)
+/** Primera mitad, la persona: lo que dejó a medias no se le cuenta a quien entre después. Segunda, con qué sucursal, puesto y «Ver como» lo hizo. */
 const huellaDeLaSesion = ({ userId, realUserId, orgId, venueId, role }: NonNullable<Request['authContext']>) =>
-  createHash('sha256')
-    .update(JSON.stringify([userId, realUserId, orgId, venueId, role]))
-    .digest('hex')
-    .slice(0, 16)
+  mitad(realUserId ?? userId) + mitad(userId, realUserId, orgId, venueId, role)
 
 export async function envioUnico(req: Request, res: Response, next: NextFunction): Promise<void> {
   const deEstaSesion = huellaDeLaSesion(req.authContext!)
