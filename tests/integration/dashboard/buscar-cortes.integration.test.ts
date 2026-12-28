@@ -84,6 +84,7 @@ it.each([
   ['vacío es como no buscar', '   ', 27],
   ['un parámetro repetido es como no buscar', ['a', 'b'], 27],
   ['el byte nulo no truena', 'guada\u0000lupe', 2],
+  ['un acento suelto es como no buscar', '\u0301', 27],
 ])('%s', async (_caso, search, esperado) => {
   expect(await total(search)).toBe(esperado)
 })
@@ -97,6 +98,38 @@ it.each([
   ['100', 25], // el importe, y no «cualquiera que contenga 100»
 ])('importe %s', async (search, esperado) => {
   expect(await total(search)).toBe(esperado)
+})
+
+it('un corte sin cerrar se busca por el subtotal que se ve (sus cobros), no por el acumulado guardado', async () => {
+  const abierto = await prisma.shift.create({
+    data: { venueId, staffId: lupita, status: 'OPEN', startTime: new Date(Date.UTC(2026, 1, 1, 15)), totalSales: 700 },
+  })
+  try {
+    const orden = await prisma.order.create({
+      data: { venueId, orderNumber: `${SUF}-1`, subtotal: 200, taxAmount: 0, total: 200, shiftId: abierto.id },
+    })
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: orden.id,
+        shiftId: abierto.id,
+        amount: 200,
+        tipAmount: 0,
+        method: 'CASH',
+        status: 'COMPLETED',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 200,
+      },
+    })
+    const { data } = await pedir({ page: '1', pageSize: '20', search: '200' })
+    expect(data.map(s => [s.id, s.totalSales])).toEqual([[abierto.id, 200]])
+    expect(await total('700')).toBe(0)
+  } finally {
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.shift.delete({ where: { id: abierto.id } })
+  }
 })
 
 it('por el ID del corte: completo o los 8 caracteres que enseña la lista, y no el de otro negocio', async () => {

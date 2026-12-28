@@ -76,15 +76,31 @@ export function serializeShiftCashReconciliation(shift: {
   }
 }
 
+/** El subtotal que enseña la lista: en un corte cerrado es el guardado; en uno sin cerrar se calcula, sin las cargas de tarjetas de regalo. */
+async function conSubtotal(venueId: string, { gte, lt }: { gte: number; lt: number }): Promise<Prisma.ShiftWhereInput[]> {
+  const sinCerrar = await prisma.shift.findMany({
+    where: { venueId, status: { not: 'CLOSED' } },
+    select: { id: true, status: true },
+    orderBy: { startTime: 'desc' },
+    take: 200, // ponytail: los 200 más nuevos sin cerrar; lo normal es uno por caja. Si un negocio lo pasa, calcularlo en SQL.
+  })
+  const ventas = await ventasDeTurnosSinCerrar(venueId, sinCerrar)
+  return [
+    // `Decimal`: con el número suelto, 9.71 viaja como 9.710000000000001 y no encuentra el corte.
+    { status: 'CLOSED', totalSales: { gte: new Prisma.Decimal(gte), lt: new Prisma.Decimal(lt) } },
+    { id: { in: [...ventas].filter(([, total]) => total >= gte && total < lt).map(([id]) => id) } },
+  ]
+}
+
 /**
  * «Buscar» de Cortes de caja (hz:fefe1a4f:D8): por la persona (sin acentos, con las palabras en cualquier orden), por el subtotal como
  * sale en la lista, o por el ID. `null` = no se busca nada.
  */
 async function condicionDeBusqueda(venueId: string, search = ''): Promise<Prisma.ShiftWhereInput | null> {
   const texto = search.split('\u0000').join('').trim().slice(0, 100) // Postgres no acepta el byte nulo
-  if (!texto) return null
-  const nombre = Prisma.sql`translate(lower(concat_ws(' ', s."firstName", s."lastName")), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
   const palabras = plegarTexto(texto).split(/\s+/).filter(Boolean)
+  if (!palabras.length) return null
+  const nombre = Prisma.sql`translate(lower(concat_ws(' ', s."firstName", s."lastName")), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
   // Sólo quien tiene cortes en ESTE negocio: son las personas de una caja, no una lista que crezca con las ventas.
   const personas = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT s."id" FROM "Staff" s
@@ -97,8 +113,7 @@ async function condicionDeBusqueda(venueId: string, search = ''): Promise<Prisma
   return {
     OR: [
       { staffId: { in: personas.map(p => p.id) } },
-      // `Decimal`: con el número suelto, 9.71 viaja como 9.710000000000001 y no encuentra el corte.
-      ...(importe ? [{ totalSales: { gte: new Prisma.Decimal(importe.gte), lt: new Prisma.Decimal(importe.lt) } }] : []),
+      ...(importe ? await conSubtotal(venueId, importe) : []),
       // Desde 4 caracteres: con menos, casi cualquier texto está dentro de algún ID.
       ...(/^[a-z0-9]{4,}$/i.test(texto) ? [{ id: { contains: texto.toLowerCase() } }] : []),
     ],
