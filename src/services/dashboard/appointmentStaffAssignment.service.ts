@@ -488,7 +488,7 @@ function sortAllocationCandidates<T extends AllocationCandidate>(candidates: T[]
   })
 }
 
-function intervalsOverlap(left: TimeInterval, right: TimeInterval): boolean {
+function intervalsOverlap(left: Rato, right: Rato): boolean {
   return left.startsAt.getTime() < right.endsAt.getTime() && left.endsAt.getTime() > right.startsAt.getTime()
 }
 
@@ -565,7 +565,7 @@ export async function findLegacyStaffAvailabilityForDayWindows(
   ])
 
   // `staffId: null` es un bloqueo del calendario del negocio: ocupa a todos.
-  const busy: (TimeInterval & { staffId: string | null })[] = [
+  const busy: (Rato & { staffId: string | null })[] = [
     // El intervalo ocupado termina en el fin de BLOQUE, no en el del servicio.
     // `?? endsAt` es la red: sin el dato, la cita sigue ocupando su horario.
     ...reservations.map(row => ({ staffId: row.assignedStaffId, startsAt: row.startsAt, endsAt: row.blockedEndsAt ?? row.endsAt })),
