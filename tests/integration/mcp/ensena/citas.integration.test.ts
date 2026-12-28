@@ -882,7 +882,7 @@ ensena('undo_check_in', 'cita pagada en línea: su cuenta se anula con lo que ya
         ],
       },
       {
-        dice: 'También baja lo que esa venta haya dado de comisión, puntos, sellos o referidos, en la parte que le toque.',
+        dice: 'Lo que esa venta haya dado de comisión, puntos, sellos o referidos se ajusta después y aparte, en la parte que le toque.',
         guarda: [
           { tabla: 'Payment', es: { orderId: x.cuenta!.id, type: 'REFUND' }, a: { amount: -300 } },
           {
@@ -898,7 +898,7 @@ ensena('undo_check_in', 'cita pagada en línea: su cuenta se anula con lo que ya
     contesta: yaDeshecha(
       x,
       { customer: ana.ficha, ...suServicio(corte) },
-      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $300 se canceló; en las cajas puede tardar un momento en quitarse. Los $300 que pagó en línea siguen pagados en la reserva. Regresó a existencias 1 Corte. Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.`,
+      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $300 se canceló; en las cajas puede tardar un momento en quitarse. Los $300 que pagó en línea siguen pagados en la reserva. Regresó a existencias 1 Corte. Lo que haya dado de comisión, puntos, sellos o referidos se ajusta aparte, y aquí todavía no se confirma.`,
     ),
     alRepetir: YA_DESHECHA(x.r),
   }

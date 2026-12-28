@@ -75,8 +75,8 @@ beforeEach(() => {
   mandados.length = 0
 })
 
-const BAJA = 'También baja lo que esa venta haya dado de comisión, puntos, sellos o referidos, en la parte que le toque.'
-const SE_AJUSTA = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
+const BAJA = 'Lo que esa venta haya dado de comisión, puntos, sellos o referidos se ajusta después y aparte, en la parte que le toque.'
+const SE_AJUSTA = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta aparte, y aquí todavía no se confirma.'
 const SIN_COMISION_DE_STRIPE = 'es una regla de Stripe: aquí no se guarda'
 const COMISION = 'El negocio no recupera la comisión de Stripe de este cobro.'
 const YA_PEDIDA = 'Esa devolución ya se había pedido: no se hace otra. '
@@ -214,6 +214,21 @@ ensena(
     }
   },
 )
+
+it('🔴 el banco ya devolvió el dinero y aquí no se pudo anotar: dice que ya salió, no que falta confirmarlo', async () => {
+  const l = await pagadoPorAna(10_000)
+  const pedir = { venueId: mundo.m.venueId, paymentId: l.paymentId, amount: 100, reason: 'cancelled_order' }
+  const v = await mundo.c.call('refund_payment_link_to_card', pedir)
+  stripe.espias.comision.mockRejectedValueOnce(new Error('socket hang up'))
+  const hecho = await mundo.c.call('refund_payment_link_to_card', {
+    ...{ ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken },
+  })
+  expect(hecho).toMatchObject({ ok: true, cardRefundStatus: 'SUCCEEDED', refundId: null })
+  expect(hecho.message).toBe(
+    'Stripe ya le mandó el dinero a la tarjeta del cliente: no se lo des por otro lado. Falta anotarlo en la venta, y se vuelve a intentar solo.',
+  )
+  expect(await prisma.payment.count({ where: { orderId: l.orderId, type: 'REFUND' } })).toBe(0)
+})
 
 /** Un pedido en línea de Ana Prueba ya cobrado a su tarjeta. `nadie`: entró solo, sin que alguien lo aceptara. */
 async function pedidoPagado(totalCents: number, { nadie }: { nadie: boolean }) {

@@ -11,7 +11,7 @@ import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { cayoEnOtro, saleAparte, YA_CAMBIO } from '../loQueSeVio'
-import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_SOLO } from './payments'
+import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_APARTE } from './payments'
 import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 import { es } from 'date-fns/locale'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
@@ -323,7 +323,7 @@ function loDeshecho(d: LoQueSeDeshace, r: Pick<Reservation, 'depositStatus' | 'd
       r.depositAmount &&
       `Los ${enPesos(r.depositAmount)} que pagó en línea siguen pagados en la reserva.`,
     regresan.length > 0 && `${hecho ? 'Regresó' : 'Regresa'} a existencias ${nombradas(regresan)}.`,
-    cuenta?.conPagoEnLinea && (hecho ? SE_AJUSTA_SOLO : BAJA_CON_LA_DEVOLUCION),
+    cuenta?.conPagoEnLinea && (hecho ? SE_AJUSTA_APARTE : BAJA_CON_LA_DEVOLUCION),
     d.puntosQueRegresan > 0 &&
       `Le ${hecho ? 'regresaron' : 'regresan'} ${d.puntosQueRegresan} ${d.puntosQueRegresan === 1 ? 'punto' : 'puntos'} que había usado en esa cuenta.`,
     d.premiosQueRegresan.length > 0 &&

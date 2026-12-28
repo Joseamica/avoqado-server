@@ -91,13 +91,13 @@ const LABEL: Record<Action, string> = {
   PREPARE_NOW: 'PREPARAR YA',
   DELIVERED_NO_ARRIVAL: 'YA SE ENTREGÓ',
 }
-/** ACEPTAR arma su efecto con los minutos (M-13); PREPARAR YA, con las horas de su clase; YA SE ENTREGÓ, con lo cobrado y cuándo venció. */
-const EFFECT: Record<Exclude<Action, 'ACCEPT' | 'PREPARE_NOW' | 'DELIVERED_NO_ARRIVAL'>, string> = {
-  REJECT: 'El pedido se cancela y se le avisa al comensal que no se le cobró nada.',
-  READY: 'Se le avisa al comensal que su pedido está listo para recoger.',
-  DELIVERED: 'El pedido queda entregado. Debe estar cobrado antes.',
-  CANCEL: 'La cuenta se cancela (sólo si no tiene cobros) y se le avisa al comensal.',
+/** En qué quedó lo apartado en la tarjeta, por el estado de su cargo. Lo que no está aquí, el conciliador lo sigue intentando. */
+const COMO_QUEDO_LO_APARTADO: Record<string, string> = {
+  RELEASED: 'Lo apartado en su tarjeta ya se liberó: no se le cobró nada.',
+  CAPTURE_FAILED: 'Lo apartado en su tarjeta ya se liberó: no se le cobró nada.',
+  CAPTURED: 'OJO: su tarjeta ya se había cobrado en el Stripe del negocio y no se liberó: revisa si hay que devolvérselo.',
 }
+const LO_APARTADO_SIN_CONFIRMAR = 'Todavía no se confirma que se haya liberado lo apartado en su tarjeta: se sigue intentando solo.'
 /** hz:be9ff982:D1: devolver uno pagado «al llegar» sin que hayan llegado por él: la vista previa dice en qué va. */
 const QUE_CIERRA: Partial<Record<EfectoDeDevolucion, string>> = {
   EN_ESPERA: ' (ya se pagó y todavía no llegan por él)',
@@ -598,6 +598,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         }
       }
       if (!confirm) {
+        const dicho = frases(...loQuePasa())
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -611,29 +612,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             ...(action === 'REJECT' ? { motivo: reason, nota: note || null } : {}),
             // Trae delante lo que hay que revisar antes de prepararlo (clase cancelada, una devolución).
             ...(action === 'PREPARE_NOW' ? { nota: order.note } : {}),
-            efecto:
-              (action === 'ACCEPT'
-                ? yaSeDevolvio
-                  ? 'Ese pedido ya se devolvió completo: al aceptarlo queda como «Devuelto» y no se prepara.'
-                  : sale
-                    ? `Ya está pagado y todavía no es su hora: se queda esperando y sale solo a prepararse ${sale}.`
-                    : `El pedido pasa a preparación y se le avisa al comensal que estará listo en unos ${minutos} minutos.`
-                : action === 'PREPARE_NOW'
-                  ? `Su clase termina ${termina}. El pedido se manda a preparar en este momento, no ${sale}, y se le avisa al comensal.`
-                  : action === 'DELIVERED_NO_ARRIVAL'
-                    ? `Ya se cobraron ${formatoPesos(order.total)} con tarjeta y venció ${vencio} sin que nadie registrara la llegada del cliente. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa al cliente.`
-                    : EFFECT[action]) +
-              // Fase 2: aceptar mueve dinero (se cobra lo apartado) y rechazar lo libera: la vista previa lo dice.
-              (tarjeta && action === 'ACCEPT'
-                ? ` Se cobra la tarjeta apartada${order.card ? ` ($${order.card.amount.toFixed(2)})` : ''}.`
-                : tarjeta && action === 'REJECT'
-                  ? ' El dinero apartado en la tarjeta se libera.'
-                  : // D661 (C6): cancelar un apartado de «No, entran solos» suelta la tarjeta: el cliente no paga nada.
-                    tarjeta && action === 'CANCEL' && order.status === 'PENDING_ACCEPTANCE'
-                    ? ' El dinero apartado en su tarjeta se libera: no se le cobra nada.'
-                    : ''),
+            // Lo mismo que se le dice a la persona: con dos textos, uno prometía cobrar lo que el otro soltaba (Codex dinero r1 B8).
+            efecto: dicho,
           },
-          mensaje: frases(...loQuePasa()),
+          mensaje: dicho,
         })
       }
 
@@ -660,13 +642,20 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         queda ? regresa.filter(r => !queda.some(q => q.de === r.de)) : [],
         'recuperó',
       )
+      // La tarjeta se dice como quedó, no como se pidió: soltarla puede tardar o llegar tarde (Codex dinero r1 B9).
+      const cargo = tarjeta
+        ? await prisma.onlineOrderCharge
+            .findFirst({ where: { venueId, onlineOrder: { orderId } }, select: { status: true } })
+            .catch(() => null)
+        : null
+      const seSolto = COMO_QUEDO_LO_APARTADO[cargo?.status ?? ''] ?? LO_APARTADO_SIN_CONFIRMAR
       // Fase 2: aceptar un pedido con tarjeta que no se pudo cobrar lo deja RECHAZADO (y libera lo apartado): el servicio lo
       // contesta como STALE + REJECTED y aquí se dice con todas sus letras.
       if (action === 'ACCEPT' && tarjeta && result.outcome === 'STALE' && result.status === 'REJECTED') {
         return text({
           ok: false,
           status: result.status,
-          error: frases('No se pudo cobrar la tarjeta; el pedido se rechazó y el dinero apartado se liberó.', recupero),
+          error: frases('No se pudo cobrar la tarjeta: el pedido se rechazó.', seSolto, recupero),
         })
       }
       // Venció entre la lectura y el «sí»: el servicio lo cerró, así que «no se aplicó nada» sería falso.
@@ -674,7 +663,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         return text({
           ok: false,
           status: result.status,
-          error: frases('El pedido venció antes de aceptarlo: quedó cancelado y no se le cobró nada.', recupero),
+          error: frases('El pedido venció antes de aceptarlo: quedó cancelado.', apartado ? seSolto : 'No se le cobró nada.', recupero),
         })
       }
       if ((action === 'ACCEPT' || action === 'PREPARE_NOW') && result.outcome === 'PAYMENT_REQUIRED') {
@@ -731,6 +720,9 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                         : `Ya se prepara ${elPedido} y se le avisa.`,
                 // Un pedido con tarjeta sólo se acepta cobrándola.
                 seCobra && `Se cobraron ${formatoPesos(order.card!.amount)} a su tarjeta.`,
+                apartado && !seCobra && seSolto,
+                (seCobra || yaSeEntrego || (action === 'ACCEPT' && !conDinero && order.total === 0)) &&
+                  `Falta que se pongan al día ${seCobra ? cuentaPara : 'las existencias'}: es aparte, y aquí todavía no se confirma.`,
                 recupero,
               ),
       })

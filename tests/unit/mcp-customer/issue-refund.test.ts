@@ -46,6 +46,7 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
   ...jest.requireActual('@/services/giftCards/giftCardCancel.service'),
   exigirCancelacionParaDevolverEnTerminal: (...a: unknown[]) => mockExigirCancelacion(...(a as [])),
+  sobresDeLaCuenta: async () => ['g1', 'g2'],
 }))
 jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: (...a: unknown[]) => mockCredito(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
@@ -77,6 +78,7 @@ jest.mock('@/utils/prismaClient', () => ({
     onlineOrder: { findFirst: (...a: unknown[]) => mockOnlineOrderFindFirst(...(a as [])) },
     // hz:433063d4:D18: estas ventas no traen paquete (`reembolsoTocaElPaquete` lo pregunta primero).
     orderItem: { findFirst: async () => null },
+    giftCard: { aggregate: async () => ({ _count: 2, _sum: { balance: 450 } }) },
     venue: { findUnique: jest.fn() },
     venueSettings: { findUnique: (...a: unknown[]) => mockVenueSettingsFindUnique(...(a as [])) },
     exchangeCreditLink: { findFirst: (...a: unknown[]) => mockLinkFindFirst(...(a as [])) },
@@ -289,7 +291,10 @@ describe('hz:eb3cbbf7:D2: la venta de una tarjeta de regalo se dice desde la vis
 
     mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o-tarjetas' })
     mockExigirCancelacion.mockResolvedValueOnce('IN_PROGRESS')
-    expect(parse(await call({ ...base, amount: 450 }))).toMatchObject({ requiresConfirmation: true })
+    expect(parse(await call({ ...base, amount: 450 }))).toMatchObject({
+      requiresConfirmation: true,
+      message: expect.stringContaining('Las 2 tarjetas de regalo de esa venta quedan desactivadas y pierden su saldo de $450.00.'),
+    })
   })
 
   it('al confirmar no se pregunta aquí: lo decide el servicio bajo su candado', async () => {

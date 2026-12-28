@@ -268,7 +268,8 @@ export async function comoQuedaronLasExistencias(
   deQue: { venta: string } | { devoluciones: string[] },
 ) {
   const esVenta = 'venta' in deQue
-  const vale = await db.inventoryPosting.findFirst({
+  // Una devolución repartida entre varios cobros deja un vale por cada una: se leen todos (Codex dinero r1 B2).
+  const vales = await db.inventoryPosting.findMany({
     where: esVenta
       ? { venueId, sourceKind: 'ORDER', sourceId: deQue.venta, effectKind: 'SALE' }
       : { venueId, sourceKind: 'REFUND_PAYMENT', sourceId: { in: deQue.devoluciones }, effectKind: 'CUSTOMER_RETURN' },
@@ -291,9 +292,13 @@ export async function comoQuedaronLasExistencias(
         },
       },
     },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: esVenta ? 1 : deQue.devoluciones.length,
   })
-  if (!vale) return null
-  const ids = vale.lines.flatMap(l => l.orderItemId ?? [])
+  if (!vales.length) return null
+  // Con el vale cerrado (la venta se canceló) ya nadie va a descontar lo que quedó.
+  const lineas = vales.flatMap(v => v.lines.map(l => ({ ...l, cerrada: v.status === 'SKIPPED' })))
+  const ids = lineas.flatMap(l => l.orderItemId ?? [])
   const items = await db.orderItem.findMany({
     where: { id: { in: ids }, order: { venueId } },
     select: { id: true, productName: true, weightQuantity: true, weightUnit: true },
@@ -301,7 +306,7 @@ export async function comoQuedaronLasExistencias(
   })
   const itemDe = (l: { orderItemId: string | null }) => items.find(i => i.id === l.orderItemId)
 
-  const movimientos = vale.lines.flatMap(l => {
+  const movimientos = lineas.flatMap(l => {
     // El producto del renglón se descuenta antes que los ligados a sus extras, que siempre salen por pieza, también si es el mismo.
     const elDelRenglon = l.movements.find(m => m.inventory.product.id === l.productId)
     return [
@@ -324,18 +329,20 @@ export async function comoQuedaronLasExistencias(
   const seMovieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
 
   const renglones = (estado: 'PENDING' | 'FAILED') =>
-    // Con el vale cerrado (la venta se canceló) ya nadie va a descontar lo que quedó.
-    vale.status === 'SKIPPED' ? [] : vale.lines.filter(l => l.status === estado).map(l => comoRenglon(itemDe(l), l.expectedQuantityBase))
+    lineas.filter(l => !l.cerrada && l.status === estado).map(l => comoRenglon(itemDe(l), l.expectedQuantityBase))
   const porConfirmar = renglones('PENDING')
   const conError = renglones('FAILED')
   return {
-    desde: vale.createdAt,
+    desde: vales[0].createdAt,
     seMovieron,
     porConfirmar,
     conError,
     // Un vale que otro camino ya había descontado (o de puro importe) no dice nada de lo que salió.
     nada:
-      !seMovieron.length && !porConfirmar.length && !conError.length && (vale.lines.length > 0 || vale.skipReason === 'NO_TRACKED_ITEMS'),
+      !seMovieron.length &&
+      !porConfirmar.length &&
+      !conError.length &&
+      (lineas.length > 0 || vales.every(v => v.skipReason === 'NO_TRACKED_ITEMS')),
   }
 }
 

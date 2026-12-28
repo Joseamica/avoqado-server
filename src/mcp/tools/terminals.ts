@@ -11,7 +11,6 @@ import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { resolveTerminalRefundTarget } from '@/services/tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from '@/services/storeCredit/soloSaldoEnTerminal'
 import AppError from '@/errors/AppError'
-import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import { readOperatorResolution } from '@/services/tpv/no-instrument-resolution.service'
 import {
@@ -31,7 +30,7 @@ import {
 } from '@/services/device-capabilities.service'
 import { parseStoredDeviceDiagnostics } from '@/services/mobile/deviceDiagnostics'
 import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
-import { BAJA_CON_LA_DEVOLUCION, CUENTA_CON_DUENA, laCuenta, QUE_PASA_CON_EL_CREDITO } from './payments'
+import { BAJA_CON_LA_DEVOLUCION, CUENTA_CON_DUENA, laCuenta, QUE_PASA_CON_EL_CREDITO, tarjetasQueSeApagan } from './payments'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
@@ -1132,8 +1131,9 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
       if (!target.eligible) return text({ ok: false, reason: target.reason, error: target.message })
       // A2 del cierre (r1): la vista previa evalúa la MISMA regla que la confirmación (una venta de tarjetas de regalo pagada sólo se
       // devuelve con su cancelación iniciada): nunca promete «ABRIRÁ» lo que el confirm va a rechazar.
+      let apagan: string | null
       try {
-        await exigirCancelacionParaDevolverEnTerminal(venueId, payment.orderId)
+        apagan = await tarjetasQueSeApagan(venueId, payment.orderId)
       } catch (error) {
         if (error instanceof GiftCardError) return text({ ok: false, code: error.code, error: error.message })
         throw error
@@ -1208,6 +1208,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
             'Todavía no se devuelve nada: el dinero sale cuando alguien lo confirma ahí, con la tarjeta del cliente.',
             storeCreditOnlyException &&
               `Sale a la tarjeta y no como saldo a favor porque ${POR_QUE_SALE_A_LA_TARJETA[storeCreditOnlyException]}.`,
+            apagan,
             BAJA_CON_LA_DEVOLUCION,
             credito && QUE_PASA_CON_EL_CREDITO[credito],
           ]

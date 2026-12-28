@@ -2,7 +2,7 @@
  * hz:39ee10e9:D9 · `online_order_respond`: qué se cobra, qué se le regresa a quien pidió y qué se le avisa, dicho antes del «sí».
  * La tarjeta (Stripe) y los avisos al cliente son dobles de prueba.
  */
-let banco: 'cobra' | 'rechaza' = 'cobra'
+let banco: 'cobra' | 'rechaza' | 'no contesta' | 'ya la cobró' = 'cobra'
 jest.mock('@/services/payments/provider-registry', () => ({
   getProvider: () => {
     const estado = (paymentIntentId: string, amountReceivedCents = 0) => ({
@@ -15,10 +15,14 @@ jest.mock('@/services/payments/provider-registry', () => ({
       card: { brand: 'visa', last4: '4242', funding: 'credit' },
       paymentMethodType: 'card',
     })
+    const alSoltar = async (_m: unknown, a: any) => {
+      if (banco === 'no contesta') throw new Error('Stripe no contestó')
+      return estado(a.paymentIntentId, banco === 'ya la cobró' ? 20_000 : 0)
+    }
     return {
       capture: async (_m: unknown, a: any) => estado(a.paymentIntentId, banco === 'cobra' ? a.amountCents : 0),
-      voidAuthorization: async (_m: unknown, a: any) => estado(a.paymentIntentId),
-      getAuthorization: async (_m: unknown, a: any) => estado(a.paymentIntentId),
+      voidAuthorization: alSoltar,
+      getAuthorization: alSoltar,
     }
   },
 }))
@@ -457,6 +461,9 @@ const quedoRechazado = (p: Pedido, mas = '') => ({
   mensaje: `Se rechazó el pedido ${p.orderNumber} de Ana L. y se le avisa que no se le cobró nada.${mas}`,
 })
 
+const YA_SE_SOLTO = ' Lo apartado en su tarjeta ya se liberó: no se le cobró nada.'
+const FALTAN = ' Falta que se pongan al día las existencias: es aparte, y aquí todavía no se confirma.'
+
 ensena(
   'online_order_respond',
   'rechazar · regresa sus puntos',
@@ -491,7 +498,7 @@ ensena('online_order_respond', 'rechazar · con tarjeta y premio', ['venueId', '
       { dice: 'Ana L. recupera el premio «Café gratis» que usó en el pedido.', guarda: vuelvePremio(p) },
     ],
     datos: ficha(p, 'RECHAZAR', { motivo: 'CLOSED', nota: null }),
-    contesta: quedoRechazado(p, ' Ana L. recuperó el premio «Café gratis» que usó en el pedido.'),
+    contesta: quedoRechazado(p, `${YA_SE_SOLTO} Ana L. recuperó el premio «Café gratis» que usó en el pedido.`),
   }
 })
 
@@ -586,7 +593,10 @@ ensena('online_order_respond', 'aceptar · con tarjeta', ['venueId', 'orderId', 
       vence(p),
     ],
     datos: ficha(p, 'ACEPTAR', { minutos: 15 }),
-    contesta: quedoAceptado(p, ' Se cobraron $200.00 a su tarjeta.'),
+    contesta: quedoAceptado(
+      p,
+      ' Se cobraron $200.00 a su tarjeta. Falta que se pongan al día la visita y los puntos de Ana L., y las existencias: es aparte, y aquí todavía no se confirma.',
+    ),
   }
 })
 
@@ -622,7 +632,7 @@ ensena('online_order_respond', 'aceptar · el banco no la acepta', ['venueId', '
     contesta: {
       ok: false,
       status: 'REJECTED',
-      error: `No se pudo cobrar la tarjeta; el pedido se rechazó y el dinero apartado se liberó. Ana L. recuperó ${suyo} que usó en el pedido.`,
+      error: `No se pudo cobrar la tarjeta: el pedido se rechazó.${YA_SE_SOLTO} Ana L. recuperó ${suyo} que usó en el pedido.`,
     },
   }
 })
@@ -649,7 +659,7 @@ ensena('online_order_respond', 'aceptar · su premio lo dejó en $0', ['venueId'
       vence(p),
     ],
     datos: ficha(p, 'ACEPTAR', { minutos: 15 }),
-    contesta: quedoAceptado(p),
+    contesta: quedoAceptado(p, FALTAN),
   }
 })
 
@@ -763,10 +773,58 @@ ensena(
         },
       ],
       datos: ficha(p, 'YA SE ENTREGÓ'),
-      contesta: { ok: true, status: 'COMPLETED', estimatedReadyAt: null, mensaje: `El pedido ${p.orderNumber} de Ana L. quedó entregado.` },
+      contesta: {
+        ok: true,
+        status: 'COMPLETED',
+        estimatedReadyAt: null,
+        mensaje: `El pedido ${p.orderNumber} de Ana L. quedó entregado.${FALTAN}`,
+      },
     }
   },
 )
+
+describe('la tarjeta, como quedó y no como se pidió', () => {
+  const responde = async (p: Pedido, action: string, mas = {}) => {
+    const vista = await mundo.c.call(RESPONDE, pide(p, action, mas))
+    // Los dos textos dicen lo mismo: antes uno prometía cobrar lo que el otro soltaba.
+    expect(vista.preview.efecto).toBe(vista.mensaje)
+    return {
+      vista,
+      hecho: await mundo.c.call(RESPONDE, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }),
+    }
+  }
+
+  it.each([
+    ['no contesta', ' Todavía no se confirma que se haya liberado lo apartado en su tarjeta: se sigue intentando solo.', 'RELEASING'],
+    [
+      'ya la cobró',
+      ' OJO: su tarjeta ya se había cobrado en el Stripe del negocio y no se liberó: revisa si hay que devolvérselo.',
+      'CAPTURED',
+    ],
+  ] as const)('🔴 al rechazarlo, Stripe %s: lo dice', async (como, dice, status) => {
+    const p = await pedido({ tarjeta: true })
+    banco = como
+    expect((await responde(p, 'REJECT', { reason: 'CLOSED' })).hecho).toEqual(quedoRechazado(p, dice))
+    expect(await prisma.onlineOrderCharge.findFirst({ where: { onlineOrderId: p.onlineId } })).toMatchObject({ status })
+  })
+
+  it('🔴 ya estaba pagado por otro lado: no dice que cobrará la tarjeta, y al terminar dice que se liberó', async () => {
+    const p = await pedido({ tarjeta: true })
+    await prisma.order.update({ where: { id: p.orderId }, data: { paymentStatus: 'PAID', paidAmount: 200, remainingBalance: 0 } })
+    const { vista, hecho } = await responde(p, 'ACCEPT')
+    expect(vista.mensaje).toContain('Ya está pagado: lo apartado en su tarjeta se libera.')
+    expect(vista.mensaje).not.toContain('Se cobra')
+    expect(hecho.mensaje).toBe(`Ya se prepara el pedido ${p.orderNumber} de Ana L. y se le avisa.${YA_SE_SOLTO}`)
+  })
+
+  it('🔴 con un abono por otro lado: dice que no se acepta y que sólo se libera', async () => {
+    const p = await pedido({ tarjeta: true })
+    await prisma.order.update({ where: { id: p.orderId }, data: { paymentStatus: 'PARTIAL', paidAmount: 50, remainingBalance: 150 } })
+    const { vista } = await responde(p, 'ACCEPT')
+    expect(vista.mensaje).toContain('ya tiene un pago por otro medio, así que no se acepta; sólo se libera lo apartado en su tarjeta.')
+    expect(vista.mensaje).not.toContain('Se cobra')
+  })
+})
 
 describe('lo que ya no se puede', () => {
   const responde = (p: Pedido, action: string, mas = {}) => mundo.c.call(RESPONDE, pide(p, action, mas))

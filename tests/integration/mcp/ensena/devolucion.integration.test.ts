@@ -7,10 +7,22 @@ import type { Cambio } from '../../../__helpers__/loQueCambio'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import * as nombres from '@/services/shared/nombreDelPago'
 import { categoria, cobro, netoVivo, orden, planear, procesarEfectos } from '../../commission/_mundoComisiones'
+import { iniciarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
+import { sembrarVentaDeTarjetas } from '../../giftCards/sembrarTarjetasDeRegalo'
 import { laFila, mundoDelAsistente, porDentro } from './_mundo'
 
-// Antes que la limpieza del mundo: una caja apunta a la sucursal.
-afterAll(() => caja(false))
+// Antes que la limpieza del mundo: una caja apunta a la sucursal, y la libreta de las tarjetas sólo se escribe.
+afterAll(async () => {
+  await caja(false)
+  if (!mundo.m) return
+  const suyas = { where: { venueId: mundo.m.venueId } }
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+    await tx.giftCardActivity.deleteMany(suyas)
+    await tx.orderItem.deleteMany({ where: { order: suyas.where, giftCardId: { not: null } } })
+    await tx.giftCard.deleteMany(suyas)
+  })
+})
 const mundo = mundoDelAsistente('devolucion', registerPaymentTools)
 
 /** Una venta ya cobrada (o con un abono, si `abono` es menos que el total), con la comisión de Ana ya calculada. */
@@ -39,22 +51,29 @@ const devuelto = (orderId: string, amount: number, mas: Record<string, unknown> 
   a: { amount: -amount, method: 'CASH', status: 'COMPLETED', ...mas },
 })
 /** Lo que se ajusta después del «sí»: queda encargado en la misma transacción. */
-const encargos = (orderId: string, cuantas = 1): Efecto[] =>
-  ['COMMISSION', 'REFERRAL', 'LOYALTY_POINTS_REVERSAL', 'STAMP_REVERSAL'].map(kind => ({
+const encargos = (
+  orderId: string,
+  cuantas = 1,
+  cuales = ['COMMISSION', 'REFERRAL', 'LOYALTY_POINTS_REVERSAL', 'STAMP_REVERSAL'],
+): Efecto[] =>
+  cuales.map(kind => ({
     ...{ tabla: 'PaymentEffect', es: { orderId, kind }, a: { status: 'PENDING' }, cuantas },
   }))
-const BAJA = 'También baja lo que esa venta haya dado de comisión, puntos, sellos o referidos, en la parte que le toque.'
+const BAJA = 'Lo que esa venta haya dado de comisión, puntos, sellos o referidos se ajusta después y aparte, en la parte que le toque.'
 
-const SE_AJUSTA = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
+const SE_AJUSTA = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta aparte, y aquí todavía no se confirma.'
 const CLIENTE_EN_CAJA = `Si todavía no se le da el dinero al cliente, falta entregárselo. ${SE_AJUSTA}`
 const FALTA_DEVOLVER = `Si todavía no se le devuelve al cliente, falta hacerlo. ${SE_AJUSTA}`
-const YA_ESTABA: Pick<Caso, 'alRepetir'> = {
-  alRepetir: {
+/** Quien repite perdió la respuesta: oye que ya estaba y todo lo que decía la primera. */
+const yRepite = (
+  contesta: (guardado: Cambio[]) => { ok: boolean; refund: object; message: string },
+): Pick<Caso, 'contesta' | 'alRepetir'> => ({
+  contesta,
+  alRepetir: guardado => ({
     alreadyRecorded: true,
-    message:
-      'Esta devolución ya estaba registrada: no la registres otra vez. Si fue en efectivo, comprueba que ya se le dio al cliente; si todavía no se entrega, entrégalo una sola vez.',
-  },
-}
+    message: `Esta devolución ya estaba registrada: no la registres otra vez. ${contesta(guardado).message}`,
+  }),
+})
 /** Una sola caja abierta, o ninguna. */
 async function caja(abierta: boolean) {
   if (!mundo.m) return
@@ -114,7 +133,6 @@ ensena(
     const { orderId, paymentId, folio } = v
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: interno(),
       conocidos: [mundo.m.venueId, mundo.m.owner, await sesion(), '$100.00', '$60.00'],
       pedir: pedir({ paymentId, amount: 40, reason: 'returned_goods' }),
@@ -127,11 +145,11 @@ ensena(
         { dice: BAJA, guarda: encargos(orderId) },
       ],
       datos: vista(v, {}, { refundAmount: 40, reason: 'RETURNED_GOODS', saleDeCajonDeEfectivo: true }),
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: { refundId: laFila(guardado, 'Payment').id, amount: 40, remainingRefundable: 60, status: 'COMPLETED' },
         message: `Devolución registrada: $40.00 en efectivo. De ese pago quedan $60.00 por devolver. La salida quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
-      }),
+      })),
     }
   },
 )
@@ -148,7 +166,6 @@ ensena(
     await prisma.orderCustomer.create({ data: { orderId, customerId: ana.id, isPrimary: true } })
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: {
         ...interno(),
         'Payment.reopenedAmount': 'la parte que vuelve a deberse',
@@ -177,11 +194,11 @@ ensena(
         { dice: BAJA, guarda: encargos(orderId) },
       ],
       datos: vista(v, {}, { refundAmount: 40, reason: 'CANCELLED_ORDER', note: 'Ya no vienen todos', saleDeCajonDeEfectivo: true }),
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: { refundId: laFila(guardado, 'Payment').id, amount: 40, remainingRefundable: 60, status: 'COMPLETED' },
-        message: `Devolución registrada: $40.00 en efectivo. De ese pago quedan $60.00 por devolver. La cuenta ${folio} quedó debiendo $90.00. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
-      }),
+        message: `Devolución registrada: $40.00 en efectivo. De ese pago quedan $60.00 por devolver. Ahora la cuenta ${folio} debe $90.00. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
+      })),
     }
   },
 )
@@ -199,7 +216,6 @@ ensena(
     const { orderId, paymentId, folio } = v
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: interno(),
       conocidos: [mundo.m.venueId, mundo.m.owner, '$100.00'],
       pedir: pedir({ paymentId, amount: 100, reason: 'accidental_charge' }),
@@ -212,11 +228,11 @@ ensena(
         { dice: BAJA, guarda: encargos(orderId) },
       ],
       datos: vista(v, { method: 'BANK_TRANSFER' }, { refundAmount: 100, reason: 'ACCIDENTAL_CHARGE', saleDeCajonDeEfectivo: false }),
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: { refundId: laFila(guardado, 'Payment').id, amount: 100, remainingRefundable: 0, status: 'COMPLETED' },
         message: `Devolución registrada: $100.00 por transferencia. ${FALTA_DEVOLVER}`,
-      }),
+      })),
     }
   },
 )
@@ -231,7 +247,6 @@ ensena(
     const { orderId, paymentId, folio } = v
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: interno(),
       conocidos: [mundo.m.venueId, mundo.m.owner, await sesion(), '$100.00', '$70.00'],
       pedir: pedir({ paymentId, amount: 30, reason: 'other', refundMethod: 'CASH' }),
@@ -251,11 +266,11 @@ ensena(
         { method: 'BANK_TRANSFER' },
         { refundAmount: 30, reason: 'OTHER', refundMethod: 'CASH', saleDeCajonDeEfectivo: true },
       ),
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: { refundId: laFila(guardado, 'Payment').id, amount: 30, remainingRefundable: 70, status: 'COMPLETED' },
         message: `Devolución registrada: $30.00 en efectivo. De ese pago quedan $70.00 por devolver. La salida quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
-      }),
+      })),
     }
   },
 )
@@ -269,7 +284,6 @@ ensena(
     const { orderId, paymentId, folio } = v
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: interno(),
       conocidos: [mundo.m.venueId, mundo.m.owner, '$100.00', '$70.00'],
       pedir: pedir({ paymentId, amount: 30, reason: 'fraudulent_charge', refundMethod: 'BANK_TRANSFER' }),
@@ -282,11 +296,71 @@ ensena(
         { dice: BAJA, guarda: encargos(orderId) },
       ],
       datos: vista(v, {}, { refundAmount: 30, reason: 'FRAUDULENT_CHARGE', refundMethod: 'BANK_TRANSFER', saleDeCajonDeEfectivo: false }),
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: { refundId: laFila(guardado, 'Payment').id, amount: 30, remainingRefundable: 70, status: 'COMPLETED' },
         message: `Devolución registrada: $30.00 por transferencia. De ese pago quedan $70.00 por devolver. ${FALTA_DEVOLVER}`,
-      }),
+      })),
+    }
+  },
+)
+
+/** Una venta de tarjetas de regalo en efectivo, con su cancelación ya iniciada: así se puede devolver. */
+async function ventaDeTarjetas(montos: number[]) {
+  const { venueId, orgId: organizationId, owner: staffId } = mundo.m
+  const v = await sembrarVentaDeTarjetas({ venueId, organizationId, staffId, montos, metodo: 'CASH' })
+  await iniciarCancelacionDeVenta(venueId, v.orderId, { staffId, operationKey: `cancelar-${v.orderId}` })
+  const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: v.orderId } })
+  return { ...v, paymentId: v.pagos[0].id, folio: orderNumber }
+}
+
+ensena(
+  'issue_refund',
+  'la venta de dos tarjetas de regalo: se apagan',
+  ['venueId', 'paymentId', 'amount', 'reason=cancelled_order', 'idempotencyKey'],
+  async () => {
+    await caja(false)
+    const v = await ventaDeTarjetas([400, 500])
+    const { orderId, paymentId, folio, giftCardIds } = v
+    return {
+      c: mundo.c,
+      interno: {
+        ...interno(),
+        'Payment.source': 'dónde se cobró esa venta',
+        'GiftCard.deactivatedAt': 'cuándo se apagó',
+        ...porDentro('GiftCardActivity', ['orderId', 'refundPaymentId'], 'de qué devolución es'),
+        'GiftCardActivity.reason': 'por qué se apagó: se canceló su venta',
+        'GiftCardActivity.balanceAfter': 'en cuánto quedó: ya se dijo que pierde todo',
+        'GiftCardActivity.staffId': [mundo.m.owner, 'quien devuelve es quien confirma'],
+      },
+      conocidos: [mundo.m.venueId, mundo.m.owner, '$900.00'],
+      pedir: pedir({ paymentId, amount: 900, reason: 'cancelled_order' }),
+      mensaje: [
+        { dice: `Esto DEVOLVERÁ $900.00 en efectivo del pago de $900.00 de la cuenta ${folio}.`, guarda: devuelto(orderId, 900) },
+        {
+          dice: 'Alguien tiene que entregarle los billetes al cliente; si el local tiene la caja abierta, la salida del cajón queda anotada.',
+          regla: 'depende de si hay una caja abierta al confirmar: aquí no la hay, y en «una parte y con la caja abierta» sí',
+        },
+        {
+          dice: 'Las 2 tarjetas de regalo de esa venta quedan desactivadas y pierden su saldo de $900.00.',
+          guarda: [400, 500].flatMap((balance, i) => [
+            { tabla: 'GiftCard', es: { id: giftCardIds[i] }, de: { balance, status: 'BLOCKED' }, a: { balance: 0, status: 'DEACTIVATED' } },
+            { tabla: 'GiftCardActivity', es: { giftCardId: giftCardIds[i] }, a: { type: 'DEACTIVATE', amount: balance } },
+          ]),
+        },
+        // Esa venta no dejó comisión ni recomendación que ajustar.
+        { dice: BAJA, guarda: encargos(orderId, 1, ['LOYALTY_POINTS_REVERSAL', 'STAMP_REVERSAL']) },
+      ],
+      datos: vista(
+        v,
+        { originalTotal: 900, remainingRefundable: 900 },
+        { refundAmount: 900, reason: 'CANCELLED_ORDER', saleDeCajonDeEfectivo: true },
+      ),
+      ...yRepite(guardado => ({
+        ok: true,
+        refund: { refundId: laFila(guardado, 'Payment').id, amount: 900, remainingRefundable: 0, status: 'COMPLETED' },
+        message: `Devolución registrada: $900.00 en efectivo. Las 2 tarjetas de regalo de esa venta quedaron desactivadas y perdieron su saldo de $900.00. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
+      })),
     }
   },
 )
@@ -404,7 +478,6 @@ ensena(
     ]
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: internoDeArticulos(),
       conocidos: [mundo.m.venueId, mundo.m.owner, await sesion(), vela.id, playera.id, vela.productId, playera.productId, '$70.00'],
       pedir: pedir({
@@ -445,6 +518,8 @@ ensena(
         devolucionesVistas: [],
         preview: {
           total: 70,
+          products: ['1 Vela', '1 Playera'],
+          returnsToStock: ['1 Vela'],
           parts,
           detail: [
             { paymentId: pagos[0], method: 'CASH', amount: 50 },
@@ -453,14 +528,14 @@ ensena(
           tipAvailable: 0,
         },
       },
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: hecha(guardado, 70, [
           [pagos[0], 50],
           [pagos[1], 20],
         ]),
         message: `Devolución registrada: $70.00: $50.00 en efectivo y $20.00 por transferencia. La salida quedó anotada en la caja. Si todavía no se le da el dinero al cliente, falta entregárselo. Si todavía no se le devuelve al cliente, falta hacerlo. Regresó a existencias 1 Vela. ${SE_AJUSTA}`,
-      }),
+      })),
     }
   },
 )
@@ -491,7 +566,6 @@ ensena(
     const parts = [{ paymentId: pagos[0], saleCents: 10000, tipCents: 1000 }]
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: internoDeArticulos(),
       conocidos: [mundo.m.venueId, mundo.m.owner, renglones[0].id, renglones[0].productId, 1],
       pedir: pedir({
@@ -513,13 +587,20 @@ ensena(
       datos: {
         parts,
         devolucionesVistas: [],
-        preview: { total: 110, parts, detail: [{ paymentId: pagos[0], method: 'CASH', amount: 110 }], tipAvailable: 10 },
+        preview: {
+          total: 110,
+          products: ['1 Playera'],
+          returnsToStock: [],
+          parts,
+          detail: [{ paymentId: pagos[0], method: 'CASH', amount: 110 }],
+          tipAvailable: 10,
+        },
       },
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: hecha(guardado, 110, [[pagos[0], 110]]),
         message: `Devolución registrada: $110.00 en efectivo. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
-      }),
+      })),
     }
   },
 )
@@ -542,7 +623,6 @@ ensena(
     const parts = [{ paymentId: pagos[0], saleCents: 25000, tipCents: 0 }]
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: internoDeArticulos(),
       conocidos: [mundo.m.venueId, mundo.m.owner, queso.id, latte.id, queso.productId, latte.productId, latte.insumoId, 2],
       pedir: pedir({
@@ -587,13 +667,20 @@ ensena(
       datos: {
         parts,
         devolucionesVistas: [],
-        preview: { total: 250, parts, detail: [{ paymentId: pagos[0], method: 'BANK_TRANSFER', amount: 250 }], tipAvailable: 0 },
+        preview: {
+          total: 250,
+          products: ['Queso (0.750 kg)', '2 Latte'],
+          returnsToStock: ['Queso (0.750 kg)', '2 Latte'],
+          parts,
+          detail: [{ paymentId: pagos[0], method: 'BANK_TRANSFER', amount: 250 }],
+          tipAvailable: 0,
+        },
       },
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: hecha(guardado, 250, [[pagos[0], 250]], 50),
         message: `Devolución registrada: $250.00 por transferencia. Si todavía no se le devuelve al cliente, falta hacerlo. Regresó a existencias 0.75 kg de Queso y 0.4 L de Leche. ${SE_AJUSTA}`,
-      }),
+      })),
     }
   },
 )
@@ -622,7 +709,6 @@ ensena(
     const parts = [{ paymentId: pagos[0], saleCents: 4000, tipCents: 0 }]
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: internoDeArticulos(),
       conocidos: [mundo.m.venueId, mundo.m.owner, playera.id, playera.productId, enLaTerminal, 1],
       pedir: pedir({
@@ -646,6 +732,8 @@ ensena(
         devolucionesVistas: [enLaTerminal],
         preview: {
           total: 40,
+          products: ['1 Playera'],
+          returnsToStock: [],
           parts,
           detail: [{ paymentId: pagos[0], method: 'CASH', amount: 40 }],
           tipAvailable: 0,
@@ -658,11 +746,11 @@ ensena(
           ],
         },
       },
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: hecha(guardado, 40, [[pagos[0], 40]]),
         message: `Devolución registrada: $40.00 en efectivo. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
-      }),
+      })),
     }
   },
 )
@@ -676,7 +764,6 @@ ensena(
     const parts = [{ paymentId: pagos[0], saleCents: 10000, tipCents: 0 }]
     return {
       c: mundo.c,
-      ...YA_ESTABA,
       interno: internoDeArticulos(),
       conocidos: [mundo.m.venueId, mundo.m.owner, renglones[0].id, renglones[0].productId, 1],
       pedir: pedir({ paymentId: pagos[0], items: [{ orderItemId: renglones[0].id, quantity: 1 }], reason: 'fraudulent_charge' }),
@@ -692,13 +779,20 @@ ensena(
       datos: {
         parts,
         devolucionesVistas: [],
-        preview: { total: 100, parts, detail: [{ paymentId: pagos[0], method: 'BANK_TRANSFER', amount: 100 }], tipAvailable: 0 },
+        preview: {
+          total: 100,
+          products: ['1 Playera'],
+          returnsToStock: [],
+          parts,
+          detail: [{ paymentId: pagos[0], method: 'BANK_TRANSFER', amount: 100 }],
+          tipAvailable: 0,
+        },
       },
-      contesta: guardado => ({
+      ...yRepite(guardado => ({
         ok: true,
         refund: hecha(guardado, 100, [[pagos[0], 100]]),
         message: `Devolución registrada: $100.00 por transferencia. ${FALTA_DEVOLVER}`,
-      }),
+      })),
     }
   },
 )
@@ -737,4 +831,59 @@ it('🔴 pidieron regresar algo que no lleva existencias: al terminar dice que n
   )
   expect(v.message).toContain('Regresa a existencias 1 Peinado, si las lleva y no había regresado antes.')
   expect((await si(v, 'refund_order_items')).message).toContain('No regresó nada a existencias.')
+})
+
+/** Todos los renglones de una venta, enteros. */
+const deTodo = (v: { pagos: string[]; renglones: Array<{ id: string }> }, regresan = v.renglones) =>
+  pedir({
+    paymentId: v.pagos[0],
+    items: v.renglones.map(r => ({ orderItemId: r.id, quantity: 1 })),
+    restockOrderItemIds: regresan.map(r => r.id),
+    reason: 'other',
+  })
+
+it('🔴 dos cobros y los dos productos regresan: al terminar nombra los dos', async () => {
+  const v = await ventaDe(
+    [
+      { nombre: 'Vela', precio: 50, lleva: 'QUANTITY' },
+      { nombre: 'Playera', precio: 50, lleva: 'QUANTITY' },
+    ],
+    [{ monto: 50 }, { monto: 50, pago: TRANSFERENCIA }],
+  )
+  const hecho = await si(await mundo.c.call('refund_order_items', deTodo(v)), 'refund_order_items')
+  expect(hecho.message).toContain('Regresó a existencias 1 Vela y 1 Playera.')
+})
+
+it('🔴 más productos de los que caben en el mensaje: dice cuántos son y la lista los trae todos, con sus extras', async () => {
+  const nombres = ['Latte', 'Latte', 'Vela', 'Playera', 'Taza', 'Gorra', 'Termo']
+  const v = await ventaDe(
+    nombres.map(nombre => ({ nombre, precio: 10 })),
+    [{ monto: 70 }],
+  )
+  for (const [i, name] of ['Almendra', 'Avena'].entries())
+    await prisma.orderItemModifier.create({ data: { orderItemId: v.renglones[i].id, name, quantity: 1, price: 0 } })
+  const vista = await mundo.c.call('refund_order_items', deTodo(v, [v.renglones[1]]))
+  expect(vista.message).toContain('Esto DEVOLVERÁ 1 Latte con Almendra, 1 Latte con Avena, 1 Vela, 1 Playera, 1 Taza y 2 más de la cuenta')
+  expect(vista.message).toContain('Son 7 en total: antes de confirmar te puedo decir la lista completa.')
+  expect(vista.message).toContain('Regresa a existencias 1 Latte con Avena,')
+  expect(vista.preview).toMatchObject({
+    products: ['1 Latte con Almendra', '1 Latte con Avena', '1 Vela', '1 Playera', '1 Taza', '1 Gorra', '1 Termo'],
+    returnsToStock: ['1 Latte con Avena'],
+  })
+})
+
+it('🔴 una parte la cobró la máquina de efectivo y otra fue transferencia: sólo la primera sale de la caja', async () => {
+  await caja(true)
+  const v = await ventaDe(
+    [{ nombre: 'Vela', precio: 100 }],
+    [
+      { monto: 60, pago: { cashMachineRef: `QP-${Date.now()}` } },
+      { monto: 40, pago: TRANSFERENCIA },
+    ],
+  )
+  const vista = await mundo.c.call('refund_order_items', deTodo(v, []))
+  expect(vista.message).toContain('por $100.00: $60.00 en efectivo y $40.00 por transferencia.')
+  expect(vista.message).toContain(
+    `${SALE_DEL_CAJON} Lo que no es efectivo sólo queda registrado: alguien tiene que hacerle la devolución al cliente.`,
+  )
 })

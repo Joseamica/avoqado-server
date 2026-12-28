@@ -33,7 +33,7 @@ import {
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
 import { rechazarSiLaTerminalEstaDevolviendo } from '@/services/storeCredit/terminalRefundMarker'
 import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
-import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
+import { exigirCancelacionParaDevolverEnTerminal, sobresDeLaCuenta } from '@/services/giftCards/giftCardCancel.service'
 import {
   createManualPayment,
   cuentaConEstePago,
@@ -130,10 +130,24 @@ const enPesos = (cents: number) => formatoPesos(cents / 100)
  * es de otra persona, que quien devuelve no tiene por qué ver.
  */
 export const BAJA_CON_LA_DEVOLUCION =
-  'También baja lo que esa venta haya dado de comisión, puntos, sellos o referidos, en la parte que le toque.'
+  'Lo que esa venta haya dado de comisión, puntos, sellos o referidos se ajusta después y aparte, en la parte que le toque.'
 
 const SALE_DE_LA_CAJA =
   'Alguien tiene que entregarle los billetes al cliente; si el local tiene la caja abierta, la salida del cajón queda anotada.'
+
+/**
+ * Devolver la venta de una tarjeta de regalo también la apaga (`devolverVentaDeTarjetasEnTx`), y eso es dinero del cliente (Codex dinero r1 B1).
+ * `null`: esa cuenta no es de tarjetas o no hay nada que apagar. Si falta iniciar la cancelación, lanza: esa venta todavía no se devuelve.
+ */
+export async function tarjetasQueSeApagan(venueId: string, orderId: string | null | undefined): Promise<string | null> {
+  if (!orderId || (await exigirCancelacionParaDevolverEnTerminal(venueId, orderId)) !== 'IN_PROGRESS') return null
+  const { _count, _sum } = await prisma.giftCard.aggregate({
+    where: { id: { in: await sobresDeLaCuenta(prisma, orderId) } },
+    _count: true,
+    _sum: { balance: true },
+  })
+  return `${_count === 1 ? 'La tarjeta de regalo de esa venta queda desactivada y pierde' : `Las ${_count} tarjetas de regalo de esa venta quedan desactivadas y pierden`} su saldo de ${formatoPesos(_sum.balance ?? 0)}.`
+}
 
 const NOMBRE = { select: { firstName: true, lastName: true } } as const
 export const CUENTA_CON_DUENA = {
@@ -183,10 +197,11 @@ const sinPoderLeerla = (venueId: string) => (err: Error) => {
   logger.warn('[MCP] La devolución quedó y no se pudo leer cómo quedó', { venueId, error: err.message })
   return 'La devolución quedó registrada, pero no pude leer cómo quedó la cuenta. No la repitas: búscala para ver su saldo.'
 }
-export const SE_AJUSTA_SOLO = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.'
+/** Se encarga con la devolución y corre después: puede tardar, o quedar para que alguien lo revise (Codex dinero r1 B6). */
+export const SE_AJUSTA_APARTE = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta aparte, y aquí todavía no se confirma.'
 
 /** Lo que quedó después de una devolución, leído de lo guardado y en una sola foto. `aLaTarjeta`: la mandó Stripe, nadie tiene que entregarla. */
-type ComoSeDevolvio = { quedan?: number; repone?: boolean; aLaTarjeta?: boolean }
+type ComoSeDevolvio = { quedan?: number; repone?: boolean; aLaTarjeta?: boolean; yaEstaba?: boolean }
 const comoQuedoLaDevolucion = async (venueId: string, refundIds: string[], como: ComoSeDevolvio) =>
   prisma.$transaction(tx => loQueDejoLaDevolucion(tx, venueId, refundIds, como), {
     isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
@@ -195,7 +210,7 @@ async function loQueDejoLaDevolucion(
   db: Prisma.TransactionClient,
   venueId: string,
   refundIds: string[],
-  { quedan, repone, aLaTarjeta }: ComoSeDevolvio,
+  { quedan, repone, aLaTarjeta, yaEstaba }: ComoSeDevolvio,
 ) {
   const filas = await db.payment.findMany({
     where: { venueId, id: { in: refundIds } },
@@ -223,7 +238,13 @@ async function loQueDejoLaDevolucion(
   const anotadas = enEfectivo.length
     ? await db.cashDrawerEvent.count({ where: { venueId, localId: { in: refundIds.map(cashRefundDrawerLocalId) } } })
     : 0
+  const apagadas = await db.giftCardActivity.aggregate({
+    where: { type: 'DEACTIVATE', refundPaymentId: { in: refundIds }, giftCard: { venueId } },
+    _count: true,
+    _sum: { amount: true },
+  })
   return [
+    yaEstaba && YA_ESTABA_DEVUELTO,
     `Devolución registrada: ${enFormas(
       total,
       devueltas.map(f => ({
@@ -235,7 +256,9 @@ async function loQueDejoLaDevolucion(
     quedan ? `De ese pago quedan ${formatoPesos(quedan)} por devolver.` : null,
     ...filas
       .filter(f => num(f.reopenedAmount) > 0 && f.order)
-      .map(f => `La cuenta ${f.order!.orderNumber} quedó debiendo ${formatoPesos(f.order!.remainingBalance)}.`),
+      .map(f => `Ahora la cuenta ${f.order!.orderNumber} debe ${formatoPesos(f.order!.remainingBalance)}.`),
+    apagadas._count > 0 &&
+      `${apagadas._count === 1 ? 'La tarjeta de regalo de esa venta quedó desactivada y perdió' : `Las ${apagadas._count} tarjetas de regalo de esa venta quedaron desactivadas y perdieron`} su saldo de ${formatoPesos(apagadas._sum.amount ?? 0)}.`,
     enEfectivo.length &&
       `La salida ${anotadas === enEfectivo.length ? 'quedó anotada' : `no quedó anotada${anotadas ? ' completa' : ''}`} en la caja. Si todavía no se le da el dinero al cliente, falta entregárselo.`,
     !aLaTarjeta &&
@@ -244,7 +267,7 @@ async function loQueDejoLaDevolucion(
     !!volvieron.length && `Regresó a existencias ${nombradas(volvieron)}.`,
     !!sinVolver.length && `Todavía no se confirma que haya regresado a existencias ${nombradas(sinVolver)}.`,
     repone && !volvieron.length && !sinVolver.length && 'No regresó nada a existencias.',
-    SE_AJUSTA_SOLO,
+    SE_AJUSTA_APARTE,
   ]
     .filter(Boolean)
     .join(' ')
@@ -258,6 +281,9 @@ async function enQueVaLaDeLaTarjeta(venueId: string, r: CardRefundResult) {
   if (r.cardRefundStatus === 'REVERSED')
     return 'El banco regresó este reembolso: el dinero volvió al Stripe del negocio y al cliente no le llegó. Falta registrar cómo se le devuelve.'
   if (r.cardRefundStatus === 'RESOLVED') return 'El banco regresó este reembolso y ya está registrado cómo se le devolvió al cliente.'
+  // Lo pendiente es de Avoqado, no del dinero: quien atiende al cliente necesita saber que ya salió (Codex dinero r1 B7).
+  if (r.cardRefundStatus === 'SUCCEEDED')
+    return 'Stripe ya le mandó el dinero a la tarjeta del cliente: no se lo des por otro lado. Falta anotarlo en la venta, y se vuelve a intentar solo.'
   if (r.status !== 'RECORDED' || !r.refundId)
     return 'El reembolso a la tarjeta ya está pedido y falta que se confirme que salió. No se lo des por otro lado: le puede llegar dos veces. La venta se ajusta cuando se confirme; si no sale, se avisa al negocio.'
   return comoQuedoLaDevolucion(venueId, [r.refundId], { aLaTarjeta: true }).catch(sinPoderLeerla(venueId))
@@ -719,12 +745,8 @@ const VENCIO_SIN_DEVOLVER = () =>
     code: 'CONFIRMATION_EXPIRED',
     error: 'Esta confirmación ya venció y no hay ninguna devolución registrada con ella: pide otra vista previa.',
   })
-/** Consta que se registró, no que los billetes ya se entregaron (Codex r2 #5). */
-const YA_ESTABA_DEVUELTO = {
-  alreadyRecorded: true,
-  message:
-    'Esta devolución ya estaba registrada: no la registres otra vez. Si fue en efectivo, comprueba que ya se le dio al cliente; si todavía no se entrega, entrégalo una sola vez.',
-}
+/** Quien repite perdió la respuesta: se le dice que ya estaba y, además, todo lo que decía la primera (Codex dinero r1 B5). */
+const YA_ESTABA_DEVUELTO = 'Esta devolución ya estaba registrada: no la registres otra vez.'
 
 export function registerPaymentTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -1402,9 +1424,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // completo. La confirmación lo rechaza; la vista previa lo dice antes, con el mismo texto, para que nadie entregue el efectivo de
         // algo que no se va a registrar. La misma regla que la terminal (`exigirCancelacionParaDevolverEnTerminal`, sin candados). Lo
         // pagado CON saldo no pasa por aquí: regresa al saldo, no sale efectivo.
-        if (!confirm && payment.orderId && !esSaldoDeRegalo) {
-          const cancelacion = await exigirCancelacionParaDevolverEnTerminal(venueId, payment.orderId)
-          if (cancelacion === 'IN_PROGRESS' && quedanCents !== null && Math.round(amount * 100) < quedanCents) {
+        let apagan: string | null = null
+        if (!confirm && !esSaldoDeRegalo) {
+          apagan = await tarjetasQueSeApagan(venueId, payment.orderId)
+          if (apagan && quedanCents !== null && Math.round(amount * 100) < quedanCents) {
             return text({
               ok: false,
               code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
@@ -1485,6 +1508,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 : saleDeCajonDeEfectivo
                   ? SALE_DE_LA_CAJA
                   : !liga && 'Aquí sólo queda registrado: alguien tiene que hacerle la devolución al cliente.',
+              apagan,
               BAJA_CON_LA_DEVOLUCION,
               credito && QUE_PASA_CON_EL_CREDITO[credito],
             ]
@@ -1540,13 +1564,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             remainingRefundable: result.remainingRefundable,
             status: result.status,
           },
-          ...(yaEstaba
-            ? YA_ESTABA_DEVUELTO
-            : {
-                message: await comoQuedoLaDevolucion(venueId, [result.refundId], { quedan: result.remainingRefundable }).catch(
-                  sinPoderLeerla(venueId),
-                ),
-              }),
+          ...(yaEstaba ? { alreadyRecorded: true } : {}),
+          message: await comoQuedoLaDevolucion(venueId, [result.refundId], { quedan: result.remainingRefundable, yaEstaba }).catch(
+            sinPoderLeerla(venueId),
+          ),
         })
       } catch (err) {
         if (err instanceof AppError && err.code === 'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS') {
@@ -1711,11 +1732,15 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             pagadoConSaldo: vista.parts!.every(parte => parte.refundToGiftCardBalance),
           })
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
+          const apagan = await tarjetasQueSeApagan(venueId, cobro.orderId)
           const vistas = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
           const [renglones, cobros] = await Promise.all([
             prisma.orderItem.findMany({
               where: { id: { in: items.map(i => i.orderItemId) }, order: { venueId } },
-              select: { id: true, productName: true, weightQuantity: true, weightUnit: true },
+              select: {
+                ...{ id: true, productName: true, weightQuantity: true, weightUnit: true },
+                modifiers: { select: { name: true, quantity: true, modifier: { select: { name: true } } }, orderBy: { id: 'asc' } },
+              },
               take: items.length,
             }),
             prisma.payment.findMany({
@@ -1724,6 +1749,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               take: vistas.length,
             }),
           ])
+          // Por cobro: la máquina de efectivo saca billetes de la caja sólo por SU parte, no por la transferencia de al lado (Codex dinero r1 B4).
+          const deLaMaquina = new Set<string>()
+          for (const { paymentId: id } of vistas)
+            if ((await origenDelDinero(prisma, venueId, id)).origen !== 'ORDINARIO') deLaMaquina.add(id)
           // Una pieza que se pesó se devuelve entera: «1» son todos sus kilos.
           const nombrar = (cuales: typeof items) =>
             enRenglones(
@@ -1733,10 +1762,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                   producto: i?.productName ?? 'un producto sin nombre',
                   cantidad: i?.weightQuantity ?? new Prisma.Decimal(quantity),
                   peso: i?.weightQuantity ? (i.weightUnit ?? 'KILOGRAM') : null,
-                  extras: [],
+                  // Con sus extras: dos cafés iguales con leche distinta son dos cosas distintas (Codex dinero r1 B3).
+                  extras: (i?.modifiers ?? []).map(
+                    m => `${m.quantity > 1 ? `${m.quantity} ` : ''}${m.name ?? m.modifier?.name ?? 'un extra'}`,
+                  ),
                 }
               }),
             )
+          const todos = nombrar(items)
           const vuelven = nombrar(items.filter(i => restockOrderItemIds?.includes(i.orderItemId)))
           const noVuelven = nombrar(items.filter(i => !restockOrderItemIds?.includes(i.orderItemId)))
           const partesQueSalen = vista.parts!.map(parte => ({
@@ -1744,7 +1777,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             tenderLabel: parte.label,
             aSaldo: parte.refundToGiftCardBalance,
             monto: new Prisma.Decimal(parte.saleCents + parte.tipCents).div(100),
-            enCaja: destino.destinoEfectivo === 'GAVETA' || cobros.some(c => c.id === parte.paymentId && paymentCountsAsDrawerCash(c)),
+            enCaja: deLaMaquina.has(parte.paymentId) || cobros.some(c => c.id === parte.paymentId && paymentCountsAsDrawerCash(c)),
           }))
           const propina = vista.parts!.reduce((suma, parte) => suma + parte.tipCents, 0)
           siSeRepite({ sin: ['parts', 'devolucionesVistas'], con: vistas })
@@ -1755,6 +1788,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             devolucionesVistas: yaDevueltas,
             preview: {
               total: vista.totalCents / 100,
+              // Todos, también los que no caben en el mensaje.
+              products: todos,
+              returnsToStock: vuelven,
               parts: vistas,
               detail: vista.parts!.map(parte => ({
                 paymentId: parte.paymentId,
@@ -1768,7 +1804,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             },
             ...(tarjetas.texto ? { instruction: tarjetas.texto.trim() } : {}),
             message: [
-              `Esto DEVOLVERÁ ${nombradas(nombrar(items))}${cobro.order ? ` de ${laCuenta(guard, venueId, cobro.order)}` : ''}, por ${enFormas(new Prisma.Decimal(vista.totalCents).div(100), partesQueSalen)}.`,
+              `Esto DEVOLVERÁ ${nombradas(todos)}${cobro.order ? ` de ${laCuenta(guard, venueId, cobro.order)}` : ''}, por ${enFormas(new Prisma.Decimal(vista.totalCents).div(100), partesQueSalen)}.`,
+              todos.length > MAX_EXISTENCIAS_EN_EL_MENSAJE &&
+                `Son ${todos.length} en total: antes de confirmar te puedo decir la lista completa.`,
               propina > 0 && `Incluye ${enPesos(propina)} de propina.`,
               vista.coveredCents > 0 && `Otros ${enPesos(vista.coveredCents)} ya los devolvió la terminal y no salen otra vez.`,
               tarjetas.paraLaPersona,
@@ -1778,6 +1816,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               vuelven.length
                 ? `Regresa a existencias ${nombradas(vuelven)}, si las lleva y no había regresado antes.${noVuelven.length ? ` No regresa ${nombradas(noVuelven)}.` : ''} Al terminar te digo qué regresó.`
                 : 'Nada regresa a existencias.',
+              apagan,
               BAJA_CON_LA_DEVOLUCION,
               credito && QUE_PASA_CON_EL_CREDITO[credito],
             ]
@@ -1831,16 +1870,11 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         return text({
           ok: true,
           refund: result,
-          ...(yaEstaba
-            ? YA_ESTABA_DEVUELTO
-            : {
-                message: await comoQuedoLaDevolucion(
-                  venueId,
-                  // La primera es la de `refundId`, la que anota lo que regresa.
-                  [...new Set([result.refundId, ...(result.refunds ?? []).map(d => d.refundId)])],
-                  { repone: items.some(i => restockOrderItemIds?.includes(i.orderItemId)) },
-                ).catch(sinPoderLeerla(venueId)),
-              }),
+          ...(yaEstaba ? { alreadyRecorded: true } : {}),
+          message: await comoQuedoLaDevolucion(venueId, [...new Set([result.refundId, ...(result.refunds ?? []).map(d => d.refundId)])], {
+            repone: items.some(i => restockOrderItemIds?.includes(i.orderItemId)),
+            yaEstaba,
+          }).catch(sinPoderLeerla(venueId)),
         })
       } catch (err) {
         return text({
