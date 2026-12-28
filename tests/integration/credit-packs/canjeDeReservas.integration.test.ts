@@ -277,7 +277,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
     it('se pierde la respuesta y vuelve a tocar con el mismo apartado (hz:a71fa74a:D7): la misma cita y UN canje', async () => {
       const { balanceId } = await nuevoSaldo(1, { productId: masaje })
       const startsAt = new Date(Date.now() + 96 * H)
-      startsAt.setUTCMinutes(0, 0, 0)
+      startsAt.setUTCHours(18, 0, 0, 0) // a mediodía: de noche la cita cruzaría la medianoche y no cabe en el horario
       const pedido = {
         productId: masaje,
         startsAt: startsAt.toISOString(),

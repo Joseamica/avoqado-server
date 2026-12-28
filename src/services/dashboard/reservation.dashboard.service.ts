@@ -640,12 +640,16 @@ export async function createReservation(
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      // hz:7adb287b:D1: el fin que se guarda cabe en el horario de hoy (con `base`, sin los extras, como lo ofrece la lista). Lo apartado ya
-      // se revisó y se le respeta, hasta donde llega.
-      const finDeLaCita = finBase ?? finalEndsAt
+      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta, hasta
+      // donde llega (con `base`, la página manda el fin sin los extras).
       const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
-      if (context.writeOrigin === 'PUBLIC' && conCita && !nacePagada && (!context.appointmentHoldId || finDeLaCita > data.endsAt)) {
-        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finDeLaCita, settings })
+      if (
+        context.writeOrigin === 'PUBLIC' &&
+        conCita &&
+        !nacePagada &&
+        (!context.appointmentHoldId || (finBase ?? finalEndsAt) > data.endsAt)
+      ) {
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }
 
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)

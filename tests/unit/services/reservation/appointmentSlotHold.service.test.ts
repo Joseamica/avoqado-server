@@ -190,9 +190,11 @@ describe('mintNormalAppointmentHold', () => {
       await expect(apartar('base')).rejects.toMatchObject({ statusCode: 409 })
     })
 
-    it('la última que cabe entra, aunque su extra o su limpieza terminen después de cerrar: la lista la ofrece', async () => {
-      martes([{ open: '08:00', close: '10:00' }]) // con el extra termina 10:15
+    it('la última que cabe entra con su extra, aunque la limpieza termine después de cerrar; 🔴 si el extra ya no cabe, 409', async () => {
+      martes([{ open: '08:00', close: '10:15' }]) // con el extra termina 10:15
       await expect(apartar('base')).resolves.toMatchObject({ id: 'hold-1' })
+      martes([{ open: '08:00', close: '10:00' }])
+      await expect(apartar('base')).rejects.toMatchObject({ statusCode: 409 })
     })
 
     it('el mismo pedido otra vez recibe el apartado que ya tenía, aunque el horario cambiara', async () => {

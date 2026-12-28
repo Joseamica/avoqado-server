@@ -261,7 +261,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           settings,
         })
         heldEndsAt = resolved.finalEndsAt
-        offeredEndsAt = resolved.baseEndsAt
+        offeredEndsAt = resolved.finalEndsAt
       } else {
         const { canonicalBaseDurationMin } = await resolveCanonicalAppointmentDuration(tx, {
           venueId: input.venueId,

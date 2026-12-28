@@ -184,6 +184,23 @@ describe('D1: el horario cambió con la página abierta', () => {
     })
     expect((await reservar('17:00', conExtra('17:00'))).status).toBe(409)
     expect((await reservar('16:45', conExtra('16:45'))).status).toBe(201)
+    await prisma.reservation.deleteMany({ where: { venueId } })
+
+    // Igual con la ventana `base`: la página manda el servicio, y el SERVIDOR le suma el extra.
+    const base = (hora: string) => ({
+      productIds: [servicio.id],
+      modifierSelections: conExtra(hora).modifierSelections,
+      windowSemantics: 'base',
+      startsAt: a(hora).startsAt,
+      endsAt: new Date(new Date(a(hora).startsAt).getTime() + 60 * 60_000).toISOString(),
+    })
+    const apartar = (hora: string) => publico('post', '/reservations/hold').send({ partySize: 1, ...base(hora) })
+    const crear = (hora: string, extra: object = {}) => reservar(hora, { productId: undefined, ...base(hora), duration: 60, ...extra })
+    expect([(await apartar('17:00')).status, (await crear('17:00')).status]).toEqual([409, 409])
+    const antes = await apartar('16:45')
+    expect(antes.status).toBe(201)
+    await ponerHorario('17:30') // lo que ya apartó se le respeta
+    expect((await crear('16:45', { holdId: antes.body.holdId })).status).toBe(201)
   })
 
   it('🔴 sin apartado se revisa la hora que se va a guardar: un minuto de más o un evento junto al servicio', async () => {
