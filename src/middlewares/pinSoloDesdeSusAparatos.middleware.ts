@@ -13,6 +13,8 @@ import { readDeviceIdentityFromRequest } from './registerDevice.middleware'
 
 const SIN_REGISTRAR =
   'Este aparato todavía no está dado de alta en esta sucursal. Espera un minuto y vuelve a intentar; si sigue igual, cierra sesión y entra otra vez con tu cuenta.'
+/** Volver a entrar no lo regresa: de «Retirado» sólo lo quita un superadmin. */
+const RETIRADO = 'Este aparato está retirado de esta sucursal. Usa otro aparato o escribe a soporte de Avoqado.'
 
 /**
  * Reloj checador del POS. 🔴 409 a propósito: con un 401 la app olvida el PIN que guarda para checar sin internet, con un 403 enseña «No
@@ -24,7 +26,8 @@ export async function exigirAparatoDeLaSucursal(req: Request, _res: Response, ne
     const deviceUid = readDeviceIdentityFromRequest(req)?.deviceUid
     const aparato =
       deviceUid && (await prisma.terminal.findUnique({ where: { venueId_deviceUid: { venueId, deviceUid } }, select: { status: true } }))
-    if (!aparato || aparato.status === TerminalStatus.RETIRED) throw new ConflictError(SIN_REGISTRAR, 'APARATO_SIN_REGISTRAR')
+    if (!aparato) throw new ConflictError(SIN_REGISTRAR, 'APARATO_SIN_REGISTRAR')
+    if (aparato.status === TerminalStatus.RETIRED) throw new ConflictError(RETIRADO, 'APARATO_RETIRADO')
     next()
   } catch (error) {
     next(error)

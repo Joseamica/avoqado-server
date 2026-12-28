@@ -250,8 +250,16 @@ describe('una terminal ya activada que alguien puso «Inactiva» no vuelve sola'
     ['por HTTP', (id: string, serie: string) => tpvHealthService.acknowledgeCommand(id, serie, 'SUCCESS')],
     ['por socket', (id: string, serie: string) => tpvCommandQueueService.handleCommandResult(id, serie, 'SUCCESS')],
   ] as const)(
-    '%s: «Salir de mantenimiento» atrasado no la activa; «Reactivar» sí; «Apagar» no la pone «Inactiva»',
+    '%s: ni «Poner en mantenimiento» ni «Salir de mantenimiento» atrasados le quitan lo «Inactiva»; «Reactivar» sí; «Apagar» no la pone',
     async (_via, acusar) => {
+      const poner = await comando('INACTIVE', 'MAINTENANCE_MODE')
+      await acusar(poner.c.id, poner.t.serialNumber!)
+      expect((await enLaBase(poner.t.id)).status).toBe('INACTIVE')
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: poner.c.id } })).status).toBe('COMPLETED')
+      const aTiempo = await comando('ACTIVE', 'MAINTENANCE_MODE')
+      await acusar(aTiempo.c.id, aTiempo.t.serialNumber!)
+      expect((await enLaBase(aTiempo.t.id)).status).toBe('MAINTENANCE')
+
       const salir = await comando('INACTIVE', 'EXIT_MAINTENANCE')
       await acusar(salir.c.id, salir.t.serialNumber!)
       expect((await enLaBase(salir.t.id)).status).toBe('INACTIVE')
@@ -269,8 +277,11 @@ describe('una terminal ya activada que alguien puso «Inactiva» no vuelve sola'
     },
   )
 
-  it('🔴 «Salir de mantenimiento» contestado «no estoy en mantenimiento»: tampoco la activa', async () => {
-    const { t, c } = await comando('INACTIVE', 'EXIT_MAINTENANCE')
+  it.each([
+    ['Salir de mantenimiento', 'EXIT_MAINTENANCE'],
+    ['Poner en mantenimiento', 'MAINTENANCE_MODE'],
+  ] as const)('🔴 «%s» contestado «ya estaba así»: tampoco le quita lo «Inactiva»', async (_nombre, tipo) => {
+    const { t, c } = await comando('INACTIVE', tipo)
     await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'REJECTED')
     expect((await enLaBase(t.id)).status).toBe('INACTIVE')
   })

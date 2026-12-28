@@ -7,6 +7,7 @@ import type { Server } from 'http'
 import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
+import { venueRateLimiter } from '@/middlewares/pin-login-rate-limit.middleware'
 
 import { crearFixtureDeDepositos, type FixtureDeDepositos } from '../depositos/depositos.fixture'
 
@@ -52,7 +53,10 @@ afterAll(async () => {
 
 // Cada prueba sale de su propia IP: el tope por IP vive en memoria y se mezclaría entre pruebas.
 let ip = 0
-beforeEach(() => void ip++)
+beforeEach(() => {
+  ip++
+  venueRateLimiter.resetKey(`pin-login:venue:${f.venueA}`)
+})
 
 const checar = (ruta: string, pin: string, aparato: Record<string, string> = {}) =>
   request(server)
@@ -61,6 +65,8 @@ const checar = (ruta: string, pin: string, aparato: Record<string, string> = {})
     .send({ pin })
 const entrar = (pin: string, serialNumber: string) =>
   request(server).post(`/api/v1/tpv/venues/${f.venueA}/auth`).set('X-Forwarded-For', `10.4.6.${ip}`).send({ pin, serialNumber })
+/** Cuántos intentos lleva gastados el negocio en su propio contador. */
+const gastados = async () => (await venueRateLimiter.getKey(`pin-login:venue:${f.venueA}`))?.totalHits ?? 0
 const loQueVe = ({ status, body }: request.Response) => ({ status, code: body.code, message: body.message })
 
 describe('reloj checador del POS', () => {
@@ -68,7 +74,6 @@ describe('reloj checador del POS', () => {
     ['sin decir qué aparato es', {}],
     ['desde un aparato que nadie dio de alta', { ...TABLET, 'x-device-id': 'cualquiera' }],
     ['desde un aparato de otra sucursal', { ...TABLET, 'x-device-id': 'tablet-de-la-sucursal-b' }],
-    ['desde un aparato retirado', { ...TABLET, 'x-device-id': 'tablet-retirada' }],
   ])('%s', (_caso, aparato) => {
     it.each(CHECADOR)('🔴 %s contesta lo mismo con el PIN bueno y con uno malo, y dice qué hacer', async ruta => {
       const [bueno, malo] = [loQueVe(await checar(ruta, PIN, aparato)), loQueVe(await checar(ruta, PIN_MALO, aparato))]
@@ -79,9 +84,23 @@ describe('reloj checador del POS', () => {
     })
   })
 
-  it('🔴 desde afuera no se gastan los intentos: tras 110 peticiones, la tablet de la sucursal sigue checando', async () => {
-    for (let i = 0; i < 110; i++) expect((await checar('identify', PIN_MALO)).status).toBe(409)
-    expect((await checar('identify', PIN, TABLET)).status).toBe(200)
+  it.each(CHECADOR)(
+    '🔴 desde una tablet retirada, %s contesta lo mismo con los dos PIN y no manda a entrar otra vez: eso no la regresa',
+    async ruta => {
+      const retirada = { ...TABLET, 'x-device-id': 'tablet-retirada' }
+      const [bueno, malo] = [loQueVe(await checar(ruta, PIN, retirada)), loQueVe(await checar(ruta, PIN_MALO, retirada))]
+      expect(bueno).toEqual(malo)
+      expect(bueno).toEqual({ status: 409, code: 'APARATO_RETIRADO', message: expect.stringContaining('soporte de Avoqado') })
+      expect(bueno.message).not.toContain('cierra sesión')
+    },
+  )
+
+  it('🔴 desde afuera no se gasta ni un intento del negocio; un PIN equivocado en su tablet, sí', async () => {
+    for (const ruta of CHECADOR) await checar(ruta, PIN_MALO)
+    await checar('identify', PIN_MALO, { ...TABLET, 'x-device-id': 'tablet-retirada' })
+    expect(await gastados()).toBe(0)
+    await checar('identify', PIN_MALO, TABLET)
+    expect(await gastados()).toBe(1)
   })
 
   it('la tablet de la sucursal: identifica, checa entrada, descansa y sale; con PIN equivocado, el 401 de siempre', async () => {
@@ -103,9 +122,11 @@ describe('entrada con PIN de la terminal', () => {
     expect(bueno).toMatchObject({ status: 404, message: expect.stringContaining('Terminal no encontrado') })
   })
 
-  it('🔴 con una serie ajena no se gastan los intentos de la sucursal', async () => {
-    for (let i = 0; i < 110; i++) expect((await entrar(PIN_MALO, 'AVQD-INVENTADA')).status).toBe(404)
-    expect((await entrar(PIN, serie)).status).toBe(200)
+  it('🔴 con una serie ajena no se gasta ni un intento de la sucursal; un PIN equivocado en su terminal, sí', async () => {
+    for (const ajena of ['AVQD-INVENTADA', serieDeB]) await entrar(PIN_MALO, ajena)
+    expect(await gastados()).toBe(0)
+    await entrar(PIN_MALO, serie)
+    expect(await gastados()).toBe(1)
   })
 
   it('su terminal: entra con el PIN bueno; con uno malo, «Pin Incorrecto»', async () => {

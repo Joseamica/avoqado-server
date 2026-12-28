@@ -97,7 +97,7 @@ describe('P1 terminal ACKs are immutable', () => {
 // hz:7d798c6d:D3 — contra Postgres en tests/integration/dashboard/estadoDeTerminal; aquí, que el panel no reciba un estado que no se escribió.
 describe('🔴 la terminal se retiró mientras contestaba', () => {
   it.each([
-    ['MAINTENANCE_MODE', 'SUCCESS', { not: 'RETIRED' }],
+    ['MAINTENANCE_MODE', 'SUCCESS', { notIn: ['RETIRED', 'INACTIVE'] }],
     ['EXIT_MAINTENANCE', 'REJECTED', 'MAINTENANCE'],
   ] as const)('%s %s: no se avisa al panel de un cambio de estado que no hubo', async (commandType, resultado, desde) => {
     findUnique.mockResolvedValue({ ...comandoDeLaWhite(), commandType })

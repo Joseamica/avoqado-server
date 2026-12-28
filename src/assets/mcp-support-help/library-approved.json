@@ -477,7 +477,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "7502985805e79d43bebb87b14b9c764b7451692b933daa56078ccf73fa45c0fc",
+      "sha256": "f430447ada7d1bca3cffc2a41e384351b67afb5d23d24a506fa121f3cbb6897f",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -2477,7 +2477,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
-      "sha256": "452588a15b1bbc5ff673e969ab75190cab778ce93128fb9df33b5de63076de88",
+      "sha256": "d2342a8f084173bd38667286e1b49180a02f0844e2d4ef93a1537c4f9f8dc604",
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {

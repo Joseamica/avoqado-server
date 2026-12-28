@@ -176,7 +176,7 @@ if (terminal.status === TerminalStatus.MAINTENANCE) {
 
 ```typescript
 // The heartbeat NEVER writes `status` (hz:4c6cc82a:D2). It changes only when a person sets it or a command is acknowledged:
-//   MAINTENANCE_MODE -> MAINTENANCE · EXIT_MAINTENANCE -> ACTIVE (only from MAINTENANCE) · REACTIVATE / REMOTE_ACTIVATE -> ACTIVE
+//   MAINTENANCE_MODE -> MAINTENANCE (never from INACTIVE) · EXIT_MAINTENANCE -> ACTIVE (only from MAINTENANCE) · REACTIVATE / REMOTE_ACTIVATE -> ACTIVE
 // SHUTDOWN does not change it: an INACTIVE terminal cannot sign in, and "offline" comes from its last contact.
 ```
 

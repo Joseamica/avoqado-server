@@ -77,11 +77,14 @@ const RETIRADA_NO_CAMBIA_DE_SERIE =
 export const SI_NO_ESTA_RETIRADA = { status: { not: TerminalStatus.RETIRED } }
 
 /**
- * Desde qué estado puede moverla el acuse de un comando. «Salir de mantenimiento» sólo saca de MAINTENANCE (hz:4c6cc82a:D2): si llega tarde,
- * no activa a la que entre tanto alguien puso «Inactiva».
+ * Desde qué estado puede moverla el acuse de un comando (hz:4c6cc82a:D2). El acuse puede llegar tarde: si entre tanto alguien la puso
+ * «Inactiva», ni entrar a mantenimiento ni salir de él se lo quitan. «Reactivar» sí: es justo lo que pide.
  */
-export const siElComandoPuede = (comando: TpvCommandType) =>
-  comando === 'EXIT_MAINTENANCE' ? { status: TerminalStatus.MAINTENANCE } : SI_NO_ESTA_RETIRADA
+export const siElComandoPuede = (comando: TpvCommandType) => {
+  if (comando === 'EXIT_MAINTENANCE') return { status: TerminalStatus.MAINTENANCE }
+  if (comando === 'MAINTENANCE_MODE') return { status: { notIn: [TerminalStatus.RETIRED, TerminalStatus.INACTIVE] } }
+  return SI_NO_ESTA_RETIRADA
+}
 
 /**
  * `writeScopedTerminal` para una edición que puede traer `status` o cambiar la serie: si no la pide un superadmin comprobado, no saca de
