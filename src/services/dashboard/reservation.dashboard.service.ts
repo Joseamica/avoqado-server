@@ -63,6 +63,7 @@ import {
   assertLegacyAppointmentDurationFloor,
   appointmentWindowChanged,
   resolveBufferAfterMin,
+  MAX_BOOKED_PRODUCTS,
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
@@ -320,6 +321,7 @@ const productosConCupo = (tx: Prisma.TransactionClient, venueId: string, ids: st
   tx.product.findMany({
     where: { id: { in: ids }, venueId, eventCapacity: { gt: 0 } },
     select: { id: true, type: true, eventCapacity: true },
+    take: MAX_BOOKED_PRODUCTS,
   })
 
 /** Las personas de la reserva caben en el cupo en línea de cada uno de sus eventos, contando también las que lo traen junto a una cita. */
