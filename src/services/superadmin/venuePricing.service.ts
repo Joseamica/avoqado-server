@@ -935,8 +935,8 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
 
 /**
  * Deactivate a pricing structure
- * Sets effectiveTo to today and active to false. Una que ya empezó apaga también las más viejas que seguían abiertas debajo: si no, al
- * quitarla volvería a regir una de ellas. Las programadas se quedan.
+ * Sets effectiveTo to today and active to false. Las más viejas que seguían abiertas debajo terminan
+ * donde empezó ésta: ninguna vuelve a regir, y un pago de entonces todavía encuentra la suya. Las programadas se quedan.
  *
  * @param id Pricing structure ID
  * @returns Updated pricing structure
@@ -967,7 +967,7 @@ export async function deactivatePricingStructure(id: string) {
           effectiveFrom: { lt: effectiveFrom },
           OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }],
         },
-        data: apagada,
+        data: { effectiveTo: new Date(effectiveFrom.getTime() - 1) },
       })
     }
     return tx.venuePricingStructure.update({ where: { id }, data: apagada, include: { venue: true } })

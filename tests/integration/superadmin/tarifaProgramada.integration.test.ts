@@ -367,6 +367,17 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     expect(await alrededorDe(inicio)).toEqual([null, null, 4, 4])
   })
 
+  it('apagarla no borra lo que rigió antes: cada anterior conserva sus días', async () => {
+    const hace = (n: number) => mas(new Date(), -n * DIA)
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    await sembrar(1, hace(30))
+    await sembrar(2, hace(20))
+    const { id } = await sembrar(3, hace(5))
+    await tarifas.deactivatePricingStructure(id)
+    expect(await Promise.all([25, 15, 6].map(n => valorEn(hace(n))))).toEqual([1, 2, 2])
+    expect(await valorEn(new Date())).toBeNull() // y ninguna revive
+  })
+
   it('apagar una programada no toca la que rige', async () => {
     await sembrar(1, mas(new Date(), -DIA))
     const { id } = await sembrar(2, inicio)
