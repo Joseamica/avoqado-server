@@ -842,8 +842,10 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
     }
   }
 
-  // Sin cambiar el día se conserva el instante, también el de una vieja a medianoche UTC: ahí mismo terminó la anterior.
-  const mueve = data.effectiveFrom && data.effectiveFrom.getTime() !== existingPricingStructure.effectiveFrom.getTime()
+  // Sin cambiar el día se conserva el instante, también el de una vieja a medianoche UTC: ahí mismo terminó la anterior. Una pestaña vieja
+  // del panel devuelve la medianoche UTC de ese día: moverla retrasaría una que ya rigió.
+  const desde = existingPricingStructure.effectiveFrom.getTime()
+  const mueve = data.effectiveFrom && ![desde, desde - (desde % 86_400_000)].includes(data.effectiveFrom.getTime())
   const effectiveFrom = mueve ? inicioDeVigencia(data.effectiveFrom!) : undefined
 
   // Una programada se corrige libremente; de las que ya empezaron, sólo la que rige (hz:a2645786:D3).

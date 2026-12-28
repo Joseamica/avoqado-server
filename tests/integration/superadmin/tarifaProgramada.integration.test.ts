@@ -9,6 +9,7 @@
 import { randomUUID } from 'crypto'
 import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
+import { guardarCostoDeLaCuenta, guardarTarifaDelNegocio } from '@/services/dashboard/cost-management.service'
 import { getEffectivePricingForSlot } from '@/services/organization-payment-config.service'
 import { findActiveProviderCostStructure } from '@/services/payments/transactionCost.service'
 import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
@@ -115,6 +116,14 @@ describe('D2 · corregir cobros pasados con algo programado', () => {
     expect(vieja.active).toBe(false)
   })
 
+  it('guardar el costo de hoy desde la tarjeta del panel deja el programado', async () => {
+    const { providerId } = await prisma.merchantAccount.findUniqueOrThrow({ where: { id: f.merchantId } })
+    await guardarCostoDeLaCuenta({ providerId, merchantAccountId: f.merchantId, ...tasas(0.01), effectiveFrom: new Date().toISOString() })
+    expect(await costoEn(new Date())).toBe(0.01)
+    expect(await costoEn(mas(inicio, -1))).toBe(0.01)
+    expect(await costoEn(inicio)).toBe(0.09)
+  })
+
   it('la pantalla de pagos del negocio compara contra el costo que rige hoy, no contra el programado (D4)', async () => {
     expect((await getVenueCostStructures(f.venueId)).map(c => Number(c.creditRate))).toEqual([0.02])
   })
@@ -194,6 +203,20 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     expect(igual.effectiveFrom).toEqual(inicio)
     const movida = await tarifas.updateVenuePricingStructure(vieja.id, { effectiveFrom: enDias(5) })
     expect(movida.effectiveFrom).toEqual(enMexico(enDias(5)))
+  })
+
+  it('una pestaña vieja que devuelve el día en UTC de la que ya rige no le mueve la hora: dejaría horas ya cobradas sin tarifa', async () => {
+    const deNoche = mas(enDias(-3), 60 * 60 * 1000 + 123) // 7 p. m. en México; el panel viejo devuelve la medianoche UTC de ese día
+    const { id } = await sembrar(2, deNoche)
+    expect((await tarifas.updateVenuePricingStructure(id, { ...tasas(0.03), effectiveFrom: enDias(-3) })).effectiveFrom).toEqual(deNoche)
+    expect(await valorEn(deNoche)).toBe(3)
+  })
+
+  it('«Precio al venue» (la tarjeta del panel) cambia la de hoy y deja la programada', async () => {
+    await crear(2, inicio)
+    await guardarTarifaDelNegocio({ ...alcance(), ...tasas(0.03), effectiveFrom: new Date().toISOString() })
+    expect(await valorEn(new Date())).toBe(3)
+    expect(await alrededorDe(inicio)).toEqual([3, 3, 2, 2])
   })
 
   it('guardar una desde hoy la cambia hoy y deja la programada', async () => {
