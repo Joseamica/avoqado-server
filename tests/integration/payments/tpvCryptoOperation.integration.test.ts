@@ -428,13 +428,9 @@ describe('S3 recoverable crypto with real PostgreSQL', () => {
     expect(payment.idempotencyKey).toBeNull()
     expect(result.body.data).toMatchObject({ paymentId: payment.id, requestId: `request-${payment.id}`, expiresInSeconds: 900 })
   })
-  it.each([
-    ['INACTIVE', 'ACKED', 1],
-    ['MAINTENANCE', 'ACKED', 1],
-    ['RETIRED', 'REJECTED', 0],
-  ] as const)(
-    'hz:4c6cc82a:D2 · el efectivo cobrado sin internet sube aunque después hayan puesto la terminal %s → %s',
-    async (status, esperado, cobros) => {
+  it.each(['INACTIVE', 'MAINTENANCE', 'RETIRED'] as const)(
+    'hz:4c6cc82a:D2 y D5 · el efectivo cobrado sin internet sube aunque después hayan puesto la terminal %s',
+    async status => {
       const n = await fixture()
       const turno = await prisma.shift.create({
         data: { venueId: n.venueId, staffId: n.staffId, status: 'OPEN', startTime: new Date(Date.now() - 10000) },
@@ -447,8 +443,8 @@ describe('S3 recoverable crypto with real PostgreSQL', () => {
         .set('x-test-actor', n.staffId)
         .set('x-test-terminal', n.serial)
         .send({ deviceId: 'terminal-de-prueba', intents: [intent] })
-      expect(r.body.data[0].status).toBe(esperado)
-      expect(await prisma.payment.count({ where: { venueId: n.venueId } })).toBe(cobros)
+      expect(r.body.data[0].status).toBe('ACKED')
+      expect(await prisma.payment.count({ where: { venueId: n.venueId } })).toBe(1)
     },
   )
 

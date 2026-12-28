@@ -118,7 +118,9 @@ describe.each<[string, (v: Venta, llave: string) => Record<string, unknown>]>([
     expect(await masTarde(minutos, confirmar)).toEqual({
       ...hecha,
       alreadyRecorded: true,
-      message: expect.stringMatching(/ya estaba registrada: no la registres otra vez.*si todavía no se entrega/),
+      message: expect.stringMatching(
+        /ya estaba registrada: no la registres otra vez.*Si todavía no se le da el dinero al cliente, falta entregárselo/,
+      ),
     })
     // El dueño lee la bitácora: la repetición va marcada, para que no parezcan dos devoluciones.
     const anotadas = jest

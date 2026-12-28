@@ -79,11 +79,11 @@ export async function generateActivationCode(terminalId: string, staffId: string
   const code = stillWorks ? terminal.activationCode! : generateSecureCode(6)
   if (stillWorks && current && current > expiryDate) expiryDate = current
 
-  // Update terminal with activation code, under the same scope it was read with
+  // Update terminal with activation code, under the same scope it was read with, and only if nobody activated it meanwhile
   await writeScopedTerminal(
     () =>
       prisma.terminal.update({
-        where: scopedTerminalWhere(terminalId, scope),
+        where: { ...scopedTerminalWhere(terminalId, scope), activatedAt: null },
         data: {
           activationCode: code,
           activationCodeExpiry: expiryDate,
@@ -92,7 +92,7 @@ export async function generateActivationCode(terminalId: string, staffId: string
           lastActivationAttempt: null,
         },
       }),
-    'Terminal not found in this venue',
+    'La terminal cambió mientras se generaba el código. Actualiza y vuelve a intentarlo.',
   )
 
   logger.info(`Activation code generated for terminal ${terminalId} (expires: ${expiryDate.toISOString()})`)

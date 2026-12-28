@@ -10,6 +10,7 @@ import {
   MOTIVO_OTRO_COBRO_DE_LA_CITA,
   reservaTraeAnticipoPorAplicar,
 } from '@/services/reservation/reservationPrepaymentPredicates'
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
@@ -26,7 +27,7 @@ import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchan
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
 import { esLlaveDeRonda } from './llaveDeRonda'
-import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
+import { candadoDeLaLlave, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
@@ -666,6 +667,8 @@ export interface CreatedOrderResponse {
   stampReward?: StampRewardOnOrderResult
   id: string
   orderNumber: string
+  /** Sólo al reintentar una venta que ya existía y que debe OTRO cliente que el mandado ahora (hz:f240839f:D14). */
+  otherCustomer?: DeOtroCliente
   status: string
   paymentStatus: string
   subtotal: number
@@ -4013,6 +4016,8 @@ async function responderConOrdenExistente(
   input: CreateOrderInput,
   carrera = false,
 ): Promise<CreatedOrderResponse> {
+  // La venta de «Cobrar» de la terminal que sube con otro tipo de pedido (hz:0dc01bdd:D3): gana lo último que eligió la cajera.
+  if (orden.source === 'TPV' && input.orderType) await corregirElTipoDeCobrar(venueId, orden.id, input.orderType)
   const llave = normalizeExternalId(input.externalId)
   // S5: con la petición guardada de su combo, responde con ella y nunca vuelve a canjear (aunque el cuerpo ya no traiga el premio).
   const guardada = leerPeticionGuardada(orden.stampRewardRequest)
@@ -4060,7 +4065,8 @@ async function responderConOrdenExistente(
   )
   // El primer intento ya avisó (si llegó a hacerlo): el aviso se deduplica por llave.
   avisarPrecioNoReconocido(venueId, input, orden, cambios)
-  return cambios.length ? { ...respuesta, priceChanges: cambios } : respuesta
+  const otherCustomer = await deOtroCliente(prisma, orden.id, input.customerId)
+  return { ...respuesta, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
 }
 
 /**
@@ -7870,6 +7876,7 @@ export async function registrarAbonoEnTx(
     sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
     turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
     clientCreatedAt: horaDelAparatoDelCobro,
+    deTerminal: !!entrada.terminalSerial,
   })
 
   const newPayment = await tx.payment.create({
@@ -10957,7 +10964,7 @@ export async function attachCustomerToOrder(
   orderId: string,
   customerId: string,
   staffId?: string | null,
-  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string } = {},
+  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string; sinReemplazar?: boolean } = {},
 ) {
   const pedido = customerId?.trim()
 

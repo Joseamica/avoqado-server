@@ -258,16 +258,21 @@ export async function existenciasPorRevisar(venueId: string, orderId: string) {
 }
 
 /**
- * Cómo quedaron las existencias de una venta: lo que salió, leído de sus movimientos, y qué renglones siguen sin confirmarse o fallaron.
+ * Cómo quedaron las existencias de una venta (lo que salió) o de una devolución por artículos (lo que regresó), leído de sus movimientos, y
+ * qué renglones siguen sin confirmarse o fallaron.
  * Un renglón puede haber descontado una parte y no saberse cuál falta (producto y extra se guardan aparte): por eso no se dice «falta X».
  */
 export async function comoQuedaronLasExistencias(
   db: Pick<Prisma.TransactionClient, 'inventoryPosting' | 'orderItem'>,
   venueId: string,
-  orderId: string,
+  deQue: { venta: string } | { devoluciones: string[] },
 ) {
-  const vale = await db.inventoryPosting.findUnique({
-    where: valeDeVenta(venueId, orderId),
+  const esVenta = 'venta' in deQue
+  // Una devolución repartida entre varios cobros deja un vale por cada una: se leen todos (Codex dinero r1 B2).
+  const vales = await db.inventoryPosting.findMany({
+    where: esVenta
+      ? { venueId, sourceKind: 'ORDER', sourceId: deQue.venta, effectKind: 'SALE' }
+      : { venueId, sourceKind: 'REFUND_PAYMENT', sourceId: { in: deQue.devoluciones }, effectKind: 'CUSTOMER_RETURN' },
     select: {
       status: true,
       skipReason: true,
@@ -287,9 +292,13 @@ export async function comoQuedaronLasExistencias(
         },
       },
     },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: esVenta ? 1 : deQue.devoluciones.length,
   })
-  if (!vale) return null
-  const ids = vale.lines.flatMap(l => l.orderItemId ?? [])
+  if (!vales.length) return null
+  // Con el vale cerrado (la venta se canceló) ya nadie va a descontar lo que quedó.
+  const lineas = vales.flatMap(v => v.lines.map(l => ({ ...l, cerrada: v.status === 'SKIPPED' })))
+  const ids = lineas.flatMap(l => l.orderItemId ?? [])
   const items = await db.orderItem.findMany({
     where: { id: { in: ids }, order: { venueId } },
     select: { id: true, productName: true, weightQuantity: true, weightUnit: true },
@@ -297,7 +306,7 @@ export async function comoQuedaronLasExistencias(
   })
   const itemDe = (l: { orderItemId: string | null }) => items.find(i => i.id === l.orderItemId)
 
-  const salidas = vale.lines.flatMap(l => {
+  const movimientos = lineas.flatMap(l => {
     // El producto del renglón se descuenta antes que los ligados a sus extras, que siempre salen por pieza, también si es el mismo.
     const elDelRenglon = l.movements.find(m => m.inventory.product.id === l.productId)
     return [
@@ -311,25 +320,29 @@ export async function comoQuedaronLasExistencias(
     ]
   })
   // Por su id: dos productos pueden llamarse igual, y se nombran como se llaman hoy en existencias.
-  const juntas = new Map<string, (typeof salidas)[number]>()
-  for (const s of salidas) {
+  const juntas = new Map<string, (typeof movimientos)[number]>()
+  for (const s of movimientos) {
     const de = `${s.id}|${s.unidad}`
-    juntas.set(de, { ...s, cantidad: (juntas.get(de)?.cantidad ?? new Prisma.Decimal(0)).minus(s.cantidad) })
+    const cantidad = esVenta ? s.cantidad.negated() : s.cantidad
+    juntas.set(de, { ...s, cantidad: cantidad.plus(juntas.get(de)?.cantidad ?? 0) })
   }
-  const salieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
+  const seMovieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
 
   const renglones = (estado: 'PENDING' | 'FAILED') =>
-    // Con el vale cerrado (la venta se canceló) ya nadie va a descontar lo que quedó.
-    vale.status === 'SKIPPED' ? [] : vale.lines.filter(l => l.status === estado).map(l => comoRenglon(itemDe(l), l.expectedQuantityBase))
+    lineas.filter(l => !l.cerrada && l.status === estado).map(l => comoRenglon(itemDe(l), l.expectedQuantityBase))
   const porConfirmar = renglones('PENDING')
   const conError = renglones('FAILED')
   return {
-    desde: vale.createdAt,
-    salieron,
+    desde: vales[0].createdAt,
+    seMovieron,
     porConfirmar,
     conError,
     // Un vale que otro camino ya había descontado (o de puro importe) no dice nada de lo que salió.
-    nada: !salieron.length && !porConfirmar.length && !conError.length && (vale.lines.length > 0 || vale.skipReason === 'NO_TRACKED_ITEMS'),
+    nada:
+      !seMovieron.length &&
+      !porConfirmar.length &&
+      !conError.length &&
+      (lineas.length > 0 || vales.every(v => v.skipReason === 'NO_TRACKED_ITEMS')),
   }
 }
 

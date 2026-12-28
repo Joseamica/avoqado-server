@@ -107,7 +107,13 @@ export interface MintRescheduleAppointmentHoldInput {
 const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
 
 /** hz:a71fa74a:D7: la llave con la que una cita de la página guarda el número de su apartado (`Reservation.idempotencyKey`). */
-export const llaveDelApartado = (venueId: string, numero: string) => `apartado:${venueId}:${numero}`
+const APARTADO = 'apartado:'
+export const llaveDelApartado = (venueId: string, numero: string) => `${APARTADO}${venueId}:${numero}`
+/**
+ * hz:0f02ba7c:D5: el final del número de un envío. Con él la página reconoce SU reserva y va en sus direcciones de regreso. El número
+ * completo no se contesta: con él se puede repetir el envío. Una reserva sin número guarda otra llave, que no es de ningún envío: `null`.
+ */
+export const marcaDelEnvio = (llave: string | null) => (llave?.startsWith(APARTADO) ? llave.slice(-10) : null)
 
 /** El 409 de hoy de un apartado que ya no sirve; hz:ea4f509b:D7 lo usa también la apertura de la cita por pagar. */
 export function invalidHold(): ConflictError {

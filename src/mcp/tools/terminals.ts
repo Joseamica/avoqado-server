@@ -11,7 +11,6 @@ import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { resolveTerminalRefundTarget } from '@/services/tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from '@/services/storeCredit/soloSaldoEnTerminal'
 import AppError from '@/errors/AppError'
-import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import { readOperatorResolution } from '@/services/tpv/no-instrument-resolution.service'
 import {
@@ -31,8 +30,10 @@ import {
 } from '@/services/device-capabilities.service'
 import { parseStoredDeviceDiagnostics } from '@/services/mobile/deviceDiagnostics'
 import { creditoAlDevolverEnCaja } from '@/services/online-ordering/salida/enEspera'
-import { QUE_PASA_CON_EL_CREDITO } from './payments'
-import { siSeRepite } from '../loQueSeVio'
+import { BAJA_CON_LA_DEVOLUCION, CUENTA_CON_DUENA, laCuenta, QUE_PASA_CON_EL_CREDITO, tarjetasQueSeApagan } from './payments'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 /**
  * Un dispositivo cuenta como "en línea" si reportó en los últimos 5 minutos. Mismo
@@ -113,6 +114,25 @@ export function auditTerminalConfig(t: TerminalInput): TerminalConfigReport {
     customerDisplayInverted: t.customerDisplayInverted,
   }
 }
+
+/** Lo que se contesta de un cobro que ya no está en duda: casi siempre el sistema lo resolvió solo mientras la persona leía. */
+const YA_SE_SABE: Record<ReturnType<typeof desenlaceCanonico>['outcome'], string> = {
+  CHARGED: 'Ese cobro ya no está en duda: sí se cobró. No vuelvas a pasar la tarjeta.',
+  NOT_CHARGED: 'Ese cobro ya no está en duda: no se cobró. La venta se puede volver a cobrar.',
+  UNRESOLVED:
+    'Ese cobro todavía no tiene resultado: puede seguir en la terminal. No vuelvas a pasar la tarjeta; consúltalo otra vez en un minuto.',
+}
+
+const PREGUNTA_SI_SE_REVISO =
+  'Muéstrale este mensaje a la persona y pregúntale si de verdad alguien revisó la pantalla de la terminal; sin eso, no confirmes.'
+
+/** La excepción de «Sólo saldo a favor», como la lee la persona. */
+const POR_QUE_SALE_A_LA_TARJETA = {
+  DEFECTIVE: 'el producto salió defectuoso',
+  ACCIDENTAL_CHARGE: 'fue un cobro por error',
+  FRAUDULENT_CHARGE: 'fue un cobro fraudulento',
+  CANCELLED_ORDER: 'la cuenta se canceló',
+} as const
 
 export function registerTerminalTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -674,7 +694,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'release_terminal_payment',
-    'Review a terminal charge that has an UNKNOWN result and reconcile it with its exact recorded payment when available. A reconnect, elapsed time, or missing payment does not establish that the card was not charged. Without confirmed completion the terminal remains protected. By DEFAULT only PREVIEWS amount, age and order; confirm:true requests reconciliation. Avoqado support (superadmin) can pass slotOnly:true with a reason to free only the terminal, never the sale. Requires tpv:update and a write-capable connection.',
+    'Review a terminal charge that has an UNKNOWN result and reconcile it with its exact recorded payment when available. A charge in doubt does not hold the terminal: it can take other sales. Only that order waits, and the system settles it on its own in about a minute. By DEFAULT only PREVIEWS amount, age and order; confirm:true requests reconciliation. Avoqado support (superadmin) can pass slotOnly:true with a reason to stop waiting for the terminal, never to free the sale. Requires tpv:update and a write-capable connection.',
     {
       venueId: z.string().describe('Venue that owns the terminal (must be in your scope)'),
       requestId: z.string().min(1).describe('The stuck charge (status UNKNOWN) from terminal_payment_requests'),
@@ -686,17 +706,16 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe(
           'Una PERSONA miró la pantalla de la terminal y confirma que ese cobro NO pasó. Es testimonio de un operador, ' +
-            'nunca evidencia del procesador: libera la venta y la terminal, queda auditado con su nombre, y si el dinero ' +
+            'nunca evidencia del procesador: libera la venta, queda auditado con su nombre, y si el dinero ' +
             'aparece después el registro manda sobre la declaración. Sólo úsalo si alguien lo revisó de verdad.',
         ),
       slotOnly: z
         .boolean()
         .optional()
         .describe(
-          'Sólo soporte de Avoqado: suelta LA TERMINAL, nunca la venta, de un cobro con resultado UNKNOWN — lo mismo que la ' +
-            'liberación automática hace (20 min después de que la terminal vuelve, o 30 s después de que el punto de venta canceló ' +
-            'si la terminal sigue diciendo que cobra sin señales de dinero), pero ya. La venta sigue bloqueada hasta confirmar ' +
-            'qué pasó, y si ese cobro dejó rastro de dinero no se suelta nada. Pide reason y confirm:true.',
+          'Sólo soporte de Avoqado: deja de esperar la respuesta de la terminal en un cobro con resultado UNKNOWN. La venta sigue ' +
+            'bloqueada hasta que el sistema decide si se cobró (alrededor de un minuto). Si su pago ya está registrado y se puede ' +
+            'identificar como el de ese cobro, queda como cobrado; si no, o con otra señal de dinero, sigue sin confirmar. Pide reason y confirm:true.',
         ),
     },
     async ({ venueId, requestId, reason, confirm, verifiedUncharged, slotOnly }) => {
@@ -739,6 +758,10 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           resultJson: true,
         },
       })
+      // Se vio «no hay registro» y al confirmar ya llegó, o al revés: es otra cosa. El importe, la terminal y la cuenta de una fila no cambian.
+      const otro = cayoEnOtro(row?.id ?? null)
+      if (otro) return otro
+      const porque = motivo ? [`Motivo: «${motivo}».`] : []
       // 🔴 A5 · E3: con la declaración, una solicitud SIN fila (el POST del POS nunca llegó) ya no rebota aquí: pasa al núcleo,
       // que autoriza primero y deja la lápida «no se cobró» si la llave es de un POS. El permiso y `confirm` son los mismos.
       if (!row && verifiedUncharged) {
@@ -746,10 +769,13 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           return text({
             ok: false,
             requiresConfirmation: true,
-            message:
-              `El servidor no tiene registro del cobro ${requestId}: el POS lo intentó mandar y nunca llegó. Vas a DECLARAR que ` +
-              'alguien miró la terminal y ese cobro no pasó. Queda una constancia «no se cobró» a nombre de quien lo declara, para ' +
-              'que la venta pueda volver a cobrarse. Si el servidor encuentra cualquier señal de cobro, lo rechaza. Confirma sólo si se revisó de verdad.',
+            message: [
+              `De ese cobro no hay registro: el punto de venta lo quiso mandar a la terminal y nunca llegó, así que no se sabe de cuánto era ni de qué cuenta.`,
+              'Vas a DECLARAR que alguien miró la terminal y no se cobró: queda una constancia a tu nombre y la venta se puede volver a cobrar.',
+              'Si aparece cualquier señal de que sí se cobró, no se registra.',
+              ...porque,
+            ].join(' '),
+            instruction: PREGUNTA_SI_SE_REVISO,
           })
         }
         const r = await terminalPaymentService.releaseUnknownRequest({
@@ -809,12 +835,27 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           status: row.status,
           outcome: desenlace.outcome,
           outcomeEvidence: desenlace.outcomeEvidence,
-          error: `Ese cobro no está atorado: su estado es ${row.status} (${desenlace.outcome}). Sólo se libera un cobro en UNKNOWN.`,
+          error: YA_SE_SABE[desenlace.outcome],
         })
       }
 
       const ageMinutes = Math.floor((Date.now() - row.createdAt.getTime()) / 60_000)
+      const [aparato, orden] = await Promise.all([
+        prisma.terminal.findFirst({
+          where: {
+            ...where,
+            serialNumber: { in: formasGuardadasDeLaSerie(normalizeTerminalSerialNumber(row.terminalId, TerminalType.TPV_ANDROID)) },
+          },
+          select: { name: true },
+        }),
+        row.orderId ? prisma.order.findFirst({ where: { ...where, id: row.orderId }, select: { orderNumber: true } }) : null,
+      ])
+      const terminal = `la terminal «${aparato?.name ?? row.terminalId}»`
+      const cuenta = orden ? `la cuenta ${orden.orderNumber}` : null
       if (!confirm) {
+        const propina = row.tipCents ? ` más ${formatoPesos(row.tipCents / 100)} de propina` : ''
+        const cobro = `cobro de ${formatoPesos(row.amountCents / 100)}${propina}${cuenta ? ` de ${cuenta}` : ''}`
+        const hace = ageMinutes === 1 ? '1 minuto' : `${ageMinutes} minutos`
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -825,17 +866,28 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           senderDevice: row.senderDevice,
           ageMinutes,
           terminalReturnedAt: row.terminalReturnedAt?.toISOString() ?? null,
-          message: slotOnly
-            ? `Vas a SOLTAR LA TERMINAL ${row.terminalId} (no la venta): el cobro de $${(row.amountCents / 100).toFixed(2)} lleva ` +
-              `${ageMinutes} min sin resultado. La terminal podrá cobrar otras ventas; esta venta sigue bloqueada hasta confirmar qué ` +
-              'pasó, y si aparece el pago se concilia solo. Queda registrado a tu nombre con el motivo. Si ese cobro dejó rastro de ' +
-              'dinero, no se suelta nada.'
+          message: (slotOnly
+            ? [
+                `Se deja de esperar a ${terminal} por su ${cobro}, de hace ${hace}: ese cobro queda sin confirmar.`,
+                `En alrededor de un minuto el sistema decide solo si se cobró${cuenta ? `; hasta entonces ${cuenta} no se puede volver a cobrar` : ''}.`,
+                'La terminal no estaba apartada: puede cobrar otras ventas.',
+                'Si su pago ya está registrado y se puede identificar como el de ese cobro, queda como cobrado; si no se puede, o hay otra señal de que se cobró, sigue sin confirmar.',
+                ...porque,
+              ]
             : verifiedUncharged
-              ? `Vas a DECLARAR que alguien miró la terminal ${row.terminalId} y el cobro de $${(row.amountCents / 100).toFixed(2)} ` +
-                `(hace ${ageMinutes} min) no pasó. Eso libera la venta y la terminal, y queda registrado a nombre de quien lo declara. ` +
-                'Si el servidor encuentra cualquier señal de que sí se cobró, lo rechaza. Confirma sólo si se revisó de verdad.'
-              : `La terminal ${row.terminalId} tiene un cobro de $${(row.amountCents / 100).toFixed(2)} sin confirmar desde hace ${ageMinutes} min. ` +
-                'Se buscará el pago exacto de esta solicitud. Si su resultado sigue pendiente, la terminal conservará la protección. Confirma para consultar y conciliar; no vuelvas a pasar la tarjeta.',
+              ? [
+                  `Vas a DECLARAR que alguien miró ${terminal} y su ${cobro}, de hace ${hace}, no se cobró.`,
+                  `Queda a tu nombre${cuenta ? `, y ${cuenta} se puede volver a cobrar` : ''}.`,
+                  'Si aparece cualquier señal de que sí se cobró, no se registra.',
+                  ...porque,
+                ]
+              : [
+                  `En ${terminal} hay un ${cobro}, de hace ${hace}, sin confirmar.`,
+                  'Al confirmar se busca ese pago: si aparece y es claro que es el de este cobro, queda como cobrado; si no, todo sigue igual.',
+                  'Mientras tanto, no vuelvas a pasar la tarjeta.',
+                ]
+          ).join(' '),
+          instruction: verifiedUncharged ? PREGUNTA_SI_SE_REVISO : 'Muéstrale este mensaje a la persona y espera su «sí».',
         })
       }
 
@@ -869,8 +921,8 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           released: true,
           status: r.status,
           message: slotOnly
-            ? `Terminal ${row.terminalId} liberada (sólo la terminal). La venta sigue protegida hasta confirmar qué pasó con ese cobro.`
-            : `Terminal ${row.terminalId} liberada. La tablet ya puede volver a mandarle cobros.`,
+            ? `Ya no se espera a ${terminal}: ese cobro sigue sin confirmar${cuenta ? ` y ${cuenta} todavía no se puede volver a cobrar` : ''}. En alrededor de un minuto el sistema decide solo.`
+            : `Quedó registrado que no se cobró${cuenta ? `: ${cuenta} se puede volver a cobrar` : ''}.`,
         })
       }
       if (r.heldByMoneyEvidence) {
@@ -879,7 +931,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           released: false,
           status: r.status,
           message:
-            'No se soltó: ese cobro dejó rastro de dinero (aviso del banco, un pago ligado o la terminal dice que cobró). Concílialo antes de volver a cobrar.',
+            'No cambió nada: ese cobro dejó rastro de dinero (aviso del banco, un pago ligado o la terminal dice que cobró). No vuelvas a cobrar hasta conciliarlo.',
         })
       }
       if (r.status === TerminalPaymentRequestStatus.COMPLETED) {
@@ -888,8 +940,15 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           released: false,
           status: r.status,
           paymentId: r.paymentId,
-          message:
-            'No se liberó: sí existe un pago con tarjeta de ese cobro, así que se cerró como COBRADO. Revisa que la orden no quede pagada dos veces.',
+          message: `Ese cobro sí pasó: quedó como cobrado${cuenta ? ` en ${cuenta}. Revisa que no se haya pagado dos veces` : ''}.`,
+        })
+      }
+      if (r.pagoSinLigar) {
+        return text({
+          ok: false,
+          released: false,
+          status: r.status,
+          message: `Apareció un pago de ese cobro, pero no coincide y no se pudo ligar: sigue sin confirmar. No vuelvas a cobrar${cuenta ? ` ${cuenta}` : ''} hasta que Avoqado lo revise.`,
         })
       }
       return text({
@@ -897,7 +956,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         released: false,
         status: r.status,
         message:
-          'No se liberó: todavía falta confirmar el resultado y que la terminal haya terminado. Consulta el cobro en la terminal o solicita su conciliación.',
+          'No cambió nada: todavía no se encuentra un pago que se pueda identificar como el de ese cobro. No vuelvas a pasar la tarjeta; consúltalo otra vez en un minuto.',
       })
     },
   )
@@ -1059,11 +1118,15 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           amount: true,
           tipAmount: true,
           processorData: true,
+          maskedPan: true,
+          order: { select: CUENTA_CON_DUENA },
         },
       })
       if (!payment) return text({ ok: false, error: 'No encontré ese cobro en tus locales.' })
 
-      const processorData = (payment.processorData ?? {}) as { refundedAmount?: number | string }
+      const processorData = (payment.processorData ?? {}) as { refundedAmount?: number | string; last4?: string }
+      // Con dos tarjetas en la misma cuenta, su terminación es lo que dice cuál.
+      const terminacion = [processorData.last4, payment.maskedPan].map(t => /\d{4}$/.exec(t ?? '')?.[0]).find(Boolean)
       const target = resolveTerminalRefundTarget(
         {
           id: payment.id,
@@ -1080,8 +1143,9 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
       if (!target.eligible) return text({ ok: false, reason: target.reason, error: target.message })
       // A2 del cierre (r1): la vista previa evalúa la MISMA regla que la confirmación (una venta de tarjetas de regalo pagada sólo se
       // devuelve con su cancelación iniciada): nunca promete «ABRIRÁ» lo que el confirm va a rechazar.
+      let apagan: string | null
       try {
-        await exigirCancelacionParaDevolverEnTerminal(venueId, payment.orderId)
+        apagan = await tarjetasQueSeApagan(venueId, payment.orderId)
       } catch (error) {
         if (error instanceof GiftCardError) return text({ ok: false, code: error.code, error: error.message })
         throw error
@@ -1115,6 +1179,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         },
         select: {
           id: true,
+          name: true,
           serialNumber: true,
           type: true,
           customerDisplayPresent: true,
@@ -1136,6 +1201,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         throw error
       }
 
+      const laTerminal = targetDevice.name || targetDevice.serialNumber || terminalId
       if (!confirm) {
         const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
         siSeRepite()
@@ -1146,14 +1212,21 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
             paymentId,
             terminalId,
             maxRefundable: target.remainingRefundableCents / 100,
+            tarjetaUltimos4: terminacion ?? null,
             reason: reason ?? null,
             excepcionSoloSaldo: storeCreditOnlyException ?? null,
           },
-          message: `Esto ABRIRÁ en la terminal ${terminalId} la devolución de hasta $${target.remainingRefundableCents / 100}.${
-            storeCreditOnlyException
-              ? ` Se invoca la excepción ${storeCreditOnlyException} de «Sólo saldo a favor»: la devolución sale a la tarjeta y no como saldo a favor.`
-              : ''
-          }${credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : ''} Nadie devuelve nada hasta que una persona lo confirme en el aparato. Vuelve a llamar con confirm:true para mandarlo.`,
+          message: [
+            `Esto ABRIRÁ en la terminal ${laTerminal} la devolución de ${laCuenta(guard, venueId, payment.order)}${terminacion ? `, pagada con la tarjeta que termina en ${terminacion}` : ''}, de hasta ${formatoPesos(target.remainingRefundableCents / 100)}.`,
+            'Todavía no se devuelve nada: el dinero sale cuando alguien lo confirma ahí, con la tarjeta del cliente.',
+            storeCreditOnlyException &&
+              `Sale a la tarjeta y no como saldo a favor porque ${POR_QUE_SALE_A_LA_TARJETA[storeCreditOnlyException]}.`,
+            apagan,
+            BAJA_CON_LA_DEVOLUCION,
+            credito && QUE_PASA_CON_EL_CREDITO[credito],
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
 
@@ -1173,8 +1246,8 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
           error: result.errorMessage,
           message:
             result.status === 'opened'
-              ? `Listo: la terminal ${terminalId} tiene abierta la devolución. Falta que alguien la confirme ahí — hasta entonces NO se ha devuelto nada.`
-              : `No se pudo abrir la devolución en la terminal ${terminalId}.`,
+              ? `La terminal ${laTerminal} ya tiene abierta la devolución${result.maxRefundableCents ? `, de hasta ${formatoPesos(result.maxRefundableCents / 100)}` : ''}. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.`
+              : `No se confirmó que la devolución se abriera en la terminal ${laTerminal}. Míralo en el aparato antes de pedirla otra vez.`,
         })
       } catch (error) {
         // A2 del cierre (r1): el rechazo de negocio (la regla de tarjetas de regalo) llega con su `code`, como en la ruta del POS.

@@ -21,22 +21,23 @@ import {
 import { lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware } from '@/services/dashboard/reservationSettings.service'
-import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payments/providers/money'
 import { getProvider } from '@/services/payments/provider-registry'
-import type { EcommerceMerchantWithProvider } from '@/services/payments/providers/provider.interface'
-import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { choqueConApartadoDePago, noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import { invalidHold, mintNormalAppointmentHold } from '@/services/reservation/appointmentSlotHold.service'
 import { crearCitaPagada, leerPagoDeLaCita } from '@/services/reservation/citaPagada.service'
 import { bloqueDeJson, solicitudAJson, solicitudDeJson, type SolicitudDeCita } from '@/services/reservation/citaPorPagar.tipos'
+import { anticipoVencido, pedirLiga, type ComercioDeLaLiga } from '@/services/reservation/ligaDePago'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { normalizeBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import { bookingPublicUrl, buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
 
 /** El apartado dura lo que la liga y 15 min más: la clienta que paga en el último minuto no pierde su horario mientras llega el aviso. */
 const MARGEN_DEL_APARTADO_MS = 15 * 60_000
+
+/** La forma de nuestros ids: un número que no la tenga no se guarda como id. */
+const CUID_V1 = /^c[a-z0-9]{24}$/
 
 /** La señal del ensayo: `createReservation` pasó todas sus revisiones. Se lanza DENTRO de su transacción para que se deshaga. */
 class EnsayoTerminado extends Error {
@@ -60,10 +61,12 @@ export interface AbrirCitaPorPagar {
   data: CreateReservationInput
   contexto: SolicitudDeCita['contexto']
   holdId: string | null
+  /** hz:0f02ba7c:D5: el número de este envío. Es el id de la cita por pagar: con él la reconoce su segundo envío. */
+  numero?: string
   /** Identidad de la sesión pública (`undefined` = invitada). Sólo la usa el apartado que se pide aquí. */
   customerId: string | undefined
   fingerprint: string | null
-  merchant: EcommerceMerchantWithProvider & { id: string; platformFeeBps: number }
+  merchant: ComercioDeLaLiga
   depositAmount: Prisma.Decimal
   /** Lo que sumaron los extras en la cotización del cobro (A12). */
   extrasCotizados: Prisma.Decimal
@@ -110,53 +113,75 @@ export async function abrirCitaPorPagar(a: AbrirCitaPorPagar): Promise<{
         .deleteMany({ where: { id: holdId, venueId, ...noEsDeUnaCitaPorPagar } })
         .catch(e => logger.warn(`⚠️ [CITA POR PAGAR] No se pudo soltar el apartado ${holdId}`, { venueId, error: e }))
     }
+    // hz:0f02ba7c:D5: ese número ya tiene su cita por pagar (los dos envíos a la vez), o es de otro negocio: el 409 de un horario tomado.
+    if ((error as { code?: string })?.code === 'P2002') throw invalidHold()
     throw error
   }
-  const { checkout, bloque, ligaVence, successUrl, cancelUrl } = guardada
+  const { checkout, bloque } = guardada
 
-  // 5. La liga de Stripe, con la llave de esta cita por pagar (un reintento da la misma sesión).
-  const amount = toStripeAmount(a.depositAmount)
-  const provider = getProvider(a.merchant)
-  const sesion = await provider.createCheckoutSession(a.merchant, {
-    amount,
-    currency: 'mxn',
-    applicationFeeAmount: calculateApplicationFeeWithVAT(amount, a.merchant.platformFeeBps, await getVatRateBps()),
-    successUrl,
-    cancelUrl,
-    expiresAt: ligaVence,
-    customerEmail: a.customerEmail,
-    metadata: {
-      type: 'reservation_checkout',
-      reservationCheckoutId: checkout.id,
-      reservationId: checkout.reservationId,
-      venueId,
-      confirmationCode: checkout.confirmationCode,
-    },
-    description: a.description,
-    statementDescriptorSuffix: 'RESERVA',
-    idempotencyKey: `reservation-checkout:${checkout.id}:v1`,
-    paymentMethodTypes: ['card'],
+  // 5 y 6. La liga de Stripe, con la llave de esta cita por pagar, guardada sólo si la cita sigue esperando y sin otra (la clienta pudo
+  // cancelarla en ese instante, u otro envío con su número ya le puso la suya).
+  const checkoutUrl = await pedirLigaDeLaCita({
+    checkout,
+    venue: a.venue,
+    comercio: a.merchant,
+    correo: a.customerEmail,
+    requestedSuccessUrl: a.requestedSuccessUrl,
+    requestedCancelUrl: a.requestedCancelUrl,
+    descripcion: a.description,
+    llave: `reservation-checkout:${checkout.id}:v1`,
   })
-
-  // 6. Instalar la liga sólo si la cita por pagar sigue esperando (la clienta pudo cancelarla en ese instante).
-  const instalada = await prisma.reservationCheckout.updateMany({
-    where: { id: checkout.id, venueId, status: 'ESPERANDO_PAGO', OR: [{ checkoutSessionId: null }, { checkoutSessionId: sesion.id }] },
-    data: { checkoutSessionId: sesion.id },
-  })
-  if (instalada.count === 0) {
-    await provider
-      .expireAuthorizationCheckout(a.merchant, sesion.id)
-      .catch(error =>
-        logger.warn(`⚠️ [CITA POR PAGAR] No se pudo vencer la liga ${sesion.id}`, { venueId, checkoutId: checkout.id, error }),
-      )
-    throw new ConflictError(
-      'Se terminó el tiempo para pagar el anticipo y se liberó el horario. Vuelve a elegir tu horario.',
-      'APPOINTMENT_DEPOSIT_EXPIRED',
-    )
-  }
+  if (!checkoutUrl) throw anticipoVencido()
 
   logger.info(`🕒 [CITA POR PAGAR] ${checkout.confirmationCode} espera su anticipo`, { venueId, checkoutId: checkout.id })
-  return { checkout, checkoutUrl: sesion.url, bloque }
+  return { checkout, checkoutUrl, bloque }
+}
+
+/** La liga de una cita por pagar ya guardada: la del alta y la de un envío repetido (hz:0f02ba7c:D5). `null` = no entró. */
+export function pedirLigaDeLaCita(l: {
+  checkout: Pick<
+    ReservationCheckout,
+    'id' | 'venueId' | 'reservationId' | 'confirmationCode' | 'cancelSecret' | 'depositAmount' | 'expiresAt'
+  >
+  venue: AbrirCitaPorPagar['venue']
+  comercio: ComercioDeLaLiga
+  correo: string | null | undefined
+  requestedSuccessUrl?: string
+  requestedCancelUrl?: string
+  descripcion: string
+  llave: string
+}): Promise<string | null> {
+  const { id, venueId, reservationId, confirmationCode, cancelSecret, depositAmount, expiresAt } = l.checkout
+  return pedirLiga({
+    comercio: l.comercio,
+    importe: depositAmount,
+    regreso: buildReservationCheckoutReturnUrls({
+      bookingPublicUrl: bookingPublicUrl(),
+      venueSlug: l.venue.slug,
+      venueWebsite: l.venue.website,
+      requestedSuccessUrl: l.requestedSuccessUrl,
+      requestedCancelUrl: l.requestedCancelUrl,
+      reservationId,
+      cancelSecret,
+    }),
+    vence: expiresAt,
+    correo: l.correo,
+    metadata: { type: 'reservation_checkout', reservationCheckoutId: id, reservationId, venueId, confirmationCode },
+    descripcion: l.descripcion,
+    llave: l.llave,
+    instalar: async liga => {
+      const { count } = await prisma.reservationCheckout.updateMany({
+        where: {
+          id,
+          venueId,
+          status: 'ESPERANDO_PAGO',
+          OR: [{ checkoutSessionId: null }, { checkoutSessionId: liga.checkoutSessionId }],
+        },
+        data: liga,
+      })
+      return count === 1
+    },
+  })
 }
 
 /** Pasos 1 a 4: la identidad, el ensayo, el importe de los extras y, bajo los candados, el apartado alargado y la cita por pagar. */
@@ -178,15 +203,6 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
   const ligaVence = new Date(Date.now() + minutosParaPagarElAnticipo(a.contexto.paymentPolicyOverride.deposits) * 60_000)
   const apartadoVence = new Date(ligaVence.getTime() + MARGEN_DEL_APARTADO_MS)
   const blockedEndsAt = new Date(bloque.blockedEndsAt)
-  const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
-    bookingPublicUrl: bookingPublicUrl(),
-    venueSlug: a.venue.slug,
-    venueWebsite: a.venue.website,
-    requestedSuccessUrl: a.requestedSuccessUrl,
-    requestedCancelUrl: a.requestedCancelUrl,
-    reservationId: ensayo.reservationId,
-    cancelSecret: ensayo.cancelSecret,
-  })
 
   // 4. Apartar, en el orden de candados del alta: primero la agenda del negocio, luego el apartado.
   const checkout = await withSerializableRetry(
@@ -216,6 +232,7 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
       await tx.slotHold.update({ where: { id: holdId }, data: { endsAt: blockedEndsAt, expiresAt: apartadoVence } })
       return tx.reservationCheckout.create({
         data: {
+          ...(a.numero && CUID_V1.test(a.numero) ? { id: a.numero } : {}),
           venueId,
           reservationId: ensayo.reservationId,
           confirmationCode: ensayo.confirmationCode,
@@ -227,13 +244,21 @@ async function guardarCitaPorPagar(a: AbrirCitaPorPagar, holdId: string) {
           ecommerceMerchantId: a.merchant.id,
           expiresAt: ligaVence,
         },
-        select: { id: true, reservationId: true, confirmationCode: true, cancelSecret: true },
+        select: {
+          id: true,
+          venueId: true,
+          reservationId: true,
+          confirmationCode: true,
+          cancelSecret: true,
+          depositAmount: true,
+          expiresAt: true,
+        },
       })
     },
     { reintentarInterbloqueo: true, etiqueta: 'abrirCitaPorPagar' },
   )
 
-  return { checkout, bloque, ligaVence, successUrl, cancelUrl }
+  return { checkout, bloque }
 }
 
 /** Corre el alta de verdad con la identidad pre-generada y la deshace desde dentro. Cualquier otro error sale igual que hoy. */
@@ -344,6 +369,9 @@ export async function buscarCitaPorPagar(venueSlug: string, cancelSecret: string
 }
 
 export type CitaPorPagarDeLaLiga = NonNullable<Awaited<ReturnType<typeof buscarCitaPorPagar>>>
+/** ¿Se puede pagar desde su ficha? Mientras espere su pago, tenga su página y no haya terminado (hz:0f02ba7c:D5). */
+export const citaSePaga = (c: Pick<ReservationCheckout, 'status' | 'checkoutSessionId' | 'bloqueAceptado'>) =>
+  c.status === 'ESPERANDO_PAGO' && c.checkoutSessionId !== null && new Date(bloqueDeJson(c.bloqueAceptado).finalEndsAt) > new Date()
 
 /**
  * La respuesta del GET de la liga mientras la cita no nace: las MISMAS llaves y tipos que la de una reserva (la página publicada no
@@ -399,7 +427,7 @@ export async function fichaPendiente(
     refundStatus: null,
     // hz:0e9fdf20:D1: el depósito de aquí es el de reservar en línea, no uno que pidió el personal.
     depositRequestedByStaff: false,
-    depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
+    depositPayable: citaSePaga(c) ? { ok: true, motivo: null } : { ok: false, motivo: 'NOT_REQUESTED' },
     // hz:0e9fdf20:D4: lo mismo que dirá su página ya reservada; sin pagar no hay nada que decidir.
     depositForfeitHours: settings.cancellation.forfeitDeposit ? (settings.cancellation.minHoursBeforeStart ?? 0) : null,
     depositPendingDecision: false,

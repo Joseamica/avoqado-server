@@ -202,6 +202,19 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       expect(r[0].reservationId).toEqual(expect.any(String))
     })
 
+    // hz:0f02ba7c:D5: se perdió la respuesta y volvió a tocar con el mismo número.
+    it('el mismo envío otra vez: la misma reserva y un solo canje', async () => {
+      const { balanceId } = await nuevoSaldo(5)
+      const clase = await nuevaClase()
+      const numero = `c${String(RUN).padStart(24, '1')}`
+      const pedido = { classSessionId: clase, creditItemBalanceId: balanceId, holdIdSinConfirmar: numero }
+      const primera = await reservarClase(pedido)
+      const segunda = await reservarClase(pedido)
+      // El saldo que quedó sólo lo dice la primera: la página lo vuelve a leer.
+      expect([segunda.status, { ...segunda.body, creditBalance: primera.body.creditBalance }]).toEqual([201, primera.body])
+      expect([await reservasDe(clase), await saldo(balanceId), (await canjes(balanceId)).length]).toEqual([1, 4, 1])
+    })
+
     it('con 2 lugares: REDEEM -2 y reason «Reserva de 2 lugares»', async () => {
       const { balanceId } = await nuevoSaldo(5)
       const res = await reservarClase({ classSessionId: await nuevaClase(), creditItemBalanceId: balanceId, partySize: 2 })

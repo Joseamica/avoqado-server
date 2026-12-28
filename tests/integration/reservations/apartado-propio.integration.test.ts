@@ -199,9 +199,9 @@ describe('la respuesta de la reserva también se pierde', () => {
   it('debe el anticipo en el local (negocio sin cobro en línea): la misma respuesta, con lo que debe', async () => {
     await prisma.reservationSettings.update({ where: { venueId }, data: { depositMode: 'deposit', depositFixedAmount: 50 } })
     const numero = miId()
-    const primera = await reservar({ ...hora(15), cobroPorServicio: true, holdIdSinConfirmar: numero })
+    const primera = await reservar({ ...hora(15), cobroPorServicio: true, aPagarHoyEsperado: 0, holdIdSinConfirmar: numero })
     expect([primera.status, primera.body.owesAtVenue]).toEqual([201, true])
-    const segunda = await reservar({ ...hora(15), cobroPorServicio: true, holdIdSinConfirmar: numero })
+    const segunda = await reservar({ ...hora(15), cobroPorServicio: true, aPagarHoyEsperado: 0, holdIdSinConfirmar: numero })
     await prisma.reservationSettings.update({ where: { venueId }, data: { depositMode: 'none', depositFixedAmount: null } })
     expect([segunda.status, segunda.body]).toEqual([201, primera.body])
   })
@@ -209,13 +209,13 @@ describe('la respuesta de la reserva también se pierde', () => {
   // hz:0e9fdf20:D1: el anticipo lo pidió el personal después; la clienta no reservó para pagar en el local.
   it('si entre los dos envíos el personal le pidió un anticipo, no se lee como «paga en el local»', async () => {
     const numero = miId()
-    const primera = await reservar({ ...hora(15), cobroPorServicio: true, holdIdSinConfirmar: numero })
+    const primera = await reservar({ ...hora(15), cobroPorServicio: true, aPagarHoyEsperado: 0, holdIdSinConfirmar: numero })
     expect([primera.status, primera.body.owesAtVenue]).toEqual([201, false])
     await prisma.reservation.updateMany({
       where: { venueId, confirmationCode: primera.body.confirmationCode },
       data: { depositAmount: 50, depositStatus: 'PENDING', depositRequestedAt: new Date() },
     })
-    const segunda = await reservar({ ...hora(15), cobroPorServicio: true, holdIdSinConfirmar: numero })
+    const segunda = await reservar({ ...hora(15), cobroPorServicio: true, aPagarHoyEsperado: 0, holdIdSinConfirmar: numero })
     expect([segunda.status, segunda.body]).toEqual([201, primera.body])
   })
 

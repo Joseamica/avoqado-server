@@ -70,14 +70,23 @@ export async function alertarCitaPorPagar(
 /** El CAS de la cita por pagar no aplicó: otro camino ya la resolvió. Se lanza DENTRO de la transacción para deshacerla. */
 class YaResuelta extends Error {}
 
-/**
- * Pregunta a Stripe por la sesión de la cita por pagar, con un plazo. Nunca lanza: un error o el plazo vencido son `SIN_RESPUESTA`.
- * Sólo `pagado === true` es pago: `status` PAID también cubre una sesión completa sin pagar.
- */
+/** Como `leerLigaDeLaCita`, para quien sólo decide si ya pagó. */
 export async function leerPagoDeLaCita(
   checkoutId: string,
   plazoMs = 10_000,
 ): Promise<LecturaDelPago | 'ABIERTA' | 'VENCIDA' | 'SIN_RESPUESTA'> {
+  const liga = await leerLigaDeLaCita(checkoutId, plazoMs)
+  return typeof liga === 'object' && 'url' in liga ? 'ABIERTA' : liga
+}
+
+/**
+ * Pregunta a Stripe por la sesión de la cita por pagar, con un plazo. Nunca lanza: un error o el plazo vencido son `SIN_RESPUESTA`.
+ * Sólo `pagado === true` es pago: `status` PAID también cubre una sesión completa sin pagar. Abierta, contesta su dirección (hz:0f02ba7c:D5).
+ */
+export async function leerLigaDeLaCita(
+  checkoutId: string,
+  plazoMs: number,
+): Promise<LecturaDelPago | { url: string | null } | 'VENCIDA' | 'SIN_RESPUESTA'> {
   let reloj: NodeJS.Timeout | undefined
   const plazo = new Promise<'SIN_RESPUESTA'>(resolve => {
     reloj = setTimeout(() => resolve('SIN_RESPUESTA'), plazoMs)
@@ -92,13 +101,13 @@ export async function leerPagoDeLaCita(
   }
 }
 
-async function leerEnStripe(checkoutId: string): Promise<LecturaDelPago | 'ABIERTA' | 'VENCIDA'> {
+async function leerEnStripe(checkoutId: string): Promise<LecturaDelPago | { url: string | null } | 'VENCIDA'> {
   const fila = await prisma.reservationCheckout.findUnique({
     where: { id: checkoutId },
     select: { venueId: true, checkoutSessionId: true, ecommerceMerchantId: true, expiresAt: true },
   })
   if (!fila) throw new NotFoundError('La cita por pagar no existe')
-  if (!fila.checkoutSessionId) return 'ABIERTA'
+  if (!fila.checkoutSessionId) return { url: null }
   const merchant = await prisma.ecommerceMerchant.findFirst({
     where: { id: fila.ecommerceMerchantId, venueId: fila.venueId },
     include: { provider: true },
@@ -115,7 +124,7 @@ async function leerEnStripe(checkoutId: string): Promise<LecturaDelPago | 'ABIER
       pagadoEn: estado.pagadoEn ?? new Date(Math.min(Date.now(), fila.expiresAt.getTime())),
     }
   }
-  return estado.status === 'EXPIRED' ? 'VENCIDA' : 'ABIERTA'
+  return estado.status === 'EXPIRED' ? 'VENCIDA' : { url: estado.url ?? null }
 }
 
 /**
