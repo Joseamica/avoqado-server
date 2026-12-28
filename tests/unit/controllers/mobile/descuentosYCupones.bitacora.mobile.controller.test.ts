@@ -1,6 +1,7 @@
 /**
- * hz:2eb4740a:D3: crear, cambiar o borrar un descuento o un cupón desde la tableta queda en la Bitácora igual que desde el panel
- * (misma acción, misma entidad, mismo dato y quién fue), con su origen. Lo que se rechaza o falla no deja nada.
+ * hz:2eb4740a:D3: crear o cambiar un descuento, y crear, cambiar o borrar un cupón, desde la tableta queda en la Bitácora igual que desde
+ * el panel (misma acción, misma entidad, mismo dato y quién fue), con su origen. Lo que se rechaza o falla no deja nada.
+ * Borrar un DESCUENTO no va aquí: lo anota la misma transacción que lo borra (hz:2eb4740a:D1).
  */
 import { Request, Response } from 'express'
 import { prismaMock } from '../../../__helpers__/setup'
@@ -50,27 +51,19 @@ describe('Descuentos desde la tableta', () => {
     const res = respuesta()
     await descuentos.createDiscount(pedido({}, nuevo), res)
     expect(res.status).toHaveBeenCalledWith(201)
-    expect(bitacora.mock.calls).toEqual([[asiento('DISCOUNT_CREATED', 'Discount', 'd1', { name: 'Martes 10 %' })]])
+    expect(bitacora.mock.calls).toEqual([[asiento('DISCOUNT_CREATED', 'Discount', 'd1', { name: 'Martes 10 %', value: '10 %' })]])
   })
 
   it.each([
-    ['cambiar el porcentaje', { type: 'PERCENTAGE', value: 50 }],
-    ['apagarlo', { active: false }],
-    ['guardar sin cambios (el panel también lo anota)', { name: 'Martes 10 %' }],
-  ])('🔴 %s queda como «Descuento actualizado», con el nombre que quedó', async (_caso, body) => {
+    ['cambiar el porcentaje', { type: 'PERCENTAGE', value: 50 }, { changes: [{ value: '10 % → 50 %' }] }],
+    ['apagarlo', { active: false }, { changes: [{ active: false }] }],
+    ['guardar sin cambios (el panel también lo anota)', { value: 10 }, {}],
+  ])('🔴 %s queda como «Descuento actualizado», con el nombre que quedó', async (_caso, body, cambios) => {
     prismaMock.discount.update.mockResolvedValue({ ...descuento, ...body, name: 'Nombre que quedó' } as never)
     const res = respuesta()
     await descuentos.updateDiscount(pedido({ discountId: 'd1' }, body), res)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
-    expect(bitacora.mock.calls).toEqual([[asiento('DISCOUNT_UPDATED', 'Discount', 'd1', { name: 'Nombre que quedó' })]])
-  })
-
-  it('🔴 borrar queda con el nombre del que se borró', async () => {
-    prismaMock.discount.delete.mockResolvedValue(descuento as never)
-    const res = respuesta()
-    await descuentos.deleteDiscount(pedido({ discountId: 'd1' }), res)
-    expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'd1' } })
-    expect(bitacora.mock.calls).toEqual([[asiento('DISCOUNT_DELETED', 'Discount', 'd1', { name: 'Martes 10 %' })]])
+    expect(bitacora.mock.calls).toEqual([[asiento('DISCOUNT_UPDATED', 'Discount', 'd1', { name: 'Nombre que quedó', ...cambios })]])
   })
 
   it('lo rechazado (400, 404, 409) o lo que la base no guardó (500) no deja nada', async () => {
@@ -89,14 +82,11 @@ describe('Descuentos desde la tableta', () => {
     await correr(descuentos.updateDiscount, pedido({ discountId: 'd1' }, { value: 50 }))
     prismaMock.discount.update.mockRejectedValue(baseCaida)
     await correr(descuentos.updateDiscount, pedido({ discountId: 'd1' }, { value: 50 }))
-    prismaMock.discount.delete.mockRejectedValue(baseCaida)
-    await correr(descuentos.deleteDiscount, pedido({ discountId: 'd1' }))
 
     prismaMock.discount.findFirst.mockResolvedValue(null as never)
     await correr(descuentos.updateDiscount, pedido({ discountId: 'ajeno' }, { value: 50 }))
-    await correr(descuentos.deleteDiscount, pedido({ discountId: 'ajeno' }))
 
-    expect(codigos).toEqual([400, 500, 400, 409, 500, 500, 404, 404])
+    expect(codigos).toEqual([400, 500, 400, 409, 500, 404])
     expect(bitacora).not.toHaveBeenCalled()
   })
 
@@ -117,7 +107,7 @@ describe('Cupones desde la tableta', () => {
     const res = respuesta()
     await cupones.createCoupon(pedido({}, nuevo), res)
     expect(res.status).toHaveBeenCalledWith(201)
-    expect(bitacora.mock.calls).toEqual([[asiento('COUPON_CREATED', 'Coupon', 'k1', { code: 'PAN10' })]])
+    expect(bitacora.mock.calls).toEqual([[asiento('COUPON_CREATED', 'Coupon', 'k1', { code: 'PAN10', value: '10 %' })]])
   })
 
   it('🔴 cambiarlo o apagarlo queda como «Cupón actualizado», con el código que quedó', async () => {
@@ -125,7 +115,8 @@ describe('Cupones desde la tableta', () => {
     const res = respuesta()
     await cupones.updateCoupon(pedido({ couponId: 'k1' }, { code: 'pan20', active: false }), res)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
-    expect(bitacora.mock.calls).toEqual([[asiento('COUPON_UPDATED', 'Coupon', 'k1', { code: 'PAN20' })]])
+    const changes = [{ code: 'PAN10 → PAN20' }, { active: false }]
+    expect(bitacora.mock.calls).toEqual([[asiento('COUPON_UPDATED', 'Coupon', 'k1', { code: 'PAN20', changes })]])
   })
 
   it('🔴 borrar queda con el código del que se borró', async () => {

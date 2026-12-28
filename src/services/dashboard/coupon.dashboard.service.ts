@@ -11,6 +11,7 @@
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { conCambios, conValor } from './cambiosDeDescuento'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, Prisma } from '@prisma/client'
@@ -399,7 +400,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
 
   logger.info(`🎫 Coupon code created: ${normalizedCode} for discount ${discount.name}`)
 
-  logAction({
+  conValor(coupon.discount).logAction({
     staffId: getContext()?.userId,
     venueId,
     action: 'COUPON_CREATED',
@@ -471,7 +472,7 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   const coupon = await withDeadlockRetry(
     tx =>
       tx.couponCode.update({
-        where: dondeEscribir(couponId, existing, cambio),
+        where: dondeEscribir(couponId, existing, data as unknown as Record<string, unknown>),
         data: {
           ...(normalizedCode !== undefined && { code: normalizedCode }),
           ...(data.maxUses !== undefined && { maxUses: data.maxUses }),
@@ -500,7 +501,7 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
 
   logger.info(`🎫 Coupon code updated: ${coupon.code}`)
 
-  logAction({
+  conCambios(existing, coupon, data).logAction({
     staffId: getContext()?.userId,
     venueId,
     action: 'COUPON_UPDATED',

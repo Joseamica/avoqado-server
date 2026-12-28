@@ -29,8 +29,25 @@ const TIPOS = new Set<unknown>(Object.values(DiscountType))
 const PAREJA = ['type', 'value'] as const
 
 const FECHAS = ['validFrom', 'validUntil'] as const
+// Lo demás que la Bitácora enseña «antes → después» (`cambiosDeDescuento`, hz:2eb4740a:D3): cada campo se protege solo.
+const SUELTOS = [
+  'name',
+  'code',
+  'active',
+  'targetItemIds',
+  'targetModifierIds',
+  'targetModifierGroupIds',
+  'minPurchaseAmount',
+  'maxDiscountAmount',
+  'daysOfWeek',
+  'timeFrom',
+  'timeUntil',
+  'requiresApproval',
+  'isAutomatic',
+] as const
+const LISTAS = new Set<string>(['targetCategoryIds', 'targetItemIds', 'targetModifierIds', 'targetModifierGroupIds', 'daysOfWeek'])
 
-type Guardado = Partial<Record<(typeof REGLA)[number] | (typeof FECHAS)[number] | (typeof PAREJA)[number], unknown>>
+type Guardado = Partial<Record<(typeof REGLA | typeof FECHAS | typeof PAREJA | typeof SUELTOS)[number], unknown>>
 
 /**
  * Un extremo de la vigencia en ms, leído IGUAL que lo guardan las puertas (`valor ? new Date(valor) : null`): un falso (null, '', 0)
@@ -95,21 +112,24 @@ export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Reco
  */
 export function dondeEscribir(id: string, guardado: Guardado, cambio: Record<string, unknown>) {
   const where: Record<string, unknown> = { id }
+  const listasVacias: Record<string, unknown>[] = []
   // Tres grupos, cada uno protegido SÓLO si el cambio lo trae: la regla (alcance, categorías, límites); la pareja tipo y número (sin
   // ella, dos guardados a la vez dejaban una cortesía en 30 o un fijo de $30 en $100); y las fechas de la vigencia (D37, Codex r3 #1:
   // no dejan «desde» después de «hasta»). Separados para que guardar un límite no choque con otra persona que sólo movió una fecha,
-  // ni al revés (r4 #2).
-  for (const grupo of [REGLA, PAREJA, FECHAS] as const) {
+  // ni al revés (r4 #2). Los sueltos, cada uno por su cuenta.
+  for (const grupo of [REGLA, PAREJA, FECHAS, ...SUELTOS.map(campo => [campo] as const)]) {
     if (!grupo.some(campo => cambio[campo] !== undefined)) continue
     for (const campo of grupo) {
       if (!(campo in guardado)) continue
       const valor = guardado[campo]
-      if (campo !== 'targetCategoryIds') where[campo] = valor
+      if (!LISTAS.has(campo)) where[campo] = valor
       else if (Array.isArray(valor) && valor.length > 0) where[campo] = { equals: valor }
       // Una lista NULL en la base (p. ej. los descuentos de referidos) Prisma la lee como []: se aceptan las dos (Codex, diseño #1).
-      else where.OR = [{ targetCategoryIds: { equals: [] } }, { targetCategoryIds: { equals: null } }]
+      else if (campo === 'targetCategoryIds') where.OR = [{ [campo]: { equals: [] } }, { [campo]: { equals: null } }]
+      else listasVacias.push({ OR: [{ [campo]: { equals: [] } }, { [campo]: { equals: null } }] })
     }
   }
+  if (listasVacias.length > 0) where.AND = listasVacias
   return where as { id: string }
 }
 

@@ -10,9 +10,9 @@
 import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { conCambios, conValor } from '../../services/dashboard/cambiosDeDescuento'
 import logger from '../../config/logger'
 import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
-import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   CAMBIO_CRUZADO,
   dondeEscribir,
@@ -219,7 +219,7 @@ export async function createDiscount(req: Request, res: Response) {
     logger.info(`Discount created (mobile): ${discount.name} (${discount.id}) for venue ${venueId}`)
 
     // La misma acción que anota el panel; el origen dice que fue desde la caja (hz:2eb4740a:D3).
-    void logAction({
+    void conValor(discount).logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'DISCOUNT_CREATED',
@@ -302,7 +302,8 @@ export async function updateDiscount(req: Request, res: Response) {
       active,
     } = req.body
 
-    const cambio = { type, value, scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil }
+    // `maxUses` es de los cupones: aquí se sigue ignorando.
+    const cambio = { ...req.body, maxUses: undefined }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
 
@@ -372,7 +373,7 @@ export async function updateDiscount(req: Request, res: Response) {
 
     logger.info(`Discount updated (mobile): ${discount.name} (${discount.id})`)
 
-    void logAction({
+    void conCambios(existing, discount, cambio).logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'DISCOUNT_UPDATED',
@@ -428,15 +429,6 @@ export async function deleteDiscount(req: Request, res: Response) {
     )
 
     logger.info(`Discount deleted (mobile): ${existing.name} (${discountId})`)
-
-    void logAction({
-      staffId: req.authContext?.userId,
-      venueId,
-      action: 'DISCOUNT_DELETED',
-      entity: 'Discount',
-      entityId: discountId,
-      data: { name: existing.name, source: 'MOBILE' },
-    })
 
     return res.json({ success: true, data: { id: discountId } })
   } catch (error) {

@@ -13,6 +13,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { conCambios, conValor } from '../../services/dashboard/cambiosDeDescuento'
 import { esPremioDeReferidos, PREMIO_SIN_CUPON_NUEVO, validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
 import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
@@ -162,7 +163,7 @@ export async function createCoupon(req: Request, res: Response) {
     logger.info(`Coupon created (mobile): ${normalizedCode} for discount ${discount.name}`)
 
     // La misma acción que anota el panel; el origen dice que fue desde la caja (hz:2eb4740a:D3).
-    void logAction({
+    void conValor(coupon.discount).logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'COUPON_CREATED',
@@ -249,7 +250,7 @@ export async function updateCoupon(req: Request, res: Response) {
     const coupon = await withDeadlockRetry(
       tx =>
         tx.couponCode.update({
-          where: dondeEscribir(couponId, existing, cambio),
+          where: dondeEscribir(couponId, existing, req.body),
           data: {
             ...(normalizedCode !== undefined && { code: normalizedCode }),
             ...(maxUses !== undefined && { maxUses }),
@@ -275,7 +276,7 @@ export async function updateCoupon(req: Request, res: Response) {
 
     logger.info(`Coupon updated (mobile): ${coupon.code}`)
 
-    void logAction({
+    void conCambios(existing, coupon, req.body).logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'COUPON_UPDATED',

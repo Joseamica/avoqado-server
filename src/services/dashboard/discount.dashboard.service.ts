@@ -12,6 +12,7 @@ import prisma from '@/utils/prismaClient'
 import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { conCambios, conValor } from './cambiosDeDescuento'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
@@ -454,7 +455,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
 
   logger.info(`🎟️ Discount created: ${discount.name} (${discount.id}) for venue ${venueId}`)
 
-  logAction({
+  conValor(discount).logAction({
     staffId: actorStaffId ?? createdById,
     venueId,
     action: 'DISCOUNT_CREATED',
@@ -570,7 +571,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
 
   logger.info(`🎟️ Discount updated: ${discount.name} (${discount.id})`)
 
-  logAction({
+  conCambios(existing, discount, data).logAction({
     staffId: getContext()?.userId,
     venueId,
     action: 'DISCOUNT_UPDATED',
