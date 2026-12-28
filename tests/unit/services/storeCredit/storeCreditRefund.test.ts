@@ -592,13 +592,26 @@ describe('🔴 la app muere tras el commit y reenvía OTRA cajera con la misma l
       expect(abonar).not.toHaveBeenCalled()
     })
 
-    it('regresión: fuera del saldo a favor la huella sigue llevando a la cajera (otra cajera con la misma llave = IDEMPOTENCY_KEY_REUSED)', async () => {
-      const huellaDeA = operationHash({ ...entrada(CAJERA_A, false), idempotencyKey: undefined })
+    it('🔴 hz:801a9cf9:D2: tampoco fuera del saldo a favor: el efectivo que pidió A lo confirma B y es el mismo reembolso; con otro importe, no', async () => {
+      const huellaDeA = operationHash({ ...entrada(CAJERA_A, false), idempotencyKey: undefined, staffId: undefined })
       prismaMock.payment.findUnique.mockResolvedValue(filaDeA(huellaDeA))
 
-      await expect(real.issueRefund(entrada(CAJERA_B, false))).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' })
-      prismaMock.payment.findUnique.mockResolvedValue(filaDeA(huellaDeA))
+      await expect(real.issueRefund(entrada(CAJERA_B, false))).resolves.toMatchObject({ refundId: REFUND, amount: 150 })
       await expect(real.issueRefund(entrada(CAJERA_A, false))).resolves.toMatchObject({ refundId: REFUND })
+      await expect(real.issueRefund({ ...entrada(CAJERA_B, false), amount: 14000 })).rejects.toMatchObject({
+        code: 'IDEMPOTENCY_KEY_REUSED',
+      })
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('🔴 lo que se guardó con la huella de antes (con la cajera) se sigue reconociendo si lo reenvía ella: lo que cruza una publicación', async () => {
+      const deAntes = operationHash({ ...entrada(CAJERA_A, false), idempotencyKey: undefined })
+      prismaMock.payment.findUnique.mockResolvedValue(filaDeA(deAntes))
+
+      await expect(real.issueRefund(entrada(CAJERA_A, false))).resolves.toMatchObject({ refundId: REFUND, amount: 150 })
+      await expect(real.issueRefund({ ...entrada(CAJERA_A, false), amount: 14000 })).rejects.toMatchObject({
+        code: 'IDEMPOTENCY_KEY_REUSED',
+      })
     })
 
     it('el saldo a favor para OTRA clienta con la misma llave no es repetición', async () => {

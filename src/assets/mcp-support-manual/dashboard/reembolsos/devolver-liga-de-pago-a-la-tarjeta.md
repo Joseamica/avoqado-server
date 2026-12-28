@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 868d9046809f93024510814cd7b13ee8a354601d
+sourceRef: 50b767468c24cd1bda1ab0923d0a580a10c21a41
 browserTested: 2026-12-25
 keywords:
   - reembolsar una liga de pago

@@ -1,4 +1,8 @@
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: jest.fn(), listRefundsForPayment: jest.fn() }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  issueRefund: jest.fn(),
+  listRefundsForPayment: jest.fn(),
+  devolucionesDelFolioDelCobro: jest.fn(async () => ['r1', 'r-de-otro-cobro']),
+}))
 jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: jest.fn() }))
 jest.mock('@/services/mobile/refund.mobile.service', () => ({ createRefund: jest.fn() }))
 jest.mock('@/services/tpv/refund.tpv.service', () => ({ recordRefund: jest.fn() }))
@@ -44,9 +48,10 @@ it('GET …/refunds dice qué pasa con el crédito de su paquete sólo si hay al
     await dashboardController.listRefunds(request({}), res, jest.fn())
     return res.json.mock.calls[0][0]
   }
-  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }], credito: 'NO_REGRESA' })
+  const devolucionesDelFolio = ['r1', 'r-de-otro-cobro'] // hz:801a9cf9:D2
+  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }], devolucionesDelFolio, credito: 'NO_REGRESA' })
   expect(creditoAlDevolverEnCaja).toHaveBeenCalledWith(expect.anything(), { venueId: 'venue-1', paymentId: 'payment-1' })
-  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }] })
+  expect(await pide()).toEqual({ success: true, data: [{ id: 'r1' }], devolucionesDelFolio })
 })
 
 it('GET …/refunds: si no se puede leer lo del crédito, contesta la lista como siempre; si falla la lista, es error (hz:f240839f:D1)', async () => {
@@ -58,7 +63,7 @@ it('GET …/refunds: si no se puede leer lo del crédito, contesta la lista como
   await dashboardController.listRefunds(request({}), res, next)
   expect(next).not.toHaveBeenCalled()
   expect(res.status).toHaveBeenCalledWith(200)
-  expect(res.json).toHaveBeenCalledWith({ success: true, data: [{ id: 'r1' }] })
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, data: [{ id: 'r1' }] }))
   expect(avisa).toHaveBeenCalledWith(expect.any(String), { venueId: 'venue-1', paymentId: 'payment-1', error: 'no se pudo leer' })
 
   const sinLista = new Error('sin base')

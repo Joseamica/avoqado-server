@@ -280,6 +280,11 @@
       "ruta": "Problema: texto «No hay productos para esta búsqueda»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 45
+    },
+    {
+      "ruta": "Problema: el SERVIDOR frena 3 minutos lo que va a saldo a favor si de esa compra acaba de salir una devolución",
+      "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
+      "linea": 532
     }
   ],
   "aparato": {

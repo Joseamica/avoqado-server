@@ -12,7 +12,7 @@
 import { Prisma } from '@prisma/client'
 import AppError, { BadRequestError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import type { CobroBloqueado, IssueRefundInput } from '../dashboard/refund.dashboard.service'
+import { type CobroBloqueado, type IssueRefundInput, rechazarSiAcabaDeDevolverseEnTx } from '../dashboard/refund.dashboard.service'
 import { refundPayment, type RefundPaymentInput, type RefundPaymentResult } from '../dashboard/reembolsoEnVariosCobros.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { aCentavos } from '../shared/repartoDescuento'
@@ -42,6 +42,8 @@ export type PosRefundInput = Omit<IssueRefundInput, 'refundMethod' | 'aSaldoAFav
   /** hz:801a9cf9:D2: la devolución repartida entre los cobros de la cuenta, como la enseñó la vista previa. */
   parts?: RefundPaymentInput['parts']
   covers?: RefundPaymentInput['covers']
+  /** hz:801a9cf9:D2: mandó las devoluciones de la cuenta que vio, y `reglasBajoCandado` (o la puerta del paquete) las compara. */
+  vioLasDevoluciones?: boolean
 }
 
 /** ¿Puede la cajera escoger «Saldo a favor» para este cobro? El POS lo pinta en gris con `reason` cuando no. */
@@ -124,7 +126,7 @@ export async function issuePosRefund(
 async function reembolsoDelPos(
   input: PosRefundInput,
 ): Promise<Omit<RefundPaymentResult, 'abono'> & { storeCredit?: StoreCreditDelReembolso }> {
-  const { refundMethod, customerId, defective, posSinSoloSaldo, ...base } = input
+  const { refundMethod, customerId, defective, posSinSoloSaldo, vioLasDevoluciones, ...base } = input
   const aSaldo = refundMethod === 'STORE_CREDIT'
   if (aSaldo && !input.idempotencyKey) {
     throw new BadRequestError(
@@ -155,12 +157,12 @@ async function reembolsoDelPos(
     await input.reglasBajoCandado?.(tx, cobro)
     if (aSaldo) {
       if (!storeCreditAvailable()) throw new AppError(SIN_LLAVES, 422, true, 'STORE_CREDIT_UNAVAILABLE')
-      // S7: la terminal está devolviendo este cobro (o la raíz de su crédito) al banco → 409 sin escribir.
-      await rechazarSiLaTerminalEstaDevolviendo(
-        input.venueId,
-        input.parts ? { orderId: cobro.original.orderId } : { paymentId: input.paymentId },
-        tx,
-      )
+      const { orderId, id } = cobro.original
+      // S7: la terminal está devolviendo al banco algo de esta compra → 409 sin escribir.
+      await rechazarSiLaTerminalEstaDevolviendo(input.venueId, { orderId, paymentId: input.paymentId }, tx)
+      // Repartida entra una vez por cobro: se mira en el primero, antes de escribir ninguno.
+      if (!vioLasDevoluciones && orderId && id === (input.parts?.[0]?.paymentId ?? input.paymentId))
+        await rechazarSiAcabaDeDevolverseEnTx(tx, input.venueId, orderId)
       return
     }
     // D1: un POS publicado que no sabe del interruptor (ANDROID/WINDOWS ≤ 95, iOS ≤ 41, o sin cabeceras) no ofrece saldo a favor ni
