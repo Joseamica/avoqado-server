@@ -472,7 +472,7 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   const coupon = await withDeadlockRetry(
     tx =>
       tx.couponCode.update({
-        where: dondeEscribir(couponId, existing, data as unknown as Record<string, unknown>),
+        where: dondeEscribir(couponId, existing, cambio),
         data: {
           ...(normalizedCode !== undefined && { code: normalizedCode }),
           ...(data.maxUses !== undefined && { maxUses: data.maxUses }),

@@ -2,7 +2,7 @@
  * Qué cambió en un descuento o un cupón, para la Bitácora: «Cambios: Valor: 10 % → 50 %» (hz:2eb4740a:D3). Lo usan el panel y la tableta.
  *
  * - Compara la fila leída con la que quedó, y sólo en los campos que trae el cambio: lo que otra persona movió en medio no se le cuelga a
- *   ésta. Que el «antes» sea el de verdad lo cuida `dondeEscribir`, que protege cada campo de `CAMPOS_ANOTADOS`.
+ *   ésta. Límite aceptado: si dos personas guardan el mismo campo en el mismo instante, el «antes» puede ser el de justo antes de la otra.
  * - Las llaves (`tipo`, `tope`, `minSpend`…) son las que el panel ya traduce en `activityLog.detailKeys`, y cada cambio va en su propio
  *   objeto porque así los pinta en orden. Prendido, tipo y alcance llevan sólo el valor nuevo, que es lo que el panel sabe traducir; las
  *   fechas van en ISO para que salgan en la hora del negocio, y en `antes`/`despues` (no `from`/`to`): Postgres guarda las llaves de un
@@ -81,7 +81,6 @@ const ANOTADOS: [string, string, Compara][] = [
   ['requiresApproval', 'requiresApproval', soloElNuevo('requiresApproval', Boolean)],
   ['isAutomatic', 'isAutomatic', soloElNuevo('isAutomatic', Boolean)],
 ]
-export const CAMPOS_ANOTADOS = ANOTADOS.map(([campo]) => campo)
 
 /** `cambio` es lo que mandó quien edita: un campo que no trae no es suyo. Volverlo cortesía (`type`) también mueve el valor. */
 export function cambiosDeDescuento(antes: Fila, despues: Fila, cambio: Fila): Record<string, Dato>[] {

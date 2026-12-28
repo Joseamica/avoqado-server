@@ -250,7 +250,7 @@ export async function updateCoupon(req: Request, res: Response) {
     const coupon = await withDeadlockRetry(
       tx =>
         tx.couponCode.update({
-          where: dondeEscribir(couponId, existing, req.body),
+          where: dondeEscribir(couponId, existing, cambio),
           data: {
             ...(normalizedCode !== undefined && { code: normalizedCode }),
             ...(maxUses !== undefined && { maxUses }),

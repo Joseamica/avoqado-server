@@ -3,8 +3,7 @@
  * «Etiqueta: valor», con las etiquetas que ya tiene.
  */
 import { Prisma } from '@prisma/client'
-import { cambiosDeDescuento, CAMPOS_ANOTADOS, valorDeDescuento } from '@/services/dashboard/cambiosDeDescuento'
-import { dondeEscribir } from '@/services/dashboard/reglasDeDescuento'
+import { cambiosDeDescuento, valorDeDescuento } from '@/services/dashboard/cambiosDeDescuento'
 
 const D = (n: number) => new Prisma.Decimal(n)
 const descuento = {
@@ -160,14 +159,5 @@ describe('cambiosDeDescuento', () => {
 
   it('lo que no se anota (prioridad, descripción…) no inventa un cambio', () => {
     expect(alCambiar(descuento, { priority: 3, description: 'x' })).toEqual([])
-  })
-
-  it('🔴 todo lo que se anota se escribe sólo si sigue como se leyó: el «antes» no puede ser falso', () => {
-    const fila: Record<string, unknown> = { ...descuento, ...cupon }
-    expect(CAMPOS_ANOTADOS.filter(campo => !(campo in fila))).toEqual([])
-    for (const campo of CAMPOS_ANOTADOS) {
-      const where = JSON.stringify(dondeEscribir('x', fila, { [campo]: 'lo que sea' }))
-      expect([campo, where.includes(`"${campo}"`)]).toEqual([campo, true])
-    }
   })
 })

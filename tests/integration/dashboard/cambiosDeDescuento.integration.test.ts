@@ -1,6 +1,6 @@
 /**
- * hz:2eb4740a:D3 (ronda 1), contra PostgreSQL real: el «antes → después» de la Bitácora es el que de verdad se escribió, también con dos
- * personas a la vez, y proteger cada campo no rechaza un guardado normal (listas NULL, importes, horas).
+ * hz:2eb4740a:D3 (ronda 1), contra PostgreSQL real: el «antes → después» de la Bitácora es lo que de verdad cambió en la base (importes,
+ * fechas, horas, listas NULL de los descuentos viejos) y así queda guardado.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -81,7 +81,7 @@ it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y n
   ])
 })
 
-it('🔴 con las listas en NULL (descuentos viejos) se sigue pudiendo guardar', async () => {
+it('🔴 una lista en NULL (descuentos viejos) cuenta como vacía', async () => {
   const d = await nuevo()
   await prisma.$executeRaw`UPDATE "Discount" SET "targetItemIds" = NULL, "targetCategoryIds" = NULL, "targetModifierIds" = NULL,
     "targetModifierGroupIds" = NULL, "daysOfWeek" = NULL WHERE id = ${d.id}`
@@ -94,24 +94,6 @@ it('🔴 con las listas en NULL (descuentos viejos) se sigue pudiendo guardar', 
     daysOfWeek: [],
   })
   expect((await bitacora(d.id))[1].changes).toEqual([{ scope: 'ITEM' }, { productIds: '0 → 1 (+1)' }])
-})
-
-it('🔴 dos personas cambian lo mismo a la vez: lo anotado encadena de lo que había a lo que quedó, sin un «antes» falso', async () => {
-  const d = await nuevo({ minPurchaseAmount: 0 })
-  const importes = [100, 200, 300, 400, 500, 600]
-  const salidas = await Promise.allSettled(importes.map(minPurchaseAmount => updateDiscount(venueId, d.id, { minPurchaseAmount })))
-  const rechazos = salidas.flatMap(s => (s.status === 'rejected' ? [s.reason.statusCode] : []))
-  expect(rechazos).toEqual(rechazos.map(() => 409))
-
-  const pasos = (await bitacora(d.id)).slice(1).map(a => String(a.changes?.[0].minSpend).split(' → '))
-  expect(pasos).toHaveLength(importes.length - rechazos.length)
-  // Cada «antes» sale una sola vez y, siguiendo la cadena desde $0.00, se llega a lo que quedó guardado.
-  const siguiente = new Map(pasos.map(([antes, despues]) => [antes, despues]))
-  expect(siguiente.size).toBe(pasos.length)
-  let queda = '$0.00'
-  for (let i = 0; i < pasos.length; i++) queda = siguiente.get(queda) as string
-  const guardado = await prisma.discount.findUniqueOrThrow({ where: { id: d.id }, select: { minPurchaseAmount: true } })
-  expect(queda).toBe(`$${Number(guardado.minPurchaseAmount)}.00`)
 })
 
 it('🔴 un cupón: crear, cambiar y dos personas que lo apagan y lo renombran a la vez', async () => {

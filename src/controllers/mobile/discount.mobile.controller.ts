@@ -302,8 +302,7 @@ export async function updateDiscount(req: Request, res: Response) {
       active,
     } = req.body
 
-    // `maxUses` es de los cupones: aquí se sigue ignorando.
-    const cambio = { ...req.body, maxUses: undefined }
+    const cambio = { type, value, scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
 
@@ -373,7 +372,7 @@ export async function updateDiscount(req: Request, res: Response) {
 
     logger.info(`Discount updated (mobile): ${discount.name} (${discount.id})`)
 
-    void conCambios(existing, discount, cambio).logAction({
+    void conCambios(existing, discount, req.body).logAction({
       staffId: req.authContext?.userId,
       venueId,
       action: 'DISCOUNT_UPDATED',

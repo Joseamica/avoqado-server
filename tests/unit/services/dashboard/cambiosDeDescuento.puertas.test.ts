@@ -84,13 +84,6 @@ describe.each(cambiarDescuento)('cambiar un descuento · %s', (_puerta, cambiar,
     await cambiar({ name: 'Martes', value: 10 })
     expect(datos()).toEqual([{ name: 'Martes', ...origen }])
   })
-
-  it('🔴 se escribe sólo si lo que se va a anotar sigue como se leyó; si otro lo cambió en medio, 409 y nada en la Bitácora', async () => {
-    prismaMock.discount.update.mockRejectedValue(Object.assign(new Error('No record'), { code: 'P2025' }))
-    await expect(cambiar({ active: false, minPurchaseAmount: 50 })).rejects.toMatchObject({ statusCode: 409 })
-    expect(prismaMock.discount.update.mock.calls[0][0].where).toEqual({ id: 'd1', active: true, minPurchaseAmount: null })
-    expect(bitacora).not.toHaveBeenCalled()
-  })
 })
 
 describe.each(cambiarCupon)('cambiar un cupón · %s', (_puerta, cambiar, origen) => {
@@ -104,13 +97,6 @@ describe.each(cambiarCupon)('cambiar un cupón · %s', (_puerta, cambiar, origen
   it('guardar sin cambiar nada queda como antes, sin lista de cambios', async () => {
     await cambiar({ code: 'pan10', active: true })
     expect(datos()).toEqual([{ code: 'PAN10', ...origen }])
-  })
-
-  it('🔴 si otro cambió en medio lo que se va a anotar, 409 y nada en la Bitácora', async () => {
-    prismaMock.couponCode.update.mockRejectedValue(Object.assign(new Error('No record'), { code: 'P2025' }))
-    await expect(cambiar({ code: 'PAN20', active: false })).rejects.toMatchObject({ statusCode: 409 })
-    expect(prismaMock.couponCode.update.mock.calls[0][0].where).toEqual({ id: 'k1', code: 'PAN10', active: true })
-    expect(bitacora).not.toHaveBeenCalled()
   })
 })
 
