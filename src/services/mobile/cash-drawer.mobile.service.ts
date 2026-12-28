@@ -2357,7 +2357,7 @@ type DatosDelCobro = { paymentIdempotencyKey: string | null; horaDelCobro: strin
  * llave), así que se resuelve al LEER: cubre a los 8 escritores de `postCashSaleToDrawer` y a las ventas de antes, sin migración.
  *
  * Devuelve sólo las ventas cuyo pago SE ENCONTRÓ (`localId` → su llave y su hora del cobro, `null` si el pago no la tiene). Una sola
- * lectura, acotada a la sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: el job de «SIM de Evento» de PlayTelecom mueve la orden y sus
+ * lectura, acotada a la sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: un job de un cliente a la medida mueve la orden y sus
  * pagos a otra y deja la caja) no se encontró: su venta sale SIN el campo («no lo sé»), nunca con un `null` que diga «no es tuya».
  * 🔴 Si la lectura FALLA, LANZA (Codex POS r5 #3): el campo ausente en una venta del servidor le dice al POS «servidor viejo» y lo
  * empareja por importe, así que tragarse la falla le hacía tomar la venta de otra caja por su propio cobro y omitir $40 del cajón.
