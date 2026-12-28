@@ -5,9 +5,10 @@
  * vuelve a mandar igual.
  * Primera parte: por las rutas reales del panel. Segunda: qué contesta la repetición en cada caso, con rutas de prueba detrás del mismo paso.
  */
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import express, { type Request, type Response } from 'express'
 import type { Server } from 'http'
+import { connect, type AddressInfo } from 'net'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 
@@ -295,10 +296,7 @@ describe('qué contesta la repetición', () => {
 
   const mandar = (caso: string, numero: string, cabeceras: Record<string, string> = {}) =>
     request(rutas).post(`/${caso}`).set('Idempotency-Key', numero).set(cabeceras).buffer(true)
-  const fila = async (numero: string) =>
-    prisma.panelEnvio
-      .findFirst({ where: { staffId: duena }, orderBy: { createdAt: 'desc' } })
-      .then(f => f ?? Promise.reject(new Error(numero)))
+  const fila = (numero: string) => prisma.panelEnvio.findUniqueOrThrow({ where: { id: createHash('sha256').update(numero).digest('hex') } })
 
   it.each(['json', 'vacio', 'rechazo', 'falla', 'texto', 'archivo', 'contestaYTruena'])(
     '%s: la misma respuesta, sin volver a hacerlo',
@@ -339,21 +337,20 @@ describe('qué contesta la repetición', () => {
 
   it('se corta la conexión antes de contestar: igual queda anotado', async () => {
     const numero = numeroNuevo()
-    const cortada = mandar('lento', numero)
-    const fin = cortada.then(
-      () => 'contestó',
-      () => 'cortada',
-    )
+    const cliente = connect((rutas.address() as AddressInfo).port, '127.0.0.1')
+    let recibido = ''
+    cliente.on('data', d => (recibido += d))
+    cliente.write(`POST /lento HTTP/1.1\r\nHost: x\r\nIdempotency-Key: ${numero}\r\nContent-Length: 0\r\n\r\n`)
     while (hechas === 0) await new Promise(r => setTimeout(r, 5))
-    cortada.abort()
+    cliente.destroy()
+    await new Promise(r => setTimeout(r, 50)) // que el SERVIDOR lo note
     soltar()
-    void fin
     let r = await mandar('lento', numero)
     for (let i = 0; i < 100 && estado(r) === 'en-curso'; i++) {
       await new Promise(listo => setTimeout(listo, 10))
       r = await mandar('lento', numero)
     }
-    expect([r.status, estado(r), r.body, hechas]).toEqual([201, 'hecho', { vez: 1 }, 1])
+    expect([r.status, estado(r), r.body, hechas, recibido]).toEqual([201, 'hecho', { vez: 1 }, 1, ''])
   })
 
   it.each(['partes', 'grande'])('%s: no se anota, y la repetición lo dice sin volver a hacerlo', async caso => {
@@ -413,6 +410,31 @@ describe('qué contesta la repetición', () => {
     // Se cruzaron de verdad: ganaron unas y otras.
     expect(seHicieron).toBeGreaterThan(0)
     expect(seHicieron).toBeLessThan(40)
+  })
+
+  // Codex código r1 #7: arriba cada pareja trae su número; aquí todos pelean por el mismo.
+  it('20 originales y 20 cierres del MISMO número a la vez: se hace una vez o ninguna, y al final todos cuentan lo mismo', async () => {
+    const desenlaces: string[] = []
+    for (let vuelta = 0; vuelta < 12; vuelta++) {
+      hechas = 0
+      const numero = numeroNuevo()
+      const todas = await Promise.all(
+        Array.from({ length: 40 }, (_, i) => ((i + vuelta) % 2 ? mandar('json', numero) : cerrar(numero)).then(r => estado(r)!)),
+      )
+      const { status, arranque } = await fila(numero)
+      desenlaces.push(hechas ? 'se hizo' : 'cerrado')
+      expect(hechas).toBe(todas.filter(e => e === 'nuevo').length)
+      if (hechas) {
+        expect([hechas, status]).toEqual([1, 201])
+        for (const e of todas) expect(['nuevo', 'hecho', 'en-curso']).toContain(e)
+      } else {
+        expect([status, arranque]).toEqual([null, 'cerrado'])
+        // «En curso»: preguntó mientras el que lo cierra todavía iba a la base. La siguiente pregunta ya sabe.
+        for (const e of todas) expect(['cerrado', 'en-curso']).toContain(e)
+      }
+      expect(estado(await cerrar(numero))).toBe(hechas ? 'hecho' : 'cerrado')
+    }
+    expect(new Set(desenlaces).size).toBe(2) // ganaron unos y otros
   })
 
   it('cerrar el de otra persona no lo cierra ni lo enseña', async () => {
