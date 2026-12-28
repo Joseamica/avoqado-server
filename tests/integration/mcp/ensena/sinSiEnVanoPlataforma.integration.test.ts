@@ -325,3 +325,22 @@ sinSiEnVano(
     return { pide: { versionId: vieja.id, accion: 'descartar' }, corregido: { versionId: pendiente.id } }
   },
 )
+it('resolve_pending_plan_offer · reintentar la que ya quedó publicada (se perdió la respuesta) pide el «sí»; descartarla, no', async () => {
+  const number = 950_000_000 + (Date.now() % 1_000_000)
+  const { id: versionId } = await prisma.planOfferVersion.create({
+    data: { status: 'PUBLISHED', number, definition: definicionV2DePrueba() as object, createdById: mundo.m.owner },
+  })
+  const antes = await prisma.planOfferPointer.findUnique({ where: PUNTERO })
+  await prisma.planOfferPointer.upsert({
+    where: PUNTERO,
+    create: { ...PUNTERO, currentVersionId: versionId },
+    update: { currentVersionId: versionId },
+  })
+  try {
+    const pedir = (accion: string) => mundo.c.call('resolve_pending_plan_offer', { versionId, accion })
+    expect(await pedir('reintentar')).toMatchObject({ requiresConfirmation: true })
+    expect(await pedir('descartar')).toMatchObject({ ok: false, code: 'PLAN_OFFER_STALE' })
+  } finally {
+    await prisma.planOfferPointer.update({ where: PUNTERO, data: { currentVersionId: antes?.currentVersionId ?? null } })
+  }
+})

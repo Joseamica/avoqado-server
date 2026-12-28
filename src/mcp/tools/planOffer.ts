@@ -26,6 +26,7 @@ import {
   vistaPreviaDeLaOferta,
   type EstadoDeLaOferta,
   exigirPendiente,
+  numeroSiEsLaVigente,
 } from '@/services/billing/planOfferPublisher'
 import { brutoDeNeto, precioDeLaOferta, repartoDeDefinicion, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
 import { aV2, type CualquierDefinicion } from '@/services/billing/planOfferV2'
@@ -452,7 +453,8 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
       if (!scope.isSuperAdmin) return forbidden()
       write()
       if (!approved) {
-        const no = await noSePuede(() => exigirPendiente(prisma, versionId))
+        const yaQuedo = accion === 'reintentar' && (await numeroSiEsLaVigente(versionId)) !== null
+        const no = yaQuedo ? null : await noSePuede(() => exigirPendiente(prisma, versionId))
         if (no) return no
         return text({
           ok: false,
