@@ -34,8 +34,8 @@ async function soltarTerminalesQuietas(): Promise<void> {
   logger.info(`[Publicación] Ya atiende otro servidor: ${quietas.length} terminales sueltas, ${conectadas.length - quietas.length} en uso`)
 }
 
-/** Una vuelta: ¿ya atiende otro más nuevo? Nunca truena; ante la duda no suelta a nadie. */
-export async function preguntarQuienAtiende(direccion: string): Promise<boolean> {
+/** Una vuelta: ¿ya atiende otro más nuevo? Nunca truena; ante la duda no suelta a nadie. Con `soltar` en false sólo lo contesta. */
+export async function preguntarQuienAtiende(direccion: string, soltar = true): Promise<boolean> {
   try {
     const respuesta = await fetch(`${direccion}/health/instancia`, {
       headers: { connection: 'close' }, // una conexión reusada seguiría llegando a donde llegó la primera
@@ -45,7 +45,7 @@ export async function preguntarQuienAtiende(direccion: string): Promise<boolean>
     const { arranque } = (await respuesta.json()) as { arranque?: unknown }
     // Mientras el nuevo arranca, en la dirección pública sigue contestando el viejo: por eso cuenta sólo uno MÁS NUEVO.
     if (typeof arranque !== 'number' || arranque <= INSTANCIA.arranque) return false
-    await soltarTerminalesQuietas()
+    if (soltar) await soltarTerminalesQuietas()
     return true
   } catch (error) {
     logger.debug('[Publicación] No se pudo saber quién atiende; se queda como está', { error: String(error) })
@@ -59,12 +59,16 @@ export function vigilarRelevo(): NodeJS.Timeout | undefined {
   if (!direccion) return undefined
   let preguntando = false
   let desde: number | undefined
+  // Suelta hasta la segunda vuelta SEGUIDA en que contesta otro: un cobro que alcanzó a llegar aquí todavía puede estar validando al
+  // empleado, y no se cuenta como uso hasta que se admite. En esos ~3 s termina.
+  let yaEraOtro = false
   const reloj = setInterval(() => {
     if (preguntando) return
     if (desde && Date.now() - desde > RENDIRSE_MS) return clearInterval(reloj)
     preguntando = true
-    void preguntarQuienAtiende(direccion).then(yaEsOtro => {
+    void preguntarQuienAtiende(direccion, yaEraOtro).then(yaEsOtro => {
       preguntando = false
+      yaEraOtro = yaEsOtro
       if (yaEsOtro) desde ??= Date.now()
     })
   }, CADA_MS)

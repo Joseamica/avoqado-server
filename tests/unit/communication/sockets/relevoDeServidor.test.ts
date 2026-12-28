@@ -152,6 +152,22 @@ describe('la vuelta de cada 3 s', () => {
     clearInterval(reloj)
   })
 
+  // 🔴 Codex r2: un cobro que llegó al viejo justo antes del cambio todavía valida al empleado, y nadie sabe de él hasta que lo admite.
+  it('suelta hasta la SEGUNDA vuelta seguida en que contesta otro: lo que ya había llegado alcanza a contarse', async () => {
+    jest.useFakeTimers()
+    process.env.RENDER_EXTERNAL_URL = URL_PUBLICA
+    atiende.mockResolvedValueOnce(contesta(OTRA_NUEVA)).mockResolvedValueOnce(contesta(INSTANCIA))
+    const reloj = vigilarRelevo()
+    await jest.advanceTimersByTimeAsync(3_000 * 3) // el nuevo, otra vez el viejo, el nuevo
+    expect(cerradas).toEqual([])
+    void terminalPaymentService
+      .printReceiptOnTerminal({ terminalId: 'AVQD-LIBRE', venueId: 'v1', requestId: 'i2' } as never)
+      .catch(() => undefined) // la que apenas terminó de validarse
+    await jest.advanceTimersByTimeAsync(3_000)
+    expect(cerradas).toEqual(['s-otra'])
+    clearInterval(reloj)
+  })
+
   it('si a los 5 min de ver a otro sigue vivo, deja de preguntar: nunca un estira y afloja sin fin', async () => {
     jest.useFakeTimers()
     process.env.RENDER_EXTERNAL_URL = URL_PUBLICA
@@ -162,4 +178,14 @@ describe('la vuelta de cada 3 s', () => {
     expect(atiende.mock.calls.length).toBeLessThanOrEqual(102)
     clearInterval(reloj)
   })
+})
+
+// 🔴 Codex r2: se cayó, volvió al viejo y luego el viejo la suelta. La revisión de la PRIMERA caída no debe encontrarla «ida».
+it('la que se cae y vuelve ya no tiene pendiente la revisión de los 10 s', async () => {
+  jest.useFakeTimers()
+  terminalPaymentService.alDesconectarseLaTerminal('AVQD-LIBRE', 'v1')
+  terminalPaymentService.alConectarseLaTerminal('AVQD-LIBRE')
+  terminalRegistry.unregisterBySocketId('s-libre')
+  await jest.advanceTimersByTimeAsync(60_000)
+  expect(prismaMock.terminalPaymentRequest.findMany).not.toHaveBeenCalled()
 })

@@ -9320,9 +9320,15 @@ class TerminalPaymentService {
     return entradas
   }
 
-  /** La terminal (re)conectó a ESTE proceso: su observación de «sin conexión» del vigía se borra (R3-9). */
+  /**
+   * La terminal (re)conectó a ESTE proceso: su observación de «sin conexión» del vigía se borra (R3-9), y también la revisión de los 10 s.
+   * Si quedara, al publicar podría vencer cuando el viejo ya la soltó (hz:fefe1a4f:D5) y dar por ida a una que está en el nuevo.
+   */
   alConectarseLaTerminal(terminalId: string): void {
-    this.sinConexionVista.delete(normalizeTerminalId(terminalId))
+    const llave = normalizeTerminalId(terminalId)
+    this.sinConexionVista.delete(llave)
+    clearTimeout(this.desconexiones.get(llave))
+    this.desconexiones.delete(llave)
   }
 
   alDesconectarseLaTerminal(terminalId: string, venueId: string): void {
