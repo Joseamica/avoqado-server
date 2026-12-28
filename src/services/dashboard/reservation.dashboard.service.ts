@@ -2074,7 +2074,7 @@ async function cambiaDePersona(
   data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
   desdeLaApp = false,
 ): Promise<boolean> {
-  if (!data.customerId) return desdeLaApp && !!reservation.customerId && !!data.guestName?.trim()
+  if (!data.customerId) return desdeLaApp && !!reservation.customerId && data.guestName != null
   if (data.customerId === reservation.customerId) return false
   const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
   return !ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId

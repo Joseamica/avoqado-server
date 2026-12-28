@@ -2759,7 +2759,13 @@ describe('Reservation Dashboard Service', () => {
         ['la app la pasa a quien se llama igual ⇒ 400', { guestName: 'Ana G', guestEmail: 'otra@example.com' }, true, true],
         ['la app manda el cliente nulo y un nombre ⇒ 400', { customerId: null, guestName: 'Beto' }, true, true],
         ['la app conserva al cliente ⇒ guarda', { customerId: 'cust-ana', partySize: 2 }, true, false],
-        ['la app manda el nombre vacío ⇒ guarda', { guestName: ' ', guestPhone: '' }, true, false],
+        [
+          'la app la pasa a un nombre invisible, que para Kotlin no es vacío (Codex r5) ⇒ 400',
+          { guestName: '\uFEFF', guestEmail: 'b@example.com' },
+          true,
+          true,
+        ],
+        ['la app manda el nombre nulo ⇒ guarda', { guestName: null, partySize: 2 }, true, false],
         ['corregir sólo su contacto ⇒ guarda', { guestPhone: '5599990000' }, true, false],
         ['fuera de la app, corregir su nombre ⇒ guarda', { guestName: 'Otra' }, undefined, false],
       ] as const)('con cliente, %s', async (_caso, datos, desdeLaApp, seNiega) => {
