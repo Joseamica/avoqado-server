@@ -48,12 +48,12 @@
     {
       "ruta": "Si aparece «Pin Incorrecto»: el servidor exige el PIN de la sucursal, el acceso activo y la cuenta activa",
       "archivo": "avoqado-server/src/services/tpv/auth.tpv.service.ts",
-      "linea": 45
+      "linea": 79
     },
     {
       "ruta": "Si aparece «Pin Incorrecto»: el mismo mensaje en los tres casos",
       "archivo": "avoqado-server/src/services/tpv/auth.tpv.service.ts",
-      "linea": 81
+      "linea": 116
     },
     {
       "ruta": "Si aparece «Pin Incorrecto»: la terminal enseña el mensaje del servidor",
@@ -64,6 +64,11 @@
       "ruta": "Si aparece «Pin Incorrecto»: la pantalla del PIN lo pinta tal cual",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginViewModel.kt",
       "linea": 121
+    },
+    {
+      "ruta": "«Esta terminal está inactiva…»: el servidor no deja entrar hasta que una persona la active",
+      "archivo": "avoqado-server/src/services/tpv/auth.tpv.service.ts",
+      "linea": 21
     }
   ],
   "aparato": {

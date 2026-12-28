@@ -95,6 +95,8 @@ const makeToken = (role: string) => {
  * null so only the token role drives access.
  */
 beforeEach(() => {
+  // El negocio tiene el módulo de inventario serializado: sin él la ruta contesta 403 antes del permiso (hz:28afb55e:D2).
+  prismaMock.organizationModule.findFirst.mockResolvedValue({ id: 'om-1' } as any)
   prismaMock.staffVenue.findFirst.mockResolvedValue(null)
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(null)
 })
@@ -205,6 +207,7 @@ describe('PATCH /api/v1/dashboard/organizations/:orgId/sale-verifications/:id (e
 
     expect(res.status).toBe(403)
     // Permission blocked the request before the service ran.
+    expect(res.body.code).not.toBe('MODULE_DISABLED')
     expect(prismaMock.saleVerification.update).not.toHaveBeenCalled()
     expect(prismaMock.payment.update).not.toHaveBeenCalled()
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
