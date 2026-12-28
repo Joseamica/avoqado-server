@@ -1,43 +1,43 @@
 {
   "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "16373aa190f6bd385a4367e5b7caab38201e42c2",
+  "sourceRef": "79d1b54480f192da98c73049e14e17563f5ae294",
   "version": "sin publicar; sale con el PR de hz:dffff673:D9 a develop",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
       "linea": 270,
-      "cita": "\"pausa\": \"Guardando tu cambio…\""
+      "cita": "\"tarda\": \"Seguimos guardando tu cambio\""
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
       "linea": 271,
-      "cita": "\"pausaPorque\": \"Se cortó la conexión. En cuanto vuelva terminamos de guardarlo, o te decimos si no se pudo.\""
+      "cita": "\"tardaPorque\": \"Está tardando más de lo normal. Si se cortó el internet, lo guardamos en cuanto vuelva, o te decimos si no se pudo.\""
     },
     {
       "paso": 1,
-      "archivo": "src/components/PausaAlGuardar.tsx",
-      "linea": 32,
-      "cita": "return pausa ? createPortal(<Pausa />, document.body) : null"
+      "archivo": "src/lib/avisosDeGuardado.tsx",
+      "linea": 29,
+      "cita": "if (guardados.estado().tarda) {"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 285,
+      "linea": 286,
       "cita": "\"noLlego_one\": \"Tu cambio no llegó ({{hora}})\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 287,
+      "linea": 288,
       "cita": "\"noLlegoDescripcion_one\":"
     },
     {
       "paso": 3,
       "archivo": "src/lib/guardadoSeguro.ts",
-      "linea": 431,
+      "linea": 423,
       "cita": "JSON.parse(sessionStorage.getItem(ANOTADOS)"
     },
     {
@@ -49,20 +49,20 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 277,
+      "linea": 278,
       "cita": "\"llego_one\": \"Tu cambio sí llegó ({{hora}})\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 279,
-      "cita": "\"llegoDescripcion_one\": \"Revisa que haya quedado completo antes de repetirlo.\""
+      "linea": 280,
+      "cita": "\"llegoDescripcion_one\": \"Revisa que haya quedado completo antes de repetirlo. Si no lo ves, recarga.\""
     },
     {
       "paso": 4,
-      "archivo": "src/lib/avisosDeGuardado.ts",
-      "linea": 55,
-      "cita": "duration: Infinity,"
+      "archivo": "src/lib/avisosDeGuardado.tsx",
+      "linea": 53,
+      "cita": "<ToastAction altText={i18n.t("
     }
   ],
   "permisos": [],
@@ -71,7 +71,7 @@
     {
       "afirmacion": "Sin conexión un guardado nuevo no sale y se dice",
       "archivo": "src/locales/es/common.json",
-      "linea": 268
+      "linea": 269
     }
   ],
   "rutas": [],
@@ -87,8 +87,8 @@
     "servidor": "local, base av-db-25-guardado",
     "fecha": "2026-12-28",
     "fotos": [
-      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/pausa-computadora.png",
-      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/pausa-celular.png",
+      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/guardando-computadora.png",
+      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/guardando-celular.png",
       "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/recargo-si-llego.png"
     ],
     "filasCreadas": [],

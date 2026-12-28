@@ -641,7 +641,7 @@
       ]
     },
     "dashboard/ayuda/se-corto-el-internet-al-guardar": {
-      "sha256": "9335f39c7d5425fa6fc3a3647aa593ae41ef4a7cacdd0c08af3964170ee8be0b",
+      "sha256": "cd604a112b858afe306d56038de677672e5a4857b28a11bd16873061285801e8",
       "requiredPermissions": []
     },
     "dashboard/caja/corregir-conteo-de-caja": {

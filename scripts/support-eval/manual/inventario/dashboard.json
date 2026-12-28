@@ -8620,11 +8620,11 @@
       ]
     },
     {
-      "id": "accion:todo-el-panel/pausa-al-guardar",
+      "id": "accion:todo-el-panel/sigue-guardando",
       "tipo": "accion",
-      "nombre": "Página en pausa «Guardando tu cambio…» — en cualquier pantalla, si se corta la conexión al guardar",
-      "origen": "src/components/PausaAlGuardar.tsx:32",
-      "quienLaVe": "Cualquiera que guarde algo en el panel y pierda la respuesta (src/lib/guardadoSeguro.ts). Las líneas son del commit 16373aa19, posterior a la ref de este inventario.",
+      "nombre": "Aviso «Seguimos guardando tu cambio» — en cualquier pantalla, si un guardado tarda más de 8 segundos",
+      "origen": "src/lib/avisosDeGuardado.tsx:29",
+      "quienLaVe": "Cualquiera que guarde algo en el panel y espere la respuesta más de 8 segundos (src/lib/guardadoSeguro.ts). Las líneas son del commit 79d1b5448, posterior a la ref de este inventario.",
       "paginas": ["dashboard/ayuda/se-corto-el-internet-al-guardar"]
     }
   ]
