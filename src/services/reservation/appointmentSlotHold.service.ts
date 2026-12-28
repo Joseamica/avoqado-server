@@ -155,8 +155,8 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
 }
 
 /**
- * hz:7adb287b:D1: el dueño pudo cambiar el horario (o la duración del servicio) con la página abierta. `endsAt` es el fin que se va a guardar,
- * sin extras ni limpieza, como en la lista. Sólo para la clienta: recepción sí puede fuera de horario.
+ * hz:7adb287b:D1: el dueño pudo cambiar el horario con la página abierta. `endsAt` es el fin que se va a guardar, sin la limpieza, como en la
+ * lista. Sólo para la clienta: recepción sí puede fuera de horario.
  */
 export async function exigirHorarioDelNegocio(
   tx: Prisma.TransactionClient,
