@@ -1,6 +1,5 @@
 /** hz:39ee10e9:D9 · `record_manual_payment`: a quién le queda el pago y qué más mueve, dicho antes del «sí». */
 import type { Prisma } from '@prisma/client'
-import { env } from '@/config/env'
 import prisma from '@/utils/prismaClient'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
@@ -19,7 +18,7 @@ import {
 import * as pagosManuales from '@/services/dashboard/manualPayment.service'
 import { addCustomerToOrder, removeCustomerFromOrder } from '@/services/tpv/order.tpv.service'
 import { syncPaidClosedFolios } from '@/services/online-ordering/folios.service'
-import { confirmarMientras, mundoDelAsistente } from './_mundo'
+import { conDireccion, confirmarMientras, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('pago-manual', registerPaymentTools)
 
@@ -1195,11 +1194,11 @@ it('🔴 si sería su primer sello, avisa del correo antes del «sí» (sólo la
   const { id } = await cuenta(300, ana)
   const dice = 'Si gana su primer sello, se le manda un correo con su tarjeta: aquí no se confirma que le llegue.'
   const vista = async () => (await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 300 }))).message
-  const base = jest.replaceProperty(env, 'BASE_URL', 'https://ejemplo.test')
+  const comoEstaba = conDireccion()
   expect(await vista()).not.toContain(dice) // sin correo no hay a dónde
   await prisma.customer.update({ where: { id: ana.id }, data: { email: 'd9-ana@ejemplo.test' } })
   expect(await vista()).toContain(`puede ganar un sello. ${dice}`)
-  base.restore()
+  comoEstaba()
 })
 
 it('la cuenta cambió de persona mientras se leía: no registra nada', async () => {

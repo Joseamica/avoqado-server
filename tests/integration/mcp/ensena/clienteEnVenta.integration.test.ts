@@ -9,12 +9,11 @@ jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomer
 
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
-import { env } from '@/config/env'
 import { registerLateStampTools } from '@/mcp/tools/lateStamp'
 import prisma from '@/utils/prismaClient'
 import { type Caso, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { cobro, orden } from '../../commission/_mundoComisiones'
-import { mundoDelAsistente, porDentro } from './_mundo'
+import { conDireccion, mundoDelAsistente, porDentro } from './_mundo'
 
 afterAll(async () => {
   if (!mundo.m) return
@@ -26,10 +25,7 @@ afterAll(async () => {
   await prisma.loyaltyConfig.deleteMany({ where })
 })
 const mundo = mundoDelAsistente('cliente-en-venta', registerLateStampTools)
-beforeAll(() => {
-  // La liga de su tarjeta sólo sale si el servidor tiene una dirección que se abra desde afuera.
-  jest.replaceProperty(env, 'BASE_URL', 'https://ejemplo.test')
-})
+beforeAll(() => void conDireccion())
 beforeEach(() => correo.mockClear())
 
 type Clienta = Awaited<ReturnType<typeof clienta>>

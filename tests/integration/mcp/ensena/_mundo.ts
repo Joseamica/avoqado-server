@@ -1,6 +1,7 @@
 /** El negocio, la dueña y el asistente conectado que comparten los casos de `ensena`. */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Prisma } from '@prisma/client'
+import { env } from '@/config/env'
 import prisma from '@/utils/prismaClient'
 import { DIRECTORY_TIERS, DIRECTORY_TOOLS, directoryToolsForTier } from '@/mcp/directory/catalog'
 import { type McpScope, resolveScope } from '@/mcp/scope'
@@ -12,6 +13,13 @@ import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, type
 export interface Mundo {
   m: MundoComisiones
   c: Awaited<ReturnType<typeof conectarPorElCatalogo>> & { certificado?: Awaited<ReturnType<typeof conectarPorElCatalogo>> }
+}
+
+/** La liga de una tarjeta sólo sale si el servidor tiene una dirección que se abra desde afuera, y el CI no la trae. Contesta cómo dejarla igual. */
+export const conDireccion = () => {
+  const BASE_URL = env.BASE_URL
+  Object.assign(env, { BASE_URL: 'https://ejemplo.test' })
+  return () => void Object.assign(env, { BASE_URL })
 }
 
 /** Columnas de una fila de la que ya se habló que no se enseñan, y por qué. */
