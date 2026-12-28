@@ -200,9 +200,13 @@ function creatableRows(rows: PercentPreviewRow[]): PercentPreviewRow[] {
 
 /** Lo que crearía: la vigencia en orden y las funciones que sí entran. También la corre la vista previa del asistente. */
 export function juzgarPromocion(body: { startsAt: string; endsAt: string }, rows: PercentPreviewRow[]): PercentPreviewRow[] {
+  exigirVigencia(body)
+  return creatableRows(rows)
+}
+
+function exigirVigencia(body: { startsAt: string; endsAt: string }): void {
   if (new Date(body.startsAt) >= new Date(body.endsAt))
     throw new BadRequestError('La vigencia debe terminar después de empezar.', 'HYBRID_PROMOTION_INVALID')
-  return creatableRows(rows)
 }
 
 /** The promotion of one function: % off its list, renewing to that list after N cycles, or the same price forever. */
@@ -244,8 +248,9 @@ export async function createPercentPromotion(input: unknown, staffId: string): P
   const body = parse(percentPromotionBody, input)
   const startsAt = new Date(body.startsAt)
   const endsAt = new Date(body.endsAt)
+  exigirVigencia(body)
   // The preview outside the lock only decides which functions take part; prices come from the lists read under it.
-  const codes = juzgarPromocion(body, await prisma.$transaction(tx => previewRows(tx, targetFeatureCodes(body.target), body, true))).map(
+  const codes = creatableRows(await prisma.$transaction(tx => previewRows(tx, targetFeatureCodes(body.target), body, true))).map(
     row => row.featureCode,
   )
   const created = await priceTransaction(async tx => {

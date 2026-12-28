@@ -8,6 +8,7 @@ import { ensayar, soloSiEs } from '@/utils/ensayar'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { deCuantoACuanto, di, verbo } from './existencias'
 import { assertTransferTransition } from '@/services/dashboard/interVenueTransfer.domain'
+import prisma from '@/utils/prismaClient'
 import { noSePuede, text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
@@ -349,7 +350,9 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
       if (!confirm) {
         // Se confirma sobre el traslado que se VIO (Codex r2 #11): si otra persona recibe entre la vista previa y el «sí», no entra dos veces.
         const visto = await getInterVenueTransfer(venueId, transferId)
-        const no = await noSePuede(() => assertTransferTransition(visto.status, 'RECEIVE'))
+        // Con su llave ya usada, esa recepción ya se guardó: al confirmar contesta su recibo.
+        const yaRecibida = await prisma.interVenueTransferReceipt.count({ where: { transferId, idempotencyKey: key } })
+        const no = yaRecibida ? null : await noSePuede(() => assertTransferTransition(visto.status, 'RECEIVE'))
         if (no) return no
         return text({
           ok: false,

@@ -52,6 +52,7 @@ afterAll(async () => {
   await prisma.timeEntry.deleteMany({ where })
   await prisma.staffAssignment.deleteMany({ where })
   await prisma.staffPosition.deleteMany({ where })
+  await prisma.invitation.deleteMany({ where: { organizationId } })
   await prisma.printStation.deleteMany({ where })
   await prisma.product.deleteMany({ where })
   await prisma.productGroup.deleteMany({ where })
@@ -164,6 +165,7 @@ sinSiEnVano(
       },
     }
   },
+  'con-llave',
 )
 sinSiEnVano(
   mundo,
@@ -217,6 +219,15 @@ sinSiEnVano(
     }
   },
 )
+it('create_products · la vista previa no espera a quien tiene tomada la sucursal', async () => {
+  const { name: category } = await prisma.menuCategory.findFirstOrThrow({ where: v() })
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${mundo.m.venueId} FOR UPDATE`
+    const vista = mundo.c.call('create_products', { ...v(), items: [{ name: 'Taza azul', price: 150, category, sku: `TAZA-${++n}` }] })
+    const espera = new Promise(r => setTimeout(r, 3000, 'sigue esperando').unref())
+    expect(await Promise.race([vista, espera])).toMatchObject({ requiresConfirmation: true })
+  })
+})
 sinSiEnVano(
   mundo,
   'shopify_resync',
@@ -337,6 +348,7 @@ sinSiEnVano(
     pide: { staffVenueId: 'jornada', date: '2026-12-01', minutesApproved: 31 },
     corregido: { minutesApproved: 30 },
   }),
+  'solo-vista',
 )
 sinSiEnVano(
   mundo,

@@ -227,19 +227,26 @@ sinSiEnVano(
     }
   },
 )
-sinSiEnVano(mundo, 'manage_gift_card', 'el saldo pasaría de $10,000', { error: expect.stringContaining('10,000') }, async () => {
-  const { giftCardIds } = await sembrarVentaDeTarjetas({
-    ...{ ...v(), organizationId: mundo.m.orgId, staffId: mundo.m.owner, montos: [9900], metodo: 'CASH' },
-  })
-  const t = await prisma.giftCard.update({ where: { id: giftCardIds[0] }, data: { status: 'ACTIVE', activatedAt: new Date() } })
-  return {
-    pide: {
-      ...{ last4: t.codeLast4, cardRef: t.id, action: 'adjust', direction: 'add', amount: 101, reason: 'OTHER', note: 'Ajuste de saldo' },
-      idempotencyKey: `regalo-${Date.now()}`,
-    },
-    corregido: { amount: 100 },
-  }
-})
+sinSiEnVano(
+  mundo,
+  'manage_gift_card',
+  'el saldo pasaría de $10,000',
+  { error: expect.stringContaining('10,000') },
+  async () => {
+    const { giftCardIds } = await sembrarVentaDeTarjetas({
+      ...{ ...v(), organizationId: mundo.m.orgId, staffId: mundo.m.owner, montos: [9900], metodo: 'CASH' },
+    })
+    const t = await prisma.giftCard.update({ where: { id: giftCardIds[0] }, data: { status: 'ACTIVE', activatedAt: new Date() } })
+    return {
+      pide: {
+        ...{ last4: t.codeLast4, cardRef: t.id, action: 'adjust', direction: 'add', amount: 101, reason: 'OTHER', note: 'Ajuste de saldo' },
+        idempotencyKey: `regalo-${Date.now()}`,
+      },
+      corregido: { amount: 100 },
+    }
+  },
+  'con-llave',
+)
 sinSiEnVano(
   mundo,
   'online_order_card_refund_resolve',
@@ -283,6 +290,7 @@ sinSiEnVano(
     })
     return { pide: { orderId: o.id, refundId: devolucion.id, method: 'CASH' }, corregido: { method: 'BANK_TRANSFER' } }
   },
+  'solo-vista',
 )
 
 // ─── Tienda en línea y Rappi ───────────────────────────────────────────────────────────────────────────────
@@ -331,6 +339,7 @@ sinSiEnVano(
       },
     }
   },
+  'solo-vista',
 )
 
 // ─── Contabilidad ──────────────────────────────────────────────────────────────────────────────────────────

@@ -15,6 +15,9 @@ export function sinSiEnVano(
   caso: string,
   contesta: Record<string, unknown>,
   sembrar: () => Promise<Pedido>,
+  // `solo-vista`: guardarlo pide a Stripe o a Rappi, o la jornada está simulada; aquí llega hasta el «sí».
+  // `con-llave`: ya guardado y perdida la respuesta, la misma petición se puede volver a ver y contesta «hecho» sin guardar otra vez.
+  modo: 'guarda' | 'solo-vista' | 'con-llave' = 'guarda',
 ) {
   it(`${herramienta} · ${caso}`, async () => {
     const { pide, corregido } = await sembrar()
@@ -29,7 +32,21 @@ export function sinSiEnVano(
     expect(await bitacora()).toBe(antes)
 
     const cambio = typeof corregido === 'function' ? await corregido() : corregido
-    const si = await mundo.c.call(herramienta, { ...args, ...cambio })
-    expect(si).toMatchObject({ requiresConfirmation: true, confirmationToken: expect.any(String) })
+    const confirmar = async () => {
+      const si = (await mundo.c.call(herramienta, { ...args, ...cambio })) as Record<string, any>
+      expect(si).toMatchObject({ requiresConfirmation: true, confirmationToken: expect.any(String) })
+      if (modo === 'solo-vista') return
+      const { confirmationArguments, confirmationPayload, confirmationToken } = si
+      const { confirm } = mundo.c.esquema(herramienta)
+      const hecho = await mundo.c.call(herramienta, {
+        ...(confirmationArguments ?? confirmationPayload ?? { ...args, ...cambio }),
+        ...(confirm ? { confirm: true } : {}),
+        confirmationToken,
+      })
+      for (const que of ['ok:false', 'requiresConfirmation', 'error'])
+        expect(JSON.stringify(hecho).replace(/["\s]/g, '')).not.toContain(que)
+    }
+    await confirmar()
+    if (modo === 'con-llave') await confirmar()
   })
 }

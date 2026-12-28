@@ -86,8 +86,12 @@ async function contextoDeFecha(
 /** El día desde el que vale un cambio (sin `fecha`, hoy). La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
 export async function desdeCuandoCambia(tx: Tx, venueId: string, fecha: Fecha | undefined, inicio: Date): Promise<Fecha> {
   const desde = await contextoDeFecha(tx, venueId, fecha)
-  if (desde < dbDateComoFecha(inicio)) throw new BadRequestError('La fecha del cambio debe ser posterior al inicio de la asignación.')
+  exigirDespuesDelInicio(desde, inicio)
   return desde
+}
+
+function exigirDespuesDelInicio(desde: Fecha, inicio: Date): void {
+  if (desde < dbDateComoFecha(inicio)) throw new BadRequestError('La fecha del cambio debe ser posterior al inicio de la asignación.')
 }
 
 /**
@@ -213,7 +217,7 @@ export async function cambiarAsignacion(input: {
     const cambiaPuesto = positionId !== actual.positionId
     // Nada cambia: ni versión nueva ni auditoría.
     if (!cambiaPuesto && relation === actual.relation && tracksAttendance === actual.tracksAttendance) return aDto(actual)
-    const desde = await desdeCuandoCambia(tx, input.venueId, input.fecha, actual.effectiveFrom)
+    const desde = await contextoDeFecha(tx, input.venueId, input.fecha)
     if (cambiaPuesto) await validarPersonaYPuesto(tx, input.venueId, actual.staffId, positionId)
 
     // Mismo día: reemplaza la versión abierta ese día (spec RH §3.2), sin crear una de un día.
@@ -241,6 +245,7 @@ export async function cambiarAsignacion(input: {
       })
       return aDto(a)
     }
+    exigirDespuesDelInicio(desde, actual.effectiveFrom)
     await tx.staffAssignment.update({ where: { id: actual.id }, data: { effectiveTo: fechaComoDbDate(diaAnterior(desde)) } })
     if (cambiaPuesto) await sinTraslape(tx, input.venueId, actual.staffId, positionId, desde)
     const a = await tx.staffAssignment.create({

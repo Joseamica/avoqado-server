@@ -209,10 +209,14 @@ export async function createHybridCampaign(input: unknown, staffId: string) {
 /** Un borrador nuevo que se puede guardar. */
 export const juzgarAlta = (input: unknown) => draftData(parse(hybridCampaignBody, input))
 
-/** Una edición que se puede guardar sobre la ficha de hoy. */
-export async function juzgarEdicion(db: Prisma.TransactionClient, id: string, input: unknown) {
+/** Una edición bien escrita, sin mirar la base. */
+export function leerEdicion(input: unknown) {
   const { expectedRevision, ...body } = parse(hybridCampaignUpdateBody, input)
-  const data = draftData(body)
+  return { expectedRevision, data: draftData(body) }
+}
+
+/** Si esa edición se puede guardar sobre la ficha de hoy. Regresa la ficha. */
+export async function juzgarEdicion(db: Prisma.TransactionClient, id: string, { expectedRevision, data }: ReturnType<typeof leerEdicion>) {
   const current = await db.hybridCampaign.findUnique({ where: { id } })
   // A LIST is priced only from «Precios» (spec §4.2): to this editor it does not exist.
   if (!current || current.purpose === 'LIST') throw new NotFoundError('Oferta no encontrada.')
@@ -223,12 +227,14 @@ export async function juzgarEdicion(db: Prisma.TransactionClient, id: string, in
     throw new BadRequestError('El código y la dirección no cambian. Duplica la oferta.')
   if (data.capacity < current.reservedCount + current.redeemedCount)
     throw new ConflictError('El cupo no puede ser menor a los lugares ya comprometidos.')
-  return { current, data, expectedRevision }
+  return current
 }
 
 export async function updateHybridCampaign(id: string, input: unknown, staffId: string) {
+  const edicion = leerEdicion(input)
+  const { expectedRevision, data } = edicion
   return priceTransaction(async tx => {
-    const { current, data, expectedRevision } = await juzgarEdicion(tx, id, input)
+    const current = await juzgarEdicion(tx, id, edicion)
     // An ACTIVE promotion keeps selling its publication: a window (or capacity) that reopens puts that price on sale again,
     // and its list may have dropped while it was out of its window (the list rule skips promotions no longer in force).
     if (current.status === 'ACTIVE' && data.endsAt > new Date()) {

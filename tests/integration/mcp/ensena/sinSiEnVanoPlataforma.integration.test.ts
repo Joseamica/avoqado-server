@@ -130,6 +130,20 @@ it('cancel_hybrid_contract · se cobra junto con otra: la vista previa la nombra
   const previa = await mundo.c.call('cancel_hybrid_contract', {
     ...{ venueId: mundo.m.venueId, contractId: lealtad.id, expectedRevision: 1 },
   })
+  // Una lista puesta por la persona se respeta: si falta una, se dice cuál; nunca se le agrega.
+  const conLista = (alsoCancelContractIds: string[]) =>
+    mundo.c.call('cancel_hybrid_contract', {
+      ...{ venueId: mundo.m.venueId, contractId: lealtad.id, expectedRevision: 1, alsoCancelContractIds },
+    })
+  expect(await conLista([])).toMatchObject({
+    ok: false,
+    code: 'HYBRID_CANCEL_TOGETHER',
+    error: expect.stringContaining(' se cobran juntas'),
+  })
+  expect(await conLista([comisiones.id])).toMatchObject({
+    requiresConfirmation: true,
+    confirmationArguments: { alsoCancelContractIds: [comisiones.id] },
+  })
   expect(previa).toMatchObject({
     requiresConfirmation: true,
     mensaje: expect.stringContaining('se cancelan juntas: también'),
@@ -187,6 +201,7 @@ sinSiEnVano(
     pide: { campaignId: (await oferta(LEALTAD, { endsAt: en(-0.5) })).campaign.id, expectedRevision: 1 },
     corregido: { campaignId: (await oferta(LEALTAD)).campaign.id },
   }),
+  'solo-vista',
 )
 sinSiEnVano(
   mundo,
@@ -207,6 +222,7 @@ sinSiEnVano(
     pide: { productKey: 'FEATURE:LOYALTY_PROGRAM', price: 0, expectedRevision: null },
     corregido: { price: 290 },
   }),
+  'solo-vista',
 )
 sinSiEnVano(
   mundo,

@@ -320,7 +320,9 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
           })
         }
         if (op.tipo === 'AJUSTE' && op.direccion === 'INCREMENT') {
-          const no = await noSePuede(() => exigirAjusteDentroDelTope(prisma, venueId, t.id, despues!))
+          // Con su llave ya usada, ese ajuste ya se guardó: al confirmar, la libreta contesta «hecho».
+          const yaGuardado = await prisma.giftCardActivity.count({ where: { venueId, operationKey: idempotencyKey } })
+          const no = yaGuardado ? null : await noSePuede(() => exigirAjusteDentroDelTope(prisma, venueId, t.id, despues!))
           if (no) return no
         }
         if (op.tipo === 'AJUSTE') siSeRepite({ con: t.id })

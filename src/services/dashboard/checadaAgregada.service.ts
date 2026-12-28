@@ -76,6 +76,16 @@ async function laQueSeEncima(
   )
 }
 
+/** Lo que se sabe sin mirar la base: al guardar va antes de abrir la transacción. */
+function exigirAjenaYPasada(c: { staffId: string; entrada: Date; salida: Date; actorStaffId: string; ahora: Date }): void {
+  const { staffId, entrada, salida, actorStaffId, ahora } = c
+  if (staffId === actorStaffId) {
+    throw new ForbiddenError('No puedes agregar tu propia checada: tiene que hacerlo otra persona.', 'SELF_VALIDATION_FORBIDDEN')
+  }
+  if (salida <= entrada) throw new BadRequestError('La salida tiene que ser después de la entrada.', 'SALIDA_ANTES_DE_ENTRADA')
+  if (salida > ahora) throw new BadRequestError('La salida no puede estar en el futuro.', 'SALIDA_EN_EL_FUTURO')
+}
+
 /**
  * Todo lo que impide agregar esa checada, sin escribir nada. La vista previa del asistente la corre sin candados (hz:3d4be3d8:D1); al
  * guardar va con los de la persona. `misma`: ya estaba agregada igual.
@@ -85,12 +95,8 @@ export async function revisarChecadaAgregada(
   c: { venueId: string; staffId: string; entrada: Date; salida: Date; actorStaffId: string; ahora: Date },
   conCandado = false,
 ) {
-  const { venueId, staffId, entrada, salida, actorStaffId, ahora } = c
-  if (staffId === actorStaffId) {
-    throw new ForbiddenError('No puedes agregar tu propia checada: tiene que hacerlo otra persona.', 'SELF_VALIDATION_FORBIDDEN')
-  }
-  if (salida <= entrada) throw new BadRequestError('La salida tiene que ser después de la entrada.', 'SALIDA_ANTES_DE_ENTRADA')
-  if (salida > ahora) throw new BadRequestError('La salida no puede estar en el futuro.', 'SALIDA_EN_EL_FUTURO')
+  const { venueId, staffId, entrada, salida } = c
+  exigirAjenaYPasada(c)
 
   const persona = await tx.staffVenue.findUnique({
     where: { staffId_venueId: { staffId, venueId } },
@@ -177,8 +183,10 @@ export async function agregarChecada(params: {
   const ahora = params.ahora ?? new Date()
   const motivo = params.motivo.replace(/\s+/g, ' ').trim()
 
+  const checada = { venueId, staffId, entrada, salida, actorStaffId, ahora }
+  exigirAjenaYPasada(checada)
   return prisma.$transaction(async tx => {
-    const { misma, local } = await revisarChecadaAgregada(tx, { venueId, staffId, entrada, salida, actorStaffId, ahora }, true)
+    const { misma, local } = await revisarChecadaAgregada(tx, checada, true)
     const respuesta = (timeEntryId: string, totalHours: number, repetida: boolean) => ({
       timeEntryId,
       clockInTime: entrada.toISOString(),
@@ -262,13 +270,16 @@ export async function asegurarQueNoSeReemplazo(
 
 const yaAprobada = () => new ConflictError('Esa checada ya está aprobada: regrésala a pendiente antes de quitarla.', 'CHECADA_APROBADA')
 
+function exigirAjenaParaQuitar(staffId: string, actorStaffId: string): void {
+  if (staffId !== actorStaffId) return
+  throw new ForbiddenError('No puedes quitar tu propia checada: tiene que hacerlo otra persona.', 'SELF_VALIDATION_FORBIDDEN')
+}
+
 export function exigirQueSePuedaQuitar(
   e: { staffId: string; agregadaAMano: boolean; validationStatus: TimeEntryValidation },
   actorStaffId: string,
 ): void {
-  if (e.staffId === actorStaffId) {
-    throw new ForbiddenError('No puedes quitar tu propia checada: tiene que hacerlo otra persona.', 'SELF_VALIDATION_FORBIDDEN')
-  }
+  exigirAjenaParaQuitar(e.staffId, actorStaffId)
   if (!e.agregadaAMano) throw new ConflictError('Sólo se pueden quitar las checadas que se agregaron a mano.', 'NO_ES_AGREGADA')
   if (e.validationStatus === TimeEntryValidation.APPROVED) throw yaAprobada()
 }
@@ -289,6 +300,7 @@ export async function quitarChecadaAgregada(params: {
     const noEsta = () => new NotFoundError('Esa checada ya no está.', 'ENTRADA_NO_ENCONTRADA')
     const duena = await tx.timeEntry.findFirst({ where: { id: timeEntryId, venueId }, select: { staffId: true } })
     if (!duena) throw noEsta()
+    exigirAjenaParaQuitar(duena.staffId, actorStaffId)
     await candadosDeSusChecadas(tx, duena.staffId)
     const e = await tx.timeEntry.findFirst({
       where: { id: timeEntryId, venueId },

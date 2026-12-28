@@ -32,6 +32,7 @@ import {
   scheduleHybridSelection,
   cancelHybridContract,
   juzgarSeleccion,
+  exigirQueVayanJuntas,
 } from '@/services/launchCampaigns/hybridManagement.service'
 import {
   listHybridRedemptions,
@@ -43,6 +44,7 @@ import {
   exigirPublicable,
   juzgarAlta,
   juzgarEdicion,
+  leerEdicion,
   juzgarEstado,
   updateHybridCampaign,
   publishHybridCampaign,
@@ -133,12 +135,17 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
         `${c.name} (contratada en $${new Prisma.Decimal(c.price).toFixed(2)} MXN al mes)`
       if (!approved) {
         const current = await getHybridContract(id, contractId)
-        const juntas = current.unpaidRenewal?.cancelsWith.map(otra => otra.name) ?? []
+        const otras = current.unpaidRenewal?.cancelsWith ?? []
+        const juntas = otras.map(otra => otra.name)
+        // Sin lista, el «sí» lleva las que el mensaje nombra. Con una lista puesta por la persona no se le cambia: si falta una, se dice.
+        const no = input.alsoCancelContractIds
+          ? await noSePuede(() => exigirQueVayanJuntas(current.name, otras, input.alsoCancelContractIds))
+          : null
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
-          // El mensaje las nombra: el «sí» lleva sus ids, y el servicio no lo rechaza por faltar una (hz:3d4be3d8:D1).
-          ...(juntas.length ? { alsoCancelContractIds: current.unpaidRenewal!.cancelsWith.map(otra => otra.id) } : {}),
+          ...(otras.length && !input.alsoCancelContractIds ? { alsoCancelContractIds: otras.map(otra => otra.id) } : {}),
           preview: { current, requested: input },
           mensaje: !current.unpaidRenewal
             ? 'Contrato con renovación → termina al cerrar el período pagado. El acceso actual continúa hasta esa fecha.'
@@ -298,7 +305,7 @@ export function registerHybridCampaignTools(server: McpServer, scope: McpScope) 
       write()
       if (!approved) {
         const no = await noSePuede(() =>
-          campaignId ? juzgarEdicion(prisma, campaignId, { ...campaign, expectedRevision }) : juzgarAlta(campaign),
+          campaignId ? juzgarEdicion(prisma, campaignId, leerEdicion({ ...campaign, expectedRevision })) : juzgarAlta(campaign),
         )
         if (no) return no
         return text({

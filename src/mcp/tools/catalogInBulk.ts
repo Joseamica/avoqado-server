@@ -15,7 +15,7 @@ import { Prisma, ProductType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { assertLegacyCatalogGovernanceForVenue } from '@/services/master-catalog/catalogGovernance.service'
+import { revisarGobiernoDelCatalogo } from '@/services/master-catalog/catalogGovernance.service'
 import { noSePuede, text } from '../respond'
 import { normalizeSku } from '@/services/commerce-channels/shopify/shopify.catalog.service'
 import logger from '@/config/logger'
@@ -713,11 +713,7 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
           error: 'Ningún renglón está listo para crearse: corrige los problemas de la lista.',
         })
       if (!confirm) {
-        const no = await noSePuede(() =>
-          prisma.$transaction(tx =>
-            assertLegacyCatalogGovernanceForVenue(tx, { venueId, operation: 'CREATE', willBeVendable: true, actor }),
-          ),
-        )
+        const no = await noSePuede(() => revisarGobiernoDelCatalogo(prisma, { venueId, operation: 'CREATE', willBeVendable: true, actor }))
         if (no) return no
         return text({
           ok: false,

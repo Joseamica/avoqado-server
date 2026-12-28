@@ -325,6 +325,15 @@ export const hybridCancellationBody = z
       .describe('Con la renovación sin cobrar (unpaidRenewal): los contratos de cancelsWith que el dueño aceptó cancelar juntos'),
   })
   .strict()
+/** Las que se cobran juntas se cancelan juntas: quien cancela una las aceptó todas. La corre también la vista previa del asistente. */
+export function exigirQueVayanJuntas(nombre: string, otras: { id: string; name: string }[], aceptadas: string[] | undefined): void {
+  if (otras.every(otra => aceptadas?.includes(otra.id))) return
+  throw new ConflictError(
+    `${listaDeNombres([nombre, ...otras.map(otra => otra.name)])} se cobran juntas y se cancelan juntas. Recarga la página y cancélalas en «Tus contratos».`,
+    'HYBRID_CANCEL_TOGETHER',
+  )
+}
+
 const perdidasCambiaron = () => new ConflictError('Cambió lo que pierdes; revísalo.', 'HYBRID_LOSSES_CHANGED')
 
 /**
@@ -749,11 +758,11 @@ async function cancelarSinCobrar(venueId: string, contractId: string, staffId: s
           select: { id: true },
         })
         if (pendiente) throw new ConflictError('Resuelve primero la compra pendiente.', 'HYBRID_PROVIDER_UNKNOWN')
-        if (sinCobrar.otras.some(otra => !body.alsoCancelContractIds?.includes(otra.id)))
-          throw new ConflictError(
-            `${listaDeNombres([actual, ...sinCobrar.otras].map(c => c.publication.name))} se cobran juntas y se cancelan juntas. Recarga la página y cancélalas en «Tus contratos».`,
-            'HYBRID_CANCEL_TOGETHER',
-          )
+        exigirQueVayanJuntas(
+          actual.publication.name,
+          sinCobrar.otras.map(otra => ({ id: otra.id, name: otra.publication.name })),
+          body.alsoCancelContractIds,
+        )
         const paso = pasoDelCierre(sinCobrar.hasta)
         const request = { subscriptionId: actual.stripeSubscriptionId, hasta: sinCobrar.hasta.toISOString(), ...quien }
         await tx.hybridBillingOperation.createMany({
