@@ -2753,6 +2753,33 @@ describe('Reservation Dashboard Service', () => {
         expect(prismaMock.reservation.update).toHaveBeenCalled()
       })
 
+      // Codex r1 #1: «Continuar como invitado» en las apps ya instaladas no manda cliente, sólo otro nombre y otro contacto.
+      it.each([
+        ['otro nombre desde la app ⇒ 400', 'Beto', 'DASHBOARD', true],
+        ['el nombre que ya traía, con espacios ⇒ guarda', ' Ana G ', 'DASHBOARD', false],
+        ['el de su ficha ⇒ guarda', 'Ana García', 'DASHBOARD', false],
+        ['vacío ⇒ guarda', '', 'DASHBOARD', false],
+        ['otro nombre desde el MCP, que corrige el contacto a propósito ⇒ guarda', 'Beto', 'MCP', false],
+      ] as const)('con cliente, %s', async (_caso, guestName, writeOrigin, seNiega) => {
+        const existing = deCliente('cust-ana')
+        prismaMock.reservation.findUnique.mockResolvedValue({
+          guestName: 'Ana G',
+          guestPhone: null,
+          guestEmail: null,
+          customer: { firstName: 'Ana', lastName: 'García' },
+        } as any)
+        const intento = updateReservation(VENUE_ID, existing.id, { guestName, guestEmail: 'beto@example.com' }, { writeOrigin }, STAFF_ID)
+        if (seNiega) await expect(intento).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_CUSTOMER_LOCKED' })
+        else await intento
+        expect(prismaMock.reservation.update).toHaveBeenCalledTimes(seNiega ? 0 : 1)
+      })
+
+      it('la de un invitado sí cambia de nombre', async () => {
+        const existing = deCliente(null)
+        await updateReservation(VENUE_ID, existing.id, { guestName: 'Rosa' }, DASHBOARD_WRITE, STAFF_ID)
+        expect((prismaMock.reservation.update.mock.calls[0][0] as any).data.guestName).toBe('Rosa')
+      })
+
       it('el esquema deja pasar el cliente: si lo tira, el SERVIDOR no puede avisar', () => {
         expect(updateReservationBodySchema.parse({ customerId: 'cust-rosa' })).toEqual({ customerId: 'cust-rosa' })
         expect(updateReservationBodySchema.parse({ customerId: null })).toEqual({ customerId: null })
@@ -5863,6 +5890,20 @@ describe('rescheduleAppointmentReservation', () => {
       })
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
     })
+
+    // hz:01434b10:D5, Codex r1 #2: «cancélala y agenda otra» también dejaría la cuenta suelta.
+    it.each([{ customerId: 'cust-otra' }, { customerId: 'cust-otra', partySize: 2 }])(
+      'con cuenta y otro cliente (%j): manda el aviso de la cuenta',
+      async cambio => {
+        conCuenta()
+        await expect(updateReservation(VENUE, 'res-appt-1', cambio, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject({
+          code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+          message:
+            'Esta reserva ya tiene su cuenta RES-14508324, a nombre de su cliente: no puede cambiar de cliente. Revisa esa cuenta antes de cancelarla.',
+        })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      },
+    )
 
     // Codex r1 #5: el freno del paquete manda a cancelar la reserva, y su cuenta se quedaría suelta.
     it('pagada con paquete y con cuenta: manda el aviso de la cuenta', async () => {

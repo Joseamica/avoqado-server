@@ -2058,6 +2058,32 @@ const cambiaElContacto = (
   actual: { guestPhone?: string | null; guestEmail?: string | null } | null | undefined,
 ): boolean => (data.guestEmail !== undefined && !igualContacto(data.guestEmail, actual?.guestEmail)) || cambiaElTelefono(data, actual)
 
+/**
+ * hz:01434b10:D5: ¿la edición quiere pasar la reserva a otra persona? No se puede, como en Square: de su cliente son el paquete, el
+ * anticipo, la cuenta y la liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». La ficha juntada con la suya es la
+ * misma persona. Las apps ya instaladas también lo intentan con «Continuar como invitado»: mandan sólo otro nombre, la reserva sigue
+ * saliendo a nombre del cliente y su recordatorio podía irse al correo del otro. El MCP corrige el contacto a propósito: no cuenta.
+ */
+async function cambiaDePersona(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { id: string; customerId: string | null },
+  data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
+  writeOrigin: WriteOrigin,
+): Promise<boolean> {
+  if (data.customerId && data.customerId !== reservation.customerId) {
+    const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
+    if (!ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId) return true
+  }
+  if (!reservation.customerId || !data.guestName?.trim() || writeOrigin === 'MCP') return false
+  const actual = await tx.reservation.findUnique({
+    where: { id: reservation.id },
+    select: { guestName: true, customer: { select: { firstName: true, lastName: true } } },
+  })
+  const suyo = [actual?.customer?.firstName, actual?.customer?.lastName].filter(Boolean).join(' ')
+  return !igualContacto(data.guestName, actual?.guestName) && !igualContacto(data.guestName, suyo)
+}
+
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
 
@@ -2081,17 +2107,6 @@ export async function updateReservation(
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
-    // hz:01434b10:D5: el cliente de una reserva no se cambia, como en Square: de esa persona son su paquete, su anticipo, su cuenta y la
-    // liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». Una ficha juntada con la de la reserva es la misma persona.
-    if (data.customerId && data.customerId !== reservation.customerId) {
-      const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
-      if (!ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId) {
-        throw new BadRequestError(
-          'Esta reserva no puede cambiar de cliente. Cancélala y agenda otra a nombre de la persona correcta.',
-          'RESERVATION_CUSTOMER_LOCKED',
-        )
-      }
-    }
     await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
     options.alTomarla?.(reservation)
 
@@ -2099,7 +2114,9 @@ export async function updateReservation(
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
+    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data, context.writeOrigin)
     if (
+      otraPersona ||
       (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
       (data.productId !== undefined && data.productId !== reservation.productId)
     ) {
@@ -2111,9 +2128,18 @@ export async function updateReservation(
             select: { orderNumber: true },
           })
       if (unida || cuenta) {
+        const suCuenta = `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}`
         throw new BadRequestError(
-          `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
+          otraPersona
+            ? `${suCuenta}, a nombre de su cliente: no puede cambiar de cliente. Revisa esa cuenta antes de cancelarla.`
+            : `${suCuenta}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
           'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
+      if (otraPersona) {
+        throw new BadRequestError(
+          'Esta reserva no puede cambiar de cliente. Cancélala y agenda otra a nombre de la persona correcta.',
+          'RESERVATION_CUSTOMER_LOCKED',
         )
       }
       // hz:nube0000:na59c6c6 (Codex código r1 #1): sólo le quedan canceladas, y el efectivo cobrado sin red puede revivir una ahora mismo. Se
