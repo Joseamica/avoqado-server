@@ -955,6 +955,10 @@
         "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
       },
       {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
@@ -981,6 +985,10 @@
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
         "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -5481,6 +5489,10 @@
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
       },
@@ -5547,6 +5559,10 @@
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
@@ -5967,6 +5983,10 @@
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
@@ -5981,6 +6001,10 @@
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
@@ -7985,8 +8009,16 @@
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
       },
       {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/AvisoSinLiberar.kt": [
@@ -8009,12 +8041,20 @@
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
       },
       {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/FloorPlanView.kt": [
@@ -8025,6 +8065,16 @@
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/PastillaDeTipo.kt": [
+      {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt": [
@@ -8141,6 +8191,10 @@
         "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
       },
       {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
@@ -8191,6 +8245,10 @@
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
         "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -8377,6 +8435,16 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "387144fac3766f01237ceb8a609d5b0e98e36783"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt": [
+      {
+        "pagina": "android/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
+      },
+      {
+        "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+        "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt": [
