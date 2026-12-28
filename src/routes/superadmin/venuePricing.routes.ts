@@ -43,7 +43,7 @@ router.delete('/config/:venueId', venuePricingController.deleteVenuePaymentConfi
  */
 
 // GET /api/v1/superadmin/venue-pricing/structures
-// Query params: ?venueId=xxx&accountType=PRIMARY&includeInactive=true
+// Query params: ?venueId=xxx&accountType=PRIMARY&includeInactive=true&includeScheduled=true (sin éste, sólo la que rige por posición)
 router.get('/structures', venuePricingController.getVenuePricingStructures)
 
 // GET /api/v1/superadmin/venue-pricing/structures/active/:venueId/:accountType
