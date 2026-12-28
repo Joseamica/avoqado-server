@@ -481,6 +481,7 @@ async function turnoDeLaVentaQueSeRespeta(
         venueId: input.venueId,
         shiftId: { in: abiertos.map(t => t.id) },
         kind: 'CLOSE',
+        state: 'APPLIED',
         AND: [
           { requestJson: { path: ['isOfflineReplay'], equals: true } },
           { requestJson: { path: ['closedAtLocal'], lt: cobrado.toISOString() } },

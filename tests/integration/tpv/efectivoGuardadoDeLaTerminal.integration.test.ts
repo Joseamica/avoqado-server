@@ -632,7 +632,7 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
   })
 
   /** A se cerró sin internet en una terminal: su cierre se fecha al llegar, pero trae a qué hora cerró de verdad. */
-  const cerradaSinInternet = (m: Mundo, min: number) =>
+  const cerradaSinInternet = (m: Mundo, min: number, state: 'APPLIED' | 'CONFLICT') =>
     prisma.tpvShiftOperation.create({
       data: {
         venueId: m.venueId,
@@ -641,17 +641,18 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
         actorStaffId: m.staffId,
         requestHash: 'x',
         shiftId: m.a,
-        state: 'APPLIED',
+        state,
         requestJson: { isOfflineReplay: true, closedAtLocal: hace(min).toISOString() },
       },
     })
 
   it.each([
-    ['después de ese cierre: entra a la caja que se abrió después', 60, (m: Mundo) => m.b],
-    ['antes de ese cierre: es de A', 100, (m: Mundo) => m.a],
-  ] as const)('A se cerró sin internet y se cobró %s', async (_caso, cobrado, suyo) => {
+    ['después de ese cierre: entra a la caja que se abrió después', 60, 'APPLIED', (m: Mundo) => m.b],
+    ['antes de ese cierre: es de A', 100, 'APPLIED', (m: Mundo) => m.a],
+    ['después, pero ese cierre no valió (otra persona la cerró en línea más tarde): es de A', 60, 'CONFLICT', (m: Mundo) => m.a],
+  ] as const)('A se cerró sin internet y se cobró %s', async (_caso, cobrado, estado, suyo) => {
     const m = await dosTurnos()
-    await cerradaSinInternet(m, 80)
+    await cerradaSinInternet(m, 80, estado)
     const localOrderId = cuid()
     await todoEntro(
       m,
