@@ -322,18 +322,13 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado no entra a la caja que se abri�
     expect({ status: r.status, body: r.body }).toMatchObject({ status: 200 })
   }
 
-  it('de la cola y sin aparato reconocido: con su hora, y no entra a la caja de después', async () => {
+  it.each([
+    ['de la cola', { isOfflineReplay: true }],
+    ['en vivo', {}],
+  ])('%s, con una sesión que no es de terminal y sin aparato reconocido: sin hora, como siempre', async (_caso, datos) => {
     const n = await negocio()
     const { b, cobradoA } = await dosCajas(n)
-    await pagar(n, { isOfflineReplay: true, createdAtLocal: cobradoA.getTime() })
-    expect(await pagos(n)).toMatchObject([{ horaDelCobro: cobradoA }])
-    expect(await esperado(b)).toBe(500)
-  })
-
-  it('en vivo y sin aparato reconocido: sin hora, y entra a la caja abierta, como siempre', async () => {
-    const n = await negocio()
-    const { b, cobradoA } = await dosCajas(n)
-    await pagar(n, { createdAtLocal: cobradoA.getTime() })
+    await pagar(n, { ...datos, createdAtLocal: cobradoA.getTime() })
     expect(await pagos(n)).toMatchObject([{ horaDelCobro: null }])
     expect(await esperado(b)).toBe(550)
   })

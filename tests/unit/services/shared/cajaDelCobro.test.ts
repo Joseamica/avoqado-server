@@ -225,10 +225,6 @@ describe('horaDelCobro (vc-r2 #1-#2)', () => {
   it('iOS no marca su cola → null', () => {
     expect(horaDelCobro({ deLaCola: false, clientCreatedAt: null, tipo: 'POS_IOS', versionCode: 999, llegada })).toBeNull()
   })
-  it('de la cola sin aparato conocido (lo borraron, o todavía no se registra) → la misma hora que con él (hz:4c6cc82a:D5)', () => {
-    expect(horaDelCobro({ deLaCola: true, clientCreatedAt: aparato, tipo: null, versionCode: null, llegada })).toEqual(aparato)
-    expect(horaDelCobro({ deLaCola: true, clientCreatedAt: null, tipo: null, versionCode: null, llegada })).toBeNull()
-  })
   it('sin aparato (pago manual del DASHBOARD, record_manual_payment) → null', () => {
     expect(horaDelCobro({ deLaCola: false, clientCreatedAt: null, tipo: null, versionCode: null, llegada })).toBeNull()
   })

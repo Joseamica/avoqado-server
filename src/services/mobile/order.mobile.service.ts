@@ -7869,6 +7869,7 @@ export async function registrarAbonoEnTx(
     sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
     turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
     clientCreatedAt: horaDelAparatoDelCobro,
+    deTerminal: !!entrada.terminalSerialNumber,
   })
 
   const newPayment = await tx.payment.create({
