@@ -132,19 +132,22 @@ const filasDe = (orderId: string) =>
     select: { discountId: true, name: true, type: true, amount: true, appliedToItemIds: true },
   })
 
+const aplicados = (orderId: string) =>
+  prisma.activityLog.findMany({ where: { entityId: orderId, action: 'DISCOUNT_APPLIED' }, select: { staffId: true, data: true } })
+
 afterAll(async () => {
   await prisma.$disconnect()
 })
 
 describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya quitado su descuento', () => {
-  it.each<[string, Partial<Prisma.DiscountUncheckedCreateInput>]>([
-    ['lo apagó', { active: false }],
-    ['lo dejó vencer antes de la venta', { validUntil: new Date(Date.now() - 3_600_000) }],
-    ['le puso que empieza mañana', { validFrom: new Date(Date.now() + 86_400_000) }],
-    ['ya no aplica a ese producto', { targetItemIds: ['cotroproductoquenoeseste1'] }],
-    ['lo hizo de toda la cuenta', { scope: 'ORDER' }],
-    ['le subió la compra mínima', { minPurchaseAmount: 500 }],
-  ])('%s', async (_caso, cambio) => {
+  it.each<[string, Partial<Prisma.DiscountUncheckedCreateInput>, string]>([
+    ['lo apagó', { active: false }, 'apagado'],
+    ['lo dejó vencer antes de la venta', { validUntil: new Date(Date.now() - 3_600_000) }, 'fuera de fecha'],
+    ['le puso que empieza mañana', { validFrom: new Date(Date.now() + 86_400_000) }, 'fuera de fecha'],
+    ['ya no aplica a ese producto', { targetItemIds: ['cotroproductoquenoeseste1'] }, 'ya no aplica'],
+    ['lo hizo de toda la cuenta', { scope: 'ORDER' }, 'ya no aplica'],
+    ['le subió la compra mínima', { minPurchaseAmount: 500 }, 'ya no aplica'],
+  ])('%s: entra con lo que se cobró y queda dicho en la bitácora', async (_caso, cambio, estado) => {
     const n = await negocio()
     const d = await descuento(n)
     await prisma.discount.update({ where: { id: d.id }, data: cambio })
@@ -154,6 +157,9 @@ describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya
     expect([r.status, r.body.message]).toEqual([201, undefined])
     expect(r.body.order).toMatchObject({ discountAmount: 2.14, total: 19.21 })
     expect((await filasDe(r.body.order.id)).map(f => [f.discountId, f.name, Number(f.amount)])).toEqual([[d.id, 'Vecinos', 2.14]])
+    expect(await aplicados(r.body.order.id)).toEqual([
+      { staffId: n.cajeraId, data: { discountId: d.id, name: 'Vecinos', sinRed: true, estado } },
+    ])
   })
 
   it.each<[string, (n: Negocio, id: string) => Promise<unknown>]>([
@@ -181,8 +187,9 @@ describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya
     expect(filas.map(f => ({ ...f, amount: Number(f.amount) }))).toEqual([
       { discountId: null, name: 'Vecinos', type: 'PERCENTAGE', amount: 2.14, appliedToItemIds: [renglon.id] },
     ])
-    const rastro = await prisma.activityLog.findFirstOrThrow({ where: { entityId: r.body.order.id, action: 'DISCOUNT_APPLIED' } })
-    expect(rastro.data).toEqual({ discountId: d.id, name: 'Vecinos', sinRed: true, estado: 'borrado' })
+    expect(await aplicados(r.body.order.id)).toEqual([
+      { staffId: n.cajeraId, data: { discountId: d.id, name: 'Vecinos', sinRed: true, estado: 'borrado' } },
+    ])
   })
 
   it('borrado con tope por venta: el importe respeta el tope que tenía', async () => {
@@ -195,10 +202,11 @@ describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya
 
   it('la TERMINAL lo manda como descuento de la cuenta (`orderDiscountId`): apagado y borrado entran igual', async () => {
     const n = await negocio()
-    for (const quitar of [
-      (id: string) => prisma.discount.update({ where: { id }, data: { active: false } }),
-      (id: string) => borrar(n, id),
-    ]) {
+    for (const [estado, quitar] of [
+      ['apagado', (id: string) => prisma.discount.update({ where: { id }, data: { active: false } })],
+      ['ya no aplica', (id: string) => prisma.discount.update({ where: { id }, data: { minPurchaseAmount: 500 } })],
+      ['borrado', (id: string) => borrar(n, id)],
+    ] as const) {
       const d = await descuento(n, { scope: 'ORDER', value: 20 })
       await quitar(d.id)
       const r = await subir(
@@ -216,7 +224,37 @@ describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya
       expect([r.status, r.body.message]).toEqual([201, undefined])
       expect(r.body.order).toMatchObject({ discountAmount: 8.54, total: 34.16 })
       expect((await filasDe(r.body.order.id)).map(f => [f.name, Number(f.amount)])).toEqual([['Vecinos', 8.54]])
+      // Una rebaja, UN registro (Codex r1 #5): el de la cuenta, que ya se escribía, dice además que entró sin red y cómo estaba.
+      const rastro = await aplicados(r.body.order.id)
+      expect(rastro).toHaveLength(1)
+      expect(rastro[0]).toMatchObject({ staffId: n.cajeraId, data: { discountId: d.id, amount: 8.54, sinRed: true, estado } })
     }
+  })
+
+  it('la bitácora nombra a la SESIÓN que cobró, no al vendedor elegido (Codex r1 #4)', async () => {
+    const n = await negocio()
+    const vendedor = await prisma.staff.create({
+      data: { email: `vendedor-${randomUUID()}@staff.test`, firstName: 'Vendedor', lastName: 'QA', active: true },
+    })
+    await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: vendedor.id, role: StaffRole.CASHIER } })
+    const d = await descuento(n, { active: false })
+    const r = await subir(n, { ...conDescuento(n, d.id), staffId: vendedor.id })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect((await aplicados(r.body.order.id)).map(a => a.staffId)).toEqual([n.cajeraId])
+  })
+
+  it('borrado que pedía aprobación, junto a uno de la cuenta: «sin aprobación» señala al borrado, no al de la cuenta (Codex r1 #4)', async () => {
+    const n = await negocio()
+    const d = await descuento(n, { requiresApproval: true })
+    const deLaCuenta = await descuento(n, { name: 'Cuenta', scope: 'ORDER' })
+    await borrar(n, d.id)
+    const r = await subir(n, { ...conDescuento(n, d.id), discount: 100, total: 1821, descuentoDeCatalogoId: deLaCuenta.id })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    const rastro = await prisma.activityLog.findMany({
+      where: { entityId: r.body.order.id, action: 'DESCUENTO_SIN_APROBACION_SIN_RED' },
+      select: { data: true },
+    })
+    expect(rastro.map(x => (x.data as { discountId: string }).discountId)).toEqual([d.id])
   })
 
   it('subirla dos veces (respuesta perdida) no la duplica', async () => {

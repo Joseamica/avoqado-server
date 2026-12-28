@@ -1544,6 +1544,8 @@ async function anotarDescuentoDeCuentaEnTx(
   autoridad: AutoridadDeLaCuenta,
   /** La etiqueta del catálogo que la fila del importe libre lleva (su id se escribe después de confirmar el uso, D17 v2). */
   etiquetaDeLaFila?: string,
+  /** hz:2eb4740a:D1: de la cola, el descuento por id que el dueño ya había quitado y cómo estaba (uno borrado deja la fila sin liga). */
+  quitado?: { discountId: string; sinRed: boolean; estado: string } | null,
 ): Promise<void> {
   if (!fila && !autoridad.sinPermiso && !autoridad.comboSinPermiso) return
   // Codex r4 #8: en la bitácora, quien lo puso es quien lo hizo (la sesión o quien pidió el PIN), no el vendedor elegido de la fila.
@@ -1585,6 +1587,7 @@ async function anotarDescuentoDeCuentaEnTx(
       // Codex código r2 #4: quien firma la fila (el del regalo manda sobre el PIN de cuenta, `firmasDelDescuentoLibre`), el mismo aquí.
       autorizadoPor: fila?.authorizedById ?? autoridad.autorizadoPor ?? null,
       ...(autoridad.sinPermiso ? { externalId: input.externalId ?? null } : {}),
+      ...quitado,
     },
   })
 }
@@ -1703,6 +1706,10 @@ export async function buildOrderItemsData(
   ajustesDePrecio: Array<{ itemId: string; pesos: number }>
   /** Encargo f998c8: el motivo de cada renglón con descuento o ajuste que lo trajo (su `id` ya viaja en `itemsData`). */
   motivosPorRenglon: Map<string, MotivoDeDescuento>
+  /** hz:2eb4740a:D1: de la cola, el descuento ya borrado de cada renglón (su `id` ya viaja en `itemsData`; no queda liga que seguir). */
+  borradosPorRenglon: Map<string, any>
+  /** hz:2eb4740a:D1: de la cola, los descuentos que hoy ya no entrarían en su renglón (a qué aplica, compra mínima). Para la bitácora. */
+  yaNoEntrarian: Set<string>
   /** D7 v16: los renglones que el cliente vio a otro importe (sólo con `precioMostrado.revisaPorRenglon`). Vacío = todos cuadran. */
   renglonesDistintos: RenglonDistinto[]
 }> {
@@ -1720,6 +1727,7 @@ export async function buildOrderItemsData(
   const motivosPorRenglon = new Map<string, MotivoDeDescuento>()
   /** hz:2eb4740a:D1: el renglón de la cola cuyo descuento ya no existe: sin liga en el renglón, su fila de descuento sale de aquí. */
   const borradosPorRenglon = new Map<string, any>()
+  const yaNoEntrarian = new Set<string>()
   const renglonesDistintos: RenglonDistinto[] = []
   // D7 v16 (r17 #2): el importe del renglón ya con su descuento contra el que vio el cliente; la cortesía se valora después (fuera).
   const compararRenglon = (item: CreateOrderItemInput, total: number, descuento: number) => {
@@ -1811,6 +1819,14 @@ export async function buildOrderItemsData(
   // hz:2eb4740a:D1: la venta de la cola ya se cobró en efectivo con ese descuento. Que el dueño lo haya borrado, apagado, vencido o
   // cambiado a qué aplica mientras tanto no la rechaza (el dinero ya está en el cajón): entra y queda dicho en la bitácora.
   const enLaCola = precioMostrado?.llegada != null
+  const exigir = (discount: { id: string }, regla: () => unknown) => {
+    try {
+      regla()
+    } catch (e) {
+      if (!enLaCola) throw e
+      yaNoEntrarian.add(discount.id)
+    }
+  }
   if (enLaCola && discounts.length !== discountIds.length) {
     const borrados = await descuentosBorrados(
       cliente,
@@ -1912,8 +1928,10 @@ export async function buildOrderItemsData(
     subtotal += itemTotal
 
     const appliedDiscount = item.discountId ? discounts.find(discount => discount.id === item.discountId)! : null
-    if (appliedDiscount && !enLaCola) {
-      validateDiscountScopeForItem(appliedDiscount, { productId: product.id, categoryId: product.categoryId })
+    if (appliedDiscount) {
+      exigir(appliedDiscount, () =>
+        validateDiscountScopeForItem(appliedDiscount, { productId: product.id, categoryId: product.categoryId }),
+      )
     }
 
     // «Ajuste de precio» (D12): la caja bajó a mano el precio del producto. Se guarda como descuento del renglón; sin
@@ -1939,14 +1957,14 @@ export async function buildOrderItemsData(
     if (appliedDiscount && lineaAjustadaCents !== null) {
       // El mínimo de compra se juzga contra la línea SIN ajuste (como hoy: una venta sin red no puede quedar sin crearse por un
       // 400); el monto pega sobre la línea ajustada, armada desde centavos enteros (100 − 19.71 daría 80.2899…, un centavo menos).
-      if (!enLaCola) calculateDiscountPesos(appliedDiscount, itemTotal) // sólo para que lance si no llega al mínimo
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
       // El monto, en centavos enteros y redondeando como las apps (`calculateDiscountCents`): en pesos flotantes difiere un centavo.
       const baseAjustadaCents = lineaAjustadaCents + Math.round(modifierTotal * 100) * item.quantity
       lineDiscount = calculateDiscountCents(appliedDiscount, baseAjustadaCents) / 100
     } else if (appliedDiscount) {
       // «El centavo» (30-oct): también sin ajuste, el monto en centavos enteros como las apps ($21.35 al 10 %: 2.14, no 2.13);
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
-      if (!enLaCola) calculateDiscountPesos(appliedDiscount, itemTotal) // sólo para que lance si no llega al mínimo
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
     }
     const discountAmount = ajuste > 0 ? roundPesos(ajuste + lineDiscount) : lineDiscount
@@ -2004,11 +2022,9 @@ export async function buildOrderItemsData(
     subtotal += itemTotal
 
     const appliedDiscount = item.discountId ? discounts.find(discount => discount.id === item.discountId)! : null
-    if (appliedDiscount && !enLaCola) {
-      validateDiscountScopeForItem(appliedDiscount, { productId: null, categoryId: null })
-    }
+    if (appliedDiscount) exigir(appliedDiscount, () => validateDiscountScopeForItem(appliedDiscount, { productId: null, categoryId: null }))
     // «El centavo» (30-oct): en centavos enteros como las apps; el mínimo de compra se sigue exigiendo.
-    if (appliedDiscount && !enLaCola) calculateDiscountPesos(appliedDiscount, itemTotal)
+    if (appliedDiscount) exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal))
     const lineDiscount = appliedDiscount ? calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100 : 0
     itemDiscountTotal += lineDiscount
     compararRenglon(item, itemTotal, lineDiscount)
@@ -2061,6 +2077,7 @@ export async function buildOrderItemsData(
     ajustesDePrecio,
     motivosPorRenglon,
     borradosPorRenglon,
+    yaNoEntrarian,
     renglonesDistintos,
   }
 }
@@ -2716,6 +2733,7 @@ export async function crearVentaDeMostradorEnTx(
     ajustesDePrecio,
     motivosPorRenglon,
     borradosPorRenglon,
+    yaNoEntrarian,
     renglonesDistintos,
   } = itemsNormales.length > 0
     ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
@@ -2730,6 +2748,7 @@ export async function crearVentaDeMostradorEnTx(
         ajustesDePrecio: [] as Array<{ itemId: string; pesos: number }>,
         motivosPorRenglon: new Map<string, MotivoDeDescuento>(),
         borradosPorRenglon: new Map<string, any>(),
+        yaNoEntrarian: new Set<string>(),
         renglonesDistintos: [] as RenglonDistinto[],
       }
 
@@ -2765,7 +2784,10 @@ export async function crearVentaDeMostradorEnTx(
   let elDeLaCuenta: any = input.orderDiscountId ? await tx.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null
   if (input.orderDiscountId && enLaCola) {
     elDeLaCuenta ??= (await descuentosBorrados(tx, venueId, [input.orderDiscountId]))[0] ?? null
-    if (elDeLaCuenta) elDeLaCuenta = { ...elDeLaCuenta, minPurchaseAmount: null }
+    if (elDeLaCuenta) {
+      if (Number(elDeLaCuenta.minPurchaseAmount ?? 0) > remainingAfterItemDiscounts) yaNoEntrarian.add(elDeLaCuenta.id)
+      elDeLaCuenta = { ...elDeLaCuenta, minPurchaseAmount: null }
+    }
   }
   const orderDiscount = cupon?.discount ?? elDeLaCuenta
   if (input.orderDiscountId && !orderDiscount) {
@@ -3107,22 +3129,26 @@ export async function crearVentaDeMostradorEnTx(
       pideAprobacionDeGerente(discount),
     )
     await tx.orderDiscount.create({ data: { ...fila, ...motivosPorRenglon.get(item.id) } })
-    await anotarSiEntroSinAprobacion(fila, pideAprobacionDeGerente(discount))
+    // Con su id: la fila de uno borrado va sin liga, y el rastro tomaba el de la etiqueta de la cuenta (Codex r1 #4).
+    await anotarSiEntroSinAprobacion({ ...fila, discountId: discount.id }, pideAprobacionDeGerente(discount))
   }
-  // hz:2eb4740a:D1: la venta de la cola entró con un descuento que el dueño ya había quitado: que lo pueda ver.
-  if (enLaCola) {
-    for (const d of [...discounts, ...(orderDiscount ? [orderDiscount] : [])]) {
-      const estado = estadoDelDescuentoQuitado(d, precioMostrado.horaDeLaVenta)
-      if (!estado) continue
-      await writeLegacyActivityAuditTx(tx, {
-        staffId: validatedStaffId || null,
-        venueId,
-        action: 'DISCOUNT_APPLIED',
-        entity: 'Order',
-        entityId: createdOrder.id,
-        data: { discountId: d.id, name: d.name, sinRed: true, estado },
-      })
-    }
+  // hz:2eb4740a:D1: la venta de la cola entró con un descuento que el dueño ya había quitado: que lo pueda ver. A nombre de la SESIÓN,
+  // no del vendedor elegido (Codex r1 #4). El de la cuenta no va aquí: lo dice su propio registro (`anotarDescuentoDeCuentaEnTx`).
+  const quitado = (d: { id: string; name?: unknown }) => {
+    const estado = estadoDelDescuentoQuitado(d, precioMostrado.horaDeLaVenta) ?? (yaNoEntrarian.has(d.id) ? 'ya no aplica' : null)
+    return enLaCola && estado ? { discountId: d.id, sinRed: true, estado } : null
+  }
+  for (const d of discounts) {
+    const como = quitado(d)
+    if (!como) continue
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: input.performedBy ?? null,
+      venueId,
+      action: 'DISCOUNT_APPLIED',
+      entity: 'Order',
+      entityId: createdOrder.id,
+      data: { ...como, name: d.name },
+    })
   }
   // D12: UNA fila «Ajuste de precio» con todos los renglones ajustados (el descuento ya vive en cada uno ⇒ espejo).
   // Encargo 1afe04: pide aprobación como un descuento con «Requiere aprobación» ⇒ la sesión que lo aplicó y quién lo aprobó; de la
@@ -3242,6 +3268,7 @@ export async function crearVentaDeMostradorEnTx(
       filaDeCuentaAnotada,
       autoridadDeLaCuenta,
       etiquetaPedida?.discountId,
+      orderDiscount && !cupon ? quitado(orderDiscount) : null,
     )
     if (orderLevelDiscountDecimal > 0) await sincronizarRepartos(tx, createdOrder.id)
     const registradoDelCliente =

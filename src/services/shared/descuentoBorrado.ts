@@ -39,6 +39,9 @@ export async function descuentosBorrados(db: Prisma.TransactionClient, venueId: 
   const filas = await db.activityLog.findMany({
     where: { venueId, entity: 'Discount', entityId: { in: ids }, action: ACCION },
     select: { entityId: true, data: true },
+    distinct: ['entityId'], // un descuento se borra una vez: un registro por id
+    orderBy: { createdAt: 'desc' },
+    take: ids.length,
   })
   return filas.flatMap(({ entityId, data }) => {
     const d = data as Record<string, any> | null
