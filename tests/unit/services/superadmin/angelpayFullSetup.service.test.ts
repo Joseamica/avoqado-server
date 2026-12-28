@@ -339,10 +339,10 @@ describe('fullSetupAngelPayMerchant — la tarifa del negocio no puede empezar e
     taxRate: 0.16,
     effectiveFrom,
   })
-  const mockedPricing = prisma as unknown as { venuePricingStructure: { updateMany: jest.Mock; create: jest.Mock } }
+  const mockedPricing = prisma as unknown as { venuePricingStructure: { updateManyAndReturn: jest.Mock; create: jest.Mock } }
 
   beforeEach(() => {
-    mockedPricing.venuePricingStructure.updateMany.mockResolvedValue({ count: 1 })
+    mockedPricing.venuePricingStructure.updateManyAndReturn.mockResolvedValue([])
     mockedPricing.venuePricingStructure.create.mockResolvedValue({ id: 'pricing-1' })
   })
 
@@ -353,7 +353,7 @@ describe('fullSetupAngelPayMerchant — la tarifa del negocio no puede empezar e
       fullSetupAngelPayMerchant(baseInput({ pricing: pricing(manana) } as Partial<FullSetupAngelPayInput>)),
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/no puede empezar en el futuro/) })
     expect(mockedPrisma.$transaction).not.toHaveBeenCalled()
-    expect(mockedPricing.venuePricingStructure.updateMany).not.toHaveBeenCalled()
+    expect(mockedPricing.venuePricingStructure.updateManyAndReturn).not.toHaveBeenCalled()
     expect(mockedPricing.venuePricingStructure.create).not.toHaveBeenCalled()
   })
 
@@ -398,9 +398,23 @@ describe('fullSetupAngelPayMerchant — la tarifa del negocio no puede empezar e
     expect(guardada.getTime()).toBeLessThan(adelantado.getTime())
   })
 
+  it('una tarifa programada que la pantalla no vio no se cancela en silencio: 409; la que sí vio, o una pantalla anterior, pasan (hz:19df0a5a:D3)', async () => {
+    const programada = { id: 'programada', effectiveFrom: new Date(Date.now() + 24 * 60 * 60 * 1000) }
+    mockedPricing.venuePricingStructure.updateManyAndReturn.mockResolvedValue([{ id: 'vigente', effectiveFrom: new Date(0) }, programada])
+    const alta = (pricingStructuresSeen?: string[]) =>
+      fullSetupAngelPayMerchant(
+        baseInput({ pricing: pricing(new Date().toISOString()), pricingStructuresSeen } as Partial<FullSetupAngelPayInput>),
+      )
+
+    await expect(alta([])).rejects.toMatchObject({ statusCode: 409, code: 'PRICING_SCHEDULED_SINCE_REVIEW' })
+    expect(mockedPricing.venuePricingStructure.create).not.toHaveBeenCalled()
+    await expect(alta(['programada'])).resolves.toMatchObject({ pricingStructureId: 'pricing-1' })
+    await expect(alta(undefined)).resolves.toMatchObject({ pricingStructureId: 'pricing-1' })
+  })
+
   it('sin tarifa: el alta sigue igual (la validación no estorba)', async () => {
     const result = await fullSetupAngelPayMerchant(baseInput())
     expect(result.pricingStructureId).toBeUndefined()
-    expect(mockedPricing.venuePricingStructure.updateMany).not.toHaveBeenCalled()
+    expect(mockedPricing.venuePricingStructure.updateManyAndReturn).not.toHaveBeenCalled()
   })
 })

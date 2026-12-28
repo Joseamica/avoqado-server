@@ -17,6 +17,7 @@ const tx = {
   venueTransaction: { update: jest.fn() },
   transactionCost: { update: jest.fn(), createMany: jest.fn((_: { data: Array<Record<string, unknown>> }) => undefined) },
   rateCorrectionEntry: { createMany: jest.fn() },
+  rateCorrectionBatch: { update: jest.fn(), groupBy: jest.fn() },
 }
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -29,7 +30,7 @@ jest.mock('@/utils/prismaClient', () => ({
     providerCostStructure: { findFirst: jest.fn(), updateMany: jest.fn(), create: jest.fn() },
     venuePricingStructure: { findFirst: jest.fn() },
     merchantAccount: { findUniqueOrThrow: jest.fn() },
-    rateCorrectionBatch: { create: jest.fn(), update: jest.fn() },
+    rateCorrectionBatch: { create: jest.fn(), updateMany: jest.fn(), groupBy: jest.fn() },
     $transaction: jest.fn(async cb => (Array.isArray(cb) ? Promise.all(cb) : cb(tx))),
   },
 }))
@@ -84,7 +85,8 @@ describe('applyRateCorrection', () => {
     ;(prisma.providerCostStructure.findFirst as jest.Mock).mockResolvedValue(activeProvider)
     ;(getActivePricingStructure as jest.Mock).mockResolvedValue(activeVenue)
     ;(prisma.rateCorrectionBatch.create as jest.Mock).mockResolvedValue({ id: 'b1' })
-    ;(prisma.rateCorrectionBatch.update as jest.Mock).mockResolvedValue({ id: 'b1', status: 'APPLIED' })
+    tx.rateCorrectionBatch.update.mockResolvedValue({ id: 'b1', status: 'APPLIED', paymentCount: 1 })
+    ;[prisma, tx].forEach(db => (db.rateCorrectionBatch.groupBy as jest.Mock).mockResolvedValue([]))
     ;(prisma.payment.findMany as jest.Mock).mockResolvedValue([
       {
         id: 'p1',
@@ -133,7 +135,8 @@ describe('applyRateCorrection', () => {
       }),
     )
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'RATE_CORRECTION_APPLIED', entityId: 'b1' }))
-    expect(prisma.rateCorrectionBatch.update).toHaveBeenCalledWith(
+    // En la misma transacción que los cobros: un corte no deja cobros corregidos sin su lote aplicado.
+    expect(tx.rateCorrectionBatch.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'APPLIED' }) }),
     )
     expect(batch).toBeDefined()
@@ -141,6 +144,20 @@ describe('applyRateCorrection', () => {
     // structure already exists, this must UPDATE it, never CREATE a second one.
     expect(updateVenuePricingStructure).toHaveBeenCalledWith('vps_1', expect.objectContaining({ debitRate: 0.02 }))
     expect(createVenuePricingStructure).not.toHaveBeenCalled()
+  })
+
+  it('si otra corrección terminó mientras se calculaba ésta, no escribe ningún cobro y el lote queda FAILED', async () => {
+    tx.rateCorrectionBatch.groupBy.mockResolvedValue([{ status: 'APPLIED', _count: 1 }])
+
+    await expect(
+      applyRateCorrection({ venueId: 'v1', accountType: 'PRIMARY', newVenueRates, missingCostMode: 'FIX_PAYMENT_ONLY' }, { staffId: 's1' }),
+    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/Otra corrección .*vuelve a aplicarla/) })
+
+    expect(tx.rateCorrectionEntry.createMany).not.toHaveBeenCalled()
+    expect(tx.payment.update).not.toHaveBeenCalled()
+    expect(prisma.rateCorrectionBatch.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'b1', status: 'PENDING' }, data: expect.objectContaining({ status: 'FAILED' }) }),
+    )
   })
 
   it('creates a new VenuePricingStructure when none exists yet (first-time retroactive correction on an unpriced venue)', async () => {

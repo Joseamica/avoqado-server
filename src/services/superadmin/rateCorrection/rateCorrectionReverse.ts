@@ -1,5 +1,5 @@
 import prisma from '@/utils/prismaClient'
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '@/services/shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '@/services/shared/candadosDelLote'
@@ -11,20 +11,29 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
     include: { entries: true },
   })
   if (!batch) throw new NotFoundError(`RateCorrectionBatch ${batchId} not found`)
-  if (batch.status !== 'APPLIED') throw new BadRequestError(`Batch ${batchId} is ${batch.status}; only APPLIED batches can be reversed`)
+  const noAplicada = () => new BadRequestError('Esta corrección ya no está aplicada: no hay nada que deshacer.')
+  if (batch.status !== 'APPLIED') throw noAplicada()
 
   // Codex R12-4: un cobro que ya pertenece al protocolo de costo (también uno que entró DESPUÉS de aplicarse el lote —
   // acreditado y convergido) no se revierte: borrarle el costo o pisarle las proyecciones dejaría una obligación DONE sin
   // costo. Se decide bajo el mutex de los Payments, y lo apartado se explica.
   // Codex R15-2: los mismos candados que apply — ORIGINALES (NOWAIT, dentro y fuera del lote) → lote en `id ASC` → relectura —;
-  // lo apartado por un original ocupado se queda como el lote lo dejó (explicado), no se espera a la unidad de costo.
+  // no se espera a la unidad de costo: con un original ocupado no se deshace NADA y se pide reintentar (hz:19df0a5a:D1). Antes se
+  // apartaba y el lote quedaba REVERSED: esos cobros ya no se podían deshacer.
   const excludedProtocolPaymentIds: string[] = []
-  const excludedBusyPaymentIds: string[] = []
-  await prisma.$transaction(
+  const reversed = await prisma.$transaction(
     async tx => {
       const ids = batch.entries.map(e => e.paymentId)
       const candados = await bloquearLoteConOriginales(tx, { venueId: batch.venueId, paymentIds: ids })
-      excludedBusyPaymentIds.push(...candados.ocupados)
+      if (candados.ocupados.length) {
+        throw new ConflictError('Uno de estos cobros se está usando en este momento. No se deshizo nada: inténtalo otra vez en un minuto.')
+      }
+      // El estado, en la misma transacción que los importes y sólo una vez: dos reversas a la vez, o un corte a la mitad.
+      const { count } = await tx.rateCorrectionBatch.updateMany({
+        where: { id: batchId, status: 'APPLIED' },
+        data: { status: 'REVERSED', reversedById: ctx.staffId, reversedAt: new Date() },
+      })
+      if (count === 0) throw noAplicada()
       // Lo que guardó este lote es de ANTES de él: con otro más nuevo encima borraría el costo que dejó ese otro (hz:19df0a5a:D1).
       // Con los cobros bloqueados, y por la hora de sus entradas: es el orden en que de verdad se escribieron.
       const masNueva = await tx.rateCorrectionEntry.findFirst({
@@ -32,7 +41,7 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
           paymentId: { in: ids },
           batchId: { not: batchId },
           createdAt: { gt: batch.entries[0]?.createdAt },
-          batch: { status: { not: 'REVERSED' } },
+          batch: { status: 'APPLIED' },
         },
         orderBy: { createdAt: 'desc' },
         select: { batch: { select: { createdAt: true } } },
@@ -64,7 +73,7 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
             data: {
               feeAmount: Number(e.beforeVenueTxnFee),
               netAmount: e.beforeVenueTxnNet != null ? Number(e.beforeVenueTxnNet) : undefined,
-              netSettlementAmount: e.beforeVenueTxnNetSettlement != null ? Number(e.beforeVenueTxnNetSettlement) : undefined,
+              netSettlementAmount: e.beforeVenueTxnNetSettlement != null ? Number(e.beforeVenueTxnNetSettlement) : null,
             },
           })
         }
@@ -88,17 +97,13 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
           })
         }
       }
+      return tx.rateCorrectionBatch.findUniqueOrThrow({ where: { id: batchId } })
     },
     // Mismo motivo que applyRateCorrection: la transacción interactiva default de
     // Prisma aborta a los 5s. Contra la DB remota, cientos de updates secuenciales
     // (≤200 pagos) superan ese límite y hacen rollback con "Transaction not found".
     { timeout: 120_000, maxWait: 10_000 },
   )
-
-  const reversed = await prisma.rateCorrectionBatch.update({
-    where: { id: batchId },
-    data: { status: 'REVERSED', reversedById: ctx.staffId, reversedAt: new Date() },
-  })
 
   await logAction({
     staffId: ctx.staffId,
@@ -107,13 +112,10 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
     entity: 'RateCorrectionBatch',
     entityId: batchId,
     data: {
-      paymentCount: batch.entries.length - excludedProtocolPaymentIds.length - excludedBusyPaymentIds.length,
+      paymentCount: batch.entries.length - excludedProtocolPaymentIds.length,
       excludedProtocolCount: excludedProtocolPaymentIds.length,
       excludedProtocolPaymentIds,
       excludedProtocolReason: MOTIVO_EXCLUSION_DEL_PROTOCOLO,
-      excludedBusyCount: excludedBusyPaymentIds.length,
-      excludedBusyPaymentIds,
-      excludedBusyReason: MOTIVO_EXCLUSION_ORIGINAL_OCUPADO,
     },
   })
 
@@ -122,8 +124,9 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
     excludedProtocolCount: excludedProtocolPaymentIds.length,
     excludedProtocolPaymentIds,
     excludedProtocolReason: MOTIVO_EXCLUSION_DEL_PROTOCOLO,
-    excludedBusyCount: excludedBusyPaymentIds.length,
-    excludedBusyPaymentIds,
+    // Se conservan por compatibilidad: ya nada se aparta por ocupado.
+    excludedBusyCount: 0,
+    excludedBusyPaymentIds: [] as string[],
     excludedBusyReason: MOTIVO_EXCLUSION_ORIGINAL_OCUPADO,
   }
 }

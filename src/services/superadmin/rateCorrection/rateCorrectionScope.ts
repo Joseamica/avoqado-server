@@ -40,3 +40,17 @@ export function buildScopeWhere(args: ScopeArgs): Prisma.PaymentWhereInput {
   }
   return where
 }
+
+/**
+ * Cuántas correcciones de esta sucursal se han aplicado y deshecho. Apply calcula los importes ANTES de tener los candados: si esto
+ * cambió cuando ya los tiene, otra corrección se metió en medio y lo calculado (también el «antes» que guarda) ya no vale.
+ */
+export const correccionesHechas = async (db: Pick<Prisma.TransactionClient, 'rateCorrectionBatch'>, venueId: string) =>
+  JSON.stringify(
+    await db.rateCorrectionBatch.groupBy({
+      by: ['status'],
+      where: { venueId, status: { in: ['APPLIED', 'REVERSED'] } },
+      _count: true,
+      orderBy: { status: 'asc' },
+    }),
+  )

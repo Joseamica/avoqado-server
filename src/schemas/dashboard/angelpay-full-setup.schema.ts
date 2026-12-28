@@ -94,6 +94,8 @@ export const fullSetupAngelPaySchema = z
         monthlyServiceFee: z.number().min(0).optional(),
       })
       .optional(),
+    // Las tarifas activas de la posición que la pantalla vio al revisar. Sin él (pantallas anteriores), no se compara.
+    pricingStructuresSeen: z.array(z.string()).max(500, 'Demasiadas tarifas').optional(),
     settlement: z
       .object({
         // Scalar legacy: aplica como default cuando un tipo de tarjeta NO tiene

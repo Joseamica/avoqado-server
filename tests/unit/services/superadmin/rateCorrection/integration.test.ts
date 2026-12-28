@@ -17,6 +17,12 @@ const tx = {
   venueTransaction: { update: jest.fn() },
   transactionCost: { update: jest.fn(), createMany: jest.fn(), delete: jest.fn() },
   rateCorrectionEntry: { createMany: jest.fn(), findFirst: jest.fn(async () => null) },
+  rateCorrectionBatch: {
+    update: jest.fn(async () => ({ id: 'b1', status: 'APPLIED' })),
+    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUniqueOrThrow: jest.fn(async () => ({ id: 'b1', status: 'REVERSED' })),
+    groupBy: jest.fn(async () => []),
+  },
 }
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -29,7 +35,7 @@ jest.mock('@/utils/prismaClient', () => ({
     providerCostStructure: { findFirst: jest.fn() },
     venuePricingStructure: { findFirst: jest.fn() },
     merchantAccount: { findUniqueOrThrow: jest.fn() },
-    rateCorrectionBatch: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
+    rateCorrectionBatch: { create: jest.fn(), findUnique: jest.fn(), groupBy: jest.fn(async () => []) },
     $transaction: jest.fn(async cb => cb(tx)),
   },
 }))
@@ -78,7 +84,6 @@ describe('apply → reverse round trip', () => {
     ;(prisma.providerCostStructure.findFirst as jest.Mock).mockResolvedValue(activeProvider)
     ;(getActivePricingStructure as jest.Mock).mockResolvedValue(activeVenue)
     ;(prisma.rateCorrectionBatch.create as jest.Mock).mockResolvedValue({ id: 'b1' })
-    ;(prisma.rateCorrectionBatch.update as jest.Mock).mockResolvedValue({ id: 'b1', status: 'APPLIED' })
     ;(prisma.payment.findMany as jest.Mock).mockResolvedValue([
       {
         id: 'p1',
@@ -130,7 +135,6 @@ describe('apply → reverse round trip', () => {
       status: 'APPLIED',
       entries: [recordedEntry],
     })
-    ;(prisma.rateCorrectionBatch.update as jest.Mock).mockResolvedValue({ id: 'b1', status: 'REVERSED' })
 
     await reverseRateCorrection('b1', { staffId: 's1' })
 

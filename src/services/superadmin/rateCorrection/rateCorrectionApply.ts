@@ -10,7 +10,7 @@ import { findActiveProviderCostStructure } from '@/services/payments/transaction
 import { previewRateCorrection, recomputePaymentEconomics, partirPorProtocolo, PreviewArgs } from './rateCorrectionPreview'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '../../shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '../../shared/candadosDelLote'
-import { buildScopeWhere } from './rateCorrectionScope'
+import { buildScopeWhere, correccionesHechas } from './rateCorrectionScope'
 import { RateStructureLike } from './rateRecompute'
 
 /**
@@ -26,6 +26,8 @@ export interface ApplyContext {
 }
 
 export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
+  const hechasAntes = await correccionesHechas(prisma, args.venueId)
+
   // 1. Preview first — gives us counts, the resolved merchant account, and the
   //    availability flags the guards below depend on.
   const preview = await previewRateCorrection(args)
@@ -275,9 +277,15 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     // con TODOS esos candados puestos: la pertenencia de un reembolso (por su original) no puede cambiar entre las dos cosas.
     const excluidosTarde: string[] = []
     const ocupados: string[] = []
-    await prisma.$transaction(
+    const applied = await prisma.$transaction(
       async tx => {
         const candados = await bloquearLoteConOriginales(tx, { venueId: args.venueId, paymentIds })
+        if ((await correccionesHechas(tx, args.venueId)) !== hechasAntes) {
+          throw new ConflictError(
+            'Otra corrección de esta sucursal terminó mientras se calculaba ésta. Revísala y vuelve a aplicarla.',
+            'RATE_CORRECTION_LOCK_UNSTABLE',
+          )
+        }
         ocupados.push(...candados.ocupados)
         const protocoloAhora = await cobrosDelProtocolo(tx, candados.bloqueados)
         excluidosTarde.push(...candados.bloqueados.filter(id => protocoloAhora.has(id)))
@@ -305,33 +313,32 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
           if (apartado(u.paymentId)) continue
           await tx.transactionCost.update({ where: { paymentId: u.paymentId }, data: u.data })
         }
+        // 10. Finalize the batch, en la MISMA transacción: sin eso, un corte deja cobros corregidos que ya nadie puede deshacer.
+        //     Lo apartado bajo el mutex (protocolo u original ocupado) no cuenta ni en pagos ni en costos creados ni en impacto.
+        const apartadoTarde = new Set([...excluidosTarde, ...ocupados])
+        const corregidos = payments.length - apartadoTarde.size
+        if (apartadoTarde.size > 0) {
+          costCreatedCount = costCreates.filter(c => !apartadoTarde.has(c.paymentId as string)).length
+          estimatedImpact = entryRows
+            .filter(e => !apartadoTarde.has(e.paymentId as string))
+            .reduce((acc, e) => acc + (Number(e.afterFeeAmount) - Number(e.beforeFeeAmount)), 0)
+        }
+        return tx.rateCorrectionBatch.update({
+          where: { id: batch.id },
+          data: {
+            status: 'APPLIED',
+            paymentCount: corregidos,
+            costCreatedCount,
+            estimatedImpact,
+            appliedById: ctx.staffId,
+            appliedAt: new Date(),
+          },
+        })
       },
       // Even shorter now, but keep a generous budget: remote DB × per-row updates.
       { timeout: 120_000, maxWait: 10_000 },
     )
-
-    // 10. Finalize the batch. Lo apartado bajo el mutex (protocolo u original ocupado) no cuenta ni en pagos ni en costos
-    //     creados ni en impacto.
-    const apartadoTarde = new Set([...excluidosTarde, ...ocupados])
     const excludedProtocolPaymentIds = [...excluidosPrevios, ...excluidosTarde]
-    const corregidos = payments.filter(p => !apartadoTarde.has(p.id))
-    if (apartadoTarde.size > 0) {
-      costCreatedCount = costCreates.filter(c => !apartadoTarde.has(c.paymentId as string)).length
-      estimatedImpact = entryRows
-        .filter(e => !apartadoTarde.has(e.paymentId as string))
-        .reduce((acc, e) => acc + (Number(e.afterFeeAmount) - Number(e.beforeFeeAmount)), 0)
-    }
-    const applied = await prisma.rateCorrectionBatch.update({
-      where: { id: batch.id },
-      data: {
-        status: 'APPLIED',
-        paymentCount: corregidos.length,
-        costCreatedCount,
-        estimatedImpact,
-        appliedById: ctx.staffId,
-        appliedAt: new Date(),
-      },
-    })
 
     // 11. Audit trail (best-effort).
     await logAction({
@@ -346,7 +353,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
         // Json input types: snapshots are plain JSON built above.
         oldRates: oldRates as any,
         newRates: newRates as any,
-        paymentCount: corregidos.length,
+        paymentCount: applied.paymentCount,
         costCreatedCount,
         estimatedImpact,
         // Codex R12-4: lo que la corrección NO tocó, y por qué.
@@ -371,8 +378,9 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       excludedBusyReason: MOTIVO_EXCLUSION_ORIGINAL_OCUPADO,
     }
   } catch (err) {
-    await prisma.rateCorrectionBatch.update({
-      where: { id: batch.id },
+    // Sólo si no quedó aplicado: un COMMIT que sí entró pero perdió su respuesta no se vuelve FAILED.
+    await prisma.rateCorrectionBatch.updateMany({
+      where: { id: batch.id, status: 'PENDING' },
       data: { status: 'FAILED', failureReason: err instanceof Error ? err.message : 'Unknown error' },
     })
     // Codex R15-2: el 409 de candados inestables llega DESPUÉS del paso 5 (la estructura vigente ya se actualizó): «ningún cobro
