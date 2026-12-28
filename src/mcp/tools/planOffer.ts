@@ -453,9 +453,9 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
       if (!scope.isSuperAdmin) return forbidden()
       write()
       if (!approved) {
-        const yaQuedo = accion === 'reintentar' && (await numeroSiEsLaVigente(versionId)) !== null
-        const no = yaQuedo ? null : await noSePuede(() => exigirPendiente(prisma, versionId))
-        if (no) return no
+        const no = await noSePuede(() => exigirPendiente(prisma, versionId))
+        // En el orden del servicio: si se publicó mientras se leía, ya es la vigente y reintentarla es un éxito.
+        if (no && !(accion === 'reintentar' && (await numeroSiEsLaVigente(versionId)) !== null)) return no
         return text({
           ok: false,
           requiresConfirmation: true,

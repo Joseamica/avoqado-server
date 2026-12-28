@@ -22,6 +22,8 @@ import { definicionV2DePrueba, entradaV2Valida } from '@tests/__helpers__/planOf
 import {
   descartarPublicacion,
   estadoDeLaOferta,
+  exigirPendiente,
+  numeroSiEsLaVigente,
   publicarVersion,
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
@@ -32,6 +34,7 @@ import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/
 
 jest.mock('@/services/billing/planOfferPublisher', () => ({
   exigirPendiente: jest.fn(),
+  numeroSiEsLaVigente: jest.fn(),
   estadoDeLaOferta: jest.fn(),
   vistaPreviaDeLaOferta: jest.fn(),
   publicarVersion: jest.fn(),
@@ -309,6 +312,25 @@ describe('publish_plan_offer', () => {
 })
 
 describe('resolve_pending_plan_offer', () => {
+  it('si otra petición la termina de publicar durante la vista previa, reintentar sigue pidiendo el «sí»', async () => {
+    let publicada = false
+    const alLeer = async <T>(respuesta: () => T): Promise<T> => {
+      try {
+        return respuesta()
+      } finally {
+        publicada = true // termina justo después de la primera lectura, sea cual sea
+      }
+    }
+    jest.mocked(exigirPendiente).mockImplementationOnce(() =>
+      alLeer(() => {
+        if (publicada) throw new ConflictError('La oferta cambió', 'PLAN_OFFER_STALE')
+      }),
+    )
+    jest.mocked(numeroSiEsLaVigente).mockImplementationOnce(() => alLeer(() => (publicada ? 7 : null)))
+    expect(read(await call('resolve_pending_plan_offer', { versionId: 'v3', accion: 'reintentar' }))).toMatchObject({
+      requiresConfirmation: true,
+    })
+  })
   it('descartar sin confirm pide confirmación y no escribe', async () => {
     const r = read(await call('resolve_pending_plan_offer', { versionId: 'v3', accion: 'descartar' }))
     expect(r.requiresConfirmation).toBe(true)
