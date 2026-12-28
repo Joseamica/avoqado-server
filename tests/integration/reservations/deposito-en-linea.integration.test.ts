@@ -3056,7 +3056,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     // hz:dfe25992:D22: la página sólo recibe mesa si hay mesas y no vende citas.
     beforeEach(async () => {
       await prisma.product.updateMany({ where: { venueId }, data: { active: false } })
-      await prisma.table.create({ data: { venueId, number: 'T11', capacity: 4, qrCode: `d4-t11-${RUN}` } })
+      await prisma.table.create({ data: { venueId: venueId!, number: 'T11', capacity: 4, qrCode: `d4-t11-${RUN}` } })
     })
     afterEach(async () => {
       await prisma.reservation.deleteMany({ where: { venueId, productId: null, channel: 'WEB' } })
