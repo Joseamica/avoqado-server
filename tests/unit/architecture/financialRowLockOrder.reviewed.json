@@ -442,7 +442,7 @@
       "loops": 0,
       "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6). R8 sólo admite la fecha contable interna fijada por Cambio; no cambia el conjunto, orden ni duración de los candados."
     },
-    "src/services/dashboard/refund.dashboard.service.ts#cuentasDeLaCompraBloqueadaEnTx#lockExistingOrderForPayment": {
+    "src/services/exchanges/exchangeMarks.ts#cuentasDeLaCompraBloqueadaEnTx#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
       "reason": "hz:801a9cf9:D2: reentrada del MISMO conjunto, salvo que un Cambio haya confirmado su crédito mientras se esperaba el candado: entonces suma la venta de origen, siempre más vieja que la poseída (createdAt DESC: hija → origen, el orden canónico entre Orders). Va tras el Payment de la hija; quien posee el origen no espera ese Payment sin antes poseer a la hija, y un 40P01 lo repite withDeadlockRetry. Cruce probado en PostgreSQL (recorrido/carrera.py de la auditoría)."

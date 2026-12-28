@@ -72,6 +72,7 @@ import {
   EXCHANGE_REFUND_ROLE,
   type ExchangeRefundRole,
   cuentasDeLaCompra,
+  cuentasDeLaCompraBloqueadaEnTx,
   WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT,
 } from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
@@ -499,17 +500,6 @@ export async function devolucionesDeLaCompraEnTx(tx: Prisma.TransactionClient, v
 }
 
 const RECIENTE_MS = 3 * 60_000
-
-/**
- * hz:801a9cf9:D2: las cuentas de la compra, ya con la primera de todas bloqueada. Quien llama trae el candado de `orderId`, calculado antes de
- * esperarlo: si un Cambio terminó mientras tanto, le faltaría la cuenta de origen y dos devoluciones de la misma compra no se esperarían.
- */
-async function cuentasDeLaCompraBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
-  const cuentas = await cuentasDeLaCompra(tx, venueId, orderId)
-  if (cuentas.length === 1) return cuentas
-  await lockExistingOrderForPayment(tx, { venueId, orderId, additionalOrderIds: [orderId] })
-  return cuentasDeLaCompra(tx, venueId, orderId)
-}
 
 /**
  * hz:801a9cf9:D2: pasar a saldo a favor desde una app que no dice qué devoluciones vio (las publicadas, y todo Cambio) espera 3 minutos si

@@ -12,7 +12,7 @@
 import type { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
-import { cuentasDeLaCompra } from '../exchanges/exchangeMarks'
+import { cuentasDeLaCompraBloqueadaEnTx } from '../exchanges/exchangeMarks'
 
 const VIGENCIA_MS = 3 * 60_000
 /**
@@ -50,7 +50,7 @@ export function hayDevolucionEnTerminal(paymentId: string): boolean {
 
 /**
  * Rechaza (409, sin escribir) si la terminal está devolviendo este cobro o cualquier otro de la misma COMPRA (sus otros cobros y los de las
- * cuentas que un «Cambio» ligó con ella, `cuentasDeLaCompra`): el dinero sale una vez de la compra, no de cada cobro (hz:801a9cf9:D2). Sin
+ * cuentas que un «Cambio» ligó con ella, `cuentasDeLaCompraBloqueadaEnTx`): el dinero sale una vez de la compra, no de cada cobro (hz:801a9cf9:D2). Sin
  * marcas vivas, ni una consulta.
  * 🔴 S10 (I1): se llama DENTRO de la transacción de dinero, bajo su candado y DESPUÉS de reconocer la llave (`db` = esa transacción):
  * una repetición contesta lo que la primera escribió, nunca este 409 mientras la primera todavía puede abonar.
@@ -58,7 +58,7 @@ export function hayDevolucionEnTerminal(paymentId: string): boolean {
 export async function rechazarSiLaTerminalEstaDevolviendo(
   venueId: string,
   de: { orderId: string | null; paymentId?: string },
-  db: Pick<Prisma.TransactionClient, 'payment' | '$queryRaw'>,
+  db: Prisma.TransactionClient,
 ): Promise<void> {
   const marcados = marcadosVivos()
   if (marcados.length === 0) return
@@ -67,7 +67,7 @@ export async function rechazarSiLaTerminalEstaDevolviendo(
     directo ||
     (de.orderId &&
       (await db.payment.count({
-        where: { venueId, orderId: { in: await cuentasDeLaCompra(db, venueId, de.orderId) }, id: { in: marcados } },
+        where: { venueId, orderId: { in: await cuentasDeLaCompraBloqueadaEnTx(db, venueId, de.orderId) }, id: { in: marcados } },
       })) > 0)
   )
     throw new ConflictError(

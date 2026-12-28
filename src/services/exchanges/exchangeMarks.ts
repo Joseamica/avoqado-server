@@ -14,6 +14,7 @@
  */
 import { Prisma, TenderSystemKind } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 
 /** La llave de la venta nueva de un cambio: `exchange:<llave del cambio>` (`exchangeTx.createExchangeSaleInTx`). Es sólo del cambio. */
 const PREFIJO_DE_CAMBIO = 'exchange:'
@@ -161,6 +162,17 @@ export async function cuentasDeLaCompra(
     )
     SELECT id FROM compra`
   return cuentas.map(c => c.id)
+}
+
+/**
+ * hz:801a9cf9:D2: las cuentas de la compra, ya con la primera de todas bloqueada. Quien llama trae el candado de `orderId`, calculado antes de
+ * esperarlo: si un Cambio terminó mientras tanto, le faltaría la cuenta de origen y dos devoluciones de la misma compra no se esperarían.
+ */
+export async function cuentasDeLaCompraBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+  const cuentas = await cuentasDeLaCompra(tx, venueId, orderId)
+  if (cuentas.length === 1) return cuentas
+  await lockExistingOrderForPayment(tx, { venueId, orderId, additionalOrderIds: [orderId] })
+  return cuentasDeLaCompra(tx, venueId, orderId)
 }
 
 /**

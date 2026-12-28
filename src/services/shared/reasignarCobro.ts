@@ -85,6 +85,8 @@ export interface CobroFoto {
    * dejar pasar un cobro con saldo de tarjeta de regalo.
    */
   tenderSystemKind: string | null
+  /** hz:801a9cf9:D2: es dinero de un cambio de producto (`exchangeProtectedPayments`). OBLIGATORIO por lo mismo que el de arriba. */
+  esDeUnCambio: boolean
 }
 
 // D19: `type` y no `interface … extends`: `CompletedPaymentForBalance` es una unión (con o sin lo reabierto).
@@ -171,6 +173,10 @@ export function validarReasignacion(caso: CasoReasignacion, cobro: CobroFoto, or
   if (isExchangeCreditTenderKind(cobro.tenderSystemKind)) {
     motivos.push(`el cobro ${cobro.id} es con crédito de cambio: no se reasigna`)
   }
+  // hz:801a9cf9:D2: ni la tarjeta o el efectivo que dio ese crédito, ni lo cobrado en la venta nueva: sus devoluciones están en la original.
+  else if (cobro.esDeUnCambio) {
+    motivos.push(`el cobro ${cobro.id} es parte de un cambio de producto: no se reasigna`)
+  }
   // hz:fa9494ad:D14: el anticipo «Pagado en línea» lo escribe la llegada de SU reserva y se devuelve desde ella; en otra cuenta se perdería.
   if (isReservationPrepaymentTenderKind(cobro.tenderSystemKind)) {
     motivos.push(`el cobro ${cobro.id} es el anticipo pagado en línea de una reserva: no se reasigna`)
@@ -186,7 +192,7 @@ export function validarReasignacion(caso: CasoReasignacion, cobro: CobroFoto, or
   // hz:801a9cf9:D2: lo ya devuelto (y el crédito que dio a un cambio) no viaja con el cobro: el reembolso de la cuenta nueva no lo vería y
   // la misma devolución podría salir otra vez. Se corrige a mano.
   if (origen.cobros.some(c => c.type === REFUND_PAYMENT_TYPE))
-    motivos.push('el origen ya tiene devoluciones o un cambio de producto: su cobro no se reasigna')
+    motivos.push('el origen ya tiene devoluciones: su cobro no se reasigna con esta herramienta, corrígelo a mano')
 
   const cobrosDestino = destino.cobros.filter(esCobroQueCuenta)
   if (cobrosDestino.length > 0) motivos.push(`el destino ya tiene ${cobrosDestino.length} cobro(s) completado(s)`)
