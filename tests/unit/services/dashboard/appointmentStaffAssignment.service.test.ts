@@ -297,6 +297,29 @@ describe('staffScheduleAllowsWindow · la noche que cruza la medianoche (hz:dfe2
   })
 })
 
+describe('staffScheduleAllowsWindow · la noche que la frontera adelanta el reloj (hz:dfe25992:D33)', () => {
+  it('el turno que ese día no existe (2:00 a 3:00) no le quita los demás', () => {
+    const timezone = 'America/Tijuana'
+    const weekly = {
+      ...hours(),
+      saturday: { enabled: true, ranges: [{ open: '18:00', close: '01:30' }] },
+      sunday: {
+        enabled: true,
+        ranges: [
+          { open: '02:00', close: '03:00' },
+          { open: '09:00', close: '18:00' },
+        ],
+      },
+    }
+    const atiende = (hora: string) => {
+      const startsAt = fromZonedTime(`2027-03-14T${hora}:00`, timezone)
+      const endsAt = new Date(startsAt.getTime() + 30 * 60_000)
+      return staffScheduleAllowsWindow({ startsAt, endsAt, timezone, weekly, exceptions: [], venueOperatingHours: hours() } as any)
+    }
+    expect([atiende('00:00'), atiende('10:00'), atiende('03:00')]).toEqual([true, true, false])
+  })
+})
+
 describe('flags and locking', () => {
   it.each([
     [false, 'pacing', false, false],

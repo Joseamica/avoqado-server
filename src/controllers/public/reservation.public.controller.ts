@@ -85,7 +85,7 @@ import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
-import { nocheDelDia } from '@/services/reservation/ratoAbierto'
+import { diaDeLaSemana, nocheDelDia } from '@/services/reservation/ratoAbierto'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -115,12 +115,21 @@ type UpfrontPolicy = Exclude<(typeof UPFRONT_POLICY_VALUES)[number], 'inherit'>
  * on Saturday belongs to Friday's 18:00–02:00). Used by the public
  * class listing to hide sessions an admin created outside of the venue's
  * operating hours (e.g. a 6am Pilates when operatingHours starts at 9am).
- *
- * If the venue's operating hours are mis-configured we err on the side of
- * showing the session — better to expose it than silently hide.
  */
 function classSessionFitsOperatingHours(startsAt: Date, endsAt: Date, operatingHours: OperatingHours, timezone: string): boolean {
   return nocheDelDia(operatingHours, startsAt, timezone).some(rato => rato.startsAt <= startsAt && rato.endsAt >= endsAt)
+}
+
+/**
+ * The operating hours the venue admin actually saved, or null. The normalizer falls back to a default schedule (09-22 Mon-Sat, Sun closed)
+ * when nobody touched them; hiding classes by that default would make a 6am Yoga vanish from the public page for no obvious reason.
+ */
+async function horarioPuestoPorElNegocio(
+  venueId: string,
+  operatingHours: OperatingHours | null | undefined,
+): Promise<OperatingHours | null> {
+  const raw = await prisma.reservationSettings.findUnique({ where: { venueId }, select: { operatingHours: true } })
+  return raw?.operatingHours != null && operatingHours ? operatingHours : null
 }
 
 /**
@@ -917,23 +926,11 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         orderBy: { startsAt: 'asc' },
       })
 
-      // Hide sessions that fall outside the venue's CONFIGURED operating
-      // hours. The normalizer falls back to a default schedule (09-22 Mon-Sat,
-      // Sun closed) when the venue admin never touched operatingHours — we
-      // don't want to apply that default silently here, because then a venue
-      // that scheduled 6am Yoga without restricting hours would see those
-      // sessions vanish from the public listing for no obvious reason.
-      // Query the raw column to detect "user opted in to hours" vs "default".
-      const rawSettings = await prisma.reservationSettings.findUnique({
-        where: { venueId: venue.id },
-        select: { operatingHours: true },
-      })
-      const operatingHoursConfigured = rawSettings?.operatingHours != null
-      const operatingHours = settings.operatingHours ?? null
-      const sessionsInHours =
-        operatingHoursConfigured && operatingHours
-          ? sessionsRaw.filter(s => classSessionFitsOperatingHours(s.startsAt, s.endsAt, operatingHours, tz))
-          : sessionsRaw
+      // Hide sessions that fall outside the venue's CONFIGURED operating hours.
+      const horario = await horarioPuestoPorElNegocio(venue.id, settings.operatingHours)
+      const sessionsInHours = horario
+        ? sessionsRaw.filter(s => classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz))
+        : sessionsRaw
 
       const slots = sessionsInHours.map(session => {
         const enrolled = session.reservations.reduce((sum, r) => sum + r.partySize, 0)
@@ -982,10 +979,14 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       if (product?.type === 'CLASS') {
         const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
         const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)
+        // Un día cerrado se puede tocar por la noche de ayer (hz:dfe25992:D33): de él, sólo las clases que la lista de arriba enseña.
+        const cerrado = settings.operatingHours?.[diaDeLaSemana(date!)]?.enabled === false
+        const horario = cerrado ? await horarioPuestoPorElNegocio(venue.id, settings.operatingHours) : null
         return res.json({
           date,
           slots: classSlots
             .filter(s => (!earliestStart || s.startsAt >= earliestStart) && (!latestStart || s.startsAt <= latestStart))
+            .filter(s => !horario || classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz))
             .map(s => ({
               startsAt: s.startsAt,
               endsAt: s.endsAt,

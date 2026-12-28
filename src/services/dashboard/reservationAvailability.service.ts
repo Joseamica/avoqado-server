@@ -511,21 +511,24 @@ export async function getAvailableSlots(
   }
 
   // Al atrasarse el reloj (frontera norte) la 1:30 pasa dos veces y quien elige sólo ve «1:30»: se ofrece una, la primera que esté libre.
-  const yaOfrecidas = new Set<string>()
-  return availableSlots.filter(slot => {
-    if (slot.available === false) return true
+  const porHora = new Map<string, AvailableSlot>()
+  for (const slot of availableSlots) {
     const hora = formatInTimeZone(slot.startsAt, venueTimezone, "yyyy-MM-dd'T'HH:mm")
-    return !yaOfrecidas.has(hora) && yaOfrecidas.add(hora)
-  })
+    const antes = porHora.get(hora)
+    if (!antes || (antes.available === false && slot.available !== false)) porHora.set(hora, slot)
+  }
+  return [...porHora.values()]
 }
 
 /** La fecha del calendario del negocio; una fecha suelta («2027-01-16») ya lo es. */
 function resolveVenueCalendarDate(date: Date | string, venueTimezone: string): string {
   const parsed = new Date(date)
-  if (Number.isNaN(parsed.getTime())) {
+  const suelta = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+  // JavaScript lee «2027-02-29» como el 1 de marzo.
+  if (Number.isNaN(parsed.getTime()) || (suelta && parsed.toISOString().slice(0, 10) !== date)) {
     throw new BadRequestError('Fecha de disponibilidad inválida')
   }
-  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : formatInTimeZone(parsed, venueTimezone, 'yyyy-MM-dd')
+  return suelta ? date : formatInTimeZone(parsed, venueTimezone, 'yyyy-MM-dd')
 }
 
 // ==========================================

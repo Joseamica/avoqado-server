@@ -602,8 +602,14 @@ describe('Reservation Availability Service', () => {
         expect(slots.map(slot => slot.startsAt.toISOString())).toEqual(['2027-11-07T07:30:00.000Z', '2027-11-07T09:30:00.000Z'])
       })
 
-      it('un mes que no existe es «fecha inválida», no un error del servidor', async () => {
-        await expect(horas('2027-13-01')).rejects.toThrow('Fecha de disponibilidad inválida')
+      it.each(['2027-13-01', '2027-02-29', '2027-04-31'])('%s no existe: «fecha inválida», no un error del servidor', async fecha => {
+        await expect(horas(fecha)).rejects.toThrow('Fecha de disponibilidad inválida')
+      })
+
+      it('el 29 de febrero de un año bisiesto sí existe', async () => {
+        const config = bar({ tuesday: { enabled: true, ranges: [{ open: '09:00', close: '10:00' }] } })
+        config.scheduling = { ...config.scheduling, maxAdvanceDays: 0 } as any
+        expect(await horas('2028-02-29', {}, config)).toEqual(['2028-02-29T09:00'])
       })
 
       it('la última hora del día que cierra a la medianoche', async () => {
@@ -876,6 +882,47 @@ describe('Reservation Availability Service', () => {
 
         expect(result.find(slot => slot.startsAt.getUTCHours() === 12)).toMatchObject({ available: false, reason: 'FULL' })
         expect(result.find(slot => slot.startsAt.getUTCHours() === 11)).not.toHaveProperty('available')
+      })
+
+      it('hz:dfe25992:D33 · la 1:30 que pasa dos veces, con la primera llena y la segunda libre: el panel ve una, la libre', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        try {
+          const llena = createMockReservation({
+            startsAt: new Date('2027-11-07T08:30:00.000Z'),
+            endsAt: new Date('2027-11-07T09:30:00.000Z'),
+            productId: 'product-1',
+            product: { type: 'APPOINTMENTS_SERVICE' },
+            tableId: null,
+          })
+          primeStaffAwareAvailability({
+            existingReservations: [llena],
+            candidates: [
+              {
+                id: 'sv-a',
+                staffId: 'staff-a',
+                startDate: new Date('2024-01-01T00:00:00.000Z'),
+                venue: { organizationId: 'org-1', timezone: 'America/Tijuana' },
+                staff: { id: 'staff-a', firstName: 'Ana', lastName: 'Alfa' },
+              },
+            ],
+          })
+          const domingo = { enabled: true, ranges: [{ open: '01:30', close: '03:30' }] }
+          const config = { ...staffAwareConfig(1), operatingHours: { ...defaultModuleConfig.operatingHours, sunday: domingo } }
+          const slots = await getAvailableSlots(
+            VENUE_ID,
+            '2027-11-07',
+            { productId: 'product-1', productIds: ['product-1'], includeFull: true },
+            config as any,
+            'America/Tijuana',
+          )
+          expect(slots.map(s => [s.startsAt.toISOString(), s.available ?? true])).toEqual([
+            ['2027-11-07T09:30:00.000Z', true],
+            ['2027-11-07T10:30:00.000Z', true],
+          ])
+        } finally {
+          jest.useRealTimers()
+        }
       })
 
       it('omits a pacing-full slot without includeFull', async () => {

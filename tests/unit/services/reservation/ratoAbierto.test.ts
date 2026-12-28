@@ -44,6 +44,13 @@ describe('ratoAbierto', () => {
     ])
   })
 
+  it('el turno que el cambio de hora se salta entero (2:00 a 3:00) no abre, pero no es basura: dura cero', () => {
+    expect(iso(ratoAbierto('2027-03-14', 'America/Tijuana', '02:00', '03:00'))).toEqual([
+      '2027-03-14T10:00:00.000Z',
+      '2027-03-14T10:00:00.000Z',
+    ])
+  })
+
   it('el día siguiente cruza de mes y de año', () => {
     expect(otroDia('2026-12-31', 1)).toBe('2027-01-01')
     expect(otroDia('2027-03-01', -1)).toBe('2027-02-28')
