@@ -140,11 +140,10 @@ describe('terminal', () => {
   })
 })
 
-it('revisar la venta de una sucursal también exige el módulo', () => {
+it('las 5 rutas de verificaciones de una sucursal exigen el módulo', () => {
   const codigo = readFileSync(join(process.cwd(), 'src/routes/dashboard.routes.ts'), 'utf8')
-  expect(codigo).toMatch(
-    /'\/venues\/:venueId\/sale-verifications\/:id\/review',\s+authenticateTokenMiddleware,\s+requireSerializedInventoryVenue,/,
-  )
+  const rutas = [...codigo.matchAll(/'\/venues\/:venueId\/sale-verifications[^']*',\s+authenticateTokenMiddleware,\s+(\w+),/g)]
+  expect(rutas.map(r => r[1])).toEqual(Array(5).fill('requireSerializedInventoryVenue'))
 })
 
 /**
@@ -159,7 +158,7 @@ it('los archivos que piden permisos del módulo son los revisados', () => {
   )
   expect(piden.sort()).toEqual([
     'campo.tpv.routes.ts', // personasDeCampo.ts: sólo entra quien trabaja en una sucursal con el módulo
-    'dashboard.routes.ts', // la revisión de una venta de la sucursal: requireSerializedInventoryVenue
+    'dashboard.routes.ts', // las verificaciones de una sucursal: requireSerializedInventoryVenue
     'dashboard/cash-out.routes.ts', // cash-out.config.service.ts
     'dashboard/organizationDashboard.routes.ts', // manualSale.controller.ts
     'dashboard/saleVerification.org.dashboard.routes.ts',

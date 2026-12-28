@@ -13795,6 +13795,7 @@ router.post(
 router.get(
   '/venues/:venueId/sale-verifications',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.listSaleVerifications,
 )
@@ -13825,6 +13826,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/summary',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getSaleVerificationsSummary,
 )
@@ -13855,6 +13857,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/daily',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getDailySalesData,
 )
@@ -13879,6 +13882,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/staff',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getStaffWithVerifications,
 )
