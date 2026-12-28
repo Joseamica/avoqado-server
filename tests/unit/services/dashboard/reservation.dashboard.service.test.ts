@@ -2758,10 +2758,11 @@ describe('Reservation Dashboard Service', () => {
         ['otro nombre ⇒ 400', { guestName: 'Beto' }, 'DASHBOARD', true],
         ['se llaman igual, con otro correo ⇒ 400', { guestName: 'Ana García', guestEmail: 'otra@example.com' }, 'DASHBOARD', true],
         ['se llaman igual, con otro teléfono ⇒ 400', { guestName: 'Ana García', guestPhone: '5599990000' }, 'DASHBOARD', true],
-        ['lo que ya traía, con otro formato ⇒ guarda', { guestName: ' Ana G ', guestPhone: '55 1111 2222' }, 'DASHBOARD', false],
+        ['mismos 10 dígitos, de otro país ⇒ 400', { guestPhone: '+5511112222' }, 'DASHBOARD', true],
+        ['lo que ya traía ⇒ guarda', { guestName: ' Ana G ', guestPhone: '+525511112222' }, 'DASHBOARD', false],
         [
           'lo de su ficha ⇒ guarda',
-          { guestName: 'Ana García', guestPhone: '5533334444', guestEmail: 'ana@example.com' },
+          { guestName: 'Ana García', guestPhone: '+525533334444', guestEmail: 'ana@example.com' },
           'DASHBOARD',
           false,
         ],

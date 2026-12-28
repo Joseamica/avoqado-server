@@ -2091,11 +2091,11 @@ async function cambiaDePersona(
   // Vacío no es de otra persona; lo que ya traía la reserva o su ficha, tampoco.
   const deOtra = (nuevo: string | null | undefined, ...suyos: (string | null | undefined)[]) =>
     !!nuevo?.trim() && !suyos.some(suyo => igualContacto(nuevo, suyo))
+  // El teléfono va tal cual: `phonesMatch` iguala un número de otro país con los mismos 10 dígitos (Codex r3).
   return (
     deOtra(data.guestName, actual?.guestName, nombreDeLaFicha) ||
     deOtra(data.guestEmail, actual?.guestEmail, ficha?.email) ||
-    (deOtra(data.guestPhone, actual?.guestPhone, ficha?.phone) &&
-      ![actual?.guestPhone, ficha?.phone].some(suyo => suyo && phonesMatch(data.guestPhone!, suyo)))
+    deOtra(data.guestPhone, actual?.guestPhone, ficha?.phone)
   )
 }
 
