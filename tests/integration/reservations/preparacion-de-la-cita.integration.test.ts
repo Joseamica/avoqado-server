@@ -317,7 +317,10 @@ describe('lo que no cambia', () => {
       await getReservationSettings(venueId!),
       TZ,
     )
-    expect(lista.map(s => enHora(s.startsAt))).toContain('11:00')
+    // Su lista completa, la de siempre: cada 15 min desde las 11:00 hasta la última que termina al cierre.
+    expect(lista.map(s => enHora(s.startsAt))).toEqual(
+      Array.from({ length: 41 }, (_, i) => `${11 + Math.floor(i / 4)}:${String((i % 4) * 15).padStart(2, '0')}`),
+    )
     const deLaIA = await delPersonal('MCP', id, '11:00')
     await prisma.reservation.delete({ where: { id: deLaIA.id } })
     await delPersonal('DASHBOARD', id, '11:00')
