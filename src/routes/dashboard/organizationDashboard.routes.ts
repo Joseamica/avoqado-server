@@ -1185,7 +1185,7 @@ router.post(
 
 /**
  * POST /dashboard/organizations/:orgId/terminals/:terminalId/remote-activate
- * Sends remote activation command
+ * Activates the terminal remotely, without a code
  *
  * 🔴 Supervisor o más, igual que el PATCH y que `REMOTE_ACTIVATE` por `/command` (antes bastaba ser miembro de
  * la org). Fijado en tests/unit/routes/organizationDashboard.terminalEdit.routes.test.ts.

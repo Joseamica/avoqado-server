@@ -25,7 +25,7 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "a74a1eb663a9e3c86cfa27111ad8afe58ed75334ad7bea0710c0749ffc5e8585",
+      "sha256": "740cadc4b26700e204a1568fac15584258050a3fa7ac71dc4bdf2cc495c80345",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -1851,6 +1851,10 @@
         "tpv-terminal:settings"
       ]
     },
+    "tpv/cobro/para-llevar-entrega-o-recoger": {
+      "sha256": "d261f1bb7ea982b58f6b89226e83dc14e4789f1126e1d5c26627a5e42e2c6955",
+      "requiredPermissions": []
+    },
     "tpv/cobro/sin-permiso-de-cobrar": {
       "sha256": "234b145cdaf45dd8e59c34690c36511fcb989781e00f77f51e07c46cc1a7d2f9",
       "requiredPermissions": []
@@ -2047,7 +2051,7 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "0a756a4d7e7dc997038b7e7477b6c89e3cf04170f4f9fa4c643f4d0f62cfc44f",
+      "sha256": "5343c6d04f8564bd249483d5f9383d2f3dba6b911697b6ef2fbf3bd80e6e6bbb",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
