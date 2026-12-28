@@ -408,7 +408,7 @@
     "src/services/shared/decidirAutomatico.ts#soloDescuentosVivosEnTx": {
       "clase": "EN_TX",
       "etiqueta": "soloDescuentosVivosEnTx",
-      "nota": "hz:3d4be3d8:D3: FOR KEY SHARE de Discount, por id, antes de insertar los renglones: el mismo candado que toma su llave foránea. Sólo choca con borrar el descuento. En Cobrar, el uso se suma después del commit, en su propia transacción; en Mesas, al final de la misma (sumarUsosDeVentaEnTx, FOR NO KEY UPDATE por id): sube de modo sin ciclo, porque KEY SHARE no frena a otro NO KEY UPDATE y quien ya tiene la fila no se forma detrás del borrado."
+      "nota": "hz:3d4be3d8:D3: FOR KEY SHARE de Discount, por id, antes de insertar los renglones: el mismo candado que toma su llave foránea. Sólo choca con borrar el descuento. En Cobrar y en la venta de vales, el uso se suma después del commit, en su propia transacción; en Mesas, al final de la misma (sumarUsosDeVentaEnTx, FOR NO KEY UPDATE por id): sube de modo sin ciclo, porque KEY SHARE no frena a otro NO KEY UPDATE y quien ya tiene la fila no se forma detrás del borrado."
     },
     "src/services/shared/porCobrar.ts#apartarClientesDelFiado": {
       "clase": "EN_TX",
@@ -1082,6 +1082,12 @@
       "etiqueta": "cancelAreaTicketCheckout",
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): ordenCancelada."
+    },
+    "src/services/mobile/areaTicketV7.mobile.service.ts#materializeAreaTicketCheckout": {
+      "etiqueta": "materializeAreaTicketCheckout",
+      "cantidad": 2,
+      "serializable": true,
+      "nota": "hz:3d4be3d8:D3: armar la venta de vales (withSerializableRetry con reintentarInterbloqueo: sesión → vales → Discount KEY SHARE por id → alta; lo de afuera sale en el retorno y la bitácora va después del commit) y, ya guardada, la suma del uso de los descuentos que la caja puso solos: su transacción sólo toma una fila Discount, como en terminarVentaDeMostrador."
     },
     "src/services/mobile/auth.mobile.service.ts#deleteOwnAccount": {
       "etiqueta": "deleteOwnAccount",

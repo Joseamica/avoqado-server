@@ -66,9 +66,16 @@ import { claseDeEstado, computeOrderBalance, esVentaCerrada, estadoDeCobroAlReci
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import { assertOrderCancellableUnderLock, avisarOrdenCancelada, devolverCanjesDeVentaAnuladaEnTx } from '../shared/orderCancelGuard'
+import {
+  anotarAutomaticosSinComprobarEnTx,
+  type AutomaticoDelRenglon,
+  idsDeAutomaticos,
+  soloDescuentosVivosEnTx,
+} from '../shared/decidirAutomatico'
 import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount.service'
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
 import { motivoDelDescuento, type MotivoDeDescuento } from '../shared/motivoDelDescuento'
+import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
 import { externalRouteBlockers } from './areaTicketExternalCodes'
 import { textoDelValeNoDisponible } from './areaTicketTextos'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
@@ -2108,6 +2115,8 @@ type FilaDeLaVenta = {
   appliedById: string | null
   authorizedById?: string
   motivo: MotivoDeDescuento
+  /** hz:3d4be3d8:D3: lo puso la caja sola, no una persona. */
+  automatico?: boolean
   renglones: Array<{ id: string; cents: number }>
 }
 
@@ -2126,6 +2135,7 @@ function datosDeFilaDeLaVenta(orderId: string, f: FilaDeLaVenta): Prisma.OrderDi
       discount: f.discount,
       discountAmountPesos: totalCents / 100,
       appliedById: f.appliedById,
+      automatico: f.automatico,
     }),
     ...f.motivo,
     ...(f.authorizedById ? { authorizedById: f.authorizedById } : {}),
@@ -2234,6 +2244,9 @@ async function crearEspejosDeLosVales(
  * comentario, quien aprobó), como el «Ajuste de precio» de Mostrador (`agruparPorMotivo`): 200 sueltos con el mismo descuento dejan UNA
  * fila y el reporte por motivo cuadra al centavo. Quien lo dio = la caja (su membresía); con «Requiere aprobación», la sesión que aprobó
  * con su permiso propio (D4, igual que `crearEspejosDelVale`). Rebaja $0 ⇒ sin fila.
+ *
+ * hz:3d4be3d8:D3: los que la caja rebajó sola (`automaticos`) van aparte de los elegidos a mano, aunque sea el mismo descuento: una fila por
+ * descuento, nombre y % de la regla que vio el cliente, sin autor ni motivo.
  */
 async function crearEspejosDeLosSueltos(
   tx: Prisma.TransactionClient,
@@ -2245,15 +2258,33 @@ async function crearEspejosDeLosSueltos(
     discounts: Array<{ id: string; [key: string]: any }>
     apruebaLaSesion?: string
     motivosPorRenglon?: Map<string, MotivoDeDescuento>
+    automaticos: AutomaticoDelRenglon[]
   },
 ): Promise<void> {
-  const conDescuento = p.renglones.filter(r => conRebaja(r) && p.discounts.some(d => d.id === r.appliedDiscountId))
-  if (conDescuento.length === 0) return
-  const otorgadoPor = p.staffId
-    ? ((await tx.staffVenue.findFirst({ where: { staffId: p.staffId, venueId: p.venueId }, select: { id: true } }))?.id ?? null)
-    : null
-  const aprobo = p.discounts.some(pideAprobacionDeGerente) ? await membresiaDeLaSesion(tx, p.venueId, p.apruebaLaSesion) : null
   const grupos = new Map<string, FilaDeLaVenta>()
+  for (const { itemId, decision, pesos } of p.automaticos) {
+    if (!decision.entra) continue
+    const { discountId, name, value } = decision
+    const llave = JSON.stringify(['AUTOMATICO', discountId, name, value])
+    const grupo: FilaDeLaVenta = grupos.get(llave) ?? {
+      discount: { id: discountId, type: 'PERCENTAGE', name, value },
+      appliedById: null,
+      motivo: {},
+      automatico: true,
+      renglones: [],
+    }
+    grupo.renglones.push({ id: itemId, cents: centavos(pesos) })
+    grupos.set(llave, grupo)
+  }
+  const conDescuento = p.renglones.filter(
+    r => conRebaja(r) && p.discounts.some(d => d.id === r.appliedDiscountId) && !p.automaticos.some(a => a.itemId === r.id),
+  )
+  const hayAMano = conDescuento.length > 0
+  const otorgadoPor =
+    hayAMano && p.staffId
+      ? ((await tx.staffVenue.findFirst({ where: { staffId: p.staffId, venueId: p.venueId }, select: { id: true } }))?.id ?? null)
+      : null
+  const aprobo = hayAMano && p.discounts.some(pideAprobacionDeGerente) ? await membresiaDeLaSesion(tx, p.venueId, p.apruebaLaSesion) : null
   for (const r of conDescuento) {
     const discount = p.discounts.find(d => d.id === r.appliedDiscountId)!
     const motivo = p.motivosPorRenglon?.get(r.id) ?? {}
@@ -2388,6 +2419,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
         itemDiscountTotal: 0,
         discounts: [] as Array<{ id: string; [key: string]: any }>,
         motivosPorRenglon: undefined,
+        automaticos: [] as AutomaticoDelRenglon[],
       }
   const staffId = await validateStaffVenue(input.staffId ?? undefined, venueId)
   // Tarjeta na24531d: el catálogo que nombra la fila espejo de cada renglón de vale con descuento (fuera de la transacción).
@@ -2403,12 +2435,19 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
   let materialized: any
   // Las cuentas canceladas de las que se soltó un vale de esta venta (va a la bitácora).
   let soltadosDe: string[] = []
+  // hz:3d4be3d8:D3: los descuentos que la caja puso solos, sólo si ESTA llamada armó la venta.
+  let usosPorSumar: string[] = []
   for (let collisionAttempt = 0; collisionAttempt < 5; collisionAttempt++) {
     const deliveryCode = generateOpaqueCode(8)
     try {
       // Codex r4 #1 (D1): un cobro tardío puede reabrir la cuenta vieja de un vale mientras esta caja lo re-arma; su candado choca con la
       // foto Serializable (40001). Se reintenta con la MISMA regla de la casa, y el reintento ve la cuenta viva y contesta el 409 con ella.
-      materialized = await withSerializableRetry(
+      // Lo de afuera sale en el retorno: un intento que se deshace no deja nada.
+      ;({
+        sesion: materialized,
+        soltadosDe,
+        usosPorSumar,
+      } = await withSerializableRetry(
         async tx => {
           await tx.$queryRaw`SELECT id FROM "AreaTicketCheckoutSession" WHERE id = ${sessionId} AND "venueId" = ${venueId} FOR UPDATE`
           if (sortedTicketIds.length > 0) {
@@ -2429,7 +2468,8 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           })
           if (!fresh) throw new NotFoundError('La sesión de caja no existe.')
           if (fresh.orderId) {
-            return tx.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: fresh.id }, include: checkoutInclude })
+            const sesion = await tx.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: fresh.id }, include: checkoutInclude })
+            return { sesion, soltadosDe: [], usosPorSumar: [] }
           }
           if (fresh.status !== AreaTicketCheckoutStatus.OPEN || fresh.version !== session.version || fresh.expiresAt <= new Date()) {
             throw domainError(409, 'CHECKOUT_SESSION_STALE', 'La sesión cambió o venció. Recárgala.')
@@ -2447,7 +2487,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
             }
             assertSnapshotIntegrity(ticket)
           }
-          soltadosDe = await soltarValesDeCuentasCanceladas(
+          const soltados = await soltarValesDeCuentasCanceladas(
             tx,
             venueId,
             fresh.tickets.flatMap(ticket => ticket.lines.map(line => line.id)),
@@ -2457,6 +2497,15 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           // 🔴 Cobro de vales en la caja: la orden nace en el turno abierto ahora
           // (`../shared/turnoDeCaja.ts`), con el cliente de la transacción. Opcional.
           const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
+
+          // hz:3d4be3d8:D3: el dueño pudo borrar el descuento después de que se leyó: el renglón entra sin liga y con el nombre que vio el
+          // cliente (como en Cobrar). En copias, para que un reintento parta de lo que se decidió.
+          const vivos = await soloDescuentosVivosEnTx(tx, venueId, idsDeAutomaticos(normalBuild.automaticos))
+          const automaticos = normalBuild.automaticos.map((a): AutomaticoDelRenglon => {
+            if (!a.decision.entra || !a.decision.discountId || vivos.has(a.decision.discountId)) return a
+            const motivo = 'DESCUENTO_BORRADO'
+            return { ...a, decision: { ...a.decision, discountId: null, sinComprobar: motivo, rastro: { ...a.decision.rastro, motivo } } }
+          })
 
           const order = await tx.order.create({
             data: {
@@ -2510,9 +2559,15 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           }
           const sueltos: RenglonSueltoCobrado[] = []
           for (const item of normalBuild.itemsData) {
+            const automatico = automaticos.find(a => a.itemId === item.id)?.decision
             sueltos.push(
               await tx.orderItem.create({
-                data: { orderId: order.id, ...item, fulfillmentAreaId: null },
+                data: {
+                  orderId: order.id,
+                  ...item,
+                  ...(automatico?.entra ? { appliedDiscountId: automatico.discountId } : {}),
+                  fulfillmentAreaId: null,
+                },
                 select: { id: true, appliedDiscountId: true, discountAmount: true },
               }),
             )
@@ -2523,7 +2578,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           await revisarInventarioAlArmar(tx, venueId, fresh.id, order.id)
           // 🔴 Tarjeta na24531d: cada renglón con descuento gana su fila ESPEJO MARCADA en ESTA transacción, como el vale viejo y
           // Mostrador; sin ella el descuento no salía en «Descuentos» ni en las estadísticas. Un reintento deshace las filas con todo lo
-          // demás y una sesión ya cobrada sale arriba sin escribir: nunca nacen dos. Los usos del descuento no se tocan (fase 1).
+          // demás y una sesión ya cobrada sale arriba sin escribir: nunca nacen dos. Los usos de lo elegido a mano no se tocan (fase 1).
           await crearEspejosDeLosVales(tx, {
             venueId,
             orderId: order.id,
@@ -2538,7 +2593,15 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
             renglones: sueltos,
             discounts: normalBuild.discounts,
             motivosPorRenglon: normalBuild.motivosPorRenglon,
+            automaticos,
             ...(input.aprobacionDelDescuento && input.performedBy ? { apruebaLaSesion: input.performedBy } : {}),
+          })
+          await anotarAutomaticosSinComprobarEnTx(tx, {
+            venueId,
+            orderId: order.id,
+            staffId: staffId ?? null,
+            automaticos,
+            data: { orderNumber: order.orderNumber, source: order.source, enLaCola: false, subidaPor: input.performedBy ?? null },
           })
 
           const linked = await tx.areaTicket.updateMany({
@@ -2571,10 +2634,11 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           if (frozen.count !== 1) {
             throw domainError(409, 'CHECKOUT_SESSION_STALE', 'Otra caja cambió la sesión.')
           }
-          return tx.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: fresh.id }, include: checkoutInclude })
+          const sesion = await tx.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: fresh.id }, include: checkoutInclude })
+          return { sesion, soltadosDe: soltados, usosPorSumar: idsDeAutomaticos(automaticos) }
         },
-        { timeoutMs: 5_000 },
-      )
+        { timeoutMs: 5_000, reintentarInterbloqueo: true, etiqueta: 'materializeAreaTicketCheckout' },
+      ))
       break
     } catch (error: any) {
       if (error?.code === 'P2002') {
@@ -2591,6 +2655,29 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
   }
   if (!materialized) {
     throw domainError(503, 'AREA_DELIVERY_CODE_EXHAUSTED', 'No fue posible generar el código de entrega. Intenta de nuevo.')
+  }
+
+  // hz:3d4be3d8:D3: un uso por venta de cada descuento que la caja puso solo, después del commit y uno por transacción, como en Cobrar
+  // (`terminarVentaDeMostrador`). Si falla, la venta ya quedó armada: no se pierde.
+  for (const discountId of [...new Set(usosPorSumar)].sort()) {
+    try {
+      await withDeadlockRetry(
+        tx =>
+          sumarUsosDeVentaEnTx(tx, {
+            venueId,
+            orderId: materialized.orderId,
+            discountIds: [discountId],
+            quien: input.performedBy ?? staffId ?? null,
+          }),
+        { etiqueta: 'materializeAreaTicketCheckout' },
+      )
+    } catch (error) {
+      logger.error('❌ [VALES] No se pudo sumar el uso de un descuento de la venta', {
+        orderId: materialized.orderId,
+        discountId,
+        error: (error as Error).message,
+      })
+    }
   }
 
   void logAction({

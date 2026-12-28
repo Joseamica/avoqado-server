@@ -873,8 +873,17 @@ export interface OrderDetailResponse {
   /**
    * Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita).
    * hz:39c8d06e:D2: `discountId` = el del catálogo (null en el manual); la caja lo quita de «Disponibles».
+   * hz:3d4be3d8:D3, aditivos: `itemId` = el único renglón que rebaja (null = la cuenta, varios renglones o un vale); `isAutomatic` = se puso solo.
    */
-  discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
+  discounts: Array<{
+    id: string
+    discountId: string | null
+    name: string
+    amount: number
+    congeladoPorVales: boolean
+    itemId: string | null
+    isAutomatic: boolean
+  }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
   /** hz:c17d3715:D7, aditivo: los cargos vigentes de un pedido de app (bolsa, envío), que ya van dentro de `total`. 0 = no lleva. */
@@ -1854,9 +1863,10 @@ export async function buildOrderItemsData(
   }
 
   // hz:3d4be3d8:D3: los renglones que la caja rebajó sola. En línea, uno que no se puede comprobar se quita antes de cobrar; de la cola ya
-  // se cobró: entra sin él y con rastro.
+  // se cobró: entra sin él y con rastro. Un vale de área nunca lo lleva.
+  const esVale = opciones?.sinDescuentosConTope === 'VALE'
   const conAutomatico = productInputs.flatMap(({ autoDiscount, discountId, isCortesia, adjustedUnitPrice, promotionRef, productId }, k) =>
-    autoDiscount != null && !discountId && !isCortesia && adjustedUnitPrice == null && !promotionRef
+    !esVale && autoDiscount != null && !discountId && !isCortesia && adjustedUnitPrice == null && !promotionRef
       ? [{ llave: String(k), autoDiscount, producto: products.find(p => p.id === productId)! }]
       : [],
   )
@@ -4222,14 +4232,12 @@ export async function getOrder(
           },
         },
       },
-      // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
+      // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`) y de qué renglón es (`itemId`); no viaja.
       orderDiscounts: {
         select: {
           id: true,
-          amount: true,
-          reparto: true,
-          type: true,
-          aplicacionId: true,
+          ...COLUMNAS_DEL_ESPEJO,
+          isAutomatic: true,
           taxReduction: true,
           ...NOMBRE_DEL_DESCUENTO_SELECT,
         },
@@ -4356,6 +4364,8 @@ export async function getOrder(
       ticketName: nombreParaElCliente(d),
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),
+      itemId: renglonDelEspejo(d),
+      isAutomatic: d.isAutomatic === true,
     })),
     serviceChargeAmount: Number(flattenedOrder.serviceChargeAmount ?? 0),
     deliveryFee: cargosDeAppVigentes(flattenedOrder),
