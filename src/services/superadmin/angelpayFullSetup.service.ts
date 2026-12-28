@@ -323,9 +323,10 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
           // Deactivate any current pricing for this venue + accountType so the
           // new merchant in this slot does not inherit stale pricing.
           // Una programada sólo se cancela si la pantalla la avisó y sigue como la enseñó (hz:19df0a5a:D3): si queda otra, no se guarda nada.
+          const vistas = input.scheduledPricingSeen ?? []
           const deLaPosicion = { venueId: input.venueId, accountType: input.slot.accountType, active: true }
           await tx.venuePricingStructure.updateMany({
-            where: { ...deLaPosicion, OR: [{ effectiveFrom: { lte: new Date() } }, ...(input.scheduledPricingSeen ?? [])] },
+            where: { ...deLaPosicion, OR: [{ effectiveFrom: { lte: new Date() }, id: { notIn: vistas.map(t => t.id) } }, ...vistas] },
             data: { active: false },
           })
           if (await tx.venuePricingStructure.count({ where: deLaPosicion })) {

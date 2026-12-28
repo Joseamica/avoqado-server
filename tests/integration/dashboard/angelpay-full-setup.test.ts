@@ -233,8 +233,14 @@ describe('fullSetupAngelPayMerchant (integration)', () => {
       data: { creditRate: 0.05, effectiveTo: new Date(el3.getTime() - 24 * 60 * 60 * 1000) },
     })
     await seNiega([otra])
+    // O la adelanta: ya empezó, pero la que se avisó no era ésta.
+    const adelantada = await prisma.venuePricingStructure.update({
+      where: { id: otra.id },
+      data: { creditRate: 0.06, effectiveFrom: new Date(Date.now() - 1000), effectiveTo: null },
+    })
+    await seNiega([cambiada])
 
-    const result = await alta([cambiada])
+    const result = await alta([adelantada])
     expect((await activas()).map(t => t.id)).toEqual([result.pricingStructureId])
   })
 })
