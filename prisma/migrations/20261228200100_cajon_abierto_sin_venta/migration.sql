@@ -1,6 +1,4 @@
 -- «Abrir cajón» sin una venta (hz:e255fb63:D1): quién, cuándo, en qué aparato y quién lo autorizó. Tabla nueva y vacía: no toca nada de hoy.
-CREATE TYPE "CashDrawerNoSaleResult" AS ENUM ('SENT', 'FAILED', 'UNKNOWN');
-
 CREATE TABLE "CashDrawerNoSaleOpen" (
     "id" TEXT NOT NULL,
     "venueId" TEXT NOT NULL,
@@ -12,7 +10,6 @@ CREATE TABLE "CashDrawerNoSaleOpen" (
     "uploadedByStaffId" TEXT,
     "uploadedByName" TEXT,
     "deviceUid" TEXT,
-    "result" "CashDrawerNoSaleResult" NOT NULL,
     "openedAt" TIMESTAMP(3) NOT NULL,
     "openedAtIsArrival" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

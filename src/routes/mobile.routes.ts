@@ -4327,9 +4327,9 @@ router.post(
 
 /**
  * POST /api/v1/mobile/venues/:venueId/cash-drawer/no-sale-opens
- * hz:e255fb63:D1: «Abrir cajón» sin una venta. Body: { localId: UUID, openedAt: ISO, result: SENT|FAILED|UNKNOWN, staffId? }
+ * hz:e255fb63:D1: «Abrir cajón» sin una venta. Body: { localId: UUID, openedAt: ISO, staffId? }
  *
- * No pide `cash-drawer:open-no-sale` a propósito: el cajón ya se abrió (la app decidió, o un gerente puso su PIN) y rechazarlo borraría
+ * No pide `cash-drawer:open-no-sale` a propósito: ya se tocó «Abrir cajón» (la app decidió, o un gerente puso su PIN) y rechazarlo borraría
  * el registro. Sólo pide ser de la sucursal. La misma `localId` dos veces es la misma apertura (200).
  */
 router.post(

@@ -61,7 +61,7 @@ const abrir = (quien: Persona, cuerpo: Record<string, unknown> = {}, venue = ven
   request(server)
     .post(`/api/v1/mobile/venues/${venue}/cash-drawer/no-sale-opens`)
     .set({ Authorization: `Bearer ${quien.token}`, 'X-Device-ID': APARATO, 'X-Device-Time': String(Date.now()) })
-    .send({ localId: randomUUID(), openedAt: new Date().toISOString(), result: 'SENT', ...cuerpo })
+    .send({ localId: randomUUID(), openedAt: new Date().toISOString(), ...cuerpo })
 const ver = (quien: Persona, query = '') =>
   request(server).get(`/api/v1/dashboard/venues/${venueId}/cash-drawer/no-sale-opens${query}`).set('Authorization', `Bearer ${quien.token}`)
 const pedirPin = (quien: Persona, operationKey: string) =>
@@ -114,7 +114,7 @@ describe('subir una apertura', () => {
     const r = await abrir(cajera, { openedAt: hace.toISOString() })
     expect(r.status).toBe(201)
     const [f] = await filas()
-    expect(f).toMatchObject({ staffId: cajera.id, staffName: 'Cajera Prueba', deviceUid: APARATO, result: 'SENT', uploadedByStaffId: null })
+    expect(f).toMatchObject({ staffId: cajera.id, staffName: 'Cajera Prueba', deviceUid: APARATO, uploadedByStaffId: null })
     expect(f.authorizedByName).toBeNull()
     expect(Math.abs(f.openedAt.getTime() - hace.getTime())).toBeLessThan(3000)
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'CASH_DRAWER_OPENED_NO_SALE', staffId: cajera.id }))
@@ -129,8 +129,8 @@ describe('subir una apertura', () => {
   })
 
   it('un mesero sin el permiso también deja su registro: el cajón ya se abrió', async () => {
-    expect((await abrir(mesero, { result: 'UNKNOWN' })).status).toBe(201)
-    expect((await filas())[0]).toMatchObject({ staffId: mesero.id, result: 'UNKNOWN', authorizedByName: null })
+    expect((await abrir(mesero)).status).toBe(201)
+    expect((await filas())[0]).toMatchObject({ staffId: mesero.id, authorizedByName: null })
   })
 
   it('sube con otra persona adentro: queda de quien la hizo y dice quién la subió', async () => {
@@ -168,7 +168,6 @@ describe('subir una apertura', () => {
   it('quien no es de la sucursal no escribe, y un cuerpo malo se rechaza', async () => {
     expect((await abrir(deOtra)).status).toBe(403)
     expect((await abrir(cajera, { localId: 'x' })).status).toBe(400)
-    expect((await abrir(cajera, { result: 'ABIERTO' })).status).toBe(400)
     expect(await filas()).toHaveLength(0)
   })
 })

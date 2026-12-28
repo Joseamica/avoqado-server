@@ -1,7 +1,8 @@
 /**
- * «Abrir cajón» sin una venta (hz:e255fb63:D1): el POS lo guarda en su disco, manda la orden al cajón y después sube aquí quién fue.
+ * «Abrir cajón» sin una venta (hz:e255fb63:D1): el POS lo guarda en su disco, manda la orden al cajón y sube aquí quién lo tocó y cuándo.
+ * No sabe si la impresora contestó ni si el cajón se abrió, a propósito (founder, 28-dic: «A»; docs/decisiones-de-producto/precedentes.md).
  *
- * 🔴 Cuando llega, el cajón YA se abrió. Por eso no se rechaza por permiso (una lista vieja, un puesto cambiado mientras no había internet):
+ * 🔴 Cuando llega, alguien YA lo tocó. Por eso no se rechaza por permiso (una lista vieja, un puesto cambiado mientras no había internet):
  * sería perder justo el registro que el dueño quiere ver. Quien autorizó sale de `PermissionOverride` por la llave de esa apertura.
  */
 import type { CashDrawerNoSaleOpen } from '@prisma/client'
@@ -81,7 +82,6 @@ export async function registrarCajonSinVenta(params: {
         uploadedByStaffId: subioOtra ? sesionStaffId : null,
         uploadedByName: subioOtra ? nombreDe(sesion) : null,
         deviceUid: aparato ?? null,
-        result: apertura.result,
         ...cuandoSeAbrio(apertura.openedAt),
       },
     ],
@@ -98,7 +98,6 @@ export async function registrarCajonSinVenta(params: {
       entityId: fila.id,
       data: {
         [fila.openedAtIsArrival ? 'receivedAt' : 'openedAt']: fila.openedAt.toISOString(),
-        result: fila.result,
         // Siempre: si eliminan su ficha después, la bitácora pierde la liga y diría «Sistema» (Codex r3 #4).
         staffName: fila.staffName,
         ...(fila.authorizedByName ? { authorizedByName: fila.authorizedByName } : {}),
@@ -147,7 +146,6 @@ export async function listarCajonSinVenta(venueId: string, { page, pageSize }: {
       authorizedByName: f.authorizedByName,
       uploadedByName: f.uploadedByName,
       deviceName: (f.deviceUid && nombre.get(f.deviceUid)) || null,
-      result: f.result,
     })),
     pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
   }
