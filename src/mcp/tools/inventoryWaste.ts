@@ -98,7 +98,7 @@ const UNIT_WORDS: Record<string, [string, string]> = {
   FOOT: ['pie', 'pies'],
 }
 
-function cantidadLegible(quantity: Prisma.Decimal, unit: string): string {
+export function cantidadLegible(quantity: Prisma.Decimal, unit: string): string {
   const q = quantity.toString()
   const abbr = UNIT_ABBR[unit]
   if (abbr) return `${q} ${abbr}`

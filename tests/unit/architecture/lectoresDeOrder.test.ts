@@ -185,6 +185,7 @@ const LECTORES: Inventario = {
   'services/referrals/referralRefund.service.ts': 'FINANCIERO: ¿lo devolvió?',
   'services/reservation/checkIn.service.ts': 'NO-APLICA: cuentas de una reserva',
   'services/reservation/conQueEntro.ts': 'NO-APLICA: la cuenta de una reserva, por id; sólo dice con qué pagó su clase',
+  'services/reservation/salonDeMesas.ts': 'NO-APLICA: cuentas con mesa',
   'services/shared/aplicacionDelDescuento.ts': 'FINANCIERO: usos de un descuento o cupón y su ahorro',
   'services/shared/cashDrawerPosting.ts': 'FINANCIERO: efectivo de la caja',
   'services/shared/cuentaCancelada.ts': 'NO-APLICA: busca una cuenta por llave; al conciliar el dinero, ningún AWAITING_ARRIVAL se mueve',

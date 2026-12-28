@@ -18,9 +18,11 @@ jest.mock('@/services/modules/module.service', () => ({
   MODULE_CODES: { SERIALIZED_INVENTORY: 'SERIALIZED_INVENTORY' },
 }))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({
+  fichaDeLaOrganizacion: async () => null,
   serializedInventoryService: {
     markAsReturned: (...a: unknown[]) => mockReturned(...(a as [])),
     markAsDamaged: (...a: unknown[]) => mockDamaged(...(a as [])),
+    resolveStoredSerial: async (_venue: string, serial: string) => serial,
   },
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
@@ -37,7 +39,19 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    serializedItem: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    serializedItem: {
+      groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])),
+      findUnique: async () => ({
+        id: 'si1',
+        serialNumber: 'ICC123',
+        status: 'SOLD',
+        custodyState: 'SOLD',
+        category: { name: 'Chip' },
+        orderItem: null,
+        assignedPromoter: null,
+        assignedSupervisor: null,
+      }),
+    },
     product: { findMany: jest.fn() },
     inventory: { findMany: jest.fn() },
   },
@@ -95,7 +109,7 @@ describe('mark_serialized_item (write) — module-gated', () => {
     mockIsEnabled.mockResolvedValue(true)
     mockReturned.mockResolvedValueOnce({ id: 'si1', serialNumber: 'ICC123', status: 'RETURNED', custodyState: 'IN_STOCK' })
     const out = parse(await call('mark_serialized_item', { ...base, confirm: true }))
-    expect(mockReturned).toHaveBeenCalledWith('v1', 'ICC123')
+    expect(mockReturned).toHaveBeenCalledWith('v1', 'ICC123', expect.objectContaining({ id: 'si1', status: 'SOLD', custodyState: 'SOLD' }))
     expect(out).toMatchObject({ ok: true, item: { status: 'RETURNED' } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'SERIALIZED_ITEM_MARKED', entityId: 'si1' })
   })

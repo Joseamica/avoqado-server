@@ -121,6 +121,15 @@ describe('reservation_settings (read)', () => {
 })
 
 describe('configure_reservations (write)', () => {
+  it('la duración de la mesa: la vista previa dice qué es «null», y sólo acepta de 15 a 480 minutos (hz:dfe25992:D22)', async () => {
+    mockSettingsFindUnique.mockResolvedValue({ tableDurationMin: null })
+    const out = parse(await call('configure_reservations', { venueId: 'v1', tableDurationMin: 90 }))
+    expect(out.message).toContain('• Duración de la mesa en línea (min; null = automática, según el grupo): null → 90')
+    const acepta = (tableDurationMin: unknown) =>
+      entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', tableDurationMin }).success
+    expect([null, 15, 480, 14, 481].map(acepta)).toEqual([true, true, true, false, false])
+  })
+
   it('previews the staff-aware fields with human-readable labels', async () => {
     mockSettingsFindUnique.mockResolvedValue({ capacityMode: 'pacing', showStaffPicker: false })
 

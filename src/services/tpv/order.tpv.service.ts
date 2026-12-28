@@ -1,5 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
-import { declararVersionPropia } from '../shared/versionDeLaCuenta'
+import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -4914,6 +4914,8 @@ async function ligarClienteBajoCandado(
   } else {
     esPrimario = existente.isPrimary
   }
+  // Cambió de quién es la venta sin escribirla: que un cobro que la esperaba se entere. Ligar otra vez a la misma no la marca.
+  if (ligaNueva) await marcarLaCuenta(tx, { venueId, orderId })
 
   // 🔴 Auditoría A #1: misma transacción que la liga, y ÚLTIMA escritura (deja la MARCA de fila que detiene a un cierre «sin
   // cliente» que espere el candado). Sólo el primario, sólo sobre una venta YA pagada (F1: una cuenta abierta no tiene nada
@@ -5139,6 +5141,7 @@ export async function removeCustomerFromOrder(venueId: string, orderId: string, 
       await tx.orderCustomer.delete({
         where: { orderId_customerId: { orderId, customerId } },
       })
+      await marcarLaCuenta(tx, { venueId, orderId })
 
       // If removed customer was primary, promote the next oldest customer — en una venta cobrada, sólo con permiso.
       if (association.isPrimary) {

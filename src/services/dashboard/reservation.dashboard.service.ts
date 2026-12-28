@@ -83,6 +83,7 @@ import {
   lockAndValidateRescheduleAppointmentHold,
   lockReservationForReschedule,
   lockTaggedRescheduleSiblings,
+  recibeGrupoALas,
 } from '@/services/reservation/appointmentSlotHold.service'
 import { choqueConApartadoDePago } from '@/services/reservation/apartadosDePago'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -90,6 +91,18 @@ import { resolveServicesMany, type ServiceResolvable } from '@/services/reservat
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
+import {
+  esDeMesa,
+  duraSuMesa,
+  leerSalon,
+  mesaEnLinea,
+  mesaLibre,
+  minutosDeMesa,
+  quedaLugar,
+  recibeMesas,
+  salonAlCambiar,
+  sinMesa,
+} from '@/services/reservation/salonDeMesas'
 import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -417,7 +430,7 @@ export interface ReservationWriteContext {
   /** hz:cf6cbc51:D1: lo que la clienta aceptó (`cobroAceptadoDe`); sólo lo escribe el alta pública, en la misma escritura. */
   cobroAceptado?: Prisma.InputJsonValue
   /**
-   * Fase 1: salta el gate de aprobación de clientes. ÚNICO uso legítimo hoy: el Live Demo
+   * Fase 1: salta el gate de aprobación de clientes (y, desde hz:dfe25992:D22, el tope de mesas). ÚNICO uso legítimo hoy: el Live Demo
    * (`liveDemo.service.ts`), que etiqueta su reserva simulada como `PUBLIC` aunque no haya
    * ningún cliente detrás — sin esta excepción, un venue de demo con el switch prendido
    * rompería la demo con un 401 "inicia sesión". Es explícito y greppable a propósito:
@@ -640,6 +653,36 @@ export async function createReservation(
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
+
+      // hz:dfe25992:D22: una reserva de MESA en línea entra sólo si queda lugar. No se topan: el personal (panel, POS o MCP), que puede
+      // sentar de más; la cita que nace ya pagada, que tiene su lugar desde que la clienta aceptó aunque el DUEÑO haya apagado el servicio
+      // mientras pagaba; ni la reserva simulada del Live Demo.
+      const noSeTopa = nacePagada || context.skipCustomerApprovalGate
+      const negocio =
+        esDelCliente && !noSeTopa
+          ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
+          : null
+      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
+        await lockAppointmentVenue(tx, venueId)
+        if (!(await mesaEnLinea(tx, negocio, settings))) {
+          throw new BadRequestError(
+            'Este negocio no recibe reservas de mesa en línea por ahora. Llámale para reservar.',
+            'SIN_RESERVA_DE_MESA',
+          )
+        }
+        // Cuánto tendrá su mesa lo dice el SERVIDOR, no la página que la pide; y a una hora en que no se recibe a nadie, o que pasó mientras
+        // llenaba sus datos, tampoco se guarda.
+        const limpieza = blockedEndsAt.getTime() - finalEndsAt.getTime()
+        const { pacingMaxPerSlot, tableDurationMin: minutos } = settings.scheduling
+        finalDuration = minutosDeMesa(minutos, requestedPartySize)
+        finalEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
+        blockedEndsAt = new Date(finalEndsAt.getTime() + limpieza)
+        const yaPaso = data.startsAt.getTime() < Date.now()
+        if (yaPaso || !recibeGrupoALas(data.startsAt, finalDuration, settings, negocio.timezone)) throw sinMesa()
+        const salon = await leerSalon(tx, { venueId, timezone: negocio.timezone, fecha: data.startsAt, enLinea: { minutos } })
+        const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
+        if (!quedaLugar(salon, pacingMaxPerSlot, nueva)) throw sinMesa()
+      }
 
       if (isAppointment) {
         // The final appointment window is read-only-resolved above. From this
@@ -2818,7 +2861,7 @@ async function rescheduleAppointmentWithHold(args: {
       include: {
         customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
         product: { select: { name: true } },
-        venue: { select: { name: true, timezone: true } },
+        venue: { select: { name: true, type: true, timezone: true } },
       },
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservación no encontrada')
@@ -2907,7 +2950,24 @@ async function rescheduleAppointmentWithHold(args: {
       throw new ConflictError('El profesionista no está disponible en ese horario')
     }
 
-    if (reservation.tableId) {
+    // hz:dfe25992:D22: al cambiar una reserva de MESA se vuelve a hacer la cuenta (desde que apartó pudieron ganarle el lugar, o el DUEÑO
+    // cambiar su horario). Conserva la mesa que le puso RECEPCIÓN si sigue libre a esa hora; si no, la suelta: hay lugar en otra y RECEPCIÓN
+    // la vuelve a sentar.
+    const { scheduling } = settings
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, scheduling })
+    let mesaQuitada: string | null = null
+    const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
+    if (salon) {
+      const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
+      const recibe = recibeGrupoALas(newStartsAt, dura, settings, original.venue.timezone)
+      if (!recibe || !quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+      if (reservation.tableId && !mesaLibre(salon, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
+    } else if (reservation.tableId && recibeMesas(original.venue.type)) {
+      // Una cita en un negocio con mesas: también la suelta si ya le toca a otro. Las horas que vio y la que apartó no dependían de esa mesa.
+      const { timezone } = original.venue
+      const alCambiar = await leerSalon(tx, { venueId, timezone, fecha: newStartsAt, sinContar: reservation.id })
+      if (!mesaLibre(alCambiar, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
+    } else if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`
         SELECT id, "confirmationCode"
         FROM "Reservation"
@@ -2950,6 +3010,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        ...(mesaQuitada ? { tableId: null } : {}),
         changeRequestKey: holdId,
       },
       include: RESERVATION_INCLUDE,
@@ -2978,7 +3039,7 @@ async function rescheduleAppointmentWithHold(args: {
       },
     })
 
-    return { reservation, original, updated, pushRowIds }
+    return { reservation, original, updated, pushRowIds, mesaQuitada }
   })
 
   if (result.comoEsta) return result.comoEsta
@@ -3049,6 +3110,7 @@ async function rescheduleAppointmentWithHold(args: {
       confirmationCode: result.updated.confirmationCode,
       by: rescheduledBy,
       origin: writeOrigin,
+      ...(result.mesaQuitada ? { mesaQuitada: result.mesaQuitada } : {}),
     },
   })
 
@@ -3082,10 +3144,18 @@ export async function rescheduleAppointmentReservation(args: {
     include: {
       customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
       product: { select: { name: true } },
-      venue: { select: { name: true, timezone: true } },
+      venue: { select: { name: true, timezone: true, type: true } },
     },
   })
   if (!reservation) throw new NotFoundError('Reservación no encontrada')
+  // Una reserva de MESA se cambia desde su liga sólo con su apartado, que es donde se vuelven a contar las mesas (hz:dfe25992:D22).
+  if (
+    writeOrigin === 'PUBLIC' &&
+    recibeMesas(reservation.venue?.type) &&
+    (await esDeMesa(prisma, venueId, reservationBookedProductIds(reservation)))
+  ) {
+    throw new BadRequestError('Esta función es solo para citas. Las clases se reagendan por sesión.')
+  }
 
   let antes: Pick<Reservation, 'startsAt' | 'endsAt'> = reservation
 

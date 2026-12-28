@@ -10,6 +10,7 @@ import { TerminalStatus, type TpvCommandType } from '@prisma/client'
 
 import { updateTpv } from '@/services/dashboard/tpv.dashboard.service'
 import { updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
+import { activateTerminal } from '@/services/dashboard/terminal-activation.service'
 import { updateTerminalForOrg } from '@/services/organization-dashboard/orgTerminals.service'
 import { tpvCommandQueueService } from '@/services/tpv/command-queue.service'
 import { tpvHealthService } from '@/services/tpv/tpv-health.service'
@@ -178,7 +179,9 @@ describe('el acuse de un comando no saca de RETIRED', () => {
     await tpvCommandQueueService.handleCommandResult(socket.c.id, socket.t.serialNumber!, 'SUCCESS')
     expect((await enLaBase(socket.t.id)).status).toBe('ACTIVE')
 
+    // Sólo se le puede pedir a una que nunca se ha activado (`sendRemoteActivation`).
     const remota = await comando('INACTIVE', 'REMOTE_ACTIVATE')
+    await prisma.terminal.update({ where: { id: remota.t.id }, data: { activatedAt: null } })
     await tpvHealthService.acknowledgeCommand(remota.c.id, remota.t.serialNumber!, 'SUCCESS')
     expect(await enLaBase(remota.t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: f.ana })
   })
@@ -202,4 +205,128 @@ it('🔴 LA CARRERA del latido: la retiran mientras se procesa → no la regresa
   expect(como).toBe('bloqueada')
   await expect(latido).rejects.toMatchObject({ statusCode: 401 })
   expect((await enLaBase(t.id)).status).toBe('RETIRED')
+})
+
+// hz:4c6cc82a:D2: «Inactiva» la pone y la quita una persona. Antes la terminal volvía sola a «Activa» con su siguiente latido.
+describe('una terminal ya activada que alguien puso «Inactiva» no vuelve sola', () => {
+  const latir = (id: string) =>
+    tpvHealthService.processHeartbeat({ terminalId: id, timestamp: new Date().toISOString(), status: 'ACTIVE', version: '2.22.1' })
+  const comando = async (status: TerminalStatus, commandType: TpvCommandType) => {
+    const t = await terminal(status)
+    const c = await prisma.tpvCommandQueue.create({
+      data: { terminalId: t.id, venueId: f.venueA, commandType, status: 'SENT', requestedBy: f.ana },
+    })
+    return { t, c }
+  }
+
+  it('🔴 el latido la deja «Inactiva» y sí anota que sigue viva', async () => {
+    const t = await terminal('INACTIVE')
+    await latir(t.id)
+    await latir(t.id)
+    expect(await prisma.terminal.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({
+      status: 'INACTIVE',
+      version: '2.22.1',
+      lastHeartbeat: expect.any(Date),
+    })
+  })
+
+  it('🔴 LA CARRERA: la ponen «Inactiva» mientras se procesa su latido → se queda «Inactiva»', async () => {
+    const t = await terminal('ACTIVE')
+    const barrera = await retenerTerminal(t.id)
+    const latido = latir(t.id)
+    latido.catch(() => {})
+    expect(await esperarBloqueado(barrera.pid, latido)).toBe('bloqueada')
+    barrera.soltar(async tx => void (await tx.terminal.update({ where: { id: t.id }, data: { status: 'INACTIVE' } })))
+    await barrera.transaccion
+    await latido
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it('🔴 volver a pedir la activación sin código (app reinstalada) contesta sus datos y no la activa', async () => {
+    const t = await terminal('INACTIVE')
+    expect(await activateTerminal(t.serialNumber!, 'LOQUESEA')).toMatchObject({ terminalId: t.id, venueId: f.venueA })
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it.each([
+    ['por HTTP', (id: string, serie: string) => tpvHealthService.acknowledgeCommand(id, serie, 'SUCCESS')],
+    ['por socket', (id: string, serie: string) => tpvCommandQueueService.handleCommandResult(id, serie, 'SUCCESS')],
+  ] as const)(
+    '%s: ni «Poner en mantenimiento» ni «Salir de mantenimiento» atrasados le quitan lo «Inactiva»; «Reactivar» sí; «Apagar» no la pone',
+    async (_via, acusar) => {
+      const poner = await comando('INACTIVE', 'MAINTENANCE_MODE')
+      await acusar(poner.c.id, poner.t.serialNumber!)
+      expect((await enLaBase(poner.t.id)).status).toBe('INACTIVE')
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: poner.c.id } })).status).toBe('COMPLETED')
+      const aTiempo = await comando('ACTIVE', 'MAINTENANCE_MODE')
+      await acusar(aTiempo.c.id, aTiempo.t.serialNumber!)
+      expect((await enLaBase(aTiempo.t.id)).status).toBe('MAINTENANCE')
+
+      const salir = await comando('INACTIVE', 'EXIT_MAINTENANCE')
+      await acusar(salir.c.id, salir.t.serialNumber!)
+      expect((await enLaBase(salir.t.id)).status).toBe('INACTIVE')
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: salir.c.id } })).status).toBe('COMPLETED')
+
+      const reactivar = await comando('INACTIVE', 'REACTIVATE')
+      await acusar(reactivar.c.id, reactivar.t.serialNumber!)
+      expect((await enLaBase(reactivar.t.id)).status).toBe('ACTIVE')
+
+      // Si «Apagar» la dejara «Inactiva», al prenderla nadie podría entrar a cobrar.
+      const apagar = await comando('ACTIVE', 'SHUTDOWN')
+      await acusar(apagar.c.id, apagar.t.serialNumber!)
+      expect((await enLaBase(apagar.t.id)).status).toBe('ACTIVE')
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: apagar.c.id } })).status).toBe('COMPLETED')
+    },
+  )
+
+  it.each([
+    ['Salir de mantenimiento', 'EXIT_MAINTENANCE'],
+    ['Poner en mantenimiento', 'MAINTENANCE_MODE'],
+  ] as const)('🔴 «%s» contestado «ya estaba así»: tampoco le quita lo «Inactiva»', async (_nombre, tipo) => {
+    const { t, c } = await comando('INACTIVE', tipo)
+    await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'REJECTED')
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it('🔴 a una «Inactiva» no se le pide mantenimiento: se quedaría en él sin «Salir de mantenimiento» en el panel', async () => {
+    const t = await terminal('ACTIVE')
+    const pedir = (commandType: TpvCommandType) =>
+      tpvCommandQueueService.queueCommand({ terminalId: t.id, venueId: f.venueA, commandType, requestedBy: f.ana, source: 'DASHBOARD' })
+    const contestar = (commandId: string) => tpvHealthService.acknowledgeCommand(commandId, t.serialNumber!, 'SUCCESS')
+    const poner = (status: TerminalStatus) => prisma.terminal.update({ where: { id: t.id }, data: { status } })
+
+    // Se pidió con la terminal «Activa» y la ponen «Inactiva» antes de que conteste: manda lo «Inactiva».
+    const atrasado = await pedir('MAINTENANCE_MODE')
+    await poner('INACTIVE')
+    await contestar(atrasado.commandId)
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+
+    await expect(pedir('MAINTENANCE_MODE')).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('Esta terminal está «Inactiva»'),
+    })
+    expect(await prisma.tpvCommandQueue.count({ where: { terminalId: t.id } })).toBe(1)
+
+    // Y desde el panel sí hay salida: activarla, pedir mantenimiento y salir de él.
+    await poner('ACTIVE')
+    await contestar((await pedir('MAINTENANCE_MODE')).commandId)
+    expect((await enLaBase(t.id)).status).toBe('MAINTENANCE')
+    await contestar((await pedir('EXIT_MAINTENANCE')).commandId)
+    expect((await enLaBase(t.id)).status).toBe('ACTIVE')
+  })
+
+  it('🔴 «Activar a distancia» atrasado no activa a la que ya se había activado y después pusieron «Inactiva»', async () => {
+    const { t, c } = await comando('INACTIVE', 'REMOTE_ACTIVATE')
+    const antes = await enLaBase(t.id)
+    await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'SUCCESS')
+    expect(await enLaBase(t.id)).toEqual(antes)
+    expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('COMPLETED')
+  })
+
+  it('el vigilante de terminales sin conexión no pone «Inactiva» a una ya activada', async () => {
+    const t = await terminal('ACTIVE')
+    await prisma.terminal.update({ where: { id: t.id }, data: { lastHeartbeat: new Date('2026-12-02T18:00:00Z') } })
+    await tpvHealthService.checkOfflineTerminals()
+    expect((await enLaBase(t.id)).status).toBe('ACTIVE')
+  })
 })
