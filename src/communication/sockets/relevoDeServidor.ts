@@ -3,11 +3,10 @@
  *
  * Render pasa las peticiones al nuevo, pero un socket abierto se queda con el viejo hasta que Render lo mata, ~90 s después. En ese rato
  * el nuevo no conoce a las terminales y la tablet decía «Sin terminal conectada» (4 de 4 publicaciones medidas). Aquí el viejo pregunta
- * en su propia dirección pública quién atiende y, si ya es otro más nuevo, suelta a las que no tienen nada abierto: se vuelven a unir
- * solas, y les contesta el nuevo.
+ * en su propia dirección pública quién atiende y, si ya es otro más nuevo, suelta a las que nadie ha usado hace poco: se vuelven a unir
+ * solas, y les contesta el nuevo. La recién usada puede tener algo en pantalla: se queda hasta el final, como antes.
  *
- * 🔴 Nunca a una terminal con algo abierto: la Nexgo sin socket cobra sin preguntarle al SERVIDOR si la caja ya canceló.
- * 🔴 No se guarda «ya atiende otro»: cada vuelta suelta sólo con SU respuesta. Si el nuevo se cae, el viejo deja de soltar.
+ * 🔴 No se guarda «ya atiende otro» para soltar: cada vuelta suelta sólo con SU respuesta. Si el nuevo se cae, el viejo deja de soltar.
  */
 import logger from '../../config/logger'
 import { terminalPaymentService } from '../../services/terminal-payment.service'
@@ -17,34 +16,40 @@ import { terminalRegistry } from './terminal-registry'
 
 const CADA_MS = 3_000
 const TOPE_DE_LA_PREGUNTA_MS = 2_500
+/** Render mata al viejo a los ~2 min. Si sigue vivo, no era un relevo (dos fijos, una dirección equivocada): deja de soltar. */
+const RENDIRSE_MS = 5 * 60_000
 
-async function soltarTerminalesLibres(): Promise<void> {
+async function soltarTerminalesQuietas(): Promise<void> {
   const conectadas = terminalRegistry.getAllWithSocket()
   if (conectadas.length === 0) return
-  const conAlgoAbierto = await terminalPaymentService.terminalesConCobroAbierto(conectadas.map(t => t.terminalId))
+  const usadas = await terminalPaymentService.terminalesUsadasHacePoco()
   // Después de esperar a la base, y sin volver a esperar nada: lo que haya empezado mientras tanto ya se cuenta aquí.
-  const libres = conectadas.filter(t => !conAlgoAbierto.has(t.terminalId) && !terminalPaymentService.terminalEnUso(t.terminalId))
-  // `conn.close()` y no `disconnect(true)`: con el segundo el cliente entiende «me sacaron» y no vuelve solo.
-  for (const t of libres) socketManager.getServer()?.sockets.sockets.get(t.socketId)?.conn.close()
-  logger.info(
-    `[Publicación] Ya atiende otro servidor: ${libres.length} terminales sueltas, ${conectadas.length - libres.length} con algo abierto`,
-  )
+  const quietas = conectadas.filter(t => !usadas.has(t.terminalId) && !terminalPaymentService.terminalRecienUsada(t.terminalId))
+  for (const t of quietas) {
+    // Fuera del registro ANTES de cerrarle: a los 10 s de una desconexión se da por ida a la terminal, y ésta no se fue.
+    terminalRegistry.unregisterBySocketId(t.socketId)
+    // `conn.close()` y no `disconnect(true)`: con el segundo el cliente entiende «me sacaron» y no vuelve solo.
+    socketManager.getServer()?.sockets.sockets.get(t.socketId)?.conn.close()
+  }
+  logger.info(`[Publicación] Ya atiende otro servidor: ${quietas.length} terminales sueltas, ${conectadas.length - quietas.length} en uso`)
 }
 
-/** Una vuelta: ¿quién contesta en la dirección pública? Nunca truena; ante la duda no suelta a nadie. */
-export async function preguntarQuienAtiende(direccion: string): Promise<void> {
+/** Una vuelta: ¿ya atiende otro más nuevo? Nunca truena; ante la duda no suelta a nadie. */
+export async function preguntarQuienAtiende(direccion: string): Promise<boolean> {
   try {
     const respuesta = await fetch(`${direccion}/health/instancia`, {
       headers: { connection: 'close' }, // una conexión reusada seguiría llegando a donde llegó la primera
       signal: AbortSignal.timeout(TOPE_DE_LA_PREGUNTA_MS),
     })
-    if (!respuesta.ok) return
+    if (!respuesta.ok) return false
     const { arranque } = (await respuesta.json()) as { arranque?: unknown }
     // Mientras el nuevo arranca, en la dirección pública sigue contestando el viejo: por eso cuenta sólo uno MÁS NUEVO.
-    if (typeof arranque !== 'number' || arranque <= INSTANCIA.arranque) return
-    await soltarTerminalesLibres()
+    if (typeof arranque !== 'number' || arranque <= INSTANCIA.arranque) return false
+    await soltarTerminalesQuietas()
+    return true
   } catch (error) {
     logger.debug('[Publicación] No se pudo saber quién atiende; se queda como está', { error: String(error) })
+    return false
   }
 }
 
@@ -53,10 +58,15 @@ export function vigilarRelevo(): NodeJS.Timeout | undefined {
   const direccion = process.env.RENDER_EXTERNAL_URL
   if (!direccion) return undefined
   let preguntando = false
+  let desde: number | undefined
   const reloj = setInterval(() => {
     if (preguntando) return
+    if (desde && Date.now() - desde > RENDIRSE_MS) return clearInterval(reloj)
     preguntando = true
-    void preguntarQuienAtiende(direccion).finally(() => (preguntando = false))
+    void preguntarQuienAtiende(direccion).then(yaEsOtro => {
+      preguntando = false
+      if (yaEsOtro) desde ??= Date.now()
+    })
   }, CADA_MS)
   reloj.unref()
   return reloj

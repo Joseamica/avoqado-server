@@ -401,9 +401,8 @@ const BARRIDO_DE_LAS_CANCELADAS_MS = 3 * 60 * 60_000
  * recorrido y cubre con holgura el peor registro tardío medido (65 s – 3 h). Más antiguo que eso es conciliación manual.
  */
 const HORIZONTE_DE_LA_RED_DURABLE_MS = 7 * 24 * 60 * 60_000
-/** Hasta dónde mira `terminalesConCobroAbierto`: de sobra para una propina o una tarjeta que el cliente dejó a medias. */
-const COBROS_RECIENTES_MS = 60 * 60_000
-const TOPE_DE_COBROS_RECIENTES = 1_000
+/** Una terminal que nadie ha usado en este rato no tiene nada en pantalla: un cobro (150 s) y una devolución abierta (3 min) caben de sobra. */
+const TERMINAL_QUIETA_MS = 5 * 60_000
 const RELEASE_FAILURE_CODES = ['AUTO_RELEASED', 'MANUAL_RELEASE']
 /**
  * Los MARCADORES con los que la ventana de confirmación RETIENE una fila TIMED_OUT (siguen UNRESOLVED: orden y ranura bloqueadas,
@@ -1825,8 +1824,8 @@ class TerminalPaymentService {
   private contradiccionesDeLaRed = new Set<string>()
   private pendingReceiptPrints = new Map<string, PendingReceiptPrint>()
   private pendingRefundRequests = new Map<string, PendingRefundRequest>()
-  /** terminal normalizada → cuántos cobros, impresiones o devoluciones le está pidiendo ESTE proceso ahora mismo. */
-  private terminalesEnUso = new Map<string, number>()
+  /** terminal normalizada → cuándo le pidió ESTE proceso su último cobro, impresión o devolución. */
+  private ultimoUso = new Map<string, number>()
   /** Las aperturas ya pedidas, por su número (`requestRefundOnTerminal`). */
   private aperturasDeDevolucion = new Map<string, { de: string; respuesta: Promise<TerminalRefundResult> }>()
 
@@ -1840,53 +1839,23 @@ class TerminalPaymentService {
     return active !== null
   }
 
-  /** Cuenta a la terminal como ocupada desde ANTES de tocar la base hasta que se le contesta a la tablet. */
-  private async usandoLaTerminal<T>(terminalId: string, hacer: () => Promise<T>): Promise<T> {
-    const llave = normalizeTerminalId(terminalId)
-    this.terminalesEnUso.set(llave, (this.terminalesEnUso.get(llave) ?? 0) + 1)
-    try {
-      return await hacer()
-    } finally {
-      const quedan = (this.terminalesEnUso.get(llave) ?? 1) - 1
-      if (quedan > 0) this.terminalesEnUso.set(llave, quedan)
-      else this.terminalesEnUso.delete(llave)
-    }
+  /** Se llama ANTES de tocar la base: hasta que la fila queda guardada, y con una impresión o una devolución, sólo se sabe por aquí. */
+  private anotarUso(terminalId: string): void {
+    this.ultimoUso.set(normalizeTerminalId(terminalId), Date.now())
   }
 
-  /** ¿ESTE proceso le está pidiendo algo ahora? Sin esperas: lo que la base todavía no sabe se ve aquí. */
-  terminalEnUso(terminalId: string): boolean {
-    return this.terminalesEnUso.has(normalizeTerminalId(terminalId))
+  /** ¿ESTE proceso le pidió algo hace poco? Sin esperas. */
+  terminalRecienUsada(terminalId: string): boolean {
+    return Date.now() - (this.ultimoUso.get(normalizeTerminalId(terminalId)) ?? 0) < TERMINAL_QUIETA_MS
   }
 
-  /**
-   * De estas terminales, las que todavía podrían estar ejecutando un cobro: le llegó (o le está llegando) y su final no lo dio ELLA. Un «no
-   * cobrado» por silencio, o por aviso del banco, no cuenta como final: el cliente puede seguir con la tarjeta en la mano. Lo usa el relevo
-   * de servidor (`relevoDeServidor.ts`) para no quitarles la conexión con la que preguntan si todavía pueden cobrar.
-   */
-  async terminalesConCobroAbierto(terminalIds: readonly string[]): Promise<Set<string>> {
-    const filas = await prisma.terminalPaymentRequest.findMany({
-      where: { terminalId: { in: terminalIds.map(normalizeTerminalId) }, createdAt: { gte: new Date(Date.now() - COBROS_RECIENTES_MS) } },
-      orderBy: { createdAt: 'desc' },
-      take: TOPE_DE_COBROS_RECIENTES,
-      select: {
-        terminalId: true,
-        status: true,
-        failureCode: true,
-        cancelDisposition: true,
-        paymentId: true,
-        resultJson: true,
-        deliveryAttempts: true,
-        executionClosedAt: true,
-      },
+  /** Las terminales con un cobro en vuelo, o que se movió hace poco (terminara como terminara). */
+  async terminalesUsadasHacePoco(): Promise<Set<string>> {
+    const filas = await prisma.terminalPaymentRequest.groupBy({
+      by: ['terminalId'],
+      where: { OR: [{ status: { in: IN_FLIGHT } }, { updatedAt: { gte: new Date(Date.now() - TERMINAL_QUIETA_MS) } }] },
     })
-    if (filas.length === TOPE_DE_COBROS_RECIENTES) return new Set(terminalIds.map(normalizeTerminalId)) // no se vieron todas: ninguna se suelta
-    const abiertas = filas.filter(
-      f =>
-        !f.executionClosedAt &&
-        (f.deliveryAttempts > 0 || IN_FLIGHT.includes(f.status)) &&
-        desenlaceCanonico(f).evidenceClass !== 'TERMINAL',
-    )
-    return new Set(abiertas.map(f => f.terminalId))
+    return new Set(filas.map(f => f.terminalId))
   }
 
   /** Normalized terminalIds that currently hold a slot (batch for the picker). */
@@ -1926,11 +1895,8 @@ class TerminalPaymentService {
    * reproducirla.
    */
   async sendPaymentToTerminal(request: TerminalPaymentRequest): Promise<TerminalPaymentResult> {
-    return this.usandoLaTerminal(request.terminalId, () => this.cobrarEnTerminal(request))
-  }
-
-  private async cobrarEnTerminal(request: TerminalPaymentRequest): Promise<TerminalPaymentResult> {
     const { terminalId, venueId } = request
+    this.anotarUso(terminalId)
 
     // NOTE: a registry socketId can be STALE (terminal dropped ungracefully; the HTTP
     // heartbeat preserves the old id — terminal-registry.ts). The emit below is
@@ -6743,11 +6709,8 @@ class TerminalPaymentService {
    * Send a receipt print request to a terminal and wait for the result.
    */
   async printReceiptOnTerminal(request: TerminalReceiptPrintRequest): Promise<TerminalReceiptPrintResult> {
-    return this.usandoLaTerminal(request.terminalId, () => this.imprimirEnTerminal(request))
-  }
-
-  private async imprimirEnTerminal(request: TerminalReceiptPrintRequest): Promise<TerminalReceiptPrintResult> {
     const { terminalId, venueId } = request
+    this.anotarUso(terminalId)
     const terminalEntry = terminalRegistry.getTerminal(terminalId)
     if (!terminalEntry) {
       throw new Error(`La terminal ${terminalId} no está conectada`)
@@ -6840,14 +6803,14 @@ class TerminalPaymentService {
    */
   async requestRefundOnTerminal(request: TerminalRefundRequest): Promise<TerminalRefundResult> {
     const { requestId } = request
-    const abrir = () => this.usandoLaTerminal(request.terminalId, () => this.abrirDevolucionEnTerminal(request))
-    if (!requestId) return abrir()
+    this.anotarUso(request.terminalId)
+    if (!requestId) return this.abrirDevolucionEnTerminal(request)
     const de = [request.venueId, request.paymentId, request.terminalId].join('|')
     const yaPedida = this.aperturasDeDevolucion.get(requestId)
     if (yaPedida && yaPedida.de !== de)
       throw new ConflictError('Ese número ya abrió el reembolso de otro cobro. Vuelve a abrirlo.', 'REFUND_REQUEST_ID_REUSED')
     if (yaPedida) return yaPedida.respuesta
-    const respuesta = abrir()
+    const respuesta = this.abrirDevolucionEnTerminal(request)
     const olvidar = () => this.aperturasDeDevolucion.delete(requestId)
     this.aperturasDeDevolucion.set(requestId, { de, respuesta })
     respuesta.then(() => setTimeout(olvidar, REFUND_OPEN_MEMORY_MS).unref(), olvidar)
@@ -9257,12 +9220,12 @@ class TerminalPaymentService {
         const entry = terminalRegistry.getTerminal(f.terminalId)
         const topeCumplido = (f.acknowledgedAt?.getTime() ?? 0) + TOPE_DE_UNA_LLAMADA_AL_SDK_MS <= now.getTime()
         if (!entry?.socketId || entry.venueId !== f.venueId) {
-          // Puede estar cobrando con el otro servidor, que la vigila; pasado el tope de una llamada al SDK ya no, y se cierra aquí.
-          if (laEntregoOtroServidor(f.deliveryProvenance) && !topeCumplido) continue
           // R2-7 (c): la primera pasada que la ve fuera sólo lo anota; entra si ≥ 10 s después sigue fuera.
           const vista = this.sinConexionVista.get(f.terminalId)
           if (vista === undefined) this.sinConexionVista.set(f.terminalId, now.getTime())
-          else if (now.getTime() - vista >= sinRespuestaMs()) await entrar(f, 'TERMINAL_GONE')
+          // Puede estar cobrando con el otro servidor, que la vigila; pasado el tope de una llamada al SDK ya no, y se cierra aquí.
+          else if (now.getTime() - vista >= sinRespuestaMs() && (topeCumplido || !laEntregoOtroServidor(f.deliveryProvenance)))
+            await entrar(f, 'TERMINAL_GONE')
           continue
         }
         this.sinConexionVista.delete(f.terminalId)

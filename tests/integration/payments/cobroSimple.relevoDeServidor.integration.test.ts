@@ -95,6 +95,13 @@ describe('el vigía, con una terminal que no está conectada aquí', () => {
     expect(await dosPasadas()).toMatchObject({ entradas: 1 })
   })
 
+  it('la ausencia cuenta desde que se ve: pasado el tope se cierra en esa misma pasada', async () => {
+    await f.solicitud({ acknowledgedAt: hace(140_000), ...entrega('otro-servidor') })
+    const ahora = Date.now()
+    expect(await terminalPaymentService.preguntarPorSolicitudesSinFinal(new Date(ahora))).toMatchObject({ entradas: 0 })
+    expect(await terminalPaymentService.preguntarPorSolicitudesSinFinal(new Date(ahora + 30_000))).toMatchObject({ entradas: 1 })
+  })
+
   it.each([
     ['que entregó éste', INSTANCIA.id],
     ['de antes de que se anotara el servidor', undefined],
@@ -109,4 +116,20 @@ it('cada entrega anota qué servidor la hizo', async () => {
   await svc.recordDelivery(s.requestId, f.venueId, { terminalPaymentAckVersion: 1 }, 's1', false)
   const { deliveryProvenance } = await exigir(prisma.terminalPaymentRequest.findUnique({ where: { requestId: s.requestId } }))
   expect(deliveryProvenance).toMatchObject({ deliveries: [{ socketId: 's1', proceso: INSTANCIA.id }] })
+})
+
+describe('qué terminales se usaron hace poco (para no soltarlas al publicar)', () => {
+  const tocadaHace = (requestId: string, ms: number) =>
+    prisma.terminalPaymentRequest.update({ where: { requestId }, data: { updatedAt: hace(ms) } })
+
+  it.each<[string, Record<string, unknown>, number, boolean]>([
+    ['cobrada hace 4 min', { status: 'COMPLETED' }, 4 * 60_000, true],
+    ['cobrada hace 6 min', { status: 'COMPLETED' }, 6 * 60_000, false],
+    ['en vuelo, aunque lleve 6 min sin moverse', { status: 'SENT' }, 6 * 60_000, true],
+    ['«no cobrado» hace 6 min', { status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' }, 6 * 60_000, false],
+  ])('%s', async (_, cambios, ms, usada) => {
+    const s = await f.solicitud(cambios as never)
+    await tocadaHace(s.requestId, ms)
+    expect((await terminalPaymentService.terminalesUsadasHacePoco()).has(s.terminalId)).toBe(usada)
+  })
 })
