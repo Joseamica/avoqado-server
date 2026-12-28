@@ -791,8 +791,6 @@ describe('Multi-Venue Invitation Flow', () => {
         organizationId: org1Id,
       })
 
-      // PIN does NOT exist in Venue B (should pass)
-      mockPrismaClient.staffVenue.findFirst.mockResolvedValue(null)
       mockPrismaClient.staffVenue.findUnique.mockResolvedValue(null)
       mockPrismaClient.staffVenue.create.mockResolvedValue({
         id: uuidv4(),

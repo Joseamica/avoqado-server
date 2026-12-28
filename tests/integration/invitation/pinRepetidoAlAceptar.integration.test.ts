@@ -20,6 +20,22 @@ let venueId: string
 let invitador: string
 let hash: string
 
+async function sucursal(nombre: string) {
+  const v = await prisma.venue.create({
+    data: {
+      name: `Sucursal ${nombre} ${sufijo}`,
+      slug: `${nombre}-${sufijo}`,
+      organizationId: orgId,
+      address: 'x',
+      city: 'CDMX',
+      country: 'Mexico',
+      timezone: 'America/Mexico_City',
+      currency: 'MXN',
+      status: 'ACTIVE',
+    },
+  })
+  return v.id
+}
 const correo = (nombre: string) => `${nombre}-${sufijo}@test.mx`
 const persona = (nombre: string, extra: Record<string, unknown> = {}) =>
   prisma.staff.create({
@@ -57,20 +73,7 @@ beforeAll(async () => {
     data: { name: `Org ${sufijo}`, email: `org-${sufijo}@test.mx`, phone: '5555555555', seatCapExempt: true },
   })
   orgId = o.id
-  const v = await prisma.venue.create({
-    data: {
-      name: `Sucursal ${sufijo}`,
-      slug: sufijo,
-      organizationId: orgId,
-      address: 'x',
-      city: 'CDMX',
-      country: 'Mexico',
-      timezone: 'America/Mexico_City',
-      currency: 'MXN',
-      status: 'ACTIVE',
-    },
-  })
-  venueId = v.id
+  venueId = await sucursal('esta')
   invitador = (await persona('invitador')).id
   await ficha((await persona('activa')).id, DE_ACTIVA)
   await ficha((await persona('apagada')).id, DE_APAGADA, false)
@@ -80,8 +83,7 @@ afterAll(async () => {
   if (!orgId) return
   const ids = (await prisma.staff.findMany({ where: { email: { endsWith: `-${sufijo}@test.mx` } }, select: { id: true } })).map(s => s.id)
   await prisma.invitation.deleteMany({ where: { organizationId: orgId } })
-  await prisma.activityLog.deleteMany({ where: { venueId } })
-  await prisma.staffVenue.deleteMany({ where: { venueId } })
+  await prisma.staffVenue.deleteMany({ where: { staffId: { in: ids } } })
   await prisma.staffOrganization.deleteMany({ where: { organizationId: orgId } })
   await prisma.staff.deleteMany({ where: { id: { in: ids } } })
   await prisma.venue.deleteMany({ where: { organizationId: orgId } })
@@ -152,6 +154,15 @@ describe('con todo bien', () => {
     expect(await pinDe(quien.id)).toEqual({ pin: '7777', active: false })
     expect((await respuesta(token, { password: BUENA, pin: '7777' })).status).toBe(200)
     expect(await pinDe(quien.id)).toEqual({ pin: '7777', active: true })
+  })
+
+  it('el PIN de alguien de OTRA sucursal está libre en ésta', async () => {
+    const otra = await sucursal('otra')
+    const alla = await persona('de-otra')
+    await prisma.staffVenue.create({ data: { staffId: alla.id, venueId: otra, role: StaffRole.WAITER, pin: '5151' } })
+    const token = await invitar('misma-clave')
+    expect((await respuesta(token, { firstName: 'Ana', lastName: 'López', password: BUENA, pin: '5151' })).status).toBe(200)
+    expect(await prisma.staffVenue.count({ where: { pin: '5151', venueId: { in: [venueId, otra] } } })).toBe(2)
   })
 
   it('dos personas nuevas mandan el mismo PIN a la vez: entra una y la otra recibe el 409', async () => {
