@@ -593,8 +593,12 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
       expect(claim).toMatchObject(esperado)
     })
 
-    it('la terminal manda A, se cobró en B y sube con C vivo (la orden nació en C) ⇒ SALE_SHIFT_CLOSED contra B', async () => {
-      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B', 'turno-C'], 'turno-C')
+    it.each([
+      ['nació en C', 'turno-C'],
+      ['nació sin turno: no había caja abierta', null],
+      ['es de A: se abrió en línea', 'turno-A'],
+    ])('la terminal manda A, se cobró en B y sube con C vivo (la orden %s) ⇒ SALE_SHIFT_CLOSED contra B', async (_caso, suyo) => {
+      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B', 'turno-C'], suyo)
       const hora = new Date(turno('turno-B').startTime.getTime() + 1_000)
 
       const claim = await runWithContext({ correlationId: 'd11', source: 'http', toque: { hora } } as ExecutionContext, () =>
@@ -604,7 +608,9 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
       expect(claim).toMatchObject({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: 'turno-B' })
       // Sólo los turnos de su misma caja.
       expect(tx.shift.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ venueId: VENUE_ID, cashRegisterId: null }) }),
+        expect.objectContaining({
+          where: { venueId: VENUE_ID, cashRegisterId: null, startTime: { gt: turno('turno-A').startTime, lte: hora } },
+        }),
       )
     })
 

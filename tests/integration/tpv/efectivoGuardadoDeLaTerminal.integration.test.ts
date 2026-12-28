@@ -410,8 +410,8 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
   const abrir = (m: Mundo, min: number, localOrderId: string) => paso(min, 'OPEN_TABLE', { tableId: m.tableId, covers: 2, localOrderId })
   const pedir = (m: Mundo, min: number, cuenta: object, ...llaves: string[]) =>
     paso(min, 'ADD_ITEMS', { ...cuenta, items: llaves.map(externalId => ({ productId: m.productId, quantity: 1, externalId })) })
-  const cobrar = (min: number, cuenta: object, shiftIdDeLaVenta: string | null) =>
-    paso(min, 'PAY_CASH', { ...cuenta, amountCents: 5000, tipCents: 0, method: 'CASH', ...(shiftIdDeLaVenta ? { shiftIdDeLaVenta } : {}) })
+  const cobrar = (min: number, cuenta: object, shiftIdDeLaVenta: string | null, amountCents = 5000) =>
+    paso(min, 'PAY_CASH', { ...cuenta, amountCents, tipCents: 0, method: 'CASH', ...(shiftIdDeLaVenta ? { shiftIdDeLaVenta } : {}) })
   /** Sube la cola con el reloj de la terminal, que puede ir corrido (`desfase` minutos). */
   const todoEntro = async (m: Mundo, ...pasos: { createdAtLocal: number }[]) => {
     const corrido = m.desfase * MIN
@@ -525,6 +525,26 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     expect(await ventasDe(c)).toEqual([0, 0])
   })
 
+  it('tres turnos: la mesa sube sin ningún turno abierto y el cobro, ya con C: queda a nombre de B', async () => {
+    const m = await dosTurnos({ abiertoB: false })
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 10, localOrderId), pedir(m, 9, { localOrderId }, cuid()))
+    const c = await unTurno(m, hace(0.5), null)
+    await todoEntro(m, cobrar(8, { localOrderId }, m.a))
+    await quedoAparteDe(m, m.b)
+    expect(await ventasDe(c)).toEqual([0, 0])
+  })
+
+  it('mesa abierta EN LÍNEA en A y cobrada en B sin que la terminal se entere del cambio: entra a B', async () => {
+    const m = await dosTurnos()
+    const { id: orderId } = await prisma.order.create({
+      data: { venueId: m.venueId, orderNumber: cuid(), shiftId: m.a, subtotal: 50, taxAmount: 0, total: 50, remainingBalance: 50 },
+    })
+    await todoEntro(m, cobrar(5, { orderId }, m.a))
+    expect((await pagos(m)).map(p => [p.shiftId, p.posRawData])).toEqual([[m.b, null]])
+    expect([await ventasDe(m.b), await avisos(m)]).toEqual([[50, 1], 0])
+  })
+
   // Con más de un día sin internet el pago no guarda la hora del aparato: lo que lo distingue es la marca de su turno.
   it('ni el corte parcial de la caja de B ni su detalle en el panel enseñan lo que se cobró en A', async () => {
     const m = await dosTurnos({ desde: 48 * 60 })
@@ -547,8 +567,8 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     await todoEntro(
       m,
       abrir(m, 40 * 60, vieja),
-      pedir(m, 40 * 60 - 1, { localOrderId: vieja }, cuid()),
-      cobrar(39 * 60, { localOrderId: vieja }, m.a),
+      pedir(m, 40 * 60 - 1, { localOrderId: vieja }, cuid(), cuid()),
+      cobrar(39 * 60, { localOrderId: vieja }, m.a, 10000),
       paso(10, 'CLEAR_TABLE', { tableId: m.tableId }),
       abrir(m, 9, deHoy),
       pedir(m, 8, { localOrderId: deHoy }, cuid()),
@@ -557,13 +577,29 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     // El de A «llegó después» a su caja; el de B, a la suya.
     const movimientos = await prisma.cashDrawerEvent.findMany({ where: { venueId: m.venueId }, orderBy: { posteriorAlCierre: 'desc' } })
     expect(movimientos.map(e => [e.sessionId, e.posteriorAlCierre, Number(e.amount)])).toEqual([
-      [deA.id, true, 50],
+      [deA.id, true, 100],
       [deB.id, false, 50],
     ])
     const { tenderBreakdown } = await getTenderBreakdown(m.venueId, hace(20), new Date(), deB.id)
     expect(tenderBreakdown).toEqual([{ method: 'CASH', total: 50, tips: 0 }])
+    // Ni aunque después se devuelva una parte por transferencia, sin turno abierto: esa devolución no lleva la marca.
+    const [deLaVieja, deLaDeHoy] = (await pagos(m)).sort((x, y) => Number(y.amount) - Number(x.amount))
+    await prisma.payment.create({
+      data: {
+        venueId: m.venueId,
+        orderId: deLaVieja.orderId,
+        amount: -10,
+        tipAmount: 0,
+        method: 'BANK_TRANSFER',
+        type: 'REFUND',
+        status: 'COMPLETED',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: -10,
+      },
+    })
     const detalle = await getShiftById(m.venueId, m.b)
-    expect(detalle.orders).toHaveLength(1)
+    expect(detalle.orders.map((o: { id: string }) => o.id)).toEqual([deLaDeHoy.orderId])
     expect(detalle.topProducts).toEqual([{ name: 'Ensalada', quantity: 1, revenue: 50 }])
   })
 

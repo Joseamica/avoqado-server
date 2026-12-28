@@ -405,6 +405,12 @@ export const COBRO_SIN_MARCA_DE_TURNO_CERRADO: Prisma.PaymentWhereInput = {
   ],
 }
 
+/** Lo mismo, de un cobro ya leído. */
+export function sinMarcaDeTurnoCerrado(posRawData: unknown): boolean {
+  const marcas = posRawData as Record<string, unknown> | null
+  return marcas?.[MARCA_VENTA_DE_TURNO_CERRADO] == null && marcas?.[MARCA_CAJA_DE_LA_VENTA_CERRADA] == null
+}
+
 /**
  * Lo que el corte parcial de una caja enseña de su ventana: el efectivo apartado por la marca de OTRO turno u otra caja está en el cajón de
  * ésos, no en éste (hz:4c6cc82a:D11). Lo que no es efectivo sale como siempre. El efectivo es el de `SQL_ES_EFECTIVO`.
@@ -431,10 +437,11 @@ export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shif
  * El turno en que se vendió, el que el cobro respeta (D4), o `null` = como si no viniera (el vivo, como hoy):
  *  · el que mandó la terminal es el vivo OPEN ⇒ ése (aunque la orden sea de un turno anterior: una cuenta abierta que se cobra hoy);
  *  · no es un turno de este negocio ⇒ `null` (Codex servidor r1 #1: un id inventado sacaba el efectivo del arqueo);
- *  · la orden tiene un turno posterior de la misma caja ⇒ el que estaba vigente al cobrar: el último que ya había empezado. Puede que la
- *    terminal tuviera guardado uno viejo (Codex servidor r1 #2: creó la orden EN LÍNEA y se perdió la respuesta), pero la cuenta que nace
- *    al subir la cola toma el turno de la LLEGADA y metía el efectivo de A en el corte de B (hz:4c6cc82a:D11). Sin la hora del cobro, el
- *    de la orden. Si la orden no tiene turno, o es de otra caja o anterior, el declarado.
+ *  · se sabe a qué hora se cobró la cuenta ⇒ el turno de esa caja que estaba vigente: el último que ya había empezado. La terminal sin
+ *    internet no se entera de que la caja cerró y volvió a abrir, y el turno de la cuenta no lo dice: si nace al subir la cola, toma el de la
+ *    LLEGADA, o ninguno si no hay caja abierta (hz:4c6cc82a:D11);
+ *  · sin esa hora ⇒ el de la orden si es posterior y de la misma caja (Codex servidor r1 #2: la terminal creó la orden EN LÍNEA y se perdió
+ *    la respuesta); si no, el de la terminal.
  */
 async function turnoDeLaVentaQueSeRespeta(
   tx: PaymentShiftTransaction,
@@ -453,11 +460,12 @@ async function turnoDeLaVentaQueSeRespeta(
   const declarado = await tx.shift.findFirst({ where: { id: pedido, venueId: input.venueId }, select })
   if (!declarado) return null
   if (!input.orderId) return pedido
-  const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shift: { select } } })
-  const suyo = orden?.shift
-  if (!suyo || suyo.cashRegisterId !== declarado.cashRegisterId || suyo.startTime <= declarado.startTime) return pedido
   const cobrado = getContext()?.toque?.hora // corregida por el reloj del aparato
-  if (!cobrado) return suyo.id
+  if (!cobrado) {
+    const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shift: { select } } })
+    const suyo = orden?.shift
+    return suyo && suyo.cashRegisterId === declarado.cashRegisterId && suyo.startTime > declarado.startTime ? suyo.id : pedido
+  }
   const vigente = await tx.shift.findFirst({
     where: { venueId: input.venueId, cashRegisterId: declarado.cashRegisterId, startTime: { gt: declarado.startTime, lte: cobrado } },
     orderBy: { startTime: 'desc' },

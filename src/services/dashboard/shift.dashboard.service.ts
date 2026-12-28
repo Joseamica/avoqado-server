@@ -14,7 +14,7 @@ import { ORDEN_DE_TARJETAS_SELECT } from '../giftCards/giftCardMarks'
 import { tieneRenglonDeTarjeta } from '../giftCards/cuentaDeTarjetas'
 import { ventasDelTurnoSinTarjetas, ventasSinTarjetasPorTurno } from '../shared/ventasDelTurno'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
-import { COBRO_SIN_MARCA_DE_TURNO_CERRADO } from '../shared/paymentShiftClaim'
+import { sinMarcaDeTurnoCerrado } from '../shared/paymentShiftClaim'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { eventosDelCorte } from '../shared/eventosDelCorte'
 import { conNombreDelCobro } from '../shared/nombreDelPago'
@@ -387,7 +387,7 @@ const ORDEN_DEL_DETALLE = {
   orderDiscounts: { select: { reparto: true } },
   payments: {
     where: { status: 'COMPLETED' },
-    select: { id: true, method: true, cardBrand: true, maskedPan: true, shiftId: true, type: true, createdAt: true },
+    select: { id: true, method: true, cardBrand: true, maskedPan: true, shiftId: true, type: true, createdAt: true, posRawData: true },
   },
 } satisfies Prisma.OrderSelect
 
@@ -451,8 +451,7 @@ function leerElTurnoDelDetalle(db: Prisma.TransactionClient, venueId: string, sh
       },
       // Sólo las órdenes del turno con un cobro SIN turno (Testarudo sincroniza así sus turnos de SoftRestaurant).
       orders: {
-        // Una venta que llegó con su turno ya cerrado no es de éste, como en el cierre firmado (hz:4c6cc82a:D11).
-        where: { payments: { some: { status: 'COMPLETED', shiftId: null, ...COBRO_SIN_MARCA_DE_TURNO_CERRADO } } },
+        where: { payments: { some: { status: 'COMPLETED', shiftId: null } } },
         select: ORDEN_DEL_DETALLE,
       },
     },
@@ -544,7 +543,13 @@ export async function getShiftById(
   const leidas = new Map(shift.orders.map(order => [order.id, order]))
   for (const order of shift.orders) {
     const cobradaSinTurno = order.payments.some(
-      p => p.shiftId === null && p.type !== 'REFUND' && p.createdAt >= shift.startTime && p.createdAt <= hasta,
+      p =>
+        p.shiftId === null &&
+        p.type !== 'REFUND' &&
+        p.createdAt >= shift.startTime &&
+        p.createdAt <= hasta &&
+        // Una venta que llegó con su turno ya cerrado no es de éste (hz:4c6cc82a:D11).
+        sinMarcaDeTurnoCerrado(p.posRawData),
     )
     if (cobradaSinTurno) ordersById.set(order.id, order)
   }
