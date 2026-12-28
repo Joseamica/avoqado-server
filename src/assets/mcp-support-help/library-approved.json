@@ -32,6 +32,14 @@
         "payments:read"
       ]
     },
+    "android/caja/contar-billetes-y-monedas": {
+      "sha256": "071e30c226cdc1a6539a551c8eae459e893f467b9815ab6f18f7855d0c2f0e03",
+      "requiredPermissions": [
+        "payments:create",
+        "cash-drawer:pos-section",
+        "payments:read"
+      ]
+    },
     "android/caja/faltante-o-sobrante-del-corte": {
       "sha256": "beb9daddb553fd3782dbb56405cbdffdc4ccf0be4bf3e6e478c1b6f4641da7ee",
       "requiredPermissions": [
@@ -2052,6 +2060,14 @@
     },
     "windows/caja/abrir-y-cerrar-caja": {
       "sha256": "5343c6d04f8564bd249483d5f9383d2f3dba6b911697b6ef2fbf3bd80e6e6bbb",
+      "requiredPermissions": [
+        "payments:create",
+        "cash-drawer:pos-section",
+        "payments:read"
+      ]
+    },
+    "windows/caja/contar-billetes-y-monedas": {
+      "sha256": "edb1f15f2ec5ded64487c3d1ca69c14248160f491c1c48fb57f8a024016a483d",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
