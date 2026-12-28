@@ -573,8 +573,8 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       const conUno = await pedida({ customerId: await ficha(null), guestPhone })
       const sinNinguno = await pedida({ customerId: await ficha(null) })
 
-      expect((await panel('post', `${conUno.id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'SENT' })
-      expect((await panel('post', `${sinNinguno.id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'NO_PHONE' })
+      expect((await panel('post', `${conUno.id}/deposit-request/send`).expect(200)).body.whatsapp).toBe('SENT')
+      expect((await panel('post', `${sinNinguno.id}/deposit-request/send`).expect(200)).body.whatsapp).toBe('NO_PHONE')
 
       expect(mensajes().map(m => m.a)).toEqual([`52${guestPhone}`])
       expect((await leer(sinNinguno.id)).depositLinkSentAt).toBeNull()
@@ -621,7 +621,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         const r = await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 300, sendWhatsApp: true } }).expect(200)
 
         expect(r.body.whatsapp).toBe(dice)
-        expect((await otras).map((o: any) => o.body)).toEqual([{ whatsapp: dice }, { whatsapp: dice }])
+        expect((await otras).map((o: any) => o.body.whatsapp)).toEqual([dice, dice])
         expect(meta).toHaveBeenCalledTimes(1)
         expect(rastros(id, 'RESERVATION_DEPOSIT_LINK_SENT')).toHaveLength(dice === 'SENT' ? 1 : 0)
         expect((await leer(id)).depositLinkSentAt === null).toBe(dice === 'FAILED')
@@ -659,11 +659,52 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       expect(meta).toHaveBeenCalledTimes(1)
     })
 
+    it('D23 · le agregan la lada al mismo teléfono: sigue siendo el mismo, y no sale otra', async () => {
+      const guestPhone = telefono()
+      const { id } = await pedida({ customerId: null, guestPhone })
+      const mandar = () => panel('post', `${id}/deposit-request/send`).expect(200)
+      await mandar()
+      await panel('put', id, { cuerpo: { guestPhone: `+52 1 ${guestPhone}` } }).expect(200)
+      expect((await mandar()).body.whatsapp).toBe('SENT')
+      expect(meta).toHaveBeenCalledTimes(1)
+    })
+
+    it('D23 · el minuto cuenta desde que WhatsApp la aceptó, no desde que se terminó de anotar', async () => {
+      const { id } = await pedida({ customerId: await ficha() })
+      const mandar = () => mandarLigaDelAnticipo({ venueId: venueId!, reservationId: id, staffId: staffId! })
+      const guarda = prisma.$transaction.bind(prisma)
+      let termina!: () => void
+      const tarda = new Promise<void>(listo => (termina = listo))
+      let empezo!: () => void
+      const anotando = new Promise<void>(listo => (empezo = listo))
+      const base = jest.spyOn(prisma, '$transaction').mockImplementationOnce(((f: any) => (empezo(), tarda.then(() => guarda(f)))) as any)
+      const una = mandar()
+      await anotando
+      base.mockRestore()
+      pasaUnMinuto()
+      expect(await mandar()).toBe('SENT')
+      expect(meta).toHaveBeenCalledTimes(2)
+      termina()
+      expect(await una).toBe('SENT')
+    })
+
+    it('D23 · contesta cómo quedó la cita: con su hora si ese teléfono la recibió, y sin ella si lo corrigieron mientras salía', async () => {
+      const { id, customerId: suFicha } = await pedida({ customerId: await ficha() })
+      const nuevo = telefono()
+      meta.mockImplementationOnce(async () => {
+        await updateCustomer(venueId!, suFicha!, { phone: nuevo }, staffId)
+        return aceptada()
+      })
+      const mandar = async () => (await panel('post', `${id}/deposit-request/send`).expect(200)).body
+      expect(await mandar()).toMatchObject({ whatsapp: 'SENT', reservation: { depositLinkSentAt: null, customer: { phone: nuevo } } })
+      expect((await mandar()).reservation).toMatchObject({ id, depositLinkSentAt: expect.any(String), updatedAt: expect.any(String) })
+    })
+
     it('reenviar y que esta vez no salga no borra cuándo salió la anterior', async () => {
       const antes = new Date(Date.now() - HORA)
       const { id } = await pedida({ customerId: await ficha(), depositLinkSentAt: antes })
       meta.mockRejectedValue(new Error('sin red'))
-      expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'FAILED' })
+      expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body.whatsapp).toBe('FAILED')
       expect((await leer(id)).depositLinkSentAt).toEqual(antes)
     })
 
@@ -700,7 +741,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       })
       await mandar('ayer').expect(400)
       expect(meta).not.toHaveBeenCalled()
-      expect((await mandar((await leer(id)).depositRequestedAt).expect(200)).body).toEqual({ whatsapp: 'SENT' })
+      expect((await mandar((await leer(id)).depositRequestedAt).expect(200)).body.whatsapp).toBe('SENT')
     })
 
     it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, string, string]>([
@@ -736,7 +777,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
           await accion(id)
           return aceptada()
         })
-        expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'SENT' })
+        expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body.whatsapp).toBe('SENT')
         expect((await leer(id)).depositLinkSentAt).toBeNull()
       })
 

@@ -8,7 +8,7 @@ import type AppError from '@/errors/AppError'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { conPlazo } from '@/utils/conPlazo'
 import { venueEndOfDay, venueStartOfDay } from '@/utils/datetime'
-import { phonesMatch } from '@/utils/phone'
+import { canonicalPhoneE164, phonesMatch } from '@/utils/phone'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -555,14 +555,13 @@ export async function mandarLigaDelAnticipo(
   const { phone } = contactoDeLaReserva(cita)
   if (!phone) return 'NO_PHONE'
 
-  const cual = [reservationId, depositRequestedAt.getTime(), phone].join(' ')
+  const cual = [reservationId, depositRequestedAt.getTime(), canonicalPhoneE164(phone) ?? phone].join(' ')
   const ya = mandadas.get(cual)
   if (ya) return ya
-  const envio = enviarLiga(cita, phone, depositAmount, a)
-  mandadas.set(cual, envio)
   const olvidar = () => mandadas.delete(cual)
-  if ((await envio) === 'SENT') setTimeout(olvidar, RECIEN_MANDADA_MS).unref()
-  else olvidar()
+  const envio = enviarLiga(cita, phone, depositAmount, a, () => setTimeout(olvidar, RECIEN_MANDADA_MS).unref())
+  mandadas.set(cual, envio)
+  if ((await envio) === 'FAILED') olvidar()
   return envio
 }
 
@@ -571,6 +570,7 @@ async function enviarLiga(
   phone: string,
   depositAmount: Prisma.Decimal,
   { staffId, procedencia }: { staffId: string; procedencia?: Procedencia },
+  alSalir: () => void,
 ): Promise<'SENT' | 'FAILED'> {
   const { id: reservationId, venueId, venue, customer, customerId, guestPhone, depositRequestedAt } = cita
   try {
@@ -584,6 +584,7 @@ async function enviarLiga(
       },
       10_000,
     )
+    alSalir()
     // hz:0e9fdf20:D1: mientras WhatsApp contestaba pudieron pedir otro importe o corregir el teléfono: «Enviada» no hablaría de éste.
     await withDeadlockRetry(
       async tx => {

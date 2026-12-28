@@ -357,7 +357,7 @@ export async function requestDeposit(req: Request, res: Response, next: NextFunc
 }
 
 /**
- * POST /venues/:venueId/reservations/:id/deposit-request/send (hz:0e9fdf20:D1)
+ * POST /venues/:venueId/reservations/:id/deposit-request/send (hz:0e9fdf20:D1) → `{ whatsapp, reservation }`
  * `expectedRequestedAt` (ISO, opcional): si ya es otro anticipo, 409 `DEPOSIT_REQUEST_CHANGED`.
  */
 export async function sendDepositLink(req: Request, res: Response, next: NextFunction) {
@@ -365,7 +365,10 @@ export async function sendDepositLink(req: Request, res: Response, next: NextFun
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const a = { venueId, reservationId: req.params.id, staffId: userId, pedidoEl: anticipoQueVeia(req) }
-    res.json({ whatsapp: await reenviarLigaDelAnticipo(a) })
+    const whatsapp = await reenviarLigaDelAnticipo(a)
+    // D23: cómo quedó la cita, con la hora en que salió: la caja no la supone. Si no se pudo releer, el mensaje ya salió: no es un error.
+    const reservation = await reservationService.getReservationById(venueId, a.reservationId).catch(() => null)
+    res.json({ whatsapp, reservation })
   } catch (error) {
     next(error)
   }
