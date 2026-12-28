@@ -516,6 +516,13 @@ export async function ligaParaPagarElAnticipo(a: {
   return pago
 }
 
+/** La liga del mismo anticipo, al mismo teléfono, no sale dos veces en este rato. */
+const RECIEN_MANDADA_MS = 60_000
+
+/**
+ * hz:0e9fdf20:D23: se aparta ANTES de mandar, y así la pida quien la pida (la caja, el panel o la IA) sale una vez. Con la hora hasta el final,
+ * quien volvía a entrar a la cita mientras WhatsApp contestaba (hasta 10 s) la veía «Sin enviar», la mandaba y al cliente le llegaban dos.
+ */
 export async function mandarLigaDelAnticipo(a: {
   venueId: string
   reservationId: string
@@ -525,34 +532,49 @@ export async function mandarLigaDelAnticipo(a: {
   const { venueId, reservationId, staffId } = a
   try {
     const cita = await citaPorCobrar(venueId, reservationId)
-    const { venue, customer, customerId, guestPhone, depositAmount, depositRequestedAt } = cita
+    const { venue, customer, customerId, guestPhone, depositAmount, depositRequestedAt, depositLinkSentAt: antes } = cita
     if (!depositAmount || !depositRequestedAt) return 'FAILED'
     const { phone } = contactoDeLaReserva(cita)
     if (!phone) return 'NO_PHONE'
+    const ahora = new Date()
+    if (antes && ahora.getTime() - antes.getTime() < RECIEN_MANDADA_MS) return 'SENT'
+    const deEste = {
+      id: reservationId,
+      venueId,
+      depositRequestedAt,
+      guestPhone,
+      customerId,
+      ...(customer && { customer: { phone: customer.phone } }),
+    }
+    const apartada = await prisma.reservation.updateMany({
+      where: { ...deEste, depositLinkSentAt: antes },
+      data: { depositLinkSentAt: ahora },
+    })
+    // Otra persona la apartó en ese instante, o cambió el anticipo o el teléfono.
+    if (!apartada.count) return (await citaPorCobrar(venueId, reservationId)).depositLinkSentAt ? 'SENT' : 'FAILED'
+    const queDiga = (depositLinkSentAt: Date | null) =>
+      prisma.reservation.updateMany({ where: { id: reservationId, venueId, depositLinkSentAt: ahora }, data: { depositLinkSentAt } })
+
     const cuando = formatInTimeZone(cita.startsAt, venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
-    await sendPaymentLinkShareWhatsApp(
-      phone,
-      {
-        venueName: sanitizeTemplateVar(venue.name, 60),
-        concepto: sanitizeTemplateVar(`Anticipo de tu cita del ${cuando} — ${enPesos(depositAmount)}`, 100),
-        paymentLinkUrl: ligaDeLaReserva(venue.slug, cita.cancelSecret),
-      },
-      10_000,
-    )
+    try {
+      await sendPaymentLinkShareWhatsApp(
+        phone,
+        {
+          venueName: sanitizeTemplateVar(venue.name, 60),
+          concepto: sanitizeTemplateVar(`Anticipo de tu cita del ${cuando} — ${enPesos(depositAmount)}`, 100),
+          paymentLinkUrl: ligaDeLaReserva(venue.slug, cita.cancelSecret),
+        },
+        10_000,
+      )
+    } catch (error) {
+      await queDiga(antes)
+      throw error
+    }
     // hz:0e9fdf20:D1: mientras WhatsApp contestaba pudieron pedir otro importe o corregir el teléfono: «Enviada» no hablaría de éste.
     await prisma.reservation
-      .updateMany({
-        where: {
-          id: reservationId,
-          venueId,
-          depositRequestedAt,
-          guestPhone,
-          customerId,
-          ...(customer && { customer: { phone: customer.phone } }),
-        },
-        data: { depositLinkSentAt: new Date() },
-      })
-      .catch(error => logger.error('[ANTICIPO DEL PERSONAL] Liga enviada sin anotar', { reservationId, venueId, error }))
+      .count({ where: deEste })
+      .then(sigue => (sigue ? undefined : queDiga(null)))
+      .catch(error => logger.error('[ANTICIPO DEL PERSONAL] Liga enviada sin comprobar si seguía igual', { reservationId, venueId, error }))
     void logAction({
       staffId,
       venueId,
@@ -577,16 +599,28 @@ const PORQUE_NO_SE_MANDA: Partial<Record<MotivoDeNoPagar, string>> = {
   ONLINE_CHARGES_OFF: 'los cobros en línea están apagados',
 }
 
-export async function exigirQueSeMande(a: { venueId: string; reservationId: string }) {
+/** hz:0e9fdf20:D23: [pedidoEl], cuándo se pidió el que enseñaba la pantalla. Si ya es otro, no se toca. Sin él (quien no lo manda), como siempre. */
+interface DelQueVio {
+  venueId: string
+  reservationId: string
+  pedidoEl?: Date
+}
+const exigirElQueVio = ({ pedidoEl }: DelQueVio, hoy: Date | null) => {
+  if (pedidoEl && pedidoEl.getTime() !== hoy?.getTime())
+    throw new ConflictError('El anticipo cambió. Revísalo antes de seguir.', 'DEPOSIT_REQUEST_CHANGED')
+}
+
+export async function exigirQueSeMande(a: DelQueVio) {
   const cita = await citaPorCobrar(a.venueId, a.reservationId)
   const { motivo } = await depositPayable(cita)
   if (motivo) {
     const porque = PORQUE_NO_SE_MANDA[motivo] ?? laCitaEsta(cita.status)
     throw new ConflictError(`No se puede mandar la liga: ${porque}.`, 'DEPOSIT_NOT_PAYABLE', { motivo })
   }
+  exigirElQueVio(a, cita.depositRequestedAt)
 }
 
-export async function reenviarLigaDelAnticipo(a: Parameters<typeof mandarLigaDelAnticipo>[0]) {
+export async function reenviarLigaDelAnticipo(a: Parameters<typeof mandarLigaDelAnticipo>[0] & DelQueVio) {
   await exigirQueSeMande(a)
   return mandarLigaDelAnticipo(a)
 }
@@ -603,7 +637,8 @@ const noSeQuita = (porque: string) => new ConflictError(porque, 'DEPOSIT_NOT_REM
 const yaLoPago = () => new ConflictError('El cliente ya lo pagó.', 'DEPOSIT_ALREADY_PAID')
 const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intenta de nuevo.', 'DEPOSIT_LINK_NOT_CLOSED')
 
-export async function exigirQueSeQuite({ venueId, reservationId: id }: { venueId: string; reservationId: string }) {
+export async function exigirQueSeQuite(a: DelQueVio) {
+  const { venueId, reservationId: id } = a
   const cita = await prisma.reservation.findFirst({ where: { id, venueId } })
   if (!cita) throw new NotFoundError('Reservación no encontrada')
   if (cita.changedToReservationId) throw await reservaCambiada(venueId, id)
@@ -614,10 +649,11 @@ export async function exigirQueSeQuite({ venueId, reservationId: id }: { venueId
   if (status !== 'PENDING' && status !== 'CONFIRMED' && status !== 'CHECKED_IN')
     throw noSeQuita(`No se puede quitar el anticipo: ${laCitaEsta(status)}.`)
   if (cita.endsAt <= new Date()) throw noSeQuita('No se puede quitar el anticipo: la cita ya terminó.')
+  exigirElQueVio(a, depositRequestedAt)
   return { ...cita, depositAmount }
 }
 
-export async function quitarAnticipo(a: { venueId: string; reservationId: string; staffId: string; procedencia?: Procedencia }) {
+export async function quitarAnticipo(a: DelQueVio & { staffId: string; procedencia?: Procedencia }) {
   const { venueId, reservationId: id, staffId } = a
   const { vencerLaLiga } = await import('./citaPorPagar.service')
   // hz:0e9fdf20:D1: mientras Stripe vence la liga, ella pudo abrir otra: sólo se quita con la que se venció; si no, se empieza otra vez.
