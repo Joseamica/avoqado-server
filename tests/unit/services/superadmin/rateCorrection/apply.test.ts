@@ -104,6 +104,15 @@ describe('applyRateCorrection', () => {
     ])
   })
 
+  it('si el costo deja de regir entre la vista previa y el guardado, se rechaza sin tocar nada (no se reescribe en $0)', async () => {
+    ;(prisma.providerCostStructure.findFirst as jest.Mock).mockResolvedValueOnce(activeProvider).mockResolvedValue(null)
+    await expect(
+      applyRateCorrection({ venueId: 'v1', accountType: 'PRIMARY', newVenueRates, missingCostMode: 'FIX_PAYMENT_ONLY' }, { staffId: 's1' }),
+    ).rejects.toThrow(/no tiene un costo de proveedor vigente hoy/)
+    expect(updateVenuePricingStructure).not.toHaveBeenCalled()
+    expect(prisma.rateCorrectionBatch.create).not.toHaveBeenCalled()
+  })
+
   it('applies, writes 3 tables, records entry, logs, marks APPLIED', async () => {
     const batch = await applyRateCorrection(
       { venueId: 'v1', accountType: 'PRIMARY', newVenueRates, missingCostMode: 'FIX_PAYMENT_ONLY' },

@@ -14,6 +14,7 @@ import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
 import { applyRateCorrection } from '@/services/superadmin/rateCorrection/rateCorrectionApply'
 import { previewRateCorrection } from '@/services/superadmin/rateCorrection/rateCorrectionPreview'
 import * as tarifas from '@/services/superadmin/venuePricing.service'
+import { getVenueCostStructures } from '@/services/venuePaymentConfig.service'
 import { crearFixture, exigir, exigirBaseDesechable, type Fixture } from '../payments/webhookCheckpoint.fixture'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -111,6 +112,10 @@ describe('D2 · corregir cobros pasados con algo programado', () => {
     expect(vieja.active).toBe(false)
   })
 
+  it('la pantalla de pagos del negocio compara contra el costo que rige hoy, no contra el programado (D4)', async () => {
+    expect((await getVenueCostStructures(f.venueId)).map(c => Number(c.creditRate))).toEqual([0.02])
+  })
+
   it('sin costo vigente hoy, un cobro que ya tenía su costo no se reescribe en $0: se rechaza y lo dice', async () => {
     const p = await cobroViejo()
     await applyRateCorrection(base(), { staffId: null }) // le crea su costo al 2 %
@@ -206,6 +211,29 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     const { id } = await crear(2, new Date())
     await tarifas.deactivatePricingStructure(id)
     expect(await valorEn(new Date())).toBeNull()
+  })
+
+  it('desactivar la que rige apaga también las viejas que seguían abiertas debajo, y no toca la programada', async () => {
+    await sembrar(2, mas(new Date(), -DIA)) // encimada: la de siempre no terminó
+    const { id } = await sembrar(3, mas(new Date(), -1000))
+    await crear(4, inicio)
+    await prisma.venuePricingStructure.updateMany({ where: { ...alcance(), effectiveFrom: { lt: inicio } }, data: { effectiveTo: null } })
+    await tarifas.deactivatePricingStructure(id)
+    expect(await alrededorDe(inicio)).toEqual([null, null, 4, 4])
+  })
+
+  it('apagar una programada no toca la que rige', async () => {
+    await sembrar(1, mas(new Date(), -DIA))
+    const { id } = await sembrar(2, inicio)
+    await tarifas.deactivatePricingStructure(id)
+    expect(await alrededorDe(inicio)).toEqual([1, 1, 1, 1])
+  })
+
+  it('editar desde una pantalla vieja la que ya no rige se rechaza: decía «guardado» y no cambiaba nada', async () => {
+    const vieja = await prisma.venuePricingStructure.findFirstOrThrow({ where: alcance() })
+    await crear(2, new Date())
+    await expect(tarifas.updateVenuePricingStructure(vieja.id, tasas(0.05))).rejects.toThrow(/ya no es la que rige/)
+    expect(await valorEn(new Date())).toBe(2)
   })
 
   it('corregir sólo las tasas de la que rige no cambia cuándo rige cada una', async () => {

@@ -841,13 +841,16 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
     }
   }
 
-  if (data.effectiveFrom && data.effectiveFrom > new Date()) {
-    const { venueId, accountType } = existingPricingStructure
-    if ((await getActivePricingStructure(venueId, accountType))?.id === id) {
-      throw new BadRequestError(
-        'Esta tarifa ya rige: moverla dejaría al negocio sin ella hasta esa fecha. Para programar un cambio, guarda una tarifa nueva con esa fecha.',
-      )
-    }
+  // Una programada se corrige libremente; de las que ya empezaron, sólo la que rige (hz:a2645786:D3).
+  const ahora = new Date()
+  const rige = await getActivePricingStructure(existingPricingStructure.venueId, existingPricingStructure.accountType)
+  if (rige?.id === id && data.effectiveFrom && data.effectiveFrom > ahora) {
+    throw new BadRequestError(
+      'Esta tarifa ya rige: moverla dejaría al negocio sin ella hasta esa fecha. Para programar un cambio, guarda una tarifa nueva con esa fecha.',
+    )
+  }
+  if (rige && rige.id !== id && existingPricingStructure.effectiveFrom <= ahora) {
+    throw new BadRequestError('Esta tarifa ya no es la que rige: hay otra más nueva. Actualiza la página y corrige la de hoy.')
   }
 
   const pricingStructure = await prisma.venuePricingStructure.update({
@@ -884,7 +887,8 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
 
 /**
  * Deactivate a pricing structure
- * Sets effectiveTo to today and active to false
+ * Sets effectiveTo to today and active to false. Una que ya empezó apaga también las más viejas que seguían abiertas debajo: si no, al
+ * quitarla volvería a regir una de ellas. Las programadas se quedan.
  *
  * @param id Pricing structure ID
  * @returns Updated pricing structure
@@ -902,15 +906,23 @@ export async function deactivatePricingStructure(id: string) {
     throw new BadRequestError('La estructura de precios ya está inactiva')
   }
 
-  const updated = await prisma.venuePricingStructure.update({
-    where: { id },
-    data: {
-      effectiveTo: new Date(),
-      active: false,
-    },
-    include: {
-      venue: true,
-    },
+  const { venueId, accountType, effectiveFrom } = pricingStructure
+  const ahora = new Date()
+  const apagada = { effectiveTo: ahora, active: false }
+  const updated = await prisma.$transaction(async tx => {
+    if (effectiveFrom <= ahora) {
+      await tx.venuePricingStructure.updateMany({
+        where: {
+          venueId,
+          accountType,
+          active: true,
+          effectiveFrom: { lt: effectiveFrom },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }],
+        },
+        data: apagada,
+      })
+    }
+    return tx.venuePricingStructure.update({ where: { id }, data: apagada, include: { venue: true } })
   })
 
   logger.info('Venue pricing structure deactivated', {

@@ -16,15 +16,16 @@ type Cliente = Prisma.TransactionClient | typeof prisma
 
 type ConfigSource = 'venue' | 'organization'
 
-// Shared include for merchant account details
-const merchantAccountInclude = {
+/** Lo que se lee de cada cuenta. El costo es el que rige HOY, con la regla del cobro: «el activo más nuevo» podía ser uno programado para
+ *  otro día (hz:a2645786:D4). */
+const merchantAccountInclude = (ahora = new Date()) => ({
   provider: true,
   costStructures: {
-    where: { active: true },
+    where: { active: true, effectiveFrom: { lte: ahora }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }] },
     orderBy: { effectiveFrom: 'desc' as const },
     take: 1,
   },
-} as const
+})
 
 /**
  * Resolve the effective payment config for a venue.
@@ -35,9 +36,9 @@ export async function getEffectivePaymentConfig(venueId: string, db: Cliente = p
   const venueConfig = await db.venuePaymentConfig.findUnique({
     where: { venueId },
     include: {
-      primaryAccount: { include: merchantAccountInclude },
-      secondaryAccount: { include: merchantAccountInclude },
-      tertiaryAccount: { include: merchantAccountInclude },
+      primaryAccount: { include: merchantAccountInclude() },
+      secondaryAccount: { include: merchantAccountInclude() },
+      tertiaryAccount: { include: merchantAccountInclude() },
     },
   })
 
@@ -56,9 +57,9 @@ export async function getEffectivePaymentConfig(venueId: string, db: Cliente = p
   const orgConfig = await db.organizationPaymentConfig.findUnique({
     where: { organizationId: venue.organizationId },
     include: {
-      primaryAccount: { include: merchantAccountInclude },
-      secondaryAccount: { include: merchantAccountInclude },
-      tertiaryAccount: { include: merchantAccountInclude },
+      primaryAccount: { include: merchantAccountInclude() },
+      secondaryAccount: { include: merchantAccountInclude() },
+      tertiaryAccount: { include: merchantAccountInclude() },
     },
   })
 
@@ -196,9 +197,9 @@ export async function getOrganizationPaymentConfig(organizationId: string) {
   return prisma.organizationPaymentConfig.findUnique({
     where: { organizationId },
     include: {
-      primaryAccount: { include: merchantAccountInclude },
-      secondaryAccount: { include: merchantAccountInclude },
-      tertiaryAccount: { include: merchantAccountInclude },
+      primaryAccount: { include: merchantAccountInclude() },
+      secondaryAccount: { include: merchantAccountInclude() },
+      tertiaryAccount: { include: merchantAccountInclude() },
     },
   })
 }
