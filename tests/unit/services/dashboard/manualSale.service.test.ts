@@ -317,7 +317,11 @@ describe('manualSale.service — createOneManualSale', () => {
 
     const result = await createOneManualSale(ORG_ID, ACTOR_STAFF_ID, baseRow, { requireLinkingNumber: false })
 
-    expect(result).toEqual({ ok: false, error: 'La sucursal "Tienda Sur" no está habilitada para registrar ventas' })
+    expect(result).toEqual({
+      ok: false,
+      error: 'La sucursal "Tienda Sur" no está habilitada para registrar ventas',
+      code: 'VENUE_SALES_DISABLED',
+    })
     expect(prismaMock.$transaction as jest.Mock).toHaveBeenCalledTimes(1)
   })
 

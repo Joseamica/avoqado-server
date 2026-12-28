@@ -12,11 +12,12 @@ import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.mid
 
 import * as itemCategoryController from '@/controllers/dashboard/itemCategory.dashboard.controller'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
+import { requireSerializedInventoryVenue } from '@/middlewares/requireSerializedInventory.middleware'
 
 const router = Router({ mergeParams: true })
 
-// All routes require authentication
-router.use(authenticateTokenMiddleware)
+// All routes require authentication and the serialized-inventory module
+router.use(authenticateTokenMiddleware, requireSerializedInventoryVenue)
 
 /**
  * GET /item-categories

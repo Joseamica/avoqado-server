@@ -47,6 +47,7 @@ import {
   type NombresDeLosPlanes,
 } from '../billing/nombresDeLosPlanes'
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { contratosNuevosQueMandan, finDeGraciaDe, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { tierParaAppsViejas } from '@/services/billing/planOfferV2'
@@ -832,6 +833,8 @@ export interface CancelPlanInput extends CancellationInput {
    * candado del último periodo con descuento; «Cancelar plan» de siempre (sin `purpose`) no cambia.
    */
   purpose?: 'BASIC_PLAN'
+  /** hz:39ee10e9:D9: la suscripción que vio quien confirma. Si ya es otra, no se cancela ninguna. */
+  suscripcion?: string
 }
 
 /**
@@ -867,6 +870,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     throw new BadRequestError('No hay suscripción de Stripe que cancelar. Contacta a soporte.')
   }
   const subscriptionId = vf.stripeSubscriptionId
+  if (input.suscripcion && input.suscripcion !== subscriptionId) throw loVistoCambio()
 
   // 🔴 Read-then-flip under ONE lock per venue (full-testing 17-nov): a double click on «Terminar mi Pro» sent two
   // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED
