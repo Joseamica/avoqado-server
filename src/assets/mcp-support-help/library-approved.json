@@ -502,7 +502,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "53ce5ab25724290689ca748e5a3511c19bdc24024a2277fa1b4500dcc1588449",
+      "sha256": "5900a0103fb5e2b72a79382f5d35f134500b0932163d6b5fdaeaae001bd7ab4e",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -592,7 +592,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "e8535c5d69d5fff9b2f6b6376c6d0558f7345233b580d6159e3bc747a5da2b18",
+      "sha256": "9bc3e3bafd1d4b0ea9632a8e31407def8b7f098f04a180662f6f3cc048355567",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -2504,7 +2504,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "2793774b2fe59d8bf87e3fc5d5b7af8119f8cb254473673d766399df3ec2f90f",
+      "sha256": "29ee8c3a46677d65ad8028c04bb252ff7c43f3befb253afc01d68498443d61a7",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2592,7 +2592,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "79082289a1c6dcde55d32b2e5012bad1953902eaa67f09da498435c2b97e7c13",
+      "sha256": "9dd2f5c4566ad61b8c2329ee6b006e4f7e43d55243cb4ee8c1f713f91afcdc87",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"

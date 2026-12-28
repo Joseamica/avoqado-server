@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.44
 sourceRepo: avoqado-android
-sourceRef: ce4ad5c0e4718de77c7d77a5036ee12f0c71150f
+sourceRef: 10f8b699ce6b07dc4eb1d1227ed131543cec7d17
 deviceTested: 2026-12-22
 keywords:
   - cancelar tarjeta de regalo
@@ -20,6 +20,7 @@ keywords:
   - liberar tarjeta de regalo
   - pide código de gerente para cancelar tarjeta de regalo
   - esta cancelación cambió mientras la revisabas
+  - todavía falta reembolsar esto
 ---
 
 ## Antes de empezar
@@ -32,15 +33,16 @@ Si el negocio tiene prendido el PIN de gerente, *Cancelar venta* y *Liberar* sal
 
 1. En *Más* › *Cuentas*, abre la venta pagada que dice *Tarjetas de regalo*.
 2. Toca *Cancelar venta*, lee cuántas tarjetas y cuánto se cancela, y toca *Cancelar venta* otra vez.
-3. Se abre *Emitir reembolso* por el cobro completo: elige el *Motivo del reembolso* y toca *Reembolsar …*. Al terminar sale «¡Reembolso registrado!».
-4. Si sale «Ahora reembolsa completo cada cobro de esta venta.», toca *Reembolsar completo · …* en cada cobro que quede y reembólsalo igual.
+3. Se abre *Emitir reembolso* por el cobro completo: elige el *Motivo del reembolso* y toca *Reembolsar …*. Al ver «Reembolso completado» o «registrado», toca *Listo*.
+4. Si se pagó en varios cobros, repítelo con cada uno: se abre el siguiente o, en la venta, toca *Reembolsar completo · …* donde dice «Ahora reembolsa completo cada cobro…» o «Todavía falta reembolsar esto:».
 5. Si comprobaste que el reembolso NO se hizo, toca *Liberar*, marca «Comprobé que el reembolso NO se hizo» y toca *Liberar*: las tarjetas se pueden usar otra vez.
 
 ## Problemas frecuentes
 
 - Si *Cancelar venta* no sale, la venta ya no se puede cancelar (no es del mismo día, una tarjeta ya se usó o ya se canceló) o te falta el permiso y el PIN de gerente está apagado o tu versión del POS todavía no lo pide. Debajo del total suele decir por qué; si es por el permiso, un gerente la cancela con su usuario.
 - Si sale «No tienes permiso para reembolsar. Pídeselo a tu gerente.», que un gerente haga la devolución.
-- Si no sabes si el reembolso se hizo, no toques *Liberar*: las tarjetas se quedan bloqueadas mientras tanto.
+- Si dice que ya se canceló y no ofrece ningún cobro, ya no falta nada; una versión anterior no lo ofrecía aunque faltara: revísalo en *Ventas*.
+- Si sale «Reembolso … sin confirmar», quizá sí se hizo: no entregues el dinero ni hagas otro. Con internet, toca *Confirmar estado*. Mientras, *Liberar* está en gris y las tarjetas siguen bloqueadas.
 - Si sale «No se pudo comprobar la cancelación. Reintenta con esta misma ventana.» o «No se pudo comprobar la liberación. Reintenta con esta misma ventana.», la red se cortó a media respuesta: toca el botón otra vez en esa ventana. No se hace dos veces ni pide otro código.
 - Si sale «Esta cancelación cambió mientras la revisabas. Vuelve a abrir la venta para ver su estado.», otra caja ya la movió: cierra la venta, ábrela otra vez y lee cómo quedó antes de hacer algo.
 - Si sale *Volver a consultar la cuenta*, tócalo antes de liberar: el POS no pudo leer cómo va la cancelación.

@@ -1192,7 +1192,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -1208,7 +1208,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -1332,7 +1332,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -1348,7 +1348,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -2106,7 +2106,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -2142,7 +2142,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -2164,21 +2164,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt": [
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/presentation/HojaDeTarjetaDeRegalo.kt": [
@@ -3492,7 +3492,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -3660,7 +3660,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -4184,7 +4184,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -4232,7 +4232,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -4262,7 +4262,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -4294,7 +4294,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
@@ -7154,7 +7154,7 @@
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/ayuda/actualizar-la-app",
@@ -7302,7 +7302,7 @@
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
@@ -8381,14 +8381,24 @@
         "sourceRef": "094e738c935dfe792709d1f05b594a8602719e2a"
       }
     ],
-    "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt": [
+    "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSplit.kt": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt": [
+      {
+        "pagina": "android/reembolsos/reembolsar-venta",
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
+      },
+      {
+        "pagina": "windows/reembolsos/reembolsar-venta",
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/model/TransactionModels.kt": [
@@ -8398,7 +8408,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -8410,7 +8420,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -8434,7 +8444,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -8442,7 +8452,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt": [
@@ -8468,7 +8478,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -8492,7 +8502,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt": [
@@ -8506,7 +8516,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -8518,7 +8528,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt": [
@@ -8528,7 +8538,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -8536,7 +8546,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeBottomBar.kt": [
@@ -8656,7 +8666,11 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
+      },
+      {
+        "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -8668,7 +8682,11 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
+      },
+      {
+        "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:avoqado-booking-widget/src/order/i18n/es.json": [
@@ -9160,7 +9178,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -9392,7 +9410,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -9630,7 +9648,7 @@
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -9638,7 +9656,7 @@
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
@@ -9678,21 +9696,21 @@
     "avoqado-android:avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts": [
       {
         "pagina": "android/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
-        "sourceRef": "044ce2086a6941be45388437d03f2e436560eb6b"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:avoqado-server/src/services/giftCards/giftCardCancel.service.ts": [
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
-        "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+        "sourceRef": "10f8b699ce6b07dc4eb1d1227ed131543cec7d17"
       }
     ],
     "avoqado-android:avoqado-server/src/services/kds/kitchenDisplayStations.ts": [
