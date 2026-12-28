@@ -28,7 +28,7 @@ afterEach(borrar)
 const corrida = (deLaCorrida: Record<string, unknown>) => ({
   ok: true,
   polizaPosteada: true,
-  nota: 'ESTIMACIÓN — el ISN usa la tasa estatal configurada en el emisor (0 si no la pusiste). Falta el cálculo fino de IMSS por SBC y el timbrado del CFDI de nómina. Confírmalo con tu nominista.',
+  nota: 'ESTIMACIÓN — el ISN usa la tasa estatal configurada en el emisor (0 si no la pusiste). Falta el cálculo fino del IMSS con el salario base de cotización y timbrar los recibos de nómina. Confírmalo con tu nominista.',
   ...deLaCorrida,
 })
 const persona = (nombre: string, pesos: number, periodicidadPago: 'MENSUAL' | 'QUINCENAL' | 'SEMANAL' = 'MENSUAL') =>

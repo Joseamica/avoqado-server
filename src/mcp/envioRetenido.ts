@@ -90,7 +90,9 @@ function queMas(v: RetenidoRevisado): string[] {
       return [
         'La SIM queda vendida y la venta espera su revisión.',
         `El cobro cuenta hoy para las ventas y las comisiones.${
-          seAceptaSuHora(v) ? ' La venta conserva la hora de su celular: con ella cuenta para el Cash Out.' : ''
+          seAceptaSuHora(v)
+            ? ' La venta conserva la hora de su celular: con ella se calcula la comisión de promotor que puede retirar.'
+            : ''
         }`,
         'Si al confirmar ya no se puede (la SIM ya se vendió, ya no la tiene o cambió su precio), no se registra y sigue en Por revisar.',
       ]

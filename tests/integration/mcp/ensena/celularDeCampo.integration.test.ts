@@ -395,7 +395,7 @@ ensena('manage_promoter_phone', 'aplicar una venta', ['venueId', 'accion=APLICAR
     mensaje: [
       ...cobroDeLaSim(r, s),
       {
-        dice: 'El cobro cuenta hoy para las ventas y las comisiones. La venta conserva la hora de su celular: con ella cuenta para el Cash Out.',
+        dice: 'El cobro cuenta hoy para las ventas y las comisiones. La venta conserva la hora de su celular: con ella se calcula la comisión de promotor que puede retirar.',
         guarda: [
           { tabla: 'Payment', es: { venueId: mundo.m.venueId }, a: { createdAt: DE_AHORA, sinCaja: false } },
           { tabla: 'PaymentEffect', es: { venueId: mundo.m.venueId, kind: 'COMMISSION' }, a: {} },
