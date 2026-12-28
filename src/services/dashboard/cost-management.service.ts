@@ -641,7 +641,8 @@ function inicioDeHoyEnMexico(ahora: Date): Date {
  * - fecha futura ⇒ 400 y no se apaga nada (para programar está la pantalla de tarifas; Codex r1 #5 y #8: sin dos vigentes);
  * - la misma fecha que una versión de HOY ⇒ se corrige esa versión; de un día que ya pasó ⇒ 409: no se reescribe lo que ya
  *   rigió (Codex r1 #7);
- * - si no ⇒ se apagan las demás que ya empezaron y se crea la nueva. Lo programado para después se queda (hz:a2645786:D3).
+ * - si no ⇒ se crea la nueva. La anterior termina 1 ms antes y sigue activa: el cobro busca la tarifa por la fecha del pago, y
+ *   apagada dejaba sin tarifa a los pagos de antes. Lo programado para después se queda (hz:a2645786:D3).
  * 'YYYY-MM-DD' se sigue leyendo como medianoche UTC (como siempre): «hoy en México» siempre rige al instante. «Futura» se
  * mide por CALENDARIO de México (Codex r2 #2: a las 20:00 del 17 la fecha 18 ya empezó en UTC, pero es mañana).
  * El IVA (`includesTax`/`taxRate`) que no venga se hereda de la tarifa (o costo) que el COBRO usa hoy, con el mismo lector
@@ -697,7 +698,12 @@ async function guardarVersionDelPanel(
 
   const vigente = await v.leerVigente(ahora)
   await delegado.updateMany({
-    where: { ...v.alcance, active: true, effectiveFrom: { lte: ahora }, ...(misma ? { id: { not: misma.id } } : {}) },
+    where: { ...v.alcance, active: true, effectiveFrom: { lt: desde }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: desde } }] },
+    data: { effectiveTo: new Date(desde.getTime() - 1) },
+  })
+  // Las que empezaron después de la nueva y ya regían sí se apagan: le ganarían.
+  await delegado.updateMany({
+    where: { ...v.alcance, active: true, effectiveFrom: { gte: desde, lte: ahora }, ...(misma ? { id: { not: misma.id } } : {}) },
     data: { active: false, effectiveTo: ahora },
   })
   const fila = {

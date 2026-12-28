@@ -112,13 +112,16 @@ describe('D2 · corregir cobros pasados con algo programado', () => {
     expect(await costoEn(new Date())).toBe(0.01)
     expect(await costoEn(mas(inicio, -1))).toBe(0.01)
     expect(await costoEn(inicio)).toBe(0.09)
-    const vieja = await exigir(prisma.providerCostStructure.findUnique({ where: { id: antes.id } }))
-    expect(vieja.active).toBe(false)
+    const nueva = await exigir(findActiveProviderCostStructure(f.merchantId))
+    expect(nueva.id).not.toBe(antes.id)
+    expect(await costoEn(mas(nueva.effectiveFrom, -1))).toBe(0.02) // los pagos de antes siguen encontrando el suyo
   })
 
   it('guardar el costo de hoy desde la tarjeta del panel deja el programado', async () => {
     const { providerId } = await prisma.merchantAccount.findUniqueOrThrow({ where: { id: f.merchantId } })
-    await guardarCostoDeLaCuenta({ providerId, merchantAccountId: f.merchantId, ...tasas(0.01), effectiveFrom: new Date().toISOString() })
+    const desde = new Date()
+    await guardarCostoDeLaCuenta({ providerId, merchantAccountId: f.merchantId, ...tasas(0.01), effectiveFrom: desde.toISOString() })
+    expect(await costoEn(mas(desde, -1))).toBe(0.02)
     expect(await costoEn(new Date())).toBe(0.01)
     expect(await costoEn(mas(inicio, -1))).toBe(0.01)
     expect(await costoEn(inicio)).toBe(0.09)
@@ -210,6 +213,28 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     const { id } = await sembrar(2, deNoche)
     expect((await tarifas.updateVenuePricingStructure(id, { ...tasas(0.03), effectiveFrom: enDias(-3) })).effectiveFrom).toEqual(deNoche)
     expect(await valorEn(deNoche)).toBe(3)
+  })
+
+  it('retrasar a hoy la que ya rige también se rechaza: dejaría sin tarifa los días que ya cobró', async () => {
+    const deNoche = mas(enMexico(enDias(-3)), 60 * 60 * 1000)
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    const { id } = await sembrar(2, deNoche)
+    const hoyDelPanel = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }))
+    await expect(tarifas.updateVenuePricingStructure(id, { ...tasas(0.03), effectiveFrom: hoyDelPanel })).rejects.toThrow(
+      /guarda una tarifa nueva con esa fecha/,
+    )
+    expect(await valorEn(deNoche)).toBe(2)
+    // Corregir a un día que ya pasó sí se puede: es decir cuándo empezó de verdad.
+    const { effectiveFrom } = await tarifas.updateVenuePricingStructure(id, { effectiveFrom: enDias(-2) })
+    expect(effectiveFrom).toEqual(enMexico(enDias(-2)))
+  })
+
+  it('la tarjeta del panel no borra la tarifa anterior: los pagos de antes la siguen encontrando', async () => {
+    const encimada = mas(new Date(), -5 * DIA)
+    await sembrar(2, encimada)
+    const desde = new Date()
+    await guardarTarifaDelNegocio({ ...alcance(), ...tasas(0.03), effectiveFrom: desde.toISOString() })
+    expect(await Promise.all([mas(encimada, -1), encimada, mas(desde, -1), desde].map(valorEn))).toEqual([1, 2, 2, 3])
   })
 
   it('«Precio al venue» (la tarjeta del panel) cambia la de hoy y deja la programada', async () => {

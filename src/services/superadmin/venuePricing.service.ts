@@ -4,7 +4,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { AccountType } from '@prisma/client'
-import { inicioDeVigencia } from '@/utils/datetime'
+import { inicioDeVigencia, venueStartOfDay } from '@/utils/datetime'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import {
   cuentasDeLaOrganizacion,
@@ -851,9 +851,10 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
   // Una programada se corrige libremente; de las que ya empezaron, sólo la que rige (hz:a2645786:D3).
   const ahora = new Date()
   const rige = await getActivePricingStructure(existingPricingStructure.venueId, existingPricingStructure.accountType)
-  if (rige?.id === id && effectiveFrom && effectiveFrom > ahora) {
+  // Retrasarla a hoy o después es querer una nueva: se quedarían sin tarifa los días que ésta ya cobró. A un día que ya pasó es corregirla.
+  if (rige?.id === id && effectiveFrom && effectiveFrom > rige.effectiveFrom && effectiveFrom >= venueStartOfDay()) {
     throw new BadRequestError(
-      'Esta tarifa ya rige: moverla dejaría al negocio sin ella hasta esa fecha. Para programar un cambio, guarda una tarifa nueva con esa fecha.',
+      'Esta tarifa ya rige: moverla dejaría días sin tarifa. Para cambiarla desde otro día, guarda una tarifa nueva con esa fecha.',
     )
   }
   if (rige && rige.id !== id && existingPricingStructure.effectiveFrom <= ahora) {
