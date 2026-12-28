@@ -1064,6 +1064,32 @@ describe('quién está sentado ahora', () => {
       expect(await horas(2)).toEqual(antes)
     })
 
+    it('su mesa tiene además una cuenta vieja sin cobrar, y una parte de la suya está en la de otro grupo: da lo mismo que paguen la vieja', async () => {
+      const [a, b] = await mesas([6, 4])
+      const vieja = await otraCuenta(b.id, h(11, 30), 5)
+      const tres = (await recepcion(3, h(15), { duration: 30, endsAt: h(15, 30) })).body
+      const suya = await llego(b.id, h(14, 36), tres.id)
+      const [puesto] = await dividirPorPuesto(suya, h(15, 7))
+      await prisma.order.update({ where: { id: puesto }, data: { tableId: a.id } })
+      await sentar(a.id, h(15, 56), 0)
+      son(16, 30)
+      const loQueSale = async () => [await horas(2), await delPanel({ partySize: '2' })]
+      const antes = await loQueSale()
+      await pagar(vieja)
+      expect(await loQueSale()).toEqual(antes)
+    })
+
+    it('«Sin comensales», y a su mesa se pasó otro grupo: no se les busca otra por un número que nadie dijo', async () => {
+      const [a, b] = await mesas([6, 6])
+      const tres = (await recepcion(3, h(15, 30), { duration: 120, endsAt: h(17, 30) })).body
+      const suya = await llego(b.id, h(15, 30), tres.id)
+      await sentar(a.id, h(15, 56), 0)
+      await prisma.order.update({ where: { id: suya }, data: { tableId: a.id } })
+      son(16)
+      expect(await horas(6)).toContain(iso(16, 15))
+      expect(await mesasLibres(iso(16, 15), { partySize: '6' })).toEqual([b.id])
+    })
+
     it('llegaron los 6, su mesa sigue libre y sin cuenta, y el MESERO abre la de otro grupo: no se toman por ellos y su mesa no se vende', async () => {
       const [, cuatro, seis] = await mesas([2, 4, 6])
       const { id } = (await recepcion(6, h(18), { tableId: seis.id })).body

@@ -80,7 +80,16 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
   if (conLugares.length === 0) return []
   const ids = Prisma.join(conLugares.map(m => m.id))
   return client.$queryRaw<
-    Array<{ mesa: string; comida: string; desde: Date; personas: number | null; reserva: string | null; lugares?: number | null }>
+    Array<{
+      mesa: string
+      comida: string
+      desde: Date
+      personas: number | null
+      reserva: string | null
+      /** La mesa de la cuenta que le dio origen, y los que caben ahí. */
+      suya?: string | null
+      lugares?: number | null
+    }>
   >`
     WITH RECURSIVE vivas AS (
       SELECT o."tableId" AS mesa, o.id
@@ -110,7 +119,7 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
     )
     SELECT DISTINCT
       c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
-      COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva, t.capacity AS lugares
+      COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva, t.id AS suya, t.capacity AS lugares
     FROM origenes c
     JOIN "Order" o ON o.id = c.origen
     LEFT JOIN "Reservation" r ON r.id = o."reservationId"
@@ -129,38 +138,45 @@ interface Comida {
   reserva: string | null
   /** Los de la mesa de su cuenta: son cuántos se supone que son si nadie lo dijo, y no cambia si pagan los de otra. */
   lugares?: number | null
-  /** Primero las suyas. `visita`: ahí sólo le pasaron parte de la cuenta, porque el grupo está solo en otra. */
+  suya?: string | null
+  /** `visita`: ahí sólo le pasaron parte de la cuenta. */
   mesas: Array<MesaDelSalon & { visita: boolean }>
 }
 
 /**
- * Quién está ahora en el salón y en qué mesas; una comida puede tener varias y una mesa a varios. Si en una mesa hay cuentas de varios grupos,
- * está el último que llegó, los que tienen otra mesa para ellos solos y los de una reserva que a esa hora todavía no acababa (`acaba`; 0 si no
- * se sabe de cuál es). Los demás quedaron debiendo.
+ * Quién está ahora en el salón y en qué mesas; una comida puede tener varias y una mesa a varios. Un grupo está de `visita` donde sólo le pasaron
+ * parte de su cuenta, si la que le dio origen sigue en la suya: ahí cuenta mientras siga en su mesa. De los demás de una mesa está el último que
+ * llegó, y los de una reserva que a esa hora todavía no acababa (`acaba`; 0 si no se sabe de cuál es): los otros quedaron debiendo.
  */
 function quienesEstan(
   conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares'],
   cuentas: Cuenta[],
   acaba: (cuenta: Cuenta) => number,
 ): Comida[] {
-  const deCadaMesa = conLugares.map(m => ({ ...m, aqui: cuentas.filter(c => c.mesa === m.id) }))
-  const solosEnOtra = new Set(deCadaMesa.filter(m => m.aqui.length === 1).map(m => m.aqui[0].comida))
+  const conSuMesa = new Set(cuentas.filter(c => c.mesa === c.suya).map(c => c.comida))
+  const salon = conLugares.map(m => {
+    const aqui = cuentas.filter(c => c.mesa === m.id)
+    const suyos = aqui.filter(c => c.mesa === c.suya || !conSuMesa.has(c.comida))
+    const deAqui = suyos.length > 0 ? suyos : aqui
+    const siguen = deAqui.filter((c, i) => i === deAqui.length - 1 || acaba(c) > deAqui.at(-1)!.desde.getTime())
+    return { ...m, siguen, visitas: aqui.filter(c => !deAqui.includes(c)) }
+  })
+  const siguenEnLaSuya = new Set(salon.flatMap(m => m.siguen.filter(c => c.suya === m.id).map(c => c.comida)))
   const comidas = new Map<string, Comida>()
-  for (const { id, capacity, status, updatedAt, aqui } of deCadaMesa) {
-    const mesa = { id, capacity, visita: false }
-    if (aqui.length === 0 && status === 'OCCUPIED')
-      comidas.set(id, { id, desde: updatedAt.getTime(), personas: null, reserva: null, mesas: [mesa] })
-    const esVisita = (c: Cuenta) => aqui.length > 1 && solosEnOtra.has(c.comida)
-    const ultimo = aqui.filter(c => !esVisita(c)).at(-1)
-    for (const c of aqui) {
-      const visita = esVisita(c)
-      if (!visita && acaba(c) <= ultimo!.desde.getTime() && c !== ultimo) continue
+  for (const { id, capacity, status, updatedAt, siguen, visitas } of salon) {
+    if (siguen.length === 0 && status === 'OCCUPIED') {
+      const mesas = [{ id, capacity, visita: false }]
+      comidas.set(id, { id, desde: updatedAt.getTime(), personas: null, reserva: null, mesas })
+    }
+    for (const c of [...siguen, ...visitas.filter(v => siguenEnLaSuya.has(v.comida))]) {
       const suya = comidas.get(c.comida) ?? { ...c, id: c.comida, desde: c.desde.getTime(), mesas: [] }
-      suya.mesas.push({ ...mesa, visita })
+      suya.mesas.push({ id, capacity, visita: visitas.includes(c) })
       comidas.set(c.comida, suya)
     }
   }
-  return [...comidas.values()].map(c => ({ ...c, mesas: c.mesas.sort((a, b) => +a.visita - +b.visita) }))
+  // Primero la suya; al final, donde sólo está de visita
+  const orden = (m: Comida['mesas'][number], suya?: string | null) => (m.visita ? 2 : m.id === suya ? 0 : 1)
+  return [...comidas.values()].map(c => ({ ...c, mesas: c.mesas.sort((a, b) => orden(a, c.suya) - orden(b, c.suya)) }))
 }
 
 /**
@@ -260,7 +276,7 @@ function sentadosAhora(
     // Si la cuenta dice de qué reserva es, ya dijo cuántos son: los que reservaron o los que corrigió el MESERO.
     const personas = c.personas !== null && c.reserva ? c.personas : Math.max(c.personas ?? lugares(c), reserva?.personas ?? 0)
     const suele = hasta({ inicio: c.desde, fin: reserva?.finSiSon(personas) ?? 0, personas })
-    return { comida: c, reserva, personas, fin: Math.max(suele, ahora + MEDIA_HORA) }
+    return { comida: c, reserva, seguras: c.personas ?? reserva?.personas ?? 0, fin: Math.max(suele, ahora + MEDIA_HORA) }
   })
 }
 
@@ -270,8 +286,8 @@ function sentadosAhora(
  */
 function lugaresDe(sentados: ReturnType<typeof sentadosAhora>, ahora: number): ReservaDeMesa[] {
   const ocupados = new Map<string, number>()
-  const partes = sentados.flatMap(({ comida, personas, fin }) => {
-    let faltan = personas
+  const partes = sentados.flatMap(({ comida, seguras, fin }) => {
+    let faltan = seguras // si nadie dijo cuántos son, no se les busca otra mesa por un número supuesto
     return comida.mesas.map(({ id: mesa, capacity }, i) => {
       const aqui = Math.min(capacity - (ocupados.get(mesa) ?? 0), faltan)
       ocupados.set(mesa, (ocupados.get(mesa) ?? 0) + aqui)
