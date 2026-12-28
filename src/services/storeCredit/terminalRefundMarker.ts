@@ -11,27 +11,48 @@
  */
 import type { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
-import prisma from '@/utils/prismaClient'
+import { terminalIdentityKey } from '@/utils/terminalSerial'
+import { cuentasDeLaCompraBloqueadaEnTx } from '../exchanges/exchangeMarks'
 
 const VIGENCIA_MS = 3 * 60_000
-const marcas = new Map<string, number>()
+/**
+ * Una por APERTURA: lo que registra una terminal no suelta lo que está abierto en otra, y un «no la abrí» quita sólo la suya, sin tener que
+ * recordar cuál había antes (hz:801a9cf9:D2).
+ */
+let marcas: { paymentId: string; terminal: string; apertura: string; vence: number; enviada: boolean }[] = []
 
-/** Los cobros con la marca viva; de paso olvida las vencidas (el mapa no crece sin fin). */
+/** Los cobros con la marca viva; de paso olvida las vencidas (la lista no crece sin fin). */
 function marcadosVivos(): string[] {
   const ahora = Date.now()
-  for (const [paymentId, vence] of marcas) if (vence <= ahora) marcas.delete(paymentId)
-  return [...marcas.keys()]
+  marcas = marcas.filter(marca => marca.vence > ahora)
+  return [...new Set(marcas.map(marca => marca.paymentId))]
 }
 
-/** Al mandar el comando a la terminal. Volver a abrirla renueva los 3 minutos. */
-export function marcarDevolucionEnTerminal(paymentId: string): void {
+/**
+ * Antes de mandar el comando a la terminal (`enviada: false`, y luego `aperturaEnviada`). `apertura` es su `requestId`, para quitarla si
+ * contesta que no la abrió.
+ */
+export function marcarDevolucionEnTerminal(paymentId: string, terminal = '', apertura = '', enviada = true): void {
   marcadosVivos()
-  marcas.set(paymentId, Date.now() + VIGENCIA_MS)
+  marcas.push({ paymentId, terminal: terminalIdentityKey(terminal), apertura, vence: Date.now() + VIGENCIA_MS, enviada })
 }
 
-/** La terminal ya registró esa devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). */
-export function olvidarDevolucionEnTerminal(paymentId: string): void {
-  marcas.delete(paymentId)
+/** El comando sale ahora: desde aquí cuentan sus 3 minutos y ya puede ser la que registre la terminal. */
+export function aperturaEnviada(apertura: string): void {
+  marcas = marcas.map(marca => (marca.apertura === apertura ? { ...marca, enviada: true, vence: Date.now() + VIGENCIA_MS } : marca))
+}
+
+/** La terminal contestó que NO abrió esa apertura, aunque conteste tarde. Cada número se manda una sola vez (`requestRefundOnTerminal`). */
+export function olvidarAperturaRechazada(apertura: string): void {
+  if (apertura) marcas = marcas.filter(marca => marca.apertura !== apertura)
+}
+
+/** Esa terminal ya registró la devolución: lo que queda por devolver ya la cuenta (hz:801a9cf9:D2). Sin saber cuál fue, suelta el cobro entero.
+ * La que todavía no se le manda se queda: lo que registró fue otra (Codex r28). */
+export function olvidarDevolucionEnTerminal(paymentId: string, terminal?: string | null): void {
+  marcas = marcas.filter(
+    marca => marca.paymentId !== paymentId || !marca.enviada || (!!terminal && marca.terminal !== terminalIdentityKey(terminal)),
+  )
 }
 
 export function hayDevolucionEnTerminal(paymentId: string): boolean {
@@ -39,35 +60,24 @@ export function hayDevolucionEnTerminal(paymentId: string): boolean {
 }
 
 /**
- * Rechaza (409, sin escribir) si la terminal está devolviendo el cobro —o la RAÍZ de un crédito de cambio, de donde salió su dinero—.
- * `paymentId` para el Reembolso; `orderId` para el Cambio (sus cobros pagan la diferencia) y el reembolso repartido entre varios cobros. Sin marcas vivas, ni una consulta; con
- * marcas, dos conteos acotados por ellas.
+ * Rechaza (409, sin escribir) si la terminal está devolviendo este cobro o cualquier otro de la misma COMPRA (sus otros cobros y los de las
+ * cuentas que un «Cambio» ligó con ella, `cuentasDeLaCompraBloqueadaEnTx`): el dinero sale una vez de la compra, no de cada cobro (hz:801a9cf9:D2).
  * 🔴 S10 (I1): se llama DENTRO de la transacción de dinero, bajo su candado y DESPUÉS de reconocer la llave (`db` = esa transacción):
  * una repetición contesta lo que la primera escribió, nunca este 409 mientras la primera todavía puede abonar.
  */
 export async function rechazarSiLaTerminalEstaDevolviendo(
   venueId: string,
-  de: { paymentId: string } | { orderId: string },
-  db: Pick<Prisma.TransactionClient, 'payment' | 'exchangeCreditLink'> = prisma,
+  de: { orderId: string | null; paymentId?: string },
+  db: Prisma.TransactionClient,
 ): Promise<void> {
+  // Las marcas se leen al final: esperar el candado puede tardar, y mientras tanto alguien pudo abrir la terminal (Codex r26).
+  const cuentas = de.orderId ? await cuentasDeLaCompraBloqueadaEnTx(db, venueId, de.orderId) : []
   const marcados = marcadosVivos()
   if (marcados.length === 0) return
-  const directo =
-    'paymentId' in de
-      ? marcados.includes(de.paymentId)
-      : (await db.payment.count({ where: { venueId, orderId: de.orderId, id: { in: marcados } } })) > 0
-  const porLaRaiz =
-    !directo &&
-    (await db.exchangeCreditLink.count({
-      where: {
-        venueId,
-        originPaymentId: { in: marcados },
-        ...('paymentId' in de ? { creditPaymentId: de.paymentId } : { creditPayment: { orderId: de.orderId } }),
-      },
-    })) > 0
-  if (directo || porLaRaiz)
+  const directo = !!de.paymentId && marcados.includes(de.paymentId)
+  if (directo || (await db.payment.count({ where: { venueId, orderId: { in: cuentas }, id: { in: marcados } } })) > 0)
     throw new ConflictError(
-      'La terminal está devolviendo este cobro. Espera a que termine y revisa cuánto queda por devolver.',
+      'La terminal está devolviendo un cobro de esta compra. Espera a que termine y revisa cuánto queda por devolver.',
       'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',
     )
 }

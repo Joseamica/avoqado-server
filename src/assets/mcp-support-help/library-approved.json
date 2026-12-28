@@ -32,6 +32,14 @@
         "payments:read"
       ]
     },
+    "android/caja/contar-billetes-y-monedas": {
+      "sha256": "071e30c226cdc1a6539a551c8eae459e893f467b9815ab6f18f7855d0c2f0e03",
+      "requiredPermissions": [
+        "payments:create",
+        "cash-drawer:pos-section",
+        "payments:read"
+      ]
+    },
     "android/caja/faltante-o-sobrante-del-corte": {
       "sha256": "beb9daddb553fd3782dbb56405cbdffdc4ccf0be4bf3e6e478c1b6f4641da7ee",
       "requiredPermissions": [
@@ -499,14 +507,14 @@
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
-      "sha256": "34f4538908076898ae4d5621ea2155941f1849d09aa587098bc8857c50d59f57",
+      "sha256": "bbc4d1f8ec730c9228a9378277f2fb0a0a541a4a7cbbe0b4cdbe9498eaf983a3",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "53ce5ab25724290689ca748e5a3511c19bdc24024a2277fa1b4500dcc1588449",
+      "sha256": "5900a0103fb5e2b72a79382f5d35f134500b0932163d6b5fdaeaae001bd7ab4e",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -596,7 +604,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "e8535c5d69d5fff9b2f6b6376c6d0558f7345233b580d6159e3bc747a5da2b18",
+      "sha256": "9ac48592d4a111287590c64ba09ffd751ac24d2665782534df904d2e16b42c55",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -1350,7 +1358,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
-      "sha256": "a3b7571a2090ff9c1ffd7edae57942a66a9ebe36d7876e26376cf07fde565869",
+      "sha256": "4e34238e88a55f3fd149b74fb1e45a397c38c081d1c6015fc9faa3eed1e2a3ec",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1364,7 +1372,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "7a9bec66866c58a3a28c4d1067967d8170d9ff91cfd23d5f6361c9caa515ee95",
+      "sha256": "07f967cfab22c1a19532cddc1a746f25d7e4357b842e218987ed8b7273a0ad2f",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2058,6 +2066,14 @@
         "payments:read"
       ]
     },
+    "windows/caja/contar-billetes-y-monedas": {
+      "sha256": "edb1f15f2ec5ded64487c3d1ca69c14248160f491c1c48fb57f8a024016a483d",
+      "requiredPermissions": [
+        "payments:create",
+        "cash-drawer:pos-section",
+        "payments:read"
+      ]
+    },
     "windows/caja/faltante-o-sobrante-del-corte": {
       "sha256": "26a9e64390b9b007f9122515865082f6953b3805bf02733b3f427c0d5927dd48",
       "requiredPermissions": [
@@ -2517,14 +2533,14 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "62dfabd92545b9ff25330d936b36fc16496734b4eaea57a960159a8488b55642",
+      "sha256": "92cecb5e2e972daa8bf3eb0751203558ae32b7ca5429f85cb263c92b57173b82",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "2793774b2fe59d8bf87e3fc5d5b7af8119f8cb254473673d766399df3ec2f90f",
+      "sha256": "29ee8c3a46677d65ad8028c04bb252ff7c43f3befb253afc01d68498443d61a7",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2612,7 +2628,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "79082289a1c6dcde55d32b2e5012bad1953902eaa67f09da498435c2b97e7c13",
+      "sha256": "dcf905d55dd74f59fa95d3c0256785470d121f216aa819c4c1a83abca9fd81a9",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"

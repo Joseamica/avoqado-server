@@ -117,6 +117,7 @@ export async function recordRefund(req: Request, res: Response, next: NextFuncti
       // body TAPABA silenciosamente una buena en el header.
       // hz:ac5a6c53:D1: la misma elección que usa el caso del rechazo (`llaveDelEnvio`), para que su llave coincida.
       idempotencyKey: llaveDelEnvio(req.body, req.header('Idempotency-Key')),
+      terminalSerial: req.authContext?.terminalSerialNumber,
     }
 
     // Call service to record the refund

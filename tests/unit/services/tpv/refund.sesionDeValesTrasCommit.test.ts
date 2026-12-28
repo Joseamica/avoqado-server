@@ -146,6 +146,18 @@ describe('recordRefund · «la terminal está devolviendo» termina al registrar
     expect(hayDevolucionEnTerminal('pay-otro')).toBe(true)
   })
 
+  it('🔴 la registró una terminal: la que está abierta en otra conserva su marca (Codex r5 #1)', async () => {
+    armar()
+    ;(fijarSaldoReabiertoEnTx as jest.Mock).mockResolvedValue(reabre({}))
+    marcarDevolucionEnTerminal('pay-orig', 'AVQD-CAJA2')
+
+    await refundService.recordRefund(VENUE, { ...cuerpo, terminalSerial: 'AVQD-CAJA1' }, 'staff-1').catch(() => {})
+    expect(hayDevolucionEnTerminal('pay-orig')).toBe(true)
+
+    await refundService.recordRefund(VENUE, { ...cuerpo, terminalSerial: 'AVQD-CAJA2' }, 'staff-1').catch(() => {})
+    expect(hayDevolucionEnTerminal('pay-orig')).toBe(false)
+  })
+
   it('no se pudo registrar: la marca sigue', async () => {
     armar()
     ;(prismaMock as any).$transaction = jest.fn().mockRejectedValue(new Error('la base no contestó'))

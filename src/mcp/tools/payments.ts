@@ -27,7 +27,7 @@ import {
   issueRefund,
   reembolsoEnCaminoALaTarjeta,
   type RefundReason,
-  devolucionesDeLaCuentaEnTx,
+  devolucionesDeLaCompraEnTx,
   exigirDevolucionesVistasEnTx,
 } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
@@ -1270,7 +1270,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ),
       devolucionesVistas: z
         .array(z.string().max(64))
-        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCompraEnTx`
         .optional()
         .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
@@ -1412,10 +1412,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         if (amount > originalTotal) {
           return text({ ok: false, error: `El reembolso ($${amount}) excede el total original del pago ($${originalTotal}).` })
         }
-        // hz:9bf53679:D4: el cobro de donde sale el dinero (el original, si éste se pagó con el crédito de un Cambio).
-        const origen = chain?.rootPaymentId ?? paymentId
         // ANTES de medir: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
-        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, payment.orderId, origen) : []
+        const yaDevueltas = !confirm && payment.orderId ? await devolucionesDeLaCompraEnTx(prisma, venueId, payment.orderId) : []
         // 🔴 hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro (lo ya devuelto y lo apartado para la tarjeta), con la misma
         // cuenta y el mismo texto que la confirmación, y lo dice. Sin esto decía «Esto DEVOLVERÁ $100» de un cobro al que sólo le
         // quedaban $50, y con efectivo alguien podía entregar los billetes antes del rechazo. Sólo lee (sin candado): al confirmar lo
@@ -1557,7 +1555,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             const { orderId } = original
             // Otra persona pudo devolver ese mismo dinero después de la vista previa (hz:9bf53679:D4). Sin la lista es como no haber visto
             // ninguna: ante la duda no devuelve.
-            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, origen, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+            await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, compra: true, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
             // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
             await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
             await exigirSoloSaldoFueraDelPos(tx, {
@@ -1652,7 +1650,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         .describe('refundPaymentId of the terminal refunds the user CONFIRMED were for these products (from `terminalCards`). Never guess'),
       devolucionesVistas: z
         .array(z.string().max(64))
-        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCuentaEnTx`
+        .max(TOPES_POR_ORDEN.movimientos + 1) // lo más que devuelve `devolucionesDeLaCompraEnTx`
         .optional()
         .describe('Refunds the sale already had in the preview; with confirm:true send it exactly as returned'),
       confirm: z.boolean().optional().describe('Must be true to actually issue the refund; without it you get a preview'),
@@ -1710,7 +1708,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
         const cubiertas = cubiertasDeLaPeticion(covers)
         // ANTES de la vista previa: una devolución que entre en medio se queda fuera de la lista y al confirmar no pasa.
-        const yaDevueltas = !confirm && cobro.orderId ? await devolucionesDeLaCuentaEnTx(prisma, venueId, cobro.orderId) : []
+        const yaDevueltas = !confirm && cobro.orderId ? await devolucionesDeLaCompraEnTx(prisma, venueId, cobro.orderId) : []
         const vista = confirm ? null : await previewRefund({ venueId, paymentId, items, includeTip, covers: cubiertas })
         const terminalCards = vista?.terminalCards.map(({ saleCents, tipCents, ...tarjeta }) => ({
           ...tarjeta,
@@ -1760,25 +1758,14 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           const credito = await creditoAlDevolverEnCaja(prisma, { venueId, paymentId })
           const apagan = await tarjetasQueSeApagan(venueId, cobro.orderId)
           const vistas = vista.parts!.map(({ paymentId: id, saleCents, tipCents }) => ({ paymentId: id, saleCents, tipCents }))
-          const [renglones, cobros] = await Promise.all([
-            prisma.orderItem.findMany({
-              where: { id: { in: items.map(i => i.orderItemId) }, order: { venueId } },
-              select: {
-                ...{ id: true, productName: true, weightQuantity: true, weightUnit: true },
-                modifiers: { select: { name: true, quantity: true, modifier: { select: { name: true } } }, orderBy: { id: 'asc' } },
-              },
-              take: items.length,
-            }),
-            prisma.payment.findMany({
-              where: { id: { in: vistas.map(v => v.paymentId) }, venueId },
-              select: { id: true, ...TENDER_SEMANTICS_SELECT },
-              take: vistas.length,
-            }),
-          ])
-          // Por cobro: la máquina de efectivo saca billetes de la caja sólo por SU parte, no por la transferencia de al lado (Codex dinero r1 B4).
-          const deLaMaquina = new Set<string>()
-          for (const { paymentId: id } of vistas)
-            if ((await origenDelDinero(prisma, venueId, id)).origen !== 'ORDINARIO') deLaMaquina.add(id)
+          const renglones = await prisma.orderItem.findMany({
+            where: { id: { in: items.map(i => i.orderItemId) }, order: { venueId } },
+            select: {
+              ...{ id: true, productName: true, weightQuantity: true, weightUnit: true },
+              modifiers: { select: { name: true, quantity: true, modifier: { select: { name: true } } }, orderBy: { id: 'asc' } },
+            },
+            take: items.length,
+          })
           // Una pieza que se pesó se devuelve entera: «1» son todos sus kilos.
           const nombrar = (cuales: typeof items) =>
             enRenglones(
@@ -1803,7 +1790,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             tenderLabel: parte.label,
             aSaldo: parte.refundToGiftCardBalance,
             monto: new Prisma.Decimal(parte.saleCents + parte.tipCents).div(100),
-            enCaja: deLaMaquina.has(parte.paymentId) || cobros.some(c => c.id === parte.paymentId && paymentCountsAsDrawerCash(c)),
+            enCaja: parte.fromDrawer,
           }))
           const propina = vista.parts!.reduce((suma, parte) => suma + parte.tipCents, 0)
           siSeRepite({ sin: ['parts', 'devolucionesVistas'], con: vistas })
@@ -1822,6 +1809,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
                 paymentId: parte.paymentId,
                 method: parte.label ?? parte.method,
                 amount: (parte.saleCents + parte.tipCents) / 100,
+                saleDeCajonDeEfectivo: parte.fromDrawer,
                 ...(parte.refundToGiftCardBalance ? { regresaAlSaldoDeRegalo: true } : {}),
               })),
               tipAvailable: vista.tipAvailableCents / 100,
@@ -1868,7 +1856,12 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             // el primero, antes de escribir. Sin la lista es como no haber visto ninguna: ante la duda no devuelve.
             if (original.id === partes[0].paymentId && original.orderId) {
               const { orderId } = original
-              await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, devolucionesDelFolioVistas: devolucionesVistas ?? [] })
+              await exigirDevolucionesVistasEnTx(tx, {
+                venueId,
+                orderId,
+                compra: true,
+                devolucionesDelFolioVistas: devolucionesVistas ?? [],
+              })
               // La terminal devuelve al banco ANTES de avisar: en ese rato la lista todavía sale igual.
               await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
             }
