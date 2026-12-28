@@ -12,6 +12,13 @@ jest.mock('@/services/master-catalog/catalogImport.service', () => ({ previewCat
 jest.mock('@/services/master-catalog/catalogPublication.service', () => ({
   catalogPublicationService: { preview: jest.fn(), confirm: jest.fn() },
 }))
+// Lo que se dice va contra la base real en `integration/mcp/ensena/catalogoMaestro`; aquí, qué se deja hacer y a quién.
+jest.mock('@/mcp/loQueCambiaEnElCatalogo', () => ({
+  loQuePublica: jest.fn(async () => ({})),
+  loQuePublico: jest.fn(async () => undefined),
+  loQueImporta: jest.fn(async () => ({})),
+  loQueImporto: jest.fn(async () => undefined),
+}))
 jest.mock('@/services/master-catalog/masterCatalogRead.service', () => ({ resolveCatalogVenueContext: jest.fn() }))
 jest.mock('@/services/master-catalog/catalogOverride.service', () => ({
   CATALOG_OVERRIDE_REQUEST_CAP: 25,
@@ -21,7 +28,8 @@ jest.mock('@/services/master-catalog/catalogOverride.service', () => ({
 
 import { authorizeCatalogRequest } from '@/services/master-catalog/catalogAuthorization.service'
 import { registerMasterCatalogTools } from '@/mcp/tools/masterCatalog'
-import { previewCatalogImport } from '@/services/master-catalog/catalogImport.service'
+import { loQueImporto, loQuePublico } from '@/mcp/loQueCambiaEnElCatalogo'
+import { confirmCatalogImport, previewCatalogImport } from '@/services/master-catalog/catalogImport.service'
 import { CATALOG_IVA_HISTORIC_NOTE } from '@/services/master-catalog/catalogManagedMask.service'
 import { confirmCatalogOverrideRequest, previewCatalogOverrideRequest } from '@/services/master-catalog/catalogOverride.service'
 import { catalogPublicationService } from '@/services/master-catalog/catalogPublication.service'
@@ -75,7 +83,7 @@ describe('H1A venue catalog permission defaults', () => {
 describe('H1A exact MCP tool surface', () => {
   beforeEach(() => jest.clearAllMocks())
 
-  it('lists exactly seven tools and enforces schemas through the real MCP protocol', async () => {
+  it('lists exactly eight tools and enforces schemas through the real MCP protocol', async () => {
     const server = new McpServer({ name: 'catalog-test', version: '1.0.0' })
     const client = new Client({ name: 'catalog-client-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -87,6 +95,7 @@ describe('H1A exact MCP tool surface', () => {
       'list_catalog_items',
       'get_catalog_item',
       'preview_catalog_import',
+      'get_catalog_import_changes',
       'confirm_catalog_import',
       'preview_catalog_publication',
       'confirm_catalog_publication',
@@ -219,6 +228,28 @@ describe('H1A exact MCP tool surface', () => {
 
     await client.close()
     await server.close()
+  })
+
+  it('🔴 si ya se guardó y falla la lectura para contarlo, contesta que quedó guardado y no un fracaso', async () => {
+    const handlers = new Map<string, (input: any) => Promise<any>>()
+    const fake = { tool: (name: string, _description: string, _schema: unknown, handler: any) => handlers.set(name, handler) } as never
+    ;(authorizeCatalogRequest as jest.Mock).mockResolvedValue({ organizationId: 'org-pits', actor: { type: 'HUMAN', staffId: 'owner' } })
+    ;(catalogPublicationService.confirm as jest.Mock).mockResolvedValue({ publicationBatchId: 'publication-1', state: 'COMPLETED' })
+    ;(confirmCatalogImport as jest.Mock).mockResolvedValue({ importBatchId: 'import-1', state: 'APPLIED' })
+    ;(loQuePublico as jest.Mock).mockRejectedValueOnce(new Error('se cayó la lectura'))
+    ;(loQueImporto as jest.Mock).mockRejectedValueOnce(new Error('se cayó la lectura'))
+    registerMasterCatalogTools(fake, scope(['mcp:read', 'mcp:write']))
+
+    for (const [cual, id] of [
+      ['confirm_catalog_publication', { publicationBatchId: 'publication-1' }],
+      ['confirm_catalog_import', { importBatchId: 'import-1' }],
+    ] as const) {
+      const hecho = JSON.parse((await handlers.get(cual)!({ confirm: true })).content[0].text)
+      expect(hecho).toMatchObject({
+        ...id,
+        message: 'Quedó guardado, pero no pude leer cómo quedó. No lo repitas: revísalo en el catálogo.',
+      })
+    }
   })
 
   it('rechecks live organization authorization on every call', async () => {

@@ -433,11 +433,13 @@ describe('online_order_respond', () => {
   it('fase 2: ACCEPT que termina en cobro fallido (STALE + REJECTED en un pedido con tarjeta) lo dice honesto: se rechazó y se libera el dinero', async () => {
     mockGetInboxOrder.mockResolvedValue({ ...pending, paymentMode: 'CARD_ONLINE' })
     mockAccept.mockResolvedValue({ outcome: 'STALE', status: 'REJECTED' })
+    prismaMock.onlineOrderCharge.findFirst.mockResolvedValue({ status: 'CAPTURE_FAILED' })
     const r = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'ACCEPT', confirm: true }))
     expect(r).toEqual({
       ok: false,
       status: 'REJECTED',
-      error: 'No se pudo cobrar la tarjeta; el pedido se rechazó y el dinero apartado se liberó.',
+      error:
+        'No se pudo cobrar la tarjeta: el pedido se rechazó. Lo apartado en su tarjeta ya se liberó: a esa tarjeta no se le cobró nada.',
     })
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -451,9 +453,9 @@ describe('online_order_respond', () => {
   it('fase 2: la vista previa de ACEPTAR un pedido con tarjeta dice que se cobra la tarjeta apartada, y la de RECHAZAR que se libera', async () => {
     mockGetInboxOrder.mockResolvedValue({ ...pending, paymentMode: 'CARD_ONLINE', card: { status: 'AUTHORIZED', amount: 186 } })
     const aceptar = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'ACCEPT', estimatedMinutes: 20 }))
-    expect(aceptar.preview.efecto).toMatch(/se cobra la tarjeta apartada \(\$186\.00\)/i)
+    expect(aceptar.preview.efecto).toContain('Se cobran $186.00 a la tarjeta que dejó apartada')
     const rechazar = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'REJECT', reason: 'CLOSED' }))
-    expect(rechazar.preview.efecto).toMatch(/dinero apartado en la tarjeta se libera/i)
+    expect(rechazar.preview.efecto).toContain('Lo apartado en su tarjeta se libera: no se le cobra nada.')
     expect(mockAccept).not.toHaveBeenCalled()
   })
 
@@ -497,7 +499,7 @@ describe('online_order_respond', () => {
     })
     const r = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'CANCEL' }))
     expect(r).toMatchObject({ ok: false, requiresConfirmation: true })
-    expect(r.preview.efecto).toContain('El dinero apartado en su tarjeta se libera: no se le cobra nada.')
+    expect(r.preview.efecto).toContain('Lo apartado en su tarjeta se libera: no se le cobra nada.')
     expect(mockCancel).not.toHaveBeenCalled()
 
     mockGetInboxOrder.mockResolvedValue({ ...pending, requiresAcceptance: false, paymentStatus: 'PENDING' })
@@ -858,12 +860,12 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
     for (const action of ['READY', 'DELIVERED']) {
       expect((await responde(action)).error).toBe(`Todavía no se prepara: sale sola ${sale}. No se aplicó nada.`)
     }
-    expect((await responde('PREPARE_NOW')).preview.efecto).toBe(
-      `Su clase termina ${termina}. El pedido se manda a preparar en este momento, no ${sale}, y se le avisa al comensal.`,
+    expect((await responde('PREPARE_NOW')).preview.efecto).toContain(
+      `su clase termina ${termina}, pero se manda a preparar en este momento, no ${sale}, y se le avisa.`,
     )
     mockGetInboxOrder.mockResolvedValue({ ...espera, status: 'PENDING_ACCEPTANCE' })
-    expect((await responde('ACCEPT')).preview.efecto).toBe(
-      `Ya está pagado y todavía no es su hora: se queda esperando y sale solo a prepararse ${sale}.`,
+    expect((await responde('ACCEPT')).preview.efecto).toContain(
+      `ya está pagado y todavía no es su hora, así que espera y sale solo a prepararse ${sale}.`,
     )
     mockAccept.mockResolvedValue({ outcome: 'OK', status: 'ACCEPTED', sale: SALIDA.sale })
     expect((await responde('ACCEPT', true)).mensaje).toBe(`Queda esperando: sale solo ${sale}.`)
@@ -889,8 +891,8 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
       const r = await responde('PREPARE_NOW')
       expect(mockRequirePermission).toHaveBeenCalledWith('orders:update', 'v1')
       expect(r).toMatchObject({ ok: false, requiresConfirmation: true, preview: { accion: 'PREPARAR YA', pedido: 'WABCD', nota: null } })
-      expect(r.preview.efecto).toBe(
-        'Su clase termina a las 07:00. El pedido se manda a preparar en este momento, no a las 06:45, y se le avisa al comensal.',
+      expect(r.preview.efecto).toContain(
+        'su clase termina a las 07:00, pero se manda a preparar en este momento, no a las 06:45, y se le avisa.',
       )
       expect(r.preview).not.toHaveProperty('minutos')
       nadaPaso()
@@ -908,6 +910,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
         ok: true,
         status: 'ACCEPTED',
         estimatedReadyAt: '2026-12-23T13:30:00.000Z',
+        mensaje: 'Ya se prepara el pedido WABCD de María G. y se le avisa.',
       })
       expect(mockPrepararYa).toHaveBeenCalledWith({ venueId: 'v1', orderId: 'ord1', staffId: 's1' })
       expect(mockAudit).toHaveBeenCalledWith(
@@ -984,7 +987,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
       mockGetInboxOrder.mockResolvedValue(sinAceptar)
       const { preview } = await responde('ACCEPT')
       expect(preview).not.toHaveProperty('minutos')
-      expect(preview.efecto).toBe('Ya está pagado y todavía no es su hora: se queda esperando y sale solo a prepararse a las 06:45.')
+      expect(preview.efecto).toContain('ya está pagado y todavía no es su hora, así que espera y sale solo a prepararse a las 06:45.')
       nadaPaso()
     })
 
@@ -1011,7 +1014,7 @@ describe('un pedido ya pagado que espera la salida de su clase', () => {
       const refundedAt = '2026-12-23T12:50:00.000Z'
       mockGetInboxOrder.mockResolvedValue({ ...sinAceptar, salida: { hora: SALIDA.hora, clase: 'Yoga' }, refundedAt })
       const { preview } = await responde('ACCEPT')
-      expect(preview.efecto).toBe('Ese pedido ya se devolvió completo: al aceptarlo queda como «Devuelto» y no se prepara.')
+      expect(preview.efecto).toContain('ya se devolvió completo, así que queda como «Devuelto» y no se prepara.')
       expect(preview).not.toHaveProperty('minutos')
       nadaPaso()
 
@@ -2063,14 +2066,21 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
           total: 186,
           platillos: ['2 × Flautas'],
           efecto:
-            'Ya se cobraron $186.00 con tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara la llegada del cliente. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa al cliente.',
+            'Marcar entregado el pedido WABCD de María G.: ya se cobraron $186.00 a su tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara su llegada. Con tu sí queda dicho que se lo llevó, y cuenta para las existencias. No mueve dinero, no manda comanda y no se le avisa.',
         },
-        mensaje: 'Vuelve a llamar con confirm:true para aplicarlo.',
+        mensaje:
+          'Marcar entregado el pedido WABCD de María G.: ya se cobraron $186.00 a su tarjeta y venció el 22 dic a las 14:00 sin que nadie registrara su llegada. Con tu sí queda dicho que se lo llevó, y cuenta para las existencias. No mueve dinero, no manda comanda y no se le avisa.',
       })
       expect(mockYaSeEntrego).not.toHaveBeenCalled()
 
       mockYaSeEntrego.mockResolvedValue({ outcome: 'OK', status: 'COMPLETED' })
-      expect(await responde('DELIVERED_NO_ARRIVAL', true)).toEqual({ ok: true, status: 'COMPLETED', estimatedReadyAt: null })
+      expect(await responde('DELIVERED_NO_ARRIVAL', true)).toEqual({
+        ok: true,
+        status: 'COMPLETED',
+        estimatedReadyAt: null,
+        mensaje:
+          'El pedido WABCD de María G. quedó entregado. Falta que se pongan al día las existencias: es aparte, y aquí todavía no se confirma.',
+      })
       expect(mockYaSeEntrego.mock.calls).toEqual([[{ venueId: 'v1', orderId: 'ord1', staffId: 's1' }]])
       expect(mockDelivered).not.toHaveBeenCalled()
       expect(mockAudit).toHaveBeenCalledTimes(1)

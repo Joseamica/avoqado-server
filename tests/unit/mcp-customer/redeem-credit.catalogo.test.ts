@@ -58,7 +58,12 @@ const mockBuscar = jest.fn(async ({ where }: any) => {
       ...susClases(s),
       remainingQuantity: s.quedan,
       unlimited: false,
-      creditPackPurchase: { expiresAt: new Date(s.vence), daysFromFirstClass: null, creditPack: { name: `Paquete ${s.id}` } },
+      creditPackPurchase: {
+        itemBalances: [],
+        expiresAt: new Date(s.vence),
+        daysFromFirstClass: null,
+        creditPack: { name: `Paquete ${s.id}` },
+      },
     }))
 })
 /** El último canje a mano de la clienta, si hubo (lo de las 12 horas y a quién cuenta se prueba contra Postgres). */
@@ -169,7 +174,7 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
     ultimo = 'canje-de-lupita'
     const previa = await call({ quantity: 3 })
     expect(previa.message).toMatch(
-      /^Lupita ya descontó 1 de Yoga a las 9:55\sa\.\s?m\. ¿Es otro\? Pregúntaselo a la persona antes de confirmar\. Esto CANJEARÁ 3/,
+      /^Lupita ya descontó 1 de Yoga a las 9:55\sa\.\s?m\. ¿Es otro\? Pregúntaselo a la persona antes de confirmar\. Se usan 3/,
     )
     expect(previa.confirmationArguments).toMatchObject({ lastSeenTransactionId: 'canje-de-lupita' })
     expect(await confirma(previa)).toMatchObject({ ok: true })
@@ -253,7 +258,9 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
       saldos = [OCHO_CLASES]
       const previa = await call({ product: 'yin' })
       expect(previa).toMatchObject({ preview: { product: 'Ashtanga, Hatha y 4 más', pack: 'Paquete A', remaining: 8, after: 7 } })
-      expect(previa.message).toContain('CANJEARÁ 1 crédito de "Ashtanga, Hatha y 4 más" (paquete "Paquete A") de Ana P: 8 → 7.')
+      expect(previa.message).toContain(
+        'Se usa 1 crédito de «Ashtanga, Hatha y 4 más» del paquete «Paquete A» de Ana P: hoy tiene 8 y quedarían 7.',
+      )
       expect(await confirma(previa)).toMatchObject({
         ok: true,
         redeemed: { product: 'Ashtanga, Hatha y 4 más', pack: 'Paquete A', remaining: 7 },

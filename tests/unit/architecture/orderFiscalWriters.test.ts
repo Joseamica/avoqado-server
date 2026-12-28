@@ -1837,6 +1837,13 @@ function hasVenueFenceBeforeOrderedOrderClaim(body: string): boolean {
   return fences.length === 1 && claims.length > 0 && claims.every(position => fences[0] < position)
 }
 
+/**
+ * hz:0f02ba7c:D5: an HTTP handler, never called with a transaction, that only shares its name with the service `createReservation`.
+ * It reads how the link of a repeated booking is doing (`estadoDeLaLiga`, which records a payment in its OWN transaction); matched by
+ * name it would turn every caller of the service into a lock holder. The service itself is still classified by its own code.
+ */
+const HANDLER_HOMONYMS = new Set(['src/controllers/public/reservation.public.controller.ts#createReservation'])
+
 function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string> {
   const calleesByOwner = new Map<string, Set<string>>()
   for (const c of calls) calleesByOwner.set(c.owner, (calleesByOwner.get(c.owner) ?? new Set()).add(c.callee))
@@ -1849,7 +1856,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]
-      if (helpers.has(name) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
+      if (helpers.has(name) || HANDLER_HOMONYMS.has(key) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
       if ([...(calleesByOwner.get(key) ?? [])].some(callee => helpers.has(callee))) {
         helpers.add(name)
         grew = true

@@ -3,6 +3,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
+import { di, dia, porUnidad, zonaDe } from './existencias'
+import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
+import { ensayar, type Revisar, soloSiEs } from '@/utils/ensayar'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -10,6 +14,9 @@ import { mismoNombre } from '../../utils/mismoNombre'
 import {
   createSupplier,
   createSupplierPricing,
+  type TarifaQueCambia,
+  precioEnTexto,
+  precioPorEstaCantidad,
   getSuppliersPage,
   tarifaVigente,
   updateSupplier,
@@ -336,30 +343,25 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         select: { id: true, pricePerUnit: true, unit: true },
       })
       const version = vigente?.id ?? 'sin-precio'
+      const pedido = new Decimal(pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
       const change = {
         from: vigente ? { pricePerUnit: num(vigente.pricePerUnit), unit: vigente.unit } : null,
-        to: { pricePerUnit, unit: rawMaterial.unit },
+        to: { pricePerUnit: pedido.toNumber(), unit: rawMaterial.unit },
       }
-      if (!confirm)
-        return text({
-          ok: true,
-          requiresConfirmation: true,
-          expectedPricingId: version,
-          venueId,
-          supplierId,
-          rawMaterialId,
-          change,
-          message: `Cambiar lo que cobra "${supplier.name}" por "${rawMaterial.name}". Confirma los valores mostrados.`,
+      const stale = () => text({ ...YA_CAMBIO, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
+      const yaLoTiene = () =>
+        text({
+          // Vale lo pedido, aunque la lectura de arriba sea de antes de que otra persona lo guardara (Codex existencias r1 H14).
+          ...{ ok: true, unchanged: true, venueId, supplierId, rawMaterialId, change: { from: change.to, to: change.to } },
+          message: `«${supplier.name}» ya cobra $${precioEnTexto(pedido)} ${porUnidad(rawMaterial.unit)} de «${rawMaterial.name}».`,
         })
-      const stale = () => text({ ok: false, needsInput: true, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
       // Codex r1 #6: si la confirmación anterior sí se guardó y se perdió la respuesta, ya vale lo pedido: no hay nada que repetir.
       // Se compara como lo guarda la columna, a 8 decimales (Codex r2 #6).
-      const yaQuedo =
-        vigente?.unit === rawMaterial.unit &&
-        new Decimal(vigente.pricePerUnit).eq(new Decimal(pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD))
-      if (expectedPricingId !== version) return yaQuedo ? text({ ok: true, venueId, supplierId, rawMaterialId, change }) : stale()
-      try {
-        await createSupplierPricing(
+      const yaQuedo = vigente?.unit === rawMaterial.unit && new Decimal(vigente.pricePerUnit).eq(pedido)
+      if (yaQuedo) return yaLoTiene()
+      if (confirm && expectedPricingId !== version) return stale()
+      const guardar = (revisar: Revisar<TarifaQueCambia>) =>
+        createSupplierPricing(
           venueId,
           supplierId,
           {
@@ -371,13 +373,74 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             // La tarifa que se vio, o null si no tenía: el SERVIDOR lo comprueba dentro de su candado (Codex r1 #8).
             replacesPricingId: vigente?.id ?? null,
           },
-          { staffId: scope.staffId, source: 'customer-mcp' },
+          { staffId: scope.staffId, source: 'customer-mcp', revisar },
         )
+      const de = (t: TarifaQueCambia['queda']) => ({
+        ...{ precio: new Decimal(t.pricePerUnit).toString(), unidad: t.unit, minimo: new Decimal(t.minimumQuantity).toNumber() },
+        descuento: t.bulkDiscount === null ? null : new Decimal(t.bulkDiscount).toNumber(),
+      })
+      const exacto = ({ antes, queda, siguiente }: TarifaQueCambia) => ({
+        ...{ antes: antes && de(antes), queda: de(queda), hasta: queda.effectiveTo },
+        despues: siguiente && de(siguiente),
+      })
+      try {
+        const va = await ensayar<TarifaQueCambia>(terminar => guardar(terminar))
+        // Otra persona puso justo ese precio en este segundo.
+        if (!va) return yaLoTiene()
+        const otro = cayoEnOtro(exacto(va))
+        if (otro) return otro
+        const zona = await zonaDe(venueId)
+        const cuenta = ({ antes, queda, siguiente }: TarifaQueCambia, ya: boolean) => {
+          const [a, q, s] = [antes && de(antes), de(queda), siguiente && de(siguiente)]
+          const cuesta = (t: typeof q) => `$${precioEnTexto(new Decimal(t.precio))}`
+          const mismaUnidad = a?.unidad === q.unidad
+          const condiciones = (t: typeof q) =>
+            t.descuento
+              ? `su descuento de ${new Decimal(t.descuento).mul(100).toString()} % desde ${di(t.minimo, t.unidad)}`
+              : t.minimo === 1
+                ? null
+                : `su mínimo de ${di(t.minimo, t.unidad)}`
+          const conserva = condiciones(q)
+          const pierde = a && !mismaUnidad ? condiciones(a) : null
+          return [
+            a
+              ? `«${supplier.name}» ${ya ? 'pasó' : 'pasa'} de cobrar ${cuesta(a)}${mismaUnidad ? '' : ` ${porUnidad(a.unidad)}`} a ${cuesta(q)} ${porUnidad(q.unidad)} de «${rawMaterial.name}».`
+              : `«${supplier.name}» ${ya ? 'ya cobra' : 'cobrará'} ${cuesta(q)} ${porUnidad(q.unidad)} de «${rawMaterial.name}»${ya ? '' : ': hoy no tiene precio'}.`,
+            ...(conserva
+              ? [
+                  `Conserva ${conserva}${q.descuento ? `: ahí sale en $${precioEnTexto(new Decimal(precioPorEstaCantidad(queda, q.minimo)))}` : ''}.`,
+                ]
+              : []),
+            ...(pierde ? [`Ya no ${ya ? 'tiene' : 'tendrá'} ${pierde}, porque era ${porUnidad(a!.unidad)}.`] : []),
+            s
+              ? `Vale desde hoy hasta el ${dia(queda.effectiveTo!, zona)}, cuando empieza el precio de ${cuesta(s)} ${porUnidad(s.unidad)} que ya estaba programado.`
+              : 'Vale desde hoy, sin fecha de término.',
+            ...(ya ? [] : ['Es el precio que usa el reorden automático; no cambia el costo del insumo.']),
+          ].join(' ')
+        }
+        if (!confirm)
+          return text({
+            ok: true,
+            requiresConfirmation: true,
+            expectedPricingId: version,
+            venueId,
+            supplierId,
+            rawMaterialId,
+            change,
+            message: cuenta(va, false),
+          })
+        const soloLoVisto = soloSiEs(exacto(va), exacto)
+        let hizo: TarifaQueCambia | undefined
+        await guardar(h => {
+          soloLoVisto(h)
+          hizo = h
+        })
+        return hizo ? text({ ok: true, venueId, supplierId, rawMaterialId, change, message: cuenta(hizo, true) }) : yaLoTiene()
       } catch (error) {
         if ((error as { code?: string }).code === 'SUPPLIER_PRICE_CHANGED') return stale()
+        if ((error as { code?: string }).code === LO_VISTO_CAMBIO) return text(YA_CAMBIO)
         throw error
       }
-      return text({ ok: true, venueId, supplierId, rawMaterialId, change })
     },
   )
 

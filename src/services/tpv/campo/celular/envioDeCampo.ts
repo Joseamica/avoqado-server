@@ -26,7 +26,7 @@ import {
 import { registrarEntradaDeCampo, registrarSalidaDeCampo } from '@/services/tpv/campo/checadaDeCampo.service'
 import { aceptarCustodiaDeCampo, FilaDeCustodia, rechazarCustodiaDeCampo } from '@/services/tpv/campo/custodiaDeCampo.service'
 import { registrarVentaDeCampo } from '@/services/tpv/campo/ventaDeCampo.service'
-import { createOrUpdateProofOfSale, TerminalCapture } from '@/services/tpv/sale-verification.service'
+import { createOrUpdateProofOfSale, reviewProofOfSale, TerminalCapture } from '@/services/tpv/sale-verification.service'
 import { AppliedCaptureSeqs, CaptureDestination, isNewerCapture } from '@/services/playtelecom/linkingNumber.rules'
 import prisma from '@/utils/prismaClient'
 
@@ -149,6 +149,27 @@ async function fichaDeLaEvidencia(ctx: { venueId: string; staffId: string; celul
 /** ¿El cuerpo pasa el esquema de su tipo? Sin tocar la base: la gracia lo revisa antes de retener nada (S7). */
 export const cuerpoValido = (tipo: TipoDeEnvio, cuerpo: unknown): boolean =>
   tipo === 'EVIDENCIA' ? evidenciaValida(cuerpo) !== null : validar(ESQUEMAS[tipo], cuerpo) !== null
+
+/** Lo que mandó el celular, validado como en su ruta; null si no lo aceptaría. Sólo para leerlo (`revisarRetenido`). */
+export const contenidoDelEnvio = (tipo: TipoDeEnvio, cuerpo: unknown): any | null =>
+  tipo === 'EVIDENCIA' ? (evidenciaValida(cuerpo)?.b ?? null) : validar<any>(ESQUEMAS[tipo], cuerpo)
+
+/** La venta de una evidencia y qué le haría hoy, con la misma búsqueda con que se aplica; null si no está completa o no es de este celular. */
+export async function ventaDeLaEvidencia(ctx: { venueId: string; orgId: string; staffId: string; celularId: string }, cuerpo: unknown) {
+  const valida = evidenciaValida(cuerpo)
+  const ficha = valida && (await fichaDeLaEvidencia(ctx, valida.ventaLlave))
+  if (!ficha) return null
+  const { photoUrls, photoLabel, linkingNumber, portedNumber } = valida.b
+  const revision = await reviewProofOfSale(ctx.orgId, {
+    paymentId: ficha.paymentId,
+    photoUrls,
+    photoLabel,
+    capture: capturaDe(valida.b)!,
+    linkingNumber,
+    portedNumber,
+  })
+  return { sim: ficha.serialNumber, precio: Number(ficha.precio), revision }
+}
 
 export async function aplicarEnvio(
   ctx: { venueId: string; orgId: string; staffId: string; celularId: string },

@@ -643,7 +643,7 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       const previa = await responde(p, 'DELIVERED_NO_ARRIVAL')
       expect(previa).toMatchObject({ ok: false, requiresConfirmation: true, preview: { pedido: p.folio, total: 200 } })
       expect(previa.preview.efecto).toMatch(
-        /^Ya se cobraron \$200\.00 con tarjeta y venció .* No manda comanda .*, no mueve dinero y no se le avisa/,
+        /ya se cobraron \$200\.00 a su tarjeta y venció .* No mueve dinero, no manda comanda y no se le avisa/,
       )
       await asentar()
       expect(await foto(p)).toEqual(antes)

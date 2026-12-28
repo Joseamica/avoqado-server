@@ -1019,7 +1019,7 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
       ok: true,
       alreadyRedeemed: true,
       redeemed: primera.redeemed,
-      message: 'Este canje ya estaba hecho: no se descontó otra vez.',
+      message: 'Este canje ya estaba hecho: no se descontó otra vez. El paquete ya se acabó.',
     })
     expect(await quedan(id)).toBe(0)
     expect(await movimientos(id)).toBe(1)
@@ -1074,7 +1074,7 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect((await confirmar('Olga', await llamar('Olga', {}))).ok).toBe(true)
     const previa = await llamar('Olga', {})
     // Cuántos quedan lo dice una sola vez, el propio canje: leído dos veces podía decir «Quedan 4» y «5 → 4» (Codex código r8 #6).
-    expect(previa.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ ¿Es otro\? .+ de Olga: 4 → 3\./)
+    expect(previa.message).toMatch(/^MANAGER D3 ya descontó 1 de Yoga a las .+ ¿Es otro\? .+ de Olga: hoy tiene 4 y quedarían 3\./)
     expect(previa.message).not.toContain('Quedan')
     expect((await confirmar('Olga', previa)).redeemed).toMatchObject({ remaining: 3 })
     expect(await movimientos(id)).toBe(2)
@@ -1219,7 +1219,9 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     const id = await saldoNuevo(5, de)
     await reservar(id)
     const previa = await llamar('Berta', {})
-    expect(previa.message).toMatch(/^Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. ¿Es otro\? .+ de Berta: 4 → 3\./)
+    expect(previa.message).toMatch(
+      /^Su reserva de Yoga de hoy a las 10:00\sa\.\s?m\. ya descontó 1\. ¿Es otro\? .+ de Berta: hoy tiene 4 y quedarían 3\./,
+    )
     expect((await confirmar('Berta', previa)).redeemed).toMatchObject({ remaining: 3 })
 
     const deCarla = await saldoNuevo(5, enCamino)
@@ -1239,7 +1241,7 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
       [() => llamar('Emma', {})],
     )
     expect(aMedias).toMatchObject({ requiresConfirmation: true, preview: { remaining: 4, after: 3 } })
-    expect(aMedias.message).toMatch(/^Su reserva de Yoga .+ ya descontó 1\. ¿Es otro\? .+ de Emma: 4 → 3\./)
+    expect(aMedias.message).toMatch(/^Su reserva de Yoga .+ ya descontó 1\. ¿Es otro\? .+ de Emma: hoy tiene 4 y quedarían 3\./)
 
     await reservar(await saldoNuevo(1, ultimo))
     expect((await llamar('Dora', {})).error).toMatch(
@@ -1256,7 +1258,7 @@ describe('El asistente (`redeem_credit`, con el catálogo real)', () => {
     expect(una.message).toMatch(/^Su reserva de Yoga de hoy /)
     await pasarA(hoyA(34))
     const otra = await llamar('Fanny', una.confirmationArguments)
-    expect(otra.message).toMatch(/^Esto CANJEARÁ 1 crédito /)
+    expect(otra.message).toMatch(/^Se usa 1 crédito /)
     await pasarA(hoyA(10))
     expect((await confirmar('Fanny', otra)).question).toMatch(/^Su reserva de Yoga de hoy .+ ¿Es otro\? /)
     expect(await quedan(id)).toBe(4)

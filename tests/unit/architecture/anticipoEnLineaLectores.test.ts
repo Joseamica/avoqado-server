@@ -42,6 +42,7 @@ const LECTORES: Record<string, Decision> = {
   'jobs/nightly-sales-summary.job.ts': APARTE,
   'mcp/tools/orders.ts': APARTE,
   'mcp/tools/payments.ts': APARTE,
+  'mcp/tools/reservations.ts': APARTE,
   'mcp/tools/sales.ts': APARTE,
   'services/dashboard/accounting.dashboard.service.ts': APARTE,
   'services/dashboard/availableBalance.dashboard.service.ts': APARTE,

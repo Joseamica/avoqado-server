@@ -308,7 +308,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "bc173ee8ea85a8bea5453e31f7d9520c9af8200f489ecf2766209157258c1ce3",
+      "sha256": "8abc504971261dfefe915ba69868787269a9c71c21bbb98604a60da5f20882b4",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -481,7 +481,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "f430447ada7d1bca3cffc2a41e384351b67afb5d23d24a506fa121f3cbb6897f",
+      "sha256": "a411a66b859dbaff30bc888b2344b38958a6ff804769ae6089bb19d7dc2e3797",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -528,7 +528,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "42a6742eb1b9ff5871bd43527dd19e69e13f3767fca98c89b8a7199990662650",
+      "sha256": "3c2be2482b0f2e6be9c02f57f94a7ab415ee2d3726f975b3a9fcf168d38c2349",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -537,7 +537,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "f6142f48f35fe5e12467e129167c4a6293100ea62ee8ff4602b44bdef989265f",
+      "sha256": "2a67d708b38488c27ab29dd2366ee15998a1bf68f42038e22048e71a5dde04fb",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -545,7 +545,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "b4f80c2ce71d955b06c0e1ae8443627c7ec497d9e9ea2b03fd5d5967ef39e898",
+      "sha256": "9a35523d2a3f8a9234e2e8ab0316b4f06746180685a1b2e232a3cb7af2f37a9f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -863,7 +863,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "54f921d13850fb71ec279271952b60cdb32a385b28ce0ca2de2b12964dfd7d5b",
+      "sha256": "87cf521dae335f9faf4d45558b65bcdca6dbeb70f60fea01daa1adde3ff03e3c",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -1578,7 +1578,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "4f065ca400e3030efa495d18bf8220adeba90a3a59bbc147010ac199ff41d3d4",
+      "sha256": "32202701b3d461f5e7811aa90def2cc23ed7f548e8c86c2ee2cfdb2eb7d1d9e4",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1645,7 +1645,7 @@
       "requiredPermissions": []
     },
     "dashboard/terminales/gestionar-terminales": {
-      "sha256": "7f5e66858e1c6a4eaa65867f24cec29fbf71144df4c4da2c9bff15bb2989508f",
+      "sha256": "6f204544e30899df4277b13d694d79c69751507f624c8ca28cb806a0094d5983",
       "requiredPermissions": [
         "tpv:read"
       ]
@@ -2546,7 +2546,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "d42762e72f7676c41505dbb795649ac127f8f4abd932cff28bd5521a73ca842e",
+      "sha256": "07809d3f733d418e8011b2892a59a1a786b811f358b490e932e58bf553ef3eb0",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2554,7 +2554,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "2017c79440eb53fec8daa3f4268c0016300fbcb75463a9e0c10b8c8ac764cbc7",
+      "sha256": "0cb40ec248b7254db76dc7cf416f70ef8d23d26625fc6817cb5eb35d9c6fe7c5",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2562,7 +2562,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "0216c6d1965ac4dff2000c3fb47348c4ae1a2cb63688a79eab90d237fcaf93e5",
+      "sha256": "4eac11d7dc57c65f95fcdd01d3a665317e38d4415f0a5e3eb4b13087b114839b",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

@@ -304,6 +304,7 @@ describe('MCP refund_card_on_terminal device action capability guard', () => {
         }),
         select: {
           id: true,
+          name: true,
           serialNumber: true,
           type: true,
           customerDisplayPresent: true,
@@ -608,7 +609,7 @@ describe('S9 (I1 de S4): refund_card_on_terminal y «Sólo saldo a favor»', () 
     ;(prismaMock.venueSettings.findUnique as jest.Mock).mockResolvedValue({ storeCreditOnly: true })
     const body = parseBody(await captureRefundHandler()({ ...base, storeCreditOnlyException: 'DEFECTIVE' }))
     expect(body).toMatchObject({ requiresConfirmation: true, preview: { excepcionSoloSaldo: 'DEFECTIVE' } })
-    expect(body.message).toContain('DEFECTIVE')
+    expect(body.message).toContain('Sale a la tarjeta y no como saldo a favor porque el producto salió defectuoso.')
   })
 
   it('con el interruptor apagado la vista previa sigue como siempre', async () => {

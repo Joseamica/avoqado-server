@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StaffRole } from '@prisma/client'
 import { z } from 'zod'
+import logger from '@/config/logger'
 import { authorizeCatalogRequest } from '@/services/master-catalog/catalogAuthorization.service'
 import { getCatalogItem, listCatalogItems } from '@/services/master-catalog/catalogItem.service'
 import { confirmCatalogImport, previewCatalogImport } from '@/services/master-catalog/catalogImport.service'
@@ -22,6 +23,7 @@ import {
 } from '@/services/master-catalog/catalogManagedMask.service'
 import { resolveCatalogVenueContext } from '@/services/master-catalog/masterCatalogRead.service'
 import { ScopeError, requireCatalogWriteScope } from '../guard'
+import { loQueImporta, loQueImporto, loQuePublica, loQuePublico, otrosQueImporta } from '../loQueCambiaEnElCatalogo'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
 
@@ -66,6 +68,12 @@ function commandContext(scope: McpScope) {
 // D15: el IVA se configura en cada negocio. El catálogo lo dice con su motivo antes de tocar ningún servicio.
 const IVA_NOT_MANAGED = { ok: false, code: CATALOG_IVA_NOT_MANAGED_CODE, error: CATALOG_IVA_NOT_MANAGED_MESSAGE } as const
 
+/** Ya se guardó: que falle la lectura para contarlo no es que no se haya hecho (Codex dinero r2 N3). */
+function sinPoderLeerlo(err: unknown): string {
+  logger.warn('[MCP] catálogo maestro: quedó guardado y no se pudo leer cómo quedó', { error: (err as Error).message })
+  return 'Quedó guardado, pero no pude leer cómo quedó. No lo repitas: revísalo en el catálogo.'
+}
+
 function decidesCatalogIva(targets: ReadonlyArray<Record<string, unknown>>): boolean {
   return targets.some(
     target =>
@@ -105,15 +113,22 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
         .max(14 * 1024 * 1024),
       originalFilename: z.string().min(1).max(255),
     },
-    async ({ fileBase64, originalFilename }) =>
-      text({
-        ...(await previewCatalogImport(await commandContext(scope), {
-          buffer: Buffer.from(fileBase64, 'base64'),
-          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          originalFilename,
-        })),
-        ivaNote: CATALOG_IVA_HISTORIC_NOTE,
-      }),
+    async ({ fileBase64, originalFilename }) => {
+      const context = await commandContext(scope)
+      const vista = await previewCatalogImport(context, {
+        buffer: Buffer.from(fileBase64, 'base64'),
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        originalFilename,
+      })
+      return text({ ...vista, ...(await loQueImporta(context.organizationId, vista)), ivaNote: CATALOG_IVA_HISTORIC_NOTE })
+    },
+  )
+
+  server.tool(
+    'get_catalog_import_changes',
+    'Read another page (50 items) of what a previewed catalog import would change, with today and new values. preview_catalog_import returns page 1 in `changes`; when it also returns `totalPages`, read the remaining pages before asking the user to confirm.',
+    { importBatchId: z.string().min(1).max(256), page: z.number().int().min(1).max(1000) },
+    async ({ importBatchId, page }) => text(await otrosQueImporta(await readContext(scope), importBatchId, page)),
   )
 
   server.tool(
@@ -125,7 +140,11 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
       idempotencyKey: z.string().min(1).max(200),
       confirm: z.literal(true),
     },
-    async input => text(await confirmCatalogImport(await commandContext(scope), input)),
+    async input => {
+      const context = await commandContext(scope)
+      const quedo = await confirmCatalogImport(context, input)
+      return text({ ...quedo, message: await loQueImporto(context.organizationId, quedo).catch(sinPoderLeerlo) })
+    },
   )
 
   server.tool(
@@ -139,7 +158,8 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
     async input => {
       const context = await commandContext(scope)
       if (input.operation === 'CATALOG_FIELDS_PUBLISH' && decidesCatalogIva(input.targets)) return text(IVA_NOT_MANAGED)
-      return text(await catalogPublicationService.preview(context, input as never))
+      const vista = await catalogPublicationService.preview(context, input as never)
+      return text({ ...vista, ...(await loQuePublica(context.organizationId, vista)) })
     },
   )
 
@@ -152,7 +172,12 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
       idempotencyKey: z.string().refine(isCatalogPublicationIdempotencyKey),
       confirm: z.literal(true),
     },
-    async input => text(await catalogPublicationService.confirm(await commandContext(scope), input as never)),
+    async input => {
+      const context = await commandContext(scope)
+      const quedo = await catalogPublicationService.confirm(context, input as never)
+      const dicho = await loQuePublico(context.organizationId, quedo).catch(err => ({ message: sinPoderLeerlo(err) }))
+      return text({ ...quedo, ...dicho })
+    },
   )
 
   server.tool(

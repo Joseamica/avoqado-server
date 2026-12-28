@@ -461,7 +461,7 @@ export async function undoReservationCheckIn(req: Request, res: Response, next: 
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const result = await deshacerLlegada({
+    const { deshecho: _paraElAsistente, ...result } = await deshacerLlegada({
       reservationId: id,
       venueId,
       actor: { type: 'HUMAN', staffId: userId },
