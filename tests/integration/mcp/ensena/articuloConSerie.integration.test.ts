@@ -114,7 +114,10 @@ ensena('mark_serialized_item', 'devuelto, con su venta', ['venueId', 'serialNumb
   }
 })
 
-const NO_SE_VENDE = { dice: 'Ya no se puede vender.', regla: 'la terminal rechaza un dañado: abajo se intenta vender' }
+const NO_SE_VENDE = {
+  dice: 'Ya no se puede empezar una venta con él, en ninguna sucursal; una que ya estuviera abierta sí puede terminar.',
+  regla: 'abajo se intenta vender en las dos sucursales; la ya abierta: tests/integration/tpv/ventaDeCampo («con la venta ya abierta»)',
+}
 
 ensena('mark_serialized_item', 'dañado, con su venta', ['venueId', 'serialNumber', 'action=damaged'], async () => {
   const { cuenta, renglon, item } = await vendido()
@@ -196,7 +199,11 @@ ensena('mark_serialized_item', 'devuelto, uno que estaba dañado', ['venueId', '
         guarda: cambia(item.id, { status: 'DAMAGED' }, { status: 'RETURNED' }),
       },
       { dice: 'y sigue en el almacén.', sigueIgual: { tabla: 'SerializedItem', es: { id: item.id, custodyState: 'ADMIN_HELD' } } },
-      { dice: 'Deja de estar marcado como dañado.', guarda: cambia(item.id, { status: 'DAMAGED' }, { status: 'RETURNED' }) },
+      {
+        dice: 'Se le quita la marca de dañado, que impedía venderlo;',
+        guarda: cambia(item.id, { status: 'DAMAGED' }, { status: 'RETURNED' }),
+      },
+      { dice: 'si la misma serie sigue marcada en otro registro, todavía no se puede vender.', regla: 'abajo se intenta vender' },
     ],
     datos: {
       change: {
@@ -211,12 +218,27 @@ ensena('mark_serialized_item', 'devuelto, uno que estaba dañado', ['venueId', '
   }
 })
 
-it('🔴 dijo que un dañado ya no se puede vender: la terminal lo rechaza', async () => {
-  const item = await articulo()
-  const pedido = { venueId: mundo.m.venueId, serialNumber: item.serialNumber, action: 'damaged' }
-  const v = await mundo.c.call('mark_serialized_item', pedido)
-  await mundo.c.call('mark_serialized_item', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
-  await expect(serializedInventoryService.scan(mundo.m.venueId, item.serialNumber)).rejects.toMatchObject({ code: 'ITEM_DAMAGED' })
+it('🔴 un dañado no se empieza a vender en ninguna sucursal; al devolverlo sí, si su otra ficha no está dañada', async () => {
+  const { venueId, orgId } = mundo.m
+  const { id: moduleId } = await prisma.module.findUniqueOrThrow({ where: { code: 'SERIALIZED_INVENTORY' } })
+  const prendido = { venueModules: { create: { moduleId, enabled: true, enabledBy: mundo.m.owner } } }
+  const otra = await prisma.venue.create({ data: { organizationId: orgId, name: 'Otra', slug: `d9-otra-${venueId}`, ...prendido } })
+  const { serialNumber } = await articulo()
+  const deLaOrg = await articulo({ venueId: null, organizationId: orgId, serialNumber })
+  const marcar = async (action: string) => {
+    const v = await mundo.c.call('mark_serialized_item', { venueId, serialNumber, action })
+    await mundo.c.call('mark_serialized_item', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  }
+  const vender = (donde: string) => serializedInventoryService.scan(donde, serialNumber)
+  await marcar('damaged')
+  for (const donde of [venueId, otra.id]) await expect(vender(donde)).rejects.toMatchObject({ code: 'ITEM_DAMAGED' })
+  await marcar('returned')
+  for (const donde of [venueId, otra.id]) expect(await vender(donde)).toMatchObject({ status: 'available' })
+  await marcar('damaged')
+  await prisma.serializedItem.update({ where: { id: deLaOrg.id }, data: { status: 'DAMAGED' } })
+  await marcar('returned')
+  await expect(vender(venueId)).rejects.toMatchObject({ code: 'ITEM_DAMAGED' })
+  await prisma.venue.delete({ where: { id: otra.id } })
 })
 
 it('🔴 si pasa a otra persona mientras se lee, no se marca', async () => {

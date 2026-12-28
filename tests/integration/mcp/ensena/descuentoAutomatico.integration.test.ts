@@ -70,7 +70,8 @@ ensena(
   async () => ({
     c: mundo.c,
     interno: interno(await ficha()),
-    conocidos: conocidos(),
+    // La descripción trae un importe y una comilla sin cerrar: es texto del negocio, no dinero de este descuento.
+    conocidos: [...conocidos(), '$0.00'],
     pedir: pedir({ name: 'Martes', type: 'percentage', value: 12.5, minPurchase: 200, description: 'Antes $0.00 «oferta' }),
     mensaje: [
       {

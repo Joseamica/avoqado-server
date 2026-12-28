@@ -258,7 +258,8 @@ describe('cae con lo que contesta al terminar', () => {
     await prisma.discount.delete({ where: { id: cortesia.id } })
   })
   it('el importe de otra frase no respalda el de ésta, y una cita puede traer sus propias comillas', async () => {
-    const { id } = await prisma.discount.create({ data: { venueId: m.venueId, name: 'Martes', type: 'PERCENTAGE', value: 50 } })
+    // Ni que algo se llame como el importe falso lo vuelve bueno.
+    const { id } = await prisma.discount.create({ data: { venueId: m.venueId, name: '$100.00', type: 'PERCENTAGE', value: 50 } })
     const con = (importe: string) => {
       const [minimo, maximo] = ['En cuentas de $100.00 o más,', `«Precio «normal» $0.00» quita hasta ${importe}.`]
       vista = () => ({ message: `${minimo} ${maximo}` })
