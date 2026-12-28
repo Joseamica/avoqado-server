@@ -84,6 +84,15 @@ const LES_FALTA: Record<string, string[]> = {
   dispatch_inter_venue_transfer: [],
   // Cambia sólo su «porque…», y lo dice `mcp-customer/inter-venue-transfers`.
   resolve_inter_venue_transfer_variance: ['LOST_IN_TRANSIT', 'QUANTITY_ERROR', 'OTHER'].map(r => `items[].reason=${r}`),
+  // Los pone la vista previa y se confirman en cada caso.
+  shopify_review_resolve: ['expectedAvoqadoQty', 'expectedShopifyQty'],
+  shopify_connect_apply: [
+    ...['choice=AVOQADO', 'choice=SHOPIFY', 'expectedAvoqadoQty', 'expectedShopifyQty', 'variantLinkId'].map(
+      d => `expectedElecciones[].${d}`,
+    ),
+    'expectedSourceFingerprint',
+  ],
+  enable_recipe_inventory: ['expectedSourceFingerprint'],
   // El folio lo pone la vista previa. Los demás motivos sólo quedan anotados; «Caducó» sí cambia de qué lote sale y va probado.
   log_waste: [
     'idempotencyKey',
