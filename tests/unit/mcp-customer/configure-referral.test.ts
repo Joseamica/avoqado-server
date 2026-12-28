@@ -255,6 +255,8 @@ describe('configure_referral — confirm-gate (high-impact economics writes)', (
     expect(out.ok).toBe(false)
     expect(out.requiresConfirmation).toBe(true)
     expect(out.preview).toEqual(expect.any(Array))
+    // hz:3d4be3d8:D2: prenderlo toca a clientes que ya existían.
+    expect(out.message).toContain('le creará su código a cada cliente que todavía no tenga uno')
     expect(mockActivate).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })

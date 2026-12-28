@@ -126,7 +126,13 @@ export async function getPurchaseOrderWithReview(venueId: string, id: string) {
   return {
     ...order,
     ...(review && { autoReorderReview: await addPlanRestriction(venueId, review) }),
-    ...(resend && { autoReorderResend: { blockedReason: resendBlock(resend), supplierName: resend.supplier.name } }),
+    ...(resend && {
+      autoReorderResend: {
+        blockedReason: resendBlock(resend),
+        supplierName: resend.supplier.name,
+        supplierEmail: resend.supplier.email?.trim() || null,
+      },
+    }),
   }
 }
 
@@ -304,7 +310,8 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
         'AUTO_REORDER_RECENT_REJECTION',
       )
     }
-    if (blockers.length) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Órdenes de compra.')
+    if (blockers.length)
+      throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Órdenes de compra.')
 
     // Supplier prices are replaced atomically. A locking read could skip the deactivated row
     // after a concurrent commit while its replacement is still invisible to that statement.
@@ -421,6 +428,8 @@ export async function resendAutoReorderEmail(
   staffId: string,
   confirmationKey: string,
   provenance?: Record<string, string>,
+  /** El correo que leyó quien confirma: si el del proveedor cambió en ese instante, no se manda (hz:3d4be3d8:D2). */
+  correoVisto?: string | null,
 ) {
   const { retrying, ...mail } = await prisma.$transaction(async tx => {
     await dispatchOrderLock(tx, id, venueId)
@@ -434,6 +443,9 @@ export async function resendAutoReorderEmail(
 
     const payload = order.dispatch!.payload as DispatchPayload
     const recipient = { to: order.supplier.email!.trim(), tags: [] }
+    if (correoVisto !== undefined && correoVisto !== recipient.to) {
+      throw new ConflictError('Cambió el correo del proveedor. Si decides enviarlo, abre una nueva confirmación.', 'RESEND_REQUEST_CHANGED')
+    }
     const previousRequest = { ...payload.sealedRequest, ...recipient }
     const readableRequest = { ...withReadableUnits(payload), ...recipient }
     const audit = { venueId, entity: 'PurchaseOrder', entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' }
