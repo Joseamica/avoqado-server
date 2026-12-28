@@ -190,11 +190,12 @@ export async function conSuPreparacion<T extends { endsAt: Date; productIds: str
     select: { id: true, bufferAfterMin: true },
     take: ids.length,
   })
-  return apartados.map(a => {
-    if (a.reservationCheckout) return a
-    const suyos = servicios.filter(s => a.productIds.includes(s.id)).map(s => sanitizeBufferAfterMin(s.bufferAfterMin))
-    return { ...a, endsAt: applyBufferToEndsAt(a.endsAt, Math.max(0, ...suyos)) }
-  })
+  const preparacion = new Map(servicios.map(s => [s.id, sanitizeBufferAfterMin(s.bufferAfterMin)]))
+  return apartados.map(a =>
+    a.reservationCheckout
+      ? a
+      : { ...a, endsAt: applyBufferToEndsAt(a.endsAt, Math.max(0, ...a.productIds.map(id => preparacion.get(id) ?? 0))) },
+  )
 }
 
 /** Cuánto dura un servicio de cita o un evento al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */

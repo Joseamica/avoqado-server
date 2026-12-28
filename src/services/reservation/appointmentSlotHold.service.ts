@@ -45,6 +45,8 @@ export interface MintNormalAppointmentHoldInput {
   customerId?: string | null
   /** hz:a71fa74a:D7: el número que escogió la página; sin él lo pone la base. */
   id?: string
+  /** hz:bea1acdf:D1: el apartado que la misma clienta pidió antes, sin saber si quedó. Si llegó, éste toma su lugar. */
+  reemplaza?: string
 }
 
 export interface MintedNormalAppointmentHold {
@@ -290,6 +292,11 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           if (!esElMismo) throw invalidHold()
           return { id: previo.id, expiresAt: previo.expiresAt, staffId: previo.staffId }
         }
+      }
+      if (input.reemplaza) {
+        await tx.slotHold.deleteMany({
+          where: { id: input.reemplaza, venueId: input.venueId, heldForReservationId: null, reservationCheckout: null },
+        })
       }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
       await exigirHorarioDelNegocio(tx, { ...input, endsAt: heldEndsAt, settings })

@@ -3,12 +3,14 @@
  * cita ya quedó. Servicio de 60 min con 15 de preparación: quien viene después empieza a las 11:15, no a las 11:00.
  */
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { Prisma } from '@prisma/client'
 import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { otroDia } from '@/services/reservation/ratoAbierto'
 import { createReservation, rescheduleAppointmentReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
+import { abrirCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 
 const mockCorreo = jest.fn(async () => true)
@@ -280,8 +282,7 @@ describe('cambiar de hora desde su liga', () => {
 })
 
 describe('la cita con anticipo en línea', () => {
-  it('su apartado ya trae la preparación: no se cuenta dos veces', async () => {
-    const id = await servicio(15)
+  const conAnticipo = async (hacer: (merchant: { id: string }) => Promise<void>) => {
     await ajustar({ depositMode: 'deposit', depositPercentage: 50 })
     const { id: providerId } = await prisma.paymentProvider.upsert({
       where: { code: 'STRIPE_CONNECT' },
@@ -295,6 +296,17 @@ describe('la cita con anticipo en línea', () => {
       },
     })
     try {
+      await hacer(comercio)
+    } finally {
+      await prisma.reservationCheckout.deleteMany({ where: { venueId } })
+      await ajustar({ depositMode: 'none', depositPercentage: null })
+      await prisma.ecommerceMerchant.delete({ where: { id: comercio.id } })
+    }
+  }
+
+  it('su apartado ya trae la preparación: no se cuenta dos veces', async () => {
+    const id = await servicio(15)
+    await conAnticipo(async () => {
       const vio = { aPagarHoyEsperado: 50, aPagarEnLaCitaEsperado: 50 }
       const abierta = await reservar([id], '10:00', 60, { ...vio, holdId: (await apartar([id], '10:00')).body.holdId })
       expect([abierta.status, abierta.body.checkoutUrl]).toEqual([201, 'https://pagar.example.test'])
@@ -302,11 +314,30 @@ describe('la cita con anticipo en línea', () => {
       expect(dijo(await apartar([id], '11:00'))).toEqual(LLENO)
       expect(await horas(id)).toContain('11:15')
       expect((await apartar([id], '11:15')).status).toBe(201)
-    } finally {
-      await prisma.reservationCheckout.deleteMany({ where: { venueId } })
-      await ajustar({ depositMode: 'none', depositPercentage: null })
-      await prisma.ecommerceMerchant.delete({ where: { id: comercio.id } })
-    }
+    })
+  })
+
+  it.each([
+    ['con un lugar', null],
+    ['con dos, y la preparación de otra en el primero', 2],
+  ])('🔴 si su apartado llegó tarde, tampoco le quita el lugar al pagar: %s', async (_caso, pacingMaxPerSlot) => {
+    const id = await servicio(15)
+    if (pacingMaxPerSlot) await reservar([id], '10:00')
+    await ajustar({ pacingMaxPerSlot })
+    const suyo = (await apartar([id], '11:00')).body.holdId
+    const { startsAt, endsAt } = rato('11:00')
+    await conAnticipo(async merchant => {
+      await abrirCitaPorPagar({
+        venue: { id: venueId!, slug, website: null },
+        data: { startsAt: new Date(startsAt), endsAt: new Date(endsAt), duration: 60, productId: id, guestName: 'Ana', partySize: 1 },
+        contexto: { paymentPolicyOverride: { deposits: (await getReservationSettings(venueId!)).deposits }, cobroAceptado: {} } as any,
+        ...{ holdId: null, numero: suyo, customerId: undefined, fingerprint: null, description: 'Reserva' },
+        merchant: await prisma.ecommerceMerchant.findUniqueOrThrow({ where: { id: merchant.id }, include: { provider: true } }),
+        ...{ depositAmount: new Prisma.Decimal(50), extrasCotizados: new Prisma.Decimal(0) },
+      } as any)
+      // Uno solo, el de su pago: el que llegó tarde no se queda ocupando otro lugar.
+      expect((await prisma.slotHold.findMany({ where: { venueId } })).map(h => enHora(h.endsAt))).toEqual(['12:15'])
+    }).finally(() => ajustar({ pacingMaxPerSlot: null }))
   })
 })
 
