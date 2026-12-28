@@ -138,9 +138,26 @@ describe('subir una apertura', () => {
     expect((await filas())[0]).toMatchObject({ staffId: cajera.id, uploadedByStaffId: gerente.id, uploadedByName: 'Gerente Prueba' })
   })
 
-  it('no se le puede cargar a alguien que no es de la sucursal: queda de la sesión', async () => {
+  it('de alguien sin ficha aquí (la eliminaron, o es de otra sucursal): no se le carga a quien la subió ni se dice su nombre', async () => {
     expect((await abrir(cajera, { staffId: deOtra.id })).status).toBe(201)
-    expect((await filas())[0]).toMatchObject({ staffId: cajera.id, uploadedByStaffId: null })
+    expect((await filas())[0]).toMatchObject({
+      staffName: 'Alguien que ya no está en el equipo',
+      uploadedByStaffId: cajera.id,
+      uploadedByName: 'Cajera Prueba',
+    })
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ staffId: null }))
+  })
+
+  it('ocho días sin internet conserva su día; un reloj reiniciado queda con la hora de llegada y lo dice', async () => {
+    const hace8 = new Date(Date.now() - 8 * 24 * 60 * 60_000)
+    await abrir(cajera, { openedAt: hace8.toISOString() })
+    const [f] = await filas()
+    expect(Math.abs(f.openedAt.getTime() - hace8.getTime())).toBeLessThan(3000)
+    expect(f.openedAtIsArrival).toBe(false)
+    await abrir(cajera, { openedAt: '1970-01-01T00:10:00.000Z' })
+    const [g] = await filas()
+    expect(g.openedAtIsArrival).toBe(true)
+    expect(Date.now() - g.openedAt.getTime()).toBeLessThan(10_000)
   })
 
   it('quien no es de la sucursal no escribe, y un cuerpo malo se rechaza', async () => {
@@ -157,6 +174,25 @@ describe('con el PIN de un gerente', () => {
     expect((await pedirPin(mesero, `cajon:${localId}`)).status).toBe(201)
     await abrir(mesero, { localId, authorizedByName: 'Inventado' })
     expect((await filas())[0]).toMatchObject({ authorizedByStaffVenueId: gerente.sv, authorizedByName: 'Gerente Prueba' })
+  })
+
+  it('si eliminaron la ficha de quien autorizó antes de que subiera, se nota que alguien autorizó', async () => {
+    const otro = await persona('Fugaz', 'MANAGER')
+    const localId = randomUUID()
+    await prisma.permissionOverride.create({
+      data: {
+        venueId,
+        permission: PERMISO,
+        operationKey: `cajon:${localId}`,
+        authorizedById: otro.sv,
+        requestedById: mesero.sv,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await prisma.staffVenue.delete({ where: { id: otro.sv } })
+    await abrir(mesero, { localId })
+    expect((await filas())[0].authorizedByName).toBe('Alguien que ya no está en el equipo')
   })
 
   it('la autorización de una apertura no aparece en otra', async () => {
@@ -181,6 +217,7 @@ describe('lo que ve el dueño', () => {
     expect(r.status).toBe(200)
     expect(r.body.opens.map((o: any) => o.staffName)).toEqual(['Mesero Prueba', 'Cajera Prueba'])
     expect(r.body.opens[0].deviceName).toBe('Caja 1')
+    expect(r.body.opens[0]).toMatchObject({ openedAtIsArrival: false, receivedAt: expect.any(String) })
     expect(r.body.pagination).toEqual({ page: 1, pageSize: 2, total: 3, totalPages: 2 })
   })
 

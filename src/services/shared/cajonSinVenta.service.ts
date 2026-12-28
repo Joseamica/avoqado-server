@@ -9,6 +9,7 @@ import { ForbiddenError } from '@/errors/AppError'
 import { llaveDelCajon } from '@/lib/llaveDelCajon'
 import type { CajonSinVentaBody } from '@/schemas/mobile/cajonSinVenta.mobile.schema'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getContext } from '@/observability/executionContext'
 import { horaDelToque, llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
 
@@ -16,6 +17,23 @@ export const PERMISO_ABRIR_CAJON_SIN_VENTA = 'cash-drawer:open-no-sale'
 
 const nombreDe = (s: { firstName: string | null; lastName: string | null }) =>
   `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim() || 'Sin nombre'
+/** Su ficha se eliminó antes de que esto llegara, o nunca fue de aquí: no se le carga a quien lo sube. */
+const YA_NO_ESTA = 'Alguien que ya no está en el equipo'
+
+/** Un aparato guardado sin internet sube hasta tres meses después; más atrás no es una espera, es un reloj reiniciado. */
+const ESPERA_MAXIMA_MS = 90 * 24 * 60 * 60_000
+
+/**
+ * La hora del toque. Lo que esperó más de los 7 días de `horaDelToque` conserva su fecha: aquí no mueve dinero ni cortes, y ponerle la de
+ * llegada mandaría al dueño a buscar en el día equivocado. Si no es creíble va la de llegada, dicho.
+ */
+function cuandoSeAbrio(openedAt: string): { openedAt: Date; openedAtIsArrival: boolean } {
+  const llegada = llegadaDeLaPeticion()
+  const espera = (getContext()?.relojDelAparato ?? llegada.getTime()) - new Date(openedAt).getTime()
+  const hora = horaDelToque(openedAt) ?? (espera >= 0 && espera < ESPERA_MAXIMA_MS ? new Date(llegada.getTime() - espera) : null)
+  return { openedAt: hora ?? llegada, openedAtIsArrival: hora === null }
+}
+
 const conNombre = { select: { firstName: true, lastName: true } } as const
 
 export async function registrarCajonSinVenta(params: {
@@ -33,10 +51,11 @@ export async function registrarCajonSinVenta(params: {
   if (ya) return { apertura: ya, creada: false }
 
   // Sin mirar `active`: a quien dieron de baja antes de que volviera internet también le toca su apertura.
+  const subioOtra = !!apertura.staffId && apertura.staffId !== sesionStaffId
   const [sesion, declarado, autorizacion] = await Promise.all([
     prisma.staff.findUnique({ where: { id: sesionStaffId }, ...conNombre }),
-    apertura.staffId && apertura.staffId !== sesionStaffId
-      ? prisma.staffVenue.findUnique({ where: { staffId_venueId: { staffId: apertura.staffId, venueId } }, select: { staff: conNombre } })
+    subioOtra
+      ? prisma.staffVenue.findUnique({ where: { staffId_venueId: { staffId: apertura.staffId!, venueId } }, select: { staff: conNombre } })
       : null,
     prisma.permissionOverride.findFirst({
       where: { venueId, permission: PERMISO_ABRIR_CAJON_SIN_VENTA, operationKey: llaveDelCajon(localId) },
@@ -49,7 +68,6 @@ export async function registrarCajonSinVenta(params: {
     ? await prisma.staffVenue.findUnique({ where: { id: autorizacion.authorizedById }, select: { staff: conNombre } })
     : null
 
-  const subioOtra = declarado !== null
   // `createMany` con `skipDuplicates`: dos subidas a la vez de la misma apertura dejan una fila, sin choque que atrapar.
   const { count } = await prisma.cashDrawerNoSaleOpen.createMany({
     data: [
@@ -57,14 +75,14 @@ export async function registrarCajonSinVenta(params: {
         venueId,
         localId,
         staffId: subioOtra ? apertura.staffId! : sesionStaffId,
-        staffName: nombreDe(subioOtra ? declarado.staff : sesion),
+        staffName: !subioOtra ? nombreDe(sesion) : declarado ? nombreDe(declarado.staff) : YA_NO_ESTA,
         authorizedByStaffVenueId: autorizacion?.authorizedById ?? null,
-        authorizedByName: autorizo ? nombreDe(autorizo.staff) : null,
+        authorizedByName: autorizo ? nombreDe(autorizo.staff) : autorizacion ? YA_NO_ESTA : null,
         uploadedByStaffId: subioOtra ? sesionStaffId : null,
         uploadedByName: subioOtra ? nombreDe(sesion) : null,
         deviceUid: aparato ?? null,
         result: apertura.result,
-        openedAt: horaDelToque(apertura.openedAt) ?? llegadaDeLaPeticion(),
+        ...cuandoSeAbrio(apertura.openedAt),
       },
     ],
     skipDuplicates: true,
@@ -72,7 +90,8 @@ export async function registrarCajonSinVenta(params: {
   const fila = await prisma.cashDrawerNoSaleOpen.findUniqueOrThrow({ where: donde })
   if (count === 1) {
     void logAction({
-      staffId: fila.staffId,
+      // Sin ficha no hay a quién ligarlo: el nombre va en `data`, nunca a cargo de quien lo subió.
+      staffId: fila.staffName === YA_NO_ESTA ? null : fila.staffId,
       venueId,
       action: 'CASH_DRAWER_OPENED_NO_SALE',
       entity: 'CashDrawerNoSaleOpen',
@@ -80,6 +99,7 @@ export async function registrarCajonSinVenta(params: {
       data: {
         openedAt: fila.openedAt.toISOString(),
         result: fila.result,
+        ...(fila.staffName === YA_NO_ESTA ? { staffName: YA_NO_ESTA } : {}),
         ...(fila.authorizedByName ? { authorizedByName: fila.authorizedByName } : {}),
         ...(fila.uploadedByName ? { uploadedByName: fila.uploadedByName } : {}),
       },
@@ -113,6 +133,10 @@ export async function listarCajonSinVenta(venueId: string, { page, pageSize }: {
     opens: filas.map(f => ({
       id: f.id,
       openedAt: f.openedAt.toISOString(),
+      /** `true`: la hora del aparato no era creíble y `openedAt` es cuando llegó. */
+      openedAtIsArrival: f.openedAtIsArrival,
+      /** Cuándo llegó al SERVIDOR: el panel lo dice si tardó. */
+      receivedAt: f.createdAt.toISOString(),
       staffId: f.staffId,
       staffName: f.staffName,
       authorizedByName: f.authorizedByName,

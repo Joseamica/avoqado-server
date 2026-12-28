@@ -14,6 +14,7 @@ CREATE TABLE "CashDrawerNoSaleOpen" (
     "deviceUid" TEXT,
     "result" "CashDrawerNoSaleResult" NOT NULL,
     "openedAt" TIMESTAMP(3) NOT NULL,
+    "openedAtIsArrival" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "CashDrawerNoSaleOpen_pkey" PRIMARY KEY ("id")

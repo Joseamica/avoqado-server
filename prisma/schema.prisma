@@ -18235,8 +18235,9 @@ model CashDrawerNoSaleOpen {
   uploadedByName           String?
   deviceUid                String?
   result                   CashDrawerNoSaleResult
-  /// La hora del toque; si el reloj del aparato no es creíble, la de llegada.
+  /// La hora del toque; si el reloj del aparato no es creíble, la de llegada, y entonces lo dice [openedAtIsArrival].
   openedAt                 DateTime
+  openedAtIsArrival        Boolean                @default(false)
   createdAt                DateTime               @default(now())
 
   @@unique([venueId, localId])
