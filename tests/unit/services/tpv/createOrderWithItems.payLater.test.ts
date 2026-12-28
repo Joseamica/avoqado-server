@@ -113,6 +113,59 @@ describe('createOrderWithItems — la venta declara si es «Pagar después» (D3
     })
   })
 
+  // hz:0dc01bdd:D3 (Codex terminal r1 #1): se perdió la respuesta, la cajera cambió «Recoger» por «Entrega» y volvió a tocar «Cobrar».
+  // Es la misma venta (misma llave): se le corrige el tipo si nadie la ha cobrado ni cerrado, y nunca nace otra.
+  describe('reintento con la misma llave y otro tipo de pedido', () => {
+    const pideEntrega = { ...input, externalId: 'llave-1', payLater: false, source: 'TPV', orderType: 'DELIVERY' }
+    const correccion = (id: string) => ({
+      where: {
+        id,
+        venueId: VENUE,
+        source: 'TPV',
+        tableId: null,
+        type: { not: 'DELIVERY' },
+        status: 'PENDING',
+        paymentStatus: 'PENDING',
+        payments: { none: {} },
+        paymentAllocations: { none: {} },
+      },
+      data: { type: 'DELIVERY' },
+    })
+
+    beforeEach(() => {
+      prismaMock.order.findUnique.mockResolvedValue({ id: 'order-1' } as any)
+      prismaMock.order.updateMany.mockResolvedValue({ count: 1 } as any)
+      prismaMock.order.findFirst.mockResolvedValue({ payLater: true, status: 'PENDING', paymentStatus: 'PENDING' } as any)
+    })
+
+    it('gana el tipo más nuevo, sólo si sigue abierta y sin cobrar; no se crea otra', async () => {
+      await createOrderWithItems(VENUE, pideEntrega)
+      expect(prismaMock.order.create).not.toHaveBeenCalled()
+      expect(prismaMock.order.updateMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith(correccion('order-1'))
+    })
+
+    it('ya cobrada o cerrada (una cortesía de $0): se devuelve como quedó, sin error', async () => {
+      prismaMock.order.updateMany.mockResolvedValue({ count: 0 } as any)
+      await expect(createOrderWithItems(VENUE, pideEntrega)).resolves.toBeDefined()
+      expect(prismaMock.order.create).not.toHaveBeenCalled()
+    })
+
+    it('la carrera de dos intentos (P2002) también corrige a la ganadora', async () => {
+      prismaMock.order.findUnique.mockReset()
+      prismaMock.order.findUnique.mockResolvedValueOnce(null).mockResolvedValue({ id: 'order-ganadora' } as any)
+      prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('Unique constraint'), { code: 'P2002' }))
+      await createOrderWithItems(VENUE, pideEntrega)
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith(correccion('order-ganadora'))
+    })
+
+    it('con «Pagar después» se corrigen las dos cosas', async () => {
+      await createOrderWithItems(VENUE, { ...pideEntrega, payLater: true })
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith(correccion('order-1'))
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { payLater: true } }))
+    })
+  })
+
   it('el esquema lo acepta opcional y rechaza lo que no es booleano', () => {
     const base = {
       params: { venueId: 'cmhabcdefghijklmnopqrstuv' },

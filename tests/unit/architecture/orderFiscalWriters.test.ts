@@ -1247,6 +1247,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'D36: an open, unpaid TPV order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
     markers: ['data: { payLater: true }'],
   },
+  'src/services/tpv/order.tpv.service.ts#corregirElTipoSiSigueAbierta': {
+    class: 'METADATA',
+    why: 'hz:0dc01bdd:D3: an open, unpaid TPV order recovered by its key takes the newest order type (type only, conditional updateMany)',
+    markers: ['data: { type }'],
+  },
   'src/services/online-ordering/order.service.ts#crearCuentaDelPedidoEnTx': {
     class: 'PRIVATE_CREATION',
     why: 'online order (S10: split out of writeOnlineOrderInTx): new Order, lines and modifiers in the admission transaction or the quote simulation',
