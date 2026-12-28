@@ -5,6 +5,8 @@ import type { McpScope } from '../../../src/mcp/scope'
 const mockReview = jest.fn()
 const mockReopen = jest.fn()
 const mockEdit = jest.fn()
+const mockEnsayar = jest.fn()
+const mockVenta = jest.fn()
 const mockSetNumbers = jest.fn()
 const mockLinkingFlag = jest.fn()
 const mockFindFirst = jest.fn()
@@ -16,6 +18,8 @@ jest.mock('@/services/dashboard/sale-verification.org.dashboard.service', () => 
   reopenOrgSaleVerification: (...a: unknown[]) => mockReopen(...(a as [])),
   editOrgSaleVerification: (...a: unknown[]) => mockEdit(...(a as [])),
   setOrgSaleVerificationNumbers: (...a: unknown[]) => mockSetNumbers(...(a as [])),
+  ensayarEdicionDeVenta: (...a: unknown[]) => mockEnsayar(...(a as [])),
+  ventaComoEsta: (...a: unknown[]) => mockVenta(...(a as [])),
   listOrgSaleVerifications: jest.fn(),
   getOrgSalesSummary: jest.fn(),
   getSalesByMonth: jest.fn(),
@@ -34,6 +38,8 @@ jest.mock('@/services/access/access.service', () => ({ hasPermission: () => true
 jest.mock('@/services/playtelecom/linkingNumber.flag', () => ({
   isLinkingNumberEnabledForOrg: (...a: unknown[]) => mockLinkingFlag(...(a as [])),
 }))
+// Lo que se enseña de la comisión se prueba contra la base: tests/integration/mcp/ensena/ventaVerificada.
+jest.mock('@/services/dashboard/cash-out/cash-out.ledger.service', () => ({ comisionDeLaVenta: async () => null }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -56,14 +62,29 @@ const PENDING = {
   isPortabilidad: false,
   venueId: 'v1',
   staff: { firstName: 'Ana', lastName: 'León' },
-  venue: { name: 'BAE Uno' },
-  payment: { amount: 250 },
+  venue: { name: 'Tienda Uno', timezone: 'America/Mexico_City' },
+  payment: { amount: 250, netAmount: 250, method: 'CASH', fundsFlow: 'CASH_DRAWER', order: null },
+  createdAt: new Date('2026-07-06T18:00:00Z'),
+  serialNumbers: ['8952140000000000001'],
+  rejectionReasons: [],
+  reviewNotes: null,
 }
 
 beforeAll(() =>
   registerSaleVerificationTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope),
 )
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockEnsayar.mockImplementation((_org: string, p: { amount?: number; status?: string; reviewNotes?: string }) => ({
+    hoy: PENDING,
+    queda: {
+      ...PENDING,
+      status: p.status ?? PENDING.status,
+      reviewNotes: p.reviewNotes ?? null,
+      payment: { ...PENDING.payment, amount: p.amount ?? 250, netAmount: p.amount ?? 250 },
+    },
+  }))
+})
 
 describe('review_sale_verification', () => {
   it('no confirm → preview, service not called', async () => {
@@ -154,7 +175,7 @@ describe('review_sale_verification', () => {
 
 describe('reopen_sale_verification', () => {
   it('confirm → calls reopen with reason', async () => {
-    mockFindFirst.mockResolvedValue({ ...PENDING, status: 'COMPLETED' })
+    mockVenta.mockResolvedValue({ ...PENDING, status: 'COMPLETED' })
     mockReopen.mockResolvedValue({ status: 'PENDING' })
     const out = parse(await call('reopen_sale_verification', { saleVerificationId: 'sv1', reason: 'documento incorrecto', confirm: true }))
     expect(out.ok).toBe(true)
@@ -178,7 +199,7 @@ describe('permiso sale-verifications:approve (lo revisa el servicio contra la ti
   })
   it('edit_sale_verification con cambio de estado: el servicio niega → error con su mensaje, su código y nada se audita', async () => {
     mockFindFirst.mockResolvedValue(PENDING)
-    mockEdit.mockRejectedValue(NO_APPROVE())
+    mockEnsayar.mockRejectedValue(NO_APPROVE())
     const out = parse(
       await call('edit_sale_verification', { saleVerificationId: 'sv1', status: 'COMPLETED', reason: 'corrección', confirm: true }),
     )
@@ -259,13 +280,13 @@ describe('edit_sale_verification', () => {
         details: { fields: ['amount'] },
       },
     )
-    mockEdit.mockRejectedValue(rechazo)
+    mockEnsayar.mockRejectedValue(rechazo)
     const out = parse(
       await call('edit_sale_verification', { saleVerificationId: 'sv1', amount: 300, reason: 'ajuste monto', confirm: true }),
     )
     expect(out).toMatchObject({ ok: false, code: 'PAYMENT_PROTECTED_BY_COST_PROTOCOL' })
     expect(out.error).toMatch(/protocolo de costo/)
-    expect(mockEdit).toHaveBeenCalledTimes(1)
+    expect(mockEdit).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
 })
@@ -288,7 +309,7 @@ describe('edit_sale_verification — número de vinculación (camino aparte)', (
     )
     expect(out.requiresConfirmation).toBe(true)
     expect(out.change.numbers.linkingNumber).toEqual({ from: '5511112222', to: '5512345678' })
-    expect(out.message).toContain('5511112222 → 5512345678')
+    expect(out.message).toContain('su número de vinculación pasa de 5511112222 a 5512345678')
     nothingWritten()
   })
 
@@ -304,7 +325,7 @@ describe('edit_sale_verification — número de vinculación (camino aparte)', (
     expect(out.ok).toBe(false)
     expect(out.requiresConfirmation).toBe(true)
     expect(out.message).toContain('Tiene 9 dígitos. ¿Guardarlo así?')
-    expect(out.message).toMatch(/allowNineDigits\s*:\s*true/)
+    expect(out.instruction).toMatch(/allowNineDigits\s*:\s*true/)
     nothingWritten()
   })
 
@@ -327,6 +348,7 @@ describe('edit_sale_verification — número de vinculación (camino aparte)', (
       portedNumber: '5599998888',
       allowNineDigits: undefined,
       reason: 'número mal capturado',
+      visto: { linkingNumber: '5511112222', portedNumber: null },
     })
     expect(mockEdit).not.toHaveBeenCalled()
     expect(mockAudit).toHaveBeenCalledTimes(1)

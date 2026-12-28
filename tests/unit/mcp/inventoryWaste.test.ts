@@ -19,17 +19,22 @@ import { ForbiddenError } from '@/errors/AppError'
 import { configureToolCatalog } from '@/mcp/catalog'
 import { registerInventoryWasteTools } from '@/mcp/tools/inventoryWaste'
 import { registerInventoryTools } from '@/mcp/tools/inventory'
+import { issueConfirmation } from '@/mcp/confirmation'
 import { prepareWaste } from '@/services/shared/inventoryWaste.service'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
+import { operationHash } from '@/utils/operationHash'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const logWaste = jest.fn()
+const ensayarMerma = jest.fn()
 const recoverByKey = jest.fn()
 const getWasteAccess = jest.fn()
 const hasWastePermission = jest.fn()
 const requireWastePermission = jest.fn()
 jest.mock('@/services/shared/inventoryWaste.service', () => ({
   ...jest.requireActual('@/services/shared/inventoryWaste.service'),
-  logWaste: (...a: unknown[]) => logWaste(...a),
+  registrarLaMermaVista: async (...a: unknown[]) => ({ report: await logWaste(...a), hizo: HACE }),
+  ensayarMerma: (...a: unknown[]) => ensayarMerma(...a),
   recoverByKey: (...a: unknown[]) => recoverByKey(...a),
   getWasteAccess: (...a: unknown[]) => getWasteAccess(...a),
   hasWastePermission: (...a: unknown[]) => hasWastePermission(...a),
@@ -96,6 +101,10 @@ const entrada = {
   confirm: false,
 }
 const RESUMEN = { reportId: 'r1', declared: '2', deducted: '2', unrecorded: '0' }
+/** Lo que hace la merma de `entrada`: hay 5, a $10 cada una. */
+const HACE = { articulo: 'Taza', exacto: { deducted: '2', unrecorded: '0', costImpact: '20', costState: 'KNOWN' }, quedan: 3, aviso: null }
+/** Puede registrar merma, pero no ver el inventario. */
+const sinVerInventario = () => hasWastePermission.mockImplementation((_a: unknown, permiso: string) => permiso !== 'inventory:read')
 const json = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text)
 /** Copia sin las llaves indicadas (para probar entradas a las que les falta algo). */
 const sin = (o: Record<string, unknown>, ...llaves: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !llaves.includes(k)))
@@ -129,6 +138,7 @@ beforeEach(() => {
   listWasteItems.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 })
   listWasteReports.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 })
   logWaste.mockResolvedValue(RESUMEN)
+  ensayarMerma.mockResolvedValue(HACE)
   prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
 })
 
@@ -162,12 +172,38 @@ describe('MCP log_waste', () => {
     },
   )
 
-  it('🔴 la vista previa devuelve un folio y NO calcula existencias', async () => {
+  it('🔴 sin permiso de ver el inventario, la vista previa dice la regla y NO cuánto hay', async () => {
+    sinVerInventario()
     const out = json(await tool('log_waste')(entrada))
     expect(out.requiresConfirmation).toBe(true)
     expect(out.confirmationPayload.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/)
-    expect(JSON.stringify(out)).not.toMatch(/deducted|unrecorded|currentStock/)
+    expect(out.message).toBe(
+      'Se registra una merma de 2 unidades de «Taza» (producto). Motivo: Se cayó / derramó. Se descuenta lo que haya en existencia; lo que no alcance queda anotado «sin existencia». No se puede deshacer desde aquí.',
+    )
+    expect(ensayarMerma).not.toHaveBeenCalled()
     expect(logWaste).not.toHaveBeenCalled()
+    // Y al terminar tampoco dice cuánto quedó.
+    expect(json(await tool('log_waste')(out.confirmationPayload)).message).toBe('Listo: quedó registrada la merma de 2 unidades de «Taza».')
+    expect(logWaste.mock.calls[0][3]).toBeUndefined()
+  })
+
+  it('🔴 con permiso, dice cuánto se descuenta, cuánto queda y cuánto cuesta; y guarda sólo si sigue siendo eso', async () => {
+    const out = json(await tool('log_waste')(entrada))
+    expect(out.message).toContain('Se descuentan 2 unidades de existencias: hoy quedarían 3 unidades. En el reporte de mermas suma $20.00.')
+    logWaste.mockRejectedValueOnce(loVistoCambio())
+    expect(json(await tool('log_waste')(out.confirmationPayload))).toMatchObject({ ok: false, stale: true })
+    expect(logWaste.mock.calls[0][3]).toBe(operationHash(HACE.exacto))
+  })
+
+  it('la vista previa que firmó la versión anterior (sin lo que se vio) se sigue pudiendo confirmar', async () => {
+    const { confirmationPayload } = json(await tool('log_waste')(entrada))
+    const { payloadHash } = prepareWaste('staff-1', { ...confirmationPayload, source: 'MCP' })
+    const previewDigest = issueConfirmation(ambito([]) as never, 'log_waste', {
+      ...{ venueId: 'venue-1', payloadHash },
+      idempotencyKey: confirmationPayload.idempotencyKey,
+    })
+    expect(json(await tool('log_waste')({ ...confirmationPayload, previewDigest })).ok).toBe(true)
+    expect(logWaste.mock.calls[0][3]).toBeUndefined()
   })
 
   it('🔴 confirmar sin el folio de la vista previa se rechaza', async () => {
@@ -178,12 +214,13 @@ describe('MCP log_waste', () => {
   it('confirmar con el folio registra UNA vez, con source MCP', async () => {
     const previa = json(await tool('log_waste')(entrada))
     const out = json(await tool('log_waste')(previa.confirmationPayload))
-    expect(out).toEqual({ ok: true, report: RESUMEN })
+    expect(out).toEqual({ ok: true, report: RESUMEN, message: expect.stringContaining('quedó registrada la merma') })
     expect(logWaste).toHaveBeenCalledTimes(1)
     expect(logWaste).toHaveBeenCalledWith(
       'venue-1',
       'staff-1',
       expect.objectContaining({ source: 'MCP', idempotencyKey: previa.confirmationPayload.idempotencyKey }),
+      operationHash(HACE.exacto),
     )
   })
 
@@ -212,7 +249,7 @@ describe('MCP log_waste', () => {
   it('un folio ya aplicado se devuelve sin volver a registrar', async () => {
     recoverByKey.mockResolvedValue(RESUMEN)
     const out = json(await tool('log_waste')({ ...entrada, confirm: true, idempotencyKey: '3f0e5c1a-7c1d-4a55-9c3e-2b8f4d6a1e90' }))
-    expect(out).toEqual({ ok: true, report: RESUMEN })
+    expect(out).toEqual({ ok: true, report: RESUMEN, message: 'Esta merma ya estaba registrada: no se descontó otra vez.' })
     expect(logWaste).not.toHaveBeenCalled()
   })
 
@@ -232,9 +269,11 @@ describe('MCP log_waste', () => {
     expect(out.message).toContain('«Taza»')
     expect(out.message).toContain('2 unidades')
     expect(out.message).toContain('Se cayó / derramó')
-    expect(out.message).toContain(folio)
-    expect(out.message).toMatch(/confirm/)
-    // La vista previa confirma el artículo en ESE venue y nada más: ni existencia ni costo.
+    // Lo que lee la persona no trae claves; el folio va aparte y la instrucción es para el asistente.
+    expect(out.message).not.toMatch(/confirm/i)
+    expect(out.message).not.toContain(folio)
+    expect(out.confirmationInstruction).toMatch(/confirm:true/)
+    // La vista previa confirma el artículo en ESE venue.
     expect(findWasteItem).toHaveBeenCalledWith('venue-1', 'PRODUCT', 'p1')
     expect(prismaMock.inventory.findFirst).not.toHaveBeenCalled()
   })
@@ -442,7 +481,7 @@ describe('log_waste por el catálogo REAL del MCP (cliente y servidor en memoria
     expect(previa.requiresConfirmation).toBe(true)
     const hecho = await llamar(previa.confirmationPayload)
     expect(hecho.isError).toBeFalsy()
-    expect(JSON.parse(texto(hecho))).toEqual({ ok: true, report: RESUMEN })
+    expect(JSON.parse(texto(hecho))).toMatchObject({ ok: true, report: RESUMEN })
     expect(logWaste).toHaveBeenCalledTimes(1)
   })
 })

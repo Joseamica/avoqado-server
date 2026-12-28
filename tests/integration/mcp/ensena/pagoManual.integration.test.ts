@@ -18,7 +18,7 @@ import {
 import * as pagosManuales from '@/services/dashboard/manualPayment.service'
 import { addCustomerToOrder, removeCustomerFromOrder } from '@/services/tpv/order.tpv.service'
 import { syncPaidClosedFolios } from '@/services/online-ordering/folios.service'
-import { confirmarMientras, mundoDelAsistente } from './_mundo'
+import { conDireccion, confirmarMientras, mundoDelAsistente } from './_mundo'
 
 const mundo = mundoDelAsistente('pago-manual', registerPaymentTools)
 
@@ -1186,6 +1186,24 @@ ensena(
     }
   },
 )
+
+it('🔴 si sería su primer sello, avisa del correo antes del «sí» (sólo la vista previa: no se manda nada)', async () => {
+  const { venueId } = mundo.m
+  await prisma.loyaltyConfig.create({ data: { venueId, active: false, stampsEnabled: true } })
+  const ana = await clienta('Ana')
+  const { id } = await cuenta(300, ana)
+  const dice = 'Si gana su primer sello, se le manda un correo con su tarjeta: aquí no se confirma que le llegue.'
+  const vista = async () => (await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 300 }))).message
+  const comoEstaba = conDireccion()
+  expect(await vista()).not.toContain(dice) // sin correo no hay a dónde
+  await prisma.customer.update({ where: { id: ana.id }, data: { email: 'd9-ana@ejemplo.test' } })
+  expect(await vista()).toContain(`puede ganar un sello. ${dice}`)
+  // Con lista de «qué da sello», una cuenta que no trae nada de ella no lo promete (Codex dinero r4 B5).
+  await prisma.loyaltyConfig.update({ where: { venueId }, data: { stampEarnProductIds: ['otro-producto'] } })
+  expect(await vista()).not.toMatch(/sello/)
+  expect((await mundo.c.call('record_manual_payment', pedir({ customerId: ana.id, amount: 300 }))).message).not.toMatch(/sello/)
+  comoEstaba()
+})
 
 it('la cuenta cambió de persona mientras se leía: no registra nada', async () => {
   const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]

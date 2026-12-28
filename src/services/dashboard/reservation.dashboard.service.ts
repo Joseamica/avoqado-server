@@ -31,6 +31,7 @@ import {
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
@@ -1703,7 +1704,14 @@ export async function cancelReservation(
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
   // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `startsAtVisto`: la hora que veía al
   // cancelar; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
-  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; startsAtVisto?: Date; procedencia?: Record<string, string> } = {},
+  // `clasesVistas` (hz:39ee10e9:D9): cuántas clases del paquete se dijo que regresan; si ya son otras, no se cancela.
+  opciones: {
+    decididaEn?: Date
+    deposit?: DecisionDelDeposito
+    startsAtVisto?: Date
+    procedencia?: Record<string, string>
+    clasesVistas?: number
+  } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1739,15 +1747,12 @@ export async function cancelReservation(
             // Codex r4 #1: el plazo se mide con el MISMO instante con que la liga admitió la cancelación, no con el reloj de la
             // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
             ahora: decididaEn,
-            policy: {
-              creditRefundMode: recienInscrita(cancelada, cancelledBy, decididaEn) ? 'ALWAYS' : politica.creditRefundMode,
-              creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
-              creditLateRefundPercent: politica.creditLateRefundPercent,
-            },
+            policy: politicaDeSusClases(politica, cancelada, cancelledBy, decididaEn),
             reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
           tx,
         )
+        if (opciones.clasesVistas !== undefined && opciones.clasesVistas !== refundResult.creditsRefunded) throw loVistoCambio()
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación. Si se devuelve, la
         // devolución la hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         // hz:0e9fdf20:D4: si hay algo que preguntar y nadie lo contestó, se cancela igual y su dinero queda sin decidir.
@@ -1851,6 +1856,35 @@ function recienInscrita(reserva: Inscrita, quien: string, ahora: Date): boolean 
     return false
   // `confirmedAt` y no `createdAt`: cambiarla de clase crea otra reserva, y con ella no vuelven a empezar los 15 minutos.
   return !!reserva.confirmedAt && ahora.getTime() - reserva.confirmedAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
+}
+
+/** La política de las clases de su paquete para ESTA cancelación. La usan quien cancela y quien lo dice antes. */
+const politicaDeSusClases = (
+  { creditRefundMode, creditFreeRefundHoursBefore, creditLateRefundPercent }: ReservationConfig['cancellation'],
+  reserva: Inscrita,
+  quien: string,
+  ahora: Date,
+) => ({
+  creditRefundMode: recienInscrita(reserva, quien, ahora) ? ('ALWAYS' as const) : creditRefundMode,
+  creditFreeRefundHoursBefore,
+  creditLateRefundPercent,
+})
+
+/** hz:39ee10e9:D9 · Las clases de su paquete que le regresarían si `quien` cancela esta reserva en `ahora`: la cuenta de `cancelReservation`. */
+export async function clasesAlCancelar(
+  reserva: Inscrita & { id: string; venueId: string; startsAt: Date; classTimeChangedAt: Date | null },
+  quien: string,
+  ahora: Date,
+) {
+  const politica = politicaDeCancelacionDeLaReserva((await getReservationSettings(reserva.venueId)).cancellation, reserva, ahora)
+  const { clasesQueRegresan } = await import('./creditPack.public.service')
+  return clasesQueRegresan({
+    venueId: reserva.venueId,
+    reservationId: reserva.id,
+    startsAt: reserva.startsAt,
+    policy: politicaDeSusClases(politica, reserva, quien, ahora),
+    ahora,
+  })
 }
 
 /** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */

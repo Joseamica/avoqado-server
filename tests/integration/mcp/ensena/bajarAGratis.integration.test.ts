@@ -1,5 +1,7 @@
 /** hz:39ee10e9:D9 · `downgrade_venue_to_free`: qué plan termina, cuándo y quién pierde el acceso, con la misma cuenta que hace el recorte. */
 import { randomUUID } from 'crypto'
+import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import prisma from '@/utils/prismaClient'
 import { registerSeatTools } from '@/mcp/tools/seats'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
@@ -9,6 +11,9 @@ import { comprobarQueSeDetiene, ensena } from '../../../__helpers__/ensenaLoQueG
 import { mundoDelAsistente } from './_mundo'
 
 const FIN = new Date('2027-01-05T18:00:00Z')
+// Lo conserva mientras no venza: contado desde hoy, o la prueba caduca con el calendario.
+const PLAZO = new Date(Date.now() + 10 * 86_400_000)
+const DIA_DEL_PLAZO = formatInTimeZone(PLAZO, 'America/Mexico_City', "d 'de' MMMM 'de' yyyy", { locale: es })
 const deStripe = { status: 'active', cancelAtPeriodEnd: false }
 const mockCancelar = jest.fn()
 const mockDejarDeCobrar = jest.fn()
@@ -266,34 +271,32 @@ describe('lo que anunció es lo que pasa', () => {
 })
 
 it('debiendo un pago: ya no se intenta cobrar y dice hasta cuándo lo conserva', async () => {
-  const fin = new Date('2026-12-31T18:00:00Z')
   const { id } = await laFila()
-  await prisma.venueFeature.update({ where: { id }, data: { endDate: fin, gracePeriodEndsAt: fin } })
+  await prisma.venueFeature.update({ where: { id }, data: { endDate: PLAZO, gracePeriodEndsAt: PLAZO } })
   deStripe.status = 'past_due'
   const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
   expect(vista.message).toContain(
-    `Se cancela el ${nombre()} y ya no se intentará cobrar el pago pendiente: lo conservas hasta el 31 de diciembre de 2026.`,
+    `Se cancela el ${nombre()} y ya no se intentará cobrar el pago pendiente: lo conservas hasta el ${DIA_DEL_PLAZO}.`,
   )
-  expect(vista.change).toMatchObject({ to: 'FREE (el 31 de diciembre de 2026)', until: fin.toISOString() })
+  expect(vista.change).toMatchObject({ to: `FREE (el ${DIA_DEL_PLAZO})`, until: PLAZO.toISOString() })
   await mundo.c.call('downgrade_venue_to_free', {
     ...vista.confirmationArguments,
     confirm: true,
     confirmationToken: vista.confirmationToken,
   })
   expect(mockDejarDeCobrar).toHaveBeenCalledWith(SUB, false)
-  expect((await laFila()).endDate).toEqual(fin)
+  expect((await laFila()).endDate).toEqual(PLAZO)
   await prisma.venueFeature.update({ where: { id }, data: { endDate: null, gracePeriodEndsAt: null } })
 })
 
 it('cancelado y debiendo: la fecha es la de su plazo para pagar, no la del periodo', async () => {
-  const fin = new Date('2026-12-31T18:00:00Z')
   const { id } = await laFila()
-  await prisma.venueFeature.update({ where: { id }, data: { endDate: fin, gracePeriodEndsAt: fin } })
+  await prisma.venueFeature.update({ where: { id }, data: { endDate: PLAZO, gracePeriodEndsAt: PLAZO } })
   Object.assign(deStripe, { status: 'past_due', cancelAtPeriodEnd: true })
   const vista = await mundo.c.call('downgrade_venue_to_free', { venueId: mundo.m.venueId, keepStaffVenueIds: [ids.owner, ids.ana] })
   await prisma.venueFeature.update({ where: { id }, data: { endDate: null, gracePeriodEndsAt: null } })
-  expect(vista.message).toContain(`El ${nombre()} ya estaba cancelado y termina el 31 de diciembre de 2026.`)
-  expect(vista.change.until).toBe(fin.toISOString())
+  expect(vista.message).toContain(`El ${nombre()} ya estaba cancelado y termina el ${DIA_DEL_PLAZO}.`)
+  expect(vista.change.until).toBe(PLAZO.toISOString())
 })
 
 it('un propietario que llega después se queda, en el lugar de otra persona', async () => {

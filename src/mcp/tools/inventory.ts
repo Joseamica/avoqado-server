@@ -12,11 +12,21 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { registerInventoryWasteTools } from './inventoryWaste'
 import { registerProductionTools } from './produccion'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
-import { createRawMaterial, updateRawMaterial, adjustStock as adjustRawMaterialStock } from '@/services/dashboard/rawMaterial.service'
+import {
+  createRawMaterial,
+  updateRawMaterial,
+  adjustStock as adjustRawMaterialStock,
+  type LoQueHaceElAjuste,
+} from '@/services/dashboard/rawMaterial.service'
 import { AdjustStockSchema, COSTO_MAYOR_A_CERO, precioDeSurtido } from '@/schemas/dashboard/inventory.schema'
 import { listPresentations, setPresentations } from '@/services/dashboard/rawMaterialPresentation.service'
 import { getAutoReorderConfig, setAutoReorderConfig, vistaPreviaDelReorden } from '@/services/dashboard/autoReorder.service'
-import { getBatchesForRawMaterial, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
+import {
+  getBatchesForRawMaterial,
+  quarantineBatch,
+  releaseBatchFromQuarantine,
+  type LoQueHaceConElLote,
+} from '@/services/dashboard/fifoBatch.service'
 import { resumirConteo, retencionShopify } from '@/services/shared/stockCountSummary'
 import { cancelStockCount } from '@/services/mobile/inventory.mobile.service'
 import { planGateMessage, textoDePlanRequerido } from '../planGate'
@@ -25,7 +35,9 @@ import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 import { BatchStatus, MovementType, RawMaterialMovementType, RawMaterialCategory, Unit } from '@prisma/client'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
-import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
+import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
+import { ensayar, soloSiEs } from '@/utils/ensayar'
+import { deCuantoACuanto, detalles, di, dia, suAviso, verbo, zonaDe } from './existencias'
 
 const MOVEMENT_TYPE = {
   adjustment: MovementType.ADJUSTMENT,
@@ -53,6 +65,58 @@ const BATCH_STATUS_LABEL = {
   [BatchStatus.EXPIRED]: 'Caducado',
   [BatchStatus.QUARANTINED]: 'Retenido',
 } as const
+
+const COMO_SE_ANOTA = { ADJUSTMENT: 'ajuste', PURCHASE: 'compra', COUNT: 'conteo de hoy' } as const
+
+/** hz:39ee10e9:D9 · Lo que hace un ajuste de insumo; `ya` = ya se guardó. */
+const loQueHaceElAjuste = (name: string, delta: number, h: LoQueHaceElAjuste, unidad: string, zona: string, ya: boolean): string[] => {
+  const n = Math.abs(delta)
+  if (!n)
+    return [ya ? `La existencia de «${name}» no cambió: hay ${h.quedan}.` : `No cambia la existencia de «${name}»: hoy hay ${h.quedan}.`]
+  const entra = delta > 0
+  const mueve = ya
+    ? verbo(n, entra ? 'Entró' : 'Salió', entra ? 'Entraron' : 'Salieron')
+    : verbo(n, entra ? 'Entra' : 'Sale', entra ? 'Entran' : 'Salen')
+  return [
+    `${mueve} ${di(n, unidad)} de «${name}»: ${deCuantoACuanto(h.habia, h.quedan, ya)}.`,
+    ...detalles(h, { unidad, zona, ya }),
+    ...suAviso(h.aviso, h.quedan, unidad, ya),
+  ]
+}
+
+/** hz:39ee10e9:D9 · Lo que pasa con un lote al retenerlo o liberarlo; `ya` = ya se guardó. */
+const loQueHaceConElLote = (
+  cual: string,
+  estaba: BatchStatus,
+  h: LoQueHaceConElLote,
+  unidad: string,
+  zona: string,
+  ya: boolean,
+): string[] => {
+  const n = Math.abs(h.mueve)
+  const retiene = h.estado === BatchStatus.QUARANTINED
+  return [
+    retiene
+      ? `${ya ? 'Quedó retenido' : 'Se retiene'} el lote ${cual}: no se usa hasta que lo liberen.`
+      : `${ya ? 'Quedó liberado' : 'Se libera'} el lote ${cual}.`,
+    ...(n > 0
+      ? [
+          `${retiene ? verbo(n, ya ? 'Salió' : 'Sale', ya ? 'Salieron' : 'Salen') : verbo(n, ya ? 'Regresó' : 'Regresa', ya ? 'Regresaron' : 'Regresan')} ${di(n, unidad)} ${retiene ? 'de' : 'a'} existencias: ${deCuantoACuanto(h.habia, Number(new Decimal(h.habia).add(h.mueve)), ya)}.`,
+          ...detalles({ costo: h.costo, cubre: h.cubre }, { unidad, zona, ya }),
+        ]
+      : retiene
+        ? [
+            `No ${ya ? 'cambió' : 'cambia'} las existencias: ${estaba === BatchStatus.ACTIVE ? 'a ese lote no le queda nada' : `ese lote ya estaba ${BATCH_STATUS_LABEL[estaba].toLowerCase()}`}.`,
+          ]
+        : h.estado === BatchStatus.EXPIRED
+          ? [
+              `Caducó el ${dia(h.caduca!, zona)}: ${ya ? 'quedó' : 'queda'} como caducado y no ${ya ? 'regresó' : 'regresa'} nada a existencias${h.leQueda > 0 ? ` (le ${verbo(h.leQueda, 'quedaba', 'quedaban')} ${di(h.leQueda, unidad)})` : ''}.`,
+            ]
+          : [
+              `Ya no le ${ya ? 'quedaba' : 'queda'} nada: ${ya ? 'quedó' : 'queda'} como agotado y no ${ya ? 'cambió' : 'cambia'} las existencias.`,
+            ]),
+  ]
+}
 
 // Funciones, no constantes: una misma instancia de Zod en dos campos sale en el JSON Schema como
 // `$ref` al otro campo, sin `type`, y el directorio de Claude lo marca como parámetro sin tipo.
@@ -378,27 +442,42 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       // receta restó sin insumo, D14) se acepta, igual que en el panel.
       if ((quantity.lessThan(0) && next.lessThan(0)) || next.greaterThanOrEqualTo(1_000_000_000))
         return text({ ok: false, error: 'El ajuste dejaría existencias negativas o excedería el máximo permitido. Revisa la cantidad.' })
-      if (!confirm) {
-        siSeRepite()
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          venueId,
-          change: { rawMaterialId, ingredient: ingredient.name, unit, from: current.toNumber(), delta, to: next.toNumber() },
-          message: `En esta sucursal, "${ingredient.name}": ${current} ${unit}, cambio ${delta >= 0 ? '+' : ''}${delta} ${unit}, resultado previsto ${next} ${unit}. Confirma este cambio de cantidad con el operador.`,
-        })
-      }
+      const zona = await zonaDe(venueId)
+      const pedido = { quantity: delta, type: RawMaterialMovementType[type ?? 'ADJUSTMENT'], reason }
+      // Lo autorizado además de la cantidad. Las existencias no: se sigue vendiendo mientras se confirma, y se enseñan como «hoy».
+      const exacto = ({ costo, caduca }: LoQueHaceElAjuste) => [costo, caduca && dia(caduca, zona)]
       try {
-        // The shared dashboard service owns FIFO, atomic increments, movements and the actor's audit.
-        const updated = await adjustRawMaterialStock(
-          venueId,
-          rawMaterialId,
-          { quantity: delta, type: RawMaterialMovementType[type ?? 'ADJUSTMENT'], reason },
-          scope.staffId,
-        )
-        return text({ ok: true, venueId, rawMaterialId, ingredient: ingredient.name, unit, delta, newStock: Number(updated.currentStock) })
+        // The shared dashboard service owns FIFO, atomic increments, movements and the actor's audit. Aquí corre completo y se deshace.
+        const va = (await ensayar<LoQueHaceElAjuste>(terminar =>
+          adjustRawMaterialStock(venueId, rawMaterialId, pedido, scope.staffId, undefined, terminar),
+        ))!
+        const otro = cayoEnOtro(exacto(va))
+        if (otro) return otro
+        if (!confirm) {
+          siSeRepite({ en: rawMaterialId })
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            venueId,
+            change: { rawMaterialId, ingredient: ingredient.name, unit, from: va.habia, delta, to: va.quedan },
+            message: [
+              ...loQueHaceElAjuste(ingredient.name, delta, va, unit, zona, false),
+              `Se anota como ${COMO_SE_ANOTA[type ?? 'ADJUSTMENT']}. Motivo: «${reason}».`,
+            ].join(' '),
+          })
+        }
+        let hizo = va
+        const soloLoVisto = soloSiEs(exacto(va), exacto)
+        const updated = await adjustRawMaterialStock(venueId, rawMaterialId, pedido, scope.staffId, undefined, h => {
+          soloLoVisto(h)
+          hizo = h
+        })
+        return text({
+          ...{ ok: true, venueId, rawMaterialId, ingredient: ingredient.name, unit, delta, newStock: Number(updated.currentStock) },
+          message: ['Listo.', ...loQueHaceElAjuste(ingredient.name, delta, hizo, unit, zona, true)].join(' '),
+        })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(porQueNo(err))
       }
     },
   )
@@ -1168,56 +1247,50 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (!isQuarantine && batch.status !== 'QUARANTINED')
         return text({ ok: false, error: `El lote ${batch.batchNumber} no está retenido.` })
 
-      const remaining = Number(batch.remainingQuantity)
-      // D14: con el insumo en negativo (una venta por receta restó sin existencia), lo liberado paga primero esa deuda.
-      const deuda = Math.max(0, -Number(batch.rawMaterial.currentStock ?? 0))
-      const paraDeuda = Math.min(deuda, remaining)
-      // Sólo un lote en venta sale del disponible; el caducado o agotado ya no contaba (`quarantineBatch`; hz:39ee10e9:D4, Codex r12 #6).
-      const sale = batch.status === 'ACTIVE' && remaining > 0
-      const otro = cayoEnOtro([batch.status, sale])
-      if (otro) return otro
-      if (!confirm) {
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          change: {
-            insumo: batch.rawMaterial.name,
-            lote: batch.batchNumber,
-            label: 'Estado del lote',
-            from: BATCH_STATUS_LABEL[batch.status as keyof typeof BATCH_STATUS_LABEL] ?? batch.status,
-            to: isQuarantine ? 'Retenido' : 'Se resuelve según caducidad y remanente',
-          },
-          message: isQuarantine
-            ? `Esto RETIENE el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y ${sale ? `descuenta del disponible lo que le quede (hoy, ${remaining} ${batch.unit})` : 'no cambia el disponible: ese lote ya no contaba'}. Confirma con el operador; luego vuelve a llamar con confirm:true.`
-            : paraDeuda > 0
-              ? `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit}: ${paraDeuda} ${batch.unit} cubren lo que se vendió sin existencia (el insumo está en ${Number(batch.rawMaterial.currentStock)} ${batch.unit}) y ${remaining - paraDeuda} ${batch.unit} quedan disponibles (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`
-              : `Esto LIBERA el lote ${batch.batchNumber} de "${batch.rawMaterial.name}" y regresa ${remaining} ${batch.unit} al disponible (salvo que ya haya caducado, en cuyo caso queda como caducado y no regresa). Confirma con el operador; luego vuelve a llamar con confirm:true.`,
-        })
-      }
-
+      const zona = await zonaDe(venueId)
+      const mueve = isQuarantine ? quarantineBatch : releaseBatchFromQuarantine
+      const exacto = ({ estado, mueve, costo }: LoQueHaceConElLote) => [batch.status, estado, mueve, costo]
       try {
-        const result = isQuarantine
-          ? await quarantineBatch(venueId, batchId, motivo, scope.staffId)
-          : await releaseBatchFromQuarantine(venueId, batchId, motivo, scope.staffId)
+        // Corre completo y se deshace: si ya caducó o cuánto cubre de lo vendido sin existencia (D14) lo dice el mismo servicio.
+        const va = (await ensayar<LoQueHaceConElLote>(terminar => mueve(venueId, batchId, motivo, scope.staffId, terminar)))!
+        const otro = cayoEnOtro(exacto(va))
+        if (otro) return otro
+        const cual = `${batch.batchNumber} de «${batch.rawMaterial.name}»`
+        if (!confirm) {
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            change: {
+              ...{ insumo: batch.rawMaterial.name, lote: batch.batchNumber, label: 'Estado del lote' },
+              ...{ from: BATCH_STATUS_LABEL[batch.status], to: BATCH_STATUS_LABEL[va.estado] },
+            },
+            message: [...loQueHaceConElLote(cual, batch.status, va, batch.unit, zona, false), `Motivo: «${motivo}».`].join(' '),
+          })
+        }
+
+        let hizo = va
+        const soloLoVisto = soloSiEs(exacto(va), exacto)
+        const result = await mueve(venueId, batchId, motivo, scope.staffId, h => {
+          soloLoVisto(h)
+          hizo = h
+        })
         await auditMcpWrite(scope, {
           action: isQuarantine ? 'STOCK_BATCH_QUARANTINED' : 'STOCK_BATCH_RELEASED',
           entity: 'StockBatch',
           entityId: batchId,
           venueId,
-          data: { lote: batch.batchNumber, insumo: batch.rawMaterial.name, motivo, remanente: remaining },
+          data: { lote: batch.batchNumber, insumo: batch.rawMaterial.name, motivo, remanente: hizo.leQueda },
         })
         // Al liberar, lo que de verdad quedó en el lote (D14: ya con la deuda pagada) y cuánto cubrió lo vendido sin existencia.
         const regreso = !isQuarantine && (result.status === 'ACTIVE' || result.status === 'DEPLETED')
-        const disponible = regreso ? Number(result.remainingQuantity) : undefined
         return text({
-          ok: true,
-          lote: batch.batchNumber,
-          insumo: batch.rawMaterial.name,
+          ...{ ok: true, lote: batch.batchNumber, insumo: batch.rawMaterial.name },
           estado: BATCH_STATUS_LABEL[result.status as keyof typeof BATCH_STATUS_LABEL] ?? result.status,
-          ...(regreso ? { disponible, cubrioDeuda: Math.max(0, remaining - (disponible ?? 0)) } : {}),
+          ...(regreso ? { disponible: Number(result.remainingQuantity), cubrioDeuda: hizo.cubre } : {}),
+          message: ['Listo.', ...loQueHaceConElLote(cual, batch.status, hizo, batch.unit, zona, true)].join(' '),
         })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(porQueNo(err))
       }
     },
   )

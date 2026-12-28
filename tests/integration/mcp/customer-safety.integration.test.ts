@@ -429,8 +429,8 @@ it('una receta cambiada después del preview no activa inventario; un insumo edi
           confirm: true,
           confirmationToken: preview.confirmationToken,
         })
-      ).result.isError,
-    ).toBe(true)
+      ).data,
+    ).toMatchObject({ ok: false, stale: true })
     expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).trackInventory).toBe(false)
     const edit = (
       await c.call('update_raw_material', { venueId, rawMaterialId: ingredient.id, costPerUnit: 22, name: 'FULLTEST-Leche entera' })

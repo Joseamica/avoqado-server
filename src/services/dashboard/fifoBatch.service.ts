@@ -14,6 +14,7 @@ import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS } from '../inventory/precisionDelInventario'
 import { formatMoney } from '../shared/receiptLayout/format'
 import logger from '../../config/logger'
+import type { Revisar } from '../../utils/ensayar'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
 export const INSUMO_NO_ENCONTRADO = 'No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.'
@@ -888,12 +889,16 @@ export async function deductStockFIFO(
     alRevisar?: boolean
     /** Lo que se revisa antes de escribir, en la misma transacción («¿Es otro?», `esOtroAjuste.ts`): si lanza, no sale nada. */
     antes?: (tx: Prisma.TransactionClient) => Promise<void>
+    /** Con todo escrito, en la misma transacción: si lanza, no sale nada. */
+    despues?: (tx: Prisma.TransactionClient, movimientos: any[]) => Promise<void>
   },
 ): Promise<any[]> {
   return await withSerializableRetry(
     async tx => {
       await metadata.antes?.(tx)
-      return deductStockFIFOInTx(tx, venueId, rawMaterialId, quantityToDeduct, movementType, metadata)
+      const movimientos = await deductStockFIFOInTx(tx, venueId, rawMaterialId, quantityToDeduct, movementType, metadata)
+      await metadata.despues?.(tx, movimientos)
+      return movimientos
     },
     {
       // Serializable lo fija withSerializableRetry — no se pasa aquí.
@@ -1347,6 +1352,20 @@ export async function markExpiredBatches(venueId?: string, recepcion?: { receipt
   return expiredCount
 }
 
+/** hz:39ee10e9:D9 · Lo que hace retener o liberar un lote, para enseñarlo antes de confirmar y compararlo al guardar. */
+export interface LoQueHaceConElLote {
+  estado: BatchStatus
+  /** Lo que entra (+) o sale (−) de existencias. */
+  mueve: number
+  habia: number
+  costo: number
+  /** De lo que regresa, lo que se fue a cubrir ventas que lo dejaron en negativo. */
+  cubre: number
+  /** Lo que tiene el lote, aunque no se mueva. */
+  leQueda: number
+  caduca: Date | null
+}
+
 /**
  * Quarantine a batch (quality issue, damage, etc.)
  *
@@ -1356,7 +1375,13 @@ export async function markExpiredBatches(venueId?: string, recepcion?: { receipt
  * remainingQuantity del lote se conserva como registro de cuánto quedó
  * retenido.
  */
-export async function quarantineBatch(venueId: string, batchId: string, reason: string, staffId?: string): Promise<any> {
+export async function quarantineBatch(
+  venueId: string,
+  batchId: string,
+  reason: string,
+  staffId?: string,
+  revisar?: Revisar<LoQueHaceConElLote>,
+): Promise<any> {
   // The reason is the line whoever audits this hold will read months from now; without it
   // the record explains nothing and the goods sit frozen "just because".
   const trimmedReason = reason?.trim()
@@ -1437,7 +1462,15 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
 
       // Solo los lotes que estaban ACTIVE con remanente afectan el stock: un
       // lote DEPLETED/EXPIRED ya no contaba en currentStock.
+      const hizo = {
+        estado: updated.status,
+        habia: Number(previousStock),
+        leQueda: Number(remaining),
+        caduca: updated.expirationDate,
+        cubre: 0,
+      }
       if (!wasActive || remaining.lessThanOrEqualTo(0)) {
+        revisar?.({ ...hizo, mueve: 0, costo: 0 })
         return updated
       }
 
@@ -1463,6 +1496,7 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
           reference: batchId,
         },
       })
+      revisar?.({ ...hizo, mueve: -Number(remaining), costo: Number(importe ?? batch.costPerUnit.mul(remaining)) })
 
       return updated
     },
@@ -1500,7 +1534,13 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
  *   - no remainder    → DEPLETED, contributes 0
  *   - otherwise       → ACTIVE, its remainder comes back with a positive movement
  */
-export async function releaseBatchFromQuarantine(venueId: string, batchId: string, reason: string, staffId?: string): Promise<any> {
+export async function releaseBatchFromQuarantine(
+  venueId: string,
+  batchId: string,
+  reason: string,
+  staffId?: string,
+  revisar?: Revisar<LoQueHaceConElLote>,
+): Promise<any> {
   const trimmedReason = reason?.trim()
   if (!trimmedReason) {
     throw new AppError('Escribe por qué se libera el lote: es lo que un auditor va a leer.', 400)
@@ -1646,7 +1686,17 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
         })
       }
 
-      return { updated, estadoResultante, regresoAlInventario: newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0) }
+      const regresoAlInventario = newStatus === BatchStatus.ACTIVE && remaining.greaterThan(0)
+      revisar?.({
+        ...{ estado: estadoResultante, habia: Number(saldoBajoCandado), leQueda: Number(remaining), caduca: updated.expirationDate },
+        ...(regresoAlInventario
+          ? {
+              ...{ mueve: Number(remaining), costo: Number(importe ?? batch.costPerUnit.mul(remaining)) },
+              cubre: remaining.sub(updated.remainingQuantity).toNumber(),
+            }
+          : { mueve: 0, costo: 0, cubre: 0 }),
+      })
+      return { updated, estadoResultante, regresoAlInventario }
     },
     { etiqueta: 'releaseBatchFromQuarantine' },
   )

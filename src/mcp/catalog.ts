@@ -193,6 +193,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   get_activity_log: 'read',
   get_announcement: 'read',
   get_cash_drawer_status: 'read',
+  get_catalog_import_changes: 'read',
   get_catalog_item: 'read',
   get_crypto_operation: 'read',
   get_device_performance: 'read',

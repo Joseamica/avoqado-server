@@ -6,6 +6,8 @@
  * así que lo que se calla tampoco pasa.
  */
 import { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { DIRECTORY_TOOLS } from '../../src/mcp/directory/catalog'
 import type { conectarPorElCatalogo } from './mcp-por-el-catalogo'
 import { type Cambio, type Fila, fotoDeLaBase, fotoQuieta, type Foto, loQueCambio } from './loQueCambio'
 import { conFormaReal, datosDelPedido } from './datosDeLaHerramienta'
@@ -18,6 +20,8 @@ export interface Efecto {
   de?: Fila
   /** Cómo queda. `null`: la fila se borra. */
   a: Fila | null
+  /** Cuántas filas quedan así; sin decirlo, una. Dos devoluciones de un «sí» dejan dos encargos iguales. */
+  cuantas?: number
 }
 export type Parte = { dice: string } & (
   | { guarda: Efecto | Efecto[] }
@@ -35,7 +39,12 @@ export interface Caso {
    * Cómo contesta al terminar, completo; sólo se callan la hora de ahora y el id que no se presta a duda (`paymentId`, si se habló de un solo
    * pago). Como función, recibe lo que se guardó: para repetir un dato que nace al guardarse (un folio).
    */
-  contesta: Fila | ((guardado: Cambio[]) => Fila)
+  contesta: Fila | ((guardado: Cambio[]) => Fila | Promise<Fila>)
+  /**
+   * Lo que contesta distinto al repetir la misma confirmación, si no guarda su primera respuesta (`alreadyRecorded` y su aviso).
+   * `undefined`: ese dato ya no viene.
+   */
+  alRepetir?: Caso['contesta']
   /**
    * Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen
    * («$1,250.50»). Un nombre o una descripción con un precio adentro se declara COMPLETO («Vela (2 por $999.00)»): su importe sólo se
@@ -53,8 +62,14 @@ export interface Caso {
   mandado?: { leer: () => unknown; es: unknown }
   /** Tablas que se escriben sin esperarlas: la foto no se toma hasta que llegue su fila. */
   llegaDespues?: string[]
+  /** La que prepara y otra confirma (`preview_x` → `confirm_x`): con qué se confirma, y dónde deja lo preparado (no es lo que se autoriza). */
+  loConfirma?: { herramienta: string; con: (vista: any) => Record<string, unknown>; borrador: string[] }
+  /** La que trae su propio token en vez del que pone el catálogo: qué se copia de la vista previa a la confirmación, además de lo pedido. */
+  copia?: string[]
 }
-type Conexion = Awaited<ReturnType<typeof conectarPorElCatalogo>>
+type Conectado = Awaited<ReturnType<typeof conectarPorElCatalogo>>
+/** `certificado`: el mismo asistente por `/mcp/directory`, que esconde algunos datos a propósito. */
+type Conexion = Conectado & { certificado?: Conectado }
 
 /** Lo que agrega el catálogo para confirmar: no es lo que se enseña. */
 const PROTOCOLO = new Set([
@@ -87,12 +102,14 @@ const tiene = (fila: Fila | null, piezas: Fila | undefined) => Object.entries(pi
 /** Los ids de una respuesta, con su camino: al repetir tienen que ser los mismos (el mismo pago, no otro igual). */
 const idsDe = (dato: unknown, camino = ''): string[] =>
   dato && typeof dato === 'object'
-    ? Object.entries(dato).flatMap(([k, v]) =>
-        /id$/i.test(k) && typeof v === 'string' ? [`${camino}${k}=${v}`] : idsDe(v, `${camino}${k}.`),
-      )
+    ? Object.entries(dato)
+        .flatMap(([k, v]) => (/id$/i.test(k) && typeof v === 'string' ? [`${camino}${k}=${v}`] : idsDe(v, `${camino}${k}.`)))
+        // Una respuesta leída de la base trae sus llaves en otro orden.
+        .sort()
     : []
 const enLista = <T>(x: T | T[]) => (Array.isArray(x) ? x : [x])
-const cambiosDe = (a: Foto, b: Foto) => loQueCambio(a, b).filter(c => !APARTE.has(c.tabla))
+const cambiosDe = (a: Foto, b: Foto, borrador: string[] = []) =>
+  loQueCambio(a, b).filter(c => !APARTE.has(c.tabla) && !borrador.includes(c.tabla))
 const enCorto = (cambios: Cambio[]) =>
   cambios.map(c => `  ${c.tabla} ${c.id} ${JSON.stringify(c.antes)} → ${JSON.stringify(c.despues)}`).join('\n')
 
@@ -163,32 +180,58 @@ function comprobarRespuesta(
   exigir(!mal.length, `Al terminar contestó algo sin comprobar:\n${mal.join('\n')}`)
 }
 
-const confirmar = (c: Conexion, herramienta: string, vista: any) =>
-  c.call(herramienta, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+const confirmar = (c: Conexion, herramienta: string, vista: any, otra?: Caso['loConfirma']) =>
+  otra
+    ? c.call(otra.herramienta, { ...otra.con(vista), confirm: true })
+    : c.call(herramienta, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
 
 /** Pide la vista previa y comprueba que pedirla no guardó nada. */
-async function pedirVista(c: Conexion, herramienta: string, pedir: Record<string, unknown>) {
+async function pedirVista(
+  c: Conexion,
+  herramienta: string,
+  { pedir, loConfirma: otra, copia }: Pick<Caso, 'pedir' | 'loConfirma' | 'copia'>,
+) {
   const antes = await fotoDeLaBase()
   const vista = await c.call(herramienta, pedir)
-  exigir(vista.requiresConfirmation === true, `No pidió confirmar: ${JSON.stringify(vista)}`)
-  const escribio = cambiosDe(antes, await fotoQuieta())
+  exigir((otra ? vista.canConfirm : vista.requiresConfirmation) === true, `No pidió confirmar: ${JSON.stringify(vista)}`)
+  if (copia) {
+    exigir(!vista.confirmationArguments, 'El catálogo ya dice con qué se confirma: quita `copia`')
+    vista.confirmationArguments = { ...pedir, ...Object.fromEntries(copia.map(k => [k, vista[k]])) }
+  }
+  // La que dice en `confirmationPayload` con qué exactamente se confirma: se copia tal cual.
+  if (vista.confirmationPayload) {
+    exigir(!vista.confirmationArguments, 'Dice dos veces con qué se confirma')
+    vista.confirmationArguments = vista.confirmationPayload
+    delete vista.confirmationPayload
+  }
+  // Todo lo que pide la que confirma: así la guardia la da por probada junto con la que prepara.
+  if (otra) expect(Object.keys({ ...otra.con(vista), confirm: true }).sort()).toEqual(Object.keys(c.esquema(otra.herramienta)).sort())
+  const escribio = cambiosDe(antes, await fotoQuieta(), otra?.borrador)
   exigir(!escribio.length, `Pedir la vista previa ya guardó algo:\n${enCorto(escribio)}`)
   return vista
 }
 
 export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso: Caso): Promise<void> {
-  const vista = await pedirVista(c, herramienta, caso.pedir)
+  const borrador = caso.loConfirma?.borrador
+  const vista = await pedirVista(c, herramienta, caso)
   const { message, mensaje, ...datos } = Object.fromEntries(Object.entries(vista).filter(([k]) => !PROTOCOLO.has(k)))
   expect(message ?? mensaje).toBe(caso.mensaje.map(p => p.dice).join(' '))
   expect(datos).toEqual(caso.datos ?? {})
+  // La que también sale en el catálogo certificado dice ahí lo mismo antes del «sí», aunque ese catálogo esconda datos sueltos. Lo que ahí no
+  // se puede pedir (surtir en cajas, el descuento automático) no aplica.
+  const seOfrece = () => z.object(c.certificado!.esquema(herramienta)).strict().safeParse(caso.pedir).success
+  if (c.certificado && DIRECTORY_TOOLS.has(herramienta) && seOfrece()) {
+    const alla = await c.certificado.call(herramienta, caso.pedir)
+    expect([alla.requiresConfirmation, alla.message ?? alla.mensaje]).toEqual([true, message ?? mensaje])
+  }
 
   const antes = await fotoDeLaBase()
-  const resultado = await confirmar(c, herramienta, vista)
+  const resultado = await confirmar(c, herramienta, vista, caso.loConfirma)
   const llego = (f: Foto) => (caso.llegaDespues ?? []).every(t => cambiosDe(antes, f).some(x => x.tabla === t))
   let despues = await fotoQuieta()
   for (let i = 0; i < 20 && !llego(despues); i++) despues = await fotoQuieta()
   exigir(llego(despues), `Nunca llegó lo de ${caso.llegaDespues}`)
-  const cambios = cambiosDe(antes, despues)
+  const cambios = cambiosDe(antes, despues, borrador)
   if (caso.mandado) expect(caso.mandado.leer()).toEqual(caso.mandado.es)
 
   // 1. Lo anunciado pasó: cada efecto es UNA fila distinta, con su dueño, cómo estaba y cómo quedó.
@@ -214,13 +257,18 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
           (e.a === null ? x.despues === null : tiene(x.antes === null ? x.fila : x.despues, e.a)) &&
           (x.antes === null ? !e.de : x.despues === null || (!!e.de && tiene(x.antes, e.de))),
       )
-      exigir(casan.length === 1, `«${parte.dice}» anuncia ${JSON.stringify(e)} y casan ${casan.length} filas de:\n${enCorto(cambios)}`)
-      exigir(!deEstaFrase.has(casan[0]), `«${parte.dice}» anuncia dos cosas y las dos son la misma fila: ${JSON.stringify(e)}`)
-      deEstaFrase.add(casan[0])
-      const vistas = ensenadas.get(casan[0]) ?? new Set<string>()
-      Object.keys({ ...e.es, ...e.a }).forEach(k => vistas.add(k))
-      ensenadas.set(casan[0], vistas)
-      conocidos.add(JSON.stringify(casan[0].fila.id))
+      exigir(
+        casan.length === (e.cuantas ?? 1),
+        `«${parte.dice}» anuncia ${JSON.stringify(e)} y casan ${casan.length} filas de:\n${enCorto(cambios)}`,
+      )
+      for (const una of casan) {
+        exigir(!deEstaFrase.has(una), `«${parte.dice}» anuncia dos cosas y las dos son la misma fila: ${JSON.stringify(e)}`)
+        deEstaFrase.add(una)
+        const vistas = ensenadas.get(una) ?? new Set<string>()
+        Object.keys({ ...e.es, ...e.a }).forEach(k => vistas.add(k))
+        ensenadas.set(una, vistas)
+        conocidos.add(JSON.stringify(una.fila.id))
+      }
       ;[e.es, e.de, e.a].forEach(conocer)
     }
   }
@@ -287,7 +335,8 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
-  const contesta = typeof caso.contesta === 'function' ? caso.contesta(cambios) : caso.contesta
+  const con = async (f: Caso['contesta']) => (typeof f === 'function' ? await f(cambiosDe(antes, despues)) : f)
+  const contesta = await con(caso.contesta)
   // Que un id ya se conozca no dice que sea el de esto: tiene que ser de la tabla que dice su nombre y el único de ella del que se habló.
   const tablaDe = new Map([...despues.values()].map(x => [x.fila.id, x.tabla]))
   const hablados = [...tablaDe].filter(([id]) => conocidos.has(JSON.stringify(id)))
@@ -298,15 +347,24 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   comprobarRespuesta(resultado, contesta, sinDuda, enLaBase)
 
   // 3. Repetir la misma confirmación (se perdió la respuesta) no guarda ni manda nada otra vez, y no contesta «ya cambió».
-  const repetida = await confirmar(c, herramienta, vista)
-  const otraVez = cambiosDe(despues, await fotoQuieta())
+  const repetida = await confirmar(c, herramienta, vista, caso.loConfirma)
+  // Repetir vuelve a preguntarle a Stripe cómo va ESA devolución: sólo se mueve la hora de la siguiente pregunta.
+  const otraPregunta = (x: Cambio) =>
+    x.tabla === 'OnlineOrderCardRefund' &&
+    x.antes &&
+    x.despues &&
+    Object.keys(x.despues).every(k => k === 'updatedAt' || k === 'nextCheckAt')
+  const otraVez = cambiosDe(despues, await fotoQuieta()).filter(x => !otraPregunta(x))
   exigir(!otraVez.length, `Repetir la confirmación volvió a guardar:\n${enCorto(otraVez)}`)
   exigir(!repetida.stale && !repetida.needsInput, `Repetir la confirmación contestó: ${JSON.stringify(repetida)}`)
   // Y contesta lo que ya se hizo: un error distinto también dejaría la base igual.
   if (repetida.primeraRespuesta) expect(repetida.primeraRespuesta).toEqual(resultado)
   else {
-    comprobarRespuesta(repetida, contesta, sinDuda, enLaBase)
-    expect(idsDe(repetida)).toEqual(idsDe(resultado))
+    const siguen = (f: Fila) => Object.fromEntries(Object.entries(f).filter(([k]) => !(k in ya) || ya[k] !== undefined))
+    const ya = await con(caso.alRepetir ?? {})
+    comprobarRespuesta(repetida, siguen({ ...contesta, ...ya }), sinDuda, enLaBase)
+    // Lo que al repetir contesta `null` tampoco trae ya el id de la primera vez.
+    expect(idsDe(repetida)).toEqual(idsDe(Object.fromEntries(Object.entries(siguen(resultado)).filter(([k]) => ya[k] !== null))))
   }
   if (caso.mandado) expect(caso.mandado.leer()).toEqual(caso.mandado.es)
 }
@@ -317,7 +375,7 @@ export async function comprobarQueSeDetiene(
   herramienta: string,
   { pedir, entretanto }: { pedir: Record<string, unknown>; entretanto: () => Promise<unknown> },
 ): Promise<void> {
-  const vista = await pedirVista(c, herramienta, pedir)
+  const vista = await pedirVista(c, herramienta, { pedir })
   await entretanto()
   const antes = await fotoQuieta()
   expect(await confirmar(c, herramienta, vista)).toMatchObject({ ok: false, stale: true })
