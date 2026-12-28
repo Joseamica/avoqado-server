@@ -257,8 +257,33 @@ describe('cae con lo que contesta al terminar', () => {
     await con('$50.00')
     await prisma.discount.delete({ where: { id: cortesia.id } })
   })
+  it('un precio escrito en un nombre sólo se perdona en el nombre completo, no en la frase del pago', async () => {
+    const nombre = 'Vela (2 por $999.00)'
+    const { id } = await prisma.discount.create({ data: { venueId: m.venueId, name: 'Vela', type: 'PERCENTAGE', value: 50 } })
+    const con = async (importe: string) => {
+      const [tope, sale] = [`Quita hasta ${importe}.`, `Es para 2 ${nombre}.`]
+      vista = () => ({ message: `${tope} ${sale}` })
+      aplicar = async () => {
+        await prisma.discount.update({ where: { id }, data: { maxDiscountAmount: 100 } })
+        return { ok: true, message: `Quedó en ${importe} para 2 ${nombre}.` }
+      }
+      await comprobar({
+        conocidos: [m.venueId, m.owner, nombre],
+        mensaje: [
+          { dice: tope, guarda: { tabla: 'Discount', es: { id }, de: { maxDiscountAmount: null }, a: { maxDiscountAmount: 100 } } },
+          { dice: sale, regla: 'el nombre lo puso el negocio' },
+        ],
+        contesta: { ok: true, message: `Quedó en ${importe} para 2 ${nombre}.` },
+      })
+    }
+    await expect(con('$999.00')).rejects.toThrow('$999.00 no es de nada')
+    await prisma.discount.update({ where: { id }, data: { maxDiscountAmount: null } })
+    await con('$100.00')
+    await prisma.discount.delete({ where: { id } })
+  })
   it('el importe de otra frase no respalda el de ésta, y una cita puede traer sus propias comillas', async () => {
-    const { id } = await prisma.discount.create({ data: { venueId: m.venueId, name: 'Martes', type: 'PERCENTAGE', value: 50 } })
+    // Ni que algo se llame como el importe falso lo vuelve bueno.
+    const { id } = await prisma.discount.create({ data: { venueId: m.venueId, name: '$100.00', type: 'PERCENTAGE', value: 50 } })
     const con = (importe: string) => {
       const [minimo, maximo] = ['En cuentas de $100.00 o más,', `«Precio «normal» $0.00» quita hasta ${importe}.`]
       vista = () => ({ message: `${minimo} ${maximo}` })

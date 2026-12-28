@@ -145,7 +145,8 @@ for (const isSuperAdmin of [true, false]) {
   // La que prepara lo que otra confirma (`preview_x` → `confirm_x`) recibe los datos: también cuenta.
   for (const [nombre, esquema] of todas)
     if (CONFIRMAR.some(k => k in esquema) || (nombre.startsWith('preview_') && todas.has(nombre.replace('preview_', 'confirm_'))))
-      herramientas[nombre] = datosDelEsquema(conFormaReal(nombre, esquema))
+      // Lo de los dos perfiles junto: un dato que sólo ve Avoqado también se prueba.
+      herramientas[nombre] = [...new Set([...(herramientas[nombre] ?? []), ...datosDelEsquema(conFormaReal(nombre, esquema))])]
 }
 
 /** Lo que declara cada `ensena(…)`, leído del código: si no se puede leer tal cual, no cuenta. */

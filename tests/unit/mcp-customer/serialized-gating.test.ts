@@ -18,6 +18,7 @@ jest.mock('@/services/modules/module.service', () => ({
   MODULE_CODES: { SERIALIZED_INVENTORY: 'SERIALIZED_INVENTORY' },
 }))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({
+  fichaDeLaOrganizacion: async () => null,
   serializedInventoryService: {
     markAsReturned: (...a: unknown[]) => mockReturned(...(a as [])),
     markAsDamaged: (...a: unknown[]) => mockDamaged(...(a as [])),
