@@ -976,6 +976,8 @@ router.post(
  *         description: Validation error or incorrect current password
  *       401:
  *         description: Unauthorized
+ *       429:
+ *         description: The person changed their own PIN too many times in 24 hours; nothing was saved
  */
 router.patch(
   '/:venueId/account',
