@@ -47,7 +47,10 @@ export function rechazarFechaDeFin(que: 'costo' | 'plazo', fin?: Date | null) {
 }
 
 export function avisarFechaRepetida(que: 'costo' | 'plazo', repetida: unknown) {
-  if (repetida) throw new ConflictError(`Ya hay un ${que} que empieza en esa fecha. Actualiza la página y corrige ése.`)
+  if (repetida)
+    throw new ConflictError(
+      `Ya hay un ${que} que empieza en esa fecha${que === 'costo' ? ' (puede estar desactivado)' : ''}. Corrige ése o elige otra fecha.`,
+    )
 }
 
 export function avisarOtroEnMedio(que: 'costo' | 'plazo', otro: { effectiveFrom: Date } | null) {
