@@ -50,7 +50,7 @@ export function cajaAplicaElCombo(type: string, version: string | null | undefin
 }
 
 /** Las cajas activas del negocio: de este negocio, no retiradas y vistas en 30 días (el mismo filtro de la fase 1). */
-const cajasActivas = (venueId: string, ahora: Date) => ({
+export const cajasActivas = (venueId: string, ahora: Date) => ({
   venueId,
   type: { in: CAJAS },
   status: { not: 'RETIRED' as const },

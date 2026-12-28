@@ -154,7 +154,11 @@ ensena('set_discount_auto_apply_in_pos', 'prender', ['venueId', 'discount', 'ena
         dice: 'Sólo martes, jueves, de 17:00 a 19:00.',
         guarda: enLaCaja(id, true, { daysOfWeek: [2, 4], timeFrom: '17:00', timeUntil: '19:00' }),
       },
-      { dice: 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.', regla: EN_LA_CAJA },
+      // Este negocio no tiene ninguna caja: no promete que entra.
+      {
+        dice: 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.',
+        regla: 'depende de la versión que reporta cada caja: tests/unit/services/dashboard/descuentoEnLaCaja.aparatos.test.ts',
+      },
     ],
     datos: { change: { discount: 'Hora feliz', label: 'Se pone solo en la caja', from: 'no', to: 'sí' } },
     contesta: { ok: true, discount: { id, name: 'Hora feliz', enabled: true } },

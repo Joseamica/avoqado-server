@@ -1,0 +1,77 @@
+/**
+ * hz:3d4be3d8:D3 · Qué aparatos del negocio ya ponen solo un descuento. Lo lee el dueño bajo «Caja» en el panel y en el asistente: decir
+ * que una caja ya lo hace cuando no lo sabemos es prometer un descuento que no va a entrar.
+ */
+import { aparatosQuePonenSoloElDescuento } from '@/services/dashboard/descuentoEnLaCaja/aparatos.service'
+import { prismaMock } from '../../../__helpers__/setup'
+
+const MINIMA = { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: '2.26.0' }
+const aparato = (name: string, type: string, version: string | null, brand: string | null = null) => ({ name, type, version, brand })
+const hay = (...filas: ReturnType<typeof aparato>[]) => prismaMock.terminal.findMany.mockResolvedValue(filas as never)
+
+describe('aparatosQuePonenSoloElDescuento', () => {
+  it('cuenta la tableta y la PC (`POS_ANDROID`) con la versión mínima o una mayor', async () => {
+    hay(
+      aparato('Barra', 'POS_ANDROID', '2.26.0'),
+      aparato('PC', 'POS_ANDROID', '2.27.1-escritorio'),
+      aparato('Salón', 'POS_ANDROID', '10.0.0'),
+    )
+    expect(await aparatosQuePonenSoloElDescuento('v1', MINIMA)).toEqual({ supporting: 3, notSupporting: [] })
+  })
+
+  it('🔴 una versión anterior, sin número o desconocida no cuenta, y sale con lo que reporta', async () => {
+    hay(
+      aparato('Vieja', 'POS_ANDROID', '2.25.99', 'sunmi'), // una marca que no es de terminal se deja tal cual
+      aparato('Rara', 'POS_ANDROID', 'dev'),
+      aparato('Muda', 'POS_ANDROID', null),
+    )
+    expect(await aparatosQuePonenSoloElDescuento('v1', MINIMA)).toEqual({
+      supporting: 0,
+      notSupporting: [
+        { name: 'Vieja', platform: 'POS_ANDROID', brand: 'sunmi', appVersion: '2.25.99' },
+        { name: 'Rara', platform: 'POS_ANDROID', brand: null, appVersion: 'dev' },
+        { name: 'Muda', platform: 'POS_ANDROID', brand: null, appVersion: null },
+      ],
+    })
+  })
+
+  it('🔴 en esta fase las terminales, los iPad y la app de escritorio vieja no lo hacen, por alta que sea su versión', async () => {
+    hay(
+      aparato('T1', 'TPV_ANDROID', '99.0.0', 'nexgo'),
+      aparato('T2', 'TPV_IOS', '99.0.0'),
+      aparato('iPad', 'POS_IOS', '99.0.0'),
+      aparato('Vieja de escritorio', 'POS_DESKTOP', '99.0.0'),
+    )
+    const r = await aparatosQuePonenSoloElDescuento('v1', MINIMA)
+    expect(r.supporting).toBe(0)
+    expect(r.notSupporting.map(a => a.platform)).toEqual(['TPV_ANDROID', 'TPV_IOS', 'POS_IOS', 'POS_DESKTOP'])
+    // El panel dice cuál terminal es: la marca con las mayúsculas de siempre.
+    expect(r.notSupporting[0].brand).toBe('NEXGO')
+  })
+
+  it('🔴 sin variable y sin versión publicada todavía, nadie lo hace', async () => {
+    hay(aparato('Barra', 'POS_ANDROID', '99.0.0'))
+    expect((await aparatosQuePonenSoloElDescuento('v1', {})).supporting).toBe(0)
+  })
+
+  it('un negocio sin aparatos: cero y lista vacía', async () => {
+    hay()
+    expect(await aparatosQuePonenSoloElDescuento('v1', MINIMA)).toEqual({ supporting: 0, notSupporting: [] })
+  })
+
+  it('sólo los de ese negocio, sin retirados, vistos en 30 días, sin impresoras ni KDS y con tope', async () => {
+    hay()
+    await aparatosQuePonenSoloElDescuento('v1', MINIMA, new Date('2026-12-28T12:00:00Z'))
+    expect(prismaMock.terminal.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          venueId: 'v1',
+          type: { in: ['TPV_ANDROID', 'TPV_IOS', 'POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'] },
+          status: { not: 'RETIRED' },
+          lastHeartbeat: { gte: new Date('2026-11-28T12:00:00Z') },
+        },
+        take: 200,
+      }),
+    )
+  })
+})

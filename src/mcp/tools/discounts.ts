@@ -9,6 +9,8 @@ import { auditMcpWrite } from '../audit'
 import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { createDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
+import { aparatosQuePonenSoloElDescuento } from '@/services/dashboard/descuentoEnLaCaja/aparatos.service'
+import type { ReceiptDevices } from '@/services/dashboard/receiptLayout/readiness.service'
 import { validarCambioDeDescuento, valorAlEditar } from '@/services/dashboard/reglasDeDescuento'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { EN_LA_CAJA_SIN_CUPON, revisarCambio } from '@/services/shared/descuentoSoloEnLaCajaTx'
@@ -45,6 +47,15 @@ function parseCouponDate(input: string, tz: string, endOfDay: boolean): Date | n
   }
   const d = new Date(input)
   return isNaN(d.getTime()) ? null : d
+}
+
+/** Cuántas cajas ya tienen la versión que pone solo un descuento. Terminales y iPad no cuentan: todavía no hay versión que lo haga. */
+function cuantasCajasLoHacen({ supporting, notSupporting }: ReceiptDevices): string {
+  if (supporting === 0) return 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
+  const total = supporting + notSupporting.filter(a => a.platform === 'POS_ANDROID').length
+  if (supporting < total)
+    return `${supporting} de tus ${total} cajas ya ${supporting === 1 ? 'tiene' : 'tienen'} la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`
+  return total === 1 ? 'Tu caja ya tiene la versión que lo pone sola.' : `Tus ${total} cajas ya tienen la versión que lo pone sola.`
 }
 
 export function registerDiscountTools(server: McpServer, scope: McpScope) {
@@ -318,13 +329,16 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           const horario = [...d.daysOfWeek.map(dia => DIAS[dia]), horas].filter(Boolean).join(', ')
           const TODAS = 'la caja lo pone sola en todas las ventas de los productos que participan.'
           const ahora = new Date()
+          // Sin ninguna caja con la versión que lo hace, no se promete que va a entrar.
+          const aparatos = enabled ? await aparatosQuePonenSoloElDescuento(venueId) : null
+          const hayCaja = aparatos?.supporting !== 0
           const desdeCuando = !d.active
             ? 'Está apagado: la caja no lo pondrá hasta que lo actives.'
             : d.validUntil && d.validUntil < ahora
               ? 'Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.'
               : d.validFrom && d.validFrom > ahora
-                ? `Su vigencia todavía no empieza: desde ese día ${TODAS}`
-                : `Desde ese momento ${TODAS}`
+                ? `Su vigencia todavía no empieza${hayCaja ? `: desde ese día ${TODAS}` : '.'}`
+                : hayCaja && `Desde ese momento ${TODAS}`
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -333,6 +347,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
               `«${d.name}» (${Number(d.value)} %): se pone solo en la caja: ${from} → ${to}.`,
               enabled && horario ? `Sólo ${horario}.` : null,
               enabled ? desdeCuando : 'La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.',
+              aparatos && cuantasCajasLoHacen(aparatos),
             ]
               .filter(Boolean)
               .join(' '),

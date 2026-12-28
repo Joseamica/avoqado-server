@@ -28,6 +28,10 @@ jest.mock('@/services/dashboard/discount.dashboard.service', () => ({
   updateDiscount: (...a: unknown[]) => mockUpdate(...a),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
+const mockAparatos = jest.fn()
+jest.mock('@/services/dashboard/descuentoEnLaCaja/aparatos.service', () => ({
+  aparatosQuePonenSoloElDescuento: (...a: unknown[]) => mockAparatos(...a),
+}))
 
 const tools = new Map<string, { descripcion: string; correr: (a: object, e: object) => Promise<{ content: Array<{ text: string }> }> }>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as unknown as McpScope
@@ -71,11 +75,15 @@ const hay = (...filas: any[]) => {
   prismaMock.discount.findUnique.mockResolvedValue(filas[0])
 }
 const TODAS = 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.'
+const CAJAS = 'Tus 2 cajas ya tienen la versión que lo pone sola.'
+const NINGUNA = 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
+const vieja = (platform: string) => ({ name: platform, platform, brand: null, appVersion: '2.0.0' })
 
 beforeEach(() => {
   ;(planGateMessage as jest.Mock).mockResolvedValue(null)
   prismaMock.discount.count.mockResolvedValue(0)
   mockUpdate.mockResolvedValue({ id: 'd1', name: 'Martes', autoApplyInPos: true })
+  mockAparatos.mockResolvedValue({ supporting: 2, notSupporting: [] })
 })
 
 describe('antes del «sí»', () => {
@@ -85,15 +93,16 @@ describe('antes del «sí»', () => {
       ok: false,
       requiresConfirmation: true,
       change: { discount: 'Martes', label: 'Se pone solo en la caja', from: 'no', to: 'sí' },
-      message: `«Martes» (20 %): se pone solo en la caja: no → sí. ${TODAS}`,
+      message: `«Martes» (20 %): se pone solo en la caja: no → sí. ${TODAS} ${CAJAS}`,
     })
+    expect(mockAparatos).toHaveBeenCalledWith('v1')
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
   it('dice sus días y sus horas', async () => {
     hay(fila({ daysOfWeek: [2, 4], timeFrom: '09:00', timeUntil: '17:00' }))
     expect((await prender()).message).toBe(
-      `«Martes» (20 %): se pone solo en la caja: no → sí. Sólo martes, jueves, de 09:00 a 17:00. ${TODAS}`,
+      `«Martes» (20 %): se pone solo en la caja: no → sí. Sólo martes, jueves, de 09:00 a 17:00. ${TODAS} ${CAJAS}`,
     )
   })
 
@@ -107,7 +116,37 @@ describe('antes del «sí»', () => {
     ],
   ])('de uno %s no promete que entra desde ese momento', async (_c, tiene, dice) => {
     hay(fila(tiene))
-    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${dice}`)
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${dice} ${CAJAS}`)
+  })
+
+  it.each([
+    [1, [], 'Tu caja ya tiene la versión que lo pone sola.'],
+    [1, [vieja('POS_ANDROID')], '1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.'],
+    [2, [vieja('POS_ANDROID')], '2 de tus 3 cajas ya tienen la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.'],
+    // Terminales y iPad todavía no tienen una versión que lo haga: no cuentan como cajas que actualizar.
+    [2, [vieja('TPV_ANDROID'), vieja('POS_IOS')], CAJAS],
+  ])('dice cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
+    hay(fila())
+    mockAparatos.mockResolvedValue({ supporting, notSupporting })
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${TODAS} ${dice}`)
+  })
+
+  it.each([
+    ['prendido', {}, ''],
+    ['que todavía no empieza', { validFrom: new Date(Date.now() + 86_400_000) }, 'Su vigencia todavía no empieza. '],
+    ['apagado', { active: false }, 'Está apagado: la caja no lo pondrá hasta que lo actives. '],
+  ])('🔴 sin ninguna caja con la versión, no promete que entra (%s)', async (_c, tiene, antes) => {
+    hay(fila(tiene))
+    mockAparatos.mockResolvedValue({ supporting: 0, notSupporting: [vieja('POS_ANDROID')] })
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${antes}${NINGUNA}`)
+  })
+
+  it('al apagarlo no habla de cajas', async () => {
+    hay(fila({ autoApplyInPos: true }))
+    expect((await prender({ enabled: false })).message).toBe(
+      '«Martes» (20 %): se pone solo en la caja: sí → no. La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.',
+    )
+    expect(mockAparatos).not.toHaveBeenCalled()
   })
 
   it.each([
