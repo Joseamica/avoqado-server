@@ -8,7 +8,7 @@ import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import * as panel from '@/controllers/dashboard/reservation.dashboard.controller'
-import { mergeOrders, splitOrderBySeat } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 
 const mockCorreo = jest.fn(async () => true)
@@ -1230,6 +1230,54 @@ describe('quién está sentado ahora', () => {
         await pagar(primero === 'la original' ? enA : puestos[0])
         expect(await loQueSale()).toEqual(antes)
         expect((await reservar(4, h(19, 45))).status).toBe(409)
+      },
+    )
+
+    it.each([
+      ['reservaron 4 y llegaron 6: tampoco cabe nadie después', 4, 6, false],
+      ['reservaron 6 y llegaron 4: la mesa de 2 se sigue ofreciendo', 6, 4, true],
+    ])('el MESERO corrige cuántos son, separa un producto y toca «Deshacer»: %s (r16 #1)', async (_, reservaron, llegaron, seOfrece) => {
+      await ajustes({ tableDurationMin: 120 })
+      const [a] = await mesas([4, 2])
+      const suya = (await recepcion(reservaron as number, h(18), { tableId: a.id, duration: 120, endsAt: h(20) })).body
+      const cuenta = await llego(a.id, h(18), suya.id)
+      await prisma.order.update({
+        where: { id: cuenta },
+        data: { covers: llegaron as number, subtotal: 200, total: 200, remainingBalance: 200 },
+      })
+      const precio = { quantity: 1, unitPrice: 100, taxAmount: 0, total: 100, productName: 'Café' }
+      await prisma.orderItem.createMany({ data: [1, 2].map(() => ({ orderId: cuenta, ...precio })) })
+      son(18, 30)
+      const loQueSale = async () => [await horas(2), await delPanel({ partySize: '2' })] as const
+      const antes = await loQueSale()
+      expect(antes[0].includes(iso(19))).toBe(seOfrece)
+      const [cafe] = await prisma.orderItem.findMany({ where: { orderId: cuenta } })
+      await splitOrderItems(venueId, cuenta, [cafe.id])
+      expect(await loQueSale()).toEqual(antes)
+      const { newOrderId } = await prisma.separacionDeCuenta.findFirstOrThrow({ where: { venueId, sourceOrderId: cuenta } })
+      await mergeOrders(venueId, cuenta, newOrderId, undefined, { porCuenta: true, deshacerSeparacion: true })
+      expect(await loQueSale()).toEqual(antes)
+      expect((await reservar(2, h(19))).status).toBe(seOfrece ? 201 : 409)
+    })
+
+    it.each([
+      ['antes', [4, 6, 4], 0, 2],
+      ['después', [4, 6, 4], 2, 0],
+    ])(
+      '6 pasan a la mesa de otros 2, que tienen un puesto en otra de 4: ahí caben los ocho, se lea %s la de los dos (r16 #2)',
+      async (_, salon, enSuMesa, otraDeCuatro) => {
+        const ms = await mesas(salon as number[])
+        const [a, b, c] = [ms[enSuMesa as number], ms[1], ms[otraDeCuatro as number]]
+        const seis = (await recepcion(6, h(18), { tableId: b.id, duration: 150, endsAt: h(20, 30) })).body
+        const dos = (await recepcion(2, h(18, 30), { tableId: a.id, duration: 120, endsAt: h(20, 30) })).body
+        const enB = await llego(b.id, h(18), seis.id)
+        const enA = await llego(a.id, h(18, 30), dos.id)
+        await moveOrderToTable(venueId, enB, a.id)
+        const [puesto] = await dividirPorPuesto(enA, h(18, 40))
+        await moveOrderToTable(venueId, puesto, c.id)
+        son(18, 45)
+        expect(await horas(6)).toContain(iso(19, 45))
+        expect((await reservar(6, h(19, 45))).status).toBe(201)
       },
     )
 
