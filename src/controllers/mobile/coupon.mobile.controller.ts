@@ -12,6 +12,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
+import { logAction } from '../../services/dashboard/activity-log.service'
 import { esPremioDeReferidos, PREMIO_SIN_CUPON_NUEVO, validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
 import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
@@ -160,6 +161,16 @@ export async function createCoupon(req: Request, res: Response) {
 
     logger.info(`Coupon created (mobile): ${normalizedCode} for discount ${discount.name}`)
 
+    // La misma acción que anota el panel; el origen dice que fue desde la caja (hz:2eb4740a:D3).
+    void logAction({
+      staffId: req.authContext?.userId,
+      venueId,
+      action: 'COUPON_CREATED',
+      entity: 'Coupon',
+      entityId: coupon.id,
+      data: { code: coupon.code, source: 'MOBILE' },
+    })
+
     return res.status(201).json({
       success: true,
       data: {
@@ -264,6 +275,15 @@ export async function updateCoupon(req: Request, res: Response) {
 
     logger.info(`Coupon updated (mobile): ${coupon.code}`)
 
+    void logAction({
+      staffId: req.authContext?.userId,
+      venueId,
+      action: 'COUPON_UPDATED',
+      entity: 'Coupon',
+      entityId: coupon.id,
+      data: { code: coupon.code, source: 'MOBILE' },
+    })
+
     return res.json({
       success: true,
       data: {
@@ -312,6 +332,15 @@ export async function deleteCoupon(req: Request, res: Response) {
     )
 
     logger.info(`Coupon deleted (mobile): ${existing.code} (${couponId})`)
+
+    void logAction({
+      staffId: req.authContext?.userId,
+      venueId,
+      action: 'COUPON_DELETED',
+      entity: 'Coupon',
+      entityId: couponId,
+      data: { code: existing.code, source: 'MOBILE' },
+    })
 
     return res.json({ success: true, data: { id: couponId } })
   } catch (error) {
