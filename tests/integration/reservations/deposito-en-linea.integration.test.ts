@@ -3053,7 +3053,15 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
   describe('T11 · una mesa sin servicio: lo que se cotiza es lo que se cobra', () => {
     const DE_FABRICA = { depositMode: 'none', depositFixedAmount: null, depositPercentage: null, depositPartySizeGte: null }
+    // hz:dfe25992:D22: la página sólo recibe mesa si hay mesas y no vende citas.
+    beforeEach(async () => {
+      await prisma.product.updateMany({ where: { venueId }, data: { active: false } })
+      await prisma.table.create({ data: { venueId, number: 'T11', capacity: 4, qrCode: `d4-t11-${RUN}` } })
+    })
     afterEach(async () => {
+      await prisma.reservation.deleteMany({ where: { venueId, productId: null, channel: 'WEB' } })
+      await prisma.table.deleteMany({ where: { venueId, number: 'T11' } })
+      await prisma.product.updateMany({ where: { venueId }, data: { active: true } })
       await ajustar(DE_FABRICA)
       await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled: true } })
     })

@@ -152,13 +152,13 @@ describe('la clienta y su mesa en línea', () => {
   it('con apartado: moverla avisa una vez, aunque llegue dos veces la misma confirmación', async () => {
     const r = await reservar(hora(7, 20))
     await esperarAvisos(2)
-    const { id } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
+    const { id, duration } = await prisma.reservation.findFirstOrThrow({ where: { venueId } })
     const inicio = hora(8, 18)
     const hold = await prisma.slotHold.create({
       data: {
         venueId,
         startsAt: inicio,
-        endsAt: new Date(inicio.getTime() + 3_600_000),
+        endsAt: new Date(inicio.getTime() + duration * 60_000), // lo que dura su mesa lo dice el SERVIDOR
         productIds: [],
         partySize: 4,
         heldForReservationId: id,

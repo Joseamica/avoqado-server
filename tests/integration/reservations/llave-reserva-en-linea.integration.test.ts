@@ -5,6 +5,7 @@
  */
 import bcrypt from 'bcryptjs'
 import request from 'supertest'
+import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { MOTIVO_PLAZO_VENCIDO, vencerDepositoSinPagar } from '@/services/payments/cobroDelDeposito'
@@ -218,7 +219,8 @@ afterEach(async () => {
     where: { venueId },
     data: { pacingMaxPerSlot: 5, depositMode: 'deposit', depositFixedAmount: 200 },
   })
-  await prisma.product.updateMany({ where: { venueId }, data: { price: 400 } })
+  await prisma.table.deleteMany({ where: { venueId } })
+  await prisma.product.updateMany({ where: { venueId }, data: { price: 400, active: true } })
   await prisma.ecommerceMerchant.updateMany({ where: { venueId }, data: { chargesEnabled: true } })
 })
 afterAll(async () => {
@@ -250,7 +252,13 @@ const PEDIDOS: Record<string, (numero: string) => Promise<object>> = {
     return { ...hora(15), duration: 60, productId: citaId, holdIdSinConfirmar: numero }
   },
   'cita sin apartado, caben varias': async numero => ({ ...hora(15), duration: 60, productId: citaId, holdIdSinConfirmar: numero }),
-  mesa: async numero => ({ ...hora(15), duration: 60, holdIdSinConfirmar: numero }),
+  // Un restaurante sin citas a la venta y con UNA mesa (hz:dfe25992:D22): al volver a tocar ya no queda otra, y tiene que ser la suya.
+  mesa: async numero => {
+    await prisma.product.updateMany({ where: { venueId }, data: { active: false } })
+    if (!(await prisma.table.count({ where: { venueId } })))
+      await prisma.table.create({ data: { venueId: venueId!, number: '1', capacity: 4, qrCode: `llave-${RUN}` } })
+    return { ...hora(15), duration: 60, holdIdSinConfirmar: numero }
+  },
   evento: async numero => ({ ...hora(15), duration: 60, productId: eventoId, holdIdSinConfirmar: numero }),
   // La página publicada no manda número en una clase; lo mandará la siguiente.
   clase: async numero => ({ ...(await unaClase()), holdIdSinConfirmar: numero }),
@@ -827,7 +835,7 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
       expect((await laCita()).bloqueAceptado).toMatchObject({ assignedStaffId: lupe.id })
       expect((await reservar(pedido)).body).toEqual(primera.body)
     } finally {
-      await prisma.reservationSettings.update({ where: { venueId }, data: { capacityMode: 'pacing', operatingHours: {} } })
+      await prisma.reservationSettings.update({ where: { venueId }, data: { capacityMode: 'pacing', operatingHours: Prisma.DbNull } })
       await prisma.reservationCheckout.deleteMany({ where: { venueId } })
       await prisma.slotHold.deleteMany({ where: { venueId } })
       await prisma.staffVenue.deleteMany({ where: { staffId: lupe.id } })
