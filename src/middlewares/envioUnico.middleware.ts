@@ -8,7 +8,8 @@
  *
  * - `rutaDeUnaVez` va primero que todo: esos guardados llegan por `/dashboard/una-vez/…`, que una versión anterior no conoce y contesta 404. Así
  *   ningún número lo atiende quien no lo respetaría (al publicar o al regresar de versión).
- * - La repetición trae además la huella de la sesión del primer intento (`envio_<uuid>_<huella>`): si entró otra persona, no se hace a su nombre.
+ * - La repetición, y lo que esperó su turno en el panel, traen además la huella de la sesión de quien lo pidió (`envio_<uuid>_<huella>`): si entró
+ *   otra persona, no se hace a su nombre.
  * - `recibirEnvio` va antes que todo lo que mira `Idempotency-Key`: toma el número y quita el encabezado, para que las rutas que lo usan con otro
  *   sentido no lo vean. Y pone el aviso `X-Envio-Unico`, con el que el panel sabe que puede preguntar.
  * - `envioUnico` va al final de `authenticateTokenMiddleware`: aparta el número en la base ANTES de hacer nada y anota la respuesta ANTES de
@@ -52,11 +53,10 @@ export function rutaDeUnaVez(req: Request, _res: Response, next: NextFunction): 
 }
 
 export function recibirEnvio(req: Request, res: Response, next: NextFunction): void {
-  // Apagado (`ENVIO_UNICO=off`) el panel vuelve a como era; un número que ya salió se sigue respetando.
-  if (process.env.ENVIO_UNICO !== 'off') {
-    res.setHeader('X-Envio-Unico', '1')
-    req.avisaEnvioUnico = true
-  }
+  // Apagado (`ENVIO_UNICO=off`) el panel vuelve a como era. Un número que ya salió se sigue respetando, y se dice de quién es la sesión (`off_<huella>`):
+  // si no, a quien entrara después se le contaría lo que dejó otra persona.
+  req.avisaEnvioUnico = process.env.ENVIO_UNICO !== 'off'
+  if (req.avisaEnvioUnico) res.setHeader('X-Envio-Unico', '1')
   const [, numero, huella] = NUMERO.exec(req.get('Idempotency-Key') ?? '') ?? []
   if (numero && ESCRITURAS.has(req.method)) {
     delete req.headers['idempotency-key']
@@ -73,7 +73,7 @@ const huellaDeLaSesion = ({ userId, realUserId, orgId, venueId, role }: NonNulla
 
 export async function envioUnico(req: Request, res: Response, next: NextFunction): Promise<void> {
   const deEstaSesion = huellaDeLaSesion(req.authContext!)
-  if (req.avisaEnvioUnico) res.setHeader('X-Envio-Unico', deEstaSesion)
+  if (req.avisaEnvioUnico !== undefined) res.setHeader('X-Envio-Unico', (req.avisaEnvioUnico ? '' : 'off_') + deEstaSesion)
   if (!req.envio) return next()
   const { numero, huella, cerrar } = req.envio
   req.envio = undefined // hay rutas que revisan la sesión dos veces en la misma petición

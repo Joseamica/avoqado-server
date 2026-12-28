@@ -157,13 +157,13 @@ describe('por las rutas del panel', () => {
     expect(movil.headers['x-envio-unico']).toBeUndefined()
   })
 
-  it('apagado: ya no avisa, pero un número que ya salió se sigue respetando', async () => {
+  it('apagado: ya no ofrece números, pero uno que ya salió se sigue respetando y se dice de quién es la sesión', async () => {
     const numero = numeroNuevo()
-    await crearGrupo('Apagado', numero)
+    const prendido = await crearGrupo('Apagado', numero)
     process.env.ENVIO_UNICO = 'off'
     try {
       const r = await crearGrupo('Apagado', numero)
-      expect([r.headers['x-envio-unico'], estado(r)]).toEqual([undefined, 'hecho'])
+      expect([r.headers['x-envio-unico'], estado(r)]).toEqual([`off_${prendido.headers['x-envio-unico']}`, 'hecho'])
     } finally {
       delete process.env.ENVIO_UNICO
     }
