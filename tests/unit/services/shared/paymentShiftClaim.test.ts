@@ -15,8 +15,11 @@ import { WHERE_RENGLON_DE_TARJETA } from '@/services/giftCards/giftCardMarks'
 
 const VENUE_ID = 'venue-1'
 const PAYMENT_ID = 'payment-1'
-/** turno-A empezó antes que turno-B, y B antes que C; todos de la caja principal. */
-const turno = (id: string) => ({ id, startTime: new Date(id.charCodeAt(id.length - 1) * 60_000), cashRegisterId: null })
+/** turno-A, turno-B y turno-C, uno por minuto y cada uno de 30 segundos: entre uno y otro no hay caja abierta. Todos de la caja principal. */
+const turno = (id: string) => {
+  const abrio = id.charCodeAt(id.length - 1) * 60_000
+  return { id, startTime: new Date(abrio), endTime: new Date(abrio + 30_000), cashRegisterId: null }
+}
 
 function makeTx(
   candidate: { id: string; status: string } | null,
@@ -24,17 +27,16 @@ function makeTx(
   settings: { enableShifts: boolean } | null = { enableShifts: true },
   /** Los turnos que EXISTEN en este negocio (la búsqueda por id + venueId). Sin lista, cualquier id existe. */
   turnosDelNegocio?: string[],
-  /** El turno que el servidor ya le puso a la orden (`order.findFirst`). */
+  /** El `shiftId` que el servidor ya le puso a la orden (`order.findFirst`). */
   turnoDeLaOrden: string | null = null,
 ) {
   return {
     shift: {
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
-        // El turno que estaba vigente a una hora (hz:4c6cc82a:D11): el último de este negocio que ya había empezado.
+        // El turno que estaba abierto a una hora (hz:4c6cc82a:D11).
         if (where?.startTime) {
           const { gt, lte } = where.startTime
-          const vigentes = (turnosDelNegocio ?? []).map(turno).filter(t => t.startTime > gt && t.startTime <= lte)
-          return vigentes.sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0] ?? null
+          return (turnosDelNegocio ?? []).map(turno).find(t => t.startTime > gt && t.startTime <= lte && t.endTime >= lte) ?? null
         }
         if (typeof where?.id !== 'string') return candidate
         if (where.venueId !== VENUE_ID) return null
@@ -43,7 +45,7 @@ function makeTx(
       updateMany: jest.fn().mockResolvedValue({ count: claimedCount }),
     },
     order: {
-      findFirst: jest.fn().mockResolvedValue({ shift: turnoDeLaOrden ? turno(turnoDeLaOrden) : null }),
+      findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }),
     },
     activityLog: {
       create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
@@ -574,24 +576,29 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
 
       expect(claim).toEqual({ shiftId: 'turno-B', candidateShiftId: 'turno-B', observedStatus: 'OPEN', pendingReason: null })
       expect(tx.shift.updateMany).toHaveBeenCalledTimes(1)
-      expect(tx.order.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'order-1', venueId: VENUE_ID } }))
+      expect(tx.order.findFirst).toHaveBeenCalledWith({ where: { id: 'order-1', venueId: VENUE_ID }, select: { shiftId: true } })
     })
 
-    // hz:4c6cc82a:D11: la cuenta que nace al subir la cola toma el turno de la LLEGADA; no puede recibir lo que se cobró antes de que empezara.
-    it.each([
-      ['antes de que empezara B', -1, { shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: 'turno-A' }],
-      ['justo al empezar B', 0, { shiftId: 'turno-B', pendingReason: null }],
-      ['ya en B', 1, { shiftId: 'turno-B', pendingReason: null }],
-    ])('orden en B, la terminal manda A y se cobró %s', async (_caso, segundos, esperado) => {
-      const tx = makeTx({ id: 'turno-B', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B'], 'turno-B')
-      const hora = new Date(turno('turno-B').startTime.getTime() + segundos * 1_000)
-
-      const claim = await runWithContext(
-        { correlationId: 'd11', source: 'http', toque: { hora }, relojDelAparato: 1 } as ExecutionContext,
-        () => claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'turno-A' }),
+    // hz:4c6cc82a:D11: la cuenta que nace al subir la cola toma el turno de la LLEGADA; la hora del cobro dice en cuál cayó.
+    const aLaHora = (hora: Date, relojDelAparato: number | undefined, tx: unknown, expectedShiftId: string) =>
+      runWithContext({ correlationId: 'd11', source: 'http', toque: { hora }, relojDelAparato } as ExecutionContext, () =>
+        claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId }),
       )
+    const aparteDe = (saleShiftId: string) => ({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId })
+    const despuesDe = (id: string, segundos: number) => new Date(turno(id).startTime.getTime() + segundos * 1_000)
+    const TRES = ['turno-A', 'turno-B', 'turno-C']
 
-      expect(claim).toMatchObject(esperado)
+    it.each([
+      ['en A', despuesDe('turno-A', 10), aparteDe('turno-A')],
+      ['justo al cerrar A', despuesDe('turno-A', 30), aparteDe('turno-A')],
+      // Efectivo cobrado antes de abrir la caja: es de la que se abrió después, como siempre (Codex r5 #2).
+      ['entre los dos, sin caja abierta', despuesDe('turno-A', 45), { shiftId: 'turno-B', pendingReason: null }],
+      ['justo al empezar B', despuesDe('turno-B', 0), { shiftId: 'turno-B', pendingReason: null }],
+      ['ya en B', despuesDe('turno-B', 1), { shiftId: 'turno-B', pendingReason: null }],
+    ])('orden en B, la terminal manda A y se cobró %s', async (_caso, hora, esperado) => {
+      const tx = makeTx({ id: 'turno-B', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B'], 'turno-B')
+
+      expect(await aLaHora(hora, 1, tx, 'turno-A')).toMatchObject(esperado)
     })
 
     it.each([
@@ -599,44 +606,39 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
       ['nació sin turno: no había caja abierta', null],
       ['es de A: se abrió en línea', 'turno-A'],
     ])('la terminal manda A, se cobró en B y sube con C vivo (la orden %s) ⇒ SALE_SHIFT_CLOSED contra B', async (_caso, suyo) => {
-      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B', 'turno-C'], suyo)
-      const hora = new Date(turno('turno-B').startTime.getTime() + 1_000)
+      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, TRES, suyo)
+      const hora = despuesDe('turno-B', 1)
 
-      const claim = await runWithContext(
-        { correlationId: 'd11', source: 'http', toque: { hora }, relojDelAparato: 1 } as ExecutionContext,
-        () => claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'turno-A' }),
-      )
-
-      expect(claim).toMatchObject({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: 'turno-B' })
-      // Sólo los turnos de su misma caja.
+      expect(await aLaHora(hora, 1, tx, 'turno-A')).toMatchObject(aparteDe('turno-B'))
+      // Sólo los turnos de su misma caja, y abierto a esa hora.
       expect(tx.shift.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: VENUE_ID, cashRegisterId: null, startTime: { gt: turno('turno-A').startTime, lte: hora } },
+          where: {
+            venueId: VENUE_ID,
+            cashRegisterId: null,
+            startTime: { gt: turno('turno-A').startTime, lte: hora },
+            OR: [{ endTime: null }, { endTime: { gte: hora } }],
+          },
         }),
       )
     })
 
-    // Las terminales anteriores a la 2.25.1 no mandan su reloj: su hora no basta para sacar de A una cuenta que ya era de A.
+    // Las terminales anteriores a la 2.25.1 no mandan su reloj: su hora no prueba nada y la cuenta se queda donde está (Codex r4 #2 y r5 #3).
     it.each([
-      ['ya era de A', 'turno-A', 'turno-A'],
-      ['nació al subir', 'turno-C', 'turno-B'],
-    ])('la terminal no manda su reloj y dice que cobró en B (la cuenta %s)', async (_caso, suyo, esperado) => {
-      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B', 'turno-C'], suyo)
-      const hora = new Date(turno('turno-B').startTime.getTime() + 1_000)
-
-      const claim = await runWithContext({ correlationId: 'd11', source: 'http', toque: { hora } } as ExecutionContext, () =>
-        claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'turno-A' }),
-      )
-
-      expect(claim).toMatchObject({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: esperado })
+      ['turno-A', aparteDe('turno-A')],
+      ['turno-B', aparteDe('turno-B')],
+      ['turno-C', { shiftId: 'turno-C', pendingReason: null }],
+    ])('la terminal no manda su reloj: la cuenta de %s se queda ahí, diga la hora que diga', async (suyo, esperado) => {
+      for (const id of TRES) {
+        const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, TRES, suyo)
+        expect(await aLaHora(despuesDe(id, 1), undefined, tx, 'turno-A')).toMatchObject(esperado)
+      }
     })
 
     it('orden de A (abierta en línea), cobrada en B y sube con C vivo ⇒ SALE_SHIFT_CLOSED contra B, donde se cobró', async () => {
-      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B', 'turno-C'], 'turno-A')
+      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, TRES, 'turno-A')
 
-      const claim = await claimShiftForCapturedPayment(tx as never, { ...conOrden, expectedShiftId: 'turno-B' })
-
-      expect(claim).toMatchObject({ shiftId: null, pendingReason: 'SALE_SHIFT_CLOSED', saleShiftId: 'turno-B' })
+      expect(await aLaHora(despuesDe('turno-B', 1), 1, tx, 'turno-B')).toMatchObject(aparteDe('turno-B'))
     })
 
     it('orden en B, que también se cerró (C es el vivo) ⇒ SALE_SHIFT_CLOSED contra B, el turno de la orden', async () => {

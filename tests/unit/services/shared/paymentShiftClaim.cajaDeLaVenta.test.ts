@@ -18,8 +18,6 @@ import {
 // reconectar nace en el vivo). Una caja cerrada SIN turno ligado no es «no vino nada» (r3 #2): el cobro queda aparte.
 
 const VENUE_ID = 'venue-1'
-/** turno-A empezó antes que turno-B; los dos de la caja principal. */
-const turno = (id: string) => ({ id, startTime: new Date(id.charCodeAt(id.length - 1) * 60_000), cashRegisterId: null })
 
 function makeTx(
   candidate: { id: string; status: string } | null,
@@ -35,11 +33,11 @@ function makeTx(
     shift: {
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
         if (typeof where?.id !== 'string') return candidate
-        return where.venueId === VENUE_ID ? turno(where.id) : null
+        return where.venueId === VENUE_ID ? { id: where.id } : null
       }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    order: { findFirst: jest.fn().mockResolvedValue({ shift: turnoDeLaOrden ? turno(turnoDeLaOrden) : null }) },
+    order: { findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }) },
     activityLog: {
       create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {

@@ -593,28 +593,51 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
   })
 
-  // Las anteriores a la 2.25.1 no mandan su reloj: su hora no alcanza para sacar de su turno a una cuenta que ya era de él.
-  it.each([
-    ['la cuenta ya era de A, con el reloj adelantado', true, 60, 70],
-    ['la cuenta nace al subir', false, 0, 50],
-  ] as const)('terminal que no manda su reloj, cobro hecho en A: queda en A (%s)', async (_caso, enLinea, desfase, hacia) => {
+  /** Una cuenta que se abrió en línea en el turno `shiftId`. */
+  const enLinea = async (m: Mundo, shiftId: string) =>
+    (
+      await prisma.order.create({
+        data: { venueId: m.venueId, orderNumber: cuid(), shiftId, subtotal: 50, taxAmount: 0, total: 50, remainingBalance: 50 },
+      })
+    ).id
+
+  // Codex r5 #1: quien abrió B sin internet traía el reloj una hora atrasado, y B quedó como abierta antes de que A cerrara.
+  it('B quedó con una hora de apertura anterior al cierre de A: lo cobrado en A sigue siendo de A', async () => {
     const m = await dosTurnos()
+    await prisma.shift.update({ where: { id: m.b }, data: { startTime: hace(80) } })
+    const deA = await laCajaDe(m, m.a, hace(120), hace(30))
+    await laCajaDe(m, m.b, hace(80), null)
     const localOrderId = cuid()
-    const cuenta = enLinea
-      ? {
-          orderId: (
-            await prisma.order.create({
-              data: { venueId: m.venueId, orderNumber: cuid(), shiftId: m.a, subtotal: 50, taxAmount: 0, total: 50, remainingBalance: 50 },
-            })
-          ).id,
-        }
-      : { localOrderId }
-    const pasos = [
-      ...(enLinea ? [] : [abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid())]),
-      cobrar(hacia - desfase, cuenta, m.a),
-    ]
-    expect((await acuses(subir(m, pasos))).map(r => r.status)).toEqual(pasos.map(() => 'ACKED'))
-    await quedoAparteDe(m, m.a)
+    await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()), cobrar(50, { localOrderId }, m.a))
+    expect((await pagos(m)).map(p => [p.shiftId, p.posRawData])).toEqual([[null, { ventaDeTurnoCerrado: m.a }]])
+    // En el cajón de A, como posterior a su cierre: esos movimientos traen su propio aviso (`avisosDeCaja`).
+    expect(await elCajon(m)).toEqual([[deA.id, true, 50]])
+    expect(await ventasDe(m.b)).toEqual([0, 0])
+  })
+
+  // Codex r5 #2: cobró con A cerrada y B sin abrir. Ese billete lo recibe quien abre B, como siempre.
+  it('cobrado entre los dos turnos: entra a la caja que se abrió después', async () => {
+    const m = await dosTurnos()
+    await laCajaDe(m, m.a, hace(120), hace(30))
+    const deB = await laCajaDe(m, m.b, hace(20), null)
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 27, localOrderId), pedir(m, 26, { localOrderId }, cuid()), cobrar(25, { localOrderId }, m.a))
+    expect(await ventasDe(m.b)).toEqual([50, 1])
+    expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
+    expect(await avisos(m)).toBe(0)
+  })
+
+  // Las anteriores a la 2.25.1 no mandan su reloj: su hora no prueba nada y el cobro se queda donde está su cuenta, como siempre.
+  it.each([
+    ['de A, con el reloj adelantado', (m: Mundo) => m.a, 10],
+    ['de B, con el reloj en la hora de C', (m: Mundo) => m.b, 0.2],
+  ] as const)('terminal que no manda su reloj, cuenta %s: el cobro queda en ese turno', async (_caso, suyo, min) => {
+    const m = await dosTurnos({ abiertoB: false })
+    const c = await unTurno(m, hace(0.5), null)
+    const orderId = await enLinea(m, suyo(m))
+    expect((await acuses(subir(m, [cobrar(min, { orderId }, m.a)]))).map(r => r.status)).toEqual(['ACKED'])
+    await quedoAparteDe(m, suyo(m))
+    expect(await ventasDe(c)).toEqual([0, 0])
   })
 
   // Con más de un día sin internet el pago no guarda la hora del aparato: lo que lo distingue es la marca de su turno.
