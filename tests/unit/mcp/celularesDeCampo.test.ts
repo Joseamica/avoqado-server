@@ -104,7 +104,7 @@ beforeEach(() => {
   mockCodigos.mockResolvedValue({ generados: [{ staffId: promotor, codigo: 'ABCD1234' }], omitidos: [], restantes: 0 })
   mockDesvincular.mockResolvedValue({ yaEstaba: false, porSubir: 2 })
   mockResolver.mockResolvedValue({ estado: 'APLICADO', repetida: false })
-  mockCelular.mockResolvedValue({ id: 'cel1' })
+  mockCelular.mockImplementation(async ({ where }: { where: { id?: string } }) => ({ id: where.id ?? 'cel1', staffIdVinculado: promotor }))
   mockStaff.mockResolvedValue({ id: promotor, firstName: 'Ana', lastName: 'Pérez' })
 })
 afterEach(async () => {
@@ -191,11 +191,31 @@ describe('manage_promoter_phone (teams:update, confirmación firmada)', () => {
       venueIds: [venueId],
     })
   })
+  it('🔴 desvincula el aparato que se VIO: si entre medias la persona vinculó otro, no lo toca (hz:39ee10e9:D4, Codex r8 #1)', async () => {
+    await abrir(scopeCon(TODOS))
+    const pedido = { venueId, accion: 'DESVINCULAR', staffId: promotor }
+    const vista = await call('manage_promoter_phone', pedido)
+    mockCelular.mockResolvedValue({ id: 'nuevo', staffIdVinculado: promotor })
+    const r = await call('manage_promoter_phone', {
+      ...vista.confirmationArguments,
+      confirm: true,
+      confirmationToken: vista.confirmationToken,
+    })
+    expect(r).toMatchObject({ ok: false, stale: true })
+    expect(mockDesvincular).not.toHaveBeenCalled()
+  })
+  it('el celular de otra persona no se desvincula a nombre de ésta', async () => {
+    await abrir(scopeCon(TODOS))
+    mockCelular.mockResolvedValue({ id: 'celX', staffIdVinculado: 'otra' })
+    const r = await call('manage_promoter_phone', { venueId, accion: 'DESVINCULAR', staffId: promotor, celularId: 'celX' })
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('no es de Ana Pérez') })
+    expect(r).not.toHaveProperty('confirmationToken')
+  })
   it('desvincular por celularId no busca a la persona', async () => {
     await abrir(scopeCon(TODOS))
     await aplicar('manage_promoter_phone', { venueId, accion: 'DESVINCULAR', celularId: 'celX' })
     expect(mockDesvincular).toHaveBeenCalledWith(expect.objectContaining({ celularId: 'celX', organizationId: orgId }))
-    expect(mockCelular).not.toHaveBeenCalled()
+    expect(mockStaff).not.toHaveBeenCalled()
   })
   it('aplicar y descartar retenidos llaman resolverRetenido con su organización', async () => {
     await abrir(scopeCon(TODOS))

@@ -40,14 +40,17 @@ export interface UberEventIdentity {
 }
 
 /**
- * Cuánto dura una pausa. El uAPI EXIGE una hora de fin (`is_offline_until`), así que no hay
- * "pausado hasta que yo diga": hay que elegir un plazo. Una hora es lo que la clásica usaba
- * como `pause_duration`, y es reversible en cualquier momento con `setStoreStatus(false)`.
+ * Cuánto dura una pausa. El uAPI EXIGE una hora de fin (`is_offline_until`) y, pasada esa hora, abre la tienda SOLO (medido contra
+ * la tienda de prueba el 27-dic). Por eso `renovarPausas` la vuelve a mandar cada 10 minutos mientras el canal siga en pausa.
+ *
+ * 🔴 Corta A PROPÓSITO, aunque Uber acepta hasta 10 años: si se pierde una respuesta o el permiso durante la pausa, la tienda se
+ * abre sola en una hora en vez de quedarse cerrada meses (Codex D2 r1). Es reversible antes con `setStoreStatus(false)`.
  */
 const PAUSA_MS = 60 * 60_000
 
 export const uberAdapter = {
   provider: DeliveryProvider.UBER_EATS,
+  pausaConVencimiento: true,
 
   /** ¿El mensaje es auténtico? HMAC-SHA256 sobre los bytes crudos, comparación timing-safe. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>, secrets: string[]): boolean {

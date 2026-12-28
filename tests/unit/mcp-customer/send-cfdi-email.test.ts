@@ -8,6 +8,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 import { conectarPorElCatalogo, pasoUnoYDos } from '../../__helpers__/mcp-por-el-catalogo'
 
 const mockSendCfdiByEmail = jest.fn()
+const mockCorreo = jest.fn(async (): Promise<string | null> => 'finanzas@cliente.mx')
 const mockAudit = jest.fn()
 const mockVenueFilter = jest.fn((v?: string) => ({ venueId: { in: [v ?? 'v1'] } }))
 const mockRequirePermission = jest.fn()
@@ -17,6 +18,7 @@ const mockCfdiFindMany = jest.fn()
 
 jest.mock('@/services/fiscal/cfdiEmail.service', () => ({
   sendCfdiByEmail: (...a: unknown[]) => mockSendCfdiByEmail(...a),
+  correoDelReceptor: (...a: unknown[]) => mockCorreo(...(a as [])),
 }))
 // Viven en el mismo archivo: se mockean para que registrar las tools no cargue su cadena real (Storage, PAC…).
 jest.mock('@/services/fiscal/cfdiCreditNote.service', () => ({ emitRefundCreditNote: jest.fn(), getRefundCreditNoteStatus: jest.fn() }))
@@ -109,6 +111,14 @@ describe('send_cfdi_email', () => {
     expect(out.message).toContain('con otros argumentos el token no sirve y no se hace nada')
     expect(mockSendCfdiByEmail).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('hz:3d4be3d8:D2: dice a qué correo sale, el mismo que usa el envío; si no se conoce, lo dice', async () => {
+    const preview = async (args = {}) => parse(await call({ venueId: 'v1', cfdiId: 'c1', ...args })).preview.destino
+    expect(await preview()).toBe('finanzas@cliente.mx')
+    expect(await preview({ email: 'otro@cliente.mx' })).toBe('otro@cliente.mx')
+    mockCorreo.mockResolvedValueOnce(null)
+    expect(await preview()).toContain('aquí no lo puedo ver')
   })
 
   it('con confirm envía como MCP, al correo indicado, y audita', async () => {

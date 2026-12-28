@@ -25,6 +25,7 @@ jest.mock('@/services/dashboard/export.helpers', () => ({
 
 import { exportStockMovements } from '@/controllers/dashboard/inventory/export.controller'
 import { EXPORT_ROW_CAP } from '@/services/dashboard/export.helpers'
+import { prismaMock } from '@tests/__helpers__/setup'
 
 const res = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }) as unknown as Response
 const req = (query: Record<string, string> = {}) =>
@@ -56,6 +57,14 @@ beforeEach(() => {
 })
 
 describe('exportStockMovements', () => {
+  it('🔴 la «Fecha» va en la hora del negocio, no en la universal (hz:fe08a09c:D4)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Tijuana' })
+    await exportStockMovements(req(), res(), jest.fn())
+
+    const fecha = encodeExport.mock.calls[0][1].allColumns.find((c: { id: string }) => c.id === 'createdAt')
+    expect(fecha.value({ createdAt: new Date('2026-12-25T02:30:00.000Z') })).toBe('2026-12-24 18:30:00')
+  })
+
   it('🔴 the movement columns answer WHO moved stock and WHY', async () => {
     // A kardex without the actor and the reason is a list of numbers. The reason this report
     // exists is anti-fraud: someone adjusted stock and the owner wants to know who.

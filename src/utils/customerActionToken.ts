@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { ACCESS_TOKEN_SECRET } from '../config/env'
+import { esFirmaNuestra } from './llavesParaLeer'
 
 /**
  * Stateless, signed customer action tokens (unsubscribe + capture).
@@ -58,12 +59,12 @@ export interface VerifyBirthdateCaptureTokenResult {
 const UNSUB_KEY_LABEL = 'avoqado-customer-unsub-v1'
 const CAPTURE_KEY_LABEL = 'avoqado-customer-capture-v1'
 
-function unsubscribeKey(): Buffer {
-  return crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(UNSUB_KEY_LABEL).digest()
+function unsubscribeKey(secret = ACCESS_TOKEN_SECRET): Buffer {
+  return crypto.createHmac('sha256', secret).update(UNSUB_KEY_LABEL).digest()
 }
 
-function captureKey(): Buffer {
-  return crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(CAPTURE_KEY_LABEL).digest()
+function captureKey(secret = ACCESS_TOKEN_SECRET): Buffer {
+  return crypto.createHmac('sha256', secret).update(CAPTURE_KEY_LABEL).digest()
 }
 
 function b64url(input: Buffer | string): string {
@@ -90,12 +91,7 @@ export function verifyCustomerUnsubscribeToken(token: string | undefined | null)
   if (dot <= 0 || dot === token.length - 1) return null
 
   const b64Body = token.slice(0, dot)
-  const providedSig = token.slice(dot + 1)
-  const expectedSig = sign(b64Body, unsubscribeKey())
-
-  const a = Buffer.from(providedSig)
-  const b = Buffer.from(expectedSig)
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
+  if (!esFirmaNuestra(token.slice(dot + 1), secret => sign(b64Body, unsubscribeKey(secret)))) return null
 
   let payload: UnsubscribePayload
   try {
@@ -139,12 +135,7 @@ export function verifyBirthdateCaptureToken(token: string | undefined | null): V
   if (dot <= 0 || dot === token.length - 1) return null
 
   const b64Body = token.slice(0, dot)
-  const providedSig = token.slice(dot + 1)
-  const expectedSig = sign(b64Body, captureKey())
-
-  const a = Buffer.from(providedSig)
-  const b = Buffer.from(expectedSig)
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
+  if (!esFirmaNuestra(token.slice(dot + 1), secret => sign(b64Body, captureKey(secret)))) return null
 
   let payload: CapturePayload
   try {

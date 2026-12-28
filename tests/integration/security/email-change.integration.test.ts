@@ -17,6 +17,7 @@ import jwt from 'jsonwebtoken'
 import prisma from '../../../src/utils/prismaClient'
 import { logAction } from '../../../src/services/dashboard/activity-log.service'
 import { confirmarCambioDeCorreo, solicitarCambioDeCorreo } from '../../../src/services/dashboard/cambioDeCorreo.service'
+import { _olvidarSuperadmins } from '../../../src/services/access/sesionDeSuperadmin'
 import { getCrmAccess } from '../../../src/services/crm/access.service'
 
 const sufijo = `ec${Date.now()}`
@@ -233,5 +234,72 @@ describe('D4: cambiar el correo conserva las llaves del CRM', () => {
     await confirmarCambioDeCorreo(tokenDelCorreo())
     expect(await prisma.platformAccess.findUnique({ where: { staffId: yo.id } })).toBeNull()
     expect(await getCrmAccess(yo.id)).toBeNull()
+  })
+})
+
+it('🔴 hz:4c6cc82a:D1: el pedido queda guardado ANTES de que salga el enlace: quien lo abre al instante ya lo encuentra', async () => {
+  const yo = await persona('orden')
+  let guardado = false
+  jest.mocked(logAction).mockImplementationOnce(async () => {
+    await new Promise(r => setTimeout(r, 50))
+    guardado = true
+  })
+  enviar.mockImplementationOnce(async () => {
+    expect(guardado).toBe(true)
+    return true
+  })
+  await solicitarCambioDeCorreo(yo.id, `orden-nuevo-${sufijo}@test.mx`)
+  expect(enviar).toHaveBeenCalledTimes(1)
+})
+
+describe('hz:4c6cc82a:D1 — la cuenta de un SUPERADMIN sólo cambia de correo si el SERVIDOR guardó que lo pidió', () => {
+  async function superadmin(nombre: string) {
+    const yo = await persona(nombre)
+    const org = await prisma.organization.create({ data: { name: nombre, email: `${nombre}org-${sufijo}@test.mx`, phone: '5555555555' } })
+    const venue = await prisma.venue.create({ data: { name: nombre, slug: `${nombre}-${sufijo}`, organizationId: org.id } })
+    await prisma.staffVenue.create({ data: { staffId: yo.id, venueId: venue.id, role: 'SUPERADMIN', active: true } })
+    _olvidarSuperadmins() // la lista se recuerda 60 s
+    const limpiar = async () => {
+      await prisma.staffVenue.deleteMany({ where: { venueId: venue.id } })
+      await prisma.venue.delete({ where: { id: venue.id } })
+      await prisma.organization.delete({ where: { id: org.id } })
+    }
+    return { yo, limpiar }
+  }
+  /** Lo que hace `logAction` de verdad con lo que se le pasó (aquí está simulado). */
+  const guardarPedido = async ({ staffId, action, entity, entityId, data }: any) =>
+    void (await prisma.activityLog.create({ data: { staffId, action, entity, entityId, data } }))
+
+  it('🔴 sin SU pedido guardado el enlace no cambia nada; con él, cambia', async () => {
+    const { yo, limpiar } = await superadmin('sad1')
+    const nuevo = `sad1-nuevo-${sufijo}@test.mx`
+    jest.mocked(logAction).mockImplementationOnce(guardarPedido)
+    await solicitarCambioDeCorreo(yo.id, nuevo)
+    const token = tokenDelCorreo()
+    const suyo = await prisma.activityLog.findFirstOrThrow({ where: { staffId: yo.id } })
+
+    await prisma.activityLog.delete({ where: { id: suyo.id } })
+    await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400, code: 'EMAIL_CHANGE_LINK_STALE' })
+    // el mismo pedido para otro correo, u otro pedido para el mismo correo, no son el suyo
+    await guardarPedido({ ...suyo, data: { ...(suyo.data as object), correoNuevo: `otro-${sufijo}@test.mx` } })
+    await guardarPedido({ ...suyo, data: { ...(suyo.data as object), emitidoMs: 1 } })
+    await expect(confirmarCambioDeCorreo(token)).rejects.toMatchObject({ statusCode: 400 })
+    expect((await prisma.staff.findUniqueOrThrow({ where: { id: yo.id } })).email).toBe(yo.email)
+
+    await guardarPedido(suyo)
+    await confirmarCambioDeCorreo(token)
+    expect((await prisma.staff.findUniqueOrThrow({ where: { id: yo.id } })).email).toBe(nuevo)
+    await limpiar()
+  })
+
+  it('🔴 si ESTE pedido no se pudo guardar no se manda el enlace, aunque haya otro reciente para el mismo correo', async () => {
+    const { yo, limpiar } = await superadmin('sad2')
+    const nuevo = `sad2-nuevo-${sufijo}@test.mx`
+    jest.mocked(logAction).mockImplementationOnce(guardarPedido)
+    await solicitarCambioDeCorreo(yo.id, nuevo)
+    expect(enviar).toHaveBeenCalledTimes(1)
+    await expect(solicitarCambioDeCorreo(yo.id, nuevo)).rejects.toMatchObject({ statusCode: 503 }) // `logAction` no guarda
+    expect(enviar).toHaveBeenCalledTimes(1)
+    await limpiar()
   })
 })

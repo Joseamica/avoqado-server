@@ -67,7 +67,7 @@ export function resolveApprovalOnActivation(
   return { approvalStatus: CustomerApprovalStatus.PENDING, requestsApproval: true, alreadyActivated: false }
 }
 
-async function venueRequiresApproval(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
+export async function venueRequiresApproval(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
   const settings = await tx.reservationSettings.findUnique({ where: { venueId }, select: { requireCustomerApproval: true } })
   return settings?.requireCustomerApproval === true
 }

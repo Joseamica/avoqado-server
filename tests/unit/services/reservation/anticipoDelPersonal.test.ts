@@ -99,6 +99,15 @@ describe('pedirAnticipo', () => {
       'Ya se devolvió un anticipo de esta cita. Para pedir otro, agenda una nueva.',
     ],
     [
+      'su banco se lo regresó (gana a «ya se pidió»)',
+      () =>
+        prismaMock.reservation.findFirst.mockResolvedValue(
+          cita({ depositStatus: 'REFUNDED', depositAmount: pesos(300), depositRequestedAt: new Date() }),
+        ),
+      'DEPOSIT_ALREADY_REFUNDED',
+      'El banco le regresó al cliente el anticipo de esta cita: cóbrale completo cuando llegue.',
+    ],
+    [
       'ya se pidió',
       () =>
         prismaMock.reservation.findFirst.mockResolvedValue(

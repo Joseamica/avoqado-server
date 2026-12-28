@@ -33,6 +33,7 @@ import app from '@/app'
 import { aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { startApiServer, api } from '@tests/__helpers__/apiServer'
 import { ConflictError } from '@/errors/AppError'
+import { createSession } from '@/services/auth/session.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import {
@@ -105,8 +106,11 @@ let superToken = ''
 let ownerToken = ''
 let superId = ''
 
-const tokenDe = (staffId: string, orgId: string, venueId: string, role: StaffRole) =>
-  jwt.sign({ sub: staffId, orgId, venueId, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '30m' })
+// Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+const tokenDe = async (staffId: string, orgId: string, venueId: string, role: StaffRole) => {
+  const { id: sid } = await createSession({ staffId, venueId, authMethod: 'PASSWORD' })
+  return jwt.sign({ sub: staffId, orgId, venueId, role, sid }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '30m' })
+}
 
 /**
  * El ajuste de zona que la BASE traía fijado ANTES de que este archivo la moviera (`null` = ninguno: valía el del servidor). Se
@@ -158,8 +162,8 @@ beforeAll(async () => {
   superId = superadmin.id
   await prisma.staffVenue.create({ data: { staffId: superadmin.id, venueId: venue.id, role: StaffRole.SUPERADMIN, active: true } })
   await prisma.staffVenue.create({ data: { staffId: owner.id, venueId: venue.id, role: StaffRole.OWNER, active: true } })
-  superToken = tokenDe(superadmin.id, org.id, venue.id, StaffRole.SUPERADMIN)
-  ownerToken = tokenDe(owner.id, org.id, venue.id, StaffRole.OWNER)
+  superToken = await tokenDe(superadmin.id, org.id, venue.id, StaffRole.SUPERADMIN)
+  ownerToken = await tokenDe(owner.id, org.id, venue.id, StaffRole.OWNER)
 
   // El emisor activo con CSD (sin `PLATFORM_CHARGES_SANDBOX`, el flujo es el real y lo exige). La llave es del PAC falso: no hace falta.
   const emisor = await prisma.platformEmisor.create({

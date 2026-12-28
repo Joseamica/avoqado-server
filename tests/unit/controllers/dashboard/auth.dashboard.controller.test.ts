@@ -25,6 +25,7 @@ jest.mock('../../../../src/services/dashboard/auth.service', () => ({
 jest.mock('../../../../src/utils/prismaClient', () => ({
   staff: {
     findUnique: jest.fn(),
+    findMany: jest.fn(async () => []), // nadie es SUPERADMIN (hz:4c6cc82a:D1)
   },
   venue: {
     findMany: jest.fn(),

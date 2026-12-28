@@ -270,6 +270,13 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     expect(await casos(r.id)).toHaveLength(0)
   })
 
+  it('🔴 lo que le regresó el banco (REFUNDED sin refundStatus) no es una devolución: una que no llegó no abre su caso', async () => {
+    const r = await pagada({ depositStatus: 'REFUNDED', depositRefundedAt: new Date() })
+    expect(await correr(enStripe(r, [[300, 'FAILED']], 0))).toBe(0)
+    expect(await casos(r.id)).toHaveLength(0)
+    expect(await leer(r.id)).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: null })
+  })
+
   it('🔴 mientras Stripe la tenga pendiente no se da por devuelta, aunque el cargo ya diga $300', async () => {
     const r = await pagada()
     expect(await correr(enStripe(r, [[300, 'PENDING']]))).toBe(0)

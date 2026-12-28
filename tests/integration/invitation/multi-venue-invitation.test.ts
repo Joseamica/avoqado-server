@@ -257,7 +257,7 @@ describe('Multi-Venue Invitation Flow', () => {
       // Verify result
       expect(result.user.email).toBe(newUserEmail.toLowerCase())
       expect(result.user.organizationId).toBe(org1Id)
-      expect(result.tokens.refreshToken).toBeDefined()
+      expect(result.tokens?.refreshToken).toBeDefined()
     })
   })
 

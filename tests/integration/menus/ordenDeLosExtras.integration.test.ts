@@ -47,9 +47,13 @@ it('editar un extra no lo mueve de lugar en ninguna lectura del menú', async ()
   // Postgres puede leer por la tabla o por el índice de `groupId`, y un cambio de precio a veces no mueve el índice. Cambiar esa columna
   // y regresarla mueve los dos: sin el orden en la consulta, la prueba falla lea como lea.
   const otro = await prisma.modifierGroup.create({ data: { venueId, name: 'Otro', active: false } })
-  for (const groupId of [otro.id, creado.id]) await prisma.modifier.update({ where: { id: creado.modifiers[0].id }, data: { groupId } })
-  const fisico = await prisma.$queryRaw<{ name: string }[]>`SELECT name FROM "Modifier" WHERE "groupId" = ${creado.id} ORDER BY ctid`
-  expect(fisico.map(f => f.name)).toEqual(['BBQ', 'Chipotle', 'Ranch'])
+  // El hueco donde cae la fila lo elige Postgres, y puede ser el primero otra vez: se mueve la siguiente hasta que el orden ya no sea el capturado.
+  const enLaTabla = async () =>
+    (await prisma.$queryRaw<{ name: string }[]>`SELECT name FROM "Modifier" WHERE "groupId" = ${creado.id} ORDER BY ctid`).map(f => f.name)
+  for (let i = 0; i < 12 && (i === 0 || String(await enLaTabla()) === String(CAPTURADOS)); i++)
+    for (const groupId of [otro.id, creado.id])
+      await prisma.modifier.update({ where: { id: creado.modifiers[i % 3].id }, data: { groupId } })
+  expect(await enLaTabla()).not.toEqual(CAPTURADOS)
 
   const delProducto = (p: any) => nombres(p.modifierGroups[0].group)
   const enCaja = await new Promise<any>((resolve, reject) => {

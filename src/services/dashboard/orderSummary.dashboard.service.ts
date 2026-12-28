@@ -82,6 +82,8 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
   if (filters.tableIds && filters.tableIds.length > 0) parts.push(Prisma.sql`${O}."tableId" IN (${Prisma.join(filters.tableIds)})`)
   // { servedById: { in } }
   if (filters.staffIds && filters.staffIds.length > 0) parts.push(Prisma.sql`${O}."servedById" IN (${Prisma.join(filters.staffIds)})`)
+  // { total, tipAmount }
+  parts.push(ordersClientSqlScope(filters))
   // { createdAt: { gte, lte } } — 🔴 siempre utcTs
   if (filters.startDate) parts.push(Prisma.sql`${O}."createdAt" >= ${utcTs(new Date(filters.startDate))}`)
   if (filters.endDate) parts.push(Prisma.sql`${O}."createdAt" <= ${utcTs(new Date(filters.endDate))}`)
@@ -91,7 +93,7 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
     const term = filters.search.trim()
     const n = parseFloat(term)
     const or: Prisma.Sql[] = [ilikeContains(Prisma.sql`${O}."orderNumber"`, term)]
-    if (!isNaN(n)) or.push(Prisma.sql`${O}."total" >= ${decimalBind(n)} AND ${O}."total" < ${decimalBind(n + 1)}`)
+    if (!isNaN(n)) or.push(Prisma.sql`${O}."total" >= ${decimalBind(n)} AND ${O}."total" < ${decimalBind(n)} + 1`)
     // El cliente está en la lista de la venta o en su cabecera (`porCliente`). Dos EXISTS y no un OR dentro de uno: así cada uno entra
     // por su índice (`OrderCustomer.orderId` y la llave de `Customer`).
     const porCliente = (condicion: Prisma.Sql) => [

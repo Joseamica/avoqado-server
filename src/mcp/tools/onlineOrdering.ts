@@ -8,6 +8,7 @@ import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
@@ -22,6 +23,7 @@ import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { EFECTOS_DE_DEVOLUCION, type CreditoAlDevolver, type EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { quedaDevuelto } from '@/services/online-ordering/card/devuelto'
 import {
+  comoVaLaDevolucion,
   creditoDeDevolverUnPedido,
   efectoDeDevolverUnPedido,
   listCardRefunds,
@@ -501,12 +503,14 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         return text({ ok: false, code: 'PAYMENT_REQUIRED', error: FOLIO_SIN_PAGAR })
       }
 
+      // M-13: la vista previa dice lo que se le va a avisar al comensal: los minutos al aceptar, el motivo al rechazar.
+      // Shake al salir (hz:a5bfc2b4:D1): sin minutos el que se queda esperando su hora y el que ya se devolvió completo.
+      const yaSeDevolvio = action === 'ACCEPT' && !!order.refundedAt
+      const minutos =
+        action === 'ACCEPT' && !sale && !yaSeDevolvio ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
+      const otro = cayoEnOtro([orderId, minutos])
+      if (otro) return otro
       if (!confirm) {
-        // M-13: la vista previa dice lo que se le va a avisar al comensal: los minutos al aceptar, el motivo al rechazar.
-        // Shake al salir (hz:a5bfc2b4:D1): sin minutos el que se queda esperando su hora y el que ya se devolvió completo.
-        const yaSeDevolvio = action === 'ACCEPT' && !!order.refundedAt
-        const minutos =
-          action === 'ACCEPT' && !sale && !yaSeDevolvio ? (estimatedMinutes ?? (await getSettings(venueId)).defaultPrepMinutes) : null
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -966,6 +970,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // cobrado: tras otra devolución, la vista previa ya no promete lo que se rechazaría al confirmar.
         const nadie = order.requiresAcceptance === false
         const queda = await porDevolverDeUnPedido(venueId, orderId)
+        const cobrado = new Prisma.Decimal(order.card.capturedAmount ?? 0)
         if (monto.gt(queda)) {
           return text({
             ok: false,
@@ -1004,6 +1009,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             nota,
             efecto:
               `Se devuelven $${monto.toFixed(2)} a la tarjeta del cliente.` +
+              // Repetir una parcial la devuelve otra vez: que se vea que ya hubo una (hz:39ee10e9:D4).
+              (cobrado.gt(queda) ? ` OJO: de este pedido ya se devolvieron o van en camino $${cobrado.minus(queda).toFixed(2)}.` : '') +
               (cierra ? ` También lo cierra como «Devuelto»${QUE_CIERRA[efecto!] ?? ''}: ya no se entrega ni se prepara.` : '') +
               (credito ? ` ${QUE_PASA_CON_EL_CREDITO[credito]}` : '') +
               ' Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.',
@@ -1020,23 +1027,35 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
       const vista = expectedLatestRefundId ?? null
       const cierra = expectedClosesAsRefunded === true
+      // La llave sale de la confirmación: repetir ESTA confirmación es la misma devolución; una vista previa nueva, otra.
+      const idempotencyKey = `mcp_${createHash('sha256')
+        .update(confirmationToken ?? '')
+        .digest('hex')
+        .slice(0, 40)}`
       // hz:be9ff982:D1: el efecto con su nombre viaja sólo en la firma; se confirma el que se firmó, no el de ahora.
-      const efecto = [null, ...EFECTOS_DE_DEVOLUCION].find(e =>
-        validConfirmation(confirmationToken, scope, 'online_order_card_refund', {
-          ...datos,
-          expectedLatestRefundId: vista,
-          ...(cierra ? { cierraComoDevuelto: true } : {}),
-          efecto: e,
-        }),
-      )
+      const efectoFirmado = (aunqueVenza: boolean) =>
+        [null, ...EFECTOS_DE_DEVOLUCION].find(e =>
+          validConfirmation(
+            confirmationToken,
+            scope,
+            'online_order_card_refund',
+            { ...datos, expectedLatestRefundId: vista, ...(cierra ? { cierraComoDevuelto: true } : {}), efecto: e },
+            aunqueVenza,
+          ),
+        )
+      const efecto = efectoFirmado(false)
       if (efecto === undefined) {
+        // hz:39ee10e9:D6: vencida ya no devuelve ni empuja nada, pero si con ella se pidió una devolución, dice cómo va.
+        const pedida = await prisma.onlineOrderCardRefund.findFirst({
+          where: { venueId, key: idempotencyKey, charge: { onlineOrder: { orderId } } },
+          select: { id: true },
+        })
+        if (pedida && efectoFirmado(true) !== undefined) return text({ ok: true, ...(await comoVaLaDevolucion(pedida.id, true)) })
         return text({
           ok: false,
           error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos) o estos datos no son los que se vieron (pedido, monto, motivo, nota, expectedLatestRefundId o expectedClosesAsRefunded). Pide una vista previa nueva y confírmala tal cual.`,
         })
       }
-      // La llave sale de la confirmación: repetir ESTA confirmación es la misma devolución; una vista previa nueva, otra.
-      const idempotencyKey = `mcp_${createHash('sha256').update(confirmationToken!).digest('hex').slice(0, 40)}`
       try {
         const r = await refundCardOnlineOrder({
           venueId,

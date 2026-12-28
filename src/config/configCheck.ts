@@ -38,6 +38,8 @@ export type EntornoRevisable = {
   NODE_ENV: string
   SESSION_SUCCESSOR_ENC_KEY?: string
   EXTERNAL_BANK_API_BASE?: string
+  MERCHANT_CREDENTIALS_ENCRYPTION_KEY?: string
+  ACCESS_TOKEN_SECRET_ANTERIOR?: string
 }
 
 export function revisarConfiguracionCritica(entorno: EntornoRevisable): {
@@ -85,6 +87,23 @@ export function revisarConfiguracionCritica(entorno: EntornoRevisable): {
     }
   }
   revisiones.push({ clave: 'EXTERNAL_BANK_API_BASE', ok: bancoOk, detalle: bancoDetalle })
+
+  // ── La llave propia con que se cifran las credenciales de los comercios. Cambiarla a secas deja ilegibles las ya guardadas.
+  const llaveDeComercios = !desplegado || Boolean(entorno.MERCHANT_CREDENTIALS_ENCRYPTION_KEY)
+  revisiones.push({
+    clave: 'MERCHANT_CREDENTIALS_ENCRYPTION_KEY',
+    ok: llaveDeComercios,
+    detalle: llaveDeComercios ? 'configurada, o no aplica en este entorno' : 'FALTA: las credenciales de comercios no tienen llave propia',
+  })
+
+  // ── hz:1122f93f:D4: puesta sólo mientras dura un cambio de llave. No es una falla: se dice para no olvidar quitarla.
+  revisiones.push({
+    clave: 'ACCESS_TOKEN_SECRET_ANTERIOR',
+    ok: true,
+    detalle: entorno.ACCESS_TOKEN_SECRET_ANTERIOR
+      ? 'sigue puesta: se lee lo firmado antes del último cambio de llave; se quita a los 60 días de ese cambio'
+      : 'no está puesta: no hay un cambio de llave en curso',
+  })
 
   return {
     entorno: entorno.NODE_ENV,

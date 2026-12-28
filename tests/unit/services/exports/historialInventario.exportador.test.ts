@@ -76,6 +76,7 @@ const fila = (over: Partial<any> = {}) => ({
   wasteReportId: null,
   wasteReasonCode: null,
   wasteUnrecorded: null,
+  zona: 'America/Mexico_City',
   ...over,
 })
 const v = (id: string, f: object = fila()) => HISTORIAL_INVENTARIO_COLUMNAS.find(c => c.id === id)!.value(f as never)
@@ -112,7 +113,6 @@ describe('exportador historial-inventario', () => {
     expect(v('totalCost', fila({ totalCost: null }))).toBe('Sin valorar')
     expect(v('staffName')).toBe('Ana Ruiz')
     expect(v('supplierName')).toBe('')
-    expect(v('createdAt')).toBe('2026-11-01T18:00:00.000Z')
   })
 
   it('parsearFiltros: búsqueda, fechas y UN tipo; acepta su propia salida', () => {

@@ -9,7 +9,7 @@
 import request from 'supertest'
 import jwt from 'jsonwebtoken'
 import type { Express } from 'express'
-import { mirrorTokenRoleOnStaffVenue, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
+import { mirrorTokenRoleOnStaffVenue, SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 
 let app: Express
 const TEST_SECRET = 'test-secret'
@@ -80,7 +80,10 @@ const makeToken = (role: string) => {
   mirrorTokenRoleOnStaffVenue(role, TOKEN_VENUE_ID)
   // El montaje exige además el ROL SUPERADMIN, leído de la base (encargo fc9c53): la fila SUPERADMIN real sólo existe para ese rol.
   simularSuperadminReal(role === 'SUPERADMIN')
-  return jwt.sign({ sub: 'test-user', orgId: 'test-org', venueId: TOKEN_VENUE_ID, role }, process.env.ACCESS_TOKEN_SECRET || TEST_SECRET)
+  return jwt.sign(
+    { sub: 'test-user', orgId: 'test-org', venueId: TOKEN_VENUE_ID, role, sid: SESION_DE_PRUEBA },
+    process.env.ACCESS_TOKEN_SECRET || TEST_SECRET,
+  )
 }
 
 describe('Superadmin routes - authentication and authorization', () => {

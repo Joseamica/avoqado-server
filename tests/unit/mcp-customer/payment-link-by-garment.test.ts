@@ -56,7 +56,14 @@ describe('create_payment_link por prenda', () => {
     // El servicio guarda la liga por prenda como FIXED (precio de la talla) con importe vacío.
     mockCreate.mockResolvedValueOnce({ id: 'pl-9', shortCode: 'XY', title: 'Vestido', amountType: 'FIXED', amount: null, status: 'ACTIVE' })
     const out = parse(await create({ venueId: 'v1', title: 'Vestido', productGroupId: 'g1', confirm: true }))
-    expect(mockCreate).toHaveBeenCalledWith('v1', expect.objectContaining({ purpose: 'ITEM', productGroupId: 'g1' }), 's1')
+    expect(mockCreate).toHaveBeenCalledWith(
+      'v1',
+      expect.objectContaining({ purpose: 'ITEM', productGroupId: 'g1' }),
+      's1',
+      undefined,
+      undefined,
+      undefined,
+    )
     expect(mockCreate.mock.calls[0][1].amount).toBeUndefined()
     expect(out.ok).toBe(true)
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ entityId: 'pl-9', data: expect.objectContaining({ productGroupId: 'g1' }) })

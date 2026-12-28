@@ -16,7 +16,7 @@ jest.mock('@/services/master-catalog/masterCatalogAccess.service', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    staff: { findUnique: jest.fn() },
+    staff: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     venueRolePermission: { findMany: jest.fn() },
     venue: { findMany: jest.fn() },
     organizationModule: { findMany: jest.fn() },

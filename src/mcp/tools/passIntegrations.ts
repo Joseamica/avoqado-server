@@ -25,6 +25,7 @@ import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { planGateMessage } from '../planGate'
 import { text } from '../respond'
+import { cayoEnOtro } from '../loQueSeVio'
 import type { McpScope } from '../scope'
 
 const FEATURE = 'AGGREGATOR_PASSES'
@@ -151,7 +152,12 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
 
       // Sólo las reglas (barato): las sugerencias no hacen falta para mostrar ni guardar un cambio.
       const rules = await getPassCapacityRules(venueId)
-      const general = `el tope general (${spotsText(rules.defaultMaxSpots)})`
+      // La regla que manda sin esa excepción, con la prioridad de `resolvePassCap`: a una hora, primero la de todo ese día
+      // (hz:39ee10e9:D4, Codex r12 #7: decía 8 lugares y quedaban 3).
+      const delDia = startMinute === null ? undefined : rules.weekly.find(w => w.weekday === ruleWeekday && w.startMinute === null)
+      const general = delDia
+        ? `la de ${DAYS[ruleWeekday as number]} todo el día (${spotsText(delDia.maxSpots)})`
+        : `el tope general (${spotsText(rules.defaultMaxSpots)})`
       const weeklyRule =
         ruleScope === 'WEEKLY' ? rules.weekly.find(w => w.weekday === ruleWeekday && w.startMinute === startMinute) : undefined
       let target: string
@@ -183,6 +189,8 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         actual = current === null ? `sin regla propia (${SESSION_FALLBACK})` : spotsText(current)
         nuevo = maxSpots === null ? `se quita la regla propia (${SESSION_FALLBACK})` : spotsText(maxSpots)
       }
+      const otro = cayoEnOtro([target, actual, nuevo])
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,

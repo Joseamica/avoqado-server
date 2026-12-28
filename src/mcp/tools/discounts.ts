@@ -2,9 +2,11 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
+import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { createDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { validarCambioDeDescuento } from '@/services/dashboard/reglasDeDescuento'
@@ -17,6 +19,7 @@ import { createCouponCode } from '@/services/dashboard/coupon.dashboard.service'
 import { planGateMessage } from '../planGate'
 import { DiscountType } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const DISCOUNT_TYPE_MAP: Record<string, DiscountType> = {
   percentage: DiscountType.PERCENTAGE,
@@ -136,16 +139,33 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       type: z.enum(['percentage', 'fixed_amount', 'comp']).describe('How the discount works'),
       value: z.number().min(0).describe('For percentage: 0–100. For fixed_amount: money off. For comp: ignored.'),
       description: z.string().optional().describe('Description'),
-      minPurchase: z.number().min(0).optional().describe('Minimum purchase amount to qualify'),
-      maxDiscount: z.number().min(0).optional().describe('Maximum discount amount (cap)'),
+      minPurchase: z
+        .number()
+        .min(0)
+        .transform(sinRuido(2))
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Minimum purchase amount to qualify'),
+      maxDiscount: z
+        .number()
+        .min(0)
+        .transform(sinRuido(2))
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Maximum discount amount (cap)'),
       automatic: z.boolean().optional().describe('Apply automatically when conditions are met'),
       confirm: z.boolean().optional().describe('Required to actually create an AUTOMATIC discount; without it you get a preview'),
     },
-    async ({ venueId, name, type, value, description, minPurchase, maxDiscount, automatic, confirm }) => {
+    async ({ venueId, name, type, value: pedido, description, minPurchase, maxDiscount, automatic, confirm }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('discounts:create', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, 'PROMOTIONS', 'Las promociones') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
+      // Un monto va en centavos; un porcentaje, hasta 4 decimales. Se redondea UNA vez, desde lo que se pidió (hz:39ee10e9:D4, Codex r17).
+      const decimales = type === 'fixed_amount' ? 2 : 4
+      const value = sinRuido(decimales)(pedido)
+      const [cabe, motivo] = hastaDecimales(decimales)
+      if (!cabe(value)) return text({ ok: false, error: motivo })
       // A percentage discount caps at 100% — nothing else enforces this (a 500% typo would zero out + overshoot the order).
       if (type === 'percentage' && value > 100) {
         return text({
@@ -158,6 +178,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       // pick them per order) are benign config and execute directly.
       if (automatic === true && !confirm) {
         const human = type === 'percentage' ? `${value}%` : type === 'comp' ? 'cortesía total' : `$${value}`
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -216,7 +237,13 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       code: z.string().min(2).describe('The coupon code customers will type, e.g. "VERANO20"'),
       maxUses: limiteDeUsos.optional().describe('Total redemptions allowed, 1 or more (omit = unlimited)'),
       maxUsesPerCustomer: limiteDeUsos.optional().describe('Redemptions allowed per customer, 1 or more'),
-      minPurchase: z.number().min(0).optional().describe('Minimum purchase to redeem'),
+      minPurchase: z
+        .number()
+        .min(0)
+        .transform(sinRuido(2))
+        .refine(isWholeCents, 'Hasta 2 decimales')
+        .optional()
+        .describe('Minimum purchase to redeem'),
       validFrom: z.string().optional().describe('Valid from — AAAA-MM-DD (venue-local start of day) or full ISO 8601'),
       validUntil: z.string().optional().describe('Valid until — AAAA-MM-DD (venue-local end of day) or full ISO 8601'),
       confirm: z.boolean().optional().describe('Required to actually create the coupon; without it you get a preview'),
@@ -278,6 +305,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
       const normalizedCode = code.trim().toUpperCase()
       // M3: confirm-gate — a coupon is an immediately-live, customer-redeemable money-off code.
+      const otro = cayoEnOtro(matches[0].id)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -287,10 +316,11 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             discount: matches[0].name,
             maxUses: maxUses ?? null,
             maxUsesPerCustomer: maxUsesPerCustomer ?? null,
+            minPurchase: minPurchase ?? null,
             validFrom: vf?.toISOString() ?? null,
             validUntil: vu?.toISOString() ?? null,
           },
-          message: `Vas a crear el cupón "${normalizedCode}" sobre el descuento "${matches[0].name}" — los clientes podrán canjearlo de inmediato. Confirma con confirm:true.`,
+          message: `Vas a crear el cupón "${normalizedCode}" sobre el descuento "${matches[0].name}"${minPurchase ? `, con compra mínima de $${minPurchase.toFixed(2)}` : ''} — los clientes podrán canjearlo de inmediato. Confirma con confirm:true.`,
         })
       }
 

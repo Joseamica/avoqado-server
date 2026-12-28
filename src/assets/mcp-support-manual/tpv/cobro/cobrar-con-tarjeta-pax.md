@@ -32,6 +32,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- «¿Cómo te atendimos?» no sale si la caja ya se lo pregunta al cliente en su pantalla, ni al vender sólo un paquete.
 - Si *Tarjeta* sale apagada y abajo dice «Esta terminal no tiene cuenta para cobrar con tarjeta. Cobra en efectivo.», la terminal todavía no tiene una cuenta de cobro: cobra en efectivo y escribe a Avoqado para que se la asignen.
 
 ## Sin internet

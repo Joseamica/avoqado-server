@@ -47,4 +47,4 @@ En *Checadas* queda escrito quién la agregó, qué día y por qué.
 - «ese día no puede tener checadas.»: todavía no estaba en tu equipo, o ya lo había dejado.
 - «No hubo respuesta.»: vuelve a tocar el botón. Si ya se había guardado, no se repite.
 - Al quitarla dice que cambió mientras la veías: otra persona movió su revisión. Lee otra vez si está *Rechazada* o si sus horas sí cuentan, y decide.
-- ¿La agregaste por error? En *Checadas*, toca *Quitar* y luego *Quitar checada*. Puedes hacerlo mientras su día salga en *30 días*. Si hay dos iguales, la que dice *Rechazada* es la que no cuenta. Sólo se quitan las que se agregaron a mano: lo que marcó la persona no se borra ni se cambia.
+- ¿La agregaste por error? En *Checadas*, toca *Quitar* y luego *Quitar checada*. Puedes hacerlo mientras su día salga en *30 días*. Si hay dos iguales, la que dice *Rechazada* es la que no cuenta. Sólo se quitan las que se agregaron a mano: la entrada y la salida que marcó la persona no se borran ni se cambian. Su descanso sí se corrige: *Corregir*, junto a él.

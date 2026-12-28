@@ -9,6 +9,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
+import { createSession } from '@/services/auth/session.service'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '@/mcp/scope'
 import { ofertaVigente, versionQueCobra } from '@/services/billing/planOffer'
@@ -541,7 +542,9 @@ describe('B4 · dos cortesías Premium iguales; sólo una dueña dejó su tarjet
   it('por el endpoint del SUPERADMIN y por `subscription_status`: el mismo acceso, y sólo a la primera se le va a cobrar', async () => {
     const { conTarjeta, sinTarjeta, fin } = await negociosConCortesia()
     await prisma.staffVenue.create({ data: { staffId: ids.staff, venueId: conTarjeta, role: 'SUPERADMIN' } })
-    const sesion = { sub: ids.staff, orgId: ids.orgs[0], venueId: conTarjeta, role: 'SUPERADMIN' }
+    // Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+    const { id: sid } = await createSession({ staffId: ids.staff, venueId: conTarjeta, authMethod: 'PASSWORD' })
+    const sesion = { sub: ids.staff, orgId: ids.orgs[0], venueId: conTarjeta, role: 'SUPERADMIN', sid }
     const token = jwt.sign(sesion, process.env.ACCESS_TOKEN_SECRET!, { algorithm: 'HS256', expiresIn: '10m' })
     const api = express().use('/superadmin', superadminRoutes)
     const enSuscripciones = async (venueId: string) => {

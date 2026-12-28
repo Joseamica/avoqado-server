@@ -24,7 +24,7 @@ export interface ChecadaAgregada {
 }
 
 /** Los dos candados de las checadas de una persona, en el orden de siempre (celular y corrección; TPV, POS y kiosco). */
-async function candadosDeSusChecadas(tx: Prisma.TransactionClient, staffId: string): Promise<void> {
+export async function candadosDeSusChecadas(tx: Prisma.TransactionClient, staffId: string): Promise<void> {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`checada:${staffId}`}))::text`
   await tomarCandadoDeEntrada(tx, staffId)
 }

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '@/mcp/catalog'
+import { cambioPedido, conVista } from '@/mcp/loQueSeVio'
 import { auditMcpWrite } from '@/mcp/audit'
 import { registerStaffPayTools } from '../../../src/mcp/tools/staffPay'
 import type { McpScope } from '../../../src/mcp/scope'
@@ -468,6 +469,29 @@ describe('staff_service_pay — escritura (spec §9.3)', () => {
     expect(mockAccess).not.toHaveBeenCalled()
     expect(mockPreviewAjuste).not.toHaveBeenCalled()
   })
+  it('el mismo bono en la quincena siguiente es otro bono, aunque se pida sin fecha (hz:39ee10e9:D4, Codex r10 #5)', async () => {
+    const cambio = async (start: string, otros: Record<string, unknown> = {}) => {
+      mockPreviewAjuste.mockResolvedValue({
+        periodo: { start, end: '2026-12-31', estado: 'OPEN' },
+        staffId: 's1',
+        persona: 'Ana',
+        sede: 'v1',
+        sedeNombre: 'Centro',
+        amount: '100.00',
+        reason: 'Bono',
+        huella: 'a'.repeat(64),
+      })
+      const pedido = { venueId: 'v1', staffId: 's1', amount: 100, reason: 'Bono', idempotencyKey: 'clave-1234', ...otros }
+      const vista: Parameters<typeof conVista>[0] = {}
+      await conVista(vista, () => handlers.get('add_service_pay_adjustment')!(pedido, {}))
+      return cambioPedido(vista, pedido)
+    }
+    const primera = await cambio('2026-12-01')
+    expect(primera).toBeDefined()
+    expect(await cambio('2026-12-16')).not.toBe(primera)
+    expect(await cambio('2026-12-01', { fecha: '2026-12-09', idempotencyKey: 'clave-5678' })).toBe(primera)
+  })
+
   it('un ajuste que cae en un periodo cerrado no ofrece confirmar', async () => {
     mockPreviewAjuste.mockResolvedValue({
       periodo: { start: '2026-08-01', end: '2026-08-31', estado: 'CLOSED' },

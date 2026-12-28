@@ -27,8 +27,8 @@ const DEFAULT_TZ = 'America/Mexico_City'
  * confidence high).** Desde el Decreto 01-may-2024 es un monto FIJO mensual (≈15.02% de la UMA 2026)
  * para ingreso gravado ≤ $11,492.66/mes, y $0 arriba. ⚠️ Enero-2026 usa UMA 2025 (~$536.21); Feb-Dic
  * = $535.65. Confirmar contra DOF/Anexo 8 RMF 2026 antes de timbrar nómina de producción.
- * El subsidio NO es percepción: se ACREDITA contra el ISR (reduce la retención; si excede, se ENTREGA
- * al trabajador y el patrón lo recupera contra el ISR de salarios a enterar).
+ * El subsidio NO es percepción: se ACREDITA contra el ISR (reduce la retención). Lo que excede al ISR NO se
+ * entrega ni se guarda para después (DOF 1-may-2024, artículo segundo).
  */
 const SUBSIDIO_TABLE: { limInfCents: number; limSupCents: number; subsidioCents: number }[] = [
   { limInfCents: 0, limSupCents: 11_492_66, subsidioCents: 535_65 },
@@ -64,7 +64,7 @@ export interface PayrollLineCalc {
   totalPercepcionesCents: number
   isrCausadoCents: number
   subsidioCents: number
-  /** Subsidio que EXCEDE al ISR y se entrega al trabajador (sube el neto; el patrón lo recupera). */
+  /** Siempre 0: desde el decreto del 1-may-2024 el subsidio que excede al ISR no se entrega. El campo sigue por las pantallas ya publicadas. */
   subsidioEntregadoCents: number
   isrRetenidoCents: number
   imssObreroCents: number
@@ -89,7 +89,6 @@ export function computePayrollLine(input: {
   const isrCausadoMensual = applyTariff(percepcionMensual, tarifaArt96Mensual(input.anio))
   const subsidioMensual = subsidioFor(percepcionMensual)
   const isrRetenidoMensual = Math.max(0, isrCausadoMensual - subsidioMensual)
-  const subsidioEntregadoMensual = Math.max(0, subsidioMensual - isrCausadoMensual)
 
   const sbc = input.sbcMensualCents ?? input.salarioMensualBrutoCents
   const imssMensual = round(sbc * IMSS_OBRERO_PCT)
@@ -98,16 +97,14 @@ export function computePayrollLine(input: {
   const totalPercepcionesCents = round(percepcionMensual * factor)
   const isrRetenidoCents = round(isrRetenidoMensual * factor)
   const subsidioCents = round(subsidioMensual * factor)
-  const subsidioEntregadoCents = round(subsidioEntregadoMensual * factor)
   const imssObreroCents = round(imssMensual * factor)
   // Otras deducciones (préstamos, pensión alimenticia, fondo de ahorro…): sin captura hoy → siempre 0.
   // 🔴 El día que se capturen (>0), la póliza se DESCUADRA salvo que se hagan TRES cosas juntas:
   //   1) restarlas del neto (ya contemplado en la fórmula de abajo),
   //   2) agregar una línea HABER `OTHER_DEDUCTIONS_PAYABLE` en `buildPayrollJournalLines` (+ su AccountMapping/catálogo),
-  //   3) PERSISTIR `subsidioEntregado` en `PayrollRun` (la recuperación lo deriva del neto asumiendo otras=0).
+  //   3) persistir su total en `PayrollRun` (la recuperación deriva `subsidioEntregado` del neto asumiendo otras=0).
   const otrasDeduccionesCents = 0
-  // Neto = percepciones + subsidio entregado (cuando excede al ISR) − ISR retenido − IMSS − otras deducciones.
-  const netoCents = totalPercepcionesCents - isrRetenidoCents - imssObreroCents + subsidioEntregadoCents - otrasDeduccionesCents
+  const netoCents = totalPercepcionesCents - isrRetenidoCents - imssObreroCents - otrasDeduccionesCents
 
   return {
     percepcionGravadaCents: totalPercepcionesCents,
@@ -115,7 +112,7 @@ export function computePayrollLine(input: {
     totalPercepcionesCents,
     isrCausadoCents: round(isrCausadoMensual * factor),
     subsidioCents,
-    subsidioEntregadoCents,
+    subsidioEntregadoCents: 0,
     isrRetenidoCents,
     imssObreroCents,
     otrasDeduccionesCents,
@@ -215,6 +212,13 @@ async function requireScope(venueId: string) {
   return scope
 }
 
+function exigirNetoNoNegativo(nombre: string, netoCents: number): void {
+  if (netoCents < 0)
+    throw new BadRequestError(
+      `A ${nombre} le sale un neto negativo. Revisa su salario mensual y su salario base de cotización: no se guardó nada.`,
+    )
+}
+
 /** Da de alta un empleado. Scope = patrón (org, rfc). */
 export async function createEmployee(
   venueId: string,
@@ -230,6 +234,11 @@ export async function createEmployee(
   }
   if (input.fechaIngreso && !/^\d{4}-\d{2}-\d{2}$/.test(input.fechaIngreso))
     throw new BadRequestError('La fecha de ingreso debe tener formato AAAA-MM-DD.')
+  // Todavía no se puede corregir a un empleado: uno con neto negativo detendría la nómina de todos (hz:9bf53679:D2).
+  exigirNetoNoNegativo(
+    input.nombre.trim(),
+    computePayrollLine({ ...input, periodicidad: 'MENSUAL', anio: new Date().getFullYear() }).netoCents,
+  )
 
   try {
     const created = await prisma.employee.create({
@@ -574,6 +583,8 @@ export async function runPayroll(
 
   const preview = await computePayrollPreview(venueId, period, periodicidad, fechaPago)
   if (preview.lines.length === 0) return base // sin empleados activos
+  // Un neto negativo descuadra la póliza y dejaría la corrida guardada sin poder postearse: se detiene antes de guardar.
+  for (const l of preview.lines) exigirNetoNoNegativo(l.nombre, l.netoCents)
   base.totals = preview.totals
   base.isnCents = isnFor(preview.totals.percepcionesCents)
 

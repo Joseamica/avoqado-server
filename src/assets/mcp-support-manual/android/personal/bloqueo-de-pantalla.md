@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 1b72812d8a290749a4ec75542fac480e9ef09c50
+sourceRef: 735419ea6f8b9590365a52b43a735735619afced
 deviceTested: 2026-12-01
 keywords:
   - bloqueo de pantalla
@@ -21,6 +21,8 @@ keywords:
   - PIN incorrecto
   - PIN equivocados espera
   - por ahora sólo entra
+  - se bloquea mientras la uso
+  - se bloquea mientras escribo
   - quitar el bloqueo
   - apagar el bloqueo
   - cerrar sesión
@@ -45,6 +47,7 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 - Si aparece «3 PIN equivocados: espera … s», espera a que acabe la cuenta: mientras, no entra nadie, tampoco quien tiene la sesión.
 - Si aparece «Por ahora sólo entra …: hay 1 operación sin enviar» (o «… operaciones sin enviar»), sólo quien tiene la sesión puede entrar; las demás personas, cuando esas operaciones se manden.
 - Si nadie recuerda el PIN, toca *Cerrar sesión* y entra con correo y contraseña. El PIN de cada persona lo cambia un administrador en el panel, en el equipo; con internet ya sólo sirve el nuevo.
+- Si se tapa mientras alguien la está usando en el teclado de la pantalla o en una ventana (una cita, un aviso, un calendario), la app tiene una versión anterior: escribe tu PIN, sigues donde estabas, y actualiza la app.
 - Si un producto quedó en el carrito sin cobrar, la pantalla sí se tapa; al volver a entrar, el carrito sigue igual.
 - Si sale «Para activar el bloqueo en este aparato necesitas un PIN: pídeselo a un administrador», quien tiene la sesión no tiene PIN y el aparato no se tapa hasta que tenga uno.
 - Si sale «Vuelve a iniciar sesión con tu contraseña en este aparato para activar el bloqueo», toca *Cerrar sesión* y entra con correo y contraseña.

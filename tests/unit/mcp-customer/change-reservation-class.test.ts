@@ -252,13 +252,27 @@ describe('cancel_reservation de una reserva que se cambió de clase', () => {
     [{ depositStatus: 'PAID', refundStatus: 'PENDING' }, 'sigue en proceso'],
     [{ depositStatus: 'PAID', refundStatus: 'FAILED' }, 'falló'],
     [{ depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 'ya se devolvió'],
+    // hz:0e9fdf20:D5: lo reclamó a su banco, y su banco se lo regresó. El negocio no le devolvió nada.
+    [{ depositStatus: 'DISPUTED', refundStatus: null }, 'El cliente reclamó este pago a su banco.'],
+    [{ depositStatus: 'REFUNDED', refundStatus: null }, 'El banco le regresó su depósito al cliente.'],
   ])('ya cancelada con depósito %o → «%s», sin cancelar otra vez', async (deposito, texto) => {
     mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CANCELLED', changedToReservationId: null, ...deposito })
     const r = await cancelar({ confirm: true })
     expect(r).toMatchObject({ ok: true, alreadyCancelled: true, ...deposito })
     expect(r.message).toContain(texto)
     expect(r.message).not.toContain('no se devolvió nada')
+    if (!deposito.refundStatus) expect(r.message).not.toContain('ya se devolvió')
+    expect(Object.keys(r)).toEqual(['ok', 'alreadyCancelled', 'confirmationCode', 'depositStatus', 'refundStatus', 'message'])
     expect(mockCancel).not.toHaveBeenCalled()
+  })
+
+  it('la cancela con su pago reclamado: lo dice, sin prometer una devolución', async () => {
+    mockFindFirst.mockResolvedValue({ id: 'r1', venueId: 'v1', status: 'CONFIRMED', changedToReservationId: null })
+    mockCancel.mockResolvedValue({ id: 'r1', status: 'CANCELLED', depositStatus: 'DISPUTED', refundStatus: null, yaEstabaCancelada: false })
+    expect(await cancelar({ confirm: true })).toMatchObject({
+      ok: true,
+      message: 'La reservación quedó cancelada. El cliente reclamó este pago a su banco.',
+    })
   })
 
   it('🔴 la cancela otro mientras tanto (el servicio dice que ya estaba) → ok con «ya estaba cancelada», sin registrar otra', async () => {

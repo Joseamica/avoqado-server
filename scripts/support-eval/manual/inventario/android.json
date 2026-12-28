@@ -83,7 +83,7 @@
       "nombre": "Notificaciones",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt:48",
       "quienLaVe": "Todos los que entran: siempre en la barra (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:65; en teléfono su etiqueta corta es «Alertas», app/src/main/java/com/avoqado/pos/navigation/MainTab.kt:51).",
-      "paginas": []
+      "paginas": ["android/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "tab:MORE",
@@ -146,7 +146,7 @@
       "nombre": "Notificaciones",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:593",
       "quienLaVe": "Todos los que entran: siempre registrada (app/src/main/java/com/avoqado/pos/navigation/TerminalStartDestination.kt:43); si el rol no ve ninguna otra pestaña, la barra queda en Notificaciones y Más (app/src/main/java/com/avoqado/pos/navigation/TerminalStartDestination.kt:47-48).",
-      "paginas": []
+      "paginas": ["android/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "nav:MainTab.MORE.route",
@@ -437,7 +437,7 @@
       "nombre": "Cambiar forma de entrega",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:271",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); opciones «En tienda», «Para llevar», «Entrega», «Pickup» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:282-285).",
-      "paginas": []
+      "paginas": ["android/ordenes/para-llevar-entrega-o-recoger"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/dividir-cuenta",
@@ -918,7 +918,7 @@
       "nombre": "Cumplimiento",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2517",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144).",
-      "paginas": []
+      "paginas": ["android/ordenes/para-llevar-entrega-o-recoger"]
     },
     {
       "id": "accion:nav:\"table-order\"/aplicar-descuento",
@@ -2329,7 +2329,7 @@
       "nombre": "Marcar todo como leido",
       "origen": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:148",
       "quienLaVe": "Todos los que entran a Notificaciones.",
-      "paginas": []
+      "paginas": ["android/ayuda/avisos-y-notificaciones"]
     },
     {
       "id": "nav:\"calendar/settings\"",

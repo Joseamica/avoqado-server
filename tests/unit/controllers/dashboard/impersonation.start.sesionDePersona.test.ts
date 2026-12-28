@@ -54,6 +54,6 @@ it.each([
 
 it('la sesión del panel de un superadmin sigue pasando a arrancar «Ver como»', async () => {
   const r = res()
-  await startHandler(req({}), r, jest.fn())
-  expect(startImpersonation).toHaveBeenCalled()
+  await startHandler(req({ sid: 'sesion-1' }), r, jest.fn())
+  expect(startImpersonation).toHaveBeenCalledWith(expect.objectContaining({ sid: 'sesion-1' })) // hz:4c6cc82a:D1
 })

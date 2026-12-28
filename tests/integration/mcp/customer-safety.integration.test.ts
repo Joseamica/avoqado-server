@@ -507,8 +507,8 @@ it('update_supplier pone la orden mínima sólo al confirmar la versión que se 
     expect((await stored()).minimumOrder).toBeNull()
     expect((await confirm(first)).ok).toBe(true)
     expect(Number((await stored()).minimumOrder)).toBe(1500.5)
-    // Repetir el mismo «sí» (respuesta perdida) no vuelve a escribir: la versión ya cambió.
-    expect((await confirm(first)).needsInput).toBe(true)
+    // Repetir el mismo «sí» (respuesta perdida) no vuelve a escribir y contesta que ya estaba hecho (hz:39ee10e9:D4).
+    expect(await confirm(first)).toMatchObject({ ok: true, alreadyConfirmed: true })
 
     // El panel lo cambia entre la vista previa y el «sí»: no se pisa.
     const stale = await preview(10)

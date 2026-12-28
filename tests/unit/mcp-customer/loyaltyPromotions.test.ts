@@ -34,6 +34,8 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     loyaltyConfig: { findFirst: (...a: unknown[]) => mockCfg(...(a as [])) },
     loyaltyPromotion: { findFirst: (...a: unknown[]) => mockPromo(...(a as [])) },
+    product: { findMany: jest.fn().mockResolvedValue([{ name: 'Croissant' }, { name: 'Latte' }]) },
+    menuCategory: { findMany: jest.fn().mockResolvedValue([{ name: 'Panes' }, { name: 'Tés' }]) },
   },
 }))
 
@@ -102,14 +104,14 @@ describe('create_loyalty_promotion', () => {
   it('con productos: los puntos dobles son «por esos productos», como el panel', async () => {
     const out = parse(await call('create_loyalty_promotion', { ...nueva, productIds: ['cp1', 'cp2'] }))
     expect(out.preview).toBe(
-      'Del 13 al 17 de nov., cada visita que lleve alguno de los 2 productos elegidos da 2 sellos en vez de 1 y el doble de puntos por esos productos',
+      'Del 13 al 17 de nov., cada visita que lleve alguno de estos 2 productos: «Croissant» y «Latte», da 2 sellos en vez de 1 y el doble de puntos por esos productos',
     )
   })
 
   it('con categorías: los puntos dobles son «en esas categorías»', async () => {
     const out = parse(await call('create_loyalty_promotion', { ...nueva, categoryIds: ['cc1', 'cc2'] }))
     expect(out.preview).toBe(
-      'Del 13 al 17 de nov., cada visita que lleve algo de las 2 categorías elegidas da 2 sellos en vez de 1 y el doble de puntos en esas categorías',
+      'Del 13 al 17 de nov., cada visita que lleve algo de estas 2 categorías: «Panes» y «Tés», da 2 sellos en vez de 1 y el doble de puntos en esas categorías',
     )
   })
 

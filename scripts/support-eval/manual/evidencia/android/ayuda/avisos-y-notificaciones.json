@@ -1,0 +1,139 @@
+{
+  "pagina": "android/ayuda/avisos-y-notificaciones",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f",
+  "version": "2.25.88 (hz:9a208117:D1, sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 50,
+      "cita": "label = \"Notificaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 51,
+      "cita": "shortLabel = \"Alertas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 168,
+      "cita": "if (cuantos > 9) \"9+\" else \"$cuantos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 33,
+      "cita": "RESERVATION_ONLINE_TABLE"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 121,
+      "cita": "sonar()"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 66,
+      "cita": "text = visto.title,"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 77,
+      "cita": "Text(\"Ver\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 78,
+      "cita": "Text(\"Entendido\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 135,
+      "cita": "fun entendido() { porAvisar.value = emptySet() }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt",
+      "linea": 245,
+      "cita": "viewModel.markAsRead(notification.id)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt",
+      "linea": 150,
+      "cita": "Text(\"Marcar todo como leido\")"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red se queda el último número",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 43
+    },
+    {
+      "afirmacion": "Al volver el internet se pone al día sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 141
+    },
+    {
+      "afirmacion": "Lo marcado sin internet no se guarda",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/NotificationsRepository.kt",
+      "linea": 135
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: revisa cada minuto y sólo con la app abierta",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 159
+    },
+    {
+      "ruta": "Problema: la franja espera a que la caja quede libre",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 617
+    },
+    {
+      "ruta": "Problema: «Ver» apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt",
+      "linea": 77
+    },
+    {
+      "ruta": "Problema: al entrar no suena lo que ya estaba",
+      "archivo": "app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt",
+      "linea": 127
+    },
+    {
+      "ruta": "Problema: a quién le llega",
+      "archivo": "avoqado-server/src/services/reservation/avisoDeMesaEnLinea.ts",
+      "linea": 112
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG del Alien (tablet)",
+    "version": "2.25.87-dev (com.avoqado.pos.d1avisos), APK de avq-verify en 130d69762, contra un SERVIDOR de prueba con hz:dfe25992:D34",
+    "apkSha256": "ff8351db0975022a581b667ada1b2cef0cfd8d2586ac0beb635a32f9a47c9db9",
+    "fecha": "2026-12-26",
+    "fotos": [
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/02-cobrar-franja-reserva-nueva.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/28-con-un-importe-ver-apagado.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/36-leidas-cuatro-el-numero-baja.png",
+      "docs/audit/2026-12-26-avisos-en-la-tablet/fotos/38-despues-de-marcar-todo-una-nueva-avisa.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

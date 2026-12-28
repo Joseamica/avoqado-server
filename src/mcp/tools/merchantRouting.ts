@@ -20,6 +20,7 @@ import { createGuard } from '../guard'
 import { planGateMessage } from '../planGate'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
+import { cayoEnOtro } from '../loQueSeVio'
 
 const GATE_CAPABILITY = 'Reglas de enrutamiento de cobro (mostrar/ocultar merchants en la TPV)'
 
@@ -175,6 +176,9 @@ export function registerMerchantRoutingTools(server: McpServer, scope: McpScope)
         })
       }
 
+      // Con la regla que se enseñó: lo que no se manda se conserva de ella.
+      const otro = cayoEnOtro([target.merchantAccountId, target.rule?.active ?? null, target.rule?.conditions ?? null])
+      if (otro) return otro
       const current = target.rule ? { active: target.rule.active, conditions: target.rule.conditions as Record<string, any> } : null
 
       // ── Borrado ──────────────────────────────────────────────────────────

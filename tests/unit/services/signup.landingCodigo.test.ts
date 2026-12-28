@@ -164,6 +164,7 @@ describe('esProspectoDeLanding: una sola consulta, todas las condiciones', () =>
     active: true,
     googleId: null,
     password: null,
+    emailCodeLogin: false,
     organizations: [
       { role: OrgRole.OWNER, isActive: true, isPrimary: true, organization: { onboardingCompletedAt: null, ...org }, ...membresia },
     ],
@@ -173,6 +174,12 @@ describe('esProspectoDeLanding: una sola consulta, todas las condiciones', () =>
   it('OWNER primario sin contraseña, sin Google y con el alta sin terminar → true', async () => {
     sembrar(prospecto())
     expect(await esProspectoDeLanding('staff-p')).toBe(true)
+  })
+
+  it('una cuenta con código del panel no entra por la landing', async () => {
+    sembrar(prospecto({ emailCodeLogin: true }))
+    expect(await esProspectoDeLanding('staff-p')).toBe(false)
+    expect(await esProspectoDeLanding('staff-p', { exigirSinContrasena: false })).toBe(false)
   })
 
   it('una cuenta de Google → false', async () => {

@@ -468,7 +468,8 @@ export async function syncAutomaticServiceChargesInTransaction(
   if (esOrdenImportada(order) || esPedidoDePlataforma(order)) return null
   if (await esCuentaDeTarjetasEnTx(tx, orderId)) return null
 
-  const covers = order.covers ?? 0
+  // hz:0dc01bdd:D11: 0 = «Sin comensales»: alguien se sentó, y una regla «desde 1 persona» (toda mesa) le toca. `null` = nadie lo preguntó: no.
+  const covers = order.covers === 0 ? 1 : (order.covers ?? 0)
   const rules = await tx.serviceCharge.findMany({
     where: { venueId, active: true, autoApplyMinCovers: { not: null }, updatedAt: { lte: horaDeApertura(order) } },
   })

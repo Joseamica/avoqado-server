@@ -1189,6 +1189,31 @@ describe('lo que no es del motor sigue como estaba', () => {
     expect(await enlace(aviso.id)).toEqual(ligadoA(pago.id))
   })
 
+  it('un aviso sin folio ni operación no se liga después con el cobro de otra tarjeta: sale como cobro sin venta (hz:f90179f7:D1)', async () => {
+    await blumon.processBlumonPaymentWebhook({
+      ...avisoAprobado(f.crudo, ''),
+      reference: undefined,
+      operationNumber: undefined,
+      lastFour: '1111',
+    })
+    const { id } = await prisma.providerEventLog.findFirstOrThrow({
+      where: { venueId: f.venueId, eventId: { startsWith: 'blumon-tpv-sin-folio-' } },
+    })
+    // Otra venta, minutos después: mismo importe, marca y afiliación, y la misma autorización por casualidad.
+    const pago = await f.pago(randomUUID(), { autorizacion: '123456' })
+
+    await delJob('reconcilePending')
+
+    expect(await enlace(id)).toEqual(SIN_LIGAR)
+    const { processorData } = await prisma.payment.findUniqueOrThrow({ where: { id: pago.id } })
+    expect(processorData ?? {}).not.toHaveProperty('blumonWebhookReceived')
+
+    await mover(id, 25 * HORA)
+    await vuelta()
+
+    expect(await enlace(id)).toEqual({ status: 'ERROR', paymentId: null, errorReason: 'ORPHANED' })
+  })
+
   it('los avisos del motor no le quitan lugar al barrido del SDK', async () => {
     // 100 = el tope de una pasada; los del motor son más viejos y siguen sin cobro.
     const delMotor = await Promise.all(Array.from({ length: 100 }, () => f.avisoDeVenta({ reference: f.folio(), haceMs: 2 * HORA })))

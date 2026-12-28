@@ -34,6 +34,7 @@ import { chatbotRateLimitMiddleware } from '../middlewares/chatbot-rate-limit.mi
 import { tokenBudgetMiddleware } from '../middlewares/token-budget.middleware'
 import { enLaSucursalDeLaPantalla } from '../middlewares/sucursalDeLaPantalla.middleware'
 import { passwordResetRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
+import { limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta } from '../middlewares/limitesDeCodigo'
 import { requireJsonBodyMiddleware } from '../middlewares/requireJsonBody.middleware'
 import { validateRequest } from '../middlewares/validation' // Verifica esta ruta
 import * as merchantRoutingDashboardController from '../controllers/dashboard/merchantRouting.dashboard.controller'
@@ -190,6 +191,7 @@ import {
   VenueTimeEntriesQuerySchema,
   AttendanceReportSchema,
   ApproveOvertimeSchema,
+  CorregirDescansoSchema,
   CorregirSalidaOlvidadaSchema,
   AgregarChecadaSchema,
   QuitarChecadaAgregadaSchema,
@@ -221,6 +223,8 @@ import { setCajaDelAparatoSchema, updateTerminalTpvSettingsSchema, updateTpvSche
 import { ListDeviceMenuOptionsSchema, ListDeviceMenusSchema, SetTerminalMenusSchema } from '../schemas/dashboard/deviceMenus.schema'
 import {
   loginSchema,
+  requestEmailCodeSchema,
+  verifyEmailCodeSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
   confirmEmailChangeSchema,
@@ -750,6 +754,33 @@ router.get(
   '/auth/status',
   // authenticateTokenMiddleware, // Controller handles token presence internally for flexibility
   authDashboardController.getAuthStatus,
+)
+
+const emailCodeByIp = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => ipDelCliente(req) || 'desconocida',
+  message: { success: false, code: 'DEMASIADOS_INTENTOS', message: 'Espera 15 minutos para volver a intentarlo.' },
+})
+
+router.post(
+  '/auth/email-code/request',
+  requireJsonBodyMiddleware,
+  emailCodeByIp,
+  validateRequest(requestEmailCodeSchema),
+  // La cuota por correo vive en la reserva atómica. Un reintento no gasta otro envío.
+  authDashboardController.requestEmailCodeController,
+)
+router.post(
+  '/auth/email-code/verify',
+  requireJsonBodyMiddleware,
+  emailCodeByIp,
+  validateRequest(verifyEmailCodeSchema),
+  limiteIntentosDeCodigo,
+  limiteDiarioDeIntentosDeCodigoEnAlta,
+  authDashboardController.verifyEmailCodeController,
 )
 
 /**
@@ -3540,7 +3571,7 @@ router.get(
  *   get:
  *     tags: [Payments]
  *     summary: Conteos por estado×tipo y sumas (monto, propina) de los pagos que casan con los filtros del listado
- *     description: Mismos filtros que el listado (fechas, cuentas, métodos, orígenes, personal, búsqueda) más los que el dashboard aplicaba en el navegador (subtotalOp/Value/Value2, tipOp…, totalOp…, international=yes|no, cardBrands). Devuelve `groups` (sólo filtros del listado) y `filteredGroups` (con los del navegador).
+ *     description: Mismos filtros que el listado (fechas, cuentas, métodos, orígenes, personal, búsqueda) más subtotalOp/Value/Value2, tipOp…, totalOp…, international=yes|no y cardBrands, que el listado y sus exportes también aceptan (y además `statusTab`). Devuelve `groups` (sin esos) y `filteredGroups` (con ellos).
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
@@ -8985,6 +9016,15 @@ router.put(
   checkPermission('attendance:manage'),
   validateRequest(CorregirSalidaOlvidadaSchema),
   attendanceController.corregirSalidaOlvidada,
+)
+
+// Corregir o quitar un descanso que la persona olvidó terminar o marcó por error (hz:47a60776:D8). Mismo permiso; nadie el suyo.
+router.put(
+  '/venues/:venueId/time-entries/:timeEntryId/breaks/:breakId',
+  authenticateTokenMiddleware,
+  checkPermission('attendance:manage'),
+  validateRequest(CorregirDescansoSchema),
+  attendanceController.corregirDescanso,
 )
 
 // Agregar la checada que faltó, y quitar la que se agregó por error (hz:47a60776:D3). Mismo permiso que corregir una salida

@@ -133,7 +133,7 @@ describe('getOrders · conFactura', () => {
     expect(res.meta).toEqual({ total: 41, page: 2, pageSize: 20, pageCount: 3 })
     const args = (prismaMock.order.findMany as jest.Mock).mock.calls[0][0]
     expect(args.skip).toBe(20)
-    expect(args.take).toBe(20)
+    expect(args.take).toBe(21) // una de más: dice si hay más (hz:15ec4b14:D2)
     expect(args.where.venueId).toBe(VENUE)
     // D19: con lo que reembolsos de abonos volvieron a deber. hz:fa9494ad:D14 (c3 #5): y el medio, para no contar el reverso del anticipo.
     expect(args.include.payments).toEqual({

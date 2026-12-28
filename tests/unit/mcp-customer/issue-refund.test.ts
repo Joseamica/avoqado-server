@@ -23,6 +23,9 @@ const mockTarjeta = jest.fn()
 const mockCerrarRebote = jest.fn()
 /** hz:f240839f:D1: si lo pagado con un paquete en ese pedido en línea vuelve solo. */
 const mockCredito = jest.fn()
+/** hz:9bf53679:D4: las devoluciones de la cuenta que se vieron, y su comparación bajo el candado. */
+const mockYaDevueltas = jest.fn()
+const mockExigirVistas = jest.fn()
 /** hz:eb3cbbf7:D2: la regla de la venta de tarjetas de regalo (la misma que la terminal). */
 const mockExigirCancelacion = jest.fn()
 
@@ -57,6 +60,8 @@ jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   issueRefund: (...a: unknown[]) => mockIssue(...(a as [])),
   centavosQueLeQuedanAlCobro: (...a: unknown[]) => mockQuedan(...(a as [])),
   exigirImporteSinAjusteDeLaApp: (...a: unknown[]) => mockSinAjuste(...(a as [])),
+  devolucionesDeLaCuentaEnTx: (...a: unknown[]) => mockYaDevueltas(...(a as [])),
+  exigirDevolucionesVistasEnTx: (...a: unknown[]) => mockExigirVistas(...(a as [])),
 }))
 jest.mock('@/services/exchanges/exchangeTx', () => ({ chainRefundSemanticsInTx: (...a: unknown[]) => mockChain(...a) }))
 jest.mock('@/utils/prismaClient', () => ({
@@ -115,6 +120,43 @@ beforeEach(() => {
   mockPaymentFindUnique.mockResolvedValue(null)
   mockExigirCancelacion.mockResolvedValue(undefined)
   mockCredito.mockResolvedValue(null)
+  mockYaDevueltas.mockResolvedValue([])
+  mockExigirVistas.mockResolvedValue(undefined)
+})
+
+describe('hz:9bf53679:D4: confirmar sobre las devoluciones que se vieron', () => {
+  beforeEach(() => {
+    mockVenueSettingsFindUnique.mockResolvedValue({ storeCreditOnly: false })
+    mockPaymentFindFirst.mockResolvedValue({ ...completedPayment, orderId: 'o1' })
+  })
+  afterEach(() => mockPaymentFindFirst.mockReset())
+
+  it('la vista previa las lee ANTES de medir lo que queda y las regresa arriba', async () => {
+    mockYaDevueltas.mockResolvedValueOnce(['r0'])
+    expect(parse(await call(base))).toMatchObject({ requiresConfirmation: true, devolucionesVistas: ['r0'] })
+    expect(mockYaDevueltas).toHaveBeenCalledWith(expect.anything(), 'v1', 'o1', 'pay-1')
+    expect(mockYaDevueltas.mock.invocationCallOrder[0]).toBeLessThan(mockQuedan.mock.invocationCallOrder[0])
+  })
+
+  it.each([
+    ['las que se vieron', ['r0'], ['r0']],
+    ['sin la lista, ninguna: ante la duda no devuelve', undefined, []],
+  ])('🔴 al confirmar las compara bajo el candado: %s', async (_caso, devolucionesVistas, comparadas) => {
+    mockIssue.mockResolvedValueOnce({ refundId: 'r1', amount: 100, remainingRefundable: 300, status: 'COMPLETED' })
+    await call({ ...base, confirm: true, devolucionesVistas })
+    const { reglasBajoCandado } = mockIssue.mock.calls[0][0]
+    mockExigirVistas.mockRejectedValueOnce(errorDePaquete('PACK_NEW_REFUND'))
+    const tx = {}
+    await expect(reglasBajoCandado(tx, { original: { orderId: 'o1', tenderSystemKind: null } })).rejects.toMatchObject({
+      code: 'PACK_NEW_REFUND',
+    })
+    expect(mockExigirVistas).toHaveBeenCalledWith(tx, {
+      venueId: 'v1',
+      orderId: 'o1',
+      origen: 'pay-1',
+      devolucionesDelFolioVistas: comparadas,
+    })
+  })
 })
 
 describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su total original', () => {
