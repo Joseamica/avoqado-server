@@ -16,6 +16,7 @@ import {
   type ActivateInput,
   type TierRewardInput,
 } from '@/services/referrals/referralProgram.service'
+import { comoSeEscribe, validarMensajes } from '@/services/referrals/referralMessages'
 import { getReferralSummary } from '@/services/referrals/referralReads.service'
 
 /** Mirrors the dashboard's per-tier reward Zod shape (src/schemas/dashboard/referrals.schemas.ts). */
@@ -243,11 +244,18 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .describe('Referencias necesarias para desbloquear el tier 3 (debe ser mayor que tier2)'),
       rewardCouponExpiryDays: z.number().int().min(1).optional().describe('Días de vigencia del cupón emitido al desbloquear un tier'),
       codePrefix: z.string().min(1).max(8).optional().describe('Prefijo de los códigos de referido generados (default: slug del venue)'),
-      welcomeMessageTemplate: z.string().optional().describe('Plantilla del mensaje de bienvenida (es-MX) enviado al nuevo referidor'),
+      welcomeMessageTemplate: z
+        .string()
+        .optional()
+        .describe(
+          `Mensaje del correo de bienvenida con el que el cliente recibe su código (sólo si tiene correo y aceptó recibir promociones). Sustituye el párrafo de entrada; su código y el botón para compartirlo siempre salen. ${comoSeEscribe('welcomeMessageTemplate')}`,
+        ),
       tierUpMessageTemplate: z
         .string()
         .optional()
-        .describe('Plantilla del mensaje (es-MX) enviado cuando un cliente desbloquea un nuevo tier'),
+        .describe(
+          `Mensaje del correo que recibe quien sube a un nivel que da un cupón de % (sólo si tiene correo y aceptó recibir promociones; un nivel con sólo producto gratis no manda correo). Sustituye el párrafo de entrada; el cupón y su vigencia siempre salen. ${comoSeEscribe('tierUpMessageTemplate')}`,
+        ),
       tiers: z
         .array(tierRewardZod)
         .optional()
@@ -308,6 +316,8 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
           })
           return text({ ok: true, program: { active: false } })
         }
+
+        validarMensajes({ welcomeMessageTemplate, tierUpMessageTemplate }) // antes de pedir el «sí»
 
         // --- Activate / re-activate: either explicitly requested (active:true), --
         // --- or implicit because there's no config row yet (first-time setup). ---

@@ -55,6 +55,7 @@ describe('referral rewards — golden regression (legacy 3-tier PERCENT_COUPON b
     tier3ReferralsRequired: 20,
     rewardCouponExpiryDays: 90,
     codePrefix: 'MINDFORM',
+    tierUpMessageTemplate: '¡Ganaste, {{nombre}}!',
   }
 
   // Exactly ONE active ReferralTierReward for tier 1 — the backfill inserts
@@ -245,6 +246,7 @@ describe('referral rewards — golden regression (legacy 3-tier PERCENT_COUPON b
         rewardPercent: 15,
         couponCode: 'MINDFORM-TIER1-OLD123',
         validDays: 90,
+        mensaje: '¡Ganaste, {{nombre}}!', // el que escribió el negocio (hz:5f9d6fb6:D1)
       }),
     )
   })

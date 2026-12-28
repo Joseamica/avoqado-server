@@ -5,6 +5,7 @@ import logger from '@/config/logger'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { getContext } from '@/observability/executionContext'
 import { generateReferralCode } from './referralCode.service'
+import { validarMensajes } from './referralMessages'
 
 /**
  * One configured reward for one tier level. Several rewards per tier are
@@ -65,6 +66,7 @@ export interface ActivateInput {
  *     partial update is free to touch only one tier.
  */
 function validateConfig(input: Partial<ActivateInput>): void {
+  validarMensajes(input)
   const numericFields: (keyof ActivateInput)[] = [
     'newCustomerDiscountPercent',
     'tier1ReferralsRequired',

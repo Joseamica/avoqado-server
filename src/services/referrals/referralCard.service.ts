@@ -147,10 +147,10 @@ function buildWelcomeMarkup(input: WelcomeCardInput): string {
   return `
     <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 1080px; height: 1080px; background: ${CARD_BG}; color: white; font-family: Inter, Helvetica, sans-serif; padding: 80px;">
       <div style="display: flex; font-size: 32px; opacity: 0.85; margin-bottom: 40px;">${venue}</div>
-      <div style="display: flex; font-size: 72px; font-weight: 700; margin-bottom: 60px; text-align: center;">¡Bienvenida, ${name}!</div>
+      <div style="display: flex; font-size: 72px; font-weight: 700; margin-bottom: 60px; text-align: center;">¡Te damos la bienvenida, ${name}!</div>
       <div style="display: flex; font-size: 28px; opacity: 0.9; margin-bottom: 30px;">Tu código de referido:</div>
       <div style="display: flex; font-size: 56px; font-weight: 700; background: rgba(255,255,255,0.15); padding: 30px 60px; border-radius: 24px; margin-bottom: 60px; font-family: monospace; letter-spacing: 2px;">${code}</div>
-      <div style="display: flex; font-size: 28px; opacity: 0.9; text-align: center; max-width: 800px;">Comparte y tus amigas reciben ${input.newCustomerDiscountPercent}% en su primera compra.</div>
+      <div style="display: flex; font-size: 28px; opacity: 0.9; text-align: center; max-width: 800px;">Compártelo: quien lo use recibe ${input.newCustomerDiscountPercent}% en su primera compra.</div>
     </div>
   `
 }
