@@ -71,6 +71,7 @@ const LES_FALTA: Record<string, string[]> = {
   undo_no_show: [],
   attach_customer_to_sale: [],
   assign_customer_to_paid_sale: [],
+  set_aggregator_capacity_rule: [],
 }
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
