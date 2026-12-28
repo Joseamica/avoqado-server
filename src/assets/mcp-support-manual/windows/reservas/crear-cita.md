@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 1bf637d17bcfa5c1055bc16d7f3967bc705f4977
+sourceRef: 2b22a7d39cb75aa8797126ae2ec552acffde83ae
 deviceTested: 2026-12-26
 keywords:
   - crear cita
@@ -91,7 +91,7 @@ keywords:
 
 ## Sin internet
 
-- Desde la versión 2.25.76, crear una cita necesita internet: sin conexión, al tocar *Crear* sale «Sin conexión: para crear una reserva necesitas internet. Inténtalo cuando regrese.»; lo que escribiste sigue ahí y no se guarda nada en la computadora. Tócalo otra vez cuando vuelva el internet.
+- Desde la versión 2.25.76, crear una cita necesita internet: sin conexión, al tocar *Crear* sale «Sin conexión: para agendar necesitas internet. Inténtalo cuando regrese.»; lo que escribiste sigue ahí y no se guarda nada en la computadora. Tócalo otra vez cuando vuelva el internet.
 - Mientras espera la respuesta, el botón dice «Guardando…» y el formulario no se puede cerrar. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
 - Si la conexión falla justo en ese momento, sale «No sabemos si se creó» con «Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.». Al tocar *Entendido*, el formulario se queda con todo lo que escribiste: cuando vuelva el internet toca *Crear* otra vez; si la primera sí se había creado, sale la misma cita y no una segunda.
 - Si cambiaste algo del formulario antes de volver a tocar *Crear* y la primera sí se había creado, sale «Revisa la agenda» con «Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»: búscala en *Calendario* y corrígela ahí en vez de crear otra.
