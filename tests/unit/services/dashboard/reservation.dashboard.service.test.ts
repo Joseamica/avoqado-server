@@ -2753,41 +2753,16 @@ describe('Reservation Dashboard Service', () => {
         expect(prismaMock.reservation.update).toHaveBeenCalled()
       })
 
-      // Codex r1 #1 y r2: «Continuar como invitado» en las apps ya instaladas no manda cliente, sólo el nombre y el contacto de otra persona.
+      // «Continuar como invitado» en las apps ya instaladas: `customerId: null` con un nombre. Sin `customerId` es corregir los datos.
       it.each([
-        ['otro nombre ⇒ 400', { guestName: 'Beto' }, 'DASHBOARD', true],
-        ['se llaman igual, con otro correo ⇒ 400', { guestName: 'Ana García', guestEmail: 'otra@example.com' }, 'DASHBOARD', true],
-        ['se llaman igual, con otro teléfono ⇒ 400', { guestName: 'Ana García', guestPhone: '5599990000' }, 'DASHBOARD', true],
-        [
-          'se llaman igual, mismos 10 dígitos de otro país ⇒ 400',
-          { guestName: 'Ana García', guestPhone: '+5511112222' },
-          'DASHBOARD',
-          true,
-        ],
-        [
-          'sin nombre: corregir sólo su contacto ⇒ guarda',
-          { guestPhone: '5599990000', guestEmail: 'otra@example.com' },
-          'DASHBOARD',
-          false,
-        ],
-        ['lo que ya traía ⇒ guarda', { guestName: ' Ana G ', guestPhone: '+525511112222' }, 'DASHBOARD', false],
-        [
-          'lo de su ficha ⇒ guarda',
-          { guestName: 'Ana García', guestPhone: '+525533334444', guestEmail: 'ana@example.com' },
-          'DASHBOARD',
-          false,
-        ],
-        ['vacío ⇒ guarda', { guestName: '', guestPhone: '', guestEmail: null }, 'DASHBOARD', false],
-        ['desde el MCP, que corrige el contacto a propósito ⇒ guarda', { guestName: 'Beto', guestEmail: 'b@example.com' }, 'MCP', false],
-      ] as const)('con cliente, %s', async (_caso, contacto, writeOrigin, seNiega) => {
+        ['pasar a invitado ⇒ 400', { customerId: null, guestName: 'Beto', guestPhone: null, guestEmail: null }, true],
+        ['pasar a invitado con quien se llama igual ⇒ 400', { customerId: null, guestName: 'Ana G', guestEmail: 'otra@example.com' }, true],
+        ['nulo y sin nombre ⇒ guarda', { customerId: null, guestName: ' ', guestPhone: null }, false],
+        ['corregir su nombre ⇒ guarda', { guestName: 'Otra' }, false],
+        ['corregir su contacto ⇒ guarda', { guestPhone: '5599990000', guestEmail: 'otra@example.com' }, false],
+      ] as const)('con cliente, %s', async (_caso, datos, seNiega) => {
         const existing = deCliente('cust-ana')
-        prismaMock.reservation.findUnique.mockResolvedValue({
-          guestName: 'Ana G',
-          guestPhone: '+525511112222',
-          guestEmail: null,
-          customer: { firstName: 'Ana', lastName: 'García', phone: '+525533334444', email: 'ana@example.com' },
-        } as any)
-        const intento = updateReservation(VENUE_ID, existing.id, contacto, { writeOrigin }, STAFF_ID)
+        const intento = updateReservation(VENUE_ID, existing.id, datos, DASHBOARD_WRITE, STAFF_ID)
         if (seNiega) await expect(intento).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_CUSTOMER_LOCKED' })
         else await intento
         expect(prismaMock.reservation.update).toHaveBeenCalledTimes(seNiega ? 0 : 1)
@@ -2795,7 +2770,7 @@ describe('Reservation Dashboard Service', () => {
 
       it('la de un invitado sí cambia de nombre', async () => {
         const existing = deCliente(null)
-        await updateReservation(VENUE_ID, existing.id, { guestName: 'Rosa' }, DASHBOARD_WRITE, STAFF_ID)
+        await updateReservation(VENUE_ID, existing.id, { customerId: null, guestName: 'Rosa' }, DASHBOARD_WRITE, STAFF_ID)
         expect((prismaMock.reservation.update.mock.calls[0][0] as any).data.guestName).toBe('Rosa')
       })
 

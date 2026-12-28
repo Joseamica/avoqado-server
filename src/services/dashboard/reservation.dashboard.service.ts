@@ -2061,42 +2061,20 @@ const cambiaElContacto = (
 /**
  * hz:01434b10:D5: ¿la edición quiere pasar la reserva a otra persona? No se puede, como en Square: de su cliente son el paquete, el
  * anticipo, la cuenta y la liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». La ficha juntada con la suya es la
- * misma persona. Las apps ya instaladas también lo intentan con «Continuar como invitado»: mandan otro nombre, teléfono o correo, la
- * reserva sigue saliendo a nombre del cliente y su recordatorio podía irse al otro (también si se llaman igual, Codex r2). El MCP corrige el contacto a propósito: no cuenta.
+ * misma persona. «Continuar como invitado» en las apps ya instaladas también lo intenta: manda `customerId: null` con un nombre (al
+ * conservarlo mandan su id), la reserva seguía a nombre del cliente y su recordatorio podía irse al otro. Un nombre o contacto SIN
+ * `customerId` es corregir los datos de esa cita y se puede: así lo hacen el panel y el MCP.
  */
 async function cambiaDePersona(
   tx: Prisma.TransactionClient,
   venueId: string,
-  reservation: { id: string; customerId: string | null },
-  data: Pick<UpdateReservationInput, 'customerId' | 'guestName' | 'guestPhone' | 'guestEmail'>,
-  writeOrigin: WriteOrigin,
+  reservation: { customerId: string | null },
+  data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
 ): Promise<boolean> {
-  if (data.customerId && data.customerId !== reservation.customerId) {
-    const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
-    if (!ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId) return true
-  }
-  // Sin nombre es corregir el contacto de esa cita: se puede. Las apps publicadas lo mandan siempre al pasar a invitado.
-  if (!reservation.customerId || !data.guestName?.trim() || writeOrigin === 'MCP') return false
-  const actual = await tx.reservation.findUnique({
-    where: { id: reservation.id },
-    select: {
-      guestName: true,
-      guestPhone: true,
-      guestEmail: true,
-      customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
-    },
-  })
-  const ficha = actual?.customer
-  const nombreDeLaFicha = [ficha?.firstName, ficha?.lastName].filter(Boolean).join(' ')
-  // Vacío no es de otra persona; lo que ya traía la reserva o su ficha, tampoco.
-  const deOtra = (nuevo: string | null | undefined, ...suyos: (string | null | undefined)[]) =>
-    !!nuevo?.trim() && !suyos.some(suyo => igualContacto(nuevo, suyo))
-  // El teléfono va tal cual: `phonesMatch` iguala un número de otro país con los mismos 10 dígitos (Codex r3).
-  return (
-    deOtra(data.guestName, actual?.guestName, nombreDeLaFicha) ||
-    deOtra(data.guestEmail, actual?.guestEmail, ficha?.email) ||
-    deOtra(data.guestPhone, actual?.guestPhone, ficha?.phone)
-  )
+  if (data.customerId === null) return !!reservation.customerId && !!data.guestName?.trim()
+  if (!data.customerId || data.customerId === reservation.customerId) return false
+  const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
+  return !ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId
 }
 
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
@@ -2129,7 +2107,7 @@ export async function updateReservation(
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
-    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data, context.writeOrigin)
+    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data)
     if (
       otraPersona ||
       (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
