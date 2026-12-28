@@ -837,6 +837,11 @@
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas."
     },
+    "src/services/referrals/referralCapture.service.ts#calificarSiYaSePago#onOrderPaid": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:f0195707:D1: corre DESPUÉS del commit de captureReferral, sin transacción ni filas retenidas; onOrderPaid abre la suya y aparta sólo la Order de esa venta. Cruces en PostgreSQL: con el cobro, referidoTrasElCobro.integration; con la devolución, paymentEffectsReview.integration."
+    },
     "src/services/referrals/referralRefund.service.ts#revertReferralRewardForOrder#revertQualifiedReferral": {
       "count": 1,
       "loops": 0,

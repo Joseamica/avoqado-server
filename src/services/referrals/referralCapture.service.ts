@@ -1,10 +1,12 @@
 import prisma from '@/utils/prismaClient'
 import { Prisma, Referral } from '@prisma/client'
+import logger from '@/config/logger'
 import { leerSiEsCuentaDeTarjetas, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { getContext } from '@/observability/executionContext'
+import { onOrderPaid } from './referralQualification.service'
 
 /**
  * Why these six reasons and not Zod-style messages: callers (controllers
@@ -233,6 +235,30 @@ async function resolveIntendedOrderId(
 }
 
 /**
+ * hz:f0195707:D1: el POS captura DESPUÉS de cobrar, cuando el `onOrderPaid` de ese cobro ya corrió sin encontrar el referido; sin esto
+ * se quedaba PENDING para siempre y quien recomendó no recibía su premio.
+ *
+ * El estado de la venta se lee aquí, DESPUÉS de guardar el referido, y no antes: si el cobro termina mientras se captura, o su
+ * `onOrderPaid` ya ve el referido o esta lectura ya ve el `PAID`; si pasan las dos cosas, `onOrderPaid` lo reclama una sola vez.
+ * Nunca lanza: el referido ya quedó guardado y la captura contesta lo de siempre.
+ */
+async function calificarSiYaSePago(referral: Referral): Promise<void> {
+  const { id: referralId, venueId, qualifyingOrderId: orderId } = referral
+  if (!orderId) return
+  try {
+    const order = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
+    if (order?.paymentStatus === 'PAID') await onOrderPaid({ orderId, venueId })
+  } catch (error) {
+    logger.error('[referral] el referido de una venta ya cobrada se guardó pero no se pudo calificar', {
+      referralId,
+      orderId,
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+/**
  * Create a PENDING Referral row after re-running validation. We don't
  * trust the caller to have called `validateReferralCode` first — this
  * function is the only consumer-safe entrypoint that persists state.
@@ -246,7 +272,7 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
 
   // hz:95925cb6:D13 (Codex r7 #2): la ficha, la decisión y el alta van en UNA transacción con el candado de la clienta (el mismo
   // de la junta): una junta en curso termina antes y el referido se decide con la ficha que quedó (su historial y su código).
-  return withDeadlockRetry(
+  const referral = await withDeadlockRetry(
     async tx => {
       const ficha = await candadoDeFichaEnTx(tx, input.venueId, input.newCustomerId)
       const validation = await validarCodigoEnTx(
@@ -289,6 +315,8 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
     },
     { etiqueta: 'captureReferral' },
   )
+  await calificarSiYaSePago(referral)
+  return referral
 }
 
 export interface ForceOverrideInput {
