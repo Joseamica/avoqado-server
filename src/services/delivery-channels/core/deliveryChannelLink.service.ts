@@ -507,7 +507,30 @@ export async function updateChannelLink(
  * por tenant), un segundo lookup da el mensaje de validación correcto en vez de un
  * 404 genérico.
  */
-export async function pauseChannelLink(
+export async function pauseChannelLink(...args: Parameters<typeof pausarOReanudar>): Promise<DeliveryChannelLinkSafe> {
+  return deUnaEnUna(args[1], () => pausarOReanudar(...args))
+}
+
+const pausasEnFila = new Map<string, Promise<unknown>>()
+
+/**
+ * 🔴 UNA orden a la vez por canal: pausar, reanudar y renovar esperan a que el proveedor conteste la anterior. Encimadas, una leía como
+ * cierto lo que la otra todavía no confirmaba, y la petición vieja podía llegar al final: tienda cerrada con el panel en activo (Codex r3).
+ * Nadie espera de más: cada llamada al proveedor trae su tiempo límite.
+ * ponytail: fila en memoria, basta con una sola instancia del servidor; con varias, candado por canal en la base.
+ */
+async function deUnaEnUna<T>(linkId: string, orden: () => Promise<T>): Promise<T> {
+  const mia = (pausasEnFila.get(linkId) ?? Promise.resolve()).then(orden)
+  const cola = mia.catch(() => undefined)
+  pausasEnFila.set(linkId, cola)
+  try {
+    return await mia
+  } finally {
+    if (pausasEnFila.get(linkId) === cola) pausasEnFila.delete(linkId)
+  }
+}
+
+async function pausarOReanudar(
   venueId: string,
   linkId: string,
   paused: boolean,
@@ -866,16 +889,16 @@ export async function reanudarSnoozesVencidos(): Promise<{ reanudados: number; f
  * repite antes de que se acabe la anterior.
  */
 export async function renovarPausas(): Promise<{ renovadas: number; fallidas: number }> {
+  const porRenovar = () => ({
+    status: DeliveryChannelStatus.PAUSED,
+    OR: [{ snoozedUntil: null }, { snoozedUntil: { gt: new Date() } }],
+  })
   let renovadas = 0
   let fallidas = 0
   for (let despuesDe: string | undefined; ; ) {
     const pausados = await prisma.deliveryChannelLink.findMany({
-      where: {
-        status: DeliveryChannelStatus.PAUSED,
-        OR: [{ snoozedUntil: null }, { snoozedUntil: { gt: new Date() } }],
-        ...(despuesDe ? { id: { gt: despuesDe } } : {}),
-      },
-      select: { id: true, provider: true, externalLocationId: true },
+      where: { ...porRenovar(), ...(despuesDe ? { id: { gt: despuesDe } } : {}) },
+      select: { id: true, provider: true },
       orderBy: { id: 'asc' },
       take: PAGINA_DE_PAUSAS,
     })
@@ -885,9 +908,17 @@ export async function renovarPausas(): Promise<{ renovadas: number; fallidas: nu
       const adapter = adapterFor(canal.provider)
       if (!adapter.pausaConVencimiento || !adapter.setStoreStatus) continue
       try {
-        const r = await adapter.setStoreStatus(true, canal.externalLocationId, 'Pausado desde el punto de venta')
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        renovadas++
+        await deUnaEnUna(canal.id, async () => {
+          // Se relee al tocarle su turno: mientras esperaba lo pudieron reanudar, y renovarla volvería a cerrar la tienda.
+          const ahora = await prisma.deliveryChannelLink.findFirst({
+            where: { id: canal.id, ...porRenovar() },
+            select: { externalLocationId: true },
+          })
+          if (!ahora) return
+          const r = await adapter.setStoreStatus!(true, ahora.externalLocationId, 'Pausado desde el punto de venta')
+          if (!r.ok) throw new Error(`HTTP ${r.status}`)
+          renovadas++
+        })
       } catch (error) {
         fallidas++
         logger.error('🚨 [DeliveryChannel] no se pudo renovar la pausa: si sigue fallando, el proveedor abrirá la tienda solo', {
@@ -895,16 +926,6 @@ export async function renovarPausas(): Promise<{ renovadas: number; fallidas: nu
           provider: canal.provider,
           error: error instanceof Error ? error.message : String(error),
         })
-      }
-      // Lo reanudaron mientras se mandaba (aunque la respuesta se haya perdido): la renovación lo pudo volver a cerrar. Se abre.
-      const ahora = await prisma.deliveryChannelLink.findUnique({ where: { id: canal.id }, select: { status: true } })
-      if (ahora?.status === DeliveryChannelStatus.ACTIVE) {
-        await adapter.setStoreStatus(false, canal.externalLocationId).catch((error: unknown) =>
-          logger.error('🚨 [DeliveryChannel] se reanudó durante la renovación y no se pudo abrir: el proveedor lo abre solo en una hora', {
-            linkId: canal.id,
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        )
       }
     }
     if (pausados.length < PAGINA_DE_PAUSAS) return { renovadas, fallidas }

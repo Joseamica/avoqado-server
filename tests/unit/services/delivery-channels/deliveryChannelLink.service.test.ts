@@ -1340,13 +1340,13 @@ describe('deliveryChannelLink.service', () => {
   // ============================================================
   describe('renovarPausas', () => {
     const canales = prisma.deliveryChannelLink.findMany as jest.Mock
-    const estadoAhora = prisma.deliveryChannelLink.findUnique as jest.Mock
+    const alTurno = prisma.deliveryChannelLink.findFirst as jest.Mock
     const canal = (id: string) => ({ id, provider: DeliveryProvider.UBER_EATS, externalLocationId: `tienda-${id}` })
     const conAdaptador = (a: object) => {
       ;(hasAdapter as jest.Mock).mockReturnValue(true)
       ;(adapterFor as jest.Mock).mockReturnValue(a)
     }
-    beforeEach(() => estadoAhora.mockResolvedValue({ status: DeliveryChannelStatus.PAUSED }))
+    beforeEach(() => alTurno.mockImplementation(({ where }) => Promise.resolve({ externalLocationId: `tienda-${where.id}` })))
     afterEach(() => (hasAdapter as jest.Mock).mockReturnValue(false))
 
     it('🔴 repite la pausa de los canales que siguen pausados; las del POS ya vencidas no', async () => {
@@ -1384,20 +1384,14 @@ describe('deliveryChannelLink.service', () => {
       expect(await renovarPausas()).toEqual({ renovadas: 1, fallidas: 2 })
     })
 
-    it.each([
-      ['y la renovación llegó', Promise.resolve({ ok: true, status: 200, raw: '' })],
-      ['y se perdió la respuesta', null],
-    ])('🔴 si lo reanudaron mientras se renovaba %s, se vuelve a abrir', async (_caso, respuesta) => {
-      const setStoreStatus = jest.fn((paused: boolean) =>
-        paused && !respuesta ? Promise.reject(new Error('timeout')) : Promise.resolve({ ok: true, status: 200, raw: '' }),
-      )
+    it('🔴 si al tocarle su turno ya no está en pausa, no se renueva: volvería a cerrar la tienda', async () => {
+      const setStoreStatus = jest.fn()
       conAdaptador({ pausaConVencimiento: true, setStoreStatus })
       canales.mockResolvedValue([canal('a')])
-      estadoAhora.mockResolvedValue({ status: DeliveryChannelStatus.ACTIVE })
+      alTurno.mockResolvedValue(null)
 
-      await renovarPausas()
-
-      expect(setStoreStatus.mock.calls.map(([paused]) => paused)).toEqual([true, false])
+      expect(await renovarPausas()).toEqual({ renovadas: 0, fallidas: 0 })
+      expect(setStoreStatus).not.toHaveBeenCalled()
     })
   })
 
