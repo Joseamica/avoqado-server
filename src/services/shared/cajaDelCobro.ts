@@ -128,8 +128,9 @@ function marcaSuCola(tipo: TerminalType, versionCode: number | null): boolean {
 }
 
 /**
- * La hora segura del cobro: en vivo desde una app que marca su cola → la llegada; de la cola → la hora del aparato ya aceptada
- * (`clientCreatedAt`, o null si se descartó); sin aparato, iOS, o una TPV que no marca su cola → null.
+ * La hora segura del cobro: de la cola → la hora del aparato ya aceptada (`clientCreatedAt`, o null si se descartó), se sepa o no de qué
+ * aparato es: pudieron borrarlo antes de que subiera (hz:4c6cc82a:D5). En vivo desde una app que marca su cola → la llegada; en vivo sin
+ * aparato, desde iOS o desde una TPV que no marca su cola → null.
  */
 export function horaDelCobro(e: {
   deLaCola: boolean
@@ -138,8 +139,8 @@ export function horaDelCobro(e: {
   versionCode: number | null
   llegada: Date
 }): Date | null {
-  if (!e.tipo) return null
   if (e.deLaCola) return e.clientCreatedAt
+  if (!e.tipo) return null
   return marcaSuCola(e.tipo, e.versionCode) ? e.llegada : null
 }
 

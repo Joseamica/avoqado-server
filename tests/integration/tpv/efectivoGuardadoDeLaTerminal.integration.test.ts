@@ -12,6 +12,7 @@ import { TerminalStatus } from '@prisma/client'
 import app from '@/app'
 import { generateAccessToken } from '@/security'
 import { deleteTerminal } from '@/services/dashboard/terminals.superadmin.service'
+import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { asegurarBaseDePrueba } from '../commission/_mundoComisiones'
 
@@ -229,6 +230,112 @@ describe('hz:4c6cc82a:D5 · el efectivo guardado en la terminal queda en las ven
     await poner(n, status)
     expect((await acuses(subir(n, [intent])))[0].status).toBe('ACKED')
     expect(await pagos(n)).toHaveLength(1)
+  })
+})
+
+describe('hz:4c6cc82a:D5 · el efectivo guardado no entra a la caja que se abrió después de cobrarlo', () => {
+  const hace = (min: number) => new Date(Date.now() - min * 60_000)
+  const caja = (n: Negocio, datos: object) =>
+    prisma.cashDrawerSession.create({
+      data: { venueId: n.venueId, openedByStaffId: n.staffId, openedByName: 'Ana', startingAmount: 500, ...datos },
+    })
+  /** Se cobró hace 10 min con la caja A abierta; A se firmó hace 8 y B se abrió hace 5 sobre el mismo turno, que sigue ligado a A. */
+  async function dosCajas(n: Negocio) {
+    const shiftId = await turno(n)
+    const firmada = { status: 'CLOSED', closedAt: hace(8), closedByStaffId: n.staffId, actualAmount: 550 }
+    const a = await caja(n, { openedAt: hace(60), shiftId, ...firmada })
+    const b = await caja(n, { openedAt: hace(5) })
+    return { shiftId, a: a.id, b: b.id, cobradoA: hace(10) }
+  }
+  const esperado = async (id: string) =>
+    calculateExpectedAmount(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id }, include: { events: true } }))
+
+  const terminal = {
+    activa: async () => {},
+    retirada: (n: Negocio) => poner(n, 'RETIRED'),
+    borrada: async (n: Negocio) => {
+      await poner(n, 'RETIRED')
+      await deleteTerminal(n.terminalId)
+    },
+    'borrada durante el primer intento': async (n: Negocio) => {
+      await poner(n, 'RETIRED')
+      mockVentana.gancho = () => deleteTerminal(n.terminalId)
+    },
+  }
+  const casos = Object.keys(terminal) as (keyof typeof terminal)[]
+
+  it.each(casos)('terminal %s: queda en su turno, con su hora, y ninguna de las dos cajas cambia', async estado => {
+    const n = await negocio()
+    const { shiftId, a, b, cobradoA } = await dosCajas(n)
+    const intent = { ...(await cobro(n, shiftId)), createdAtLocal: cobradoA.getTime() }
+    await terminal[estado](n)
+
+    let [acuse] = await acuses(subir(n, [intent]))
+    if (estado === 'borrada durante el primer intento') {
+      expect(acuse.status).toBe('RETRY')
+      ;[acuse] = await acuses(subir(n, [intent]))
+    }
+
+    expect(acuse.status).toBe('ACKED')
+    expect([await esperado(a), await esperado(b)]).toEqual([500, 500])
+    expect(await pagos(n)).toMatchObject([{ status: 'COMPLETED', shiftId, horaDelCobro: cobradoA }])
+  })
+
+  it.each(casos.slice(0, 3))('terminal %s, sin turno declarado y con varias cajas: tampoco entra a un corte firmado', async estado => {
+    const n = await negocio()
+    const barra = await prisma.cashRegister.create({ data: { venueId: n.venueId, name: 'Barra' } })
+    const deBarra = await caja(n, { openedAt: hace(60), cashRegisterId: barra.id })
+    const { a, b, cobradoA } = await dosCajas(n)
+    const intent = { ...(await cobro(n)), createdAtLocal: cobradoA.getTime() }
+    await terminal[estado](n)
+
+    expect((await acuses(subir(n, [intent])))[0].status).toBe('ACKED')
+    expect([await esperado(a), await esperado(b), await esperado(deBarra.id)]).toEqual([500, 500, 500])
+    expect(await pagos(n)).toMatchObject([{ cashRegisterId: null, horaDelCobro: cobradoA }])
+  })
+
+  it.each(casos.slice(0, 3))('terminal %s, con el turno de otra caja: entra a la caja de ese turno', async estado => {
+    const n = await negocio()
+    const barra = await prisma.cashRegister.create({ data: { venueId: n.venueId, name: 'Barra' } })
+    const { b, cobradoA } = await dosCajas(n)
+    const { id: turnoDeBarra } = await prisma.shift.create({
+      data: { venueId: n.venueId, staffId: n.staffId, status: 'OPEN', startTime: hace(60), cashRegisterId: barra.id },
+    })
+    const deBarra = await caja(n, { openedAt: hace(60), cashRegisterId: barra.id, shiftId: turnoDeBarra })
+    const intent = { ...(await cobro(n, turnoDeBarra)), createdAtLocal: cobradoA.getTime() }
+    await terminal[estado](n)
+
+    expect((await acuses(subir(n, [intent])))[0].status).toBe('ACKED')
+    expect([await esperado(b), await esperado(deBarra.id)]).toEqual([500, 550])
+  })
+
+  /** El cobro por HTTP con una sesión que no dice de qué aparato es. */
+  const pagar = async (n: Negocio, datos: object) => {
+    const { payload } = await cobro(n)
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${payload.orderId}/pay`)
+      .set(
+        'Authorization',
+        `Bearer ${generateAccessToken({ userId: n.staffId, staffId: n.staffId, venueId: n.venueId, orgId: n.orgId, role: 'OWNER' })}`,
+      )
+      .send({ amount: 5000, tip: 0, staffId: n.staffId, idempotencyKey: cuid(), ...datos })
+    expect({ status: r.status, body: r.body }).toMatchObject({ status: 200 })
+  }
+
+  it('de la cola y sin aparato reconocido: con su hora, y no entra a la caja de después', async () => {
+    const n = await negocio()
+    const { b, cobradoA } = await dosCajas(n)
+    await pagar(n, { isOfflineReplay: true, createdAtLocal: cobradoA.getTime() })
+    expect(await pagos(n)).toMatchObject([{ horaDelCobro: cobradoA }])
+    expect(await esperado(b)).toBe(500)
+  })
+
+  it('en vivo y sin aparato reconocido: sin hora, y entra a la caja abierta, como siempre', async () => {
+    const n = await negocio()
+    const { b, cobradoA } = await dosCajas(n)
+    await pagar(n, { createdAtLocal: cobradoA.getTime() })
+    expect(await pagos(n)).toMatchObject([{ horaDelCobro: null }])
+    expect(await esperado(b)).toBe(550)
   })
 })
 
