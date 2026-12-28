@@ -582,6 +582,41 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     ])
   })
 
+  // Una hora de adelanto, y B la abrió ella misma sin internet: guardó 13:10 por las 12:10. Cobró a las 12:20; corregirlo lo dejaba antes de abrir.
+  it('con el reloj adelantado, lo cobrado en la caja que ella misma abrió entra a esa caja', async () => {
+    const m = await dosTurnos({ desfase: 60 })
+    await laCajaDe(m, m.a, hace(120), hace(30))
+    const deB = await laCajaDe(m, m.b, hace(20), null)
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 72, localOrderId), pedir(m, 71, { localOrderId }, cuid()), cobrar(70, { localOrderId }, m.b))
+    expect(await ventasDe(m.b)).toEqual([50, 1])
+    expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
+  })
+
+  // Las anteriores a la 2.25.1 no mandan su reloj: su hora no alcanza para sacar de su turno a una cuenta que ya era de él.
+  it.each([
+    ['la cuenta ya era de A, con el reloj adelantado', true, 60, 70],
+    ['la cuenta nace al subir', false, 0, 50],
+  ] as const)('terminal que no manda su reloj, cobro hecho en A: queda en A (%s)', async (_caso, enLinea, desfase, hacia) => {
+    const m = await dosTurnos()
+    const localOrderId = cuid()
+    const cuenta = enLinea
+      ? {
+          orderId: (
+            await prisma.order.create({
+              data: { venueId: m.venueId, orderNumber: cuid(), shiftId: m.a, subtotal: 50, taxAmount: 0, total: 50, remainingBalance: 50 },
+            })
+          ).id,
+        }
+      : { localOrderId }
+    const pasos = [
+      ...(enLinea ? [] : [abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid())]),
+      cobrar(hacia - desfase, cuenta, m.a),
+    ]
+    expect((await acuses(subir(m, pasos))).map(r => r.status)).toEqual(pasos.map(() => 'ACKED'))
+    await quedoAparteDe(m, m.a)
+  })
+
   // Con más de un día sin internet el pago no guarda la hora del aparato: lo que lo distingue es la marca de su turno.
   it('ni el corte parcial de la caja de B ni su detalle en el panel enseñan lo que se cobró en A', async () => {
     const m = await dosTurnos({ desde: 48 * 60 })
