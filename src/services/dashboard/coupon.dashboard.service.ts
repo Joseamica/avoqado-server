@@ -331,6 +331,24 @@ export function esPremioDeReferidos(discount: { source: string | null }): boolea
   return discount.source === 'REFERRAL_TIER'
 }
 
+/** El código como se guarda: con su forma y sin repetir (es único en toda la plataforma). */
+export async function exigirCodigoLibre(code: string): Promise<string> {
+  const normalizedCode = code.toUpperCase().trim()
+  const existingCode = await prisma.couponCode.findUnique({
+    where: { code: normalizedCode },
+  })
+  if (existingCode) {
+    throw codigoRepetido(normalizedCode)
+  }
+  if (!/^[A-Z0-9-_]+$/.test(normalizedCode)) {
+    throw new BadRequestError('El código sólo puede tener letras, números, guiones y guiones bajos')
+  }
+  if (normalizedCode.length < 3 || normalizedCode.length > 30) {
+    throw new BadRequestError('El código debe tener entre 3 y 30 caracteres')
+  }
+  return normalizedCode
+}
+
 export async function createCouponCode(venueId: string, data: CreateCouponCodeRequest) {
   // Verify discount exists and belongs to venue
   const discount = await prisma.discount.findFirst({
@@ -348,25 +366,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   })
   if (invalido) throw new BadRequestError(invalido)
 
-  // Normalize code to uppercase
-  const normalizedCode = data.code.toUpperCase().trim()
-
-  // Check if code already exists (globally unique)
-  const existingCode = await prisma.couponCode.findUnique({
-    where: { code: normalizedCode },
-  })
-  if (existingCode) {
-    throw codigoRepetido(normalizedCode)
-  }
-
-  // Validate code format
-  if (!/^[A-Z0-9-_]+$/.test(normalizedCode)) {
-    throw new BadRequestError('El código sólo puede tener letras, números, guiones y guiones bajos')
-  }
-
-  if (normalizedCode.length < 3 || normalizedCode.length > 30) {
-    throw new BadRequestError('El código debe tener entre 3 y 30 caracteres')
-  }
+  const normalizedCode = await exigirCodigoLibre(data.code)
 
   const coupon = await withDeadlockRetry(
     tx =>

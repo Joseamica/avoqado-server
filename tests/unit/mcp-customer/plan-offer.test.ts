@@ -31,6 +31,7 @@ import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/billing/planOfferImpacto'
 
 jest.mock('@/services/billing/planOfferPublisher', () => ({
+  exigirPendiente: jest.fn(),
   estadoDeLaOferta: jest.fn(),
   vistaPreviaDeLaOferta: jest.fn(),
   publicarVersion: jest.fn(),

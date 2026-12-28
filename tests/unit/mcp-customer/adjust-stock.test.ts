@@ -6,7 +6,10 @@ const mockAdjust = jest.fn(async () => ({ currentStock: 40, minimumStock: 10, re
 const mockProductFindMany = jest.fn()
 const mockLogAction = jest.fn()
 
-jest.mock('@/services/dashboard/productInventory.service', () => ({ adjustInventoryStock: (...a: unknown[]) => mockAdjust(...(a as [])) }))
+jest.mock('@/services/dashboard/productInventory.service', () => ({
+  exigirQueAlcance: jest.fn(),
+  adjustInventoryStock: (...a: unknown[]) => mockAdjust(...(a as [])),
+}))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({
   serializedInventoryService: { markAsReturned: jest.fn(), markAsDamaged: jest.fn() },
 }))

@@ -4,7 +4,8 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
-import { text } from '../respond'
+import { exigirRenglonesAnulables } from '@/services/tpv/order.tpv.service'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { TableStatus } from '@prisma/client'
 import AppError from '@/errors/AppError'
@@ -487,7 +488,13 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'TABLE_SERVICE', 'El servicio de mesas')
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       if (!number === !folio) return text({ ok: false, error: 'Dime la mesa o el folio de la cuenta de la cita (sólo uno).' })
-      const select = { id: true, version: true, servedById: true, servedBy: { select: { firstName: true, lastName: true } } } as const
+      const select = {
+        id: true,
+        version: true,
+        paymentStatus: true,
+        servedById: true,
+        servedBy: { select: { firstName: true, lastName: true } },
+      } as const
       const lugar = folio ? `la cuenta ${folio}` : `la mesa ${number}`
       let cuenta
       if (folio) {
@@ -581,6 +588,13 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       if (folio && !esLlaveDeRonda(linea.externalId))
         return text({ ok: false, error: LO_DE_LA_CITA_NO_SE_CANCELA, code: VOID_ITEM_RESERVED })
       if (!confirm) {
+        const no = await noSePuede(() =>
+          exigirRenglonesAnulables(
+            { paymentStatus: cuenta.paymentStatus, items: lineas },
+            { itemIds: [linea.id], soloSinCobros: !folio, sinCancelarLaCuenta: true },
+          ),
+        )
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

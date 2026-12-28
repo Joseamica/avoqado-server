@@ -198,6 +198,13 @@ function creatableRows(rows: PercentPreviewRow[]): PercentPreviewRow[] {
   return ok
 }
 
+/** Lo que crearía: la vigencia en orden y las funciones que sí entran. También la corre la vista previa del asistente. */
+export function juzgarPromocion(body: { startsAt: string; endsAt: string }, rows: PercentPreviewRow[]): PercentPreviewRow[] {
+  if (new Date(body.startsAt) >= new Date(body.endsAt))
+    throw new BadRequestError('La vigencia debe terminar después de empezar.', 'HYBRID_PROMOTION_INVALID')
+  return creatableRows(rows)
+}
+
 /** The promotion of one function: % off its list, renewing to that list after N cycles, or the same price forever. */
 function promotionDefinition(featureCode: string, listPrice: number, terms: Pick<PercentPromotion, 'percentOff' | 'promotionCycles'>) {
   return compileHybridPublication({
@@ -237,9 +244,8 @@ export async function createPercentPromotion(input: unknown, staffId: string): P
   const body = parse(percentPromotionBody, input)
   const startsAt = new Date(body.startsAt)
   const endsAt = new Date(body.endsAt)
-  if (startsAt >= endsAt) throw new BadRequestError('La vigencia debe terminar después de empezar.', 'HYBRID_PROMOTION_INVALID')
   // The preview outside the lock only decides which functions take part; prices come from the lists read under it.
-  const codes = creatableRows(await prisma.$transaction(tx => previewRows(tx, targetFeatureCodes(body.target), body, true))).map(
+  const codes = juzgarPromocion(body, await prisma.$transaction(tx => previewRows(tx, targetFeatureCodes(body.target), body, true))).map(
     row => row.featureCode,
   )
   const created = await priceTransaction(async tx => {
@@ -364,6 +370,21 @@ async function loadGroup(groupId: string, expectedRevision: number) {
   return { group, members: members.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)) }
 }
 
+/** Si el grupo puede pasar a ese estado, antes de preparar nada en Stripe. */
+export async function juzgarEstadoDelGrupo(groupId: string, input: { status: 'ACTIVE' | 'PAUSED' | 'ENDED'; expectedRevision: number }) {
+  const { status, expectedRevision } = parse(promotionGroupStatusBody, input)
+  const { group, members } = await loadGroup(groupId, expectedRevision)
+  if (status === 'ACTIVE') {
+    assertHybridSalesOpen()
+    if (group.endsAt <= new Date()) throw new ConflictError('La vigencia de este descuento ya terminó.', 'HYBRID_OFFER_UNAVAILABLE')
+    // A sold-out promotion may go ACTIVE with the others (the quote says it is full); an unpublished draft may not.
+    for (const { campaign, publication } of members)
+      if (!publication || publication.definitionHash !== compileHybridPublication(campaign.draftDefinition).definitionHash)
+        throw new ConflictError('Publica y revisa la versión vigente antes de activarla.', 'HYBRID_PUBLICATION_REQUIRED')
+  }
+  return { status, expectedRevision, group, members }
+}
+
 /**
  * Pausing, activating or ending a group changes all its campaigns together (spec §4.3), atomically: Stripe is prepared
  * first, then ONE transaction takes every product lock, checks the list rule of each (going ACTIVE), writes each campaign
@@ -374,15 +395,8 @@ export async function setPromotionGroupStatus(
   input: { status: 'ACTIVE' | 'PAUSED' | 'ENDED'; expectedRevision: number },
   staffId: string,
 ) {
-  const { status, expectedRevision } = parse(promotionGroupStatusBody, input)
-  const { group, members } = await loadGroup(groupId, expectedRevision)
+  const { status, expectedRevision, group, members } = await juzgarEstadoDelGrupo(groupId, input)
   if (status === 'ACTIVE') {
-    assertHybridSalesOpen()
-    if (group.endsAt <= new Date()) throw new ConflictError('La vigencia de este descuento ya terminó.', 'HYBRID_OFFER_UNAVAILABLE')
-    // A sold-out promotion may go ACTIVE with the others (the quote says it is full); an unpublished draft may not.
-    for (const { campaign, publication } of members)
-      if (!publication || publication.definitionHash !== compileHybridPublication(campaign.draftDefinition).definitionHash)
-        throw new ConflictError('Publica y revisa la versión vigente antes de activarla.', 'HYBRID_PUBLICATION_REQUIRED')
     for (const { publication } of members) await ensureHybridPublicationPrices(publication!.id)
   }
   const row = await priceTransaction(async tx => {

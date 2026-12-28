@@ -161,6 +161,19 @@ type ReviewItem = Prisma.OrderItemGetPayload<{ select: typeof itemSelect }>
 type ReviewInput = z.infer<typeof cortesiaPendienteInputSchema>
 type ReadDb = Pick<Prisma.TransactionClient, 'orderItem'>
 
+/** Sólo se corrige una cuenta abierta y sin un solo pago. La corre la confirmación, y antes la vista previa del asistente. */
+export async function exigirAbiertaYSinPagos(
+  db: Pick<Prisma.TransactionClient, 'payment'>,
+  venueId: string,
+  order: Pick<ReviewOrder, 'id' | 'status' | 'paymentStatus'>,
+  paidAmountCents: number,
+): Promise<void> {
+  if (!['PENDING', 'CONFIRMED', 'PREPARING', 'READY'].includes(order.status) || order.paymentStatus !== 'PENDING' || paidAmountCents !== 0)
+    throw new ConflictError('La cuenta ya no está abierta y sin pagos. Vuelve a revisarla.')
+  if (await db.payment.count({ where: { venueId, orderId: order.id } }))
+    throw new ConflictError('La cuenta ya tiene un pago registrado. No se puede corregir con esta revisión.')
+}
+
 function changed(): never {
   throw new ConflictError('La cuenta cambió o no coincide con el intento original. Vuelve a revisarla.', 'COURTESY_REVIEW_CHANGED')
 }
@@ -342,14 +355,7 @@ export async function revisarCortesiaPendiente(
       validateLines(input, snapshot, items)
       if (tieneRenglonDeTarjeta(items)) changed()
       rechazarSiEsImportada(order)
-      if (
-        !['PENDING', 'CONFIRMED', 'PREPARING', 'READY'].includes(order.status) ||
-        order.paymentStatus !== 'PENDING' ||
-        snapshot.paidAmountCents !== 0
-      )
-        throw new ConflictError('La cuenta ya no está abierta y sin pagos. Vuelve a revisarla.')
-      if (await tx.payment.count({ where: { venueId, orderId: order.id } }))
-        throw new ConflictError('La cuenta ya tiene un pago registrado. No se puede corregir con esta revisión.')
+      await exigirAbiertaYSinPagos(tx, venueId, order, snapshot.paidAmountCents)
       await assertCurrentOwnership(venueId, actor, order)
       await assertNoLiveTerminalCharge(
         tx,

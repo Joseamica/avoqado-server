@@ -206,6 +206,56 @@ async function perdidasAlTerminar(
   return loQueDaElContrato(contract, r).filter(code => !sigue.has(code))
 }
 
+/** Lo que impide programar la selección, sin candados ni escrituras: también la corre la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function juzgarSeleccion(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  contractId: string,
+  body: z.output<typeof hybridSelectionBody>,
+) {
+  const contract = await db.hybridContract.findUnique({ where: { id: contractId, venueId }, include: { publication: true } })
+  if (!contract) throw new NotFoundError('Contrato no encontrado.')
+  if (contract.revision !== body.expectedRevision) throw stale()
+  if (
+    contract.endedAt ||
+    contract.cancelAt ||
+    !contract.paidThrough ||
+    contract.paidThrough <= new Date() ||
+    (contract.pendingEffectiveAt && contract.pendingEffectiveAt <= new Date())
+  )
+    throw new ConflictError('Resuelve la renovación pendiente antes de cambiar la selección.', 'HYBRID_RENEWAL_PENDING')
+  const pending = await db.hybridPurchase.findFirst({
+    where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED'] } },
+    select: { id: true },
+  })
+  const operation = await db.hybridBillingOperation.findFirst({
+    where: {
+      purchaseId: contract.purchaseId,
+      OR: [{ step: { startsWith: 'SCHEDULE_CONFIGURE:' } }, { step: { startsWith: 'SCHEDULE_CANCEL_CREATE:' } }],
+      resultHash: null,
+    },
+    select: { id: true },
+  })
+  if (pending || operation)
+    throw new ConflictError('Hay otro cambio pendiente. Retómalo antes de modificar este contrato.', 'HYBRID_PROVIDER_UNKNOWN')
+  const definition = hybridOfferDefinition.parse(contract.publication.definition)
+  if (definition.kind !== 'CHOICE_BUNDLE') throw new BadRequestError('Esta oferta tiene funciones fijas.', 'HYBRID_OFFER_FIXED_SELECTION')
+  {
+    // Task 12b (Codex r6 #2, r7 #2): «ya está incluida y no consume un lugar» con el acceso real a la fecha en que EMPIEZA la
+    // selección (la regla del plan con la vigente y la entrada de cada quien), nunca la regla fija de Pro de hoy.
+    const repartos = await repartosPublicados({ estricto: true, db })
+    const included = await accesoEnLaFecha(db, venueId, contractId, contract.paidThrough, repartos)
+    const preview = previewHybridOffer({
+      offer: definition,
+      selectedFeatureCodes: body.featureCodes ?? contract.featureCodes,
+      scenario: { planTier: 'FREE', grantedFeatureCodes: included },
+    })
+    if (!preview.selection.valid)
+      throw new BadRequestError(preview.selection.issues.map(issue => issue.message).join(' '), 'HYBRID_OFFER_COMPOSITION')
+  }
+  return { ...contract, paidThrough: contract.paidThrough }
+}
+
 /** Changes only the next paid period; invoice delivery freezes each period's selection separately. */
 export async function scheduleHybridSelection(venueId: string, contractId: string, staffId: string, input: unknown) {
   const body = parse(hybridSelectionBody, input)
@@ -214,46 +264,7 @@ export async function scheduleHybridSelection(venueId: string, contractId: strin
       { taken: boolean }[]
     >`SELECT pg_try_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`})) AS taken`
     if (!lock?.taken) throw stale()
-    const contract = await tx.hybridContract.findUnique({ where: { id: contractId, venueId }, include: { publication: true } })
-    if (!contract) throw new NotFoundError('Contrato no encontrado.')
-    if (contract.revision !== body.expectedRevision) throw stale()
-    if (
-      contract.endedAt ||
-      contract.cancelAt ||
-      !contract.paidThrough ||
-      contract.paidThrough <= new Date() ||
-      (contract.pendingEffectiveAt && contract.pendingEffectiveAt <= new Date())
-    )
-      throw new ConflictError('Resuelve la renovación pendiente antes de cambiar la selección.', 'HYBRID_RENEWAL_PENDING')
-    const pending = await tx.hybridPurchase.findFirst({
-      where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED'] } },
-      select: { id: true },
-    })
-    const operation = await tx.hybridBillingOperation.findFirst({
-      where: {
-        purchaseId: contract.purchaseId,
-        OR: [{ step: { startsWith: 'SCHEDULE_CONFIGURE:' } }, { step: { startsWith: 'SCHEDULE_CANCEL_CREATE:' } }],
-        resultHash: null,
-      },
-      select: { id: true },
-    })
-    if (pending || operation)
-      throw new ConflictError('Hay otro cambio pendiente. Retómalo antes de modificar este contrato.', 'HYBRID_PROVIDER_UNKNOWN')
-    const definition = hybridOfferDefinition.parse(contract.publication.definition)
-    if (definition.kind !== 'CHOICE_BUNDLE') throw new BadRequestError('Esta oferta tiene funciones fijas.', 'HYBRID_OFFER_FIXED_SELECTION')
-    {
-      // Task 12b (Codex r6 #2, r7 #2): «ya está incluida y no consume un lugar» con el acceso real a la fecha en que EMPIEZA la
-      // selección (la regla del plan con la vigente y la entrada de cada quien), nunca la regla fija de Pro de hoy.
-      const repartos = await repartosPublicados({ estricto: true, db: tx })
-      const included = await accesoEnLaFecha(tx, venueId, contractId, contract.paidThrough, repartos)
-      const preview = previewHybridOffer({
-        offer: definition,
-        selectedFeatureCodes: body.featureCodes ?? contract.featureCodes,
-        scenario: { planTier: 'FREE', grantedFeatureCodes: included },
-      })
-      if (!preview.selection.valid)
-        throw new BadRequestError(preview.selection.issues.map(issue => issue.message).join(' '), 'HYBRID_OFFER_COMPOSITION')
-    }
+    const contract = await juzgarSeleccion(tx, venueId, contractId, body)
     const selected = body.featureCodes?.slice().sort() ?? null
     const changed = await tx.hybridContract.updateMany({
       where: { id: contractId, venueId, revision: body.expectedRevision },

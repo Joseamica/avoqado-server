@@ -2,8 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import type { McpScope } from '../scope'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { createGuard } from '../guard'
+import prisma from '@/utils/prismaClient'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { auditMcpWrite } from '../audit'
 import { cancellationAuditData } from '@/services/shared/cancellationReason'
@@ -12,6 +13,7 @@ import {
   hybridQuoteBody,
   createHybridQuote,
   acceptHybridQuote,
+  juzgarCotizacion,
   getHybridPurchaseStatus,
   getCurrentHybridPurchase,
   getHybridReplacementOptions,
@@ -20,7 +22,7 @@ import {
 } from '@/services/launchCampaigns/hybridPurchase.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
-import { cancelHybridPurchase, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { cancelHybridPurchase, exigirCompraSinPagar, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import {
   hybridContractListQuery,
   hybridSelectionBody,
@@ -29,6 +31,7 @@ import {
   getHybridContract,
   scheduleHybridSelection,
   cancelHybridContract,
+  juzgarSeleccion,
 } from '@/services/launchCampaigns/hybridManagement.service'
 import {
   listHybridRedemptions,
@@ -37,6 +40,10 @@ import {
   hybridCampaignListQuery,
   hybridStatusBody,
   createHybridCampaign,
+  exigirPublicable,
+  juzgarAlta,
+  juzgarEdicion,
+  juzgarEstado,
   updateHybridCampaign,
   publishHybridCampaign,
   setHybridCampaignStatus,
@@ -101,13 +108,16 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
     { venueId, contractId: z.string(), ...hybridSelectionBody.shape, confirm },
     async ({ venueId: id, contractId, confirm: approved, ...input }) => {
       write(id)
-      if (!approved)
+      if (!approved) {
+        const no = await noSePuede(() => juzgarSeleccion(prisma, id, contractId, input))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: { current: await getHybridContract(id, contractId), requested: input },
           mensaje: 'Selección actual → selección indicada desde la próxima renovación pagada. El precio total se conserva.',
         })
+      }
       const result = await scheduleHybridSelection(id, contractId, scope.staffId, input)
       await auditMcpWrite(scope, { venueId: id, action: 'MCP_HYBRID_SELECTION', entity: 'HybridContract', entityId: contractId })
       return text(result)
@@ -127,6 +137,8 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
         return text({
           ok: false,
           requiresConfirmation: true,
+          // El mensaje las nombra: el «sí» lleva sus ids, y el servicio no lo rechaza por faltar una (hz:3d4be3d8:D1).
+          ...(juntas.length ? { alsoCancelContractIds: current.unpaidRenewal!.cancelsWith.map(otra => otra.id) } : {}),
           preview: { current, requested: input },
           mensaje: !current.unpaidRenewal
             ? 'Contrato con renovación → termina al cerrar el período pagado. El acceso actual continúa hasta esa fecha.'
@@ -195,6 +207,8 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
     async ({ venueId: id, purchaseId: purchase, quoteHash, clientKey, confirm: approved }) => {
       write(id)
       if (!approved) {
+        const no = await noSePuede(() => juzgarCotizacion(id, purchase, { quoteHash, clientKey }))
+        if (no) return no
         const { quote } = await getHybridPurchaseStatus(id, purchase)
         // Mirrors provisioning: one line + a frozen card = the one-click Básico, which charges now. The stored quote decides
         // the wording, never the Stripe lookup (it only adds the last digits).
@@ -236,13 +250,16 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
     { venueId, purchaseId, confirm },
     async ({ venueId: id, purchaseId: purchase, confirm: approved }) => {
       write(id)
-      if (!approved)
+      if (!approved) {
+        const no = await noSePuede(() => exigirCompraSinPagar(id, purchase))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: await getHybridPurchaseStatus(id, purchase),
           mensaje: 'Intento pendiente → cancelado. Sólo se libera el lugar después de comprobar que no hay un pago confirmado.',
         })
+      }
       const result = await cancelHybridPurchase(id, purchase, scope.staffId)
       await auditMcpWrite(scope, { venueId: id, action: 'MCP_HYBRID_CANCELLED', entity: 'HybridPurchase', entityId: purchase })
       return text(result)
@@ -279,7 +296,11 @@ export function registerHybridCampaignTools(server: McpServer, scope: McpScope) 
     async ({ campaign, campaignId, expectedRevision, confirm: approved }) => {
       if (!scope.isSuperAdmin) return forbidden()
       write()
-      if (!approved)
+      if (!approved) {
+        const no = await noSePuede(() =>
+          campaignId ? juzgarEdicion(prisma, campaignId, { ...campaign, expectedRevision }) : juzgarAlta(campaign),
+        )
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -288,6 +309,7 @@ export function registerHybridCampaignTools(server: McpServer, scope: McpScope) 
             ? 'El borrador actual → los datos mostrados. Las compras anteriores conservan sus condiciones.'
             : 'Nueva campaña → borrador, sin ventas activas.',
         })
+      }
       return text(
         campaignId
           ? await updateHybridCampaign(campaignId, { ...campaign, expectedRevision }, scope.staffId)
@@ -302,13 +324,16 @@ export function registerHybridCampaignTools(server: McpServer, scope: McpScope) 
     async ({ campaignId, expectedRevision, confirm: approved }) => {
       if (!scope.isSuperAdmin) return forbidden()
       write()
-      if (!approved)
+      if (!approved) {
+        const no = await noSePuede(() => exigirPublicable(prisma, campaignId, expectedRevision))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: await getHybridCampaign(campaignId),
           mensaje: 'Borrador → versión publicada y pausada. No se cobra a nadie.',
         })
+      }
       return text(await publishHybridCampaign(campaignId, expectedRevision, scope.staffId))
     },
   )
@@ -320,6 +345,8 @@ export function registerHybridCampaignTools(server: McpServer, scope: McpScope) 
       if (!scope.isSuperAdmin) return forbidden()
       write()
       if (!approved) {
+        const no = await noSePuede(() => juzgarEstado(campaignId, input))
+        if (no) return no
         const current = await getHybridCampaign(campaignId)
         return text({
           ok: false,

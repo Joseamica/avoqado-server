@@ -14,6 +14,8 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: jest.fn(async () => ({ source: 'customer-mcp' })) }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockPlan(...(a as [])) }))
 jest.mock('@/services/dashboard/serviceCharge.dashboard.service', () => ({
+  exigirQueCabe: jest.fn(),
+  exigirCambioPosible: jest.fn(),
   listServiceChargeCatalog: (...a: unknown[]) => mockLista(...(a as [])),
   createServiceCharge: (...a: unknown[]) => mockAlta(...(a as [])),
   updateServiceCharge: (...a: unknown[]) => mockCambio(...(a as [])),

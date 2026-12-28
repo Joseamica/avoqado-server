@@ -7,7 +7,8 @@ import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
 import { ensayar, soloSiEs } from '@/utils/ensayar'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { deCuantoACuanto, di, verbo } from './existencias'
-import { text } from '../respond'
+import { assertTransferTransition } from '@/services/dashboard/interVenueTransfer.domain'
+import { noSePuede, text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
 import {
@@ -348,6 +349,8 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
       if (!confirm) {
         // Se confirma sobre el traslado que se VIO (Codex r2 #11): si otra persona recibe entre la vista previa y el «sí», no entra dos veces.
         const visto = await getInterVenueTransfer(venueId, transferId)
+        const no = await noSePuede(() => assertTransferTransition(visto.status, 'RECEIVE'))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

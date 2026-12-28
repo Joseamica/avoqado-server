@@ -23,6 +23,9 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 jest.mock('@/services/dashboard/checadaAgregada.service', () => ({
+  revisarChecadaAgregada: jest.fn(),
+  // La regla es la REAL, la misma que decide el guardado.
+  exigirQueSePuedaQuitar: jest.requireActual('@/services/dashboard/checadaAgregada.service').exigirQueSePuedaQuitar,
   agregarChecada: (...a: unknown[]) => mockAgregar(...a),
   quitarChecadaAgregada: (...a: unknown[]) => mockQuitar(...a),
 }))

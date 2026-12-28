@@ -19,6 +19,8 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 const mockPuedeDarDueno = jest.fn()
 jest.mock('@/services/dashboard/team.dashboard.service', () => ({
+  exigirCorreoParaInvitar: jest.fn(),
+  exigirCambioDePuestoOEstado: jest.fn(),
   inviteTeamMember: (...a: unknown[]) => mockInvite(...(a as [])),
   puedeInvitarComoDuenaDeLaOrg: (...a: unknown[]) => mockPuedeDarDueno(...(a as [])),
   SOLO_EL_DUENO_DE_LA_ORG:

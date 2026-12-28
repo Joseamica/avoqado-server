@@ -193,7 +193,7 @@ export async function notifyCampaign(id: string) {
 }
 
 export async function createHybridCampaign(input: unknown, staffId: string) {
-  const data = draftData(parse(hybridCampaignBody, input))
+  const data = juzgarAlta(input)
   return prisma
     .$transaction(async tx => {
       const row = await tx.hybridCampaign.create({ data: { ...data, createdById: staffId, revision: 1, status: 'DRAFT' } })
@@ -206,20 +206,29 @@ export async function createHybridCampaign(input: unknown, staffId: string) {
     })
 }
 
-export async function updateHybridCampaign(id: string, input: unknown, staffId: string) {
+/** Un borrador nuevo que se puede guardar. */
+export const juzgarAlta = (input: unknown) => draftData(parse(hybridCampaignBody, input))
+
+/** Una edición que se puede guardar sobre la ficha de hoy. */
+export async function juzgarEdicion(db: Prisma.TransactionClient, id: string, input: unknown) {
   const { expectedRevision, ...body } = parse(hybridCampaignUpdateBody, input)
   const data = draftData(body)
+  const current = await db.hybridCampaign.findUnique({ where: { id } })
+  // A LIST is priced only from «Precios» (spec §4.2): to this editor it does not exist.
+  if (!current || current.purpose === 'LIST') throw new NotFoundError('Oferta no encontrada.')
+  assertNotGrouped(current)
+  if (current.revision !== expectedRevision) changed()
+  if (current.status === 'ENDED') throw new ConflictError('Esta oferta terminó. Duplica la ficha para crear otra.')
+  if (current.code !== data.code || current.slug !== data.slug)
+    throw new BadRequestError('El código y la dirección no cambian. Duplica la oferta.')
+  if (data.capacity < current.reservedCount + current.redeemedCount)
+    throw new ConflictError('El cupo no puede ser menor a los lugares ya comprometidos.')
+  return { current, data, expectedRevision }
+}
+
+export async function updateHybridCampaign(id: string, input: unknown, staffId: string) {
   return priceTransaction(async tx => {
-    const current = await tx.hybridCampaign.findUnique({ where: { id } })
-    // A LIST is priced only from «Precios» (spec §4.2): to this editor it does not exist.
-    if (!current || current.purpose === 'LIST') throw new NotFoundError('Oferta no encontrada.')
-    assertNotGrouped(current)
-    if (current.revision !== expectedRevision) changed()
-    if (current.status === 'ENDED') throw new ConflictError('Esta oferta terminó. Duplica la ficha para crear otra.')
-    if (current.code !== data.code || current.slug !== data.slug)
-      throw new BadRequestError('El código y la dirección no cambian. Duplica la oferta.')
-    if (data.capacity < current.reservedCount + current.redeemedCount)
-      throw new ConflictError('El cupo no puede ser menor a los lugares ya comprometidos.')
+    const { current, data, expectedRevision } = await juzgarEdicion(tx, id, input)
     // An ACTIVE promotion keeps selling its publication: a window (or capacity) that reopens puts that price on sale again,
     // and its list may have dropped while it was out of its window (the list rule skips promotions no longer in force).
     if (current.status === 'ACTIVE' && data.endsAt > new Date()) {
@@ -243,6 +252,22 @@ export async function updateHybridCampaign(id: string, input: unknown, staffId: 
   })
 }
 
+export async function exigirPublicable(
+  db: Prisma.TransactionClient,
+  id: string,
+  expectedRevision: number,
+  { allowGrouped = false }: { allowGrouped?: boolean } = {},
+) {
+  const campaign = await db.hybridCampaign.findUnique({ where: { id } })
+  if (!campaign || campaign.purpose === 'LIST') throw new NotFoundError('Oferta no encontrada.')
+  if (!allowGrouped) assertNotGrouped(campaign)
+  if (campaign.revision !== expectedRevision) changed()
+  // PROMOTION: CHECK guarantees non-null
+  if (campaign.status === 'ENDED' || campaign.endsAt! <= new Date())
+    throw new ConflictError('La oferta terminó; duplica la ficha para publicar otra.')
+  return campaign
+}
+
 /**
  * Publishing inside the caller's transaction (the «% de descuento» generator publishes many in one). The product lock and
  * the list rule come before the first write to the campaign row.
@@ -254,13 +279,7 @@ export async function publishWithin(
   staffId: string,
   { allowGrouped = false }: { allowGrouped?: boolean } = {},
 ) {
-  const campaign = await tx.hybridCampaign.findUnique({ where: { id } })
-  if (!campaign || campaign.purpose === 'LIST') throw new NotFoundError('Oferta no encontrada.')
-  if (!allowGrouped) assertNotGrouped(campaign)
-  if (campaign.revision !== expectedRevision) changed()
-  // PROMOTION: CHECK guarantees non-null
-  if (campaign.status === 'ENDED' || campaign.endsAt! <= new Date())
-    throw new ConflictError('La oferta terminó; duplica la ficha para publicar otra.')
+  const campaign = await exigirPublicable(tx, id, expectedRevision, { allowGrouped })
   // Task 12c: una promoción de plan NUEVA congela lo que la vigente le da a su plan, no la regla fija. Una sola sentencia con esta
   // conexión; una vigente dañada es 503 (vender). Activarla vuelve a revisar con el candado de la oferta (`exigirComposicionVigente`).
   const esDePlan = (campaign.draftDefinition as { kind?: unknown } | null)?.kind === 'PLAN'
@@ -535,7 +554,8 @@ export async function setCampaignStatusWithin(
   return tx.hybridCampaign.findUniqueOrThrow({ where: { id: campaign.id } })
 }
 
-export async function setHybridCampaignStatus(id: string, input: unknown, staffId: string) {
+/** Si la ficha puede pasar a ese estado, antes de preparar nada en Stripe. Regresa la publicación que saldría a la venta. */
+export async function juzgarEstado(id: string, input: unknown) {
   const body = parse(hybridStatusBody, input)
   const current = await prisma.hybridCampaign.findUnique({ where: { id } })
   if (!current || current.purpose === 'LIST') throw new NotFoundError('Oferta no encontrada.')
@@ -543,19 +563,25 @@ export async function setHybridCampaignStatus(id: string, input: unknown, staffI
   assertNotGrouped(current)
   if (current.revision !== body.expectedRevision) changed()
   if (current.status === 'ENDED') throw new ConflictError('Esta campaña terminó. Duplica la ficha para crear otra.')
+  if (body.status !== 'ACTIVE') return { body, current, publication: null }
+  assertHybridSalesOpen()
+  const publication = await loadCurrentPublication(prisma, current)
+  if (
+    !publication ||
+    publication.id !== body.publicationId ||
+    publication.definitionHash !== compileHybridPublication(current.draftDefinition).definitionHash
+  )
+    throw new ConflictError('Publica y revisa la versión vigente antes de activarla.', 'HYBRID_PUBLICATION_REQUIRED')
+  // PROMOTION: CHECK guarantees non-null
+  if (current.endsAt! <= new Date() || current.reservedCount + current.redeemedCount >= current.capacity!)
+    throw new ConflictError('La campaña terminó o no tiene lugares disponibles.', 'HYBRID_OFFER_UNAVAILABLE')
+  return { body, current, publication }
+}
+
+export async function setHybridCampaignStatus(id: string, input: unknown, staffId: string) {
+  const { body, current, publication } = await juzgarEstado(id, input)
   let goingOnSale: { definition: HybridOfferDefinition; publication: { definition: unknown; includedFeatureCodes: string[] } } | null = null
-  if (body.status === 'ACTIVE') {
-    assertHybridSalesOpen()
-    const publication = await loadCurrentPublication(prisma, current)
-    if (
-      !publication ||
-      publication.id !== body.publicationId ||
-      publication.definitionHash !== compileHybridPublication(current.draftDefinition).definitionHash
-    )
-      throw new ConflictError('Publica y revisa la versión vigente antes de activarla.', 'HYBRID_PUBLICATION_REQUIRED')
-    // PROMOTION: CHECK guarantees non-null
-    if (current.endsAt! <= new Date() || current.reservedCount + current.redeemedCount >= current.capacity!)
-      throw new ConflictError('La campaña terminó o no tiene lugares disponibles.', 'HYBRID_OFFER_UNAVAILABLE')
+  if (publication) {
     await revisarComposicionAntesDeStripe([publication])
     await ensureHybridPublicationPrices(publication.id)
     goingOnSale = { definition: hybridOfferDefinition.parse(publication.definition), publication }

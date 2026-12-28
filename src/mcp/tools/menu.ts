@@ -5,7 +5,8 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
-import { text } from '../respond'
+import { assertNoGroupOwnedChanges } from '@/services/product-variants/groupOwnedFields'
+import { noSePuede, text } from '../respond'
 import { updateProduct, createProduct, getProduct } from '@/services/dashboard/product.dashboard.service'
 import {
   createMenuCategory,
@@ -68,7 +69,7 @@ async function matchProductsByName(venueWhere: { venueId: { in: string[] } }, na
       deletedAt: null,
       ...(resolvedId ? { id: resolvedId } : { name: { contains: name, mode: 'insensitive' as const } }),
     },
-    select: { id: true, name: true, type: true, active: true, price: true, ivaTratamiento: true },
+    select: { id: true, name: true, type: true, active: true, price: true, ivaTratamiento: true, productGroupId: true },
     take: 10,
   })
 }
@@ -338,6 +339,8 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           question: 'El producto cambió o falta la vista previa. Vuelve a consultar y confirma el cambio actualizado.',
         })
       if (!confirm) {
+        const no = await noSePuede(() => assertNoGroupOwnedChanges(prisma, product, { ivaTratamiento: iva }))
+        if (no) return no
         const estado = await estadoIvaPorProducto(venueId, new Date(), { conRevision: true })
         const enciende = !estado.encendido && iva !== 'IVA_16' && iva !== product.ivaTratamiento
         return text({

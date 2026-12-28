@@ -9,6 +9,29 @@ import { addCivilDays, firstInstantOfDay, venueDayKey } from '@/utils/venueDateK
 /** Un año mal tecleado («2207») no deja un paquete eterno. */
 const TOPE_ANIOS = 5
 
+function exigirQueExista(expiresOn: string): void {
+  // «2027-02-30» pasa el formato y la aritmética la correría al 2 de marzo.
+  if (addCivilDays(expiresOn, 0) !== expiresOn) throw new BadRequestError('Esa fecha no existe')
+}
+
+/** El instante en que vencería y si ya es ése (repetirlo siempre se puede). Una fecha imposible, pasada o eterna se rechaza. */
+export function juzgarVencimiento(
+  compra: { expiresAt: Date | null; daysFromFirstClass: number | null },
+  expiresOn: string,
+  timezone: string,
+): { expiresAt: Date; yaEsEsa: boolean } {
+  exigirQueExista(expiresOn)
+  const expiresAt = new Date(firstInstantOfDay(addCivilDays(expiresOn, 1), timezone) - 1)
+  const yaEsEsa = compra.expiresAt?.getTime() === expiresAt.getTime() && compra.daysFromFirstClass === null
+  if (!yaEsEsa) {
+    const hoy = venueDayKey(new Date(), timezone)
+    if (expiresOn < hoy) throw new BadRequestError('La fecha de vencimiento no puede ser anterior a hoy')
+    if (expiresOn > `${Number(hoy.slice(0, 4)) + TOPE_ANIOS}${hoy.slice(4)}`)
+      throw new BadRequestError(`La fecha de vencimiento no puede pasar de ${TOPE_ANIOS} años`)
+  }
+  return { expiresAt, yaEsEsa }
+}
+
 export type CambioDeVencimiento = {
   /** `AAAA-MM-DD`: el último día que sirve, en la zona del negocio. */
   expiresOn: string
@@ -37,8 +60,7 @@ export async function cambiarVencimiento(
   staffId: string,
   procedencia: Record<string, string> = {},
 ) {
-  // «2027-02-30» pasa el formato y la aritmética la correría al 2 de marzo.
-  if (addCivilDays(expiresOn, 0) !== expiresOn) throw new BadRequestError('Esa fecha no existe')
+  exigirQueExista(expiresOn)
   return withSerializableRetry(
     async tx => {
       const vista = await tx.creditPackPurchase.findFirst({
@@ -68,15 +90,10 @@ export async function cambiarVencimiento(
       if (compra.status === 'REFUNDED') throw errorDePaquete('PACK_ALREADY_REFUNDED')
 
       const { timezone } = compra.venue
-      const expiresAt = new Date(firstInstantOfDay(addCivilDays(expiresOn, 1), timezone) - 1)
-      const yaEsEsa = compra.expiresAt?.getTime() === expiresAt.getTime() && compra.daysFromFirstClass === null
+      // «Hoy» se mira ya con los candados: esperar pudo cruzar la medianoche.
+      const { expiresAt, yaEsEsa } = juzgarVencimiento(compra, expiresOn, timezone)
       let { updatedAt } = compra
       if (!yaEsEsa) {
-        // «Hoy» se mira ya con los candados: esperar pudo cruzar la medianoche.
-        const hoy = venueDayKey(new Date(), timezone)
-        if (expiresOn < hoy) throw new BadRequestError('La fecha de vencimiento no puede ser anterior a hoy')
-        if (expiresOn > `${Number(hoy.slice(0, 4)) + TOPE_ANIOS}${hoy.slice(4)}`)
-          throw new BadRequestError(`La fecha de vencimiento no puede pasar de ${TOPE_ANIOS} años`)
         if (compra.updatedAt.getTime() !== lastSeenUpdatedAt.getTime())
           throw new ConflictError(
             'Este paquete cambió mientras lo editabas. Revisa la fecha de ahora y vuelve a intentar.',

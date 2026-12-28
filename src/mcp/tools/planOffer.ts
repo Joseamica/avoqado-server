@@ -15,7 +15,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import {
@@ -25,6 +25,7 @@ import {
   reintentarPublicacion,
   vistaPreviaDeLaOferta,
   type EstadoDeLaOferta,
+  exigirPendiente,
 } from '@/services/billing/planOfferPublisher'
 import { brutoDeNeto, precioDeLaOferta, repartoDeDefinicion, type PlanOfferInput, type PlanPagado } from '@/services/billing/planOffer'
 import { aV2, type CualquierDefinicion } from '@/services/billing/planOfferV2'
@@ -34,6 +35,7 @@ import { pagadasAparteDeLaVersion, pagadasAparteTrasPublicar } from '@/services/
 import { conNombre } from '../funcionesDelPlan'
 import { altasAMediasDelDia } from '@/services/superadmin/altasAMedias.service'
 import { addDays, todayInMexico } from '@/services/superadmin/platform-charges/schedule'
+import prisma from '@/utils/prismaClient'
 import { segunLaEntrada } from '@/utils/segunLaEntrada'
 
 const SOLO_AVOQADO = 'Solo Avoqado puede ver o cambiar la oferta de los planes.'
@@ -449,7 +451,9 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
     async ({ versionId, accion, confirm: approved }) => {
       if (!scope.isSuperAdmin) return forbidden()
       write()
-      if (!approved)
+      if (!approved) {
+        const no = await noSePuede(() => exigirPendiente(prisma, versionId))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -459,6 +463,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
               ? 'Se retomará la publicación pendiente donde se quedó. Vuelve a llamar con confirm: true.'
               : 'Se descartará la publicación pendiente: la oferta vigente y Stripe no se tocan. Vuelve a llamar con confirm: true.',
         })
+      }
       try {
         if (accion === 'reintentar') {
           const publicada = await reintentarPublicacion(versionId, scope.staffId)

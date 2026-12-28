@@ -53,6 +53,33 @@ function exigirNombreLibre(filas: ServiceCharge[], name: string, exceptoId?: str
   }
 }
 
+/** Para un alta: nombre libre y lugar en el catálogo. */
+export async function exigirQueCabe(db: Pick<Prisma.TransactionClient, 'serviceCharge'>, venueId: string, name: string) {
+  const filas = await leerCatalogo(db, venueId)
+  exigirNombreLibre(filas, limpiar(name))
+  if (filas.length >= TOPE_POR_SUCURSAL) {
+    throw new BadRequestError(
+      `Una sucursal puede tener hasta ${TOPE_POR_SUCURSAL} cobros por servicio. Edita o enciende uno de los que ya tienes.`,
+    )
+  }
+}
+
+/** Para una edición: el porcentaje como quedaría y el nombre libre si queda encendido. */
+export async function exigirCambioPosible(
+  db: Pick<Prisma.TransactionClient, 'serviceCharge'>,
+  venueId: string,
+  actual: Pick<ServiceCharge, 'id' | 'name' | 'type' | 'active'> & { value: Prisma.Decimal | number },
+  cambios: ServiceChargeChanges,
+) {
+  if ((cambios.type ?? actual.type) === 'PERCENTAGE' && !esPorcentajeValido(cambios.value ?? Number(actual.value))) {
+    throw new BadRequestError(PORCENTAJE_INVALIDO)
+  }
+  // Encendido con nombre nuevo, o que se vuelve a encender. Apagar siempre se puede.
+  if ((cambios.active ?? actual.active) && (cambios.name !== undefined || !actual.active)) {
+    exigirNombreLibre(await leerCatalogo(db, venueId), limpiar(cambios.name ?? actual.name), actual.id)
+  }
+}
+
 /** Encendidos y apagados: lo apagado se ve. */
 export async function listServiceChargeCatalog(venueId: string) {
   return (await leerCatalogo(prisma, venueId)).map(paraLeer)
@@ -68,13 +95,7 @@ export async function createServiceCharge(
   const name = limpiar(input.name)
   const creado = await prisma.$transaction(async tx => {
     await tomarCatalogo(tx, venueId)
-    const filas = await leerCatalogo(tx, venueId)
-    exigirNombreLibre(filas, name)
-    if (filas.length >= TOPE_POR_SUCURSAL) {
-      throw new BadRequestError(
-        `Una sucursal puede tener hasta ${TOPE_POR_SUCURSAL} cobros por servicio. Edita o enciende uno de los que ya tienes.`,
-      )
-    }
+    await exigirQueCabe(tx, venueId, name)
     return tx.serviceCharge.create({
       data: {
         venueId,
@@ -113,13 +134,7 @@ export async function updateServiceCharge(
     if (!actual) throw new NotFoundError('Cobro por servicio no encontrado.')
 
     const name = cambios.name === undefined ? actual.name : limpiar(cambios.name)
-    if ((cambios.type ?? actual.type) === 'PERCENTAGE' && !esPorcentajeValido(cambios.value ?? Number(actual.value))) {
-      throw new BadRequestError(PORCENTAJE_INVALIDO)
-    }
-    // Encendido con nombre nuevo, o que se vuelve a encender. Apagar siempre se puede.
-    if ((cambios.active ?? actual.active) && (cambios.name !== undefined || !actual.active)) {
-      exigirNombreLibre(await leerCatalogo(tx, venueId), name, actual.id)
-    }
+    await exigirCambioPosible(tx, venueId, actual, cambios)
 
     const { count } = await tx.serviceCharge.updateMany({
       where: { id: serviceChargeId, venueId, updatedAt: visto },

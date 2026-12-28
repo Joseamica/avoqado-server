@@ -3243,6 +3243,22 @@ const CAMPOS_DEL_DEPOSITO = [
   'ecommerceMerchantId',
 ] as const
 
+/** Lo que impide cambiar esa reserva a esa clase por cómo está hoy. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function exigirQueCambieDeClase(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { id: string; status: ReservationStatus; classSessionId: string | null },
+  newClassSessionId: string,
+): Promise<void> {
+  if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservation.id, db)
+  if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
+    throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
+  }
+  if (reservation.classSessionId === newClassSessionId) {
+    throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
+  }
+}
+
 /**
  * Cambia una reserva de clase a otra clase del MISMO servicio: la cancela y reserva de nuevo en UN solo paso (dirección del founder,
  * 6-dic-2026, hz:ea4f509b:D2; como Mindbody). Una reserva vive en una sola clase para siempre.
@@ -3326,13 +3342,7 @@ export async function rescheduleClassReservation(args: {
       if (args.startsAtEsperado && newSession.startsAt.getTime() !== args.startsAtEsperado.getTime()) {
         throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
       }
-      if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservationId, tx)
-      if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
-        throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
-      }
-      if (reservation.classSessionId === newClassSessionId) {
-        throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
-      }
+      await exigirQueCambieDeClase(tx, venueId, reservation, newClassSessionId)
       // Un socio de pase (TotalPass, Wellhub) tiene su lugar en la app del agregador: cambiarlo aquí dejaría allá la clase vieja
       // (dos horarios distintos). Como en el resto del mercado, la cambia él desde esa app.
       const passBooking = await tx.aggregatorBooking.findFirst({ where: { reservationId, venueId }, select: { provider: true } })

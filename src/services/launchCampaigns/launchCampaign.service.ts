@@ -412,28 +412,27 @@ export async function updateLaunchCampaign(
   return campaign
 }
 
+const DESDE: Record<'pausar' | 'terminar', LaunchCampaignStatus[]> = {
+  pausar: [CAMPAIGN_STATUS.ACTIVE],
+  terminar: [CAMPAIGN_STATUS.DRAFT, CAMPAIGN_STATUS.ACTIVE, CAMPAIGN_STATUS.PAUSED],
+}
+
+export function exigirEstado(status: LaunchCampaignStatus, accion: keyof typeof DESDE): void {
+  if (DESDE[accion].includes(status)) return
+  throw new ConflictError(`No se puede ${accion} una campaña en estado ${status}`, 'LAUNCH_CAMPAIGN_BAD_STATE', { currentStatus: status })
+}
+
 /**
- * Transición de estado con CAS. `desde` es la lista de estados desde los que la transición es
- * legítima; `updatedAt` es lo que el editor tenía en pantalla.
+ * Transición de estado con CAS. `DESDE` dice desde qué estados es legítima; `updatedAt` es lo que el
+ * editor tenía en pantalla.
  */
-async function transicion(
-  id: string,
-  desde: LaunchCampaignStatus[],
-  hacia: LaunchCampaignStatus,
-  accion: string,
-  reason: string,
-  staffId?: string | null,
-) {
+async function transicion(id: string, hacia: LaunchCampaignStatus, accion: keyof typeof DESDE, reason: string, staffId?: string | null) {
   const actual = await prisma.launchCampaign.findUnique({ where: { id }, select: LAUNCH_CAMPAIGN_SELECT })
   if (!actual) throw new NotFoundError('Campaña no encontrada', 'LAUNCH_CAMPAIGN_NOT_FOUND')
-  if (!desde.includes(actual.status)) {
-    throw new ConflictError(`No se puede ${accion} una campaña en estado ${actual.status}`, 'LAUNCH_CAMPAIGN_BAD_STATE', {
-      currentStatus: actual.status,
-    })
-  }
+  exigirEstado(actual.status, accion)
 
   const r = await prisma.launchCampaign.updateMany({
-    where: { id, status: { in: desde }, updatedAt: actual.updatedAt },
+    where: { id, status: { in: DESDE[accion] }, updatedAt: actual.updatedAt },
     data: {
       status: hacia,
       statusReason: reason,
@@ -462,19 +461,12 @@ async function transicion(
 }
 
 export function pauseLaunchCampaign(id: string, reason: string, staffId?: string | null) {
-  return transicion(id, [CAMPAIGN_STATUS.ACTIVE], CAMPAIGN_STATUS.PAUSED, 'pausar', reason, staffId)
+  return transicion(id, CAMPAIGN_STATUS.PAUSED, 'pausar', reason, staffId)
 }
 
 /** Terminar es IRREVERSIBLE: es el camino para cambiar un precio ya publicado (§1). */
 export function endLaunchCampaign(id: string, reason: string, staffId?: string | null) {
-  return transicion(
-    id,
-    [CAMPAIGN_STATUS.DRAFT, CAMPAIGN_STATUS.ACTIVE, CAMPAIGN_STATUS.PAUSED],
-    CAMPAIGN_STATUS.ENDED,
-    'terminar',
-    reason,
-    staffId,
-  )
+  return transicion(id, CAMPAIGN_STATUS.ENDED, 'terminar', reason, staffId)
 }
 
 export async function listRedemptions(campaignId: string, query: RedemptionListQuery) {

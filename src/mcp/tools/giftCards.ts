@@ -14,7 +14,7 @@ import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { siSeRepite } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import {
   getGiftCardDetail,
@@ -31,6 +31,7 @@ import {
   validarAjustes,
   type UpdateGiftCardSettingsInput,
 } from '@/services/giftCards/giftCardSettings.service'
+import { exigirAjusteDentroDelTope } from '@/services/giftCards/giftCardLedger'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { MOTIVOS_DE_GERENTE, operationSchema, updateSettingsSchema } from '@/schemas/dashboard/giftCard.schema'
@@ -317,6 +318,10 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
             code: 'GIFT_CARD_INSUFFICIENT_BALANCE',
             error: `La tarjeta ${tarjeta} tiene ${formatoPesos(saldo)}: no se le pueden restar ${formatoPesos(op.amount)}.`,
           })
+        }
+        if (op.tipo === 'AJUSTE' && op.direccion === 'INCREMENT') {
+          const no = await noSePuede(() => exigirAjusteDentroDelTope(prisma, venueId, t.id, despues!))
+          if (no) return no
         }
         if (op.tipo === 'AJUSTE') siSeRepite({ con: t.id })
         const efecto =

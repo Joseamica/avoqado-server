@@ -29,6 +29,10 @@ jest.mock('@/services/giftCards/giftCardReports.service', () => ({
   listGiftCards: (...a: unknown[]) => mockList(...a),
   getGiftCardDetail: (...a: unknown[]) => mockDetail(...a),
 }))
+jest.mock('@/services/giftCards/giftCardLedger', () => ({
+  ...jest.requireActual('@/services/giftCards/giftCardLedger'),
+  exigirAjusteDentroDelTope: jest.fn(),
+}))
 jest.mock('@/services/giftCards/giftCardSurface.service', () => ({ operarSobreDeGerente: (...a: unknown[]) => mockOperar(...a) }))
 jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
   iniciarCancelacionDeVenta: (...a: unknown[]) => mockIniciar(...a),
