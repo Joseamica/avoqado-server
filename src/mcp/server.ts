@@ -23,6 +23,7 @@ import { registerSettlementReportTools } from './tools/settlementReport'
 import { registerOrderTools } from './tools/orders'
 import { registerVoidedItemsTools } from './tools/voidedItems'
 import { registerTerminalTools } from './tools/terminals'
+import { registerReservationDepositTools } from './tools/reservationDeposits'
 import { registerReservationTools } from './tools/reservations'
 import { registerInventoryTools } from './tools/inventory'
 import { registerPurchaseIvaTools } from './tools/purchaseIva'
@@ -118,6 +119,7 @@ import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCata
 import { buildMcpInstructions } from './instructions'
 import { registerHelpTools } from './tools/help'
 import { registerSupportHelpTools } from './tools/supportHelp'
+import { SE_OFRECE_PEDIR_ANTICIPO } from '@/services/reservation/seOfrecePedirAnticipo'
 import { motivoDeSesionInvalidada } from '@/utils/passwordChangeGuard'
 import { MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from './oauth/config'
 import type { McpProfile } from './directory/catalog'
@@ -152,8 +154,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerVoidedItemsTools(server, scope)
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
-  // `registerReservationDepositTools` se prende junto con `SE_PUEDE_PEDIR_ANTICIPO` del DASHBOARD (hz:0e9fdf20:D1). Ese día se quita
-  // también «todavía no está disponible en tu panel» de las guías.
+  if (SE_OFRECE_PEDIR_ANTICIPO) registerReservationDepositTools(server, scope)
   registerInventoryTools(server, scope)
   registerPurchaseIvaTools(server, scope) // IVA de compra de un insumo (D8): sólo /mcp libre
   registerRecipeTools(server, scope)

@@ -6,6 +6,8 @@ const mockTotal = jest.fn()
 const mockCobraEnLinea = jest.fn()
 const mockCuenta = jest.fn()
 const mockCreditos = jest.fn()
+// Encendido: así se ve que la ficha dice lo que diga el interruptor, y no un valor fijo.
+jest.mock('@/services/reservation/seOfrecePedirAnticipo', () => ({ SE_OFRECE_PEDIR_ANTICIPO: true }))
 jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({ totalDeLaLlegada: (...a: unknown[]) => mockTotal(...a) }))
 jest.mock('@/services/reservation/loYaPagadoDeLaReserva', () => ({ creditosDeLaReserva: (...a: unknown[]) => mockCreditos(...a) }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({ canVenueChargeOnline: (...a: unknown[]) => mockCobraEnLinea(...a) }))
@@ -252,7 +254,7 @@ describe('anticipoEnLaFicha', () => {
   it('se puede pedir: desde cuánto y hasta cuánto, sin motivo ni liga', async () => {
     const { depositPayUrl, depositRequestable } = await anticipoEnLaFicha(cita() as any)
     expect(depositPayUrl).toBeNull()
-    expect(depositRequestable).toEqual({ ok: true, motivo: null, code: null, min: pesos(10), max: pesos('350.5') })
+    expect(depositRequestable).toEqual({ offered: true, ok: true, motivo: null, code: null, min: pesos(10), max: pesos('350.5') })
   })
 
   it('el máximo nunca pasa del tope del cobro en línea', async () => {
@@ -263,6 +265,7 @@ describe('anticipoEnLaFicha', () => {
   it('no se puede: el motivo es el mismo texto con que se rechaza', async () => {
     mockCobraEnLinea.mockResolvedValue(false)
     expect((await anticipoEnLaFicha(cita() as any)).depositRequestable).toEqual({
+      offered: true,
       ok: false,
       motivo: 'Para pedir anticipos conecta tus cobros en línea.',
       code: 'DEPOSIT_ONLINE_CHARGES_REQUIRED',
@@ -284,6 +287,7 @@ describe('anticipoEnLaFicha', () => {
     const r = await anticipoEnLaFicha(pedida as any)
     expect(r.depositPayUrl).toMatch(/\/mi-estudio\?manage=secreto%201$/)
     expect(r.depositRequestable).toEqual({
+      offered: true,
       ok: false,
       motivo: 'Ya se pidió un anticipo de $300 para esta cita.',
       code: 'DEPOSIT_ALREADY_REQUESTED',

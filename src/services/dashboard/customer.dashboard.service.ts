@@ -758,11 +758,11 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   const updatedCustomer = await withDeadlockRetry(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
-      const [vigente] = await tx.$queryRaw<Array<{ active: boolean }>>`
-        SELECT "active" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+      const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null }>>`
+        SELECT "active", "phone" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
-      if (phone && phone !== existingCustomer.phone && !phonesMatch(phone, existingCustomer.phone))
-        await olvidarLigasEnviadas(tx, { venueId, customerId })
+      // D23: contra el teléfono de hoy: si otra persona lo cambió después de aquella lectura, la liga pudo salir al suyo.
+      if (phone && phone !== vigente.phone && !phonesMatch(phone, vigente.phone)) await olvidarLigasEnviadas(tx, { venueId, customerId })
       return tx.customer.update({
         where: { id: customerId },
         data: {
