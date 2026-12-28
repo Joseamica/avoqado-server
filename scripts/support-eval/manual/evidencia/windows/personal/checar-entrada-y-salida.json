@@ -259,6 +259,11 @@
       "ruta": "La línea del dedo sale sólo con el lector listo, la caja activada y huellas en la sucursal",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
       "linea": 108
+    },
+    {
+      "ruta": "«Este aparato todavía no está dado de alta…»: el servidor revisa el PIN sólo desde un aparato de la sucursal",
+      "archivo": "avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts",
+      "linea": 15
     }
   ],
   "aparato": {

@@ -16,6 +16,7 @@ keywords:
   - descanso
   - olvidé marcar mi salida
   - no me deja checar entrada
+  - este aparato no está dado de alta
   - salida olvidada
 ---
 
@@ -36,6 +37,7 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 
 - Si ayer (u otro día) no marcaste tu salida, tu turno se cerró solo al terminar el día como «Salida olvidada» y lo revisa tu gerente en Asistencia: hoy toca *Entrada* normal. Si al tocar *Salida* te dice que tu entrada de otro día se cerró como salida olvidada, haz lo mismo: marca tu entrada.
 - Si el nombre que saluda no es el tuyo, toca *Cambiar usuario* y escribe tu PIN.
+- «Este aparato todavía no está dado de alta en esta sucursal…»: pasa los primeros segundos después de instalar la app o de cambiar de sucursal. Espera un minuto y vuelve a intentar; si sigue igual, cierra sesión en el POS y entra otra vez con tu cuenta.
 
 ## Sin internet
 

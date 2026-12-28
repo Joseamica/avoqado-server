@@ -16,6 +16,7 @@ keywords:
   - descanso
   - olvidé marcar mi salida
   - no me deja checar entrada
+  - este aparato no está dado de alta
   - salida olvidada
   - checar con la huella
   - pon tu dedo o escribe tu PIN
@@ -40,6 +41,7 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 - Si el nombre que saluda no es el tuyo, toca *Cambiar usuario* y escribe tu PIN.
 - Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», escribe tu PIN y toca *Identificar*: desde ahí tu dedo te identifica en esta computadora.
 - Si aparece «No pude usar tu huella: escribe tu PIN», cambiaron tu PIN o quitaron tu huella: escribe tu PIN de ahora.
+- «Este aparato todavía no está dado de alta en esta sucursal…»: pasa los primeros segundos después de instalar la app o de cambiar de sucursal. Espera un minuto y vuelve a intentar; si sigue igual, cierra sesión en el POS y entra otra vez con tu cuenta.
 
 ## Sin internet
 

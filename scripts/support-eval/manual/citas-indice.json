@@ -8785,6 +8785,16 @@
         "sourceRef": "35d0d59a656dd49c286d04e914c10df9e450d3b6"
       }
     ],
+    "avoqado-android:avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts": [
+      {
+        "pagina": "android/personal/checar-entrada-y-salida",
+        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/personal/checar-entrada-y-salida",
+        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+      }
+    ],
     "avoqado-android:avoqado-server/src/middlewares/requirePublicVenueFeatureStrict.middleware.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
