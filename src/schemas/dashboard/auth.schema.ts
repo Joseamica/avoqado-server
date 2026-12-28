@@ -1,6 +1,39 @@
 import { z } from 'zod'
+import { SignupSchema } from '../onboarding.schema'
 import { optionalClearablePinSchema } from '../common/pin.schema'
 import { contrasenaNuevaSchema } from '../../utils/contrasenaNueva'
+
+const codeEmail = z.string().trim().max(254).email().toLowerCase()
+
+export const requestEmailCodeSchema = z.object({
+  body: z.object({ email: codeEmail, intent: z.enum(['signup', 'login']), resendOf: z.string().cuid().max(40).optional() }),
+})
+
+export const verifyEmailCodeSchema = z.object({
+  body: z.object({
+    email: codeEmail,
+    challengeId: z.string().cuid().max(40),
+    signupReceipt: z
+      .string()
+      .regex(/^[a-f0-9]{32}$/)
+      .optional(),
+    code: z.string().regex(/^\d{6}$/),
+    signup: SignupSchema.shape.body
+      .pick({
+        legalVersion: true,
+        launchCampaignCode: true,
+        hybridOfferSlug: true,
+        ligaDelPlan: true,
+        utm: true,
+        referrer: true,
+      })
+      .extend({ legalVersion: z.string().trim().min(1).max(40) })
+      .optional(),
+  }),
+})
+
+export type RequestEmailCode = z.infer<typeof requestEmailCodeSchema.shape.body>
+export type VerifyEmailCode = z.infer<typeof verifyEmailCodeSchema.shape.body>
 
 export const loginSchema = z.object({
   body: z.object({

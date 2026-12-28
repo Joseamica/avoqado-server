@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 84ccd3d80a427b43337a6a3ff3bc322b6240e13a
+sourceRef: 6d9161460a9065c1c582a5908b5c96c2620db4c3
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -32,6 +32,9 @@ keywords:
   - ya lo vi y la caja sigue abierta
   - esta caja nunca quedó registrada
   - mi corte no aparece en el panel
+  - no veo mi venta en efectivo en caja
+  - sólo sale el reembolso en caja
+  - se revela al cerrar la caja
 ---
 
 ## Antes de empezar
@@ -46,6 +49,10 @@ keywords:
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Si tu cobro en efectivo no sale en «Movimientos», o sale sin importe
+
+Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso. No la cobres otra vez: si tu puesto tiene «Ventas», búscala en *Ventas*; si no, pídele a tu gerente que la revise.
 
 ## Si dice «Guardando el cierre…»
 
