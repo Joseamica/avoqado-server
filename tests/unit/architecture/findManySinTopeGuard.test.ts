@@ -81,7 +81,10 @@ const INVENTARIO: Record<string, number> = {
   'src/controllers/superadmin/appUpdate.controller.ts': 1,
   'src/controllers/superadmin/ecommerceMerchants.superadmin.controller.ts': 1,
   'src/controllers/superadmin/holidays.controller.ts': 1,
-  'src/controllers/superadmin/merchantAccount.controller.ts': 7,
+  // 2026-12-27 (hz:nube0000:na86e4ce): 7 → 9. No hay lecturas nuevas: las terminales y las tarifas activas de UN negocio en
+  // `getPaymentSetupSummary` ya se leían así; el 7 las escondía porque la ventana de esta guardia alcanzaba el `take: 1` de la
+  // consulta vecina, que ahora vive una sola vez en `loQueRigeHoy`.
+  'src/controllers/superadmin/merchantAccount.controller.ts': 9,
   'src/controllers/superadmin/onboarding.controller.ts': 5,
   'src/controllers/superadmin/pushNotifications.superadmin.controller.ts': 1,
   'src/controllers/superadmin/terminal.controller.ts': 1,
