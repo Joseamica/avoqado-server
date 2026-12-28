@@ -27,7 +27,14 @@ export const porDentro = (tabla: string, columnas: string[], porque: string) =>
   Object.fromEntries(columnas.map(c => [`${tabla}.${c}`, porque]))
 
 /** La fila que quedó guardada de esa tabla, y una hora suya como la contesta el asistente: para repetir lo que nace al guardarse. */
-export const laFila = (guardado: Cambio[], tabla: string): Fila => guardado.find(x => x.tabla === tabla)!.fila
+export const laFila = (guardado: Cambio[], tabla: string): Fila => {
+  // La nueva si la hay: una devolución también mueve el pago que devuelve, y la base no promete en qué orden las regresa.
+  const deAhi = guardado.filter(x => x.tabla === tabla)
+  const nuevas = deAhi.filter(x => !x.antes)
+  const [una, otra] = nuevas.length ? nuevas : deAhi
+  if (!una || otra) throw new Error(`${tabla}: ${una ? 'cambiaron varias filas' : 'no cambió ninguna'}; elígela por lo que trae`)
+  return una.fila
+}
 export const enZ = (hora: unknown) => new Date(`${hora}Z`).toISOString()
 /** La fila guardada, completa, como la contesta quien devuelve la ficha entera: horas en Z y el dinero como texto. */
 export const laFichaDe = (guardado: Cambio[], tabla: string): Fila =>
