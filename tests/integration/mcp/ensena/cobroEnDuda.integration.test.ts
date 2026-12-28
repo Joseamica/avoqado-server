@@ -231,7 +231,10 @@ ensena(
           dice: 'La terminal no estaba apartada: puede cobrar otras ventas.',
           regla: '`predicadoDeBloqueo`: sólo la aparta un cobro en vuelo',
         },
-        { dice: 'Si ese cobro dejó rastro de dinero, no cambia nada.', regla: 'el caso de abajo, con el aviso del banco' },
+        {
+          dice: 'Si su pago ya está registrado, queda como cobrado; si hay otra señal de que se cobró, no cambia nada.',
+          regla: 'los dos casos de abajo',
+        },
         { dice: 'Motivo: «la PAX se reinició».', regla: 'en la bitácora' },
       ],
       datos: loQueTrae(d.orden!.id),
@@ -347,6 +350,39 @@ describe('lo que se dice de después', () => {
     await terminalPaymentService.cerrarSinRespuestaVencidas(new Date(Date.now() + 60_000))
     expect(await fila(d.cobro.id)).toMatchObject({ status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' })
     expect(await sigueCercada(d.orden!.id)).toBe(false)
+  })
+
+  it('🔴 soporte deja de esperar y su pago ya estaba registrado: queda como cobrado, y así se dice', async () => {
+    const d = await enDuda()
+    const { id: paymentId } = await pagoDe(d)
+    const { c } = await como(mundo.m.owner, { isSuperAdmin: true })
+    const { v, si } = await pedir(c, pide(d.cobro.requestId, { slotOnly: true, reason: 'la PAX se reinició' }))
+    expect(v.message).toContain('Si su pago ya está registrado, queda como cobrado; si hay otra señal de que se cobró, no cambia nada.')
+    expect(await si()).toMatchObject({
+      released: false,
+      status: 'COMPLETED',
+      paymentId,
+      message: expect.stringContaining('Ese cobro sí pasó'),
+    })
+    expect(await fila(d.cobro.id)).toMatchObject({ status: 'COMPLETED', paymentId })
+  })
+
+  it('🔴 aparece un pago que no se puede ligar: no dice que «todavía no aparece»', async () => {
+    const d = await enDuda()
+    await pagoDe(d)
+    const cierre = jest
+      .spyOn(terminalPaymentService as unknown as { closeRowFromPaymentTx: () => Promise<unknown> }, 'closeRowFromPaymentTx')
+      .mockResolvedValueOnce({ bound: false, reason: 'TERMINAL_MISMATCH' })
+    try {
+      const { si } = await pedir(mundo.c, pide(d.cobro.requestId))
+      expect(await si()).toMatchObject({
+        ...{ ok: false, released: false, status: 'UNKNOWN' },
+        message: `Apareció un pago de ese cobro, pero no coincide y no se pudo ligar: sigue sin confirmar. No vuelvas a cobrar la cuenta ${d.orden!.orderNumber} hasta que Avoqado lo revise.`,
+      })
+      expect(cierre).toHaveBeenCalledTimes(1)
+    } finally {
+      cierre.mockRestore()
+    }
   })
 
   it('la cajera lo declara: la cuenta se puede volver a cobrar', async () => {

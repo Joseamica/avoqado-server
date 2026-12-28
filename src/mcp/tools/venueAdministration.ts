@@ -183,13 +183,13 @@ export function registerVenueAdministrationTools(server: McpServer, scope: McpSc
       checkVersion(current.venue, input.expectedUpdatedAt)
       const { venue } = current
       const [deja, vuelve] = [input.status, venue.status].map(s => NON_OPERATIONAL_VENUE_STATUSES.includes(s))
+      const conCobro = (deja || vuelve) && (await prisma.venue.count({ where: { id: venueId, ...CON_ALGO_EN_STRIPE } })) > 0
       if (!confirm) {
         // Lo que el servicio rechazaría no se ofrece.
         if (!current.allowedStatusTransitions.includes(input.status))
           return text({ ok: false, error: `${venue.name} está «${ESTADO[venue.status]}»: no puede pasar a «${ESTADO[input.status]}».` })
         if (deja && !input.reason)
           return text({ ok: false, needsInput: true, field: 'reason', error: 'Escribe el motivo de la suspensión o cierre.' })
-        const conCobro = (deja || vuelve) && (await prisma.venue.count({ where: { id: venueId, ...CON_ALGO_EN_STRIPE } })) > 0
         const activa = input.status === VenueStatus.ACTIVE
         return text({
           ok: false,
@@ -226,7 +226,9 @@ export function registerVenueAdministrationTools(server: McpServer, scope: McpSc
         entityId: venueId,
         data: { status: input.status, reason: input.reason ?? null },
       })
-      return text({ ...result, message: `${venue.name} quedó «${ESTADO[input.status]}».` })
+      // El servicio pide ese cambio a Stripe y no espera la respuesta.
+      const falta = conCobro ? ' El cobro de su plan se pone al día aparte: aquí todavía no se confirma.' : ''
+      return text({ ...result, message: `${venue.name} quedó «${ESTADO[input.status]}».${falta}` })
     },
   )
 }

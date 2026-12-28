@@ -346,7 +346,10 @@ ensena(
 )
 
 const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & { c: typeof mundo.c }> => {
-  const l = await pagadoPorAna(10_000, { source: 'TPV', tipAmount: 10, processor: 'blumon', ecommerceMerchantId: null })
+  const l = await pagadoPorAna(10_000, {
+    ...{ source: 'TPV', tipAmount: 10, processor: 'blumon', ecommerceMerchantId: null },
+    maskedPan: '411111******4242',
+  })
   return {
     c: mundo.c,
     conocidos: ['$110.00'],
@@ -361,7 +364,7 @@ const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & {
     },
     mensaje: [
       {
-        dice: `Esto ABRIRÁ en la terminal Caja 1 la devolución de la cuenta ${l.folio} de Ana Prueba, de hasta $110.00.`,
+        dice: `Esto ABRIRÁ en la terminal Caja 1 la devolución de la cuenta ${l.folio} de Ana Prueba, pagada con la tarjeta que termina en 4242, de hasta $110.00.`,
         regla: 'se le manda a la terminal: aquí no se guarda nada',
       },
       {
@@ -377,6 +380,7 @@ const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & {
     datos: {
       preview: {
         ...{ paymentId: l.paymentId, terminalId: SERIE, maxRefundable: 110, reason: 'Salió roto', excepcionSoloSaldo: excepcion },
+        tarjetaUltimos4: '4242',
       },
     },
     contesta: () => ({
@@ -384,7 +388,7 @@ const enLaTerminal = async (excepcion: string, porque: string): Promise<Caso & {
       status: 'opened',
       requestId: mandados[0].requestId,
       message:
-        'La terminal Caja 1 ya tiene abierta la devolución. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.',
+        'La terminal Caja 1 ya tiene abierta la devolución, de hasta $110.00. Falta que alguien la confirme ahí: hasta entonces no se ha devuelto nada.',
     }),
   }
 }
@@ -412,3 +416,18 @@ ensena(
   ['venueId', 'paymentId', 'terminalId', 'reason', 'storeCreditOnlyException=CANCELLED_ORDER'],
   () => enLaTerminal('CANCELLED_ORDER', 'la cuenta se canceló'),
 )
+
+it('🔴 entre leer y confirmar ya se devolvió una parte en la terminal: dice lo que de verdad queda', async () => {
+  const l = await pagadoPorAna(10_000, {
+    ...{ source: 'TPV', tipAmount: 10, processor: 'blumon', ecommerceMerchantId: null },
+    processorData: { last4: '1881' },
+  })
+  const vista = await mundo.c.call('refund_card_on_terminal', { venueId: mundo.m.venueId, paymentId: l.paymentId, terminalId: SERIE })
+  expect(vista.message).toContain('pagada con la tarjeta que termina en 1881, de hasta $110.00.')
+  await prisma.payment.update({ where: { id: l.paymentId }, data: { processorData: { last4: '1881', refundedAmount: 40 } } })
+  const hecho = await mundo.c.call('refund_card_on_terminal', {
+    ...{ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken },
+  })
+  expect(hecho.message).toContain('ya tiene abierta la devolución, de hasta $70.00.')
+  expect(mandados).toMatchObject([{ maxRefundableCents: 7_000 }])
+})

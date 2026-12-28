@@ -103,7 +103,7 @@ async function pasar(
         ...ficha,
         venue: { ...ficha.venue, status, suspensionReason, updatedAt: enZ(laFila(guardado, 'Venue').updatedAt) },
         allowedStatusTransitions: getValidTransitions(status),
-        message: `${nombre} quedó «${COMO_SE_LEE[status]}».`,
+        message: `${nombre} quedó «${COMO_SE_LEE[status]}».${desde.stripeCustomerId ? ' El cobro de su plan se pone al día aparte: aquí todavía no se confirma.' : ''}`,
       })) as Caso['contesta'],
     },
   }

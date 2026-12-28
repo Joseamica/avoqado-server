@@ -134,7 +134,11 @@ ensena('change_store_credit_phone', 'no tenía teléfono y está bloqueado', ['v
       preview: { giftCardId: s.id, estado: 'BLOCKED', telefonoActualUltimos4: null, telefonoNuevoUltimos4: '0082' },
       instruction: expect.any(String),
     },
-    contesta: quedo(s.id),
+    contesta: {
+      ...quedo(s.id),
+      message:
+        'El saldo a favor de Ana Prueba quedó con el teléfono que termina en 0082, pero sigue bloqueado: todavía no se puede gastar.',
+    },
     mandado,
   }
 })

@@ -148,7 +148,10 @@ export function registerStoreCreditTools(server: McpServer, scope: McpScope): vo
             ok: true,
             giftCardId,
             phoneLast4: r.phoneLast4,
-            message: `El saldo a favor de ${deQuien} ya se gasta con el teléfono que termina en ${r.phoneLast4}.`,
+            message:
+              card?.status === 'BLOCKED'
+                ? `El saldo a favor de ${deQuien} quedó con el teléfono que termina en ${r.phoneLast4}, pero sigue bloqueado: todavía no se puede gastar.`
+                : `El saldo a favor de ${deQuien} ya se gasta con el teléfono que termina en ${r.phoneLast4}.`,
           })
         } catch (error) {
           if (error instanceof AppError && error.code) return text({ ok: false, code: error.code, error: error.message })
