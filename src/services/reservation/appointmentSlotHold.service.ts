@@ -15,6 +15,7 @@ import {
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
+  resolveCanonicalAppointmentDuration,
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
@@ -248,7 +249,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
 
       const settings = await getReservationSettings(input.venueId, tx)
       let heldEndsAt: Date
-      let offeredEndsAt: Date
+      let offeredEndsAt = input.endsAt
 
       if (input.windowSemantics === 'base') {
         const resolved = await resolveAppointmentWindow(tx, {
@@ -262,16 +263,20 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
         heldEndsAt = resolved.finalEndsAt
         offeredEndsAt = resolved.baseEndsAt
       } else {
-        // La ventana de la página ya trae los minutos de los extras.
-        const extras = await resolveModifierSelections(tx, productIds, input.modifierSelections ?? [])
+        const { canonicalBaseDurationMin } = await resolveCanonicalAppointmentDuration(tx, {
+          venueId: input.venueId,
+          productIds,
+          settings,
+        })
+        offeredEndsAt = new Date(Math.max(input.endsAt.getTime(), input.startsAt.getTime() + canonicalBaseDurationMin * 60_000))
         await assertLegacyAppointmentDurationFloor(tx, {
           venueId: input.venueId,
           productIds,
-          rawDurationMin: (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000 - extras.totalDurationDelta,
+          rawDurationMin: (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000,
           settings,
         })
+        await resolveModifierSelections(tx, productIds, input.modifierSelections ?? [])
         heldEndsAt = input.endsAt
-        offeredEndsAt = input.endsAt
       }
 
       await lockAppointmentVenue(tx, input.venueId)

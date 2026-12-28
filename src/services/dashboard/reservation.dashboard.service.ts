@@ -570,7 +570,7 @@ export async function createReservation(
       // Fin del BLOQUE DE AGENDA (`endsAt` + buffer del servicio). `finalEndsAt`
       // sigue siendo la hora del cliente; esta es la que aparta calendario.
       let blockedEndsAt: Date
-      let finSinExtras = data.endsAt
+      let finBase: Date | undefined
 
       if (bloque) {
         modifierRows = bloque.extras.map(extra => ({ ...extra, price: new Prisma.Decimal(extra.price) }))
@@ -592,23 +592,19 @@ export async function createReservation(
         finalEndsAt = resolvedWindow.finalEndsAt
         finalDuration = resolvedWindow.finalDurationMin
         blockedEndsAt = resolvedWindow.blockedEndsAt
-        finSinExtras = resolvedWindow.baseEndsAt
+        finBase = resolvedWindow.baseEndsAt
       } else {
-        const modifiers = await resolveModifierSelections(tx, bookedProductIds, data.modifierSelections ?? [])
-        const desdeLaPagina = context.writeOrigin === 'PUBLIC' && !nacePagada
-        if (isAppointment && (desdeLaPagina || isStaffAware(settings))) {
+        if (isAppointment && isStaffAware(settings)) {
           const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
           await assertLegacyAppointmentDurationFloor(tx, {
             venueId,
             productIds: bookedProductIds,
-            // La ventana de la página ya trae los minutos de los extras (hz:fa9494ad:D6).
-            rawDurationMin: desdeLaPagina
-              ? rawIntervalDurationMin - modifiers.totalDurationDelta
-              : Math.min(data.duration, rawIntervalDurationMin),
+            rawDurationMin: Math.min(data.duration, rawIntervalDurationMin),
             settings,
           })
         }
 
+        const modifiers = await resolveModifierSelections(tx, bookedProductIds, data.modifierSelections ?? [])
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
@@ -621,9 +617,7 @@ export async function createReservation(
             ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
             : null
 
-        const duracionSinExtras = baseDelCatalogo ?? data.duration
-        finSinExtras = new Date(Math.max(data.endsAt.getTime(), data.startsAt.getTime() + duracionSinExtras * 60_000))
-        finalDuration = duracionSinExtras + modifiers.totalDurationDelta
+        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
@@ -646,10 +640,12 @@ export async function createReservation(
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      // hz:7adb287b:D1: lo apartado ya se revisó y se le respeta.
+      // hz:7adb287b:D1: el fin que se guarda cabe en el horario de hoy (con `base`, sin los extras, como lo ofrece la lista). Lo apartado ya
+      // se revisó y se le respeta, hasta donde llega.
+      const finDeLaCita = finBase ?? finalEndsAt
       const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
-      if (context.writeOrigin === 'PUBLIC' && conCita && !nacePagada && (!context.appointmentHoldId || finSinExtras > data.endsAt)) {
-        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finSinExtras, settings })
+      if (context.writeOrigin === 'PUBLIC' && conCita && !nacePagada && (!context.appointmentHoldId || finDeLaCita > data.endsAt)) {
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finDeLaCita, settings })
       }
 
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)

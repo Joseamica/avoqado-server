@@ -72,7 +72,7 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
   /** Lo que realmente quedó guardado en la fila. */
   const persisted = () => (prismaMock.reservation.create as jest.Mock).mock.calls[0][0].data
 
-  const book = (overrides: Record<string, unknown>, writeOrigin: 'PUBLIC' | 'CONSUMER' = 'PUBLIC') =>
+  const book = (overrides: Record<string, unknown>) =>
     createReservation(
       venueId,
       {
@@ -82,7 +82,7 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
         partySize: 1,
         ...overrides,
       } as any,
-      { writeOrigin },
+      { writeOrigin: 'PUBLIC' },
     )
 
   beforeEach(() => {
@@ -112,27 +112,17 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
     })
   })
 
-  // hz:7adb287b:D1: la página ya recibe del catálogo cuánto dura cada servicio; una ventana más corta es una pestaña vieja.
-  it('desde la página, una ventana más corta que el catálogo ya no se estira: se pide la hora otra vez', async () => {
-    const corta = { endsAt: new Date(startsAt.getTime() + 35 * 60_000), duration: 125, productIds: [manicureId, retiroId] }
-    await expect(book({ ...corta, productId: manicureId })).rejects.toMatchObject({ statusCode: 409, code: 'APPOINTMENT_WINDOW_CHANGED' })
-    expect(prismaMock.reservation.create).not.toHaveBeenCalled()
-  })
-
   // ── EL BUG ────────────────────────────────────────────────────────────────
   it('estira el bloque a los 125 min guardados aunque el cliente mandara una ventana de 35', async () => {
     // La forma exacta que llegaba del widget: el controller público ya había
     // corregido `duration` sumando el catálogo (90 + 35), pero `endsAt` seguía
     // siendo el del único servicio que el navegador supo sumar.
-    await book(
-      {
-        endsAt: new Date(startsAt.getTime() + 35 * 60_000),
-        duration: 125,
-        productId: manicureId,
-        productIds: [manicureId, retiroId],
-      },
-      'CONSUMER',
-    )
+    await book({
+      endsAt: new Date(startsAt.getTime() + 35 * 60_000),
+      duration: 125,
+      productId: manicureId,
+      productIds: [manicureId, retiroId],
+    })
 
     const row = persisted()
     expect(row.duration).toBe(125)
@@ -140,15 +130,12 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
   })
 
   it('nunca guarda un bloque más corto que la `duration` de la cita', async () => {
-    await book(
-      {
-        endsAt: new Date(startsAt.getTime() + 35 * 60_000),
-        duration: 125,
-        productId: manicureId,
-        productIds: [manicureId, retiroId],
-      },
-      'CONSUMER',
-    )
+    await book({
+      endsAt: new Date(startsAt.getTime() + 35 * 60_000),
+      duration: 125,
+      productId: manicureId,
+      productIds: [manicureId, retiroId],
+    })
 
     const row = persisted()
     const intervaloMin = (row.endsAt.getTime() - row.startsAt.getTime()) / 60_000
@@ -162,15 +149,12 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
       totalDurationDelta: 15,
     })
 
-    await book(
-      {
-        endsAt: new Date(startsAt.getTime() + 35 * 60_000),
-        duration: 125,
-        productId: manicureId,
-        productIds: [manicureId, retiroId],
-      },
-      'CONSUMER',
-    )
+    await book({
+      endsAt: new Date(startsAt.getTime() + 35 * 60_000),
+      duration: 125,
+      productId: manicureId,
+      productIds: [manicureId, retiroId],
+    })
 
     const row = persisted()
     expect(row.duration).toBe(140) // 90 + 35 + 15

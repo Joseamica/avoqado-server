@@ -149,11 +149,7 @@ describe('D1: el horario cambió con la página abierta', () => {
     )
   const cita30 = { type: 'APPOINTMENTS_SERVICE', duration: 30 }
 
-  // hz:341cde6e:D1 (founder, 26-dic): el SERVIDOR sólo acepta la duración vigente; con ese código la página trae el catálogo nuevo.
-  const CAMBIO = [409, 'APPOINTMENT_WINDOW_CHANGED']
-  const contesta = (r: request.Response) => [r.status, r.body.code]
-
-  it('🔴 dos servicios y el dueño alarga uno: con apartado y sin él, dice que la duración cambió y no guarda', async () => {
+  it('🔴 dos servicios y el dueño alarga uno: no termina después del cierre, ni con lo que ya tenía apartado', async () => {
     await ponerHorario('18:00')
     const [uno, dos] = await nuevos(cita30, cita30)
     const varios = { productId: undefined, productIds: [uno.id, dos.id] }
@@ -161,25 +157,14 @@ describe('D1: el horario cambió con la página abierta', () => {
     const antes = await pedir()
     expect(antes.status).toBe(201)
     await prisma.product.update({ where: { id: dos.id }, data: { duration: 60 } })
-    expect(contesta(await reservar('17:00', { ...varios, holdId: antes.body.holdId }))).toEqual(CAMBIO)
+    expect((await reservar('17:00', { ...varios, holdId: antes.body.holdId })).status).toBe(409)
     await prisma.slotHold.deleteMany({ where: { venueId } })
-    expect([contesta(await pedir()), contesta(await reservar('17:00', varios))]).toEqual([CAMBIO, CAMBIO])
+    expect([(await pedir()).status, (await reservar('17:00', varios)).status]).toEqual([409, 409])
     expect(await guardadas()).toEqual([0, 0])
   })
 
-  it('🔴 un servicio alargado, a media tarde: tampoco se guarda corto (la recepción sí puede)', async () => {
-    await ponerHorario('22:00')
-    await prisma.product.update({ where: { id: productId }, data: { duration: 90 } })
-    try {
-      expect([contesta(await apartar('12:00')), contesta(await reservar('12:00'))]).toEqual([CAMBIO, CAMBIO])
-      expect(await guardadas()).toEqual([0, 0])
-    } finally {
-      await prisma.product.update({ where: { id: productId }, data: { duration: 60 } })
-    }
-  })
-
-  it('🔴 con un extra que suma minutos: la hora ofrecida entra, y si el servicio creció no se encima en la cita de después', async () => {
-    await ponerHorario('22:00')
+  it('la última hora con un extra que suma minutos: cabe si servicio y extra terminan al cierre', async () => {
+    await ponerHorario('18:00')
     const [servicio] = await nuevos({ type: 'APPOINTMENTS_SERVICE', duration: 60 })
     const grupo = await prisma.modifierGroup.create({
       data: {
@@ -190,23 +175,15 @@ describe('D1: el horario cambió con la página abierta', () => {
       },
       include: { modifiers: true },
     })
-    const conExtra = (hora: string, min: number, mas: object = {}) => ({
+    const conExtra = (hora: string) => ({
       productId: servicio.id,
       modifierSelections: [{ productId: servicio.id, modifierId: grupo.modifiers[0].id, quantity: 1 }],
       startsAt: a(hora).startsAt,
-      endsAt: new Date(new Date(a(hora).startsAt).getTime() + min * 60_000).toISOString(),
-      duration: min,
-      ...mas,
+      endsAt: new Date(new Date(a(hora).startsAt).getTime() + 75 * 60_000).toISOString(),
+      duration: 75,
     })
-    expect((await reservar('10:00', conExtra('10:00', 75))).status).toBe(201)
-    await prisma.product.update({ where: { id: servicio.id }, data: { duration: 90 } })
-    expect((await reservar('18:30')).status).toBe(201)
-    // La lista ofrece 17:00–18:30 (los 90 de hoy, sin saber del extra): con él llegaría a las 18:45.
-    const { startsAt, endsAt, modifierSelections } = conExtra('17:00', 90)
-    const pedido = { startsAt, endsAt, modifierSelections, productIds: [servicio.id], partySize: 1 }
-    expect(contesta(await publico('post', '/reservations/hold').send(pedido))).toEqual(CAMBIO)
-    expect(contesta(await reservar('17:00', conExtra('17:00', 90)))).toEqual(CAMBIO)
-    expect(await guardadas()).toEqual([2, 0])
+    expect((await reservar('17:00', conExtra('17:00'))).status).toBe(409)
+    expect((await reservar('16:45', conExtra('16:45'))).status).toBe(201)
   })
 
   it('🔴 sin apartado se revisa la hora que se va a guardar: un minuto de más o un evento junto al servicio', async () => {
