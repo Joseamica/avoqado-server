@@ -9,6 +9,7 @@
 import { createHash } from 'crypto'
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { Unit } from '@prisma/client'
 import ts from 'typescript'
 import { z } from 'zod'
 
@@ -72,6 +73,17 @@ const LES_FALTA: Record<string, string[]> = {
   attach_customer_to_sale: [],
   assign_customer_to_paid_sale: [],
   set_aggregator_capacity_rule: [],
+  // Los pone la vista previa y se confirman en su caso.
+  register_production: ['expectedLastProductions', 'idempotencyKey'],
+  undo_production: [],
+  // Las demás unidades se dicen igual (`cantidadLegible`).
+  adjust_raw_material_stock: Object.keys(Unit)
+    .filter(u => u !== 'KILOGRAM')
+    .map(u => `unit=${u}`),
+  quarantine_batch: [],
+  dispatch_inter_venue_transfer: [],
+  // Cambia sólo su «porque…», y lo dice `mcp-customer/inter-venue-transfers`.
+  resolve_inter_venue_transfer_variance: ['LOST_IN_TRANSIT', 'QUANTITY_ERROR', 'OTHER'].map(r => `items[].reason=${r}`),
   // El folio lo pone la vista previa. Los demás motivos sólo quedan anotados; «Caducó» sí cambia de qué lote sale y va probado.
   log_waste: [
     'idempotencyKey',
