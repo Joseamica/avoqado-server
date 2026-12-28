@@ -38,6 +38,7 @@ export type StaffPublico = Prisma.StaffGetPayload<{ select: typeof STAFF_PUBLIC_
 export const STAFF_SECRET_FIELDS = [
   'password',
   'googleId',
+  'emailCodeLogin',
   'emailVerificationCode',
   'emailVerificationExpires',
   'posRawData',
