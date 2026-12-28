@@ -40,11 +40,17 @@ jest.mock('@/services/kds/kitchenDisplayStations', () => {
 beforeAll(asegurarBaseDePrueba)
 
 /** Un negocio con su terminal activada y su persona. Sin limpieza: la base se borra al terminar. */
+/** Una zona en la que ahora es mediodía: estas pruebas miden en minutos y a las 4:00 del negocio cambia el día (Codex r6 #3). */
+const mediodia = () => {
+  const horas = 12 - new Date().getUTCHours()
+  return `Etc/GMT${horas > 0 ? '-' : '+'}${Math.abs(horas)}`
+}
+
 async function negocio() {
   const key = cuid()
   const org = await prisma.organization.create({ data: { name: key, email: `${key}@org.test`, phone: '5555555555' } })
   const venue = await prisma.venue.create({
-    data: { organizationId: org.id, name: key, slug: key, type: 'RESTAURANT', status: 'TRIAL', seatCapExempt: true },
+    data: { organizationId: org.id, name: key, slug: key, type: 'RESTAURANT', status: 'TRIAL', seatCapExempt: true, timezone: mediodia() },
   })
   const staff = await prisma.staff.create({ data: { email: `${key}@staff.test`, firstName: 'Ana', lastName: 'QA', active: true } })
   await prisma.staffVenue.create({ data: { venueId: venue.id, staffId: staff.id, role: 'OWNER' } })
@@ -601,18 +607,60 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
       })
     ).id
 
-  // Codex r5 #1: quien abrió B sin internet traía el reloj una hora atrasado, y B quedó como abierta antes de que A cerrara.
-  it('B quedó con una hora de apertura anterior al cierre de A: lo cobrado en A sigue siendo de A', async () => {
+  // Los turnos de una caja no se enciman. Si sus horas se enciman, alguna está mal y la hora del cobro no prueba nada: se queda donde está
+  // la cuenta, como siempre. Codex r5 #1 (B abierta con el reloj atrasado) y r6 #1 (A cerrada sin internet, fechada al llegar) son idénticos.
+  it('cobrado a una hora en que A y B salen abiertas: se queda en el turno de la cuenta', async () => {
     const m = await dosTurnos()
     await prisma.shift.update({ where: { id: m.b }, data: { startTime: hace(80) } })
-    const deA = await laCajaDe(m, m.a, hace(120), hace(30))
-    await laCajaDe(m, m.b, hace(80), null)
+    await laCajaDe(m, m.a, hace(120), hace(30))
+    const deB = await laCajaDe(m, m.b, hace(80), null)
     const localOrderId = cuid()
     await todoEntro(m, abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid()), cobrar(50, { localOrderId }, m.a))
-    expect((await pagos(m)).map(p => [p.shiftId, p.posRawData])).toEqual([[null, { ventaDeTurnoCerrado: m.a }]])
-    // En el cajón de A, como posterior a su cierre: esos movimientos traen su propio aviso (`avisosDeCaja`).
-    expect(await elCajon(m)).toEqual([[deA.id, true, 50]])
-    expect(await ventasDe(m.b)).toEqual([0, 0])
+    expect(await ventasDe(m.b)).toEqual([50, 1])
+    expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
+    expect(await avisos(m)).toBe(0)
+  })
+
+  // Codex r6 #2: B cerró con internet; C se abrió sin internet con el reloj atrasado y sale como abierta antes de que B cerrara.
+  it('tres turnos y C con una hora de apertura anterior al cierre de B: la cuenta de B se queda en B', async () => {
+    const m = await dosTurnos({ abiertoB: false })
+    const c = await unTurno(m, hace(15), null)
+    const orderId = await enLinea(m, m.b)
+    await todoEntro(m, cobrar(8, { orderId }, m.a))
+    await quedoAparteDe(m, m.b)
+    expect(await ventasDe(c)).toEqual([0, 0])
+  })
+
+  /** A se cerró sin internet en una terminal: su cierre se fecha al llegar, pero trae a qué hora cerró de verdad. */
+  const cerradaSinInternet = (m: Mundo, min: number) =>
+    prisma.tpvShiftOperation.create({
+      data: {
+        venueId: m.venueId,
+        kind: 'CLOSE',
+        terminalSerial: m.serial,
+        actorStaffId: m.staffId,
+        requestHash: 'x',
+        shiftId: m.a,
+        state: 'APPLIED',
+        requestJson: { isOfflineReplay: true, closedAtLocal: hace(min).toISOString() },
+      },
+    })
+
+  it.each([
+    ['después de ese cierre: entra a la caja que se abrió después', 60, (m: Mundo) => m.b],
+    ['antes de ese cierre: es de A', 100, (m: Mundo) => m.a],
+  ] as const)('A se cerró sin internet y se cobró %s', async (_caso, cobrado, suyo) => {
+    const m = await dosTurnos()
+    await cerradaSinInternet(m, 80)
+    const localOrderId = cuid()
+    await todoEntro(
+      m,
+      abrir(m, cobrado + 2, localOrderId),
+      pedir(m, cobrado + 1, { localOrderId }, cuid()),
+      cobrar(cobrado, { localOrderId }, m.a),
+    )
+    if (suyo(m) === m.a) return quedoAparteDe(m, m.a)
+    expect(await ventasDe(m.b)).toEqual([50, 1])
   })
 
   // Codex r5 #2: cobró con A cerrada y B sin abrir. Ese billete lo recibe quien abre B, como siempre.

@@ -33,17 +33,21 @@ function makeTx(
   return {
     shift: {
       findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
-        // El turno que estaba abierto a una hora (hz:4c6cc82a:D11).
-        if (where?.startTime) {
-          const { gt, lte } = where.startTime
-          return (turnosDelNegocio ?? []).map(turno).find(t => t.startTime > gt && t.startTime <= lte && t.endTime >= lte) ?? null
-        }
         if (typeof where?.id !== 'string') return candidate
         if (where.venueId !== VENUE_ID) return null
         return !turnosDelNegocio || turnosDelNegocio.includes(where.id) ? turno(where.id) : null
       }),
+      // Los turnos que estaban abiertos a una hora (hz:4c6cc82a:D11).
+      findMany: jest.fn().mockImplementation(async ({ where }: any) => {
+        const [{ id }, { startTime }] = where.AND[0].OR
+        return (turnosDelNegocio ?? [])
+          .map(turno)
+          .filter(t => (t.id === id || (t.startTime > startTime.gt && t.startTime <= startTime.lte)) && t.endTime >= startTime.lte)
+      }),
       updateMany: jest.fn().mockResolvedValue({ count: claimedCount }),
     },
+    // Los cierres hechos sin internet, con su hora de verdad: la prueba de integración los cubre contra Postgres.
+    tpvShiftOperation: { findMany: jest.fn().mockResolvedValue([]) },
     order: {
       findFirst: jest.fn().mockResolvedValue({ shiftId: turnoDeLaOrden }),
     },
@@ -611,16 +615,30 @@ describe('paymentShiftClaim — el turno de la venta (expectedShiftId)', () => {
 
       expect(await aLaHora(hora, 1, tx, 'turno-A')).toMatchObject(aparteDe('turno-B'))
       // Sólo los turnos de su misma caja, y abierto a esa hora.
-      expect(tx.shift.findFirst).toHaveBeenCalledWith(
+      expect(tx.shift.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
             venueId: VENUE_ID,
             cashRegisterId: null,
-            startTime: { gt: turno('turno-A').startTime, lte: hora },
-            OR: [{ endTime: null }, { endTime: { gte: hora } }],
+            AND: [
+              { OR: [{ id: 'turno-A' }, { startTime: { gt: turno('turno-A').startTime, lte: hora } }] },
+              { OR: [{ endTime: null }, { endTime: { gte: hora } }] },
+            ],
           },
         }),
       )
+    })
+
+    it('dos turnos salen abiertos a esa hora: no prueba nada y la cuenta se queda donde está', async () => {
+      const tx = makeTx({ id: 'turno-C', status: 'OPEN' }, 1, { enableShifts: true }, TRES, 'turno-B')
+      tx.shift.findMany.mockResolvedValue([turno('turno-B'), turno('turno-C')])
+      expect(await aLaHora(despuesDe('turno-B', 1), 1, tx, 'turno-A')).toMatchObject(aparteDe('turno-B'))
+    })
+
+    it('un cierre sin internet anterior al cobro saca a ese turno, aunque el SERVIDOR lo haya fechado después', async () => {
+      const tx = makeTx({ id: 'turno-B', status: 'OPEN' }, 1, { enableShifts: true }, ['turno-A', 'turno-B'], 'turno-B')
+      tx.tpvShiftOperation.findMany.mockResolvedValue([{ shiftId: 'turno-A' }])
+      expect(await aLaHora(despuesDe('turno-A', 10), 1, tx, 'turno-A')).toMatchObject({ shiftId: 'turno-B', pendingReason: null })
     })
 
     // Las terminales anteriores a la 2.25.1 no mandan su reloj: su hora no prueba nada y la cuenta se queda donde está (Codex r4 #2 y r5 #3).
