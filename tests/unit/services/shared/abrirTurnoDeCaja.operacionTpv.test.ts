@@ -240,7 +240,7 @@ describe('TPV opening operation: durable correspondence', () => {
       )
       m.$queryRaw.mockImplementation((q: any) => {
         if (!/FROM "Staff" s LEFT JOIN "StaffVenue" sv/.test(sqlDe(q))) return Promise.resolve([])
-        const id = q.values[0]
+        const id = q.values[1] // [venueId, staffId, yaComprobado]
         return Promise.resolve(ids.includes(id) ? [{ id, firstName: nombre(id), lastName: 'Caja', posStaffId: `pos-${id}` }] : [])
       })
     }
