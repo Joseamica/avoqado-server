@@ -155,7 +155,7 @@
     {
       "ruta": "Problema: «Esta cancelación cambió mientras la revisabas…»",
       "archivo": "avoqado-server/src/services/giftCards/giftCardCancel.service.ts",
-      "linea": 864
+      "linea": 868
     },
     {
       "ruta": "Problema: «Volver a consultar la cuenta»",
