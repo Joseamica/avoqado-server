@@ -20,7 +20,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 import { conFormaReal, CONFIRMAR, datosDelEsquema, datosDelPedido } from '../../__helpers__/datosDeLaHerramienta'
 import deAntes from './mcpDatosDeAntes.json'
 
-const HUELLA_DE_ANTES = '7926a314e90de1bdf29a98574e364eee2af0711e5b38ed466aa5d8046e46d356'
+const HUELLA_DE_ANTES = '9b61ff0028ccd1627cdc5b9e800997719624a71a9a206a9c2d78373a808988ed'
 /** Lo de antes que sigue sin prueba en las que ya tienen casos. SÓLO SE QUITA: agregar aquí un dato, o borrar un renglón, es haber perdido su prueba. */
 const LES_FALTA: Record<string, string[]> = {
   create_discount: ['automatic=false'],

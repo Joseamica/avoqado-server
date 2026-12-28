@@ -114,6 +114,8 @@ ensena('mark_serialized_item', 'devuelto, con su venta', ['venueId', 'serialNumb
   }
 })
 
+const NO_SE_VENDE = { dice: 'Ya no se puede vender.', regla: 'la terminal rechaza un dañado: abajo se intenta vender' }
+
 ensena('mark_serialized_item', 'dañado, con su venta', ['venueId', 'serialNumber', 'action=damaged'], async () => {
   const { cuenta, renglon, item } = await vendido()
   const promotor = await nombreDe(mundo.m.bea)
@@ -127,6 +129,7 @@ ensena('mark_serialized_item', 'dañado, con su venta', ['venueId', 'serialNumbe
         dice: `«${item.serialNumber}» (Chip) queda como dañado y regresa al almacén.`,
         guarda: cambia(item.id, { status: 'SOLD', custodyState: 'SOLD' }, { status: 'DAMAGED', custodyState: 'ADMIN_HELD' }),
       },
+      NO_SE_VENDE,
       {
         dice: `Sigue ligado a la venta ${cuenta.orderNumber},`,
         sigueIgual: { tabla: 'SerializedItem', es: { id: item.id, orderItemId: renglon.id } },
@@ -166,6 +169,7 @@ ensena('mark_serialized_item', 'dañado, sin vender', ['venueId', 'serialNumber'
       },
       { dice: 'y sigue en el almacén.', sigueIgual: { tabla: 'SerializedItem', es: { id: item.id, custodyState: 'ADMIN_HELD' } } },
       { dice: 'Deja de contarse como disponible.', guarda: cambia(item.id, { status: 'AVAILABLE' }, { status: 'DAMAGED' }) },
+      NO_SE_VENDE,
     ],
     datos: {
       change: {
@@ -178,6 +182,41 @@ ensena('mark_serialized_item', 'dañado, sin vender', ['venueId', 'serialNumber'
     },
     contesta: { ok: true, item: { serialNumber: item.serialNumber, status: 'DAMAGED', custodyState: 'ADMIN_HELD' } },
   }
+})
+
+ensena('mark_serialized_item', 'devuelto, uno que estaba dañado', ['venueId', 'serialNumber', 'action=returned'], async () => {
+  const item = await articulo({ status: 'DAMAGED' })
+  return {
+    c: mundo.c,
+    conocidos: conocidos(),
+    pedir: { venueId: mundo.m.venueId, serialNumber: item.serialNumber, action: 'returned' },
+    mensaje: [
+      {
+        dice: `«${item.serialNumber}» (Chip) queda como devuelto`,
+        guarda: cambia(item.id, { status: 'DAMAGED' }, { status: 'RETURNED' }),
+      },
+      { dice: 'y sigue en el almacén.', sigueIgual: { tabla: 'SerializedItem', es: { id: item.id, custodyState: 'ADMIN_HELD' } } },
+      { dice: 'Deja de estar marcado como dañado.', guarda: cambia(item.id, { status: 'DAMAGED' }, { status: 'RETURNED' }) },
+    ],
+    datos: {
+      change: {
+        serialNumber: item.serialNumber,
+        action: 'returned',
+        effect: 'queda como devuelto y sigue en el almacén',
+        sale: null,
+        heldBy: [],
+      },
+    },
+    contesta: { ok: true, item: { serialNumber: item.serialNumber, status: 'RETURNED', custodyState: 'ADMIN_HELD' } },
+  }
+})
+
+it('🔴 dijo que un dañado ya no se puede vender: la terminal lo rechaza', async () => {
+  const item = await articulo()
+  const pedido = { venueId: mundo.m.venueId, serialNumber: item.serialNumber, action: 'damaged' }
+  const v = await mundo.c.call('mark_serialized_item', pedido)
+  await mundo.c.call('mark_serialized_item', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  await expect(serializedInventoryService.scan(mundo.m.venueId, item.serialNumber)).rejects.toMatchObject({ code: 'ITEM_DAMAGED' })
 })
 
 it('🔴 si pasa a otra persona mientras se lee, no se marca', async () => {

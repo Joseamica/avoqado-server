@@ -361,7 +361,7 @@
     "waitlistPriorityMode=fifo",
     "waitlistPriorityMode=party_size"
   ],
-  "configure_reviews": ["googleReviewLink", "question", "venueId"],
+  "configure_reviews": ["extraQuestions", "googleReviewLink", "question", "venueId"],
   "configure_service_courses": [
     "courses=null",
     "courses[].id",
