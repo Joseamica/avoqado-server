@@ -193,7 +193,7 @@ describe('hz:dbbb9a75:D5 · la terminal registra un reembolso y la compra ya ten
 
     const [caso] = await casos(s)
     expect(caso.amount?.toFixed(2)).toBe('200.00')
-    expect(caso.observedState).toMatchObject({ terminalMonto: '200.00', otroMonto: '300.00' })
+    expect(caso.observedState).toMatchObject({ terminalMonto: '200.00', otroMonto: '300.00', otroMedio: 'Efectivo' })
   })
 
   it('antes salieron $100 y $50, y la terminal devolvió $200: los suma, nombra los dos y el monto son esos $150', async () => {

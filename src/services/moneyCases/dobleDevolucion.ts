@@ -3,7 +3,7 @@ import prisma from '@/utils/prismaClient'
 import { sqlCuentasDeLaCompra } from '@/services/exchanges/exchangeMarks'
 import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
-import { METODOS_DE_PAGO_DEL_RECIBO } from '@/services/email.service'
+import { ETIQUETA_METODO } from '@/services/shared/receiptLayout/prismaAdapter'
 import { abrirCasos } from './abrirCasos'
 
 /**
@@ -109,7 +109,7 @@ async function abrirCasosDeDoblesDevolucionesEn(db: Pick<Prisma.TransactionClien
         authorizationNumber: f.autorizacion,
         refundPaymentId: f.id,
         otroMonto: f.otro_monto.toFixed(2),
-        otroMedio: f.otro_nombre ?? METODOS_DE_PAGO_DEL_RECIBO[f.otro_medio] ?? f.otro_medio,
+        otroMedio: f.otro_nombre ?? ETIQUETA_METODO[f.otro_medio] ?? f.otro_medio,
         otroCuando: f.otro_cuando.toISOString(),
         otrosReembolsos: f.otros,
       },
