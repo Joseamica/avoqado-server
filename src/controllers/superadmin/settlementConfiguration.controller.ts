@@ -17,7 +17,7 @@ import { ipDelCliente } from '@/utils/clientIp'
  */
 export async function getSettlementConfigurations(req: Request, res: Response, next: NextFunction) {
   try {
-    const { merchantAccountId, cardType, includeExpired } = req.query
+    const { merchantAccountId, cardType, includeExpired, includeScheduled } = req.query
 
     const configurations = await settlementConfigService.getSettlementConfigurations(
       {
@@ -25,6 +25,7 @@ export async function getSettlementConfigurations(req: Request, res: Response, n
         cardType: cardType as any,
       },
       includeExpired === 'true',
+      includeScheduled === 'true',
     )
 
     res.json({

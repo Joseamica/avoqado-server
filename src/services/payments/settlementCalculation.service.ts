@@ -206,6 +206,21 @@ export function isAfterCutoff(transactionDate: Date, cutoffTime: string, timezon
   return transactionTimeInMinutes > cutoffTimeInMinutes
 }
 
+/** El plazo que rige hoy por cuenta y tarjeta, para enseñarlo. `effectiveTo: null` no basta: también lo cumple uno programado. */
+export async function plazosDeHoy(merchantAccountIds: string[]) {
+  const ahora = new Date()
+  return prisma.settlementConfiguration.findMany({
+    where: {
+      merchantAccountId: { in: merchantAccountIds },
+      effectiveFrom: { lte: ahora },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }],
+    },
+    select: { merchantAccountId: true, cardType: true, settlementDays: true, settlementDayType: true },
+    distinct: ['merchantAccountId', 'cardType'],
+    orderBy: [{ cardType: 'asc' }, { effectiveFrom: 'desc' }],
+  })
+}
+
 /**
  * Find active settlement configuration for a merchant account and card type
  *

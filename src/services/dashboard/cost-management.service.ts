@@ -8,6 +8,7 @@ import { logAction } from './activity-log.service'
 import { getEffectivePricingForSlot } from '../organization-payment-config.service'
 import { findActiveProviderCostStructure } from '../payments/transactionCost.service'
 import { inicioDeVigencia } from '../../utils/datetime'
+import { sinTerminar } from '../superadmin/versionesPorFecha'
 
 // ===== INTERFACES =====
 
@@ -235,13 +236,14 @@ export async function getMonthlyProfits(params: MonthlyProfitParams) {
 export async function getCostStructureAnalysis(): Promise<CostStructureAnalysis[]> {
   logger.info('Getting cost structure analysis')
 
+  const ahora = new Date()
   const providers = await prisma.paymentProvider.findMany({
     where: { active: true },
     include: {
       merchants: {
         include: {
           costStructures: {
-            where: { active: true },
+            where: { active: true, effectiveFrom: { lte: ahora }, ...sinTerminar(ahora) }, // el que rige, no uno programado
             orderBy: { effectiveFrom: 'desc' },
             take: 1,
           },
@@ -662,7 +664,7 @@ async function guardarVersionDelPanel(
     datos: Record<string, any>
     include: Record<string, unknown>
     /** La versión que el COBRO usa a esa hora (para heredar su IVA). */
-    leerVigente: (ahora: Date) => Promise<{ includesTax: boolean | null; taxRate: unknown } | null>
+    leerVigente: (ahora: Date) => Promise<{ id: string; includesTax: boolean | null; taxRate: unknown } | null>
   },
   ahoraFijo?: Date,
 ) {
@@ -692,13 +694,16 @@ async function guardarVersionDelPanel(
   const misma = await delegado.findFirst({
     where: { ...v.alcance, effectiveFrom: { in: [inicioDeVigencia(desde), desde] } },
     orderBy: { effectiveFrom: 'desc' },
-    select: { id: true, createdAt: true, active: true },
+    select: { id: true, createdAt: true },
   })
+  const vigente = await v.leerVigente(ahora)
   const esLaDeHoy =
-    misma && misma.active && desde.getTime() === hoyDelPanel(ahora).getTime() && misma.createdAt >= inicioDeHoyEnMexico(ahora)
+    misma &&
+    misma.id === vigente?.id && // sigue abierta debajo de una que ya la reemplazó (hz:a2645786:D1): ésa ya no se corrige
+    desde.getTime() === hoyDelPanel(ahora).getTime() &&
+    misma.createdAt >= inicioDeHoyEnMexico(ahora)
   if (misma && !esLaDeHoy) throw new ConflictError(TEXTO_VERSION_QUE_YA_RIGIO, 'VERSION_QUE_YA_RIGIO')
 
-  const vigente = await v.leerVigente(ahora)
   await delegado.updateMany({
     where: { ...v.alcance, active: true, effectiveFrom: { lte: ahora }, ...(misma ? { id: { not: misma.id } } : {}) },
     data: { active: false, effectiveTo: ahora },
