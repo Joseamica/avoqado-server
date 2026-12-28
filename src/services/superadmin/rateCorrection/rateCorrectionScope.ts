@@ -54,3 +54,10 @@ export const correccionesHechas = async (db: Pick<Prisma.TransactionClient, 'rat
       orderBy: { status: 'asc' },
     }),
   )
+
+/**
+ * Lo primero de la transacción de aplicar y de deshacer: una corrección a la vez por sucursal. Sin esto, la segunda podía apartar un
+ * reembolso porque la primera tenía tomado su original y corregir sólo lo demás, sin que `correccionesHechas` viera a la primera.
+ */
+export const unaCorreccionALaVez = (tx: Pick<Prisma.TransactionClient, '$executeRaw'>, venueId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`correccion-de-tarifas:${venueId}`}, 0))`

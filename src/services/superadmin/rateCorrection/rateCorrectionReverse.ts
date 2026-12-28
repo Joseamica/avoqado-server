@@ -3,6 +3,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '@/services/shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '@/services/shared/candadosDelLote'
+import { unaCorreccionALaVez } from './rateCorrectionScope'
 import { formatInVenueTimezone } from '@/utils/datetime'
 
 export async function reverseRateCorrection(batchId: string, ctx: { staffId: string | null }) {
@@ -23,6 +24,7 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
   const excludedProtocolPaymentIds: string[] = []
   const reversed = await prisma.$transaction(
     async tx => {
+      await unaCorreccionALaVez(tx, batch.venueId)
       const ids = batch.entries.map(e => e.paymentId)
       const candados = await bloquearLoteConOriginales(tx, { venueId: batch.venueId, paymentIds: ids })
       if (candados.ocupados.length) {

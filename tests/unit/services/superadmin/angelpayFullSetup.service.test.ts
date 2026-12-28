@@ -398,18 +398,20 @@ describe('fullSetupAngelPayMerchant — la tarifa del negocio no puede empezar e
     expect(guardada.getTime()).toBeLessThan(adelantado.getTime())
   })
 
-  it('una tarifa programada que la pantalla no vio no se cancela en silencio: 409; la que sí vio, o una pantalla anterior, pasan (hz:19df0a5a:D3)', async () => {
-    const programada = { id: 'programada', effectiveFrom: new Date(Date.now() + 24 * 60 * 60 * 1000) }
-    mockedPricing.venuePricingStructure.updateManyAndReturn.mockResolvedValue([{ id: 'vigente', effectiveFrom: new Date(0) }, programada])
-    const alta = (pricingStructuresSeen?: string[]) =>
+  it('una tarifa programada que la pantalla no avisó, o que cambió de fecha, no se cancela en silencio: 409 (hz:19df0a5a:D3)', async () => {
+    const effectiveFrom = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    mockedPricing.venuePricingStructure.updateManyAndReturn.mockResolvedValue([{ effectiveFrom: new Date(0) }, { effectiveFrom }])
+    const alta = (scheduledPricingSeen?: string[]) =>
       fullSetupAngelPayMerchant(
-        baseInput({ pricing: pricing(new Date().toISOString()), pricingStructuresSeen } as Partial<FullSetupAngelPayInput>),
+        baseInput({ pricing: pricing(new Date().toISOString()), scheduledPricingSeen } as Partial<FullSetupAngelPayInput>),
       )
 
-    await expect(alta([])).rejects.toMatchObject({ statusCode: 409, code: 'PRICING_SCHEDULED_SINCE_REVIEW' })
+    // `undefined`: una pestaña abierta desde antes, que no sabe avisar.
+    for (const avisadas of [undefined, [], [new Date(effectiveFrom.getTime() - 1000).toISOString()]]) {
+      await expect(alta(avisadas)).rejects.toMatchObject({ statusCode: 409, code: 'PRICING_SCHEDULED_SINCE_REVIEW' })
+    }
     expect(mockedPricing.venuePricingStructure.create).not.toHaveBeenCalled()
-    await expect(alta(['programada'])).resolves.toMatchObject({ pricingStructureId: 'pricing-1' })
-    await expect(alta(undefined)).resolves.toMatchObject({ pricingStructureId: 'pricing-1' })
+    await expect(alta([effectiveFrom.toISOString()])).resolves.toMatchObject({ pricingStructureId: 'pricing-1' })
   })
 
   it('sin tarifa: el alta sigue igual (la validación no estorba)', async () => {

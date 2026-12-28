@@ -16,6 +16,7 @@ import { previewRateCorrection } from '@/services/superadmin/rateCorrection/rate
 import { applyRateCorrection } from '@/services/superadmin/rateCorrection/rateCorrectionApply'
 import { reverseRateCorrection } from '@/services/superadmin/rateCorrection/rateCorrectionReverse'
 import * as moduloDelProtocolo from '@/services/shared/cobroDelProtocolo'
+import * as alcance from '@/services/superadmin/rateCorrection/rateCorrectionScope'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO } from '@/services/shared/cobroDelProtocolo'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
@@ -319,15 +320,16 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
 
   it('dos correcciones a la vez: la que calculó antes de que terminara la otra no escribe nada (hz:19df0a5a:D1)', async () => {
     const p = await legacy()
-    // La primera ya calculó con el fee de $3; justo antes de tomar los candados, otra corrección entera entra y termina.
-    const bloquear = moduloDelProtocolo.bloquearPayments
+    // La primera ya contó las correcciones hechas; antes de su transacción, otra entera entra y termina.
+    const contar = alcance.correccionesHechas
     let otra!: Awaited<ReturnType<typeof applyRateCorrection>>
-    jest.spyOn(moduloDelProtocolo, 'bloquearPayments').mockImplementationOnce(async (db, ids, marcador) => {
+    jest.spyOn(alcance, 'correccionesHechas').mockImplementationOnce(async (db, venueId) => {
+      const antes = await contar(db, venueId)
       otra = await applyRateCorrection(
         { ...args('CREATE_COST'), newVenueRates: { ...tarifasNuevas, creditRate: 0.1 } },
         { staffId: f.staffId },
       )
-      return bloquear(db, ids, marcador)
+      return antes
     })
 
     await expect(applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })).rejects.toMatchObject({
@@ -820,6 +822,37 @@ describe('Codex R15-2 · la corrección de tarifas PROTEGE el par ORIGINAL → r
     expect(libre).toMatchObject({ excludedBusyPaymentIds: [], excludedProtocolPaymentIds: [] })
     expect(await prisma.rateCorrectionEntry.count({ where: { batchId: libre.id, paymentId: { in: [r1.id, r2.id] } } })).toBe(2)
     expect(Number((await pago(otroViejo.id)).feeAmount)).toBeCloseTo(8.5, 6)
+  })
+
+  it('dos correcciones EN CURSO que comparten un reembolso: la segunda espera a la primera y no corrige sólo lo demás (hz:19df0a5a:D1)', async () => {
+    const original = await legacy()
+    const reembolso = await reembolsar(original)
+    await retrodatar(original.id)
+    const soloDeLaSegunda = await legacy()
+    // La primera (sólo el reembolso) se queda con sus candados tomados; la segunda alcanza el reembolso y otro cobro.
+    const bloquear = moduloDelProtocolo.bloquearPayments
+    let entro!: () => void, soltar!: () => void
+    const adentro = new Promise<void>(res => (entro = res))
+    const compuerta = new Promise<void>(res => (soltar = res))
+    jest.spyOn(moduloDelProtocolo, 'bloquearPayments').mockImplementationOnce(async (db, ids, marcador) => {
+      const resultado = await bloquear(db, ids, marcador)
+      entro()
+      await compuerta
+      return resultado
+    })
+    const { createdAt } = await pago(reembolso.id)
+    const primera = applyRateCorrection({ ...args('CREATE_COST'), dateFrom: createdAt, dateTo: createdAt }, ctx())
+    await adentro
+    const segunda = applyRateCorrection(desdeHaceMedaHora(), ctx()).then(
+      () => 'aplicada',
+      (e: Error) => e.message,
+    )
+    // Sin el turno, la segunda ya habría terminado aquí con el otro cobro corregido.
+    expect(await Promise.race([segunda, new Promise(res => setTimeout(() => res('esperando'), 1500))])).toBe('esperando')
+    soltar()
+    await expect(primera).resolves.toMatchObject({ paymentCount: 1 })
+    expect(await segunda).toMatch(/Otra corrección de esta sucursal terminó/)
+    expect(Number((await pago(soloDeLaSegunda.id)).feeAmount)).toBe(3)
   })
 
   it('REVERSE · con un original OCUPADO (en el lote) no se deshace NADA, sin esperar, y se pide reintentar; libre, se deshace completo (hz:19df0a5a:D1)', async () => {

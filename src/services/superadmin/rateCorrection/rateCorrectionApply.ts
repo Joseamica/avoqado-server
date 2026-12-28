@@ -10,7 +10,7 @@ import { findActiveProviderCostStructure } from '@/services/payments/transaction
 import { previewRateCorrection, recomputePaymentEconomics, partirPorProtocolo, PreviewArgs } from './rateCorrectionPreview'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '../../shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '../../shared/candadosDelLote'
-import { buildScopeWhere, correccionesHechas } from './rateCorrectionScope'
+import { buildScopeWhere, correccionesHechas, unaCorreccionALaVez } from './rateCorrectionScope'
 import { RateStructureLike } from './rateRecompute'
 
 /**
@@ -279,13 +279,14 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const ocupados: string[] = []
     const applied = await prisma.$transaction(
       async tx => {
-        const candados = await bloquearLoteConOriginales(tx, { venueId: args.venueId, paymentIds })
+        await unaCorreccionALaVez(tx, args.venueId)
         if ((await correccionesHechas(tx, args.venueId)) !== hechasAntes) {
           throw new ConflictError(
             'Otra corrección de esta sucursal terminó mientras se calculaba ésta. Revísala y vuelve a aplicarla.',
             'RATE_CORRECTION_LOCK_UNSTABLE',
           )
         }
+        const candados = await bloquearLoteConOriginales(tx, { venueId: args.venueId, paymentIds })
         ocupados.push(...candados.ocupados)
         const protocoloAhora = await cobrosDelProtocolo(tx, candados.bloqueados)
         excluidosTarde.push(...candados.bloqueados.filter(id => protocoloAhora.has(id)))
