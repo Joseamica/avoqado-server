@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1bf637d17bcfa5c1055bc16d7f3967bc705f4977",
+  "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -125,12 +125,12 @@
     {
       "afirmacion": "Desde la 2.25.76 crear necesita internet: sin red no se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 252
+      "linea": 269
     },
     {
-      "afirmacion": "«Sin conexión: para crear una reserva necesitas internet. Inténtalo cuando regrese.»",
+      "afirmacion": "«Sin conexión: para agendar necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 493
+      "linea": 530
     },
     {
       "afirmacion": "Lo escrito sigue ahí: el aviso no cierra el formulario",
@@ -145,7 +145,7 @@
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 235
+      "linea": 252
     },
     {
       "afirmacion": "Si sigue sin respuesta: «No sabemos si se creó»",
@@ -155,7 +155,7 @@
     {
       "afirmacion": "«Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 477
+      "linea": 512
     },
     {
       "afirmacion": "El segundo «Crear» del mismo formulario lleva la misma llave",
@@ -170,12 +170,12 @@
     {
       "afirmacion": "«Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 478
+      "linea": 513
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 480
+      "linea": 516
     },
     {
       "afirmacion": "Versión anterior, cita nueva: «Pudo haberse creado: búscala en la agenda…»",
