@@ -180,6 +180,34 @@ describe('fullSetupAngelPayMerchant (integration)', () => {
     })
     const merchantsBefore = await prisma.merchantAccount.count()
 
+    // Ese día ya tiene costo o plazo guardado a medianoche UTC: no se agrega otro a las 0:00 de México (hz:a2645786:D1, Codex r6 #9).
+    const dia = '2099-02-01T00:00:00.000Z'
+    const tasas = { debitRate: 0.03, creditRate: 0.03, amexRate: 0.03, internationalRate: 0.03 }
+    const settlement = {
+      settlementDays: 1,
+      settlementDayType: 'BUSINESS_DAYS' as const,
+      cutoffTime: '23:00',
+      cutoffTimezone: 'America/Mexico_City',
+    }
+    const reusar = {
+      venueId: VENUE_ID,
+      login: { mode: 'existing' as const, angelpayUserAccountId: createdLoginId },
+      merchant: { mode: 'existing' as const, merchantAccountId: discovered.id },
+      slot: { accountType: 'SECONDARY' as const, mode: 'fill' as const },
+    }
+    await prisma.providerCostStructure.create({
+      data: { providerId: angelpayProvider.id, merchantAccountId: discovered.id, ...tasas, effectiveFrom: new Date(dia) },
+    })
+    await prisma.settlementConfiguration.create({
+      data: { merchantAccountId: discovered.id, cardType: 'AMEX', ...settlement, effectiveFrom: new Date(dia) },
+    })
+    await expect(
+      fullSetupAngelPayMerchant({ ...reusar, cost: { ...tasas, includesTax: false, taxRate: 0.16, effectiveFrom: dia } }),
+    ).rejects.toThrow(/Ya hay un costo/)
+    await expect(fullSetupAngelPayMerchant({ ...reusar, settlement: { ...settlement, effectiveFrom: dia } })).rejects.toThrow(
+      /Ya hay un plazo/,
+    )
+
     const result = await fullSetupAngelPayMerchant({
       venueId: VENUE_ID,
       login: { mode: 'existing', angelpayUserAccountId: createdLoginId },

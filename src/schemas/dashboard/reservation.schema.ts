@@ -444,6 +444,11 @@ export const horaDeLaCitaVista = z
   .string({ invalid_type_error: 'La hora de la cita no es válida' })
   .datetime({ offset: true, message: 'La hora de la cita no es válida' })
 
+/** hz:0e9fdf20:D23: el anticipo que se vio, por cuándo se pidió (`depositRequestedAt`, tal cual lo mandó el SERVIDOR). */
+export const anticipoVisto = z
+  .string({ invalid_type_error: 'El anticipo que se vio no es válido' })
+  .datetime({ offset: true, message: 'El anticipo que se vio no es válido' })
+
 // hz:ea4f509b:D2 (dirección B, 7-dic): la llave de ESTE cambio de clase. La pantalla manda una por cambio y la repite sólo al reintentar.
 // Opcional: las pantallas ya publicadas no la mandan.
 const llaveDelCambio = z

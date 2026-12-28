@@ -65,7 +65,7 @@ Desde la versión 2.25.88, la pregunta sale en la cita, desde ese día, cuando e
 - Si dice «El cliente reclamó este pago a su banco y el banco ya retiró el dinero. Cóbrale completo cuando llegue.», no hay nada que contestar: cóbrale el servicio completo.
 - *Contesté mal*: si sale *Deshacer llegada*, tócalo y la pregunta regresa. Si marcaste *No vino* y sí llegó, toca *Sí llegó*. Una devolución ya no se deshace.
 - *¿Ya se le regresó?* Abajo, en *Anticipo*, mira el *Estado*: «Devolución en proceso», «Devuelto» o «Ya se descontó en la caja». «Retenido» es que se lo quedó el negocio. Si abajo dice *Depósito*, «Reembolsado» es que ya se le devolvió. Si dice «El banco rechazó la devolución. Avoqado ya lo está revisando: no le digas que ya la tiene», espera: no hace falta contestar otra vez.
-- Si está pagando su anticipo con la cita abierta en tu pantalla, la pregunta sale sola en menos de un minuto. El anticipo no se pide desde la caja.
+- Si está pagando su anticipo con la cita abierta en tu pantalla, la pregunta sale sola en menos de un minuto.
 
 ## Sin internet
 
