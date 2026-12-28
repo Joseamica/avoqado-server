@@ -731,6 +731,32 @@ router.use('/impersonation', impersonationRoutes)
 // --- Authentication Routes ---
 /**
  * @openapi
+ * /api/v1/dashboard/envios/cerrar:
+ *   post:
+ *     tags: [Authentication]
+ *     summary: Ask whether a dashboard save arrived, and close it if it did not
+ *     description: |
+ *       For a save whose response was lost. The save's number travels in `Idempotency-Key` (`envio_<uuid>`). It never runs anything: if the save
+ *       arrived it returns its original response (`X-Envio-Estado: hecho`); otherwise the number is closed and can never run (`cerrado`).
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - name: Idempotency-Key
+ *         in: header
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       409:
+ *         description: "`X-Envio-Estado` says which: cerrado, en-curso, sin-saber or ajeno"
+ */
+// Con número contesta `envioUnico`, al final de `authenticateTokenMiddleware`; aquí sólo llega quien no lo trae.
+router.post('/envios/cerrar', authenticateTokenMiddleware, (_req, res) => {
+  res.status(400).json({ message: 'Falta el número del guardado (Idempotency-Key).' })
+})
+
+/**
+ * @openapi
  * /api/v1/dashboard/auth/status:
  *   get:
  *     tags: [Authentication]

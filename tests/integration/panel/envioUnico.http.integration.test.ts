@@ -1,0 +1,447 @@
+/**
+ * Integración (base REAL desechable) — hz:dffff673:D9: un guardado del panel se hace una sola vez.
+ *
+ * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`) y, si se pierde la respuesta, lo vuelve a mandar igual.
+ * Primera parte: por las rutas reales del panel. Segunda: qué contesta la repetición en cada caso, con rutas de prueba detrás del mismo paso.
+ */
+import { randomUUID } from 'crypto'
+import express, { type Request, type Response } from 'express'
+import type { Server } from 'http'
+import jwt from 'jsonwebtoken'
+import request from 'supertest'
+
+jest.setTimeout(60000)
+
+import app from '@/app'
+import { getCorsConfig } from '@/config/corsOptions'
+import { McpRetentionJob } from '@/jobs/mcp-retention.job'
+import { envioUnico, recibirEnvio } from '@/middlewares/envioUnico.middleware'
+import prisma from '@/utils/prismaClient'
+
+const RUN = `${Date.now()}-${process.pid}`
+const numeroNuevo = () => `envio_${randomUUID()}`
+const estado = (r: { headers: Record<string, string> }) => r.headers['x-envio-estado']
+
+let server: Server
+let orgId: string
+let venueId: string
+let duena: string
+let socia: string
+
+const persona = async (nombre: string) =>
+  (
+    await prisma.staff.create({
+      data: {
+        email: `envio-${nombre}-${RUN}@example.test`,
+        firstName: nombre,
+        lastName: 'Prueba',
+        organizations: { create: { organizationId: orgId, role: 'OWNER', isPrimary: true, isActive: true } },
+        venues: { create: { venueId, role: 'OWNER', active: true } },
+      },
+    })
+  ).id
+
+beforeAll(async () => {
+  orgId = (await prisma.organization.create({ data: { name: `Envío ${RUN}`, email: `envio-${RUN}@example.test`, phone: '5550000000' } })).id
+  venueId = (
+    await prisma.venue.create({
+      data: {
+        name: `Envío ${RUN}`,
+        slug: `envio-${RUN}`,
+        organizationId: orgId,
+        address: 'X',
+        city: 'X',
+        state: 'X',
+        country: 'MX',
+        zipCode: '00000',
+        timezone: 'America/Mexico_City',
+      },
+    })
+  ).id
+  duena = await persona('duena')
+  socia = await persona('socia')
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(listo => server.once('listening', () => listo()))
+})
+
+afterAll(async () => {
+  if (server) await new Promise<void>(listo => server.close(() => listo()))
+  if (!venueId || !orgId) return
+  const step = (fn: () => Promise<unknown>) => fn().catch(() => undefined)
+  await step(() => prisma.panelEnvio.deleteMany({ where: { staffId: { in: [duena, socia] } } }))
+  await step(() => prisma.modifierGroup.deleteMany({ where: { venueId } }))
+  await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+  await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
+  await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
+  await step(() => prisma.staffOrganization.deleteMany({ where: { organizationId: orgId } }))
+  await step(() => prisma.staff.deleteMany({ where: { email: { endsWith: `-${RUN}@example.test` } } }))
+  await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+})
+
+const sesion = (quien: string) =>
+  `Bearer ${jwt.sign({ sub: quien, orgId, venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })}`
+
+const grupo = { required: false, allowMultiple: true, minSelections: 0, maxSelections: 3, active: true }
+const crearGrupo = (nombre: string, llave?: string, quien = duena) => {
+  const p = request(server).post(`/api/v1/dashboard/venues/${venueId}/modifier-groups`).set('Authorization', sesion(quien))
+  if (llave) p.set('Idempotency-Key', llave)
+  return p.send({ ...grupo, name: nombre })
+}
+const cuantos = (nombre: string) => prisma.modifierGroup.count({ where: { venueId, name: nombre } })
+
+describe('por las rutas del panel', () => {
+  it('el mismo número dos veces: un solo grupo y la misma respuesta', async () => {
+    const numero = numeroNuevo()
+    const uno = await crearGrupo('Repetido', numero)
+    const dos = await crearGrupo('Repetido', numero)
+    expect([uno.status, estado(uno)]).toEqual([201, 'nuevo'])
+    expect([dos.status, estado(dos), dos.body]).toEqual([201, 'hecho', uno.body])
+    expect(dos.headers['content-type']).toBe(uno.headers['content-type'])
+    expect(await cuantos('Repetido')).toBe(1)
+  })
+
+  it('el mismo número 20 veces a la vez: uno solo; las demás, su respuesta o «en curso»', async () => {
+    const numero = numeroNuevo()
+    const todas = await Promise.all(Array.from({ length: 20 }, () => crearGrupo('Veinte', numero)))
+    expect(await cuantos('Veinte')).toBe(1)
+    expect(todas.filter(r => estado(r) === 'nuevo')).toHaveLength(1)
+    for (const r of todas) expect([201, 409]).toContain(r.status)
+    for (const r of todas.filter(x => x.status === 409)) expect([estado(r), r.body.code]).toEqual(['en-curso', 'ENVIO_EN_CURSO'])
+    expect(estado(await crearGrupo('Veinte', numero))).toBe('hecho')
+  })
+
+  it('otro toque es otro número: se hace otra vez, aunque lo guardado sea idéntico', async () => {
+    await crearGrupo('A propósito', numeroNuevo())
+    await crearGrupo('A propósito', numeroNuevo())
+    expect(await cuantos('A propósito')).toBe(2)
+  })
+
+  it('sin número, o con una llave que no es del panel, sale como siempre', async () => {
+    const r = await crearGrupo('Como antes')
+    expect([r.status, estado(r)]).toEqual([201, undefined])
+    const llave = randomUUID()
+    await crearGrupo('Llave ajena', llave)
+    expect(estado(await crearGrupo('Llave ajena', llave))).toBeUndefined()
+    expect(await cuantos('Llave ajena')).toBe(2)
+  })
+
+  it('de otra persona: no se hace y no se le enseña la respuesta', async () => {
+    const numero = numeroNuevo()
+    await crearGrupo('Ajeno', numero)
+    const r = await crearGrupo('Ajeno', numero, socia)
+    expect([r.status, estado(r), r.body.code]).toEqual([409, 'ajeno', 'ENVIO_AJENO'])
+    expect(JSON.stringify(r.body)).not.toContain('"Ajeno"')
+    expect(await cuantos('Ajeno')).toBe(1)
+  })
+
+  // `fichaJuntadaEnCuerpo` deja tal cual lo que trae `Idempotency-Key`: si viera el número, una ficha juntada se quedaría con el id viejo.
+  it('toma el número antes de que nadie más mire el encabezado', () => {
+    const pasos = (app as any)._router.stack.map((capa: { name: string }) => capa.name) as string[]
+    expect(pasos.indexOf('recibirEnvio')).toBeGreaterThan(-1)
+    expect(pasos.indexOf('recibirEnvio')).toBeLessThan(pasos.indexOf('fichaJuntadaEnCuerpo'))
+  })
+
+  it('el aviso va en toda respuesta de /dashboard, también sin sesión, y en ninguna otra', async () => {
+    const con = await request(server).get(`/api/v1/dashboard/venues/${venueId}/modifier-groups`)
+    const estadoDeSesion = await request(server).get('/api/v1/dashboard/auth/status')
+    const movil = await request(server).get(`/api/v1/mobile/venues/${venueId}/orders`)
+    expect([con.status, con.headers['x-envio-unico']]).toEqual([401, '1'])
+    expect(estadoDeSesion.headers['x-envio-unico']).toBe('1')
+    const leer = (quien: string) =>
+      request(server).get(`/api/v1/dashboard/venues/${venueId}/modifier-groups`).set('Authorization', sesion(quien))
+    const [suya, otraVez, deLaSocia] = [await leer(duena), await leer(duena), await leer(socia)].map(r => r.headers['x-envio-unico'])
+    expect(suya).toMatch(/^[0-9a-f]{16}$/)
+    expect([otraVez === suya, deLaSocia === suya]).toEqual([true, false])
+    expect(movil.headers['x-envio-unico']).toBeUndefined()
+  })
+
+  it('apagado: ya no avisa, pero un número que ya salió se sigue respetando', async () => {
+    const numero = numeroNuevo()
+    await crearGrupo('Apagado', numero)
+    process.env.ENVIO_UNICO = 'off'
+    try {
+      const r = await crearGrupo('Apagado', numero)
+      expect([r.headers['x-envio-unico'], estado(r)]).toEqual([undefined, 'hecho'])
+    } finally {
+      delete process.env.ENVIO_UNICO
+    }
+    expect(await cuantos('Apagado')).toBe(1)
+  })
+
+  it('cerrar: exige sesión y número, y el que se cerró ya no entra', async () => {
+    const cerrar = (numero?: string) => {
+      const p = request(server).post('/api/v1/dashboard/envios/cerrar').set('Authorization', sesion(duena))
+      return numero ? p.set('Idempotency-Key', numero) : p
+    }
+    expect((await request(server).post('/api/v1/dashboard/envios/cerrar').set('Idempotency-Key', numeroNuevo())).status).toBe(401)
+    expect((await cerrar()).status).toBe(400)
+
+    const nunca = numeroNuevo()
+    const cerrado = await cerrar(nunca)
+    expect([cerrado.status, estado(cerrado), cerrado.body.code]).toEqual([409, 'cerrado', 'ENVIO_CERRADO'])
+    const tarde = await crearGrupo('Llegó tarde', nunca)
+    expect([tarde.status, estado(tarde), await cuantos('Llegó tarde')]).toEqual([409, 'cerrado', 0])
+
+    const numero = numeroNuevo()
+    const uno = await crearGrupo('Sí llegó', numero)
+    const pregunta = await cerrar(numero)
+    expect([pregunta.status, estado(pregunta), pregunta.body]).toEqual([201, 'hecho', uno.body])
+    expect(await cuantos('Sí llegó')).toBe(1)
+  })
+
+  it('el navegador puede leer los dos encabezados', () => {
+    expect(getCorsConfig('production').exposedHeaders).toEqual(expect.arrayContaining(['X-Envio-Unico', 'X-Envio-Estado']))
+    expect(getCorsConfig('production').allowedHeaders).toContain('Idempotency-Key')
+  })
+})
+
+describe('qué contesta la repetición', () => {
+  const GRANDE = 'x'.repeat(5 * 1024 * 1024 + 1)
+  let hechas = 0
+  let soltar: () => void = () => undefined
+  let rutas: Server
+
+  const casos: Record<string, (req: Request, res: Response) => unknown> = {
+    json: (req, res) => res.status(201).json({ vez: hechas, llave: req.get('Idempotency-Key') ?? null }),
+    vacio: (_req, res) => res.status(204).send(),
+    rechazo: (_req, res) => res.status(400).json({ message: 'El nombre es obligatorio' }),
+    falla: (_req, res) => res.status(500).json({ message: `Falló ${hechas}` }),
+    texto: (_req, res) => res.type('text/plain').send(`Listo ${hechas}`),
+    archivo: (_req, res) => res.type('application/pdf').send(Buffer.from([0, 255, 13, 10, hechas])),
+    partes: (_req, res) => {
+      res.write('a')
+      res.end('b')
+    },
+    grande: (_req, res) => res.send(GRANDE),
+    lento: async (_req, res) => {
+      await new Promise<void>(listo => (soltar = listo))
+      res.status(201).json({ vez: hechas })
+    },
+    contestaYTruena: (_req, res) => {
+      res.status(201).json({ vez: hechas })
+      throw new Error('después de contestar')
+    },
+  }
+
+  beforeAll(async () => {
+    const chica = express()
+    chica.use(recibirEnvio)
+    chica.use((req, _res, next) => {
+      const actor = req.get('x-actor')
+      req.authContext = {
+        userId: req.get('x-quien') ?? duena,
+        realUserId: actor ?? req.get('x-quien') ?? duena,
+        orgId,
+        venueId,
+        role: 'OWNER',
+      } as any
+      next()
+    })
+    // Dos veces a propósito: hay rutas del panel que revisan la sesión dos veces en la misma petición.
+    chica.use(envioUnico, envioUnico)
+    chica.all('/:caso', (req, res, next) => {
+      hechas++
+      Promise.resolve()
+        .then(() => casos[req.params.caso](req, res))
+        .catch(next)
+    })
+    chica.use((_error: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
+      if (!res.headersSent) res.status(500).json({ message: 'segunda respuesta' })
+    })
+    rutas = chica.listen(0, '127.0.0.1')
+    await new Promise<void>(listo => rutas.once('listening', () => listo()))
+  })
+  afterAll(() => new Promise<void>(listo => void rutas.close(() => listo())))
+  beforeEach(() => {
+    hechas = 0
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  const mandar = (caso: string, numero: string, cabeceras: Record<string, string> = {}) =>
+    request(rutas).post(`/${caso}`).set('Idempotency-Key', numero).set(cabeceras).buffer(true)
+  const fila = async (numero: string) =>
+    prisma.panelEnvio
+      .findFirst({ where: { staffId: duena }, orderBy: { createdAt: 'desc' } })
+      .then(f => f ?? Promise.reject(new Error(numero)))
+
+  it.each(['json', 'vacio', 'rechazo', 'falla', 'texto', 'archivo', 'contestaYTruena'])(
+    '%s: la misma respuesta, sin volver a hacerlo',
+    async caso => {
+      const numero = numeroNuevo()
+      const uno = await mandar(caso, numero)
+      const dos = await mandar(caso, numero)
+      expect([estado(uno), estado(dos), hechas]).toEqual(['nuevo', 'hecho', 1])
+      expect(dos.status).toBe(uno.status)
+      expect(dos.headers['content-type']).toBe(uno.headers['content-type'])
+      expect([dos.body, dos.text]).toEqual([uno.body, uno.text])
+    },
+  )
+
+  it('la ruta no ve el número: para ella es una petición sin llave', async () => {
+    expect((await mandar('json', numeroNuevo())).body).toEqual({ vez: 1, llave: null })
+    const ajena = randomUUID()
+    expect((await mandar('json', ajena)).body).toEqual({ vez: 2, llave: ajena })
+  })
+
+  it('leer no aparta nada', async () => {
+    const numero = numeroNuevo()
+    const r = await request(rutas).get('/json').set('Idempotency-Key', numero)
+    expect([estado(r), r.body.llave]).toEqual([undefined, numero])
+  })
+
+  it('mientras se está haciendo: «en curso»; al terminar, su respuesta', async () => {
+    const numero = numeroNuevo()
+    const primera = mandar('lento', numero).then(r => r)
+    while (hechas === 0) await new Promise(r => setTimeout(r, 5))
+    const encima = await mandar('lento', numero)
+    expect([encima.status, estado(encima), encima.body.code]).toEqual([409, 'en-curso', 'ENVIO_EN_CURSO'])
+    soltar()
+    expect((await primera).status).toBe(201)
+    const despues = await mandar('lento', numero)
+    expect([despues.status, estado(despues), hechas]).toEqual([201, 'hecho', 1])
+  })
+
+  it('se corta la conexión antes de contestar: igual queda anotado', async () => {
+    const numero = numeroNuevo()
+    const cortada = mandar('lento', numero)
+    const fin = cortada.then(
+      () => 'contestó',
+      () => 'cortada',
+    )
+    while (hechas === 0) await new Promise(r => setTimeout(r, 5))
+    cortada.abort()
+    soltar()
+    void fin
+    let r = await mandar('lento', numero)
+    for (let i = 0; i < 100 && estado(r) === 'en-curso'; i++) {
+      await new Promise(listo => setTimeout(listo, 10))
+      r = await mandar('lento', numero)
+    }
+    expect([r.status, estado(r), r.body, hechas]).toEqual([201, 'hecho', { vez: 1 }, 1])
+  })
+
+  it.each(['partes', 'grande'])('%s: no se anota, y la repetición lo dice sin volver a hacerlo', async caso => {
+    const numero = numeroNuevo()
+    const uno = await mandar(caso, numero)
+    expect([uno.status, estado(uno)]).toEqual([200, 'nuevo'])
+    const dos = await mandar(caso, numero)
+    expect([dos.status, estado(dos), dos.body.code, hechas]).toEqual([409, 'sin-saber', 'ENVIO_SIN_SABER', 1])
+  })
+
+  it.each([
+    ['de otro proceso, hace 1 minuto', 'otro-proceso', 60_000, 'en-curso'],
+    ['de otro proceso, hace 4 minutos', 'otro-proceso', 240_000, 'sin-saber'],
+  ])('tomado y sin terminar, %s: %s', async (_nombre, arranque, hace, esperado) => {
+    const numero = numeroNuevo()
+    await mandar('json', numero)
+    const { id } = await fila(numero)
+    await prisma.panelEnvio.update({
+      where: { id },
+      data: { arranque, status: null, cuerpo: null, tipo: null, createdAt: new Date(Date.now() - hace) },
+    })
+    const r = await mandar('json', numero)
+    expect([r.status, estado(r), hechas]).toEqual([409, esperado, 1])
+  })
+
+  const cerrar = (numero: string, cabeceras: Record<string, string> = {}) => mandar('envios/cerrar', numero, cabeceras)
+
+  it('cerrar mientras se hace: «en curso»; al terminar, su respuesta', async () => {
+    const numero = numeroNuevo()
+    const primera = mandar('lento', numero).then(r => r)
+    while (hechas === 0) await new Promise(r => setTimeout(r, 5))
+    expect(estado(await cerrar(numero))).toBe('en-curso')
+    soltar()
+    await primera
+    const r = await cerrar(numero)
+    expect([r.status, estado(r), r.body, hechas]).toEqual([201, 'hecho', { vez: 1 }, 1])
+  })
+
+  it('cerrar y el original a la vez, 40 veces: o se hizo y nunca dice «cerrado», o dice «cerrado» y no se hizo', async () => {
+    const parejas = await Promise.all(
+      Array.from({ length: 40 }, async (_, i) => {
+        const numero = numeroNuevo()
+        // `then` es lo que la manda: así la mitad de las veces sale primero el cierre.
+        const mandarOriginal = () => mandar('json', numero).then(r => r)
+        const mandarCierre = () => cerrar(numero).then(r => r)
+        const enOrden = i % 2 ? [mandarOriginal(), mandarCierre()] : [mandarCierre(), mandarOriginal()].reverse()
+        const [original, cierre] = await Promise.all(enOrden)
+        return { seHizo: estado(original) === 'nuevo', cierre: estado(cierre), alFinal: estado(await cerrar(numero)) }
+      }),
+    )
+    for (const p of parejas) {
+      expect(p.alFinal).toBe(p.seHizo ? 'hecho' : 'cerrado')
+      expect(p.seHizo ? ['hecho', 'en-curso'] : ['cerrado']).toContain(p.cierre)
+    }
+    const seHicieron = parejas.filter(p => p.seHizo).length
+    expect(hechas).toBe(seHicieron)
+    // Se cruzaron de verdad: ganaron unas y otras.
+    expect(seHicieron).toBeGreaterThan(0)
+    expect(seHicieron).toBeLessThan(40)
+  })
+
+  it('cerrar el de otra persona no lo cierra ni lo enseña', async () => {
+    const numero = numeroNuevo()
+    await mandar('json', numero)
+    const r = await cerrar(numero, { 'x-quien': socia })
+    expect([r.status, estado(r), r.body.vez]).toEqual([409, 'ajeno', undefined])
+  })
+
+  it('cerrar con la base caída no dice nada del envío: 503', async () => {
+    const numero = numeroNuevo()
+    const espia = jest.spyOn(prisma.panelEnvio, 'createMany').mockRejectedValue(new Error('sin base') as never)
+    expect(estado(await cerrar(numero))).toBe('no-disponible')
+    espia.mockRestore()
+    expect([estado(await mandar('json', numero)), hechas]).toEqual(['nuevo', 1])
+  })
+
+  it('la huella de la sesión cambia al entrar en «Ver como»', async () => {
+    const huella = async (cabeceras: Record<string, string>) => (await request(rutas).get('/json').set(cabeceras)).headers['x-envio-unico']
+    const sola = await huella({ 'x-quien': socia })
+    expect(await huella({ 'x-quien': socia })).toBe(sola)
+    expect(await huella({ 'x-quien': duena, 'x-actor': socia })).not.toBe(sola)
+  })
+
+  it('la base no deja apartarlo: 503 y no se hace', async () => {
+    jest.spyOn(prisma.panelEnvio, 'createMany').mockRejectedValue(new Error('sin base') as never)
+    const r = await mandar('json', numeroNuevo())
+    expect([r.status, estado(r), r.body.code, hechas]).toEqual([503, 'no-disponible', 'ENVIO_NO_DISPONIBLE', 0])
+  })
+
+  it('anotar falla una vez: se reintenta; falla las dos: contesta igual y la repetición dice que no se sabe', async () => {
+    const real = prisma.panelEnvio.updateMany.bind(prisma.panelEnvio)
+    let fallas = 1
+    jest
+      .spyOn(prisma.panelEnvio, 'updateMany')
+      .mockImplementation(((datos: any) => (fallas-- > 0 ? Promise.reject(new Error('sin base')) : real(datos))) as never)
+    const una = numeroNuevo()
+    expect((await mandar('json', una)).status).toBe(201)
+    expect(estado(await mandar('json', una))).toBe('hecho')
+
+    fallas = 2
+    const dos = numeroNuevo()
+    expect((await mandar('json', dos)).status).toBe(201)
+    expect(estado(await mandar('json', dos))).toBe('sin-saber')
+    expect(hechas).toBe(2)
+  })
+
+  it('«Ver como»: el número es de la persona de verdad', async () => {
+    const numero = numeroNuevo()
+    await mandar('json', numero, { 'x-quien': duena, 'x-actor': socia })
+    expect(estado(await mandar('json', numero, { 'x-quien': duena }))).toBe('ajeno')
+    expect(estado(await mandar('json', numero, { 'x-quien': duena, 'x-actor': socia }))).toBe('hecho')
+  })
+
+  it('la fila no trae ni el número ni lo contestado a la vista, y se borra a las 24 h', async () => {
+    const numero = numeroNuevo()
+    await mandar('rechazo', numero)
+    const guardada = await fila(numero)
+    expect(JSON.stringify({ ...guardada, cuerpo: null })).not.toContain(numero.slice(6))
+    expect(Buffer.from(guardada.cuerpo!).toString('latin1')).not.toContain('obligatorio')
+
+    const job = new McpRetentionJob()
+    await job.purgePanelEnvios(new Date(guardada.createdAt.getTime() + 23 * 3_600_000))
+    expect(await prisma.panelEnvio.count({ where: { id: guardada.id } })).toBe(1)
+    await job.purgePanelEnvios(new Date(guardada.createdAt.getTime() + 25 * 3_600_000))
+    expect(await prisma.panelEnvio.count({ where: { id: guardada.id } })).toBe(0)
+  })
+})

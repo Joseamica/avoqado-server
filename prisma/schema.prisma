@@ -20063,6 +20063,22 @@ model McpConfirmationReceipt {
   @@map("mcp_confirmation_receipts")
 }
 
+/// Un guardado del panel se hace una sola vez (hz:dffff673:D9): cada toque de «Guardar» trae su número, la fila lo aparta antes de hacerlo y
+/// luego guarda lo que se contestó, para contestar lo mismo si vuelve a llegar. `cuerpo` va cifrado con el número, que aquí no se guarda.
+/// Se borra a las 24 h.
+model PanelEnvio {
+  id        String   @id // sha256 del número, nunca el número
+  staffId   String // la persona de verdad, también en «Ver como»
+  arranque  String // qué proceso lo tomó
+  status    Int? // null = se tomó y no se sabe que haya terminado
+  tipo      String? // content-type de lo contestado
+  cuerpo    Bytes?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("panel_envios")
+}
+
 // Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
 model McpFeedback {
   id        String   @id @default(cuid())
