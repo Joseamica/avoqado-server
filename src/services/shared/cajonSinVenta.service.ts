@@ -101,7 +101,12 @@ export async function listarCajonSinVenta(venueId: string, { page, pageSize }: {
   ])
   const uids = [...new Set(filas.flatMap(f => (f.deviceUid ? [f.deviceUid] : [])))]
   const aparatos = uids.length
-    ? await prisma.terminal.findMany({ where: { venueId, deviceUid: { in: uids } }, select: { deviceUid: true, name: true } })
+    ? await prisma.terminal.findMany({
+        where: { venueId, deviceUid: { in: uids } },
+        select: { deviceUid: true, name: true },
+        distinct: ['deviceUid'],
+        take: uids.length,
+      })
     : []
   const nombre = new Map(aparatos.map(a => [a.deviceUid, a.name]))
   return {
