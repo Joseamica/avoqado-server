@@ -32,6 +32,14 @@ import prisma from '@/utils/prismaClient'
 import { redeemCreditsForReservation } from '@/controllers/public/reservation.public.controller'
 import { createReservationForConsumer } from '@/services/consumer/reservation.consumer.service'
 
+// Abierto siempre: el horario de fábrica cierra el domingo y de noche, y aquí la hora sale de la fecha de la corrida.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
 
@@ -72,7 +80,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       },
       select: { id: true, slug: true },
     })
-    await prisma.reservationSettings.create({ data: { venueId: venue.id, publicBookingEnabled: true } })
+    await prisma.reservationSettings.create({ data: { venueId: venue.id, publicBookingEnabled: true, operatingHours: todoElDia } })
     const category = await prisma.menuCategory.create({ data: { venueId: venue.id, name: 'Clases', slug: `clases-canje-${RUN}` } })
     const producto = (name: string, type: 'CLASS' | 'APPOINTMENTS_SERVICE') =>
       prisma.product.create({
