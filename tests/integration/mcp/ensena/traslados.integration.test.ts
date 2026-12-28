@@ -352,6 +352,22 @@ describe('entre la vista previa y el «sí»', () => {
   const otroLote = (tx: Pick<typeof prisma, 'stockBatch'>, id: string) =>
     tx.stockBatch.update({ where: { id }, data: { status: 'QUARANTINED' } })
 
+  it('en el catálogo certificado, un despacho por kilos dice lo mismo y sale una sola vez', async () => {
+    const { pedir } = await listoParaSalir()
+    const [alla, aqui] = [
+      await mundo.c.certificado!.call('dispatch_inter_venue_transfer', pedir),
+      await mundo.c.call('dispatch_inter_venue_transfer', pedir),
+    ]
+    expect(alla.message).toBe(aqui.message)
+    expect(alla.message).toContain('Salen 10 kg de «Harina»')
+    const si = { ...alla.confirmationArguments, confirm: true, confirmationToken: alla.confirmationToken }
+    expect(await mundo.c.certificado!.call('dispatch_inter_venue_transfer', si)).toMatchObject({ ok: true })
+    const salieron = await salidas()
+    expect(salieron).toBeGreaterThan(0)
+    expect(await mundo.c.certificado!.call('dispatch_inter_venue_transfer', si)).toMatchObject({ ok: true })
+    expect(await salidas()).toBe(salieron)
+  })
+
   it('🔴 salida: retuvieron el lote más viejo, saldría a otro costo y se detiene', async () => {
     const { de, pedir } = await listoParaSalir()
     await comprobarQueSeDetiene(mundo.c, 'dispatch_inter_venue_transfer', { pedir, entretanto: () => otroLote(prisma, de.lotes[0]) })

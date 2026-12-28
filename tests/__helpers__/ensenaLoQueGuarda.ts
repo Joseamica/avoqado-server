@@ -6,6 +6,8 @@
  * así que lo que se calla tampoco pasa.
  */
 import { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { DIRECTORY_TOOLS } from '../../src/mcp/directory/catalog'
 import type { conectarPorElCatalogo } from './mcp-por-el-catalogo'
 import { type Cambio, type Fila, fotoDeLaBase, fotoQuieta, type Foto, loQueCambio } from './loQueCambio'
 import { conFormaReal, datosDelPedido } from './datosDeLaHerramienta'
@@ -65,7 +67,9 @@ export interface Caso {
   /** La que trae su propio token en vez del que pone el catálogo: qué se copia de la vista previa a la confirmación, además de lo pedido. */
   copia?: string[]
 }
-type Conexion = Awaited<ReturnType<typeof conectarPorElCatalogo>>
+type Conectado = Awaited<ReturnType<typeof conectarPorElCatalogo>>
+/** `certificado`: el mismo asistente por `/mcp/directory`, que esconde algunos datos a propósito. */
+type Conexion = Conectado & { certificado?: Conectado }
 
 /** Lo que agrega el catálogo para confirmar: no es lo que se enseña. */
 const PROTOCOLO = new Set([
@@ -213,6 +217,13 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   const { message, mensaje, ...datos } = Object.fromEntries(Object.entries(vista).filter(([k]) => !PROTOCOLO.has(k)))
   expect(message ?? mensaje).toBe(caso.mensaje.map(p => p.dice).join(' '))
   expect(datos).toEqual(caso.datos ?? {})
+  // La que también sale en el catálogo certificado dice ahí lo mismo antes del «sí», aunque ese catálogo esconda datos sueltos. Lo que ahí no
+  // se puede pedir (surtir en cajas, el descuento automático) no aplica.
+  const seOfrece = () => z.object(c.certificado!.esquema(herramienta)).strict().safeParse(caso.pedir).success
+  if (c.certificado && DIRECTORY_TOOLS.has(herramienta) && seOfrece()) {
+    const alla = await c.certificado.call(herramienta, caso.pedir)
+    expect([alla.requiresConfirmation, alla.message ?? alla.mensaje]).toEqual([true, message ?? mensaje])
+  }
 
   const antes = await fotoDeLaBase()
   const resultado = await confirmar(c, herramienta, vista, caso.loConfirma)

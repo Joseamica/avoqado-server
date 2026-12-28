@@ -2,6 +2,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { DIRECTORY_TIERS, DIRECTORY_TOOLS, directoryToolsForTier } from '@/mcp/directory/catalog'
 import { type McpScope, resolveScope } from '@/mcp/scope'
 import type { Cambio, Fila } from '../../../__helpers__/loQueCambio'
 import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
@@ -10,7 +11,7 @@ import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, type
 
 export interface Mundo {
   m: MundoComisiones
-  c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
+  c: Awaited<ReturnType<typeof conectarPorElCatalogo>> & { certificado?: Awaited<ReturnType<typeof conectarPorElCatalogo>> }
 }
 
 /** Columnas de una fila de la que ya se habló que no se enseñan, y por qué. */
@@ -44,9 +45,13 @@ export function mundoDelAsistente(
     await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
     await prisma.staffOrganization.create({ data: { staffId: m.owner, organizationId: m.orgId, role: 'OWNER', isPrimary: true } })
     const scope = { ...(await resolveScope(m.owner, m.orgId)), ...extra, scopes: ['mcp:read', 'mcp:write'] } as McpScope
-    mundo.c = await conectarPorElCatalogo(s => registrar(s, scope), scope)
+    // El catálogo certificado con todas sus tandas: la que también sale ahí tiene que enseñar lo mismo.
+    directoryToolsForTier(DIRECTORY_TIERS.length).forEach(t => DIRECTORY_TOOLS.add(t))
+    const certificado = await conectarPorElCatalogo(s => registrar(s, scope), scope, 'directory')
+    mundo.c = { ...(await conectarPorElCatalogo(s => registrar(s, scope), scope)), certificado }
   })
   afterAll(async () => {
+    await mundo.c?.certificado?.close()
     await mundo.c?.close()
     if (!mundo.m) return
     await prisma.staffOrganization.deleteMany({ where: { organizationId: mundo.m.orgId } })
