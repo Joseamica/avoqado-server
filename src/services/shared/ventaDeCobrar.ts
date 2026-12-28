@@ -30,8 +30,8 @@ export const esVentaDeCobrar = (o: {
 
 /**
  * hz:0dc01bdd:D3: la terminal perdió la respuesta, la cajera cambió «Recoger» por «Entrega» y volvió a cobrar (con red, o sin ella y sube
- * después). Es la misma venta (misma llave): gana lo último que eligió, sólo si nadie la ha cobrado ni cerrado. Si ya no se puede, se
- * queda como estaba: nunca nace otra.
+ * después). Es la misma venta (misma llave): gana lo último que eligió, sólo si nadie la ha cobrado; también si la limpieza de 24 h ya la
+ * anuló, porque su efectivo la reabre. Si ya no se puede, se queda como estaba: nunca nace otra.
  */
 export async function corregirElTipoDeCobrar(venueId: string, orderId: string, type: OrderType): Promise<void> {
   await prisma.order.updateMany({
@@ -41,7 +41,7 @@ export async function corregirElTipoDeCobrar(venueId: string, orderId: string, t
       source: 'TPV',
       tableId: null,
       type: { not: type },
-      status: 'PENDING',
+      status: { in: ['PENDING', 'CANCELLED'] },
       paymentStatus: 'PENDING',
       payments: { none: {} },
       paymentAllocations: { none: {} },

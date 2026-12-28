@@ -132,7 +132,7 @@ describe('createOrderWithItems — la hora real de la venta sin red', () => {
       prismaMock.order.updateMany.mockClear()
     }
 
-    it('de «Cobrar» de la terminal: gana el tipo que sube, sólo si sigue abierta y sin cobrar', async () => {
+    it('de «Cobrar» de la terminal: gana el tipo que sube si nadie la ha cobrado, también si la limpieza de 24 h ya la anuló', async () => {
       await yaExiste('TPV')
       await sube()
       expect(prismaMock.order.create).not.toHaveBeenCalled()
@@ -142,7 +142,7 @@ describe('createOrderWithItems — la hora real de la venta sin red', () => {
           venueId,
           source: 'TPV',
           tableId: null,
-          status: 'PENDING',
+          status: { in: ['PENDING', 'CANCELLED'] },
           paymentStatus: 'PENDING',
         }),
         data: { type: 'TAKEOUT' },

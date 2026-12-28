@@ -124,7 +124,7 @@ describe('createOrderWithItems — la venta declara si es «Pagar después» (D3
         source: 'TPV',
         tableId: null,
         type: { not: 'DELIVERY' },
-        status: 'PENDING',
+        status: { in: ['PENDING', 'CANCELLED'] },
         paymentStatus: 'PENDING',
         payments: { none: {} },
         paymentAllocations: { none: {} },
