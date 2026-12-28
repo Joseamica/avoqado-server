@@ -7,6 +7,7 @@
  * Se mide con los LECTORES reales del cobro (`getEffectivePricingForSlot` y `findActiveProviderCostStructure`).
  */
 import { randomUUID } from 'crypto'
+import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { getEffectivePricingForSlot } from '@/services/organization-payment-config.service'
 import { findActiveProviderCostStructure } from '@/services/payments/transactionCost.service'
@@ -33,6 +34,8 @@ const enDias = (n: number) =>
       .toISOString()
       .slice(0, 10),
   )
+/** Cuándo empieza de verdad un día elegido en el panel: a las 0:00 de México. */
+const enMexico = (dia: Date) => fromZonedTime(`${dia.toISOString().slice(0, 10)}T00:00:00`, 'America/Mexico_City')
 const SIEMPRE = new Date('2026-01-01T00:00:00Z')
 
 let f: Fixture
@@ -146,8 +149,8 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     const r = await getEffectivePricingForSlot(f.venueId, 'PRIMARY', fecha)
     return r ? Math.round(Number(r.pricing[0].debitRate) * 100) : null
   }
-  /** Un segundo antes, un ms antes, en el instante exacto y un segundo después. */
-  const alrededorDe = (fecha: Date) => Promise.all([-1000, -1, 0, 1000].map(ms => valorEn(mas(fecha, ms))))
+  /** Un segundo antes, un ms antes, en el instante exacto y un segundo después de que empieza ese día en México. */
+  const alrededorDe = (dia: Date) => Promise.all([-1000, -1, 0, 1000].map(ms => valorEn(mas(enMexico(dia), ms))))
   const [antes, inicio, despues] = [enDias(5), enDias(10), enDias(20)]
 
   beforeEach(async () => {
@@ -160,6 +163,37 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     expect(await valorEn(new Date())).toBe(1)
     expect(await alrededorDe(inicio)).toEqual([1, 1, 2, 2])
     expect(await valorEn(mas(inicio, 365 * DIA))).toBe(2)
+  })
+
+  it('el día elegido empieza a las 0:00 de México, no a las 6 p. m. de la víspera (medianoche UTC)', async () => {
+    const { effectiveFrom } = await crear(2, inicio)
+    expect(effectiveFrom).toEqual(enMexico(inicio))
+    expect(await valorEn(inicio)).toBe(1)
+  })
+
+  it('una que empieza la víspera de noche rige esa noche, y la del día elegido entra a las 0:00', async () => {
+    const vispera = mas(inicio, 60 * 60 * 1000) // 7 p. m. en México; en UTC ya es el día elegido
+    await sembrar(2, vispera)
+    await crear(3, inicio)
+    expect(await valorEn(mas(vispera, -1))).toBe(1)
+    expect(await valorEn(vispera)).toBe(2)
+    expect(await alrededorDe(inicio)).toEqual([2, 2, 3, 3])
+  })
+
+  it('una programada que ya estaba guardada a medianoche UTC se corrige en su fila y conserva su instante: sin hueco', async () => {
+    await prisma.venuePricingStructure.updateMany({ where: alcance(), data: { effectiveTo: mas(inicio, -1) } })
+    const { id } = await sembrar(2, inicio)
+    expect((await crear(3, inicio)).id).toBe(id)
+    expect(await Promise.all([-1, 0].map(ms => valorEn(mas(inicio, ms))))).toEqual([1, 3])
+    expect(await alrededorDe(inicio)).toEqual([3, 3, 3, 3])
+  })
+
+  it('mover una programada a otro día también empieza a las 0:00 de México; sin cambiarla, conserva su instante', async () => {
+    const vieja = await sembrar(2, inicio)
+    const igual = await tarifas.updateVenuePricingStructure(vieja.id, { effectiveFrom: inicio, notes: 'sólo la nota' })
+    expect(igual.effectiveFrom).toEqual(inicio)
+    const movida = await tarifas.updateVenuePricingStructure(vieja.id, { effectiveFrom: enDias(5) })
+    expect(movida.effectiveFrom).toEqual(enMexico(enDias(5)))
   })
 
   it('guardar una desde hoy la cambia hoy y deja la programada', async () => {
@@ -270,11 +304,12 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
       const pasos: string[] = []
       for (let paso = 0; paso < 8; paso++) {
         const valor = paso + 2
-        const desde = azar(4) === 0 ? new Date() : dias[azar(dias.length)]
+        const elegido = azar(4) === 0 ? null : dias[azar(dias.length)]
+        const desde = elegido ? enMexico(elegido) : new Date()
         pasos.push(`${valor} desde ${desde.toISOString()}`)
-        await crear(valor, desde)
+        await crear(valor, elegido ?? desde)
         esperadas = [...esperadas.filter(e => +e.desde !== +desde && (desde > new Date() || e.desde > new Date())), { valor, desde }]
-        for (const t of [new Date(), ...dias.flatMap(d => [mas(d, -1), d]), enDias(40)]) {
+        for (const t of [new Date(), ...dias.map(enMexico).flatMap(d => [mas(d, -1), d]), enDias(40)]) {
           const toca = esperadas.filter(e => e.desde <= t).sort((a, b) => +b.desde - +a.desde)[0].valor
           const rige = await valorEn(t)
           if (rige !== toca) throw new Error(`En ${t.toISOString()} rige ${rige} y toca ${toca} tras: ${pasos.join(' · ')}`)

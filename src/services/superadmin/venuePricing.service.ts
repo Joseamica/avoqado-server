@@ -4,6 +4,8 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { AccountType } from '@prisma/client'
+import { fromZonedTime } from 'date-fns-tz'
+import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import {
   cuentasDeLaOrganizacion,
@@ -641,6 +643,13 @@ export async function getActivePricingStructure(venueId: string, accountType: Ac
 }
 
 /**
+ * Desde qué instante rige. El panel manda el DÍA elegido como medianoche UTC, que en México son las 6 p. m. de la víspera: esa noche ya
+ * se cobraba la nueva (hz:a2645786:D3). Un día empieza a las 0:00 de México; con hora es «desde ahora» y se respeta.
+ */
+const inicioDeVigencia = (fecha: Date) =>
+  fecha.getTime() % 86_400_000 === 0 ? fromZonedTime(`${fecha.toISOString().slice(0, 10)}T00:00:00`, DEFAULT_TIMEZONE) : fecha
+
+/**
  * Create a new venue pricing structure
  * Automatically ends the previous pricing structures for the same account type right before the new one starts
  *
@@ -680,6 +689,8 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
     throw new BadRequestError('effectiveFrom cannot be in the past')
   }
 
+  const inicio = inicioDeVigencia(data.effectiveFrom)
+
   // Log incoming data for debugging
   logger.info('Creating venue pricing structure', {
     venueId: data.venueId,
@@ -691,6 +702,14 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
 
   // Wrap in transaction to prevent race conditions when creating multiple pricing structures simultaneously
   const pricingStructure = await prisma.$transaction(async tx => {
+    // Check if there's an existing structure for that same start: it gets corrected in place (unique venueId, accountType, effectiveFrom).
+    // La que se guardó antes a medianoche UTC conserva su instante: la anterior terminó justo ahí, y moverla dejaría un hueco de 6 horas.
+    const existingWithSameDate = await tx.venuePricingStructure.findFirst({
+      where: { venueId: data.venueId, accountType: data.accountType, effectiveFrom: { in: [inicio, data.effectiveFrom] } },
+      orderBy: { effectiveFrom: 'desc' },
+    })
+    const effectiveFrom = existingWithSameDate?.effectiveFrom ?? inicio
+
     // La que rige sigue hasta 1 ms antes de la nueva (hz:a2645786:D3): el lector del cobro incluye los dos extremos. Se terminan todas
     // las que empezaron antes, también una guardada hoy con hora si la nueva es de hoy; una programada para después no se toca.
     const ended = await tx.venuePricingStructure.updateMany({
@@ -698,28 +717,18 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
         venueId: data.venueId,
         accountType: data.accountType,
         active: true,
-        effectiveFrom: { lte: new Date(Math.max(Date.now(), data.effectiveFrom.getTime())), not: data.effectiveFrom },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: data.effectiveFrom } }],
+        effectiveFrom: { lte: new Date(Math.max(Date.now(), effectiveFrom.getTime())), not: effectiveFrom },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveFrom } }],
       },
-      data: { effectiveTo: new Date(data.effectiveFrom.getTime() - 1) },
+      data: { effectiveTo: new Date(effectiveFrom.getTime() - 1) },
     })
     logger.info('Ended previous venue pricing structures', { venueId: data.venueId, accountType: data.accountType, count: ended.count })
-
-    // Check if there's an existing structure with the EXACT same effectiveFrom date
-    // This would violate the unique constraint (venueId, accountType, effectiveFrom)
-    const existingWithSameDate = await tx.venuePricingStructure.findFirst({
-      where: {
-        venueId: data.venueId,
-        accountType: data.accountType,
-        effectiveFrom: data.effectiveFrom,
-      },
-    })
 
     if (existingWithSameDate) {
       // Update the existing structure instead of creating a new one
       logger.info('Updating existing venue pricing structure with same effectiveFrom date', {
         existingId: existingWithSameDate.id,
-        effectiveFrom: data.effectiveFrom,
+        effectiveFrom,
       })
 
       return await tx.venuePricingStructure.update({
@@ -753,7 +762,7 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
       data: {
         venueId: data.venueId,
         accountType: data.accountType,
-        effectiveFrom: data.effectiveFrom,
+        effectiveFrom,
         effectiveTo: null, // New pricing structure has no end date
         debitRate: data.debitRate,
         creditRate: data.creditRate,
@@ -782,7 +791,7 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
     venueId: data.venueId,
     venueName: venue.name,
     accountType: data.accountType,
-    effectiveFrom: data.effectiveFrom,
+    effectiveFrom: pricingStructure.effectiveFrom,
   })
 
   return pricingStructure
@@ -841,10 +850,14 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
     }
   }
 
+  // Sin cambiar el día se conserva el instante, también el de una vieja a medianoche UTC: ahí mismo terminó la anterior.
+  const mueve = data.effectiveFrom && data.effectiveFrom.getTime() !== existingPricingStructure.effectiveFrom.getTime()
+  const effectiveFrom = mueve ? inicioDeVigencia(data.effectiveFrom!) : undefined
+
   // Una programada se corrige libremente; de las que ya empezaron, sólo la que rige (hz:a2645786:D3).
   const ahora = new Date()
   const rige = await getActivePricingStructure(existingPricingStructure.venueId, existingPricingStructure.accountType)
-  if (rige?.id === id && data.effectiveFrom && data.effectiveFrom > ahora) {
+  if (rige?.id === id && effectiveFrom && effectiveFrom > ahora) {
     throw new BadRequestError(
       'Esta tarifa ya rige: moverla dejaría al negocio sin ella hasta esa fecha. Para programar un cambio, guarda una tarifa nueva con esa fecha.',
     )
@@ -856,7 +869,7 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
   const pricingStructure = await prisma.venuePricingStructure.update({
     where: { id },
     data: {
-      ...(data.effectiveFrom && { effectiveFrom: data.effectiveFrom }),
+      ...(effectiveFrom && { effectiveFrom }),
       ...(data.effectiveTo !== undefined && { effectiveTo: data.effectiveTo }),
       ...(data.debitRate !== undefined && { debitRate: data.debitRate }),
       ...(data.creditRate !== undefined && { creditRate: data.creditRate }),
