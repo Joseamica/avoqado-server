@@ -1508,8 +1508,9 @@ model Staff {
   // NOTE: email is GLOBALLY UNIQUE (industry standard: Stripe, Shopify, Toast)
   // One person = one Staff account, can be member of multiple orgs via StaffVenue
   email    String  @unique
-  password String? // Null for PIN-only users or OAuth users
+  password String? // También puede faltar en cuentas de PIN o Google.
   googleId String? @unique // Google OAuth ID
+  emailCodeLogin Boolean @default(false) // Sólo las altas verificadas por código del panel.
   // pin      String? // ❌ REMOVER - Se mueve a StaffVenue
 
   // Profile
@@ -22036,6 +22037,7 @@ enum AuthMethod {
   PIN
   BIOMETRIC
   GOOGLE
+  EMAIL_CODE
 }
 
 /// Una sesión autenticada — el `sid` que el JWT lleva adentro. Revocarla es lo que hace que

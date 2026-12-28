@@ -10,6 +10,7 @@ import { StaffRole, VenueStatus } from '@prisma/client'
 import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import logger from '../../config/logger'
+import { requestEmailCode } from '../../services/dashboard/emailCode.service'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
@@ -894,6 +895,56 @@ export const getAuthStatus = async (req: Request, res: Response) => {
   }
 }
 
+function setLoginCookies(res: Response, accessToken: string, refreshToken: string, rememberMe: boolean) {
+  // Cookie maxAge must match JWT expiration to prevent premature logout
+  // JWT expires in: 24h (normal) or 30 days (rememberMe)
+  const accessTokenMaxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  const refreshTokenMaxAge = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
+
+  // Establecer cookies
+  res.cookie('accessToken', accessToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+    sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
+    maxAge: accessTokenMaxAge,
+    path: '/',
+    // No domain specified for cross-domain deployment (Cloudflare + Render)
+  })
+
+  res.cookie('refreshToken', refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+    sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
+    maxAge: refreshTokenMaxAge,
+    path: '/',
+    // No domain specified for cross-domain deployment (Cloudflare + Render)
+  })
+}
+
+export async function requestEmailCodeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await requestEmailCode(req.body))
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function verifyEmailCodeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await authService.loginWithEmailCode(req.body, { ipAddress: ipDelCliente(req), userAgent: req.get('user-agent') })
+    setLoginCookies(res, result.accessToken, result.refreshToken, false)
+    res.json({
+      success: true,
+      user: result.staff,
+      businessCreated: result.businessCreated,
+      recoveredSignup: result.recoveredSignup,
+      ...('pendingInvitations' in result ? { pendingInvitations: result.pendingInvitations } : {}),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function dashboardLoginController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     logger.info('[AUTH] 🔐 Login attempt started', { email: req.body.email })
@@ -908,30 +959,7 @@ export async function dashboardLoginController(req: Request, res: Response, next
     const { accessToken, refreshToken, staff } = result
     logger.info('[AUTH] 🔐 Login service success', { staffId: staff.id, email: staff.email })
 
-    // Cookie maxAge must match JWT expiration to prevent premature logout
-    // JWT expires in: 24h (normal) or 30 days (rememberMe)
-    const accessTokenMaxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-    const refreshTokenMaxAge = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
-
-    // Establecer cookies
-    res.cookie('accessToken', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
-      sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
-      maxAge: accessTokenMaxAge,
-      path: '/',
-      // No domain specified for cross-domain deployment (Cloudflare + Render)
-    })
-
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
-      sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
-      maxAge: refreshTokenMaxAge,
-      path: '/',
-      // No domain specified for cross-domain deployment (Cloudflare + Render)
-    })
-
+    setLoginCookies(res, accessToken, refreshToken, rememberMe)
     logger.info('[AUTH] 🔐 Login complete - cookies set', { staffId: staff.id })
 
     // Respuesta exitosa

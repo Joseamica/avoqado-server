@@ -997,7 +997,7 @@
       ]
     },
     "dashboard/inicio/iniciar-sesion": {
-      "sha256": "e23039ba4be0f6e5f534b47a1a7fe3b0fb41561a72f17f1e6d745ca965b7b232",
+      "sha256": "f7e96d1dbaa42359ff4f7b09dd39ac9fc10ff9337f52b88b5f78d302ed8ede45",
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {

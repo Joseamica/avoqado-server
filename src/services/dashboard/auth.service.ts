@@ -2,7 +2,8 @@ import prisma from '../../utils/prismaClient'
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { AuthenticationError, ForbiddenError, BadRequestError } from '../../errors/AppError'
-import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
+import { verifyEmailCode } from './emailCode.service'
+import { VerifyEmailCode, LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { StaffRole, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
@@ -189,16 +190,28 @@ export interface AccessOrigin {
 }
 
 export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
-  const strongAuthAt = new Date()
-  const { email, password, venueId, rememberMe } = loginData
-
-  // 🔐 MASTER TOTP LOGIN - Check if this is a master login attempt
-  // Condition: email matches master email AND password is 8 digits (TOTP code)
-  const isMasterLoginAttempt = email.toLowerCase() === MASTER_LOGIN_EMAIL.toLowerCase() && /^\d{8}$/.test(password)
-
-  if (isMasterLoginAttempt) {
+  const { email, password, rememberMe } = loginData
+  if (email.toLowerCase() === MASTER_LOGIN_EMAIL.toLowerCase() && /^\d{8}$/.test(password)) {
     return handleMasterTotpLogin(password, rememberMe, origin?.ipAddress)
   }
+  return dashboardSession(loginData, { password }, origin)
+}
+
+export async function loginWithEmailCode(input: VerifyEmailCode, origin?: AccessOrigin) {
+  const { email, staffId, businessCreated, recoveredSignup } = await verifyEmailCode(input, origin?.ipAddress)
+  const session = await dashboardSession({ email }, { verifiedStaffId: staffId }, origin)
+  return { ...session, businessCreated, recoveredSignup }
+}
+
+// La prueba se pasa por separado: ningún campo del cuerpo del login puede elegir el método.
+async function dashboardSession(
+  loginData: Omit<LoginDto, 'password'>,
+  proof: { password: string } | { verifiedStaffId: string },
+  origin?: AccessOrigin,
+) {
+  const strongAuthAt = new Date()
+  const { email, venueId, rememberMe } = loginData
+  const byCode = 'verifiedStaffId' in proof
 
   // 1. Buscar staff con TODOS sus venues (no solo el solicitado)
   // First query: get basic staff info to check if SUPERADMIN
@@ -268,7 +281,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     },
   })
 
-  if (!staff || !staff.password) {
+  if (!staff || (!byCode && !staff.password)) {
     throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
   }
   // Una que opera va primero: con varias sucursales, la sesión no nace en la suspendida.
@@ -282,9 +295,22 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   }
 
   // 2. Contraseña, con la cuenta de fallos y el bloqueo que comparte con aceptar una invitación (hz:99e19f75:D13)
-  const cuenta = { id: staff.id, password: staff.password, lockedUntil: staff.lockedUntil }
-  if (!(await comprobarContrasena(cuenta, password, venueId ?? staff.venues[0]?.venue?.id ?? null))) {
-    throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
+  if (byCode) {
+    if (
+      staff.id !== proof.verifiedStaffId ||
+      !staff.emailCodeLogin ||
+      isSuperadmin ||
+      staff.venues.some(v => v.role === StaffRole.SUPERADMIN) ||
+      (staff.lockedUntil && staff.lockedUntil > new Date())
+    ) {
+      throw new BadRequestError('Usa tu método habitual para entrar.', 'USE_SIGN_IN')
+    }
+    if (staff.password) throw new BadRequestError('Entra con la contraseña que configuraste.', 'USE_PASSWORD')
+  } else {
+    const cuenta = { id: staff.id, password: staff.password!, lockedUntil: staff.lockedUntil }
+    if (!(await comprobarContrasena(cuenta, proof.password, venueId ?? staff.venues[0]?.venue?.id ?? null))) {
+      throw new AuthenticationError('Correo electrónico o contraseña incorrectos.')
+    }
   }
 
   // 2.5. Verificar que el email esté verificado (FAANG pattern)
@@ -397,8 +423,8 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
   const session = await createSession({
     staffId: staff.id,
     venueId: selectedVenue.venueId,
-    authMethod: AuthMethod.PASSWORD,
-    strongAuthAt,
+    authMethod: byCode ? AuthMethod.EMAIL_CODE : AuthMethod.PASSWORD,
+    strongAuthAt: byCode ? null : strongAuthAt,
   })
 
   const accessToken = jwtService.generateAccessToken(staff.id, selectedVenueOrgId, selectedVenue.venueId, selectedVenue.role, rememberMe, {
@@ -431,7 +457,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     action: 'STAFF_LOGIN',
     entity: 'Staff',
     entityId: staff.id,
-    data: { source: 'dashboard', method: 'password', rememberMe: Boolean(rememberMe) },
+    data: { source: 'dashboard', method: byCode ? 'email_code' : 'password', rememberMe: Boolean(rememberMe) },
     ipAddress: origin?.ipAddress,
     userAgent: origin?.userAgent,
   })
