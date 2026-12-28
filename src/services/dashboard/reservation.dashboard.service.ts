@@ -695,7 +695,12 @@ export async function createReservation(
         const limite = isStaffAware(settings)
           ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
           : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-        const { reservations, holds } = await countAppointmentOccupancy(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt })
+        const { reservations, holds } = await countAppointmentOccupancy(tx, {
+          venueId,
+          startsAt: data.startsAt,
+          endsAt: finalEndsAt,
+          blockedEndsAt,
+        })
         if (reservations + holds >= limite) {
           throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
         }
@@ -811,6 +816,7 @@ export async function createReservation(
             venueId,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            ...(esDelCliente && { blockedEndsAt }),
             checkedAt,
           })
           const occupancy = reservations + holds
@@ -2415,6 +2421,7 @@ export async function updateReservation(
         venueId,
         startsAt: newStartsAt,
         endsAt: newEndsAt,
+        ...(context.writeOrigin === 'PUBLIC' && { blockedEndsAt: effectiveBlockedEndsAt }),
         checkedAt,
         excludeReservationId: reservation.id,
       })

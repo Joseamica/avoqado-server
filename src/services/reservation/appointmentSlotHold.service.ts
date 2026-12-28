@@ -11,9 +11,11 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/service
 import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
+  applyBufferToEndsAt,
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
+  resolveBufferAfterMin,
 } from '@/services/reservation/resolveAppointmentWindow'
 import type { ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
@@ -247,7 +249,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
 
       const settings = await getReservationSettings(input.venueId, tx)
       // hz:390a177e:D1: se aparta el rato que se revisa y que después se guarda: lo que dura hoy, con sus extras una vez.
-      const { finalEndsAt: heldEndsAt } = await resolveAppointmentWindow(tx, {
+      const { finalEndsAt: heldEndsAt, blockedEndsAt } = await resolveAppointmentWindow(tx, {
         venueId: input.venueId,
         productIds,
         startsAt: input.startsAt,
@@ -327,6 +329,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           venueId: input.venueId,
           startsAt: input.startsAt,
           endsAt: heldEndsAt,
+          blockedEndsAt,
           checkedAt,
         })
         if (reservations + holds >= globalLimit) {
@@ -447,6 +450,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,
         endsAt: derivedEndsAt,
+        blockedEndsAt: applyBufferToEndsAt(derivedEndsAt, await resolveBufferAfterMin(tx, { venueId: input.venueId, productIds })),
         checkedAt,
         excludeReservationId: reservation.id,
       })

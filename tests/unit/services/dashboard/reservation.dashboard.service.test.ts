@@ -6020,9 +6020,13 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         id: { not: 'hold-self' },
       },
       select: {
+        startsAt: true,
+        endsAt: true,
         expiresAt: true,
+        productIds: true,
         heldForReservationId: true,
         heldForReservation: { select: { status: true } },
+        reservationCheckout: { select: { id: true } },
       },
     })
   })
