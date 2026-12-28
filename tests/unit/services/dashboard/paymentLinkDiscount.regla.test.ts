@@ -26,7 +26,7 @@ describe('esCompatibleConLigas', () => {
     [{ customerGroupId: 'cgrupo' }, 'Es solo para un grupo de clientes'],
     [{ requiresApproval: true }, 'Pide autorización de un gerente'],
     [{ type: 'COMP' }, 'Es una cortesía'],
-    [{ isAutomatic: true }, 'Se aplica solo en el POS'],
+    [{ isAutomatic: true }, 'Es automático: no se usa en ligas de pago'],
     [{ buyQuantity: 2 }, 'Es una promoción de tipo 2×1'],
     [{ getQuantity: 1 }, 'Es una promoción de tipo 2×1'],
     [{ getDiscountPercent: 100 }, 'Es una promoción de tipo 2×1'],
@@ -40,7 +40,14 @@ describe('esCompatibleConLigas', () => {
 })
 
 describe('cargarRegla', () => {
-  const foto: DescuentoDeLiga = { v: 1, origen: 'CATALOGO', discountId: 'cabcdefghijklmnopqrstuvwx', type: 'PERCENTAGE', value: 10, name: 'X' }
+  const foto: DescuentoDeLiga = {
+    v: 1,
+    origen: 'CATALOGO',
+    discountId: 'cabcdefghijklmnopqrstuvwx',
+    type: 'PERCENTAGE',
+    value: 10,
+    name: 'X',
+  }
   const txCon = (row: unknown) => ({ discount: { findUnique: jest.fn().mockResolvedValue(row) } }) as any
 
   it('MANUAL o sin foto → null, sin consultar', async () => {
@@ -69,11 +76,32 @@ describe('cargarRegla', () => {
     })
     const r = await cargarRegla(tx, foto)
     expect(tx.discount.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: foto.discountId } }))
-    expect(r).toMatchObject({ existe: true, compatible: true, active: true, daysOfWeek: [5], minPurchaseAmount: 200, maxDiscountAmount: 50 })
+    expect(r).toMatchObject({
+      existe: true,
+      compatible: true,
+      active: true,
+      daysOfWeek: [5],
+      minPurchaseAmount: 200,
+      maxDiscountAmount: 50,
+    })
   })
 
   it('existente pero con límite de usos → compatible:false', async () => {
-    const r = await cargarRegla(txCon({ ...base, maxTotalUses: 5, active: true, validFrom: null, validUntil: null, daysOfWeek: [], timeFrom: null, timeUntil: null, minPurchaseAmount: null, maxDiscountAmount: null }), foto)
+    const r = await cargarRegla(
+      txCon({
+        ...base,
+        maxTotalUses: 5,
+        active: true,
+        validFrom: null,
+        validUntil: null,
+        daysOfWeek: [],
+        timeFrom: null,
+        timeUntil: null,
+        minPurchaseAmount: null,
+        maxDiscountAmount: null,
+      }),
+      foto,
+    )
     expect(r).toMatchObject({ existe: true, compatible: false })
   })
 })

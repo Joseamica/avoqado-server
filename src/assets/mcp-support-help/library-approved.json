@@ -724,7 +724,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "0eaa2cfce3409ed3521772b6ebf9d30789bba9af5cd06d793fa2e20679147af6",
+      "sha256": "1aa2e565ae37a7f6bb6807d59d1a2f114af77d293d5d856ad1de8492477c793c",
       "requiredPermissions": [
         "discounts:create"
       ],
