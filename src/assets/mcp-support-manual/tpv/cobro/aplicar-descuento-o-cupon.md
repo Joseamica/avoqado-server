@@ -53,6 +53,5 @@ Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene e
 ## Sin internet
 
 - Sin el permiso de aplicar descuentos, *Descuento* dice «Necesita internet»: el PIN del gerente necesita conexión. Si la red se fue con el descuento ya puesto, *Cobrar* dice «Necesitas conexión para pedir autorización. Quita el descuento o cobra cuando vuelva la red».
-- Una venta en efectivo guardada sin conexión con un *Descuento* puesto sube sola con lo que cobraste, aunque antes de volver el internet el dueño lo haya apagado o borrado, o haya vencido.
 - Si *Cupón* dice «Necesita internet», no se puede validar ni quitar un cupón hasta que vuelva la conexión.
 - Desde la 2.16.2, si se va la red después de aplicar el cupón, la venta no se cobra (tampoco en efectivo) y sale «Sin conexión: el cupón necesita internet. Reintenta cuando vuelva la conexión, o quita el cupón para cobrar sin él.»: espera a que vuelva la conexión para cobrarla o quitar el cupón.
