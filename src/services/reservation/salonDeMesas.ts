@@ -233,8 +233,8 @@ type Nueva = Omit<ReservaDeMesa, 'id'>
  *
  * Cuál es la suya: la que le dio origen a la cuenta o, si la cuenta no lo dice, una que se le parece (se sentaron alrededor de su hora, o de la
  * hora en que tocaron «Llegó», y no son más de los que reservaron y uno más; menos sí: la tablet abre con 2 y no siempre lo corrigen), primero
- * la que tiene puesta esa mesa. A quien ya tuvo su cuenta en una mesa no se le busca en otras. A quien ya llegó y la que le pusieron sigue libre no se le busca en otra. A quien no han marcado se le esperan
- * 15 minutos: en ese rato suele ser gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero los
+ * la que tiene puesta esa mesa. No se le busca en otras a quien ya tuvo su cuenta en una, ni a quien ya llegó y la que le pusieron sigue libre.
+ * A quien no han marcado se le esperan 15 minutos: en ese rato suele ser gente sin reserva y el grupo aún no llega. Entre varias, la del tamaño más parecido. Eligen primero los
  * grupos grandes, que tienen menos de dónde, y con el mismo número las mesas chicas. Se busca entre todas, también las que ya acabaron: si no,
  * la misma comida cambiaría de dueño con sólo pasar los minutos. Las reservas que sobran siguen apartando mesa: quizá todavía no les abren la
  * suya.
@@ -298,7 +298,7 @@ function lugaresDe(sentados: ReturnType<typeof sentadosAhora>, ahora: number): R
   const conQuien = new Set<string>()
   return partes
     .sort((a, b) => b.fin - a.fin)
-    .flatMap(({ capacity, aqui, sobran, ...r }) => {
+    .flatMap(({ capacity, aqui, sobran, ...r }): ReservaDeMesa[] => {
       if (conQuien.has(r.mesa)) return sobran > 1 ? [{ ...r, mesa: null, personas: sobran }] : [] // una silla más sí cabe, como en `porMesa`
       conQuien.add(r.mesa)
       return [{ ...r, personas: sobran > 0 ? capacity + sobran : Math.max(1, aqui) }]
