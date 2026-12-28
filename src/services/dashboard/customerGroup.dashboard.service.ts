@@ -125,7 +125,7 @@ export async function getCustomerGroupById(venueId: string, groupId: string) {
   })
 
   if (!group) {
-    throw new NotFoundError('Customer group not found')
+    throw new NotFoundError('El grupo de clientes no existe en este negocio')
   }
 
   // Calculate group statistics
@@ -171,7 +171,7 @@ export async function createCustomerGroup(
   })
 
   if (existing) {
-    throw new BadRequestError(`Customer group "${data.name}" already exists in this venue`)
+    throw new BadRequestError(`Ya existe un grupo de clientes llamado "${data.name}" en este negocio`)
   }
 
   const group = await prisma.customerGroup.create({
@@ -230,7 +230,7 @@ export async function updateCustomerGroup(
   })
 
   if (!existing) {
-    throw new NotFoundError('Customer group not found')
+    throw new NotFoundError('El grupo de clientes no existe en este negocio')
   }
 
   // Check for duplicate name (excluding current group)
@@ -244,7 +244,7 @@ export async function updateCustomerGroup(
     })
 
     if (duplicate) {
-      throw new BadRequestError(`Customer group "${data.name}" already exists in this venue`)
+      throw new BadRequestError(`Ya existe un grupo de clientes llamado "${data.name}" en este negocio`)
     }
   }
 
@@ -294,7 +294,7 @@ export async function deleteCustomerGroup(venueId: string, groupId: string) {
   })
 
   if (!group) {
-    throw new NotFoundError('Customer group not found')
+    throw new NotFoundError('El grupo de clientes no existe en este negocio')
   }
 
   // Soft delete - set active to false
@@ -328,7 +328,7 @@ export async function assignCustomersToGroup(venueId: string, groupId: string, c
   })
 
   if (!group) {
-    throw new NotFoundError('Customer group not found')
+    throw new NotFoundError('El grupo de clientes no existe en este negocio')
   }
 
   // Verify all customers exist and belong to venue
@@ -341,7 +341,7 @@ export async function assignCustomersToGroup(venueId: string, groupId: string, c
   })
 
   if (customers.length !== customerIds.length) {
-    throw new BadRequestError('One or more customers not found or do not belong to this venue')
+    throw new BadRequestError('Uno o más clientes no existen en este negocio')
   }
 
   // Assign customers to group
@@ -379,7 +379,7 @@ export async function removeCustomersFromGroup(venueId: string, groupId: string,
   })
 
   if (!group) {
-    throw new NotFoundError('Customer group not found')
+    throw new NotFoundError('El grupo de clientes no existe en este negocio')
   }
 
   // Remove customers from group (set customerGroupId to null)
