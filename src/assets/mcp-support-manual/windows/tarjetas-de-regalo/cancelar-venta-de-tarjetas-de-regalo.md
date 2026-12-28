@@ -41,7 +41,7 @@ Si el negocio tiene prendido el PIN de gerente, *Cancelar venta* y *Liberar* sal
 
 - Si *Cancelar venta* no sale, la venta ya no se puede cancelar (no es del mismo día, una tarjeta ya se usó o ya se canceló) o te falta el permiso y el PIN de gerente está apagado o tu versión del POS todavía no lo pide. Debajo del total suele decir por qué; si es por el permiso, un gerente la cancela con su usuario.
 - Si sale «No tienes permiso para reembolsar. Pídeselo a tu gerente.», que un gerente haga la devolución.
-- Si dice que ya se canceló y no ofrece ningún cobro, ya no falta nada; una versión anterior no lo ofrecía aunque faltara: revísalo en *Ventas*.
+- Si dice que ya se canceló y no ofrece ningún cobro, ya no falta nada; una versión anterior no lo ofrecía aunque faltara: revísalo en *Ventas*, si tu puesto tiene «Ventas».
 - Si sale «Reembolso … sin confirmar», quizá sí se hizo: no entregues el dinero ni hagas otro. Con internet, toca *Confirmar estado*. Mientras, *Liberar* está en gris y las tarjetas siguen bloqueadas.
 - Si sale «No se pudo comprobar la cancelación. Reintenta con esta misma ventana.» o «No se pudo comprobar la liberación. Reintenta con esta misma ventana.», la red se cortó a media respuesta: toca el botón otra vez en esa ventana. No se hace dos veces ni pide otro código.
 - Si sale «Esta cancelación cambió mientras la revisabas. Vuelve a abrir la venta para ver su estado.», otra caja ya la movió: cierra la venta, ábrela otra vez y lee cómo quedó antes de hacer algo.

@@ -596,7 +596,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "9bc3e3bafd1d4b0ea9632a8e31407def8b7f098f04a180662f6f3cc048355567",
+      "sha256": "9ac48592d4a111287590c64ba09ffd751ac24d2665782534df904d2e16b42c55",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -2612,7 +2612,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "9dd2f5c4566ad61b8c2329ee6b006e4f7e43d55243cb4ee8c1f713f91afcdc87",
+      "sha256": "dcf905d55dd74f59fa95d3c0256785470d121f216aa819c4c1a83abca9fd81a9",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
