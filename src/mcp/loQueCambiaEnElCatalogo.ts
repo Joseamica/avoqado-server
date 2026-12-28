@@ -10,7 +10,7 @@ import {
 import { CATALOG_ITEM_DETAIL_SELECT, type CatalogItemDetailRow } from '@/services/master-catalog/catalogItem.types'
 import type { CatalogPublicationPreview, CatalogPublicationPreviewLine, CatalogPublicationResult } from '@/types/master-catalog'
 import prisma from '@/utils/prismaClient'
-import { unidadLegible } from './tools/inventoryWaste'
+import { unidadLegible } from './tools/existencias'
 
 /** Cuántos artículos trae `changes`, y cuántos caben en una frase; de lo demás se dice cuántos faltan. */
 const EN_LA_LISTA = 20

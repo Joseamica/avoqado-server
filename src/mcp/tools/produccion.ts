@@ -21,15 +21,20 @@ import {
   describirCorridas,
   deshacerProduccion,
   listarProducciones,
+  type LoQueEntra,
+  type LoQueSale,
   produccionYaRegistrada,
   registrarProduccion,
 } from '@/services/inventory/produccion.service'
+import { ensayar, soloSiEs } from '@/utils/ensayar'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mcpProvenance } from '../audit'
-import { zonaValida } from '@/utils/datetime'
+import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
+import { deCuantoACuanto, detalles, di, dia, resta, verbo, zonaDe } from './existencias'
+import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 
 const CLAVE = /^[A-Za-z0-9_-]{8,100}$/
 
@@ -39,8 +44,27 @@ const CLAVE = /^[A-Za-z0-9_-]{8,100}$/
  */
 const hora = (iso: string, zona: string) =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short', timeZone: zona })
-const zonaDe = async (venueId: string) =>
-  zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
+/** hz:39ee10e9:D9 · Lo autorizado de una producción. Las existencias no: se sigue vendiendo mientras se confirma, y se enseñan como «hoy». */
+const loQueEntra = (zona: string) => (entra: LoQueEntra[]) =>
+  entra.map(e => [e.rawMaterialId, e.entra, e.costo, e.caduca && dia(e.caduca, zona)])
+const noSePudo = (err: AppError) => (err.code === LO_VISTO_CAMBIO ? YA_CAMBIO : { ok: false, error: err.message, code: err.code })
+const loQueSale = (sale: LoQueSale[]) => sale.map(s => [s.rawMaterialId, s.sale])
+
+/** Cada insumo que sale al deshacer; `ya` = ya se guardó. */
+const enPalabras = (s: LoQueSale, ya: boolean) => {
+  const caducado = resta(s.producido, s.sale)
+  const queda = resta(s.habia, s.sale)
+  return [
+    s.sale > 0
+      ? `${ya ? verbo(s.sale, 'Se quitó', 'Se quitaron') : verbo(s.sale, 'Se quita', 'Se quitan')} ${di(s.sale, s.unit)} de «${s.name}»: ${deCuantoACuanto(s.habia, queda, ya)}${queda < 0 ? ', porque ya se usaron' : ''}.`
+      : `De «${s.name}» no se ${ya ? 'quitó' : 'quita'} nada.`,
+    ...(caducado > 0
+      ? [
+          `Ya ${verbo(caducado, 'había', 'habían')} caducado ${di(caducado, s.unit)}, que no se ${ya ? verbo(caducado, 'volvió', 'volvieron') : verbo(caducado, 'vuelve', 'vuelven')} a quitar.`,
+        ]
+      : []),
+  ].join(' ')
+}
 
 export function registerProductionTools(server: McpServer, scope: McpScope): void {
   const guard = createGuard(scope)
@@ -133,72 +157,88 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
         if (!i.producedInHouse) return text({ ok: false, error: `Marca «Lo hacemos aquí» en «${i.name}» para registrar su producción.` })
       }
 
-      if (confirm !== true) {
-        const corridas = await describirCorridas(prisma, venueId, [
-          ...new Set(insumos.map(i => i.lastProductionRunId).filter((id): id is string => !!id)),
-        ])
-        const vista = items.map(r => {
-          const i = porId.get(r.rawMaterialId)!
-          const antes = new Decimal(i.currentStock)
-          const c = i.lastProductionRunId ? corridas.get(i.lastProductionRunId) : undefined
-          return {
-            rawMaterialId: i.id,
-            name: i.name,
-            sku: i.sku,
-            unit: i.unit,
-            from: antes.toNumber(),
-            quantity: r.quantity,
-            to: antes.add(r.quantity).toNumber(),
-            lastProduction: c
-              ? {
-                  quantity: c.items.find(x => x.rawMaterialId === i.id)?.quantity ?? null,
-                  createdAt: c.createdAt,
-                  createdByName: c.createdByName,
-                  undoneAt: c.undoneAt,
-                }
-              : null,
-          }
-        })
-        const zona = await zonaDe(venueId)
-        const ultima = (v: (typeof vista)[number]) =>
-          v.lastProduction
-            ? ` (última producción: ${v.lastProduction.quantity} ${v.unit}, ${hora(v.lastProduction.createdAt, zona)}${v.lastProduction.createdByName ? `, ${v.lastProduction.createdByName}` : ''}${v.lastProduction.undoneAt ? ', deshecha' : ''})`
-            : ' (sin producciones antes)'
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          venueId,
-          idempotencyKey: idempotencyKey ?? `prod-${randomUUID()}`,
-          expectedLastProductions: Object.fromEntries(insumos.map(i => [i.id, i.lastProductionRunId ?? null])),
-          items: vista,
-          message: `Registrar producción en esta sucursal: ${vista.map(v => `«${v.name}» (SKU ${v.sku}) ${v.from} → ${v.to} ${v.unit}${ultima(v)}`).join('; ')}. Confirma con el operador.`,
-        })
-      }
-
-      if (!idempotencyKey || !expectedLastProductions || ids.some(id => !(id in expectedLastProductions)))
+      const zona = await zonaDe(venueId)
+      const clave = idempotencyKey ?? `prod-${randomUUID()}`
+      const vistas = confirm ? expectedLastProductions : Object.fromEntries(insumos.map(i => [i.id, i.lastProductionRunId ?? null]))
+      if (!vistas || (confirm && !idempotencyKey) || ids.some(id => !(id in vistas)))
         return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
+      const pedido = { idempotencyKey: clave, items: items.map(i => ({ ...i, lastSeenProductionRunId: vistas[i.rawMaterialId] })) }
+
       try {
+        // Lo mismo que va a guardar, o por qué se niega. `null`: ya la registró otra petición con la misma clave.
+        const va = await ensayar<LoQueEntra[]>(terminar => registrarProduccion(venueId, scope.staffId, pedido, 'MCP', undefined, terminar))
+        const otro = va && cayoEnOtro(loQueEntra(zona)(va))
+        if (otro) return otro
+
+        if (confirm !== true) {
+          if (!va) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
+          const corridas = await describirCorridas(prisma, venueId, [
+            ...new Set(insumos.map(i => i.lastProductionRunId).filter((id): id is string => !!id)),
+          ])
+          const vista = items.map(r => {
+            const i = porId.get(r.rawMaterialId)!
+            const e = va.find(x => x.rawMaterialId === i.id)!
+            const c = i.lastProductionRunId ? corridas.get(i.lastProductionRunId) : undefined
+            const ultima = c && {
+              quantity: c.items.find(x => x.rawMaterialId === i.id)?.quantity ?? null,
+              createdAt: c.createdAt,
+              createdByName: c.createdByName,
+              undoneAt: c.undoneAt,
+            }
+            const from = resta(e.quedan, e.entra)
+            return {
+              dato: {
+                ...{ rawMaterialId: i.id, name: i.name, sku: i.sku, unit: i.unit, from, quantity: r.quantity, to: e.quedan },
+                lastProduction: ultima ?? null,
+              },
+              dice: [
+                `${verbo(e.entra, 'Entra', 'Entran')} ${di(e.entra, i.unit)} de «${i.name}» (SKU ${i.sku}): ${deCuantoACuanto(from, e.quedan, false)}.`,
+                ...detalles(e, { unidad: i.unit, zona, ya: false, entra: true }),
+                ultima
+                  ? `La última producción fue de ${di(Number(ultima.quantity), i.unit)} (${hora(ultima.createdAt, zona)}${ultima.createdByName ? `, ${ultima.createdByName}` : ''})${ultima.undoneAt ? ' y ya se deshizo' : ''}.`
+                  : 'Es su primera producción.',
+              ],
+            }
+          })
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            venueId,
+            idempotencyKey: clave,
+            expectedLastProductions: vistas,
+            items: vista.map(v => v.dato),
+            message: [...vista.flatMap(v => v.dice), 'No se descuentan los ingredientes con que se hizo.'].join(' '),
+          })
+        }
+
         // Sin `auditMcpWrite`: el servicio deja UNA entrada en la bitácora, con la procedencia del MCP.
         const r = await registrarProduccion(
-          venueId,
-          scope.staffId,
-          { idempotencyKey, items: items.map(i => ({ ...i, lastSeenProductionRunId: expectedLastProductions[i.rawMaterialId] })) },
-          'MCP',
-          await mcpProvenance(scope),
+          ...([venueId, scope.staffId, pedido, 'MCP', await mcpProvenance(scope)] as const),
+          va ? soloSiEs(loQueEntra(zona)(va), loQueEntra(zona)) : undefined,
         )
-        return text({ ok: true, venueId, idempotencyKey, ...r })
+        return text({
+          ...{ ok: true, venueId, idempotencyKey: clave, ...r },
+          message: r.replayed
+            ? 'Esta producción ya estaba registrada; no se sumó otra vez.'
+            : `Listo: quedó registrada la producción. ${r.items
+                .map(
+                  i =>
+                    `${verbo(Number(i.quantity), 'Entró', 'Entraron')} ${di(Number(i.quantity), i.unit)} de «${i.name}»: ${deCuantoACuanto(0, Number(i.newStock), true)}.`,
+                )
+                .join(' ')}`,
+        })
       } catch (err) {
         if (err instanceof AppError && err.code === 'PRODUCTION_NEWER_EXISTS') {
           return text({
             ok: false,
             code: err.code,
-            idempotencyKey,
+            idempotencyKey: clave,
             found: (err.details as { found?: unknown })?.found,
             question:
               'Ya se registró una producción que la vista previa no enseñaba (ver found). Enséñasela al operador y pregúntale si ésta es OTRA tanda. Sólo si dice que sí, pide una vista previa nueva con la MISMA idempotencyKey y confírmala; si no, no hagas nada.',
           })
         }
-        if (err instanceof AppError) return text({ ok: false, error: err.message, code: err.code })
+        if (err instanceof AppError) return text(noSePudo(err))
         throw err
       }
     },
@@ -231,60 +271,57 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
         })
       }
 
-      if (confirm !== true) {
-        const c = (await describirCorridas(prisma, venueId, [runId])).get(runId)
-        if (!c)
-          return text({
-            ok: false,
-            needsInput: true,
-            question: 'No encontré esa producción en esta sucursal. Lista las últimas sin runId.',
-          })
-        if (c.undoneAt)
-          return text({
-            ok: true,
-            alreadyUndone: true,
-            runId,
-            undoneAt: c.undoneAt,
-            undoneByName: c.undoneByName,
-            message: `Esa producción ya estaba deshecha (${c.undoneByName ?? 'alguien'}, ${hora(c.undoneAt, await zonaDe(venueId))}). No hay nada que hacer.`,
-          })
-        const existencias = await prisma.rawMaterial.findMany({
-          where: { venueId, id: { in: c.items.map(i => i.rawMaterialId) } },
-          select: { id: true, currentStock: true },
-          take: c.items.length,
-        })
-        const hoy = new Map(existencias.map(e => [e.id, new Decimal(e.currentStock).toNumber()]))
-        // Codex r5 #9: lo que se autoriza es QUITAR esas cantidades sobre la existencia que haya al confirmar (puede quedar en
-        // negativo si ya se vendieron), no un «después» fijo que una venta en medio cambiaría.
+      const zona = await zonaDe(venueId)
+      const c = (await describirCorridas(prisma, venueId, [runId])).get(runId)
+      if (!c)
+        return text({ ok: false, needsInput: true, question: 'No encontré esa producción en esta sucursal. Lista las últimas sin runId.' })
+      if (c.undoneAt && confirm !== true)
         return text({
-          ok: false,
-          requiresConfirmation: true,
-          venueId,
+          ok: true,
+          alreadyUndone: true,
           runId,
-          items: c.items.map(i => ({ ...i, stockNow: hoy.get(i.rawMaterialId) ?? null })),
-          message: `Deshacer la producción del ${hora(c.createdAt, await zonaDe(venueId))}${c.createdByName ? ` (${c.createdByName})` : ''}: se quitarán ${c.items
-            .map(i => `${i.quantity} ${i.unit} de «${i.name}» (hoy hay ${hoy.get(i.rawMaterialId) ?? '?'})`)
-            .join(
-              '; ',
-            )}. Se quita sobre la existencia que haya al confirmar; si ya se vendieron, puede quedar en negativo. Lo de esta tanda que ya caducó salió del inventario y no se vuelve a quitar. Confirma con el operador.`,
+          undoneAt: c.undoneAt,
+          undoneByName: c.undoneByName,
+          message: `Esa producción ya estaba deshecha (${c.undoneByName ?? 'alguien'}, ${hora(c.undoneAt, zona)}). No hay nada que hacer.`,
         })
-      }
 
       try {
-        const r = await deshacerProduccion(venueId, scope.staffId, runId, 'MCP', await mcpProvenance(scope))
+        // Lo mismo que va a quitar, o por qué se niega. `null`: ya estaba deshecha.
+        const va = await ensayar<LoQueSale[]>(terminar => deshacerProduccion(venueId, scope.staffId, runId, 'MCP', undefined, terminar))
+        const otro = va && cayoEnOtro(loQueSale(va))
+        if (otro) return otro
+        if (confirm !== true) {
+          if (!va) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            venueId,
+            runId,
+            items: c.items.map(i => ({ ...i, stockNow: va.find(v => v.rawMaterialId === i.rawMaterialId)?.habia ?? null })),
+            message: [
+              `Se deshace la producción del ${hora(c.createdAt, zona)}${c.createdByName ? ` (${c.createdByName})` : ''}.`,
+              ...va.map(v => enPalabras(v, false)),
+              'Queda marcada como deshecha, y eso no se puede revertir.',
+            ].join(' '),
+          })
+        }
+
+        let salio: LoQueSale[] = []
+        const soloLoVisto = va && soloSiEs(loQueSale(va), loQueSale)
+        const r = await deshacerProduccion(venueId, scope.staffId, runId, 'MCP', await mcpProvenance(scope), sale => {
+          soloLoVisto?.(sale)
+          salio = sale
+        })
         return text({
           ok: true,
           venueId,
           ...r,
           message: r.alreadyUndone
             ? 'Esa producción ya estaba deshecha; no se quitó nada otra vez.'
-            : `Producción deshecha.${r.items
-                .filter(i => i.alreadyExpired && new Decimal(i.alreadyExpired).greaterThan(0))
-                .map(i => ` De «${i.name}», ${i.alreadyExpired} ${i.unit} ya habían caducado y no se volvieron a quitar.`)
-                .join('')}`,
+            : ['Listo: la producción quedó deshecha.', ...salio.map(v => enPalabras(v, true))].join(' '),
         })
       } catch (err) {
-        if (err instanceof AppError) return text({ ok: false, error: err.message, code: err.code })
+        if (err instanceof AppError) return text(noSePudo(err))
         throw err
       }
     },

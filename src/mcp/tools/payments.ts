@@ -105,7 +105,7 @@ import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
-import { cantidadLegible } from './inventoryWaste'
+import { cantidadLegible } from './existencias'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
 const REFUND_REASON_MAP: Record<string, RefundReason> = {

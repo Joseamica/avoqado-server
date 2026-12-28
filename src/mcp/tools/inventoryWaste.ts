@@ -55,6 +55,7 @@ import { haceCuanto } from '../confirmationReceipt'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
+import { cantidadLegible, seEnciendeElAviso, unidadLegible } from './existencias'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 
 const FEATURE = 'INVENTORY_TRACKING'
@@ -73,56 +74,6 @@ const REASON_LIST = MCP_REASON_CODES.map(code => `${code} = ${WASTE_REASONS[code
 /** Texto decimal estricto (como el contrato del POS): sin signo, exponente, hexadecimal ni miles. */
 const STRICT_DECIMAL = /^\d+(?:\.\d+)?$/
 const LOCAL_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/** Unidades que se dicen con abreviatura (invariable). */
-const UNIT_ABBR: Record<string, string> = {
-  GRAM: 'g',
-  KILOGRAM: 'kg',
-  MILLIGRAM: 'mg',
-  POUND: 'lb',
-  OUNCE: 'oz',
-  TON: 't',
-  MILLILITER: 'ml',
-  LITER: 'L',
-  METER: 'm',
-  CENTIMETER: 'cm',
-  MILLIMETER: 'mm',
-}
-
-/** Unidades que se dicen con palabra: [singular, plural]. */
-const UNIT_WORDS: Record<string, [string, string]> = {
-  UNIT: ['unidad', 'unidades'],
-  PIECE: ['pieza', 'piezas'],
-  DOZEN: ['docena', 'docenas'],
-  CASE: ['caja', 'cajas'],
-  BOX: ['caja', 'cajas'],
-  BAG: ['bolsa', 'bolsas'],
-  BOTTLE: ['botella', 'botellas'],
-  CAN: ['lata', 'latas'],
-  JAR: ['frasco', 'frascos'],
-  CUP: ['taza', 'tazas'],
-  TABLESPOON: ['cucharada', 'cucharadas'],
-  TEASPOON: ['cucharadita', 'cucharaditas'],
-  GALLON: ['galón', 'galones'],
-  QUART: ['cuarto de galón', 'cuartos de galón'],
-  PINT: ['pinta', 'pintas'],
-  FLUID_OUNCE: ['onza líquida', 'onzas líquidas'],
-  INCH: ['pulgada', 'pulgadas'],
-  FOOT: ['pie', 'pies'],
-}
-
-export function cantidadLegible(quantity: Prisma.Decimal, unit: string): string {
-  const q = quantity.toString()
-  const abbr = UNIT_ABBR[unit]
-  if (abbr) return `${q} ${abbr}`
-  const words = UNIT_WORDS[unit]
-  if (words) return `${q} ${quantity.eq(1) ? words[0] : words[1]}`
-  return `${q} ${unit}`
-}
-
-export function unidadLegible(unit: string): string {
-  return UNIT_ABBR[unit] ?? UNIT_WORDS[unit]?.[1] ?? unit
-}
 
 /** Lo que sale de existencias, lo que no alcanzó y lo que cuesta; `ya` = ya se guardó. */
 function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya: boolean): string[] {
@@ -147,11 +98,7 @@ function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya
       : sale > 0
         ? ['En el reporte de mermas va sin costo.']
         : []),
-    ...(aviso
-      ? [
-          `${quedan > 0 ? `Queda en su punto de reorden (${di(aviso.minimo)}) o menos` : 'Se acaba'} y se enciende su aviso de existencia baja${aviso.avisaAEncargados ? ', que también les llega a gerentes y dueños' : ''}.`,
-        ]
-      : []),
+    ...seEnciendeElAviso(aviso, quedan, unit),
   ]
 }
 /** Para quien puede registrar merma pero no ver el inventario. */

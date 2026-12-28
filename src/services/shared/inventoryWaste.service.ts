@@ -763,7 +763,7 @@ async function loQueHace(tx: Prisma.TransactionClient, { reportId, deducted, unr
 }
 
 /** Lo que haría esta merma si se confirmara ahora: corre `logWaste` completo y lo deshace. */
-export const ensayarMerma = (venueId: string, actorStaffId: string, input: WasteInput): Promise<LoQueHaceLaMerma> =>
+export const ensayarMerma = (venueId: string, actorStaffId: string, input: WasteInput): Promise<LoQueHaceLaMerma | null> =>
   ensayar(terminar => logWaste(venueId, actorStaffId, input, async (tx, summary) => terminar(await loQueHace(tx, summary))))
 
 /** La registra. Con `visto` (`operationHash` de `exacto`), sólo si va a hacer lo mismo que se enseñó; si no, no guarda nada. */

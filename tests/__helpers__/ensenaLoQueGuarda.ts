@@ -37,12 +37,12 @@ export interface Caso {
    * Cómo contesta al terminar, completo; sólo se callan la hora de ahora y el id que no se presta a duda (`paymentId`, si se habló de un solo
    * pago). Como función, recibe lo que se guardó: para repetir un dato que nace al guardarse (un folio).
    */
-  contesta: Fila | ((guardado: Cambio[]) => Fila)
+  contesta: Fila | ((guardado: Cambio[]) => Fila | Promise<Fila>)
   /**
    * Lo que contesta distinto al repetir la misma confirmación, si no guarda su primera respuesta (`alreadyRecorded` y su aviso).
    * `undefined`: ese dato ya no viene.
    */
-  alRepetir?: Fila | ((guardado: Cambio[]) => Fila)
+  alRepetir?: Caso['contesta']
   /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen («$1,250.50»). */
   conocidos: unknown[]
   /**
@@ -94,9 +94,10 @@ const tiene = (fila: Fila | null, piezas: Fila | undefined) => Object.entries(pi
 /** Los ids de una respuesta, con su camino: al repetir tienen que ser los mismos (el mismo pago, no otro igual). */
 const idsDe = (dato: unknown, camino = ''): string[] =>
   dato && typeof dato === 'object'
-    ? Object.entries(dato).flatMap(([k, v]) =>
-        /id$/i.test(k) && typeof v === 'string' ? [`${camino}${k}=${v}`] : idsDe(v, `${camino}${k}.`),
-      )
+    ? Object.entries(dato)
+        .flatMap(([k, v]) => (/id$/i.test(k) && typeof v === 'string' ? [`${camino}${k}=${v}`] : idsDe(v, `${camino}${k}.`)))
+        // Una respuesta leída de la base trae sus llaves en otro orden.
+        .sort()
     : []
 const enLista = <T>(x: T | T[]) => (Array.isArray(x) ? x : [x])
 const cambiosDe = (a: Foto, b: Foto, borrador: string[] = []) =>
@@ -324,8 +325,8 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }
-  const con = (f: Caso['contesta']) => (typeof f === 'function' ? f(cambiosDe(antes, despues)) : f)
-  const contesta = con(caso.contesta)
+  const con = async (f: Caso['contesta']) => (typeof f === 'function' ? await f(cambiosDe(antes, despues)) : f)
+  const contesta = await con(caso.contesta)
   // Que un id ya se conozca no dice que sea el de esto: tiene que ser de la tabla que dice su nombre y el único de ella del que se habló.
   const tablaDe = new Map([...despues.values()].map(x => [x.fila.id, x.tabla]))
   const hablados = [...tablaDe].filter(([id]) => conocidos.has(JSON.stringify(id)))
@@ -347,7 +348,7 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   if (repetida.primeraRespuesta) expect(repetida.primeraRespuesta).toEqual(resultado)
   else {
     const siguen = (f: Fila) => Object.fromEntries(Object.entries(f).filter(([k]) => !(k in ya) || ya[k] !== undefined))
-    const ya = con(caso.alRepetir ?? {})
+    const ya = await con(caso.alRepetir ?? {})
     comprobarRespuesta(repetida, siguen({ ...contesta, ...ya }), sinDuda, enLaBase)
     // Lo que al repetir contesta `null` tampoco trae ya el id de la primera vez.
     expect(idsDe(repetida)).toEqual(idsDe(Object.fromEntries(Object.entries(siguen(resultado)).filter(([k]) => ya[k] !== null))))
