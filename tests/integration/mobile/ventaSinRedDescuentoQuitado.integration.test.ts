@@ -1,0 +1,259 @@
+/**
+ * 🔴 DINERO (hz:2eb4740a:D1): la cajera cobró en efectivo SIN INTERNET con un descuento del catálogo y, antes de que la venta subiera, el
+ * dueño lo apagó, lo borró, dejó vencer o le cambió a qué aplica. El SERVIDOR contestaba 400 y la venta se quedaba en «Cobros sin
+ * confirmar» con el dinero ya en el cajón. Ahora entra con lo que cobró la caja. Contra Postgres REAL y por HTTP, como la manda la caja.
+ *
+ * Correr (base desechable, nunca av-db-25):
+ *   node scripts/run-with-launch-campaigns-test-db.cjs npx jest --selectProjects integration --runInBand \
+ *     --runTestsByPath tests/integration/mobile/ventaSinRedDescuentoQuitado.integration.test.ts
+ */
+import { randomUUID } from 'crypto'
+import type { NextFunction, Request, Response } from 'express'
+import { Prisma, StaffRole } from '@prisma/client'
+
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() },
+  broadcastTpvStatusUpdate: jest.fn(),
+}))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
+}))
+jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEmailIfDue: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/access/basePlan.service', () => ({
+  ...jest.requireActual('@/services/access/basePlan.service'),
+  venueHasFeatureAccess: jest.fn().mockResolvedValue(true),
+}))
+// La identidad del token: quién (`x-test-actor`) y, si es la terminal, su serial firmado (`x-test-serial`). Lo demás, real.
+jest.mock('@/middlewares/authenticateToken.middleware', () => ({
+  authenticateTokenMiddleware: (req: Request, res: Response, next: NextFunction) => {
+    const actorId = req.get('x-test-actor')
+    if (!actorId) return res.status(401).json({ success: false, message: 'Autenticación requerida' })
+    const serial = req.get('x-test-serial')
+    Object.assign(req, {
+      authContext: {
+        userId: actorId,
+        venueId: req.params.venueId,
+        orgId: req.params.venueId,
+        role: 'CASHIER',
+        ...(serial ? { terminalSerialNumber: serial } : {}),
+      },
+    })
+    next()
+  },
+}))
+// La bitácora REAL (el setup de integración la simula para todas las suites): de ahí sale cómo era el descuento borrado.
+jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
+jest.mock('@/middlewares/registerDevice.middleware', () => ({
+  registerDeviceMiddleware: (_req: Request, _res: Response, next: NextFunction) => next(),
+  capturarVenueDeLaRuta: (_req: Request, _res: Response, next: NextFunction) => next(),
+}))
+
+import prisma from '@/utils/prismaClient'
+import { deleteDiscount } from '@/services/dashboard/discount.dashboard.service'
+
+const express = require('express') as typeof import('express')
+const request = require('supertest') as typeof import('supertest')
+const mobileRouter = (require('@/routes/mobile.routes') as typeof import('@/routes/mobile.routes')).default
+const app = express()
+app.use(express.json())
+app.use('/api/v1/mobile', mobileRouter)
+app.use((error: { statusCode?: number; message?: string; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  res.status(error.statusCode ?? 500).json({ success: false, message: error.message, code: error.code })
+})
+
+jest.setTimeout(90_000)
+process.env.TOUCH_HEARTBEAT_ENABLED = 'false'
+
+const database = new URL(process.env.TEST_DATABASE_URL ?? '')
+if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z0-9]+_test_/.test(database.pathname)) {
+  throw new Error('Esta suite exige una base local DESECHABLE (avoqado_<tarea>_test_…), nunca av-db-25.')
+}
+
+const SERIAL = 'AVQD-2841548418'
+
+async function negocio() {
+  const s = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const organizationId = (
+    await prisma.organization.create({ data: { name: `Quitado ${s}`, email: `quitado-${s}@example.com`, phone: '5555555555' } })
+  ).id
+  const venueId = (await prisma.venue.create({ data: { organizationId, name: `Quitado ${s}`, slug: `quitado-${s}`, seatCapExempt: true } }))
+    .id
+  await prisma.venueSettings.create({ data: { venueId, enableShifts: false, requirePinLogin: false } })
+  const cajeraId = (
+    await prisma.staff.create({ data: { email: `cajera-${s}@staff.test`, firstName: 'Cajera', lastName: 'QA', active: true } })
+  ).id
+  await prisma.staffVenue.create({ data: { venueId, staffId: cajeraId, role: StaffRole.MANAGER } })
+  const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: `Cat ${s}`, slug: `cat-${s}` } })).id
+  const productId = (
+    await prisma.product.create({
+      data: { venueId, categoryId, sku: `SKU-${randomUUID()}`, name: `Café ${s}`, price: new Prisma.Decimal('21.35') },
+    })
+  ).id
+  return {
+    venueId,
+    cajeraId,
+    productId,
+    android: { 'x-test-actor': cajeraId },
+    terminal: { 'x-test-actor': cajeraId, 'x-test-serial': SERIAL },
+  }
+}
+type Negocio = Awaited<ReturnType<typeof negocio>>
+
+const descuento = (n: Negocio, extra: Partial<Prisma.DiscountUncheckedCreateInput> = {}) =>
+  prisma.discount.create({
+    data: { venueId: n.venueId, name: 'Vecinos', type: 'PERCENTAGE', value: 10, scope: 'ITEM', active: true, ...extra },
+  })
+
+/** La venta como la sube la cola del POS: 1 café de $21.35 con el 10 % en su renglón ($2.14 menos: cobró $19.21). */
+const subir = (n: Negocio, extra: Record<string, unknown>, como: Record<string, string> = n.android) =>
+  request(app)
+    .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
+    .set(como)
+    .send({
+      staffId: n.cajeraId,
+      orderType: 'TAKEOUT',
+      source: 'AVOQADO_ANDROID',
+      externalId: randomUUID(),
+      isOfflineReplay: true,
+      createdAtLocal: Date.now() - 60_000,
+      subtotal: 2135,
+      tip: 0,
+      total: 1921,
+      ...extra,
+    })
+const conDescuento = (n: Negocio, discountId: string) => ({ items: [{ productId: n.productId, quantity: 1, discountId }] })
+
+const borrar = (n: Negocio, discountId: string) => deleteDiscount(n.venueId, discountId)
+const filasDe = (orderId: string) =>
+  prisma.orderDiscount.findMany({
+    where: { orderId },
+    select: { discountId: true, name: true, type: true, amount: true, appliedToItemIds: true },
+  })
+
+afterAll(async () => {
+  await prisma.$disconnect()
+})
+
+describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya quitado su descuento', () => {
+  it.each<[string, Partial<Prisma.DiscountUncheckedCreateInput>]>([
+    ['lo apagó', { active: false }],
+    ['lo dejó vencer antes de la venta', { validUntil: new Date(Date.now() - 3_600_000) }],
+    ['le puso que empieza mañana', { validFrom: new Date(Date.now() + 86_400_000) }],
+    ['ya no aplica a ese producto', { targetItemIds: ['cotroproductoquenoeseste1'] }],
+    ['lo hizo de toda la cuenta', { scope: 'ORDER' }],
+    ['le subió la compra mínima', { minPurchaseAmount: 500 }],
+  ])('%s', async (_caso, cambio) => {
+    const n = await negocio()
+    const d = await descuento(n)
+    await prisma.discount.update({ where: { id: d.id }, data: cambio })
+
+    const r = await subir(n, conDescuento(n, d.id))
+
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(r.body.order).toMatchObject({ discountAmount: 2.14, total: 19.21 })
+    expect((await filasDe(r.body.order.id)).map(f => [f.discountId, f.name, Number(f.amount)])).toEqual([[d.id, 'Vecinos', 2.14]])
+  })
+
+  it.each<[string, (n: Negocio, id: string) => Promise<unknown>]>([
+    ['en el panel', borrar],
+    [
+      'en la tableta',
+      async (n, id) => {
+        const r = await request(app).delete(`/api/v1/mobile/venues/${n.venueId}/discounts/${id}`).set(n.android)
+        expect(r.status).toBe(200)
+      },
+    ],
+  ])('🔴 lo borró %s: entra con el mismo importe y el mismo nombre, sin liga, y queda dicho en la bitácora', async (_donde, quitar) => {
+    const n = await negocio()
+    const d = await descuento(n)
+    await quitar(n, d.id)
+
+    const r = await subir(n, conDescuento(n, d.id))
+
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(r.body.order).toMatchObject({ discountAmount: 2.14, total: 19.21 })
+    const [renglon] = await prisma.orderItem.findMany({ where: { orderId: r.body.order.id } })
+    expect(renglon.appliedDiscountId).toBeNull()
+    expect(Number(renglon.discountAmount)).toBe(2.14)
+    const filas = await filasDe(r.body.order.id)
+    expect(filas.map(f => ({ ...f, amount: Number(f.amount) }))).toEqual([
+      { discountId: null, name: 'Vecinos', type: 'PERCENTAGE', amount: 2.14, appliedToItemIds: [renglon.id] },
+    ])
+    const rastro = await prisma.activityLog.findFirstOrThrow({ where: { entityId: r.body.order.id, action: 'DISCOUNT_APPLIED' } })
+    expect(rastro.data).toEqual({ discountId: d.id, name: 'Vecinos', sinRed: true, estado: 'borrado' })
+  })
+
+  it('borrado con tope por venta: el importe respeta el tope que tenía', async () => {
+    const n = await negocio()
+    const d = await descuento(n, { value: 50, maxDiscountAmount: 5 })
+    await borrar(n, d.id)
+    const r = await subir(n, { ...conDescuento(n, d.id), total: 1635 })
+    expect(r.body.order).toMatchObject({ discountAmount: 5, total: 16.35 })
+  })
+
+  it('la TERMINAL lo manda como descuento de la cuenta (`orderDiscountId`): apagado y borrado entran igual', async () => {
+    const n = await negocio()
+    for (const quitar of [
+      (id: string) => prisma.discount.update({ where: { id }, data: { active: false } }),
+      (id: string) => borrar(n, id),
+    ]) {
+      const d = await descuento(n, { scope: 'ORDER', value: 20 })
+      await quitar(d.id)
+      const r = await subir(
+        n,
+        {
+          source: 'TPV',
+          items: [{ productId: n.productId, quantity: 2 }],
+          subtotal: 4270,
+          discount: 0,
+          total: 3416,
+          orderDiscountId: d.id,
+        },
+        n.terminal,
+      )
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(r.body.order).toMatchObject({ discountAmount: 8.54, total: 34.16 })
+      expect((await filasDe(r.body.order.id)).map(f => [f.name, Number(f.amount)])).toEqual([['Vecinos', 8.54]])
+    }
+  })
+
+  it('subirla dos veces (respuesta perdida) no la duplica', async () => {
+    const n = await negocio()
+    const d = await descuento(n)
+    await borrar(n, d.id)
+    const llave = randomUUID()
+    const a = await subir(n, { ...conDescuento(n, d.id), externalId: llave })
+    const b = await subir(n, { ...conDescuento(n, d.id), externalId: llave })
+    expect(b.body.order.id).toBe(a.body.order.id)
+    expect(await prisma.order.count({ where: { venueId: n.venueId } })).toBe(1)
+    expect(await filasDe(a.body.order.id)).toHaveLength(1)
+  })
+
+  it('no cambia · CON internet se sigue rechazando: apagado, borrado o de otro producto', async () => {
+    const n = await negocio()
+    const apagado = await descuento(n, { active: false })
+    const borrado = await descuento(n)
+    await borrar(n, borrado.id)
+    const deOtro = await descuento(n, { targetItemIds: ['cotroproductoquenoeseste1'] })
+    for (const id of [apagado.id, borrado.id, deOtro.id]) {
+      const r = await subir(n, { ...conDescuento(n, id), isOfflineReplay: false })
+      expect(r.status).toBe(400)
+    }
+    expect(await prisma.order.count({ where: { venueId: n.venueId } })).toBe(0)
+  })
+
+  it('no cambia · un id inventado o de otro negocio se sigue rechazando, también desde la cola', async () => {
+    const n = await negocio()
+    const otro = await negocio()
+    const ajeno = await descuento(otro)
+    const ajenoBorrado = await descuento(otro)
+    await borrar(otro, ajenoBorrado.id)
+    for (const id of ['cinventado0000000000000001', ajeno.id, ajenoBorrado.id]) {
+      expect((await subir(n, conDescuento(n, id))).status).toBe(400)
+      expect((await subir(n, { items: [{ productId: n.productId, quantity: 1 }], orderDiscountId: id }, n.terminal)).status).toBe(400)
+    }
+    expect(await prisma.order.count({ where: { venueId: n.venueId } })).toBe(0)
+  })
+})

@@ -299,11 +299,17 @@ describe('descuento de la venta de la cola — vigencia a la hora de la venta', 
       expect(Number(r.discountAmount)).toBeGreaterThan(0)
     })
 
-    it('… venta a las 18:05 ⇒ 400 como hoy', async () => {
-      await expect(
-        crear({ ...conDescuento, isOfflineReplay: true, createdAtLocal: hace(5).getTime() } as Partial<CreateOrderInput>),
-      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('has expired') })
-      expect(prismaMock.order.create).not.toHaveBeenCalled()
+    // hz:2eb4740a:D1 (cambio A PROPÓSITO; antes 400): el efectivo ya está en el cajón. Entra con lo que cobró la caja y queda dicho.
+    it('… venta a las 18:05 ⇒ también se acepta, con su rastro', async () => {
+      const r = await crear({ ...conDescuento, isOfflineReplay: true, createdAtLocal: hace(5).getTime() } as Partial<CreateOrderInput>)
+
+      expect(Number(r.discountAmount)).toBeGreaterThan(0)
+      expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'DISCOUNT_APPLIED',
+          data: expect.objectContaining({ sinRed: true, estado: 'fuera de fecha' }),
+        }),
+      })
     })
 
     it('en línea (sin isOfflineReplay) la hora del aparato no cuenta ⇒ 400 como hoy', async () => {
