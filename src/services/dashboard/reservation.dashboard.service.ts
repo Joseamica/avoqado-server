@@ -545,10 +545,6 @@ export async function createReservation(
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
-      // hz:7adb287b:D1: con apartado ya se revisó al apartar, y ese lugar se le respeta.
-      if (context.writeOrigin === 'PUBLIC' && isAppointment && !context.appointmentHoldId && !nacePagada) {
-        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: data.endsAt, productIds: bookedProductIds, settings })
-      }
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
@@ -574,6 +570,7 @@ export async function createReservation(
       // Fin del BLOQUE DE AGENDA (`endsAt` + buffer del servicio). `finalEndsAt`
       // sigue siendo la hora del cliente; esta es la que aparta calendario.
       let blockedEndsAt: Date
+      let finSinExtras = data.endsAt
 
       if (bloque) {
         modifierRows = bloque.extras.map(extra => ({ ...extra, price: new Prisma.Decimal(extra.price) }))
@@ -619,7 +616,9 @@ export async function createReservation(
             ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
             : null
 
-        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
+        const duracionSinExtras = baseDelCatalogo ?? data.duration
+        finSinExtras = new Date(Math.max(data.endsAt.getTime(), data.startsAt.getTime() + duracionSinExtras * 60_000))
+        finalDuration = duracionSinExtras + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
@@ -640,6 +639,12 @@ export async function createReservation(
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
         finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
+      }
+
+      // hz:7adb287b:D1: lo apartado ya se revisó y se le respeta; si el dueño alargó un servicio después, el resto no lo apartó nadie.
+      const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
+      if (context.writeOrigin === 'PUBLIC' && conCita && !nacePagada && (!context.appointmentHoldId || finSinExtras > data.endsAt)) {
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finSinExtras, settings })
       }
 
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)

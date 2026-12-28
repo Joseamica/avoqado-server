@@ -30,6 +30,7 @@ const fecha = otroDia(formatInTimeZone(new Date(RUN), TZ, 'yyyy-MM-dd'), 7)
 let orgId: string | undefined
 let venueId: string | undefined
 let productId: string
+let categoryId: string
 let n = 0
 
 const a = (hora: string) => {
@@ -72,6 +73,7 @@ beforeAll(async () => {
     data: { venueId, publicBookingEnabled: true, minNoticeMin: 0, maxAdvanceDays: 60, capacityMode: 'pacing', pacingMaxPerSlot: 1 },
   })
   const cat = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `servicios-${RUN}` } })
+  categoryId = cat.id
   productId = (
     await prisma.product.create({
       data: {
@@ -129,23 +131,45 @@ describe('D1: el horario cambió con la página abierta', () => {
     expect((await reservar('17:00')).status).toBe(201)
   })
 
-  it('🔴 dos servicios y el dueño alarga uno: ya no cabe antes del cierre, 409 por las dos puertas', async () => {
-    await ponerHorario('18:00')
-    const facial = await prisma.product.findUniqueOrThrow({
-      where: { id: productId },
-      select: { venueId: true, categoryId: true, name: true, price: true, type: true, availableOnline: true },
-    })
-    const [uno, dos] = await Promise.all(
-      ['A', 'B'].map(x => prisma.product.create({ data: { ...facial, sku: `${x}-${RUN}`, duration: 30 } })),
+  const nuevos = (...tipos: { type: string; duration: number }[]) =>
+    Promise.all(
+      tipos.map(t =>
+        prisma.product.create({
+          data: {
+            venueId: venueId!,
+            categoryId,
+            name: 'Otro',
+            sku: `OTRO-${++n}-${RUN}`,
+            price: 100,
+            availableOnline: true,
+            ...(t as any),
+          },
+        }),
+      ),
     )
-    const productIds = [uno.id, dos.id]
-    const pedir = () => publico('post', '/reservations/hold').send({ productIds, partySize: 1, ...a('17:00') })
+  const cita30 = { type: 'APPOINTMENTS_SERVICE', duration: 30 }
+
+  it('🔴 dos servicios y el dueño alarga uno: ya no cabe antes del cierre, ni con lo que ya tenía apartado', async () => {
+    await ponerHorario('18:00')
+    const [uno, dos] = await nuevos(cita30, cita30)
+    const varios = { productId: undefined, productIds: [uno.id, dos.id] }
+    const pedir = () => publico('post', '/reservations/hold').send({ productIds: varios.productIds, partySize: 1, ...a('17:00') })
     const antes = await pedir()
     expect(antes.status).toBe(201)
-    await prisma.slotHold.deleteMany({ where: { venueId } })
     await prisma.product.update({ where: { id: dos.id }, data: { duration: 60 } })
-    expect([(await pedir()).status, (await reservar('17:00', { productId: undefined, productIds })).status]).toEqual([409, 409])
+    expect((await reservar('17:00', { ...varios, holdId: antes.body.holdId })).status).toBe(409)
+    await prisma.slotHold.deleteMany({ where: { venueId } })
+    expect([(await pedir()).status, (await reservar('17:00', varios)).status]).toEqual([409, 409])
     expect(await guardadas()).toEqual([0, 0])
+  })
+
+  it('🔴 sin apartado se revisa la hora que se va a guardar: un minuto de más o un evento junto al servicio', async () => {
+    await ponerHorario('18:00')
+    expect((await reservar('17:00', { duration: 61 })).status).toBe(409)
+    const [servicio, evento] = await nuevos(cita30, { type: 'EVENT', duration: 30 })
+    const juntos = { productId: undefined, productIds: [servicio.id, evento.id] }
+    expect((await reservar('20:00', juntos)).status).toBe(409)
+    expect((await reservar('17:00', juntos)).status).toBe(201)
   })
 
   it('🔴 cambiar su cita por la liga, sin apartado, a una hora ya cerrada: 409 y se queda donde estaba', async () => {
