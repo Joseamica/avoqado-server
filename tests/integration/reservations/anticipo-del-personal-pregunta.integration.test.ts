@@ -2138,11 +2138,14 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         await seNiega(c, () => pide(c, 'resend'), { code: 'NO_PHONE' })
       })
 
-      it('reenviar: una vez por «sí»; si WhatsApp falla, no dice que salió y el mismo «sí» lo reintenta', async () => {
+      it('reenviar: una vez por «sí»; si WhatsApp falla, no dice que salió y se vuelve a preguntar', async () => {
         const c = await conTelefono(PEDIDO())
-        const vista = await vistaDe(c, mas => pide(c, 'resend', mas))
+        const laQueFallo = await vistaDe(c, mas => pide(c, 'resend', mas))
         porWhatsApp.mockRejectedValueOnce(new Error('no contestó'))
-        expect(await vista.si()).toMatchObject({ ok: false, whatsapp: 'FAILED', payUrl: expect.any(String) })
+        expect(await laQueFallo.si()).toMatchObject({ ok: false, whatsapp: 'FAILED', payUrl: expect.any(String) })
+        // D23: el envío se aparta y se suelta, así que la cita ya no es la que se confirmó: otra pregunta, sin mandar nada.
+        await seNiega(c, laQueFallo.si, OTRA_VISTA)
+        const vista = await vistaDe(c, mas => pide(c, 'resend', mas))
         expect(await vista.si()).toMatchObject({ ok: true, whatsapp: 'SENT' })
         // Si se perdió esa respuesta: no sale otra, y se ve a qué hora salió, también en la vista previa para mandarla de nuevo a propósito.
         const { depositLinkSentAt } = await leer(c.id)
