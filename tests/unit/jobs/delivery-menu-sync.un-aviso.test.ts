@@ -12,7 +12,12 @@ jest.mock('@/utils/retry', () => ({
 }))
 
 jest.mock('@/services/delivery-channels/core/menuSnapshot.service', () => ({
-  buildMenuSnapshot: jest.fn(async () => ({ venueId: 'v1', generatedAt: 'x', categories: [] })),
+  // Con un producto: un catálogo vacío tiene su propia regla (no se manda) y no llegaría a resolver el horario.
+  buildMenuSnapshot: jest.fn(async () => ({
+    venueId: 'v1',
+    generatedAt: 'x',
+    categories: [{ name: 'C', products: [{ plu: 'S1', name: 'P', price: 10, modifierGroups: [] }] }],
+  })),
 }))
 
 jest.mock('@/services/access/basePlan.service', () => ({

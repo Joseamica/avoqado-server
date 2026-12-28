@@ -375,16 +375,17 @@ export async function getAvailableSlots(
         excludeReservationId: options.excludeReservationId,
       })
     : null
-  const legacyStaffAvailabilityByWindow =
-    legacyRescheduleStaffId !== undefined
-      ? await findLegacyStaffAvailabilityForDayWindows(prisma, {
-          venueId,
-          staffId: legacyRescheduleStaffId,
-          windows,
-          checkedAt,
-          excludeReservationId: options.excludeReservationId,
-        })
-      : null
+  // hz:dfe25992:D38: sin agenda por personal, quién está libre se pregunta igual que al guardar: también cuentan sus reservas en otra
+  // sucursal, sus clases, sus apartados y su calendario.
+  const freeStaffByWindow = staffAware
+    ? null
+    : await findLegacyStaffAvailabilityForDayWindows(prisma, {
+        venueId,
+        staffIds: options.staffId ? [options.staffId] : staff.map(member => member.id),
+        windows,
+        checkedAt,
+        excludeReservationId: options.excludeReservationId,
+      })
 
   // Tableless studios (Mindform pattern) have NO resource model gating
   // concurrent appointments — the table-collision logic below is a no-op
@@ -406,8 +407,6 @@ export async function getAvailableSlots(
   for (const [slotIndex, slotStart] of slotStarts.entries()) {
     const slotEnd = new Date(slotStart.getTime() + defaultDuration * 60000)
     const slotBlockedEnd = applyBufferToEndsAt(slotEnd, requestedBufferAfterMin)
-
-    if (legacyStaffAvailabilityByWindow && !legacyStaffAvailabilityByWindow[slotIndex]) continue
 
     // Find reservations overlapping this slot
     // Solapamiento contra el BLOQUE de agenda de la cita existente (servicio +
@@ -474,15 +473,10 @@ export async function getAvailableSlots(
     if (staffAware) {
       slotAvailableStaff = eligibleStaffByWindow?.[slotIndex] ?? []
       if (slotAvailableStaff.length === 0) continue
-    } else if (options.staffId) {
-      const staffConflict = overlapping.some(r => r.assignedStaffId === options.staffId)
-      if (staffConflict) continue
-      slotAvailableStaff = staff.filter(s => s.id === options.staffId)
     } else {
-      const busyStaffIds = new Set(overlapping.map(r => r.assignedStaffId).filter(Boolean))
-      slotAvailableStaff = staff.filter(s => !busyStaffIds.has(s.id))
+      slotAvailableStaff = staff.filter(member => freeStaffByWindow?.[slotIndex].has(member.id))
+      if (options.staffId && slotAvailableStaff.length === 0) continue
     }
-    if (legacyRescheduleStaffId !== undefined && slotAvailableStaff.length === 0) continue
 
     if (staffAware && pacingFull) {
       if (options.includeFull === true) {

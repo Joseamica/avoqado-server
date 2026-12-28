@@ -11,17 +11,19 @@ import { configureToolCatalog } from '@/mcp/catalog'
 import type { McpScope } from '@/mcp/scope'
 import { registerExchangeTools } from '@/mcp/tools/exchanges'
 
-const mockDetail = jest.fn()
 const mockReview = jest.fn()
 const mockSettingsUpdate = jest.fn()
 jest.mock('@/services/dashboard/venueSettings.dashboard.service', () => ({
   updateVenueSettings: (...a: unknown[]) => mockSettingsUpdate(...a),
 }))
-jest.mock('@/services/dashboard/exchange.dashboard.service', () => ({ markExchangeReviewed: (...a: unknown[]) => mockReview(...a) }))
+const mockDetail = jest.fn()
+jest.mock('@/services/dashboard/exchange.dashboard.service', () => ({
+  markExchangeReviewed: (...a: unknown[]) => mockReview(...a),
+  getExchangeForDashboard: (...a: unknown[]) => mockDetail(...a),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    exchange: { findFirst: (...a: unknown[]) => mockDetail(...a), findMany: jest.fn(), count: jest.fn() },
     venue: {
       findUnique: jest
         .fn()

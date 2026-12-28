@@ -34,7 +34,7 @@ import socketManager from '../../communication/sockets'
 import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
 import { retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 import { SocketEventType } from '../../communication/sockets/types'
-import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
+import { articuloDanado, serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
@@ -5357,7 +5357,7 @@ export async function addSerializedItemToOrder(
   // Verify module is enabled for this venue
   const isEnabled = await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY)
   if (!isEnabled) {
-    throw new BadRequestError('Serialized inventory module is not enabled for this venue')
+    throw new BadRequestError('Módulo de inventario serializado no habilitado')
   }
 
   // Scan to check item status
@@ -5430,6 +5430,7 @@ export async function addSerializedItemToOrder(
         })
         if (!serializedItemWithCategory) throw new NotFoundError('Serialized item not found')
         if (serializedItemWithCategory.status === 'SOLD') throw new BadRequestError(`Producto ${input.serialNumber} ya fue vendido`)
+        if (serializedItemWithCategory.status === 'DAMAGED') throw articuloDanado(serializedItemWithCategory.serialNumber)
       } else {
         // Item doesn't exist - register it
         if (!input.categoryId) {
@@ -5461,7 +5462,10 @@ export async function addSerializedItemToOrder(
 
       // Mark serialized item as sold (must use tx to reference the OrderItem created in this transaction)
       // Plan §1.5 — pass staffId so the custody precheck runs (OFF/WARN/ENFORCE per org).
-      await serializedInventoryService.markAsSold(venueId, input.serialNumber, orderItem.id, tx, { staffId })
+      await serializedInventoryService.markAsSold(venueId, input.serialNumber, orderItem.id, tx, {
+        staffId,
+        fichaId: serializedItemWithCategory!.id,
+      })
 
       // Calculate new totals
       const newSubtotal = Number(order.subtotal) + input.price
@@ -5549,7 +5553,7 @@ export async function sellSerializedItem(
   // Verify module is enabled for this venue
   const isEnabled = await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY)
   if (!isEnabled) {
-    throw new BadRequestError('Serialized inventory module is not enabled for this venue')
+    throw new BadRequestError('Módulo de inventario serializado no habilitado')
   }
 
   // Scan to check item status

@@ -123,7 +123,13 @@ export async function resolveDeviceMenuFilters(
     const propios = new Set(menuIds)
     resultado.set(
       terminalId,
-      filtroDelAparato(venueId, terminalId, menuIds, asignaciones.filter(a => propios.has(a.menuId)), categorias),
+      filtroDelAparato(
+        venueId,
+        terminalId,
+        menuIds,
+        asignaciones.filter(a => propios.has(a.menuId)),
+        categorias,
+      ),
     )
   }
   return resultado
@@ -353,6 +359,15 @@ async function armarFilas(
     })
   }
   return { everything, filas }
+}
+
+/** Lo que vería cada aparato si se le pusieran `menus`, con la misma cuenta que contesta al guardar: para decirlo antes. */
+export async function previewTerminalMenus(venueId: string, terminalIds: string[], menus: Array<{ id: string; name: string }>) {
+  const aparatos = await leerAparatos(venueId, { venueId, id: { in: terminalIds } }, 0, terminalIds.length)
+  return armarFilas(
+    venueId,
+    aparatos.map(a => ({ ...a, menus: menus.map(menu => ({ menu })) })),
+  )
 }
 
 /** Los aparatos POS (no retirados) del negocio, por nombre, con lo que ve cada uno. */

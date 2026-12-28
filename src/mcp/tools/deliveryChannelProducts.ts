@@ -11,6 +11,7 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
+import { cayoEnOtro } from '../loQueSeVio'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { idsDelCanal, productosDelCanal } from '@/services/delivery-channels/core/productosDelCanal'
 import { ponerProductoEnCanales } from '@/services/delivery-channels/core/productoEnCanales.service'
@@ -137,26 +138,40 @@ export function registerDeliveryChannelProductTools(server: McpServer, scope: Mc
       })
       if (!link) return text({ ok: false, error: 'Canal de delivery no encontrado' })
 
+      const [producto] = await prisma.product.findMany({
+        where: { id: productId, venueId },
+        select: { name: true, active: true, category: { select: { active: true } } },
+        take: 1,
+      })
+      if (!producto) return text({ ok: false, error: 'Producto no encontrado' })
+      let publicaTodo = false
+      try {
+        publicaTodo = !idsDelCanal(link.config) && !productosDelCanal(link.config)
+      } catch {
+        // lista dañada: el servicio lo dirá al guardar
+      }
+      const avisos = [
+        publicaTodo &&
+          !vender &&
+          'Este canal publica todo el catálogo: la lista se vuelve explícita (todos los productos menos éste) y los productos nuevos ya no entrarán solos.',
+        vender &&
+          !(producto.active && producto.category.active) &&
+          `«${producto.name}» o su categoría está apagada: no saldrá en el canal hasta que la prendas.`,
+      ].filter(Boolean)
+      const otro = cayoEnOtro([producto.name, avisos])
+      if (otro) return otro
+
       if (confirm !== true) {
-        let publicaTodo = false
-        try {
-          publicaTodo = !idsDelCanal(link.config) && !productosDelCanal(link.config)
-        } catch {
-          // lista dañada: el servicio lo dirá al guardar
-        }
         return text({
           ok: false,
           requiresConfirmation: true,
-          mensaje: `Vas a ${vender ? 'vender' : 'dejar de vender'} este producto en ${link.provider}. Vuelve a llamar con confirm:true para guardarlo.`,
+          mensaje: `«${producto.name}» quedará ${vender ? 'dentro' : 'fuera'} de los productos elegidos para ${link.provider}. Vuelve a llamar con confirm:true para guardarlo.`,
           venueId,
           linkId,
           productId,
+          producto: producto.name,
           vender,
-          ...(publicaTodo &&
-            !vender && {
-              aviso:
-                'Este canal publica todo el catálogo: la lista se vuelve explícita (todos los productos menos éste) y los productos nuevos ya no entrarán solos.',
-            }),
+          ...(avisos.length > 0 && { aviso: avisos.join(' ') }),
         })
       }
 

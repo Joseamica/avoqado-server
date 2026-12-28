@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/reagendar-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "99657e85ebcb95dba842bcebadba9f9d4bc9cf9a",
-  "version": "rama feat/hz4088e050-d3-duracion-de-una-cita (sin publicar)",
+  "sourceRef": "8bb859a6fb2c7a5e5e1ba39ad0bae2cbe69dc1cc",
+  "version": "rama fix/hzc4dc4b15-d1-persona-ocupada (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 621,
+      "linea": 643,
       "cita": "{t('actions.reschedule')}"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1119,
+      "linea": 1141,
       "cita": "<Label>{t('detail.reschedule.newStartTime')}</Label>"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1123,
+      "linea": 1150,
       "cita": "<Label>{t('detail.reschedule.newEndTime')}</Label>"
     },
     {
@@ -67,13 +67,13 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 160,
+      "linea": 181,
       "cita": "if (inicio) setRescheduleEnd(horaDelNegocio(inicio, venueTimezone, rescheduleMinutes))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1128,
+      "linea": 1155,
       "cita": "<Label>{t('detail.reschedule.notificationLabel')}</Label>"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1113,
+      "linea": 1135,
       "cita": "{rescheduleMutation.isPending ? tCommon('loading') : t('detail.reschedule.confirm')}"
     },
     {
@@ -164,7 +164,7 @@
     {
       "ruta": "Antes: una reserva de clase cambia de clase",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 608
+      "linea": 629
     },
     {
       "ruta": "Paso 5: arrastrar no cambia lo que dura",
@@ -174,7 +174,7 @@
     {
       "ruta": "Problema: apagado hasta que cambias algo",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 1111
+      "linea": 1133
     },
     {
       "ruta": "Problema: el fin tiene que ir después del inicio",
@@ -194,7 +194,7 @@
     {
       "ruta": "Problema: la ficha queda con la hora de hoy",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 441
+      "linea": 462
     },
     {
       "ruta": "Problema: se perdió la respuesta",
@@ -210,6 +210,11 @@
       "ruta": "Problema (hz:b9e7d269:D2): «No tiene teléfono ni correo guardados»",
       "archivo": "src/locales/es/reservations.json",
       "linea": 350
+    },
+    {
+      "ruta": "Problemas: la hora nueva no está en la lista, o ya pasó",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 176
     }
   ],
   "aparato": {
@@ -221,17 +226,19 @@
     "estado": "PROBADO",
     "herramienta": "playwright",
     "servidor": "SERVIDOR y panel de la rama feat/hz4088e050-d3-duracion-de-una-cita, en local sobre una base desechable",
-    "fecha": "2026-12-26",
+    "fecha": "2026-12-27",
     "fotos": [
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-d3-2-guardada.png",
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-2-aviso.png",
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-6-calendario-pregunta.png",
       "docs/audit/2026-12-26-reagendar-dos-personas/fotos/panel-7-calendario-aviso.png",
       "docs/audit/2026-12-26-reagendar-dos-personas/full-testing/fotos-d2/ficha-ninguno.png",
-      "docs/audit/2026-12-26-reagendar-dos-personas/full-testing/fotos-d2/calendario-ninguno.png"
+      "docs/audit/2026-12-26-reagendar-dos-personas/full-testing/fotos-d2/calendario-ninguno.png",
+      "docs/audit/2026-12-27-aviso-de-persona-ocupada/recorrido/fotos/despues-reagendar-12.png",
+      "docs/audit/2026-12-27-aviso-de-persona-ocupada/recorrido/fotos/despues-rechazo.png"
     ],
     "filasCreadas": ["Dos citas de prueba en la base desechable"],
-    "nota": "Se vio: alargar y acortar, chocar con otra cita, fin antes del inicio, «Ya la habían movido» en la ficha y en el calendario, y la respuesta perdida. El aviso, con y sin teléfono y correo, en la ficha y en el calendario."
+    "nota": "Se vio: alargar y acortar, chocar con otra cita, fin antes del inicio, «Ya la habían movido» en la ficha y en el calendario, y la respuesta perdida. El aviso, con y sin teléfono y correo, en la ficha y en el calendario. El aviso de la hora ocupada se vio el 27-dic con la rama de hz:c4dc4b15:D1 (docs/audit/2026-12-27-aviso-de-persona-ocupada/recorrido-temprano.md); lo demás, el 26-dic."
   },
   "codex": {
     "lote": 15,
