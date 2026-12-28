@@ -177,6 +177,8 @@ describe('Reservation Dashboard Service', () => {
     jest.restoreAllMocks()
     jest.resetAllMocks()
     jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue(makeReservationSettings())
+    // El horario del negocio tiene sus pruebas en horario-con-la-pagina-abierta (hz:7adb287b:D1).
+    jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
     // resetAllMocks borra el default del setup: sin conexiones de pases, el gancho de sincronización no escribe nada.
     prismaMock.aggregatorConnection.findMany.mockResolvedValue([])
     // Cancelar devuelve el paquete dentro de su transacción: sin canjes, no hay nada que devolver.
@@ -5617,6 +5619,7 @@ describe('rescheduleAppointmentReservation', () => {
 
     // Sin apartado (asistente conectado o página vieja), la lectura previa no va bajo candado: no sirve para decidir que «no cambió nada».
     it('sin apartado: avisa del cambio aunque la lectura previa ya dijera esa hora', async () => {
+      jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
       prismaMock.reservation.findFirst.mockResolvedValue(makeAppt(yaMovida) as any)
       jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ customer }))
       prismaMock.reservation.update.mockResolvedValue(makeAppt(yaMovida) as any)

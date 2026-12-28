@@ -15,6 +15,14 @@ import { mintNormalAppointmentHold } from '@/services/reservation/appointmentSlo
 import { createClassSession, createClassSessionsBulk, updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { hardDeleteTeamMember } from '@/services/dashboard/team.dashboard.service'
 
+// Abierto siempre: el horario de fábrica cierra el domingo y de noche, y aquí la hora sale de la fecha de la corrida.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
 const fixtureKey = `staff-concurrency-${process.pid}-${Date.now()}`
 const inspector = new PrismaClient()
 const lockHolder = new PrismaClient()
@@ -183,7 +191,7 @@ async function createVenueFixture(organizationId: string, suffix: string) {
       allergens: [],
     },
   })
-  await prisma.reservationSettings.create({ data: { venueId: venue.id, googleCalendarPushEnabled: false } })
+  await prisma.reservationSettings.create({ data: { venueId: venue.id, googleCalendarPushEnabled: false, operatingHours: todoElDia } })
   return { venueId: venue.id, productId: product.id }
 }
 

@@ -1,4 +1,5 @@
 import { createReservation } from '@/services/dashboard/reservation.dashboard.service'
+import * as appointmentSlotHoldService from '@/services/reservation/appointmentSlotHold.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { Prisma } from '@prisma/client'
 
@@ -105,6 +106,8 @@ describe('createReservation with modifiers', () => {
     ;(prismaMock as any).$executeRaw = jest.fn().mockResolvedValue(0)
     prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.reservationSettings.findUnique.mockResolvedValue(null)
+    // El horario del negocio tiene sus pruebas en horario-con-la-pagina-abierta (hz:7adb287b:D1).
+    jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
     prismaMock.product.findFirst.mockResolvedValue(baseProduct)
     prismaMock.product.findMany.mockResolvedValue([baseProduct] as any)
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
