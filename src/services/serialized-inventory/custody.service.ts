@@ -8,6 +8,7 @@ import {
   StaffRole,
 } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { mismoNombre } from '../../utils/mismoNombre'
 import { utcTsOrNull } from '../../utils/sqlDates'
 import { SimCustodyError, type SimCustodyErrorCode } from '../../lib/sim-custody-error-codes'
 import { notifySimCustody } from './custody.notifications'
@@ -1183,7 +1184,7 @@ export class SimCustodyService {
     const orgItem = await tx.serializedItem.findFirst({
       where: {
         organizationId,
-        serialNumber: { equals: serialNumber, mode: 'insensitive' },
+        serialNumber: mismoNombre(serialNumber),
       },
     })
     if (orgItem) return orgItem
@@ -1191,7 +1192,7 @@ export class SimCustodyService {
     // Legacy venue-scoped items: find by org via venue relation.
     const venueItem = await tx.serializedItem.findFirst({
       where: {
-        serialNumber: { equals: serialNumber, mode: 'insensitive' },
+        serialNumber: mismoNombre(serialNumber),
         venue: { organizationId },
       },
     })

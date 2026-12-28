@@ -325,7 +325,7 @@ describe('rechazos definitivos', () => {
     scan.mockResolvedValue({ status: 'module_disabled', found: false, item: null })
     await expect(registrarVentaDeCampo(ctx, venta())).rejects.toMatchObject({
       statusCode: 400,
-      message: 'Serialized inventory module is not enabled for this venue',
+      message: 'Módulo de inventario serializado no habilitado',
     })
     expect(filas).toHaveLength(0)
   })
