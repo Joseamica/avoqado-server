@@ -16,6 +16,7 @@ const mockLogAction = jest.fn()
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   rescheduleAppointmentReservation: (...a: unknown[]) => mockReschedule(...(a as [])),
   cancelReservation: (...a: unknown[]) => mockCancel(...(a as [])),
+  clasesAlCancelar: async () => [],
   confirmReservation: (...a: unknown[]) => mockConfirm(...(a as [])),
   completeReservation: (...a: unknown[]) => mockComplete(...(a as [])),
   markNoShow: (...a: unknown[]) => mockNoShow(...(a as [])),
@@ -70,8 +71,17 @@ describe('set_reservation_status dispatch', () => {
   })
   // hz:00e03653:D9: quien pide el cambio es la persona de la conexión; con 'SYSTEM' la Bitácora la borraba.
   it('cancel_reservation firma la persona de la conexión', async () => {
+    mockFindFirst.mockResolvedValueOnce({
+      ...{ id: 'r1', venueId: 'v1', status: 'PENDING', startsAt: new Date('2099-01-01T18:00:00Z'), partySize: 1 },
+      venue: { timezone: 'America/Mexico_City' },
+    } as never)
     await handlers.get('cancel_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', reason: 'Lo pidió', confirm: true }, {})
-    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió', { deposit: undefined })
+    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió', {
+      deposit: undefined,
+      clasesVistas: 0,
+      decididaEn: expect.any(Date),
+      startsAtVisto: new Date('2099-01-01T18:00:00Z'),
+    })
   })
   it("'confirmed' → confirmReservation(venueId, id, staff de la conexión)", async () => {
     await call('confirmed')

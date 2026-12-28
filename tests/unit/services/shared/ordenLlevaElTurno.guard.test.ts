@@ -144,8 +144,9 @@ describe('toda orden nueva decide explícitamente si cae en el turno de caja', (
       [
         String.raw`const declaredShift = intent\.payload\.shiftIdDeLaVenta[\s\S]*?if \(terminalSerialNumber && declaredShift !== undefined && declaredShift !== null && declaredShift !== ''\)`,
         String.raw`[\s\S]*?if \(typeof declaredShift !== 'string' \|\| !/\^c\[a-z0-9\]\{24\}\$/\.test\(declaredShift\)\) \{\s*return \{[\s\S]*?status: 'REJECTED'`,
-        String.raw`[\s\S]*?const terminal = await prisma\.terminal\.findFirst\(\{\s*(?:\/\/[^\n]*\n\s*)*where: \{ venueId, serialNumber: terminalSerialNumber, \.\.\.SI_NO_ESTA_RETIRADA \}`,
-        String.raw`[\s\S]*?const shift = terminal \? await prisma\.shift\.findFirst\(\{ where: \{ id: declaredShift, venueId \}, select: \{ id: true \} \}\) : null`,
+        // hz:4c6cc82a:D5: vale la terminal de este negocio en cualquier estado, o la serie que dejó en este negocio una ya borrada.
+        String.raw`[\s\S]*?const esDelNegocio =\s*\(await prisma\.terminal\.findFirst\(\{ where: \{ venueId, serialNumber: terminalSerialNumber \}, select: \{ id: true \} \}\)\) \|\|\s*\(await serieBloqueada\(terminalSerialNumber\)\)\?\.venueId === venueId\n`,
+        String.raw`\s*const shift = esDelNegocio \? await prisma\.shift\.findFirst\(\{ where: \{ id: declaredShift, venueId \}, select: \{ id: true \} \}\) : null`,
         String.raw`\s*if \(!shift\)\s*return \{[\s\S]*?status: 'REJECTED'[\s\S]*?\}\s*shiftIdDeLaVenta = shift\.id`,
         String.raw`[\s\S]*?await orderMobileService\.payCashOrder\(venueId, orderId, \{[\s\S]*?\.\.\.\(shiftIdDeLaVenta \? \{ shiftIdDeLaVenta \} : \{\}\)`,
       ].join(''),

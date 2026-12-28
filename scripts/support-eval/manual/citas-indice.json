@@ -734,7 +734,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -1550,7 +1550,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
@@ -1566,7 +1566,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
@@ -1994,7 +1994,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -2010,7 +2010,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -3520,7 +3520,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
@@ -3688,7 +3688,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
@@ -3714,7 +3714,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -3726,7 +3726,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt": [
@@ -3744,7 +3744,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -3776,7 +3776,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
@@ -3800,7 +3800,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -3832,7 +3832,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
@@ -4409,8 +4409,16 @@
         "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
       },
       {
+        "pagina": "android/lealtad/canjear-puntos",
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
+      },
+      {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
         "sourceRef": "f967721ddf18e94f91da66aae8f75290dfc7d4d9"
+      },
+      {
+        "pagina": "windows/lealtad/canjear-puntos",
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
@@ -4650,7 +4658,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4674,7 +4682,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -4868,7 +4876,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -4960,7 +4968,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -5334,7 +5342,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -5342,7 +5350,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/model/Discount.kt": [
@@ -5400,11 +5408,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CambiosDeVales.kt": [
@@ -5474,7 +5482,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5542,7 +5550,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5580,7 +5588,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5624,7 +5632,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5728,7 +5736,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/premio-de-sellos-sin-escanear",
@@ -5812,7 +5820,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/premio-de-sellos-sin-escanear",
@@ -5854,11 +5862,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CuentaDelAtajo.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt": [
@@ -5930,7 +5938,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -5938,7 +5946,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -6468,7 +6476,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -6490,7 +6498,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
@@ -6506,7 +6514,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt": [
@@ -6560,7 +6568,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/CreateReservationDraft.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6568,7 +6576,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6578,11 +6586,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/MesasParaReservar.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/ReservationStateMachine.kt": [
@@ -6652,7 +6660,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
@@ -6668,7 +6676,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt": [
@@ -6678,7 +6686,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -6686,17 +6694,17 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt": [
@@ -6742,7 +6750,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6754,7 +6762,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6768,7 +6776,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6780,7 +6788,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6790,41 +6798,41 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/CustomerSection.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/DateTimeSection.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/DetailsSection.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/ServiceSection.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt": [
@@ -7006,7 +7014,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -7018,7 +7026,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt": [
@@ -7032,7 +7040,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -7048,7 +7056,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -7068,7 +7076,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -7076,7 +7084,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -7226,7 +7234,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -7374,7 +7382,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -7602,7 +7610,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -7622,7 +7630,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -7796,7 +7804,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -7820,7 +7828,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt": [
@@ -7838,7 +7846,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -7846,7 +7854,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
@@ -7870,7 +7878,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7898,7 +7906,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -8090,11 +8098,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt": [
@@ -8148,7 +8156,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -8208,7 +8216,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -8270,7 +8278,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -8314,7 +8322,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -8344,7 +8352,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -8380,7 +8388,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -8936,7 +8944,7 @@
     "avoqado-android:avoqado-server/src/routes/dashboard.routes.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/reservas/anticipo-sin-usar",
@@ -8952,7 +8960,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -8960,7 +8968,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/maquina-de-efectivo/esperando-a-la-maquina",
@@ -8984,7 +8992,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -9070,7 +9078,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -9090,7 +9098,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -9226,7 +9234,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -9310,7 +9318,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -9442,7 +9450,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -9542,7 +9550,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -9958,11 +9966,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/loyalty.mobile.service.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/order.mobile.service.ts": [
@@ -9972,7 +9980,7 @@
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -9996,7 +10004,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -10390,11 +10398,11 @@
     "avoqado-android:avoqado-server/src/services/reservation/citaIgual.ts": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
@@ -10620,11 +10628,11 @@
     "avoqado-android:avoqado-server/src/services/terminal-payment.service.ts": [
       {
         "pagina": "android/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/components/Sidebar/app-sidebar.tsx": [
@@ -10792,7 +10800,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -10856,7 +10864,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+        "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -10982,7 +10990,7 @@
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
-        "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
+        "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -13604,7 +13612,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
@@ -13982,7 +13990,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -14172,7 +14180,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -14590,7 +14598,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationSettings.service.ts": [
@@ -15968,7 +15976,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -16818,7 +16826,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17200,7 +17208,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -18121,6 +18129,12 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
+    "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/hours.ts": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/marcaDelPedido.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
@@ -18414,7 +18428,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -18450,7 +18464,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Reservations.tsx": [
@@ -18516,7 +18530,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
@@ -18542,7 +18556,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
@@ -18554,7 +18568,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/destinoDelDeposito.ts": [
@@ -19334,7 +19348,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "9e5398a6e53a96e89bbb23e95f44fdae46f9120d"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",

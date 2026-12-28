@@ -94,6 +94,16 @@ function armar(perms: string[] = ['teams:read', 'teams:update'], scopes: string[
   }
 }
 
+/** Lo que sí quedó guardado: el servicio, ya con todo escrito, enseña qué hizo, y el ensayo se detiene ahí. */
+const guardo = jest.fn()
+const alAsignar = (o: Record<string, unknown> = {}) =>
+  mockAsignar.mockImplementation(async (i: any) => {
+    const a = dtoAsignacion({ relation: i.relation, effectiveFrom: i.fecha, ...o })
+    i.revisar({ porOtroPuesto: false, ...a })
+    guardo(i)
+    return a
+  })
+
 /** Cliente MCP real contra un servidor con el catálogo (confirmación firmada) y las herramientas de RH. */
 async function conectado() {
   const scope = {
@@ -153,7 +163,7 @@ beforeEach(() => {
   mockCrear.mockResolvedValue(dtoPuesto())
   // Archivado por ESTA llamada: su archivedAt es de ahora (uno anterior a la llamada significa «ya estaba archivado»).
   mockArchivar.mockImplementation(async () => dtoPuesto({ archivedAt: new Date().toISOString() }))
-  mockAsignar.mockResolvedValue(dtoAsignacion())
+  alAsignar()
   mockTerminar.mockResolvedValue(dtoAsignacion({ effectiveTo: '2026-10-11' }))
   mockCambiar.mockResolvedValue(dtoAsignacion({ id: 'asg-2', tracksAttendance: false, supersedesId: 'asg-1' }))
   mockVigentes.mockResolvedValue(new Map())
@@ -295,13 +305,18 @@ describe('MCP RH', () => {
 
   describe('assign_staff_position', () => {
     const base = { venueId: V, staffId: S, positionId: P }
-
     it('sin confirm devuelve vista previa (con nombres, «Sin definir» y la fecha concreta de hoy) y NO escribe', async () => {
       const out = await armar().call('assign_staff_position', base)
       expect(out.requiresConfirmation).toBe(true)
-      expect(out.preview).toEqual({ persona: 'Ana López', puesto: 'Coach', relacion: 'Sin definir', fecha: expect.stringMatching(FECHA) })
+      expect(out.preview).toEqual({
+        persona: 'Ana López',
+        puesto: 'Coach',
+        relacion: 'Sin definir',
+        fecha: expect.stringMatching(FECHA),
+        checaEntradaYSalida: true,
+      })
       expect(out.fecha).toBe(out.preview.fecha) // arriba también: es lo que ata la confirmación firmada
-      expect(mockAsignar).not.toHaveBeenCalled()
+      expect(guardo).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
     })
 
@@ -318,7 +333,7 @@ describe('MCP RH', () => {
         const mx = await t.call('assign_staff_position', base)
         expect(mx.fecha).toBe('2026-10-11')
         expect(mx.preview.fecha).toBe('2026-10-11')
-        expect(mx.message).toContain('desde 2026-10-11')
+        expect(mx.message).toContain('desde el 11 de octubre de 2026')
         mockVenueFind.mockResolvedValue({ timezone: 'Asia/Tokyo' })
         expect((await t.call('assign_staff_position', base)).fecha).toBe('2026-10-12')
         expect(mockVenueFind).toHaveBeenCalledWith({ where: { id: V }, select: { timezone: true } })
@@ -334,13 +349,14 @@ describe('MCP RH', () => {
 
     it('con confirm escribe (relación vacía = null) y audita', async () => {
       const out = await armar().call('assign_staff_position', { ...base, fecha: '2026-10-01', confirm: true })
-      expect(mockAsignar).toHaveBeenCalledWith({
+      expect(guardo).toHaveBeenCalledWith({
         venueId: V,
         staffId: S,
         positionId: P,
         relation: null,
         fecha: '2026-10-01',
         actorId: 'actor-1',
+        revisar: expect.any(Function),
       })
       expect(mockAudit).toHaveBeenCalledWith(
         expect.anything(),
@@ -353,12 +369,36 @@ describe('MCP RH', () => {
         }),
       )
       expect(out).toMatchObject({ ok: true, asignacion: { id: 'asg-1', relation: 'Sin definir' } })
+      expect(out.message).toBe(
+        'Ana López ya tiene el puesto «Coach» desde el 1 de octubre de 2026, sin relación de trabajo definida. Checa entrada y salida: sale en Turnos, Puntualidad y Nómina.',
+      )
+    })
+
+    it('dice si checa entrada y salida, lo que el puesto trae puesto, y si ya sale por otro', async () => {
+      alAsignar({ tracksAttendance: false })
+      const out = await armar().call('assign_staff_position', { ...base, relation: 'RENTA_SILLA', fecha: '2026-10-01' })
+      expect(out.message).toBe(
+        'Ana López tendrá el puesto «Coach» desde el 1 de octubre de 2026, con la relación «Renta de silla o cabina». No checa entrada y salida: no sale en Turnos, Puntualidad ni Nómina, salvo que llegue a checar. No cambia su rol ni sus permisos.',
+      )
+      expect(out.preview).toMatchObject({ relacion: 'RENTA_SILLA', checaEntradaYSalida: false })
+      alAsignar({ tracksAttendance: false, porOtroPuesto: true })
+      expect((await armar().call('assign_staff_position', base)).message).toContain(
+        'En este puesto no checa entrada y salida, pero sigue saliendo en Turnos, Puntualidad y Nómina por otro puesto que tiene.',
+      )
+    })
+
+    it('🔴 si justo al guardar el puesto ya trae otra cosa, no asigna', async () => {
+      mockAsignar.mockImplementationOnce(async (i: any) => i.revisar({ ...dtoAsignacion(), porOtroPuesto: false }))
+      mockAsignar.mockImplementationOnce(async (i: any) =>
+        i.revisar({ ...dtoAsignacion({ tracksAttendance: false }), porOtroPuesto: false }),
+      )
+      expect(await armar().call('assign_staff_position', { ...base, confirm: true })).toMatchObject({ ok: false, stale: true })
+      expect(mockAudit).not.toHaveBeenCalled()
     })
 
     it('una relación explícita llega tal cual al servicio', async () => {
-      mockAsignar.mockResolvedValue(dtoAsignacion({ relation: 'ASIMILADO' }))
       const out = await armar().call('assign_staff_position', { ...base, relation: 'ASIMILADO', confirm: true })
-      expect(mockAsignar).toHaveBeenCalledWith(expect.objectContaining({ relation: 'ASIMILADO' }))
+      expect(guardo).toHaveBeenCalledWith(expect.objectContaining({ relation: 'ASIMILADO' }))
       expect(out.asignacion.relation).toBe('ASIMILADO')
     })
 
@@ -372,19 +412,19 @@ describe('MCP RH', () => {
       expect(await t.call('assign_staff_position', base)).toMatchObject({ ok: false, error: 'Ese puesto no existe en esta sucursal.' })
       mockPosicionFind.mockResolvedValueOnce({ name: 'Coach', archivedAt: new Date() })
       expect(await t.call('assign_staff_position', base)).toMatchObject({ ok: false, error: expect.stringContaining('archivado') })
-      expect(mockAsignar).not.toHaveBeenCalled()
+      expect(guardo).not.toHaveBeenCalled()
     })
 
     it('marca blanca ⇒ 403 incluso en la vista previa', async () => {
       mockAsegurar.mockRejectedValue(new ForbiddenError('Puestos y relación de RH no está disponible en esta sucursal.'))
       await expect(armar().call('assign_staff_position', base)).rejects.toThrow('no está disponible')
       await expect(armar().call('assign_staff_position', { ...base, confirm: true })).rejects.toThrow('no está disponible')
-      expect(mockAsignar).not.toHaveBeenCalled()
+      expect(guardo).not.toHaveBeenCalled()
     })
 
     it('sin teams:update ⇒ rechazado', async () => {
       await expect(armar(['teams:read']).call('assign_staff_position', { ...base, confirm: true })).rejects.toThrow('teams:update')
-      expect(mockAsignar).not.toHaveBeenCalled()
+      expect(guardo).not.toHaveBeenCalled()
     })
 
     it('errores de negocio del servicio (periodo cerrado, traslape, fecha futura) vuelven como ok:false', async () => {
@@ -534,7 +574,7 @@ describe('MCP RH', () => {
 
   it('assign_staff_position pasa «Checa entrada y salida» al servicio cuando se manda', async () => {
     await armar().call('assign_staff_position', { venueId: V, staffId: S, positionId: P, tracksAttendance: false, confirm: true })
-    expect(mockAsignar).toHaveBeenCalledWith(expect.objectContaining({ tracksAttendance: false }))
+    expect(guardo).toHaveBeenCalledWith(expect.objectContaining({ tracksAttendance: false }))
   })
 
   describe('list_staff y staff_detail traen los puestos vigentes', () => {
@@ -632,19 +672,19 @@ describe('MCP RH', () => {
         }
         expect(previa.data.requiresConfirmation).toBe(true)
         expect(previa.data.confirmationToken).toEqual(expect.any(String))
-        expect(mockAsignar).not.toHaveBeenCalled()
+        expect(guardo).not.toHaveBeenCalled()
 
         const sinToken = await c.client.callTool({ name: 'assign_staff_position', arguments: { ...args, confirm: true } })
         expect(sinToken.structuredContent).toMatchObject({ status: 'needs_input', data: { needsInput: true, field: 'confirmationToken' } })
-        expect(mockAsignar).not.toHaveBeenCalled()
+        expect(guardo).not.toHaveBeenCalled()
 
         const hecho = await c.client.callTool({
           name: 'assign_staff_position',
           arguments: { ...previa.data.confirmationArguments, confirm: true, confirmationToken: previa.data.confirmationToken },
         })
         expect(hecho.isError).not.toBe(true)
-        expect(mockAsignar).toHaveBeenCalledTimes(1)
-        expect(mockAsignar).toHaveBeenCalledWith(
+        expect(guardo).toHaveBeenCalledTimes(1)
+        expect(guardo).toHaveBeenCalledWith(
           expect.objectContaining({ staffId: S, positionId: P, relation: null, fecha: '2026-10-01', actorId: 'actor-1' }),
         )
       } finally {
@@ -671,15 +711,15 @@ describe('MCP RH', () => {
           arguments: { ...args, confirm: true, confirmationToken: data.confirmationToken },
         })
         expect(sinDia.structuredContent).toMatchObject({ status: 'needs_input', data: { field: 'confirmationToken' } })
-        expect(mockAsignar).not.toHaveBeenCalled()
+        expect(guardo).not.toHaveBeenCalled()
 
         const hecho = await c.client.callTool({
           name: 'assign_staff_position',
           arguments: { ...data.confirmationArguments, confirm: true, confirmationToken: data.confirmationToken },
         })
         expect(hecho.isError).not.toBe(true)
-        expect(mockAsignar).toHaveBeenCalledTimes(1)
-        expect(mockAsignar).toHaveBeenCalledWith(expect.objectContaining({ staffId: S, positionId: P, fecha: data.fecha }))
+        expect(guardo).toHaveBeenCalledTimes(1)
+        expect(guardo).toHaveBeenCalledWith(expect.objectContaining({ staffId: S, positionId: P, fecha: data.fecha }))
       } finally {
         await c.close()
       }
@@ -769,7 +809,7 @@ describe('MCP RH', () => {
       const t = armar()
       await t.call('assign_staff_position', { venueId: V, staffId: S, positionId: P, confirm: true })
       await t.call('end_staff_assignment', { venueId: V, assignmentId: 'asg-1', confirm: true })
-      expect(mockAsignar).toHaveBeenCalledTimes(1)
+      expect(guardo).toHaveBeenCalledTimes(1)
       expect(mockTerminar).toHaveBeenCalledTimes(1)
     })
 

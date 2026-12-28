@@ -26,7 +26,7 @@ import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchan
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
 import { esLlaveDeRonda } from './llaveDeRonda'
-import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
+import { candadoDeLaLlave, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
@@ -666,6 +666,8 @@ export interface CreatedOrderResponse {
   stampReward?: StampRewardOnOrderResult
   id: string
   orderNumber: string
+  /** Sólo al reintentar una venta que ya existía y que debe OTRO cliente que el mandado ahora (hz:f240839f:D14). */
+  otherCustomer?: DeOtroCliente
   status: string
   paymentStatus: string
   subtotal: number
@@ -4060,7 +4062,8 @@ async function responderConOrdenExistente(
   )
   // El primer intento ya avisó (si llegó a hacerlo): el aviso se deduplica por llave.
   avisarPrecioNoReconocido(venueId, input, orden, cambios)
-  return cambios.length ? { ...respuesta, priceChanges: cambios } : respuesta
+  const otherCustomer = await deOtroCliente(prisma, orden.id, input.customerId)
+  return { ...respuesta, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
 }
 
 /**
@@ -7869,6 +7872,7 @@ export async function registrarAbonoEnTx(
     sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
     turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
     clientCreatedAt: horaDelAparatoDelCobro,
+    deTerminal: !!entrada.terminalSerial,
   })
 
   const newPayment = await tx.payment.create({
@@ -10956,7 +10960,7 @@ export async function attachCustomerToOrder(
   orderId: string,
   customerId: string,
   staffId?: string | null,
-  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string } = {},
+  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string; sinReemplazar?: boolean } = {},
 ) {
   const pedido = customerId?.trim()
 

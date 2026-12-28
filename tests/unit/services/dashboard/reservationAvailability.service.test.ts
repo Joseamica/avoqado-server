@@ -1,5 +1,6 @@
 import { getAvailableSlots, checkConflicts } from '@/services/dashboard/reservationAvailability.service'
 import * as assignmentService from '@/services/dashboard/appointmentStaffAssignment.service'
+import { formatInTimeZone } from 'date-fns-tz'
 import { prismaMock, primeReservationStaffMocks } from '@tests/__helpers__/setup'
 
 // ---- Helpers ----
@@ -510,6 +511,121 @@ describe('Reservation Availability Service', () => {
       expect(where.startsAt.lt.toISOString()).toBe(`${TEST_DATE}T20:00:00.000Z`)
     })
 
+    describe('hz:dfe25992:D33 · un bar que cierra a las 2 de la mañana', () => {
+      const TZ = 'America/Mexico_City'
+      const VIERNES = '2027-01-15'
+      const SABADO = '2027-01-16'
+      const cerrado = { enabled: false, ranges: [] }
+      const bar = (dias: Record<string, unknown> = {}) => ({
+        scheduling: { ...defaultModuleConfig.scheduling, slotIntervalMin: 60 },
+        operatingHours: {
+          monday: cerrado,
+          tuesday: cerrado,
+          wednesday: cerrado,
+          thursday: cerrado,
+          friday: { enabled: true, ranges: [{ open: '21:00', close: '02:00' }] },
+          saturday: cerrado,
+          sunday: cerrado,
+          ...dias,
+        },
+      })
+      const horas = async (dia: string, options: any = {}, config: any = bar()) =>
+        (await getAvailableSlots(VENUE_ID, dia, options, config, TZ)).map(slot => formatInTimeZone(slot.startsAt, TZ, "yyyy-MM-dd'T'HH:mm"))
+
+      beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        jest.setSystemTime(new Date('2027-01-10T18:00:00.000Z'))
+        prismaMock.reservation.findMany.mockResolvedValue([])
+        prismaMock.table.findMany.mockResolvedValue([createMockTable()])
+        prismaMock.staff.findMany.mockResolvedValue([])
+      })
+      afterEach(() => jest.useRealTimers())
+
+      it('sin pedir nada (POS, panel, página vieja): cada hora sale en su fecha verdadera', async () => {
+        expect(await horas(VIERNES)).toEqual(['2027-01-15T21:00', '2027-01-15T22:00', '2027-01-15T23:00'])
+        expect(await horas(SABADO)).toEqual(['2027-01-16T00:00', '2027-01-16T01:00'])
+      })
+
+      it('la página nueva (`serviceDay`): el viernes trae su noche completa y el sábado cerrado no trae nada', async () => {
+        expect(await horas(VIERNES, { serviceDay: true })).toEqual([
+          '2027-01-15T21:00',
+          '2027-01-15T22:00',
+          '2027-01-15T23:00',
+          '2027-01-16T00:00',
+          '2027-01-16T01:00',
+        ])
+        expect(await horas(SABADO, { serviceDay: true })).toEqual([])
+      })
+
+      it('`serviceDay` a las 00:10 del sábado: «hoy» todavía ofrece lo que queda de la noche del viernes', async () => {
+        jest.setSystemTime(new Date('2027-01-16T06:10:00.000Z'))
+        expect(await horas(SABADO, { serviceDay: true })).toEqual(['2027-01-16T01:00'])
+      })
+
+      it('una cita larga no se pasa de las 2:00', async () => {
+        expect(await horas(SABADO, { fixedDurationMin: 90 })).toEqual(['2027-01-16T00:00'])
+      })
+
+      it('busca las reservas de toda la noche, también después de la medianoche', async () => {
+        await horas(VIERNES, { serviceDay: true })
+        const { where } = prismaMock.reservation.findMany.mock.calls[0][0] as any
+        expect(where.blockedEndsAt.gt.toISOString()).toBe('2027-01-16T03:00:00.000Z')
+        expect(where.startsAt.lt.toISOString()).toBe('2027-01-16T08:00:00.000Z')
+      })
+
+      it('🔴 con máximo 5 días de anticipación, la noche del último día no ofrece las horas que el alta rechazaría', async () => {
+        // «Ahora» es domingo 10 a las 12:00; el viernes 15 a mediodía es el tope.
+        const base = bar({ friday: { enabled: true, ranges: [{ open: '11:00', close: '14:00' }] } })
+        const config = { ...base, scheduling: { ...base.scheduling, maxAdvanceDays: 5 } }
+        expect(await horas(VIERNES, {}, config)).toEqual(['2027-01-15T11:00', '2027-01-15T12:00'])
+        expect(await horas(VIERNES, { ignoreMinNotice: true }, config)).toHaveLength(3)
+      })
+
+      it('al atrasarse el reloj en la frontera, la 1:30 que pasa dos veces sale una sola vez', async () => {
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        const config = bar({ saturday: { enabled: true, ranges: [{ open: '23:30', close: '03:00' }] } })
+        const slots = await getAvailableSlots(VENUE_ID, '2027-11-06', { serviceDay: true } as any, config, 'America/Tijuana')
+        expect(slots.map(slot => formatInTimeZone(slot.startsAt, 'America/Tijuana', 'HH:mm'))).toEqual(['23:30', '00:30', '01:30'])
+      })
+
+      it('🔴 y si la primera 1:30 ya está ocupada, se ofrece la segunda, que está libre', async () => {
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        const config = bar({ sunday: { enabled: true, ranges: [{ open: '00:30', close: '03:00' }] } })
+        prismaMock.reservation.findMany.mockResolvedValue([
+          createMockReservation({
+            startsAt: new Date('2027-11-07T08:30:00.000Z'),
+            endsAt: new Date('2027-11-07T09:30:00.000Z'),
+            blockedEndsAt: new Date('2027-11-07T09:30:00.000Z'),
+          }),
+        ])
+        const slots = await getAvailableSlots(VENUE_ID, '2027-11-07', { partySize: 2 }, config as any, 'America/Tijuana')
+        expect(slots.map(slot => slot.startsAt.toISOString())).toEqual(['2027-11-07T07:30:00.000Z', '2027-11-07T09:30:00.000Z'])
+      })
+
+      it.each(['2027-13-01', '2027-02-29', '2027-04-31'])('%s no existe: «fecha inválida», no un error del servidor', async fecha => {
+        await expect(horas(fecha)).rejects.toThrow('Fecha de disponibilidad inválida')
+      })
+
+      it('el 29 de febrero de un año bisiesto sí existe', async () => {
+        const config = bar({ tuesday: { enabled: true, ranges: [{ open: '09:00', close: '10:00' }] } })
+        config.scheduling = { ...config.scheduling, maxAdvanceDays: 0 } as any
+        expect(await horas('2028-02-29', {}, config)).toEqual(['2028-02-29T09:00'])
+      })
+
+      it('la última hora del día que cierra a la medianoche', async () => {
+        const config = bar({ friday: { enabled: true, ranges: [{ open: '21:00', close: '00:00' }] } })
+        expect(await horas(VIERNES, {}, config)).toEqual(['2027-01-15T21:00', '2027-01-15T22:00', '2027-01-15T23:00'])
+        expect(await horas(SABADO, {}, config)).toEqual([])
+      })
+
+      it('regresión: sin madrugada, pedir con o sin `serviceDay` da lo mismo', async () => {
+        const config = bar({ friday: { enabled: true, ranges: [{ open: '09:00', close: '12:00' }] } })
+        const esperado = ['2027-01-15T09:00', '2027-01-15T10:00', '2027-01-15T11:00']
+        expect(await horas(VIERNES, {}, config)).toEqual(esperado)
+        expect(await horas(VIERNES, { serviceDay: true }, config)).toEqual(esperado)
+      })
+    })
+
     it('should use custom slot interval from module config', async () => {
       const config = {
         scheduling: {
@@ -766,6 +882,47 @@ describe('Reservation Availability Service', () => {
 
         expect(result.find(slot => slot.startsAt.getUTCHours() === 12)).toMatchObject({ available: false, reason: 'FULL' })
         expect(result.find(slot => slot.startsAt.getUTCHours() === 11)).not.toHaveProperty('available')
+      })
+
+      it('hz:dfe25992:D33 · la 1:30 que pasa dos veces, con la primera llena y la segunda libre: el panel ve una, la libre', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        try {
+          const llena = createMockReservation({
+            startsAt: new Date('2027-11-07T08:30:00.000Z'),
+            endsAt: new Date('2027-11-07T09:30:00.000Z'),
+            productId: 'product-1',
+            product: { type: 'APPOINTMENTS_SERVICE' },
+            tableId: null,
+          })
+          primeStaffAwareAvailability({
+            existingReservations: [llena],
+            candidates: [
+              {
+                id: 'sv-a',
+                staffId: 'staff-a',
+                startDate: new Date('2024-01-01T00:00:00.000Z'),
+                venue: { organizationId: 'org-1', timezone: 'America/Tijuana' },
+                staff: { id: 'staff-a', firstName: 'Ana', lastName: 'Alfa' },
+              },
+            ],
+          })
+          const domingo = { enabled: true, ranges: [{ open: '01:30', close: '03:30' }] }
+          const config = { ...staffAwareConfig(1), operatingHours: { ...defaultModuleConfig.operatingHours, sunday: domingo } }
+          const slots = await getAvailableSlots(
+            VENUE_ID,
+            '2027-11-07',
+            { productId: 'product-1', productIds: ['product-1'], includeFull: true },
+            config as any,
+            'America/Tijuana',
+          )
+          expect(slots.map(s => [s.startsAt.toISOString(), s.available ?? true])).toEqual([
+            ['2027-11-07T09:30:00.000Z', true],
+            ['2027-11-07T10:30:00.000Z', true],
+          ])
+        } finally {
+          jest.useRealTimers()
+        }
       })
 
       it('omits a pacing-full slot without includeFull', async () => {

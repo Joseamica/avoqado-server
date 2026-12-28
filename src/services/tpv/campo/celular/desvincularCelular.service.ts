@@ -11,6 +11,35 @@ import { revocarSesionesDelCelular } from './sesionDeCelular'
 
 const GRACIA_MS = 24 * 60 * 60 * 1000
 
+const noEncontrado = () => new NotFoundError('Celular no encontrado.', 'CELULAR_NO_ENCONTRADO')
+
+async function exigirSuAlcance(staffId: string | undefined, organizationId: string, venueIds?: string[]) {
+  if (!venueIds) return
+  const suyas = staffId ? await sucursalesDeLaPersona(staffId, organizationId) : []
+  if (!suyas.some(s => venueIds.includes(s.venueId))) throw noEncontrado()
+}
+
+/** El celular y de quién es, con el mismo alcance con que se desvincula: la vista previa del asistente (hz:39ee10e9:D9). */
+export async function celularADesvincular(p: { celularId: string; organizationId: string; venueIds?: string[] }) {
+  const fila = await prisma.celularDeCampo.findFirst({
+    where: { id: p.celularId, organizationId: p.organizationId },
+    select: {
+      staffId: true,
+      staffIdVinculado: true,
+      marca: true,
+      modelo: true,
+      vistoAt: true,
+      porSubir: true,
+      desvinculadoAt: true,
+      sinGracia: true,
+    },
+  })
+  await exigirSuAlcance(fila?.staffId, p.organizationId, p.venueIds)
+  if (!fila) throw noEncontrado()
+  const persona = await prisma.staff.findUnique({ where: { id: fila.staffId }, select: { firstName: true, lastName: true } })
+  return { ...fila, persona: `${persona?.firstName ?? ''} ${persona?.lastName ?? ''}`.trim() }
+}
+
 export async function desvincularCelular(p: {
   celularId: string
   organizationId: string
@@ -30,15 +59,12 @@ export async function desvincularCelular(p: {
   sinGracia: boolean
 }> {
   const ahora = new Date()
-  const noEncontrado = () => new NotFoundError('Celular no encontrado.', 'CELULAR_NO_ENCONTRADO')
   if (p.venueIds) {
-    const alcance = p.venueIds
     const cel = await prisma.celularDeCampo.findFirst({
       where: { id: p.celularId, organizationId: p.organizationId },
       select: { staffId: true },
     })
-    const suyas = cel ? await sucursalesDeLaPersona(cel.staffId, p.organizationId) : []
-    if (!suyas.some(s => alcance.includes(s.venueId))) throw noEncontrado()
+    await exigirSuAlcance(cel?.staffId, p.organizationId, p.venueIds)
   }
   // El CAS decide quién desvincula; quien llega después sólo ve lo que ya había (yaEstaba).
   const { count } = await prisma.celularDeCampo.updateMany({

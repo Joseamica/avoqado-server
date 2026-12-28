@@ -9,6 +9,7 @@
 import { createHash } from 'crypto'
 import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { Unit } from '@prisma/client'
 import ts from 'typescript'
 import { z } from 'zod'
 
@@ -23,14 +24,88 @@ import deAntes from './mcpDatosDeAntes.json'
 const HUELLA_DE_ANTES = '9b61ff0028ccd1627cdc5b9e800997719624a71a9a206a9c2d78373a808988ed'
 /** Lo de antes que sigue sin prueba en las que ya tienen casos. SÓLO SE QUITA: agregar aquí un dato, o borrar un renglón, es haber perdido su prueba. */
 const LES_FALTA: Record<string, string[]> = {
+  cancel_reservation: [],
+  change_store_credit_phone: [],
+  // A estos dos no se puede pasar: la herramienta lo dice en vez de pedir el sí.
+  change_venue_administrative_status: ['status=LIVE_DEMO', 'status=ONBOARDING'],
+  confirm_catalog_import: [],
+  confirm_catalog_publication: [],
   create_discount: ['automatic=false'],
   // Por qué se va: no cambia nada de lo que se guarda en la base; llega a Stripe y a la bitácora.
   downgrade_venue_to_free: ['UNUSED', 'MISSING_FEATURES', 'TOO_COMPLEX', 'SWITCHED_SERVICE', 'TEMPORARY', 'OTHER'].map(r => `reason=${r}`),
+  edit_sale_verification: [],
+  emit_global_invoice: [],
+  // Lo pone la vista previa y se confirma en cada caso; `null` es no elegir otro medio.
+  issue_refund: ['devolucionesVistas', 'refundMethod=null'],
+  manage_promoter_phone: [],
   mark_serialized_item: [],
+  // Lo que se vio lo pone la vista previa y se confirma en cada caso. El motivo sólo queda anotado: no cambia cuánto ni a dónde.
+  online_order_card_refund: [
+    'expectedLatestRefundId',
+    'expectedClosesAsRefunded=true',
+    'expectedClosesAsRefunded=false',
+    ...['ACCIDENTAL_CHARGE', 'FRAUDULENT_CHARGE', 'OTHER'].map(r => `reason=${r}`),
+  ],
+  online_order_respond: [],
+  payroll_run: [],
+  preview_catalog_import: [],
+  // Con algo sin decidir no se puede publicar: no hay «sí» que comparar, y su mensaje va aparte (`catalogoMaestro`).
+  preview_catalog_publication: ['targets[].decisions[].decision=UNDECIDED'],
   record_manual_payment: [],
   record_serialized_sale: [],
+  // Los pone la vista previa y se confirman en cada caso.
+  redeem_credit: ['idempotencyKey', 'lastSeenTransactionId', 'resolvedBalanceId'],
+  refund_card_on_terminal: [],
+  // Lo pone la vista previa y se confirma en cada caso.
+  refund_order_items: ['devolucionesVistas', 'parts[].paymentId', 'parts[].saleCents', 'parts[].tipCents'],
+  // Igual, y el motivo sólo queda anotado.
+  refund_payment_link_to_card: [
+    'devolucionesVistas',
+    'idempotencyKey',
+    ...['accidental_charge', 'fraudulent_charge', 'other'].map(r => `reason=${r}`),
+  ],
+  release_terminal_payment: [],
+  reopen_sale_verification: [],
+  sell_credit_pack: [],
   set_launch_campaign_featured: [],
+  undo_check_in: [],
+  undo_no_show: [],
+  attach_customer_to_sale: [],
+  assign_customer_to_paid_sale: [],
+  set_aggregator_capacity_rule: [],
+  // Los pone la vista previa y se confirman en su caso.
+  register_production: ['expectedLastProductions', 'idempotencyKey'],
+  undo_production: [],
+  // Las demás unidades se dicen igual (`cantidadLegible`).
+  adjust_raw_material_stock: Object.keys(Unit)
+    .filter(u => u !== 'KILOGRAM')
+    .map(u => `unit=${u}`),
+  quarantine_batch: [],
+  dispatch_inter_venue_transfer: [],
+  // Cambia sólo su «porque…», y lo dice `mcp-customer/inter-venue-transfers`.
+  resolve_inter_venue_transfer_variance: ['LOST_IN_TRANSIT', 'QUANTITY_ERROR', 'OTHER'].map(r => `items[].reason=${r}`),
+  // Los pone la vista previa y se confirman en cada caso.
+  shopify_review_resolve: ['expectedAvoqadoQty', 'expectedShopifyQty'],
+  shopify_connect_apply: [
+    ...['choice=AVOQADO', 'choice=SHOPIFY', 'expectedAvoqadoQty', 'expectedShopifyQty', 'variantLinkId'].map(
+      d => `expectedElecciones[].${d}`,
+    ),
+    'expectedSourceFingerprint',
+  ],
+  enable_recipe_inventory: ['expectedSourceFingerprint'],
+  create_product_with_variants: ['expectedSourceFingerprint'],
+  set_supplier_price: ['expectedPricingId'],
+  assign_staff_position: [],
+  // El folio lo pone la vista previa. Los demás motivos sólo quedan anotados; «Caducó» sí cambia de qué lote sale y va probado.
+  log_waste: [
+    'idempotencyKey',
+    ...['CONTAMINATED', 'OVERPRODUCTION', 'PREP_ERROR', 'BURNT', 'UNDERCOOKED', 'CUSTOMER_RETURN', 'WRONG_ORDER', 'CUSTOMER_CHANGE'],
+    ...['TESTING', 'STAFF_MEAL', 'PROMOTION', 'DONATION', 'THEFT', 'MISSING', 'PEST_DAMAGE'],
+  ].map(r => (/^[A-Z]/.test(r) ? `reasonCode=${r}` : r)),
 }
+
+/** Sólo sirven para ver más de la lista: con ellos no hay «sí» que dar, y su prueba comprueba que así no se guarda nada (`shopify`, «más de 200»). */
+const SOLO_PARA_VER: Record<string, string[]> = { shopify_connect_apply: ['desde'] }
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
 type Datos = Record<string, string[]>
@@ -74,7 +149,9 @@ for (const isSuperAdmin of [true, false]) {
   for (const [nombre, esquema] of todas)
     if (CONFIRMAR.some(k => k in esquema) || (nombre.startsWith('preview_') && todas.has(nombre.replace('preview_', 'confirm_'))))
       // Lo de los dos perfiles junto: un dato que sólo ve Avoqado también se prueba.
-      herramientas[nombre] = [...new Set([...(herramientas[nombre] ?? []), ...datosDelEsquema(conFormaReal(nombre, esquema))])]
+      herramientas[nombre] = [...new Set([...(herramientas[nombre] ?? []), ...datosDelEsquema(conFormaReal(nombre, esquema))])].filter(
+        d => !SOLO_PARA_VER[nombre]?.includes(d),
+      )
 }
 
 /** Lo que declara cada `ensena(…)`, leído del código: si no se puede leer tal cual, no cuenta. */
@@ -98,6 +175,12 @@ for (const archivo of readdirSync(CASOS).filter(f => f.endsWith('.test.ts'))) {
     ts.forEachChild(n, ver)
   }
   ver(fuente)
+}
+
+// La que confirma lo que otra preparó se prueba en el mismo caso, con todo lo que pide (`loConfirma`).
+for (const nombre of Object.keys(casos)) {
+  const otra = nombre.replace(/^preview_/, 'confirm_')
+  if (otra !== nombre && herramientas[otra]) casos[otra] = herramientas[otra]
 }
 
 it('cada dato de una herramienta que pide confirmar tiene su caso contra la base', () => {

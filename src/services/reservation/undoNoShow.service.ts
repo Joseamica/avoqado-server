@@ -33,6 +33,12 @@ import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
 import { conQueEntraron } from './conQueEntro'
 import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
+import { totalDeLaLlegada } from './cuentaDeLaLlegada'
+import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
+import { llegadaDaElSello } from '@/services/wallet/llegadaDaElSello'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
+import { operationHash } from '@/utils/operationHash'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
 export const NO_SHOW_UNDO_PASS_BOOKING = 'NO_SHOW_UNDO_PASS_BOOKING'
@@ -165,6 +171,7 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
     select: {
       id: true,
       remainingQuantity: true,
+      unlimited: true,
       creditPackPurchaseId: true,
       // Una sola lectura: el nombre del paquete viaja con el saldo (sin consulta aparte).
       creditPackPurchase: { select: { status: true, expiresAt: true, customerId: true, creditPack: { select: { name: true } } } },
@@ -284,6 +291,41 @@ export interface UndoNoShowCommand {
   opId?: string
   /** hz:0e9fdf20:D1: acaban de contestar que en la caja ya se cobró. */
   yaCobrada?: boolean
+  /** Correrlo y deshacerlo (`ensayarSiLlego`). */
+  ensayo?: true
+  /** `operationHash` del `corregido` que enseñó `ensayarSiLlego`. Si al guardar no es eso mismo, no se guarda nada. */
+  visto?: string
+}
+
+/** hz:39ee10e9:D9 · Lo que cambia con «Sí llegó»: se enseña antes de confirmar y se compara al guardar. */
+export interface LoQueSeCorrige {
+  plan: UndoNoShowPlan
+  /** Paquete por paquete, cómo queda con lo que se le vuelve a descontar. */
+  paquetes: Array<{
+    paquete: string
+    vuelven: number
+    ilimitado: boolean
+    /** De ese servicio; `null` si le descuenta de varios. */
+    quedan: number | null
+    seAcaba: boolean
+    vence: Date | null
+    cambiaDeVigencia: boolean
+  }>
+  lugares: { tenia: number; quitados: number }
+}
+/** Lo que pasa DESPUÉS de guardar, con lo que hay hoy: la cuenta que se abre con lo que pagó en línea y el sello de su llegada. */
+export interface LoQueVieneAlLlegar {
+  cuenta: { total: number; pagado: number } | null
+  sello: boolean
+}
+/** Lo que lanza un ensayo al terminar: deshace su transacción. */
+class EnsayoDeSiLlego extends Error {
+  constructor(
+    readonly corregido: LoQueSeCorrige,
+    readonly despues: LoQueVieneAlLlegar,
+  ) {
+    super('Ensayo de «Sí llegó»: no se escribió nada')
+  }
 }
 
 export interface UndoNoShowResult {
@@ -293,6 +335,8 @@ export interface UndoNoShowResult {
   correction: { id: string; pending: string[]; resolvedAt: Date | null }
   /** Lugares que tenía y ya ocupa otra reserva de la clase: la corrección no se los regresa (el panel lo dice; Codex r2 #5). */
   lugaresQuitados?: string[]
+  /** Cómo quedó, sólo con `visto`: el panel y las apps no lo usan. */
+  corregido?: LoQueSeCorrige
 }
 
 /**
@@ -403,6 +447,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   })
   if (cas.count === 0) throw new ConflictError('La reservación cambió mientras se corregía', NO_SHOW_UNDO_NOT_APPLICABLE)
 
+  const agotadas = new Set<string>()
+  let vigencias = new Map<string, Date | null>()
   if (takes.length > 0) {
     // `CreditTransaction.createdById` apunta a StaffVenue; el kiosco no tiene.
     const createdById =
@@ -429,12 +475,36 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         where: { creditPackPurchaseId: row.creditPackPurchaseId, remainingQuantity: { gt: 0 } },
       })
       if (left === 0) {
+        agotadas.add(row.creditPackPurchaseId)
         await tx.creditPackPurchase.updateMany({ where: { id: row.creditPackPurchaseId, status: 'ACTIVE' }, data: { status: 'EXHAUSTED' } })
       }
     }
     // hz:79185340:D6: la clase vuelve a contar como uso, y con ella la fecha de una vigencia desde la primera clase.
-    await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
+    vigencias = await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
   }
+
+  const paquetes = new Map<string, LoQueSeCorrige['paquetes'][number]>()
+  for (const { id, take } of takes) {
+    const { creditPackPurchaseId: compra, creditPackPurchase: p, remainingQuantity, unlimited } = rows.find(r => r.id === id)!
+    const otro = paquetes.get(compra)
+    const vence = vigencias.has(compra) ? vigencias.get(compra)! : p.expiresAt
+    paquetes.set(compra, {
+      paquete: p.creditPack.name,
+      vuelven: (otro?.vuelven ?? 0) + take,
+      ilimitado: unlimited,
+      quedan: otro ? null : remainingQuantity - take,
+      seAcaba: agotadas.has(compra),
+      vence,
+      cambiaDeVigencia: vence?.getTime() !== p.expiresAt?.getTime(),
+    })
+  }
+  const corregido: LoQueSeCorrige = {
+    plan,
+    paquetes: [...paquetes.values()],
+    lugares: { tenia: previos.length, quitados: lugaresLibres ? previos.length - lugaresLibres.length : 0 },
+  }
+  if (cmd.ensayo) throw new EnsayoDeSiLlego(corregido, await loQueViene(tx, venueId, reservationId))
+  if (cmd.visto !== undefined && cmd.visto !== operationHash(corregido)) throw loVistoCambio()
 
   const correction = await tx.reservationNoShowCorrection.create({
     data: {
@@ -480,8 +550,44 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     reservation,
     plan,
     correction: { id: correction.id, pending: correction.pending, resolvedAt: correction.resolvedAt },
+    ...(cmd.visto !== undefined ? { corregido } : {}),
     ...(lugaresLibres ? { lugaresQuitados: previos.filter(id => !lugaresLibres!.includes(id)) } : {}),
   }
+}
+
+/** Lo que harían después `abrirCuentaDelAnticipo` y el barrido de sellos con la reserva ya marcada «Llegó». */
+async function loQueViene(tx: Prisma.TransactionClient, venueId: string, reservationId: string): Promise<LoQueVieneAlLlegar> {
+  const [r, config, suya, unida] = await Promise.all([
+    tx.reservation.findUniqueOrThrow({
+      where: { id: reservationId },
+      select: { customerId: true, depositStatus: true, depositAmount: true, refundStatus: true, depositSettledAt: true },
+    }),
+    tx.loyaltyConfig.findUnique({ where: { venueId } }),
+    tx.order.findFirst({ where: { venueId, reservationId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, select: { id: true } }),
+    cuentaUnidaDeLaLlegada(tx, { reservationId, venueId }),
+  ])
+  const total = reservaTraeAnticipoPorAplicar(r) && !suya && !unida ? await totalDeLaLlegada(tx, { venueId, reservationId }) : null
+  return {
+    cuenta: total && { total: Number(total), pagado: Number(Prisma.Decimal.min(r.depositAmount!, total)) },
+    sello: !!config?.stampsEnabled && !!r.customerId && (await llegadaDaElSello(tx, { venueId, reservationId, config })).da,
+  }
+}
+
+/**
+ * hz:39ee10e9:D9 · `undoNoShow` de verdad y sin escribir nada: lo que cambiaría, o el rechazo que daría al guardar. `null`: ya estaba
+ * corregida.
+ */
+export async function ensayarSiLlego(
+  cmd: Omit<UndoNoShowCommand, 'ensayo' | 'visto'>,
+): Promise<{ corregido: LoQueSeCorrige; despues: LoQueVieneAlLlegar } | null> {
+  try {
+    await prisma.$transaction(tx => undoNoShow(tx, { ...cmd, ensayo: true }))
+  } catch (error) {
+    if (!(error instanceof EnsayoDeSiLlego)) throw error
+    const { corregido, despues } = error
+    return { corregido, despues: { ...despues, sello: despues.sello && (await venueHasFeatureAccess(cmd.venueId, 'LOYALTY_PROGRAM')) } }
+  }
+  return null
 }
 
 /** «Marcar resuelto»: cierra el pendiente con quién, cuándo y una nota. Repetirlo devuelve la fecha de la primera vez. */

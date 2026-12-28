@@ -150,7 +150,8 @@ export function horaDelCobro(e: {
 export async function prepararCajaDelCobro(
   db: Db,
   venueId: string,
-  entrada: Omit<EntradaDeLaCaja, 'cajaDelCobro' | 'deLaCola'> & { clientCreatedAt: Date | null },
+  /** `deTerminal`: la sesión es de una TPV. Si la borraron antes de que subiera su cola, su cobro conserva la hora (hz:4c6cc82a:D5). */
+  entrada: Omit<EntradaDeLaCaja, 'cajaDelCobro' | 'deLaCola'> & { clientCreatedAt: Date | null; deTerminal?: boolean },
 ): Promise<Caja> {
   const ctx = getContext()
   // Fuera de una petición (un job, un script) no hay a quién dejárselo: el pago queda como hoy, sin consultar nada.
@@ -161,7 +162,7 @@ export async function prepararCajaDelCobro(
   const hora = horaDelCobro({
     deLaCola,
     clientCreatedAt: entrada.clientCreatedAt,
-    tipo: aparato?.tipo ?? null,
+    tipo: aparato?.tipo ?? (entrada.deTerminal ? 'TPV_ANDROID' : null),
     versionCode: aparato?.versionCode ?? null,
     llegada: llegadaDeLaPeticion(),
   })

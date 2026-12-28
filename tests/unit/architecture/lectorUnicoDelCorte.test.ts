@@ -80,6 +80,8 @@ const LISTA_BLANCA: Record<string, number> = {
   // ecos por llave, duplicados y acuse de /sync («Métodos de pago» sin foto ya usa el filtro del corte: Codex v12 r1 #6; y v12.3 B3
   // lee sus posteriores para sacar su pago de la ventana)
   'src/services/mobile/cash-drawer.mobile.service.ts': 9,
+  // búsqueda por llave: si la salida de una devolución recién hecha quedó anotada (hz:39ee10e9:D9)
+  'src/mcp/tools/payments.ts': 1,
 }
 
 const FUENTES = archivos('src')

@@ -27,6 +27,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceU
 import emailService from '@/services/email.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import type { Revisar } from '@/utils/ensayar'
 import { CATALOG_PAGE_SIZE, LIVE_OUTBOX_STATUSES, SHOPIFY_FEATURE, TEXTO_SIN_ACCESO } from './shopify.constants'
 import { shopifyGraphql } from './shopify.graphql'
 import {
@@ -1057,7 +1058,11 @@ export type EntradaResolucion = {
   expectedShopifyQty: number
   /** Quien resuelve (authContext): va al movimiento, a la revisión y a la bitácora. */
   staffId: string | null
+  /** hz:39ee10e9:D9 · El asistente: se detiene si lo que acompaña a la elección ya no es lo que enseñó. */
+  revisar?: Revisar<LoQueAcompanaALaEleccion>
 }
+/** Lo que resolver hace además de mover los números: envíos atorados que se descartan y si el producto vuelve a sincronizarse. */
+export type LoQueAcompanaALaEleccion = { atorados: number; reactivada: boolean }
 export type DepsResolucion = {
   fetchLevels?: typeof fetchLevels
   hasAccess?: (venueId: string) => Promise<boolean>
@@ -1323,6 +1328,7 @@ async function resolver(i: EntradaResolucion, deps: DepsResolucion): Promise<{ e
           offset: 0,
         },
       })
+      i.revisar?.({ atorados: descartadas, reactivada: !!p.suspendedReason })
       return { cambio: false, A, final, envio, descartadas, reactivada: !!p.suspendedReason }
     },
     { timeout: 15_000 }, // el plan se pregunta dentro, por otra conexión del pool

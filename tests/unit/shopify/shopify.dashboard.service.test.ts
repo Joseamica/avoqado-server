@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client'
 const mockDb = {
   shopifyLocationLink: { updateMany: jest.fn(), findUnique: jest.fn() },
   shopifyReviewItem: { findFirst: jest.fn() },
+  shopifyVariantLink: { findUnique: jest.fn() },
+  shopifyStockOutbox: { count: jest.fn() },
 }
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: mockDb }))
 
@@ -67,15 +69,20 @@ describe('servicio chico del dashboard de Shopify', () => {
     },
   )
 
-  it('la vista previa de una diferencia trae las cantidades tal como se guardaron', async () => {
+  it('la vista previa de una diferencia trae las cantidades tal como se guardaron, los envíos atorados de esta conexión y si está en pausa', async () => {
     mockDb.shopifyReviewItem.findFirst.mockResolvedValue({
       id: 'r1',
       status: 'OPEN',
       avoqadoQty: new Prisma.Decimal('5'),
       shopifyQty: 4,
       suggestion: 'SHOPIFY',
+      productId: 'p1',
       product: { name: 'Camisa · M', sku: 'CAM-M' },
     })
+    mockDb.shopifyVariantLink.findUnique.mockResolvedValue({
+      ...{ suspendedReason: 'SIN_INVENTARIO', locationLinkId: 'l1', locationLink: { generation: 2 } },
+    })
+    mockDb.shopifyStockOutbox.count.mockResolvedValue(3)
     await expect(getShopifyReviewPreview('v1', 'r1')).resolves.toEqual({
       reviewId: 'r1',
       producto: 'Camisa · M',
@@ -83,6 +90,11 @@ describe('servicio chico del dashboard de Shopify', () => {
       avoqadoQty: '5',
       shopifyQty: 4,
       suggestion: 'SHOPIFY',
+      atorados: 3,
+      enPausa: true,
+    })
+    expect(mockDb.shopifyStockOutbox.count).toHaveBeenCalledWith({
+      where: { productId: 'p1', locationLinkId: 'l1', generation: 2, status: 'DEAD_LETTER' },
     })
     expect(mockDb.shopifyReviewItem.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'r1', venueId: 'v1' } }))
   })

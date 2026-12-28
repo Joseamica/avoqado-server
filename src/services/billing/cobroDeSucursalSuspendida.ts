@@ -181,6 +181,15 @@ export async function conciliarSinFrenar(venueId: string): Promise<void> {
 
 const PAGINA = 200
 
+/** Las sucursales con algo que Stripe les pueda cobrar: a las demás, suspenderlas no les cambia ningún cobro. */
+export const CON_ALGO_EN_STRIPE: Prisma.VenueWhereInput = {
+  OR: [
+    { stripeCustomerId: { not: null } },
+    { features: { some: { stripeSubscriptionId: { not: null } } } },
+    { hybridPurchases: { some: { stripeSubscriptionId: { not: null } } } },
+  ],
+}
+
 /**
  * Cada hora: las no operativas con algo en Stripe y toda la que traiga la marca (aunque ya opere: una reanudación que falló).
  * ponytail: una por una; en paralelo si las suspendidas pasan de unos cientos.
@@ -200,11 +209,7 @@ export async function barrerCobrosDeSuspendidas(): Promise<{ revisadas: number }
         prisma.venue.findMany({
           where: {
             status: { in: NON_OPERATIONAL_VENUE_STATUSES },
-            OR: [
-              { stripeCustomerId: { not: null } },
-              { features: { some: { stripeSubscriptionId: { not: null } } } },
-              { hybridPurchases: { some: { stripeSubscriptionId: { not: null } } } },
-            ],
+            ...CON_ALGO_EN_STRIPE,
             ...(cursor ? { id: { gt: cursor } } : {}),
           },
           select: { id: true },

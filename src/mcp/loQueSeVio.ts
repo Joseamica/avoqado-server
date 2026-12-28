@@ -34,6 +34,9 @@ export const YA_CAMBIO = {
   error: 'Lo que mostró la vista previa ya cambió: no se aplicó nada. Pide otra vista previa y muéstrala.',
 }
 
+/** Lo que sale después de guardar y puede fallar sin deshacer nada: nunca se da por hecho (Codex existencias r1 H12). */
+export const saleAparte = (que: string) => `${que} sale aparte, y aquí no se confirma que haya llegado.`
+
 /** Lo que se contesta cuando el servicio no pudo: `YA_CAMBIO` si se detuvo porque lo que se vio ya no era cierto; si no, su mensaje. */
 export const porQueNo = (err: unknown) =>
   (err as { code?: string } | null)?.code === LO_VISTO_CAMBIO ? YA_CAMBIO : { ok: false, error: (err as Error).message }

@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client'
-import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import {
   assertLegacyStaffEligible,
@@ -9,12 +8,7 @@ import {
   shouldAutoAssign,
 } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/services/dashboard/reservationAvailability.service'
-import {
-  getReservationSettings,
-  isStaffAware,
-  type OperatingHours,
-  type ReservationConfig,
-} from '@/services/dashboard/reservationSettings.service'
+import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
   assertLegacyAppointmentDurationFloor,
@@ -25,6 +19,7 @@ import {
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
+import { nocheDelDia } from '@/services/reservation/ratoAbierto'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
@@ -148,17 +143,10 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
       return false
     }
 
-    const localDate = formatInTimeZone(startsAt, timezone, 'yyyy-MM-dd')
-    const dayKey = formatInTimeZone(startsAt, timezone, 'EEEE').toLowerCase() as keyof OperatingHours
-    const day = settings.operatingHours[dayKey]
-    if (!day?.enabled || !Array.isArray(day.ranges)) return false
-
     const intervalMs = intervalMin * 60_000
-    return day.ranges.some(range => {
-      const rangeStartsAt = fromZonedTime(`${localDate}T${range.open}:00`, timezone)
-      const rangeEndsAt = fromZonedTime(`${localDate}T${range.close}:00`, timezone)
-      const offsetMs = startsAt.getTime() - rangeStartsAt.getTime()
-      return offsetMs >= 0 && offsetMs % intervalMs === 0 && endsAt.getTime() <= rangeEndsAt.getTime()
+    return nocheDelDia(settings.operatingHours, startsAt, timezone).some(rato => {
+      const offsetMs = startsAt.getTime() - rato.startsAt.getTime()
+      return offsetMs >= 0 && offsetMs % intervalMs === 0 && endsAt.getTime() <= rato.endsAt.getTime()
     })
   } catch {
     return false

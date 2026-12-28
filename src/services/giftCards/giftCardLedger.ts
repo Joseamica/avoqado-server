@@ -1264,8 +1264,8 @@ export async function cambiarTelefonoDeSaldoAFavorEnTx(
     giftCardId: string
     telefono: string
     staffId: string
-    /** Comparar y cambiar: los últimos 4 del teléfono que el gerente VIO. Si ya es otro, 409 sin escribir (una petición vieja tarde). */
-    expectedPhoneLast4?: string
+    /** Comparar y cambiar: los últimos 4 del teléfono que el gerente VIO (`null`: no tenía). Si ya es otro, 409 sin escribir. */
+    expectedPhoneLast4?: string | null
     ipAddress?: string
     userAgent?: string
   },

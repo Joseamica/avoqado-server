@@ -2,7 +2,10 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
-jest.mock('@/services/shared/loyaltyOnPaidOrder', () => ({ awardLoyaltyForPaidOrder: jest.fn() }))
+jest.mock('@/services/shared/loyaltyOnPaidOrder', () => ({
+  awardLoyaltyForPaidOrder: jest.fn(),
+  premioDeLaVenta: async (_v: string, _o: string, orderTotal: number) => ({ orderTotal, base: orderTotal, sinSello: false }),
+}))
 jest.mock('@/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn(),
   reverseStampForOrder: jest.fn(),

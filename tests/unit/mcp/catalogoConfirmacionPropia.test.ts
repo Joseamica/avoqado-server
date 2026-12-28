@@ -270,8 +270,8 @@ describe('refund_payment_link_to_card', () => {
   })
 
   it.each([
-    ['PENDING', true, 'en camino'],
-    ['UNKNOWN', true, 'en camino'],
+    ['PENDING', true, 'falta que se confirme'],
+    ['UNKNOWN', true, 'falta que se confirme'],
     ['FAILED', false, 'no salió'],
   ])('si queda %s lo dice, sin anunciarlo como hecho', async (status, ok, mensaje) => {
     await conectar()
