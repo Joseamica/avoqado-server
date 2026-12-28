@@ -23,7 +23,16 @@ import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { sanitizeTemplateVar } from '@/utils/whatsappSanitize'
 import { avisarDecisionDelDeposito, ligaDeLaReserva } from './avisosDeClase'
-import { DEVUELTO, type EnLaCaja, quienLoRegistro, RECIBIDO, registrarEnLaCajaEnTx, sigueEnLaCaja, yaSeRegistro } from './anticipoEnLaCaja'
+import {
+  DEVUELTO,
+  loQueRegistroEsteToque,
+  type EnLaCaja,
+  quienLoRegistro,
+  RECIBIDO,
+  registrarEnLaCajaEnTx,
+  sigueEnLaCaja,
+  yaSeRegistro,
+} from './anticipoEnLaCaja'
 import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva'
 import type { CheckInCommand } from './checkIn.service'
 import { cuentaVivaDeLaLlegada, rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
@@ -780,7 +789,7 @@ type LoDevuelto = {
   cuenta: Awaited<ReturnType<(typeof import('./checkIn.service'))['anularCuentaDelAnticipoEnTx']>>
   hizo: 'NADA' | 'LLEGADA' | 'DEVOLUCION'
   correctionId: string | undefined
-  /** Sólo si esta petición sacó efectivo de la caja. */
+  /** Sólo si este toque sacó efectivo de la caja. */
   cashEvent?: CashDrawerEvent | null
 }
 
@@ -799,8 +808,12 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver): Promise<LoD
     )
   if (enLaCaja) {
     if (vista.depositPaidWith !== enLaCaja.paidWith) throw noSeDevuelveEnLaCaja()
-    // Nunca «listo» a quien repite o llega segundo: entregaría el dinero otra vez.
-    if (vista.refundStatus) throw await yaSeRegistro(tx, vista, DEVUELTO)
+    if (vista.refundStatus) {
+      const suyo = await loQueRegistroEsteToque(tx, vista, DEVUELTO, enLaCaja.llave)
+      if (suyo) return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined, ...suyo }
+      // Nunca «listo» a quien llega segundo: entregaría el dinero otra vez.
+      throw await yaSeRegistro(tx, vista, DEVUELTO)
+    }
   }
   const dicho = a.answersDepositQuestion ? await revisarRespuesta(tx, a, 'CHARGED_ALL') : null
   const cancelada = vista.status === 'CANCELLED'
@@ -868,7 +881,7 @@ export async function devolverYDecir(a: Devolver & { procedencia?: Procedencia }
     etiqueta: 'devolverAnticipo',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
-  if (hizo === 'NADA') return { cita }
+  if (hizo === 'NADA') return { cita, cashEvent }
   await avisarLaCorreccion(correctionId)
   if (a.enLaCaja) {
     // Su bitácora ya se guardó con el dinero, y no hay nada que pedirle a Stripe.

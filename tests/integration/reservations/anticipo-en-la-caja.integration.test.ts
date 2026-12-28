@@ -32,10 +32,15 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
 import type { Server } from 'http'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Prisma, type Reservation, type StaffRole } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
+import type { McpScope } from '@/mcp/scope'
+import { registerReservationDepositTools } from '@/mcp/tools/reservationDeposits'
 import { getOrder } from '@/services/mobile/order.mobile.service'
 import { getTransactions } from '@/services/mobile/transaction.mobile.service'
 import prisma from '@/utils/prismaClient'
@@ -147,10 +152,29 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
       pagos: o.payments.map(p => [p.tenderLabel, Number(p.amount)]),
     }))
   const CON_SU_ANTICIPO = { estado: 'PENDING', total: 800, falta: 500, pagos: [['Anticipo en efectivo', 300]] }
+  const alAsistente = async (c: Reservation, answer: string): Promise<string> => {
+    const mcp = new McpServer({ name: 'd24', version: '1' })
+    registerReservationDepositTools(mcp, {
+      clientId: 'd24',
+      staffId: personas['DUEÑA'].id,
+      activeOrg: orgId,
+      allowedVenueIds: [venueId],
+      scopes: ['mcp:read', 'mcp:write'],
+      perVenueAccess: new Map([[venueId, { role: 'OWNER', corePermissions: ['*:*'] }]]),
+    } as unknown as McpScope)
+    const cliente = new Client({ name: 'd24', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([mcp.connect(a), cliente.connect(b)])
+    const r: any = await cliente.callTool({
+      name: 'answer_reservation_deposit',
+      arguments: { venueId, confirmationCode: c.confirmationCode, answer },
+    })
+    return r.content[0].text
+  }
   const abrirCaja = async () => {
     await prisma.cashDrawerSession.updateMany({ where: { venueId, status: 'OPEN' }, data: { status: 'CLOSED', closedAt: new Date() } })
     const { id } = await prisma.cashDrawerSession.create({
-      data: { venueId, openedByStaffId: personas.CAJERA.id, openedByName: 'Lupita', startingAmount: pesos(500) },
+      data: { venueId, openedByStaffId: personas.CAJERA.id, openedByName: 'Lupita', startingAmount: pesos(500), deviceName: 'Recepción' },
     })
     return id
   }
@@ -158,7 +182,11 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: 'ITEST D24', email: `itest-d24-${RUN}@test.com`, phone: '5550000000' } })).id
     const lugar = { address: 'X', city: 'X', state: 'X', country: 'MX', zipCode: '00000', timezone: 'America/Mexico_City' }
-    venueId = (await prisma.venue.create({ data: { name: 'ITEST D24', slug: `itest-d24-${RUN}`, organizationId: orgId, ...lugar } })).id
+    venueId = (
+      await prisma.venue.create({
+        data: { name: 'ITEST D24', slug: `itest-d24-${RUN}`, organizationId: orgId, seatCapExempt: true, ...lugar },
+      })
+    ).id
     await prisma.reservationSettings.create({ data: { venueId } })
     const puestos = [
       ['DUEÑA', 'OWNER', 'Rosa'],
@@ -289,7 +317,9 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
       expect([a.status, b.status].sort()).toEqual([200, 409])
       const tarde = a.status === 409 ? a : b
       expect(tarde.body.code).toBe('DEPOSIT_ALREADY_PAID')
-      expect(tarde.body.message).toMatch(/^Ya dejó su anticipo: \$300(\.00)? en efectivo, (Rosa|Lupita) Gómez, .*No le cobres otro\.$/)
+      expect(tarde.body.message).toMatch(
+        /^Ya dejó su anticipo: \$300(\.00)? en efectivo, (Rosa|Lupita) Gómez, .*, caja «Recepción»\. No le cobres otro\.$/,
+      )
       expect(await movimientos(c)).toHaveLength(1)
       expect(await bitacora(c.id)).toHaveLength(1)
     })
@@ -303,6 +333,27 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
       expect([primera.status, otra.status]).toEqual([200, 200])
       expect(otra.body.cashEvent.id).toBe(primera.body.cashEvent.id)
       expect(await movimientos(c)).toHaveLength(1)
+    })
+
+    // Codex código r1 #1: «Revisar» lo puede tocar otra persona (cambio de turno) o al otro día, cuando esa llave ya venció en el SERVIDOR.
+    it.each([
+      ['otra persona', { quien: 'DUEÑA' as const }, async () => undefined],
+      ['al otro día', {}, async () => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } })],
+    ])('se perdió la respuesta y repite el mismo toque %s: contesta lo de la primera vez', async (_quien, o, antes) => {
+      const c = await cita()
+      const [entra, sale] = [randomUUID(), randomUUID()]
+      const recibido = await recibir(c, {}, { llave: entra })
+      await antes()
+      const otraVez = await recibir(c, {}, { llave: entra, ...o })
+      expect([otraVez.status, otraVez.body.cashEvent?.id]).toEqual([200, recibido.body.cashEvent.id])
+
+      const devuelto = await devolver(c.id, {}, { llave: sale })
+      await antes()
+      const revisado = await devolver(c.id, {}, { llave: sale, ...o })
+      expect([revisado.status, revisado.body.cashEvent?.id]).toEqual([200, devuelto.body.cashEvent.id])
+      expect((await devolver(c.id, {}, { llave: randomUUID(), ...o })).body.code).toBe('DEPOSIT_ALREADY_REFUNDED')
+      expect((await movimientos(c)).map(m => m.tipo)).toEqual(['PAY_IN', 'PAY_OUT'])
+      expect(await bitacora(c.id)).toHaveLength(2)
     })
 
     it('sin caja abierta, no se recibe en efectivo', async () => {
@@ -441,7 +492,7 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
       expect([a.status, b.status].sort()).toEqual([200, 409])
       for (const tarde of [a.status === 409 ? a : b, despues]) {
         expect([tarde.status, tarde.body.code]).toEqual([409, 'DEPOSIT_ALREADY_REFUNDED'])
-        expect(tarde.body.message).toMatch(/^Ya se devolvió: .* (Rosa|Lupita) Gómez, .*No entregues otra vez\.$/)
+        expect(tarde.body.message).toMatch(/^Ya se devolvió: .* (Rosa|Lupita) Gómez, .*, caja «Recepción»\. No entregues otra vez\.$/)
       }
       expect((await movimientos(c)).map(m => m.tipo)).toEqual(['PAY_IN', 'PAY_OUT'])
     })
@@ -545,6 +596,10 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
       expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', refundStatus: 'SUCCEEDED' })
       expect((await leer(c.id)).depositSettledAt).not.toBeNull()
       expect(await cuentas(c.id)).toEqual([])
+      // Codex código r1 #6: el asistente, preguntado otra vez, no dice que su dinero va a una tarjeta.
+      const dicho = await alAsistente(c, 'charged_all')
+      expect(dicho).toContain('se le devolvieron $300 en efectivo, en el punto de venta')
+      expect(dicho).not.toMatch(/tarjeta|banco/)
     })
   })
 

@@ -1390,7 +1390,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             ...loCorregido(va.corregido, reservation.venue.timezone, !!cuenta || sello),
             ...(cuenta
               ? [
-                  `Después se abre su cuenta con los ${mxn(cuenta.pagado)} que ya pagó en línea: hoy es de ${comoQuedaSuCuenta(cuenta.total, cuenta.total - cuenta.pagado)}.`,
+                  `Después se abre su cuenta con los ${mxn(cuenta.pagado)} que ya pagó ${comoLoPago(reservation)}: hoy es de ${comoQuedaSuCuenta(cuenta.total, cuenta.total - cuenta.pagado)}.`,
                 ]
               : []),
             ...(sello ? [LE_TOCA_SU_SELLO, await conEseSello(venueId, reservation.customerId!)] : []),

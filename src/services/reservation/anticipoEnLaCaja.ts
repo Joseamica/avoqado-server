@@ -17,6 +17,8 @@ export interface EnLaCaja {
   paidWith: DejadoEnLaCaja
   /** La caja abierta que vio quien lo registra. Sólo con efectivo. */
   cashSessionId?: string
+  /** `Idempotency-Key` del toque. Repetido, contesta lo de la primera vez aunque lo mande otra persona o ya hayan pasado sus 24 h. */
+  llave?: string
 }
 
 export const RECIBIDO = 'RESERVATION_DEPOSIT_RECEIVED'
@@ -33,17 +35,42 @@ export async function quienLoRegistro(db: Pick<Prisma.TransactionClient, 'activi
   return fila && { nombre: [fila.staff?.firstName, fila.staff?.lastName].filter(Boolean).join(' ').trim() || null, cuando: fila.createdAt }
 }
 
-/** «Ya se devolvió: $300 en efectivo, Lupita Gómez, 28/12 11:03. No entregues otra vez.» */
+/** Una cita recibe y devuelve su anticipo una sola vez: el índice único rechaza un segundo movimiento. */
+const llaveDelMovimiento = (action: Movimiento, id: string) => `${action === RECIBIDO ? 'resdep-in' : 'resdep-out'}:${id}`
+
+/**
+ * ¿Lo registró ESTE mismo toque? Quien perdió la respuesta no ha entregado (ni recibido) nada todavía: con «ya se devolvió, no entregues» el
+ * CLIENTE se quedaría sin su dinero (Codex código r1 #1). `cashEvent`: su movimiento, o `null` si fue por transferencia.
+ */
+export async function loQueRegistroEsteToque(tx: Prisma.TransactionClient, cita: Cita, action: Movimiento, llave?: string) {
+  if (!llave) return null
+  const suyo = await tx.activityLog.findFirst({
+    where: { entity: 'Reservation', entityId: cita.id, action, data: { path: ['idempotencyKey'], equals: llave } },
+    select: { id: true },
+  })
+  if (!suyo) return null
+  return {
+    cashEvent: await tx.cashDrawerEvent.findFirst({ where: { venueId: cita.venueId, localId: llaveDelMovimiento(action, cita.id) } }),
+  }
+}
+
+/** «Ya se devolvió: $300 en efectivo, Lupita Gómez, 28/12 11:03, caja «Recepción». No entregues otra vez.» */
 export async function yaSeRegistro(tx: Prisma.TransactionClient, cita: Cita & Pick<Reservation, 'depositPaidWith'>, action: Movimiento) {
-  const [quien, venue] = await Promise.all([
+  const [quien, venue, movimiento] = await Promise.all([
     quienLoRegistro(tx, cita.id, action),
     tx.venue.findUnique({ where: { id: cita.venueId }, select: { timezone: true } }),
+    tx.cashDrawerEvent.findFirst({
+      where: { venueId: cita.venueId, localId: llaveDelMovimiento(action, cita.id) },
+      select: { session: { select: { deviceName: true, cashRegister: { select: { name: true } } } } },
+    }),
   ])
+  const caja = movimiento?.session.cashRegister?.name ?? movimiento?.session.deviceName
   const como = cita.depositPaidWith ? ` ${COMO_LO_DEJO[cita.depositPaidWith]}` : ''
   const datos = [
     `${enPesos(cita.depositAmount!)}${como}`,
     quien?.nombre,
     quien && formatInTimeZone(quien.cuando, venue?.timezone || 'America/Mexico_City', 'dd/MM HH:mm'),
+    caja && `caja «${caja}»`,
   ]
     .filter(Boolean)
     .join(', ')
@@ -82,8 +109,7 @@ export async function registrarEnLaCajaEnTx(
           amount,
           staffId,
           note: `${entra ? 'Anticipo' : 'Devolución del anticipo'} de la cita ${cita.confirmationCode}`,
-          // Una cita recibe y devuelve su anticipo una sola vez: el índice único rechaza un segundo movimiento.
-          localId: `${entra ? 'resdep-in' : 'resdep-out'}:${cita.id}`,
+          localId: llaveDelMovimiento(action, cita.id),
         })
       : null
   await writeLegacyActivityAuditTx(tx, {
@@ -97,6 +123,7 @@ export async function registrarEnLaCajaEnTx(
       amount: amount.toFixed(2),
       paidWith,
       ...(cashEvent ? { cashDrawerEventId: cashEvent.id } : {}),
+      ...(a.llave ? { idempotencyKey: a.llave } : {}),
       ...a.datos,
     },
   })

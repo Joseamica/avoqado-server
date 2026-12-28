@@ -422,6 +422,7 @@ export async function receiveDeposit(req: Request, res: Response, next: NextFunc
       amount,
       paidWith,
       cashSessionId,
+      llave: req.get('idempotency-key')?.trim(),
       pedidoEl: expectedRequestedAt ? new Date(expectedRequestedAt) : null,
     })
     res.json({ reservation: await laFichaDespuesDe(cita), cashEvent: cashEvent && formatEvent(cashEvent) })
@@ -432,7 +433,7 @@ export async function receiveDeposit(req: Request, res: Response, next: NextFunc
 
 /**
  * POST /venues/:venueId/reservations/:id/deposit-request/pay-back (hz:0e9fdf20:D24) → `{ reservation, cashEvent }`
- * Un 200 quiere decir «entrégalo ahora», y sale una sola vez: quien repite o llega segundo recibe 409 con quién lo devolvió.
+ * Un 200 quiere decir «entrégalo ahora»: sólo lo recibe el toque que lo registró, también si lo repite. Otro recibe 409 con quién lo devolvió.
  */
 export async function payBackDeposit(req: Request, res: Response, next: NextFunction) {
   try {
@@ -443,7 +444,7 @@ export async function payBackDeposit(req: Request, res: Response, next: NextFunc
       staffId: (req as any).authContext.userId,
       answersDepositQuestion,
       source: deriveCheckInSource(req.headers['x-device-platform']),
-      enLaCaja: { paidWith, cashSessionId },
+      enLaCaja: { paidWith, cashSessionId, llave: req.get('idempotency-key')?.trim() },
     })
     res.json({ reservation: await laFichaDespuesDe(cita), cashEvent: cashEvent ? formatEvent(cashEvent) : null })
   } catch (error) {

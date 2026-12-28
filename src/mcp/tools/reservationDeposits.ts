@@ -145,7 +145,9 @@ const comoVaLaDevolucion = (cuanto: string, listo: string) => (cita?: Cita) => {
       error: `Quedó anotado, pero la devolución de ${cuanto} a su tarjeta no salió. No le digas que ya la tiene: revísala en la ficha de la cita.`,
     }
   let como = `la devolución de ${cuanto} quedó pedida; revisa su estado en la ficha de la cita.`
-  if (cita?.refundStatus === 'SUCCEEDED') como = `se le regresaron ${cuanto} a su tarjeta. Su banco puede tardar unos días en mostrarlos.`
+  if (cita?.depositPaidWith) como = `se le devolvieron ${cuanto} ${COMO_LO_DEJO[cita.depositPaidWith]}, en el punto de venta.`
+  else if (cita?.refundStatus === 'SUCCEEDED')
+    como = `se le regresaron ${cuanto} a su tarjeta. Su banco puede tardar unos días en mostrarlos.`
   else if (cita) como = `la devolución de ${cuanto} quedó pedida. Todavía no sale; el sistema la sigue intentando solo.`
   return { message: `${listo}: ${como}` }
 }
@@ -492,7 +494,9 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
             elDinero = [
               cita.refundStatus === 'FAILED'
                 ? `Ya se había pedido devolverle sus ${cuanto}, pero no salió: contestar esto no lo intenta otra vez.`
-                : `Sus ${cuanto} ya van de regreso a su tarjeta: no se le regresa nada más.`,
+                : cita.depositPaidWith
+                  ? `Sus ${cuanto} ya se le devolvieron ${COMO_LO_DEJO[cita.depositPaidWith]}: no se le regresa nada más.`
+                  : `Sus ${cuanto} ya van de regreso a su tarjeta: no se le regresa nada más.`,
             ]
           return {
             queSeHace: [

@@ -9,7 +9,7 @@ import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { revisarCita, vencerSuLiga } from './anticipoDelPersonal.service'
-import { cajaQueVio, type EnLaCaja, RECIBIDO, registrarEnLaCajaEnTx, yaSeRegistro } from './anticipoEnLaCaja'
+import { cajaQueVio, type EnLaCaja, loQueRegistroEsteToque, RECIBIDO, registrarEnLaCajaEnTx, yaSeRegistro } from './anticipoEnLaCaja'
 import { avisarCitaConfirmada } from './avisoDeCitaConfirmada'
 import { enPesos } from './preguntaDelAnticipo'
 
@@ -35,8 +35,12 @@ export async function recibirEnTx(tx: Prisma.TransactionClient, a: Recibir, liga
   const cita = await tx.reservation.findFirst({ where: { id, venueId } })
   if (!cita) throw new NotFoundError('Reservación no encontrada')
   if (cita.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
-  // Quien llega segundo se entera de quién lo recibió, no sólo de que «cambió».
-  if (cita.depositPaidWith && cita.depositStatus === 'PAID') throw await yaSeRegistro(tx, cita, RECIBIDO)
+  if (cita.depositPaidWith && cita.depositStatus === 'PAID') {
+    const suyo = await loQueRegistroEsteToque(tx, cita, RECIBIDO, a.llave)
+    if (suyo) return { cita, ...suyo, repetido: true }
+    // Quien llega segundo se entera de quién lo recibió, no sólo de que «cambió».
+    throw await yaSeRegistro(tx, cita, RECIBIDO)
+  }
   if ((a.pedidoEl?.getTime() ?? null) !== (cita.depositRequestedAt?.getTime() ?? null)) throw cambio()
   const { rechazo, total } = await revisarCita(tx, { venueId, reservationId: id, cobraEnLinea: () => true, enLaCaja: true })
   if (rechazo) throw rechazo
@@ -61,7 +65,7 @@ export async function recibirEnTx(tx: Prisma.TransactionClient, a: Recibir, liga
       ...(cita.status === 'PENDING' ? { status: 'CONFIRMED', confirmedAt: now } : {}),
     },
   })
-  return { cita: guardada, cashEvent }
+  return { cita: guardada, cashEvent, repetido: false }
 }
 
 export async function recibirAnticipo(a: Recibir) {
@@ -79,7 +83,7 @@ export async function recibirAnticipo(a: Recibir) {
     }
     const hecho = await withDeadlockRetry(tx => recibirEnTx(tx, a, liga), { etiqueta: 'recibirAnticipo', ...ORDER_LOCK_WAIT_BUDGET })
     if (!hecho) continue
-    void avisarCitaConfirmada(id)
+    if (!hecho.repetido) void avisarCitaConfirmada(id)
     return hecho
   }
   throw new ConflictError('La cita cambió mientras lo recibías. Intenta de nuevo.', 'DEPOSIT_LINK_NOT_CLOSED')
