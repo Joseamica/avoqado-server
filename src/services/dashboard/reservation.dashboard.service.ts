@@ -1912,6 +1912,8 @@ const LECTURA_DEL_DEPOSITO = {
 // ---- Update ----
 
 export interface UpdateReservationInput {
+  /** Sólo para comprobar que sigue siendo el mismo: no se escribe (hz:01434b10:D5). */
+  customerId?: string | null
   startsAt?: Date
   endsAt?: Date
   duration?: number
@@ -2078,6 +2080,17 @@ export async function updateReservation(
     // Only allow updates on PENDING or CONFIRMED reservations
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
+    }
+    // hz:01434b10:D5: el cliente de una reserva no se cambia, como en Square: de esa persona son su paquete, su anticipo, su cuenta y la
+    // liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». Una ficha juntada con la de la reserva es la misma persona.
+    if (data.customerId && data.customerId !== reservation.customerId) {
+      const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
+      if (!ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId) {
+        throw new BadRequestError(
+          'Esta reserva no puede cambiar de cliente. Cancélala y agenda otra a nombre de la persona correcta.',
+          'RESERVATION_CUSTOMER_LOCKED',
+        )
+      }
     }
     await revisarHorarioVisto(tx, reservation, options.horarioVisto, data)
     options.alTomarla?.(reservation)

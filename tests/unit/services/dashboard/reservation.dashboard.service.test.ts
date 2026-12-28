@@ -39,6 +39,7 @@ import logger from '@/config/logger'
 import * as devolucionDelDeposito from '@/services/payments/devolucionDelDeposito'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { updateReservationBodySchema } from '@/schemas/dashboard/reservation.schema'
 
 // hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
 jest.mock('@/services/customers/clienteVivo', () => ({ exigirClienteVivo: jest.fn().mockResolvedValue(undefined) }))
@@ -2642,6 +2643,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: reservation.assignedStaffId,
         partySize: reservation.partySize,
         classSessionId: reservation.classSessionId,
+        customerId: reservation.customerId ?? null,
         status: reservation.status,
         updatedAt: reservation.updatedAt,
       }
@@ -2697,6 +2699,64 @@ describe('Reservation Dashboard Service', () => {
         select: { venue: { select: { organizationId: true } } },
       })
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    })
+
+    // hz:01434b10:D5: la app elegía a otro cliente, el SERVIDOR tiraba su id y contestaba bien: «¡Reserva actualizada!» con el de antes.
+    describe('el cliente de una reserva no se cambia al editarla', () => {
+      const deCliente = (customerId: string | null) => {
+        const existing = createMockReservation({ tableId: null, productIds: [], productId: null, customerId })
+        ;(appointmentSlotHoldService.lockReservationForReschedule as jest.Mock).mockResolvedValue(lockedReservation(existing))
+        return existing
+      }
+      const editar = (id: string, customerId: string | null | undefined) =>
+        updateReservation(VENUE_ID, id, { customerId, internalNotes: 'Trae a su hija' }, DASHBOARD_WRITE, STAFF_ID)
+
+      it.each([
+        ['de un cliente a otro', 'cust-ana'],
+        ['de un invitado a un cliente', null],
+      ])('%s ⇒ 400 con qué hacer, y no se guarda nada de ese envío', async (_caso, actual) => {
+        const existing = deCliente(actual)
+        prismaMock.customer.findFirst.mockResolvedValue({ juntadaConId: null } as any)
+
+        await expect(editar(existing.id, 'cust-rosa')).rejects.toMatchObject({
+          statusCode: 400,
+          code: 'RESERVATION_CUSTOMER_LOCKED',
+          message: expect.stringMatching(/cancélala y agenda otra/i),
+        })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['el mismo cliente (las apps instaladas lo mandan siempre)', 'cust-ana'],
+        ['sin cliente', undefined],
+        ['cliente nulo', null],
+      ])('%s ⇒ guarda lo demás y nunca escribe el cliente', async (_caso, mandado) => {
+        const existing = deCliente('cust-ana')
+
+        await editar(existing.id, mandado)
+
+        const { data } = prismaMock.reservation.update.mock.calls[0][0] as any
+        expect(data.internalNotes).toBe('Trae a su hija')
+        expect(data).not.toHaveProperty('customerId')
+      })
+
+      it('el id viejo de una ficha que se juntó con la de la reserva ⇒ es la misma persona: guarda', async () => {
+        const existing = deCliente('cust-ana')
+        prismaMock.customer.findFirst.mockResolvedValue({ juntadaConId: 'cust-ana' } as any)
+
+        await editar(existing.id, 'cust-ana-repetida')
+
+        expect(prismaMock.customer.findFirst).toHaveBeenCalledWith({
+          where: { id: 'cust-ana-repetida', venueId: VENUE_ID },
+          select: { juntadaConId: true },
+        })
+        expect(prismaMock.reservation.update).toHaveBeenCalled()
+      })
+
+      it('el esquema deja pasar el cliente: si lo tira, el SERVIDOR no puede avisar', () => {
+        expect(updateReservationBodySchema.parse({ customerId: 'cust-rosa' })).toEqual({ customerId: 'cust-rosa' })
+        expect(updateReservationBodySchema.parse({ customerId: null })).toEqual({ customerId: null })
+      })
     })
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola. El «Reagendar» de citas (panel, POS y MCP) le cambiaba la hora
