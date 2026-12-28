@@ -271,6 +271,30 @@ it('ya corrida y con su póliza: lo dice, sin pedir el sí ni guardar nada', asy
   expect(await prisma.payrollRun.count({ where: { rfc } })).toBe(1)
 })
 
+it('🔴 la póliza ya está y sólo faltó marcarla: no dice que falta ni que se registra ahora', async () => {
+  await persona('Ana Prueba', 20000)
+  await si(await correr())
+  await prisma.payrollRun.updateMany({ where: { rfc }, data: { posted: false, status: 'DRAFT', journalEntryId: null } })
+  const v = await correr()
+  expect(v.message).toBe(
+    'La nómina mensual de julio de 2026 ya se había corrido (1 persona, $17,141.35 a pagar) y su póliza contable ya está registrada: sólo falta marcarla como terminada. No se calcula ni se registra otra vez.',
+  )
+  expect(await si(v)).toMatchObject({ ok: true, yaExistia: true, polizaPosteada: true })
+  expect(await prisma.journalEntry.count({ where: { rfc } })).toBe(1)
+  expect(await prisma.payrollRun.findFirst({ where: { rfc }, select: { posted: true } })).toEqual({ posted: true })
+})
+
+it('🔴 se registró la póliza y falló sólo su marca: dice que las dos quedaron', async () => {
+  await persona('Ana Prueba', 20000)
+  const v = await correr()
+  const marca = jest.spyOn(prisma.payrollRun, 'update').mockRejectedValueOnce(new Error('se cayó la conexión'))
+  const hecho = await si(v)
+  marca.mockRestore()
+  expect(hecho).toMatchObject({ ok: true, yaExistia: false, polizaPosteada: true, neto: 17141.35 })
+  expect(hecho.mensaje).toBeUndefined()
+  expect(await prisma.journalEntry.count({ where: { rfc } })).toBe(1)
+})
+
 it('con más de 10 personas nombra a 10, dice cuántas faltan y las trae a todas', async () => {
   for (let i = 1; i <= 22; i++) await persona(`P${String(i).padStart(2, '0')}`, 9000, 'SEMANAL')
   const v = await correr({ periodicidad: 'SEMANAL' })

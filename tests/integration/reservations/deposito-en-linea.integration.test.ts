@@ -2479,7 +2479,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     /** El renglón del asistente: el servicio deja además el suyo, sin la respuesta. */
     const alMarcarla = (c: Reservation) => anotado(c, 'RESERVATION_NO_SHOW').filter(d => d.source === 'customer-mcp')
     /** Lo que falta se contesta por aquí mismo: no manda a una herramienta que todavía no se ofrece. */
-    const QUEDA_POR_DECIDIR = /Sus \$300 quedan por decidir: .*vuelve a llamar con deposit, .*en la ficha de la cita, en el panel\.$/
+    const QUEDA_POR_DECIDIR = /Sus \$300 quedan por decidir: .*vuelve a llamar con deposit, .*en la ficha de la cita, en el panel\.( |$)/
     /** Lo que el banco hizo con la devolución, y cómo se dice. */
     const SIN_LLEGAR = [
       ['PENDING', /La devolución de su depósito sigue en proceso/],

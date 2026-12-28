@@ -195,7 +195,7 @@ function enFormas(
 /** La devolución ya quedó: que falle leer cómo quedó no la vuelve un error, porque la harían dos veces. */
 const sinPoderLeerla = (venueId: string) => (err: Error) => {
   logger.warn('[MCP] La devolución quedó y no se pudo leer cómo quedó', { venueId, error: err.message })
-  return 'La devolución quedó registrada, pero no pude leer cómo quedó la cuenta. No la repitas: búscala para ver su saldo.'
+  return { message: 'La devolución quedó registrada, pero no pude leer cómo quedó la cuenta. No la repitas: búscala para ver su saldo.' }
 }
 /** Se encarga con la devolución y corre después: puede tardar, o quedar para que alguien lo revise (Codex dinero r1 B6). */
 export const SE_AJUSTA_APARTE = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta aparte, y aquí todavía no se confirma.'
@@ -243,7 +243,7 @@ async function loQueDejoLaDevolucion(
     _count: true,
     _sum: { amount: true },
   })
-  return [
+  const message = [
     yaEstaba && YA_ESTABA_DEVUELTO,
     `Devolución registrada: ${enFormas(
       total,
@@ -253,7 +253,12 @@ async function loQueDejoLaDevolucion(
         monto: f.amount.plus(f.tipAmount).negated(),
       })),
     )}.`,
-    quedan ? `De ese pago quedan ${formatoPesos(quedan)} por devolver.` : null,
+    // Al repetirla, lo que quedaba es de cuando se hizo: después pudo haber otra (Codex dinero r2 B5).
+    quedan
+      ? yaEstaba
+        ? `Cuando se hizo, quedaban ${formatoPesos(quedan)} de ese pago por devolver.`
+        : `De ese pago quedan ${formatoPesos(quedan)} por devolver.`
+      : null,
     ...filas
       .filter(f => num(f.reopenedAmount) > 0 && f.order)
       .map(f => `Ahora la cuenta ${f.order!.orderNumber} debe ${formatoPesos(f.order!.remainingBalance)}.`),
@@ -271,6 +276,8 @@ async function loQueDejoLaDevolucion(
   ]
     .filter(Boolean)
     .join(' ')
+  // Completos: el mensaje sólo nombra unos (Codex dinero r2 B3).
+  return { ...(volvieron.length ? { stock: volvieron } : {}), ...(sinVolver.length ? { stockPending: sinVolver } : {}), message }
 }
 
 /** Cómo terminó una devolución que Stripe manda a la tarjeta: sólo lo que ya consta. */
@@ -286,7 +293,7 @@ async function enQueVaLaDeLaTarjeta(venueId: string, r: CardRefundResult) {
     return 'Stripe ya le mandó el dinero a la tarjeta del cliente: no se lo des por otro lado. Falta anotarlo en la venta, y se vuelve a intentar solo.'
   if (r.status !== 'RECORDED' || !r.refundId)
     return 'El reembolso a la tarjeta ya está pedido y falta que se confirme que salió. No se lo des por otro lado: le puede llegar dos veces. La venta se ajusta cuando se confirme; si no sale, se avisa al negocio.'
-  return comoQuedoLaDevolucion(venueId, [r.refundId], { aLaTarjeta: true }).catch(sinPoderLeerla(venueId))
+  return (await comoQuedoLaDevolucion(venueId, [r.refundId], { aLaTarjeta: true }).catch(sinPoderLeerla(venueId))).message
 }
 /** «la cuenta 12 de Ana Prueba»; el nombre, sólo a quien puede ver clientes. */
 export function laCuenta(guard: ReturnType<typeof createGuard>, venueId: string, cuenta: CuentaConDuena | null) {
@@ -1565,9 +1572,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             status: result.status,
           },
           ...(yaEstaba ? { alreadyRecorded: true } : {}),
-          message: await comoQuedoLaDevolucion(venueId, [result.refundId], { quedan: result.remainingRefundable, yaEstaba }).catch(
+          ...(await comoQuedoLaDevolucion(venueId, [result.refundId], { quedan: result.remainingRefundable, yaEstaba }).catch(
             sinPoderLeerla(venueId),
-          ),
+          )),
         })
       } catch (err) {
         if (err instanceof AppError && err.code === 'ONLINE_ORDER_REFUND_VIA_ONLINE_ORDERS') {
@@ -1871,10 +1878,10 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           ok: true,
           refund: result,
           ...(yaEstaba ? { alreadyRecorded: true } : {}),
-          message: await comoQuedoLaDevolucion(venueId, [...new Set([result.refundId, ...(result.refunds ?? []).map(d => d.refundId)])], {
+          ...(await comoQuedoLaDevolucion(venueId, [...new Set([result.refundId, ...(result.refunds ?? []).map(d => d.refundId)])], {
             repone: items.some(i => restockOrderItemIds?.includes(i.orderItemId)),
             yaEstaba,
-          }).catch(sinPoderLeerla(venueId)),
+          }).catch(sinPoderLeerla(venueId))),
         })
       } catch (err) {
         return text({

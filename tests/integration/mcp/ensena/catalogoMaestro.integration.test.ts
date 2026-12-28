@@ -1,6 +1,7 @@
 /** hz:39ee10e9:D9 · Catálogo maestro: publicarlo e importarlo dice qué artículo cambia, en qué sucursal y de cuánto a cuánto. */
 import type { Prisma } from '@prisma/client'
 import * as XLSX from 'xlsx'
+import { otrosQueImporta } from '@/mcp/loQueCambiaEnElCatalogo'
 import { registerMasterCatalogTools } from '@/mcp/tools/masterCatalog'
 import { confirmCatalogOverrideRequest, previewCatalogOverrideRequest } from '@/services/master-catalog/catalogOverride.service'
 import prisma from '@/utils/prismaClient'
@@ -337,8 +338,11 @@ ensena(
         totalChanges: 1,
       },
       contesta: guardado => ({
-        ...quedo('CATALOG_PRODUCT_ACTIVATION', `Quedó activo «Vela de lavanda» en Centro; su precio es $140.00. ${A_LAS_CAJAS}`)(guardado),
-        activated: [{ product: 'Vela de lavanda', venue: 'Centro', price: '$140.00' }],
+        ...quedo(
+          'CATALOG_PRODUCT_ACTIVATION',
+          `Quedó activo «Vela de lavanda» en Centro; su precio hoy es $140.00. ${A_LAS_CAJAS}`,
+        )(guardado),
+        activated: [{ product: 'Vela de lavanda', venue: 'Centro', priceToday: '$140.00' }],
       }),
       ...(await alPublicar({ liga })),
       loConfirma: PUBLICA,
@@ -458,8 +462,12 @@ it('🔴 el gerente le cambia el precio antes del «sí»: se activa con el suyo
   expect(vista.message).toBe('Se activa «Vela de jazmín» en Centro; su precio hoy es $140.00.')
   await prisma.product.update({ where: { id: producto.id }, data: { price: '120' } })
   const quedo = await mundo.c.call('confirm_catalog_publication', { ...PUBLICA!.con(vista), confirm: true })
-  expect(quedo.message).toBe(`Quedó activo «Vela de jazmín» en Centro; su precio es $120.00. ${A_LAS_CAJAS}`)
+  expect(quedo.message).toBe(`Quedó activo «Vela de jazmín» en Centro; su precio hoy es $120.00. ${A_LAS_CAJAS}`)
   expect(await prisma.product.findUniqueOrThrow({ where: { id: producto.id } })).toMatchObject({ active: true })
+  // Repetirla después de otro cambio de precio: dice el de hoy, no que se haya activado con ése.
+  await prisma.product.update({ where: { id: producto.id }, data: { price: '165' } })
+  const otraVez = await mundo.c.call('confirm_catalog_publication', { ...PUBLICA!.con(vista), confirm: true })
+  expect(otraVez.message).toContain('su precio hoy es $165.00.')
 })
 
 it('🔴 sólo se aprueba que la sucursal conserve su costo: al terminar no dice que nada cambió', async () => {
@@ -476,6 +484,28 @@ it('🔴 sólo se aprueba que la sucursal conserve su costo: al terminar no dice
   expect(quedo.lines).toMatchObject([{ status: 'NO_CHANGE' }])
   expect(quedo.message).toBe('«Vela de sándalo» en Centro conserva su costo de $80.00: quedó aprobado.')
   expect(await prisma.catalogVenueOverride.findUniqueOrThrow({ where: { id: overrideId } })).toMatchObject({ status: 'APPROVED' })
+})
+
+it('🔴 de varios, cuenta aparte los que cambian y los que conservan lo de su sucursal', async () => {
+  const targets: Array<Record<string, unknown>> = []
+  for (let i = 1; i <= 4; i++) {
+    const { producto, liga, destino } = await articulo(`Vela propia ${i}`)
+    await publicado(destino)
+    await prisma.product.update({ where: { id: producto.id }, data: { cost: '80' } })
+    targets.push({ ...destino, decisions: menosSuCosto(await pideLoSuyo(liga.id)) })
+  }
+  const veParaTodos = async (mas: Array<Record<string, unknown>>) =>
+    (
+      await mundo.c.call('preview_catalog_publication', {
+        ...{ operation: 'CATALOG_FIELDS_PUBLISH', idempotencyKey: nuevaLlave(), targets: [...targets, ...mas] },
+      })
+    ).message
+  expect(await veParaTodos([])).toBe(
+    'Ningún producto cambia: 4 productos en 1 sucursal conservan algo suyo. Están en la lista. Los precios de venta no cambian.',
+  )
+  expect(await veParaTodos([(await articulo('Vela que sí cambia')).destino])).toBe(
+    'Cambia 1 producto en 1 sucursal. Además, 4 productos en 1 sucursal conservan algo suyo. Están en la lista. Los precios de venta no cambian.',
+  )
 })
 
 // ── Importar por Excel ───────────────────────────────────────────────────────
@@ -787,9 +817,38 @@ it('🔴 los que no cupieron se piden antes de confirmar, con lo que cambia de c
     ...{ ok: true, page: 2, totalPages: 2, totalChanges: 51 },
     changes: [nuevo(ultimo.sku, ultimo.name, ultimo).enLaLista],
   })
-  expect(await pagina(1, 'de-otra-organizacion')).toMatchObject({ ok: false, error: expect.stringContaining('No encontramos') })
+  const NO_ESTA = { ok: false, error: 'No encontramos esa vista previa: sube el archivo otra vez.' }
+  expect(await pagina(1, 'no-existe')).toEqual(NO_ESTA)
+  // 🔴 Lo que propone un archivo sólo lo ve quien lo subió, en su organización: igual que en el panel.
+  const loVe = (organizationId: string, staffId: string) =>
+    otrosQueImporta({ organizationId, actor: { type: 'HUMAN', staffId, impersonating: false } }, vista.importBatchId, 1)
+  expect(await loVe(mundo.m.orgId, mundo.m.owner)).toMatchObject({ ok: true, totalChanges: 51 })
+  expect(await loVe(mundo.m.orgId, mundo.m.ana)).toEqual(NO_ESTA)
+  expect(await loVe('otra-organizacion', mundo.m.owner)).toEqual(NO_ESTA)
   expect((await mundo.c.call('confirm_catalog_import', { ...IMPORTA!.con(vista), confirm: true })).state).toBe('APPLIED')
   expect(await pagina(2)).toMatchObject({ ok: false, error: 'Ese archivo ya se importó.' })
+})
+
+it('🔴 dos descripciones largas que sólo cambian al final: no dice que queda igual, y enseña dónde cambian', async () => {
+  const igual = 'Vela de cera de soya hecha a mano, con mecha de algodón y aroma suave para la sala. '.repeat(3)
+  const { item } = await articulo('Vela larga', {}, { description: `${igual}Dura 20 horas.` })
+  const vista = await mundo.c.call(
+    'preview_catalog_import',
+    archivo([
+      {
+        ...{ operation: 'UPDATE', catalog_item_id: item.id, expected_revision: 1, corporate_sku: item.sku, name: item.name },
+        ...{ description: `${igual}Dura 45 horas.`, revisiones: { precio: 1, costo: 1 } },
+      },
+    ]),
+  )
+  expect(vista.message).toContain(`«Vela larga» (${item.sku}): cambia la descripción.`)
+  expect(vista.changes[0].values).toEqual([
+    {
+      field: 'descripción',
+      from: expect.stringMatching(/^….{1,120}Dura 20 horas\.$/),
+      to: expect.stringMatching(/^….{1,120}Dura 45 horas\.$/),
+    },
+  ])
 })
 
 it('un archivo con errores dice cuántos y no se puede importar', async () => {

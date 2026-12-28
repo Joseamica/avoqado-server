@@ -33,7 +33,14 @@ import {
   updateFixedAsset,
 } from '@/services/fiscal/fixedAsset.service'
 import { generateDepreciationForVenue } from '@/services/fiscal/fixedAssetDepreciation.service'
-import { createEmployee, listEmployees, type NominaPorGuardar, runPayroll, type RunPayrollResult } from '@/services/fiscal/nomina.service'
+import {
+  corridaConSuPoliza,
+  createEmployee,
+  listEmployees,
+  type NominaPorGuardar,
+  runPayroll,
+  type RunPayrollResult,
+} from '@/services/fiscal/nomina.service'
 import { getFiscalReadiness } from '@/services/fiscal/fiscalReadiness.service'
 import { contabilidadPausada, MOTIVO_CONTABILIDAD_IVA_MIXTO } from '@/services/fiscal/exclusionContable'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
@@ -1710,19 +1717,20 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       } catch (err) {
         // La nómina y su póliza se guardan por separado: si sólo falló la póliza, la nómina ya quedó y se dice (Codex dinero r1 B11).
         const laQueSeIbaAGuardar = v as NominaPorGuardar | undefined
-        if (!laQueSeIbaAGuardar || laQueSeIbaAGuardar.soloPoliza) throw err
-        const { organizationId, rfc, totals, isnCents } = laQueSeIbaAGuardar
-        const llave = { organizationId, rfc, period: per, periodicidad: cada }
-        const quedo = await prisma.payrollRun
-          .findUnique({ where: { organizationId_rfc_period_periodicidad: llave }, select: { id: true, posted: true } })
-          .catch(() => null)
-        if (!quedo || quedo.posted) throw err
-        faltaLaPoliza =
-          (await porQueNoEntraLaPoliza(laQueSeIbaAGuardar).catch(() => null)) ??
-          (isUserFacingError(err) ? (err as Error).message : 'No se pudo registrar en este momento.')
-        logger.warn('[MCP] payroll_run: la nómina quedó guardada sin su póliza', { venueId, error: (err as Error).message })
+        if (!laQueSeIbaAGuardar) throw err
+        const { soloPoliza, totals, isnCents } = laQueSeIbaAGuardar
+        const quedo = await corridaConSuPoliza(laQueSeIbaAGuardar, per, cada).catch(() => null)
+        if (!quedo || quedo.posted || (soloPoliza && !quedo.conPoliza)) throw err
+        // Pudo registrarse y fallar sólo su marca: entonces no falta (Codex dinero r2 B11).
+        if (!quedo.conPoliza)
+          faltaLaPoliza =
+            (await porQueNoEntraLaPoliza(laQueSeIbaAGuardar).catch(() => null)) ??
+            (isUserFacingError(err) ? (err as Error).message : 'No se pudo registrar en este momento.')
+        logger.warn('[MCP] payroll_run: la nómina quedó guardada y no se terminó de marcar', {
+          ...{ venueId, conPoliza: quedo.conPoliza, error: (err as Error).message },
+        })
         r = {
-          ...{ needsFiscalSetup: false, missingMappings: [], alreadyExists: false, payrollRunId: quedo.id, posted: false },
+          ...{ needsFiscalSetup: false, missingMappings: [], alreadyExists: soloPoliza, payrollRunId: quedo.id, posted: quedo.conPoliza },
           ...{ totals, isnCents },
         }
       }
@@ -1734,7 +1742,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         const nomina = `nómina ${cada.toLowerCase()} de ${mesLargo(per)}`
         const faltan = lines.length - EN_EL_MENSAJE_DE_NOMINA
         // Con el mes cerrado o la contabilidad en pausa la nómina sí se guarda, pero su póliza no: se dice antes, no al fallar.
-        const sinPoliza = await porQueNoEntraLaPoliza(v)
+        const yaTienePoliza = soloPoliza && !!(await corridaConSuPoliza(v, per, cada))?.conPoliza
+        const sinPoliza = yaTienePoliza ? null : await porQueNoEntraLaPoliza(v)
         if (soloPoliza && sinPoliza)
           return text({
             ok: false,
@@ -1767,7 +1776,10 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
             ...(sinPoliza ? { polizaPendiente: sinPoliza } : {}),
           },
           message: soloPoliza
-            ? `La ${nomina} ya se había corrido (${cuantas(t.empleados)}, ${$(t.netoCents)} a pagar), pero le faltó su póliza contable: se registra ahora con esos mismos importes y fecha del ${diaLargo(v.fechaPago)}. No se calcula otra vez.`
+            ? `La ${nomina} ya se había corrido (${cuantas(t.empleados)}, ${$(t.netoCents)} a pagar)` +
+              (yaTienePoliza
+                ? ' y su póliza contable ya está registrada: sólo falta marcarla como terminada. No se calcula ni se registra otra vez.'
+                : `, pero le faltó su póliza contable: se registra ahora con esos mismos importes y fecha del ${diaLargo(v.fechaPago)}. No se calcula otra vez.`)
             : `Se corre la ${nomina}, con fecha de pago ${diaLargo(fechaPago)}, para ${cuantas(t.empleados)} de tu RFC ${rfc}: ${enLista([...lines.slice(0, EN_EL_MENSAJE_DE_NOMINA).map(l => `${l.nombre} (${$(l.netoCents)})`), ...(faltan > 0 ? [`${cuantas(faltan)} más`] : [])])}. ` +
               (faltan > 0 ? 'Antes de confirmar te puedo decir cuánto le toca a cada una. ' : '') +
               `Son ${$(t.percepcionesCents)} de sueldos, menos ${$(t.isrCents)} de ISR${t.subsidioCents ? ` (ya con ${$(t.subsidioCents)} de subsidio para el empleo)` : ''} y ${$(t.imssCents)} del IMSS: quedan ${$(t.netoCents)} a pagar. ` +

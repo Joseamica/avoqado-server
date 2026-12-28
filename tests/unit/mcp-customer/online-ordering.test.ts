@@ -438,7 +438,8 @@ describe('online_order_respond', () => {
     expect(r).toEqual({
       ok: false,
       status: 'REJECTED',
-      error: 'No se pudo cobrar la tarjeta: el pedido se rechazó. Lo apartado en su tarjeta ya se liberó: no se le cobró nada.',
+      error:
+        'No se pudo cobrar la tarjeta: el pedido se rechazó. Lo apartado en su tarjeta ya se liberó: a esa tarjeta no se le cobró nada.',
     })
     expect(mockAudit).not.toHaveBeenCalled()
   })

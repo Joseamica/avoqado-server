@@ -380,6 +380,35 @@ ensena(
   },
 )
 
+it('🔴 cancel_reservation · tarde, con un ilimitado y un crédito del mismo paquete: no dice que sus días vuelven a empezar', async () => {
+  await ajustar({ creditLateRefundPercent: 0 })
+  const ana = await clienta()
+  const compra = { daysFromFirstClass: 30, expiresAt: enHoras(24 * 30) }
+  const x = await claseConPaquete(ana.id, 5, { unlimited: true, quedan: 99_000, compra })
+  const { id: productId } = await servicio('Pilates', 'CLASS')
+  const pilates = await prisma.creditPackItem.create({ data: { creditPackId: x.pack.id, productId, quantity: 4 } })
+  const saldo = await prisma.creditItemBalance.create({
+    data: {
+      ...{ creditPackPurchaseId: x.compraId, creditPackItemId: pilates.id, productId },
+      ...{ originalQuantity: 4, remainingQuantity: 3 },
+    },
+  })
+  await prisma.creditTransaction.create({
+    data: {
+      ...{ venueId: mundo.m.venueId, customerId: ana.id, creditPackPurchaseId: x.compraId, creditItemBalanceId: saldo.id },
+      ...{ type: 'REDEEM', quantity: -1, reservationId: x.r.id },
+    },
+  })
+  const vista = await mundo.c.call('cancel_reservation', pedir(x.r))
+  expect(vista.message).toContain('no pierde nada, pero queda anotado que canceló tarde. No regresa el crédito de su paquete')
+  const quedo = await mundo.c.call('cancel_reservation', {
+    ...{ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken },
+  })
+  expect(`${vista.message} ${quedo.message}`).not.toMatch(/vuelven a empezar|Ahora vale/)
+  const { expiresAt } = await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: x.compraId } })
+  expect(expiresAt).not.toBeNull()
+})
+
 ensena('cancel_reservation', 'era su primera clase: los días del paquete vuelven a empezar', ['venueId', 'confirmationCode'], async () => {
   const ana = await clienta({ email: `ana${n}@example.test` })
   const x = await claseConPaquete(ana.id, 48, { compra: { daysFromFirstClass: 30, expiresAt: enHoras(24 * 32) } })

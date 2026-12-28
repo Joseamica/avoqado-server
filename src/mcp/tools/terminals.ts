@@ -714,8 +714,8 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe(
           'Sólo soporte de Avoqado: deja de esperar la respuesta de la terminal en un cobro con resultado UNKNOWN. La venta sigue ' +
-            'bloqueada hasta que el sistema decide si se cobró (alrededor de un minuto). Si su pago ya está registrado, el cobro queda ' +
-            'como cobrado; con otra señal de dinero no cambia nada. Pide reason y confirm:true.',
+            'bloqueada hasta que el sistema decide si se cobró (alrededor de un minuto). Si su pago ya está registrado y se puede ' +
+            'identificar como el de ese cobro, queda como cobrado; si no, o con otra señal de dinero, sigue sin confirmar. Pide reason y confirm:true.',
         ),
     },
     async ({ venueId, requestId, reason, confirm, verifiedUncharged, slotOnly }) => {
@@ -871,7 +871,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
                 `Se deja de esperar a ${terminal} por su ${cobro}, de hace ${hace}: ese cobro queda sin confirmar.`,
                 `En alrededor de un minuto el sistema decide solo si se cobró${cuenta ? `; hasta entonces ${cuenta} no se puede volver a cobrar` : ''}.`,
                 'La terminal no estaba apartada: puede cobrar otras ventas.',
-                'Si su pago ya está registrado, queda como cobrado; si hay otra señal de que se cobró, no cambia nada.',
+                'Si su pago ya está registrado y se puede identificar como el de ese cobro, queda como cobrado; si no se puede, o hay otra señal de que se cobró, sigue sin confirmar.',
                 ...porque,
               ]
             : verifiedUncharged
@@ -883,7 +883,7 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
                 ]
               : [
                   `En ${terminal} hay un ${cobro}, de hace ${hace}, sin confirmar.`,
-                  'Al confirmar se busca ese pago: si ya está, queda como cobrado; si no, todo sigue igual.',
+                  'Al confirmar se busca ese pago: si aparece y es claro que es el de este cobro, queda como cobrado; si no, todo sigue igual.',
                   'Mientras tanto, no vuelvas a pasar la tarjeta.',
                 ]
           ).join(' '),
@@ -955,7 +955,8 @@ export function registerTerminalTools(server: McpServer, scope: McpScope) {
         ok: false,
         released: false,
         status: r.status,
-        message: 'No cambió nada: ese pago todavía no aparece. No vuelvas a pasar la tarjeta; consúltalo otra vez en un minuto.',
+        message:
+          'No cambió nada: todavía no se encuentra un pago que se pueda identificar como el de ese cobro. No vuelvas a pasar la tarjeta; consúltalo otra vez en un minuto.',
       })
     },
   )

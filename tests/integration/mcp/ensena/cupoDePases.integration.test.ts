@@ -104,13 +104,16 @@ ensena('set_aggregator_capacity_rule', 'baja el tope general', ['venueId', 'scop
       },
       { dice: 'Hoy le cambia a 2 clases de los próximos 14 días.', regla: 'las ligadas sin regla propia; se siguen creando clases' },
       { dice: 'Quien ya reservó conserva su lugar.', regla: 'el tope sólo limita reservas nuevas' },
-      { dice: 'TotalPass se pone al día solo en unos minutos.', guarda: seEncarga([totalpass], [una, propia, igual]) },
+      {
+        dice: 'El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.',
+        guarda: seEncarga([totalpass], [una, propia, igual]),
+      },
     ],
     datos: { ...PARA_EL_ASISTENTE, preview: { regla: 'Tope general', actual: '4 lugar(es)', nuevo: '2 lugar(es)' } },
     contesta: contesta(
       'Tope general',
       '2 lugar(es)',
-      `en general, ${SOCIOS} tienen hasta 2 lugares. TotalPass se pone al día solo en unos minutos.`,
+      `en general, ${SOCIOS} tienen hasta 2 lugares. El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.`,
     ),
   }
 })
@@ -137,7 +140,10 @@ ensena(
           sigueIgual: { tabla: 'AggregatorCapacityRule', es: { scope: 'DEFAULT', maxSpots: 1 } },
         },
         { dice: 'Hoy le cambia a 1 clase de los próximos 14 días.', regla: 'las ligadas a esa hora; se siguen creando clases' },
-        { dice: 'TotalPass y Wellhub se ponen al día solos en unos minutos.', guarda: seEncarga(dos, [s]) },
+        {
+          dice: 'El cambio se les manda a TotalPass y Wellhub en los próximos minutos: aquí no se confirma que ya lo tengan.',
+          guarda: seEncarga(dos, [s]),
+        },
       ],
       datos: {
         ...PARA_EL_ASISTENTE,
@@ -147,7 +153,7 @@ ensena(
         ...([
           `${s.dia} 09:00`,
           '3 lugar(es)',
-          `l${donde}, ${SOCIOS} tienen hasta 3 lugares. TotalPass y Wellhub se ponen al día solos en unos minutos.`,
+          `l${donde}, ${SOCIOS} tienen hasta 3 lugares. El cambio se les manda a TotalPass y Wellhub en los próximos minutos: aquí no se confirma que ya lo tengan.`,
         ] as const),
       ),
     }
@@ -207,14 +213,17 @@ ensena(
           guarda: laRegla('SESSION', 2, 8, { classSessionId: s.id }),
         },
         { dice: 'La clase es de 6 lugares: no se les ofrecen más.', sigueIgual: { tabla: 'ClassSession', es: { id: s.id, capacity: 6 } } },
-        { dice: 'TotalPass se pone al día solo en unos minutos.', guarda: seEncarga([totalpass], [s]) },
+        {
+          dice: 'El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.',
+          guarda: seEncarga([totalpass], [s]),
+        },
       ],
       datos: { ...PARA_EL_ASISTENTE, preview: { regla: `Yoga · ${s.dia} ${s.corta}`, actual: '2 lugar(es)', nuevo: '8 lugar(es)' } },
       contesta: contesta(
         ...([
           `Yoga · ${s.dia} ${s.corta}`,
           '8 lugar(es)',
-          `e${donde}, ${SOCIOS} tienen hasta 8 lugares. TotalPass se pone al día solo en unos minutos.`,
+          `e${donde}, ${SOCIOS} tienen hasta 8 lugares. El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.`,
         ] as const),
       ),
     }

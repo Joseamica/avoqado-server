@@ -1155,7 +1155,7 @@ describe('regla del conector Shopify (índice v2 §9-§12, lo entregado)', () =>
     const de = (f: string) => `${SHOPIFY}/shopify.${f}.ts`
     const anclas: Record<string, [string, string]> = {
       'shopify.connect.service.ts:118': [de('connect.service'), 'export async function startShopifyConnect('],
-      'connect.service.ts:1794': [de('connect.service'), 'export async function disconnectShopify('],
+      'connect.service.ts:1804': [de('connect.service'), 'export async function disconnectShopify('],
       'connect.service.ts:862': [de('connect.service'), 'async function aCuarentenaPorReligar('],
       'shopify.crypto.ts:34': [de('crypto'), 'export function formaDeFirmaOAuth('],
       'catalog.service.ts:71': [de('catalog.service'), 'export const FILTRO_ESTADO'],

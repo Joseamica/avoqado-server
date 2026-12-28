@@ -467,7 +467,7 @@ async function postAndMarkPayrollRun(args: {
       type: JournalEntryType.EGRESO,
       source: JournalEntrySource.EXPENSE,
       sourceId: args.runId,
-      idempotencyKey: `payroll:${args.runId}:v1`,
+      idempotencyKey: llaveDeSuPoliza(args.runId),
       concept: `Nómina ${args.period} (${args.periodicidad.toLowerCase()})`,
       venueId: args.venueId,
       lines: args.lines,
@@ -483,6 +483,29 @@ async function postAndMarkPayrollRun(args: {
     venueId: args.venueId,
     data: { period: args.period, periodicidad: args.periodicidad, empleados: args.empleados, netoCents: args.netoCents },
   })
+}
+
+/** La llave con que la póliza de una corrida se registra una sola vez. */
+const llaveDeSuPoliza = (runId: string) => `payroll:${runId}:v1`
+/**
+ * La corrida guardada de un periodo y si su póliza ya existe. Se escriben por separado: `posted` puede faltar con la póliza ya registrada,
+ * así que se pregunta por la póliza (hz:39ee10e9:D9, Codex dinero r2 B11).
+ */
+export async function corridaConSuPoliza(
+  { organizationId, rfc }: { organizationId: string; rfc: string },
+  period: string,
+  periodicidad: PayrollPeriodicity,
+) {
+  const run = await prisma.payrollRun.findUnique({
+    where: { organizationId_rfc_period_periodicidad: { organizationId, rfc, period, periodicidad } },
+    select: { id: true, posted: true },
+  })
+  if (!run) return null
+  const poliza = await prisma.journalEntry.findUnique({
+    where: { organizationId_rfc_idempotencyKey: { organizationId, rfc, idempotencyKey: llaveDeSuPoliza(run.id) } },
+    select: { id: true },
+  })
+  return { ...run, conPoliza: !!poliza }
 }
 
 /**

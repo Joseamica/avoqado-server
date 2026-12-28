@@ -254,7 +254,7 @@ describe('herramientas MCP de pases', () => {
   ])('dice en palabras qué cambia: %j', async (pedido, dice) => {
     const { message } = await call('set_aggregator_capacity_rule', { venueId: 'v1', scope: 'DEFAULT', ...pedido })
     expect(message).toContain(dice)
-    expect(message).not.toMatch(/confirm|scope|maxSpots|lugar\(es\)/)
+    expect(message).not.toMatch(/\bconfirm\b|scope|maxSpots|lugar\(es\)/)
   })
 
   it('🔴 si el servicio vio otra regla que la que se enseñó, no dice que quedó ni deja rastro', async () => {

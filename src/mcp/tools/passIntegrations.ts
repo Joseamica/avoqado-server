@@ -64,7 +64,7 @@ function elCambio(donde: string, de: number | null, a: number | null, otra: stri
 /** Se guarda aquí y el proveedor lo recibe después: nunca se da por publicado. */
 const seLesManda = (proveedores: Array<keyof typeof PROVIDER_LABEL>) =>
   proveedores.length > 0 &&
-  `${enLista(proveedores.map(p => PROVIDER_LABEL[p]))} se ${proveedores.length > 1 ? 'ponen al día solos' : 'pone al día solo'} en unos minutos.`
+  `El cambio se le${proveedores.length > 1 ? 's' : ''} manda a ${enLista(proveedores.map(p => PROVIDER_LABEL[p]))} en los próximos minutos: aquí no se confirma que ya lo tenga${proveedores.length > 1 ? 'n' : ''}.`
 const enFrases = (partes: Array<string | false>) => partes.filter(Boolean).join(' ')
 const NO_SESSION = 'No encontré esa clase en este negocio. Búscala con list_class_sessions y usa su id.'
 

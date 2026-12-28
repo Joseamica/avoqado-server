@@ -146,7 +146,7 @@ ensena('release_terminal_payment', 'el pago ya estaba', ['venueId', 'requestId',
         sigueIgual: { tabla: 'TerminalPaymentRequest', es: { id: d.cobro.id, amountCents: 46_000, tipCents: 4_600, orderId: d.orden!.id } },
       },
       {
-        dice: 'Al confirmar se busca ese pago: si ya está, queda como cobrado; si no, todo sigue igual.',
+        dice: 'Al confirmar se busca ese pago: si aparece y es claro que es el de este cobro, queda como cobrado; si no, todo sigue igual.',
         guarda: [
           {
             tabla: 'TerminalPaymentRequest',
@@ -187,7 +187,7 @@ ensena('release_terminal_payment', 'el pago no aparece: todo sigue igual', ['ven
         sigueIgual: { tabla: 'TerminalPaymentRequest', es: { id: d.cobro.id, amountCents: 46_000, tipCents: 4_600, orderId: d.orden!.id } },
       },
       {
-        dice: 'Al confirmar se busca ese pago: si ya está, queda como cobrado; si no, todo sigue igual.',
+        dice: 'Al confirmar se busca ese pago: si aparece y es claro que es el de este cobro, queda como cobrado; si no, todo sigue igual.',
         sigueIgual: { tabla: 'TerminalPaymentRequest', es: { id: d.cobro.id, status: 'UNKNOWN', paymentId: null } },
       },
       { dice: 'Mientras tanto, no vuelvas a pasar la tarjeta.', regla: 'es un consejo: no guarda nada' },
@@ -197,7 +197,8 @@ ensena('release_terminal_payment', 'el pago no aparece: todo sigue igual', ['ven
       ok: false,
       released: false,
       status: 'UNKNOWN',
-      message: 'No cambió nada: ese pago todavía no aparece. No vuelvas a pasar la tarjeta; consúltalo otra vez en un minuto.',
+      message:
+        'No cambió nada: todavía no se encuentra un pago que se pueda identificar como el de ese cobro. No vuelvas a pasar la tarjeta; consúltalo otra vez en un minuto.',
     },
   }
 })
@@ -232,7 +233,7 @@ ensena(
           regla: '`predicadoDeBloqueo`: sólo la aparta un cobro en vuelo',
         },
         {
-          dice: 'Si su pago ya está registrado, queda como cobrado; si hay otra señal de que se cobró, no cambia nada.',
+          dice: 'Si su pago ya está registrado y se puede identificar como el de ese cobro, queda como cobrado; si no se puede, o hay otra señal de que se cobró, sigue sin confirmar.',
           regla: 'los dos casos de abajo',
         },
         { dice: 'Motivo: «la PAX se reinició».', regla: 'en la bitácora' },
@@ -357,7 +358,9 @@ describe('lo que se dice de después', () => {
     const { id: paymentId } = await pagoDe(d)
     const { c } = await como(mundo.m.owner, { isSuperAdmin: true })
     const { v, si } = await pedir(c, pide(d.cobro.requestId, { slotOnly: true, reason: 'la PAX se reinició' }))
-    expect(v.message).toContain('Si su pago ya está registrado, queda como cobrado; si hay otra señal de que se cobró, no cambia nada.')
+    expect(v.message).toContain(
+      'Si su pago ya está registrado y se puede identificar como el de ese cobro, queda como cobrado; si no se puede, o hay otra señal de que se cobró, sigue sin confirmar.',
+    )
     expect(await si()).toMatchObject({
       released: false,
       status: 'COMPLETED',

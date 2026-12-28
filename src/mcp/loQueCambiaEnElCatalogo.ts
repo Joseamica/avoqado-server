@@ -9,7 +9,12 @@ import {
 } from '@/services/master-catalog/catalogImportStagedPayload.service'
 import { CATALOG_ITEM_DETAIL_SELECT, type CatalogItemDetailRow } from '@/services/master-catalog/catalogItem.types'
 import { CATALOG_PUBLICATION_TARGET_CAP } from '@/services/master-catalog/catalogPublicationPreview.service'
-import type { CatalogPublicationPreview, CatalogPublicationPreviewLine, CatalogPublicationResult } from '@/types/master-catalog'
+import type {
+  CatalogPublicationPreview,
+  CatalogPublicationPreviewLine,
+  CatalogPublicationResult,
+  CatalogReadContext,
+} from '@/types/master-catalog'
 import prisma from '@/utils/prismaClient'
 import { unidadLegible } from './tools/existencias'
 
@@ -70,9 +75,19 @@ function legible(campo: string, valor: unknown, moneda = 'MXN'): string | null {
   if (campo === 'iepsQuota') return `$${new Prisma.Decimal(String(valor))}`
   if (campo === 'unit' || campo === 'iepsQuotaUnit') return unidadLegible(String(valor))
   if (/^(type|productType|kind|iepsMode)$/.test(campo)) return PALABRAS[String(valor)] ?? String(valor)
-  if (Array.isArray(valor)) return [...valor].sort().join(', ')
-  const texto = String(valor)
-  return texto.length > 120 ? `${texto.slice(0, 119)}…` : texto
+  return Array.isArray(valor) ? [...valor].sort().join(', ') : String(valor)
+}
+const LARGO = 120
+/** Un texto largo se enseña alrededor de lo primero que cambia: recortado del principio, dos distintos se leían iguales (Codex dinero r2 N2). */
+function valor(campo: string, de: string | null, a: string | null): Valor {
+  let igual = 0
+  if (de !== null && a !== null) while (igual < de.length && de[igual] === a[igual]) igual++
+  const desde = Math.max(0, igual - 40)
+  const corto = (texto: string | null) =>
+    texto === null || texto.length <= LARGO
+      ? texto
+      : `${desde ? '…' : ''}${texto.slice(desde, desde + LARGO - 1)}${texto.length > desde + LARGO - 1 ? '…' : ''}`
+  return { campo, de: corto(de), a: corto(a) }
 }
 const llave = (campo: string) => campo.split(':')[0]
 const nombreDe = (campo: string) => {
@@ -112,12 +127,10 @@ const juntas = (frases: Array<string | false | undefined>) => frases.filter(Bool
 const cambiaron = (linea: CatalogPublicationPreviewLine): Valor[] =>
   linea.fields
     .filter(f => f.field !== 'active' && JSON.stringify(f.before) !== JSON.stringify(f.after))
-    .map(f => ({ campo: f.field, de: legible(f.field, f.before), a: legible(f.field, f.after) }))
+    .map(f => valor(f.field, legible(f.field, f.before), legible(f.field, f.after)))
 /** Lo que la sucursal tiene distinto y ya se decidió dejarle (`APPROVE_LOCAL_OVERRIDE`), o falta decidir (`UNDECIDED`). */
 const deLaSucursal = (linea: CatalogPublicationPreviewLine, decision: string): Valor[] =>
-  linea.fields
-    .filter(f => f.decision === decision)
-    .map(f => ({ campo: f.field, de: legible(f.field, f.before), a: legible(f.field, f.proposed) }))
+  linea.fields.filter(f => f.decision === decision).map(f => valor(f.field, legible(f.field, f.before), legible(f.field, f.proposed)))
 /** «su costo de $85.00 y su foto». */
 const suyos = (valores: Valor[]) =>
   enLista(
@@ -150,11 +163,21 @@ export async function loQuePublica(organizationId: string, vista: CatalogPublica
   const { lines, operation } = vista
   const activa = operation === 'CATALOG_PRODUCT_ACTIVATION'
   const falta = lines.filter(l => l.diagnosticCode || deLaSucursal(l, 'UNDECIDED').length)
-  const cambian = lines.filter(l => activa || cambiaron(l).length || deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE').length)
-  const deQuien = vista.canConfirm ? cambian : falta
+  const conservan = lines.filter(l => deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE').length)
+  const cambian = lines.filter(l => activa || cambiaron(l).length)
+  const deQuien = vista.canConfirm ? lines.filter(l => cambian.includes(l) || conservan.includes(l)) : falta
   const productos = await losProductos(organizationId, deQuien)
   const donde = (l: { productId: string }) => `«${productos.get(l.productId)?.name}» en ${productos.get(l.productId)?.venue.name}`
-  const sucursales = cuantos(new Set(deQuien.map(l => l.venueId)).size, 'sucursal', 'sucursales')
+  const cuales = (de: typeof lines) =>
+    `${cuantos(de.length, 'producto', 'productos')} en ${cuantos(new Set(de.map(l => l.venueId)).size, 'sucursal', 'sucursales')}`
+  // Conservar lo de la sucursal también se aprueba, pero no cambia el producto: se cuenta aparte (Codex dinero r2 B22).
+  const muchos = () => {
+    if (!vista.canConfirm) return `Hay que revisar ${cuales(deQuien)}.`
+    if (activa) return `Se activan ${cuales(cambian)}.`
+    const loSuyo = `${cuales(conservan)} ${conservan.length === 1 ? 'conserva' : 'conservan'} algo suyo.`
+    if (!cambian.length) return `Ningún producto cambia: ${loSuyo}`
+    return juntas([`${cambian.length === 1 ? 'Cambia' : 'Cambian'} ${cuales(cambian)}.`, !!conservan.length && `Además, ${loSuyo}`])
+  }
   const frase = (l: CatalogPublicationPreviewLine) => {
     if (activa) return `Se activa ${donde(l)}; su precio hoy es ${formatoPesos(productos.get(l.productId)!.price)}.`
     const respeta = deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE')
@@ -167,7 +190,7 @@ export async function loQuePublica(organizationId: string, vista: CatalogPublica
     !vista.canConfirm && 'Todavía no se puede publicar.',
     !deQuien.length && 'Nada cambia: esos productos ya están como en el catálogo.',
     ...(pocos ? deQuien.map(frase) : []),
-    !pocos && `${vista.canConfirm ? 'Cambian' : 'Hay que revisar'} ${cuantos(deQuien.length, 'producto', 'productos')} en ${sucursales}.`,
+    !pocos && muchos(),
     !pocos && 'Están en la lista.',
     vista.canConfirm && !activa && !!deQuien.length && 'Los precios de venta no cambian.',
   ])
@@ -189,7 +212,7 @@ export async function loQuePublica(organizationId: string, vista: CatalogPublica
   }
 }
 
-/** Lo que quedó: sale de lo guardado, así que repetir la confirmación contesta lo mismo. */
+/** Lo que quedó: sale de lo guardado, así que repetir la confirmación contesta lo mismo; el precio de venta es el de hoy, y así se dice. */
 export async function loQuePublico(
   organizationId: string,
   r: CatalogPublicationResult | { state: 'IN_PROGRESS'; retryAfterSeconds: number },
@@ -201,11 +224,10 @@ export async function loQuePublico(
     where: { organizationId, line: { batchId: r.publicationBatchId }, decision: 'APPROVE_LOCAL_OVERRIDE' },
     select: { lineId: true, field: true, after: true },
     orderBy: { field: 'asc' },
-    take: CATALOG_PUBLICATION_TARGET_CAP,
+    take: CATALOG_PUBLICATION_TARGET_CAP * 10, // son 10 datos por producto
   })
   const loSuyo = new Map<string, Valor[]>()
-  for (const d of respetadas)
-    loSuyo.set(d.lineId, [...(loSuyo.get(d.lineId) ?? []), { campo: d.field, de: legible(d.field, d.after), a: null }])
+  for (const d of respetadas) loSuyo.set(d.lineId, [...(loSuyo.get(d.lineId) ?? []), valor(d.field, legible(d.field, d.after), null)])
   const conSuyo = r.lines.filter(l => loSuyo.has(l.lineId))
   if (!quedaron.length && !conSuyo.length) return { message: 'No cambió nada: esos productos ya estaban como en el catálogo.' }
   const activa = r.operation === 'CATALOG_PRODUCT_ACTIVATION'
@@ -216,7 +238,7 @@ export async function loQuePublico(
   const quedo = () => {
     if (quedaron.length > EN_EL_MENSAJE)
       return `${activa ? 'Quedaron activos' : 'Quedaron publicados'} ${cuantos(quedaron.length, 'producto', 'productos')} en ${sucursales(quedaron)}.`
-    if (activa) return quedaron.map(l => `Quedó activo ${donde(l)}; su precio es ${precio(l)}.`).join(' ')
+    if (activa) return quedaron.map(l => `Quedó activo ${donde(l)}; su precio hoy es ${precio(l)}.`).join(' ')
     return `${quedaron.length === 1 ? 'Quedó publicado' : 'Quedaron publicados'} ${enLista(quedaron.map(donde))}.`
   }
   return {
@@ -232,7 +254,7 @@ export async function loQuePublico(
           activated: quedaron.map(l => ({
             product: productos.get(l.productId)?.name,
             venue: productos.get(l.productId)?.venue.name,
-            price: precio(l),
+            priceToday: precio(l),
           })),
         }
       : {}),
@@ -249,7 +271,7 @@ async function losDelArchivo(organizationId: string, batchId: string, page = 1) 
     prisma.catalogImportLine.findMany({
       where: enElArchivo(organizationId, batchId, 'Items'),
       select: { payload: true, catalogItemId: true },
-      orderBy: { sourceRow: 'asc' },
+      orderBy: [{ sourceRow: 'asc' }, { id: 'asc' }],
       skip: (page - 1) * POR_PAGINA,
       take: POR_PAGINA,
     }),
@@ -326,8 +348,8 @@ async function losArticulos(organizationId: string, batchId: string, page = 1) {
       que: actual ? ('update' as const) : ('create' as const),
       ...elDe(actual ?? input),
       valores: [...new Set([...a.keys(), ...de.keys()])]
-        .map(campo => ({ campo, de: de.get(campo) ?? null, a: a.get(campo) ?? null }))
-        .filter(v => v.de !== v.a),
+        .filter(campo => (de.get(campo) ?? null) !== (a.get(campo) ?? null))
+        .map(campo => valor(campo, de.get(campo) ?? null, a.get(campo) ?? null)),
     }
   })
   return {
@@ -337,8 +359,12 @@ async function losArticulos(organizationId: string, batchId: string, page = 1) {
 }
 
 /** Otra página de `changes`: los artículos que no cupieron en la vista previa del archivo. */
-export async function otrosQueImporta(organizationId: string, importBatchId: string, page: number) {
-  const lote = await prisma.catalogImportBatch.findFirst({ where: { id: importBatchId, organizationId }, select: { state: true } })
+export async function otrosQueImporta({ organizationId, actor }: CatalogReadContext, importBatchId: string, page: number) {
+  // Sólo quien subió el archivo ve lo que propone, igual que en el panel (`catalogImportRead.service`; Codex dinero r2 N1).
+  const lote = await prisma.catalogImportBatch.findFirst({
+    where: { id: importBatchId, organizationId, staffId: actor.type === 'HUMAN' ? actor.staffId : '' },
+    select: { state: true },
+  })
   if (lote?.state !== 'PREVIEWED')
     return {
       ok: false,

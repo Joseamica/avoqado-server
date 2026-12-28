@@ -9,7 +9,7 @@ import * as nombres from '@/services/shared/nombreDelPago'
 import { categoria, cobro, netoVivo, orden, planear, procesarEfectos } from '../../commission/_mundoComisiones'
 import { iniciarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import { sembrarVentaDeTarjetas } from '../../giftCards/sembrarTarjetasDeRegalo'
-import { laFila, mundoDelAsistente, porDentro } from './_mundo'
+import { mundoDelAsistente, porDentro } from './_mundo'
 
 // Antes que la limpieza del mundo: una caja apunta a la sucursal, y la libreta de las tarjetas sólo se escribe.
 afterAll(async () => {
@@ -50,6 +50,8 @@ const devuelto = (orderId: string, amount: number, mas: Record<string, unknown> 
   es: { orderId, type: 'REFUND' },
   a: { amount: -amount, method: 'CASH', status: 'COMPLETED', ...mas },
 })
+/** El cobro original también cambia: la devolución es la fila nueva. */
+const laDevolucion = (guardado: Cambio[]) => guardado.find(x => x.tabla === 'Payment' && x.fila.type === 'REFUND')?.fila.id
 /** Lo que se ajusta después del «sí»: queda encargado en la misma transacción. */
 const encargos = (
   orderId: string,
@@ -64,14 +66,17 @@ const BAJA = 'Lo que esa venta haya dado de comisión, puntos, sellos o referido
 const SE_AJUSTA = 'Lo que haya dado de comisión, puntos, sellos o referidos se ajusta aparte, y aquí todavía no se confirma.'
 const CLIENTE_EN_CAJA = `Si todavía no se le da el dinero al cliente, falta entregárselo. ${SE_AJUSTA}`
 const FALTA_DEVOLVER = `Si todavía no se le devuelve al cliente, falta hacerlo. ${SE_AJUSTA}`
-/** Quien repite perdió la respuesta: oye que ya estaba y todo lo que decía la primera. */
+/** Quien repite perdió la respuesta: oye que ya estaba y todo lo que decía la primera; lo que quedaba de ese pago, en pasado. */
 const yRepite = (
-  contesta: (guardado: Cambio[]) => { ok: boolean; refund: object; message: string },
+  contesta: (guardado: Cambio[]) => { ok: boolean; refund: object; stock?: string[]; message: string },
 ): Pick<Caso, 'contesta' | 'alRepetir'> => ({
   contesta,
   alRepetir: guardado => ({
     alreadyRecorded: true,
-    message: `Esta devolución ya estaba registrada: no la registres otra vez. ${contesta(guardado).message}`,
+    message: `Esta devolución ya estaba registrada: no la registres otra vez. ${contesta(guardado).message.replace(
+      /De ese pago quedan (\S+) por devolver\./,
+      'Cuando se hizo, quedaban $1 de ese pago por devolver.',
+    )}`,
   }),
 })
 /** Una sola caja abierta, o ninguna. */
@@ -147,7 +152,7 @@ ensena(
       datos: vista(v, {}, { refundAmount: 40, reason: 'RETURNED_GOODS', saleDeCajonDeEfectivo: true }),
       ...yRepite(guardado => ({
         ok: true,
-        refund: { refundId: laFila(guardado, 'Payment').id, amount: 40, remainingRefundable: 60, status: 'COMPLETED' },
+        refund: { refundId: laDevolucion(guardado), amount: 40, remainingRefundable: 60, status: 'COMPLETED' },
         message: `Devolución registrada: $40.00 en efectivo. De ese pago quedan $60.00 por devolver. La salida quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
       })),
     }
@@ -196,7 +201,7 @@ ensena(
       datos: vista(v, {}, { refundAmount: 40, reason: 'CANCELLED_ORDER', note: 'Ya no vienen todos', saleDeCajonDeEfectivo: true }),
       ...yRepite(guardado => ({
         ok: true,
-        refund: { refundId: laFila(guardado, 'Payment').id, amount: 40, remainingRefundable: 60, status: 'COMPLETED' },
+        refund: { refundId: laDevolucion(guardado), amount: 40, remainingRefundable: 60, status: 'COMPLETED' },
         message: `Devolución registrada: $40.00 en efectivo. De ese pago quedan $60.00 por devolver. Ahora la cuenta ${folio} debe $90.00. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
       })),
     }
@@ -230,7 +235,7 @@ ensena(
       datos: vista(v, { method: 'BANK_TRANSFER' }, { refundAmount: 100, reason: 'ACCIDENTAL_CHARGE', saleDeCajonDeEfectivo: false }),
       ...yRepite(guardado => ({
         ok: true,
-        refund: { refundId: laFila(guardado, 'Payment').id, amount: 100, remainingRefundable: 0, status: 'COMPLETED' },
+        refund: { refundId: laDevolucion(guardado), amount: 100, remainingRefundable: 0, status: 'COMPLETED' },
         message: `Devolución registrada: $100.00 por transferencia. ${FALTA_DEVOLVER}`,
       })),
     }
@@ -268,7 +273,7 @@ ensena(
       ),
       ...yRepite(guardado => ({
         ok: true,
-        refund: { refundId: laFila(guardado, 'Payment').id, amount: 30, remainingRefundable: 70, status: 'COMPLETED' },
+        refund: { refundId: laDevolucion(guardado), amount: 30, remainingRefundable: 70, status: 'COMPLETED' },
         message: `Devolución registrada: $30.00 en efectivo. De ese pago quedan $70.00 por devolver. La salida quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
       })),
     }
@@ -298,7 +303,7 @@ ensena(
       datos: vista(v, {}, { refundAmount: 30, reason: 'FRAUDULENT_CHARGE', refundMethod: 'BANK_TRANSFER', saleDeCajonDeEfectivo: false }),
       ...yRepite(guardado => ({
         ok: true,
-        refund: { refundId: laFila(guardado, 'Payment').id, amount: 30, remainingRefundable: 70, status: 'COMPLETED' },
+        refund: { refundId: laDevolucion(guardado), amount: 30, remainingRefundable: 70, status: 'COMPLETED' },
         message: `Devolución registrada: $30.00 por transferencia. De ese pago quedan $70.00 por devolver. ${FALTA_DEVOLVER}`,
       })),
     }
@@ -358,7 +363,7 @@ ensena(
       ),
       ...yRepite(guardado => ({
         ok: true,
-        refund: { refundId: laFila(guardado, 'Payment').id, amount: 900, remainingRefundable: 0, status: 'COMPLETED' },
+        refund: { refundId: laDevolucion(guardado), amount: 900, remainingRefundable: 0, status: 'COMPLETED' },
         message: `Devolución registrada: $900.00 en efectivo. Las 2 tarjetas de regalo de esa venta quedaron desactivadas y perdieron su saldo de $900.00. La salida no quedó anotada en la caja. ${CLIENTE_EN_CAJA}`,
       })),
     }
@@ -534,6 +539,7 @@ ensena(
           [pagos[0], 50],
           [pagos[1], 20],
         ]),
+        stock: ['1 Vela'],
         message: `Devolución registrada: $70.00: $50.00 en efectivo y $20.00 por transferencia. La salida quedó anotada en la caja. Si todavía no se le da el dinero al cliente, falta entregárselo. Si todavía no se le devuelve al cliente, falta hacerlo. Regresó a existencias 1 Vela. ${SE_AJUSTA}`,
       })),
     }
@@ -679,6 +685,7 @@ ensena(
       ...yRepite(guardado => ({
         ok: true,
         refund: hecha(guardado, 250, [[pagos[0], 250]], 50),
+        stock: ['0.75 kg de Queso', '0.4 L de Leche'],
         message: `Devolución registrada: $250.00 por transferencia. Si todavía no se le devuelve al cliente, falta hacerlo. Regresó a existencias 0.75 kg de Queso y 0.4 L de Leche. ${SE_AJUSTA}`,
       })),
     }
@@ -879,6 +886,30 @@ it('🔴 más productos de los que caben en el mensaje: dice cuántos son y la l
     products: ['1 Latte con Almendra', '1 Latte con Avena', '1 Vela', '1 Playera', '1 Taza', '1 Gorra', '1 Termo'],
     returnsToStock: ['1 Latte con Avena'],
   })
+})
+
+it('🔴 regresan más de los que caben en el mensaje: al terminar la respuesta los trae todos', async () => {
+  const nombres = ['Vela', 'Playera', 'Taza', 'Gorra', 'Termo', 'Libreta']
+  const v = await ventaDe(
+    nombres.map(nombre => ({ nombre, precio: 10, lleva: 'QUANTITY' as const })),
+    [{ monto: 60 }],
+  )
+  const hecho = await si(await mundo.c.call('refund_order_items', deTodo(v)), 'refund_order_items')
+  expect(hecho.message).toMatch(/Regresó a existencias (1 \w+, ){4}1 \w+ y 1 más\./)
+  expect([...hecho.stock].sort()).toEqual(nombres.map(n => `1 ${n}`).sort())
+})
+
+it('🔴 repetir una devolución después de otra: lo que quedaba se dice en pasado', async () => {
+  const v = await ventaDe([{ nombre: 'Peinado', precio: 100 }], [{ monto: 100 }])
+  const pedir = (amount: number, idempotencyKey: string) => ({
+    ...{ venueId: mundo.m.venueId, paymentId: v.pagos[0], amount, reason: 'returned_goods', idempotencyKey },
+  })
+  const primera = await mundo.c.call('issue_refund', pedir(30, `d9-b5-${Date.now()}`))
+  expect((await si(primera)).message).toContain('De ese pago quedan $70.00 por devolver.')
+  await si(await mundo.c.call('issue_refund', pedir(20, `d9-b5-otra-${Date.now()}`)))
+  const dicho = (await si(primera)).message
+  expect(dicho).toContain('Cuando se hizo, quedaban $70.00 de ese pago por devolver.')
+  expect(dicho).not.toContain('quedan $70.00')
 })
 
 it('🔴 una parte la cobró la máquina de efectivo y otra fue transferencia: sólo la primera sale de la caja', async () => {

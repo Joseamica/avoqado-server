@@ -125,11 +125,16 @@ const queda = (elegidas: number, i: any = {}) => {
     const choice = elige === 'AVOQADO' && !Number.isInteger(Number(avoqadoQty)) ? undefined : (elige ?? eleccion)
     return choice ? [{ variantLinkId, name, sku, choice, avoqadoQty, shopifyQty, quedara, nueva: !!elige }] : []
   })
-  return { elegidas, deAvoqado: filas.filter(f => f.choice === 'AVOQADO').length, huella: `huella-${elegidas}`, filas }
+  const deAvoqado = (de: any[]) => de.filter(f => f.choice === 'AVOQADO').length
+  const nuevas = filas.filter(f => f.nueva)
+  return {
+    ...{ elegidas, deAvoqado: deAvoqado(filas), nuevas: nuevas.length, nuevasDeAvoqado: deAvoqado(nuevas), porDecidir: 0 },
+    ...{ huella: `huella-${elegidas}`, filas },
+  }
 }
 const alGuardar = (guardadas: number, porDecidir: number, elegidas = guardadas) => {
   mockConnect.saveConnectChoices.mockImplementation(async (i: any) => {
-    i.revisar({ guardadas, porDecidir, ...queda(elegidas, i) })
+    i.revisar({ ...queda(elegidas, i), guardadas, porDecidir, nuevas: guardadas })
     mockGuardo(i)
     return { guardadas, porDecidir }
   })
@@ -859,7 +864,7 @@ describe('herramientas MCP de Shopify', () => {
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
       expect(p.message).toBe(
-        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta. Se aplica producto por producto: si antes de llegar a uno cambia su número, ahí se detiene, lo ya aplicado se queda así y se vuelve a pedir que elijas lo que falte. Desde ahí, cada venta o devolución se refleja en los dos lados.',
+        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión se aplica en los próximos minutos, producto por producto: los nuevos toman el número que tenga Shopify en ese momento, con lo que haya entrado y salido en Avoqado mientras se conectaba. En los que ya tenías, si antes de llegar a uno cambian sus números y hace falta elegir otra vez, ahí se detiene: lo ya aplicado se queda así. Desde ahí, cada venta o devolución se refleja en los dos lados.',
       )
       expect(r.mensaje).toBe(
         'Se guardó 1 elección y ya se está aplicando la conexión: las existencias se ponen por partes en los próximos minutos.',
@@ -897,7 +902,9 @@ describe('herramientas MCP de Shopify', () => {
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro', elecciones: [{ variantLinkId: 'vl1', choice: 'SHOPIFY' }] })
       expect(p.cambios[0].cambio).toBe('Avoqado 4 → 5')
-      expect(p.message).toContain('«Camisa · M»: Avoqado pasa de 4 a 5, lo de Shopify con lo que se vendió mientras se conectaba.')
+      expect(p.message).toContain(
+        '«Camisa · M»: Avoqado pasa de 4 a 5, lo de Shopify con lo que entró y salió en Avoqado mientras se conectaba.',
+      )
     })
 
     it('«en todos»: dice cuántos son, enseña hasta 50 y, al confirmar, guarda para todos los que faltan y aplica', async () => {
@@ -913,7 +920,7 @@ describe('herramientas MCP de Shopify', () => {
       })
       expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 1, filtro: 'TODOS' })
       expect(p.message).toContain(
-        'En los 30 productos que faltan por elegir se queda el número de Shopify. La lista trae los primeros 1; los demás se pueden revisar antes de confirmar.',
+        'En los 30 productos que faltan por elegir se queda el número de Shopify. Aquí van 1 uno por uno: antes de decir que sí, pide ver los otros 29.',
       )
       expect(r).toMatchObject({ ok: true, solicitado: true })
       expect(mockGuardo).toHaveBeenCalledWith({
@@ -944,8 +951,8 @@ describe('herramientas MCP de Shopify', () => {
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
       // El ensayo al confirmar todavía ve lo mismo; al guardar ya es otra cosa.
-      mockConnect.saveConnectChoices.mockImplementationOnce(async (i: any) => i.revisar({ guardadas: 1, porDecidir: 0, ...queda(1) }))
-      mockConnect.saveConnectChoices.mockImplementationOnce(async (i: any) => i.revisar({ guardadas: 1, porDecidir: 0, ...queda(2) }))
+      mockConnect.saveConnectChoices.mockImplementationOnce(async (i: any) => i.revisar({ ...queda(1), guardadas: 1, nuevas: 1 }))
+      mockConnect.saveConnectChoices.mockImplementationOnce(async (i: any) => i.revisar({ ...queda(2), guardadas: 1, nuevas: 1 }))
       const r = await call('shopify_connect_apply', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
       expect(r).toMatchObject({ ok: false, stale: true })
       expect(mockPidio).not.toHaveBeenCalled()
@@ -1018,7 +1025,7 @@ describe('herramientas MCP de Shopify', () => {
       const p = await call('shopify_connect_apply', { venueId: 'centro' })
       expect(p).toMatchObject({ ok: false, requiresConfirmation: true })
       expect(p.message).toBe(
-        'La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta. Desde ahí, cada venta o devolución se refleja en los dos lados.',
+        'La conexión se aplica en los próximos minutos, producto por producto: los nuevos toman el número que tenga Shopify en ese momento, con lo que haya entrado y salido en Avoqado mientras se conectaba. En los que ya tenías, si antes de llegar a uno cambian sus números y hace falta elegir otra vez, ahí se detiene: lo ya aplicado se queda así. Desde ahí, cada venta o devolución se refleja en los dos lados.',
       )
     })
 

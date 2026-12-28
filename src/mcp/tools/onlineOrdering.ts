@@ -92,9 +92,11 @@ const LABEL: Record<Action, string> = {
   DELIVERED_NO_ARRIVAL: 'YA SE ENTREGÓ',
 }
 /** En qué quedó lo apartado en la tarjeta, por el estado de su cargo. Lo que no está aquí, el conciliador lo sigue intentando. */
+/** Pudo pagarse por otro lado: lo que no se cobró es ESA tarjeta (Codex dinero r2 B9). */
+const YA_SE_SOLTO = 'Lo apartado en su tarjeta ya se liberó: a esa tarjeta no se le cobró nada.'
 const COMO_QUEDO_LO_APARTADO: Record<string, string> = {
-  RELEASED: 'Lo apartado en su tarjeta ya se liberó: no se le cobró nada.',
-  CAPTURE_FAILED: 'Lo apartado en su tarjeta ya se liberó: no se le cobró nada.',
+  RELEASED: YA_SE_SOLTO,
+  CAPTURE_FAILED: YA_SE_SOLTO,
   CAPTURED: 'OJO: su tarjeta ya se había cobrado en el Stripe del negocio y no se liberó: revisa si hay que devolvérselo.',
 }
 const LO_APARTADO_SIN_CONFIRMAR = 'Todavía no se confirma que se haya liberado lo apartado en su tarjeta: se sigue intentando solo.'
@@ -648,6 +650,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             .findFirst({ where: { venueId, onlineOrder: { orderId } }, select: { status: true } })
             .catch(() => null)
         : null
+      const cobrada = seCobra && cargo?.status === 'CAPTURED'
       const seSolto = COMO_QUEDO_LO_APARTADO[cargo?.status ?? ''] ?? LO_APARTADO_SIN_CONFIRMAR
       // Fase 2: aceptar un pedido con tarjeta que no se pudo cobrar lo deja RECHAZADO (y libera lo apartado): el servicio lo
       // contesta como STALE + REJECTED y aquí se dice con todas sus letras.
@@ -672,7 +675,12 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       if (yaSeEntrego && result.outcome === 'PAYMENT_REQUIRED') {
         return text({ ok: false, code: 'PAYMENT_REQUIRED', error: MENSAJE_YA_NO_ESTA_PAGADA })
       }
-      if (result.outcome !== 'OK') return text(fallo(result, action === 'READY' ? 'listo' : 'entregado'))
+      if (result.outcome !== 'OK') {
+        const noSePudo = fallo(result, action === 'READY' ? 'listo' : 'entregado')
+        // Con un abono por otra vía no se acepta, pero lo apartado sí se soltó: también se dice.
+        const soltada = action === 'ACCEPT' && ['RELEASING', 'RELEASED', 'CAPTURE_FAILED'].includes(cargo?.status ?? '')
+        return text(soltada ? { ...noSePudo, error: frases(noSePudo.error, seSolto) } : noSePudo)
+      }
       // A12: ya estaba entregado (se entregó solo entre la vista previa y la confirmación): éxito sin otra bitácora.
       if (result.unchanged) {
         return text({
@@ -718,11 +726,16 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                       : action === 'DELIVERED' || yaSeEntrego
                         ? `El pedido ${order.orderNumber}${quien ? ` de ${quien}` : ''} quedó entregado.`
                         : `Ya se prepara ${elPedido} y se le avisa.`,
-                // Un pedido con tarjeta sólo se acepta cobrándola.
-                seCobra && `Se cobraron ${formatoPesos(order.card!.amount)} a su tarjeta.`,
+                // Un pedido con tarjeta se acepta cobrándola, o soltándola si entretanto se terminó de pagar por otra vía.
+                seCobra &&
+                  (cobrada
+                    ? `Se cobraron ${formatoPesos(order.card!.amount)} a su tarjeta.`
+                    : cargo
+                      ? `Ya estaba pagado por otra vía. ${seSolto}`
+                      : 'No pude leer si se cobró lo apartado en su tarjeta: revisa el pedido antes de pedirle otro pago.'),
                 apartado && !seCobra && seSolto,
-                (seCobra || yaSeEntrego || (action === 'ACCEPT' && !conDinero && order.total === 0)) &&
-                  `Falta que se pongan al día ${seCobra ? cuentaPara : 'las existencias'}: es aparte, y aquí todavía no se confirma.`,
+                (cobrada || yaSeEntrego || (action === 'ACCEPT' && !conDinero && order.total === 0)) &&
+                  `Falta que se pongan al día ${cobrada ? cuentaPara : 'las existencias'}: es aparte, y aquí todavía no se confirma.`,
                 recupero,
               ),
       })

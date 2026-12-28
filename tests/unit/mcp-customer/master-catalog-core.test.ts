@@ -28,7 +28,8 @@ jest.mock('@/services/master-catalog/catalogOverride.service', () => ({
 
 import { authorizeCatalogRequest } from '@/services/master-catalog/catalogAuthorization.service'
 import { registerMasterCatalogTools } from '@/mcp/tools/masterCatalog'
-import { previewCatalogImport } from '@/services/master-catalog/catalogImport.service'
+import { loQueImporto, loQuePublico } from '@/mcp/loQueCambiaEnElCatalogo'
+import { confirmCatalogImport, previewCatalogImport } from '@/services/master-catalog/catalogImport.service'
 import { CATALOG_IVA_HISTORIC_NOTE } from '@/services/master-catalog/catalogManagedMask.service'
 import { confirmCatalogOverrideRequest, previewCatalogOverrideRequest } from '@/services/master-catalog/catalogOverride.service'
 import { catalogPublicationService } from '@/services/master-catalog/catalogPublication.service'
@@ -227,6 +228,28 @@ describe('H1A exact MCP tool surface', () => {
 
     await client.close()
     await server.close()
+  })
+
+  it('🔴 si ya se guardó y falla la lectura para contarlo, contesta que quedó guardado y no un fracaso', async () => {
+    const handlers = new Map<string, (input: any) => Promise<any>>()
+    const fake = { tool: (name: string, _description: string, _schema: unknown, handler: any) => handlers.set(name, handler) } as never
+    ;(authorizeCatalogRequest as jest.Mock).mockResolvedValue({ organizationId: 'org-pits', actor: { type: 'HUMAN', staffId: 'owner' } })
+    ;(catalogPublicationService.confirm as jest.Mock).mockResolvedValue({ publicationBatchId: 'publication-1', state: 'COMPLETED' })
+    ;(confirmCatalogImport as jest.Mock).mockResolvedValue({ importBatchId: 'import-1', state: 'APPLIED' })
+    ;(loQuePublico as jest.Mock).mockRejectedValueOnce(new Error('se cayó la lectura'))
+    ;(loQueImporto as jest.Mock).mockRejectedValueOnce(new Error('se cayó la lectura'))
+    registerMasterCatalogTools(fake, scope(['mcp:read', 'mcp:write']))
+
+    for (const [cual, id] of [
+      ['confirm_catalog_publication', { publicationBatchId: 'publication-1' }],
+      ['confirm_catalog_import', { importBatchId: 'import-1' }],
+    ] as const) {
+      const hecho = JSON.parse((await handlers.get(cual)!({ confirm: true })).content[0].text)
+      expect(hecho).toMatchObject({
+        ...id,
+        message: 'Quedó guardado, pero no pude leer cómo quedó. No lo repitas: revísalo en el catálogo.',
+      })
+    }
   })
 
   it('rechecks live organization authorization on every call', async () => {

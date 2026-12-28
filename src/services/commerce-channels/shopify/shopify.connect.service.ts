@@ -1105,8 +1105,7 @@ export type ConexionVista = { linkId: string; generation: number }
 const conexionCambio = () =>
   new ConflictError('La conexión con Shopify cambió desde la vista previa; pide la vista previa otra vez.', 'SHOPIFY_CONEXION_CAMBIO')
 
-/** `POR_DECIDIR` y `ELEGIDOS` sólo los pide el MCP: los que faltan por elegir y los que ya tienen una elección vigente. */
-export type FiltroVistaPrevia = 'CAMBIAN' | 'NUEVOS' | 'TODOS' | 'POR_DECIDIR' | 'ELEGIDOS'
+export type FiltroVistaPrevia = 'CAMBIAN' | 'NUEVOS' | 'TODOS'
 export type EleccionConexion = 'AVOQADO' | 'SHOPIFY'
 /** D1: la conexión que una pantalla VIO; guardar la exige y la compara bajo candado (una pantalla vieja no guarda). */
 export type VistaConexion = { linkId: string; generation: number; tokenVersion: number }
@@ -1139,11 +1138,22 @@ export type FilaElegida = {
   quedara: string
   nueva: boolean
 }
+/** Cuántas elecciones se enseñan una por una; las demás se ven paginadas en la vista previa. */
+const ELECCIONES_EN_LA_LISTA = 200
 /**
- * hz:39ee10e9:D9 · Lo que se autoriza al aplicar: las elecciones vigentes, cuántas se quedan con el número de Avoqado, la huella de
- * todas (cuál, qué y con qué números) y las primeras `MAX_ELECCIONES`. Sale de UNA lectura: lo que se enseña es lo que se protege.
+ * hz:39ee10e9:D9 · Lo que se autoriza al aplicar: las elecciones vigentes (`nuevas`: las de este guardado), cuántas se quedan con el número
+ * de Avoqado, cuántos productos siguen sin elegir, la huella de todas (cuál, qué y con qué números) y las primeras. Sale de UNA lectura: lo
+ * que se enseña es lo que se protege.
  */
-export type LoElegido = { elegidas: number; deAvoqado: number; huella: string; filas: FilaElegida[] }
+export type LoElegido = {
+  elegidas: number
+  deAvoqado: number
+  nuevas: number
+  nuevasDeAvoqado: number
+  porDecidir: number
+  huella: string
+  filas: FilaElegida[]
+}
 
 /**
  * D1: las piezas de SQL que la vista previa, guardar y contar lo que falta leen IGUAL.
@@ -1206,8 +1216,6 @@ export async function getConnectReview(i: { venueId: string; offset: unknown; li
     NUEVOS: Prisma.sql`AND v."createdProduct" = true`,
     CAMBIAN: Prisma.sql`AND ${CAMBIA}`,
     TODOS: Prisma.empty,
-    POR_DECIDIR: Prisma.sql`AND ${DECIDE} AND NOT ${VIGENTE}`,
-    ELEGIDOS: Prisma.sql`AND ${DECIDE} AND ${VIGENTE}`,
   }[i.filtro]
   const ids = (i.ids ?? []).slice(0, MAX_ELECCIONES)
   const filtro = ids.length > 0 ? Prisma.sql`${porFiltro} AND v.id IN (${Prisma.join(ids)})` : porFiltro
@@ -1267,15 +1275,18 @@ export async function contarPorDecidir(db: Prisma.TransactionClient, link: Conte
 async function loElegido(db: Prisma.TransactionClient, link: ContextoVista, nuevas: string[] = []): Promise<LoElegido> {
   const { DESDE, QUEDARA, DECIDE, VIGENTE } = sqlDeVista(link)
   const [r] = await db.$queryRaw<LoElegido[]>`
-    WITH e AS (
+    WITH d AS (
       SELECT v.id AS "variantLinkId", p.name, p.sku, v."connectChoice"::text AS choice, v."connectSeenAvoqadoQty"::text AS "avoqadoQty",
-             v."connectSeenShopifyQty" AS "shopifyQty", ${QUEDARA}::text AS quedara, v.id = ANY(${nuevas}::text[]) AS nueva
+             v."connectSeenShopifyQty" AS "shopifyQty", ${QUEDARA}::text AS quedara, v.id = ANY(${nuevas}::text[]) AS nueva,
+             ${VIGENTE} AS vigente
         ${DESDE} JOIN "Product" p ON p.id = v."productId"
-       WHERE v."locationLinkId" = ${link.id} AND ${DECIDE} AND ${VIGENTE}
-    )
+       WHERE v."locationLinkId" = ${link.id} AND ${DECIDE}
+    ), e AS (SELECT * FROM d WHERE vigente)
     SELECT count(*)::int AS elegidas, (count(*) FILTER (WHERE choice = 'AVOQADO'))::int AS "deAvoqado",
+           (count(*) FILTER (WHERE nueva))::int AS nuevas, (count(*) FILTER (WHERE nueva AND choice = 'AVOQADO'))::int AS "nuevasDeAvoqado",
+           (SELECT count(*) FROM d WHERE NOT vigente)::int AS "porDecidir",
            COALESCE(md5(string_agg(concat_ws(':', "variantLinkId", choice, "avoqadoQty", "shopifyQty"), ',' ORDER BY "variantLinkId")), '') AS huella,
-           COALESCE((SELECT json_agg(x) FROM (SELECT * FROM e ORDER BY nueva DESC, name, "variantLinkId" LIMIT ${MAX_ELECCIONES}) x), '[]') AS filas
+           COALESCE((SELECT json_agg(x) FROM (SELECT * FROM e ORDER BY nueva DESC, name, "variantLinkId" LIMIT ${ELECCIONES_EN_LA_LISTA}) x), '[]') AS filas
       FROM e`
   // Como `getConnectReview`: sin los ceros que guarda la columna.
   const entero = (n: string) => new Prisma.Decimal(n).toString()
@@ -1316,7 +1327,7 @@ export async function saveConnectChoices(
     elecciones?: EleccionVista[]
     todos?: EleccionConexion
     /** hz:39ee10e9:D9 · El asistente: qué queda elegido con esto, ya escrito y antes de guardarse. */
-    revisar?: Revisar<LoElegido & { guardadas: number; porDecidir: number }>
+    revisar?: Revisar<LoElegido & { guardadas: number }>
   },
   deps: { hasAccess?: (venueId: string) => Promise<boolean> } = {},
 ): Promise<{ guardadas: number; porDecidir: number }> {
@@ -1343,8 +1354,7 @@ export async function saveConnectChoices(
     }
     const ctx = { id: l.id, generation: l.generation, tokenVersion: s.tokenVersion }
     const { DESDE, QUEDARA, DECIDE, VIGENTE } = sqlDeVista(ctx)
-    const revisar = async (nuevas: string[]) =>
-      i.revisar?.({ guardadas: nuevas.length, porDecidir: await contarPorDecidir(tx, ctx), ...(await loElegido(tx, ctx, nuevas)) })
+    const revisar = async (nuevas: string[]) => i.revisar?.({ guardadas: nuevas.length, ...(await loElegido(tx, ctx, nuevas)) })
 
     if (i.todos) {
       // Las candidatas por id (§10.3) y, en UNA sentencia, la misma opción con lo que hay AHORA como «lo que se vio».

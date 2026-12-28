@@ -91,28 +91,42 @@ export async function conEseSello(venueId: string, customerId: string): Promise<
     : `Con ese sello su tarjeta llega al menos a ${van} de ${stampsRequired}.`
 }
 
+/** Sus puntos y su sello con esa venta, con las reglas de hoy. «Como mínimo»: una promoción de lealtad puede dar más, y se decide al acreditar. */
+async function puntosYSello(venueId: string, v: SaleStampPreview) {
+  const { puntos } = await loQueGanaHoy(venueId, v.premio!)
+  return [puntos > 0 && cuantos(puntos, 'punto', 'puntos'), sumaSello(v).respuesta === 'sí' && '1 sello'].filter(x => !!x) as string[]
+}
+
 /** hz:39ee10e9:D9: qué gana el cliente si hoy se le pone esa venta: su visita, sus puntos y su sello. */
 async function loQueGanaria(venueId: string, customerId: string, v: SaleStampPreview | null, acompanan: number) {
   if (!v?.premio)
     return [v?.decision === 'OPEN' ? AL_COBRARSE : `No le cuenta como visita ni gana puntos ni sellos: ${segunLaVenta(v).porque}.`]
   const { premio } = v
-  const { puntos } = await loQueGanaHoy(venueId, premio)
   const { respuesta, porque } = sumaSello(v)
   const sello = respuesta === 'sí'
-  const gana = [puntos > 0 && cuantos(puntos, 'punto', 'puntos'), sello && '1 sello'].filter(x => !!x) as string[]
+  const gana = await puntosYSello(venueId, v)
   return [
     premio.sinSello
       ? premio.base > 0 && `Se le suman ${formatoPesos(premio.base)} a sus compras, sin contarle otra visita.`
       : `Le cuenta como visita y como compra de ${formatoPesos(premio.total)}.`,
-    // «Como mínimo»: una promoción de lealtad puede dar más, y eso se decide al acreditar.
     gana.length > 0 && `Hoy gana, como mínimo, ${enLista(gana)}; con una promoción activa puede ganar más.`,
     sello && (await conEseSello(venueId, customerId)),
     !sello && v.stampsEnabled && `No gana sello: ${porque}.`,
-    sello && (await leLlegariaSuTarjeta(venueId, customerId)) && 'Es su primer sello: le llega un correo con su tarjeta.',
+    sello &&
+      (await leLlegariaSuTarjeta(venueId, customerId)) &&
+      'Es su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
     acompanan > 0 &&
       !premio.sinSello &&
       `También le cuenta como visita a ${cuantos(acompanan, 'persona más que ya estaba', 'personas más que ya estaban')} en la venta.`,
   ]
+}
+
+/** La venta ya es suya: lo que le toca por ella con las reglas de hoy, porque lo que falte se completa al confirmar (Codex existencias r2 B5). */
+async function loQueSeCompleta(venueId: string, v: SaleStampPreview) {
+  const toca = [!v.premio!.sinSello && 'su visita', ...(await puntosYSello(venueId, v))].filter(x => !!x) as string[]
+  return toca.length
+    ? `Por esa venta hoy le tocan, como mínimo, ${enLista(toca)}: al confirmar se completa lo que le falte, sin repetir lo que ya ganó.`
+    : 'Al confirmar se completa lo que le falte, sin repetir lo que ya ganó.'
 }
 
 /** Lo que de verdad se le acreditó, leído de lo guardado. */
@@ -297,7 +311,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
                 ? [
                     ...(await loQueSeAcredito(venueId, venta.id, cliente.id)),
                     vista?.premio
-                      ? 'Al confirmar se completa lo que le falte, sin repetir lo que ya ganó.'
+                      ? await loQueSeCompleta(venueId, vista)
                       : vista?.decision !== 'OPEN' && `Ya no gana nada más con ella: ${segunLaVenta(vista).porque}.`,
                   ]
                 : await loQueGanaria(venueId, cliente.id, vista, current._count.orderCustomers)),

@@ -32,7 +32,9 @@ jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
   reintentarAvisosDeTarjeta: jest.fn().mockResolvedValue({ avisados: 0, fallidos: 0, ocupados: 0 }),
 }))
 import cuid from 'cuid'
-import { formatInTimeZone } from 'date-fns-tz'
+import { differenceInCalendarDays } from 'date-fns'
+import { es } from 'date-fns/locale'
+import { formatInTimeZone, toZonedTime } from 'date-fns-tz'
 import { registerOnlineOrderingTools } from '@/mcp/tools/onlineOrdering'
 import { getInboxOrder, type InboxOrder } from '@/services/online-ordering/inbox.service'
 import { MOTIVO_BENEFICIO_REGRESADO } from '@/services/online-ordering/cortesiaDeFolio'
@@ -40,7 +42,7 @@ import { notifyOrderEvent } from '@/services/online-ordering/notifications.servi
 import prisma from '@/utils/prismaClient'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import type { Cambio } from '../../../__helpers__/loQueCambio'
-import { enZ, laFila, mundoDelAsistente, porDentro } from './_mundo'
+import { confirmarMientras, enZ, laFila, mundoDelAsistente, porDentro } from './_mundo'
 
 const mundo = mundoDelAsistente('pedido-en-linea', registerOnlineOrderingTools)
 const MIN = 60_000
@@ -318,7 +320,12 @@ async function claseDeHoy() {
   return { reservaId, termina }
 }
 
-const alas = (f: Date) => `a las ${formatInTimeZone(f, ZONA, 'HH:mm')}`
+/** Con el día si no es hoy: la suite también corre cerca de la medianoche. */
+const alas = (f: Date) => {
+  const dias = differenceInCalendarDays(toZonedTime(f, ZONA), toZonedTime(new Date(), ZONA))
+  const dia = dias === 0 ? '' : dias === 1 ? 'mañana ' : `el ${formatInTimeZone(f, ZONA, 'd MMM', { locale: es })} `
+  return `${dia}a las ${formatInTimeZone(f, ZONA, 'HH:mm')}`
+}
 const pide = (p: Pedido, action: string, mas: Record<string, unknown> = {}) => ({
   venueId: mundo.m.venueId,
   orderId: p.orderId,
@@ -461,7 +468,7 @@ const quedoRechazado = (p: Pedido, mas = '') => ({
   mensaje: `Se rechazó el pedido ${p.orderNumber} de Ana L. y se le avisa que no se le cobró nada.${mas}`,
 })
 
-const YA_SE_SOLTO = ' Lo apartado en su tarjeta ya se liberó: no se le cobró nada.'
+const YA_SE_SOLTO = ' Lo apartado en su tarjeta ya se liberó: a esa tarjeta no se le cobró nada.'
 const FALTAN = ' Falta que se pongan al día las existencias: es aparte, y aquí todavía no se confirma.'
 
 ensena(
@@ -820,9 +827,24 @@ describe('la tarjeta, como quedó y no como se pidió', () => {
   it('🔴 con un abono por otro lado: dice que no se acepta y que sólo se libera', async () => {
     const p = await pedido({ tarjeta: true })
     await prisma.order.update({ where: { id: p.orderId }, data: { paymentStatus: 'PARTIAL', paidAmount: 50, remainingBalance: 150 } })
-    const { vista } = await responde(p, 'ACCEPT')
+    const { vista, hecho } = await responde(p, 'ACCEPT')
     expect(vista.mensaje).toContain('ya tiene un pago por otro medio, así que no se acepta; sólo se libera lo apartado en su tarjeta.')
     expect(vista.mensaje).not.toContain('Se cobra')
+    expect(hecho).toMatchObject({ ok: false, code: 'ORDER_HAS_PAYMENTS' })
+    expect(hecho.error).toMatch(new RegExp(`usa el reembolso de la cuenta\\.${YA_SE_SOLTO}$`))
+    expect(await prisma.onlineOrderCharge.findFirst({ where: { onlineOrderId: p.onlineId } })).toMatchObject({ status: 'RELEASED' })
+  })
+
+  it('🔴 la terminan de pagar por otra vía después de leerlo: no dice que se cobró la tarjeta', async () => {
+    const p = await pedido({ tarjeta: true })
+    const vista = await mundo.c.call(RESPONDE, pide(p, 'ACCEPT'))
+    expect(vista.mensaje).toContain('Se cobran $')
+    const hecho = await confirmarMientras(mundo.c, RESPONDE, vista, tx =>
+      tx.order.update({ where: { id: p.orderId }, data: { paymentStatus: 'PAID', paidAmount: 200, remainingBalance: 0 } }),
+    )
+    expect(hecho.mensaje).toBe(
+      `Ya se prepara el pedido ${p.orderNumber} de Ana L. y se le avisa. Ya estaba pagado por otra vía.${YA_SE_SOLTO}`,
+    )
   })
 })
 

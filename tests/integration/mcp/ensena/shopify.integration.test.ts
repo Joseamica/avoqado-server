@@ -229,9 +229,9 @@ it('shopify_review_resolve · si se atora otro envío o cambian las existencias 
 
 // ─── Elegir y aplicar la conexión ──────────────────────────────────────────────────────────────────────────
 const APLICA =
-  'La conexión se aplica en los próximos minutos: los productos nuevos o que ya coinciden toman el número que tenga Shopify en ese momento, y lo vendido mientras se conectaba se respeta.'
+  'La conexión se aplica en los próximos minutos, producto por producto: los nuevos toman el número que tenga Shopify en ese momento, con lo que haya entrado y salido en Avoqado mientras se conectaba.'
 const SI_CAMBIA =
-  'Se aplica producto por producto: si antes de llegar a uno cambia su número, ahí se detiene, lo ya aplicado se queda así y se vuelve a pedir que elijas lo que falte.'
+  'En los que ya tenías, si antes de llegar a uno cambian sus números y hace falta elegir otra vez, ahí se detiene: lo ya aplicado se queda así.'
 const DESDE_AHI = 'Desde ahí, cada venta o devolución se refleja en los dos lados.'
 const REGLA = 'lo hace después el trabajador de Shopify: tests/integration/shopify/{conexion,eleccion}.integration.test.ts'
 const alAplicar = (t: Tienda): Caso['mensaje'] => [
@@ -274,7 +274,7 @@ ensena(
     const mensaje: Caso['mensaje'] = [
       { dice: '«S-Camisa»: Shopify pasa de 6 a 5, como dice Avoqado.', guarda: elegido(a, 'AVOQADO', 5, 6) },
       {
-        dice: '«S-Gorra»: Avoqado pasa de 9 a 3, lo de Shopify con lo que se vendió mientras se conectaba.',
+        dice: '«S-Gorra»: Avoqado pasa de 9 a 3, lo de Shopify con lo que entró y salió en Avoqado mientras se conectaba.',
         guarda: elegido(b, 'SHOPIFY', 9, 4),
       },
       ...alAplicar(t),
@@ -414,19 +414,33 @@ ensena('shopify_connect_apply', 'sin nada por elegir: aplica lo que ya se había
   }
 })
 
-it('🔴 shopify_connect_apply · más de 50: dice cuántos se quedan con cada número y que la lista no trae todos', async () => {
+it('🔴 shopify_connect_apply · más de 200: dice cuántos se quedan con cada número, y que faltan de ver', async () => {
   const t = await tienda('REVIEWING')
-  for (let i = 1; i <= 52; i++)
-    await ligado(t, `Ya ${String(i).padStart(2, '0')}`, i, { shopify: i + 1, pareja: eligio(i <= 2 ? 'AVOQADO' : 'SHOPIFY', i, i + 1) })
+  for (let i = 1; i <= 202; i++)
+    await ligado(t, `Ya ${String(i).padStart(3, '0')}`, i, { shopify: i + 1, pareja: eligio(i <= 2 ? 'AVOQADO' : 'SHOPIFY', i, i + 1) })
   const a = await ligado(t, 'Zapato', 5, { shopify: 6 })
   const vista = await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'AVOQADO' })
   expect(vista.message).toContain(
-    '«S-Zapato»: Shopify pasa de 6 a 5, como dice Avoqado. También se aplica lo que ya estaba elegido en 52 productos: en 50 se queda el número de Shopify y en 2 el de Avoqado. La lista trae los primeros 50; los demás se pueden revisar antes de confirmar.',
+    '«S-Zapato»: Shopify pasa de 6 a 5, como dice Avoqado. También se aplica lo que ya estaba elegido en 202 productos: en 200 se queda el número de Shopify y en 2 el de Avoqado. Aquí van 200 uno por uno: antes de decir que sí, pide ver los otros 3.',
   )
-  expect(vista.cambios).toHaveLength(50)
+  expect(vista.cambios).toHaveLength(200)
+  expect(vista.verLosDemas).toContain('los otros 3 con shopify_connect_preview')
   // Lo de ahora va primero, aunque por su nombre iría al final.
   expect(vista.cambios[0]).toEqual(cambio(a, 'AVOQADO', '5', 6, 'Shopify 6 → 5 (Avoqado se queda en 5)'))
-  expect(vista.cambios[1]).toMatchObject({ producto: 'S-Ya 01', yaElegida: true })
+  expect(vista.cambios[1]).toMatchObject({ producto: 'S-Ya 001', yaElegida: true })
+})
+
+it('🔴 shopify_connect_apply · lo que se acaba de elegir ya no vale (se vendió una pieza en medio): pide verlo otra vez', async () => {
+  const t = await tienda('REVIEWING')
+  await ligado(t, 'Camisa', 10, { shopify: 6 })
+  const guardar = jest.spyOn(connectService, 'saveConnectChoices').mockImplementationOnce(async i => {
+    const nada = { elegidas: 0, deAvoqado: 0, nuevas: 0, nuevasDeAvoqado: 0, huella: '', filas: [] }
+    i.revisar!({ ...nada, guardadas: 1, porDecidir: 1 })
+    throw new Error('el ensayo no se detuvo')
+  })
+  const vista = await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'SHOPIFY' })
+  guardar.mockRestore()
+  expect(vista).toMatchObject({ ok: false, needsInput: true, question: expect.stringContaining('sus números cambiaron') })
 })
 
 it('🔴 shopify_connect_apply · se vende una pieza mientras se arma la vista previa: enseña lo que protege', async () => {

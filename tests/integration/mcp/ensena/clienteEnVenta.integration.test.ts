@@ -163,7 +163,10 @@ ensena(
           ],
         },
         { dice: 'Con ese sello su tarjeta llega al menos a 1 de 10.', guarda: suSello(v, ana, 1)[1] },
-        { dice: 'Es su primer sello: le llega un correo con su tarjeta.', regla: 'sale después de guardar; se comprueba en `mandado`' },
+        {
+          dice: 'Es su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
+          regla: 'sale después de guardar; se comprueba en `mandado`',
+        },
       ],
       datos: datos(pedir, v, 'Ana Prueba', 'sí', ELEGIBLE),
       mandado: { leer: () => correo.mock.calls, es: [['sendWalletPassEmail', ana.email]] },
@@ -336,7 +339,7 @@ ensena(
         },
         { dice: 'No le contó como visita ni ganó puntos ni sellos.', regla: 'cómo está hoy' },
         {
-          dice: 'Al confirmar se completa lo que le falte, sin repetir lo que ya ganó.',
+          dice: 'Por esa venta hoy le tocan, como mínimo, su visita y 605 puntos: al confirmar se completa lo que le falte, sin repetir lo que ya ganó.',
           guarda: [
             suVisita(v, ana)[1],
             { tabla: 'LoyaltyTransaction', es: { orderId: v.id, customerId: ana.id }, a: { type: 'EARN', points: 605 } },

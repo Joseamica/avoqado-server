@@ -488,6 +488,32 @@ describe('lo que hace después la revisión de comisiones', () => {
     }
   })
 
+  it('🔴 una de antes sin tarifa se salta y no sube el nivel, igual que al pagarlas', async () => {
+    const { venueId, owner } = mundo.m
+    const lunes = '2026-07-20'
+    await prisma.cashOutScheduleDay.create({ data: { venueId, day: new Date(lunes), createdById: owner } })
+    // Las portabilidades sólo pagan desde la segunda de la semana: la primera no tiene tarifa.
+    const { id: dePorta, minCount } = await prisma.cashOutCommissionRate.findFirstOrThrow({ where: { venueId, saleType: 'PORTABILIDAD' } })
+    await prisma.cashOutCommissionRate.update({ where: { id: dePorta }, data: { minCount: 2 } })
+    const { id: nivel2 } = await prisma.cashOutCommissionRate.create({
+      data: { venueId, saleType: 'LINEA_NUEVA', minCount: 2, amount: 50, createdById: owner },
+    })
+    try {
+      await venta({ ...aprobada(), isPortabilidad: true, createdAt: new Date(`${lunes}T17:00:00Z`) })
+      const v = await venta({ createdAt: new Date(`${lunes}T20:00:00Z`) })
+      const { vista } = await pedirYConfirmar('edit_sale_verification', {
+        ...{ saleVerificationId: v.sv.id, status: 'COMPLETED', reason: 'ya se revisó' },
+      })
+      expect(vista.message).toContain('bea QA gana la de esta venta, hoy $20.00.')
+      await materializeEntries(venueId)
+      expect(Number((await comisionDe(v))!.amount)).toBe(20)
+    } finally {
+      await prisma.cashOutCommissionRate.delete({ where: { id: nivel2 } })
+      await prisma.cashOutCommissionRate.update({ where: { id: dePorta }, data: { minCount } })
+      await prisma.cashOutScheduleDay.deleteMany({ where: { venueId, day: new Date(lunes) } })
+    }
+  })
+
   it.each([
     ['AVAILABLE', 'la comisión que se quita no regresa'],
     ['WITHDRAWN', 'la comisión ya retirada'],

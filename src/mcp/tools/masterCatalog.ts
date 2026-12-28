@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StaffRole } from '@prisma/client'
 import { z } from 'zod'
+import logger from '@/config/logger'
 import { authorizeCatalogRequest } from '@/services/master-catalog/catalogAuthorization.service'
 import { getCatalogItem, listCatalogItems } from '@/services/master-catalog/catalogItem.service'
 import { confirmCatalogImport, previewCatalogImport } from '@/services/master-catalog/catalogImport.service'
@@ -67,6 +68,12 @@ function commandContext(scope: McpScope) {
 // D15: el IVA se configura en cada negocio. El catálogo lo dice con su motivo antes de tocar ningún servicio.
 const IVA_NOT_MANAGED = { ok: false, code: CATALOG_IVA_NOT_MANAGED_CODE, error: CATALOG_IVA_NOT_MANAGED_MESSAGE } as const
 
+/** Ya se guardó: que falle la lectura para contarlo no es que no se haya hecho (Codex dinero r2 N3). */
+function sinPoderLeerlo(err: unknown): string {
+  logger.warn('[MCP] catálogo maestro: quedó guardado y no se pudo leer cómo quedó', { error: (err as Error).message })
+  return 'Quedó guardado, pero no pude leer cómo quedó. No lo repitas: revísalo en el catálogo.'
+}
+
 function decidesCatalogIva(targets: ReadonlyArray<Record<string, unknown>>): boolean {
   return targets.some(
     target =>
@@ -121,7 +128,7 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
     'get_catalog_import_changes',
     'Read another page (50 items) of what a previewed catalog import would change, with today and new values. preview_catalog_import returns page 1 in `changes`; when it also returns `totalPages`, read the remaining pages before asking the user to confirm.',
     { importBatchId: z.string().min(1).max(256), page: z.number().int().min(1).max(1000) },
-    async ({ importBatchId, page }) => text(await otrosQueImporta((await readContext(scope)).organizationId, importBatchId, page)),
+    async ({ importBatchId, page }) => text(await otrosQueImporta(await readContext(scope), importBatchId, page)),
   )
 
   server.tool(
@@ -136,7 +143,7 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
     async input => {
       const context = await commandContext(scope)
       const quedo = await confirmCatalogImport(context, input)
-      return text({ ...quedo, message: await loQueImporto(context.organizationId, quedo) })
+      return text({ ...quedo, message: await loQueImporto(context.organizationId, quedo).catch(sinPoderLeerlo) })
     },
   )
 
@@ -168,7 +175,8 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
     async input => {
       const context = await commandContext(scope)
       const quedo = await catalogPublicationService.confirm(context, input as never)
-      return text({ ...quedo, ...(await loQuePublico(context.organizationId, quedo)) })
+      const dicho = await loQuePublico(context.organizationId, quedo).catch(err => ({ message: sinPoderLeerlo(err) }))
+      return text({ ...quedo, ...dicho })
     },
   )
 

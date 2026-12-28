@@ -1270,8 +1270,9 @@ export async function clasesQueRegresan({
     if (!r.reembolsado && creditItemBalance) r.regresan += cuantasRegresan({ quantity, creditItemBalance }, percent)
     renglones.set(llave, r)
   }
-  // hz:79185340:D6: sólo si ya no le queda un uso de esta reserva la vigencia se vuelve a contar, con las que le queden.
-  const seMueven = [...renglones.values()].filter(r => r.dias !== null && r.regresan > 0 && r.regresan === r.usadas)
+  // hz:79185340:D6: la vigencia es de la COMPRA: sólo si ya no le queda ningún uso de esta reserva se vuelve a contar, con las que le queden.
+  const conUso = new Set([...renglones.values()].filter(r => r.regresan < r.usadas).map(r => r.compraId))
+  const seMueven = [...renglones.values()].filter(r => r.dias !== null && !conUso.has(r.compraId))
   if (seMueven.length) {
     const [usos, venue] = await Promise.all([
       usosVivos(
