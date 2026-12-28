@@ -135,10 +135,6 @@ const filasDe = (orderId: string) =>
 const aplicados = (orderId: string) =>
   prisma.activityLog.findMany({ where: { entityId: orderId, action: 'DISCOUNT_APPLIED' }, select: { staffId: true, data: true } })
 
-afterAll(async () => {
-  await prisma.$disconnect()
-})
-
 describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya quitado su descuento', () => {
   it.each<[string, Partial<Prisma.DiscountUncheckedCreateInput>, string]>([
     ['lo apagó', { active: false }, 'apagado'],
@@ -229,6 +225,18 @@ describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya
       expect(rastro).toHaveLength(1)
       expect(rastro[0]).toMatchObject({ staffId: n.cajeraId, data: { discountId: d.id, amount: 8.54, sinRed: true, estado } })
     }
+  })
+
+  it('«Pagar después» que se guardó en el aparato: la cuenta pendiente sube con el total que se le prometió al cliente', async () => {
+    const n = await negocio()
+    const d = await descuento(n, { active: false })
+    const r = await subir(n, { ...conDescuento(n, d.id), payLater: true, paymentMethod: 'PAY_LATER', splitType: 'FULLPAYMENT' })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: r.body.order.id }, include: { payments: true } })).toMatchObject({
+      paymentStatus: 'PENDING',
+      total: new Prisma.Decimal('19.21'),
+      payments: [],
+    })
   })
 
   it('la bitácora nombra a la SESIÓN que cobró, no al vendedor elegido (Codex r1 #4)', async () => {
