@@ -126,7 +126,9 @@ describe('reservation availability controller boundaries', () => {
     expect(next).not.toHaveBeenCalled()
     expect(settingsSpy).not.toHaveBeenCalled()
     expect(createSpy).toHaveBeenCalledWith('venue-1', createReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1')
-    expect(updateSpy).toHaveBeenCalledWith('venue-1', 'reservation-1', updateReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1')
+    expect(updateSpy).toHaveBeenCalledWith('venue-1', 'reservation-1', updateReq.body, { writeOrigin: 'DASHBOARD' }, 'staff-1', {
+      desdeLaApp: true,
+    })
     expect(rescheduleSpy).toHaveBeenCalledWith(
       'venue-1',
       'reservation-1',
@@ -227,6 +229,7 @@ describe('reservation availability controller boundaries', () => {
       { guestName: 'Bea' },
       { writeOrigin: 'DASHBOARD', allowOverCapacity: true },
       'staff-1',
+      { desdeLaApp: true },
     )
     expect(rescheduleSpy).toHaveBeenCalledWith(
       'venue-1',

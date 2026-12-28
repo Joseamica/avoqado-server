@@ -1936,6 +1936,8 @@ interface UpdateReservationOptions {
   horarioVisto?: HorarioVisto
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
+  /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
+  desdeLaApp?: boolean
 }
 
 /** hz:4088e050:D6: el horario que tenía enfrente quien reagenda. Sin él (apps ya instaladas) no se compara nada. */
@@ -2061,18 +2063,19 @@ const cambiaElContacto = (
 /**
  * hz:01434b10:D5: ¿la edición quiere pasar la reserva a otra persona? No se puede, como en Square: de su cliente son el paquete, el
  * anticipo, la cuenta y la liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». La ficha juntada con la suya es la
- * misma persona. «Continuar como invitado» en las apps ya instaladas también lo intenta: manda `customerId: null` con un nombre (al
- * conservarlo mandan su id), la reserva seguía a nombre del cliente y su recordatorio podía irse al otro. Un nombre o contacto SIN
- * `customerId` es corregir los datos de esa cita y se puede: así lo hacen el panel y el MCP.
+ * misma persona. «Continuar como invitado» en las apps ya instaladas también lo intenta (`desdeLaApp`): al conservar al cliente mandan su
+ * id y ningún nombre; al pasarla a invitado, el nombre y ningún id. La reserva seguía a nombre del cliente y su recordatorio podía irse
+ * al otro. Fuera de la app (MCP), un nombre es corregir los datos de esa cita y se puede.
  */
 async function cambiaDePersona(
   tx: Prisma.TransactionClient,
   venueId: string,
   reservation: { customerId: string | null },
   data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
+  desdeLaApp = false,
 ): Promise<boolean> {
-  if (data.customerId === null) return !!reservation.customerId && !!data.guestName?.trim()
-  if (!data.customerId || data.customerId === reservation.customerId) return false
+  if (!data.customerId) return desdeLaApp && !!reservation.customerId && !!data.guestName?.trim()
+  if (data.customerId === reservation.customerId) return false
   const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
   return !ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId
 }
@@ -2107,7 +2110,7 @@ export async function updateReservation(
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
-    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data)
+    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data, options.desdeLaApp)
     if (
       otraPersona ||
       (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
