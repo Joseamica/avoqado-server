@@ -481,7 +481,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "f430447ada7d1bca3cffc2a41e384351b67afb5d23d24a506fa121f3cbb6897f",
+      "sha256": "a411a66b859dbaff30bc888b2344b38958a6ff804769ae6089bb19d7dc2e3797",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -1645,7 +1645,7 @@
       "requiredPermissions": []
     },
     "dashboard/terminales/gestionar-terminales": {
-      "sha256": "7f5e66858e1c6a4eaa65867f24cec29fbf71144df4c4da2c9bff15bb2989508f",
+      "sha256": "6f204544e30899df4277b13d694d79c69751507f624c8ca28cb806a0094d5983",
       "requiredPermissions": [
         "tpv:read"
       ]
