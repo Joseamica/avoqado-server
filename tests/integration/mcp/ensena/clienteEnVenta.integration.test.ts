@@ -443,6 +443,12 @@ describe('lo que no se puede o ya no es', () => {
     expect(await mundo.c.call(HERRAMIENTA, si)).toMatchObject({ ok: true })
     const quedo = await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })
     expect([quedo.totalVisits, Number(quedo.totalSpent)]).toEqual([0, 300])
+    // Con lo suyo todavía pendiente tampoco le promete la visita (Codex dinero r5).
+    await prisma.customerOrderMetric.deleteMany({ where: { orderId: v.id } })
+    await prisma.order.update({ where: { id: v.id }, data: { loyaltyEligibleAt: new Date(), loyaltyProcessedAt: null } })
+    const pendiente = (await mundo.c.call(HERRAMIENTA, pedirCon(v, ana))).message
+    expect(pendiente).toContain('Lo que gane se acredita solo en unos minutos.')
+    expect(pendiente).not.toMatch(/su visita/i)
     await prisma.exchange.deleteMany({ where: { newOrderId: v.id } })
   })
 

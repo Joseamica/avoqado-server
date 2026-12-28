@@ -172,7 +172,7 @@ async function loQueSeAcredito(venueId: string, orderId: string, customerId: str
     falta
       ? visita || gano.length
         ? 'Lo demás que gane se acredita solo en unos minutos.'
-        : 'Su visita y lo que gane se acreditan solos en unos minutos.'
+        : `${deCambio ? 'Lo que gane se acredita solo' : 'Su visita y lo que gane se acreditan solos'} en unos minutos.`
       : !visita && !gano.length && 'No le contó como visita ni ganó puntos ni sellos.',
   ]
 }
