@@ -441,6 +441,8 @@ const envSchema = z.object({
   FLY_REGION: z.string().optional(),
   RENDER_INSTANCE_ID: z.string().optional(),
   RENDER_SERVICE_NAME: z.string().optional(),
+  /** La dirección pública del servicio: ahí pregunta el servidor viejo quién atiende (`relevoDeServidor.ts`). */
+  RENDER_EXTERNAL_URL: z.string().optional(),
 })
 
 // ============================================================================
