@@ -16,6 +16,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     product: { findMany: (...a: unknown[]) => mockProducts(...a) },
     staffVenue: { findMany: (...a: unknown[]) => mockMembers(...a) },
+    giftCardActivity: { count: async () => 0 },
   },
 }))
 jest.mock('@/services/dashboard/product.dashboard.service', () => ({ updateProduct: (...a: unknown[]) => mockProductWrite(...a) }))

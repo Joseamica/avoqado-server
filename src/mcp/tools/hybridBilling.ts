@@ -32,7 +32,7 @@ import {
   scheduleHybridSelection,
   cancelHybridContract,
   juzgarSeleccion,
-  exigirQueVayanJuntas,
+  revisarQueVayanJuntas,
 } from '@/services/launchCampaigns/hybridManagement.service'
 import {
   listHybridRedemptions,
@@ -139,7 +139,7 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
         const juntas = otras.map(otra => otra.name)
         // Sin lista, el «sí» lleva las que el mensaje nombra. Con una lista puesta por la persona no se le cambia: si falta una, se dice.
         const no = input.alsoCancelContractIds
-          ? await noSePuede(() => exigirQueVayanJuntas(current.name, otras, input.alsoCancelContractIds))
+          ? await noSePuede(() => revisarQueVayanJuntas(current, otras, input.alsoCancelContractIds))
           : null
         if (no) return no
         return text({

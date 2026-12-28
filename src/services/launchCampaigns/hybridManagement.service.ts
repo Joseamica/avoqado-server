@@ -325,13 +325,31 @@ export const hybridCancellationBody = z
       .describe('Con la renovación sin cobrar (unpaidRenewal): los contratos de cancelsWith que el dueño aceptó cancelar juntos'),
   })
   .strict()
-/** Las que se cobran juntas se cancelan juntas: quien cancela una las aceptó todas. La corre también la vista previa del asistente. */
-export function exigirQueVayanJuntas(nombre: string, otras: { id: string; name: string }[], aceptadas: string[] | undefined): void {
+/** Las que se cobran juntas se cancelan juntas: quien cancela una las aceptó todas. */
+function exigirQueVayanJuntas(nombre: string, otras: { id: string; name: string }[], aceptadas: string[] | undefined): void {
   if (otras.every(otra => aceptadas?.includes(otra.id))) return
   throw new ConflictError(
     `${listaDeNombres([nombre, ...otras.map(otra => otra.name)])} se cobran juntas y se cancelan juntas. Recarga la página y cancélalas en «Tus contratos».`,
     'HYBRID_CANCEL_TOGETHER',
   )
+}
+
+/** Para la vista previa del asistente: una baja ya empezada (el cierre de todas o la de siempre de ésta) se retoma sin pedir la lista. */
+export async function revisarQueVayanJuntas(
+  { id, purchaseId, name }: { id: string; purchaseId: string; name: string },
+  otras: { id: string; name: string }[],
+  aceptadas: string[] | undefined,
+): Promise<void> {
+  const empezada = await prisma.hybridBillingOperation.count({
+    where: {
+      purchaseId,
+      OR: [
+        { step: { startsWith: PASO_DEL_CIERRE }, status: 'PENDING' },
+        { step: { startsWith: `SCHEDULE_CONFIGURE:${id}:` }, resultHash: null },
+      ],
+    },
+  })
+  if (!empezada) exigirQueVayanJuntas(name, otras, aceptadas)
 }
 
 const perdidasCambiaron = () => new ConflictError('Cambió lo que pierdes; revísalo.', 'HYBRID_LOSSES_CHANGED')

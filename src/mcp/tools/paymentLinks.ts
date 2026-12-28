@@ -391,10 +391,10 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('customers:read', venueId)
       exigirPermisosDeDescuento(guard, venueId, discount) // antes del preview y del confirm
       // Con su llave, la liga que ya se creó se contesta tal cual aunque el descuento o la ficha hayan cambiado después.
-      const yaCreada =
-        confirm &&
+      const conEsaLlave =
         creationKey &&
         (await prisma.paymentLink.findFirst({ where: { venueId, createdById: scope.staffId, creationKey }, select: { id: true } }))
+      const yaCreada = confirm && conEsaLlave
       let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
       let customer: { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null } | null =
         null
@@ -417,7 +417,7 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         if (otro) return otro
       }
       if (!confirm) {
-        const no = await noSePuede(() => exigirImporteDentroDelTope('FIXED', amount))
+        const no = conEsaLlave ? null : await noSePuede(() => exigirImporteDentroDelTope('FIXED', amount))
         if (no) return no
         siSeRepite()
         return text({

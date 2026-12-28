@@ -205,6 +205,29 @@ sinSiEnVano(
     return { pide: { customerId: id, title: 'Anticipo', amount: 50001 }, corregido: { amount: 50000 } }
   },
 )
+it('create_customer_payment_link · la liga ya se creó con esa llave y luego bajó el máximo: se vuelve a ver y contesta la misma', async () => {
+  await canal()
+  const { id: customerId } = await cliente('Repetida')
+  const args = { ...v(), customerId, title: 'Equipo', amount: 51000, creationKey: `equipo-${mundo.m.key}` }
+  const pedir = async () => {
+    const previa = await mundo.c.call('create_customer_payment_link', args)
+    expect(previa).toMatchObject({ requiresConfirmation: true })
+    const { confirmationArguments, confirmationToken } = previa as { confirmationArguments: object; confirmationToken: string }
+    return mundo.c.call('create_customer_payment_link', { ...confirmationArguments, confirm: true, confirmationToken })
+  }
+  const maximo = process.env.STRIPE_MAX_CHARGE_MXN_CENTS
+  process.env.STRIPE_MAX_CHARGE_MXN_CENTS = '6000000'
+  let primera
+  try {
+    primera = await pedir()
+  } finally {
+    if (maximo === undefined) delete process.env.STRIPE_MAX_CHARGE_MXN_CENTS
+    else process.env.STRIPE_MAX_CHARGE_MXN_CENTS = maximo
+  }
+  expect(primera).toMatchObject({ ok: true })
+  expect(await pedir()).toEqual(primera)
+  expect(await prisma.paymentLink.count({ where: { ...v(), customerId } })).toBe(1)
+})
 sinSiEnVano(
   mundo,
   'add_customer_to_payment_link',

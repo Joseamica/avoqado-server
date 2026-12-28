@@ -153,6 +153,23 @@ it('cancel_hybrid_contract · se cobra junto con otra: la vista previa la nombra
   // Aquí no hay Stripe: la baja queda empezada (el conciliador la termina). Antes, el servicio la rechazaba sin empezarla.
   await mundo.c.call('cancel_hybrid_contract', { ...confirmationArguments, confirm: true, confirmationToken }).catch(() => null)
   expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: id, step: { startsWith: 'CLOSE_UNPAID:' } } })).toBe(1)
+  // Ya empezada, pedirla otra vez la retoma: el servicio ya no exige la lista.
+  expect(await conLista([])).toMatchObject({ requiresConfirmation: true })
+})
+it('cancel_hybrid_contract · su baja de siempre ya había empezado: no se le exige la lista', async () => {
+  const { id: purchaseId } = await compra('COMPLETED')
+  const pagadoHasta = en(-1)
+  const lealtad = await contrato(purchaseId, LEALTAD, ['LOYALTY_PROGRAM'], pagadoHasta)
+  await contrato(purchaseId, funciones(230, 'COMMISSIONS'), ['COMMISSIONS'], pagadoHasta)
+  const pedir = () =>
+    mundo.c.call('cancel_hybrid_contract', {
+      ...{ venueId: mundo.m.venueId, contractId: lealtad.id, expectedRevision: 1, alsoCancelContractIds: [] },
+    })
+  expect(await pedir()).toMatchObject({ ok: false, code: 'HYBRID_CANCEL_TOGETHER' })
+  await prisma.hybridBillingOperation.create({
+    data: { purchaseId, step: `SCHEDULE_CONFIGURE:${lealtad.id}:1`, request: {}, requestHash: 'x' },
+  })
+  expect(await pedir()).toMatchObject({ requiresConfirmation: true })
 })
 sinSiEnVano(
   mundo,
