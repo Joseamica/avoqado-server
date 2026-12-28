@@ -8,7 +8,7 @@ import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import * as panel from '@/controllers/dashboard/reservation.dashboard.controller'
-import { splitOrderBySeat } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, splitOrderBySeat } from '@/services/mobile/order.mobile.service'
 import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 
 const mockCorreo = jest.fn(async () => true)
@@ -1075,6 +1075,69 @@ describe('quién está sentado ahora', () => {
         expect([await horas(6), await delPanel({ partySize: '6' })]).toEqual(antes)
       },
     )
+
+    it.each([
+      ['a las 16:00', 0],
+      ['a las 16:01', 1],
+    ])(
+      'los del turno anterior, con su cuenta abierta %s, no han pagado: la otra mesa se ofrece desde que se van ellos (r14 #1)',
+      async (_, minuto) => {
+        const [a, b] = await mesas([4, 4])
+        const antes = (await recepcion(4, h(16), { tableId: a.id, duration: 120, endsAt: h(18) })).body
+        const ahora = (await recepcion(4, h(18), { tableId: a.id, duration: 120, endsAt: h(20) })).body
+        const vieja = await llego(a.id, h(16, minuto), antes.id)
+        await llego(a.id, h(18), ahora.id)
+        son(18, 6)
+        const salen = await horas(4)
+        expect(salen).toEqual(expect.arrayContaining([iso(19, 15), iso(19, 30), iso(19, 45)]))
+        expect(await mesasLibres(iso(19, 15), { partySize: '4' })).toEqual([b.id])
+        await pagar(vieja)
+        expect((await horas(4)).filter(x => x >= iso(18, 45))).toEqual(salen.filter(x => x >= iso(18, 45)))
+        expect((await reservar(4, h(19, 15))).status).toBe(201)
+      },
+    )
+
+    it.each([
+      ['la suya se lee antes', [2, 4, 4]],
+      ['la suya se lee después', [4, 2, 4]],
+    ])(
+      'no caben en su mesa de 2 y les pasan un puesto a la de otro grupo: al irse ellos se abre la hora, se lea la que se lea primero · %s (r14 #1)',
+      async (_, salon) => {
+        const ms = await mesas(salon)
+        const [x, y] = [ms.find(m => m.capacity === 2)!, ms.find(m => m.capacity === 4)!]
+        const deX = (await recepcion(4, h(18), { duration: 120, endsAt: h(20) })).body
+        const deY = (await recepcion(4, h(18, 15), { tableId: y.id, duration: 225, endsAt: h(22) })).body
+        const enX = await llego(x.id, h(18), deX.id)
+        await llego(y.id, h(18, 15), deY.id)
+        const [puesto] = await dividirPorPuesto(enX, h(18, 25))
+        await moveOrderToTable(venueId, puesto, y.id)
+        son(18, 30)
+        const salen = await horas(4)
+        expect(salen).toContain(iso(20, 45))
+        expect(salen).not.toContain(iso(19, 45))
+      },
+    )
+
+    it.each([
+      ['en una mesa de 4: ocupan otra', [4, 4], false],
+      ['en una mesa de 8: caben', [8, 4], true],
+    ])('dos reservas se sientan juntas %s, y juntar sus cuentas no cambia ninguna hora (r14 #2)', async (_, salon, seOfrece) => {
+      const [a, b] = await mesas(salon as number[])
+      const una = (await recepcion(4, h(18), { tableId: a.id, duration: 180, endsAt: h(21) })).body
+      const otra = (await recepcion(4, h(18, 15), { tableId: b.id, duration: 225, endsAt: h(22) })).body
+      const enA = await llego(a.id, h(18), una.id)
+      const enB = await llego(b.id, h(18, 15), otra.id)
+      const precio = { quantity: 1, unitPrice: 100, taxAmount: 0, total: 100, productName: 'Café' }
+      await prisma.orderItem.createMany({ data: [enA, enB].map(orderId => ({ orderId, ...precio })) })
+      await moveOrderToTable(venueId, enB, a.id)
+      son(18, 30)
+      const loQueSale = async () => [await horas(4), await delPanel({ partySize: '4' })]
+      const antes = await loQueSale()
+      expect(antes[0].includes(iso(19, 45))).toBe(seOfrece)
+      await mergeOrders(venueId, enA, enB)
+      expect(await loQueSale()).toEqual(antes)
+      expect((await reservar(4, h(19, 45))).status).toBe(seOfrece ? 201 : 409)
+    })
 
     it('ya pagaron y se fueron, y en su mesa hay gente que llegó antes, o la suya no la había puesto nadie: no se les busca otra', async () => {
       const [a, b] = await mesas([4, 6, 4])

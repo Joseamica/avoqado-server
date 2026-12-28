@@ -75,6 +75,8 @@ async function leerMesas(client: Cliente, venueId: string) {
  * UNA comida aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió (la que separó el MESERO, la de un
  * puesto, la aparte de una ronda que llegó tarde), y de ésa salen desde cuándo están, cuántos son y de qué reserva, aunque ya esté pagada o la
  * hayan juntado con otra. Así da lo mismo en qué orden paguen.
+ *
+ * Juntar cuentas es de dinero, no de sillas: la de una reserva que se juntó con otra de su misma mesa sigue contando mientras ésa siga.
  */
 async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
   if (conLugares.length === 0) return []
@@ -103,8 +105,15 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
       WHERE t."venueId" = ${venueId} AND t.id IN (${ids}) AND t.status = 'OCCUPIED' AND t."currentOrderId" IS NOT NULL
         -- Al cobrar, el plano puede seguir apuntando a la pagada: si ahí hay otra viva, la pagada ya no dice quién está
         AND t.id NOT IN (SELECT mesa FROM vivas)
+    ), unidas AS (
+      SELECT mesa, id FROM en_la_mesa
+      UNION
+      SELECT u.mesa, o.id FROM unidas u JOIN "Order" o ON o."mergedIntoOrderId" = u.id AND o."venueId" = ${venueId}
     ), de_donde AS (
-      SELECT mesa, id AS cuenta, id AS origen, 0 AS salto FROM en_la_mesa
+      SELECT u.mesa, u.id AS cuenta, u.id AS origen, 0 AS salto
+      FROM unidas u
+      JOIN "Order" o ON o.id = u.id
+      WHERE (u.mesa, u.id) IN (SELECT mesa, id FROM en_la_mesa) OR (o."tableId" = u.mesa AND o."reservationId" IS NOT NULL)
       UNION ALL
       SELECT d.mesa, d.cuenta, antes.id, d.salto + 1
       FROM de_donde d
@@ -281,27 +290,26 @@ function sentadosAhora(
 }
 
 /**
- * Las mesas de los que ya están. Cada grupo toma los lugares que quedan en las suyas y, si le faltan, ocupa otra hasta que acaba. Una mesa con
- * varios se desocupa cuando se va el último: ésa la lleva él y, de los demás, sólo cuentan los que ahí no cupieron.
+ * Las mesas de los que ya están. Las sillas se reparten empezando por quien se queda más: así, a quien le faltan es a los que se van primero, y
+ * la otra mesa que ocupan se desocupa con ellos. Una mesa con varios se desocupa cuando se va el último: ésa la lleva él y, de los demás, sólo
+ * cuentan los que ahí no cupieron.
  */
 function lugaresDe(sentados: ReturnType<typeof sentadosAhora>, ahora: number): ReservaDeMesa[] {
   const ocupados = new Map<string, number>()
-  const partes = sentados.flatMap(({ comida, seguras, fin }) => {
-    let faltan = seguras // si nadie dijo cuántos son, no se les busca otra mesa por un número supuesto
-    return comida.mesas.map(({ id: mesa, capacity }, i) => {
-      const aqui = Math.min(capacity - (ocupados.get(mesa) ?? 0), faltan)
-      ocupados.set(mesa, (ocupados.get(mesa) ?? 0) + aqui)
-      faltan -= aqui
-      return { id: `sentados ${comida.id}`, inicio: ahora, fin, mesa, capacity, aqui, sobran: i === comida.mesas.length - 1 ? faltan : 0 }
-    })
-  })
-  const conQuien = new Set<string>()
-  return partes
+  return [...sentados]
     .sort((a, b) => b.fin - a.fin)
-    .flatMap(({ capacity, aqui, sobran, ...r }): ReservaDeMesa[] => {
-      if (conQuien.has(r.mesa)) return sobran > 1 ? [{ ...r, mesa: null, personas: sobran }] : [] // una silla más sí cabe, como en `porMesa`
-      conQuien.add(r.mesa)
-      return [{ ...r, personas: sobran > 0 ? capacity + sobran : Math.max(1, aqui) }]
+    .flatMap(({ comida, seguras, fin }) => {
+      let faltan = seguras // si nadie dijo cuántos son, no se les busca otra mesa por un número supuesto
+      return comida.mesas.flatMap(({ id: mesa, capacity }, i): ReservaDeMesa[] => {
+        const yaHay = ocupados.get(mesa)
+        const aqui = Math.min(capacity - (yaHay ?? 0), faltan)
+        ocupados.set(mesa, (yaHay ?? 0) + aqui)
+        faltan -= aqui
+        const sobran = i === comida.mesas.length - 1 ? faltan : 0
+        const r = { id: `sentados ${comida.id}`, inicio: ahora, fin }
+        if (yaHay !== undefined) return sobran > 1 ? [{ ...r, personas: sobran }] : [] // una silla más sí cabe, como en `porMesa`
+        return [{ ...r, mesa, personas: sobran > 0 ? capacity + sobran : Math.max(1, aqui) }]
+      })
     })
 }
 
