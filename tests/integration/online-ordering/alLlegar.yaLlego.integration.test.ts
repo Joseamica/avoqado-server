@@ -233,6 +233,17 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     await sinEscribir(g)
   })
 
+  it('hz:2eb4740a:D4 · pidió con su cupón en su horario y llega cuando ya terminó: se respeta, sin «cambió el total»', async () => {
+    const c = await clienta({})
+    const cc = await cupon()
+    const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo }, total: '180.00' })
+    // Al llegar, hoy ya no es día del cupón (tres días después de hoy, sea cual sea la zona).
+    await prisma.discount.update({ where: { id: cc.discountId }, data: { daysOfWeek: [(new Date().getUTCDay() + 3) % 7] } })
+    const r = await convertir(g.id)
+    expect(r).toMatchObject({ outcome: 'OK' })
+    expect(await totalDe(r.orderId!)).toBe('180.00')
+  })
+
   it('confirmó quitar el cupón y antes del segundo toque se gastan los puntos: quita los dos y nunca vuelve a meter el cupón', async () => {
     const c = await clienta({ premio: 10, puntos: 500 })
     const cc = await cupon(1)

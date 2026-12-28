@@ -16,7 +16,7 @@ import { apartadosDeCupones, PARTE_QUE_CUENTA, SIN_CANJE_DE_LA_APLICACION } from
 export const CUPON_CAMBIO_DE_VALOR = 'El cupón cambió de valor. Quítalo y vuelve a aplicarlo.'
 
 /** Lo que ve la cajera. `validateCouponCode` conserva su inglés porque lo usan otras puertas que ya lo leen así. */
-export function textoDeRechazoDeCupon(r: Pick<CouponValidationResult, 'errorCode' | 'limite'>): string {
+export function textoDeRechazoDeCupon(r: Pick<CouponValidationResult, 'errorCode' | 'limite' | 'horario'>): string {
   switch (r.errorCode) {
     case 'NOT_FOUND':
       return 'No encontramos ese código de cupón.'
@@ -26,6 +26,8 @@ export function textoDeRechazoDeCupon(r: Pick<CouponValidationResult, 'errorCode
       return 'Este cupón todavía no está vigente.'
     case 'EXPIRED':
       return 'Este cupón ya venció.'
+    case 'OUT_OF_SCHEDULE':
+      return `Fuera de horario. Este cupón vale ${r.horario}.`
     case 'USAGE_LIMIT':
       return 'Este cupón ya alcanzó su límite de usos.'
     case 'MIN_PURCHASE':
@@ -56,6 +58,9 @@ export const CUPON_DIRIGIDO_EN_CAJA = 'Este cupón sólo aplica a ciertos produc
  * Valida el cupón contra lo que vale la venta y lo devuelve, o lanza el 400 con el texto de la caja. `basePesos` es lo que queda
  * tras los descuentos de renglón: la misma base que el monto, para que el mínimo y la rebaja midan lo mismo. Sin base (la venta trae
  * combos que todavía no se arman) el mínimo lo revisa quien la conozca, con `minimo`.
+ *
+ * `yaPuesto` (hz:2eb4740a:D4): la caja y la terminal lo validaron al teclearlo y aquí ya cobran; su horario no lo rechaza. La tienda en
+ * línea no lo manda: pedir es el momento en que la clienta lo usa.
  */
 export async function cuponDeLaVenta(
   db: Prisma.TransactionClient,
@@ -63,8 +68,9 @@ export async function cuponDeLaVenta(
   codigo: string,
   basePesos: number | undefined,
   customerId: string | null | undefined,
+  opciones: { yaPuesto?: boolean } = {},
 ): Promise<CuponDeLaVenta> {
-  const v = await validateCouponCode(venueId, codigo, basePesos, customerId ?? undefined, db)
+  const v = await validateCouponCode(venueId, codigo, basePesos, customerId ?? undefined, db, opciones)
   if (!v.valid || !v.coupon) throw new BadRequestError(textoDeRechazoDeCupon(v))
   if (v.coupon.discount.scope !== 'ORDER') throw new BadRequestError(CUPON_DIRIGIDO_EN_CAJA)
   const discount = await db.discount.findFirst({ where: { id: v.coupon.discount.id, venueId } })

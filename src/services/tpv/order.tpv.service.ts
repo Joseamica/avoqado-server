@@ -1593,7 +1593,9 @@ export async function createOrderWithItems(
   const grossSubtotalPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineGrossPesos, 0))
   const itemDiscountPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineDiscountPesos, 0))
   const baseDeLaCuentaPesos = roundPesos(grossSubtotalPesos - itemDiscountPesos)
-  const cupon = input.couponCode ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId) : null
+  const cupon = input.couponCode
+    ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId, { yaPuesto: true })
+    : null
   if (cupon?.discount.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
     throw new ForbiddenError('No tienes permiso para dar cortesías')
   }

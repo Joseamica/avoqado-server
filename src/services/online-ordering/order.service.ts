@@ -558,7 +558,8 @@ export async function writeOnlineOrderInTx(
     pickupDeadlineAt?: Date
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
-    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
+    /** `cuponYaPuesto` (hz:2eb4740a:D4): el pedido se hizo antes con ese cupón y aquí sólo nace su cuenta; su horario ya no lo rechaza. */
+    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null; cuponYaPuesto?: true } | null
     /**
      * Lo cubierto con su paquete: `GASTAR` = se gasta aquí, con esta cuenta (si ya no alcanza, `PaqueteNoAlcanza` revierte todo);
      * `YA_GASTADO` = lo gastó el guardado al pedir. Obligatorio: quien llama lo decide.
@@ -586,6 +587,7 @@ export async function writeOnlineOrderInTx(
         orderId: order.orderId,
         customerId: i.beneficios.customerId,
         eleccion: i.beneficios.eleccion ?? {},
+        cuponYaPuesto: i.beneficios.cuponYaPuesto,
       })
     : null
   const total = canje ? canje.total : new Prisma.Decimal(i.quote.total)

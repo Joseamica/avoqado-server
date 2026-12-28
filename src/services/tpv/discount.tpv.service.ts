@@ -428,6 +428,8 @@ export async function applyCouponCode(
         discountEngine.baseDeLaCompraMinima(order, od => od.couponCodeId != null),
         order.customerId ?? undefined,
         tx,
+        // hz:2eb4740a:D4: igual con su horario: a una cuenta que ya trae un cupón se le contesta eso (abajo), no «fuera de horario».
+        { yaPuesto: order.orderDiscounts.some(od => od.couponCodeId != null) },
       )
 
       if (!validation.valid || !validation.coupon) {
