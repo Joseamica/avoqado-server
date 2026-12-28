@@ -164,9 +164,9 @@ import {
   AUTO_DISCOUNT_INVALIDO,
   conHoraDeLaVenta,
   decidirAutomaticos,
+  desligarBorradosEnTx,
   filaDelAutomatico,
   idsDeAutomaticos,
-  soloDescuentosVivosEnTx,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
 } from '../shared/decidirAutomatico'
@@ -873,7 +873,9 @@ export interface OrderDetailResponse {
   /**
    * Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita).
    * hz:39c8d06e:D2: `discountId` = el del catálogo (null en el manual); la caja lo quita de «Disponibles».
-   * hz:3d4be3d8:D3, aditivos: `itemId` = el único renglón que rebaja (null = la cuenta, varios renglones o un vale); `isAutomatic` = se puso solo.
+   * hz:3d4be3d8:D3, aditivos: `isAutomatic` = se puso solo; `itemId` = el único renglón que rebaja. null = no supongas que es de la cuenta: puede
+   * ser de toda ella, de varios renglones, de un vale, la cortesía del catálogo de un producto, un canje de lealtad o la parte de una cuenta
+   * separada.
    */
   discounts: Array<{
     id: string
@@ -1703,7 +1705,10 @@ export async function buildOrderItemsData(
   precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; rechazarSiNoSeReconoce: boolean; revisaPorRenglon?: boolean },
   db?: Prisma.TransactionClient,
   compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
-  /** D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto. */
+  /**
+   * D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto.
+   * hz:3d4be3d8:D3: con `VALE`, `autoDiscount` también se ignora: un vale nunca lleva el descuento que la caja pone sola.
+   */
   opciones?: {
     sinDescuentosConTope?: 'VALE' | 'CAJA'
     /**
@@ -2762,7 +2767,7 @@ export async function crearVentaDeMostradorEnTx(
     ajustesDePrecio,
     motivosPorRenglon,
     renglonesDistintos,
-    automaticos,
+    automaticos: automaticosDecididos,
   } = itemsNormales.length > 0
     ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
     : {
@@ -2845,7 +2850,7 @@ export async function crearVentaDeMostradorEnTx(
     d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
   // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento (a mano o puesto solo), la fila
   // de la cuenta es manual.
-  const yaEnUnRenglon = new Set([...discounts.map(d => d.id), ...idsDeAutomaticos(automaticos)])
+  const yaEnUnRenglon = new Set([...discounts.map(d => d.id), ...idsDeAutomaticos(automaticosDecididos)])
   const etiquetaRegistrada =
     etiquetaDeCuenta != null &&
     input.descuentoDeCatalogoId &&
@@ -3025,13 +3030,11 @@ export async function crearVentaDeMostradorEnTx(
   const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, cajaDeLaVenta)
   const turnoDeLaOrden = await turnoDeLaOrdenQueNace(tx, venueId, ventaDeLaCola, turnoVivo)
 
-  // hz:3d4be3d8:D3: el dueño pudo borrar el descuento después de que se leyó: el renglón entra sin liga y con el nombre que vio el cliente.
-  const vivos = await soloDescuentosVivosEnTx(tx, venueId, idsDeAutomaticos(automaticos))
-  for (const a of automaticos) {
-    if (!a.decision.entra || !a.decision.discountId || vivos.has(a.decision.discountId)) continue
-    const motivo = 'DESCUENTO_BORRADO'
-    a.decision = { ...a.decision, discountId: null, sinComprobar: motivo, rastro: { ...a.decision.rastro, motivo } }
-    itemsData.find(item => item.id === a.itemId).appliedDiscountId = null
+  // hz:3d4be3d8:D3: si el dueño borró el descuento después de que se leyó, el renglón entra sin liga. `usosDeLaVenta` (arriba) lee éstos: se
+  // llama después de guardar la venta.
+  const automaticos = await desligarBorradosEnTx(tx, venueId, automaticosDecididos)
+  for (const { itemId, decision } of automaticos) {
+    if (decision.entra) itemsData.find(item => item.id === itemId).appliedDiscountId = decision.discountId
   }
 
   const createdOrder = await tx.order.create({

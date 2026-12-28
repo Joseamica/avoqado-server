@@ -33,7 +33,7 @@ export type DecisionAutomatica =
 export type AutomaticoDelRenglon = { itemId: string; decision: DecisionAutomatica; pesos: number }
 
 /** Los descuentos a los que quedan ligados: los que hay que tomar al guardar y los que gastan un uso. */
-export const idsDeAutomaticos = (automaticos: AutomaticoDelRenglon[]): string[] =>
+export const idsDeAutomaticos = (automaticos: Array<{ decision: DecisionAutomatica }>): string[] =>
   automaticos.flatMap(({ decision }) => (decision.entra && decision.discountId ? [decision.discountId] : []))
 
 export const AUTO_DISCOUNT_INVALIDO = 'AUTO_DISCOUNT_INVALIDO'
@@ -157,6 +157,24 @@ export async function soloDescuentosVivosEnTx(tx: TxConReintento, venueId: strin
     ORDER BY id
     FOR KEY SHARE`
   return new Set(filas.map(f => f.id))
+}
+
+/**
+ * El dueño pudo borrar el descuento después de que se leyó: ese renglón entra igual, sin liga, con el nombre que vio el cliente y con rastro.
+ * Va antes de escribir cualquier renglón. Regresa copias, para que un reintento de la transacción parta de lo que se decidió.
+ */
+export async function desligarBorradosEnTx<T extends { decision: DecisionAutomatica }>(
+  tx: TxConReintento,
+  venueId: string,
+  automaticos: T[],
+): Promise<T[]> {
+  const vivos = await soloDescuentosVivosEnTx(tx, venueId, idsDeAutomaticos(automaticos))
+  return automaticos.map(a => {
+    const { decision } = a
+    if (!decision.entra || !decision.discountId || vivos.has(decision.discountId)) return a
+    const motivo = 'DESCUENTO_BORRADO'
+    return { ...a, decision: { ...decision, discountId: null, sinComprobar: motivo, rastro: { ...decision.rastro, motivo } } }
+  })
 }
 
 /** UN renglón de bitácora por venta con los automáticos que no cuadran, en la transacción que la guarda. Si todos cuadran, ninguno. */

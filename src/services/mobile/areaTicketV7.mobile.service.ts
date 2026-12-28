@@ -69,8 +69,8 @@ import { assertOrderCancellableUnderLock, avisarOrdenCancelada, devolverCanjesDe
 import {
   anotarAutomaticosSinComprobarEnTx,
   type AutomaticoDelRenglon,
+  desligarBorradosEnTx,
   idsDeAutomaticos,
-  soloDescuentosVivosEnTx,
 } from '../shared/decidirAutomatico'
 import { buildItemDiscountRow, calculateDiscountCents } from '../shared/discount.service'
 import { comoJson, nuevoRepartoDirigido } from '../shared/repartoDescuento'
@@ -2498,14 +2498,8 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           // (`../shared/turnoDeCaja.ts`), con el cliente de la transacción. Opcional.
           const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
-          // hz:3d4be3d8:D3: el dueño pudo borrar el descuento después de que se leyó: el renglón entra sin liga y con el nombre que vio el
-          // cliente (como en Cobrar). En copias, para que un reintento parta de lo que se decidió.
-          const vivos = await soloDescuentosVivosEnTx(tx, venueId, idsDeAutomaticos(normalBuild.automaticos))
-          const automaticos = normalBuild.automaticos.map((a): AutomaticoDelRenglon => {
-            if (!a.decision.entra || !a.decision.discountId || vivos.has(a.decision.discountId)) return a
-            const motivo = 'DESCUENTO_BORRADO'
-            return { ...a, decision: { ...a.decision, discountId: null, sinComprobar: motivo, rastro: { ...a.decision.rastro, motivo } } }
-          })
+          // hz:3d4be3d8:D3: si el dueño borró el descuento después de que se leyó, el renglón entra sin liga.
+          const automaticos = await desligarBorradosEnTx(tx, venueId, normalBuild.automaticos)
 
           const order = await tx.order.create({
             data: {

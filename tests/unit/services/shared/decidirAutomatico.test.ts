@@ -9,6 +9,7 @@ import {
   anotarAutomaticosSinComprobarEnTx,
   conHoraDeLaVenta,
   decidirAutomaticos,
+  desligarBorradosEnTx,
   filaDelAutomatico,
   soloDescuentosVivosEnTx,
   type AutoDiscountDelRenglon,
@@ -276,6 +277,30 @@ describe('`soloDescuentosVivosEnTx`', () => {
     expect(await soloDescuentosVivosEnTx(tx, 'venue-1', [])).toEqual(new Set())
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
+})
+
+it('`desligarBorradosEnTx`: el que borraron sale sin liga y con su motivo, en una copia; los demás, igual', async () => {
+  prismaMock.$queryRaw.mockResolvedValueOnce([{ id: 'd1' }])
+  const vivo = { item: 'a', decision: await decidir() }
+  const { decision } = vivo
+  if (!decision.entra) throw new Error('la firma es nuestra')
+  const borrado = { item: 'b', decision: { ...decision, discountId: 'd2' } }
+  const ajena = { item: 'c', decision: await decidir({ venue: 'venue-2' }) }
+
+  const [a, b, c] = await desligarBorradosEnTx(prismaMock as unknown as TxConReintento, 'venue-1', [vivo, borrado, ajena])
+
+  expect([a, c]).toEqual([vivo, ajena])
+  expect(b).toEqual({
+    item: 'b',
+    decision: {
+      ...decision,
+      discountId: null,
+      sinComprobar: 'DESCUENTO_BORRADO',
+      rastro: { ...decision.rastro, motivo: 'DESCUENTO_BORRADO' },
+    },
+  })
+  // Un reintento parte de lo que se decidió, no de lo que encontró el intento anterior.
+  expect(borrado.decision).toEqual({ ...decision, discountId: 'd2' })
 })
 
 it('el rastro: UN renglón de bitácora por venta con los que no cuadran, y ninguno si todos cuadran', async () => {

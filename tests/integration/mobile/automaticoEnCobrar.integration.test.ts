@@ -36,7 +36,7 @@ jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAnd
 // El módulo real, con una espía para meter al dueño justo antes o después de que la venta toma sus descuentos.
 jest.mock('@/services/shared/decidirAutomatico', () => {
   const real = jest.requireActual('@/services/shared/decidirAutomatico')
-  return { ...real, soloDescuentosVivosEnTx: jest.fn(real.soloDescuentosVivosEnTx) }
+  return { ...real, desligarBorradosEnTx: jest.fn(real.desligarBorradosEnTx) }
 })
 
 jest.setTimeout(120_000)
@@ -273,8 +273,8 @@ describe('🔴 una firma que no es nuestra', () => {
 })
 
 describe('🔴 el dueño y otra caja, en el mismo segundo', () => {
-  const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').soloDescuentosVivosEnTx
-  const espia = automatico.soloDescuentosVivosEnTx as jest.MockedFunction<typeof real>
+  const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
+  const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
 
   it('lo borra entre que se decide y se guarda: 201, fila sin liga y con el nombre de la firma', async () => {
     const p = await producto()
@@ -294,12 +294,12 @@ describe('🔴 el dueño y otra caja, en el mismo segundo', () => {
     let borrado!: Promise<unknown>
     let espero: unknown
     espia.mockImplementationOnce(async (tx, ...a) => {
-      const vivos = await real(tx, ...a)
+      const listos = await real(tx, ...a)
       const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
       // `.then`: Prisma no manda la consulta hasta que alguien la espera.
       borrado = enEspera(prisma.discount.delete({ where: { id: descuento.id } }).then(d => d))
       espero = await esperarBloqueado(prisma, { bloqueadoPor: [Number(pid)], consulta: /DELETE FROM .*"Discount"/, ms: 5_000 })
-      return vivos
+      return listos
     })
     const venta = await vender([renglon(p.id)])
     expect(espero).not.toBeNull()

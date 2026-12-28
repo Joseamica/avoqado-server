@@ -32,7 +32,7 @@ jest.mock('@/communication/sockets', () => ({
 // El módulo real, con una espía para meter al dueño (o a otra mesa) justo antes o después de que la ronda toma sus descuentos.
 jest.mock('@/services/shared/decidirAutomatico', () => {
   const real = jest.requireActual('@/services/shared/decidirAutomatico')
-  return { ...real, soloDescuentosVivosEnTx: jest.fn(real.soloDescuentosVivosEnTx) }
+  return { ...real, desligarBorradosEnTx: jest.fn(real.desligarBorradosEnTx) }
 })
 
 jest.setTimeout(120_000)
@@ -596,8 +596,8 @@ describe('🔴 lo que la caja mandó y hoy no cuadra', () => {
 })
 
 describe('🔴 el dueño y otra mesa, en el mismo segundo', () => {
-  const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').soloDescuentosVivosEnTx
-  const espia = automatico.soloDescuentosVivosEnTx as jest.MockedFunction<typeof real>
+  const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
+  const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
   beforeEach(() => espia.mockClear())
 
   /** La siguiente ronda se detiene con sus descuentos ya tomados y sin escribir nada, hasta `soltar`. */
@@ -607,11 +607,11 @@ describe('🔴 el dueño y otra mesa, en el mismo segundo', () => {
     const puerta = new Promise<void>(r => (soltar = r))
     const pid = new Promise<number>(r => (avisar = r))
     espia.mockImplementationOnce(async (tx, ...a) => {
-      const vivos = await real(tx, ...a)
+      const listos = await real(tx, ...a)
       const [fila] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
       avisar(Number(fila.pid))
       await puerta
-      return vivos
+      return listos
     })
     return { pid: aTiempo(pid, 10_000, 'la ronda no llegó a tomar sus descuentos'), soltar }
   }
@@ -636,12 +636,12 @@ describe('🔴 el dueño y otra mesa, en el mismo segundo', () => {
     let borrado!: Promise<unknown>
     let espero: unknown
     espia.mockImplementationOnce(async (tx, ...a) => {
-      const vivos = await real(tx, ...a)
+      const listos = await real(tx, ...a)
       const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
       // `.then`: Prisma no manda la consulta hasta que alguien la espera.
       borrado = enEspera(prisma.discount.delete({ where: { id: descuento.id } }).then(d => d))
       espero = await esperarBloqueado(prisma, { bloqueadoPor: [Number(pid)], consulta: /DELETE FROM .*"Discount"/, ms: 5_000 })
-      return vivos
+      return listos
     })
     await enviar(orderId, [renglon(p.id)])
     expect(espero).not.toBeNull()

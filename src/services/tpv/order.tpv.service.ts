@@ -62,9 +62,9 @@ import {
   AUTO_DISCOUNT_INVALIDO,
   conHoraDeLaVenta,
   decidirAutomaticos,
+  desligarBorradosEnTx,
   filaDelAutomatico,
   idsDeAutomaticos,
-  soloDescuentosVivosEnTx,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
   type DecisionAutomatica,
@@ -2555,14 +2555,8 @@ export async function addItemsToOrder(
         }
         // Order → Discount, por id y antes de escribir cualquier renglón de producto: sólo frena que los borren, no a otra mesa con el mismo
         // descuento (el candado del contador va al final, al sumar). El que el dueño ya borró no regresa: el renglón entra igual, sin liga.
-        const ids = [...decisiones.values()].flatMap(d => (d.entra && d.discountId ? [d.discountId] : []))
-        const vivos = await soloDescuentosVivosEnTx(tx, venueId, ids)
-        for (const { llave, item } of conAutomatico) {
-          const d = decisiones.get(llave)!
-          const seBorro = d.entra && d.discountId !== null && !vivos.has(d.discountId)
-          const motivo = 'DESCUENTO_BORRADO'
-          automaticoDe.set(item, seBorro ? { ...d, discountId: null, sinComprobar: motivo, rastro: { ...d.rastro, motivo } } : d)
-        }
+        const decididos = conAutomatico.map(({ llave, item }) => ({ item, decision: decisiones.get(llave)! }))
+        for (const { item, decision } of await desligarBorradosEnTx(tx, venueId, decididos)) automaticoDe.set(item, decision)
       }
       const automaticos: AutomaticoDelRenglon[] = []
       /** Lo que la caja rebajó sola en este renglón, sobre su importe completo (extras, cantidad o peso). Menos de un centavo no deja nada. */

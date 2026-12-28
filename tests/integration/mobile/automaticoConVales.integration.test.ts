@@ -23,7 +23,7 @@ import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 // El módulo real, con una espía para meter al dueño justo antes de que la venta toma sus descuentos.
 jest.mock('@/services/shared/decidirAutomatico', () => {
   const real = jest.requireActual('@/services/shared/decidirAutomatico')
-  return { ...real, soloDescuentosVivosEnTx: jest.fn(real.soloDescuentosVivosEnTx) }
+  return { ...real, desligarBorradosEnTx: jest.fn(real.desligarBorradosEnTx) }
 })
 
 jest.setTimeout(120_000)
@@ -259,8 +259,8 @@ describe('🔴 un vale y un producto suelto con su descuento automático', () =>
   })
 
   it('el dueño lo borra entre que se decide y se guarda: entra con lo que vio el cliente, sin liga y con rastro', async () => {
-    const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').soloDescuentosVivosEnTx
-    ;(automatico.soloDescuentosVivosEnTx as jest.MockedFunction<typeof real>).mockImplementationOnce(async (...a) => {
+    const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
+    ;(automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>).mockImplementationOnce(async (...a) => {
       await prisma.discount.delete({ where: { id: descuento.id } })
       return real(...a)
     })
