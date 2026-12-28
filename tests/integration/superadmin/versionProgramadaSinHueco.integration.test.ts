@@ -85,8 +85,7 @@ const lineas = [
       costos.createProviderCostStructure({ merchantAccountId: cuentaId, ...tasas(9), effectiveFrom, fixedCostPerTransaction: 1e9 }),
     borrar: (id: string) => costos.deleteProviderCostStructure(id),
     mover: (id: string, effectiveFrom: Date) => costos.updateProviderCostStructure(id, { effectiveFrom }),
-    moverConFin: (id: string, effectiveFrom: Date, effectiveTo: Date) =>
-      costos.updateProviderCostStructure(id, { effectiveFrom, effectiveTo }),
+    ponerFin: (id: string, effectiveTo: Date) => costos.updateProviderCostStructure(id, { effectiveTo }),
     lista: async (conProgramados: boolean) =>
       (await costos.getProviderCostStructures(cuentaId, false, conProgramados)).map(c => Math.round(Number(c.debitRate) * 100)),
     valorEn: async (fecha: Date) => {
@@ -114,8 +113,7 @@ const lineas = [
       }),
     borrar: (id: string) => plazos.deleteSettlementConfiguration(id),
     mover: (id: string, effectiveFrom: Date) => plazos.updateSettlementConfiguration(id, { effectiveFrom }),
-    moverConFin: (id: string, effectiveFrom: Date, effectiveTo: Date) =>
-      plazos.updateSettlementConfiguration(id, { effectiveFrom, effectiveTo }),
+    ponerFin: (id: string, effectiveTo: Date) => plazos.updateSettlementConfiguration(id, { effectiveTo }),
     lista: async (conProgramados: boolean) =>
       (await plazos.getSettlementConfigurations({ merchantAccountId: cuentaId }, false, conProgramados)).map(c => c.settlementDays),
     valorEn: async (fecha: Date) => (await findActiveSettlementConfig(cuentaId, 'AMEX', fecha))?.settlementDays ?? null,
@@ -195,12 +193,14 @@ describe.each(lineas)('$nombre: programar sin hueco', linea => {
   })
 
   // Codex r1 de esta tarjeta: lo que se rompía al ir escribiendo fechas de fin en las vecinas.
-  it('Codex #3: mover una programada con fecha de fin y luego borrarla no le pone ese fin a la de hoy', async () => {
-    const { id } = await linea.crear(2, enDias(30))
-    await linea.moverConFin(id, enDias(10), enDias(20))
-    await linea.borrar(id)
+  it('Codex r1 #3, r4 #3, r5 #1 y #4: ninguna versión lleva fecha de fin, ni la programada ni la que rige', async () => {
+    const { id } = await linea.crear(2, enDias(10))
+    await expect(linea.ponerFin(id, enDias(20))).rejects.toThrow(/no lleva fecha de fin/)
+    const hoy = await linea.crear(3, new Date())
+    await expect(linea.ponerFin(hoy.id, enDias(5))).rejects.toThrow(/no lleva fecha de fin/)
 
-    expect(await linea.valorEn(enDias(25))).toBe(1)
+    expect(await alrededorDe(enDias(10))).toEqual([3, 3, 2, 2])
+    expect(await linea.valorEn(enDias(25))).toBe(2)
   })
 
   it('programar, cambiar hoy, mover y quitar en cualquier orden: siempre rige la más nueva que ya empezó', async () => {
@@ -288,21 +288,19 @@ describe.each(lineas)('$nombre: programar sin hueco', linea => {
     expect(await alrededorDe(enDias(10))).toEqual([1, 1, 4, 4])
   })
 
-  it('apagar la de hoy y dar de alta otra el mismo día: la nueva rige de inmediato', async () => {
-    const { id } = await linea.crear(2, new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })))
-    await linea.apagar(id)
-    expect(await linea.valorEn(new Date())).toBeNull()
-    await linea.crear(3, new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })))
-
-    expect(await linea.valorEn(new Date())).toBe(3)
+  it('Codex r5 #9: mover una al día que otra ocupa a medianoche UTC se rechaza', async () => {
+    const dia = new Date(enDias(10).toISOString().slice(0, 10))
+    await linea.sembrar(2, dia)
+    const { id } = await linea.crear(3, enDias(20))
+    await expect(linea.mover(id, dia)).rejects.toThrow(/Ya hay un/)
   })
 
-  it('con fecha de fin en la que rige, al llegar ese día no vuelve una vieja', async () => {
-    const { id, effectiveFrom } = await linea.crear(2, new Date())
-    await linea.moverConFin(id, effectiveFrom, enDias(5))
+  it('corregir desde qué día aplicó la que rige: los días de antes son de la anterior', async () => {
+    const { id } = await linea.sembrar(2, mas(new Date(), -20 * DIA))
+    await linea.mover(id, mas(new Date(), -5 * DIA))
 
+    expect(await linea.valorEn(mas(new Date(), -10 * DIA))).toBe(1)
     expect(await linea.valorEn(new Date())).toBe(2)
-    expect(await linea.valorEn(enDias(6))).toBeNull()
   })
 
   it('mover una programada al día de otra se rechaza', async () => {
@@ -454,6 +452,64 @@ describe('costo del proveedor: activos', () => {
     expect(await lineas[0].valorEn(new Date())).toBe(2)
   })
 
+  it('Codex r5 #2: apagar el de hoy y dar de alta otro con la misma fecha avisa y no cambia nada', async () => {
+    const hoy = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }))
+    const { id } = await lineas[0].crear(2, hoy)
+    await lineas[0].apagar(id)
+    await expect(lineas[0].crear(3, hoy)).rejects.toThrow(/Ya hay un costo/)
+    expect(await lineas[0].valorEn(new Date())).toBeNull()
+  })
+
+  it('Codex r5 #3: un costo apagado que ya se usó en un cobro no se borra para reusar su fecha', async () => {
+    const org = await prisma.organization.create({ data: { name: llave, email: `${llave}@prueba.mx`, phone: '5500000000' } })
+    const venue = await prisma.venue.create({ data: { organizationId: org.id, name: llave, slug: llave } })
+    const usado = await lineas[0].crear(2, enDias(10))
+    await lineas[0].apagar(usado.id)
+    const order = await prisma.order.create({
+      data: { venueId: venue.id, orderNumber: llave, subtotal: 100, taxAmount: 0, total: 100 },
+    })
+    const payment = await prisma.payment.create({
+      data: {
+        venueId: venue.id,
+        orderId: order.id,
+        amount: 100,
+        method: 'CREDIT_CARD',
+        splitType: 'FULLPAYMENT',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 100,
+      },
+    })
+    await prisma.transactionCost.create({
+      data: {
+        paymentId: payment.id,
+        merchantAccountId: cuentaId,
+        providerCostStructureId: usado.id,
+        transactionType: 'CREDIT',
+        amount: 100,
+        providerRate: 0.02,
+        providerCostAmount: 2,
+        venueRate: 0.03,
+        venueChargeAmount: 3,
+        grossProfit: 1,
+        profitMargin: 0.33,
+      },
+    })
+    await expect(lineas[0].crear(3, enDias(10))).rejects.toThrow(/Ya hay un costo/)
+    expect(await prisma.providerCostStructure.count({ where: { id: usado.id } })).toBe(1)
+
+    await prisma.payment.deleteMany({ where: { id: payment.id } })
+    await prisma.order.deleteMany({ where: { id: order.id } })
+    await prisma.venue.deleteMany({ where: { id: venue.id } })
+    await prisma.organization.deleteMany({ where: { id: org.id } })
+  })
+
+  it('Codex r5 #10: sin ninguno que rija, la lista no enseña uno vencido', async () => {
+    await lineas[0].limpiar()
+    await lineas[0].sembrar(1, SIEMPRE, mas(new Date(), -DIA))
+    expect(await lineas[0].lista(false)).toEqual([])
+  })
+
   it('Codex r2 #1: repetir la baja de una programada ya cancelada no apaga el que rige cuando pasa su fecha', async () => {
     const ayer = await lineas[0].sembrar(2, mas(new Date(), -DIA))
     await prisma.providerCostStructure.update({ where: { id: ayer.id }, data: { active: false } })
@@ -465,6 +521,7 @@ describe('costo del proveedor: activos', () => {
 
 describe('plazo de depósito: filas que ya existen', () => {
   const plazoLinea = lineas[1]
+  const HACE_CINCO = mas(new Date(), -5 * DIA)
   beforeEach(() => plazoLinea.limpiar())
 
   it('cambiarlo hoy no le quita su plazo a los cobros de ayer', async () => {
@@ -529,6 +586,29 @@ describe('plazo de depósito: filas que ya existen', () => {
     await plazoLinea.crear(3, new Date())
 
     expect(await plazoLinea.valorEn(enDias(30))).toBe(3)
+  })
+
+  it('Codex r5 #6: borrar el que rige no le pone el plazo viejo a los cobros que él ya cubrió', async () => {
+    await plazoLinea.sembrar(1, SIEMPRE)
+    const { id } = await plazoLinea.sembrar(5, mas(new Date(), -15 * DIA))
+    await plazoLinea.borrar(id)
+
+    expect(await plazoLinea.valorEn(mas(new Date(), -10 * DIA))).toBeNull()
+    expect(await plazoLinea.valorEn(new Date())).toBeNull()
+    expect(await plazoLinea.valorEn(mas(new Date(), -16 * DIA))).toBe(1)
+  })
+
+  it.each([
+    ['otra posterior seguiría rigiendo', mas(HACE_CINCO, -5 * DIA), /Otro plazo empezó/],
+    ['esa fecha ya está ocupada', HACE_CINCO, /Ya hay un plazo/],
+  ])('Codex r5 #7: las cinco tarjetas de una vez, si en una %s no se guarda ninguna', async (_, desde, texto) => {
+    await prisma.settlementConfiguration.create({
+      data: { merchantAccountId: cuentaId, ...plazo(1), cardType: 'DEBIT', effectiveFrom: HACE_CINCO },
+    })
+    const cinco = (['CREDIT', 'DEBIT', 'AMEX', 'INTERNATIONAL', 'OTHER'] as const).map(cardType => ({ ...plazo(3), cardType }))
+    await expect(plazos.bulkCreateSettlementConfigurations(cuentaId, cinco, desde)).rejects.toThrow(texto)
+
+    expect(await plazoLinea.filas()).toBe(1)
   })
 
   it('cambiar el plazo de una tarjeta no toca el de las demás', async () => {

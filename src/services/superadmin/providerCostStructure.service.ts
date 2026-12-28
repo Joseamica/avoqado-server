@@ -2,7 +2,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
-import { inicioDeVigencia, venueStartOfDay } from '@/utils/datetime'
+import { inicioDeVigencia } from '@/utils/datetime'
 import { findActiveProviderCostStructure } from '../payments/transactionCost.service'
 import {
   avisarFechaRepetida,
@@ -10,6 +10,7 @@ import {
   enFilaPorCuenta,
   exigirCorregible,
   fechaQueCambia,
+  rechazarFechaDeFin,
   sinTerminar,
   unaPorPosicion,
 } from './versionesPorFecha'
@@ -123,7 +124,8 @@ export async function getProviderCostStructures(
   })
 
   if (includeInactive || includeScheduled) return costStructures
-  return unaPorPosicion(costStructures, c => c.merchantAccountId)
+  const ahora = new Date() // uno activo que ya venció no se enseña como el de hoy
+  return unaPorPosicion(costStructures, c => c.merchantAccountId, ahora).filter(c => !c.effectiveTo || c.effectiveTo >= ahora)
 }
 
 /**
@@ -241,10 +243,7 @@ export async function createProviderCostStructure(data: CreateProviderCostStruct
     await enFilaPorCuenta(tx, 'costo', merchantAccountId)
     const ahora = new Date()
     // `data.effectiveFrom`: el mismo día guardado antes, a medianoche UTC.
-    const repetida = await laDeEsaFecha(tx, merchantAccountId, [inicio, data.effectiveFrom], ahora)
-    // La base acepta una por fecha: si la de hoy ya se apagó, ésta empieza ahora mismo.
-    const desde = repetida && !repetida.active && inicio >= venueStartOfDay() ? ahora : inicio
-    if (desde === inicio) avisarFechaRepetida('costo', repetida)
+    avisarFechaRepetida('costo', await elDeEsaFecha(tx, merchantAccountId, [inicio, data.effectiveFrom], ahora))
     // Uno de hoy guardado con hora le ganaría a éste.
     await tx.providerCostStructure.updateMany({
       where: { merchantAccountId, active: true, effectiveFrom: { gt: inicio, lte: ahora } },
@@ -254,7 +253,7 @@ export async function createProviderCostStructure(data: CreateProviderCostStruct
       data: {
         providerId: merchantAccount.providerId,
         merchantAccountId: data.merchantAccountId,
-        effectiveFrom: desde,
+        effectiveFrom: inicio,
         effectiveTo: null, // New cost structure has no end date
         debitRate: data.debitRate,
         creditRate: data.creditRate,
@@ -309,6 +308,7 @@ export async function crearCostoSiNoRigeNinguno(data: Omit<Prisma.ProviderCostSt
  * @returns Updated cost structure
  */
 export async function updateProviderCostStructure(id: string, data: UpdateProviderCostStructureData) {
+  rechazarFechaDeFin('costo', data.effectiveTo)
   // Check if cost structure exists
   const existingCostStructure = await prisma.providerCostStructure.findUnique({
     where: { id },
@@ -332,13 +332,6 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
     throw new BadRequestError('internationalRate must be between 0 and 1 (0% to 100%)')
   }
 
-  // Validate timeline consistency if dates are being changed
-  if (data.effectiveFrom && data.effectiveTo) {
-    if (data.effectiveFrom >= data.effectiveTo) {
-      throw new BadRequestError('effectiveFrom must be before effectiveTo')
-    }
-  }
-
   const { merchantAccountId } = existingCostStructure
   const costStructure = await prisma.$transaction(async tx => {
     await enFilaPorCuenta(tx, 'costo', merchantAccountId)
@@ -349,7 +342,7 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
     exigirCorregible('costo', esta, rige, effectiveFrom, ahora)
     if (effectiveFrom) {
       const otros = { merchantAccountId, active: true, id: { not: id } }
-      avisarFechaRepetida('costo', await laDeEsaFecha(tx, merchantAccountId, [effectiveFrom], ahora, id))
+      avisarFechaRepetida('costo', await elDeEsaFecha(tx, merchantAccountId, [effectiveFrom, data.effectiveFrom!], ahora, id))
       avisarOtroEnMedio(
         'costo',
         await tx.providerCostStructure.findFirst({
@@ -358,7 +351,7 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
         }),
       )
     }
-    if (rige?.id === id && (data.active === false || data.effectiveTo)) await apagarLosDeAbajo(tx, esta, ahora)
+    if (rige?.id === id && data.active === false) await apagarLosDeAbajo(tx, esta, ahora)
 
     return tx.providerCostStructure.update({
       where: { id },
@@ -394,14 +387,15 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
   return costStructure
 }
 
-/** El costo que ocupa esa fecha, también uno apagado. Un programado que se apagó nunca rigió: se quita para poder usar su día otra vez. */
-async function laDeEsaFecha(tx: Prisma.TransactionClient, merchantAccountId: string, fechas: Date[], ahora: Date, menos?: string) {
+/** El costo que ocupa esa fecha (la base acepta uno), también apagado. Uno programado que se apagó sin usarse se quita: deja libre su día. */
+async function elDeEsaFecha(tx: Prisma.TransactionClient, merchantAccountId: string, fechas: Date[], ahora: Date, menos?: string) {
   const enEsaFecha = { merchantAccountId, id: { not: menos }, effectiveFrom: { in: fechas } }
-  await tx.providerCostStructure.deleteMany({ where: { ...enEsaFecha, active: false, effectiveFrom: { in: fechas, gt: ahora } } })
-  return tx.providerCostStructure.findFirst({ where: enEsaFecha, orderBy: { active: 'desc' }, select: { active: true } })
+  const sinUsar = { active: false, transactionCosts: { none: {} }, ecommerceMerchants: { none: {} } }
+  await tx.providerCostStructure.deleteMany({ where: { ...enEsaFecha, ...sinUsar, effectiveFrom: { in: fechas, gt: ahora } } })
+  return tx.providerCostStructure.findFirst({ where: enEsaFecha, select: { id: true } })
 }
 
-/** Al quitar el que rige (o ponerle fecha de fin), los más viejos que seguían abiertos debajo se apagan con él: si no, volvería a regir uno de ellos. */
+/** Al quitar el que rige, los más viejos que seguían abiertos debajo se apagan con él: si no, volvería a regir uno de ellos. */
 async function apagarLosDeAbajo(
   tx: Prisma.TransactionClient,
   { merchantAccountId, effectiveFrom }: { merchantAccountId: string; effectiveFrom: Date },

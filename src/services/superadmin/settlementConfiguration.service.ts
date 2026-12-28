@@ -10,6 +10,7 @@ import {
   enFilaPorCuenta,
   exigirCorregible,
   fechaQueCambia,
+  rechazarFechaDeFin,
   sinTerminar,
   unaPorPosicion,
 } from './versionesPorFecha'
@@ -186,22 +187,12 @@ export async function createSettlementConfiguration(data: CreateSettlementConfig
   const configuration = await prisma.$transaction(async tx => {
     await enFilaPorCuenta(tx, 'plazo', data.merchantAccountId)
     const ahora = new Date()
-    const repetido = await tx.settlementConfiguration.findFirst({
-      // `data.effectiveFrom`: el mismo día guardado antes, a medianoche UTC.
-      where: { ...deEstaTarjeta, effectiveFrom: { in: [inicio, data.effectiveFrom] } },
-      orderBy: { effectiveTo: { sort: 'desc', nulls: 'first' } },
+    await exigirFechaLibre(tx, data.merchantAccountId, [data.cardType], data.effectiveFrom, ahora)
+    // Uno de hoy guardado con hora le ganaría a éste: termina ahora.
+    await tx.settlementConfiguration.updateMany({
+      where: { ...deEstaTarjeta, effectiveFrom: { gt: inicio, lte: ahora }, ...sinTerminar(ahora) },
+      data: { effectiveTo: new Date(ahora.getTime() - 1) },
     })
-    // La base acepta uno por fecha: si el de hoy ya terminó, éste empieza ahora mismo.
-    const yaTermino = !!repetido?.effectiveTo && repetido.effectiveTo < ahora
-    const desde = yaTermino && inicio >= venueStartOfDay() ? ahora : inicio
-    if (desde === inicio) avisarFechaRepetida('plazo', repetido)
-    // Los que empezaron después y ya rigen le ganarían a éste: uno de hoy guardado con hora termina ahora; de otro día, se avisa.
-    const leGanan = { ...deEstaTarjeta, effectiveFrom: { gt: inicio, lte: ahora }, ...sinTerminar(ahora) }
-    if (inicio >= venueStartOfDay()) {
-      await tx.settlementConfiguration.updateMany({ where: leGanan, data: { effectiveTo: new Date(ahora.getTime() - 1) } })
-    } else {
-      avisarOtroEnMedio('plazo', await tx.settlementConfiguration.findFirst({ where: leGanan, orderBy: { effectiveFrom: 'desc' } }))
-    }
 
     return tx.settlementConfiguration.create({
       data: {
@@ -211,7 +202,7 @@ export async function createSettlementConfiguration(data: CreateSettlementConfig
         settlementDayType: data.settlementDayType,
         cutoffTime: data.cutoffTime,
         cutoffTimezone: data.cutoffTimezone,
-        effectiveFrom: desde,
+        effectiveFrom: inicio,
         notes: data.notes,
         createdBy: data.createdBy,
       },
@@ -237,6 +228,7 @@ export async function createSettlementConfiguration(data: CreateSettlementConfig
  * @returns Updated settlement configuration
  */
 export async function updateSettlementConfiguration(id: string, data: UpdateSettlementConfigData) {
+  rechazarFechaDeFin('plazo', data.effectiveTo)
   logger.info('Updating settlement configuration', { id, data })
 
   // Validate cutoff time format if provided
@@ -263,7 +255,6 @@ export async function updateSettlementConfiguration(id: string, data: UpdateSett
     throw new NotFoundError('Settlement configuration not found')
   }
 
-  const deEstaTarjeta = { merchantAccountId: existing.merchantAccountId, cardType: existing.cardType }
   const configuration = await prisma.$transaction(async tx => {
     await enFilaPorCuenta(tx, 'plazo', existing.merchantAccountId)
     const ahora = new Date()
@@ -271,18 +262,7 @@ export async function updateSettlementConfiguration(id: string, data: UpdateSett
     const rige = await findActiveSettlementConfig(existing.merchantAccountId, existing.cardType, ahora, tx)
     const effectiveFrom = fechaQueCambia(esta.effectiveFrom, data.effectiveFrom)
     exigirCorregible('plazo', esta, rige, effectiveFrom, ahora)
-    if (effectiveFrom) {
-      const otros = { ...deEstaTarjeta, id: { not: id } }
-      avisarFechaRepetida('plazo', await tx.settlementConfiguration.findFirst({ where: { ...otros, effectiveFrom }, select: { id: true } }))
-      avisarOtroEnMedio(
-        'plazo',
-        await tx.settlementConfiguration.findFirst({
-          where: { ...otros, effectiveFrom: { gt: effectiveFrom, lte: ahora }, ...sinTerminar(ahora) },
-          orderBy: { effectiveFrom: 'desc' },
-        }),
-      )
-    }
-    if (rige?.id === id && data.effectiveTo) await terminarLosDeAbajo(tx, rige, ahora)
+    if (effectiveFrom) await exigirFechaLibre(tx, existing.merchantAccountId, [existing.cardType], data.effectiveFrom!, ahora, id)
     return tx.settlementConfiguration.update({
       where: { id },
       data: { ...data, effectiveFrom },
@@ -295,15 +275,34 @@ export async function updateSettlementConfiguration(id: string, data: UpdateSett
   return configuration
 }
 
-/** Al borrar el que rige (o ponerle fecha de fin), los más viejos que seguían abiertos debajo terminan: si no, volvería a regir uno. */
+/** Ninguna de esas tarjetas tiene ya un plazo en esa fecha, ni otro posterior que seguiría ganándole. */
+async function exigirFechaLibre(
+  tx: Prisma.TransactionClient,
+  merchantAccountId: string,
+  tarjetas: TransactionCardType[],
+  pedida: Date,
+  ahora: Date,
+  menos?: string,
+) {
+  const inicio = inicioDeVigencia(pedida)
+  const otros = { merchantAccountId, cardType: { in: tarjetas }, id: { not: menos } }
+  // `pedida`: el mismo día guardado antes, a medianoche UTC.
+  const repetido = { ...otros, effectiveFrom: { in: [inicio, pedida] } }
+  avisarFechaRepetida('plazo', await tx.settlementConfiguration.findFirst({ where: repetido, select: { id: true } }))
+  if (!menos && inicio >= venueStartOfDay()) return // al dar de alta el de hoy, los de hoy con hora terminan
+  const leGana = { ...otros, effectiveFrom: { gt: inicio, lte: ahora }, ...sinTerminar(ahora) }
+  avisarOtroEnMedio('plazo', await tx.settlementConfiguration.findFirst({ where: leGana, orderBy: { effectiveFrom: 'desc' } }))
+}
+
+/** Al borrar el que rige, los más viejos que seguían abiertos debajo terminan donde empezaba él: si no, volvería a regir uno, hoy o en los días
+ *  que él ya cubrió. */
 async function terminarLosDeAbajo(
   tx: Prisma.TransactionClient,
   { merchantAccountId, cardType, effectiveFrom }: Pick<SettlementConfiguration, 'merchantAccountId' | 'cardType' | 'effectiveFrom'>,
-  ahora: Date,
 ) {
   await tx.settlementConfiguration.updateMany({
-    where: { merchantAccountId, cardType, effectiveFrom: { lt: effectiveFrom }, ...sinTerminar(ahora) },
-    data: { effectiveTo: new Date(ahora.getTime() - 1) },
+    where: { merchantAccountId, cardType, effectiveFrom: { lt: effectiveFrom }, ...sinTerminar(effectiveFrom) },
+    data: { effectiveTo: new Date(effectiveFrom.getTime() - 1) },
   })
 }
 
@@ -327,7 +326,7 @@ export async function deleteSettlementConfiguration(id: string) {
     await enFilaPorCuenta(tx, 'plazo', existing.merchantAccountId)
     const ahora = new Date()
     const rige = await findActiveSettlementConfig(existing.merchantAccountId, existing.cardType, ahora, tx)
-    if (rige?.id === id) await terminarLosDeAbajo(tx, rige, ahora)
+    if (rige?.id === id) await terminarLosDeAbajo(tx, rige)
     await tx.settlementConfiguration.delete({ where: { id } })
   })
 
@@ -388,6 +387,10 @@ export async function bulkCreateSettlementConfigurations(
     merchantAccountId,
     count: configs.length,
   })
+
+  // Las fechas de todas se revisan antes de guardar la primera: un rechazo a media lista dejaba unas tarjetas guardadas y otras no.
+  const tarjetas = configs.map(c => c.cardType)
+  await prisma.$transaction(tx => exigirFechaLibre(tx, merchantAccountId, tarjetas, effectiveFrom, new Date()))
 
   const createdConfigs = []
 

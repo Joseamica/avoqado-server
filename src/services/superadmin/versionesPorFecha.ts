@@ -38,6 +38,11 @@ export function fechaQueCambia(guardada: Date, pedida?: Date): Date | undefined 
   return pedida && ![desde, desde - (desde % 86_400_000)].includes(pedida.getTime()) ? inicioDeVigencia(pedida) : undefined
 }
 
+/** Con fecha de fin, al llegar ese día volvería uno viejo o no quedaría ninguno. Ninguna pantalla la manda; la tarjeta del panel tampoco la acepta. */
+export function rechazarFechaDeFin(que: 'costo' | 'plazo', fin?: Date | null) {
+  if (fin) throw new BadRequestError(`Un ${que} no lleva fecha de fin. Para cambiarlo desde otro día, guarda uno nuevo con esa fecha.`)
+}
+
 export function avisarFechaRepetida(que: 'costo' | 'plazo', repetida: unknown) {
   if (repetida) throw new ConflictError(`Ya hay un ${que} que empieza en esa fecha. Actualiza la página y corrige ése.`)
 }

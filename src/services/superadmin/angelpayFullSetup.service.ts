@@ -19,6 +19,7 @@
 import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, ConflictError, NotFoundError, ValidationError } from '../../errors/AppError'
 import logger from '../../config/logger'
+import { inicioDeVigencia } from '@/utils/datetime'
 import { isNumericMerchantId } from '../../lib/angelpayValidators'
 import { angelPayIdentityConflict, lockAngelPayVenue } from '../../lib/angelpayIdentity'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
@@ -310,7 +311,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
               taxRate: input.cost.taxRate,
               fixedCostPerTransaction: input.cost.fixedCostPerTransaction ?? null,
               monthlyFee: input.cost.monthlyFee ?? null,
-              effectiveFrom: new Date(input.cost.effectiveFrom),
+              effectiveFrom: inicioDeVigencia(new Date(input.cost.effectiveFrom)),
               active: true,
             },
           })
@@ -368,7 +369,7 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
                 settlementDayType: input.settlement.settlementDayType,
                 cutoffTime: input.settlement.cutoffTime,
                 cutoffTimezone: input.settlement.cutoffTimezone,
-                effectiveFrom: new Date(input.settlement.effectiveFrom),
+                effectiveFrom: inicioDeVigencia(new Date(input.settlement.effectiveFrom)),
                 createdBy: createdBy ?? null,
               },
             })
