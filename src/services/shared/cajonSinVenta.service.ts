@@ -99,7 +99,8 @@ export async function registrarCajonSinVenta(params: {
       data: {
         [fila.openedAtIsArrival ? 'receivedAt' : 'openedAt']: fila.openedAt.toISOString(),
         result: fila.result,
-        ...(fila.staffName === YA_NO_ESTA ? { staffName: YA_NO_ESTA } : {}),
+        // Siempre: si eliminan su ficha después, la bitácora pierde la liga y diría «Sistema» (Codex r3 #4).
+        staffName: fila.staffName,
         ...(fila.authorizedByName ? { authorizedByName: fila.authorizedByName } : {}),
         ...(fila.uploadedByName ? { uploadedByName: fila.uploadedByName } : {}),
       },
@@ -110,15 +111,19 @@ export async function registrarCajonSinVenta(params: {
 
 /** Lo que ve el dueño, la más reciente primero, con el total. */
 export async function listarCajonSinVenta(venueId: string, { page, pageSize }: { page: number; pageSize: number }) {
-  const [filas, total] = await Promise.all([
-    prisma.cashDrawerNoSaleOpen.findMany({
-      where: { venueId },
-      orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    }),
-    prisma.cashDrawerNoSaleOpen.count({ where: { venueId } }),
-  ])
+  // Una sola foto de la base: que el total y los renglones no se contradigan si llega una justo entonces.
+  const [filas, total] = await prisma.$transaction(
+    [
+      prisma.cashDrawerNoSaleOpen.findMany({
+        where: { venueId },
+        orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      prisma.cashDrawerNoSaleOpen.count({ where: { venueId } }),
+    ],
+    { isolationLevel: 'RepeatableRead' },
+  )
   const uids = [...new Set(filas.flatMap(f => (f.deviceUid ? [f.deviceUid] : [])))]
   const aparatos = uids.length
     ? await prisma.terminal.findMany({

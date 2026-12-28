@@ -161,6 +161,8 @@ describe('subir una apertura', () => {
     const enBitacora = (logAction as jest.Mock).mock.calls.map(([x]) => Object.keys(x.data))
     expect(enBitacora).toEqual([expect.arrayContaining(['openedAt']), expect.arrayContaining(['receivedAt'])])
     expect(enBitacora[1]).not.toContain('openedAt')
+    // El nombre va siempre: si después eliminan su ficha, la bitácora no dice «Sistema» (Codex r3 #4).
+    expect(enBitacora.every(k => k.includes('staffName'))).toBe(true)
   })
 
   it('quien no es de la sucursal no escribe, y un cuerpo malo se rechaza', async () => {
