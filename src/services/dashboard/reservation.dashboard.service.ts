@@ -570,7 +570,6 @@ export async function createReservation(
       // Fin del BLOQUE DE AGENDA (`endsAt` + buffer del servicio). `finalEndsAt`
       // sigue siendo la hora del cliente; esta es la que aparta calendario.
       let blockedEndsAt: Date
-      let finBase: Date | undefined
 
       if (bloque) {
         modifierRows = bloque.extras.map(extra => ({ ...extra, price: new Prisma.Decimal(extra.price) }))
@@ -592,7 +591,6 @@ export async function createReservation(
         finalEndsAt = resolvedWindow.finalEndsAt
         finalDuration = resolvedWindow.finalDurationMin
         blockedEndsAt = resolvedWindow.blockedEndsAt
-        finBase = resolvedWindow.baseEndsAt
       } else {
         if (isAppointment && isStaffAware(settings)) {
           const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
@@ -641,13 +639,13 @@ export async function createReservation(
       }
 
       // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta, hasta
-      // donde llega (con `base`, la página manda el fin sin los extras).
+      // donde llega (con `base`, abajo se exige que el apartado termine exactamente en este fin).
       const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
       if (
         context.writeOrigin === 'PUBLIC' &&
         conCita &&
         !nacePagada &&
-        (!context.appointmentHoldId || (finBase ?? finalEndsAt) > data.endsAt)
+        (!context.appointmentHoldId || (context.windowSemantics !== 'base' && finalEndsAt > data.endsAt))
       ) {
         await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }

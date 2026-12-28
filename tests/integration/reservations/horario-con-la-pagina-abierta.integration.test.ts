@@ -201,6 +201,14 @@ describe('D1: el horario cambió con la página abierta', () => {
     expect(antes.status).toBe(201)
     await ponerHorario('17:30') // lo que ya apartó se le respeta
     expect((await crear('16:45', { holdId: antes.body.holdId })).status).toBe(201)
+    await prisma.reservation.deleteMany({ where: { venueId } })
+    // También si el fin que mandó trae el segundo de diferencia que se tolera.
+    await ponerHorario('18:00')
+    const unSegundoMenos = { endsAt: new Date(new Date(base('16:45').endsAt).getTime() - 1000).toISOString() }
+    const casi = await publico('post', '/reservations/hold').send({ partySize: 1, ...base('16:45'), ...unSegundoMenos })
+    expect(casi.status).toBe(201)
+    await ponerHorario('17:45')
+    expect((await crear('16:45', { holdId: casi.body.holdId, ...unSegundoMenos })).status).toBe(201)
   })
 
   it('🔴 sin apartado se revisa la hora que se va a guardar: un minuto de más o un evento junto al servicio', async () => {
