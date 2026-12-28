@@ -16188,7 +16188,7 @@
     "avoqado-web-dashboard:src/lib/avisosDeGuardado.tsx": [
       {
         "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
-        "sourceRef": "79d1b54480f192da98c73049e14e17563f5ae294"
+        "sourceRef": "a86bc1684a4391f40d1712d1bfc94168868202be"
       }
     ],
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
@@ -16204,7 +16204,7 @@
     "avoqado-web-dashboard:src/lib/guardadoSeguro.ts": [
       {
         "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
-        "sourceRef": "79d1b54480f192da98c73049e14e17563f5ae294"
+        "sourceRef": "a86bc1684a4391f40d1712d1bfc94168868202be"
       }
     ],
     "avoqado-web-dashboard:src/lib/inventoryWaste.ts": [
@@ -16318,7 +16318,7 @@
       },
       {
         "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
-        "sourceRef": "79d1b54480f192da98c73049e14e17563f5ae294"
+        "sourceRef": "a86bc1684a4391f40d1712d1bfc94168868202be"
       },
       {
         "pagina": "dashboard/caja/efectivo-sin-corte",

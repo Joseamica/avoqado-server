@@ -1,19 +1,19 @@
 {
   "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "79d1b54480f192da98c73049e14e17563f5ae294",
+  "sourceRef": "a86bc1684a4391f40d1712d1bfc94168868202be",
   "version": "sin publicar; sale con el PR de hz:dffff673:D9 a develop",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
-      "linea": 270,
+      "linea": 268,
       "cita": "\"tarda\": \"Seguimos guardando tu cambio\""
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
-      "linea": 271,
+      "linea": 269,
       "cita": "\"tardaPorque\": \"Está tardando más de lo normal. Si se cortó el internet, lo guardamos en cuanto vuelva, o te decimos si no se pudo.\""
     },
     {
@@ -25,53 +25,53 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 286,
+      "linea": 283,
       "cita": "\"noLlego_one\": \"Tu cambio no llegó ({{hora}})\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 288,
+      "linea": 285,
       "cita": "\"noLlegoDescripcion_one\":"
     },
     {
       "paso": 3,
       "archivo": "src/lib/guardadoSeguro.ts",
-      "linea": 423,
+      "linea": 487,
       "cita": "JSON.parse(sessionStorage.getItem(ANOTADOS)"
     },
     {
       "paso": 3,
       "archivo": "src/lib/guardadoSeguro.ts",
-      "linea": 138,
-      "cita": "sessionStorage.setItem(ANOTADOS, JSON.stringify("
+      "linea": 154,
+      "cita": "sessionStorage.setItem("
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 278,
+      "linea": 275,
       "cita": "\"llego_one\": \"Tu cambio sí llegó ({{hora}})\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 280,
-      "cita": "\"llegoDescripcion_one\": \"Revisa que haya quedado completo antes de repetirlo. Si no lo ves, recarga.\""
+      "linea": 277,
+      "cita": "\"llegoDescripcion_one\": \"Revisa que haya quedado completo antes de repetirlo. Si no lo ves, termina lo que estés escribiendo y recarga.\""
     },
     {
       "paso": 4,
       "archivo": "src/lib/avisosDeGuardado.tsx",
-      "linea": 53,
-      "cita": "<ToastAction altText={i18n.t("
+      "linea": 71,
+      "cita": "guardados.alSaberse(d => {"
     }
   ],
   "permisos": [],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Sin conexión un guardado nuevo no sale y se dice",
-      "archivo": "src/locales/es/common.json",
-      "linea": 269
+      "afirmacion": "Sin internet desde antes no sale nada; si ya hay algo esperando, también espera",
+      "archivo": "src/lib/guardadoSeguro.ts",
+      "linea": 394
     }
   ],
   "rutas": [],
@@ -92,7 +92,7 @@
       "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/recargo-si-llego.png"
     ],
     "filasCreadas": [],
-    "nota": "34 casos con la red cortada, lenta y colgada: recorrido/d9.mjs, completo.mjs y precios.mjs"
+    "nota": "38 casos con la red cortada, lenta y colgada: recorrido/d9.mjs, completo.mjs, precios.mjs y turno.mjs"
   },
   "codex": {
     "lote": 1,

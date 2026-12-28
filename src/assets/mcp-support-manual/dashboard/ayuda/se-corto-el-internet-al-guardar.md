@@ -7,7 +7,7 @@ task: se-corto-el-internet-al-guardar
 requiredPermissions: []
 money: false
 sourceRepo: avoqado-web-dashboard
-sourceRef: 79d1b54480f192da98c73049e14e17563f5ae294
+sourceRef: a86bc1684a4391f40d1712d1bfc94168868202be
 browserTested: 2026-12-28
 keywords:
   - se cortó el internet mientras guardaba
@@ -37,7 +37,7 @@ Si se corta el internet justo al guardar, el panel averigua solo si tu cambio ll
 1. Si el botón se queda en «Guardando…» y sale «Seguimos guardando tu cambio», revisa tu internet y espera. En cuanto vuelva, el panel termina de guardarlo y la ventana se cierra sola.
 2. Si al volver sale «Tu cambio no llegó», no se guardó. Tu formulario sigue ahí: toca *Guardar* otra vez.
 3. Mientras espera, mejor no recargues la página: puedes perder lo que tengas escrito. Si de todos modos recargas, al volver un aviso te dice en qué quedó: «Tu cambio sí llegó» o «Tu cambio no llegó».
-4. Si sale «Tu cambio sí llegó», revisa que haya quedado completo antes de repetirlo. Si no lo ves en la pantalla, toca *Recargar* en ese aviso.
+4. Si sale «Tu cambio sí llegó», revisa que haya quedado completo antes de repetirlo. Si no lo ves en la pantalla, termina lo que estés escribiendo y recarga la página.
 
 ## Problemas frecuentes
 
@@ -45,12 +45,12 @@ Si se corta el internet justo al guardar, el panel averigua solo si tu cambio ll
 - No puedo cerrar la ventana: mientras guarda no se cierra, para no perder lo que escribiste. En cuanto termina se cierra sola, o te deja cerrarla si no se pudo.
 - «No pudimos confirmar si tu cambio se guardó»: sale si recargaste y todavía no hay conexión. Se queda y cambia solo cuando se sabe.
 - «Lo que habías mandado antes sí llegó, así que esto no se mandó.»: tocaste *Guardar* otra vez y el primero ya estaba guardado. Revisa cómo quedó y, si todavía falta algo, hazlo otra vez.
-- «Lo que mandaste antes todavía se está guardando.»: espera un momento y vuelve a intentarlo.
-- «Sigue sin haber conexión. Esto no se mandó.»: revisa tu internet y vuelve a tocar *Guardar* cuando regrese.
+- Guardé varios cambios mientras no había internet: salen en el orden en que los hiciste, en cuanto vuelva la conexión. Si corregiste dos veces lo mismo, queda lo último.
+- Pasaron más de 5 minutos sin internet: el panel ya no lo manda solo, para no poner algo viejo encima. Si no alcanzó a llegar, te avisa y lo guardas otra vez.
 - «No sabemos si tu cambio se guardó»: revisa en la lista antes de repetirlo, para no tenerlo dos veces.
 - «Hubo un problema con tu cambio»: sí llegó, pero no quedó bien. El aviso puede decir por qué (por ejemplo, un nombre que ya existe). Corrígelo y guarda otra vez.
 - «2 cambios sí llegaron»: se cortó la conexión con varios guardados a la vez. El aviso los cuenta juntos y dice a qué horas fueron.
 - Si se te cerró la sesión mientras guardabas, vuelve a entrar en esa misma pestaña: el panel te dice en qué quedó.
 - Si cerraste la pestaña antes de que avisara, revisa en la lista si quedó antes de repetirlo.
 - Al subir una foto, un archivo o importar clientes no sale este aviso: si falla, revisa cómo quedó antes de repetirlo.
-- Sin internet el panel no guarda nada nuevo. Para vender o cobrar en efectivo sin internet usa la tablet o la computadora de la caja.
+- Si no hay internet desde antes de tocar *Guardar*, el panel te lo dice y no guarda. Hazlo otra vez cuando regrese. Para vender o cobrar en efectivo sin internet usa la tablet o la computadora de la caja.
