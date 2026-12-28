@@ -281,9 +281,7 @@
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/q08-nadia-pedido.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/q12-rita-no-se-pudo.jpg"
     ],
-    "filasCreadas": [
-      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
-    ],
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
     "nota": "Se vio: pedir desde la ficha y desde el alta (con dos toques, UN mensaje), *Volver a mandar*, *Copiar liga*, *Quitar anticipo* con su confirmación, sin teléfono, sin servicio con precio, el pago que aparece solo con la cita abierta, la llegada con el anticipo descontado, otra persona que lo pide primero, la cajera sin permiso, una mesa de restaurante sin botón, sin WiFi, con el SERVIDOR colgado, red lenta y respuesta perdida; y con el botón apagado, que lo ya pedido se maneja igual. `q08` y `q12` son de la vuelta anterior, el mismo día, con la rama antes de su último cambio. NO PROBADO en la tableta: «No se puede pagar: es más de lo que cobra la reserva…», «El cliente ya lo pagó» y los cobros en línea sin conectar (sí en sus pruebas automáticas). Con WhatsApp simulado: ningún mensaje real. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja-pedir.md (workspace)."
   },
   "codex": {

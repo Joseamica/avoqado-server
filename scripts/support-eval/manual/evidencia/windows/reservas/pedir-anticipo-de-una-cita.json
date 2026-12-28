@@ -283,9 +283,7 @@
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w43-rita-llego.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w44-vuelve-a-mandar.jpg"
     ],
-    "filasCreadas": [
-      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
-    ],
+    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
     "nota": "apkSha256 es el de pos.jar (ZIP: 521308fe67e23f104803aa197ff1dcd64e19ec3a5ad7362a2261ca48239ece0e). Se vio: pedir desde la ficha y desde *Crear cita* (con doble clic, UN mensaje), *Volver a mandar* antes y después de un minuto, *Copiar liga* (pegada, es la buena), *Quitar anticipo* con su confirmación, sin teléfono, sin servicio con precio, el pago que aparece solo con la cita abierta, la llegada con el anticipo descontado ($800 - $150 = $650), sin conexión, con el SERVIDOR colgado, red lenta y respuesta perdida. NO PROBADO en WINDOWS: «Anticipo pedido. No se pudo mandar por WhatsApp…», «No se puede pagar: es más de lo que cobra la reserva…», «El cliente ya lo pagó», los cobros en línea sin conectar y la mesa de restaurante (el código es el de la tableta). Con WhatsApp simulado: ningún mensaje real. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja-pedir.md (workspace)."
   },
   "codex": {
