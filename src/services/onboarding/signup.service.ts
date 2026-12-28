@@ -135,6 +135,7 @@ export async function esProspectoDeLanding(staffId: string, opts: { exigirSinCon
       id: staffId,
       active: true,
       googleId: null,
+      emailCodeLogin: false,
       ...(exigirSinContrasena ? { password: null } : {}),
       organizations: {
         some: { role: OrgRole.OWNER, isActive: true, isPrimary: true, organization: { onboardingCompletedAt: null } },
@@ -459,7 +460,7 @@ export async function signupFromLanding(input: LandingSignupInput): Promise<Land
   // 1. Cuenta existente: hay DOS casos y tratarlos igual hace dano.
   const existing = await prisma.staff.findUnique({ where: { email: normalizedEmail } })
 
-  if (existing && existing.password !== null) {
+  if (existing && (existing.password !== null || existing.emailCodeLogin)) {
     // YA ES CLIENTE (tiene contrasena, su negocio opera). Aqui NO se le toca el
     // resetToken: sobrescribirlo invalidaria una recuperacion de contrasena
     // legitima en curso, y dejaria que cualquiera dispare correos a cualquier
