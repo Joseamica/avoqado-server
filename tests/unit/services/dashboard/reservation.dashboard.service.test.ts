@@ -3657,6 +3657,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: existing.assignedStaffId,
         partySize: existing.partySize,
         classSessionId: null,
+        customerId: existing.customerId ?? null,
         status: existing.status,
         updatedAt: existing.updatedAt,
       })
@@ -3722,6 +3723,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: existing.assignedStaffId,
         partySize: existing.partySize,
         classSessionId: existing.classSessionId,
+        customerId: existing.customerId ?? null,
         status: existing.status,
         updatedAt: existing.updatedAt,
       })
@@ -3777,6 +3779,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: existing.assignedStaffId,
         partySize: existing.partySize,
         classSessionId: null,
+        customerId: existing.customerId ?? null,
         status: existing.status,
         updatedAt: existing.updatedAt,
       })
@@ -5133,6 +5136,7 @@ describe('rescheduleAppointmentReservation', () => {
       assignedStaffId: reservation.assignedStaffId,
       partySize: reservation.partySize,
       classSessionId: reservation.classSessionId,
+      customerId: reservation.customerId ?? null,
       status: reservation.status,
       updatedAt: reservation.startsAt,
     }
