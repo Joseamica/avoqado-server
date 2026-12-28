@@ -706,7 +706,7 @@ const SIN_ANTICIPO = {
   depositLinkSentAt: null,
 }
 const noSeQuita = (porque: string) => new ConflictError(porque, 'DEPOSIT_NOT_REMOVABLE')
-const yaLoPago = () => new ConflictError('El cliente ya lo pagó.', 'DEPOSIT_ALREADY_PAID')
+export const yaLoPago = () => new ConflictError('El cliente ya lo pagó.', 'DEPOSIT_ALREADY_PAID')
 const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intenta de nuevo.', 'DEPOSIT_LINK_NOT_CLOSED')
 
 export async function exigirQueSeQuite(a: DelQueVio) {

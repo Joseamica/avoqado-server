@@ -422,6 +422,36 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
         await devolver(c.id)
         expect(await preguntar(c.id, 'PAID_BACK', randomUUID())).toMatchObject(descartado(/^Ya se devolvió: .*No entregues otra vez\.$/))
       })
+
+      // Codex código r3 #2: «recíbelo otra vez» de una cita que ya no lo admite.
+      it.each([
+        ['ganó su liga', { depositStatus: 'PAID', depositAmount: 300, depositRequestedAt: new Date() }, 'El cliente ya lo pagó.'],
+        ['pagó su liga y no vino', { depositStatus: 'FORFEITED', depositAmount: 300, status: 'NO_SHOW' }, 'El cliente ya lo pagó.'],
+        ['la cancelaron', { status: 'CANCELLED' }, 'No se puede pedir un anticipo: la cita ya está cancelada.'],
+      ] as Array<[string, Extra, string]>)(
+        'no quedó y ya no se puede recibir (%s): dice por qué y que lo regrese',
+        async (_caso, extra, porque) => {
+          const c = await cita(extra)
+          expect(await preguntar(c.id, 'RECEIVED', randomUUID())).toMatchObject({
+            status: 409,
+            body: { code: 'DEPOSIT_ATTEMPT_DISCARDED', message: `No quedó registrado. ${porque} Si ya te dio el dinero, regrésaselo.` },
+          })
+          expect(await movimientos(c)).toHaveLength(0)
+        },
+      )
+
+      it('otra caja lo recibió y ya lo devolvió, o el negocio se lo quedó: tampoco dice que lo reciba otra vez', async () => {
+        const devuelta = await conAnticipo()
+        await devolver(devuelta.id)
+        expect(await preguntar(devuelta.id, 'RECEIVED', randomUUID())).toMatchObject(
+          descartado(/^No quedó registrado\. Ya se devolvió un anticipo de esta cita\..* Si ya te dio el dinero, regrésaselo\.$/),
+        )
+        const quedada = await conAnticipo()
+        await prisma.reservation.update({ where: { id: quedada.id }, data: { status: 'NO_SHOW', depositStatus: 'FORFEITED' } })
+        expect(await preguntar(quedada.id, 'RECEIVED', randomUUID())).toMatchObject(
+          descartado(/^Ya dejó su anticipo: .*No le cobres otro\.$/),
+        )
+      })
     })
 
     it('sin caja abierta, no se recibe en efectivo', async () => {

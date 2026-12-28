@@ -181,12 +181,11 @@ export async function comoQuedoEsteToque(a: {
           entityId: id,
           data: { confirmationCode: cita.confirmationCode, movement: action, idempotencyKey: llave },
         })
-      // Otra persona lo hizo mientras tanto: se dice quién, para que nadie cobre ni entregue otra vez.
-      const yaEsta = cita.depositPaidWith && (action === DEVUELTO ? cita.refundStatus : cita.depositStatus === 'PAID')
-      if (yaEsta) return (await yaSeRegistro(tx, cita, action)).message
-      return action === DEVUELTO
-        ? 'No quedó registrada: no le entregues nada. Si se le va a devolver, hazlo otra vez.'
-        : 'No quedó registrado. Si ya te dio el dinero, recíbelo otra vez.'
+      // Si otra persona lo hizo mientras tanto, se dice quién: que nadie cobre ni entregue otra vez.
+      if (action === RECIBIDO) return (await import('./recibirAnticipo.service')).siNoQuedoRecibido(tx, cita)
+      return cita.depositPaidWith && cita.refundStatus
+        ? (await yaSeRegistro(tx, cita, action)).message
+        : 'No quedó registrada: no le entregues nada. Si se le va a devolver, hazlo otra vez.'
     },
     { etiqueta: 'comoQuedoEsteToque', ...ORDER_LOCK_WAIT_BUDGET },
   )

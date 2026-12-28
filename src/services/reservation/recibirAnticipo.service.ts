@@ -8,7 +8,7 @@ import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.serv
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { revisarCita, vencerSuLiga } from './anticipoDelPersonal.service'
+import { revisarCita, vencerSuLiga, yaLoPago } from './anticipoDelPersonal.service'
 import { cajaQueVio, type EnLaCaja, loQueRegistroEsteToque, RECIBIDO, registrarEnLaCajaEnTx, yaSeRegistro } from './anticipoEnLaCaja'
 import { avisarCitaConfirmada } from './avisoDeCitaConfirmada'
 import { enPesos } from './preguntaDelAnticipo'
@@ -28,6 +28,23 @@ const cambio = () => new ConflictError('El anticipo cambió. Revísalo antes de 
 const NOTA_DE_QUE_DEBE_TODO = /(?: • )?\[PAY-AT-VENUE\] Cliente debe \$[\d.,]+ al llegar \(no se pudo cobrar en línea\)/g
 export const sinLaNotaDeQueDebeTodo = (notas: string | null) => notas?.replace(NOTA_DE_QUE_DEBE_TODO, '').replace(/^ • /, '').trim() || null
 
+const yaLoDejo = ({ depositStatus }: Reservation) => depositStatus === 'PAID' || depositStatus === 'FORFEITED'
+
+/**
+ * «Revisar» no encontró ese toque: qué hace quien ya tiene el dinero en la mano. Con «recíbelo otra vez» de una cita que ya pagó por su liga, lo
+ * intentaba para nada (Codex código r3 #2). Con la cita tomada.
+ */
+export async function siNoQuedoRecibido(tx: Prisma.TransactionClient, cita: Reservation) {
+  if (cita.depositPaidWith && yaLoDejo(cita)) return (await yaSeRegistro(tx, cita, RECIBIDO)).message
+  const { id: reservationId, venueId } = cita
+  const no = yaLoDejo(cita)
+    ? yaLoPago()
+    : (await revisarCita(tx, { venueId, reservationId, cobraEnLinea: () => true, enLaCaja: true })).rechazo
+  return no
+    ? `No quedó registrado. ${no.message} Si ya te dio el dinero, regrésaselo.`
+    : 'No quedó registrado. Si ya te dio el dinero, recíbelo otra vez.'
+}
+
 /** `null`: su liga ya no es la que se venció; hay que vencer la de ahora y empezar otra vez. */
 export async function recibirEnTx(tx: Prisma.TransactionClient, a: Recibir, ligaVencida: string | null) {
   const { venueId, reservationId: id, amount, paidWith } = a
@@ -38,7 +55,7 @@ export async function recibirEnTx(tx: Prisma.TransactionClient, a: Recibir, liga
   if (suyo) return { cita, ...suyo, repetido: true }
   if (cita.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
   // Quien llega segundo se entera de quién lo recibió, no sólo de que «cambió».
-  if (cita.depositPaidWith && cita.depositStatus === 'PAID') throw await yaSeRegistro(tx, cita, RECIBIDO)
+  if (yaLoDejo(cita)) throw cita.depositPaidWith ? await yaSeRegistro(tx, cita, RECIBIDO) : yaLoPago()
   if ((a.pedidoEl?.getTime() ?? null) !== (cita.depositRequestedAt?.getTime() ?? null)) throw cambio()
   const { rechazo, total } = await revisarCita(tx, { venueId, reservationId: id, cobraEnLinea: () => true, enLaCaja: true })
   if (rechazo) throw rechazo
