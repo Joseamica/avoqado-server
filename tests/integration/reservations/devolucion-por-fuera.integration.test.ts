@@ -360,7 +360,7 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
   const quedo = async (id: string) => ({
     descontado: (await pagosDeSusCuentas(id)).length,
     depositStatus: (await leer(id)).depositStatus,
-    casos: (await casos(id)).map(c => c.stripeEventId.split(':')[0]),
+    casos: (await casos(id)).map(c => c.stripeEventId?.split(':')[0]),
   })
   // La llegada se guarda antes de que nazca su cuenta: si la vuelta cae en medio, nadie ha dicho qué pasó en la caja y queda ese caso.
   const EN_MEDIO = { descontado: 0, depositStatus: 'REFUNDED', casos: ['deposito-devuelto-sin-respuesta'] }
