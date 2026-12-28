@@ -60,6 +60,7 @@ const aSaldo = (s: Escenario, cents: number, customerId = s.customer.id, payment
     reason: 'RETURNED_GOODS',
     staffId: s.staffId,
     refundMethod: 'STORE_CREDIT',
+    vioLasDevoluciones: true, // varias seguidas de la misma venta: la espera de quien no las vio se prueba en `reembolsoDelPos`
     customerId,
     idempotencyKey: `saldo-${randomUUID().slice(0, 12)}`,
   })

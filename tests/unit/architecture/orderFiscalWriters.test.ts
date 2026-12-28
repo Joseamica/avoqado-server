@@ -1573,6 +1573,7 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder': 1,
   'src/services/dashboard/discountEngine.service.ts#applyAutomaticDiscounts': 1,
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': 1,
+  'src/services/terminal-payment.service.ts#TerminalPaymentService.abrirDevolucionEnTerminal': 1,
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': 1,
   'src/services/mobile/comp-item.mobile.service.ts#compOrderItem': 1,
   'src/services/mobile/comp-item.mobile.service.ts#compWholeOrder': 1,

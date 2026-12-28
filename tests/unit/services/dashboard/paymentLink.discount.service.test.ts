@@ -155,7 +155,7 @@ describe('crear liga con descuento', () => {
     [{ scope: 'ITEM' }, 'Es solo para ciertos productos o categorías'],
     [{ type: 'COMP' }, 'Es una cortesía'],
     [{ requiresApproval: true }, 'Pide autorización de un gerente'],
-    [{ isAutomatic: true }, 'Se aplica solo en el POS'],
+    [{ isAutomatic: true }, 'Es automático: no se usa en ligas de pago'],
     [{ buyQuantity: 2 }, 'Es una promoción de tipo 2×1'],
     [{ maxUsesPerCustomer: 1 }, 'Tiene límite por cliente: escríbelo a mano'],
     [{ customerGroupId: 'g1' }, 'Es solo para un grupo de clientes'],

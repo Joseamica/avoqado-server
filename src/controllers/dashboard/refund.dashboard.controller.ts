@@ -8,6 +8,7 @@ import { resolveReversedCardRefund } from '@/services/online-ordering/card/refun
 import { reembolsarLigaALaTarjeta } from '../../services/online-ordering/card/refundDeLiga.service'
 import { creditoAlDevolverEnCaja } from '../../services/online-ordering/salida/enEspera'
 import { exigirSoloSaldoFueraDelPos } from '../../services/storeCredit/storeCreditRefund.service'
+import { rechazarSiLaTerminalEstaDevolviendo } from '../../services/storeCredit/terminalRefundMarker'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
 import prisma from '../../utils/prismaClient'
 import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos, vieneAusente } from '../../services/shared/devueltoDeUnCobro'
@@ -23,8 +24,19 @@ const MOTIVOS_DEL_PANEL = new Set<string>(['RETURNED_GOODS', 'ACCIDENTAL_CHARGE'
 export async function issueRefund(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
-    const { amount, items, restockItemIds, reason, note, tipRefundCents, idempotencyKey, parts, covers, devolucionesVistas } =
-      req.body ?? {}
+    const {
+      amount,
+      items,
+      restockItemIds,
+      reason,
+      note,
+      tipRefundCents,
+      idempotencyKey,
+      parts,
+      covers,
+      devolucionesVistas,
+      devolucionesDelFolioVistas: vistasDelFolio,
+    } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
     if (!vieneAusente(amount) && !esCantidadPositivaEnCentavos(amount)) {
@@ -56,6 +68,11 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
     if (!vieneAusente(devolucionesVistas) && !(Array.isArray(devolucionesVistas) && devolucionesVistas.every(d => typeof d === 'string'))) {
       return res.status(400).json({ success: false, message: 'devolucionesVistas debe ser una lista de ids' })
     }
+    // hz:801a9cf9:D2: las de TODA la cuenta que había al abrir la ventana (`listRefunds`), como el POS. Los paneles viejos no la mandan y siguen igual.
+    if (!vieneAusente(vistasDelFolio) && !(Array.isArray(vistasDelFolio) && vistasDelFolio.every(d => typeof d === 'string'))) {
+      return res.status(400).json({ success: false, message: 'devolucionesDelFolioVistas debe ser una lista de ids' })
+    }
+    const partes = partesDeLaPeticion(parts)
 
     const result = await refundPayment({
       // Codex r2 #3: el permiso que concedió la ruta para ESTE destino (el panel no escoge medio; ver `destinoDelReembolso`).
@@ -70,10 +87,21 @@ export async function issueRefund(req: Request, res: Response, next: NextFunctio
       staffId: req.authContext?.userId,
       note: typeof note === 'string' ? note : null,
       tipRefundCents: typeof tipRefundCents === 'number' ? tipRefundCents : undefined,
-      parts: partesDeLaPeticion(parts),
+      parts: partes,
       covers: cubiertasDeLaPeticion(covers),
       reglasBajoCandado: async (tx, cobro) => {
-        // Es la lista de ESTE cobro; los demás de una devolución repartida los cuida su reparto, que se vuelve a calcular bajo el candado.
+        // Repartida entra una vez por cobro: la cuenta se mira en el primero, antes de escribir ninguno. Las mismas dos reglas del POS.
+        if (vistasDelFolio && cobro.original.id === (partes?.[0]?.paymentId ?? paymentId)) {
+          const { orderId } = cobro.original
+          await refundService.exigirDevolucionesVistasEnTx(tx, {
+            venueId,
+            orderId,
+            compra: true,
+            devolucionesDelFolioVistas: vistasDelFolio,
+          })
+          await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+        }
+        // Es la lista de ESTE cobro.
         if (devolucionesVistas && cobro.original.id === paymentId) refundService.devolucionesVistasEnElCobro(cobro, devolucionesVistas)
         await exigirSoloSaldoFueraDelPos(tx, { venueId, reason, pagadoConSaldo: cobro.original.tenderSystemKind === 'GIFT_CARD' })
       },
@@ -170,6 +198,8 @@ export async function resolveCardRefund(req: Request, res: Response, next: NextF
 export async function listRefunds(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, paymentId } = req.params
+    // hz:801a9cf9:D2: las de TODA la cuenta. Se leen ANTES que la lista: la que entre en medio puede verse, pero cuenta como no vista.
+    const devolucionesDelFolio = await refundService.devolucionesDelFolioDelCobro(venueId, paymentId)
     // hz:f240839f:D1: `credito`, si es de un pedido en línea pagado en la caja y algo se pagó con un paquete: ¿vuelve solo?
     const [refunds, credito] = await Promise.all([
       refundService.listRefundsForPayment(venueId, paymentId),
@@ -179,7 +209,7 @@ export async function listRefunds(req: Request, res: Response, next: NextFunctio
         return null
       }),
     ])
-    return res.status(200).json({ success: true, data: refunds, ...(credito ? { credito } : {}) })
+    return res.status(200).json({ success: true, data: refunds, devolucionesDelFolio, ...(credito ? { credito } : {}) })
   } catch (error) {
     next(error)
   }
