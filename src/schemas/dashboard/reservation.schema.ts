@@ -740,7 +740,7 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       partySize: z.number().int().min(1).max(100).optional(),
       productId: bookedProductIdWireSchema.optional(),
       // Multi-service appointments (Square pattern). When present, the controller
-      // sums durations + sets productId = productIds[0] for back-compat.
+      // sets productId (the appointment first) for back-compat; `createReservation` resolves the duration.
       productIds: bookedProductIdsWireSchema.optional(),
       staffId: z.string({ invalid_type_error: 'staffId debe ser texto' }).min(1, 'staffId es requerido').optional(),
       windowSemantics: z.literal('base', { invalid_type_error: 'windowSemantics debe ser base' }).optional(),
@@ -816,7 +816,8 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
     .refine(
       data => {
         // Skip duration check for CLASS bookings — duration comes from the session
-        if (data.classSessionId || data.windowSemantics === 'base') return true
+        // Con un producto lo revisa `createReservation`, que sabe si es una cita: ahí «cambió la duración» es un 409 que la página entiende.
+        if (data.classSessionId || data.windowSemantics === 'base' || data.productId || data.productIds) return true
         if (!data.startsAt || !data.endsAt || data.duration == null) return true // validated above
         const diffMin = Math.round((data.endsAt.getTime() - data.startsAt.getTime()) / 60000)
         return Math.abs(diffMin - data.duration) <= 1

@@ -1156,12 +1156,9 @@ describe('Reservation Dashboard Service', () => {
         jest
           .spyOn(reservationSettingsService, 'getReservationSettings')
           .mockResolvedValue(makeReservationSettings({ capacityMode: 'pacing', pacingMaxPerSlot: null }))
-        prismaMock.product.findFirst.mockResolvedValue({
-          id: 'prod-1',
-          price: new Prisma.Decimal(100),
-          eventCapacity: null,
-          type: 'APPOINTMENTS_SERVICE',
-        } as any)
+        const servicio = { id: 'prod-1', price: new Prisma.Decimal(100), eventCapacity: null, type: 'APPOINTMENTS_SERVICE', duration: 60 }
+        prismaMock.product.findFirst.mockResolvedValue(servicio as any)
+        prismaMock.product.findMany.mockResolvedValue([servicio] as any)
         prismaMock.reservation.findUnique.mockResolvedValue(null)
         prismaMock.reservation.create.mockImplementation(async ({ data }: any) => createMockReservation(data))
         const occupancy = jest
@@ -1575,7 +1572,9 @@ describe('Reservation Dashboard Service', () => {
         price: new Prisma.Decimal(100),
         eventCapacity: 2,
       })
-      prismaMock.$queryRaw.mockResolvedValueOnce([{ partySize: 2 }]) // Already full
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        { partySize: 2, startsAt: new Date('2026-03-01T14:00:00Z'), blockedEndsAt: new Date('2026-03-01T15:00:00Z') },
+      ]) // Already full
 
       await expect(
         createReservation(

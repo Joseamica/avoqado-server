@@ -55,11 +55,15 @@ export interface CanonicalAppointmentDurationArgs {
   venueId: string
   productIds: string[]
   settings: ReservationConfig
+  /** Una cita puede llevar eventos: cada uno suma su duración, igual que un servicio. */
+  conEventos?: boolean
 }
 
 export interface ResolveAppointmentWindowInput extends CanonicalAppointmentDurationArgs {
   startsAt: Date
   baseEndsAt: Date
+  /** `baseEndsAt` ya trae los minutos de los extras: así lo manda la página sin `windowSemantics: base` (hz:390a177e:D1). */
+  traeExtras?: boolean
   modifierSelections: ModifierSelectionInput[]
 }
 
@@ -79,7 +83,7 @@ function stableDedupe(values: string[]): string[] {
   return [...new Set(values)]
 }
 
-function appointmentWindowChanged(expectedBaseDurationMin: number, startsAt?: Date): ConflictError {
+export function appointmentWindowChanged(expectedBaseDurationMin: number, startsAt?: Date): ConflictError {
   return new ConflictError('La duración del servicio cambió. Selecciona el horario nuevamente.', 'APPOINTMENT_WINDOW_CHANGED', {
     expectedBaseDurationMin,
     ...(startsAt && {
@@ -170,7 +174,7 @@ export function applyBufferToEndsAt(endsAt: Date, bufferAfterMin: number): Date 
   return bufferAfterMin > 0 ? new Date(endsAt.getTime() + bufferAfterMin * 60_000) : endsAt
 }
 
-/** Cuánto dura un servicio de cita al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
+/** Cuánto dura un servicio de cita o un evento al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
 export function duracionDelServicio(
   product: { duration: number | null; durationMinutes: number | null },
   defaultDurationMin: number,
@@ -191,9 +195,9 @@ export async function resolveCanonicalAppointmentDuration(
     where: {
       id: { in: productIds },
       venueId: args.venueId,
-      type: 'APPOINTMENTS_SERVICE',
+      type: args.conEventos ? { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } : 'APPOINTMENTS_SERVICE',
     },
-    select: { id: true, duration: true, durationMinutes: true, bufferAfterMin: true },
+    select: { id: true, type: true, duration: true, durationMinutes: true, bufferAfterMin: true },
   })
 
   if (products.length !== productIds.length) {
@@ -216,7 +220,8 @@ export async function resolveCanonicalAppointmentDuration(
     // UN solo buffer al final de la cita, el MAYOR de los servicios incluidos.
     // Sumarlos inflaría una cita de tres servicios hasta volverla invendible, y
     // la limpieza real ocurre una vez, al terminar la sesión completa.
-    bufferAfterMin = Math.max(bufferAfterMin, sanitizeBufferAfterMin(product.bufferAfterMin))
+    // Es de las citas: un evento no lo lleva.
+    if (product.type !== 'EVENT') bufferAfterMin = Math.max(bufferAfterMin, sanitizeBufferAfterMin(product.bufferAfterMin))
   }
 
   // El buffer viaja APARTE de la duración canónica a propósito: si entrara aquí,
@@ -274,12 +279,16 @@ export async function resolveAppointmentWindow(
   if (canonical.canonicalBaseDurationMin > MAX_FINAL_DURATION_MIN) {
     throw new BadRequestError('La duración base de la cita no puede exceder 1440 minutos')
   }
+  const modifiers = await resolveModifierSelections(tx, canonical.productIds, input.modifierSelections)
   const expectedBaseEndsAt = new Date(input.startsAt.getTime() + canonical.canonicalBaseDurationMin * 60_000)
-  if (Math.abs(input.baseEndsAt.getTime() - expectedBaseEndsAt.getTime()) > BASE_WINDOW_TOLERANCE_MS) {
+  const extrasEnElFin = input.traeExtras ? modifiers.totalDurationDelta * 60_000 : 0
+  // Con los extras ya sumados, la lista de horas no puede corregir la duración: un minuto de diferencia se dice como cualquiera, o la
+  // clienta vería «ocupado» en esa misma hora una y otra vez.
+  const tolerancia = input.traeExtras ? BASE_WINDOW_TOLERANCE_MS - 1 : BASE_WINDOW_TOLERANCE_MS
+  if (Math.abs(input.baseEndsAt.getTime() - extrasEnElFin - expectedBaseEndsAt.getTime()) > tolerancia) {
     throw appointmentWindowChanged(canonical.canonicalBaseDurationMin, input.startsAt)
   }
 
-  const modifiers = await resolveModifierSelections(tx, canonical.productIds, input.modifierSelections)
   const finalDurationMin = canonical.canonicalBaseDurationMin + modifiers.totalDurationDelta
   if (!Number.isInteger(finalDurationMin) || finalDurationMin <= 0 || finalDurationMin > MAX_FINAL_DURATION_MIN) {
     throw new BadRequestError('La duración final de la cita debe estar entre 1 y 1440 minutos')

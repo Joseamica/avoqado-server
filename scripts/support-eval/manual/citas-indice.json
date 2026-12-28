@@ -15649,6 +15649,12 @@
         "sourceRef": "50b767468c24cd1bda1ab0923d0a580a10c21a41"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",

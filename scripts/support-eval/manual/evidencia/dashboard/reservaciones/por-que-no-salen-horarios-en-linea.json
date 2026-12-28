@@ -358,6 +358,11 @@
       "ruta": "Problema: la noche completa sale al elegir el día en que abre",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
       "linea": 226
+    },
+    {
+      "ruta": "Problema: si el negocio cambió la duración con la página abierta, no se guarda y se le dice",
+      "archivo": "avoqado-server/src/services/reservation/resolveAppointmentWindow.ts",
+      "linea": 86
     }
   ],
   "aparato": {

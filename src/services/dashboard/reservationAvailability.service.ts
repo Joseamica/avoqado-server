@@ -281,6 +281,7 @@ export async function getAvailableSlots(
       tableId: true,
       assignedStaffId: true,
       productId: true,
+      productIds: true,
       product: { select: { type: true } },
       partySize: true,
       status: true,
@@ -449,7 +450,7 @@ export async function getAvailableSlots(
 
     // Product capacity check (sum partySize, not count reservations)
     if (leadProductId && productCapacity !== null) {
-      const productOverlap = overlapping.filter(r => r.productId === leadProductId)
+      const productOverlap = overlapping.filter(r => r.productId === leadProductId || r.productIds.includes(leadProductId))
       const occupiedSlots = productOverlap.reduce((sum, r) => sum + r.partySize, 0)
       if (occupiedSlots + (options.partySize ?? 1) > productCapacity) {
         continue
