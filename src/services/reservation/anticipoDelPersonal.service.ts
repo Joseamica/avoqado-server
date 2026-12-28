@@ -800,6 +800,8 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver): Promise<LoD
   else await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
   const vista = await tx.reservation.findFirst({ where: { id, venueId } })
   if (!vista) throw new NotFoundError('Reservación no encontrada')
+  const suyo = enLaCaja && (await loQueRegistroEsteToque(tx, vista, DEVUELTO, enLaCaja.llave))
+  if (suyo) return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined, ...suyo }
   if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
   if (vista.depositPaidWith && !enLaCaja)
     throw new ConflictError(
@@ -808,12 +810,8 @@ export async function devolverEnTx(tx: TxConReintento, a: Devolver): Promise<LoD
     )
   if (enLaCaja) {
     if (vista.depositPaidWith !== enLaCaja.paidWith) throw noSeDevuelveEnLaCaja()
-    if (vista.refundStatus) {
-      const suyo = await loQueRegistroEsteToque(tx, vista, DEVUELTO, enLaCaja.llave)
-      if (suyo) return { cita: vista, cuenta: null, hizo: 'NADA' as const, correctionId: undefined, ...suyo }
-      // Nunca «listo» a quien llega segundo: entregaría el dinero otra vez.
-      throw await yaSeRegistro(tx, vista, DEVUELTO)
-    }
+    // Nunca «listo» a quien llega segundo: entregaría el dinero otra vez.
+    if (vista.refundStatus) throw await yaSeRegistro(tx, vista, DEVUELTO)
   }
   const dicho = a.answersDepositQuestion ? await revisarRespuesta(tx, a, 'CHARGED_ALL') : null
   const cancelada = vista.status === 'CANCELLED'

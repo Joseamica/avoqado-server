@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
-import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { checkAnyPermission, checkPermission } from '../../middlewares/checkPermission.middleware'
 import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/reservation.dashboard.controller'
@@ -27,6 +27,7 @@ import {
   productStaffParamsSchema,
   replaceStaffScheduleBodySchema,
   replaceProductStaffBodySchema,
+  depositAttemptOutcomeBodySchema,
   payBackDepositBodySchema,
   receiveDepositBodySchema,
   requestDepositBodySchema,
@@ -235,6 +236,13 @@ router.post(
   checkPermission('payments:refund'),
   validateRequest(z.object({ body: payBackDepositBodySchema })),
   controller.payBackDeposit,
+)
+// No mueve dinero: lo pregunta quien ve la cita o quien lo pudo mandar, sin el PIN de un gerente. Sin `conClave`: siempre contesta lo mismo.
+router.post(
+  '/:id/deposit-request/attempt-outcome',
+  checkAnyPermission(['reservations:read', 'payments:create', 'payments:refund']),
+  validateRequest(z.object({ body: depositAttemptOutcomeBodySchema })),
+  controller.depositAttemptOutcome,
 )
 router.post('/:id/deposit-request/settled', conClave, checkPermission('reservations:update'), controller.settleDepositRequest)
 

@@ -356,6 +356,73 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
       expect(await bitacora(c.id)).toHaveLength(2)
     })
 
+    // Codex código r2: «Revisar» pregunta; no repite. Lo puede tocar cualquiera que vea la cita.
+    describe('¿cómo quedó ese toque?', () => {
+      const preguntar = (id: string, movement: 'RECEIVED' | 'PAID_BACK', attemptKey: string, o: Opciones = {}) =>
+        llamar('post', id, '/deposit-request/attempt-outcome', { movement, attemptKey }, o)
+      const descartado = (mensaje: string | RegExp) => ({
+        status: 409,
+        body: expect.objectContaining({ code: 'DEPOSIT_ATTEMPT_DISCARDED', message: expect.stringMatching(mensaje) }),
+      })
+
+      it('quedó: dice con qué movimiento, también si después se devolvió', async () => {
+        const c = await cita()
+        const [entra, sale] = [randomUUID(), randomUUID()]
+        const recibido = await recibir(c, {}, { llave: entra })
+        const antes = await preguntar(c.id, 'RECEIVED', entra)
+        expect([antes.status, antes.body.cashEvent?.id]).toEqual([200, recibido.body.cashEvent.id])
+
+        const devuelto = await devolver(c.id, {}, { llave: sale })
+        const [laEntrada, laSalida] = [await preguntar(c.id, 'RECEIVED', entra), await preguntar(c.id, 'PAID_BACK', sale)]
+        expect([laEntrada.status, laEntrada.body.cashEvent?.id]).toEqual([200, recibido.body.cashEvent.id])
+        expect([laSalida.status, laSalida.body.cashEvent?.id]).toEqual([200, devuelto.body.cashEvent.id])
+        expect(await movimientos(c)).toHaveLength(2)
+        expect(await bitacora(c.id)).toHaveLength(2)
+      })
+
+      it('por transferencia no hay movimiento de caja que decir', async () => {
+        const c = await cita()
+        const llave = randomUUID()
+        await recibir(c, { paidWith: 'TRANSFER', cashSessionId: undefined }, { llave })
+        const r = await preguntar(c.id, 'RECEIVED', llave)
+        expect([r.status, r.body.cashEvent, r.body.reservation?.depositPaidWith]).toEqual([200, null, 'TRANSFER'])
+      })
+
+      it('no había quedado: no lo registra, y si llega tarde ya no entra', async () => {
+        const c = await cita()
+        const [entra, sale] = [randomUUID(), randomUUID()]
+        expect(await preguntar(c.id, 'RECEIVED', entra)).toMatchObject(descartado(/^No quedó registrado\./))
+        expect(await preguntar(c.id, 'RECEIVED', entra)).toMatchObject(descartado(/^No quedó registrado\./))
+        expect(await recibir(c, {}, { llave: entra })).toMatchObject(descartado(/descartado/))
+        expect(await movimientos(c)).toHaveLength(0)
+        expect(await bitacora(c.id)).toHaveLength(1)
+
+        expect((await recibir(c, {}, { llave: randomUUID() })).status).toBe(200)
+        expect(await preguntar(c.id, 'PAID_BACK', sale)).toMatchObject(descartado(/^No quedó registrada: no le entregues nada\./))
+        expect(await devolver(c.id, {}, { llave: sale })).toMatchObject(descartado(/descartado/))
+        expect(await leer(c.id)).toMatchObject({ depositStatus: 'PAID', refundStatus: null })
+        expect((await devolver(c.id, {}, { llave: randomUUID() })).status).toBe(200)
+        expect((await movimientos(c)).map(m => m.tipo)).toEqual(['PAY_IN', 'PAY_OUT'])
+      })
+
+      it('al mismo tiempo que el toque: o quedó y lo dice, o no quedó nunca', async () => {
+        for (let i = 0; i < 6; i++) {
+          const c = await cita()
+          const llave = randomUUID()
+          const [toque, dice] = await Promise.all([recibir(c, {}, { llave }), preguntar(c.id, 'RECEIVED', llave)])
+          expect(dice.status).toBe(toque.status)
+          expect(await movimientos(c)).toHaveLength(toque.status === 200 ? 1 : 0)
+        }
+      })
+
+      it('lo hizo otra persona: dice quién, para no cobrar ni entregar otra vez', async () => {
+        const c = await conAnticipo()
+        expect(await preguntar(c.id, 'RECEIVED', randomUUID())).toMatchObject(descartado(/^Ya dejó su anticipo: .*No le cobres otro\.$/))
+        await devolver(c.id)
+        expect(await preguntar(c.id, 'PAID_BACK', randomUUID())).toMatchObject(descartado(/^Ya se devolvió: .*No entregues otra vez\.$/))
+      })
+    })
+
     it('sin caja abierta, no se recibe en efectivo', async () => {
       await prisma.cashDrawerSession.updateMany({ where: { venueId }, data: { status: 'CLOSED', closedAt: new Date() } })
       const c = await cita()

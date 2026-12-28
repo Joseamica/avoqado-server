@@ -532,6 +532,10 @@ export const receiveDepositBodySchema = z.object({
   expectedRequestedAt: z.string().datetime('La fecha del anticipo no es válida').nullable(),
 })
 export const payBackDepositBodySchema = z.object({ ...enLaCaja, answersDepositQuestion: z.boolean().optional() })
+export const depositAttemptOutcomeBodySchema = z.object({
+  movement: z.enum(['RECEIVED', 'PAID_BACK'], { errorMap: () => ({ message: 'Indica si se recibió o se devolvió' }) }),
+  attemptKey: z.string({ required_error: 'Falta decir cuál intento' }).trim().min(1, 'Falta decir cuál intento').max(200),
+})
 
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.
 const textoCorto = (campo: string) => z.string().trim().max(280, `${campo} no puede pasar de 280 caracteres`).nullish()

@@ -11,6 +11,7 @@ import {
   reenviarLigaDelAnticipo,
 } from '../../services/reservation/anticipoDelPersonal.service'
 import { formatEvent } from '../../services/mobile/cash-drawer.mobile.service'
+import { comoQuedoEsteToque, DEVUELTO, RECIBIDO } from '../../services/reservation/anticipoEnLaCaja'
 import { recibirAnticipo } from '../../services/reservation/recibirAnticipo.service'
 import {
   abrirCuentaDelAnticipo,
@@ -447,6 +448,25 @@ export async function payBackDeposit(req: Request, res: Response, next: NextFunc
       enLaCaja: { paidWith, cashSessionId, llave: req.get('idempotency-key')?.trim() },
     })
     res.json({ reservation: await laFichaDespuesDe(cita), cashEvent: cashEvent ? formatEvent(cashEvent) : null })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/attempt-outcome (hz:0e9fdf20:D24) → `{ reservation, cashEvent }`
+ * ¿Quedó registrado ese toque? 409 `DEPOSIT_ATTEMPT_DISCARDED` si no: ya tampoco puede quedar después.
+ */
+export async function depositAttemptOutcome(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { cita, cashEvent } = await comoQuedoEsteToque({
+      venueId: resolveVenueId(req),
+      reservationId: req.params.id,
+      staffId: (req as any).authContext.userId,
+      action: req.body.movement === 'RECEIVED' ? RECIBIDO : DEVUELTO,
+      llave: req.body.attemptKey,
+    })
+    res.json({ reservation: await laFichaDespuesDe(cita), cashEvent: cashEvent && formatEvent(cashEvent) })
   } catch (error) {
     next(error)
   }

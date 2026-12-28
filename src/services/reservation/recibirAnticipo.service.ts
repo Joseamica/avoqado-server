@@ -34,13 +34,11 @@ export async function recibirEnTx(tx: Prisma.TransactionClient, a: Recibir, liga
   await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
   const cita = await tx.reservation.findFirst({ where: { id, venueId } })
   if (!cita) throw new NotFoundError('Reservación no encontrada')
+  const suyo = await loQueRegistroEsteToque(tx, cita, RECIBIDO, a.llave)
+  if (suyo) return { cita, ...suyo, repetido: true }
   if (cita.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
-  if (cita.depositPaidWith && cita.depositStatus === 'PAID') {
-    const suyo = await loQueRegistroEsteToque(tx, cita, RECIBIDO, a.llave)
-    if (suyo) return { cita, ...suyo, repetido: true }
-    // Quien llega segundo se entera de quién lo recibió, no sólo de que «cambió».
-    throw await yaSeRegistro(tx, cita, RECIBIDO)
-  }
+  // Quien llega segundo se entera de quién lo recibió, no sólo de que «cambió».
+  if (cita.depositPaidWith && cita.depositStatus === 'PAID') throw await yaSeRegistro(tx, cita, RECIBIDO)
   if ((a.pedidoEl?.getTime() ?? null) !== (cita.depositRequestedAt?.getTime() ?? null)) throw cambio()
   const { rechazo, total } = await revisarCita(tx, { venueId, reservationId: id, cobraEnLinea: () => true, enLaCaja: true })
   if (rechazo) throw rechazo
