@@ -180,7 +180,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     if (reservationId) {
       const reservation = await prisma.reservation.findFirst({
         where: { id: reservationId, venueId },
-        select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true },
+        select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true, partySize: true },
       })
       if (!reservation) throw new NotFoundError('Reservación no encontrada')
       if (isStaffAware(settings) && reservation.assignedStaffId === null) {
@@ -191,6 +191,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       slotOptions = {
         fixedDurationMin: reservation.duration,
         partySize: partySize ? Number(partySize) : undefined,
+        personasDeLaClienta: partySize ? Number(partySize) : reservation.partySize,
         tableId,
         staffId: reservation.assignedStaffId ?? undefined,
         productId: storedProductIds[0],

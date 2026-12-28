@@ -452,7 +452,9 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     const globalLimit = isStaffAware(settings)
       ? (settings.scheduling.pacingMaxPerSlot ?? null)
       : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-    if (globalLimit !== null) {
+    // hz:bea1acdf:D2: un evento solo no ocupa el lugar de una cita; su cupo se revisa al confirmar, igual que al reservarlo.
+    const principal = await tx.product.findFirst({ where: { id: productIds[0], venueId: input.venueId }, select: { type: true } })
+    if (globalLimit !== null && principal?.type !== 'EVENT') {
       const { reservations, holds } = await countAppointmentOccupancy(tx, {
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,

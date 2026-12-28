@@ -101,11 +101,14 @@ async function apartadosVivos(
       expiresAt: true,
       productIds: true,
       heldForReservationId: true,
-      heldForReservation: { select: { status: true } },
+      heldForReservation: { select: { status: true, product: { select: { type: true } } } },
       reservationCheckout: { select: { id: true } },
     },
   })
-  const vivos = filas.filter(hold => isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId))
+  // hz:bea1acdf:D2: quien cambia de hora sólo su evento no ocupa el lugar de una cita.
+  const vivos = filas.filter(
+    hold => hold.heldForReservation?.product?.type !== 'EVENT' && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
+  )
   if (!args.conPreparacion) return vivos
   return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
 }
@@ -199,8 +202,8 @@ export interface SlotOptions {
    */
   serviceDay?: boolean
   /**
-   * hz:bea1acdf:D2: las personas de la reserva que la clienta cambia de hora desde su liga, para el cupo de sus eventos. No es `partySize`,
-   * que además filtra las mesas de una cita normal. Lo pone el controlador, nunca una consulta pública.
+   * hz:bea1acdf:D2: las personas de la reserva que se cambia de hora (desde la liga o en el panel), para el cupo de sus eventos. No es
+   * `partySize`, que además filtra las mesas de una cita normal. Lo pone el controlador, nunca una consulta pública.
    */
   personasDeLaClienta?: number
 }
@@ -520,14 +523,14 @@ export async function getAvailableSlots(
       continue
     }
 
-    // Pacing check: bookings + active holds that coincide in this slot (hz:bea1acdf:D2), not every one that touches it
-    const pacingOccupancy =
-      isAppointment || staffAware
-        ? maximoALaVez([...overlappingAppointments, ...overlappingHolds].map(r => ocupa(r)))
-        : productType === 'EVENT'
-          ? maximoALaVez(overlapping.map(r => ocupa(r)))
-          : overlapping.length
-    const pacingFull = effectivePacing !== null && pacingOccupancy >= effectivePacing
+    // Pacing check: bookings + active holds that coincide in this slot (hz:bea1acdf:D2), not every one that touches it. El máximo nunca pasa
+    // de la suma: sólo se calcula si la suma ya llenaría la hora.
+    const tocan = isAppointment || staffAware ? [...overlappingAppointments, ...overlappingHolds] : overlapping
+    const cuentaALaVez = isAppointment || staffAware || productType === 'EVENT'
+    const pacingFull =
+      effectivePacing !== null &&
+      tocan.length >= effectivePacing &&
+      (!cuentaALaVez || maximoALaVez(tocan.map(r => ocupa(r))) >= effectivePacing)
     if (!staffAware && pacingFull) {
       continue
     }
@@ -535,7 +538,8 @@ export async function getAvailableSlots(
     // Cupo de cada evento: personas, no reservas, y las que coinciden a la vez, como al guardar (`exigirCupoDeEventos`).
     const eventoLleno = cupos.some(({ id, cupo }) => {
       const delEvento = overlapping.filter(r => r.productId === id || r.productIds.includes(id))
-      return maximoALaVez(delEvento.map(r => ocupa(r, r.partySize))) + personas > cupo
+      const llena = (lugares: number) => lugares + personas > cupo
+      return llena(delEvento.reduce((n, r) => n + r.partySize, 0)) && llena(maximoALaVez(delEvento.map(r => ocupa(r, r.partySize))))
     })
     if (eventoLleno) continue
 

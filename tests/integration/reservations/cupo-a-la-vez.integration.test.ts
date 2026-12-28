@@ -8,6 +8,7 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { otroDia } from '@/services/reservation/ratoAbierto'
+import { getAvailability } from '@/controllers/dashboard/reservation.dashboard.controller'
 import { createReservation, updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { getAvailableSlots } from '@/services/dashboard/reservationAvailability.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
@@ -233,6 +234,52 @@ describe('cambiar un evento de hora desde su liga', () => {
     expect((await cambiarla('11:00')).status).toBe(200)
   })
 
+  it('🔴 RECEPCIÓN mueve al grupo de 2: su lista tampoco le ofrece la hora donde queda un lugar', async () => {
+    const id = await evento(2)
+    await delPersonal([id], '10:00', 30)
+    await delPersonal([id], '10:30', 30)
+    const grupo = await delPersonal([id], '16:00', 60, { partySize: 2 })
+    // Como el panel: manda sólo la reserva y la fecha.
+    const pide = async (mas: object = {}) => {
+      const res = { json: jest.fn() }
+      const falla = jest.fn()
+      await getAvailability({ params: { venueId }, query: { date: fecha, reservationId: grupo.id, ...mas } } as any, res as any, falla)
+      expect(falla).not.toHaveBeenCalled()
+      return enHoras(res.json.mock.calls[0][0].slots).filter(h => h <= '13:00')
+    }
+    const mueve = async (hora: string) =>
+      updateReservation(
+        venueId!,
+        grupo.id,
+        { startsAt: new Date(rato(hora).startsAt), endsAt: new Date(rato(hora).endsAt) },
+        { writeOrigin: 'DASHBOARD' },
+      ).then(
+        () => true,
+        e => {
+          if (e.statusCode !== 409) throw e
+          return false
+        },
+      )
+    expect(await comoAlGuardar(await pide(), mueve)).toEqual([...de('09:00', '09:00'), ...de('11:00', '13:00')])
+    // Si en la misma edición baja a una persona, sí cabe.
+    expect(await pide({ partySize: '1' })).toEqual(CUARTOS)
+  })
+
+  it('🔴 un evento no le quita su lugar a una cita, ni al revés: tampoco mientras se aparta el cambio', async () => {
+    await ajustar({ pacingMaxPerSlot: null })
+    const [servicio, taller] = [await cita(), await evento(5)]
+    expect((await reservar([servicio], '10:00')).status).toBe(201)
+    const { body: mia } = await reservar([taller], '16:00')
+    expect(await horasDeLaLiga(mia.cancelSecret)).toContain('10:00')
+    expect((await apartarCambio(mia.cancelSecret, '10:00')).status).toBe(201)
+    // Aparta las 12:00 para su taller: la cita de otra a las 12:00 sigue libre, en la lista y al reservar.
+    expect((await apartarCambio(mia.cancelSecret, '12:00')).status).toBe(201)
+    expect(await comoAlGuardar(await horas([servicio]), cabeReservando([servicio]))).toEqual([
+      ...de('09:00', '09:00'),
+      ...de('11:00', '13:00'),
+    ])
+  })
+
   it('las mesas que ve una cita normal no cambian: un grupo de 3 en un negocio con mesa de 2', async () => {
     await prisma.table.create({ data: { venueId: venueId!, number: 'M1', capacity: 2, qrCode: `qr-${RUN}` } })
     const id = await cita()
@@ -276,6 +323,16 @@ describe('un servicio junto con un evento', () => {
     expect((await horasDeLaLiga(mia.cancelSecret)).filter(h => h <= '13:00')).toEqual([...de('09:00', '09:30'), ...de('11:00', '13:00')])
     expect((await mover(mia.cancelSecret, '10:00')).status).toBe(409)
     expect((await mover(mia.cancelSecret, '11:00')).status).toBe(200)
+  })
+
+  it('🔴 si RECEPCIÓN guarda el evento primero, su cita también cuenta: la tercera a la vez no cabe', async () => {
+    const [servicio, taller] = [await cita(30), await evento(5, 30)]
+    const mixta = await delPersonal([taller, servicio], '10:00')
+    expect(mixta.productIds).toEqual([servicio, taller])
+    expect(mixta.productId).toBe(servicio)
+    expect((await reservar([servicio], '10:00', 30)).status).toBe(201)
+    expect(await horas([servicio], 30)).not.toContain('10:00')
+    expect(dijo(await reservar([servicio], '10:00', 30))).toEqual(LLENO)
   })
 
   it('RECEPCIÓN sigue igual: al crear, su lista y su guardado sólo revisan el primero', async () => {

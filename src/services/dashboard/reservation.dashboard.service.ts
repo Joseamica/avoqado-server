@@ -955,6 +955,9 @@ export async function createReservation(
 
       const statusLog = appendStatusLog(null, initialStatus, createdById ?? null)
 
+      // Por el primer producto se sabe que ocupa agenda (hz:390a177e:D1): la cita se guarda antes que el evento, también desde el panel.
+      const esCita = (id: string) => products.some(p => p.id === id && p.type === 'APPOINTMENTS_SERVICE')
+      const citaPrimero = [...bookedProductIds].sort((a, b) => Number(esCita(b)) - Number(esCita(a)))
       const reservation = await tx.reservation.create({
         data: {
           ...(context.identidad && { id: context.identidad.id, cancelSecret: context.identidad.cancelSecret }),
@@ -972,8 +975,8 @@ export async function createReservation(
           guestEmail: data.guestEmail,
           partySize: requestedPartySize,
           tableId: data.tableId,
-          productId: leadProductId,
-          productIds: productIdsWasProvided ? bookedProductIds : [],
+          productId: citaPrimero[0],
+          productIds: productIdsWasProvided ? citaPrimero : [],
           assignedStaffId: effectiveAssignedStaffId,
           depositAmount,
           depositStatus: depositStatus as any,

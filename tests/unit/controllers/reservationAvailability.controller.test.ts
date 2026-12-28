@@ -2875,6 +2875,7 @@ describe('reservation availability controller boundaries', () => {
       assignedStaffId: 'staff-stored',
       productId: 'product-stored',
       productIds: ['product-stored', 'product-second'],
+      partySize: 2,
     } as any)
     const availability = jest.spyOn(availabilityService, 'getAvailableSlots').mockResolvedValue([ordinarySlot])
     const req: any = {
@@ -2897,7 +2898,7 @@ describe('reservation availability controller boundaries', () => {
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.reservation.findFirst).toHaveBeenCalledWith({
       where: { id: 'reservation-1', venueId: 'venue-1' },
-      select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true },
+      select: { id: true, duration: true, assignedStaffId: true, productId: true, productIds: true, partySize: true },
     })
     expect(availability).toHaveBeenCalledWith(
       'venue-1',
@@ -2905,6 +2906,7 @@ describe('reservation availability controller boundaries', () => {
       {
         fixedDurationMin: 75,
         partySize: undefined,
+        personasDeLaClienta: 2,
         tableId: undefined,
         staffId: 'staff-stored',
         productId: 'product-stored',
