@@ -253,6 +253,7 @@ describe('cambiar un evento de hora desde su liga', () => {
         grupo.id,
         { startsAt: new Date(rato(hora).startsAt), endsAt: new Date(rato(hora).endsAt) },
         { writeOrigin: 'DASHBOARD' },
+        'recepcion',
       ).then(
         () => true,
         e => {
