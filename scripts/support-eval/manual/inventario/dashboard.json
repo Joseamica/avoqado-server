@@ -8623,8 +8623,8 @@
       "id": "accion:todo-el-panel/pausa-al-guardar",
       "tipo": "accion",
       "nombre": "Página en pausa «Guardando tu cambio…» — en cualquier pantalla, si se corta la conexión al guardar",
-      "origen": "src/components/PausaAlGuardar.tsx:30",
-      "quienLaVe": "Cualquiera que guarde algo en el panel y pierda la respuesta (src/lib/guardadoSeguro.ts). Las líneas son del commit ad152387e, posterior a la ref de este inventario.",
+      "origen": "src/components/PausaAlGuardar.tsx:32",
+      "quienLaVe": "Cualquiera que guarde algo en el panel y pierda la respuesta (src/lib/guardadoSeguro.ts). Las líneas son del commit 16373aa19, posterior a la ref de este inventario.",
       "paginas": ["dashboard/ayuda/se-corto-el-internet-al-guardar"]
     }
   ]

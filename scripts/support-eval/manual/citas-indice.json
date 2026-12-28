@@ -15690,7 +15690,7 @@
     "avoqado-web-dashboard:src/components/PausaAlGuardar.tsx": [
       {
         "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
-        "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe"
+        "sourceRef": "16373aa190f6bd385a4367e5b7caab38201e42c2"
       }
     ],
     "avoqado-web-dashboard:src/components/Sidebar/app-sidebar.tsx": [
@@ -16194,7 +16194,7 @@
     "avoqado-web-dashboard:src/lib/avisosDeGuardado.ts": [
       {
         "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
-        "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe"
+        "sourceRef": "16373aa190f6bd385a4367e5b7caab38201e42c2"
       }
     ],
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
@@ -16205,6 +16205,12 @@
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
         "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16"
+      }
+    ],
+    "avoqado-web-dashboard:src/lib/guardadoSeguro.ts": [
+      {
+        "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
+        "sourceRef": "16373aa190f6bd385a4367e5b7caab38201e42c2"
       }
     ],
     "avoqado-web-dashboard:src/lib/inventoryWaste.ts": [
@@ -16318,7 +16324,7 @@
       },
       {
         "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
-        "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe"
+        "sourceRef": "16373aa190f6bd385a4367e5b7caab38201e42c2"
       },
       {
         "pagina": "dashboard/caja/efectivo-sin-corte",

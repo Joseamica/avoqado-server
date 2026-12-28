@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ad152387ed4e4252c3d967c840a045ed36a1fdbe",
+  "sourceRef": "16373aa190f6bd385a4367e5b7caab38201e42c2",
   "version": "sin publicar; sale con el PR de hz:dffff673:D9 a develop",
   "pasos": [
     {
@@ -19,43 +19,43 @@
     {
       "paso": 1,
       "archivo": "src/components/PausaAlGuardar.tsx",
-      "linea": 33,
+      "linea": 32,
       "cita": "return pausa ? createPortal(<Pausa />, document.body) : null"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 287,
+      "linea": 285,
       "cita": "\"noLlego_one\": \"Tu cambio no llegó ({{hora}})\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 289,
+      "linea": 287,
       "cita": "\"noLlegoDescripcion_one\":"
     },
     {
       "paso": 3,
-      "archivo": "src/locales/es/common.json",
-      "linea": 273,
-      "cita": "\"pausaRecargar\": \"Recargar la página\""
+      "archivo": "src/lib/guardadoSeguro.ts",
+      "linea": 431,
+      "cita": "JSON.parse(sessionStorage.getItem(ANOTADOS)"
     },
     {
       "paso": 3,
-      "archivo": "src/components/PausaAlGuardar.tsx",
-      "linea": 76,
-      "cita": "onClick={() => window.location.reload()}"
+      "archivo": "src/lib/guardadoSeguro.ts",
+      "linea": 138,
+      "cita": "sessionStorage.setItem(ANOTADOS, JSON.stringify("
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 279,
+      "linea": 277,
       "cita": "\"llego_one\": \"Tu cambio sí llegó ({{hora}})\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 281,
+      "linea": 279,
       "cita": "\"llegoDescripcion_one\": \"Revisa que haya quedado completo antes de repetirlo.\""
     },
     {

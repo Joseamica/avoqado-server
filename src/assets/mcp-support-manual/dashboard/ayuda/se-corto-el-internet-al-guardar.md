@@ -7,7 +7,7 @@ task: se-corto-el-internet-al-guardar
 requiredPermissions: []
 money: false
 sourceRepo: avoqado-web-dashboard
-sourceRef: ad152387ed4e4252c3d967c840a045ed36a1fdbe
+sourceRef: 16373aa190f6bd385a4367e5b7caab38201e42c2
 browserTested: 2026-12-28
 keywords:
   - se cortó el internet mientras guardaba
@@ -36,7 +36,7 @@ Si se corta el internet justo al guardar, el panel averigua solo si tu cambio ll
 
 1. Si sale «Guardando tu cambio… Se cortó la conexión.», revisa tu internet y espera. En cuanto vuelva, el panel termina de guardarlo y la pausa se quita sola.
 2. Si al volver sale «Tu cambio no llegó», no se guardó. Tu formulario sigue ahí: toca *Guardar* otra vez.
-3. Si no quieres esperar, toca **Recargar la página**. Cuando el panel abra otra vez, un aviso te dice en qué quedó: «Tu cambio sí llegó» o «Tu cambio no llegó».
+3. En la pausa, mejor no recargues la página: puedes perder lo que tengas escrito. Si de todos modos recargas, al volver un aviso te dice en qué quedó: «Tu cambio sí llegó» o «Tu cambio no llegó».
 4. Si sale «Tu cambio sí llegó», revisa que haya quedado completo antes de repetirlo y cierra el aviso con la ✕.
 
 ## Problemas frecuentes
