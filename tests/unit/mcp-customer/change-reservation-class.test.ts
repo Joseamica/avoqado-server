@@ -278,7 +278,8 @@ describe('cancel_reservation de una reserva que se cambió de clase', () => {
     mockCancel.mockResolvedValue({ id: 'r1', status: 'CANCELLED', depositStatus: 'DISPUTED', refundStatus: null, yaEstabaCancelada: false })
     expect(await cancelar({ confirm: true })).toMatchObject({
       ok: true,
-      message: 'La reserva RES-1 de Ana quedó cancelada. El cliente reclamó este pago a su banco.',
+      message:
+        'La reserva RES-1 de Ana quedó cancelada. El cliente reclamó este pago a su banco. No se le avisó: no dejó correo ni teléfono.',
     })
   })
 

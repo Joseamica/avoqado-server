@@ -842,6 +842,15 @@ const deTodo = (v: { pagos: string[]; renglones: Array<{ id: string }> }, regres
     reason: 'other',
   })
 
+it('🔴 con partes distintas de las que se vieron no devuelve nada', async () => {
+  const v = await ventaDe([{ nombre: 'Peinado', precio: 100 }], [{ monto: 60 }, { monto: 40, pago: TRANSFERENCIA }])
+  const vista = await mundo.c.call('refund_order_items', deTodo(v))
+  const parts = vista.parts.map((p: { saleCents: number }) => ({ ...p, saleCents: p.saleCents + 1000 }))
+  const r = await si({ ...vista, confirmationArguments: { ...vista.confirmationArguments, parts } }, 'refund_order_items')
+  expect(r).toMatchObject({ ok: false, needsInput: true })
+  expect(await prisma.payment.count({ where: { orderId: v.orderId, type: 'REFUND' } })).toBe(0)
+})
+
 it('🔴 dos cobros y los dos productos regresan: al terminar nombra los dos', async () => {
   const v = await ventaDe(
     [
