@@ -45,6 +45,7 @@ import { admisionAlLlegar, estadoAlEscribir, mismaVentana, type AdmisionAlLlegar
 import { decisionDeLaLlave } from './alLlegar/decisionDeLaLlave'
 import {
   escribirGuardadoEnTx,
+  enQueVa,
   guardadoComoResultado,
   guardadoDeLaLlave,
   type GuardadoCreado,
@@ -963,7 +964,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     const propio = await guardadoDeLaLlave(tx, input.venueId, input.idempotencyKey)
     if (propio) {
       if (propio.requestHash !== requestHash) throw conflictoDeLlave()
-      if (!propio.salidaDeReservaId) return guardadoComoResultado(propio, true)
+      if (!propio.salidaDeReservaId) return guardadoComoResultado(propio, true, await enQueVa(tx, propio, reloj()))
       // Shake al salir: el cierre de HOY, nunca el techo guardado.
       const valeHasta = valeHastaDeHoy(propio, (await plazosDeSalida(tx, [propio])).get(propio.id), reloj())
       return guardadoComoResultado({ ...propio, valeHasta }, true)
