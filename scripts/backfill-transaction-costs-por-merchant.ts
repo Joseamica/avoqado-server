@@ -60,6 +60,7 @@ import {
   findActiveProviderCostStructure,
   findActiveVenuePricingStructure,
 } from '../src/services/payments/transactionCost.service'
+import { DE_SU_FECHA } from '../src/services/payments/versionApagada'
 import { recomputeEconomics, type RateStructureLike } from '../src/services/superadmin/rateCorrection/rateRecompute'
 import { clasificarPago, cuadraRedondeado, resolverRanura, type Clasificacion, type Ranura } from './lib/transactionCostBackfill'
 
@@ -224,14 +225,15 @@ async function main(): Promise<void> {
     const internacional = Boolean((p.processorData as { isInternational?: boolean } | null)?.isInternational)
     const tipo = determineTransactionCardType(p.method, p.cardBrand, internacional)
 
-    const costo = ranura ? await findActiveProviderCostStructure(merchantId, p.createdAt) : null
+    // Con `DE_SU_FECHA`, como el servicio: si no, la simulación diría «no se puede» de cobros que sí se pueden (hz:19df0a5a:D4).
+    const costo = ranura ? await findActiveProviderCostStructure(merchantId, p.createdAt, prisma, DE_SU_FECHA) : null
 
     // Espejo del respaldo del servicio: una ranura sin tarifa propia cae a PRIMARY antes de rendirse.
     let ranuraDeLaTarifa: Ranura | null = ranura
-    let tarifa = ranura ? await findActiveVenuePricingStructure(p.venueId, ranura, p.createdAt) : null
+    let tarifa = ranura ? await findActiveVenuePricingStructure(p.venueId, ranura, p.createdAt, prisma, DE_SU_FECHA) : null
     if (ranura && !tarifa && ranura !== 'PRIMARY') {
       ranuraDeLaTarifa = 'PRIMARY'
-      tarifa = await findActiveVenuePricingStructure(p.venueId, 'PRIMARY', p.createdAt)
+      tarifa = await findActiveVenuePricingStructure(p.venueId, 'PRIMARY', p.createdAt, prisma, DE_SU_FECHA)
     }
     if (!tarifa) ranuraDeLaTarifa = null
 

@@ -15,6 +15,7 @@ import {
 } from '@/services/payments/transactionCost.service'
 import { getEffectivePaymentConfig, getEffectivePricingForSlot } from '@/services/organization-payment-config.service'
 import { calculatePaymentSettlement } from '@/services/payments/settlementCalculation.service'
+import { DE_SU_FECHA } from '@/services/payments/versionApagada'
 
 jest.mock('@/services/organization-payment-config.service', () => ({
   getEffectivePaymentConfig: jest.fn(),
@@ -183,7 +184,7 @@ describe('Codex R4-3 · la TARIFA congelada al cobrar manda sobre la configuraci
 
     expect(configMock).toHaveBeenCalledTimes(1)
     expect(configMock.mock.calls[0][1]).toBe(tx)
-    expect(pricingMock).toHaveBeenCalledWith('venue-1', 'SECONDARY', p.createdAt, expect.anything())
+    expect(pricingMock).toHaveBeenCalledWith('venue-1', 'SECONDARY', p.createdAt, expect.anything(), DE_SU_FECHA)
     expect(pricingMock.mock.calls[0][3]).toBe(tx)
   })
 
@@ -254,8 +255,8 @@ it('la afiliación acreditada (M2) que ya NO está en la configuración conserva
   // El costo del PROVEEDOR se busca para la afiliación que cobró…
   expect(prismaMock.providerCostStructure.findFirst.mock.calls[0][0].where).toMatchObject({ merchantAccountId: 'M2' })
   // …la TARIFA es la del slot congelado (nunca se pidió la PRIMARY)…
-  expect(pricingMock).toHaveBeenCalledWith('venue-1', 'SECONDARY', expect.any(Date), expect.anything())
-  expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything())
+  expect(pricingMock).toHaveBeenCalledWith('venue-1', 'SECONDARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
+  expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything(), DE_SU_FECHA)
   const data = prismaMock.transactionCost.create.mock.calls[0][0].data
   expect(data).toMatchObject({ paymentId: 'pay-1', merchantAccountId: 'M2' })
   expect(data.venueRate).toBeCloseTo(0.025, 6)
@@ -280,7 +281,7 @@ it('sin slot congelado, una afiliación fuera de la configuración NO se cobra c
 
   await expect(createTransactionCost('pay-1')).rejects.toThrow(/COST_PENDING_AFFILIATION_PRICING_UNRESOLVED/)
   expect(prismaMock.transactionCost.create).not.toHaveBeenCalled()
-  expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything())
+  expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything(), DE_SU_FECHA)
 })
 
 it('con slot congelado pero SIN tarifa vigente para ese slot, tampoco cae a PRIMARY: lanza el mismo motivo', async () => {
@@ -288,8 +289,8 @@ it('con slot congelado pero SIN tarifa vigente para ese slot, tampoco cae a PRIM
   prismaMock.merchantAccount.findUnique.mockResolvedValue({ id: 'M2', active: true })
 
   await expect(createTransactionCost('pay-1')).rejects.toThrow(/COST_PENDING_AFFILIATION_PRICING_UNRESOLVED/)
-  expect(pricingMock).toHaveBeenCalledWith('venue-1', 'TERTIARY', expect.any(Date), expect.anything())
-  expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything())
+  expect(pricingMock).toHaveBeenCalledWith('venue-1', 'TERTIARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
+  expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything(), DE_SU_FECHA)
   expect(prismaMock.transactionCost.create).not.toHaveBeenCalled()
 })
 
@@ -321,7 +322,7 @@ it('regresión: una afiliación que SÍ está en la configuración (SECONDARY) s
   await createTransactionCost('pay-1')
 
   expect(prismaMock.merchantAccount.findUnique).not.toHaveBeenCalled()
-  expect(pricingMock).toHaveBeenCalledWith('venue-1', 'SECONDARY', expect.any(Date), expect.anything())
+  expect(pricingMock).toHaveBeenCalledWith('venue-1', 'SECONDARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
   expect(prismaMock.transactionCost.create.mock.calls[0][0].data).toMatchObject({ merchantAccountId: 'M2' })
 })
 
@@ -361,7 +362,7 @@ describe('Codex R8-2 / R9-1 · un snapshot SIN_TARIFA (legible, misma afiliació
     prismaMock.payment.findUnique.mockResolvedValue(pago('M2', sinTarifa('SECONDARY')))
 
     await expect(createTransactionCost('pay-1')).rejects.toThrow(/COST_PENDING_AFFILIATION_PRICING_UNRESOLVED/)
-    expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything())
+    expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything(), DE_SU_FECHA)
     expect(prismaMock.transactionCost.create).not.toHaveBeenCalled()
   })
 
@@ -372,7 +373,7 @@ describe('Codex R8-2 / R9-1 · un snapshot SIN_TARIFA (legible, misma afiliació
     prismaMock.merchantAccount.findUnique.mockResolvedValue({ id: 'M2', active: false })
 
     await expect(createTransactionCost('pay-1')).rejects.toThrow(/COST_PENDING_AFFILIATION_PRICING_UNRESOLVED/)
-    expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything())
+    expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything(), DE_SU_FECHA)
     expect(prismaMock.transactionCost.create).not.toHaveBeenCalled()
   })
 
@@ -390,7 +391,7 @@ describe('Codex R8-2 / R9-1 · un snapshot SIN_TARIFA (legible, misma afiliació
     prismaMock.payment.findUnique.mockResolvedValue(pago('M2', sinTarifa(null)))
 
     await expect(createTransactionCost('pay-1')).rejects.toThrow(/COST_PENDING_AFFILIATION_PRICING_UNRESOLVED/)
-    expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything())
+    expect(pricingMock).not.toHaveBeenCalledWith('venue-1', 'PRIMARY', expect.anything(), expect.anything(), DE_SU_FECHA)
     expect(prismaMock.transactionCost.create).not.toHaveBeenCalled()
   })
 

@@ -10,6 +10,7 @@
 
 import prisma from '@/utils/prismaClient'
 import { AccountType, type Prisma } from '@prisma/client'
+import { apagadaQueRegia, type OpcionesDeVigencia } from './payments/versionApagada'
 
 /** Codex R6 (g): las lecturas dentro de la unidad de convergencia del costo viajan con el MISMO cliente (`tx`). */
 type Cliente = Prisma.TransactionClient | typeof prisma
@@ -122,7 +123,13 @@ export async function getEffectivePricing(venueId: string, accountType?: Account
  * captura. Devuelve la MISMA forma (`pricing` con a lo sumo una estructura) para que el consumidor no cambie de contrato; los
  * consumidores que de verdad LISTAN siguen usando `getEffectivePricing` (nada se recorta en silencio).
  */
-export async function getEffectivePricingForSlot(venueId: string, accountType: AccountType, at: Date = new Date(), db: Cliente = prisma) {
+export async function getEffectivePricingForSlot(
+  venueId: string,
+  accountType: AccountType,
+  at: Date = new Date(),
+  db: Cliente = prisma,
+  { aunqueApagada = false }: OpcionesDeVigencia = {},
+) {
   const now = at
   const baseWhere = {
     active: true,
@@ -130,17 +137,22 @@ export async function getEffectivePricingForSlot(venueId: string, accountType: A
     effectiveFrom: { lte: now },
     OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
   }
-  const venuePricing = await db.venuePricingStructure.findFirst({
-    where: { venueId, ...baseWhere },
-    orderBy: [{ effectiveFrom: 'desc' }],
-  })
+  const venuePricing =
+    (await db.venuePricingStructure.findFirst({
+      where: { venueId, ...baseWhere },
+      orderBy: [{ effectiveFrom: 'desc' }],
+    })) ??
+    // La apagada del negocio va antes que la de la organización: entonces regía la suya.
+    (aunqueApagada ? await db.venuePricingStructure.findFirst(apagadaQueRegia({ venueId, accountType }, now)) : null)
   if (venuePricing) return { pricing: [venuePricing], source: 'venue' as ConfigSource }
   const venue = await db.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
   if (!venue) return null
-  const orgPricing = await db.organizationPricingStructure.findFirst({
-    where: { organizationId: venue.organizationId, ...baseWhere },
-    orderBy: [{ effectiveFrom: 'desc' }],
-  })
+  const { organizationId } = venue
+  const orgPricing =
+    (await db.organizationPricingStructure.findFirst({
+      where: { organizationId, ...baseWhere },
+      orderBy: [{ effectiveFrom: 'desc' }],
+    })) ?? (aunqueApagada ? await db.organizationPricingStructure.findFirst(apagadaQueRegia({ organizationId, accountType }, now)) : null)
   if (orgPricing) return { pricing: [orgPricing], source: 'organization' as ConfigSource }
   return null
 }

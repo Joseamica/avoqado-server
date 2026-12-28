@@ -14,6 +14,7 @@ import {
   findActiveVenuePricingStructure,
   findActiveProviderCostStructure,
 } from '@/services/payments/transactionCost.service'
+import { DE_SU_FECHA } from '@/services/payments/versionApagada'
 import { PaymentMethod, PaymentFundsFlow, CardBrand, OriginSystem } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
@@ -229,7 +230,7 @@ describe('TransactionCost Service — Org Inheritance', () => {
 
       const result = await findActiveVenuePricingStructure(VENUE_ID, 'PRIMARY')
 
-      expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'PRIMARY', expect.any(Date), expect.anything())
+      expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'PRIMARY', expect.any(Date), expect.anything(), undefined)
       expect(mockGetEffectivePricing).not.toHaveBeenCalled()
       expect(result).not.toBeNull()
       expect(result!.id).toBe('pricing-organization-001')
@@ -360,7 +361,7 @@ describe('TransactionCost Service — Account Routing', () => {
     await createTransactionCost(PAYMENT_ID)
 
     // Venue pricing resolved for the SECONDARY slot, not PRIMARY
-    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'SECONDARY', expect.any(Date), expect.anything())
+    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'SECONDARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
     // Provider cost looked up against the SECONDARY merchant account
     expect(prismaMock.providerCostStructure.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ merchantAccountId: SECONDARY_ID }) }),
@@ -389,7 +390,7 @@ describe('TransactionCost Service — Account Routing', () => {
 
     await createTransactionCost(PAYMENT_ID)
 
-    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'PRIMARY', expect.any(Date), expect.anything())
+    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'PRIMARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
     expect(prismaMock.transactionCost.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ merchantAccountId: PRIMARY_ID }) }),
     )
@@ -419,8 +420,8 @@ describe('TransactionCost Service — Account Routing', () => {
 
     // Did NOT throw; tried the slot first, then fell back to PRIMARY pricing
     expect(result).not.toBeNull()
-    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'SECONDARY', expect.any(Date), expect.anything())
-    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'PRIMARY', expect.any(Date), expect.anything())
+    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'SECONDARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
+    expect(mockGetEffectivePricingForSlot).toHaveBeenCalledWith(VENUE_ID, 'PRIMARY', expect.any(Date), expect.anything(), DE_SU_FECHA)
     // Cost still recorded against the account that processed it, priced at PRIMARY's rate
     expect(prismaMock.transactionCost.create).toHaveBeenCalledWith(
       expect.objectContaining({

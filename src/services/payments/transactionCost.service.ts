@@ -8,6 +8,7 @@ export { proyectarComisionYNeto } from './proyeccionMonetaria'
 import { NotFoundError, BadRequestError } from '../../errors/AppError'
 import { getEffectivePaymentConfig, getEffectivePricingForSlot } from '../organization-payment-config.service'
 import { calculatePaymentSettlement } from './settlementCalculation.service'
+import { apagadaQueRegia, DE_SU_FECHA, type OpcionesDeVigencia } from './versionApagada'
 import { paymentIsAvoqadoSettled } from '../shared/tenderSemantics'
 import { esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
 
@@ -71,23 +72,30 @@ export function determineTransactionCardType(
  *
  * @param merchantAccountId - Merchant account ID
  * @param effectiveDate - Date to check (defaults to now)
+ * @param opciones - `aunqueApagada`: only for the cost of an existing payment (see OpcionesDeVigencia)
  * @returns Active ProviderCostStructure or null
  */
-export async function findActiveProviderCostStructure(merchantAccountId: string, effectiveDate: Date = new Date(), db: Cliente = prisma) {
-  const costStructure = await db.providerCostStructure.findFirst({
-    where: {
-      merchantAccountId,
-      active: true,
-      effectiveFrom: { lte: effectiveDate },
-      OR: [
-        { effectiveTo: null }, // No end date (current)
-        { effectiveTo: { gte: effectiveDate } },
-      ],
-    },
-    orderBy: {
-      effectiveFrom: 'desc', // Get most recent if multiple match
-    },
-  })
+export async function findActiveProviderCostStructure(
+  merchantAccountId: string,
+  effectiveDate: Date = new Date(),
+  db: Cliente = prisma,
+  { aunqueApagada = false }: OpcionesDeVigencia = {},
+) {
+  const costStructure =
+    (await db.providerCostStructure.findFirst({
+      where: {
+        merchantAccountId,
+        active: true,
+        effectiveFrom: { lte: effectiveDate },
+        OR: [
+          { effectiveTo: null }, // No end date (current)
+          { effectiveTo: { gte: effectiveDate } },
+        ],
+      },
+      orderBy: {
+        effectiveFrom: 'desc', // Get most recent if multiple match
+      },
+    })) ?? (aunqueApagada ? await db.providerCostStructure.findFirst(apagadaQueRegia({ merchantAccountId }, effectiveDate)) : null)
 
   if (!costStructure) {
     logger.warn('No active provider cost structure found', { merchantAccountId, effectiveDate })
@@ -102,6 +110,7 @@ export async function findActiveProviderCostStructure(merchantAccountId: string,
  * @param venueId - Venue ID
  * @param accountType - Account type (PRIMARY, SECONDARY, TERTIARY)
  * @param effectiveDate - Date to check (defaults to now)
+ * @param opciones - `aunqueApagada`: only for the cost of an existing payment (see OpcionesDeVigencia)
  * @returns Active VenuePricingStructure or null
  */
 export async function findActiveVenuePricingStructure(
@@ -109,10 +118,11 @@ export async function findActiveVenuePricingStructure(
   accountType: 'PRIMARY' | 'SECONDARY' | 'TERTIARY',
   effectiveDate: Date = new Date(),
   db: Cliente = prisma,
+  opciones?: OpcionesDeVigencia,
 ) {
   // Use inheritance: venue pricing → org pricing fallback — Codex R4-3: A LA FECHA pedida, no «hoy». Codex R12-14: consulta
   // ACOTADA a la estructura ganadora del slot (`take: 1`), no la lista entera para quedarse con la primera.
-  const effective = await getEffectivePricingForSlot(venueId, accountType, effectiveDate, db)
+  const effective = await getEffectivePricingForSlot(venueId, accountType, effectiveDate, db, opciones)
 
   if (!effective) {
     logger.warn('No active pricing structure found (checked venue + org)', { venueId, accountType, effectiveDate })
@@ -731,7 +741,8 @@ export async function createTransactionCost(
         fixedCostPerTransaction: congelada.provider.fixedCostPerTransaction,
       }
     : null
-  const providerCostStructure = proveedorCongelado ?? (await findActiveProviderCostStructure(merchantAccount.id, payment.createdAt, db))
+  const providerCostStructure =
+    proveedorCongelado ?? (await findActiveProviderCostStructure(merchantAccount.id, payment.createdAt, db, DE_SU_FECHA))
 
   if (!providerCostStructure && payment.type !== 'TEST') {
     throw new BadRequestError(`No active provider cost structure found for merchant account ${merchantAccount.id} at ${payment.createdAt}`)
@@ -760,7 +771,7 @@ export async function createTransactionCost(
       }
     : null
   let venuePricingStructure: { id: string; source?: 'venue' | 'organization'; [k: string]: unknown } | null =
-    negocioCongelado ?? (await findActiveVenuePricingStructure(payment.venueId, accountType, payment.createdAt, db))
+    negocioCongelado ?? (await findActiveVenuePricingStructure(payment.venueId, accountType, payment.createdAt, db, DE_SU_FECHA))
 
   if (!venuePricingStructure && tarifaCongelada && payment.type !== 'TEST') {
     // Codex R3 (P1-3): el slot congelado ya no tiene tarifa vigente — no se sustituye por la de otro slot: pendiente y visible.
@@ -780,7 +791,7 @@ export async function createTransactionCost(
     })
     pricingAccountType = 'PRIMARY'
     // Codex R8 (g): también el fallback lee por EL cliente de la unidad, nunca por el global.
-    venuePricingStructure = await findActiveVenuePricingStructure(payment.venueId, 'PRIMARY', payment.createdAt, db)
+    venuePricingStructure = await findActiveVenuePricingStructure(payment.venueId, 'PRIMARY', payment.createdAt, db, DE_SU_FECHA)
   }
 
   if (!venuePricingStructure && payment.type !== 'TEST') {

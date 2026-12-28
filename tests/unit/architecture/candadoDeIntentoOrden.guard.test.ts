@@ -474,8 +474,8 @@ describe('Codex R6-2 · el candado por intento y el orden de adquisición (guard
     const cuerpo = s.slice(desde, hasta)
     expect(cuerpo).not.toMatch(/\bprisma\./)
     expect(cuerpo).toMatch(/getEffectivePaymentConfig\(payment\.venueId, db\)/)
-    expect(cuerpo).toMatch(/findActiveProviderCostStructure\(merchantAccount\.id, payment\.createdAt, db\)/)
-    expect(cuerpo).toMatch(/findActiveVenuePricingStructure\(payment\.venueId, accountType, payment\.createdAt, db\)/)
+    expect(cuerpo).toMatch(/findActiveProviderCostStructure\(merchantAccount\.id, payment\.createdAt, db, DE_SU_FECHA\)/)
+    expect(cuerpo).toMatch(/findActiveVenuePricingStructure\(payment\.venueId, accountType, payment\.createdAt, db, DE_SU_FECHA\)/)
     expect(cuerpo).toMatch(/calculatePaymentSettlement\(payment, merchantAccount\.id, transactionType, db\)/)
     // Codex R8 (g): no basta con que EXISTA una llamada con `db` — TODAS las llamadas de la unidad (también el fallback a
     // PRIMARY) tienen que llevarlo; se cuentan y se revisa cada una.
@@ -491,7 +491,9 @@ describe('Codex R6-2 · el candado por intento y el orden de adquisición (guard
       const re = new RegExp(`\\b${fn}\\(([^()]*)\\)`, 'g')
       const args = [...cuerpo.matchAll(re)].map(m => m[1].trim())
       llamadas[fn] = args.length
-      for (const a of args) expect({ fn, args: a, conDb: /(^|,\s*)db$/.test(a) }).toEqual({ fn, args: a, conDb: true })
+      // hz:19df0a5a:D4: las lecturas de tarifa y de costo, además, piden la que regía en la fecha del cobro aunque ya esté apagada.
+      const fin = fn.startsWith('findActive') ? /, db, DE_SU_FECHA$/ : /(^|,\s*)db$/
+      for (const a of args) expect({ fn, args: a, conDb: fin.test(a) }).toEqual({ fn, args: a, conDb: true })
     }
     expect(llamadas).toEqual({
       getEffectivePaymentConfig: 1,
@@ -513,13 +515,13 @@ describe('Codex R6-2 · el candado por intento y el orden de adquisición (guard
       indice(s, '\nexport ', indice(s, 'export async function findActiveVenuePricingStructure') + 10),
     )
     // Codex R12-14: el helper resuelve UN slot con la consulta acotada, por el cliente que recibe.
-    expect(negocio).toMatch(/getEffectivePricingForSlot\(venueId, accountType, effectiveDate, db\)/)
+    expect(negocio).toMatch(/getEffectivePricingForSlot\(venueId, accountType, effectiveDate, db, opciones\)/)
     expect(negocio).not.toMatch(/\bprisma\./)
     const config = leer('services/organization-payment-config.service.ts')
     for (const fn of ['getEffectivePaymentConfig', 'getEffectivePricing', 'getEffectivePricingForSlot']) {
       const ini = indice(config, `export async function ${fn}(`)
       const tramo = config.slice(ini, indice(config, '\nexport ', ini + 10))
-      expect({ fn, db: /db: Cliente = prisma\)/.test(tramo) }).toEqual({ fn, db: true })
+      expect({ fn, db: /db: Cliente = prisma[,)]/.test(tramo) }).toEqual({ fn, db: true })
       expect({ fn, globales: (tramo.match(/\bprisma\./g) ?? []).length }).toEqual({ fn, globales: 0 })
     }
   })
