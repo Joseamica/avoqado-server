@@ -61,6 +61,10 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     provider: args.newProviderRates ?? activeProvider ?? null,
   }
 
+  // De dónde sale cada costo que se cree abajo: si el paso 5 da de alta otra tarifa u otro costo, de ésos (hz:19df0a5a:D2).
+  let venuePricingStructureId = activeVenue?.id
+  let providerCostStructureId = activeProvider?.id
+
   // 5. Update the live structures so future payments compute with the new rates.
   if (args.newVenueRates) {
     if (activeVenue) {
@@ -80,7 +84,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       // Alba Outlet de Muebles, 2026-07-06). Without this branch the historical
       // payments get corrected below but future payments keep hitting "no active
       // venue pricing structure found" forever, since nothing ever gets CREATEd.
-      await createVenuePricingStructure({
+      const nueva = await createVenuePricingStructure({
         venueId: args.venueId,
         accountType: args.accountType,
         effectiveFrom: new Date(),
@@ -93,6 +97,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
         fixedFeePerTransaction:
           args.newVenueRates.fixedFeePerTransaction != null ? Number(args.newVenueRates.fixedFeePerTransaction) : undefined,
       })
+      venuePricingStructureId = nueva.id
     }
   }
 
@@ -103,7 +108,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       select: { providerId: true },
     })
     const ahora = new Date()
-    await prisma.$transaction([
+    const [, nuevo] = await prisma.$transaction([
       // Un costo programado para después sigue en pie y entra en su fecha (hz:a2645786:D2).
       prisma.providerCostStructure.updateMany({
         where: { merchantAccountId, active: true, effectiveFrom: { lte: ahora } },
@@ -126,6 +131,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
         },
       }),
     ])
+    providerCostStructureId = nuevo.id
   }
 
   // 6-7. Create the batch in PENDING — the per-payment work below references its id.
@@ -249,8 +255,8 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
           providerFixedFee: after.providerFixedFee,
           grossProfit: after.grossProfit,
           profitMargin: after.profitMargin,
-          providerCostStructureId: activeProvider?.id,
-          venuePricingStructureId: activeVenue?.id,
+          providerCostStructureId,
+          venuePricingStructureId,
         })
         costCreatedCount++
       }

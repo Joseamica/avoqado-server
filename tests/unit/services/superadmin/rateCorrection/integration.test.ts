@@ -16,7 +16,7 @@ const tx = {
   payment: { update: jest.fn() },
   venueTransaction: { update: jest.fn() },
   transactionCost: { update: jest.fn(), createMany: jest.fn(), delete: jest.fn() },
-  rateCorrectionEntry: { createMany: jest.fn() },
+  rateCorrectionEntry: { createMany: jest.fn(), findFirst: jest.fn(async () => null) },
 }
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

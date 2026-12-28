@@ -3,6 +3,7 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '@/services/shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '@/services/shared/candadosDelLote'
+import { formatInVenueTimezone } from '@/utils/datetime'
 
 export async function reverseRateCorrection(batchId: string, ctx: { staffId: string | null }) {
   const batch = await prisma.rateCorrectionBatch.findUnique({
@@ -24,6 +25,22 @@ export async function reverseRateCorrection(batchId: string, ctx: { staffId: str
       const ids = batch.entries.map(e => e.paymentId)
       const candados = await bloquearLoteConOriginales(tx, { venueId: batch.venueId, paymentIds: ids })
       excludedBusyPaymentIds.push(...candados.ocupados)
+      // Lo que guardó este lote es de ANTES de él: con otro más nuevo encima borraría el costo que dejó ese otro (hz:19df0a5a:D1).
+      // Con los cobros bloqueados, y por la hora de sus entradas: es el orden en que de verdad se escribieron.
+      const masNueva = await tx.rateCorrectionEntry.findFirst({
+        where: {
+          paymentId: { in: ids },
+          batchId: { not: batchId },
+          createdAt: { gt: batch.entries[0]?.createdAt },
+          batch: { status: { not: 'REVERSED' } },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { batch: { select: { createdAt: true } } },
+      })
+      if (masNueva) {
+        const cual = formatInVenueTimezone(masNueva.batch.createdAt, undefined, 'dd/MM/yyyy HH:mm')
+        throw new BadRequestError(`Una corrección más nueva (${cual}) también cambió estos cobros. Deshaz primero ésa.`)
+      }
       const protocolo = await cobrosDelProtocolo(tx, candados.bloqueados)
       const reversibles = new Set(candados.bloqueados.filter(id => !protocolo.has(id)))
       for (const e of batch.entries) {

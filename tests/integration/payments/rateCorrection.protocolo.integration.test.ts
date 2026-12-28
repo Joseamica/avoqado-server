@@ -290,6 +290,33 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
     ])
   })
 
+  it('dos correcciones encimadas: la vieja no se revierte mientras la nueva siga aplicada; en orden, cada cobro vuelve a como estaba (hz:19df0a5a:D1)', async () => {
+    const comun = await legacy()
+    const vieja = await applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })
+    const soloDeLaNueva = await legacy()
+    const nueva = await applyRateCorrection(
+      { ...args('CREATE_COST'), newVenueRates: { ...tarifasNuevas, creditRate: 0.1 } },
+      { staffId: f.staffId },
+    )
+    expect([vieja.paymentCount, nueva.paymentCount]).toEqual([1, 2])
+    const trasLaNueva = await foto(comun)
+    expect(trasLaNueva.fee).toBeCloseTo(10.5, 6)
+
+    await expect(reverseRateCorrection(vieja.id, { staffId: f.staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/corrección más nueva/),
+    })
+    expect(await foto(comun)).toEqual(trasLaNueva)
+    expect(await prisma.rateCorrectionBatch.findUnique({ where: { id: vieja.id } })).toMatchObject({ status: 'APPLIED' })
+
+    await reverseRateCorrection(nueva.id, { staffId: f.staffId })
+    expect((await foto(comun)).fee).toBeCloseTo(8.5, 6)
+    expect(await costoDe(soloDeLaNueva.id)).toBeNull()
+    await reverseRateCorrection(vieja.id, { staffId: f.staffId })
+    expect((await foto(comun)).fee).toBe(3)
+    expect(await costoDe(comun.id)).toBeNull()
+  })
+
   const obligacionPara = (p: { id: string; orderId: string | null }, sufijo: string) =>
     prisma.paymentEffect.create({
       data: {

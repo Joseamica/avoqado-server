@@ -15,7 +15,7 @@ const tx = {
   $executeRaw: jest.fn(),
   payment: { update: jest.fn() },
   venueTransaction: { update: jest.fn() },
-  transactionCost: { update: jest.fn(), createMany: jest.fn() },
+  transactionCost: { update: jest.fn(), createMany: jest.fn((_: { data: Array<Record<string, unknown>> }) => undefined) },
   rateCorrectionEntry: { createMany: jest.fn() },
 }
 jest.mock('@/utils/prismaClient', () => ({
@@ -30,7 +30,7 @@ jest.mock('@/utils/prismaClient', () => ({
     venuePricingStructure: { findFirst: jest.fn() },
     merchantAccount: { findUniqueOrThrow: jest.fn() },
     rateCorrectionBatch: { create: jest.fn(), update: jest.fn() },
-    $transaction: jest.fn(async cb => cb(tx)),
+    $transaction: jest.fn(async cb => (Array.isArray(cb) ? Promise.all(cb) : cb(tx))),
   },
 }))
 jest.mock('@/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
@@ -147,6 +147,7 @@ describe('applyRateCorrection', () => {
     // Alba Outlet de Muebles scenario (2026-07-06): a venue+accountType that never had
     // pricing configured. Preview and apply read the same thing: getActivePricingStructure.
     ;(getActivePricingStructure as jest.Mock).mockResolvedValue(null)
+    ;(createVenuePricingStructure as jest.Mock).mockResolvedValue({ id: 'vps_nueva' })
 
     await applyRateCorrection(
       { venueId: 'v1', accountType: 'PRIMARY', newVenueRates, missingCostMode: 'FIX_PAYMENT_ONLY' },
@@ -165,6 +166,36 @@ describe('applyRateCorrection', () => {
       }),
     )
     expect(updateVenuePricingStructure).not.toHaveBeenCalled()
+  })
+
+  describe('de qué costo y de qué tarifa salió el costo que crea (hz:19df0a5a:D2)', () => {
+    const newProviderRates = { ...newVenueRates, creditRate: 0.03, fixedCostPerTransaction: 0 }
+    const crear = (rates: Partial<Parameters<typeof applyRateCorrection>[0]>) =>
+      applyRateCorrection({ venueId: 'v1', accountType: 'PRIMARY', missingCostMode: 'CREATE_COST', ...rates }, { staffId: 's1' })
+    const creado = () => tx.transactionCost.createMany.mock.calls[0][0].data[0]
+    beforeEach(() => {
+      ;(prisma.transactionCost.findMany as jest.Mock).mockResolvedValue([])
+      ;(prisma.merchantAccount.findUniqueOrThrow as jest.Mock).mockResolvedValue({ providerId: 'prov_1' })
+      ;(prisma.providerCostStructure.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+      ;(prisma.providerCostStructure.create as jest.Mock).mockResolvedValue({ id: 'pcs_nuevo' })
+      ;(createVenuePricingStructure as jest.Mock).mockResolvedValue({ id: 'vps_nueva' })
+    })
+
+    it('con costo nuevo apunta al nuevo, no al que acaba de apagar', async () => {
+      await crear({ newVenueRates, newProviderRates })
+      expect(creado()).toMatchObject({ paymentId: 'p1', providerCostStructureId: 'pcs_nuevo', venuePricingStructureId: 'vps_1' })
+    })
+
+    it('si la tarifa se crea en ese momento, apunta a ella', async () => {
+      ;(getActivePricingStructure as jest.Mock).mockResolvedValue(null)
+      await crear({ newVenueRates, newProviderRates })
+      expect(creado()).toMatchObject({ providerCostStructureId: 'pcs_nuevo', venuePricingStructureId: 'vps_nueva' })
+    })
+
+    it('sin costo ni tarifa nuevos apunta a los que rigen', async () => {
+      await crear({})
+      expect(creado()).toMatchObject({ providerCostStructureId: 'pcs_1', venuePricingStructureId: 'vps_1' })
+    })
   })
 
   it('rejects scopes over 500 payments', async () => {
