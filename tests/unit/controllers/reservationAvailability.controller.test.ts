@@ -3249,7 +3249,7 @@ describe('reservation availability controller boundaries', () => {
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith({
       where: { id: 'class-product', venueId: 'venue-1', active: true },
-      select: { type: true },
+      select: { type: true, duration: true, durationMinutes: true },
     })
     expect(classAvailability).toHaveBeenCalledWith('venue-1', 'class-product', date, 100, 'UTC')
     expect(appointmentAvailability).not.toHaveBeenCalled()
