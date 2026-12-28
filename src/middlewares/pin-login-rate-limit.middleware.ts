@@ -22,9 +22,11 @@
  * @module PinLoginRateLimitMiddleware
  */
 
+import { createHash } from 'crypto'
 import rateLimit, { Options, RateLimitInfo, RateLimitRequestHandler } from 'express-rate-limit'
 import { NextFunction, Request, RequestHandler, Response } from 'express'
 import logger from '@/config/logger'
+import { getRealUserId } from '@/security'
 import { AlmacenPorVentana } from './almacenPorVentana'
 
 /**
@@ -97,14 +99,14 @@ function devolverEnSuVentana(
   almacen: AlmacenPorVentana,
   llave: (req: Request) => string,
   propiedad: string,
-  tambienSiSalioBien: boolean,
+  seDevuelve: (req: Request, res: Response) => boolean,
 ): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     const ventana = (req as unknown as Record<string, RateLimitInfo | undefined>)[propiedad]?.resetTime as Date | undefined
     if (ventana === undefined) return next() // el limitador se saltó (sin negocio en la ruta): no contó nada
     const clave = llave(req)
     res.once('finish', () => {
-      if ((tambienSiSalioBien && res.statusCode < 400) || res.locals?.pinAcerto === true) almacen.devolverEnVentana(clave, ventana)
+      if (seDevuelve(req, res) || res.locals?.pinAcerto === true) almacen.devolverEnVentana(clave, ventana)
     })
     next()
   }
@@ -112,11 +114,11 @@ function devolverEnSuVentana(
 
 /** Resta la petición que salió bien (y la del PIN correcto con la huella rechazada), en la MISMA ventana en la que se contó. */
 const devolverSiSalioBien = (almacen: AlmacenPorVentana, llave: (req: Request) => string, propiedad: string) =>
-  devolverEnSuVentana(almacen, llave, propiedad, true)
+  devolverEnSuVentana(almacen, llave, propiedad, (_req, res) => res.statusCode < 400)
 
 /** Resta SÓLO la del PIN correcto con la huella rechazada: lo que sale bien SIGUE contando (cambiar de usuario). */
 const devolverSiElPinAcerto = (almacen: AlmacenPorVentana, llave: (req: Request) => string, propiedad: string) =>
-  devolverEnSuVentana(almacen, llave, propiedad, false)
+  devolverEnSuVentana(almacen, llave, propiedad, () => false)
 
 /**
  * Per-IP rate limiter
@@ -584,5 +586,58 @@ export function esperaParaCambiarPinPropio(staffId: string): number {
   logger.warn('🚨 Tope de cambios del PIN propio excedido (por persona)', { staffId })
   return Math.max(1, Math.ceil((resetTime!.getTime() - Date.now()) / 1000))
 }
+
+/**
+ * Marcar entrada o salida en la terminal (hz:4c6cc82a:D15): 10 PIN equivocados DISTINTOS en 24 horas por la PERSONA de la sesión, las
+ * dos rutas en la misma cuenta y en cualquier terminal o sucursal, igual en desarrollo. Va después de comprobar la sesión. Cubeta propia:
+ * ni entrar por PIN ni autorizar gastan de aquí, y al revés.
+ *
+ * Sólo cuenta el PIN equivocado (401): se devuelve lo que sale bien, «ya tiene entrada», asistencia apagada o un error del servidor. Y
+ * el mismo PIN que acaba de fallar con la misma persona, porque la TPV toma el 401 como sesión vencida y lo reenvía sola varias veces.
+ *
+ * ponytail: en memoria, como los demás topes de PIN; vale mientras el SERVIDOR sea una sola instancia. Una tabla si hace falta.
+ */
+const llaveDeChecadorTpv = (req: Request) => `pin-checador-tpv:${getRealUserId(req.authContext!)}`
+const almacenChecadorTpv = new AlmacenPorVentana()
+/** El último intento fallido de cada persona, resumido: a lo más uno por empleado. */
+const ultimoFalloEnChecadorTpv = new Map<string, string>()
+const noEsOtroPinEquivocado = (req: Request, res: Response) => {
+  if (res.statusCode !== 401) return true
+  const intento = createHash('sha256')
+    .update(JSON.stringify([req.body?.staffId, req.body?.pin]))
+    .digest('base64')
+  const repetido = ultimoFalloEnChecadorTpv.get(llaveDeChecadorTpv(req)) === intento
+  ultimoFalloEnChecadorTpv.set(llaveDeChecadorTpv(req), intento)
+  return repetido
+}
+const checadorTpvRateLimiter: RateLimitRequestHandler = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: almacenChecadorTpv,
+  requestPropertyName: 'topeChecadorTpv',
+  keyGenerator: llaveDeChecadorTpv,
+  handler: (req: Request, res: Response) => {
+    const { resetTime } = (req as unknown as { topeChecadorTpv: RateLimitInfo }).topeChecadorTpv
+    const espera = Math.max(1, Math.ceil((resetTime!.getTime() - Date.now()) / 1000))
+    const horas = Math.ceil(espera / 3600)
+    logger.warn('🚨 Tope de PIN equivocados al checar en la terminal excedido (por persona)', {
+      staffId: getRealUserId(req.authContext!),
+      venueId: req.params.venueId,
+      endpoint: req.path,
+    })
+    res.status(429).json({
+      error: 'RATE_LIMIT_EXCEEDED',
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: `No quedó registrada la entrada o salida: hubo demasiados PIN equivocados. Vuelve a intentar en ${horas} ${horas === 1 ? 'hora' : 'horas'} o pídele a tu gerente que la registre.`,
+      retryAfter: espera,
+    })
+  },
+})
+export const pinChecadorTpvRateLimiter: RequestHandler[] = [
+  checadorTpvRateLimiter,
+  devolverEnSuVentana(almacenChecadorTpv, llaveDeChecadorTpv, 'topeChecadorTpv', noEsOtroPinEquivocado),
+]
 
 export { llaveDeRelevo as __llaveDeRelevoParaPruebas }
