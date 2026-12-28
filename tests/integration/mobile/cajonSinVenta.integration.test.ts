@@ -154,7 +154,7 @@ describe('subir una apertura', () => {
 describe('con el PIN de un gerente', () => {
   it('el registro dice quién autorizó, sacado de la autorización y no del aparato', async () => {
     const localId = randomUUID()
-    expect((await pedirPin(mesero, `cajon:${localId}`)).status).toBe(200)
+    expect((await pedirPin(mesero, `cajon:${localId}`)).status).toBe(201)
     await abrir(mesero, { localId, authorizedByName: 'Inventado' })
     expect((await filas())[0]).toMatchObject({ authorizedByStaffVenueId: gerente.sv, authorizedByName: 'Gerente Prueba' })
   })
