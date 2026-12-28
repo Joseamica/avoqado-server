@@ -408,7 +408,7 @@
     "src/services/shared/decidirAutomatico.ts#soloDescuentosVivosEnTx": {
       "clase": "EN_TX",
       "etiqueta": "soloDescuentosVivosEnTx",
-      "nota": "hz:3d4be3d8:D3: FOR KEY SHARE de Discount, por id, justo antes de insertar la orden: el mismo candado que toma la llave foránea de sus renglones. Sólo choca con borrar el descuento; el uso se suma después del commit, en su propia transacción (sumarUsosDeVentaEnTx)."
+      "nota": "hz:3d4be3d8:D3: FOR KEY SHARE de Discount, por id, antes de insertar los renglones: el mismo candado que toma su llave foránea. Sólo choca con borrar el descuento. En Cobrar, el uso se suma después del commit, en su propia transacción; en Mesas, al final de la misma (sumarUsosDeVentaEnTx, FOR NO KEY UPDATE por id): sube de modo sin ciclo, porque KEY SHARE no frena a otro NO KEY UPDATE y quien ya tiene la fila no se forma detrás del borrado."
     },
     "src/services/shared/porCobrar.ts#apartarClientesDelFiado": {
       "clase": "EN_TX",
@@ -1379,7 +1379,7 @@
     "src/services/tpv/order.tpv.service.ts#addItemsToOrder": {
       "etiqueta": "addItemsToOrder",
       "cantidad": 1,
-      "nota": "hz:3d4be3d8:D3: la ronda de Mesas suma el uso de cada descuento que la caja puso sola (Order → Discount por id, en una pasada y antes de escribir renglones). Borrar un descuento va al revés (Discount → sus filas). El cuerpo sólo toca la base y todo lo que junta nace dentro del intento; el aviso a las pantallas va después del commit."
+      "nota": "hz:3d4be3d8:D3: la ronda de Mesas toma Order → Discount por id (KEY SHARE antes de escribir renglones de producto; NO KEY UPDATE al sumar el uso de cada descuento que la caja puso sola). Borrar un descuento va al revés (Discount → sus filas). El cuerpo sólo toca la base y todo lo que junta nace dentro del intento; el aviso a las pantallas va después del commit."
     },
     "src/services/tpv/order.tpv.service.ts#compItems": {
       "etiqueta": "compItems",

@@ -99,7 +99,7 @@ beforeEach(() => {
     $queryRaw: jest.fn(async (sql: any) => {
       const texto = Array.isArray(sql) ? sql.join('?') : String(sql?.sql ?? '')
       if (!texto.includes('FROM "Discount"')) return [{ id: 'orden-1' }]
-      pasos.push('toma Discount')
+      pasos.push(texto.includes('FOR KEY SHARE') ? 'que no los borren' : 'aparta el contador')
       return [{ id: 'auto-1', name: 'Tardes', currentUses: 0, maxTotalUses: null }]
     }),
     $executeRaw: jest.fn(async () => 1),
@@ -178,7 +178,8 @@ describe('qué se escribe', () => {
     expect([Number(renglones[0].total), Number(renglones[0].discountAmount), renglones[0].appliedDiscountId]).toEqual([200, 40, 'auto-1'])
     expect(filas).toMatchObject([{ discountId: 'auto-1', isAutomatic: true, usoContado: true, appliedToItemIds: ['oi-0'] }])
     expect(usosSumados()).toEqual([['auto-1', { currentUses: { increment: 1 } }]])
-    expect(pasos.slice(0, 3)).toEqual(['toma Discount', 'renglón', 'fila'])
+    // El candado que frena a otra mesa con el mismo descuento va al final, no mientras se escribe.
+    expect(pasos.slice(0, 4)).toEqual(['que no los borren', 'renglón', 'fila', 'aparta el contador'])
     expect(totales()).toEqual([200, 40, 160])
     expect(tx.activityLog.create).not.toHaveBeenCalled()
   })

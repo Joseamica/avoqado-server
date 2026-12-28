@@ -18,11 +18,11 @@ import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { applyOrderDiscount, cancelOrder, payCashOrder, removeOrderDiscount, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
-import * as usoDelDescuento from '@/services/shared/usoDelDescuento'
+import * as automatico from '@/services/shared/decidirAutomatico'
 import { addItemsToOrder, createOrderWithItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
-import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets', () => ({
@@ -30,9 +30,9 @@ jest.mock('@/communication/sockets', () => ({
   default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() },
 }))
 // El módulo real, con una espía para meter al dueño (o a otra mesa) justo antes o después de que la ronda toma sus descuentos.
-jest.mock('@/services/shared/usoDelDescuento', () => {
-  const real = jest.requireActual('@/services/shared/usoDelDescuento')
-  return { ...real, tomarFilas: jest.fn(real.tomarFilas) }
+jest.mock('@/services/shared/decidirAutomatico', () => {
+  const real = jest.requireActual('@/services/shared/decidirAutomatico')
+  return { ...real, soloDescuentosVivosEnTx: jest.fn(real.soloDescuentosVivosEnTx) }
 })
 
 jest.setTimeout(120_000)
@@ -337,6 +337,30 @@ describe('🔴 la ronda guarda el descuento que la caja puso solo', () => {
     expect(cuenta.items.map(i => [i.quantity, Number(i.total), Number(i.discountAmount)])).toEqual([[3, 300, 0]])
     expect([dinero(cuenta), cuenta.orderDiscounts, await usos()]).toEqual([[300, 0, 300], [], 0])
   })
+
+  // Fija lo que pasa HOY, no lo que debería: la terminal todavía no conoce el descuento automático (fase 2) y no vuelve a sacar el %.
+  it.each([
+    [20, { antes: [200, 40, 160], despues: [100, 40, 60], fila: 40 }],
+    [60, { antes: [200, 120, 80], despues: [100, 120, 0], fila: 120 }],
+  ])('la TERMINAL baja de 2 a 1 un renglón que ya traía su automático de %s %%: conserva los pesos rebajados', async (value, hoy) => {
+    const p = await producto()
+    const antes = await enviar(await mesa(), [renglon(p.id, firmada({ value }), { quantity: 2 })])
+    expect(dinero(antes)).toEqual(hoy.antes)
+    // La terminal manda como llave el id del renglón que bajó del servidor.
+    await addItemsToOrder(venueId, antes.id, [sin(p.id, { externalId: antes.items[0].id })] as any, antes.version, false)
+    const cuenta = await guardada(antes.id)
+    expect({
+      cuenta: dinero(cuenta),
+      renglones: cuenta.items.map(i => [i.quantity, Number(i.total), Number(i.discountAmount), i.appliedDiscountId]),
+      filas: cuenta.orderDiscounts.map(f => [f.discountId, Number(f.amount), Object.values((f.reparto as any).renglones)]),
+      usos: await usos(),
+    }).toEqual({
+      cuenta: hoy.despues,
+      renglones: [[1, 100, hoy.fila, descuento.id]],
+      filas: [[descuento.id, hoy.fila, [hoy.fila * 100]]],
+      usos: 1,
+    })
+  })
 })
 
 describe('🔴 lo que ya había en la cuenta', () => {
@@ -572,8 +596,25 @@ describe('🔴 lo que la caja mandó y hoy no cuadra', () => {
 })
 
 describe('🔴 el dueño y otra mesa, en el mismo segundo', () => {
-  const real = jest.requireActual<typeof usoDelDescuento>('@/services/shared/usoDelDescuento').tomarFilas
-  const espia = usoDelDescuento.tomarFilas as jest.MockedFunction<typeof real>
+  const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').soloDescuentosVivosEnTx
+  const espia = automatico.soloDescuentosVivosEnTx as jest.MockedFunction<typeof real>
+  beforeEach(() => espia.mockClear())
+
+  /** La siguiente ronda se detiene con sus descuentos ya tomados y sin escribir nada, hasta `soltar`. */
+  function detenerLaSiguiente() {
+    let soltar!: () => void
+    let avisar!: (pid: number) => void
+    const puerta = new Promise<void>(r => (soltar = r))
+    const pid = new Promise<number>(r => (avisar = r))
+    espia.mockImplementationOnce(async (tx, ...a) => {
+      const vivos = await real(tx, ...a)
+      const [fila] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+      avisar(Number(fila.pid))
+      await puerta
+      return vivos
+    })
+    return { pid: aTiempo(pid, 10_000, 'la ronda no llegó a tomar sus descuentos'), soltar }
+  }
 
   it('lo borra entre que se decide y se guarda: la ronda entra, sin liga y con el nombre de la firma', async () => {
     const p = await producto()
@@ -625,7 +666,6 @@ describe('🔴 el dueño y otra mesa, en el mismo segundo', () => {
       await aTiempo(juntas, 10_000, 'la otra mesa')
       return real(...a)
     }
-    espia.mockClear()
     espia.mockImplementationOnce(alaVez).mockImplementationOnce(alaVez)
     const cuentas = await aTiempo(
       Promise.all([
@@ -642,5 +682,120 @@ describe('🔴 el dueño y otra mesa, en el mismo segundo', () => {
     expect([await usos(), await usos(otro.id)]).toEqual([2, 2])
     // Una vez por ronda: ninguna se repitió por un bloqueo mutuo.
     expect(espia).toHaveBeenCalledTimes(2)
+  })
+
+  it('otra mesa con el mismo descuento no espera a que la primera termine de escribir', async () => {
+    const p = await producto()
+    const [lenta, rapida] = [await mesa(), await mesa()]
+    const primera = detenerLaSiguiente()
+    const enviando = enEspera(enviar(lenta, [renglon(p.id)]))
+    try {
+      await primera.pid
+      expect(dinero(await aTiempo(enviar(rapida, [renglon(p.id)]), 10_000, 'la otra mesa se quedó esperando'))).toEqual([100, 20, 80])
+      expect(await usos()).toBe(1)
+    } finally {
+      primera.soltar()
+    }
+    expect(dinero(await enviando)).toEqual([100, 20, 80])
+    expect(await usos()).toBe(2)
+  })
+
+  it('dos mesas y el dueño que lo borra: la segunda espera sólo a la primera, nunca al borrado, y terminan los tres', async () => {
+    const otro = await crearDescuento({ name: 'Diez', value: D(10) })
+    const delOtro = () => firmada({ id: otro.id, name: 'Diez', value: 10 })
+    const p = await producto()
+    const mesas = [await mesa(), await mesa()]
+    const [a, b] = [detenerLaSiguiente(), detenerLaSiguiente()]
+    const guardaA = aparcarLaSiguienteTransaccion(prisma)
+    const corriendo: Promise<unknown>[] = []
+    let borrando: unknown
+    let segunda: Awaited<ReturnType<typeof esperarBloqueado>> = null
+    let pidA = 0
+    try {
+      corriendo.push(enEspera(enviar(mesas[0], [renglon(p.id), renglon(p.id, delOtro())])))
+      pidA = await a.pid
+      corriendo.push(enEspera(enviar(mesas[1], [renglon(p.id, delOtro()), renglon(p.id)])))
+      await b.pid
+      // Las dos lo tienen; el borrado ya está formado cuando cada una sube su candado para sumar el uso.
+      corriendo.push(enEspera(prisma.discount.delete({ where: { id: descuento.id } }).then(d => d)))
+      borrando = await esperarBloqueado(prisma, { bloqueadoPor: [pidA], consulta: /DELETE FROM .*"Discount"/, ms: 5_000 })
+      a.soltar()
+      expect(await aTiempo(guardaA.pid, 10_000, 'la primera no pudo sumar su uso')).toBe(pidA)
+      b.soltar()
+      segunda = await esperarBloqueado(prisma, { bloqueadoPor: [pidA], consulta: /FOR NO KEY UPDATE/, ms: 5_000 })
+    } finally {
+      a.soltar()
+      b.soltar()
+      guardaA.soltar()
+      guardaA.restaurar()
+      await Promise.allSettled(corriendo)
+    }
+    expect(borrando).not.toBeNull()
+    expect(segunda?.bloqueadores).toEqual([pidA])
+    await Promise.all(corriendo)
+    for (const id of mesas) {
+      const cuenta = await guardada(id)
+      expect(dinero(cuenta)).toEqual([200, 30, 170])
+      expect(cuenta.orderDiscounts.map(f => f.discountId).sort()).toEqual([otro.id, null])
+    }
+    expect([await usos(), await usos(otro.id)]).toEqual([undefined, 2])
+    expect(espia).toHaveBeenCalledTimes(2)
+  })
+
+  const conSuDescuento = async () => {
+    const p = await producto()
+    return enviar(await mesa(), [renglon(p.id), sin(p.id)])
+  }
+  it.each<[string, () => Promise<() => Promise<unknown>>]>([
+    ['el dueño lo edita', async () => () => updateDiscount(venueId, descuento.id, { name: 'Noches' })],
+    ['otra mesa anula un producto que lo lleva', async () => conSuDescuento().then(o => () => anular(o, conDescuento(o).id))],
+    [
+      'otra mesa lo quita',
+      async () => conSuDescuento().then(o => () => removeOrderDiscount(venueId, o.id, o.orderDiscounts[0].id, staffId)),
+    ],
+  ])('%s mientras la ronda ya lo tomó: no la espera, la ronda sí al sumar, y terminan los dos', async (_n, preparar) => {
+    const otraCosa = await preparar()
+    const p = await producto()
+    const orderId = await mesa()
+    const ronda = detenerLaSiguiente()
+    const enviando = enEspera(enviar(orderId, [renglon(p.id)]))
+    let haciendo: Promise<unknown> = Promise.resolve()
+    let espero: unknown
+    let aparcada: ReturnType<typeof aparcarLaSiguienteTransaccion> | undefined
+    try {
+      await ronda.pid
+      aparcada = aparcarLaSiguienteTransaccion(prisma)
+      haciendo = enEspera(otraCosa())
+      const pid = await aTiempo(aparcada.pid, 10_000, 'se quedó esperando a la ronda')
+      ronda.soltar()
+      espero = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FOR NO KEY UPDATE/, ms: 5_000 })
+    } finally {
+      ronda.soltar()
+      aparcada?.soltar()
+      aparcada?.restaurar()
+      await Promise.allSettled([haciendo, enviando])
+    }
+    expect(espero).not.toBeNull()
+    await haciendo
+    expect(dinero(await enviando)).toEqual([100, 20, 80])
+    // El de la otra mesa, si lo había, ya regresó: queda sólo el de la ronda.
+    expect(await usos()).toBe(1)
+  })
+
+  it('lo borra cuando ESTA cuenta ya lo llevaba: no espera a la ronda, y ella entra a la primera', async () => {
+    const p = await producto()
+    const { id } = await enviar(await mesa(), [renglon(p.id)])
+    espia.mockClear()
+    espia.mockImplementationOnce(async (...a) => {
+      await aTiempo(deleteDiscount(venueId, descuento.id), 5_000, 'el borrado se quedó esperando a la ronda')
+      return real(...a)
+    })
+    const cuenta = await enviar(id, [renglon(p.id)])
+    expect(dinero(cuenta)).toEqual([200, 40, 160])
+    expect(cuenta.orderDiscounts.map(f => [f.discountId, f.name])).toEqual([
+      [null, 'Tardes'],
+      [null, 'Tardes'],
+    ])
+    expect(espia).toHaveBeenCalledTimes(1)
   })
 })

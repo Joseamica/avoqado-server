@@ -64,11 +64,12 @@ import {
   decidirAutomaticos,
   filaDelAutomatico,
   idsDeAutomaticos,
+  soloDescuentosVivosEnTx,
   type AutoDiscountDelRenglon,
   type AutomaticoDelRenglon,
   type DecisionAutomatica,
 } from '../shared/decidirAutomatico'
-import { sumarUsosDeVentaEnTx, tomarFilas } from '../shared/usoDelDescuento'
+import { sumarUsosDeVentaEnTx } from '../shared/usoDelDescuento'
 import { zonaDelNegocio } from '../exports/horaDelNegocio'
 import { descuentosDeLosClientes } from '../shared/descuentoDelCliente.service'
 import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaEnTx } from '../mobile/permission-override.mobile.service'
@@ -2552,10 +2553,10 @@ export async function addItemsToOrder(
         if (!enLaCola && [...decisiones.values()].some(d => !d.entra)) {
           throw new BadRequestError('Un descuento de esta ronda no se pudo comprobar. Quítalo y vuelve a enviarla.', AUTO_DISCOUNT_INVALIDO)
         }
-        // Order → Discount, en una pasada y antes de escribir cualquier renglón o fila (el orden de `usoDelDescuento.ts`). El que el dueño
-        // borró entre la lectura y este candado ya no regresa: el renglón entra igual, sin liga.
+        // Order → Discount, por id y antes de escribir cualquier renglón de producto: sólo frena que los borren, no a otra mesa con el mismo
+        // descuento (el candado del contador va al final, al sumar). El que el dueño ya borró no regresa: el renglón entra igual, sin liga.
         const ids = [...decisiones.values()].flatMap(d => (d.entra && d.discountId ? [d.discountId] : []))
-        const vivos = new Set((await tomarFilas(tx, venueId, ids)).map(d => d.id))
+        const vivos = await soloDescuentosVivosEnTx(tx, venueId, ids)
         for (const { llave, item } of conAutomatico) {
           const d = decisiones.get(llave)!
           const seBorro = d.entra && d.discountId !== null && !vivos.has(d.discountId)
