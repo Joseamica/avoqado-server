@@ -39,7 +39,6 @@ import {
   fastFailLiveHold,
   llaveDelApartado,
   mintNormalAppointmentHold,
-  targetFitsVenueGrid,
   mintRescheduleAppointmentHold,
   SLOT_HOLD_TTL_MS,
 } from '@/services/reservation/appointmentSlotHold.service'
@@ -1251,11 +1250,6 @@ export async function createReservation(req: Request, res: Response, next: NextF
         select: { type: true },
       })
       if (product?.type === 'APPOINTMENTS_SERVICE') {
-        // hz:7adb287b:D1: sin apartado, también tiene que caber en el horario de ahora. Recepción no pasa por aquí: ella sí puede fuera.
-        const [inicio, fin] = [new Date(req.body.startsAt), new Date(req.body.endsAt)]
-        if (!targetFitsVenueGrid(inicio, fin, settings, venue.timezone || 'America/Mexico_City')) {
-          throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
-        }
         const pacingMax = isStaffAware(settings)
           ? (settings.scheduling?.pacingMaxPerSlot ?? null)
           : effectiveAppointmentPacing(settings.scheduling?.pacingMaxPerSlot)

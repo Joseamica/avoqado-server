@@ -125,7 +125,36 @@ describe('D1: el horario cambió con la página abierta', () => {
     const hold = await apartar('17:00')
     expect(hold.status).toBe(201)
     expect((await reservar('17:00', { holdId: hold.body.holdId })).status).toBe(201)
-    expect((await reservar('16:00')).status).toBe(201)
+    await prisma.reservation.deleteMany({ where: { venueId } })
+    expect((await reservar('17:00')).status).toBe(201)
+  })
+
+  it('🔴 dos servicios y el dueño alarga uno: ya no cabe antes del cierre, 409 por las dos puertas', async () => {
+    await ponerHorario('18:00')
+    const facial = await prisma.product.findUniqueOrThrow({
+      where: { id: productId },
+      select: { venueId: true, categoryId: true, name: true, price: true, type: true, availableOnline: true },
+    })
+    const [uno, dos] = await Promise.all(
+      ['A', 'B'].map(x => prisma.product.create({ data: { ...facial, sku: `${x}-${RUN}`, duration: 30 } })),
+    )
+    const productIds = [uno.id, dos.id]
+    const pedir = () => publico('post', '/reservations/hold').send({ productIds, partySize: 1, ...a('17:00') })
+    const antes = await pedir()
+    expect(antes.status).toBe(201)
+    await prisma.slotHold.deleteMany({ where: { venueId } })
+    await prisma.product.update({ where: { id: dos.id }, data: { duration: 60 } })
+    expect([(await pedir()).status, (await reservar('17:00', { productId: undefined, productIds })).status]).toEqual([409, 409])
+    expect(await guardadas()).toEqual([0, 0])
+  })
+
+  it('🔴 cambiar su cita por la liga, sin apartado, a una hora ya cerrada: 409 y se queda donde estaba', async () => {
+    await ponerHorario('18:00')
+    const { body: cita } = await reservar('12:00')
+    const mover = (hora: string) => publico('post', `/reservations/${cita.cancelSecret}/reschedule`).send({ startsAt: a(hora).startsAt })
+    expect((await mover('20:00')).status).toBe(409)
+    expect((await prisma.reservation.findFirstOrThrow({ where: { venueId } })).startsAt.toISOString()).toBe(a('12:00').startsAt)
+    expect((await mover('17:00')).status).toBe(200)
   })
 
   it('si ya la había apartado cuando el dueño cambió el horario, su lugar se respeta', async () => {

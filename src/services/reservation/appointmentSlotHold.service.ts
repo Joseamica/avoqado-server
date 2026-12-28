@@ -154,6 +154,25 @@ export function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Rese
   }
 }
 
+/**
+ * hz:7adb287b:D1: el dueño pudo cambiar el horario (o la duración del servicio) con la página abierta. Con el mismo fin que ofrece la lista:
+ * lo que dura el catálogo hoy o lo que pidió la página, lo mayor; sin extras ni limpieza. Sólo para la clienta: recepción sí puede fuera.
+ */
+export async function exigirHorarioDelNegocio(
+  tx: Prisma.TransactionClient,
+  a: { venueId: string; startsAt: Date; endsAt: Date; settings: ReservationConfig; productIds?: string[] },
+): Promise<void> {
+  const venue = await tx.venue.findUnique({ where: { id: a.venueId }, select: { timezone: true } })
+  if (!venue) throw new NotFoundError('Negocio no encontrado')
+  const minutos = a.productIds
+    ? (await resolveCanonicalAppointmentDuration(tx, { ...a, productIds: a.productIds })).canonicalBaseDurationMin
+    : 0
+  const fin = new Date(Math.max(a.endsAt.getTime(), a.startsAt.getTime() + minutos * 60_000))
+  if (!targetFitsVenueGrid(a.startsAt, fin, a.settings, venue.timezone)) {
+    throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+  }
+}
+
 export function assertReschedulePolicy(
   reservation: Pick<LockedRescheduleReservation, 'status' | 'startsAt'>,
   settings: ReservationConfig,
@@ -296,12 +315,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
         }
       }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
-      // hz:7adb287b:D1: el dueño pudo adelantar el cierre con la página abierta. Con el mismo fin que la lista: sin extras ni limpieza.
-      const venue = await tx.venue.findUnique({ where: { id: input.venueId }, select: { timezone: true } })
-      if (!venue) throw new NotFoundError('Negocio no encontrado')
-      if (!targetFitsVenueGrid(input.startsAt, offeredEndsAt, settings, venue.timezone)) {
-        throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
-      }
+      await exigirHorarioDelNegocio(tx, { ...input, endsAt: offeredEndsAt, productIds, settings })
 
       if (input.staffId && settings.publicBooking.showStaffPicker !== true) {
         throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')

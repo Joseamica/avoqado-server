@@ -79,6 +79,7 @@ import {
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { utcTs } from '@/utils/sqlDates'
 import {
+  exigirHorarioDelNegocio,
   llaveDelApartado,
   lockAndValidateNormalAppointmentHold,
   lockAndValidateRescheduleAppointmentHold,
@@ -543,6 +544,10 @@ export async function createReservation(
         products.every(selected => selected.type === 'APPOINTMENTS_SERVICE')
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
+      }
+      // hz:7adb287b:D1: con apartado ya se revisó al apartar, y ese lugar se le respeta.
+      if (context.writeOrigin === 'PUBLIC' && isAppointment && !context.appointmentHoldId && !nacePagada) {
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: data.endsAt, productIds: bookedProductIds, settings })
       }
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
@@ -2347,6 +2352,11 @@ export async function updateReservation(
         checkedAt,
         excludeReservationId: reservation.id,
       })
+    }
+
+    // hz:7adb287b:D1: la clienta que cambia su cita sin apartado (con él, se revisó al apartar).
+    if (context.writeOrigin === 'PUBLIC' && isAppointmentReservation && windowChanged) {
+      await exigirHorarioDelNegocio(tx, { venueId, startsAt: newStartsAt, endsAt: newEndsAt, settings })
     }
 
     const pacingLimit = staffAware
