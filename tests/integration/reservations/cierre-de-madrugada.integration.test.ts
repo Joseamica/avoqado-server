@@ -34,10 +34,10 @@ const a = (fecha: string, hora: string) => {
   const inicio = fromZonedTime(`${fecha}T${hora}:00`, TZ)
   return { startsAt: inicio.toISOString(), endsAt: new Date(inicio.getTime() + 3_600_000).toISOString() }
 }
-const publico = (metodo: 'get' | 'post', ruta: string) =>
-  request(app)
-    [metodo](`/api/v1/public/venues/${slug}${ruta}`)
-    .set('cf-connecting-ip', `10.81.${Math.floor(++n / 250)}.${n % 250}`)
+const publico = (metodo: 'get' | 'post', ruta: string) => {
+  const cliente = request(app)
+  return cliente[metodo](`/api/v1/public/venues/${slug}${ruta}`).set('cf-connecting-ip', `10.81.${Math.floor(++n / 250)}.${n % 250}`)
+}
 const horas = async (ruta: string) => {
   const r = await publico('get', ruta)
   expect(r.status).toBe(200)
