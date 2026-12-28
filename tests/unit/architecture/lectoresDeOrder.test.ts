@@ -163,6 +163,7 @@ const LECTORES: Inventario = {
   'services/moneyCases/anticiposSinRespuesta.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/casosDelVigilante.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/clientesEliminadosConDinero.ts': 'FINANCIERO: casos de dinero',
+  'services/moneyCases/dobleDevolucion.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/pagadosSinLlegada.ts': 'FINANCIERO: casos de dinero',
   'services/negocios/avisosDelPanel.ts': 'FINANCIERO: ¿llegó o se movió una cuenta desde el último cobro?; la pagada ya es venta',
   'services/negocios/productosDelPanel.ts':

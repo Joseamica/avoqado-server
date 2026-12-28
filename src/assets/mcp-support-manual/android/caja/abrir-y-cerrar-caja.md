@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 85e8812ae62491bf026ea5b454c1c0bbf6dbae5c
+sourceRef: 192301b969be517772e2cafb2c9a43024051f5b6
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -35,6 +35,8 @@ keywords:
   - no veo mi venta en efectivo en caja
   - sólo sale el reembolso en caja
   - se revela al cerrar la caja
+  - cargando la caja
+  - dice que no hay caja abierta
 ---
 
 ## Antes de empezar
@@ -49,6 +51,12 @@ keywords:
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Si dice «Cargando la caja…»
+
+Está revisando si otro aparato ya abrió la caja; con internet lento tarda unos segundos. Espera: si ya está abierta, sale sola. Si en unos 5 segundos no hay respuesta, o no hay internet, sale «No hay caja abierta» y puedes tocar *Abrir caja*. Si otro aparato ya la había abierto, al volver la conexión te quedas en esa misma caja, con su monto inicial: no se abren dos.
+
+Antes de la versión 2.25.88, con internet lento podía decir «No hay caja abierta» aunque otro aparato ya la hubiera abierto: espera unos segundos antes de abrirla.
 
 ## Si tu cobro en efectivo no sale en «Movimientos», o sale sin importe
 
