@@ -167,20 +167,23 @@ describe('órdenes a terminales en la bitácora del dueño', () => {
     })
   })
 
-  it('activación a distancia (SUPERADMIN y panel de la organización): queda una fila; un reintento no escribe otra', async () => {
+  it('activación a distancia (SUPERADMIN y panel de la organización): queda una fila; el segundo toque no escribe otra', async () => {
     prismaMock.terminal.findUnique.mockResolvedValue({
       id: 'term-9',
       venueId: 'venue-1',
       name: 'Caja',
+      type: 'TPV_ANDROID',
       serialNumber: 'AVQD-1',
       activatedAt: null,
       lastHeartbeat: new Date(),
       status: 'INACTIVE',
-      venue: { id: 'venue-1', name: 'S', slug: 's', timezone: 'America/Mexico_City' },
+      venue: { id: 'venue-1', name: 'S', slug: 's' },
     } as any)
-    queueCommandMock.mockResolvedValueOnce(encolada()).mockResolvedValueOnce(encolada(true))
+    prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
+    prismaMock.tpvCommandQueue.create.mockResolvedValue({ id: 'c1', correlationId: 'x1', status: 'COMPLETED' } as any)
+    prismaMock.terminal.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
     await sendRemoteActivation('term-9', 'staff-1')
-    await sendRemoteActivation('term-9', 'staff-1')
+    await expect(sendRemoteActivation('term-9', 'staff-1')).rejects.toThrow()
     expect(logActionMock).toHaveBeenCalledTimes(1)
     expect(logActionMock).toHaveBeenCalledWith({
       staffId: 'staff-1',

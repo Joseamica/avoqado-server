@@ -8,10 +8,11 @@
  */
 import { TerminalStatus, type TpvCommandType } from '@prisma/client'
 
-import { updateTpv } from '@/services/dashboard/tpv.dashboard.service'
-import { updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
-import { activateTerminal } from '@/services/dashboard/terminal-activation.service'
+import { deactivateTpv, updateTpv } from '@/services/dashboard/tpv.dashboard.service'
+import { sendRemoteActivation, updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
+import { activateTerminal, checkTerminalActivationStatus } from '@/services/dashboard/terminal-activation.service'
 import { updateTerminalForOrg } from '@/services/organization-dashboard/orgTerminals.service'
+import { terminalQuePuedeEntrar } from '@/services/tpv/auth.tpv.service'
 import { tpvCommandQueueService } from '@/services/tpv/command-queue.service'
 import { tpvHealthService } from '@/services/tpv/tpv-health.service'
 import prisma from '@/utils/prismaClient'
@@ -328,5 +329,107 @@ describe('una terminal ya activada que alguien puso «Inactiva» no vuelve sola'
     await prisma.terminal.update({ where: { id: t.id }, data: { lastHeartbeat: new Date('2026-12-02T18:00:00Z') } })
     await tpvHealthService.checkOfflineTerminals()
     expect((await enLaBase(t.id)).status).toBe('ACTIVE')
+  })
+})
+
+// Sin activar, la app no late ni pide comandos: sólo pregunta `activation-status` cada 10 s. Por eso se activa aquí y no con una orden.
+describe('activar a distancia una terminal que nunca se ha activado (hz:4c6cc82a:D6)', () => {
+  /** Parada en «Activar Terminal»: ya preguntó, nunca ha latido, y SOPORTE le había sacado un código. */
+  const enActivarTerminal = async (status: TerminalStatus = 'PENDING_ACTIVATION') => {
+    const { id } = await terminal(status, false)
+    const t = await prisma.terminal.update({
+      where: { id },
+      data: { lastActivationStatusCheckAt: new Date(), activationCode: 'A3F9K2', activationAttempts: 5 },
+    })
+    return { ...t, serie: t.serialNumber! }
+  }
+  const ordenes = (terminalId: string) =>
+    prisma.tpvCommandQueue.findMany({ where: { terminalId }, orderBy: { createdAt: 'asc' }, select: { status: true, requestedBy: true } })
+
+  it.each(['PENDING_ACTIVATION', 'INACTIVE', 'MAINTENANCE'] as const)(
+    '🔴 %s: la siguiente pregunta de la app ya la deja pasar',
+    async status => {
+      const t = await enActivarTerminal(status)
+      expect(await checkTerminalActivationStatus(t.serie)).toMatchObject({ isActivated: false, venueId: null })
+
+      await sendRemoteActivation(t.id, f.ana)
+
+      expect(await checkTerminalActivationStatus(t.serie)).toMatchObject({ isActivated: true, status: 'ACTIVE', venueId: f.venueA })
+      await expect(terminalQuePuedeEntrar(f.venueA, t.serie)).resolves.toBeUndefined()
+      expect(await enLaBase(t.id)).toMatchObject({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: f.ana })
+      // Nada que la terminal pueda recoger después: sólo el renglón ya cerrado del historial.
+      expect(await ordenes(t.id)).toEqual([{ status: 'COMPLETED', requestedBy: f.ana }])
+    },
+  )
+
+  it.each(['ACTIVE', 'INACTIVE', 'MAINTENANCE', 'RETIRED'] as const)('🔴 una ya activada que está %s no cambia', async status => {
+    const t = await terminal(status)
+    const antes = await enLaBase(t.id)
+    await expect(sendRemoteActivation(t.id, f.ana)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(status === 'RETIRED' ? 'está retirada' : 'ya está activada'),
+    })
+    expect(await enLaBase(t.id)).toEqual(antes)
+    expect(await ordenes(t.id)).toEqual([])
+  })
+
+  it('🔴 dos personas a la vez: una la activa y a la otra se le dice que ya lo está', async () => {
+    const t = await enActivarTerminal()
+    const r = await Promise.allSettled([sendRemoteActivation(t.id, f.ana), sendRemoteActivation(t.id, f.duena)])
+    const perdio = r.find(x => x.status === 'rejected') as PromiseRejectedResult
+    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    expect(perdio.reason).toMatchObject({ statusCode: 400, message: 'Esta terminal ya está activada.' })
+    expect(await ordenes(t.id)).toEqual([{ status: 'COMPLETED', requestedBy: (await enLaBase(t.id)).activatedBy }])
+  })
+
+  it('🔴 LA CARRERA: la retiran mientras se activa → se queda retirada y se dice', async () => {
+    const t = await enActivarTerminal()
+    const barrera = await retenerTerminal(t.id)
+    const activacion = sendRemoteActivation(t.id, f.ana)
+    activacion.catch(() => {})
+    const como = await esperarBloqueado(barrera.pid, activacion)
+    barrera.soltar(async tx => void (await tx.terminal.update({ where: { id: t.id }, data: { status: 'RETIRED' } })))
+    await barrera.transaccion
+
+    expect(como).toBe('bloqueada')
+    await expect(activacion).rejects.toMatchObject(RECHAZO)
+    expect(await enLaBase(t.id)).toMatchObject({ status: 'RETIRED', activatedAt: null })
+  })
+
+  it('teclear después el código que ya tenían la deja pasar, sin volver a activarla ni darle llave', async () => {
+    const t = await enActivarTerminal()
+    await sendRemoteActivation(t.id, f.ana)
+    const antes = await enLaBase(t.id)
+    const r = await activateTerminal(t.serie, 'A3F9K2')
+    expect(r).toMatchObject({ venueId: f.venueA, terminalId: t.id })
+    expect(r).not.toHaveProperty('commandToken')
+    expect(await enLaBase(t.id)).toEqual(antes)
+  })
+
+  it.each(['PENDING', 'SENT', 'EXECUTING'] as const)(
+    '🔴 una orden de activación vieja que estaba %s se cancela, y su acuse tardío ya no la activa',
+    async status => {
+      const t = await enActivarTerminal()
+      const vieja = await prisma.tpvCommandQueue.create({
+        data: { terminalId: t.id, venueId: f.venueA, commandType: 'REMOTE_ACTIVATE', status, requestedBy: f.duena },
+      })
+      await sendRemoteActivation(t.id, f.ana)
+      expect(await tpvCommandQueueService.getPendingCommandsForTerminal(t.id)).toEqual([])
+
+      // SOPORTE la da de baja; la terminal contesta entonces lo que se le pidió antes.
+      await deactivateTpv(f.venueA, t.id)
+      await tpvHealthService.acknowledgeCommand(vieja.id, t.serie, 'SUCCESS')
+      expect((await enLaBase(t.id)).activatedAt).toBeNull()
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: vieja.id } })).status).toBe('CANCELLED')
+    },
+  )
+
+  it('las demás órdenes que esperaban a la terminal siguen esperándola', async () => {
+    const t = await enActivarTerminal()
+    await prisma.tpvCommandQueue.create({
+      data: { terminalId: t.id, venueId: f.venueA, commandType: 'RESTART', status: 'PENDING', requestedBy: f.ana },
+    })
+    await sendRemoteActivation(t.id, f.ana)
+    expect(await tpvCommandQueueService.getPendingCommandsForTerminal(t.id)).toMatchObject([{ commandType: 'RESTART' }])
   })
 })

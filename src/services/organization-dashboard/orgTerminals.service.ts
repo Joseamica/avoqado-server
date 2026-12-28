@@ -245,7 +245,7 @@ export async function generateActivationCodeForOrg(orgId: string, terminalId: st
 }
 
 /**
- * Send remote activation command for a terminal within the organization
+ * Activa a distancia, sin código, una terminal de la organización
  */
 export async function sendRemoteActivationForOrg(orgId: string, terminalId: string, staffId: string) {
   await validateTerminalInOrg(terminalId, orgId)
