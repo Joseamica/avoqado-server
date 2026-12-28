@@ -1106,6 +1106,7 @@ ensena('undo_no_show', 'su última clase del paquete, y le toca un sello', ['ven
         ],
       },
       { dice: toca, regla: 'el barrido de sellos la toma después; aquí queda formada (`stampEligibleAt`)' },
+      { dice: 'Con ese sello su tarjeta va en 1 de 10.', regla: 'dónde va hoy su tarjeta; se le pone después' },
       {
         dice: 'Se anota: «Llegó tarde».',
         guarda: corregida(x.r, {}, { statusLog: expect.arrayContaining([expect.objectContaining({ reason: 'Llegó tarde' })]) }),

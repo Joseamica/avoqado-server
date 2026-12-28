@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { es } from 'date-fns/locale'
 import { formatInTimeZone } from 'date-fns-tz'
 import { PaymentType, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -11,8 +12,16 @@ import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { attachCustomerToOrder } from '@/services/mobile/order.mobile.service'
 import { requireHistoricalCustomerAuthority } from '@/services/shared/customerAttributionPolicy'
-import { previewSaleStamp, type SaleStampPreview } from '@/services/shared/loyaltyOnLateCustomer'
+import { previewSaleStamp, type SaleStampCard, type SaleStampPreview } from '@/services/shared/loyaltyOnLateCustomer'
 import { fichaVigente } from '@/services/customer/fichaVigente'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
+import { esVentaNuevaDeCambio } from '@/services/exchanges/exchangeMarks'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
+import { leLlegariaSuTarjeta } from '@/services/wallet/firstStampEmail.service'
+import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
+import { cuantos } from '@/utils/cuantos'
+import { loQueGanaHoy, loQueGano } from './payments'
 
 /** Cuántas ventas candidatas se le muestran al operador cuando el número de orden se repite (se pide una más para saber si hay más). */
 const CANDIDATAS_A_MOSTRAR = 5
@@ -34,9 +43,13 @@ const EN_ESPANOL = new Map<string, string>([
  * Sin tarjeta de sellos activa la respuesta es «no» pase lo que pase con la venta: decir «todavía no» o «pasaron 24 h» sugeriría
  * que en otro caso sí sumaría.
  */
-function sumaSello(v: SaleStampPreview | null): { respuesta: 'sí' | 'no' | 'todavía no'; porque: string } {
+function sumaSello(v: SaleStampPreview | null): Respuesta {
+  if (v && !v.stampsEnabled) return { respuesta: 'no', porque: 'el negocio no tiene activa la tarjeta de sellos' }
+  return segunLaVenta(v)
+}
+type Respuesta = { respuesta: 'sí' | 'no' | 'todavía no'; porque: string }
+function segunLaVenta(v: SaleStampPreview | null): Respuesta {
   if (!v) return { respuesta: 'no', porque: 'no pude leer la venta' }
-  if (!v.stampsEnabled) return { respuesta: 'no', porque: 'el negocio no tiene activa la tarjeta de sellos' }
   switch (v.decision) {
     case 'OPEN':
       return { respuesta: 'todavía no', porque: 'la venta sigue abierta: el sello se decide cuando se cobre completa' }
@@ -65,6 +78,72 @@ function sumaSello(v: SaleStampPreview | null): { respuesta: 'sí' | 'no' | 'tod
       return { respuesta: 'sí', porque: 'está pagada, dentro de las 24 h y sin otro cliente' }
   }
 }
+
+/** Cuándo se acredita lo de una venta que todavía no se cobra, y lo que falta por acreditarse de una ya cobrada. */
+const AL_COBRARSE = 'Su visita y lo que gane se acreditan cuando se cobre completa.'
+
+/** hz:39ee10e9:D9: a dónde llega su tarjeta con un sello más: con el último gana su premio. */
+export async function conEseSello(venueId: string, customerId: string): Promise<string> {
+  const { stampsEarned, stampsRequired, rewardLabel } = await getStampCardStatus(venueId, customerId)
+  const van = stampsEarned + 1
+  return van >= stampsRequired
+    ? `Con ese sello completa su tarjeta y gana «${rewardLabel}».`
+    : `Con ese sello su tarjeta va en ${van} de ${stampsRequired}.`
+}
+
+/** hz:39ee10e9:D9: qué gana el cliente si hoy se le pone esa venta: su visita, sus puntos y su sello. */
+async function loQueGanaria(venueId: string, customerId: string, v: SaleStampPreview | null, acompanan: number) {
+  if (!v?.premio)
+    return [v?.decision === 'OPEN' ? AL_COBRARSE : `No le cuenta como visita ni gana puntos ni sellos: ${segunLaVenta(v).porque}.`]
+  const { premio } = v
+  const { puntos } = await loQueGanaHoy(venueId, premio)
+  const { respuesta, porque } = sumaSello(v)
+  const sello = respuesta === 'sí'
+  const gana = [puntos > 0 && cuantos(puntos, 'punto', 'puntos'), sello && '1 sello'].filter(x => !!x) as string[]
+  return [
+    premio.sinSello
+      ? premio.base > 0 && `Se le suman ${formatoPesos(premio.base)} a sus compras, sin contarle otra visita.`
+      : `Le cuenta como visita y como compra de ${formatoPesos(premio.total)}.`,
+    // «Como mínimo»: una promoción de lealtad puede dar más, y eso se decide al acreditar.
+    gana.length > 0 && `Hoy gana, como mínimo, ${enLista(gana)}.`,
+    sello && (await conEseSello(venueId, customerId)),
+    !sello && v.stampsEnabled && `No gana sello: ${porque}.`,
+    sello && (await leLlegariaSuTarjeta(venueId, customerId)) && 'Es su primer sello: le llega un correo con su tarjeta.',
+    acompanan > 0 &&
+      !premio.sinSello &&
+      `También le cuenta como visita a ${cuantos(acompanan, 'persona más que ya estaba', 'personas más que ya estaban')} en la venta.`,
+  ]
+}
+
+/** Lo que de verdad se le acreditó, leído de lo guardado. */
+async function loQueSeAcredito(venueId: string, orderId: string, customerId: string, tarjeta?: SaleStampCard | null) {
+  const [venta, visita, deCambio, gano] = await Promise.all([
+    prisma.order.findFirstOrThrow({
+      where: { id: orderId, venueId },
+      select: { paymentStatus: true, loyaltyEligibleAt: true, loyaltyProcessedAt: true },
+    }),
+    prisma.customerOrderMetric.findUnique({ where: { customerId_orderId: { customerId, orderId } }, select: { id: true } }),
+    esVentaNuevaDeCambio(prisma, orderId),
+    loQueGano(prisma, venueId, orderId),
+  ])
+  if (!esVentaYaCobrada(venta)) return [AL_COBRARSE]
+  const falta = venta.paymentStatus === 'PAID' && venta.loyaltyEligibleAt && !venta.loyaltyProcessedAt
+  return [
+    visita && !deCambio && 'Le contó como visita.',
+    gano.length > 0 && `Ganó ${enLista(gano)}.`,
+    tarjeta &&
+      (tarjeta.completed
+        ? `Completó su tarjeta: ganó «${tarjeta.rewardLabel}».`
+        : `Su tarjeta va en ${tarjeta.stampsEarned} de ${tarjeta.stampsRequired}.`),
+    falta
+      ? visita || gano.length
+        ? 'Lo demás que gane se acredita solo en unos minutos.'
+        : 'Su visita y lo que gane se acreditan solos en unos minutos.'
+      : !visita && !gano.length && 'No le contó como visita ni ganó puntos ni sellos.',
+  ]
+}
+
+const enFrases = (partes: Array<string | false | null | undefined>) => partes.filter(Boolean).join(' ')
 
 /**
  * Sello tardío por el MCP (spec 2026-10-14 §3.1): «agrégale Dany a la venta ORD-…». Sólo en el catálogo LIBRE (`/mcp`); no está en
@@ -166,7 +245,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         const cliente = vigente
           ? await prisma.customer.findFirst({
               where: { id: vigente, venueId, active: true },
-              select: { id: true, firstName: true, lastName: true, phone: true },
+              select: { id: true, firstName: true, lastName: true, phone: true, email: true },
             })
           : null
         if (!cliente) return text({ ok: false, error: NO_EXISTE_EL_CLIENTE })
@@ -177,29 +256,54 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         if (!confirm) {
           const current = await prisma.order.findFirst({
             where: { id: venta.id, venueId },
-            select: { customerId: true, orderCustomers: { where: { isPrimary: true }, select: { customerId: true }, take: 1 } },
+            select: {
+              ...{ customerId: true, customerName: true, customerPhone: true, customerEmail: true },
+              ...{ total: true, createdAt: true, venue: { select: { timezone: true } } },
+              orderCustomers: { where: { isPrimary: true }, select: { customerId: true }, take: 1 },
+              _count: { select: { orderCustomers: { where: { isPrimary: false, customerId: { not: cliente.id } } } } },
+            },
           })
           if (!current) return text({ ok: false, error: NO_ENCONTRE_LA_VENTA })
           const owners = [current.customerId, current.orderCustomers[0]?.customerId].filter(Boolean)
           if (owners.some(id => id !== cliente.id))
             return text({ ok: false, error: 'Esta venta ya tiene un cliente asignado y no se puede reemplazar.' })
-          const customerChange = `${owners.length ? nombre : 'Sin cliente'} → ${nombre}`
-          // 🔴 Vista previa obligatoria: liga un cliente a una venta cobrada y puede darle un sello (producto gratis).
+          // Ya es suya, y lo que le falte por acreditarse se acredita solo: no hay nada que autorizar.
+          if (owners.length)
+            return text({
+              ok: true,
+              alreadyAttached: true,
+              ...{ venta: venta.orderNumber, cliente: nombre },
+              message: enFrases([
+                `La venta ${venta.orderNumber} ya está a nombre de ${nombre}: no hay nada que cambiar.`,
+                ...(await loQueSeAcredito(venueId, venta.id, cliente.id)),
+              ]),
+            })
+          // 🔴 Vista previa obligatoria: liga un cliente a una venta cobrada y puede darle puntos y un sello (producto gratis).
           const vista = await previewSaleStamp({ venueId, orderId: venta.id, customerId: cliente.id })
           const { respuesta, porque } = sumaSello(vista)
           const entrada = { venueId, orderNumber, paymentId, customerId }
+          const traia = current.customerName?.trim()
+          const otrosDatos = [
+            [current.customerPhone, cliente.phone],
+            [current.customerEmail, cliente.email],
+          ].some(([antes, ahora]) => antes && antes !== ahora)
           return text({
             ok: false,
             requiresConfirmation: true,
             preview: {
               venta: venta.orderNumber,
               cliente: nombre,
-              cambioCliente: customerChange,
+              cambioCliente: `Sin cliente → ${nombre}`,
               sumaSello: respuesta,
               motivo: porque,
               minutosDesdeElCobro: vista?.minutosDesdeElCobro ?? null,
             },
-            message: `Venta ${venta.orderNumber} · ${customerChange} · ¿suma sello? ${respuesta} (${porque}). Confirma con el operador; luego vuelve a llamar con confirm:true. La asignación se valida de nuevo al confirmar.`,
+            message: enFrases([
+              `La venta ${venta.orderNumber} de ${formatoPesos(current.total)}, del ${formatInTimeZone(current.createdAt, current.venue.timezone || DEFAULT_TIMEZONE, "d 'de' MMMM 'de' yyyy 'a las' HH:mm", { locale: es })}, queda a nombre de ${nombre}.`,
+              traia && traia !== nombre && `Hoy dice «${traia}»: se cambia por su nombre, su teléfono y su correo.`,
+              (!traia || traia === nombre) && otrosDatos && 'El teléfono y el correo que hoy trae se cambian por los suyos.',
+              ...(await loQueGanaria(venueId, cliente.id, vista, current._count.orderCustomers)),
+            ]),
             confirmationArgs: { ...Object.fromEntries(Object.entries(entrada).filter(([, v]) => v !== undefined)), confirm: true },
           })
         }
@@ -208,6 +312,8 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
           const resultado = await attachCustomerToOrder(venueId, venta.id, cliente.id, scope.staffId, {
             actor,
             historicalOnly,
+            // Se autorizó viendo la venta sin cliente: a quien llegó entretanto no se le quita.
+            sinReemplazar: true,
             ...(pago ? { paymentId: pago } : {}),
           })
           await auditMcpWrite(scope, {
@@ -222,7 +328,17 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
               reason: resultado.loyalty?.reason ?? null,
             },
           })
-          return text({ ok: true, venta: venta.orderNumber, cliente: nombre, loyalty: resultado.loyalty })
+          // Ya quedó: si no se puede leer cuánto ganó, eso no lo vuelve un error.
+          const acreditado = await loQueSeAcredito(
+            venueId,
+            venta.id,
+            resultado.customerId ?? cliente.id,
+            resultado.loyalty?.saleCard,
+          ).catch(() => [])
+          return text({
+            ...{ ok: true, venta: venta.orderNumber, cliente: nombre, loyalty: resultado.loyalty },
+            message: enFrases([`Listo: la venta ${venta.orderNumber} quedó a nombre de ${nombre}.`, ...acreditado]),
+          })
         } catch (err) {
           const mensaje = (err as Error).message
           return text({ ok: false, error: EN_ESPANOL.get(mensaje) ?? mensaje })

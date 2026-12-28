@@ -14,6 +14,8 @@ const mockOrderFindFirst = jest.fn()
 const mockPaymentFindFirst = jest.fn()
 const mockCustomerFindFirst = jest.fn()
 const mockVenueFindUnique = jest.fn()
+const mockQuedo = jest.fn()
+const mockVisita = jest.fn()
 const mockRequirePermission = jest.fn()
 const mockActor = jest.fn()
 
@@ -21,6 +23,21 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({ attachCustomerToOrd
 jest.mock('@/services/shared/loyaltyOnLateCustomer', () => ({ previewSaleStamp: (...a: unknown[]) => mockPreview(...a) }))
 // hz:95925cb6:D13: la ficha que quedó se resuelve aparte (integración); aquí, una ficha que no se juntó.
 jest.mock('@/services/customer/fichaVigente', () => ({ fichaVigente: async (_venueId: string, id: string) => id }))
+// hz:39ee10e9:D9: cuánto gana y lo que de verdad se acreditó se prueban contra la base (`ensena/clienteEnVenta`); aquí, las palabras.
+const mockTarjeta = jest.fn()
+const mockLeLlega = jest.fn()
+const mockGanaHoy = jest.fn()
+const mockGano = jest.fn()
+jest.mock('@/services/wallet/stampLedger.service', () => ({ getStampCardStatus: (...a: unknown[]) => mockTarjeta(...a) }))
+jest.mock('@/services/wallet/firstStampEmail.service', () => ({ leLlegariaSuTarjeta: (...a: unknown[]) => mockLeLlega(...a) }))
+jest.mock('@/services/exchanges/exchangeMarks', () => ({ esVentaNuevaDeCambio: async () => false }))
+jest.mock('@/services/shared/ligaDeClienteEnVenta', () => ({
+  esVentaYaCobrada: (v: { paymentStatus: string }) => ['PAID', 'REFUNDED'].includes(v.paymentStatus),
+}))
+jest.mock('@/mcp/tools/payments', () => ({
+  loQueGanaHoy: (...a: unknown[]) => mockGanaHoy(...a),
+  loQueGano: (...a: unknown[]) => mockGano(...a),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -35,7 +52,12 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    order: { findMany: (...a: unknown[]) => mockOrderFindMany(...a), findFirst: (...a: unknown[]) => mockOrderFindFirst(...a) },
+    order: {
+      findMany: (...a: unknown[]) => mockOrderFindMany(...a),
+      findFirst: (...a: unknown[]) => mockOrderFindFirst(...a),
+      findFirstOrThrow: (...a: unknown[]) => mockQuedo(...a),
+    },
+    customerOrderMetric: { findUnique: (...a: unknown[]) => mockVisita(...a) },
     payment: { findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a) },
     customer: { findFirst: (...a: unknown[]) => mockCustomerFindFirst(...a) },
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...a) },
@@ -62,6 +84,12 @@ const VISTA_SI = {
   stampsEnabled: true,
   dailyLimitReached: false,
   minutosDesdeElCobro: 12,
+  premio: { total: 85, base: 85, sinSello: false },
+}
+/** La venta como está antes de ponerle cliente. */
+const SIN_CLIENTE = {
+  ...{ customerId: null, customerName: null, customerPhone: null, customerEmail: null, total: 85, createdAt: VENTA.createdAt },
+  ...{ venue: { timezone: 'America/Mexico_City' }, orderCustomers: [], _count: { orderCustomers: 0 } },
 }
 const SELLO = { stampsEnabled: true, stamped: true, reason: null, stampsEarned: 3, stampsRequired: 7, rewardReady: false }
 
@@ -71,7 +99,13 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockOrderFindMany.mockResolvedValue([VENTA])
-  mockOrderFindFirst.mockResolvedValue({ customerId: null, orderCustomers: [] })
+  mockOrderFindFirst.mockResolvedValue(SIN_CLIENTE)
+  mockTarjeta.mockResolvedValue({ stampsEarned: 2, stampsRequired: 7, rewardLabel: 'Un café gratis' })
+  mockLeLlega.mockResolvedValue(false)
+  mockGanaHoy.mockResolvedValue({ puntos: 0, sello: true })
+  mockGano.mockResolvedValue(['1 sello'])
+  mockVisita.mockResolvedValue({ id: 'm1' })
+  mockQuedo.mockResolvedValue({ paymentStatus: 'PAID', loyaltyEligibleAt: new Date(), loyaltyProcessedAt: new Date() })
   mockActor.mockReturnValue({ staffId: 's1', canAssignHistorical: true, canAttachAtReceipt: true })
   mockCustomerFindFirst.mockResolvedValue(DANY)
   mockPreview.mockResolvedValue(VISTA_SI)
@@ -173,40 +207,91 @@ describe('attach_customer_to_sale', () => {
     expect(mockAttach).not.toHaveBeenCalled()
   })
 
-  it('🔴 sin confirm: vista previa «Venta X · cliente Y · ¿suma sello? sí/no (por qué)» y NO escribe', async () => {
+  it('🔴 sin confirm: dice de quién queda y qué gana, y NO escribe', async () => {
     const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
     expect(out.requiresConfirmation).toBe(true)
     expect(out.preview.cambioCliente).toBe('Sin cliente → Dany')
     expect(out.preview.sumaSello).toBe('sí')
+    expect(out.message).toBe(
+      'La venta ORD-1790121567183 de $85.00, del 14 de octubre de 2026 a las 10:09, queda a nombre de Dany. ' +
+        'Le cuenta como visita y como compra de $85.00. Hoy gana, como mínimo, 1 sello. Con ese sello su tarjeta va en 3 de 7.',
+    )
     expect(out.confirmationArgs).toEqual({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1', confirm: true })
     expect(mockAttach).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
+  /** Sin `premio`, el servicio dice que a esa venta no le toca acreditar nada. */
   it.each([
-    [{ decision: 'WINDOW_EXPIRED' }, /no \(pasaron más de 24 h/],
-    [{ decision: 'OTHER_CUSTOMER' }, /no \(esta venta ya tiene otro cliente/],
-    [{ decision: 'NOT_PAID' }, /no \(la venta no está pagada completa/],
-    [{ decision: 'OPEN' }, /todavía no \(la venta sigue abierta/],
-    [{ decision: 'STAMPED' }, /no \(esta venta ya le sumó su sello a este cliente/],
+    [{ decision: 'WINDOW_EXPIRED' }, 'pasaron más de 24 h desde el cobro'],
+    [{ decision: 'OTHER_CUSTOMER' }, 'esta venta ya tiene otro cliente principal o su sello es de otro'],
+    [{ decision: 'NOT_PAID' }, 'la venta no está pagada completa, o se reembolsó o canceló'],
     // Cierre de tarjetas 1a (punto 15): comprar tarjetas de regalo no suma sellos; la vista previa no promete uno.
-    [{ decision: 'NOT_APPLICABLE' }, /no \(es una venta de tarjetas de regalo/],
-    // Cambio de producto: la venta nueva de un cambio no es una visita nueva; la diferencia cobrada sí da puntos.
-    [{ decision: 'NOT_APPLICABLE', esVentaNuevaDeCambio: true }, /no \(es la venta nueva de un cambio/],
-    [{ decision: 'ELIGIBLE', dailyLimitReached: true }, /no \(ya recibió su sello de hoy/],
-    // Tarjeta de sellos fase 1: la venta no trae nada de la lista de «qué da sello»; gana al tope del día.
-    [{ decision: 'ELIGIBLE', qualifies: false, dailyLimitReached: true }, /no \(esa venta no trae nada que dé sello/],
-    [{ decision: 'ELIGIBLE', stampsEnabled: false }, /no \(el negocio no tiene activa la tarjeta de sellos/],
-  ])('vista previa explica por qué no suma: %p', async (over, patron) => {
-    mockPreview.mockResolvedValue({ ...VISTA_SI, ...over })
+    [{ decision: 'NOT_APPLICABLE' }, 'es una venta de tarjetas de regalo: comprarlas no suma sellos (usarlas para pagar sí)'],
+    // Y la razón es la de la venta, también si el negocio no tiene sellos.
+    [{ decision: 'WINDOW_EXPIRED', stampsEnabled: false }, 'pasaron más de 24 h desde el cobro'],
+  ])('no gana nada con ella, y dice por qué: %j', async (over, porque) => {
+    mockPreview.mockResolvedValue({ ...VISTA_SI, premio: undefined, ...over })
     const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
-    expect(out.message).toMatch(patron)
+    expect(out.message).toMatch(new RegExp('queda a nombre de Dany\\. No le cuenta como visita ni gana puntos ni sellos: '))
+    expect(out.message.endsWith(`: ${porque}.`)).toBe(true)
   })
 
-  it('sin tarjeta de sellos, la respuesta es «no» aunque la venta siga abierta (nunca «todavía no»)', async () => {
-    mockPreview.mockResolvedValue({ ...VISTA_SI, decision: 'OPEN', stampsEnabled: false })
+  it('sin cobrar completa: lo que gane se acredita al cobrarse', async () => {
+    mockPreview.mockResolvedValue({ ...VISTA_SI, decision: 'OPEN', premio: undefined })
     const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
-    expect(out.message).toMatch(/¿suma sello\? no \(el negocio no tiene activa la tarjeta de sellos/)
+    expect(out.message).toContain('Dany. Su visita y lo que gane se acreditan cuando se cobre completa.')
+    expect(out.preview.sumaSello).toBe('todavía no')
+  })
+
+  it.each([
+    [{ dailyLimitReached: true }, 'No gana sello: ya recibió su sello de hoy.'],
+    // Tarjeta de sellos fase 1: la venta no trae nada de la lista de «qué da sello»; gana al tope del día.
+    [{ qualifies: false, dailyLimitReached: true }, 'No gana sello: esa venta no trae nada que dé sello.'],
+    // La lealtad quedó a medias: el sello ya estaba y faltaban los puntos.
+    [{ decision: 'STAMPED' }, 'No gana sello: esta venta ya le sumó su sello a este cliente.'],
+  ])('gana sus puntos pero no el sello, y dice por qué: %j', async (over, dice) => {
+    mockPreview.mockResolvedValue({ ...VISTA_SI, ...over })
+    mockGanaHoy.mockResolvedValue({ puntos: 85, sello: true })
+    const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
+    expect(out.message).toContain(`Hoy gana, como mínimo, 85 puntos. ${dice}`)
+    expect(out.message).not.toContain('Con ese sello')
+  })
+
+  it('sin tarjeta de sellos no se habla de ella, y el dato suelto dice «no» (nunca «todavía no»)', async () => {
+    mockPreview.mockResolvedValue({ ...VISTA_SI, decision: 'OPEN', stampsEnabled: false, premio: undefined })
+    const abierta = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
+    expect(abierta.preview).toMatchObject({ sumaSello: 'no', motivo: 'el negocio no tiene activa la tarjeta de sellos' })
+    mockPreview.mockResolvedValue({ ...VISTA_SI, stampsEnabled: false })
+    const cobrada = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
+    expect(cobrada.message).toMatch(/como compra de \$85\.00\.$/)
+  })
+
+  it('🔴 la venta nueva de un cambio no es otra visita ni da sello: sólo suma lo cobrado de más', async () => {
+    const premio = { total: 85, base: 20, sinSello: true }
+    mockPreview.mockResolvedValue({ ...VISTA_SI, decision: 'NOT_APPLICABLE', esVentaNuevaDeCambio: true, premio })
+    mockGanaHoy.mockResolvedValue({ puntos: 20, sello: false })
+    const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
+    expect(mockGanaHoy).toHaveBeenCalledWith('v1', premio)
+    expect(out.message).toContain(
+      'Se le suman $20.00 a sus compras, sin contarle otra visita. Hoy gana, como mínimo, 20 puntos. No gana sello:',
+    )
+  })
+
+  it.each([
+    [{ customerName: 'Juan' }, 'Hoy dice «Juan»: se cambia por su nombre, su teléfono y su correo.'],
+    [{ customerName: 'Dany', customerPhone: '+525500000000' }, 'El teléfono y el correo que hoy trae se cambian por los suyos.'],
+    [{ customerEmail: 'otra@ejemplo.test' }, 'El teléfono y el correo que hoy trae se cambian por los suyos.'],
+  ])('🔴 si la venta ya traía datos de contacto, dice que se cambian: %j', async (trae, dice) => {
+    mockOrderFindFirst.mockResolvedValue({ ...SIN_CLIENTE, ...trae })
+    expect(parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' })).message).toContain(
+      `Dany. ${dice} Le cuenta`,
+    )
+  })
+
+  it('sus mismos datos no son un cambio', async () => {
+    mockOrderFindFirst.mockResolvedValue({ ...SIN_CLIENTE, customerName: 'Dany', customerPhone: DANY.phone })
+    expect(parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' })).message).not.toMatch(/se cambia/)
   })
 
   it('confirm:true: liga por el MISMO servicio con el staff conectado y audita', async () => {
@@ -216,9 +301,10 @@ describe('attach_customer_to_sale', () => {
       'order-1',
       'cust-1',
       's1',
-      expect.objectContaining({ actor: expect.objectContaining({ staffId: 's1' }), historicalOnly: false }),
+      expect.objectContaining({ actor: expect.objectContaining({ staffId: 's1' }), historicalOnly: false, sinReemplazar: true }),
     )
     expect(out).toMatchObject({ ok: true, venta: VENTA.orderNumber, cliente: 'Dany', loyalty: SELLO })
+    expect(out.message).toBe('Listo: la venta ORD-1790121567183 quedó a nombre de Dany. Le contó como visita. Ganó 1 sello.')
     expect(mockAudit.mock.calls[0][1]).toMatchObject({
       action: 'CUSTOMER_ATTACHED_TO_SALE',
       entity: 'Order',
@@ -226,6 +312,23 @@ describe('attach_customer_to_sale', () => {
       venueId: 'v1',
       data: { customerId: 'cust-1', orderNumber: VENTA.orderNumber, stamped: true, reason: null },
     })
+  })
+
+  it.each([
+    ['nada todavía', null, [], 'Su visita y lo que gane se acreditan solos en unos minutos.'],
+    ['sólo la visita', { id: 'm1' }, [], 'Le contó como visita. Lo demás que gane se acredita solo en unos minutos.'],
+  ])('🔴 si la lealtad quedó a medias (%s), dice que falta y no un número inventado', async (_caso, visita, gano, dice) => {
+    mockVisita.mockResolvedValue(visita)
+    mockGano.mockResolvedValue(gano)
+    mockQuedo.mockResolvedValue({ paymentStatus: 'PAID', loyaltyEligibleAt: new Date(), loyaltyProcessedAt: null })
+    const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1', confirm: true }))
+    expect(out.message).toBe(`Listo: la venta ORD-1790121567183 quedó a nombre de Dany. ${dice}`)
+  })
+
+  it('🔴 ya quedó y no se pudo leer cuánto ganó: sigue siendo un sí', async () => {
+    mockQuedo.mockRejectedValue(new Error('se cayó la base'))
+    const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1', confirm: true }))
+    expect(out).toMatchObject({ ok: true, message: 'Listo: la venta ORD-1790121567183 quedó a nombre de Dany.' })
   })
 
   it.each([
@@ -283,7 +386,7 @@ describe('assign_customer_to_paid_sale — historial, sólo catálogo libre', ()
   })
 
   it('si ya hay otro cliente, no inventa una vista previa de venta anónima', async () => {
-    mockOrderFindFirst.mockResolvedValue({ customerId: null, orderCustomers: [{ customerId: 'other' }] })
+    mockOrderFindFirst.mockResolvedValue({ ...SIN_CLIENTE, orderCustomers: [{ customerId: 'other' }] })
     expect(parse(await historical(input))).toMatchObject({ ok: false, error: expect.stringContaining('no se puede reemplazar') })
     expect(mockAttach).not.toHaveBeenCalled()
   })

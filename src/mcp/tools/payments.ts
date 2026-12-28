@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { type OnlineOrderStatus, type Payment, PaymentMethod, PaymentSource, PaymentType, Prisma, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { cuantos } from '@/utils/cuantos'
 import { parseDbDateRange } from '@/utils/datetime'
 import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import { findPaymentsByAmount, invoiceStateOfOrders } from '@/services/dashboard/paymentByAmount.dashboard.service'
@@ -395,10 +396,20 @@ function enRenglones(renglones: RenglonConExistencias[]): string[] {
 }
 
 /** Los puntos y el sello que daría hoy una venta. Sin programa prendido, nada; y no lo crea (`calculatePointsForAmount` a secas, sí). */
-async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number; sinSello: boolean }) {
+export async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number; sinSello: boolean }) {
   const programa = await prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true } })
   if (!programa || base <= 0 || !(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))) return { puntos: 0, sello: false }
   return { puntos: programa.active ? await calculatePointsForAmount(venueId, base) : 0, sello: programa.stampsEnabled && !sinSello }
+}
+/** Los puntos y sellos que de verdad dio una venta: «605 puntos», «1 sello». */
+export async function loQueGano(db: Pick<Prisma.TransactionClient, 'loyaltyTransaction' | 'stampEvent'>, venueId: string, orderId: string) {
+  // Una por una: dentro de una transacción van por la misma conexión.
+  const puntos = await db.loyaltyTransaction.aggregate({ where: { orderId, type: 'EARN' }, _sum: { points: true } })
+  const sellos = await db.stampEvent.aggregate({ where: { venueId, orderId, type: 'EARN' }, _sum: { quantity: true } })
+  return [
+    puntos._sum.points && cuantos(puntos._sum.points, 'punto', 'puntos'),
+    sellos._sum.quantity && cuantos(sellos._sum.quantity, 'sello', 'sellos'),
+  ].filter(x => !!x) as string[]
 }
 /** Cuántos productos se nombran en el mensaje; todos van en `stock` (antes de confirmar, en `preview.stockToReview`). */
 const MAX_EXISTENCIAS_EN_EL_MENSAJE = 5
@@ -407,7 +418,6 @@ export const nombradas = (todas: string[]) =>
     ...todas.slice(0, MAX_EXISTENCIAS_EN_EL_MENSAJE),
     ...(todas.length > MAX_EXISTENCIAS_EN_EL_MENSAJE ? [`${todas.length - MAX_EXISTENCIAS_EN_EL_MENSAJE} más`] : []),
   ])
-const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 /** Cómo quedó la cuenta después del pago, de quién, y qué movió de verdad: lo que la vista previa sólo podía decir «hoy» (hz:39ee10e9:D9).
  * Todo se lee de lo guardado y en una sola foto: con otro pago cayendo en medio, el saldo de antes y las existencias de después contarían
@@ -449,9 +459,7 @@ async function loQueDejoElPago(
   })
   const paid = cuenta.paymentStatus === 'PAID'
   const de = beneficiarioDeLaVenta(cuenta.orderCustomers[0]?.customer, cuenta.customer)
-  // Una por una: dentro de la misma transacción van por la misma conexión.
-  const puntos = await db.loyaltyTransaction.aggregate({ where: { orderId, type: 'EARN' }, _sum: { points: true } })
-  const sellos = await db.stampEvent.aggregate({ where: { venueId, orderId, type: 'EARN' }, _sum: { quantity: true } })
+  const ganado = await loQueGano(db, venueId, orderId)
   const existencias = await comoQuedaronLasExistencias(db, venueId, { venta: orderId })
   const recomendada = await db.referral.findFirst({
     where: { qualifyingOrderId: orderId, venueId, status: { not: 'VOID' } },
@@ -461,10 +469,6 @@ async function loQueDejoElPago(
   const premio =
     recomendada?.status === 'QUALIFIED' &&
     (await db.referralRewardGrant.count({ where: { venueId, referralId: recomendada.id, status: { not: 'REVOKED' } } })) > 0
-  const ganado = [
-    puntos._sum.points && cuantos(puntos._sum.points, 'punto', 'puntos'),
-    sellos._sum.quantity && cuantos(sellos._sum.quantity, 'sello', 'sellos'),
-  ].filter(x => !!x) as string[]
   const paquetes = paid && cuenta.onlineOrder?.requiresAcceptance === false ? cuenta.items.filter(i => i.creditPackId) : []
   // Al repetir la confirmación más tarde puede haberse apagado una, gastado o devuelto la venta: se dice como está hoy.
   const sobres = paid ? cuenta.items.flatMap(i => (i.giftCard ? [porQueNoSirve(i.giftCard, new Date())] : [])) : []

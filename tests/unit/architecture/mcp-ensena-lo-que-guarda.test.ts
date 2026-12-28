@@ -69,6 +69,8 @@ const LES_FALTA: Record<string, string[]> = {
   set_launch_campaign_featured: [],
   undo_check_in: [],
   undo_no_show: [],
+  attach_customer_to_sale: [],
+  assign_customer_to_paid_sale: [],
 }
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')

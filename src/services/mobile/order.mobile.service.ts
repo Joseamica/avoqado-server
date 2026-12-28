@@ -10956,7 +10956,7 @@ export async function attachCustomerToOrder(
   orderId: string,
   customerId: string,
   staffId?: string | null,
-  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string } = {},
+  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string; sinReemplazar?: boolean } = {},
 ) {
   const pedido = customerId?.trim()
 

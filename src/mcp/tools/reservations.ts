@@ -15,6 +15,7 @@ import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_SOLO } from 
 import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 import { es } from 'date-fns/locale'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
+import { conEseSello } from './lateStamp'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
 import { operationHash } from '@/utils/operationHash'
 import type { LoQueRegresa } from '@/services/dashboard/creditPack.public.service'
@@ -1361,7 +1362,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
                   `Después se abre su cuenta con los ${mxn(cuenta.pagado)} que ya pagó en línea: hoy es de ${comoQuedaSuCuenta(cuenta.total, cuenta.total - cuenta.pagado)}.`,
                 ]
               : []),
-            ...(sello ? [LE_TOCA_SU_SELLO] : []),
+            ...(sello ? [LE_TOCA_SU_SELLO, await conEseSello(venueId, reservation.customerId!)] : []),
             ...(va.corregido.plan.pending.length > 0 ? [SE_AVISA_LO_PENDIENTE] : []),
             ...(cleanReason ? [`Se anota: «${cleanReason}».`] : []),
           ].join(' ')
