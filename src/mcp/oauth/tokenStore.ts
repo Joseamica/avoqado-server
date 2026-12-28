@@ -95,11 +95,12 @@ export interface RefreshData {
   grantedAt?: Date
 }
 
-export async function createRefreshToken(d: RefreshData): Promise<{ token: string }> {
+export async function createRefreshToken(d: RefreshData): Promise<{ token: string; tokenHash: string }> {
   const token = randomToken()
+  const tokenHash = sha256(token)
   await prisma.mcpRefreshToken.create({
     data: {
-      tokenHash: sha256(token),
+      tokenHash,
       clientId: d.clientId,
       staffId: d.staffId,
       activeOrg: d.activeOrg,
@@ -109,7 +110,15 @@ export async function createRefreshToken(d: RefreshData): Promise<{ token: strin
       ...(d.grantedAt ? { createdAt: d.grantedAt } : {}),
     },
   })
-  return { token }
+  return { token, tokenHash }
+}
+
+/**
+ * hz:4c6cc82a:D1 · ¿el SERVIDOR guardó el permiso con el que nació este pase, para esa persona y esa app? No se mira `revokedAt`: renovar
+ * consume el permiso anterior, y el pase de 1 h que ya se había dado sigue valiendo mientras tanto, como siempre.
+ */
+export async function permisoGuardado(d: { tokenHash: string; staffId: string; clientId: string }): Promise<boolean> {
+  return !!(await prisma.mcpRefreshToken.findFirst({ where: { ...d, expiresAt: { gt: new Date() } }, select: { tokenHash: true } }))
 }
 
 /**

@@ -255,6 +255,7 @@ const sigueSinDecidirse = async (r: ConDeposito) =>
  * devuelva. Vacío si no falta nada.
  */
 async function loQueFalta(r: ConDeposito, puede = true): Promise<string> {
+  if (r.depositStatus === 'DISPUTED') return 'El cliente reclamó este pago a su banco.'
   if (r.refundStatus === 'PENDING') return 'La devolución de su depósito sigue en proceso; se termina sola.'
   if (r.refundStatus === 'FAILED') return 'La devolución de su depósito falló: revísala en el panel, en el detalle de la reservación.'
   if (!(await sigueSinDecidirse(r))) return ''
@@ -272,7 +273,9 @@ async function yaCancelada(confirmationCode: string, r: ConDeposito) {
   const devuelto = r.depositStatus === 'REFUNDED' || r.refundStatus === 'SUCCEEDED'
   const quedo = r.depositStatus === 'FORFEITED' ? 'El negocio se quedó con su depósito.' : ''
   const saldado = r.depositSettledAt ? 'Su depósito ya se le descontó en la caja.' : ''
-  const deposito = devuelto ? 'Su depósito ya se devolvió.' : (await loQueFalta(r)) || quedo || saldado
+  // hz:0e9fdf20:D5: sin devolución nuestra, se lo regresó su banco por un reclamo.
+  const comoSeDevolvio = r.refundStatus ? 'Su depósito ya se devolvió.' : 'El banco le regresó su depósito al cliente.'
+  const deposito = devuelto ? comoSeDevolvio : (await loQueFalta(r)) || quedo || saldado
   return {
     ok: true,
     alreadyCancelled: true,

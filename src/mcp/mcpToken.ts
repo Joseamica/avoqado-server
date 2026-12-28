@@ -19,6 +19,7 @@ export interface McpTokenPayload {
   scp?: string[] // granted OAuth scopes; absent on legacy tokens (read-only compatibility)
   exp?: number // expiry (epoch seconds) — required by the SDK bearer middleware
   iat?: number // emisión (segundos): el corte de sesión se compara contra esto
+  gid?: string // huella del permiso guardado (`McpRefreshToken.tokenHash`) con el que nació; se le exige a un SUPERADMIN (hz:4c6cc82a:D1)
   gat?: number // concesión ORIGINAL de la cadena OAuth (segundos); ausente en tokens viejos/de desarrollo
 }
 
@@ -36,9 +37,11 @@ export function issueMcpToken(
   scopes?: string[],
   concedidoEn?: Date,
   profile: McpProfile = 'manual',
+  permiso?: string,
 ): string {
   const payload: Record<string, unknown> = { sub: staffId, org: activeOrg }
   if (clientId) payload.cid = clientId
+  if (permiso) payload.gid = permiso
   payload.scp = scopes ?? ['mcp:read']
   // El acceso emitido en una renovación hereda la fecha de la autorización original: si la contraseña
   // cambió entre validar y emitir, su `iat` sería posterior al corte y viviría su hora completa.
@@ -69,6 +72,7 @@ export function verifyMcpToken(token: string, profile: McpProfile | 'either' = '
   const cid = (decoded as Record<string, unknown>).cid
   const scp = (decoded as Record<string, unknown>).scp
   const gat = (decoded as Record<string, unknown>).gat
+  const gid = (decoded as Record<string, unknown>).gid
   return {
     ...(decoded.aud === MCP_DIRECTORY_AUDIENCE ? { profile: 'directory' as const } : {}),
     sub: decoded.sub,
@@ -78,5 +82,6 @@ export function verifyMcpToken(token: string, profile: McpProfile | 'either' = '
     exp: decoded.exp,
     iat: decoded.iat,
     gat: typeof gat === 'number' && Number.isFinite(gat) ? gat : undefined,
+    gid: typeof gid === 'string' ? gid : undefined,
   }
 }

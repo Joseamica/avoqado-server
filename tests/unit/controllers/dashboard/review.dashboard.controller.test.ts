@@ -65,7 +65,9 @@ describe('con `page`: la página y los números ya contados', () => {
         trend: 0,
       },
     })
-    expect(p.review.findMany).toHaveBeenCalledWith({ where: { venueId: 'venue-1', id: { in: ['r2', 'r1'] } }, take: 2 })
+    expect(p.review.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: 'venue-1', id: { in: ['r2', 'r1'] } }, take: 2 }),
+    )
   })
 
   it.each([

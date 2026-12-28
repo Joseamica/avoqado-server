@@ -37,6 +37,8 @@ export class ImpersonationError extends Error {
 export interface StartImpersonationParams {
   realUserId: string
   realRole: StaffRole
+  /** La sesión de quien actúa: «Ver como» la conserva (hz:4c6cc82a:D1). */
+  sid?: string
   venueId: string
   organizationId: string
   mode: ImpersonationMode
@@ -155,7 +157,14 @@ export async function startImpersonation(params: StartImpersonationParams): Prom
     reason: trimmedReason,
   }
 
-  const accessToken = generateImpersonationAccessToken(effectiveUserId, params.organizationId, params.venueId, effectiveRole, act)
+  const accessToken = generateImpersonationAccessToken(
+    effectiveUserId,
+    params.organizationId,
+    params.venueId,
+    effectiveRole,
+    act,
+    params.sid,
+  )
 
   // Revoke the previous (non-impersonation) token so it cannot be reused to bypass the new read-only session.
   if (params.currentJti && params.currentTokenExp) {
@@ -202,6 +211,8 @@ export async function startImpersonation(params: StartImpersonationParams): Prom
 export interface ExtendImpersonationParams {
   realUserId: string
   realRole: StaffRole
+  /** La sesión de quien actúa: «Ver como» la conserva (hz:4c6cc82a:D1). */
+  sid?: string
   venueId: string
   organizationId: string
   /** Current effective sub embedded in the JWT (impersonated user or superadmin for role-mode). */
@@ -264,6 +275,7 @@ export async function extendImpersonation(params: ExtendImpersonationParams): Pr
     params.venueId,
     params.effectiveRole,
     act,
+    params.sid,
   )
 
   // Revoke previous token so it cannot be reused.
@@ -297,6 +309,8 @@ export async function extendImpersonation(params: ExtendImpersonationParams): Pr
 export interface StopImpersonationParams {
   realUserId: string
   realRole: StaffRole
+  /** La sesión de quien actúa: «Ver como» la conserva (hz:4c6cc82a:D1). */
+  sid?: string
   venueId: string
   organizationId: string
   impersonation: ImpersonationContext
@@ -330,7 +344,14 @@ export async function stopImpersonation(params: StopImpersonationParams): Promis
   }
 
   // Issue a fresh non-impersonation token for the superadmin.
-  const accessToken = generateAccessToken(params.realUserId, params.organizationId, params.venueId, params.realRole, /* rememberMe */ false)
+  const accessToken = generateAccessToken(
+    params.realUserId,
+    params.organizationId,
+    params.venueId,
+    params.realRole,
+    /* rememberMe */ false,
+    { sid: params.sid },
+  )
 
   // Revoke the impersonation token.
   const nowSeconds = Math.floor(Date.now() / 1000)
