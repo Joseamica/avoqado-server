@@ -73,6 +73,17 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
   app.post('/v/:venueSlug/orders', validateRequest(createOrderSchema), ctrl.postOrder)
 
   const resolver = (key: string, cual = 'este') => request(app).post(`/v/${cual}/orders/resolve`).set('Idempotency-Key', key)
+  /**
+   * `tarjeta` pide a las 12:00 (MEDIODIA) y su página de pago vence a las 12:35, pero quien pregunta usa la hora de verdad: se alarga, para que
+   * el resultado no dependa de la hora en que corra la prueba.
+   */
+  const resolverTarjeta = async (key: string) => {
+    await prisma.onlineOrderCharge.updateMany({
+      where: { venueId: venueId!, idempotencyKey: key },
+      data: { checkoutExpiresAt: new Date(Date.now() + 35 * 60_000) },
+    })
+    return resolver(key)
+  }
   const base = (key: string) => ({
     venueId: venueId!,
     idempotencyKey: key,
@@ -376,7 +387,7 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
     it('el borrador de tarjeta: su seguimiento y SU página de pago, sin abrir otra', async () => {
       const key = llave()
       const d = await tarjeta(key)
-      expect((await resolver(key)).body.data).toEqual({
+      expect((await resolverTarjeta(key)).body.data).toEqual({
         estado: 'EXISTE',
         trackingToken: d.trackingToken,
         orderNumber: '',
@@ -394,7 +405,7 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
       const r = await resolver(key)
       expect(r.status).toBe(502)
       expect(r.body).toMatchObject({ code: 'CARD_PROVIDER_UNAVAILABLE' })
-      const bien = (await resolver(key)).body.data
+      const bien = (await resolverTarjeta(key)).body.data
       expect(bien).toMatchObject({ estado: 'EXISTE', status: 'AWAITING_PAYMENT', checkoutUrl: expect.stringMatching(/^https:/) })
       expect(new Set(stripe.mock.calls.map(c => c[1].idempotencyKey)).size).toBe(1)
       expect(await creados(key)).toBe(1)
@@ -436,7 +447,7 @@ describe('resolver una llave: ¿cómo terminó este pedido? (integration, real D
         await detenido
         await hace31s(key)
         stripe.mockImplementationOnce(() => alPreguntar(soltar))
-        const pregunta = (await resolver(key)).body
+        const pregunta = (await resolverTarjeta(key)).body
         return { pregunta, envio: await soltar() }
       }
 
