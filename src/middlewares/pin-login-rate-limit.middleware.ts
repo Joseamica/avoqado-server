@@ -605,8 +605,13 @@ const fallosDelChecadorTpv = new AlmacenPorVentana()
 fallosDelChecadorTpv.init({ windowMs: UN_DIA_MS } as Options)
 const noEsOtroPinEquivocado = (req: Request, res: Response) => {
   if (res.statusCode !== 401) return true
+  const { staffId, pin } = req.body ?? {}
+  // Lo que no es texto nunca es un reenvío de la TPV. Y aquí, ya contestada la petición, nadie atraparía un error al serializarlo.
+  if (typeof staffId !== 'string' || typeof pin !== 'string') return false
+  const { resetTime } = (req as unknown as { topeChecadorTpv: RateLimitInfo }).topeChecadorTpv
+  // La misma persona, con el mismo PIN, en la misma sucursal (cada una tiene su ficha) y en la misma cuenta de 24 h.
   const intento = createHash('sha256')
-    .update(JSON.stringify([req.body?.staffId, req.body?.pin]))
+    .update(JSON.stringify([req.authContext!.venueId, staffId, pin, resetTime?.getTime()]))
     .digest('base64')
   return fallosDelChecadorTpv.increment(`${llaveDeChecadorTpv(req)}:${intento}`).totalHits > 1
 }
