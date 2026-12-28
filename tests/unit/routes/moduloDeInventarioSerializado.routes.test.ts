@@ -33,8 +33,11 @@ jest.mock('@/routes/dashboard/organizationDashboard.routes', () => ({ checkOrgAc
 jest.mock('@/controllers/dashboard/sale-verification.org.dashboard.controller', () => contesta())
 jest.mock('@/controllers/dashboard/simCustody.dashboard.controller', () => contesta())
 jest.mock('@/controllers/dashboard/simRegistration.dashboard.controller', () => contesta())
+jest.mock('@/controllers/dashboard/itemCategory.dashboard.controller', () => contesta())
 
-import { requireSerializedInventoryVenue } from '@/middlewares/requireSerializedInventory.middleware'
+import { requireSerializedInventoryOrg, requireSerializedInventoryVenue } from '@/middlewares/requireSerializedInventory.middleware'
+import categorias from '@/routes/dashboard/itemCategory.routes'
+import ajustesDeLaOrg from '@/routes/dashboard/organizationConfig.routes'
 import ventas from '@/routes/dashboard/saleVerification.org.dashboard.routes'
 import custodia from '@/routes/dashboard/simCustody.dashboard.routes'
 import altas from '@/routes/dashboard/simRegistration.dashboard.routes'
@@ -59,10 +62,11 @@ describe.each([
   ['ventas de la organización', ventas, '/organizations/:orgId/sale-verifications', 17],
   ['custodia', custodia, '/organizations/:orgId', 10],
   ['altas', altas, '/organizations/:orgId', 7],
+  ['categorías de la sucursal', categorias, '/venues/:venueId/item-categories', 7],
 ] as const)('%s', (_nombre, router, base, cuantas) => {
   const app = express().use(base, router)
   const pedir = (metodo: string, ruta: string) =>
-    (request(app) as any)[metodo](base.replace(':orgId', 'org-1') + ruta.replace(':id', 'x-1'))
+    (request(app) as any)[metodo](base.replace(':orgId', 'org-1').replace(':venueId', 'suc-1') + ruta.replace(/:(id|categoryId)/, 'x-1'))
   const rutas = rutasDe(router)
 
   it(`tiene ${cuantas} rutas`, () => expect(rutas).toHaveLength(cuantas))
@@ -87,10 +91,21 @@ describe.each([
 
   it('si la base falla al preguntar contesta error y no llega al controlador', async () => {
     prismaMock.organizationModule.findFirst.mockRejectedValue(new Error('base caída') as never)
+    prismaMock.venueModule.findFirst.mockRejectedValue(new Error('base caída') as never)
     const [metodo, ruta] = rutas[0]
     const r = await pedir(metodo, ruta)
     expect([r.status, r.body.llego]).toEqual([500, undefined])
   })
+})
+
+it('las categorías de la organización exigen el módulo', () => {
+  const rutas = rutasDe(ajustesDeLaOrg).filter(([, r]) => r.startsWith('/org-categories'))
+  expect(rutas.map(([m, , pasos]) => [m, pasos.includes(requireSerializedInventoryOrg)])).toEqual([
+    ['get', true],
+    ['post', true],
+    ['put', true],
+    ['delete', true],
+  ])
 })
 
 describe('terminal', () => {
