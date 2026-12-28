@@ -598,34 +598,43 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     const haceRato = (id: string) =>
       prisma.reservation.update({ where: { id }, data: { depositLinkSentAt: new Date(Date.now() - 61_000) } })
 
-    it('D23 · mientras WhatsApp contesta, quien vuelve a entrar a la cita la ve enviada, y mandarla otra vez no manda otro', async () => {
-      const { id } = await cita({ customerId: await ficha() })
-      let vista: unknown
-      let otra: unknown
-      meta.mockImplementationOnce(async () => {
-        vista = (await leer(id)).depositLinkSentAt
-        otra = (await panel('post', `${id}/deposit-request/send`).expect(200)).body
-        return aceptada()
-      })
+    it.each<[string, () => unknown, string]>([
+      ['sale', aceptada, 'SENT'],
+      ['la rechaza', () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'no' } }) }), 'FAILED'],
+    ])(
+      'D23 · vuelven a entrar a la cita y la mandan mientras WhatsApp contesta, y %s: un solo mensaje y el mismo resultado',
+      async (_caso, contesta, dice) => {
+        const { id } = await cita({ customerId: await ficha() })
+        const mandar = () => panel('post', `${id}/deposit-request/send`).expect(200)
+        let otras!: Promise<unknown[]>
+        meta.mockImplementationOnce(async () => {
+          otras = Promise.all([mandar(), mandar()])
+          await new Promise(listo => setTimeout(listo, 400))
+          expect((await leer(id)).depositLinkSentAt).toBeNull() // «Enviada» sólo cuando WhatsApp la aceptó
+          return contesta()
+        })
 
-      const r = await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 300, sendWhatsApp: true } }).expect(200)
+        const r = await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 300, sendWhatsApp: true } }).expect(200)
 
-      expect(r.body.whatsapp).toBe('SENT')
-      expect(vista).toBeInstanceOf(Date)
-      expect(otra).toEqual({ whatsapp: 'SENT' })
-      expect(meta).toHaveBeenCalledTimes(1)
-      expect(rastros(id, 'RESERVATION_DEPOSIT_LINK_SENT')).toHaveLength(1)
-    })
+        expect(r.body.whatsapp).toBe(dice)
+        expect((await otras).map((o: any) => o.body)).toEqual([{ whatsapp: dice }, { whatsapp: dice }])
+        expect(meta).toHaveBeenCalledTimes(1)
+        expect(rastros(id, 'RESERVATION_DEPOSIT_LINK_SENT')).toHaveLength(dice === 'SENT' ? 1 : 0)
+        expect((await leer(id)).depositLinkSentAt === null).toBe(dice === 'FAILED')
+      },
+    )
 
-    it('D23 · dos personas la mandan a la vez, o una pica otra vez con otra llave: un solo mensaje; pasado un minuto, sí sale otro', async () => {
+    it('D23 · ya salió: antes de un minuto no sale otra; después, sí. Si no salió, el siguiente toque la manda', async () => {
       const { id } = await pedida({ customerId: await ficha() })
       const mandar = async () => (await panel('post', `${id}/deposit-request/send`).expect(200)).body.whatsapp
+      meta.mockRejectedValueOnce(new Error('sin red'))
+      expect(await mandar()).toBe('FAILED')
       expect(await Promise.all([mandar(), mandar(), mandar()])).toEqual(['SENT', 'SENT', 'SENT'])
       expect(await mandar()).toBe('SENT')
-      expect(meta).toHaveBeenCalledTimes(1)
+      expect(meta).toHaveBeenCalledTimes(2)
       await haceRato(id)
       expect(await mandar()).toBe('SENT')
-      expect(meta).toHaveBeenCalledTimes(2)
+      expect(meta).toHaveBeenCalledTimes(3)
     })
 
     it('reenviar y que esta vez no salga no borra cuándo salió la anterior', async () => {
@@ -636,22 +645,27 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       expect((await leer(id)).depositLinkSentAt).toEqual(antes)
     })
 
-    it('Meta la aceptó y la base ya no contestó: dice que salió', async () => {
+    it('Meta la aceptó y la base no guardó la hora: dice que salió', async () => {
       const { id } = await pedida({ customerId: await ficha() })
-      const falla = jest.spyOn(prisma.reservation, 'count').mockRejectedValueOnce(new Error('la base no contestó'))
+      const falla = jest.spyOn(prisma.reservation, 'updateMany').mockRejectedValueOnce(new Error('la base no contestó'))
       const r = await panel('post', `${id}/deposit-request/send`)
       falla.mockRestore()
       expect(r).toMatchObject({ status: 200, body: { whatsapp: 'SENT' } })
     })
 
-    it('la base no contestó antes de mandarla: no sale, y lo dice', async () => {
+    it.each<[string, (id: string) => Promise<unknown>]>([
+      ['piden otro importe', id => otroImporte(id)],
+      ['lo paga', id => prisma.reservation.update({ where: { id }, data: { depositStatus: 'PAID' } })],
+    ])('D23 · %s entre que se revisa y se manda: 409, sin mandar lo que nadie vio', async (_caso, cambia) => {
       const { id } = await pedida({ customerId: await ficha() })
-      const falla = jest.spyOn(prisma.reservation, 'updateMany').mockRejectedValueOnce(new Error('la base no contestó'))
+      // La cuenta se busca al revisar si todavía se puede pagar: ahí, en medio, cambia.
+      const deVerdad = prisma.order.findFirst.bind(prisma.order)
+      const enMedio = jest.spyOn(prisma.order, 'findFirst').mockImplementationOnce(((q: any) => cambia(id).then(() => deVerdad(q))) as any)
       const r = await panel('post', `${id}/deposit-request/send`)
-      falla.mockRestore()
-      expect(r).toMatchObject({ status: 200, body: { whatsapp: 'FAILED' } })
+      expect(enMedio).toHaveBeenCalled()
+      enMedio.mockRestore()
+      expect(r).toMatchObject({ status: 409, body: { code: 'DEPOSIT_REQUEST_CHANGED' } })
       expect(meta).not.toHaveBeenCalled()
-      expect((await leer(id)).depositLinkSentAt).toBeNull()
     })
 
     it('D23 · la pantalla enseñaba otro anticipo: 409 y no manda nada; con el suyo, sí', async () => {
