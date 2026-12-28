@@ -2,6 +2,7 @@
  * hz:3d4be3d8:D3 · Qué aparatos del negocio ya ponen solo un descuento. Lo lee el dueño bajo «Caja» en el panel y en el asistente: decir
  * que una caja ya lo hace cuando no lo sabemos es prometer un descuento que no va a entrar.
  */
+import logger from '@/config/logger'
 import { aparatosQuePonenSoloElDescuento } from '@/services/dashboard/descuentoEnLaCaja/aparatos.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -10,6 +11,8 @@ const aparato = (name: string, type: string, version: string | null, brand: stri
 const hay = (...filas: ReturnType<typeof aparato>[]) => prismaMock.terminal.findMany.mockResolvedValue(filas as never)
 
 describe('aparatosQuePonenSoloElDescuento', () => {
+  beforeEach(() => jest.mocked(logger.warn).mockClear())
+
   it('cuenta la tableta y la PC (`POS_ANDROID`) con la versión mínima o una mayor', async () => {
     hay(
       aparato('Barra', 'POS_ANDROID', '2.26.0'),
@@ -52,6 +55,20 @@ describe('aparatosQuePonenSoloElDescuento', () => {
   it('🔴 sin variable y sin versión publicada todavía, nadie lo hace', async () => {
     hay(aparato('Barra', 'POS_ANDROID', '99.0.0'))
     expect((await aparatosQuePonenSoloElDescuento('v1', {})).supporting).toBe(0)
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  // `2,26,0` se leía como 2.0.0: un dedazo en la variable prendía la función en todas las cajas.
+  it.each(['', '2,26,0', '2.26', 'v2.26.0'])('🔴 un mínimo mal escrito (%j) no prende nada y avisa una sola vez', async valor => {
+    hay(aparato('Barra', 'POS_ANDROID', '99.0.0'), aparato('PC', 'POS_ANDROID', '99.0.0-escritorio'))
+    expect((await aparatosQuePonenSoloElDescuento('v1', { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: valor })).supporting).toBe(0)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('con espacios alrededor sí vale, y no avisa', async () => {
+    hay(aparato('Barra', 'POS_ANDROID', '2.26.0'), aparato('Vieja', 'POS_ANDROID', '2.25.0'))
+    expect((await aparatosQuePonenSoloElDescuento('v1', { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: ' 2.26.0 ' })).supporting).toBe(1)
+    expect(logger.warn).not.toHaveBeenCalled()
   })
 
   it('un negocio sin aparatos: cero y lista vacía', async () => {

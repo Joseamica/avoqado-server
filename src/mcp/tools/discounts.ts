@@ -49,13 +49,28 @@ function parseCouponDate(input: string, tz: string, endOfDay: boolean): Date | n
   return isNaN(d.getTime()) ? null : d
 }
 
-/** Cuántas cajas ya tienen la versión que pone solo un descuento. Terminales y iPad no cuentan: todavía no hay versión que lo haga. */
-function cuantasCajasLoHacen({ supporting, notSupporting }: ReceiptDevices): string {
-  if (supporting === 0) return 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
+/**
+ * Qué decir de las cajas (tabletas y PC, `POS_ANDROID`); terminales y iPad no cuentan: todavía no hay versión que lo haga.
+ * `donde` es en qué ventas entra: sin ninguna caja con la versión no hay, para no prometer nada.
+ */
+function lasCajas({ supporting, notSupporting }: ReceiptDevices): { cuantas: string; donde?: string } {
   const total = supporting + notSupporting.filter(a => a.platform === 'POS_ANDROID').length
+  if (total === 0)
+    return {
+      cuantas: notSupporting.length
+        ? 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
+        : 'Todavía no vemos ninguna caja de este negocio.',
+    }
+  if (supporting === 0) return { cuantas: 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.' }
   if (supporting < total)
-    return `${supporting} de tus ${total} cajas ya ${supporting === 1 ? 'tiene' : 'tienen'} la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`
-  return total === 1 ? 'Tu caja ya tiene la versión que lo pone sola.' : `Tus ${total} cajas ya tienen la versión que lo pone sola.`
+    return {
+      cuantas: `${supporting} de tus ${total} cajas ya ${supporting === 1 ? 'tiene' : 'tienen'} la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
+      donde: 'se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión.',
+    }
+  return {
+    cuantas: total === 1 ? 'Tu caja ya tiene la versión que lo pone sola.' : `Tus ${total} cajas ya tienen la versión que lo pone sola.`,
+    donde: 'la caja lo pone sola en todas las ventas de los productos que participan.',
+  }
 }
 
 export function registerDiscountTools(server: McpServer, scope: McpScope) {
@@ -318,8 +333,12 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
       const otro = cayoEnOtro(d)
       if (otro) return otro
-      if (d.autoApplyInPos === enabled)
-        return text({ ok: true, unchanged: true, message: `«${d.name}» ya ${enabled ? '' : 'no '}se pone solo en la caja.` })
+      if (d.autoApplyInPos === enabled) {
+        const message = enabled
+          ? `«${d.name}» ya está marcado para ponerse solo en la caja. ${lasCajas(await aparatosQuePonenSoloElDescuento(venueId)).cuantas}`
+          : `«${d.name}» ya no se pone solo en la caja.`
+        return text({ ok: true, unchanged: true, message })
+      }
 
       try {
         if (!confirm) {
@@ -327,18 +346,15 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           const [from, to] = enabled ? ['no', 'sí'] : ['sí', 'no']
           const horas = d.timeFrom && d.timeUntil ? `de ${d.timeFrom} a ${d.timeUntil}` : ''
           const horario = [...d.daysOfWeek.map(dia => DIAS[dia]), horas].filter(Boolean).join(', ')
-          const TODAS = 'la caja lo pone sola en todas las ventas de los productos que participan.'
           const ahora = new Date()
-          // Sin ninguna caja con la versión que lo hace, no se promete que va a entrar.
-          const aparatos = enabled ? await aparatosQuePonenSoloElDescuento(venueId) : null
-          const hayCaja = aparatos?.supporting !== 0
+          const cajas = enabled ? lasCajas(await aparatosQuePonenSoloElDescuento(venueId)) : null
           const desdeCuando = !d.active
             ? 'Está apagado: la caja no lo pondrá hasta que lo actives.'
             : d.validUntil && d.validUntil < ahora
               ? 'Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.'
               : d.validFrom && d.validFrom > ahora
-                ? `Su vigencia todavía no empieza${hayCaja ? `: desde ese día ${TODAS}` : '.'}`
-                : hayCaja && `Desde ese momento ${TODAS}`
+                ? `Su vigencia todavía no empieza${cajas?.donde ? `: desde ese día ${cajas.donde}` : '.'}`
+                : cajas?.donde && `Desde ese momento ${cajas.donde}`
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -347,7 +363,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
               `«${d.name}» (${Number(d.value)} %): se pone solo en la caja: ${from} → ${to}.`,
               enabled && horario ? `Sólo ${horario}.` : null,
               enabled ? desdeCuando : 'La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.',
-              aparatos && cuantasCajasLoHacen(aparatos),
+              cajas?.cuantas,
             ]
               .filter(Boolean)
               .join(' '),

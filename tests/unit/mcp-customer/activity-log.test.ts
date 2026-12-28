@@ -83,6 +83,8 @@ describe('get_activity_log', () => {
 
     for (const dice of ['ORDER_AUTO_DISCOUNT_UNVERIFIED', 'Descuento automático sin comprobar', 'data.renglones', 'FIRMA'])
       expect(description).toContain(dice)
+    // HORA también es «fuera de su vigencia», no sólo de sus días y horas.
+    expect(description).toContain('HORA (outside its dates, days or hours)')
   })
 
   it('returns logs scoped to the requested venue (caller has activity:read)', async () => {

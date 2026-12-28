@@ -6,6 +6,7 @@ import prisma from '@/utils/prismaClient'
 import { issueConfirmation } from '@/mcp/confirmation'
 import { registerDiscountTools } from '@/mcp/tools/discounts'
 import { resolveScope } from '@/mcp/scope'
+import { aparatosQuePonenSoloElDescuento } from '@/services/dashboard/descuentoEnLaCaja/aparatos.service'
 import { evaluateAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
 import { orden } from '../../commission/_mundoComisiones'
 import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
@@ -156,8 +157,8 @@ ensena('set_discount_auto_apply_in_pos', 'prender', ['venueId', 'discount', 'ena
       },
       // Este negocio no tiene ninguna caja: no promete que entra.
       {
-        dice: 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.',
-        regla: 'depende de la versión que reporta cada caja: tests/unit/services/dashboard/descuentoEnLaCaja.aparatos.test.ts',
+        dice: 'Todavía no vemos ninguna caja de este negocio.',
+        regla: 'depende de los aparatos que se ven: «sólo cuentan las cajas de este negocio», abajo',
       },
     ],
     datos: { change: { discount: 'Hora feliz', label: 'Se pone solo en la caja', from: 'no', to: 'sí' } },
@@ -177,6 +178,38 @@ ensena('set_discount_auto_apply_in_pos', 'apagar', ['venueId', 'discount', 'enab
     ],
     datos: { change: { discount: 'Hora feliz', label: 'Se pone solo en la caja', from: 'sí', to: 'no' } },
     contesta: { ok: true, discount: { id, name: 'Hora feliz', enabled: false } },
+  }
+})
+
+it('sólo cuentan las cajas de este negocio, sin retirar y vistas en 30 días', async () => {
+  const { venueId, orgId, key } = mundo.m
+  const otro = await prisma.venue.create({ data: { organizationId: orgId, name: `${key}-otro`, slug: `${key}-otro` } })
+  const caja = (name: string, diasSinVerse = 0, cambios: { venueId?: string; status?: 'RETIRED' } = {}) => ({
+    venueId,
+    name,
+    type: 'POS_ANDROID' as const,
+    status: 'ACTIVE' as const,
+    version: '9.0.0',
+    lastHeartbeat: new Date(Date.now() - diasSinVerse * 86_400_000),
+    ...cambios,
+  })
+  try {
+    await prisma.terminal.createMany({
+      data: [
+        // La de control: sin ella, una consulta que no trae nada también pasaría.
+        caja('Vigente', 29),
+        caja('Retirada', 0, { status: 'RETIRED' }),
+        caja('Sin verse', 31),
+        caja('Ajena', 0, { venueId: otro.id }),
+      ],
+    })
+    expect(await aparatosQuePonenSoloElDescuento(venueId, { AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION: '1.0.0' })).toEqual({
+      supporting: 1,
+      notSupporting: [],
+    })
+  } finally {
+    await prisma.terminal.deleteMany({ where: { venueId: { in: [venueId, otro.id] } } })
+    await prisma.venue.delete({ where: { id: otro.id } })
   }
 })
 

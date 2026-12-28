@@ -77,6 +77,7 @@ const hay = (...filas: any[]) => {
 const TODAS = 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.'
 const CAJAS = 'Tus 2 cajas ya tienen la versión que lo pone sola.'
 const NINGUNA = 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
+const DONDE_YA_ESTA = 'Desde ese momento se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión.'
 const vieja = (platform: string) => ({ name: platform, platform, brand: null, appVersion: '2.0.0' })
 
 beforeEach(() => {
@@ -120,15 +121,34 @@ describe('antes del «sí»', () => {
   })
 
   it.each([
-    [1, [], 'Tu caja ya tiene la versión que lo pone sola.'],
-    [1, [vieja('POS_ANDROID')], '1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.'],
-    [2, [vieja('POS_ANDROID')], '2 de tus 3 cajas ya tienen la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.'],
+    [1, [], `${TODAS} Tu caja ya tiene la versión que lo pone sola.`],
     // Terminales y iPad todavía no tienen una versión que lo haga: no cuentan como cajas que actualizar.
-    [2, [vieja('TPV_ANDROID'), vieja('POS_IOS')], CAJAS],
-  ])('dice cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
+    [2, [vieja('TPV_ANDROID'), vieja('POS_IOS')], `${TODAS} ${CAJAS}`],
+    // Con unas cajas sí y otras no, no es «en todas las ventas».
+    [
+      1,
+      [vieja('POS_ANDROID')],
+      `${DONDE_YA_ESTA} 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
+    ],
+    [
+      2,
+      [vieja('POS_ANDROID')],
+      `${DONDE_YA_ESTA} 2 de tus 3 cajas ya tienen la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
+    ],
+    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'],
+    [0, [], 'Todavía no vemos ninguna caja de este negocio.'],
+  ])('dice dónde entra y cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
     hay(fila())
     mockAparatos.mockResolvedValue({ supporting, notSupporting })
-    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${TODAS} ${dice}`)
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${dice}`)
+  })
+
+  it('de uno que todavía no empieza, con unas cajas sí y otras no, tampoco dice «en todas»', async () => {
+    hay(fila({ validFrom: new Date(Date.now() + 86_400_000) }))
+    mockAparatos.mockResolvedValue({ supporting: 1, notSupporting: [vieja('POS_ANDROID')] })
+    expect((await prender()).message).toBe(
+      '«Martes» (20 %): se pone solo en la caja: no → sí. Su vigencia todavía no empieza: desde ese día se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión. 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.',
+    )
   })
 
   it.each([
@@ -159,11 +179,25 @@ describe('antes del «sí»', () => {
     expect(await prender()).toEqual({ ok: false, error })
   })
 
-  it('si ya está así, lo dice y no pide nada', async () => {
+  it.each([
+    [{ supporting: 2, notSupporting: [] }, CAJAS],
+    [{ supporting: 0, notSupporting: [vieja('POS_ANDROID')] }, NINGUNA],
+    [{ supporting: 0, notSupporting: [] }, 'Todavía no vemos ninguna caja de este negocio.'],
+  ])('si ya estaba marcado, lo dice con las cajas que lo hacen (%j) y no pide nada', async (cajas, dice) => {
     hay(fila({ autoApplyInPos: true }))
-    expect(await prender()).toEqual({ ok: true, unchanged: true, message: '«Martes» ya se pone solo en la caja.' })
+    mockAparatos.mockResolvedValue(cajas)
+    expect(await prender()).toEqual({
+      ok: true,
+      unchanged: true,
+      message: `«Martes» ya está marcado para ponerse solo en la caja. ${dice}`,
+    })
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('si ya estaba apagado, lo dice y no pregunta por las cajas', async () => {
     hay(fila())
     expect(await prender({ enabled: false })).toEqual({ ok: true, unchanged: true, message: '«Martes» ya no se pone solo en la caja.' })
+    expect(mockAparatos).not.toHaveBeenCalled()
   })
 })
 
