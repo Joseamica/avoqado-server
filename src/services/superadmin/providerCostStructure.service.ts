@@ -1,6 +1,18 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
+import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { inicioDeVigencia, venueStartOfDay } from '@/utils/datetime'
+import { findActiveProviderCostStructure } from '../payments/transactionCost.service'
+import {
+  avisarFechaRepetida,
+  avisarOtroEnMedio,
+  enFilaPorCuenta,
+  exigirCorregible,
+  fechaQueCambia,
+  sinTerminar,
+  unaPorPosicion,
+} from './versionesPorFecha'
 
 /**
  * ProviderCostStructure Service
@@ -64,9 +76,15 @@ interface UpdateProviderCostStructureData {
  * Get all cost structures for a merchant account
  * @param merchantAccountId Merchant account ID
  * @param includeInactive Include inactive cost structures (default: false)
+ * @param includeScheduled Todos los activos, también los programados y los anteriores. Sin él va uno por cuenta: el que rige; si
+ *   ninguno, el próximo. Las pantallas publicadas toman una fila cualquiera (hz:a2645786:D1, como la tarifa en D3).
  * @returns List of cost structures ordered by effectiveFrom DESC
  */
-export async function getProviderCostStructures(merchantAccountId?: string, includeInactive: boolean = false) {
+export async function getProviderCostStructures(
+  merchantAccountId?: string,
+  includeInactive: boolean = false,
+  includeScheduled: boolean = false,
+) {
   const where: any = {}
 
   if (merchantAccountId) {
@@ -101,9 +119,11 @@ export async function getProviderCostStructures(merchantAccountId?: string, incl
     count: costStructures.length,
     merchantAccountId,
     includeInactive,
+    includeScheduled,
   })
 
-  return costStructures
+  if (includeInactive || includeScheduled) return costStructures
+  return unaPorPosicion(costStructures, c => c.merchantAccountId)
 }
 
 /**
@@ -173,7 +193,7 @@ export async function getActiveCostStructure(merchantAccountId: string) {
 
 /**
  * Create a new provider cost structure
- * Automatically ends the previous cost structure if it exists
+ * El anterior sigue rigiendo hasta que empieza éste.
  *
  * @param data Cost structure creation data
  * @returns Created cost structure
@@ -213,70 +233,70 @@ export async function createProviderCostStructure(data: CreateProviderCostStruct
     throw new BadRequestError('effectiveFrom cannot be in the past')
   }
 
-  // End any existing active cost structure
-  const existingActiveCostStructure = await prisma.providerCostStructure.findFirst({
-    where: {
-      merchantAccountId: data.merchantAccountId,
-      active: true,
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: data.effectiveFrom } }],
-    },
-  })
+  const { merchantAccountId } = data
+  const inicio = inicioDeVigencia(data.effectiveFrom)
 
-  if (existingActiveCostStructure) {
-    // Set effectiveTo to one day before the new cost structure's effectiveFrom
-    const previousEndDate = new Date(data.effectiveFrom)
-    previousEndDate.setDate(previousEndDate.getDate() - 1)
-
-    await prisma.providerCostStructure.update({
-      where: { id: existingActiveCostStructure.id },
+  // El anterior no se toca: sigue rigiendo hasta que empieza éste. Antes se apagaba al programar y los cobros se quedaban sin costo.
+  const costStructure = await prisma.$transaction(async tx => {
+    await enFilaPorCuenta(tx, 'costo', merchantAccountId)
+    const ahora = new Date()
+    // `data.effectiveFrom`: el mismo día guardado antes, a medianoche UTC.
+    const repetida = await laDeEsaFecha(tx, merchantAccountId, [inicio, data.effectiveFrom], ahora)
+    // La base acepta una por fecha: si la de hoy ya se apagó, ésta empieza ahora mismo.
+    const desde = repetida && !repetida.active && inicio >= venueStartOfDay() ? ahora : inicio
+    if (desde === inicio) avisarFechaRepetida('costo', repetida)
+    // Uno de hoy guardado con hora le ganaría a éste.
+    await tx.providerCostStructure.updateMany({
+      where: { merchantAccountId, active: true, effectiveFrom: { gt: inicio, lte: ahora } },
+      data: { active: false, effectiveTo: ahora },
+    })
+    return tx.providerCostStructure.create({
       data: {
-        effectiveTo: previousEndDate,
-        active: false, // Deactivate the previous structure
+        providerId: merchantAccount.providerId,
+        merchantAccountId: data.merchantAccountId,
+        effectiveFrom: desde,
+        effectiveTo: null, // New cost structure has no end date
+        debitRate: data.debitRate,
+        creditRate: data.creditRate,
+        amexRate: data.amexRate,
+        internationalRate: data.internationalRate,
+        includesTax: data.includesTax ?? null,
+        ...(data.taxRate !== undefined ? { taxRate: data.taxRate } : {}),
+        fixedCostPerTransaction: data.fixedCostPerTransaction || null,
+        monthlyFee: data.monthlyFee || null,
+        notes: data.notes || null,
+        active: true,
       },
-    })
-
-    logger.info('Deactivated previous cost structure', {
-      previousCostStructureId: existingActiveCostStructure.id,
-      endedOn: previousEndDate,
-      active: false,
-    })
-  }
-
-  // Create new cost structure
-  const costStructure = await prisma.providerCostStructure.create({
-    data: {
-      providerId: merchantAccount.providerId,
-      merchantAccountId: data.merchantAccountId,
-      effectiveFrom: data.effectiveFrom,
-      effectiveTo: null, // New cost structure has no end date
-      debitRate: data.debitRate,
-      creditRate: data.creditRate,
-      amexRate: data.amexRate,
-      internationalRate: data.internationalRate,
-      includesTax: data.includesTax ?? null,
-      ...(data.taxRate !== undefined ? { taxRate: data.taxRate } : {}),
-      fixedCostPerTransaction: data.fixedCostPerTransaction || null,
-      monthlyFee: data.monthlyFee || null,
-      notes: data.notes || null,
-      active: true,
-    },
-    include: {
-      merchantAccount: {
-        include: {
-          provider: true,
+      include: {
+        merchantAccount: {
+          include: {
+            provider: true,
+          },
         },
       },
-    },
+    })
   })
 
   logger.info('Provider cost structure created', {
     costStructureId: costStructure.id,
     merchantAccountId: data.merchantAccountId,
     providerCode: merchantAccount.provider.code,
-    effectiveFrom: data.effectiveFrom,
+    effectiveFrom: inicio,
   })
 
   return costStructure
+}
+
+/**
+ * Las altas (asistentes) ponen un costo sólo si la cuenta no tiene uno que rija hoy: uno vencido o programado no cuenta. Se comprueba y
+ * se crea en fila con los demás guardados, para no imponerse al que otra persona acaba de poner.
+ */
+export async function crearCostoSiNoRigeNinguno(data: Omit<Prisma.ProviderCostStructureUncheckedCreateInput, 'effectiveFrom'>) {
+  return prisma.$transaction(async tx => {
+    await enFilaPorCuenta(tx, 'costo', data.merchantAccountId)
+    if (await findActiveProviderCostStructure(data.merchantAccountId, new Date(), tx)) return null
+    return tx.providerCostStructure.create({ data: { ...data, effectiveFrom: new Date(), active: true } })
+  })
 }
 
 /**
@@ -319,29 +339,51 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
     }
   }
 
-  const costStructure = await prisma.providerCostStructure.update({
-    where: { id },
-    data: {
-      ...(data.effectiveFrom && { effectiveFrom: data.effectiveFrom }),
-      ...(data.effectiveTo !== undefined && { effectiveTo: data.effectiveTo }),
-      ...(data.debitRate !== undefined && { debitRate: data.debitRate }),
-      ...(data.creditRate !== undefined && { creditRate: data.creditRate }),
-      ...(data.amexRate !== undefined && { amexRate: data.amexRate }),
-      ...(data.internationalRate !== undefined && { internationalRate: data.internationalRate }),
-      ...(data.includesTax !== undefined && { includesTax: data.includesTax }),
-      ...(data.taxRate !== undefined && { taxRate: data.taxRate }),
-      ...(data.fixedCostPerTransaction !== undefined && { fixedCostPerTransaction: data.fixedCostPerTransaction }),
-      ...(data.monthlyFee !== undefined && { monthlyFee: data.monthlyFee }),
-      ...(data.notes !== undefined && { notes: data.notes }),
-      ...(data.active !== undefined && { active: data.active }),
-    },
-    include: {
-      merchantAccount: {
-        include: {
-          provider: true,
+  const { merchantAccountId } = existingCostStructure
+  const costStructure = await prisma.$transaction(async tx => {
+    await enFilaPorCuenta(tx, 'costo', merchantAccountId)
+    const ahora = new Date()
+    const esta = await tx.providerCostStructure.findUniqueOrThrow({ where: { id } })
+    const rige = await findActiveProviderCostStructure(merchantAccountId, ahora, tx)
+    const effectiveFrom = fechaQueCambia(esta.effectiveFrom, data.effectiveFrom)
+    exigirCorregible('costo', esta, rige, effectiveFrom, ahora)
+    if (effectiveFrom) {
+      const otros = { merchantAccountId, active: true, id: { not: id } }
+      avisarFechaRepetida('costo', await laDeEsaFecha(tx, merchantAccountId, [effectiveFrom], ahora, id))
+      avisarOtroEnMedio(
+        'costo',
+        await tx.providerCostStructure.findFirst({
+          where: { ...otros, effectiveFrom: { gt: effectiveFrom, lte: ahora }, ...sinTerminar(ahora) },
+          orderBy: { effectiveFrom: 'desc' },
+        }),
+      )
+    }
+    if (rige?.id === id && (data.active === false || data.effectiveTo)) await apagarLosDeAbajo(tx, esta, ahora)
+
+    return tx.providerCostStructure.update({
+      where: { id },
+      data: {
+        ...(effectiveFrom && { effectiveFrom }),
+        ...(data.effectiveTo !== undefined && { effectiveTo: data.effectiveTo }),
+        ...(data.debitRate !== undefined && { debitRate: data.debitRate }),
+        ...(data.creditRate !== undefined && { creditRate: data.creditRate }),
+        ...(data.amexRate !== undefined && { amexRate: data.amexRate }),
+        ...(data.internationalRate !== undefined && { internationalRate: data.internationalRate }),
+        ...(data.includesTax !== undefined && { includesTax: data.includesTax }),
+        ...(data.taxRate !== undefined && { taxRate: data.taxRate }),
+        ...(data.fixedCostPerTransaction !== undefined && { fixedCostPerTransaction: data.fixedCostPerTransaction }),
+        ...(data.monthlyFee !== undefined && { monthlyFee: data.monthlyFee }),
+        ...(data.notes !== undefined && { notes: data.notes }),
+        ...(data.active !== undefined && { active: data.active }),
+      },
+      include: {
+        merchantAccount: {
+          include: {
+            provider: true,
+          },
         },
       },
-    },
+    })
   })
 
   logger.info('Provider cost structure updated', {
@@ -350,6 +392,25 @@ export async function updateProviderCostStructure(id: string, data: UpdateProvid
   })
 
   return costStructure
+}
+
+/** El costo que ocupa esa fecha, también uno apagado. Un programado que se apagó nunca rigió: se quita para poder usar su día otra vez. */
+async function laDeEsaFecha(tx: Prisma.TransactionClient, merchantAccountId: string, fechas: Date[], ahora: Date, menos?: string) {
+  const enEsaFecha = { merchantAccountId, id: { not: menos }, effectiveFrom: { in: fechas } }
+  await tx.providerCostStructure.deleteMany({ where: { ...enEsaFecha, active: false, effectiveFrom: { in: fechas, gt: ahora } } })
+  return tx.providerCostStructure.findFirst({ where: enEsaFecha, orderBy: { active: 'desc' }, select: { active: true } })
+}
+
+/** Al quitar el que rige (o ponerle fecha de fin), los más viejos que seguían abiertos debajo se apagan con él: si no, volvería a regir uno de ellos. */
+async function apagarLosDeAbajo(
+  tx: Prisma.TransactionClient,
+  { merchantAccountId, effectiveFrom }: { merchantAccountId: string; effectiveFrom: Date },
+  ahora: Date,
+) {
+  await tx.providerCostStructure.updateMany({
+    where: { merchantAccountId, active: true, effectiveFrom: { lt: effectiveFrom }, ...sinTerminar(ahora) },
+    data: { active: false, effectiveTo: ahora },
+  })
 }
 
 /**
@@ -368,23 +429,18 @@ export async function deactivateCostStructure(id: string) {
     throw new NotFoundError(`Estructura de costos ${id} no encontrada`)
   }
 
-  if (!costStructure.active) {
-    throw new BadRequestError('La estructura de costos ya está inactiva')
-  }
-
-  const updated = await prisma.providerCostStructure.update({
-    where: { id },
-    data: {
-      effectiveTo: new Date(),
-      active: false,
-    },
-    include: {
-      merchantAccount: {
-        include: {
-          provider: true,
-        },
-      },
-    },
+  const updated = await prisma.$transaction(async tx => {
+    await enFilaPorCuenta(tx, 'costo', costStructure.merchantAccountId)
+    const ahora = new Date()
+    const esta = await tx.providerCostStructure.findUniqueOrThrow({ where: { id } })
+    if (!esta.active) throw new BadRequestError('La estructura de costos ya está inactiva')
+    const rige = await findActiveProviderCostStructure(esta.merchantAccountId, ahora, tx)
+    if (rige?.id === id) await apagarLosDeAbajo(tx, esta, ahora)
+    return tx.providerCostStructure.update({
+      where: { id },
+      data: { effectiveTo: ahora, active: false },
+      include: { merchantAccount: { include: { provider: true } } },
+    })
   })
 
   logger.info('Provider cost structure deactivated', {
@@ -424,8 +480,12 @@ export async function deleteProviderCostStructure(id: string) {
     )
   }
 
-  await prisma.providerCostStructure.delete({
-    where: { id },
+  await prisma.$transaction(async tx => {
+    await enFilaPorCuenta(tx, 'costo', costStructure.merchantAccountId)
+    const ahora = new Date()
+    const rige = await findActiveProviderCostStructure(costStructure.merchantAccountId, ahora, tx)
+    if (rige?.id === id) await apagarLosDeAbajo(tx, rige, ahora)
+    await tx.providerCostStructure.delete({ where: { id } })
   })
 
   logger.warn('Provider cost structure deleted', {

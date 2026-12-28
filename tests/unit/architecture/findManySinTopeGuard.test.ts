@@ -91,7 +91,6 @@ const INVENTARIO: Record<string, number> = {
   'src/controllers/superadmin/terminalOrder.superadmin.controller.ts': 1,
   'src/controllers/tpv/menu.tpv.controller.ts': 1,
   'src/controllers/tpv/terminal.tpv.controller.ts': 2,
-  'src/controllers/venuePaymentConfig.controller.ts': 1,
   'src/controllers/webhook/google-calendar.webhook.controller.ts': 1,
   'src/jobs/areaTicketExternalReconciliation.job.ts': 1,
   'src/jobs/attendance-late-alert.job.ts': 3,
@@ -173,7 +172,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/attendanceLiveAlert.ts': 2,
   'src/services/dashboard/attendancePayroll.service.ts': 1,
   'src/services/dashboard/auth.service.ts': 1,
-  'src/services/dashboard/availableBalance.dashboard.service.ts': 2,
+  'src/services/dashboard/availableBalance.dashboard.service.ts': 1,
   'src/services/dashboard/badReviewNotification.service.ts': 1,
   // 2026-09-01: availableBalance bajó de 8 → 0. Calendar, byCardType, projection y
   // cash se agregaron en Postgres; timeline y saldo completo recorren páginas
@@ -276,7 +275,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/review.dashboard.service.ts': 1,
   'src/services/dashboard/sale-verification.dashboard.service.ts': 3,
   'src/services/dashboard/sale-verification.org.dashboard.service.ts': 3,
-  'src/services/dashboard/sales-summary.dashboard.service.ts': 2,
+  'src/services/dashboard/sales-summary.dashboard.service.ts': 1,
   'src/services/dashboard/seatReconciliation.service.ts': 1,
   'src/services/dashboard/settlementCalendar.dashboard.service.ts': 1,
   // sales-summary.dashboard.service.ts: 2 → 0 el 2026-09-24. El desglose por método de pago
@@ -404,6 +403,8 @@ const INVENTARIO: Record<string, number> = {
   'src/services/organization-payment-config.service.ts': 1,
   'src/services/organization/organization.service.ts': 7,
   'src/services/partner/partner.service.ts': 1,
+  // `plazosDeHoy`: una fila por cuenta × tarjeta (`distinct`, 5 tarjetas) de las cuentas pedidas; reemplaza la misma lectura en 3 archivos.
+  'src/services/payments/settlementCalculation.service.ts': 1,
   'src/services/printing/printConfig.service.ts': 4,
   'src/services/promoters/promoterLocation.service.ts': 3,
   'src/services/promoters/promoters.service.ts': 4,

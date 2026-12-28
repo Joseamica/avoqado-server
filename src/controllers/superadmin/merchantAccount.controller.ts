@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import * as merchantAccountService from '../../services/superadmin/merchantAccount.service'
+import { crearCostoSiNoRigeNinguno } from '../../services/superadmin/providerCostStructure.service'
 import * as settlementConfigService from '../../services/superadmin/settlementConfiguration.service'
 import logger from '../../config/logger'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -1692,7 +1693,8 @@ const loQueRigeHoy = () => {
   return {
     provider: true,
     costStructures: { where: { active: true, ...vigente }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-    settlementConfigs: { where: vigente, orderBy: [{ cardType: 'asc' }, { effectiveFrom: 'desc' }] },
+    // Uno por tarjeta: el anterior sigue abierto debajo del que rige (hz:a2645786:D1).
+    settlementConfigs: { where: vigente, distinct: ['cardType'], orderBy: [{ cardType: 'asc' }, { effectiveFrom: 'desc' }] },
   } satisfies Prisma.MerchantAccountInclude
 }
 
@@ -2209,30 +2211,19 @@ export async function fullSetupBlumonMerchant(req: Request, res: Response, next:
         internationalRate: costStructureOverrides.internationalRate / 100,
       }
 
-      // Check if one already exists
-      const existing = await prisma.providerCostStructure.findFirst({
-        where: { merchantAccountId: merchantAccountId, active: true },
+      costStructureResult = await crearCostoSiNoRigeNinguno({
+        providerId: blumonProvider.id,
+        merchantAccountId: merchantAccountId,
+        ...rates,
+        // Flag de IVA: lo guarda tal cual venga del wizard (puede ser
+        // true / false / null = legacy/desconocido). Default null.
+        includesTax: (costStructureOverrides as any).includesTax ?? null,
+        ...((costStructureOverrides as any).taxRate !== undefined ? { taxRate: (costStructureOverrides as any).taxRate } : {}),
+        fixedCostPerTransaction: costStructureOverrides.fixedCostPerTransaction || 0,
+        monthlyFee: costStructureOverrides.monthlyFee || null,
+        proposalReference: `WIZARD-SETUP-${Date.now()}`,
+        notes: 'Creado via Payment Setup Wizard con tasas personalizadas',
       })
-
-      if (!existing) {
-        costStructureResult = await prisma.providerCostStructure.create({
-          data: {
-            providerId: blumonProvider.id,
-            merchantAccountId: merchantAccountId,
-            ...rates,
-            // Flag de IVA: lo guarda tal cual venga del wizard (puede ser
-            // true / false / null = legacy/desconocido). Default null.
-            includesTax: (costStructureOverrides as any).includesTax ?? null,
-            ...((costStructureOverrides as any).taxRate !== undefined ? { taxRate: (costStructureOverrides as any).taxRate } : {}),
-            fixedCostPerTransaction: costStructureOverrides.fixedCostPerTransaction || 0,
-            monthlyFee: costStructureOverrides.monthlyFee || null,
-            effectiveFrom: new Date(),
-            active: true,
-            proposalReference: `WIZARD-SETUP-${Date.now()}`,
-            notes: 'Creado via Payment Setup Wizard con tasas personalizadas',
-          },
-        })
-      }
     } else if (venueType || businessCategory) {
       // Auto-create via MCC lookup
       costStructureResult = await merchantAccountService.autoCreateProviderCostStructure(merchantAccountId, blumonProvider.id, {

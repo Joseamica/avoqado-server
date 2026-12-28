@@ -73,6 +73,7 @@ import {
   sqlEsEfectivoDelCajon,
 } from '@/services/shared/tenderSemantics'
 import { proyectarComisionYNeto } from '@/services/payments/proyeccionMonetaria'
+import { plazosDeHoy } from '@/services/payments/settlementCalculation.service'
 import { sqlCobroDeCuentaSinCobrar, sqlComisionDeTerceros, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraReal, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import {
@@ -886,13 +887,9 @@ export async function buildMerchantAccountBreakdown(rows: MerchantSums[]): Promi
   const byId = new Map(accounts.map(a => [a.id, a]))
 
   // Active settlement rules per (merchant, card type) — same pattern the Saldo
-  // Disponible breakdown uses (effectiveTo IS NULL = currently in force). Lets the
+  // Disponible breakdown uses (`plazosDeHoy`). Lets the
   // UI show "Visa/MC: 1 día hábil · Amex: 3 días hábiles" per merchant.
-  const activeConfigs =
-    (await prisma.settlementConfiguration.findMany({
-      where: { merchantAccountId: { in: merchantAccountIds }, effectiveTo: null },
-      select: { merchantAccountId: true, cardType: true, settlementDays: true },
-    })) ?? []
+  const activeConfigs = (await plazosDeHoy(merchantAccountIds)) ?? []
   const rulesByMerchant = new Map<string, Array<{ cardType: TransactionCardType; settlementDays: number }>>()
   for (const cfg of activeConfigs) {
     const list = rulesByMerchant.get(cfg.merchantAccountId) ?? []
