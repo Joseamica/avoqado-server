@@ -1,4 +1,5 @@
 import { Prisma, type OrderSource, type OrderType } from '@prisma/client'
+import prisma from '../../utils/prismaClient'
 
 /** La llave de Cobrar: `UUID.randomUUID()` de la TPV (`CheckoutViewModel`, desde 2.8.2). Sin llave NO es de Cobrar (Codex r4 #1). */
 export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -26,3 +27,25 @@ export const esVentaDeCobrar = (o: {
   externalId: string | null
 }): boolean =>
   o.source === 'TPV' && !o.tableId && (o.type === 'TAKEOUT' || (o.payLater === false && CON_LLAVE_DE_COBRAR.test(o.externalId ?? '')))
+
+/**
+ * hz:0dc01bdd:D3: la terminal perdió la respuesta, la cajera cambió «Recoger» por «Entrega» y volvió a cobrar (con red, o sin ella y sube
+ * después). Es la misma venta (misma llave): gana lo último que eligió, sólo si nadie la ha cobrado ni cerrado. Si ya no se puede, se
+ * queda como estaba: nunca nace otra.
+ */
+export async function corregirElTipoDeCobrar(venueId: string, orderId: string, type: OrderType): Promise<void> {
+  await prisma.order.updateMany({
+    where: {
+      id: orderId,
+      venueId,
+      source: 'TPV',
+      tableId: null,
+      type: { not: type },
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      payments: { none: {} },
+      paymentAllocations: { none: {} },
+    },
+    data: { type },
+  })
+}

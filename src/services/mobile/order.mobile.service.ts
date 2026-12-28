@@ -10,6 +10,7 @@ import {
   MOTIVO_OTRO_COBRO_DE_LA_CITA,
   reservaTraeAnticipoPorAplicar,
 } from '@/services/reservation/reservationPrepaymentPredicates'
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
@@ -4013,6 +4014,8 @@ async function responderConOrdenExistente(
   input: CreateOrderInput,
   carrera = false,
 ): Promise<CreatedOrderResponse> {
+  // La venta de «Cobrar» de la terminal que sube con otro tipo de pedido (hz:0dc01bdd:D3): gana lo último que eligió la cajera.
+  if (orden.source === 'TPV' && input.orderType) await corregirElTipoDeCobrar(venueId, orden.id, input.orderType)
   const llave = normalizeExternalId(input.externalId)
   // S5: con la petición guardada de su combo, responde con ella y nunca vuelve a canjear (aunque el cuerpo ya no traiga el premio).
   const guardada = leerPeticionGuardada(orden.stampRewardRequest)

@@ -1,3 +1,4 @@
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
@@ -1311,34 +1312,9 @@ async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: st
   }
 }
 
-/**
- * hz:0dc01bdd:D3: se perdió la respuesta, la cajera cambió «Recoger» por «Entrega» y volvió a tocar «Cobrar». Es la misma venta (misma
- * llave): gana lo último que eligió, sólo si nadie la ha cobrado ni cerrado. Si ya no se puede, se queda como estaba: nunca nace otra.
- */
-async function corregirElTipoSiSigueAbierta(
-  venueId: string,
-  orderId: string,
-  type: NonNullable<TpvCreateOrderWithItemsInput['orderType']>,
-): Promise<void> {
-  await prisma.order.updateMany({
-    where: {
-      id: orderId,
-      venueId,
-      source: 'TPV',
-      tableId: null,
-      type: { not: type },
-      status: 'PENDING',
-      paymentStatus: 'PENDING',
-      payments: { none: {} },
-      paymentAllocations: { none: {} },
-    },
-    data: { type },
-  })
-}
-
 /** La venta que ya existía con esta llave, con lo último que eligió la cajera (el tipo y si es «Pagar después»). */
 async function recuperarPorSuLlave(venueId: string, orderId: string, input: Pick<TpvCreateOrderWithItemsInput, 'orderType' | 'payLater'>) {
-  if (input.orderType) await corregirElTipoSiSigueAbierta(venueId, orderId, input.orderType)
+  if (input.orderType) await corregirElTipoDeCobrar(venueId, orderId, input.orderType)
   if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, orderId)
   return buildCreateOrderResponse(orderId)
 }
