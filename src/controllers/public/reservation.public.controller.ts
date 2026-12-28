@@ -4,8 +4,7 @@ import { toPublicCancellationPolicy } from '@/services/public/publicCancellation
 import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
-import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
+import { getReservationSettings, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -484,39 +483,6 @@ async function resolveVenueBySlug(venueSlug: string) {
 // @/services/payments/ecommerceCapability so reservations, credit packs, the public
 // venue-info endpoint and the dashboard all share one "can this venue charge?" rule.
 
-/** Venue default used when a service carries no duration of its own. */
-export const FALLBACK_SERVICE_DURATION_MIN = 60
-
-type DurationBearingService = { id: string; duration: number | null; durationMinutes: number | null }
-
-/**
- * Total minutes a multi-service appointment needs, and which services had no
- * duration configured.
- *
- * A service with NO duration must NEVER contribute zero minutes. It used to:
- * a 4-service booking whose priciest service had `duration = NULL` was blocked
- * on the calendar as 2h when it really took 3h, so the venue booked the next
- * client on top of it (Amaena, RES-PY45XU, 2026-07-20). Each duration-less
- * service is padded to the venue default so the window is always plausible,
- * and its id is reported so the venue can set a real duration.
- */
-export function sumServiceDurations(
-  services: DurationBearingService[],
-  venueDefaultMin: number | null | undefined,
-): { totalMinutes: number; missingDuration: string[] } {
-  const fallback = venueDefaultMin ?? FALLBACK_SERVICE_DURATION_MIN
-  const missingDuration: string[] = []
-  const totalMinutes = services.reduce((acc, s) => {
-    const own = s.duration ?? s.durationMinutes ?? null
-    if (own === null) {
-      missingDuration.push(s.id)
-      return acc + fallback
-    }
-    return acc + own
-  }, 0)
-  return { totalMinutes, missingDuration }
-}
-
 async function previewDepositRequirement(venueId: string, body: any, settings: any) {
   if (!settings.deposits?.enabled || settings.deposits.mode === 'none') {
     return { required: false, amount: null as any }
@@ -698,7 +664,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       const { productStaff: _productStaff, durationMinutes: _durationMinutes, ...publicProduct } = p
       return {
         ...publicProduct,
-        duration: p.type === 'APPOINTMENTS_SERVICE' ? duracionDelServicio(p, settings.scheduling.defaultDurationMin) : p.duration,
+        duration: p.type === 'CLASS' ? p.duration : duracionDelServicio(p, settings.scheduling.defaultDurationMin),
         upfrontPolicy: resolveUpfrontPolicy(
           { type: p.type, upfrontPolicy: p.upfrontPolicy },
           {
@@ -939,13 +905,18 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     // read, then use the same canonical lead throughout every branch.
     const canonicalProducts = normalizeBookedProductIds({ productId, productIds })
     const leadProductId = canonicalProducts.leadProductId
+    let duracionPedida = duration !== undefined ? Number(duration) : undefined
 
     // Branch 1: product-scoped CLASS availability (existing behavior preserved).
     if (leadProductId) {
       const product = await prisma.product.findFirst({
         where: { id: leadProductId, venueId: venue.id, active: true },
-        select: { type: true },
+        select: { type: true, duration: true, durationMinutes: true },
       })
+      // hz:390a177e:D1: la liga vieja sigue pidiendo lo que duraba el evento cuando la abrió. Sólo aquí: RECEPCIÓN sí puede dejarlo más corto.
+      if (product?.type === 'EVENT') {
+        duracionPedida = Math.max(duracionPedida ?? 0, duracionDelServicio(product, settings.scheduling.defaultDurationMin))
+      }
 
       if (product?.type === 'CLASS') {
         const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
@@ -1013,7 +984,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       venue.id,
       date!,
       {
-        duration: duration !== undefined ? Number(duration) : undefined,
+        duration: duracionPedida,
         partySize: partySize !== undefined ? Number(partySize) : undefined,
         staffId,
         productId: canonicalProducts.leadProductId,
@@ -1155,13 +1126,15 @@ export async function createReservation(req: Request, res: Response, next: NextF
       productId: req.body.productId,
       productIds: req.body.productIds,
     })
-    const incomingProductIds = normalizedProducts.productIdsWasProvided ? normalizedProducts.productIds : []
+    let incomingProductIds = normalizedProducts.productIdsWasProvided ? normalizedProducts.productIds : []
+    // El dinero sale de los servicios en el orden en que ella los eligió, como se le cotizó; la agenda pone la cita primero (abajo).
+    const enSuOrden = normalizedProducts.productIds
     req.body.productId = normalizedProducts.leadProductId
     if (normalizedProducts.productIdsWasProvided) req.body.productIds = incomingProductIds
     if (incomingProductIds.length > 0) {
       const products = await prisma.product.findMany({
         where: { id: { in: incomingProductIds }, venueId: venue.id },
-        select: { id: true, type: true, duration: true, durationMinutes: true },
+        select: { id: true, type: true },
       })
       if (products.length !== incomingProductIds.length) {
         throw new BadRequestError('Uno o más productos no pertenecen a esta sucursal')
@@ -1169,27 +1142,11 @@ export async function createReservation(req: Request, res: Response, next: NextF
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase usan classSessionId, no productIds')
       }
-      // Lead service = first picked. Sum durations for the appointment window.
-      req.body.productId = req.body.productId ?? incomingProductIds[0]
-      const { totalMinutes: summed, missingDuration } = sumServiceDurations(products, settings.scheduling?.defaultDurationMin)
-      if (missingDuration.length > 0) {
-        logger.warn(
-          `[reservations] Venue ${venue.id} booked ${missingDuration.length} service(s) with no duration; ` +
-            `each padded to the venue default. Set a real duration: ${missingDuration.join(', ')}`,
-        )
-      }
-      if (summed > 0) {
-        req.body.duration = summed
-      } else if (req.body.startsAt && req.body.endsAt) {
-        // Legacy products with NULL duration (admin saved them before the
-        // dashboard form required it). /availability already used the venue
-        // defaultDurationMin fallback to offer slots, so the picked
-        // startsAt/endsAt window is the authoritative duration. Derive it
-        // so the request keeps moving instead of dying on a stale Zod check.
-        const diffMs = new Date(req.body.endsAt).getTime() - new Date(req.body.startsAt).getTime()
-        const diffMin = Math.round(diffMs / 60000)
-        if (diffMin >= 5) req.body.duration = diffMin
-      }
+      // hz:390a177e:D1: la cita va primero aunque haya elegido antes el evento: por el primer producto se sabe que ocupa agenda.
+      const cita = incomingProductIds.find(id => products.some(p => p.id === id && p.type === 'APPOINTMENTS_SERVICE'))
+      if (cita) incomingProductIds = [cita, ...incomingProductIds.filter(id => id !== cita)]
+      req.body.productId = incomingProductIds[0]
+      req.body.productIds = incomingProductIds
     }
 
     // ---- Slot hold validation (Square countdown UX) ------------------------
@@ -1202,12 +1159,23 @@ export async function createReservation(req: Request, res: Response, next: NextF
     if (req.body.productId && !req.body.classSessionId) {
       const product = await prisma.product.findFirst({
         where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true, requireCreditForBooking: true },
+        select: { type: true, requireCreditForBooking: true, duration: true, durationMinutes: true },
       })
       leadProductType = product?.type ?? null
       leadRequiereCredito = product?.requireCreditForBooking === true
       if (leadProductType === 'CLASS') {
         throw new BadRequestError('classSessionId es requerido para reservar una clase')
+      }
+      // hz:390a177e:D1: la liga vieja del panel (/book: un servicio o evento, sin extras ni `cobroPorServicio`) no sabe traer el catálogo otra vez.
+      // Vale la hora que eligió de la lista y, si el negocio acortó el servicio, dura lo de hoy.
+      const esLaLigaVieja =
+        !req.body.cobroPorServicio && !req.body.productIds && !req.body.modifierSelections && req.body.windowSemantics !== 'base'
+      if (product && (leadProductType === 'APPOINTMENTS_SERVICE' || leadProductType === 'EVENT') && esLaLigaVieja) {
+        const inicio = new Date(req.body.startsAt).getTime()
+        const elegida = Math.round((new Date(req.body.endsAt).getTime() - inicio) / 60_000)
+        const hoy = duracionDelServicio(product, settings.scheduling.defaultDurationMin)
+        req.body.duration = Math.min(elegida, hoy)
+        if (hoy < elegida) req.body.endsAt = new Date(inicio + hoy * 60_000)
       }
     }
     // hz:58b8415a:D2: «Requiere crédito para reservar» también en una cita de UN servicio (la clase lo exige en
@@ -1244,39 +1212,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       }
     }
 
-    // ---- Slot collision guard for APPOINTMENTS_SERVICE -------------------
-    // Tableless studios (Mindform pattern) have no resource model to gate
-    // concurrent reservations. The slot-hold endpoint (createHold) wraps its
-    // own check in a per-venue advisory lock + transaction, which is the
-    // strong serialization layer. This controller guard is the fallback for
-    // callers that bypass the hold flow (direct API, expired hold cleared,
-    // legacy embed). A small race window between count and insert remains
-    // here; for Mindform-scale concurrency it's acceptable, and the hold
-    // endpoint closes it for the standard widget path.
-    //
-    // Classes don't pass through here (handled by the classSessionId branch
-    // below) and their per-session capacity guard already prevents overlap.
-    if (!normalAppointmentHold && !legacyHold && !req.body.classSessionId && req.body.productId) {
-      const product = await prisma.product.findFirst({
-        where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true },
-      })
-      if (product?.type === 'APPOINTMENTS_SERVICE') {
-        const pacingMax = isStaffAware(settings)
-          ? (settings.scheduling?.pacingMaxPerSlot ?? null)
-          : effectiveAppointmentPacing(settings.scheduling?.pacingMaxPerSlot)
-        if (pacingMax !== null) {
-          const { reservations, holds } = await countAppointmentOccupancy(prisma, {
-            venueId: venue.id,
-            startsAt: new Date(req.body.startsAt),
-            endsAt: new Date(req.body.endsAt),
-          })
-          if (reservations + holds >= pacingMax) {
-            throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
-          }
-        }
-      }
-    }
+    // hz:390a177e:D1: el cupo de una cita se revisa sólo en el alta (o al abrir su pago), con candado y con lo que dura HOY. Revisarlo aquí,
+    // con el rato que mandó la página, decía «ya no está disponible» cuando lo que cambió fue la duración.
 
     // CLASS bookings use a dedicated code path with ClassSession capacity checks.
     // Pre-resolve whether the venue has a working Stripe merchant so the inner
@@ -1427,14 +1364,12 @@ export async function createReservation(req: Request, res: Response, next: NextF
     let cobroCita: Awaited<ReturnType<typeof calcularCobroDeLaCita>> | null = null
     // hz:ea4f509b:D7 (A12): con lo mismo se vuelve a cotizar si los extras cambian de precio antes de abrir la liga.
     const citaACobrar = {
-      ids: incomingProductIds.length > 0 ? incomingProductIds : [req.body.productId],
+      ids: enSuOrden,
       personas: Number(req.body.partySize ?? 1),
       modifierSelections: req.body.modifierSelections,
       // r3 #1: sin los importes que vio (página publicada, /book del DASHBOARD, app vieja) → la regla de antes.
       // Compatibilidad r1 #1: la página de D1 sin cotización manda la marca `cobroPorServicio` y sigue la suma.
-      ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true
-        ? { prepagoSoloDe: req.body.productId }
-        : {}),
+      ...(typeof req.body.aPagarHoyEsperado !== 'number' && req.body.cobroPorServicio !== true ? { prepagoSoloDe: enSuOrden[0] } : {}),
     }
     if (req.body.productId && !req.body.classSessionId && !wantsCredits) {
       cobroCita = await calcularCobroDeLaCita(venue.id, settings, citaACobrar)
@@ -1527,7 +1462,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
       guestPhone: req.body.guestPhone,
       guestEmail: req.body.guestEmail,
       partySize: req.body.partySize,
-      productId: normalizedProducts.leadProductId,
+      productId: req.body.productId,
       productIds: normalizedProducts.productIdsWasProvided ? incomingProductIds : undefined,
       assignedStaffId: req.body.staffId,
       specialRequests: req.body.specialRequests,

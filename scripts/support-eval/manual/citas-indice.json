@@ -15637,6 +15637,12 @@
         "sourceRef": "50b767468c24cd1bda1ab0923d0a580a10c21a41"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "1885287e6661ab962d42723d30a92e87a16e4641"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/salonDeMesas.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",

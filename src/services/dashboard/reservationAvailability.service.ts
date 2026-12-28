@@ -11,6 +11,8 @@ import {
 } from './appointmentStaffAssignment.service'
 import {
   applyBufferToEndsAt,
+  conSuPreparacion,
+  MAX_BUFFER_AFTER_MIN,
   resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
@@ -52,6 +54,46 @@ export function effectiveAppointmentPacing(pacingMaxFromSettings: number | null 
 }
 
 /**
+ * Los apartados vivos que tocan [desde, hasta), para la lista de horas y para el cupo. `conPreparacion` (hz:bea1acdf:D1): cada uno ocupa
+ * también la preparación de sus servicios, como la cita que va a ser.
+ */
+async function apartadosVivos(
+  client: Prisma.TransactionClient | typeof prisma,
+  args: {
+    venueId: string
+    desde: Date
+    hasta: Date
+    checkedAt: Date
+    conPreparacion: boolean
+    excludeHoldId?: string
+    excludeReservationId?: string
+  },
+): Promise<{ startsAt: Date; endsAt: Date }[]> {
+  const filas = await client.slotHold.findMany({
+    where: {
+      venueId: args.venueId,
+      classSessionId: null,
+      expiresAt: { gt: args.checkedAt },
+      startsAt: { lt: args.hasta },
+      endsAt: { gt: args.conPreparacion ? new Date(args.desde.getTime() - MAX_BUFFER_AFTER_MIN * 60_000) : args.desde },
+      ...(args.excludeHoldId ? { id: { not: args.excludeHoldId } } : {}),
+    },
+    select: {
+      startsAt: true,
+      endsAt: true,
+      expiresAt: true,
+      productIds: true,
+      heldForReservationId: true,
+      heldForReservation: { select: { status: true } },
+      reservationCheckout: { select: { id: true } },
+    },
+  })
+  const vivos = filas.filter(hold => isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId))
+  if (!args.conPreparacion) return vivos
+  return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
+}
+
+/**
  * Counts active reservations + active slot-holds overlapping the given
  * [startsAt, endsAt) window for the appointment product space (i.e. excludes
  * class sessions; those have their own per-session capacity check).
@@ -67,43 +109,35 @@ export async function countAppointmentOccupancy(
     venueId: string
     startsAt: Date
     endsAt: Date
+    /**
+     * hz:bea1acdf:D1: el fin con la preparación de esta cita. Lo pasa quien reserva en línea, y entonces también cuenta la preparación de las
+     * demás. Sin él cuenta hasta el fin que ve la clienta: así siguen RECEPCIÓN y la IA, que deciden ellas si la encima.
+     */
+    blockedEndsAt?: Date
     excludeHoldId?: string
     excludeReservationId?: string
     checkedAt?: Date
   },
 ): Promise<{ reservations: number; holds: number }> {
   const checkedAt = args.checkedAt ?? new Date()
-  const [reservations, holdRows] = await Promise.all([
+  const hasta = args.blockedEndsAt ?? args.endsAt
+  const [reservations, holds] = await Promise.all([
     client.reservation.count({
       where: {
         venueId: args.venueId,
         status: { in: ACTIVE_RESERVATION_STATUSES },
         classSessionId: null,
         product: { is: { type: 'APPOINTMENTS_SERVICE' } },
-        startsAt: { lt: args.endsAt },
-        endsAt: { gt: args.startsAt },
+        startsAt: { lt: hasta },
+        ...(args.blockedEndsAt ? { blockedEndsAt: { gt: args.startsAt } } : { endsAt: { gt: args.startsAt } }),
         // Reschedule: don't count the reservation being moved against its own
         // target slot (otherwise a pacing=1 venue blocks itself on an adjacent move).
         ...(args.excludeReservationId ? { id: { not: args.excludeReservationId } } : {}),
       },
     }),
-    client.slotHold.findMany({
-      where: {
-        venueId: args.venueId,
-        classSessionId: null,
-        expiresAt: { gt: checkedAt },
-        startsAt: { lt: args.endsAt },
-        endsAt: { gt: args.startsAt },
-        ...(args.excludeHoldId ? { id: { not: args.excludeHoldId } } : {}),
-      },
-      select: {
-        expiresAt: true,
-        heldForReservationId: true,
-        heldForReservation: { select: { status: true } },
-      },
-    }),
+    apartadosVivos(client, { ...args, desde: args.startsAt, hasta, checkedAt, conPreparacion: args.blockedEndsAt !== undefined }),
   ])
-  return { reservations, holds: holdRows.filter(hold => isLiveSlotHold(hold, checkedAt, args.excludeReservationId)).length }
+  return { reservations, holds: holds.length }
 }
 
 export interface SlotOptions {
@@ -321,6 +355,7 @@ export async function getAvailableSlots(
       tableId: true,
       assignedStaffId: true,
       productId: true,
+      productIds: true,
       product: { select: { type: true } },
       partySize: true,
       status: true,
@@ -383,21 +418,14 @@ export async function getAvailableSlots(
   const isAppointment = productType === 'APPOINTMENTS_SERVICE' && !deMesa
   const activeHolds =
     isAppointment || staffAware
-      ? await prisma.slotHold.findMany({
-          where: {
-            venueId,
-            classSessionId: null,
-            expiresAt: { gt: checkedAt },
-            startsAt: { lt: dayBlockedEnd },
-            endsAt: { gt: dayStart },
-          },
-          select: {
-            startsAt: true,
-            endsAt: true,
-            expiresAt: true,
-            heldForReservationId: true,
-            heldForReservation: { select: { status: true } },
-          },
+      ? await apartadosVivos(prisma, {
+          venueId,
+          desde: dayStart,
+          hasta: dayBlockedEnd,
+          checkedAt,
+          excludeReservationId: options.excludeReservationId,
+          // hz:bea1acdf:D1: al personal (panel y POS) le siguen saliendo las horas de antes: a él el cupo no le cuenta la preparación.
+          conPreparacion: !options.ignoreMinNotice,
         })
       : []
 
@@ -474,9 +502,7 @@ export async function getAvailableSlots(
     // su horario de servicio. Desaparecer del cálculo sería peor que no tener
     // buffer — dejaría vendible un horario realmente ocupado.
     const overlapping = existingReservations.filter(r => r.startsAt < slotBlockedEnd && (r.blockedEndsAt ?? r.endsAt) > slotStart)
-    const overlappingHolds = activeHolds.filter(
-      hold => isLiveSlotHold(hold, checkedAt, options.excludeReservationId) && hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart,
-    )
+    const overlappingHolds = activeHolds.filter(hold => hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart)
     const overlappingAppointments = overlapping.filter(reservation => reservation.product?.type === 'APPOINTMENTS_SERVICE')
 
     // External calendar busy-block check — a single overlap fully blocks the
@@ -506,7 +532,7 @@ export async function getAvailableSlots(
 
     // Product capacity check (sum partySize, not count reservations)
     if (leadProductId && productCapacity !== null) {
-      const productOverlap = overlapping.filter(r => r.productId === leadProductId)
+      const productOverlap = overlapping.filter(r => r.productId === leadProductId || r.productIds.includes(leadProductId))
       const occupiedSlots = productOverlap.reduce((sum, r) => sum + r.partySize, 0)
       if (occupiedSlots + (options.partySize ?? 1) > productCapacity) {
         continue

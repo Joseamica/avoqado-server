@@ -1158,12 +1158,9 @@ describe('Reservation Dashboard Service', () => {
         jest
           .spyOn(reservationSettingsService, 'getReservationSettings')
           .mockResolvedValue(makeReservationSettings({ capacityMode: 'pacing', pacingMaxPerSlot: null }))
-        prismaMock.product.findFirst.mockResolvedValue({
-          id: 'prod-1',
-          price: new Prisma.Decimal(100),
-          eventCapacity: null,
-          type: 'APPOINTMENTS_SERVICE',
-        } as any)
+        const servicio = { id: 'prod-1', price: new Prisma.Decimal(100), eventCapacity: null, type: 'APPOINTMENTS_SERVICE', duration: 60 }
+        prismaMock.product.findFirst.mockResolvedValue(servicio as any)
+        prismaMock.product.findMany.mockResolvedValue([servicio] as any)
         prismaMock.reservation.findUnique.mockResolvedValue(null)
         prismaMock.reservation.create.mockImplementation(async ({ data }: any) => createMockReservation(data))
         const occupancy = jest
@@ -1577,7 +1574,9 @@ describe('Reservation Dashboard Service', () => {
         price: new Prisma.Decimal(100),
         eventCapacity: 2,
       })
-      prismaMock.$queryRaw.mockResolvedValueOnce([{ partySize: 2 }]) // Already full
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        { partySize: 2, startsAt: new Date('2026-03-01T14:00:00Z'), blockedEndsAt: new Date('2026-03-01T15:00:00Z') },
+      ]) // Already full
 
       await expect(
         createReservation(
@@ -5455,6 +5454,7 @@ describe('rescheduleAppointmentReservation', () => {
       staffId: 'staff-1',
       startsAt: newStart,
       endsAt: newEnd,
+      blockedEndsAt: newEnd, // sin preparación, ocupa hasta que termina (hz:bea1acdf:D1)
       checkedAt: new Date('2026-08-01T10:00:00.000Z'),
       excludeReservationId: 'res-appt-1',
       excludeHoldId: 'h1',
@@ -6026,9 +6026,13 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         id: { not: 'hold-self' },
       },
       select: {
+        startsAt: true,
+        endsAt: true,
         expiresAt: true,
+        productIds: true,
         heldForReservationId: true,
         heldForReservation: { select: { status: true } },
+        reservationCheckout: { select: { id: true } },
       },
     })
   })

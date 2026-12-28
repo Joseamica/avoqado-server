@@ -61,8 +61,9 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
   assertLegacyAppointmentDurationFloor,
-  resolveAppointmentBaseDurationIfAllAppointments,
+  appointmentWindowChanged,
   resolveBufferAfterMin,
+  MAX_BOOKED_PRODUCTS,
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
@@ -327,6 +328,53 @@ async function validateLegacyStaffMembership(
 export const reservationOverlapSql = (startsAt: Date, blockedEndsAt: Date): Prisma.Sql =>
   Prisma.sql`"startsAt" < ${utcTs(blockedEndsAt)} AND "blockedEndsAt" > ${utcTs(startsAt)}`
 
+type ProductoConCupo = { id: string; type?: string; eventCapacity: number | null }
+
+const productosConCupo = (tx: Prisma.TransactionClient, venueId: string, ids: string[]): Promise<ProductoConCupo[]> =>
+  tx.product.findMany({
+    where: { id: { in: ids }, venueId, eventCapacity: { gt: 0 } },
+    select: { id: true, type: true, eventCapacity: true },
+    take: MAX_BOOKED_PRODUCTS,
+  })
+
+/**
+ * Las personas de la reserva caben en el cupo en línea de cada uno de sus eventos, contando también las que lo traen junto a una cita.
+ * Cuentan las que coinciden a la vez: dos que van una después de la otra ocupan un solo lugar.
+ */
+async function exigirCupoDeEventos(
+  tx: Prisma.TransactionClient,
+  a: {
+    venueId: string
+    productos: ProductoConCupo[]
+    startsAt: Date
+    blockedEndsAt: Date
+    personas: number
+    settings: ReservationConfig
+    excludeReservationId?: string
+  },
+): Promise<void> {
+  for (const { id, type, eventCapacity } of a.productos) {
+    if (!eventCapacity || type === 'APPOINTMENTS_SERVICE') continue
+    const cupo = Math.floor((eventCapacity * a.settings.scheduling.onlineCapacityPercent) / 100)
+    const otras = await tx.$queryRaw<{ partySize: number; startsAt: Date; blockedEndsAt: Date }[]>`
+      SELECT "partySize", "startsAt", "blockedEndsAt"
+      FROM "Reservation"
+      WHERE "venueId" = ${a.venueId}
+        AND ("productId" = ${id} OR ${id} = ANY("productIds"))
+        AND id <> ${a.excludeReservationId ?? ''}
+        AND ${reservationOverlapSql(a.startsAt, a.blockedEndsAt)}
+        AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+      FOR UPDATE
+    `
+    // El máximo cae al empezar este rato o al empezar alguna de las otras.
+    const momentos = [a.startsAt, ...otras.map(r => r.startsAt).filter(inicio => inicio > a.startsAt)]
+    const ocupados = momentos.map(m => otras.reduce((n, r) => (r.startsAt <= m && r.blockedEndsAt > m ? n + (r.partySize ?? 1) : n), 0))
+    if (Math.max(...ocupados) + a.personas > cupo) {
+      throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
+    }
+  }
+}
+
 export interface RatoDeMesa {
   /** Al editar: el rato es el de esa reserva, y ella misma no cuenta. Lo demás se ignora. */
   reservationId?: string
@@ -558,6 +606,10 @@ export async function createReservation(
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
+      // hz:390a177e:D1: lo que la página vende por rato: una cita, sola o con eventos, o sólo eventos.
+      const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
+      const deLaPagina =
+        context.writeOrigin === 'PUBLIC' && (conCita || (products.length > 0 && products.every(selected => selected.type === 'EVENT')))
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
@@ -590,23 +642,35 @@ export async function createReservation(
         finalEndsAt = new Date(bloque.finalEndsAt)
         finalDuration = bloque.duration
         blockedEndsAt = new Date(bloque.blockedEndsAt)
-      } else if (context.windowSemantics === 'base') {
+      } else if (context.windowSemantics === 'base' || deLaPagina) {
+        // hz:390a177e:D1: dura lo que hoy dice el catálogo, con sus extras una vez. Si el negocio lo cambió con la página abierta, no se
+        // guarda otra cosa que la que ella vio: 409, y la página trae el catálogo nuevo (founder, 26-dic).
+        const sinBase = context.windowSemantics !== 'base'
         const resolvedWindow = await resolveAppointmentWindow(tx, {
           venueId,
           productIds: bookedProductIds,
           startsAt: data.startsAt,
           baseEndsAt: data.endsAt,
+          traeExtras: sinBase,
+          conEventos: sinBase,
           modifierSelections: data.modifierSelections ?? [],
           settings,
         })
+        if (sinBase && data.duration !== resolvedWindow.finalDurationMin) {
+          throw appointmentWindowChanged(resolvedWindow.canonicalBaseDurationMin, data.startsAt)
+        }
         modifierRows = resolvedWindow.modifierRows
         modifierDelta = resolvedWindow.modifierPriceDelta
         finalEndsAt = resolvedWindow.finalEndsAt
         finalDuration = resolvedWindow.finalDurationMin
         blockedEndsAt = resolvedWindow.blockedEndsAt
       } else {
+        const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
+        // Con un producto, el esquema público lo deja para aquí: lo que no es cita ni evento sigue comparándose así.
+        if (context.writeOrigin === 'PUBLIC' && Math.abs(Math.round(rawIntervalDurationMin) - data.duration) > 1) {
+          throw new BadRequestError('La duración no coincide con el rango de fechas')
+        }
         if (isAppointment && isStaffAware(settings)) {
-          const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
           await assertLegacyAppointmentDurationFloor(tx, {
             venueId,
             productIds: bookedProductIds,
@@ -619,47 +683,23 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        // hz:fa9494ad:D6: la página de reservas (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que
-        // YA trae los minutos de los extras. Para ella la cita dura lo del catálogo + los extras, una vez, y su ventana es ésa;
-        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40). La app de la clienta (legacy)
-        // sigue como estaba: con su propia duración por omisión, la ventana y la duración se separarían (Codex r1 #4).
-        const baseDelCatalogo =
-          isAppointment && context.writeOrigin === 'PUBLIC' && modifiers.totalDurationDelta !== 0
-            ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
-            : null
-
-        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
+        finalDuration = data.duration + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
 
-        // INVARIANTE: el bloque guardado NUNCA puede ser más corto que la
-        // `duration` que se guarda junto a él.
-        //
-        // El widget suma las duraciones en el navegador y un servicio sin
-        // duración le suma cero, así que mandaba la ventana de un solo servicio;
-        // el servidor ya corregía `duration` sumando el catálogo (con relleno),
-        // pero se quedaba con el `endsAt` corto del cliente. Resultado: la
-        // descripción decía "Duración: 2 h 5 min" y Google Calendar apartaba
-        // 12:45–13:20 — 35 min (Amaena, 2026-08-05; misma familia que
-        // RES-PY45XU). La ventana sólo se ESTIRA: si recepción apartó a
-        // propósito más calendario del que dura el servicio, se respeta.
+        // INVARIANTE: el bloque guardado NUNCA puede ser más corto que la `duration` que se guarda junto a él (Amaena, 2026-08-05; misma
+        // familia que RES-PY45XU). La ventana sólo se ESTIRA: si recepción apartó a propósito más calendario del que dura el servicio, se
+        // respeta.
         const rawEndsAtWithModifiers =
           modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
-        finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
+        finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta, hasta
-      // donde llega (con `base`, abajo se exige que el apartado termine exactamente en este fin).
-      const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
-      if (
-        context.writeOrigin === 'PUBLIC' &&
-        conCita &&
-        !nacePagada &&
-        (!context.appointmentHoldId || (context.windowSemantics !== 'base' && finalEndsAt > data.endsAt))
-      ) {
+      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta.
+      if (deLaPagina && conCita && !nacePagada && !context.appointmentHoldId) {
         await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }
 
@@ -698,6 +738,23 @@ export async function createReservation(
         if (!quedaLugar(salon, pacingMaxPerSlot, nueva)) throw sinMesa()
       }
 
+      // hz:390a177e:D1: con un evento, la cita ocupa su lugar igual: el mismo candado y el mismo cupo, sobre el rato que se guarda.
+      if (!isAppointment && deLaPagina && conCita) {
+        await lockAppointmentVenue(tx, venueId)
+        const limite = isStaffAware(settings)
+          ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
+          : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
+        const { reservations, holds } = await countAppointmentOccupancy(tx, {
+          venueId,
+          startsAt: data.startsAt,
+          endsAt: finalEndsAt,
+          blockedEndsAt,
+        })
+        if (reservations + holds >= limite) {
+          throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+        }
+      }
+
       if (isAppointment) {
         // The final appointment window is read-only-resolved above. From this
         // point onward every authorizing conflict/count/write is serialized by
@@ -711,7 +768,7 @@ export async function createReservation(
               venueId,
               holdId: context.appointmentHoldId,
               startsAt: data.startsAt,
-              rawEndsAt: data.endsAt,
+              rawEndsAt: deLaPagina ? finalEndsAt : data.endsAt,
               finalEndsAt,
               productIds: bookedProductIds,
               requestedStaffId: bloque ? (bloque.assignedStaffId ?? undefined) : data.assignedStaffId,
@@ -783,7 +840,7 @@ export async function createReservation(
             checkedAt,
             settings,
             requestedStaffId: effectiveAssignedStaffId ?? undefined,
-            excludeHoldId: undefined,
+            excludeHoldId: context.numeroDeApartado,
           })
         } else if (!lockedHold && effectiveAssignedStaffId) {
           const membership = await validateLegacyStaffMembership(tx, venueId, effectiveAssignedStaffId)
@@ -793,7 +850,7 @@ export async function createReservation(
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
             checkedAt,
-            excludeHoldId: undefined,
+            excludeHoldId: context.numeroDeApartado,
           })
         }
 
@@ -808,6 +865,9 @@ export async function createReservation(
             venueId,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            ...(esDelCliente && { blockedEndsAt }),
+            // hz:bea1acdf:D1: el suyo pudo guardarse justo antes que esta cita (`numeroDeApartado`): no le quita el lugar a ella misma.
+            excludeHoldId: context.numeroDeApartado,
             checkedAt,
           })
           const occupancy = reservations + holds
@@ -916,25 +976,16 @@ export async function createReservation(
         }
       }
 
-      // Layer 3: Product capacity gate
-      if (!isAppointment && leadProductId && product?.eventCapacity) {
-        const onlinePercent = settings.scheduling.onlineCapacityPercent
-        const effectiveCapacity = Math.floor((product.eventCapacity * onlinePercent) / 100)
-
-        const overlappingProductReservations = await tx.$queryRaw<{ partySize: number }[]>`
-          SELECT "partySize"
-          FROM "Reservation"
-          WHERE "venueId" = ${venueId}
-            AND "productId" = ${leadProductId}
-            AND ${reservationOverlapSql(data.startsAt, blockedEndsAt)}
-            AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-          FOR UPDATE
-        `
-
-        const occupiedSeats = overlappingProductReservations.reduce((sum, r) => sum + (r.partySize ?? 1), 0)
-        if (occupiedSeats + requestedPartySize > effectiveCapacity) {
-          throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
-        }
+      // Layer 3: cupo de los eventos. hz:390a177e:D1: junto a una cita el evento no es el primer producto: se busca en toda la reserva.
+      if (!isAppointment) {
+        await exigirCupoDeEventos(tx, {
+          venueId,
+          productos: products.filter(selected => selected.id === leadProductId || deLaPagina),
+          startsAt: data.startsAt,
+          blockedEndsAt,
+          personas: requestedPartySize,
+          settings,
+        })
       }
 
       // Ensure confirmation code is unique within venue
@@ -2421,6 +2472,7 @@ export async function updateReservation(
         venueId,
         startsAt: newStartsAt,
         endsAt: newEndsAt,
+        ...(context.writeOrigin === 'PUBLIC' && { blockedEndsAt: effectiveBlockedEndsAt }),
         checkedAt,
         excludeReservationId: reservation.id,
       })
@@ -2496,25 +2548,18 @@ export async function updateReservation(
       }
     }
 
-    if (!isAppointmentReservation && newProductId && product?.eventCapacity) {
-      const onlinePercent = settings.scheduling.onlineCapacityPercent
-      const effectiveCapacity = Math.floor((product.eventCapacity * onlinePercent) / 100)
-
-      const overlappingProductReservations = await tx.$queryRaw<{ partySize: number }[]>`
-        SELECT "partySize"
-        FROM "Reservation"
-        WHERE "venueId" = ${venueId}
-          AND "productId" = ${newProductId}
-          AND id <> ${reservationId}
-          AND ${reservationOverlapSql(newStartsAt, effectiveBlockedEndsAt)}
-          AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-        FOR UPDATE
-      `
-      const occupiedSeats = overlappingProductReservations.reduce((sum, r) => sum + (r.partySize ?? 1), 0)
-
-      if (occupiedSeats + newPartySize > effectiveCapacity) {
-        throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
-      }
+    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno.
+    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
+    if (pideOtroRato || productIdentity.changed || newPartySize > reservation.partySize) {
+      await exigirCupoDeEventos(tx, {
+        venueId,
+        productos: newProductIds.length > 1 ? await productosConCupo(tx, venueId, newProductIds) : product ? [product] : [],
+        startsAt: newStartsAt,
+        blockedEndsAt: effectiveBlockedEndsAt,
+        personas: newPartySize,
+        settings,
+        excludeReservationId: reservationId,
+      })
     }
 
     if (identityChanged) {
@@ -2941,6 +2986,14 @@ async function rescheduleAppointmentWithHold(args: {
       return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
     }
 
+    // La reserva que se mueve también aporta su buffer a la comparación.
+    // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
+    // exactamente el mismo resultado.
+    const rescheduledBlockedEndsAt = applyBufferToEndsAt(
+      lockedHold.endsAt,
+      await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
+    )
+
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
@@ -2951,6 +3004,7 @@ async function rescheduleAppointmentWithHold(args: {
         productIds: lockedHold.productIds,
         startsAt: newStartsAt,
         endsAt: lockedHold.endsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
         checkedAt: lockedHold.checkedAt,
         settings,
         excludeReservationId: reservation.id,
@@ -2962,6 +3016,7 @@ async function rescheduleAppointmentWithHold(args: {
         staffId: lockedHold.staffId,
         startsAt: newStartsAt,
         endsAt: lockedHold.endsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
         checkedAt: lockedHold.checkedAt,
         excludeReservationId: reservation.id,
         excludeHoldId: lockedHold.id,
@@ -2978,17 +3033,9 @@ async function rescheduleAppointmentWithHold(args: {
       }
     }
 
-    // La reserva que se mueve también aporta su buffer a la comparación.
-    // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
-    // exactamente el mismo resultado.
-    const rescheduledBlockedEndsAt = applyBufferToEndsAt(
-      lockedHold.endsAt,
-      await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
-    )
-
-    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. Las revisiones de
-    // arriba sólo llegan al fin del servicio: la preparación invadía la cita que otra clienta está pagando. El apartado propio es
-    // de reagendar, no de pago: no se excluye nada.
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. La revisión de
+    // arriba mide los apartados sólo hasta el fin del servicio: la preparación invadía la cita que otra clienta está pagando. El
+    // apartado propio es de reagendar, no de pago: no se excluye nada.
     if (
       reservation.assignedStaffId &&
       (await choqueConApartadoDePago(tx, {
@@ -3034,6 +3081,17 @@ async function rescheduleAppointmentWithHold(args: {
         throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
       }
     }
+
+    // hz:390a177e:D1: un evento, solo o con su cita, tampoco se mueve encima de uno lleno.
+    await exigirCupoDeEventos(tx, {
+      venueId,
+      productos: await productosConCupo(tx, venueId, reservationBookedProductIds(reservation)),
+      startsAt: newStartsAt,
+      blockedEndsAt: rescheduledBlockedEndsAt,
+      personas: reservation.partySize,
+      settings,
+      excludeReservationId: reservation.id,
+    })
 
     // D679 (C5): cada pase Ilimitado con el que se pagó la cita tiene que seguir vigente a la hora nueva.
     const pases = await pasesDeLaReserva(tx, venueId, reservation.id)
