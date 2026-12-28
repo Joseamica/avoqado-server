@@ -1851,6 +1851,10 @@
         "tpv-terminal:settings"
       ]
     },
+    "tpv/cobro/para-llevar-entrega-o-recoger": {
+      "sha256": "d261f1bb7ea982b58f6b89226e83dc14e4789f1126e1d5c26627a5e42e2c6955",
+      "requiredPermissions": []
+    },
     "tpv/cobro/sin-permiso-de-cobrar": {
       "sha256": "234b145cdaf45dd8e59c34690c36511fcb989781e00f77f51e07c46cc1a7d2f9",
       "requiredPermissions": []
