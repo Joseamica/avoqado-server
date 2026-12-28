@@ -264,6 +264,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false, usoDevueltoAlAnular: true }'],
   },
+  // hz:3d4be3d8:D3: al separar, dividir por puesto o juntar, el descuento de UN producto se va entero con él: sólo cambia de cuenta.
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#mudarDeCuentaEnTx': {
+    clase: 'SOLO_MARCA',
+    marcas: ['orderId: de }', 'data: { orderId: a }'],
+  },
   // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale sólo mueve la marca del uso (ni importe, ni IVA, ni reparto).
   'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
     clase: 'SOLO_MARCA',
@@ -611,18 +616,18 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction': {
     clase: 'SINCRONIZA',
     marcas: [GUARDA, RECALC, 'Quita los descuentos', 'fundirPartesEnTx(', 'reponerLoDeAntesEnTx('],
-    nota: 'la cuenta origen no puede traer descuentos, salvo las partes de una separación (T-S: se funden o se deshace); su IVA pasa al destino (B2b v6) y el destino se recalcula',
+    nota: 'la cuenta origen no puede traer descuentos, salvo las partes de una separación (T-S: se funden o se deshace) y el de un solo producto, que se va con él (hz:3d4be3d8:D3); su IVA pasa al destino (B2b v6) y el destino se recalcula',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
     clase: 'SINCRONIZA',
     // hz:14c40593:D4: GUARDA y QUITA_LOS_DESCUENTOS viven en la regla que llama (`exigirQueSePuedaSeparar`; su prueba, al final).
     marcas: ['exigirQueSePuedaSeparar(', RECALC, 'partirDescuento(', 'exigirQueLaSeparacionCuadre('],
-    nota: 'T-S: los descuentos de cuenta se parten por producto (lo demás se rechaza); las dos se recalculan y la invariante cuadra',
+    nota: 'T-S: los descuentos de cuenta se parten por producto y el de un producto se va con él (lo demás se rechaza); las dos se recalculan y la invariante cuadra',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction': {
     clase: 'SINCRONIZA',
-    marcas: [GUARDA, RECALC, 'Quita los descuentos'],
-    nota: 'igual que splitOrderItems, por puesto',
+    marcas: [GUARDA, RECALC, 'Quita los descuentos', 'mudarDeCuentaEnTx('],
+    nota: 'sólo con descuentos de un producto, que se van con él a su puesto (hz:3d4be3d8:D3)',
   },
   // La orden nace en la misma transacción: no hay repartos anteriores.
   'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx': { clase: 'CREACION', nota: 'Venta nueva con rebajas conservadas.' },

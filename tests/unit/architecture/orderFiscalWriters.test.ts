@@ -248,6 +248,7 @@ const TPV = 'tests/integration/payments/tpvMoney.atomic.integration.test.ts'
 const DISCOUNTS = 'tests/integration/payments/discountMoney.atomic.integration.test.ts'
 const MOBILE_T1 = 'tests/integration/mobile/mobileMoney.atomic.integration.test.ts'
 const MOBILE_T4 = 'tests/integration/mobile/mobileWriters.atomic.integration.test.ts'
+const PRODUCTO = 'tests/integration/mobile/separarConDescuentoDeProducto.int.test.ts'
 const KDS = 'tests/integration/mobile/outOfStock.test.ts'
 const POS = 'tests/integration/pos-sync/posSyncWriters.atomic.integration.test.ts'
 const CAPTURE = 'tests/integration/fiscal/writerCapture.test.ts'
@@ -554,6 +555,20 @@ const WRITERS: Record<string, Writer> = {
       'juntar con IVA aparte vuelve a 3.85 y 34.65',
       'juntar conserva el servicio: 10.80 + 11.70 = 22.50 en una fila con 3 renglones',
     ),
+  },
+  // hz:3d4be3d8:D3: el descuento de un producto cambia de cuenta con él; las tres ya tienen tomada la cuenta de la que sale.
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#mudarDeCuentaEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
+      'src/services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction',
+      'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction',
+    ],
+    proof: [
+      ...proof(PRODUCTO, 'splitOrderItems', 'con IVA aparte, cada cuenta se lleva el IVA y el descuento de sus productos'),
+      ...proof(PRODUCTO, 'splitOrderBySeat', 'con IVA aparte, los puestos suman el total de antes'),
+      ...proof(PRODUCTO, 'mergeOrders', 'con IVA aparte, el total es la suma de los dos'),
+    ],
   },
   'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
     class: 'CALLER_LOCKED',

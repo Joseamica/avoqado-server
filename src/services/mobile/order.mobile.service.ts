@@ -61,6 +61,7 @@ import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
+import { COLUMNAS_DEL_ESPEJO, mudarDeCuentaEnTx, renglonDelEspejo, sinDescuentosDeCuenta } from './separarCuenta/espejoDeUnRenglon'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
@@ -5473,11 +5474,12 @@ async function descuentosDeOtraClientaPorQuitar(
   if (ids.length === 0) return []
   const filas = await tx.orderDiscount.findMany({
     where: { id: { in: ids }, orderId },
-    select: { id: true, discountId: true, name: true, reparto: true },
+    select: { id: true, discountId: true, name: true, isAutomatic: true, ...COLUMNAS_DEL_ESPEJO },
     take: TOPE_DE_FILAS_DE_OTRA_CLIENTA * 2,
   })
   const ajenas = filas
-    .filter(f => !esFilaDeValeV7(f.reparto))
+    // hz:3d4be3d8:D3: el que la caja puso sola en un producto no era de la clienta, aunque su descuento hoy tenga cupón y sea de ella.
+    .filter(f => !esFilaDeValeV7(f.reparto) && !(f.isAutomatic && renglonDelEspejo(f) !== null))
     .sort((a, b) => (a.discountId ?? '').localeCompare(b.discountId ?? '') || a.id.localeCompare(b.id))
   if (ajenas.length === 0) return []
   if (order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, { id: orderId })))
@@ -5840,7 +5842,11 @@ export async function splitOrderItemsInTransaction(
   const bases = basesDeLosPorcentajes(source.items, filas)
   const vale = baseDelCargo(source.items, []) // sin descuentos: el total de cada renglón que cobra
   let reduccionQueSale = 0
+  // El descuento de UN producto no se parte: su fila, la misma, se va con él o se queda con él (hz:3d4be3d8:D3).
+  const conSuProducto = filas.filter(f => movingSet.has(renglonDelEspejo(f) ?? ''))
+  await mudarDeCuentaEnTx(tx, conSuProducto, source.id, created.id)
   for (const f of filas) {
+    if (renglonDelEspejo(f) !== null) continue
     // La primera vez la fila ES la aplicación: su id, la cuenta donde nació y su cliente (también null) viajan a las dos partes.
     const fila = f.aplicacionId
       ? f
@@ -6058,7 +6064,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
-      orderDiscounts: { select: { id: true } },
+      discountAmount: true,
+      orderDiscounts: { select: { id: true, ...COLUMNAS_DEL_ESPEJO } },
       serviceCharges: { select: { id: true, isAutomatic: true, aplicacionId: true } },
     },
   })
@@ -6082,8 +6089,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
   rechazarSiLaCuentaTieneVales(source)
   // 🔴 MONEY (auditoría): mismos guards que fusionar — descuentos/canjes/cargos
-  // se calcularon sobre la cuenta completa; dividirla cambiaría la base.
-  if (source.orderDiscounts.length > 0) {
+  // se calcularon sobre la cuenta completa; dividirla cambiaría la base. El de un solo producto, no: se va con él (hz:3d4be3d8:D3).
+  if (!sinDescuentosDeCuenta(source)) {
     throw new BadRequestError('Quita los descuentos (o la recompensa) antes de dividir por puesto.')
   }
   if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
@@ -6171,6 +6178,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       where: { id: { in: itemIds }, orderId: source.id },
       data: { orderId: newOrder.id },
     })
+    const conSuProducto = source.orderDiscounts.filter(f => itemIds.includes(renglonDelEspejo(f) ?? ''))
+    await mudarDeCuentaEnTx(tx, conSuProducto, source.id, newOrder.id)
     movedItemIds.push(...itemIds)
     results.push({ id: newOrder.id, orderNumber: newOrder.orderNumber, seat })
   }
@@ -6229,7 +6238,8 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
  * comensales se re-aplican solos en el destino, así que esos no estorban.
  *
  * La excepción son las partes de una cuenta separada (T-S): ya son centavos de cada producto, así que se juntan con ellos
- * (`fundirPartesEnTx`) y, con `deshacerSeparacion`, vuelve la cuenta de antes (`reponerLoDeAntesEnTx`).
+ * (`fundirPartesEnTx`) y, con `deshacerSeparacion`, vuelve la cuenta de antes (`reponerLoDeAntesEnTx`). Y el descuento de un solo producto,
+ * que no depende de la cuenta: su fila pasa entera con él (hz:3d4be3d8:D3).
  */
 export async function mergeOrdersInTransaction(
   tx: TxConReintento,
@@ -6335,7 +6345,8 @@ export async function mergeOrdersInTransaction(
         customerName: true,
         table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
-        orderDiscounts: { select: { aplicacionId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
+        discountAmount: true,
+        orderDiscounts: { select: { id: true, ...COLUMNAS_DEL_ESPEJO }, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: {
           select: { id: true, serviceChargeId: true, isAutomatic: true, aplicacionId: true },
           take: TOPE_DE_FILAS_AL_SEPARAR,
@@ -6376,7 +6387,7 @@ export async function mergeOrdersInTransaction(
   // Una sola vez: con la cuenta tomada (`FOR UPDATE`) nadie le inserta un descuento ni un cargo a media unión (su llave foránea espera).
   const conPartes = [...source.orderDiscounts, ...source.serviceCharges].some(f => f.aplicacionId)
   if (!separacion && !conPartes) {
-    if (source.orderDiscounts.length > 0) {
+    if (!sinDescuentosDeCuenta(source)) {
       throw new BadRequestError(
         'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
       )
@@ -6541,6 +6552,9 @@ export async function mergeOrdersInTransaction(
     data: { orderId: target.id },
   })
   await ponerComandasConSuCuenta(tx, venueId, source.id)
+  // Y el descuento de cada producto se va con él; al deshacer lo regresa `reponerLoDeAntesEnTx`.
+  const conSuProducto = separacion ? [] : source.orderDiscounts.filter(f => renglonDelEspejo(f) !== null)
+  await mudarDeCuentaEnTx(tx, conSuProducto, source.id, target.id)
   // La INSTANCIA de cada combo sigue a sus productos, como al separar: si se quedaba en el origen cancelado, «Quitar combo» no la
   // encontraba en la cuenta que queda. La que el destino ya tiene (una ronda repetida) se queda: es única por cuenta.
   if (promotionIds.size > 0) {
