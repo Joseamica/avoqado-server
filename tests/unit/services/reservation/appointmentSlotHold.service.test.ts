@@ -504,6 +504,44 @@ describe('mintRescheduleAppointmentHold', () => {
     expect(prismaMock.slotHold.create).not.toHaveBeenCalled()
   })
 
+  describe('hz:dfe25992:D33 · un bar que cierra a las 2 de la mañana', () => {
+    // 2026-09-02 es miércoles; el jueves está cerrado.
+    const mover = async (hora: string) => {
+      const config = settings({ staffAware: true, pacing: 1 })
+      config.operatingHours = {
+        ...config.operatingHours,
+        wednesday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+        thursday: { enabled: false, ranges: [] },
+      }
+      jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue(config)
+      prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+      prismaMock.$queryRaw.mockResolvedValueOnce([reservation()] as any).mockResolvedValueOnce([sibling] as any)
+      prismaMock.slotHold.create.mockImplementation(async ({ data }: any) => ({ id: 'hold-new', expiresAt: data.expiresAt, staffId: null }))
+      return mintRescheduleAppointmentHold({
+        venueId,
+        reservationId: 'reservation-1',
+        requestedStartsAt: new Date(hora),
+        clock: () => mintCheckedAt,
+      })
+    }
+
+    it.each([
+      ['las 23:00 del miércoles', '2026-09-03T05:00:00.000Z'],
+      ['las 23:30, que termina a las 0:30', '2026-09-03T05:30:00.000Z'],
+      ['la 1:00 a. m. del jueves, que termina justo al cerrar', '2026-09-03T07:00:00.000Z'],
+    ])('se aparta %s', async (_nombre, hora) => {
+      await expect(mover(hora)).resolves.toMatchObject({ id: 'hold-new' })
+    })
+
+    it.each([
+      ['la 1:30, que terminaría después de cerrar', '2026-09-03T07:30:00.000Z'],
+      ['la 1:07, que no es de las horas que se ofrecen', '2026-09-03T07:07:00.000Z'],
+      ['las 10:00 del jueves cerrado', '2026-09-03T16:00:00.000Z'],
+    ])('no se aparta %s', async (_nombre, hora) => {
+      await expect(mover(hora)).rejects.toMatchObject({ statusCode: 409, message: 'Ese horario ya no está disponible, elige otro.' })
+    })
+  })
+
   it('rereads settings/R/siblings and repeats every lock and staff gate after a serialization retry', async () => {
     const first = reservation({ duration: 60 })
     const second = reservation({ duration: 90 })

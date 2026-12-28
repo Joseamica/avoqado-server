@@ -44,7 +44,7 @@ describe('staff schedule schemas', () => {
     expect(staffScheduleExceptionSchema.safeParse({ startDate: '2026-07-22', endDate: '2026-07-21', kind: 'OFF' }).success).toBe(false)
   })
 
-  it('requires ordered times for HOURS and forbids times for OFF', () => {
+  it('requires two different times for HOURS and forbids times for OFF', () => {
     expect(
       staffScheduleExceptionSchema.safeParse({
         startDate: '2026-07-21',
@@ -60,7 +60,7 @@ describe('staff schedule schemas', () => {
         endDate: '2026-07-21',
         kind: 'HOURS',
         startTime: '17:00',
-        endTime: '09:00',
+        endTime: '17:00',
       }).success,
     ).toBe(false)
     expect(
@@ -186,5 +186,60 @@ describe('staff schedule schemas', () => {
     [productStaffParamsSchema, 'params', 'Los parametros del servicio deben ser un objeto'],
   ])('never falls back to a default English Zod message: %#', (schema, input, expectedMessage) => {
     expect(messages((schema as typeof weeklyScheduleSchema).safeParse(input) as any)).toContain(expectedMessage)
+  })
+
+  describe('hz:dfe25992:D33 · un horario que cierra después de la medianoche', () => {
+    const dia = (...turnos: [string, string][]) => ({ enabled: true, ranges: turnos.map(([open, close]) => ({ open, close })) })
+    const con = (dias: Record<string, unknown>) => weeklyScheduleSchema.safeParse({ ...weekly, ...dias }) as any
+
+    it.each([
+      ['viernes 18:00 a 2:00 con el sábado cerrado', { friday: dia(['18:00', '02:00']) }],
+      ['cierra a la medianoche', { friday: dia(['18:00', '00:00']) }],
+      ['comida y cena que cruza', { friday: dia(['13:00', '17:00'], ['19:00', '02:00']) }],
+      ['el día siguiente abre justo cuando cierra', { friday: dia(['18:00', '02:00']), saturday: dia(['02:00', '05:00']) }],
+      [
+        'el día siguiente está apagado, con sus turnos guardados',
+        {
+          friday: dia(['18:00', '02:00']),
+          saturday: { ...dia(['00:00', '05:00']), enabled: false },
+        },
+      ],
+      ['regresión: dos turnos encimados que no cruzan, como hoy', { friday: dia(['09:00', '14:00'], ['13:00', '18:00']) }],
+    ])('se guarda: %s', (_nombre, dias) => {
+      expect(con(dias).success).toBe(true)
+    })
+
+    it.each([
+      ['abre y cierra a la misma hora', { friday: dia(['18:00', '18:00']) }, 'La hora de cierre debe ser distinta a la de apertura'],
+      [
+        'se encima con el día siguiente',
+        { friday: dia(['18:00', '02:00']), saturday: dia(['01:00', '05:00']) },
+        'El horario del viernes cierra a las 02:00 del sábado y se encima con el turno del sábado de las 01:00',
+      ],
+      [
+        'domingo a lunes',
+        { sunday: dia(['20:00', '10:00']) },
+        'El horario del domingo cierra a las 10:00 del lunes y se encima con el turno del lunes de las 09:00',
+      ],
+      [
+        'otro turno del mismo día empieza cuando ya abrió',
+        { friday: dia(['18:00', '02:00'], ['20:00', '22:00']) },
+        'El horario del viernes cierra a las 02:00 del sábado y se encima con el turno del viernes de las 20:00',
+      ],
+      [
+        'otro turno del mismo día sigue abierto cuando empieza',
+        { friday: dia(['12:00', '19:00'], ['18:00', '02:00']) },
+        'El horario del viernes cierra a las 02:00 del sábado y se encima con el turno del viernes de las 12:00',
+      ],
+    ])('no se guarda y dice con cuál: %s', (_nombre, dias, mensaje) => {
+      expect(messages(con(dias))).toContain(mensaje)
+    })
+
+    it('el horario especial de una fecha también puede cruzar, pero no durar cero', () => {
+      const especial = (startTime: string, endTime: string) =>
+        staffScheduleExceptionSchema.safeParse({ startDate: '2026-12-25', endDate: '2026-12-25', kind: 'HOURS', startTime, endTime }) as any
+      expect(especial('20:00', '02:00').success).toBe(true)
+      expect(messages(especial('20:00', '20:00'))).toContain('La hora final debe ser distinta a la inicial')
+    })
   })
 })
