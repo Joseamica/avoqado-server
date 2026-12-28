@@ -361,6 +361,7 @@ ensena('redeem_credit', 'un ilimitado sin estrenar', ['venueId', 'search'], asyn
 ensena('redeem_credit', 'su primera clase es la próxima semana y usa uno hoy: vence antes', ['venueId', 'search'], async () => {
   const yin = await clase('Yin')
   const vencia = new Date(Date.now() + 37 * 86_400_000)
+  vencia.setUTCMilliseconds(123) // la base quita los ceros del final: con «.120» no casaría
   const { ana, p, compra, saldoDe } = await suPaquete([{ clase: yin, quedan: 4 }], { daysFromFirstClass: 30, expiresAt: vencia })
   return {
     c: mundo.c,
