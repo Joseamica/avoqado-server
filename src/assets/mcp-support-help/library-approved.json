@@ -1578,7 +1578,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "32202701b3d461f5e7811aa90def2cc23ed7f548e8c86c2ee2cfdb2eb7d1d9e4",
+      "sha256": "eec19048ac1de3c687db7e0b52aadcf411613ad98e530da8c164e44a390d6770",
       "requiredPermissions": [
         "reservations:read"
       ],
