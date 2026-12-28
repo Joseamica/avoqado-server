@@ -471,12 +471,13 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
 
   it('la cuenta se separó sin internet: los dos cobros', async () => {
     const m = await dosTurnos()
-    const [localOrderId, nueva, uno, otro] = [cuid(), cuid(), cuid(), cuid()]
+    const [localOrderId, nueva] = [cuid(), cuid()]
+    const [abre, ronda] = [abrir(m, 60, localOrderId), pedir(m, 59, { localOrderId }, cuid(), cuid())]
     await todoEntro(
       m,
-      abrir(m, 60, localOrderId),
-      pedir(m, 59, { localOrderId }, uno, otro),
-      paso(55, 'SPLIT_ORDER', { localOrderId, itemRefs: [{ externalId: otro }], newLocalOrderId: nueva }),
+      abre,
+      ronda,
+      paso(55, 'SPLIT_ORDER', { localOrderId, itemRefs: [{ externalId: `sync:${ronda.id}:1` }], newLocalOrderId: nueva }),
       cobrar(50, { localOrderId }, m.a),
       cobrar(49, { localOrderId: nueva }, m.a),
     )
