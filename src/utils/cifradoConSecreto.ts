@@ -6,7 +6,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypt
  */
 const llaveDe = (secreto: string) => createHash('sha256').update(`respuesta:${secreto}`).digest()
 
-export function cifrarCon(secreto: string, claro: Buffer): Buffer {
+export function cifrarCon(secreto: string, claro: Buffer): Buffer<ArrayBuffer> {
   const iv = randomBytes(12)
   const c = createCipheriv('aes-256-gcm', llaveDe(secreto), iv)
   const cifrado = Buffer.concat([c.update(claro), c.final()])
