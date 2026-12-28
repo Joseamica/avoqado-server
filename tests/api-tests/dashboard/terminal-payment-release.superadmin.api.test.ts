@@ -23,7 +23,7 @@ jest.mock('../../../src/config/swagger', () => ({ __esModule: true, setupSwagger
 
 import jwt from 'jsonwebtoken'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
-import { mirrorTokenRoleOnStaffVenue, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
+import { mirrorTokenRoleOnStaffVenue, SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 
 const app = require('../../../src/app').default
@@ -37,7 +37,11 @@ const token = (role: string, sub: string) => {
   mirrorTokenRoleOnStaffVenue(role, tokenVenueId)
   // El montaje exige además el ROL SUPERADMIN, leído de la base (encargo fc9c53): la fila SUPERADMIN real sólo existe para ese rol.
   simularSuperadminReal(role === 'SUPERADMIN')
-  return jwt.sign({ sub, orgId: 'org_test', venueId: tokenVenueId, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
+  return jwt.sign(
+    { sub, orgId: 'org_test', venueId: tokenVenueId, role, sid: SESION_DE_PRUEBA },
+    process.env.ACCESS_TOKEN_SECRET as string,
+    { expiresIn: '15m' },
+  )
 }
 
 let soltar: jest.SpyInstance

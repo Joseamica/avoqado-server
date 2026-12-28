@@ -3,7 +3,9 @@ import { z } from 'zod'
 import { ReferralRewardType, ReferralRewardRecurrence } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
+import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
@@ -14,6 +16,7 @@ import {
   type ActivateInput,
   type TierRewardInput,
 } from '@/services/referrals/referralProgram.service'
+import { comoSeEscribe, validarMensajes } from '@/services/referrals/referralMessages'
 import { getReferralSummary } from '@/services/referrals/referralReads.service'
 
 /** Mirrors the dashboard's per-tier reward Zod shape (src/schemas/dashboard/referrals.schemas.ts). */
@@ -32,6 +35,8 @@ const tierRewardShape = {
     .number()
     .min(0)
     .max(100)
+    .transform(sinRuido(2))
+    .refine(...hastaDecimales(2))
     .optional()
     .describe('Porcentaje del premio (0-100). Requerido para PERCENT_COUPON / PERMANENT_DISCOUNT'),
   rewardProductId: z
@@ -56,56 +61,67 @@ const FIELD_LABELS: Record<string, string> = {
   tierUpMessageTemplate: 'Mensaje de subida de nivel',
 }
 
-/** Formats a single reward row for a human preview, e.g. "cupón 25%" / "5% permanente" / "producto gratis x2". */
-function formatTierReward(r: {
+type TierReward = {
   rewardType: ReferralRewardType
   recurrence?: ReferralRewardRecurrence | null
   rewardPercent?: unknown
+  rewardProductId?: string | null
   rewardQuantity?: number | null
-}): string {
+}
+
+/** Formats a single reward row for a human preview, e.g. "cupón 25%" / "5% permanente" / "«Café» gratis x2 cada mes". */
+function formatTierReward(r: TierReward, productos: Map<string, string>): string {
   const percent = r.rewardPercent != null ? Number(r.rewardPercent) : null
   if (r.rewardType === ReferralRewardType.PERCENT_COUPON) {
-    return `cupón ${percent}%${r.recurrence === ReferralRewardRecurrence.MONTHLY ? ' mensual' : ''}`
+    return `cupón ${percent}%` // de un solo uso: `MONTHLY` sólo cuenta para el producto gratis (`emitTierRewards`)
   }
   if (r.rewardType === ReferralRewardType.PERMANENT_DISCOUNT) {
     return `${percent}% permanente`
   }
   if (r.rewardType === ReferralRewardType.FREE_PRODUCT) {
-    return `producto gratis${r.rewardQuantity && r.rewardQuantity > 1 ? ` x${r.rewardQuantity}` : ''}`
+    const nombre = productos.get(r.rewardProductId ?? '')
+    return (
+      `${nombre ? `«${nombre}»` : 'producto (ya no está en el catálogo)'} gratis` +
+      (r.rewardQuantity && r.rewardQuantity > 1 ? ` x${r.rewardQuantity}` : '') +
+      (r.recurrence === ReferralRewardRecurrence.MONTHLY ? ' cada mes' : '')
+    )
   }
   return String(r.rewardType)
 }
 
 /** Joins every reward configured for one tier level into a single readable string (a level can carry >1 reward). */
-function formatTierGroup(
-  rewards: Array<{
-    rewardType: ReferralRewardType
-    recurrence?: ReferralRewardRecurrence | null
-    rewardPercent?: unknown
-    rewardQuantity?: number | null
-  }>,
-): string {
+function formatTierGroup(rewards: TierReward[], productos: Map<string, string>): string {
   if (!rewards || rewards.length === 0) return 'sin premio'
-  return rewards.map(formatTierReward).join(' + ')
+  // Ordenados: la base los devuelve sin orden fijo y este texto se compara al confirmar.
+  return rewards
+    .map(r => formatTierReward(r, productos))
+    .sort()
+    .join(' + ')
 }
 
 /** Builds the "nivel N: actual → nuevo" preview rows for the tier levels present in the incoming `tiers` payload. */
-function buildTierPreview(
-  currentRewards: Array<{
-    tierLevel: number
-    rewardType: ReferralRewardType
-    recurrence?: ReferralRewardRecurrence | null
-    rewardPercent?: unknown
-    rewardQuantity?: number | null
-  }>,
+async function buildTierPreview(
+  venueId: string,
+  currentRewards: Array<TierReward & { tierLevel: number }>,
   incomingTiers: TierRewardInput[] | undefined,
-): Array<{ tierLevel: number; from: string; to: string }> {
+): Promise<Array<{ tierLevel: number; from: string; to: string }>> {
   if (!incomingTiers || incomingTiers.length === 0) return []
+  const ids = [...new Set([...currentRewards, ...incomingTiers].flatMap(r => r.rewardProductId ?? []))]
+  const filas = ids.length
+    ? await prisma.product.findMany({ where: { venueId, id: { in: ids } }, select: { id: true, name: true }, take: ids.length })
+    : []
+  const productos = new Map(filas.map(p => [p.id, p.name]))
   const levels = Array.from(new Set(incomingTiers.map(t => t.tierLevel))).sort((a, b) => a - b)
   return levels.map(tierLevel => ({
     tierLevel,
-    from: formatTierGroup((currentRewards ?? []).filter(r => r.tierLevel === tierLevel)),
-    to: formatTierGroup(incomingTiers.filter(t => t.tierLevel === tierLevel)),
+    from: formatTierGroup(
+      currentRewards.filter(r => r.tierLevel === tierLevel),
+      productos,
+    ),
+    to: formatTierGroup(
+      incomingTiers.filter(t => t.tierLevel === tierLevel),
+      productos,
+    ),
   }))
 }
 
@@ -209,6 +225,8 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .number()
         .min(0)
         .max(100)
+        .transform(sinRuido(2))
+        .refine(...hastaDecimales(2))
         .optional()
         .describe('% de descuento que recibe el nuevo cliente referido en su primera compra'),
       tier1ReferralsRequired: z.number().int().min(1).optional().describe('Referencias necesarias para desbloquear el tier 1'),
@@ -226,11 +244,18 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
         .describe('Referencias necesarias para desbloquear el tier 3 (debe ser mayor que tier2)'),
       rewardCouponExpiryDays: z.number().int().min(1).optional().describe('Días de vigencia del cupón emitido al desbloquear un tier'),
       codePrefix: z.string().min(1).max(8).optional().describe('Prefijo de los códigos de referido generados (default: slug del venue)'),
-      welcomeMessageTemplate: z.string().optional().describe('Plantilla del mensaje de bienvenida (es-MX) enviado al nuevo referidor'),
+      welcomeMessageTemplate: z
+        .string()
+        .optional()
+        .describe(
+          `Mensaje del correo de bienvenida con el que el cliente recibe su código (sólo si tiene correo y aceptó recibir promociones). Sustituye el párrafo de entrada; su código y el botón para compartirlo siempre salen. ${comoSeEscribe('welcomeMessageTemplate')}`,
+        ),
       tierUpMessageTemplate: z
         .string()
         .optional()
-        .describe('Plantilla del mensaje (es-MX) enviado cuando un cliente desbloquea un nuevo tier'),
+        .describe(
+          `Mensaje del correo que recibe quien sube a un nivel que da un cupón de % (sólo si tiene correo y aceptó recibir promociones; un nivel con sólo producto gratis no manda correo). Sustituye el párrafo de entrada; el cupón y su vigencia siempre salen. ${comoSeEscribe('tierUpMessageTemplate')}`,
+        ),
       tiers: z
         .array(tierRewardZod)
         .optional()
@@ -292,6 +317,8 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
           return text({ ok: true, program: { active: false } })
         }
 
+        validarMensajes({ welcomeMessageTemplate, tierUpMessageTemplate }) // antes de pedir el «sí»
+
         // --- Activate / re-activate: either explicitly requested (active:true), --
         // --- or implicit because there's no config row yet (first-time setup). ---
         if (active === true || !existing) {
@@ -331,26 +358,38 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
             tiers: tiers as TierRewardInput[] | undefined,
           }
 
+          const preview = [
+            { label: FIELD_LABELS.active, from: existing?.active ? 'sí' : 'no', to: 'sí' },
+            {
+              label: FIELD_LABELS.newCustomerDiscountPercent,
+              from: existing ? Number(existing.newCustomerDiscountPercent) : null,
+              to: resolvedDiscount,
+            },
+            { label: FIELD_LABELS.tier1ReferralsRequired, from: existing?.tier1ReferralsRequired ?? null, to: resolvedTier1 },
+            { label: FIELD_LABELS.tier2ReferralsRequired, from: existing?.tier2ReferralsRequired ?? null, to: resolvedTier2 },
+            { label: FIELD_LABELS.tier3ReferralsRequired, from: existing?.tier3ReferralsRequired ?? null, to: resolvedTier3 },
+            { label: FIELD_LABELS.rewardCouponExpiryDays, from: existing?.rewardCouponExpiryDays ?? null, to: resolvedExpiry },
+            ...Object.entries({ codePrefix, welcomeMessageTemplate, tierUpMessageTemplate }).flatMap(([campo, to]) =>
+              to === undefined ? [] : [{ label: FIELD_LABELS[campo], from: existing?.[campo as 'codePrefix'] ?? null, to }],
+            ),
+          ]
+          const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
+          // Todo lo que se enseñó, también los mensajes: si alguien los cambió mientras se leía, se le borrarían.
+          const otro = cayoEnOtro([preview, tierPreview])
+          if (otro) return otro
+
           if (!confirm) {
-            const preview = [
-              { label: FIELD_LABELS.active, from: existing?.active ? 'sí' : 'no', to: 'sí' },
-              {
-                label: FIELD_LABELS.newCustomerDiscountPercent,
-                from: existing ? Number(existing.newCustomerDiscountPercent) : null,
-                to: resolvedDiscount,
-              },
-              { label: FIELD_LABELS.tier1ReferralsRequired, from: existing?.tier1ReferralsRequired ?? null, to: resolvedTier1 },
-              { label: FIELD_LABELS.tier2ReferralsRequired, from: existing?.tier2ReferralsRequired ?? null, to: resolvedTier2 },
-              { label: FIELD_LABELS.tier3ReferralsRequired, from: existing?.tier3ReferralsRequired ?? null, to: resolvedTier3 },
-              { label: FIELD_LABELS.rewardCouponExpiryDays, from: existing?.rewardCouponExpiryDays ?? null, to: resolvedExpiry },
-            ]
-            const tierPreview = buildTierPreview(existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
             return text({
               ok: false,
               requiresConfirmation: true,
               preview,
               tierPreview,
-              message: buildConfirmMessage(`Esto ${existing ? 'REACTIVARÁ' : 'ACTIVARÁ'} el programa de referidos:`, preview, tierPreview),
+              // Al prenderlo también se crean los códigos de quien no tiene (`startCodeBackfill`): son fichas que ya existían (hz:3d4be3d8:D2).
+              message: buildConfirmMessage(
+                `Esto ${existing ? 'REACTIVARÁ' : 'ACTIVARÁ'} el programa de referidos y le creará su código a cada cliente que todavía no tenga uno:`,
+                preview,
+                tierPreview,
+              ),
             })
           }
 
@@ -382,13 +421,16 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
           return text({ ok: false, error: 'No pasaste ningún campo para configurar.' })
         }
 
+        const preview = Object.entries(patch).map(([key, to]) => ({
+          label: FIELD_LABELS[key] ?? key,
+          from: existing ? ((existing as unknown as Record<string, unknown>)[key] ?? null) : null,
+          to,
+        }))
+        const tierPreview = await buildTierPreview(venueId, existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
+        const otro = cayoEnOtro([preview, tierPreview])
+        if (otro) return otro
+
         if (!confirm) {
-          const preview = Object.entries(patch).map(([key, to]) => ({
-            label: FIELD_LABELS[key] ?? key,
-            from: existing ? ((existing as unknown as Record<string, unknown>)[key] ?? null) : null,
-            to,
-          }))
-          const tierPreview = buildTierPreview(existing?.tierRewards ?? [], tiers as TierRewardInput[] | undefined)
           return text({
             ok: false,
             requiresConfirmation: true,

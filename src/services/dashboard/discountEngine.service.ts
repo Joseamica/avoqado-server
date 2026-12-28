@@ -1043,7 +1043,8 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
             modifierGroupId: m.modifier!.groupId,
             // Lo COBRADO por ese extra (guardado en la línea), no su precio de hoy: pudo respetarse el que vio el cliente.
             // hz:a9657299:D2: en todo el renglón, con sus veces y sus piezas (2 cafés con leche = 2 leches).
-            price: Number(m.price) * (m.quantity ?? 1) * piezasDelExtra(item),
+            // hz:dffff673:D1: sin `discountAmount`, como siempre: el arreglo del reporte con lo regalado no mueve el motor (deuda-encontrada.md).
+            price: Number(m.price) * (m.quantity ?? 1) * piezasDelExtra({ ...item, discountAmount: 0 }),
           })),
       })),
     // Tarjeta na24531d (Codex r6 #1): una fila marcada de un cobro de vales es sólo reporte; no cuenta como «ya aplicado».

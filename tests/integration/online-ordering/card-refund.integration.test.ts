@@ -7,6 +7,7 @@
  * la cuenta del cargo (no la viva) y la caja de «Devolver por otro medio» con su rollback real. Sólo filas propias (sufijo único),
  * borradas en `afterAll`.
  */
+import { masTarde } from '@tests/__helpers__/mcp-por-el-catalogo'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
@@ -989,8 +990,36 @@ describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integratio
       expect(refundSpy.mock.calls[0][1]).toMatchObject({ amount: 10_000 })
 
       expect(await call(confirmar)).toMatchObject({ ok: true, replay: true })
+      // Otra vista previa igual devolvería otra vez: dice lo que ya se devolvió (hz:39ee10e9:D4).
+      expect(vista.preview.efecto).not.toContain('ya se devolvieron')
+      expect((await call(datos)).preview.efecto).toContain('ya se devolvieron o van en camino $100.00')
       expect(refundSpy).toHaveBeenCalledTimes(1)
       expect(await refundsOf(orderId)).toHaveLength(1)
+
+      // hz:39ee10e9:D6 · se perdió la respuesta y la repite ya vencida: contesta la que hizo. Una vencida que no hizo nada, no devuelve.
+      const sinUsar = await call(datos)
+      await masTarde(11, async () => {
+        expect(await call(confirmar)).toMatchObject({ ok: true, replay: true })
+        expect(await call({ ...confirmar, amount: 120 })).toMatchObject({ ok: false, error: expect.stringContaining('venció') })
+        expect(
+          await call({
+            ...datos,
+            confirm: true,
+            confirmationToken: sinUsar.confirmationToken,
+            expectedLatestRefundId: sinUsar.expectedLatestRefundId,
+          }),
+        ).toMatchObject({ ok: false, error: expect.stringContaining('venció') })
+      })
+      expect(refundSpy).toHaveBeenCalledTimes(1)
+      expect(await refundsOf(orderId)).toHaveLength(1)
+
+      // El SERVIDOR murió antes de mandarla a Stripe: la termina el recorrido, nunca una confirmación vencida (Codex r1 #1).
+      await prisma.onlineOrderCardRefund.updateMany({
+        where: { charge: { onlineOrder: { orderId } } },
+        data: { status: 'REQUESTED', stripeRefundId: null, refundPaymentId: null },
+      })
+      expect(await masTarde(11, () => call(confirmar))).toMatchObject({ ok: true, replay: true, cardRefundStatus: 'REQUESTED' })
+      expect(refundSpy).toHaveBeenCalledTimes(1)
     } finally {
       await client.close()
       await server.close()

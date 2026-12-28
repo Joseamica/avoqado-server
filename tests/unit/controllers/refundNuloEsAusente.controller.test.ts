@@ -199,6 +199,8 @@ describe('móvil · POST /mobile/venues/:venueId/payments/:paymentId/refund', ()
     ['defective no booleano', { defective: 'si' }, 'defective'],
     ['customerId no texto', { customerId: 12 }, 'customerId'],
     ['idempotencyKey no texto', { idempotencyKey: 12 }, 'idempotencyKey'],
+    ['devolucionesDelFolioVistas no lista', { devolucionesDelFolioVistas: 'r1' }, 'devolucionesDelFolioVistas'],
+    ['devolucionesDelFolioVistas con algo que no es id', { devolucionesDelFolioVistas: [1] }, 'devolucionesDelFolioVistas'],
   ])('%s ⇒ 400 sin llamar al servicio', async (_caso, extra, campo) => {
     const res = hacerRes()
     await mobileController.issueAssociatedRefund(reqMovil({ amount: 5000, reason: 'OTHER', ...extra }), res, jest.fn())
@@ -242,6 +244,22 @@ describe('dashboard · POST /dashboard/venues/:venueId/payments/:paymentId/refun
     expect(codigoDeRespuesta(res)).toBe(201)
     expect(issueRefundMock.mock.calls[0][0].amount).toBeUndefined()
     expect(issueRefundMock.mock.calls[0][0].tipRefundCents).toBeUndefined()
+  })
+
+  it.each([['r1'], [[1]]])('devolucionesDelFolioVistas = %j ⇒ 400 sin llamar al servicio', async devolucionesDelFolioVistas => {
+    const res = hacerRes()
+    await dashboardController.issueRefund(
+      {
+        params: { venueId: 'venue-1', paymentId: 'payment-1' },
+        body: { amount: 5000, reason: 'OTHER', devolucionesDelFolioVistas },
+        authContext: { userId: 'staff-1' },
+      } as any,
+      res,
+      jest.fn(),
+    )
+    expect(codigoDeRespuesta(res)).toBe(400)
+    expect(mensajeDeRespuesta(res)).toContain('devolucionesDelFolioVistas')
+    expect(issueRefundMock).not.toHaveBeenCalled()
   })
 
   it('rechaza un `amount` presente que no son centavos enteros', async () => {

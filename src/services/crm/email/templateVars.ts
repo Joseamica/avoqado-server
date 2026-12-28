@@ -18,8 +18,7 @@ const PLACEHOLDER = /\{\{([^{}]*)\}\}/g
 const CON_ESPACIO_PREVIO = /([ \t]*)\{\{([^{}]*)\}\}/g
 
 /** Las que no están en la lista cerrada, en orden y sin repetir (para decir «Variable desconocida: {{x}}» al guardar). */
-export function variablesDesconocidas(texto: string): string[] {
-  const conocidas: readonly string[] = VARIABLES
+export function variablesDesconocidas(texto: string, conocidas: readonly string[] = VARIABLES): string[] {
   const desconocidas = new Set<string>()
   for (const [, nombre] of texto.matchAll(PLACEHOLDER)) {
     const limpio = nombre.trim()
@@ -41,29 +40,33 @@ function valores(vars: Vars): Record<Variable, string> {
   }
 }
 
+/**
+ * Pone los datos en el texto. Una sola pasada: lo que se pone no se vuelve a revisar, así que un valor con `{{vendedor}}` adentro queda
+ * como texto. La que no está en `dato` se queda tal cual.
+ */
+export function sustituir(texto: string, dato: Record<string, string>): string {
+  return texto.replace(CON_ESPACIO_PREVIO, (completo, espacio: string, nombre: string) => {
+    const llave = nombre.trim()
+    if (!Object.keys(dato).includes(llave)) return completo
+    // una variable vacía se lleva su espacio para que no quede "Hola ,"
+    return dato[llave] ? espacio + dato[llave] : ''
+  })
+}
+
 export function aplicarVariables(bloques: BloqueCampana[], asunto: string, vars: Vars): { bloques: BloqueCampana[]; asunto: string } {
   const dato = valores(vars)
-  // Una sola pasada: lo que se pone no se vuelve a revisar, así que un valor con `{{vendedor}}` adentro queda como texto.
-  const sustituir = (texto: string) =>
-    texto.replace(CON_ESPACIO_PREVIO, (completo, espacio: string, nombre: string) => {
-      const llave = nombre.trim()
-      if (!(VARIABLES as readonly string[]).includes(llave)) return completo
-      const valor = dato[llave as Variable]
-      // una variable vacía se lleva su espacio para que no quede "Hola ,"
-      return valor ? espacio + valor : ''
-    })
 
   return {
-    asunto: sustituir(asunto),
+    asunto: sustituir(asunto, dato),
     bloques: bloques.map((b): BloqueCampana => {
       switch (b.type) {
         case 'heading':
         case 'paragraph':
-          return { ...b, text: sustituir(b.text) }
+          return { ...b, text: sustituir(b.text, dato) }
         case 'image':
-          return { ...b, alt: sustituir(b.alt) }
+          return { ...b, alt: sustituir(b.alt, dato) }
         case 'button':
-          return { ...b, label: sustituir(b.label) }
+          return { ...b, label: sustituir(b.label, dato) }
         case 'divider':
           return b
       }
@@ -79,5 +82,5 @@ export function variablesDesconocidasEn(asunto: string, bloques: BloqueCampana[]
     else if (b.type === 'image') textos.push(b.alt)
     else if (b.type === 'button') textos.push(b.label)
   }
-  return [...new Set(textos.flatMap(variablesDesconocidas))]
+  return [...new Set(textos.flatMap(texto => variablesDesconocidas(texto)))]
 }

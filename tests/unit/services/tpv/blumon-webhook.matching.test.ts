@@ -393,6 +393,33 @@ describe('AUTH_CODE — llave débil acotada (incidente cross-time 2026-07-30)',
     expect(horas).toBeLessThan(72) // ni tan larga que alcance un auth reciclado (el caso real: 20 días)
   })
 
+  // hz:f90179f7:D1: sin número de operación, el importe es parte de la identidad y se compara en centavos enteros. Con un centavo de
+  // diferencia puede ser OTRO cobro (los códigos de autorización se reciclan) y el exacto puede registrarse un segundo después:
+  // el aviso sigue esperando y, si nadie llega en 24 h, sale como cobro sin venta para que una persona lo revise.
+  it.each([
+    ['10.00', 'MATCHED', 'pay_1c'],
+    ['10.01', 'NOT_FOUND', undefined],
+    ['9.99', 'NOT_FOUND', undefined],
+  ])('aviso de $%s contra una venta de $10.00 ⇒ %s', async (amount, accion, pago) => {
+    mockedFindMany.mockResolvedValue([{ ...candidate('pay_1c', 10), cardBrand: 'MASTERCARD' }])
+
+    const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount }, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.action).toBe(accion)
+    expect(result.paymentId).toBe(pago)
+  })
+
+  it('el cobro exacto gana al que difiere un centavo: no se vuelve ambiguo (hz:f90179f7:D1)', async () => {
+    mockedFindMany.mockResolvedValue([
+      { ...candidate('pay_casi', 10.01), cardBrand: 'MASTERCARD' },
+      { ...candidate('pay_exacto', 10), cardBrand: 'MASTERCARD' },
+    ])
+
+    const result = await reconcileBlumonEvent('evt_1c', { ...authOnlyPayload, amount: '10.00' }, { scopeVenueIds: ['venue_1'] })
+
+    expect(result.paymentId).toBe('pay_exacto')
+  })
+
   it('exige que cuadre la MARCA cuando el payload la trae — VISA nunca satisface un webhook MASTERCARD', async () => {
     // El caso real: el único candidato en ventana es de otra marca.
     mockedFindMany.mockResolvedValue([{ ...candidate('pay_visa_vieja', 110), cardBrand: 'VISA' }])
@@ -474,6 +501,22 @@ describe('Serial virtual (multi-merchant) — el gate acepta terminal O merchant
     expect(mockedEventLogCreate).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ errorReason: 'UNKNOWN_TERMINAL' }) }),
     )
+  })
+
+  // hz:f90179f7:D1: el reintento, la alerta de las 24 h y los casos de dinero buscan `blumon-tpv-…`; con el identificador vacío, el
+  // aviso que no encontraba su venta se quedaba esperando sin que nadie se enterara.
+  it('un aviso que sólo trae código de autorización también lleva identificador, uno distinto cada vez', async () => {
+    mockedTerminalFindUnique.mockResolvedValue(null)
+    mockedMerchantFindFirst.mockResolvedValue({ id: 'merchant_goia' })
+    mockedVenueConfigFindMany.mockResolvedValue([{ venueId: 'venue_berthe' }])
+
+    mockedEventLogCreate.mockClear()
+    await processBlumonPaymentWebhook({ ...webhookSerialVirtual, operationNumber: undefined })
+    await processBlumonPaymentWebhook({ ...webhookSerialVirtual, operationNumber: undefined })
+
+    const ids = mockedEventLogCreate.mock.calls.map(([args]: any) => args.data.eventId)
+    expect(ids).toEqual([expect.stringMatching(/^blumon-tpv-sin-folio-/), expect.stringMatching(/^blumon-tpv-sin-folio-/)])
+    expect(ids[0]).not.toBe(ids[1])
   })
 
   it('un serial ajeno (ni Terminal ni MerchantAccount) SÍ sigue siendo UNKNOWN_TERMINAL', async () => {

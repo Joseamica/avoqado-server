@@ -2341,6 +2341,11 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
 
       const send = (key: string) => resendAutoReorderEmail(n.venueId, id, staffId, key)
       await expect(resendAutoReorderEmail(n.venueId, id, 'viewer', randomUUID())).rejects.toMatchObject({ statusCode: 403 })
+      // Quien confirmó leyó otra dirección: no sale (hz:3d4be3d8:D2).
+      await expect(resendAutoReorderEmail(n.venueId, id, staffId, randomUUID(), undefined, 'viejo@example.invalid')).rejects.toMatchObject({
+        code: 'RESEND_REQUEST_CHANGED',
+      })
+      expect(mockResendSend).not.toHaveBeenCalled()
       const key = randomUUID()
       const otherKey = randomUUID()
       await send(key)
@@ -2413,7 +2418,13 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       JSON.parse(((await client.callTool({ name: 'resend_purchase_order_email', arguments: args })) as any).content[0].text)
     try {
       const preview = await call({ venueId: n.venueId, purchaseOrderId: id })
-      expect(preview).toMatchObject({ requiresConfirmation: true, previewToken: expect.any(String) })
+      // La dirección que enseña es la misma a la que sale abajo (hz:3d4be3d8:D2).
+      expect(preview).toMatchObject({
+        requiresConfirmation: true,
+        previewToken: expect.any(String),
+        supplierEmail: 'asistente@example.invalid',
+        preview: expect.stringContaining('al correo asistente@example.invalid?'),
+      })
       expect(mockResendSend).not.toHaveBeenCalled()
 
       const r = await call({

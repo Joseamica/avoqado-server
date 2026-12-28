@@ -92,7 +92,7 @@ router.get('/:token', validateRequest(InvitationTokenParamsSchema), invitationCo
  *               pin: { type: string, pattern: '^\\d{4}$', nullable: true }
  *     responses:
  *       200:
- *         description: Invitation accepted and account created
+ *         description: Invitación aceptada. Repetirla con la contraseña o la sesión de quien la aceptó contesta lo mismo, sin `tokens`
  *         content:
  *           application/json:
  *             schema:
@@ -108,7 +108,7 @@ router.get('/:token', validateRequest(InvitationTokenParamsSchema), invitationCo
  *       403:
  *         description: Cuenta bloqueada 60 minutos por 5 contraseñas malas (la misma cuenta que el inicio de sesión)
  *       404:
- *         description: Invitation not found or already used
+ *         description: No existe, se canceló o la aceptó otra persona
  *       409:
  *         description: User already exists
  *       410:

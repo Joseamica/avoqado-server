@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { ACCESS_TOKEN_SECRET, env } from '../config/env'
+import { esFirmaNuestra } from './llavesParaLeer'
 
 /**
  * La liga de baja de los correos de Avoqado (campañas del CRM, la prueba a sí mismo): una firma SIN estado atada a UN correo.
@@ -21,12 +22,12 @@ const KEY_LABEL = 'avoqado-platform-unsub-v1'
 /** Un correo cabe en 254 caracteres (RFC 5321): un token con más es basura aunque la firma cuadre. */
 const MAX_EMAIL_LENGTH = 254
 
-function key(): Buffer {
-  return crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(KEY_LABEL).digest()
+function key(secret: string): Buffer {
+  return crypto.createHmac('sha256', secret).update(KEY_LABEL).digest()
 }
 
-function sign(b64Body: string): string {
-  return crypto.createHmac('sha256', key()).update(b64Body).digest('base64url')
+function sign(b64Body: string, secret = ACCESS_TOKEN_SECRET): string {
+  return crypto.createHmac('sha256', key(secret)).update(b64Body).digest('base64url')
 }
 
 export function signPlatformUnsubscribeToken(email: string): string {
@@ -45,9 +46,7 @@ export function verifyPlatformUnsubscribeToken(token: unknown): { email: string 
   if (dot <= 0 || dot === token.length - 1) return null
 
   const b64Body = token.slice(0, dot)
-  const provided = Buffer.from(token.slice(dot + 1))
-  const expected = Buffer.from(sign(b64Body))
-  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) return null
+  if (!esFirmaNuestra(token.slice(dot + 1), secret => sign(b64Body, secret))) return null
 
   let payload: PlatformUnsubscribePayload
   try {

@@ -616,9 +616,13 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
       },
     )
 
-    it('por pagar en línea: su página sigue como hoy, sin decir por qué no se cambia', async () => {
-      const c = await clasePagada({ status: 'PENDING', depositStatus: 'PENDING', depositPaidAt: null, depositProcessorRef: null })
-      expect((await suPagina(c)).reschedule).not.toHaveProperty('reason')
+    it.each([
+      ['por pagar', 'DEPOSIT_PENDING', { status: 'PENDING', depositStatus: 'PENDING', depositPaidAt: null, depositProcessorRef: null }],
+      ['con el pago en disputa', 'DEPOSIT_DISPUTED', { depositStatus: 'DISPUTED' }],
+    ] as const)('en línea y %s: no se cambia de clase, y su página lo dice antes (hz:0f02ba7c:D9)', async (_caso, reason, extra) => {
+      const c = await clasePagada(extra)
+      expect((await suPagina(c)).reschedule).toMatchObject({ allowed: false, reason })
+      await expect(cambiar(c.id)).rejects.toMatchObject({ statusCode: 409, code: 'DEPOSIT_NOT_SETTLED' })
     })
   })
 
@@ -1271,7 +1275,12 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
       it.each<[string, () => Extra, string, RegExp]>([
         ['por pagar', POR_PAGAR, 'DEPOSIT_NOT_REFUNDABLE', /^Esta cita no tiene un depósito pagado que se pueda devolver\.$/],
-        ['en disputa', () => ({ ...EN_LINEA(), depositStatus: 'DISPUTED' }), 'DEPOSIT_NOT_REFUNDABLE', /no tiene un depósito pagado/],
+        [
+          'en disputa',
+          () => ({ ...EN_LINEA(), depositStatus: 'DISPUTED' }),
+          'DEPOSIT_NOT_REFUNDABLE',
+          /^El cliente reclamó este pago a su banco:/,
+        ],
         ['sin su cobro', () => ({ ...EN_LINEA(), depositProcessorRef: null }), 'DEPOSIT_NOT_REFUNDABLE', /no tiene un depósito pagado/],
         ['ya pedida', () => ({ ...EN_LINEA(), ...PEDIDA() }), 'DEPOSIT_ALREADY_REFUNDED', /^Ya se pidió devolver este depósito\./],
         [
@@ -2226,6 +2235,10 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         status: 409,
         body: { code: 'APPOINTMENT_TIME_CHANGED', message: 'La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.' },
       }
+      const SIN_DECIDIR_SU_DINERO = {
+        status: 409,
+        body: { code: 'APPOINTMENT_TIME_CHANGED', message: 'La cita cambió de hora. Revísala antes de seguir.' },
+      }
       const agendada = () => mk({ ...EN_LINEA(), ...CON_CORREO })
       const reagendar = (id: string) => prisma.reservation.update({ where: { id }, data: EN(4) })
       const viendo = (c: Reservation, deposit = 'KEEP') => ({ deposit, expectedStartsAt: c.startsAt.toISOString() })
@@ -2279,11 +2292,25 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
           await nadaCambio(c)
         })
 
+        it('sin `deposit`, la hora también cuenta: 409, sin hablar de su dinero, y nada cambia', async () => {
+          const vista = await agendada()
+          const c = await reagendar(vista.id)
+          expect(await toca(c.id, { expectedStartsAt: vista.startsAt.toISOString() })).toMatchObject(SIN_DECIDIR_SU_DINERO)
+          await nadaCambio(c)
+        })
+
+        it('sin `deposit` y con su hora de hoy, se hace, y su dinero sigue sin decidir', async () => {
+          const c = await mk({ ...EN_LINEA(), ...EMPEZADA(), ...CON_CORREO })
+          expect((await toca(c.id, { expectedStartsAt: c.startsAt.toISOString() })).status).toBe(200)
+          expect(await leer(c.id)).toMatchObject({ status, ...INTACTO })
+        })
+
         it.each<[string, object]>([
-          ['sin `deposit`, la hora no cuenta', { expectedStartsAt: hace(HORA).toISOString() }],
+          ['sin la hora (apps de antes)', {}],
           ['la hora en null es no mandarla', { deposit: 'KEEP', expectedStartsAt: null }],
-        ])('%s: como siempre', async (_caso, cuerpo) => {
+        ])('%s: se hace, aunque la hayan reagendado', async (_caso, cuerpo) => {
           const { id } = await agendada()
+          await reagendar(id)
           expect((await toca(id, cuerpo)).status).toBe(200)
           expect(await leer(id)).toMatchObject({ status })
         })
@@ -2303,7 +2330,8 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         const c = await reagendar(vista.id)
         await conMesero(async mesero => {
           const url = `/api/v1/dashboard/venues/${venueId}/reservations/${c.id}/no-show`
-          expect(await pide('post', url, viendo(vista), mesero, 'WAITER')).toMatchObject(CAMBIO_DE_HORA)
+          // Lo que diga de su dinero no cuenta, así que tampoco se le habla de él.
+          expect(await pide('post', url, viendo(vista), mesero, 'WAITER')).toMatchObject(SIN_DECIDIR_SU_DINERO)
         })
         await nadaCambio(c)
       })
@@ -2455,7 +2483,7 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
     /** El renglón del asistente: el servicio deja además el suyo, sin la respuesta. */
     const alMarcarla = (c: Reservation) => anotado(c, 'RESERVATION_NO_SHOW').filter(d => d.source === 'customer-mcp')
     /** Lo que falta se contesta por aquí mismo: no manda a una herramienta que todavía no se ofrece. */
-    const QUEDA_POR_DECIDIR = /Sus \$300 quedan por decidir: .*vuelve a llamar con deposit, .*en la ficha de la cita, en el panel\.$/
+    const QUEDA_POR_DECIDIR = /Sus \$300 quedan por decidir: .*vuelve a llamar con deposit, .*en la ficha de la cita, en el panel\.( |$)/
     /** Lo que el banco hizo con la devolución, y cómo se dice. */
     const SIN_LLEGAR = [
       ['PENDING', /La devolución de su depósito sigue en proceso/],
@@ -2590,9 +2618,9 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
             const { message } = await seNiega(c, () => cancela(c, { deposit }), { requiresConfirmation: true })
             expect(message).toContain(dinero)
             // Ya se canceló y ya se le avisó: ninguna de las dos cosas pasa otra vez.
-            expect(message).toMatch(/ya está cancelada/)
-            expect(message).not.toMatch(/Vas a CANCELAR|notifica/)
-            expect(/Se le avisa por correo, si lo dejó\./.test(message)).toBe(deposit !== 'settled')
+            expect(message).toMatch(/^Ya está cancelada .*sólo falta su dinero\./)
+            expect(message).not.toMatch(/Se cancela/)
+            expect(message.includes('No se le avisa: no dejó correo.')).toBe(deposit !== 'settled')
             for (let vez = 0; vez < 2; vez++)
               expect(await cancela(c, { deposit, confirm: true })).toMatchObject({
                 ok: true,
@@ -2758,6 +2786,14 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
     const aQueHora = async (c: Reservation) =>
       formatInTimeZone(c.startsAt, (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).timezone, 'yyyy-MM-dd HH:mm')
+    /** Como la dice la vista previa de cancelar. */
+    const conLetra = async (c: Reservation) =>
+      formatInTimeZone(
+        c.startsAt,
+        (await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).timezone,
+        "EEEE d 'de' MMMM 'de' yyyy 'a las' HH:mm",
+        { locale: es },
+      )
     /** Lo que decide el operador va con la hora que se le enseñó. */
     describe.each<['cancel_reservation' | 'set_reservation_status', (c: Reservation, args?: object) => Promise<any>]>([
       ['cancel_reservation', (c, args) => cancela(c, { confirm: true, ...args })],
@@ -2800,7 +2836,52 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
         requiresConfirmation: true,
         expectedStartsAt: c.startsAt.toISOString(),
       })
-      expect(message).toContain(await aQueHora(c))
+      expect(message).toContain(await conLetra(c))
+    })
+
+    // hz:9bf53679:D3: por el catálogo, que es por donde confirma un asistente: la hora que se VIO viaja firmada.
+    it.each<[string, () => Extra, object, RegExp]>([
+      ['con depósito', EN_LINEA, { deposit: 'keep' }, /cambió de hora\. Revísala antes de decir/],
+      ['sin depósito', () => ({ ...SIN_DEPOSITO, ...EN(48) }), {}, /cambió de hora y no se canceló/],
+    ])('🔴 cancel_reservation %s: si la reagendan entre la vista previa y el «sí», no se cancela', async (_caso, extra, args, dice) => {
+      const c = await mk(extra())
+      const catalogo = await conectarPorElCatalogo(s => registerReservationTools(s, alcanceDe(['*:*'])), alcanceDe(['*:*']))
+      const ver = () => catalogo.call('cancel_reservation', { venueId: venueId!, confirmationCode: c.confirmationCode, ...args })
+      const si = (v: any) =>
+        catalogo.call('cancel_reservation', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+      try {
+        const vista = await ver()
+        const movida = await prisma.reservation.update({ where: { id: c.id }, data: EN(1.5) })
+        expect(await si(vista)).toMatchObject({ ok: false, code: 'APPOINTMENT_TIME_CHANGED', error: expect.stringMatching(dice) })
+        expect(await leer(c.id)).toEqual(movida)
+        // Con otra vista previa, que ya enseña la hora nueva, sí.
+        const otra = await ver()
+        expect(otra.message).toContain(await conLetra(movida))
+        expect(await si(otra)).toMatchObject({ ok: true })
+        expect(await leer(c.id)).toMatchObject({ status: 'CANCELLED' })
+      } finally {
+        await catalogo.close()
+      }
+    })
+
+    // Codex r3 #2 y #4: la hora que trae el asistente se mira antes de contestar cualquier otra cosa, también en la vista previa.
+    it.each<[string, () => Extra, () => Extra, 'keep' | 'refund']>([
+      ['al alejarse, la respuesta ya no aplica', () => EN_LINEA(), () => EN(48), 'keep'],
+      ['movida y cancelada, su dinero sigue sin decidir', () => EN_LINEA(), () => ({ ...CANCELADA(), ...EN(1.5) }), 'keep'],
+    ])('🔴 cancel_reservation con la hora de la pregunta, %s: dice que cambió de hora', async (_caso, antes, despues, deposit) => {
+      const c = await mk(antes())
+      const { expectedStartsAt } = await cancela(c)
+      const movida = await prisma.reservation.update({ where: { id: c.id }, data: despues() as Prisma.ReservationUncheckedUpdateInput })
+      const cambio = { code: 'APPOINTMENT_TIME_CHANGED', error: expect.stringMatching(/cambió de hora/) }
+      for (const args of [{}, { confirm: true }])
+        await seNiega(movida, () => cancela(movida, { deposit, expectedStartsAt, ...args }), cambio)
+      const catalogo = await conectarPorElCatalogo(s => registerReservationTools(s, alcanceDe(['*:*'])), alcanceDe(['*:*']))
+      try {
+        const pedido = { venueId: venueId!, confirmationCode: c.confirmationCode, deposit, expectedStartsAt }
+        await seNiega(movida, () => catalogo.call('cancel_reservation', pedido), cambio)
+      } finally {
+        await catalogo.close()
+      }
     })
 
     describe('answer_reservation_deposit', () => {

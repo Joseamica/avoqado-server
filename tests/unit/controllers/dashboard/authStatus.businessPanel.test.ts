@@ -26,6 +26,8 @@ jest.mock('@/services/negocios/sucursalesDelDueno', () => ({
   ...jest.requireActual('@/services/negocios/sucursalesDelDueno'),
   panelDeLaSesion: jest.fn(),
 }))
+// hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su caso: authStatus.superadminVigente.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {

@@ -24,6 +24,7 @@ import { PlatformAnnouncementStatus, Prisma, StaffRole, VenueStatus } from '@pri
 import jwt from 'jsonwebtoken'
 import app from '@/app'
 import { startApiServer, api } from '@tests/__helpers__/apiServer'
+import { createSession } from '@/services/auth/session.service'
 import type { ImpactView } from '@/services/posAppVersion/impact.service'
 import prisma from '@/utils/prismaClient'
 
@@ -59,8 +60,11 @@ let orgId = ''
 /** El negocio de los tokens (y del primer registro del impacto). */
 let venueId = ''
 
-const firmar = (staffId: string, org: string, venue: string, role: StaffRole) =>
-  jwt.sign({ sub: staffId, orgId: org, venueId: venue, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '30m' })
+// Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+const firmar = async (staffId: string, org: string, venue: string, role: StaffRole) => {
+  const { id: sid } = await createSession({ staffId, venueId: venue, authMethod: 'PASSWORD' })
+  return jwt.sign({ sub: staffId, orgId: org, venueId: venue, role, sid }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '30m' })
+}
 
 // ── La zona de la sesión de Postgres (mismo mecanismo que platform-charges.integration) ────────────────────────────────────
 
@@ -151,8 +155,8 @@ beforeAll(async () => {
   ownerId = owner.id
   await prisma.staffVenue.create({ data: { staffId: superadmin.id, venueId: venue.id, role: StaffRole.SUPERADMIN, active: true } })
   await prisma.staffVenue.create({ data: { staffId: owner.id, venueId: venue.id, role: StaffRole.OWNER, active: true } })
-  superToken = firmar(superadmin.id, org.id, venue.id, StaffRole.SUPERADMIN)
-  ownerToken = firmar(owner.id, org.id, venue.id, StaffRole.OWNER)
+  superToken = await firmar(superadmin.id, org.id, venue.id, StaffRole.SUPERADMIN)
+  ownerToken = await firmar(owner.id, org.id, venue.id, StaffRole.OWNER)
 })
 
 afterAll(async () => {

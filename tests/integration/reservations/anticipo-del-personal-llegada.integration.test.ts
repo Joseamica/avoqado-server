@@ -247,10 +247,13 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     '«Sí llegó» del panel': { noAsistio: true, tocar: c => () => panel(c, 'no-show/undo') },
     '«Sí llegó» del MCP': {
       noAsistio: true,
-      tocar: async c => {
-        const { confirmationCode } = c
-        const { confirmationToken } = await porMcp('undo_no_show', { confirmationCode })
-        return () => porMcp('undo_no_show', { confirmationCode, confirmationToken })
+      // hz:39ee10e9:D9: el «sí» es de lo que se leyó justo antes; repetirlo lleva el mismo.
+      tocar: ({ confirmationCode }) => {
+        let visto: Promise<{ confirmationToken?: string }> | undefined
+        return async () => {
+          const { confirmationToken } = await (visto ??= porMcp('undo_no_show', { confirmationCode }))
+          return porMcp('undo_no_show', { confirmationCode, confirmationToken })
+        }
       },
     },
     'la lista del kiosco al corregir': {

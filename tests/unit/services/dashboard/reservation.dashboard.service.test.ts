@@ -177,6 +177,8 @@ describe('Reservation Dashboard Service', () => {
     jest.restoreAllMocks()
     jest.resetAllMocks()
     jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue(makeReservationSettings())
+    // El horario del negocio tiene sus pruebas en horario-con-la-pagina-abierta (hz:7adb287b:D1).
+    jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
     // resetAllMocks borra el default del setup: sin conexiones de pases, el gancho de sincronización no escribe nada.
     prismaMock.aggregatorConnection.findMany.mockResolvedValue([])
     // Cancelar devuelve el paquete dentro de su transacción: sin canjes, no hay nada que devolver.
@@ -2641,6 +2643,7 @@ describe('Reservation Dashboard Service', () => {
         partySize: reservation.partySize,
         classSessionId: reservation.classSessionId,
         status: reservation.status,
+        updatedAt: reservation.updatedAt,
       }
     }
 
@@ -2836,6 +2839,7 @@ describe('Reservation Dashboard Service', () => {
         staffId: 'staff-legacy',
         startsAt: targetStartsAt,
         endsAt: targetEndsAt,
+        blockedEndsAt: targetEndsAt,
         checkedAt: expect.any(Date),
         excludeReservationId: existing.id,
       })
@@ -3594,6 +3598,7 @@ describe('Reservation Dashboard Service', () => {
         partySize: existing.partySize,
         classSessionId: null,
         status: existing.status,
+        updatedAt: existing.updatedAt,
       })
 
       prismaMock.reservation.findFirst
@@ -3658,6 +3663,7 @@ describe('Reservation Dashboard Service', () => {
         partySize: existing.partySize,
         classSessionId: existing.classSessionId,
         status: existing.status,
+        updatedAt: existing.updatedAt,
       })
       jest.spyOn(appointmentStaffAssignmentService, 'assertStaffEligibleForPersistedProducts').mockResolvedValue()
       jest.spyOn(calendarOutboxService, 'resolveReservationPushTargets').mockResolvedValue([])
@@ -3712,10 +3718,16 @@ describe('Reservation Dashboard Service', () => {
         partySize: existing.partySize,
         classSessionId: null,
         status: existing.status,
+        updatedAt: existing.updatedAt,
       })
       prismaMock.reservation.findFirst.mockResolvedValue(existing)
       prismaMock.$queryRaw.mockResolvedValue([])
-      prismaMock.reservation.update.mockImplementation(async (args: any) => ({ ...existing, ...args.data }))
+      prismaMock.reservation.update.mockImplementation(async (args: any) => {
+        const guardada = { ...existing, ...args.data }
+        prismaMock.reservation.findFirst.mockResolvedValue(guardada)
+        prismaMock.reservation.count.mockResolvedValue(1) // sigue como la dejó este cambio
+        return guardada
+      })
       prismaMock.reservation.findUniqueOrThrow.mockImplementation(async () => existing)
       jest.spyOn(whatsappService, 'sendReservationRescheduleWhatsApp').mockResolvedValue(true)
       jest.spyOn(emailService, 'sendReservationRescheduledEmail').mockResolvedValue(true)
@@ -3826,6 +3838,36 @@ describe('Reservation Dashboard Service', () => {
         expect.objectContaining({
           action: 'RESERVATION_RESCHEDULED',
           data: expect.objectContaining({ notificationChannel: 'push', notificationSentVia: 'whatsapp' }),
+        }),
+      )
+    })
+
+    // hz:4088e050:D3: al alargarla, el cliente leía «cambió de horario» con la misma hora dos veces.
+    it('si sólo cambia el fin, el aviso dice a qué hora termina ahora', async () => {
+      const cita = { startsAt: new Date('2026-11-12T21:00:00.000Z'), endsAt: new Date('2026-11-12T22:00:00.000Z') }
+      const alargar = (notificationChannel: 'whatsapp' | 'email', customMessage?: string) =>
+        rescheduleReservation(
+          VENUE_ID,
+          'res-1',
+          { startsAt: '2026-11-12T21:00:00.000Z', endsAt: '2026-11-12T22:30:00.000Z', duration: 90, notificationChannel, customMessage },
+          DASHBOARD_WRITE,
+          STAFF_ID,
+        )
+      prepararReagendar({ ...cita, guestEmail: 'juan@example.com' })
+
+      await alargar('whatsapp')
+      await alargar('whatsapp', 'Te hacemos también el peinado.')
+      expect(jest.mocked(whatsappService.sendReservationRescheduleWhatsApp).mock.calls.map(c => c[1].message)).toEqual([
+        'Ahora termina a las 16:30.',
+        'Ahora termina a las 16:30. Te hacemos también el peinado.',
+      ])
+
+      await alargar('email')
+      expect(emailService.sendReservationRescheduledEmail).toHaveBeenCalledWith(
+        'juan@example.com',
+        expect.objectContaining({
+          oldDateTime: '12 de noviembre de 2026, 15:00 a 16:00',
+          newDateTime: '12 de noviembre de 2026, 15:00 a 16:30',
         }),
       )
     })
@@ -4277,12 +4319,13 @@ describe('Reservation Dashboard Service', () => {
       expect(provider).not.toHaveBeenCalled()
     })
 
-    it.each([
+    it.each<[string, string, Record<string, unknown>?]>([
       ['PENDING', 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada.'],
-      ['DISPUTED', 'El pago de esta reserva está en disputa: no se puede cambiar de clase.'],
-    ])('depósito %s → 409 sin tocar nada', async (depositStatus, message) => {
+      ['DISPUTED', 'El cliente reclamó este pago a su banco: mientras se resuelve no se puede cambiar de clase.'],
+      ['DISPUTED', 'Reclamaste este pago a tu banco: mientras se resuelve no puedes cambiar de clase.', { rescheduledBy: 'CUSTOMER' }],
+    ])('depósito %s → 409 «%s», sin tocar nada', async (depositStatus, message, quien = {}) => {
       preparar({ reserva: { depositStatus, depositAmount: new Prisma.Decimal(250) } })
-      const err = await fallo()
+      const err = await fallo(quien)
       expect(err).toBeInstanceOf(ConflictError)
       expect(err).toMatchObject({ code: 'DEPOSIT_NOT_SETTLED', message })
       sinEscribir()
@@ -5031,6 +5074,7 @@ describe('rescheduleAppointmentReservation', () => {
       partySize: reservation.partySize,
       classSessionId: reservation.classSessionId,
       status: reservation.status,
+      updatedAt: reservation.startsAt,
     }
   }
 
@@ -5575,6 +5619,7 @@ describe('rescheduleAppointmentReservation', () => {
 
     // Sin apartado (asistente conectado o página vieja), la lectura previa no va bajo candado: no sirve para decidir que «no cambió nada».
     it('sin apartado: avisa del cambio aunque la lectura previa ya dijera esa hora', async () => {
+      jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
       prismaMock.reservation.findFirst.mockResolvedValue(makeAppt(yaMovida) as any)
       jest.spyOn(appointmentSlotHoldService, 'lockReservationForReschedule').mockResolvedValue(lockedIdentity({ customer }))
       prismaMock.reservation.update.mockResolvedValue(makeAppt(yaMovida) as any)

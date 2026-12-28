@@ -22,7 +22,7 @@
  * @module PinLoginRateLimitMiddleware
  */
 
-import rateLimit, { RateLimitInfo, RateLimitRequestHandler } from 'express-rate-limit'
+import rateLimit, { Options, RateLimitInfo, RateLimitRequestHandler } from 'express-rate-limit'
 import { NextFunction, Request, RequestHandler, Response } from 'express'
 import logger from '@/config/logger'
 import { AlmacenPorVentana } from './almacenPorVentana'
@@ -575,5 +575,24 @@ export const pinAltaDactilarRateLimiter: RequestHandler[] = [
   altaDactilarRateLimiter,
   devolverSiSalioBien(almacenAltaDactilar, llaveDeAltaDactilar, 'topeAltaDactilar'),
 ]
+
+/**
+ * Cambiar el PIN propio en «Perfil» del panel (hz:4c6cc82a:D9): 10 veces en 24 horas por PERSONA, en cualquier sucursal, sesión o red,
+ * igual en desarrollo. No es un middleware porque sólo el controlador sabe si el PIN enviado es otro: guardar el nombre o reenviar el
+ * PIN de siempre no cuenta. Cada llamada gasta una; devuelve los segundos que faltan para poder cambiarlo, o 0 si puede.
+ *
+ * ponytail: en memoria, como los demás topes de PIN; vale mientras el SERVIDOR sea una sola instancia. Una tabla si hace falta.
+ */
+const VENTANA_DE_PIN_PROPIO_MS = 24 * 60 * 60 * 1000
+const MAX_CAMBIOS_DE_PIN_PROPIO = 10
+const almacenPinPropio = new AlmacenPorVentana()
+almacenPinPropio.init({ windowMs: VENTANA_DE_PIN_PROPIO_MS } as Options)
+
+export function esperaParaCambiarPinPropio(staffId: string): number {
+  const { totalHits, resetTime } = almacenPinPropio.increment(staffId)
+  if (totalHits <= MAX_CAMBIOS_DE_PIN_PROPIO) return 0
+  logger.warn('🚨 Tope de cambios del PIN propio excedido (por persona)', { staffId })
+  return Math.max(1, Math.ceil((resetTime!.getTime() - Date.now()) / 1000))
+}
 
 export { llaveDeRelevo as __llaveDeRelevoParaPruebas }

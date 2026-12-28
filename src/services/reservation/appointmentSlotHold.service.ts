@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client'
-import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import {
   assertLegacyStaffEligible,
@@ -9,12 +8,7 @@ import {
   shouldAutoAssign,
 } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/services/dashboard/reservationAvailability.service'
-import {
-  getReservationSettings,
-  isStaffAware,
-  type OperatingHours,
-  type ReservationConfig,
-} from '@/services/dashboard/reservationSettings.service'
+import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
   assertLegacyAppointmentDurationFloor,
@@ -25,6 +19,7 @@ import {
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
+import { nocheDelDia } from '@/services/reservation/ratoAbierto'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
@@ -85,6 +80,7 @@ export interface LockedRescheduleReservation {
   partySize: number
   classSessionId: string | null
   status: string
+  updatedAt: Date
 }
 
 interface LockedRescheduleAppointmentHold extends LockedNormalAppointmentHold {
@@ -102,7 +98,13 @@ export interface MintRescheduleAppointmentHoldInput {
 const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
 
 /** hz:a71fa74a:D7: la llave con la que una cita de la página guarda el número de su apartado (`Reservation.idempotencyKey`). */
-export const llaveDelApartado = (venueId: string, numero: string) => `apartado:${venueId}:${numero}`
+const APARTADO = 'apartado:'
+export const llaveDelApartado = (venueId: string, numero: string) => `${APARTADO}${venueId}:${numero}`
+/**
+ * hz:0f02ba7c:D5: el final del número de un envío. Con él la página reconoce SU reserva y va en sus direcciones de regreso. El número
+ * completo no se contesta: con él se puede repetir el envío. Una reserva sin número guarda otra llave, que no es de ningún envío: `null`.
+ */
+export const marcaDelEnvio = (llave: string | null) => (llave?.startsWith(APARTADO) ? llave.slice(-10) : null)
 
 /** El 409 de hoy de un apartado que ya no sirve; hz:ea4f509b:D7 lo usa también la apertura de la cita por pagar. */
 export function invalidHold(): ConflictError {
@@ -134,6 +136,7 @@ function fixedReservationEndsAt(reservation: LockedRescheduleReservation, starts
   return new Date(startsAt.getTime() + reservation.duration * 60_000)
 }
 
+/** ¿Esa hora es una de las que ofrece el horario del negocio? */
 function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: ReservationConfig, timezone: string): boolean {
   try {
     const intervalMin = settings.scheduling.slotIntervalMin
@@ -141,20 +144,28 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
       return false
     }
 
-    const localDate = formatInTimeZone(startsAt, timezone, 'yyyy-MM-dd')
-    const dayKey = formatInTimeZone(startsAt, timezone, 'EEEE').toLowerCase() as keyof OperatingHours
-    const day = settings.operatingHours[dayKey]
-    if (!day?.enabled || !Array.isArray(day.ranges)) return false
-
     const intervalMs = intervalMin * 60_000
-    return day.ranges.some(range => {
-      const rangeStartsAt = fromZonedTime(`${localDate}T${range.open}:00`, timezone)
-      const rangeEndsAt = fromZonedTime(`${localDate}T${range.close}:00`, timezone)
-      const offsetMs = startsAt.getTime() - rangeStartsAt.getTime()
-      return offsetMs >= 0 && offsetMs % intervalMs === 0 && endsAt.getTime() <= rangeEndsAt.getTime()
+    return nocheDelDia(settings.operatingHours, startsAt, timezone).some(rato => {
+      const offsetMs = startsAt.getTime() - rato.startsAt.getTime()
+      return offsetMs >= 0 && offsetMs % intervalMs === 0 && endsAt.getTime() <= rato.endsAt.getTime()
     })
   } catch {
     return false
+  }
+}
+
+/**
+ * hz:7adb287b:D1: el dueño pudo cambiar el horario con la página abierta. `endsAt` es el fin que se va a guardar, sin la limpieza, como en la
+ * lista. Sólo para la clienta: recepción sí puede fuera de horario.
+ */
+export async function exigirHorarioDelNegocio(
+  tx: Prisma.TransactionClient,
+  a: { venueId: string; startsAt: Date; endsAt: Date; settings: ReservationConfig },
+): Promise<void> {
+  const venue = await tx.venue.findUnique({ where: { id: a.venueId }, select: { timezone: true } })
+  if (!venue) throw new NotFoundError('Negocio no encontrado')
+  if (!targetFitsVenueGrid(a.startsAt, a.endsAt, a.settings, venue.timezone)) {
+    throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
   }
 }
 
@@ -184,7 +195,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", status
+           "assignedStaffId", "partySize", "classSessionId", status, "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -238,6 +249,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
 
       const settings = await getReservationSettings(input.venueId, tx)
       let heldEndsAt: Date
+      let offeredEndsAt = input.endsAt
 
       if (input.windowSemantics === 'base') {
         const resolved = await resolveAppointmentWindow(tx, {
@@ -249,12 +261,14 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           settings,
         })
         heldEndsAt = resolved.finalEndsAt
+        offeredEndsAt = resolved.finalEndsAt
       } else {
-        await resolveCanonicalAppointmentDuration(tx, {
+        const { canonicalBaseDurationMin } = await resolveCanonicalAppointmentDuration(tx, {
           venueId: input.venueId,
           productIds,
           settings,
         })
+        offeredEndsAt = new Date(Math.max(input.endsAt.getTime(), input.startsAt.getTime() + canonicalBaseDurationMin * 60_000))
         await assertLegacyAppointmentDurationFloor(tx, {
           venueId: input.venueId,
           productIds,
@@ -298,6 +312,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
         }
       }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
+      await exigirHorarioDelNegocio(tx, { ...input, endsAt: offeredEndsAt, settings })
 
       if (input.staffId && settings.publicBooking.showStaffPicker !== true) {
         throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')

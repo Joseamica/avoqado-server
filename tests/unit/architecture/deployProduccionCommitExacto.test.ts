@@ -116,7 +116,8 @@ describe('workflow: el deploy de producción', () => {
   it('las unitarias corren completas, en un job que el deploy espera', () => {
     const unitarias = workflow.jobs['unit-tests']
     expect(deploy.needs).toEqual(expect.arrayContaining(['test-and-build', 'unit-tests']))
-    expect(unitarias.if).toBeUndefined()
+    // Sólo se saltan en develop, con la liga a la corrida verde del mismo contenido (ciNoRepiteLoYaProbado.test.ts).
+    expect(unitarias.if).toBe("${{ !cancelled() && needs.repetido.outputs.verde == '' }}")
     expect(unitarias['continue-on-error']).toBeUndefined()
     expect(unitarias.strategy).toBeUndefined() // un solo job: sin partes que alguien pueda dejar fuera
     const paso = unitarias.steps.find((p: Record<string, any>) => /jest tests\/unit /.test(String(p.run ?? '')))

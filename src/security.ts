@@ -2,6 +2,7 @@ import { StaffRole } from '@prisma/client'
 export { StaffRole } // Re-export StaffRole
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from './utils/tokenDeLaApi'
+import { verificarJwtFirmadoAntes } from './utils/llavesParaLeer'
 import { Request, Response, NextFunction } from 'express'
 import { IncomingHttpHeaders } from 'http'
 import logger from './config/logger'
@@ -129,6 +130,7 @@ export interface TokenPayload {
   permissions?: any
   correlationId?: string
   terminalSerialNumber?: string // Terminal serial for auto-attribution
+  sid?: string // `Session.id`: en la terminal sólo la lleva la entrada de un SUPERADMIN (hz:4c6cc82a:D1)
 }
 
 /**
@@ -382,6 +384,7 @@ export function generateAccessToken(payload: TokenPayload): string {
     venueId: payload.venueId,
     role: payload.role,
     ...(payload.terminalSerialNumber && { terminalSerialNumber: payload.terminalSerialNumber }),
+    ...(payload.sid && { sid: payload.sid }),
     iat: nowSeconds,
     exp: nowSeconds + TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
   }
@@ -410,6 +413,7 @@ export function generateRefreshToken(payload: TokenPayload): string {
     venueId: payload.venueId,
     type: 'refresh',
     ...(payload.terminalSerialNumber && { terminalSerialNumber: payload.terminalSerialNumber }),
+    ...(payload.sid && { sid: payload.sid }),
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7, // 7 days expiry
   }
@@ -454,14 +458,10 @@ export function leerFirmaDeAutorTpv(
   firma: unknown,
   sesion: { venueId: string; terminalSerialNumber?: string },
 ): { staffId: string; emitida: number } | null {
-  const secret = process.env.ACCESS_TOKEN_SECRET
-  if (typeof firma !== 'string' || !sesion.terminalSerialNumber || !secret) return null
+  if (typeof firma !== 'string' || !sesion.terminalSerialNumber) return null
   try {
-    const autor = jwt.verify(firma, secret, {
-      algorithms: ['HS256'],
-      issuer: 'avoqado-api',
-      audience: AUDIENCIA_DEL_AUTOR_TPV,
-    }) as jwt.JwtPayload
+    // hz:1122f93f:D4: también la firmada con la llave anterior: la guardó la cola sin red antes del cambio.
+    const autor = verificarJwtFirmadoAntes(firma, { algorithms: ['HS256'], issuer: 'avoqado-api', audience: AUDIENCIA_DEL_AUTOR_TPV })
     const vale =
       autor.type === 'autor-tpv' && autor.venueId === sesion.venueId && autor.terminalSerialNumber === sesion.terminalSerialNumber
     return vale && autor.sub && autor.iat ? { staffId: autor.sub, emitida: autor.iat } : null
@@ -493,6 +493,7 @@ export function firmarChecador(de: { staffId: string; venueId: string; deviceUid
  * la fila no la vence).
  */
 export function leerFirmaDelChecador(firma: string, venueId: string, hora: Date): { staffId: string; deviceUid: string } | null {
+  // 🔴 hz:1122f93f:D4: sólo con la vigente, nunca con la anterior. Esta ruta no pide sesión: con una llave retirada se podrían inventar checadas.
   const secret = process.env.ACCESS_TOKEN_SECRET
   if (!secret) return null
   try {

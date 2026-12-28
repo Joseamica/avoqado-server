@@ -13,6 +13,7 @@ import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { siSeRepite } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import {
@@ -23,7 +24,7 @@ import {
   type GiftCardRow,
 } from '@/services/giftCards/giftCardReports.service'
 import { operarSobreDeGerente, type GiftCardAuditAction, type OperacionDeGerenteHttp } from '@/services/giftCards/giftCardSurface.service'
-import { iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
+import { dineroConservado, iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import {
   getGiftCardSettings,
   updateGiftCardSettings,
@@ -35,7 +36,9 @@ import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { MOTIVOS_DE_GERENTE, operationSchema, updateSettingsSchema } from '@/schemas/dashboard/giftCard.schema'
 import { MENSAJE_CONFIRMAR_NO_DEVUELTO } from '@/schemas/common/giftCard.common.schema'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
+import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import { formatInVenueTimezone } from '@/utils/datetime'
+import prisma from '@/utils/prismaClient'
 import { hoyDeNegocio } from '@/utils/diaDeNegocio'
 import { venueDayKey } from '@/utils/venueDateKeys'
 
@@ -315,6 +318,7 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
             error: `La tarjeta ${tarjeta} tiene ${formatoPesos(saldo)}: no se le pueden restar ${formatoPesos(op.amount)}.`,
           })
         }
+        if (op.tipo === 'AJUSTE') siSeRepite({ con: t.id })
         const efecto =
           op.tipo === 'AJUSTE'
             ? `Esto ${op.direccion === 'INCREMENT' ? 'SUMARÁ' : 'RESTARÁ'} ${formatoPesos(op.amount)} ${op.direccion === 'INCREMENT' ? 'a' : 'de'} la tarjeta ${tarjeta}: su saldo pasa de ${formatoPesos(saldo)} a ${formatoPesos(despues!)}.`
@@ -465,14 +469,27 @@ export function registerGiftCardTools(server: McpServer, scope: McpScope) {
               data: { operationKey: idempotencyKey, giftCardIds: bloqueadas },
             })
           }
+          const repetida = bloqueadas.length === 0
+          const cobroEnLaTerminal = repetida && (await findLiveTerminalCharge(prisma, { venueId, orderId: orden.id }))
+          // Decide el dinero, no las tarjetas: con el primero de dos cobros devuelto ya no sirven y todavía falta el otro.
+          if (repetida && !cobroEnLaTerminal && (await dineroConservado(prisma, venueId, orden.id)).lte(0))
+            return text({
+              ok: true,
+              sale: venta,
+              action,
+              blockedCards: 0,
+              alreadyCancelled: true,
+              note: 'Esta venta ya se canceló y la devolución de todo lo cobrado ya está registrada: no registres otra. Si fue en efectivo, comprueba que ya se le dio al cliente. Esta llamada no cambió nada.',
+            })
           return text({
             ok: true,
             sale: venta,
             action,
             blockedCards: bloqueadas.length,
-            ...(bloqueadas.length === 0 ? { note: 'La cancelación ya estaba en curso: esta llamada no cambió nada.' } : {}),
-            nextStep:
-              'Devuelve el cobro de esa venta (issue_refund si fue en efectivo, refund_card_on_terminal si fue con tarjeta). Si al final no se devuelve, libera la cancelación.',
+            ...(repetida ? { note: 'La cancelación ya estaba en curso: esta llamada no cambió nada.' } : {}),
+            nextStep: cobroEnLaTerminal
+              ? 'Esa venta tiene un cobro con tarjeta que la terminal dejó sin registrar: revisa primero cómo terminó y devuelve sólo lo que falte.'
+              : 'Devuelve el cobro de esa venta (issue_refund si fue en efectivo, refund_card_on_terminal si fue con tarjeta). Si ya la mandaste a la terminal, revisa ahí primero si se devolvió. Si al final no se devuelve, libera la cancelación.',
           })
         }
         const { liberadas } = await liberarCancelacionDeVenta(venueId, orden.id, {

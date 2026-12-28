@@ -11,6 +11,8 @@ import type { AuthenticatedSocket } from '@/communication/sockets/types'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/auth/sessionCache')
+// hz:4c6cc82a:D1: aquí el superadmin trae su sesión (sin ella: socket-session.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 
 const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET as string
 const filaSuperadmin = prisma.staffVenue.findFirst as jest.Mock

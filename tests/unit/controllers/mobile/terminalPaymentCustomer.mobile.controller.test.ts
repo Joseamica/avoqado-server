@@ -157,3 +157,21 @@ describe('sendTerminalPayment — el cliente que el POS adjunta al cobro con tar
     expect(argumentosDelServicio().processedByStaffId).toBe('staff-selected')
   })
 })
+
+// hz:736a17d8:D1. No es dinero: igual que `customerId`, mal formado se descarta y el cobro sigue.
+describe('sendTerminalPayment: la caja dice si ella se encarga de la calificación', () => {
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, undefined],
+    ['true', undefined],
+    [1, undefined],
+  ])('%p llega como %p y se cobra', async (manda, llega) => {
+    jest.clearAllMocks()
+    sendPaymentToTerminalMock.mockResolvedValue({ requestId: 'REQ-1', status: 'success' })
+    const res = buildRes()
+    await sendTerminalPayment(buildReq({ posHandlesReview: manda }), res)
+    expect(res.statusCode).toBe(200)
+    expect(argumentosDelServicio().posHandlesReview).toBe(llega)
+  })
+})

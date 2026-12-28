@@ -1,0 +1,123 @@
+{
+  "pagina": "windows/ordenes/para-llevar-entrega-o-recoger",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "f4c9b65eb9c7e5f59cf5c7b57fd92b56f7da5e5d",
+  "version": "2.25.88 (en su rama)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 311,
+      "cita": "SelectorDeTipo(cartState.orderType, onOrderTypeChange)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt",
+      "linea": 12,
+      "cita": "internal const val EN_EL_LOCAL = \"En el local\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1840,
+      "cita": "if (tipo != null && onTipo != null) PastillaDeTipo(tipo, onTipo)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3087,
+      "cita": "label = TIPO_DE_PEDIDO,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt",
+      "linea": 18,
+      "cita": "\"TAKEOUT\" to PARA_LLEVAR,"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt",
+      "linea": 19,
+      "cita": "\"DELIVERY\" to \"Entrega\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt",
+      "linea": 20,
+      "cita": "\"PICKUP\" to \"Recoger\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/PastillaDeTipo.kt",
+      "linea": 71,
+      "cita": "PrimaryButton(text = \"Guardar\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2095,
+      "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt",
+      "linea": 42,
+      "cita": "internal fun etiquetaConTipo("
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "El tipo elegido se guarda en el aparato antes de salir a la red",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
+      "linea": 1327
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Un producto: «+ Para llevar» en el renglón",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/PastillaDeTipo.kt",
+      "linea": 100
+    },
+    {
+      "ruta": "Un producto: sólo si la cuenta se queda ahí",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
+      "linea": 914
+    },
+    {
+      "ruta": "Sin mesa: «+ Abrir cuenta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt",
+      "linea": 56
+    },
+    {
+      "ruta": "Sin mesa: el tipo se elige al abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/AbrirCuentaSheet.kt",
+      "linea": 157
+    },
+    {
+      "ruta": "Problema: giros donde no se ofrece antes del primero",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TipoDeOrden.kt",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema: «Tipo de pedido» en gris mientras se lee",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3088
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PC con Windows 11",
+    "version": "2.25.88 (en su rama)",
+    "apkSha256": "16f673f859c7ceb133c7b7699646af26bfb5f41b4d226c791ada53f619f28fff",
+    "fecha": "2026-12-27",
+    "fotos": ["workspace:docs/audit/2026-12-25-comanda-dice-para-llevar/full-testing/windows/"],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 9,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

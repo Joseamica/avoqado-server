@@ -5,12 +5,13 @@
  * dashboard.routes.ts. Provides cross-venue listings, summary, chart
  * aggregations, and the back-office approve/reject endpoint.
  *
- * Pipeline per endpoint: authenticateToken → checkOrgAccess → checkPermission → controller
+ * Pipeline per endpoint: authenticateToken → checkOrgAccess → módulo → checkPermission → controller
  */
 
 import { Router } from 'express'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryOrg } from '../../middlewares/requireSerializedInventory.middleware'
 import * as ctrl from '../../controllers/dashboard/sale-verification.org.dashboard.controller'
 // Mismo candado que el resto de las rutas de organización: membresía ACTIVA en la base y SUPERADMIN
 // sólo si lo es de verdad (Codex ronda 3; antes era una copia que le creía al token).
@@ -20,6 +21,7 @@ const router = Router({ mergeParams: true })
 
 router.use(authenticateTokenMiddleware)
 router.use(checkOrgAccess)
+router.use(requireSerializedInventoryOrg)
 
 router.get('/', checkPermission('sale-verifications:review'), ctrl.listOrgSaleVerifications)
 router.get('/summary', checkPermission('sale-verifications:review'), ctrl.getOrgSalesSummary)

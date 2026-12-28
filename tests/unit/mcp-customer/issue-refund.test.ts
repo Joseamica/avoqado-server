@@ -23,6 +23,9 @@ const mockTarjeta = jest.fn()
 const mockCerrarRebote = jest.fn()
 /** hz:f240839f:D1: si lo pagado con un paquete en ese pedido en línea vuelve solo. */
 const mockCredito = jest.fn()
+/** hz:9bf53679:D4: las devoluciones de la cuenta que se vieron, y su comparación bajo el candado. */
+const mockYaDevueltas = jest.fn()
+const mockExigirVistas = jest.fn()
 /** hz:eb3cbbf7:D2: la regla de la venta de tarjetas de regalo (la misma que la terminal). */
 const mockExigirCancelacion = jest.fn()
 
@@ -32,6 +35,7 @@ jest.mock('@/mcp/guard', () => ({
       if (v === 'foreign') throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: [v] } }
     },
+    tienePermiso: () => true,
     requirePermission: (perm: string, v: string) => {
       if (v === 'no-perm') throw new Error('Forbidden: missing payments:refund')
       // Reembolsa, pero NO devuelve en efectivo lo que no fue efectivo (rol de piso, 1-oct-2026).
@@ -42,6 +46,7 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
   ...jest.requireActual('@/services/giftCards/giftCardCancel.service'),
   exigirCancelacionParaDevolverEnTerminal: (...a: unknown[]) => mockExigirCancelacion(...(a as [])),
+  sobresDeLaCuenta: async () => ['g1', 'g2'],
 }))
 jest.mock('@/services/online-ordering/salida/enEspera', () => ({ creditoAlDevolverEnCaja: (...a: unknown[]) => mockCredito(...(a as [])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
@@ -57,6 +62,8 @@ jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
   issueRefund: (...a: unknown[]) => mockIssue(...(a as [])),
   centavosQueLeQuedanAlCobro: (...a: unknown[]) => mockQuedan(...(a as [])),
   exigirImporteSinAjusteDeLaApp: (...a: unknown[]) => mockSinAjuste(...(a as [])),
+  devolucionesDeLaCompraEnTx: (...a: unknown[]) => mockYaDevueltas(...(a as [])),
+  exigirDevolucionesVistasEnTx: (...a: unknown[]) => mockExigirVistas(...(a as [])),
 }))
 jest.mock('@/services/exchanges/exchangeTx', () => ({ chainRefundSemanticsInTx: (...a: unknown[]) => mockChain(...a) }))
 jest.mock('@/utils/prismaClient', () => ({
@@ -71,6 +78,7 @@ jest.mock('@/utils/prismaClient', () => ({
     onlineOrder: { findFirst: (...a: unknown[]) => mockOnlineOrderFindFirst(...(a as [])) },
     // hz:433063d4:D18: estas ventas no traen paquete (`reembolsoTocaElPaquete` lo pregunta primero).
     orderItem: { findFirst: async () => null },
+    giftCard: { aggregate: async () => ({ _count: 2, _sum: { balance: 450 } }) },
     venue: { findUnique: jest.fn() },
     venueSettings: { findUnique: (...a: unknown[]) => mockVenueSettingsFindUnique(...(a as [])) },
     exchangeCreditLink: { findFirst: (...a: unknown[]) => mockLinkFindFirst(...(a as [])) },
@@ -93,7 +101,21 @@ const completedPayment = {
   status: 'COMPLETED',
   type: 'REGULAR',
   createdAt: new Date('2026-06-08T20:00:00Z'),
-  order: { orderNumber: 'A-77' },
+  order: {
+    orderNumber: 'A-77',
+    status: 'COMPLETED',
+    paymentStatus: 'PAID',
+    subtotal: 400,
+    discountAmount: 0,
+    serviceChargeAmount: 0,
+    taxAmount: 0,
+    contratoDePrecio: null,
+    thirdPartyCashDue: 0,
+    cashTipDue: 0,
+    customer: null,
+    orderCustomers: [],
+    payments: [],
+  },
 }
 const base = { venueId: 'v1', paymentId: 'pay-1', amount: 100, reason: 'accidental_charge' }
 
@@ -115,6 +137,43 @@ beforeEach(() => {
   mockPaymentFindUnique.mockResolvedValue(null)
   mockExigirCancelacion.mockResolvedValue(undefined)
   mockCredito.mockResolvedValue(null)
+  mockYaDevueltas.mockResolvedValue([])
+  mockExigirVistas.mockResolvedValue(undefined)
+})
+
+describe('hz:9bf53679:D4: confirmar sobre las devoluciones que se vieron', () => {
+  beforeEach(() => {
+    mockVenueSettingsFindUnique.mockResolvedValue({ storeCreditOnly: false })
+    mockPaymentFindFirst.mockResolvedValue({ ...completedPayment, orderId: 'o1' })
+  })
+  afterEach(() => mockPaymentFindFirst.mockReset())
+
+  it('la vista previa las lee ANTES de medir lo que queda y las regresa arriba', async () => {
+    mockYaDevueltas.mockResolvedValueOnce(['r0'])
+    expect(parse(await call(base))).toMatchObject({ requiresConfirmation: true, devolucionesVistas: ['r0'] })
+    expect(mockYaDevueltas).toHaveBeenCalledWith(expect.anything(), 'v1', 'o1')
+    expect(mockYaDevueltas.mock.invocationCallOrder[0]).toBeLessThan(mockQuedan.mock.invocationCallOrder[0])
+  })
+
+  it.each([
+    ['las que se vieron', ['r0'], ['r0']],
+    ['sin la lista, ninguna: ante la duda no devuelve', undefined, []],
+  ])('🔴 al confirmar las compara bajo el candado: %s', async (_caso, devolucionesVistas, comparadas) => {
+    mockIssue.mockResolvedValueOnce({ refundId: 'r1', amount: 100, remainingRefundable: 300, status: 'COMPLETED' })
+    await call({ ...base, confirm: true, devolucionesVistas })
+    const { reglasBajoCandado } = mockIssue.mock.calls[0][0]
+    mockExigirVistas.mockRejectedValueOnce(errorDePaquete('PACK_NEW_REFUND'))
+    const tx = {}
+    await expect(reglasBajoCandado(tx, { original: { orderId: 'o1', tenderSystemKind: null } })).rejects.toMatchObject({
+      code: 'PACK_NEW_REFUND',
+    })
+    expect(mockExigirVistas).toHaveBeenCalledWith(tx, {
+      venueId: 'v1',
+      orderId: 'o1',
+      compra: true,
+      devolucionesDelFolioVistas: comparadas,
+    })
+  })
 })
 
 describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su total original', () => {
@@ -232,7 +291,10 @@ describe('hz:eb3cbbf7:D2: la venta de una tarjeta de regalo se dice desde la vis
 
     mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o-tarjetas' })
     mockExigirCancelacion.mockResolvedValueOnce('IN_PROGRESS')
-    expect(parse(await call({ ...base, amount: 450 }))).toMatchObject({ requiresConfirmation: true })
+    expect(parse(await call({ ...base, amount: 450 }))).toMatchObject({
+      requiresConfirmation: true,
+      message: expect.stringContaining('Las 2 tarjetas de regalo de esa venta quedan desactivadas y pierden su saldo de $450.00.'),
+    })
   })
 
   it('al confirmar no se pregunta aquí: lo decide el servicio bajo su candado', async () => {

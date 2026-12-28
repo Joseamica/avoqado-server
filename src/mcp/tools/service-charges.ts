@@ -3,6 +3,7 @@ import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { planGateMessage } from '../planGate'
@@ -75,9 +76,11 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
       const charge = await prisma.serviceCharge.findFirst({ where: { id: serviceChargeId, venueId, active: true } })
       if (!charge) return text({ ok: false, error: 'No encontré ese cobro por servicio en el catálogo del local.' })
 
+      // La misma fórmula que el alta y el recálculo (Codex r4 #2): lo que se aprueba es lo que se cobra.
+      const amount = importeDeCargo(charge.type, charge.value, baseDeCargos(order.subtotal, order.discountAmount)).toNumber()
+      const otro = cayoEnOtro([orderId, charge.id, charge.name, charge.type, String(charge.value), amount, String(order.total)])
+      if (otro) return otro
       if (!confirm) {
-        // La misma fórmula que el alta y el recálculo (Codex r4 #2): lo que se aprueba es lo que se cobra.
-        const amount = importeDeCargo(charge.type, charge.value, baseDeCargos(order.subtotal, order.discountAmount)).toNumber()
         return text({
           ok: false,
           requiresConfirmation: true,

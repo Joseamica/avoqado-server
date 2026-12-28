@@ -31,7 +31,7 @@ jest.mock('../../../src/services/planesLibres/cortesia.service', () => ({
 import jwt from 'jsonwebtoken'
 import { ConflictError } from '@/errors/AppError'
 import { api, startApiServer } from '@tests/__helpers__/apiServer'
-import { mirrorTokenRoleOnStaffVenue, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
+import { mirrorTokenRoleOnStaffVenue, SESION_DE_PRUEBA, simularSuperadminReal } from '@tests/__helpers__/venueRoleMock'
 
 const app = require('../../../src/app').default
 startApiServer(() => app)
@@ -44,9 +44,13 @@ const HASTA = '2027-01-04T06:00:00.000Z'
 function token(role: string) {
   mirrorTokenRoleOnStaffVenue(role, VENUE)
   simularSuperadminReal(role === 'SUPERADMIN')
-  return jwt.sign({ sub: 'user_test', orgId: 'org_test', venueId: VENUE, role }, process.env.ACCESS_TOKEN_SECRET as string, {
-    expiresIn: '15m',
-  })
+  return jwt.sign(
+    { sub: 'user_test', orgId: 'org_test', venueId: VENUE, role, sid: SESION_DE_PRUEBA },
+    process.env.ACCESS_TOKEN_SECRET as string,
+    {
+      expiresIn: '15m',
+    },
+  )
 }
 const como = (role = 'SUPERADMIN') => ({ Authorization: `Bearer ${token(role)}` })
 

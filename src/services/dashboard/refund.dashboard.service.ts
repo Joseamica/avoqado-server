@@ -68,7 +68,13 @@ import {
   esCantidadNoNegativaEnCentavos,
   esCantidadPositivaEnCentavos,
 } from '../shared/devueltoDeUnCobro'
-import { EXCHANGE_REFUND_ROLE, type ExchangeRefundRole } from '../exchanges/exchangeMarks'
+import {
+  EXCHANGE_REFUND_ROLE,
+  type ExchangeRefundRole,
+  cuentasDeLaCompra,
+  cuentasDeLaCompraBloqueadaEnTx,
+  WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT,
+} from '../exchanges/exchangeMarks'
 import { anotarRegresoDeArticulosEnTx, type Regreso } from '../inventory/reponerLoQueFalta'
 import { applyCustomerReturnPosting } from '../inventory/inventoryPosting.service'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
@@ -468,14 +474,54 @@ export async function devueltoParaElDetalle(
  * hz:433063d4:D18: los ids de las devoluciones de TODA la cuenta (de todos sus cobros y de cualquier pantalla), con la cuenta ya
  * bloqueada. Es lo que la hoja de la puerta vio (`devolucionesDelFolioVistas`).
  */
-export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+export async function devolucionesDeLaCuentaEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string | string[],
+): Promise<string[]> {
   const filas = await tx.payment.findMany({
-    where: { venueId, orderId, type: PaymentType.REFUND },
+    where: { venueId, type: PaymentType.REFUND, orderId: Array.isArray(orderId) ? { in: orderId } : orderId },
     select: { id: true },
     orderBy: { id: 'asc' },
     take: TOPES_POR_ORDEN.movimientos + 1,
   })
   return filas.map(f => f.id)
+}
+
+/** hz:801a9cf9:D2: las de la cuenta de este cobro, para que el panel se quede con ellas al abrir «Emitir reembolso» y las mande al confirmar. */
+export async function devolucionesDelFolioDelCobro(venueId: string, paymentId: string): Promise<string[]> {
+  const cobro = await prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: { orderId: true } })
+  return cobro?.orderId ? devolucionesDeLaCompraEnTx(prisma, venueId, cobro.orderId) : []
+}
+
+/** hz:801a9cf9:D2: las de la cuenta y, si hubo un Cambio, las de todas las cuentas de esa compra. Es lo que ven y mandan el POS, el panel y el asistente. */
+export async function devolucionesDeLaCompraEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+  return devolucionesDeLaCuentaEnTx(tx, venueId, await cuentasDeLaCompra(tx, venueId, orderId))
+}
+
+const RECIENTE_MS = 3 * 60_000
+
+/**
+ * hz:801a9cf9:D2: pasar a saldo a favor desde una app que no dice qué devoluciones vio (las publicadas, y todo Cambio) espera 3 minutos si
+ * de esa compra acaba de salir dinero: la hoja pudo abrirse antes y lo daría otra vez. No importa quién lo devolvió ni desde qué cuenta: quien
+ * confirma el envío de otra persona puede ser el mismo que ya lo rehízo. Se llama con la cuenta ya bloqueada y la llave ya reconocida.
+ */
+export async function rechazarSiAcabaDeDevolverseEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<void> {
+  const recientes = await tx.payment.count({
+    where: {
+      venueId,
+      type: PaymentType.REFUND,
+      orderId: { in: await cuentasDeLaCompraBloqueadaEnTx(tx, venueId, orderId) },
+      createdAt: { gt: new Date(Date.now() - RECIENTE_MS) },
+      // El gemelo del crédito de un Cambio no saca dinero: sólo lo pasa a la venta nueva.
+      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+    },
+  })
+  if (recientes > 0)
+    throw new ConflictError(
+      'Acaba de registrarse otra devolución de esta compra. Revisa cuánto queda por devolver; si aún falta, inténtalo en 3 minutos.',
+      'STORE_CREDIT_RECENT_REFUND',
+    )
 }
 
 /**
@@ -484,11 +530,15 @@ export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, v
  */
 export async function exigirDevolucionesVistasEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; devolucionesDelFolioVistas: string[] },
+  p: { venueId: string; orderId: string; compra?: true; devolucionesDelFolioVistas: string[] },
 ): Promise<void> {
-  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
+  const actuales = p.compra
+    ? await devolucionesDeLaCuentaEnTx(tx, p.venueId, await cuentasDeLaCompraBloqueadaEnTx(tx, p.venueId, p.orderId))
+    : await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
   const vistas = new Set(p.devolucionesDelFolioVistas)
-  if (actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
+  // Pasado el tope la lista viene cortada y una nueva podría quedar fuera: no se adivina. La puerta del paquete sigue como estaba.
+  const cortada = p.compra && actuales.length > TOPES_POR_ORDEN.movimientos
+  if (cortada || actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
 }
 
 export interface RefundableLine {
@@ -2330,19 +2380,13 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
       throw new BadRequestError('«Devolver paquete» va por su importe, sin productos ni propina.')
     }
   }
-  // Saldo a favor (spec §5.5, Codex r2 h1): la huella NO lleva a la cajera. Si la app muere tras el commit y reenvía OTRA cajera con la
-  // misma llave, se reconoce el reembolso original (que conserva a quien lo hizo) en vez de responder IDEMPOTENCY_KEY_REUSED. Fuera del
-  // saldo a favor sigue como siempre. `abonar` (una función) no entra al JSON; `customerId` sí: otra clienta no es repetición.
+  // Saldo a favor (spec §5.5, Codex r2 h1) y, desde hz:801a9cf9:D2, todo reembolso: la huella NO lleva a la cajera. El POS guarda el envío
+  // y, si se perdió la respuesta, lo confirma quien esté: se reconoce el reembolso original (que conserva a quien lo hizo) en vez de
+  // responder IDEMPOTENCY_KEY_REUSED. `abonar` (una función) no entra al JSON; `customerId` sí: otra clienta no es repetición.
   // 🔴 D5 (Codex servidor r3 #4): tampoco `permisoConcedido`. Lo añade la autorización (no es la operación): con él en la huella, una
   // devolución guardada antes de que existiera perdía su acuse al reintentarse (409 en vez del reembolso ya hecho).
-  const requestHash = input.idempotencyKey
-    ? operationHash({
-        ...input,
-        idempotencyKey: undefined,
-        permisoConcedido: undefined,
-        ...(input.aSaldoAFavor ? { staffId: undefined } : {}),
-      })
-    : null
+  const huella = (staffId?: string | null) => operationHash({ ...input, idempotencyKey: undefined, permisoConcedido: undefined, staffId })
+  const requestHash = input.idempotencyKey ? huella() : null
   const existingAttempt = async (db: Pick<Prisma.TransactionClient, 'payment'>): Promise<IssueRefundResult | null> => {
     if (!input.idempotencyKey) return null
     const previous = await db.payment.findUnique({
@@ -2354,7 +2398,8 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
     if (
       previous.type !== PaymentType.REFUND ||
       data.originalPaymentId !== input.paymentId ||
-      data.idempotencyRequestHash !== requestHash ||
+      // La segunda es la de antes del 26-dic-2026, con la cajera: un registro de la TPV o de un pedido en línea puede cruzar la publicación.
+      ![requestHash, huella(input.staffId)].includes(data.idempotencyRequestHash as string) ||
       !Number.isSafeInteger(data.remainingAfterCents)
     ) {
       throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')

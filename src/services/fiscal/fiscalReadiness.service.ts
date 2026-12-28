@@ -10,7 +10,7 @@ import { FacturapiProvider } from './providers/facturapi.provider'
  * Responde "¿qué le falta a este local para empezar a operar la contabilidad fiscal?" — la fricción
  * real para encender el módulo en un negocio nuevo. Es SÓLO lectura: inspecciona lo que ya existe
  * (emisor, CSD, catálogo, configuración contable, empleados) y devuelve un checklist con estatus por
- * ítem + las CAPACIDADES que se desbloquean (facturar / timbrar nómina / contabilidad electrónica).
+ * ítem + las CAPACIDADES que se desbloquean (facturar / contabilidad electrónica).
  * No muta nada. Gated PREMIUM (bundle con CFDI), igual que el resto de Capa B.
  */
 
@@ -36,7 +36,7 @@ export interface FiscalReadinessResult {
   capabilities: {
     /** Timbrar CFDI de ingreso (factura): emisor + CSD ACTIVO. */
     puedeFacturar: boolean
-    /** Timbrar recibos de nómina: puedeFacturar + ≥1 empleado activo con clave de entidad federativa. */
+    /** Siempre false: timbrar nómina no se ofrece todavía (founder, 26-dic; hz:9bf53679:D2). El campo sigue por las pantallas ya publicadas. */
     puedeTimbrarNomina: boolean
     /** Generar contabilidad electrónica (catálogo + balanza): catálogo sembrado + todos los mapeos asignados. */
     contabilidadElectronicaLista: boolean
@@ -77,7 +77,6 @@ export function assembleReadiness(
     mappingsTotal: number
     mappingsAssigned: number
     empleadosActivos: number
-    empleadosSinClaveEntFed: number
   },
   now: Date,
 ): FiscalReadinessResult {
@@ -104,14 +103,14 @@ export function assembleReadiness(
     })
   }
 
-  // 3. Sello digital (CSD) — necesario para timbrar (factura y nómina).
+  // 3. Sello digital (CSD) — necesario para timbrar facturas.
   const daysToCsdExpiry = emisor ? daysUntil(emisor.csdExpiresAt, now) : null
   if (!emisor || emisor.csdStatus === 'NONE' || !emisor.providerKeyEnc) {
     checks.push({
       key: 'csd',
       label: 'Sello digital (CSD)',
       status: 'missing',
-      detail: 'Sube tu CSD (.cer + .key) en Facturación para poder timbrar facturas y nómina.',
+      detail: 'Sube tu CSD (.cer + .key) en Facturación para poder timbrar facturas.',
     })
   } else if (emisor.csdStatus === 'UPLOADED') {
     checks.push({
@@ -162,7 +161,7 @@ export function assembleReadiness(
     }
   }
 
-  // 4. Código postal del local (lugar de expedición / receptor de nómina).
+  // 4. Código postal del local.
   checks.push(
     input.venueZipCode
       ? { key: 'cp', label: 'Código postal de la sucursal', status: 'ok', detail: `CP ${input.venueZipCode}.` }
@@ -170,7 +169,7 @@ export function assembleReadiness(
           key: 'cp',
           label: 'Código postal de la sucursal',
           status: 'warn',
-          detail: 'Captura el código postal de la sucursal; sin él los recibos de nómina usan 00000.',
+          detail: 'Falta el código postal de la sucursal.',
         },
   )
 
@@ -211,29 +210,22 @@ export function assembleReadiness(
     })
   }
 
-  // 7. Nómina (opcional) — empleados listos para timbrar.
+  // 7. Nómina (opcional).
   if (input.empleadosActivos === 0) {
     checks.push({ key: 'nomina', label: 'Nómina (empleados)', status: 'ok', detail: 'Sin empleados activos (la nómina es opcional).' })
-  } else if (input.empleadosSinClaveEntFed > 0) {
-    checks.push({
-      key: 'nomina',
-      label: 'Nómina (empleados)',
-      status: 'warn',
-      detail: `${input.empleadosSinClaveEntFed}/${input.empleadosActivos} empleado(s) sin clave de entidad federativa; sus recibos no se podrán timbrar.`,
-    })
   } else {
     checks.push({
       key: 'nomina',
       label: 'Nómina (empleados)',
       status: 'ok',
-      detail: `${input.empleadosActivos} empleado(s) activos con sus datos fiscales completos.`,
+      detail: `${input.empleadosActivos} empleado(s) activos.`,
     })
   }
 
   const csdActivo = !!emisor && emisor.csdStatus === 'ACTIVE' && !!emisor.providerKeyEnc
   const capabilities = {
     puedeFacturar: csdActivo,
-    puedeTimbrarNomina: csdActivo && input.empleadosActivos - input.empleadosSinClaveEntFed >= 1,
+    puedeTimbrarNomina: false,
     contabilidadElectronicaLista: input.catalogSeeded && unassigned === 0,
   }
 
@@ -274,7 +266,7 @@ export async function getFiscalReadiness(venueId: string): Promise<FiscalReadine
     }
   }
 
-  const [emisor, venue, catalog, mappingsResult, empleadosActivos, empleadosSinClaveEntFed] = await Promise.all([
+  const [emisor, venue, catalog, mappingsResult, empleadosActivos] = await Promise.all([
     prisma.fiscalEmisor.findFirst({
       where: { venueId },
       orderBy: { createdAt: 'asc' },
@@ -292,7 +284,6 @@ export async function getFiscalReadiness(venueId: string): Promise<FiscalReadine
     getCatalog(venueId),
     getMappings(venueId),
     prisma.employee.count({ where: { organizationId: scope.organizationId, rfc: scope.rfc, activo: true } }),
-    prisma.employee.count({ where: { organizationId: scope.organizationId, rfc: scope.rfc, activo: true, claveEntFed: null } }),
   ])
 
   // Carta Manifiesto: consulta VIVA al PAC, fail-open — un PAC caído no puede
@@ -317,7 +308,6 @@ export async function getFiscalReadiness(venueId: string): Promise<FiscalReadine
       mappingsTotal: mappingsResult.mappings.length,
       mappingsAssigned: mappingsResult.mappings.filter(m => m.account).length,
       empleadosActivos,
-      empleadosSinClaveEntFed,
     },
     new Date(),
   )

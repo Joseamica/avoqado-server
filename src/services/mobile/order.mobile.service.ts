@@ -10,6 +10,7 @@ import {
   MOTIVO_OTRO_COBRO_DE_LA_CITA,
   reservaTraeAnticipoPorAplicar,
 } from '@/services/reservation/reservationPrepaymentPredicates'
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
@@ -26,7 +27,7 @@ import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchan
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
 import { esLlaveDeRonda } from './llaveDeRonda'
-import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
+import { candadoDeLaLlave, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
@@ -239,7 +240,7 @@ import {
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
 import { membresiaDeQuienLlama } from '../tpv/discount.tpv.service'
-import { FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
+import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, nombreDeFicha, rechazarSiEsFicha, rechazarUnionDePosViejo } from '../tpv/fichas.service'
 import { exigirLugarEsperado, juzgarFalloDelCandado, type EsperadoDeAnular } from '../shared/lugarEsperado'
 import {
   apartarClientesDelFiado,
@@ -666,6 +667,8 @@ export interface CreatedOrderResponse {
   stampReward?: StampRewardOnOrderResult
   id: string
   orderNumber: string
+  /** Sólo al reintentar una venta que ya existía y que debe OTRO cliente que el mandado ahora (hz:f240839f:D14). */
+  otherCustomer?: DeOtroCliente
   status: string
   paymentStatus: string
   subtotal: number
@@ -730,6 +733,7 @@ function flattenOrderModifiers(order: any): any {
 
   return {
     ...order,
+    ...(order.covers === 0 ? { covers: null } : {}), // «Sin comensales» (`comensalesParaLaApp`)
     items:
       order.items?.map((item: any) => ({
         ...item,
@@ -4012,6 +4016,8 @@ async function responderConOrdenExistente(
   input: CreateOrderInput,
   carrera = false,
 ): Promise<CreatedOrderResponse> {
+  // La venta de «Cobrar» de la terminal que sube con otro tipo de pedido (hz:0dc01bdd:D3): gana lo último que eligió la cajera.
+  if (orden.source === 'TPV' && input.orderType) await corregirElTipoDeCobrar(venueId, orden.id, input.orderType)
   const llave = normalizeExternalId(input.externalId)
   // S5: con la petición guardada de su combo, responde con ella y nunca vuelve a canjear (aunque el cuerpo ya no traiga el premio).
   const guardada = leerPeticionGuardada(orden.stampRewardRequest)
@@ -4059,7 +4065,8 @@ async function responderConOrdenExistente(
   )
   // El primer intento ya avisó (si llegó a hacerlo): el aviso se deduplica por llave.
   avisarPrecioNoReconocido(venueId, input, orden, cambios)
-  return cambios.length ? { ...respuesta, priceChanges: cambios } : respuesta
+  const otherCustomer = await deOtroCliente(prisma, orden.id, input.customerId)
+  return { ...respuesta, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
 }
 
 /**
@@ -4260,7 +4267,7 @@ export async function getOrder(
     // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
     customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
-    covers: flattenedOrder.covers ?? null,
+    covers: comensalesParaLaApp(flattenedOrder.covers),
     orderType: flattenedOrder.type,
     // Applied ORDER-level discounts, for the check panel's Descuentos list.
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
@@ -4501,7 +4508,7 @@ export async function updateOrderDetailsInTransaction(
     data: {
       name: updated.customerName,
       notes: updated.specialRequests,
-      covers: updated.covers,
+      covers: comensalesParaLaApp(updated.covers),
       customerId: updated.customerId,
       orderType: updated.type,
     },
@@ -6227,6 +6234,7 @@ export async function mergeOrdersInTransaction(
         paidAmount: true,
         tipAmount: true,
         tableId: true,
+        total: true,
         // D3 (Codex r7 #1): el total del destino ANTES de juntar, para la puerta.
         subtotal: true,
         discountAmount: true,
@@ -6244,6 +6252,7 @@ export async function mergeOrdersInTransaction(
       select: {
         id: true,
         orderNumber: true,
+        total: true,
         status: true,
         paymentStatus: true,
         tableId: true,
@@ -6494,7 +6503,9 @@ export async function mergeOrdersInTransaction(
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
       cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
       // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
-      ...(cargosQuePasan.length > 0 ? { covers: Math.max(target.covers ?? 0, source.covers ?? 0) } : {}),
+      ...(cargosQuePasan.length > 0
+        ? { covers: (target.covers ?? source.covers) === null ? null : Math.max(target.covers ?? 0, source.covers ?? 0) }
+        : {}),
       // Si una de las dos era fiado, lo que queda es fiado: la deuda no se esconde al juntar (`shared/porCobrar.ts`).
       payLater: combinarPayLater(freshTarget.payLater, freshSource.payLater),
       ...(duenoQueQueda && !freshTarget.customerId ? { customerId: duenoQueQueda } : {}),
@@ -6654,7 +6665,10 @@ export async function publishMergedOrders(
   })
 }
 
-/** `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. */
+/**
+ * `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. `dentroDeLaTx`: lo que tiene que
+ * quedar escrito junto con la unión (recibe cómo estaban las dos cuentas bajo su candado); si falla, no se juntan.
+ */
 export async function mergeOrders(
   venueId: string,
   targetOrderId: string,
@@ -6662,11 +6676,16 @@ export async function mergeOrders(
   staffId?: string,
   unir?: PedidoDeUnir,
   motivo?: string,
+  dentroDeLaTx?: (tx: TxConReintento, union: Awaited<ReturnType<typeof mergeOrdersInTransaction>>) => Promise<unknown>,
 ) {
-  const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
-    etiqueta: 'mergeOrders',
-    ...ORDER_LOCK_WAIT_BUDGET,
-  })
+  const result = await withDeadlockRetry(
+    tx =>
+      mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir).then(async union => {
+        await dentroDeLaTx?.(tx, union)
+        return union
+      }),
+    { etiqueta: 'mergeOrders', ...ORDER_LOCK_WAIT_BUDGET },
+  )
   await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }
@@ -7856,6 +7875,7 @@ export async function registrarAbonoEnTx(
     sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
     turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
     clientCreatedAt: horaDelAparatoDelCobro,
+    deTerminal: !!entrada.terminalSerial,
   })
 
   const newPayment = await tx.payment.create({
@@ -10943,7 +10963,7 @@ export async function attachCustomerToOrder(
   orderId: string,
   customerId: string,
   staffId?: string | null,
-  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string } = {},
+  opciones: { actor?: CustomerAttributionActor; historicalOnly?: boolean; paymentId?: string; sinReemplazar?: boolean } = {},
 ) {
   const pedido = customerId?.trim()
 

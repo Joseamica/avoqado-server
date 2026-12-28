@@ -5,7 +5,8 @@ jest.mock('@/services/shared/descuentoDelCliente.service', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    customer: { findMany: jest.fn(), findFirst: jest.fn() },
+    customer: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn() },
+    venue: { findUnique: jest.fn() },
     referralProgramConfig: { findUnique: jest.fn() },
   },
 }))
@@ -85,6 +86,29 @@ describe('descuentoDelCliente en los clientes de la TPV', () => {
     expect(r.map(x => x.id)).toEqual(['a', 'b'])
     expect(r.every(x => x.descuentoDelCliente === null)).toBe(true)
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ venueId: 'v1', error: 'db caída' }))
+  })
+
+  it('quickCreateCustomer: el correo de bienvenida lleva el mensaje que escribió el negocio (hz:5f9d6fb6:D1)', async () => {
+    const send = jest.spyOn(await import('@/services/email.service'), 'sendReferralWelcomeEmail').mockResolvedValue(true)
+    jest.spyOn(await import('@/services/referrals/referralCard.service'), 'generateWelcomeCard').mockResolvedValue(Buffer.from('png'))
+    jest.spyOn(await import('@/services/referrals/referralCode.service'), 'generateReferralCode').mockResolvedValue('LUZ-1')
+    p.customer.findFirst.mockResolvedValue(null)
+    p.customer.findUnique.mockResolvedValue({ marketingConsent: true })
+    p.venue.findUnique.mockResolvedValue({ slug: 'luz', name: 'Luz' })
+    p.referralProgramConfig.findUnique.mockResolvedValue({
+      active: true,
+      codePrefix: 'LUZ',
+      newCustomerDiscountPercent: 10,
+      welcomeMessageTemplate: 'Trae tu identificación',
+    })
+    ;(withDeadlockRetry as jest.Mock)
+      .mockResolvedValueOnce({ ...fila('n'), email: 'n@clientes.mx', referralCode: null })
+      .mockResolvedValueOnce({ count: 1 })
+    await quickCreateCustomer('v1', { email: 'n@clientes.mx' })
+    expect(p.referralProgramConfig.findUnique).toHaveBeenLastCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ welcomeMessageTemplate: true }) }),
+    )
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ referralCode: 'LUZ-1', mensaje: 'Trae tu identificación' }))
   })
 
   it('quickCreateCustomer: nuevo trae null', async () => {

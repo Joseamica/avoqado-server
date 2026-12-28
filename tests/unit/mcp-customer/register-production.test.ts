@@ -20,6 +20,8 @@ const mockDeshacer = jest.fn()
 const mockListar = jest.fn()
 const mockPlan = jest.fn()
 const mockAudit = jest.fn()
+const mockEntra = jest.fn()
+const mockSale = jest.fn()
 /** La zona guardada de la sucursal (las altas viejas traen «GMT-6», que no es IANA). */
 let mockZona = 'America/Mexico_City'
 jest.mock('@/utils/prismaClient', () => ({
@@ -36,8 +38,15 @@ jest.mock('@/utils/prismaClient', () => ({
 }))
 jest.mock('@/services/inventory/produccion.service', () => ({
   ...jest.requireActual('@/services/inventory/produccion.service'),
-  registrarProduccion: (...a: unknown[]) => mockRegistrar(...a),
-  deshacerProduccion: (...a: unknown[]) => mockDeshacer(...a),
+  // Como el servicio: ya con todo escrito, enseña lo que hizo; si ahí se detiene (el ensayo de la vista previa), no se guardó nada.
+  registrarProduccion: async (...a: unknown[]) => {
+    ;(a[5] as undefined | ((entra: unknown) => void))?.(mockEntra())
+    return mockRegistrar(...a.slice(0, 5))
+  },
+  deshacerProduccion: async (...a: unknown[]) => {
+    ;(a[5] as undefined | ((sale: unknown) => void))?.(mockSale())
+    return mockDeshacer(...a.slice(0, 5))
+  },
   listarProducciones: (...a: unknown[]) => mockListar(...a),
 }))
 jest.mock('@/services/access/access.service', () => ({
@@ -118,6 +127,9 @@ beforeEach(async () => {
     items: [{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', quantity: '40', newStock: '38' }],
     idempotencyKey,
   }))
+  mockEntra.mockReturnValue([
+    { rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', entra: 40, quedan: 38, cubre: 2, costo: 160, caduca: null },
+  ])
   c = await connected()
 })
 afterEach(async () => c.close())
@@ -138,7 +150,11 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
       createdByName: 'Ana López',
       undoneAt: null,
     })
-    expect(data?.message).toContain('última producción: 40 PIECE')
+    expect(data?.message).toContain(
+      'Entran 40 piezas de «Concha horneada» (SKU CONCHA-H): hoy hay -2 y quedarían 38. 2 piezas cubren lo que ya había salido sin existencia. Su costo es de $160.00.',
+    )
+    expect(data?.message).toContain('La última producción fue de 40 piezas (')
+    expect(data?.message).toMatch(/No se descuentan los ingredientes con que se hizo\.$/)
     // La hora de la sucursal (16:32 UTC = 10:32 en la Ciudad de México), no la del proceso (Codex código r3 #10).
     expect(data?.message).toMatch(/10:32/)
     // Dos insumos con el mismo nombre se distinguen por su SKU en el texto que ve el operador (Codex código r1 #9).
@@ -179,6 +195,19 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
     )
     // El servicio ya escribe su ActivityLog con origen MCP: no se duplica.
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si entretanto cambió su costo, se detiene sin registrar; si sólo se vendió, no', async () => {
+    const [e] = mockEntra()
+    const pedir = async (entra: object) => {
+      mockEntra.mockReturnValue([e])
+      const { data } = await c.call(args)
+      mockEntra.mockReturnValue([{ ...e, ...entra }])
+      return (await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })).data
+    }
+    expect(await pedir({ costo: 200 })).toMatchObject({ ok: false, stale: true })
+    expect(mockRegistrar).not.toHaveBeenCalled()
+    expect(await pedir({ quedan: 30 })).toMatchObject({ ok: true })
   })
 
   it('no confirma sin token, ni con otra cantidad u otro insumo', async () => {
@@ -288,7 +317,7 @@ describe('undo_production (founder, 7-dic)', () => {
 
   beforeEach(() => {
     mockFindRuns.mockResolvedValue([corrida])
-    mockFindMany.mockResolvedValue([{ id: CONCHA, currentStock: new Decimal(45) }])
+    mockSale.mockReturnValue([{ rawMaterialId: CONCHA, name: 'Concha horneada', unit: 'PIECE', producido: 40, sale: 40, habia: 45 }])
     mockDeshacer.mockResolvedValue({ runId: 'crun-1', alreadyUndone: false, undoneAt: '2026-12-07T16:45:00.000Z', items: [] })
     mockListar.mockResolvedValue({ items: [{ runId: 'crun-1' }], total: 1, hasMore: false, nextOffset: null })
   })
@@ -299,15 +328,14 @@ describe('undo_production (founder, 7-dic)', () => {
     expect(mockListar).toHaveBeenCalledWith('A', { limit: 20 })
   })
 
-  it('vista previa: dice que QUITA esas cantidades sobre la existencia de ese momento (puede quedar en negativo), sin escribir', async () => {
+  it('vista previa: dice cuánto quita, cuánto hay hoy y cuánto quedaría, sin escribir', async () => {
     const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
     expect(data).toMatchObject({
       requiresConfirmation: true,
       runId: 'crun-1',
       items: [expect.objectContaining({ quantity: '40', stockNow: 45 })],
     })
-    expect(String(data?.message)).toMatch(/se quitarán 40 PIECE de «Concha horneada» \(hoy hay 45\)/)
-    expect(String(data?.message)).toMatch(/negativo/)
+    expect(String(data?.message)).toContain('Se quitan 40 piezas de «Concha horneada»: hoy hay 45 y quedarían 5.')
     expect(data?.confirmationArguments).toEqual({ venueId: 'A', runId: 'crun-1' })
     expect(mockDeshacer).not.toHaveBeenCalled()
   })
@@ -316,7 +344,7 @@ describe('undo_production (founder, 7-dic)', () => {
     mockZona = 'GMT-6'
     const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
     expect(data).toMatchObject({ requiresConfirmation: true, runId: 'crun-1' })
-    expect(String(data?.message)).toMatch(/Deshacer la producción del .*10:32/)
+    expect(String(data?.message)).toMatch(/Se deshace la producción del .*10:32/)
   })
 
   it('confirma con el token, por el servicio y con el origen MCP', async () => {
@@ -324,6 +352,14 @@ describe('undo_production (founder, 7-dic)', () => {
     const r = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken }, 'undo_production')
     expect(r.data).toMatchObject({ ok: true, alreadyUndone: false })
     expect(mockDeshacer).toHaveBeenCalledWith('A', 'daniel', 'crun-1', 'MCP', { source: 'customer-mcp', mcpClientId: 'cli-1' })
+  })
+
+  it('🔴 si entretanto caducó una parte, se detiene: ya no quitaría lo mismo', async () => {
+    const { data } = await c.call({ venueId: 'A', runId: 'crun-1' }, 'undo_production')
+    mockSale.mockReturnValue([{ ...mockSale()[0], sale: 30 }])
+    const r = await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken }, 'undo_production')
+    expect(r.data).toMatchObject({ ok: false, stale: true })
+    expect(mockDeshacer).not.toHaveBeenCalled()
   })
 
   it('no confirma sin token ni con otra producción', async () => {

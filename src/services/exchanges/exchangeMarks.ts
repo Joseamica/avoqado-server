@@ -14,6 +14,7 @@
  */
 import { Prisma, TenderSystemKind } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 
 /** La llave de la venta nueva de un cambio: `exchange:<llave del cambio>` (`exchangeTx.createExchangeSaleInTx`). Es sólo del cambio. */
 const PREFIJO_DE_CAMBIO = 'exchange:'
@@ -136,6 +137,42 @@ export function whereDevolucionConOrigen(paymentId: string): Prisma.PaymentWhere
       },
     ],
   }
+}
+
+/**
+ * hz:801a9cf9:D2: todas las cuentas de una COMPRA: la suya y las que comparten dinero con ella por el crédito de un «Cambio», hacia atrás,
+ * hacia adelante y entre hermanas. Sigue los MISMOS vínculos que el candado (`lockExistingOrderForPayment`): si siguiera otros, dos
+ * cuentas se compararían sin esperarse. Un cobro que dio crédito no cambia de cuenta (`reasignarCobro`),
+ * y un Cambio que no pasó dinero (una pieza en $0) no une dos ventas. Sin créditos (casi siempre) es sólo la suya.
+ */
+export async function cuentasDeLaCompra(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  venueId: string,
+  orderId: string,
+): Promise<string[]> {
+  const cuentas = await db.$queryRaw<Array<{ id: string }>>`
+    WITH RECURSIVE compra(id) AS (
+      SELECT ${orderId}::text
+      UNION
+      SELECT otro."orderId"
+      FROM compra c
+      JOIN "Payment" suyo ON suyo."orderId" = c.id AND suyo."venueId" = ${venueId}
+      JOIN "ExchangeCreditLink" l ON l."venueId" = ${venueId} AND (l."originPaymentId" = suyo.id OR l."creditPaymentId" = suyo.id)
+      JOIN "Payment" otro ON otro.id IN (l."originPaymentId", l."creditPaymentId") AND otro."venueId" = ${venueId} AND otro."orderId" IS NOT NULL
+    )
+    SELECT id FROM compra`
+  return cuentas.map(c => c.id)
+}
+
+/**
+ * hz:801a9cf9:D2: las cuentas de la compra, ya con la primera de todas bloqueada. Quien llama trae el candado de `orderId`, calculado antes de
+ * esperarlo: si un Cambio terminó mientras tanto, le faltaría la cuenta de origen y dos devoluciones de la misma compra no se esperarían.
+ */
+export async function cuentasDeLaCompraBloqueadaEnTx(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<string[]> {
+  const cuentas = await cuentasDeLaCompra(tx, venueId, orderId)
+  if (cuentas.length === 1) return cuentas
+  await lockExistingOrderForPayment(tx, { venueId, orderId, additionalOrderIds: [orderId] })
+  return cuentasDeLaCompra(tx, venueId, orderId)
 }
 
 /**

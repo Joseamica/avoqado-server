@@ -3,6 +3,10 @@ import { z } from 'zod'
 import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason } from '@prisma/client'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
+import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
+import { ensayar, soloSiEs } from '@/utils/ensayar'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { deCuantoACuanto, di, verbo } from './existencias'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
@@ -17,6 +21,8 @@ import {
   receiveInterVenueTransfer,
   rejectInterVenueTransfer,
   resolveInterVenueTransferVariance,
+  type DiferenciaQueSeCierra,
+  type RenglonQueSale,
 } from '@/services/dashboard/interVenueTransfer.service'
 import { diaDelReporte, presentationQuantity } from '@/schemas/dashboard/interVenueTransfer.schema'
 
@@ -31,6 +37,47 @@ const itemQuantity = z.object({
 const dispatchItemQuantity = itemQuantity.extend({
   shortfallReason: z.string().min(3).optional().describe('Obligatorio cuando sale menos de lo solicitado'),
 })
+const POR_QUE_FALTO: Record<InterVenueTransferVarianceReason, string> = {
+  NOT_DISPATCHED: 'porque no se despachó',
+  DAMAGED: 'porque llegó con daños',
+  LOST_IN_TRANSIT: 'porque se perdió en el camino',
+  QUANTITY_ERROR: 'por un error de cantidad',
+  OTHER: 'por otro motivo',
+}
+
+/** hz:39ee10e9:D9 · Lo que sale en cada renglón; `ya` = ya se guardó. El mismo insumo en varios renglones dice sus existencias una vez, al final. */
+const loQueSale = (renglones: RenglonQueSale[], ya: boolean): string[] =>
+  renglones.map(r => {
+    const p = r.enPresentacion
+    const deEste = renglones.filter(x => x.rawMaterialId === r.rawMaterialId)
+    return [
+      `${ya ? verbo(r.sale, 'Salió', 'Salieron') : verbo(r.sale, 'Sale', 'Salen')} ${di(r.sale, r.unit)} de «${r.nombre}»`,
+      p ? ` (${p.sale} de «${p.nombre}»)` : '',
+      r.area ? ` para «${r.area}»` : '',
+      deEste[deEste.length - 1] === r ? `: ${deCuantoACuanto(deEste[0].habia, r.quedan, ya)}.` : '.',
+      r.sale < r.pidieron
+        ? ` Pidieron ${di(r.pidieron, r.unit)}${p?.pidieron ? ` (${p.pidieron} de «${p.nombre}»)` : ''}; ${ya ? 'salió' : 'sale'} menos por: «${r.motivo}».`
+        : '',
+    ].join('')
+  })
+const loQueCuesta = (renglones: { costo: number }[]) => renglones.reduce((t, r) => t + Math.round(r.costo * 10_000), 0) / 10_000
+
+/** hz:39ee10e9:D9 · Las diferencias que se cierran y cómo queda el traslado; `ya` = ya se guardó. */
+const loQueSeCierra = (
+  diferencias: DiferenciaQueSeCierra[],
+  insumo: (itemId: string) => { nombre: string; unit: string },
+  termina: boolean,
+  ya: boolean,
+) => [
+  ...diferencias.map(d => {
+    const { nombre, unit } = insumo(d.itemId)
+    const costo = d.reason === 'NOT_DISPATCHED' ? '' : ` y cuesta ${formatoPesos(d.costo)}`
+    return `Se ${ya ? 'cerró' : 'cierra'} la diferencia de ${di(d.cantidad, unit)} de «${nombre}» ${POR_QUE_FALTO[d.reason]}${costo}${d.pendiente > 0 ? `; ${ya ? verbo(d.pendiente, 'queda', 'quedan') : verbo(d.pendiente, 'quedaría', 'quedarían')} ${di(d.pendiente, unit)} por recibir o cerrar` : ''}.`
+  }),
+  `No ${ya ? 'cambiaron' : 'cambian'} las existencias de ninguna sucursal.`,
+  termina ? `Con eso el traslado ${ya ? 'quedó' : 'queda'} terminado, con diferencias.` : `El traslado sigue abierto.`,
+]
+
 const idempotencyKey = z.string().uuid().describe('UUID estable para reintentar exactamente la misma operación sin duplicarla')
 
 export function registerInterVenueTransferTools(server: McpServer, scope: McpScope): void {
@@ -227,23 +274,55 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
     async ({ venueId, transferId, idempotencyKey: key, items, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory-transfers:dispatch', venueId)
-      if (!confirm) {
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          change: { transferId, action: 'DISPATCH', items },
-          message: 'Esto descontará inventario FIFO de la sucursal de origen. Confirma con el operador y repite con confirm:true.',
+      const { number, sourceVenue, destinationVenue } = await getInterVenueTransfer(venueId, transferId)
+      const pedido = { idempotencyKey: key, items }
+      const exacto = (renglones: RenglonQueSale[]) =>
+        renglones.map(r => [r.itemId, r.nombre, r.sale, r.enPresentacion?.sale ?? null, r.costo])
+      try {
+        // Lo mismo que va a salir, o por qué se niega. `null`: ya había salido con esta clave.
+        const va = await ensayar<RenglonQueSale[]>(terminar =>
+          dispatchInterVenueTransfer(venueId, transferId, pedido, scope.staffId, terminar),
+        )
+        const otro = va && cayoEnOtro(exacto(va))
+        if (otro) return otro
+        if (!confirm && va) {
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            change: { transferId, action: 'DISPATCH', items },
+            message: [
+              `Se despacha el traslado ${number} de «${sourceVenue.name}» a «${destinationVenue.name}».`,
+              ...loQueSale(va, false),
+              `Lo que sale cuesta ${formatoPesos(loQueCuesta(va))}.`,
+              'Queda en camino hasta que lo reciban, y ya no se puede cancelar.',
+            ].join(' '),
+          })
+        }
+        const soloLoVisto = va && soloSiEs(exacto(va), exacto)
+        // Lo que de verdad quedó: entre el ensayo y esto se sigue vendiendo (Codex existencias r1 H5).
+        let salio: RenglonQueSale[] = []
+        const transfer = await dispatchInterVenueTransfer(venueId, transferId, pedido, scope.staffId, renglones => {
+          soloLoVisto?.(renglones)
+          salio = renglones
         })
+        if (va)
+          await auditMcpWrite(scope, {
+            action: 'MCP_INTER_VENUE_TRANSFER_DISPATCHED',
+            entity: 'InterVenueTransfer',
+            entityId: transferId,
+            venueId,
+            data: { idempotencyKey: key },
+          })
+        return text({
+          ok: true,
+          transfer,
+          message: va
+            ? [`Listo: salió el traslado ${number} a «${destinationVenue.name}».`, ...loQueSale(salio, true)].join(' ')
+            : `El traslado ${number} ya se había despachado; no salió nada otra vez.`,
+        })
+      } catch (err) {
+        return text(porQueNo(err))
       }
-      const transfer = await dispatchInterVenueTransfer(venueId, transferId, { idempotencyKey: key, items }, scope.staffId)
-      await auditMcpWrite(scope, {
-        action: 'MCP_INTER_VENUE_TRANSFER_DISPATCHED',
-        entity: 'InterVenueTransfer',
-        entityId: transferId,
-        venueId,
-        data: { idempotencyKey: key },
-      })
-      return text({ ok: true, transfer })
     },
   )
 
@@ -334,23 +413,57 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
     async ({ venueId, transferId, idempotencyKey: key, notes, items, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory-transfers:receive', venueId)
-      if (!confirm) {
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          change: { transferId, action: 'RESOLVE_VARIANCE', items },
-          message: 'Esto cerrará diferencias con los motivos indicados. Confirma con el operador y repite con confirm:true.',
-        })
+      const visto = await getInterVenueTransfer(venueId, transferId)
+      const insumo = (itemId: string) => {
+        const { destinationRawMaterial: nombre, unit } = visto.items.find(i => i.id === itemId)!
+        return { nombre: nombre.name, unit }
       }
-      const transfer = await resolveInterVenueTransferVariance(venueId, transferId, { idempotencyKey: key, notes, items }, scope.staffId)
-      await auditMcpWrite(scope, {
-        action: 'MCP_INTER_VENUE_TRANSFER_VARIANCE_RESOLVED',
-        entity: 'InterVenueTransfer',
-        entityId: transferId,
-        venueId,
-        data: { idempotencyKey: key },
-      })
-      return text({ ok: true, transfer })
+      const pedido = { idempotencyKey: key, notes, items }
+      type Cierra = { diferencias: DiferenciaQueSeCierra[]; status: InterVenueTransferStatus }
+      try {
+        // Lo mismo que se va a cerrar, o por qué se niega. `null`: ya se había cerrado con esta clave.
+        const va = await ensayar<Cierra>(terminar =>
+          resolveInterVenueTransferVariance(venueId, transferId, pedido, scope.staffId, terminar),
+        )
+        const otro = va && cayoEnOtro(va)
+        if (otro) return otro
+        const frases = (ya: boolean) =>
+          loQueSeCierra(va!.diferencias, insumo, va!.status === InterVenueTransferStatus.COMPLETED_WITH_VARIANCE, ya)
+        if (!confirm && va) {
+          // Lo que queda pendiente lo mueve este mismo cierre: con eso adentro, pedirlo otra vez no se reconocería.
+          siSeRepite({ en: transferId })
+          const deCada = items.flatMap(i => (i.notes ? [`Nota de «${insumo(i.itemId).nombre}»: «${i.notes}».`] : []))
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            change: { transferId, action: 'RESOLVE_VARIANCE', items },
+            message: [
+              `Traslado ${visto.number} de «${visto.sourceVenue.name}» a «${visto.destinationVenue.name}».`,
+              ...frases(false),
+              ...deCada,
+              ...(notes ? [`Nota: «${notes}».`] : []),
+            ].join(' '),
+          })
+        }
+        const transfer = await resolveInterVenueTransferVariance(
+          ...([venueId, transferId, pedido, scope.staffId, va ? soloSiEs<Cierra>(va, c => c) : undefined] as const),
+        )
+        if (va)
+          await auditMcpWrite(scope, {
+            action: 'MCP_INTER_VENUE_TRANSFER_VARIANCE_RESOLVED',
+            entity: 'InterVenueTransfer',
+            entityId: transferId,
+            venueId,
+            data: { idempotencyKey: key },
+          })
+        return text({
+          ok: true,
+          transfer,
+          message: va ? ['Listo.', ...frases(true)].join(' ') : 'Esa diferencia ya se había cerrado; no se cerró otra vez.',
+        })
+      } catch (err) {
+        return text(porQueNo(err))
+      }
     },
   )
 }

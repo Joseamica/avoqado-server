@@ -46,6 +46,13 @@ const mockedAdapterFor = adapterFor as jest.Mock
 const mockedHasAdapter = hasAdapter as jest.Mock
 const mockedUpdate = (prisma as any).deliveryChannelLink.update as jest.Mock
 
+/** Un catálogo cualquiera con algo que vender: vacío ya no es un relleno neutro, tiene su propia regla. */
+const CON_UN_PRODUCTO = {
+  venueId: 'venue1',
+  generatedAt: 'x',
+  categories: [{ name: 'C', products: [{ plu: 'S1', name: 'P', price: 10, modifierGroups: [] }] }],
+} as any
+
 const link = (overrides: any = {}): any => ({
   id: 'link1',
   venueId: 'venue1',
@@ -67,11 +74,14 @@ function adapter(publishOk = true) {
   }
 }
 
+/** La huella que quedó anotada: la última escritura (antes de mandar se olvida, y sólo se anota con el «sí»). */
+const huellaSellada = () => ((prisma as any).deliveryChannelLink.update as jest.Mock).mock.calls.at(-1)?.[0].data.lastMenuHash
+
 describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockedHasAdapter.mockReturnValue(true)
-    mockedSnapshot.mockResolvedValue({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+    mockedSnapshot.mockResolvedValue(CON_UN_PRODUCTO)
     mockedUpdate.mockResolvedValue({})
   })
 
@@ -94,7 +104,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const a = adapter()
     mockedAdapterFor.mockReturnValue(a)
     const primera = await syncChannelMenu(link())
-    const hash = mockedUpdate.mock.calls[0][0].data.lastMenuHash
+    const hash = huellaSellada()
     expect(primera.outcome).toBe('PUBLISHED')
 
     const r = await syncChannelMenu(link({ lastMenuHash: hash }))
@@ -109,10 +119,29 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     // silencioso y permanente.
     mockedAdapterFor.mockReturnValue(adapter(false))
 
-    const r = await syncChannelMenu(link())
+    const r = await syncChannelMenu(link({ lastMenuHash: 'huella-vieja' }))
 
     expect(r.outcome).toBe('FAILED')
-    expect(mockedUpdate).not.toHaveBeenCalled()
+    // Tampoco se queda la anterior: ya no se sabe qué carta hay allá, y volver a ella se daría por publicado.
+    expect(mockedUpdate.mock.calls.map(([c]: any) => c.data)).toEqual([{ lastMenuHash: null }])
+  })
+
+  it('🔴 si el envío llegó y se perdió su respuesta, volver a la carta anterior la manda otra vez', async () => {
+    // Latte publicado → se manda Té, llega, y la respuesta se pierde → el dueño regresa a Latte: allá sigue Té (Codex r3).
+    const a = adapter()
+    mockedAdapterFor.mockReturnValue(a)
+    const latte = link()
+    await syncChannelMenu(latte)
+    latte.lastMenuHash = huellaSellada()
+
+    a.buildMenuPayload.mockReturnValueOnce({ items: [{ id: 'TE' }] } as any)
+    a.publishMenu.mockRejectedValueOnce(new Error('timeout'))
+    expect((await syncChannelMenu(latte)).outcome).toBe('FAILED')
+    latte.lastMenuHash = huellaSellada()
+    expect(latte.lastMenuHash).toBeNull()
+
+    expect((await syncChannelMenu(latte)).outcome).toBe('PUBLISHED')
+    expect(a.publishMenu).toHaveBeenCalledTimes(3)
   })
 
   it('🔴 `force` publica aunque la huella coincida — es para cuando el proveedor lo PIDE', async () => {
@@ -121,12 +150,41 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const a = adapter()
     mockedAdapterFor.mockReturnValue(a)
     await syncChannelMenu(link())
-    const hash = mockedUpdate.mock.calls[0][0].data.lastMenuHash
+    const hash = huellaSellada()
 
     const r = await syncChannelMenu(link({ lastMenuHash: hash }), { force: true })
 
     expect(r.outcome).toBe('PUBLISHED')
     expect(a.publishMenu).toHaveBeenCalledTimes(2)
+  })
+
+  it('🔴 catálogo VACÍO y sin lista: nunca se manda, borraría la carta que hay allá (ni la primera vez, ni ya publicada, ni con force)', async () => {
+    // hz:nube0000:na3c3139. Conectar la tienda la deja ACTIVE y esta pasada corre a los 5 min, aunque no haya productos cargados.
+    const a = adapter()
+    mockedAdapterFor.mockReturnValue(a)
+    mockedSnapshot.mockResolvedValue({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+
+    for (const lastMenuHash of [null, 'huella-vieja']) {
+      for (const opts of [{}, { force: true }]) {
+        const r = await syncChannelMenu(link({ lastMenuHash }), opts)
+        expect(r.outcome).toBe('FAILED')
+        expect(r.error).toContain('no se manda un menú vacío')
+      }
+    }
+    expect(a.publishMenu).not.toHaveBeenCalled()
+    // Lo único que se escribe es olvidar la huella (el panel dice «Menú sin publicar»): nunca se sella nada.
+    expect(new Set(mockedUpdate.mock.calls.map(([c]: any) => JSON.stringify(c.data)))).toEqual(new Set(['{"lastMenuHash":null}']))
+    expect(logger.error).toHaveBeenCalled()
+  })
+
+  it('🔴 en cuanto hay un producto, se publica solo', async () => {
+    const a = adapter()
+    mockedAdapterFor.mockReturnValue(a)
+    mockedSnapshot.mockResolvedValueOnce({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+
+    expect((await syncChannelMenu(link())).outcome).toBe('FAILED')
+    expect((await syncChannelMenu(link())).outcome).toBe('PUBLISHED')
+    expect(a.publishMenu).toHaveBeenCalledTimes(1)
   })
 
   it('un proveedor que no sabe publicar menú no es un error', async () => {
@@ -141,7 +199,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const a = adapter()
     mockedAdapterFor.mockReturnValue(a)
     await syncChannelMenu(link())
-    const hash1 = mockedUpdate.mock.calls[0][0].data.lastMenuHash
+    const hash1 = huellaSellada()
 
     // Mismo snapshot, traductor distinto (como si se hubiera corregido un precio mal mapeado)
     jest.clearAllMocks()
@@ -168,7 +226,7 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     expect(r.outcome).toBe('PUBLISHED')
     expect(a.publishMenu).toHaveBeenCalledTimes(1)
     expect(mockedUpdate).toHaveBeenCalledWith({
-      where: { id: 'link1' },
+      where: { id: 'link1', externalLocationId: 'store1' },
       data: { lastMenuHash: igual, lastMenuSyncAt: expect.any(Date) },
     })
   })
@@ -181,9 +239,9 @@ describe('menuSync — el menú del proveedor sigue al de Avoqado', () => {
     const r = await syncChannelMenu(link())
 
     expect(r.outcome).toBe('PUBLISHED')
-    expect(mockedUpdate).toHaveBeenCalledTimes(1)
-    expect(mockedUpdate).toHaveBeenCalledWith({
-      where: { id: 'link1' },
+    expect(mockedUpdate).toHaveBeenCalledTimes(2) // se olvida antes de mandar y se sella con el 200
+    expect(mockedUpdate).toHaveBeenLastCalledWith({
+      where: { id: 'link1', externalLocationId: 'store1' },
       data: { lastMenuHash: expect.any(String), lastMenuSyncAt: expect.any(Date) },
     })
     expect((prisma as any).$queryRaw).not.toHaveBeenCalled()
@@ -224,7 +282,7 @@ describe('menú en revisión (menuConRevision): sin sellar ni republicar hasta e
   beforeEach(() => {
     jest.clearAllMocks()
     mockedHasAdapter.mockReturnValue(true)
-    mockedSnapshot.mockResolvedValue({ venueId: 'venue1', generatedAt: 'x', categories: [] })
+    mockedSnapshot.mockResolvedValue(CON_UN_PRODUCTO)
     fila = { config: {}, lastMenuHash: null }
     mockedQueryRaw.mockReset().mockImplementation(async () => [structuredClone(fila)])
     mockedUpdate.mockReset().mockImplementation(async ({ data }: any) => {
@@ -855,7 +913,10 @@ describe('disponibilidad — agotar y revivir productos', () => {
     // Repetir el estado de 96 productos cada 5 minutos serían 96 llamadas por nada.
     const a = adaptadorDisp()
     ;(adapterFor as jest.Mock).mockReturnValue(a)
-    mockedProducts.mockResolvedValueOnce([{ sku: 'A' }, { sku: 'B' }]).mockResolvedValueOnce([])
+    mockedProducts
+      .mockResolvedValueOnce([{ sku: 'A' }, { sku: 'B' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'c', sku: 'C' }]) // sigue prendido
 
     return syncChannelAvailability(link({ config: { soldOutSkus: ['B', 'C'] } })).then(r => {
       expect(r).toEqual({ agotados: 1, revividos: 1 })
@@ -965,9 +1026,10 @@ describe('disponibilidad — agotar y revivir productos', () => {
     const a = adaptadorDisp()
     ;(adapterFor as jest.Mock).mockReturnValue(a)
     mockedFeature.mockResolvedValue(false)
+    mockedProducts.mockResolvedValueOnce([{ id: 'p1', sku: 'LATTE' }])
 
     expect(await syncChannelAvailability(link({ config: { soldOutSkus: ['LATTE'] } }))).toEqual({ agotados: 0, revividos: 1 })
-    expect(mockedProducts).not.toHaveBeenCalled()
+    expect(mockedProducts).toHaveBeenCalledTimes(1) // sólo qué sigue prendido: ni inventario ni recetas
     expect(a.setItemSoldOut).toHaveBeenCalledWith('LATTE', 'store1', false)
   })
 
@@ -1084,7 +1146,10 @@ describe('disponibilidad con productos del canal', () => {
   it('un agotado que ya salió del menú no se revive en el proveedor (no existe allá)', async () => {
     const a = { setItemSoldOut: jest.fn(async () => ({ ok: true, status: 200, raw: '' })) }
     ;(adapterFor as jest.Mock).mockReturnValue(a)
-    mockedProducts.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    mockedProducts
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'p2', sku: 'CORONA' }])
 
     const r = await syncChannelAvailability(link({ config: { productos: ['LATTE'], soldOutSkus: ['CORONA'] } }))
 
@@ -1160,10 +1225,14 @@ describe('interruptor `agotarPorInventario` del canal (Testarudo, 12-nov: insumo
     const a = { setItemSoldOut: jest.fn(async () => ({ ok: true, status: 200, raw: '' })) }
     ;(adapterFor as jest.Mock).mockReturnValue(a)
     mockedFindUnique.mockResolvedValue({ config: { agotarPorInventario: false, soldOutSkus: ['LATTE', 'CHAI'] } })
+    mockedProducts.mockResolvedValueOnce([
+      { id: 'p1', sku: 'LATTE' },
+      { id: 'p2', sku: 'CHAI' },
+    ])
 
     const r = await syncChannelAvailability(link({ config: {} }))
 
-    expect(mockedProducts).not.toHaveBeenCalled() // ni siquiera lee inventario ni recetas
+    expect(mockedProducts).toHaveBeenCalledTimes(1) // sólo qué sigue prendido: ni inventario ni recetas
     expect(a.setItemSoldOut).toHaveBeenCalledWith('LATTE', 'store1', false)
     expect(a.setItemSoldOut).toHaveBeenCalledWith('CHAI', 'store1', false)
     expect(r).toEqual({ agotados: 0, revividos: 2 })
@@ -1266,7 +1335,7 @@ describe('productos del canal por id (`config.productoIds`)', () => {
     await syncChannelMenu(link({ config: { precios: { markupPercent: 30 } } }))
 
     expect(a.publishMenu).toHaveBeenCalledWith(SIN_ID, 'store1', { availability: undefined, precios: { markupPercent: 30 } })
-    expect(mockedUpdate.mock.calls[0][0].data.lastMenuHash).toBe(sha(SIN_ID))
+    expect(huellaSellada()).toBe(sha(SIN_ID))
   })
 
   it('con la lista vieja por código, la copia y los precios que recibe el traductor son los de hoy', async () => {
@@ -1280,7 +1349,7 @@ describe('productos del canal por id (`config.productoIds`)', () => {
     await syncChannelMenu(link({ config: { productos: ['LATTE'], precios } }))
 
     const hoy = { ...SIN_ID, categories: [{ name: 'BARRA DE CAFE', products: [producto('LATTE')] }] }
-    expect(mockedUpdate.mock.calls[0][0].data.lastMenuHash).toBe(sha({ s: hoy, precios }))
+    expect(huellaSellada()).toBe(sha({ s: hoy, precios }))
   })
 })
 
@@ -1349,7 +1418,7 @@ describe('disponibilidad con productos del canal por id (`config.productoIds`)',
     expect(a.setItemSoldOut).toHaveBeenCalledTimes(1)
     expect(a.setItemSoldOut).toHaveBeenCalledWith('LATTE', 'store1', false)
     expect(mockedProducts.mock.calls[2][0]).toEqual({
-      where: { venueId: 'venue1', sku: { in: ['LATTE', 'CORONA'] } },
+      where: { venueId: 'venue1', sku: { in: ['LATTE', 'CORONA'] }, active: true, deletedAt: null, category: { active: true } },
       select: { id: true, sku: true },
       take: 2,
     })

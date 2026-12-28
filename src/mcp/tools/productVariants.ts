@@ -35,7 +35,9 @@ import { addCivilDays } from '@/utils/venueDateKeys'
 import { operationHash } from '@/utils/operationHash'
 import type { McpScope } from '../scope'
 import { ScopeError, createGuard } from '../guard'
+import { YA_CAMBIO } from '../loQueSeVio'
 import { text } from '../respond'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
 
@@ -319,6 +321,9 @@ export function registerProductVariantTools(server: McpServer, scope: McpScope) 
         const cat = cats[0]
         const productName = name.trim()
         const combos = combinations(opciones)
+        const n = combos.length
+        const deOpciones = opciones.map(o => `${o.name} (${o.values.join(', ')})`)
+        const queda = `con ${n === 1 ? '1 variante' : `${n} variantes`} de ${deOpciones.length > 1 ? `${deOpciones.slice(0, -1).join(', ')} y ${deOpciones.at(-1)}` : deOpciones[0]}, a ${formatoPesos(price)}${n === 1 ? '' : ' cada una'}. ${n === 1 ? 'Lleva' : 'Llevan'} IVA de ${ETIQUETA_DE_IVA.IVA_16}. ${trackInventory ? 'Se cuentan sus existencias y empiezan en 0.' : 'No se cuentan sus existencias.'}`
         // Binds the RESOLVED category: if it is renamed or recreated between preview and confirm, the preview is repeated.
         const fingerprint = operationHash({
           categoryId: cat.id,
@@ -341,15 +346,16 @@ export function registerProductVariantTools(server: McpServer, scope: McpScope) 
               category: cat.name,
               options: opciones,
               trackInventory: trackInventory === true,
+              ...(trackInventory ? { initialStock: 0 } : {}),
+              iva: ETIQUETA_DE_IVA.IVA_16,
               combinations: combos.map(values => ({ name: variantName(productName, values), price })),
             },
-            message: `Esto creará «${productName}» en «${cat.name}» con ${combos.length} variantes de $${price} cada una. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+            message: `Se crea «${productName}» en «${cat.name}» ${queda} ${n === 1 ? 'Queda activa' : 'Quedan activas'} para vender desde ese momento.`,
           })
         }
         if (expectedSourceFingerprint !== fingerprint)
           return text({
-            ok: false,
-            needsInput: true,
+            ...YA_CAMBIO,
             question: 'La categoría o los datos cambiaron desde la vista previa. Pide la vista previa otra vez y confirma.',
           })
         const r = await createProductWithVariants(
@@ -369,7 +375,7 @@ export function registerProductVariantTools(server: McpServer, scope: McpScope) 
           groupId: r.groupId,
           product: productName,
           variantCount: r.productIds.length,
-          message: `Listo: «${productName}» quedó con ${r.productIds.length} variantes. Sus SKU se ven con product_variants.`,
+          message: `Listo: «${productName}» quedó en «${cat.name}» ${queda}`,
         })
       } catch (err) {
         return operatorError(err)
@@ -549,10 +555,11 @@ export function registerProductVariantTools(server: McpServer, scope: McpScope) 
               data: { shopifyProductId: a.shopifyProductId, mode: a.mode },
             })
           return text({
-            ok: true,
+            // `groupId` en una saltada = ya estaba agrupada: quedó como se pidió.
+            ok: r.applied.length > 0 || r.skipped.some(s => s.groupId),
             applied: r.applied,
             skipped: r.skipped,
-            message: `Listo: ${r.applied.length} agrupado(s)${r.skipped.length ? `; ${r.skipped.length} no (cada uno con su motivo)` : ''}.`,
+            message: `${r.applied.length} agrupado(s)${r.skipped.length ? `; ${r.skipped.length} no (cada uno con su motivo)` : ''}.`,
           })
         }
         if (!all && !shopifyProductId)

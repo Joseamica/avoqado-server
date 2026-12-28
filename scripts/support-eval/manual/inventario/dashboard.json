@@ -3969,14 +3969,6 @@
       "paginas": []
     },
     {
-      "id": "accion:ruta:venue/contabilidad/nomina/timbrar-recibos",
-      "tipo": "accion",
-      "nombre": "Timbrar recibos",
-      "origen": "src/pages/Reports/Nomina.tsx:158",
-      "quienLaVe": "Permiso accounting:manage (src/pages/Reports/Nomina.tsx:153); por omisión ADMIN y OWNER.",
-      "paginas": []
-    },
-    {
       "id": "ruta:venue/contabilidad/preparacion",
       "superficie": "ruta:venue/contabilidad/preparacion",
       "tipo": "pantalla",
@@ -6802,6 +6794,14 @@
       "paginas": ["dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino"]
     },
     {
+      "id": "accion:ruta:venue/reservations/:reservationId/reclamo-al-banco",
+      "tipo": "accion",
+      "nombre": "El cliente reclamó a su banco lo que pagó por su cita",
+      "origen": "src/pages/Reservations/avisoDeDevolucion.ts:17",
+      "quienLaVe": "Permiso reservations:read. Los avisos les llegan al dueño y a los gerentes.",
+      "paginas": ["dashboard/reservaciones/reclamo-al-banco"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/:reservationId/devolver-anticipo",
       "tipo": "accion",
       "nombre": "Devolver anticipo o Devolver depósito",
@@ -6878,8 +6878,8 @@
       "tipo": "accion",
       "nombre": "Reagendar",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:263",
-      "quienLaVe": "Todos los que abren la reservación: sin candado propio; se confirma con «Confirmar Reagenda» (src/pages/Reservations/ReservationDetail.tsx:601).",
-      "paginas": ["dashboard/reservaciones/cambiar-reserva-de-clase"]
+      "quienLaVe": "Permiso reservations:update y una reservación pendiente o confirmada; se confirma con «Confirmar Reagenda» (src/pages/Reservations/ReservationDetail.tsx).",
+      "paginas": ["dashboard/reservaciones/cambiar-reserva-de-clase", "dashboard/reservaciones/reagendar-cita"]
     },
     {
       "id": "accion:ruta:venue/reservations/:reservationId/si-llego",
@@ -6944,8 +6944,8 @@
       "tipo": "accion",
       "nombre": "Arrastrar la cita a otra hora",
       "origen": "src/pages/Reservations/ReservationCalendar.tsx:328",
-      "quienLaVe": "Todos los que ven el calendario con plan RESERVATIONS: sin candado propio (src/pages/Reservations/ReservationCalendar.tsx:328).",
-      "paginas": []
+      "quienLaVe": "Permiso reservations:update, con una cita pendiente o confirmada (src/pages/Reservations/ReservationCalendar.tsx).",
+      "paginas": ["dashboard/reservaciones/reagendar-cita"]
     },
     {
       "id": "ruta:venue/reservations/online-booking",

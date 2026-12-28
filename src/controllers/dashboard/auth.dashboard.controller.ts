@@ -11,6 +11,7 @@ import { StaffRole, VenueStatus } from '@prisma/client'
 import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
 import { motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import logger from '../../config/logger'
+import { requestEmailCode } from '../../services/dashboard/emailCode.service'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
@@ -23,6 +24,7 @@ import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
+import { superadminSinSesion } from '../../services/access/sesionDeSuperadmin'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -37,6 +39,7 @@ import {
 import { activarSiPendiente, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession, isSessionAliveCached } from '@/services/auth/sessionCache'
 import { faseDelRolloutLegacy } from '@/middlewares/authenticateToken.middleware'
+import { esperaParaCambiarPinPropio } from '@/middlewares/pin-login-rate-limit.middleware'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
@@ -162,11 +165,25 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       })
     }
 
-    // 🔴 hz:f26b3afc:D2: la misma revisión de SESIÓN que `authenticateTokenMiddleware` (token revocado por `jti`, sesión
-    // `sid` cerrada, o fase 4 sin `sid`). Sin esto los datos daban 401 y esta ruta decía `authenticated: true`: el panel
-    // iba del login al inicio y de regreso, en ciclo.
-    const sesionCerrada =
-      (await isJtiRevoked(decoded.jti)) || (decoded.sid ? !(await isSessionAliveCached(decoded.sid)) : faseDelRolloutLegacy() >= 4)
+    // 🔴 hz:f26b3afc:D2, hz:0817eb11:D6, hz:89b928ef:D1 y hz:4c6cc82a:D1: esta ruta no pasa por `authenticateTokenMiddleware`, así que
+    // hace SUS mismas revisiones: token revocado (`jti`), sesión cerrada (`sid`) o fase 4 sin ella; quien actúa en «Ver como», o el dueño
+    // de un token SUPERADMIN, lo sigue siendo en la base; y la entrada de una persona SUPERADMIN trae su propia sesión. Si aquí dijera
+    // `authenticated: true` a lo que la API contesta 401, el panel iría del login al inicio y de regreso, en ciclo.
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
+    const superadmin = superadminPorConfirmar(decoded)
+    let sesionCerrada = false
+    let sigueSiendoSuperadmin = true
+    try {
+      sesionCerrada =
+        (await isJtiRevoked(decoded.jti)) || (decoded.sid ? !(await isSessionAliveCached(decoded.sid)) : faseDelRolloutLegacy() >= 4)
+      if (!sesionCerrada && superadmin) sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
+      if (!sesionCerrada && sigueSiendoSuperadmin) sesionCerrada = await superadminSinSesion(decoded, req)
+    } catch (error) {
+      logger.error('[AUTH] 📊 No se pudo confirmar la sesión', { staffId: decoded.sub, error })
+      return res
+        .status(503)
+        .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+    }
     if (sesionCerrada) {
       logger.info('[AUTH] 📊 Session closed - returning unauthenticated', { conSid: !!decoded.sid })
       res.clearCookie('accessToken')
@@ -175,22 +192,6 @@ export const getAuthStatus = async (req: Request, res: Response) => {
 
     const sesion = buildAuthContextFromPayload(decoded)
 
-    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
-    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
-    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
-    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
-    const superadmin = superadminPorConfirmar(decoded)
-    let sigueSiendoSuperadmin = true
-    if (superadmin) {
-      try {
-        sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
-      } catch (error) {
-        logger.error('[AUTH] 📊 No se pudo confirmar al superadmin del token', { staffId: superadmin, error })
-        return res
-          .status(503)
-          .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
-      }
-    }
     if (!sigueSiendoSuperadmin) {
       res.clearCookie('accessToken')
       return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
@@ -915,6 +916,56 @@ export const getAuthStatus = async (req: Request, res: Response) => {
   }
 }
 
+function setLoginCookies(res: Response, accessToken: string, refreshToken: string, rememberMe: boolean) {
+  // Cookie maxAge must match JWT expiration to prevent premature logout
+  // JWT expires in: 24h (normal) or 30 days (rememberMe)
+  const accessTokenMaxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  const refreshTokenMaxAge = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
+
+  // Establecer cookies
+  res.cookie('accessToken', accessToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+    sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
+    maxAge: accessTokenMaxAge,
+    path: '/',
+    // No domain specified for cross-domain deployment (Cloudflare + Render)
+  })
+
+  res.cookie('refreshToken', refreshToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+    sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
+    maxAge: refreshTokenMaxAge,
+    path: '/',
+    // No domain specified for cross-domain deployment (Cloudflare + Render)
+  })
+}
+
+export async function requestEmailCodeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await requestEmailCode(req.body))
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function verifyEmailCodeController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await authService.loginWithEmailCode(req.body, { ipAddress: ipDelCliente(req), userAgent: req.get('user-agent') })
+    setLoginCookies(res, result.accessToken, result.refreshToken, false)
+    res.json({
+      success: true,
+      user: result.staff,
+      businessCreated: result.businessCreated,
+      recoveredSignup: result.recoveredSignup,
+      ...('pendingInvitations' in result ? { pendingInvitations: result.pendingInvitations } : {}),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function dashboardLoginController(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     logger.info('[AUTH] 🔐 Login attempt started', { email: req.body.email })
@@ -929,30 +980,7 @@ export async function dashboardLoginController(req: Request, res: Response, next
     const { accessToken, refreshToken, staff } = result
     logger.info('[AUTH] 🔐 Login service success', { staffId: staff.id, email: staff.email })
 
-    // Cookie maxAge must match JWT expiration to prevent premature logout
-    // JWT expires in: 24h (normal) or 30 days (rememberMe)
-    const accessTokenMaxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-    const refreshTokenMaxAge = rememberMe ? 90 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000
-
-    // Establecer cookies
-    res.cookie('accessToken', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
-      sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
-      maxAge: accessTokenMaxAge,
-      path: '/',
-      // No domain specified for cross-domain deployment (Cloudflare + Render)
-    })
-
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
-      sameSite: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging' ? 'none' : 'lax', // Use 'none' for cross-domain in production and staging
-      maxAge: refreshTokenMaxAge,
-      path: '/',
-      // No domain specified for cross-domain deployment (Cloudflare + Render)
-    })
-
+    setLoginCookies(res, accessToken, refreshToken, rememberMe)
     logger.info('[AUTH] 🔐 Login complete - cookies set', { staffId: staff.id })
 
     // Respuesta exitosa
@@ -1214,6 +1242,18 @@ export async function updateAccountController(req: Request, res: Response, next:
         res.status(400).json({ success: false, message: motivo })
         return
       }
+      // El tope va antes de buscar el PIN en el equipo (hz:4c6cc82a:D9).
+      const espera = pinCambia ? esperaParaCambiarPinPropio(staffId) : 0
+      if (espera) {
+        const horas = Math.ceil(espera / 3600)
+        res.status(429).json({
+          success: false,
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: `No se guardó nada: probaste demasiados PIN. Deja el que tenías para guardar lo demás. Podrás cambiarlo en ${horas} ${horas === 1 ? 'hora' : 'horas'} o pedírselo a tu gerente.`,
+          retryAfter: espera,
+        })
+        return
+      }
       // También cuentan las fichas apagadas: la base no deja repetir su PIN (@@unique([venueId, pin])).
       if (
         pinCambia &&
@@ -1267,6 +1307,7 @@ export async function updateAccountController(req: Request, res: Response, next:
       // El mismo corte que el restablecimiento por correo: todo token emitido antes muere
       // (Codex H7, 24-sep). Sin esto, quien ya tenía la sesión —el motivo típico del cambio— seguía dentro.
       updateFields.lastPasswordReset = new Date()
+      updateFields.passkeys = { deleteMany: {} }
     }
 
     // Los datos de la persona y su PIN (en StaffVenue) se guardan juntos: si alguien más ganó ese PIN, no queda nada a medias.

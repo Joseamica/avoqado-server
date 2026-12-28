@@ -46,6 +46,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     reservation: { findFirst: jest.fn(), findMany: jest.fn() },
     reservationSettings: { findUnique: jest.fn() },
+    staffVenue: { findFirst: jest.fn(async () => ({ staff: { firstName: 'Sofía', lastName: 'Ramos' } })) },
   },
 }))
 
@@ -112,6 +113,7 @@ describe('MCP staff schedule management', () => {
         requiresConfirmation: true,
         current: currentSchedule,
         proposed: { staffVenueId: 'sv-1', ...proposedSchedule },
+        message: expect.stringContaining('de Sofía Ramos'),
       }),
     )
     expect(mockReplaceStaffSchedule).not.toHaveBeenCalled()

@@ -61,7 +61,7 @@ Si a tu cliente no le sale **Facturar mi cuenta**, revisa los puntos 3, 4 y 5. Y
 
 **Cancelar o reembolsar.** La factura se cancela en **Facturación > Facturas** con su motivo del SAT. Un reembolso se ampara con una nota de crédito, sin cancelar la factura.
 
-**Nómina.** En **Contabilidad > Nómina** corres la nómina de tu equipo y emites sus recibos con **Timbrar recibos**. El ISR y el IMSS son una estimación: revísalos antes con tu contador.
+**Nómina.** En **Contabilidad > Nómina** calculas el sueldo neto de tu equipo y registras su póliza. El ISR y el IMSS son una estimación: revísalos con tu contador. Avoqado todavía no timbra los recibos de nómina ante el SAT: eso lo hace tu contador.
 
 ## Contabilidad
 

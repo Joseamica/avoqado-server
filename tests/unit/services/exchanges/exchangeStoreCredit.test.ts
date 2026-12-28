@@ -483,11 +483,45 @@ describe('prepareExchangeInTx (S10, I1): lo que cambia entre el envío y el reen
 
   it('con la terminal devolviendo un cobro de la venta → 409 STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS, con la transacción', async () => {
     marcarDevolucionEnTerminal('pay-3')
+    tx.$queryRaw.mockResolvedValue([{ id: 'order-1' }, { id: 'de-otro-cambio' }] as never)
     tx.payment.count.mockResolvedValue(1)
     await expect(preparar()).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
-    // Los cobros de la venta original entre los marcados, contados con la transacción.
-    expect(tx.payment.count).toHaveBeenCalledWith({ where: { venueId: 'v1', orderId: 'order-1', id: { in: ['pay-3'] } } })
+    // Los cobros de la compra entre los marcados, contados con la transacción.
+    expect(tx.payment.count).toHaveBeenCalledWith({
+      where: { venueId: 'v1', orderId: { in: ['order-1', 'de-otro-cambio'] }, id: { in: ['pay-3'] } },
+    })
     expect(global.payment.count).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:801a9cf9:D2: alguien acaba de devolver algo de la compra → 409, ya con la venta bloqueada; en efectivo no se mira', async () => {
+    const orden: string[] = []
+    tx.$queryRaw.mockImplementation((async (q: { strings?: string[]; sql?: string }) => {
+      const sql = Array.isArray(q) ? q.join('?') : (q.sql ?? q.strings?.join('?') ?? '')
+      if (/FOR (NO KEY )?UPDATE/.test(sql)) orden.push('candado')
+      return [{ id: 'order-1' }]
+    }) as never)
+    tx.payment.count.mockImplementation(async () => (orden.push('cuenta'), 1))
+
+    await expect(preparar()).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_RECENT_REFUND' })
+    expect(orden).toEqual(['candado', 'cuenta'])
+
+    tx.payment.count.mockClear()
+    await expect(preparar(cuerpo({ method: 'CASH', customerId: undefined }))).rejects.toBeDefined() // sigue de largo y se detiene en los mocks
+    expect(tx.payment.count).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:801a9cf9:D2 (Codex r25): otro Cambio liga su venta nueva mientras éste espera el candado, y la terminal está devolviendo de ella → 409', async () => {
+    marcarDevolucionEnTerminal('pay-3')
+    let bloqueada = false
+    tx.$queryRaw.mockImplementation((async (q: { strings?: string[]; sql?: string }) => {
+      const sql = Array.isArray(q) ? q.join('?') : (q.sql ?? q.strings?.join('?') ?? '')
+      if (/FOR (NO KEY )?UPDATE/.test(sql)) bloqueada = true
+      return bloqueada ? [{ id: 'order-1' }, { id: 'venta-nueva' }] : [{ id: 'order-1' }]
+    }) as never)
+    tx.payment.count.mockImplementation((async (q: { where: { orderId: { in: string[] }; id?: unknown } }) =>
+      q.where.id && q.where.orderId.in.includes('venta-nueva') ? 1 : 0) as never)
+
+    await expect(preparar()).rejects.toMatchObject({ statusCode: 409, code: 'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS' })
   })
 
   it('con los cambios apagados → EXCHANGES_DISABLED (422), después de leer la llave', async () => {

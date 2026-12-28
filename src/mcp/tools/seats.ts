@@ -6,6 +6,7 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import {
+  equipoAlPasarAGratis,
   getVenueSeatStatus,
   getDowngradePreview,
   previewSeatCapReactivation,
@@ -13,10 +14,34 @@ import {
   scheduleDowngradeToFree,
 } from '@/services/dashboard/seatReconciliation.service'
 import { cancellationAuditData, cancellationFields } from '@/services/shared/cancellationReason'
+import { getPlanState, type PlanState } from '@/services/dashboard/planState.service'
+import { getPendingInvitationCount } from '@/services/access/seatCap.service'
+import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import prisma from '@/utils/prismaClient'
+import { cayoEnOtro, porQueNo } from '../loQueSeVio'
 import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { quitarTarjeta, YA_SE_HABIA_COBRADO } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { nombresDeLasObligaciones } from '@/services/planesLibres/obligacionPublica'
+import { enLista } from '@/services/credits/coberturaDelSaldo'
+
+/** Hasta cuándo conserva el plan clásico: debiendo un pago manda el plazo para pagarlo, aunque ya estuviera cancelado. Sin acceso, null. */
+function hastaCuando(p: PlanState): string | null {
+  if (p.state === 'suspended' || p.state === 'canceled') return null
+  return p.state === 'past_due' ? (p.trialEndsAt ?? p.gracePeriodEndsAt) : p.currentPeriodEnd
+}
+
+/** Cómo termina el plan clásico al bajarlo, según cómo esté hoy: lo que hace `cancelPlan` en cada caso. */
+function comoTermina(p: PlanState, plan: string, fecha: (iso: string) => string): string {
+  const hasta = hastaCuando(p)
+  if (p.cancelAtPeriodEnd && (p.state === 'suspended' || p.state === 'canceled'))
+    return `El ${plan} ya estaba cancelado y hoy no está activo.`
+  if (p.cancelAtPeriodEnd) return `El ${plan} ya estaba cancelado y termina ${hasta ? `el ${fecha(hasta)}` : 'al acabar su periodo'}.`
+  if (p.state === 'suspended') return `El ${plan} está suspendido por un pago pendiente: se cancela y ya no se intentará cobrarlo.`
+  if (p.state === 'canceled') return `El ${plan} ya no está activo: se cancela su suscripción para que no se renueve.`
+  if (p.state === 'past_due')
+    return `Se cancela el ${plan} y ya no se intentará cobrar el pago pendiente: lo conservas ${hasta ? `hasta el ${fecha(hasta)}` : 'hasta que acabe tu plazo para pagar'}.`
+  return `Se cancela el ${plan}: lo conservas ${hasta ? `hasta el ${fecha(hasta)}` : 'hasta que acabe el periodo'} y ya no se renueva.`
+}
 
 /**
  * MCP tools for the Free-tier seat cap + Pro→Free downgrade reconciliation:
@@ -72,7 +97,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'downgrade_venue_to_free',
-    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan is canceled at PERIOD END (the venue keeps Pro until then); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before period end cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change. If the venue is on one of the newer plans (e.g. Básico), the same call stops charging it instead (as «Tu plan» does): it is not renewed and what was already paid is respected (get_venue_plan_status says until when and what comes next), keepStaffVenueIds is not used and whoever no longer fits is deactivated automatically in the order above.",
+    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan stops renewing and the venue keeps it until the date the preview gives in change.until (normally the end of the paid period; with a payment overdue, the deadline to pay it; null = it has no access today); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before that date cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change. If the venue is on one of the newer plans (e.g. Básico), the same call stops charging it instead (as «Tu plan» does): it is not renewed and what was already paid is respected (get_venue_plan_status says until when and what comes next), keepStaffVenueIds is not used and whoever no longer fits is deactivated automatically in the order above.",
     {
       venueId: z.string().describe('Venue to downgrade (must be in your scope)'),
       keepStaffVenueIds: z
@@ -90,7 +115,16 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       // P2 (planes libres): con un plan nuevo (contrato local o híbrido v2) la baja es la de «Tu plan»: dejar de
       // cobrar (`quitarTarjeta`, que vuelve a decidir con su lectura estricta). El camino clásico de abajo sólo conoce
       // las suscripciones de Pro y Premium. Sólo con la marca del negocio se pregunta por el estado común (sin ella, como siempre).
-      const marca = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+      const marca = await prisma.venue.findUnique({
+        where: { id: venueId },
+        select: { conContratosNuevos: true, name: true, timezone: true, ...GRANDFATHER_SELECT },
+      })
+      const dia = new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeZone: marca?.timezone || 'America/Mexico_City' })
+      // Los nombres del equipo piden su propio permiso; sin él, cuántas personas.
+      const verEquipo = guard.tienePermiso('teams:read', venueId)
+      const cuantas = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`
+      const lista = (personas: Array<{ staff: { firstName: string; lastName: string } }>) =>
+        verEquipo ? personas.map(p => `${p.staff.firstName} ${p.staff.lastName}`.trim()) : personas.length ? [cuantas(personas.length)] : []
       const estado = marca?.conContratosNuevos ? await estadoDelPlan(venueId, new Date()) : null
       const nuevo = estado && (estado.manda.fuente === 'LOCAL' || estado.manda.fuente === 'HIBRIDO') ? estado.manda : null
       // Codex b2-s1 r1 #3: lo que se deja de cobrar es lo que ella autorizó pagar (`obligacion`, como «Tu plan»), no lo que usa hoy
@@ -98,23 +132,64 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       // Codex b2-s1 r2 #2: una suscripción v2 que todavía cobra sin cobertura (periodo reembolsado) también va por «Tu plan».
       const ob = estado?.obligacion ?? null
       if (estado && (nuevo || ob)) {
-        // B4 P6: ni fecha ni qué plan sigue: con un clásico debajo, una cortesía encima o el mes devuelto sería falso. Lo dice
-        // `get_venue_plan_status`.
+        // B4 P6: ni qué plan sigue ni cuándo: con un clásico debajo, una cortesía encima o el mes devuelto sería falso. Lo dice
+        // `get_venue_plan_status`. Aquí van la regla y lo de HOY.
         if (!ob)
           return text({
             ok: true,
             nothingToCancel: true,
             message: `El plan ${nuevo!.planName} no tiene un cobro automático que quitar. No se cambió nada.`,
           })
+        // También se detiene si la vista previa fue la del plan clásico y entretanto contrató uno nuevo.
+        const otro = cayoEnOtro(['TU_PLAN', ob.id, ob.revision])
+        if (otro) return otro
         if (!confirm) {
           // El nombre de la versión que ella autorizó, como «Tu plan».
           const nombres = await nombresDeLasObligaciones(new Map([[venueId, { ob, manda: estado.manda }]]))
           const cobrado = nombres.get(venueId)?.nombre ?? ob.planId
+          const [{ tope, seQuedan, seVan, elegidos, lugares }, invitaciones] = await Promise.all([
+            equipoAlPasarAGratis(venueId, null),
+            getPendingInvitationCount(venueId),
+          ])
+          // El último día con acceso, como lo dice «Tu plan» al quitarlo.
+          const llegaA = ob.sigueHasta && dia.format(new Date(ob.sigueHasta.getTime() - 1))
+          const { manda } = estado
+          const usaHoy =
+            manda.fuente === 'NINGUNO'
+              ? 'Hoy no tienes un plan activo.'
+              : manda.planId === ob.planId
+                ? null
+                : `Hoy usas el plan ${manda.planName}.`
+          const cuantasInv = (n: number) => `${n} ${n === 1 ? 'invitación' : 'invitaciones'}`
+          // Las que ya no cabrían con el equipo de hoy: se cancelan antes de quitarle el acceso a alguien, y no se reactivan en Equipo.
+          const canceladas = Math.max(0, invitaciones - lugares)
+          const pasaria = [
+            seVan.length && `${seVan.length > 1 ? 'perderían' : 'perdería'} el acceso ${enLista(lista(seVan))}`,
+            canceladas && `se ${canceladas > 1 ? 'cancelarían' : 'cancelaría'} ${cuantasInv(canceladas)}`,
+          ].filter(x => !!x) as string[]
+          const siSobran = elegidos.length
+            ? `Ya habías elegido quién se queda y así sigue${keepStaffVenueIds.length ? ', no con la selección de ahora' : ''}: al terminar ${seQuedan.length > 1 ? 'se quedan' : 'se queda'} ${enLista(lista(seQuedan))}, y quien no esté ahí pierde el acceso, nunca los propietarios.`
+            : `Con este plan no se elige quién se queda${keepStaffVenueIds.length ? ', así que tu selección no se usa' : ''}: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios.`
+          const hoySon =
+            cuantas(seQuedan.length + seVan.length) +
+            (invitaciones ? ` y ${cuantasInv(invitaciones)} ${invitaciones === 1 ? 'pendiente' : 'pendientes'}` : '')
           return text({
             ok: false,
             requiresConfirmation: true,
             change: { label: 'Plan', from: cobrado, to: 'sin cobro automático', ...why },
-            message: `Se detendrá el cobro del plan ${cobrado}; lo que ya pagó se respeta. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al terminar ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.`,
+            message: [
+              `Se detendrá el cobro del plan ${cobrado}; lo que ya pagó se respeta${llegaA ? `: hoy llega hasta el ${llegaA}` : ''}.`,
+              usaHoy,
+              ...(resolveGrandfathered(marca)
+                ? ['Tu equipo no cambia, porque este negocio no tiene tope de usuarios.']
+                : [
+                    siSobran,
+                    `Sin otro plan caben ${tope}: con tu equipo de hoy (${hoySon}) ${pasaria.length ? enLista(pasaria) : 'nadie lo perdería'}.`,
+                    `Nadie se borra: los vuelves a activar en Equipo${canceladas ? '; una invitación cancelada se tiene que volver a mandar' : ''}.`,
+                  ]),
+            ]
+              .filter(Boolean)
+              .join(' '),
           })
         }
         try {
@@ -135,20 +210,78 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           return text({ ok: false, error: (err as Error).message })
         }
       }
+      let plan: PlanState
+      let equipo: Awaited<ReturnType<typeof equipoAlPasarAGratis>>
+      try {
+        ;[plan, equipo] = await Promise.all([getPlanState(venueId), equipoAlPasarAGratis(venueId, keepStaffVenueIds)])
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+      if (!plan.stripeSubscriptionId)
+        return text({
+          ok: false,
+          error: plan.hasPlan
+            ? 'No hay suscripción de Stripe que cancelar. Contacta a soporte.'
+            : 'Esta sucursal no tiene un plan base activo.',
+        })
+      const { seQuedan, seVan, elegidos, tope } = equipo
+      const invitaciones = await getPendingInvitationCount(venueId)
+      const otro = cayoEnOtro([
+        'CLASICO',
+        [plan.stripeSubscriptionId, plan.state, plan.cancelAtPeriodEnd, hastaCuando(plan), plan.grandfathered],
+        // Sin orden: que alguien cambie de puesto sin cambiar quién se queda no es otro resultado.
+        seQuedan.map(p => p.id).sort(),
+        seVan.map(p => p.id).sort(),
+        invitaciones > 0,
+      ])
+      if (otro) return otro
       if (!confirm) {
         // High-impact (plan/billing + deactivates users) → never act on a vague request without confirmation.
+        const nombre = plan.planName ?? 'actual'
+        const hasta = hastaCuando(plan)
+        const quedan = plan.grandfathered ? [...seQuedan, ...seVan] : seQuedan
+        const van = plan.grandfathered ? [] : seVan
+        const [stay, leave] = [lista(quedan), lista(van)]
+        const canceladas = Math.max(0, invitaciones - equipo.lugares)
+        // Quién se va se decide el día que termina, con el equipo de entonces: se dice con el de hoy y la regla.
+        const quienes = plan.grandfathered
+          ? 'tu equipo no cambia, porque este negocio no tiene tope de usuarios'
+          : elegidos.length
+            ? `se ${quedan.length > 1 ? 'quedan' : 'queda'} ${enLista(stay)}; ${van.length ? 'pierden' : 'pierde'} el acceso ${enLista([...leave, 'quien agregues después'])}. Los propietarios siempre se quedan: si llega otro y ya no hay lugar, puede ocupar el de alguien más`
+            : `cabe todo tu equipo de hoy (${enLista(stay)}). Si entonces son más, pierde el acceso primero quien lleve más tiempo sin entrar, nunca los propietarios`
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: { label: 'Plan', from: 'PRO', to: 'FREE (al fin del periodo)', keepUsers: keepStaffVenueIds.length, ...why },
-          message:
-            keepStaffVenueIds.length === 0
-              ? 'Esto AGENDARÁ la baja del plan PRO → FREE al FIN DEL PERIODO. Sin selección (sólo se acepta si el negocio ya está dentro del tope de usuarios de Gratis; si no, te pedirá elegir): si al pasar a Gratis ya no caben todos, los que sobran se desactivan solos — primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: al volver a un plan de pago, los usuarios desactivados se vuelven a activar desde Equipo con «Volver a activarlas» (no regresan solos; las invitaciones revocadas hay que reenviarlas). Confirma con el operador y vuelve a llamar con confirm:true.'
-              : `Esto AGENDARÁ la baja del plan PRO → FREE al FIN DEL PERIODO. Mantendrá ${keepStaffVenueIds.length} usuario(s) activo(s); el resto se DESACTIVA (reversible: al volver a un plan de pago se reactivan desde Equipo con «Volver a activarlas»). Revisa el roster con get_venue_downgrade_preview, confirma con el operador, y vuelve a llamar con confirm:true.`,
+          change: {
+            label: 'Plan',
+            from: plan.planTier,
+            to: `FREE${hasta ? ` (el ${dia.format(new Date(hasta))})` : ''}`,
+            until: hasta,
+            keepUsers: quedan.length,
+            stay,
+            leave,
+            ...why,
+          },
+          message: [
+            comoTermina(plan, `${/^plan\b/i.test(nombre) ? '' : 'plan '}${nombre} de ${marca?.name}`, iso => dia.format(new Date(iso))),
+            `Si al terminar no tienes otro plan, pasa a Gratis, de ${tope} usuarios: ${quienes}.`,
+            leave.length ? 'Nadie se borra: con un plan que tenga lugar los vuelves a activar en Equipo.' : null,
+            invitaciones && !plan.grandfathered
+              ? `Las invitaciones pendientes que ya no quepan se cancelan: hoy ${canceladas ? `${canceladas > 1 ? 'serían' : 'sería'} ${canceladas} de ${invitaciones}` : 'caben todas'}.`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
       try {
-        const planState = await scheduleDowngradeToFree(venueId, keepStaffVenueIds, { reason, comment, staffId: scope.staffId })
+        const planState = await scheduleDowngradeToFree(venueId, keepStaffVenueIds, {
+          reason,
+          comment,
+          staffId: scope.staffId,
+          suscripcion: plan.stripeSubscriptionId,
+          elegidos,
+        })
         await auditMcpWrite(scope, {
           action: 'PLAN_DOWNGRADE_SCHEDULED',
           entity: 'Venue',
@@ -158,7 +291,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, planState })
       } catch (err) {
-        return text({ ok: false, error: (err as Error).message })
+        return text(porQueNo(err))
       }
     },
   )
@@ -228,7 +361,8 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       })
       // Lo que vio el SERVIDOR al escribir, no la vista previa (parada 2 de D13): quién no volvió y por qué.
       return text({
-        ok: true,
+        ok: result.restored.length > 0,
+        ...(result.restored.length > 0 ? {} : { error: 'No se volvió a activar a nadie: el motivo de cada persona va en notRestored.' }),
         restored: result.restored.length,
         restoredIds: result.restored,
         notRestored: result.notRestored.map(n => ({ staffVenueId: n.id, reason: n.reason, why: porQue[n.reason] })),

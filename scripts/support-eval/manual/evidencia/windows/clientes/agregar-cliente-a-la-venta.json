@@ -1,25 +1,25 @@
 {
   "pagina": "windows/clientes/agregar-cliente-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7d6ae5220613c443e2a39336672e5baa336ab036",
+  "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 643,
+      "linea": 645,
       "cita": "text = customerName ?: \"Agregar cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 631,
+      "linea": 633,
       "cita": "if (customerName == null) onCustomerTap() else showCustomerMenu = true"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3846,
+      "linea": 3863,
       "cita": "text = \"Ver carrito\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2942,
+      "linea": 2958,
       "cita": "cartViewModel.setSelectedCustomer(customer.id, customer.fullName)"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2977,
+      "linea": 2993,
       "cita": "canCreateCustomer = roleManager?.canManageCustomers ?: true,"
     },
     {
@@ -79,19 +79,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 659,
+      "linea": 661,
       "cita": "contentDescription = \"Opciones del cliente\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 679,
+      "linea": 681,
       "cita": "text = { Text(\"Cambiar cliente\") },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 690,
+      "linea": 692,
       "cita": "\"Quitar cliente\","
     }
   ],
@@ -137,12 +137,12 @@
     {
       "afirmacion": "El aviso del anticipo no se pide sin internet; con el mismo cliente, el que ya estaba se queda",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 108
+      "linea": 117
     },
     {
       "afirmacion": "Al volver el internet se pide solo, y también al cerrar «Clientes»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 545
+      "linea": 552
     }
   ],
   "rutas": [
@@ -154,17 +154,17 @@
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 89
+      "linea": 90
     },
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 159
+      "linea": 165
     },
     {
       "ruta": "Problema: «Quitar cliente» apagado cuando la venta ya se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 695
+      "linea": 697
     },
     {
       "ruta": "Problema: «Crear» sólo con customers:create (canManageCustomers), desde la 2.25.81",
@@ -179,32 +179,32 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «… trae $… de anticipo de su cita de hoy…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 140
+      "linea": 156
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Abrir su cita» sólo con reservations:read; sin él, pide que marquen su llegada",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 162
+      "linea": 179
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cuenta de la cita de … ya está abierta, con su anticipo descontado: faltan $…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 147
+      "linea": 163
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «La cita de … ya se cobró…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 145
+      "linea": 161
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): dónde se cobra: en Más › Cuentas (con su folio), en Mesas o en un aparato que esté en ese modo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 130
+      "linea": 142
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): la ya cobrada sólo sale si la venta trae un producto de esa cita o un importe tecleado",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
-      "linea": 68
+      "linea": 73
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): el aviso también sale por lo que el cliente pagó al reservar; estas versiones le dicen «anticipo»",
@@ -214,7 +214,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Le cobramos todo» lo regresa a la tarjeta y pide reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
-      "linea": 51
+      "linea": 67
+    },
+    {
+      "ruta": "Aviso de anticipo: «reserva» en restaurantes, bares y cafeterías",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/AnticipoDelCliente.kt",
+      "linea": 149
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): a quien pagó todo al reservar no se le avisa",

@@ -1,6 +1,6 @@
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
-  default: { payment: { count: jest.fn(), findMany: jest.fn() } },
+  default: { payment: { count: jest.fn(), findMany: jest.fn() }, venue: { findUnique: jest.fn() } },
 }))
 import prisma from '../../../../src/utils/prismaClient'
 import * as svc from '../../../../src/services/dashboard/payment.dashboard.service'

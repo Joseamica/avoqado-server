@@ -559,6 +559,14 @@
     }
   },
   "aperturas": {
+    "src/services/mobile/auth.mobile.service.ts#verifyPasskeyRegistration": {
+      "etiqueta": "verifyPasskeyRegistration",
+      "cantidad": 1
+    },
+    "src/services/dashboard/auth.service.ts#resetPassword": {
+      "etiqueta": "resetPassword",
+      "cantidad": 1
+    },
     "src/services/invitation.service.ts#acceptInvitation": {
       "etiqueta": "acceptInvitation",
       "cantidad": 1,
@@ -905,6 +913,10 @@
     },
     "src/services/dashboard/order.dashboard.service.ts#cancelarCuentaSinCobrar": {
       "etiqueta": "cancelarCuentaSinCobrar",
+      "cantidad": 1
+    },
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.abrirDevolucionEnTerminal": {
+      "etiqueta": "abrirDevolucionEnTerminal",
       "cantidad": 1
     },
     "src/services/tpv/ventaDeCobrarSinCobro.tpv.service.ts#anularVentaDeCobrarSinCobro": {
@@ -1315,6 +1327,11 @@
       "etiqueta": "aplicarDevolucionDeVenta",
       "cantidad": 1,
       "nota": "hz:866db0a4:D1: toma la fila del caso (MoneyAnomaly FOR UPDATE), lee los casos de reclamo del mismo cobro, inserta los avisos y actualiza el caso. No toca tablas protegidas; el aviso en vivo sale después de guardar."
+    },
+    "src/services/payments/reclamoDeCita.ts#aplicar": {
+      "etiqueta": "aplicarReclamoDeCita",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D5: cita FOR UPDATE → caso FOR UPDATE. Luego actualiza la cita, cierra sus otros casos y actualiza el suyo. No toca tablas protegidas; la bitácora sale después de guardar."
     },
     "src/services/payments/reclamoDeVenta.ts#aplicar": {
       "etiqueta": "aplicarReclamoDeVenta",

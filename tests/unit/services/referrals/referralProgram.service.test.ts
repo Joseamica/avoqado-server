@@ -142,6 +142,11 @@ describe('referralProgram.service', () => {
       await expect(activateReferralProgram({ ...input, tier2ReferralsRequired: 5 })).rejects.toThrow(/ascending/i)
     })
 
+    it('un mensaje con un dato que no existe no prende el programa (hz:5f9d6fb6:D1)', async () => {
+      await expect(activateReferralProgram({ ...input, tierUpMessageTemplate: '{{codigo}}' })).rejects.toThrow('{{codigo}}, que no existe')
+      expect(mockedPrisma.referralProgramConfig.upsert).not.toHaveBeenCalled()
+    })
+
     it('rejects negative numbers', async () => {
       // tier1RewardPercent (etc.) is now deprecated/ignored — the non-negative
       // guard is exercised through a still-live scalar field instead.
@@ -297,6 +302,19 @@ describe('referralProgram.service', () => {
       expect(mockedPrisma.referralProgramConfig.update).toHaveBeenCalledWith({
         where: { venueId: 'venue_1' },
         data: { newCustomerDiscountPercent: 18 },
+      })
+    })
+
+    it('un mensaje con un dato que no existe no se guarda; vacío sí, y vuelve al de siempre (hz:5f9d6fb6:D1)', async () => {
+      await expect(updateReferralConfig({ venueId: 'venue_1', patch: { welcomeMessageTemplate: 'Hola {{precio}}' } })).rejects.toThrow(
+        '{{precio}}, que no existe',
+      )
+      expect(mockedPrisma.referralProgramConfig.update).not.toHaveBeenCalled()
+      mockedPrisma.referralProgramConfig.update.mockResolvedValue({})
+      await updateReferralConfig({ venueId: 'venue_1', patch: { welcomeMessageTemplate: '' } })
+      expect(mockedPrisma.referralProgramConfig.update).toHaveBeenCalledWith({
+        where: { venueId: 'venue_1' },
+        data: { welcomeMessageTemplate: '' },
       })
     })
 

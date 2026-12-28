@@ -33,6 +33,8 @@ jest.mock('@/services/giftCards/giftCardSurface.service', () => ({ operarSobreDe
 jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
   iniciarCancelacionDeVenta: (...a: unknown[]) => mockIniciar(...a),
   liberarCancelacionDeVenta: (...a: unknown[]) => mockLiberar(...a),
+  // Falta devolver el cobro; ya devuelto se prueba contra la base (`yaSeHizo.integration.test.ts`).
+  dineroConservado: async () => new (jest.requireActual('@prisma/client').Prisma.Decimal)(500),
 }))
 jest.mock('@/services/giftCards/giftCardSettings.service', () => ({
   // La regla del guardado es la de verdad (pura): la vista previa tiene que decir lo mismo que la confirmación.

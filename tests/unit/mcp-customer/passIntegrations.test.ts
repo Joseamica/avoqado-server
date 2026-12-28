@@ -18,6 +18,7 @@ const mockCapacity = {
   upsertWeeklyPassCap: jest.fn(),
   deletePassCapRule: jest.fn(),
   setSessionPassCap: jest.fn(),
+  clasesQueCambian: jest.fn(),
 }
 jest.mock('@/services/aggregators/passCapacity.service', () => mockCapacity)
 // `localDayRange` es la real: la prueba fija la conversión de días locales a instantes.
@@ -33,6 +34,7 @@ jest.mock('@/services/aggregators/passIntegrations.service', () => mockIntegrati
 
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { registerPassIntegrationTools } from '@/mcp/tools/passIntegrations'
 
 const handlers = new Map<string, (args: any) => Promise<any>>()
@@ -45,7 +47,7 @@ const reg = {
 } as never
 const mockSessionFind = (prisma as any).classSession.findFirst as jest.Mock
 // Clase inventada: sábado 10-oct-2026 a las 09:00 en Ciudad de México (UTC-6).
-const SESSION = { startsAt: new Date('2026-10-10T15:00:00.000Z'), product: { name: 'Yoga Prueba' } }
+const SESSION = { startsAt: new Date('2026-10-10T15:00:00.000Z'), capacity: 10, product: { name: 'Yoga Prueba' } }
 const scope = { staffId: 's1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as any
 registerPassIntegrationTools(reg, scope)
 const call = async (name: string, args: any) => JSON.parse((await handlers.get(name)!(args)).content[0].text)
@@ -61,6 +63,7 @@ beforeEach(() => {
     weekly: [{ id: 'w1', weekday: 6, startMinute: 540, maxSpots: 1 }],
   })
   mockCapacity.getSessionPassCap.mockResolvedValue(null)
+  mockCapacity.clasesQueCambian.mockResolvedValue({ clases: 3, baja: false, proveedores: ['TOTALPASS'] })
   mockSessionFind.mockResolvedValue(SESSION)
 })
 
@@ -147,7 +150,7 @@ describe('herramientas MCP de pases', () => {
     mockCapacity.setDefaultPassCap.mockResolvedValueOnce(undefined)
     const out = await call('set_aggregator_capacity_rule', { venueId: 'v1', scope: 'DEFAULT', maxSpots: 2, confirm: true })
     expect(out.ok).toBe(true)
-    expect(mockCapacity.setDefaultPassCap).toHaveBeenCalledWith('v1', 2, 's1')
+    expect(mockCapacity.setDefaultPassCap).toHaveBeenCalledWith('v1', 2, 's1', undefined, 4)
     expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'MCP_PASS_CAPACITY_RULE_SET', venueId: 'v1' }))
   })
 
@@ -167,7 +170,7 @@ describe('herramientas MCP de pases', () => {
       maxSpots: null,
       confirm: true,
     })
-    expect(mockCapacity.deletePassCapRule).toHaveBeenCalledWith('v1', 'w1', 's1')
+    expect(mockCapacity.deletePassCapRule).toHaveBeenCalledWith('v1', 'w1', 's1', undefined, 1)
     expect(mockCapacity.getPassCapacity).not.toHaveBeenCalled() // las sugerencias no se recalculan para un cambio
   })
 
@@ -178,10 +181,12 @@ describe('herramientas MCP de pases', () => {
       scope: 'WEEKLY',
       weekday: 6,
       startTime: '09:00',
-      maxSpots: 1,
+      maxSpots: 3,
       confirm: true,
     })
-    expect(mockCapacity.upsertWeeklyPassCap).toHaveBeenCalledWith('v1', { weekday: 6, startMinute: 540, maxSpots: 1 }, 's1')
+    expect(mockCapacity.upsertWeeklyPassCap).toHaveBeenCalledWith(
+      ...['v1', { weekday: 6, startMinute: 540, maxSpots: 3 }, 's1', undefined, 1],
+    )
     const bad = await call('set_aggregator_capacity_rule', { venueId: 'v1', scope: 'SESSION', maxSpots: 1, confirm: true })
     expect(bad).toMatchObject({ ok: false })
   })
@@ -231,6 +236,32 @@ describe('herramientas MCP de pases', () => {
       preview: { regla: 'Yoga Prueba · sábado 2026-10-10 09:00', nuevo: '2 lugar(es)' },
     })
     expect(mockTz).toHaveBeenCalledWith('v1')
+  })
+
+  // hz:39ee10e9:D9 — el resto de las palabras se prueba contra la base (`mcp/ensena/cupoDePases`)
+  it.each([
+    [{ maxSpots: 0 }, 'En general, los socios de TotalPass y Wellhub pasan de tener hasta 4 lugares por clase a no tener lugares.'],
+    [
+      { scope: 'WEEKLY', weekday: 2, maxSpots: 0 },
+      'Los martes, todo el día, los socios de TotalPass y Wellhub no tendrán lugares. Hoy se usa el tope general: 4',
+    ],
+    [
+      { maxSpots: null },
+      'En general, se quita el límite de 4 lugares por clase para los socios de TotalPass y Wellhub. Sin él, se les ofrecen todos',
+    ],
+    [{ scope: 'SESSION', classSessionId: 's9', maxSpots: 5 }, 'En «Yoga Prueba» del sábado 10 de octubre de 2026 a las 09:00, los socios'],
+    [{ scope: 'SESSION', classSessionId: 's9', maxSpots: 5 }, 'Hoy se usa la regla de los sábados a las 09:00: 1 lugar por clase.'],
+  ])('dice en palabras qué cambia: %j', async (pedido, dice) => {
+    const { message } = await call('set_aggregator_capacity_rule', { venueId: 'v1', scope: 'DEFAULT', ...pedido })
+    expect(message).toContain(dice)
+    expect(message).not.toMatch(/\bconfirm\b|scope|maxSpots|lugar\(es\)/)
+  })
+
+  it('🔴 si el servicio vio otra regla que la que se enseñó, no dice que quedó ni deja rastro', async () => {
+    mockCapacity.setDefaultPassCap.mockRejectedValueOnce(loVistoCambio())
+    const out = await call('set_aggregator_capacity_rule', { venueId: 'v1', scope: 'DEFAULT', maxSpots: 2, confirm: true })
+    expect(out).toMatchObject({ ok: false, stale: true })
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 
   // Ronda 1 · H2 — zod responde en español en las 4 herramientas
@@ -295,7 +326,7 @@ describe('herramientas MCP de pases', () => {
       scope: 'WEEKLY',
       weekday: 6,
       startTime: '09:00',
-      maxSpots: 1,
+      maxSpots: 3,
       confirm: true,
     })
     expect(mockAudit).toHaveBeenLastCalledWith(scope, {
@@ -303,7 +334,7 @@ describe('herramientas MCP de pases', () => {
       entity: 'AggregatorCapacityRule',
       entityId: 'WEEKLY:6:540',
       venueId: 'v1',
-      data: { scope: 'WEEKLY', weekday: 6, startMinute: 540, maxSpots: 1 },
+      data: { scope: 'WEEKLY', weekday: 6, startMinute: 540, maxSpots: 3 },
     })
     await call('set_aggregator_capacity_rule', {
       venueId: 'v1',
@@ -314,7 +345,7 @@ describe('herramientas MCP de pases', () => {
       maxSpots: 2,
       confirm: true,
     })
-    expect(mockCapacity.setSessionPassCap).toHaveBeenCalledWith('v1', 's9', 2, 's1')
+    expect(mockCapacity.setSessionPassCap).toHaveBeenCalledWith('v1', 's9', 2, 's1', null)
     expect(mockAudit).toHaveBeenLastCalledWith(scope, {
       action: 'MCP_PASS_CAPACITY_RULE_SET',
       entity: 'AggregatorCapacityRule',

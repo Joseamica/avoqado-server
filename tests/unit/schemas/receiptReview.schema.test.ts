@@ -17,4 +17,9 @@ describe('POST /public/receipt/:accessKey/review', () => {
     expect(manda({ overallRating: 3, comment: 'a'.repeat(1000) }).success).toBe(true)
     expect(manda({ overallRating: 3, comment: 'a'.repeat(1001) }).success).toBe(false)
   })
+  it('las otras preguntas: hasta 2, de 1 a 5, o sin contestar', () => {
+    expect(manda({ overallRating: 3, asked: 'x.y', answers: [5, null] }).success).toBe(true)
+    for (const answers of [[1, 2, 3], [0], [6], ['5']]) expect(manda({ overallRating: 3, answers }).success).toBe(false)
+    expect(manda({ overallRating: 3, asked: 'a'.repeat(2049) }).success).toBe(false)
+  })
 })

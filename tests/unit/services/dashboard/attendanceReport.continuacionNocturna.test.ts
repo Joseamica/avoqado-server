@@ -218,15 +218,15 @@ describe('la atribución no depende del RANGO que se pida', () => {
    * mock de Prisma devuelve un valor fijo IGNORANDO el `where`, así que una prueba sobre los
    * minutos pasa igual con la consulta rota. Se comprobó saboteándola — volver la ventana a
    * `endDate` no hacía fallar nada. Lo único que de verdad guarda el arreglo es exigir que se
-   * consulte un día más.
+   * consulten días de más: dos, porque la madrugada del día siguiente se compara también con el turno de después (hz:47a60776:D4).
    */
-  it('🔴 los cuadrantes se consultan hasta el día SIGUIENTE al rango, no hasta el último', async () => {
+  it('🔴 los cuadrantes se consultan hasta DOS días después del rango, no hasta el último', async () => {
     conTurnoRotativoElJueves()
     await buildAttendanceGrid(V, DIA, DIA)
 
     const select = db.staffVenue.findMany.mock.calls[0][0].select
-    expect(select.workScheduleExceptions.where.startDate.lte).toBe(SIGUIENTE)
-    expect(select.workShiftAssignments.where.date.lte).toBe(SIGUIENTE)
+    expect(select.workScheduleExceptions.where.startDate.lte).toBe('2026-08-21')
+    expect(select.workShiftAssignments.where.date.lte).toBe('2026-08-21')
   })
 
   it('y las CELDAS siguen acotadas al rango pedido — el día extra sólo se consulta', async () => {

@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9b018c52b6c58a1fd94fd398b6d935bf48f42028
+sourceRef: 579c812cfab871a0022c871b55bea1f536b74f95
 browserTested: 2026-12-07
 keywords:
   - cambiar de clase
@@ -24,6 +24,7 @@ keywords:
   - revisa y vuelve a intentarlo
   - no supimos si el cambio quedó
   - ese cambio ya se mandó con otros datos
+  - no me deja poner la hora de fin al reagendar
 ---
 
 ## Antes de empezar
@@ -63,3 +64,6 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
   _Reservaciones_ › _Ajustes_ › _General_): si ya pasó el plazo (de fábrica, 12 horas antes de la clase), la clase no regresa a su
   paquete; si decides regresársela, súmale 1 por cada lugar con _Ajustar Balance_ en _Paquetes de Créditos_ › _Compras_.
 - Si sale «No hay otras clases de … en los próximos 30 días. Créalas en el horario de clases.», primero crea la clase en el horario.
+- Si la reservación no es de una clase, _Reagendar_ pide la hora nueva. Si tu negocio agenda por personal (_Personal
+  disponible_ en _Capacidad para citas_) o deja que el cliente elija quién lo atiende, en una cita con servicio no se pone la hora de
+  fin: la ventana dice «Hora de fin: … (dura lo mismo que antes: … min)». En los demás casos sí sale _Nueva hora de fin_.

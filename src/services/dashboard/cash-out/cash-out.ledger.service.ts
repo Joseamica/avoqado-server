@@ -13,13 +13,14 @@
  * Money is PESOS, 1:1. Spec: Avoqado-HQ/specs/2026-06-25-cash-out-promoter-commissions.md
  */
 import { Prisma } from '@prisma/client'
+import { fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { runWithoutCancellation } from '@/utils/requestCancellation'
 import { assertCashOutEnabled, resolveActiveDaysForVenue, resolveRatesForVenue } from './cash-out.config.service'
-import { buildCommissionEntry, venueBusinessDate, weekStartMonday, type RateTier } from './cash-out.domain'
+import { buildCommissionEntry, selectRateTier, venueBusinessDate, weekStartMonday, type RateTier } from './cash-out.domain'
 
 /** A calendar date ('yyyy-MM-dd') → @db.Date value (fake-UTC midnight, tz-stable). */
 function dbDate(yyyymmdd: string): Date {
@@ -123,6 +124,72 @@ export async function materializeEntries(venueId: string): Promise<{ created: nu
   }
 
   return { created }
+}
+
+export type ComisionDeLaVenta = { estado: 'AVAILABLE' | 'WITHDRAWN' | 'CLAWED_BACK'; importe: number } | { ganaria: number } | null
+
+/**
+ * hz:39ee10e9:D9 · La comisión que ya tiene una venta, o la que ganaría si hoy estuviera aprobada; `null`: no le toca. Sólo LEE, con las
+ * mismas reglas de `materializeEntries` y `reconcileClawbacks`, que son quienes la dan y la quitan después.
+ */
+export async function comisionDeLaVenta(venta: {
+  id: string
+  venueId: string
+  staffId: string
+  isPortabilidad: boolean
+  createdAt: Date
+  registradaAMano: boolean
+}): Promise<ComisionDeLaVenta> {
+  const { venueId, staffId } = venta
+  if (!(await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY))) return null
+  const entrada = await prisma.promoterCommissionEntry.findUnique({ where: { saleVerificationId: venta.id } })
+  if (entrada) return { estado: entrada.status, importe: Number(entrada.amount) }
+  if (venta.registradaAMano) return null
+  const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+  const dia = venueBusinessDate(venta.createdAt, timezone)
+  const diasActivos = await resolveActiveDaysForVenue(venueId)
+  if (!diasActivos.includes(dia)) return null
+  const lunes = weekStartMonday(dia)
+  // Las de antes en la semana que ya se aprobaron y todavía no tienen comisión se pagan primero y suben el nivel; una sin tarifa se salta y
+  // no lo sube, igual que al pagarlas (Codex dinero r1 y r2 B13).
+  // ponytail: hasta 1,000 ventas de una persona en una semana; arriba de eso el nivel «de hoy» saldría corto.
+  const deAntes = await prisma.saleVerification.findMany({
+    where: {
+      ...{ venueId, staffId, status: 'COMPLETED', id: { not: venta.id }, NOT: { payment: { order: { type: 'MANUAL_ENTRY' } } } },
+      createdAt: { gte: fromZonedTime(`${lunes}T00:00:00.000`, timezone), lt: venta.createdAt },
+    },
+    select: { id: true, isPortabilidad: true, createdAt: true },
+    orderBy: { createdAt: 'asc' },
+    take: 1000,
+  })
+  const [conComision, yaDadas, rates] = await Promise.all([
+    prisma.promoterCommissionEntry.findMany({
+      where: { saleVerificationId: { in: deAntes.map(s => s.id) } },
+      select: { saleVerificationId: true },
+      take: deAntes.length,
+    }),
+    prisma.promoterCommissionEntry.count({ where: { staffId, weekStart: dbDate(lunes), status: { not: 'CLAWED_BACK' } } }),
+    resolveRatesForVenue(venueId),
+  ])
+  const tienen = new Set(conComision.map(e => e.saleVerificationId))
+  const priorWeekCount = deAntes
+    .filter(s => !tienen.has(s.id) && diasActivos.includes(venueBusinessDate(s.createdAt, timezone)))
+    .reduce((van, s) => (selectRateTier(rates, s.isPortabilidad ? 'PORTABILIDAD' : 'LINEA_NUEVA', van + 1) ? van + 1 : van), yaDadas)
+  try {
+    const { amount } = buildCommissionEntry({
+      saleVerificationId: venta.id,
+      venueId,
+      staffId,
+      isPortabilidad: venta.isPortabilidad,
+      saleAt: venta.createdAt,
+      timeZone: timezone,
+      rates,
+      priorWeekCount,
+    })
+    return { ganaria: amount }
+  } catch {
+    return null // sin tarifa que le toque, `materializeEntries` también la salta
+  }
 }
 
 /** Promoter's available saldo = Σ AVAILABLE entries (pesos). Gated. */

@@ -176,6 +176,10 @@ describe('log_waste por el MCP, contra la base real', () => {
     // El asistente reintenta la misma confirmación (timeout del cliente, doble clic…).
     const otraVez = json(await t.log_waste(previa.confirmationPayload))
     expect(otraVez.report.reportId).toBe(hecho.report.reportId)
+    // Perdió la respuesta y pide otra vista previa: trae otro folio y la restaría otra vez, así que lo dice (hz:39ee10e9:D4).
+    expect(previa.message).not.toContain('merma igual')
+    expect(json(await t.log_waste(entrada)).message).toContain('ya se registró una merma igual')
+    expect(json(await t.log_waste({ ...entrada, quantity: 1 })).message).not.toContain('merma igual')
     expect(await stockOf(taza.id)).toBe('3')
     expect(await prisma.inventoryWasteReport.count({ where: { venueId } })).toBe(1)
     expect(await prisma.activityLog.count({ where: { venueId } })).toBe(1)

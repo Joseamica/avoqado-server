@@ -6,6 +6,7 @@ import {
   updateVenuePricingStructure,
   createVenuePricingStructure,
 } from '@/services/superadmin/venuePricing.service'
+import { findActiveProviderCostStructure } from '@/services/payments/transactionCost.service'
 import { previewRateCorrection, recomputePaymentEconomics, partirPorProtocolo, PreviewArgs } from './rateCorrectionPreview'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '../../shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '../../shared/candadosDelLote'
@@ -29,24 +30,29 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
   //    availability flags the guards below depend on.
   const preview = await previewRateCorrection(args)
 
-  // 2. Guards.
+  // 2. Scope guard.
   if (preview.inScopeCount > 500) {
     throw new BadRequestError(`Rate correction scope has ${preview.inScopeCount} payments (limit is 500). Please narrow the date range.`)
   }
-  if (args.missingCostMode === 'CREATE_COST' && !preview.costStructureAvailable) {
-    throw new BadRequestError('Cannot CREATE_COST: no provider cost structure available for this merchant account.')
-  }
-  if (!preview.venuePricingAvailable) {
-    throw new BadRequestError('Cannot apply rate correction: no effective venue pricing structure available.')
-  }
-
   // 3. Resolve the merchant account + read the current active structures (snapshots).
   const merchantAccountId = preview.merchantAccountId
   const activeVenue = await getActivePricingStructure(args.venueId, args.accountType)
-  const activeProvider = await prisma.providerCostStructure.findFirst({
-    where: { merchantAccountId, active: true },
-    orderBy: { effectiveFrom: 'desc' },
-  })
+  const activeProvider = await findActiveProviderCostStructure(merchantAccountId)
+  // Effective rates used to recompute the in-scope (historical) payments.
+  const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)
+  const effProvider: RateStructureLike | null = args.newProviderRates ?? (activeProvider as RateStructureLike | null)
+  // Se comprueba lo que se va a usar, no lo que leyó la vista previa: entre las dos lecturas pudo terminar un costo.
+  if (args.missingCostMode === 'CREATE_COST' && !effProvider) {
+    throw new BadRequestError('Cannot CREATE_COST: no provider cost structure available for this merchant account.')
+  }
+  if (preview.withCostCount > 0 && !effProvider) {
+    throw new BadRequestError(
+      'Esta cuenta no tiene un costo de proveedor vigente hoy, y los cobros que ya tenían el suyo quedarían en $0. Guarda primero un costo que rija desde hoy.',
+    )
+  }
+  if (!effVenue) {
+    throw new BadRequestError('Cannot apply rate correction: no effective venue pricing structure available.')
+  }
 
   // 4. Build before/after snapshots stored as plain JSON on the batch.
   const oldRates = { venue: activeVenue ?? null, provider: activeProvider ?? null }
@@ -96,33 +102,33 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       where: { id: merchantAccountId },
       select: { providerId: true },
     })
-    await prisma.providerCostStructure.updateMany({
-      where: { merchantAccountId, active: true },
-      data: { active: false, effectiveTo: new Date() },
-    })
-    await prisma.providerCostStructure.create({
-      data: {
-        merchantAccountId,
-        providerId,
-        debitRate: Number(args.newProviderRates.debitRate),
-        creditRate: Number(args.newProviderRates.creditRate),
-        amexRate: Number(args.newProviderRates.amexRate),
-        internationalRate: Number(args.newProviderRates.internationalRate),
-        includesTax: args.newProviderRates.includesTax ?? null,
-        taxRate: args.newProviderRates.taxRate != null ? Number(args.newProviderRates.taxRate) : 0.16,
-        fixedCostPerTransaction:
-          args.newProviderRates.fixedCostPerTransaction != null ? Number(args.newProviderRates.fixedCostPerTransaction) : null,
-        effectiveFrom: new Date(),
-        active: true,
-      },
-    })
+    const ahora = new Date()
+    await prisma.$transaction([
+      // Un costo programado para después sigue en pie y entra en su fecha (hz:a2645786:D2).
+      prisma.providerCostStructure.updateMany({
+        where: { merchantAccountId, active: true, effectiveFrom: { lte: ahora } },
+        data: { active: false, effectiveTo: ahora },
+      }),
+      prisma.providerCostStructure.create({
+        data: {
+          merchantAccountId,
+          providerId,
+          debitRate: Number(args.newProviderRates.debitRate),
+          creditRate: Number(args.newProviderRates.creditRate),
+          amexRate: Number(args.newProviderRates.amexRate),
+          internationalRate: Number(args.newProviderRates.internationalRate),
+          includesTax: args.newProviderRates.includesTax ?? null,
+          taxRate: args.newProviderRates.taxRate != null ? Number(args.newProviderRates.taxRate) : 0.16,
+          fixedCostPerTransaction:
+            args.newProviderRates.fixedCostPerTransaction != null ? Number(args.newProviderRates.fixedCostPerTransaction) : null,
+          effectiveFrom: ahora,
+          active: true,
+        },
+      }),
+    ])
   }
 
-  // 6. Effective rates used to recompute the in-scope (historical) payments.
-  const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)
-  const effProvider: RateStructureLike | null = args.newProviderRates ?? (activeProvider as RateStructureLike | null)
-
-  // 7. Create the batch in PENDING — the per-payment work below references its id.
+  // 6-7. Create the batch in PENDING — the per-payment work below references its id.
   const batch = await prisma.rateCorrectionBatch.create({
     data: {
       venueId: args.venueId,
@@ -179,7 +185,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const costCreates: Array<Record<string, unknown>> = []
 
     for (const p of payments) {
-      const { transactionType, after } = recomputePaymentEconomics(p, effVenue!, effProvider)
+      const { transactionType, after } = recomputePaymentEconomics(p, effVenue, effProvider)
       const beforeFee = parseFloat(p.feeAmount.toString())
       estimatedImpact += after.feeAmount - beforeFee
 

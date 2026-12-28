@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 versionMin: 2.25.87
 sourceRepo: avoqado-android
-sourceRef: 34d9921851d12555a99acfda83eb5f9a06d0850f
+sourceRef: 939deafcda200f5acbd715cd12acbba1b8249cf3
 keywords:
   - inscribir a una clase
   - agregar alumna a la clase
@@ -64,6 +64,7 @@ keywords:
 - «Apartó su lugar en línea y no lo ha pagado»: ese lugar se libera solo si no paga. Si está contigo, toca *Agregar otro lugar* y sigue igual.
 - *Sesión llena*: ya no hay lugares. Alguien con permiso puede subir la capacidad en *Editar*.
 - Si te equivocaste de persona, tócale el ícono de quitar en la lista y confirma *Quitar*. Si la inscribiste tú hace menos de 15 minutos, su clase del paquete regresa completa. Después de eso, regresa según las reglas de cancelación del negocio.
+- Si la persona que quitas pagó su lugar en línea (dice «Pagó $… en línea»), desde la versión 2.25.88 la ventana dice qué pasa con ese dinero: a tiempo, «Se le devuelven $… a su tarjeta.»; tarde, pregunta «¿Qué hacemos con sus $…?» y eliges *Se le devuelven* o *El negocio se los queda*. Al tocar *Cancelar sesión*, a todos se les devuelve: la ventana dice cuánto en total.
 - Mientras inscribe no se puede salir de la clase ni cambiar de pestaña. Con el internet lento puede tardar hasta medio minuto.
 - Si te pide el PIN de un gerente, tu puesto no tiene el permiso para crear reservas. Un gerente puede ponerlo ahí mismo, o se activa en el panel.
 - En una versión anterior a la 2.25.87, inscribir desde aquí no usa el paquete: canjéalo en su ficha, en *Membresías*.

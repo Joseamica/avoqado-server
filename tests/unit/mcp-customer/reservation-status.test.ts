@@ -16,6 +16,7 @@ const mockLogAction = jest.fn()
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   rescheduleAppointmentReservation: (...a: unknown[]) => mockReschedule(...(a as [])),
   cancelReservation: (...a: unknown[]) => mockCancel(...(a as [])),
+  clasesAlCancelar: async () => [],
   confirmReservation: (...a: unknown[]) => mockConfirm(...(a as [])),
   completeReservation: (...a: unknown[]) => mockComplete(...(a as [])),
   markNoShow: (...a: unknown[]) => mockNoShow(...(a as [])),
@@ -40,8 +41,11 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValu
 const handlers = new Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (status: string) => handlers.get('set_reservation_status')!({ venueId: 'v1', confirmationCode: 'RES-1', status }, {})
-const reschedule = () =>
-  handlers.get('reschedule_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', newStartsAt: '2026-08-21T15:00:00.000Z' }, {})
+const reschedule = (extra = {}) =>
+  handlers.get('reschedule_reservation')!(
+    { venueId: 'v1', confirmationCode: 'RES-1', newStartsAt: '2026-08-21T15:00:00.000Z', ...extra },
+    {},
+  )
 
 beforeAll(() => {
   const srv = { tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) }
@@ -60,10 +64,24 @@ describe('set_reservation_status dispatch', () => {
       writeOrigin: 'MCP',
     })
   })
+  // hz:4088e050:D3
+  it('reschedule_reservation pasa la duración que pidió la persona', async () => {
+    await reschedule({ newDurationMinutes: 90 })
+    expect(mockReschedule).toHaveBeenCalledWith(expect.objectContaining({ newDurationMin: 90 }))
+  })
   // hz:00e03653:D9: quien pide el cambio es la persona de la conexión; con 'SYSTEM' la Bitácora la borraba.
   it('cancel_reservation firma la persona de la conexión', async () => {
+    mockFindFirst.mockResolvedValueOnce({
+      ...{ id: 'r1', venueId: 'v1', status: 'PENDING', startsAt: new Date('2099-01-01T18:00:00Z'), partySize: 1 },
+      venue: { timezone: 'America/Mexico_City' },
+    } as never)
     await handlers.get('cancel_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', reason: 'Lo pidió', confirm: true }, {})
-    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió', { deposit: undefined })
+    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió', {
+      deposit: undefined,
+      clasesVistas: 0,
+      decididaEn: expect.any(Date),
+      startsAtVisto: new Date('2099-01-01T18:00:00Z'),
+    })
   })
   it("'confirmed' → confirmReservation(venueId, id, staff de la conexión)", async () => {
     await call('confirmed')
@@ -90,6 +108,11 @@ describe('set_reservation_status dispatch', () => {
     await call('no_show')
     expect(mockNoShow).toHaveBeenCalledWith('v1', 'r1', 's1', { deposit: undefined })
     expect(mockNoShow).not.toHaveBeenCalledWith('v1', 'r1', 'SYSTEM')
+  })
+  it('no_show de quien reclamó el pago a su banco: se marca y lo dice (hz:0e9fdf20:D5)', async () => {
+    mockNoShow.mockResolvedValueOnce({ id: 'r1', status: 'NO_SHOW', depositStatus: 'DISPUTED', refundStatus: null } as never)
+    const r = JSON.parse((await call('no_show')).content[0].text)
+    expect(r).toMatchObject({ ok: true, message: 'Quedó como «No se presentó». El cliente reclamó este pago a su banco.' })
   })
   it('audits RESERVATION_<STATUS> with from/to + source=customer-mcp, attributed to the staff', async () => {
     await call('no_show')

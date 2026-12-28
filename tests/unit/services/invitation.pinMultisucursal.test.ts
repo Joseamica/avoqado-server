@@ -5,8 +5,8 @@
  * - suspendida por tope de plazas (deactivatedBySeatCap): al ACEPTAR vuelve sin PIN, como una baja (decisión A del
  *   founder, 30-nov); la restauración automática de cupos sí lo conserva. La marca se limpia al reactivarse
  * - conservar = NO escribir el campo `pin` (reescribir el leído podía deshacer un cambio del dueño hecho mientras tanto)
- * - el PIN repetido ignora la fila de la propia persona y cuenta activas e inactivas de OTRAS
- * - si dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002), es el mismo 409 que la consulta
+ * - el PIN repetido (de otra ficha, activa o inactiva, o de dos a la vez) lo frena la base al guardar (P2002): 409. Contra Postgres:
+ *   `tests/integration/invitation/pinRepetidoAlAceptar`
  * - la escritura sólo aplica si la fila sigue como se leyó: si el dueño la cambió mientras tanto, 409 y no se pisa nada
  */
 
@@ -15,7 +15,6 @@ import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 const mockStaffVenueUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
-const mockStaffVenueFindFirst = jest.fn()
 const mockStaffVenueFindMany = jest.fn()
 // Las sucursales que da la invitación, ya retenidas (hz:f5c19a81:D1).
 const mockSucursales = jest.fn()
@@ -61,7 +60,6 @@ jest.mock('../../../src/utils/prismaClient', () => ({
           update: jest.fn().mockResolvedValue({ id: 'staff-1', email: 'ana@test.com', firstName: 'Ana', lastName: 'López' }),
         },
         staffVenue: {
-          findFirst: mockStaffVenueFindFirst,
           findMany: mockStaffVenueFindMany,
           updateMany: mockStaffVenueUpdateMany,
           create: jest.fn().mockResolvedValue({}),
@@ -118,7 +116,6 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     mockInvitationPermissions = null
     mockConContratosNuevos = false
     mockSucursales.mockResolvedValue([{ id: 'venue-1' }])
-    mockStaffVenueFindFirst.mockResolvedValue(null)
     mockStaffVenueFindMany.mockResolvedValue([])
     mockStaffVenueUpdateMany.mockResolvedValue({ count: 1 })
   })
@@ -132,8 +129,6 @@ describe('Invitación: PINs de asignaciones existentes', () => {
   it('(b) principal activa que reescribe su mismo PIN: sin conflicto, conserva 4821', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
     await aceptar('4821')
-    expect(mockStaffVenueFindFirst.mock.calls[0][0].where).toMatchObject({ staffId: { not: 'staff-1' } })
-    expect(mockStaffVenueFindFirst.mock.calls[0][0].where).not.toHaveProperty('active')
     expect(pinEscrito('venue-1')).toBe('4821')
   })
 
@@ -291,13 +286,7 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(pinEscrito('venue-1')).toBeNull()
   })
 
-  it('PIN de otra persona (activa o inactiva) en la sucursal: 409', async () => {
-    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
-    mockStaffVenueFindFirst.mockResolvedValue({ id: 'otra', staffId: 'staff-2', active: false })
-    await expect(aceptar('1234')).rejects.toMatchObject({ statusCode: 409 })
-  })
-
-  it('dos aceptan el mismo PIN a la vez y la base frena a la segunda (P2002 en venueId+pin): 409 «PIN no disponible»', async () => {
+  it('el PIN ya es de otra ficha de la sucursal y la base lo frena (P2002 en venueId+pin): 409 «PIN no disponible»', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
     mockStaffVenueUpdateMany.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {

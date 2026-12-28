@@ -6,7 +6,12 @@
  * 10,000) para que sus tarjetas no sumen un subconjunto como si fuera el total.
  */
 import { z } from 'zod'
-import { AMOUNT_OPERATORS, LEGACY_LIST_PAGE_SIZE_MAX, LIST_PAGE_SIZE_DEFAULT } from '../../services/dashboard/listSummary.shared'
+import {
+  AMOUNT_OPERATORS,
+  LEGACY_LIST_PAGE_SIZE_MAX,
+  LIST_PAGE_SIZE_DEFAULT,
+  PESTANAS_DE_PAGOS,
+} from '../../services/dashboard/listSummary.shared'
 
 /** CSV, o el mismo parámetro repetido (`?methods=CASH&methods=CARD`, que Express entrega como arreglo). */
 const csv = z.union([z.string(), z.array(z.string())]).optional()
@@ -48,6 +53,23 @@ const paymentListFilters = {
   endDate: z.string().optional(),
 }
 
+/** Importe, internacional y marca: en el resumen desde el 1-sep; en la lista (y su archivo) desde hz:fe08a09c:D1. */
+const paymentClientFilters = {
+  subtotalOp: amountOp,
+  subtotalValue: amountValue,
+  subtotalValue2: amountValue,
+  tipOp: amountOp,
+  tipValue: amountValue,
+  tipValue2: amountValue,
+  totalOp: amountOp,
+  totalValue: amountValue,
+  totalValue2: amountValue,
+  /** CSV de 'yes' | 'no' */
+  international: yesNoCsv,
+  /** CSV de marcas (VISA, MASTERCARD, …) */
+  cardBrands: csv,
+}
+
 /** Filtros del listado de órdenes. */
 const orderListFilters = {
   statuses: csv,
@@ -61,43 +83,52 @@ const orderListFilters = {
   withVoids: z.enum(['1', 'true']).optional().catch(undefined),
 }
 
+/** Importe y propina de las órdenes: en el resumen desde el 1-sep; en la lista (y su archivo) desde hz:0dc01bdd:D7. */
+const orderAmountFilters = {
+  totalOp: amountOp,
+  totalValue: amountValue,
+  totalValue2: amountValue,
+  tipOp: amountOp,
+  tipValue: amountValue,
+  tipValue2: amountValue,
+}
+
 export const PaymentsListQuerySchema = z.object({
-  query: z.object({ page, pageSize, responseMode, ...paymentListFilters }),
+  query: z.object({
+    page,
+    pageSize,
+    responseMode,
+    ...paymentListFilters,
+    ...paymentClientFilters,
+    // La pestaña no va en el resumen: el número de cada una se cuenta sin ella.
+    statusTab: z.enum(PESTANAS_DE_PAGOS, { errorMap: () => ({ message: 'Pestaña inválida (completed, pending, refunded)' }) }).optional(),
+  }),
 })
 
 export const OrdersListQuerySchema = z.object({
   // `conFactura=1` («Nueva factura», 28-oct-2026): cada fila dice si la venta ya está facturada. Otro valor se ignora.
-  query: z.object({ page, pageSize, responseMode, ...orderListFilters, conFactura: z.enum(['1']).optional().catch(undefined) }),
+  query: z.object({
+    page,
+    pageSize,
+    responseMode,
+    ...orderListFilters,
+    ...orderAmountFilters,
+    conFactura: z.enum(['1']).optional().catch(undefined),
+    // `creacion`: por la fecha que enseña la lista, con `nextCursor`. Sin él, por última modificación, como lo leen los paneles ya abiertos
+    // y «Facturar una venta».
+    orden: z.enum(['creacion']).optional().catch(undefined),
+    // El `nextCursor` de la página anterior, tal cual: `<fecha ISO>_<id>` (hz:15ec4b14:D2).
+    despuesDe: z
+      .string()
+      .refine(v => /^[^_]+Z_.+$/.test(v) && !isNaN(Date.parse(v.split('_')[0])), 'No se pudo leer desde qué venta seguir')
+      .optional(),
+  }),
 })
 
-/** Los filtros que hoy aplica el navegador, ahora como parámetros del resumen. */
 export const PaymentsSummaryQuerySchema = z.object({
-  query: z.object({
-    ...paymentListFilters,
-    subtotalOp: amountOp,
-    subtotalValue: amountValue,
-    subtotalValue2: amountValue,
-    tipOp: amountOp,
-    tipValue: amountValue,
-    tipValue2: amountValue,
-    totalOp: amountOp,
-    totalValue: amountValue,
-    totalValue2: amountValue,
-    /** CSV de 'yes' | 'no' */
-    international: yesNoCsv,
-    /** CSV de marcas (VISA, MASTERCARD, …) */
-    cardBrands: csv,
-  }),
+  query: z.object({ ...paymentListFilters, ...paymentClientFilters }),
 })
 
 export const OrdersSummaryQuerySchema = z.object({
-  query: z.object({
-    ...orderListFilters,
-    totalOp: amountOp,
-    totalValue: amountValue,
-    totalValue2: amountValue,
-    tipOp: amountOp,
-    tipValue: amountValue,
-    tipValue2: amountValue,
-  }),
+  query: z.object({ ...orderListFilters, ...orderAmountFilters }),
 })

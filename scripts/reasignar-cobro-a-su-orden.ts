@@ -208,9 +208,16 @@ const aFoto = (o: OrdenCruda): OrdenFoto & { total: Prisma.Decimal; tipGuardado:
 /** La foto del cobro con su `tenderType.systemKind` (⭐ B6 M4: un cobro con saldo de tarjeta de regalo no se reasigna). */
 function aCobroFoto<T extends { type: unknown; status: unknown; tenderType: { systemKind: string | null } | null }>(
   c: T,
-): Omit<T, 'tenderType'> & { type: string | null; status: string; tenderSystemKind: string | null } {
+  esDeUnCambio: boolean,
+): Omit<T, 'tenderType'> & { type: string | null; status: string; tenderSystemKind: string | null; esDeUnCambio: boolean } {
   const { tenderType, ...resto } = c
-  return { ...resto, type: c.type as string | null, status: c.status as string, tenderSystemKind: tenderType?.systemKind ?? null }
+  return {
+    ...resto,
+    type: c.type as string | null,
+    status: c.status as string,
+    tenderSystemKind: tenderType?.systemKind ?? null,
+    esDeUnCambio,
+  }
 }
 
 interface Cargado {
@@ -242,7 +249,9 @@ async function cargarCaso(prisma: PrismaCliente, caso: CasoReasignacion): Promis
     },
   })
   if (!cobro) return { caso, faltante: `el cobro ${caso.paymentId} no existe en esta base` }
-  const [origen, destino, negocio] = await Promise.all([
+  const { exchangeProtectedPayments } = await import('../src/services/exchanges/exchangeMarks')
+  const [deUnCambio, origen, destino, negocio] = await Promise.all([
+    exchangeProtectedPayments(prisma, [cobro.id]),
     prisma.order.findUnique({ where: { id: cobro.orderId }, select: SELECT_ORDEN }),
     prisma.order.findFirst({ where: { venueId: cobro.venueId, orderNumber: caso.aOrden }, select: SELECT_ORDEN }),
     prisma.venue.findUnique({ where: { id: cobro.venueId }, select: { name: true } }),
@@ -251,7 +260,7 @@ async function cargarCaso(prisma: PrismaCliente, caso: CasoReasignacion): Promis
   if (!destino) return { caso, faltante: `no hay orden ${caso.aOrden} en el negocio del cobro` }
   return {
     caso,
-    cobro: aCobroFoto(cobro),
+    cobro: aCobroFoto(cobro, deUnCambio.has(cobro.id)),
     origen: aFoto(origen as OrdenCruda),
     destino: aFoto(destino as OrdenCruda),
     negocio: negocio?.name ?? cobro.venueId,
@@ -311,6 +320,7 @@ async function main(): Promise<void> {
   const { settleStandalonePaymentInTx } = await import('../src/services/tpv/payment.tpv.service')
   const { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } = await import('../src/services/shared/paymentShiftClaim')
   const { releaseTableIfSettled } = await import('../src/services/tpv/table.tpv.service')
+  const { exchangeProtectedPayments } = await import('../src/services/exchanges/exchangeMarks')
   // Dinámico como los demás: `serializableRetry` carga `prismaClient`, que arma su URL al cargarse, ANTES de `elegirBase()`.
   const { withDeadlockRetry } = await import('../src/utils/serializableRetry')
 
@@ -371,7 +381,7 @@ async function main(): Promise<void> {
                   [antes.origen.id, antes.destino.id].map(id => tx.order.findUniqueOrThrow({ where: { id }, select: SELECT_ORDEN })),
                 )
                 return {
-                  cobro: aCobroFoto(cobro),
+                  cobro: aCobroFoto(cobro, (await exchangeProtectedPayments(tx, [cobro.id])).has(cobro.id)),
                   origen: aFoto(origen as OrdenCruda),
                   destino: aFoto(destino as OrdenCruda),
                 }

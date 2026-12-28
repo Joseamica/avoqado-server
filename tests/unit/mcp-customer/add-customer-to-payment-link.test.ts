@@ -24,7 +24,10 @@ jest.mock('@/services/dashboard/paymentLink.service', () => ({ updatePaymentLink
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { paymentLink: { findFirst: (...a: unknown[]) => mockLinkFind(...a) }, customer: { findFirst: (...a: unknown[]) => mockCustomerFind(...a) } },
+  default: {
+    paymentLink: { findFirst: (...a: unknown[]) => mockLinkFind(...a) },
+    customer: { findFirst: (...a: unknown[]) => mockCustomerFind(...a) },
+  },
 }))
 
 const CUSTOMER = 'cm00000000000000000000001'
@@ -60,7 +63,13 @@ describe('add_customer_to_payment_link', () => {
   })
 
   it('una liga que ya tiene otro cliente no se ofrece cambiar', async () => {
-    mockLinkFind.mockResolvedValue({ id: 'pl1', title: 'Anticipo', customerId: 'cm00000000000000000000002', status: 'ACTIVE', isReusable: false })
+    mockLinkFind.mockResolvedValue({
+      id: 'pl1',
+      title: 'Anticipo',
+      customerId: 'cm00000000000000000000002',
+      status: 'ACTIVE',
+      isReusable: false,
+    })
     const out = parse(await call({ venueId: 'v1', linkId: 'pl1', customerId: CUSTOMER }))
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/ya tiene un cliente/)
@@ -68,6 +77,8 @@ describe('add_customer_to_payment_link', () => {
   })
 
   it('con confirm usa el mismo servicio del panel y audita', async () => {
+    mockLinkFind.mockResolvedValue({ id: 'pl1', title: 'Anticipo', customerId: null, status: 'ACTIVE', isReusable: false })
+    mockCustomerFind.mockResolvedValue({ id: CUSTOMER, firstName: 'Ana', lastName: null, email: null, phone: null })
     // El servicio llama al auditor del MCP sólo cuando de verdad agregó (no en un reintento sin cambio).
     mockUpdate.mockImplementation(async (...a: unknown[]) => {
       await (a[4] as () => Promise<void>)()

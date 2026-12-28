@@ -7,6 +7,8 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 const RETENTION_DAYS = 90
 const PAGE_SIZE = 100
 const MAX_PAGES = 50
+/** Los recibos de las confirmaciones (hz:39ee10e9:D4) sólo sirven para contestar una repetición: la firma dura 10 min y el aviso, 12 h. */
+const RECEIPT_RETENTION_DAYS = 7
 
 /** Technical MCP metadata only; business records and ActivityLog have separate retention. */
 export class McpRetentionJob {
@@ -21,6 +23,11 @@ export class McpRetentionJob {
       } catch (error) {
         logger.error('MCP technical audit cleanup failed', { mcpRetention: true, error: (error as Error).message })
       }
+      try {
+        await this.purgeConfirmationReceipts()
+      } catch (error) {
+        logger.error('MCP confirmation receipts cleanup failed', { mcpRetention: true, error: (error as Error).message })
+      }
     })
     this.job.start()
   }
@@ -28,6 +35,18 @@ export class McpRetentionJob {
   stop(): void {
     this.job?.stop()
     this.job = null
+  }
+
+  // ponytail: un solo borrado por hora; cada fila es un cambio que una persona confirmó, no una llamada. Si llegan a ser miles por hora, por páginas.
+  async purgeConfirmationReceipts(now = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - RECEIPT_RETENTION_DAYS * 86400_000)
+    const { count } = await retry(() => prisma.mcpConfirmationReceipt.deleteMany({ where: { createdAt: { lt: cutoff } } }), {
+      retries: 2,
+      initialDelay: 1500,
+      shouldRetry: shouldRetryDbConnectionError,
+      context: 'mcp-retention.receipts',
+    })
+    return count
   }
 
   async runNow(now = new Date()): Promise<{ deleted: number; backlog: boolean; skipped?: boolean }> {

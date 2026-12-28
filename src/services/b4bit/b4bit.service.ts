@@ -37,6 +37,7 @@ import {
   resolvePaymentShiftReconciliationEnabled,
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
+import { SI_NO_ESTA_RETIRADA } from '../shared/terminalScopedWrites'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
 import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
@@ -1975,7 +1976,7 @@ export async function getCryptoOperationForVenue(
   await requireCryptoOperationAccess(actorStaffId, venueId, 'payments:read')
   if (terminalSerial !== undefined) {
     const terminal = await prisma.terminal.findFirst({
-      where: { venueId, serialNumber: terminalSerial, status: 'ACTIVE' },
+      where: { venueId, serialNumber: terminalSerial, ...SI_NO_ESTA_RETIRADA },
       select: { id: true },
     })
     if (!terminal) throw new ForbiddenError('La terminal no pertenece a este negocio')

@@ -79,6 +79,15 @@ describe('refund.tpv.controller — la llave de idempotencia llega al servicio',
     expect(datosEntregados().idempotencyKey).toBe('llave-del-body')
   })
 
+  it('🔴 el serial de la terminal sale de su sesión firmada, no del body (hz:801a9cf9:D2)', async () => {
+    const req = mockReq({ ...cuerpoBase, terminalSerial: 'OTRA' })
+    req.authContext.terminalSerialNumber = 'AVQD-CAJA1'
+
+    await controller.recordRefund(req, mockRes(), jest.fn())
+
+    expect(datosEntregados().terminalSerial).toBe('AVQD-CAJA1')
+  })
+
   it('🔴 sin llave en el body, se toma del header Idempotency-Key', async () => {
     // La terminal la manda por LAS DOS vías (`PaymentApiService.recordRefund` declara
     // `@Body` y `@Header("Idempotency-Key")`). Aceptar el header además del body es lo que

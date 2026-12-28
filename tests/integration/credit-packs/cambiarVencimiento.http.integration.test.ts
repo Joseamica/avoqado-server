@@ -543,8 +543,10 @@ describe('El asistente (`change_credit_pack_expiration`, con el catálogo real)'
     const previa = await llamar('Lucía')
     expect(previa).toMatchObject({ requiresConfirmation: true, purchaseId: c.id, preview: { customer: 'Lucía', pack: 'Paquete' } })
     expect((await leer(c.id)).expiresAt).toEqual(c.expiresAt)
-    for (const r of [await confirmar(previa), await confirmar(previa)])
-      expect(r).toMatchObject({ ok: true, changed: { purchaseId: c.id, expiresAt: finDe(dia(30)).toISOString() }, reservationsAfter: 0 })
+    const cambio = { ok: true, changed: { purchaseId: c.id, expiresAt: finDe(dia(30)).toISOString() }, reservationsAfter: 0 }
+    expect(await confirmar(previa)).toMatchObject(cambio)
+    // Repetir el mismo «sí» no vuelve a escribir y contesta lo de la primera vez (hz:39ee10e9:D4).
+    expect(await confirmar(previa)).toMatchObject({ ok: true, alreadyConfirmed: true, primeraRespuesta: cambio })
     const renglones = await bitacora(c.id)
     expect(renglones).toHaveLength(1)
     expect(renglones[0]).toMatchObject({ staffId: gerente.id, data: { source: 'customer-mcp', reason: 'Lo compró antes' } })

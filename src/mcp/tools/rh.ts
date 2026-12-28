@@ -3,19 +3,36 @@ import { WorkRelation } from '@prisma/client'
 import { z } from 'zod'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { asignarPuesto, cambiarAsignacion, terminarAsignacion, type AsignacionDto } from '@/services/dashboard/rh/asignaciones.service'
+import {
+  asignarPuesto,
+  cambiarAsignacion,
+  terminarAsignacion,
+  type AsignacionDto,
+  type AsignacionHecha,
+} from '@/services/dashboard/rh/asignaciones.service'
 import { asegurarSedeNoMarcaBlanca } from '@/services/dashboard/rh/marcaBlanca'
 import { hoyDeLaSede } from '@/services/dashboard/rh/vigencias'
 import { checaPorDefault } from '@/services/dashboard/rh/checaAsistencia'
 import { archivarPuesto, crearPuesto, listarPuestos, type PuestoDto } from '@/services/dashboard/rh/puestos.service'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
+import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
+import { dia } from './existencias'
+import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
+import { ensayar, type Revisar, soloSiEs } from '@/utils/ensayar'
 import type { McpScope } from '../scope'
 import { text } from '../respond'
 
 // RH fase 1a (spec RH §6-7): puestos y asignaciones. Gratis (sin candado de plan). Asignar un puesto NUNCA cambia el rol
 // ni los permisos de nadie. Relación vacía = «Sin definir».
 const SIN_DEFINIR = 'Sin definir'
+/** Como se llaman en el panel (`rh.json` · relation). */
+const RELACION: Record<WorkRelation, string> = {
+  EMPLEADO_NOMINA: 'Empleado de nómina',
+  ASIMILADO: 'Asimilado a salarios',
+  INDEPENDIENTE_FACTURA: 'Independiente con factura',
+  RENTA_SILLA: 'Renta de silla o cabina',
+}
 // SUPERADMIN fuera a propósito: un agente nunca propone ese rol (igual que invite_staff).
 const ROLES_SUGERIBLES = ['OWNER', 'ADMIN', 'MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'HOST', 'VIEWER'] as const
 
@@ -211,39 +228,65 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, staffId, positionId, relation, fecha, tracksAttendance, confirm }) => {
       await puertaDeEscritura(venueId)
-      if (!confirm) {
-        const [persona, puesto] = await Promise.all([
-          prisma.staffVenue.findUnique({
-            where: { staffId_venueId: { staffId, venueId } },
-            select: { active: true, staff: { select: { firstName: true, lastName: true } } },
-          }),
-          prisma.staffPosition.findFirst({ where: { id: positionId, venueId }, select: { name: true, archivedAt: true } }),
-        ])
-        if (!persona) return text({ ok: false, error: 'Esa persona no trabaja en esta sucursal.' })
-        if (!persona.active) return text({ ok: false, error: 'Esa persona no está activa en este negocio.' })
-        if (!puesto) return text({ ok: false, error: 'Ese puesto no existe en esta sucursal.' })
-        if (puesto.archivedAt) return text({ ok: false, error: `El puesto «${puesto.name}» está archivado. Elige otro.` })
-        const desde = fecha ?? (await hoyDeLaSedeCivil(venueId))
-        return text({
-          ok: false,
-          requiresConfirmation: true,
-          fecha: desde, // arriba, no sólo en `preview`: así la firma de la confirmación ata este día
-          preview: { persona: nombreDe(persona.staff), puesto: puesto.name, relacion: relation ?? SIN_DEFINIR, fecha: desde },
-          message: `Esto ASIGNARÁ el puesto «${puesto.name}» a ${nombreDe(persona.staff)} (relación: ${relation ?? SIN_DEFINIR}, desde ${desde}). No cambia su rol ni sus permisos. Vuelve a llamar con confirm:true para asignarlo.`,
-        })
-      }
-      let a: AsignacionDto
-      try {
-        a = await asignarPuesto({
+      const [persona, puesto] = await Promise.all([
+        prisma.staffVenue.findUnique({
+          where: { staffId_venueId: { staffId, venueId } },
+          select: { active: true, staff: { select: { firstName: true, lastName: true } } },
+        }),
+        prisma.staffPosition.findFirst({ where: { id: positionId, venueId }, select: { name: true, archivedAt: true } }),
+      ])
+      if (!persona) return text({ ok: false, error: 'Esa persona no trabaja en esta sucursal.' })
+      if (!persona.active) return text({ ok: false, error: 'Esa persona no está activa en este negocio.' })
+      if (!puesto) return text({ ok: false, error: 'Ese puesto no existe en esta sucursal.' })
+      if (puesto.archivedAt) return text({ ok: false, error: `El puesto «${puesto.name}» está archivado. Elige otro.` })
+      const desde = fecha ?? (await hoyDeLaSedeCivil(venueId))
+      const asignar = (revisar: Revisar<AsignacionHecha>) =>
+        asignarPuesto({
           venueId,
           staffId,
           positionId,
           relation: relation ?? null,
-          fecha,
+          fecha: desde,
           tracksAttendance,
           actorId: scope.staffId,
+          revisar,
+        })
+      const nombre = nombreDe(persona.staff)
+      const cuenta = (a: AsignacionHecha, ya: boolean) =>
+        [
+          `${nombre} ${ya ? 'ya tiene' : 'tendrá'} el puesto «${a.positionName}» desde el ${dia(new Date(`${a.effectiveFrom}T12:00:00Z`), 'UTC')}, ${a.relation ? `con la relación «${RELACION[a.relation]}»` : 'sin relación de trabajo definida'}.`,
+          a.tracksAttendance
+            ? 'Checa entrada y salida: sale en Turnos, Puntualidad y Nómina.'
+            : a.porOtroPuesto
+              ? 'En este puesto no checa entrada y salida, pero sigue saliendo en Turnos, Puntualidad y Nómina por otro puesto que tiene.'
+              : 'No checa entrada y salida: no sale en Turnos, Puntualidad ni Nómina, salvo que llegue a checar.',
+          ...(ya ? [] : ['No cambia su rol ni sus permisos.']),
+        ].join(' ')
+      const exacto = (a: AsignacionHecha) => [nombre, a.positionName, a.relation, a.effectiveFrom, a.tracksAttendance, a.porOtroPuesto]
+      let a: AsignacionDto
+      let hizo!: AsignacionHecha
+      try {
+        const va = (await ensayar<AsignacionHecha>(terminar => asignar(terminar)))!
+        const otro = cayoEnOtro(exacto(va))
+        if (otro) return otro
+        if (!confirm)
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            fecha: desde, // arriba, no sólo en `preview`: así la firma de la confirmación ata este día
+            preview: {
+              ...{ persona: nombre, puesto: va.positionName, relacion: va.relation ?? SIN_DEFINIR, fecha: desde },
+              checaEntradaYSalida: va.tracksAttendance,
+            },
+            message: cuenta(va, false),
+          })
+        const soloLoVisto = soloSiEs(exacto(va), exacto)
+        a = await asignar(h => {
+          soloLoVisto(h)
+          hizo = h
         })
       } catch (err) {
+        if ((err as { code?: string }).code === LO_VISTO_CAMBIO) return text(YA_CAMBIO)
         return rechazo(err)
       }
       await auditMcpWrite(scope, {
@@ -253,7 +296,7 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
         venueId,
         data: { staffId, positionId, relation: relation ?? null, desde: a.effectiveFrom },
       })
-      return text({ ok: true, asignacion: asignacionVista(a) })
+      return text({ ok: true, asignacion: asignacionVista(a), message: cuenta(hizo, true) })
     },
   )
 

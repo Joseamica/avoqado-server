@@ -37,15 +37,26 @@ export interface DatosDelAviso {
   ahora: Date
 }
 
+export const importeConMoneda = (cents: number, moneda: string) =>
+  enPesos(new Prisma.Decimal(cents).div(100)) + (moneda === 'MXN' ? '' : ` ${moneda}`)
+const diaDelNegocio = (f: Date, zona: string | null) =>
+  f.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: zonaValida(zona) })
+
 const CORREO = 'el enlace llegó al correo con el que activaste tus cobros en línea.'
+/** Contestarle al banco, y hasta cuándo. También en el aviso de una cita (`avisoDelReclamoDeCita.ts`). */
+export const comoSeContesta = (d: Pick<DatosDelAviso, 'contestado' | 'limite' | 'zona' | 'ahora'>) =>
+  d.contestado
+    ? 'Ya contestaste: el banco lo está revisando.'
+    : d.limite && d.limite > d.ahora
+      ? `Contéstale al banco antes del ${diaDelNegocio(d.limite, d.zona)}: ${CORREO}`
+      : `Revisa si todavía se puede contestar: ${CORREO}`
 
 /**
  * Lo que comparten este aviso y el de un reembolso hecho desde el Stripe del negocio (`avisoDeDevolucionDeVenta.ts`): cómo se nombra la
  * venta, qué le queda por usar y dónde se arregla en el panel.
  */
 export function piezasDelAviso(d: Pick<DatosDelAviso, 'quien' | 'venta' | 'moneda' | 'saldo' | 'zona' | 'porRegistrarCents'>) {
-  const dinero = (cents: number) => enPesos(new Prisma.Decimal(cents).div(100)) + (d.moneda === 'MXN' ? '' : ` ${d.moneda}`)
-  const dia = (f: Date) => f.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: zonaValida(d.zona) })
+  const dinero = (cents: number) => importeConMoneda(cents, d.moneda)
   const { tipo, nombre } = d.venta
   const cosa =
     tipo === 'PAQUETE'
@@ -63,14 +74,13 @@ export function piezasDelAviso(d: Pick<DatosDelAviso, 'quien' | 'venta' | 'moned
   const busca = `busca ${d.quien ? `«${d.quien}»` : 'su compra'} en Paquetes de Créditos › Compras`
   return {
     dinero,
-    dia,
     deQue: d.quien ? `${cosa} de ${d.quien}` : cosa,
     queda,
     las,
     /** Le quita TODO lo que le queda: sólo cuando ya se le regresó todo su dinero. */
     quitar: (yaLoTiene: string) =>
       s &&
-      `${leQueda}: para quitárse${las}, ${busca}${s.vence ? ` (vence el ${dia(s.vence)})` : ''} y toca «Reembolsar». No le regreses dinero aunque esa ventana te lo pida: ${yaLoTiene}. Lo que ya reservó sigue en pie.`,
+      `${leQueda}: para quitárse${las}, ${busca}${s.vence ? ` (vence el ${diaDelNegocio(s.vence, d.zona)})` : ''} y toca «Reembolsar». No le regreses dinero aunque esa ventana te lo pida: ${yaLoTiene}. Lo que ya reservó sigue en pie.`,
     /** Sólo recibió una parte: el DUEÑO decide cuántas. Un ilimitado no se puede ajustar. */
     descontar:
       s &&
@@ -96,18 +106,14 @@ export function piezasDelAviso(d: Pick<DatosDelAviso, 'quien' | 'venta' | 'moned
  * sólo tiene una parte, el DUEÑO decide cuántas.
  */
 export function avisoDelReclamoDeVenta(d: DatosDelAviso): { title: string; message: string } | null {
-  const { dinero, dia, deQue, queda, las, descontar, registrar, junta, ...piezas } = piezasDelAviso(d)
+  const { dinero, deQue, queda, las, descontar, registrar, junta, ...piezas } = piezasDelAviso(d)
   const quitar = piezas.quitar('ya lo tiene')
   const pesos = dinero(d.importeCents)
   // Contra lo cobrado, no contra lo reclamado: pudo devolver $700 de $1,200 y que le reclamen los otros $500.
   const cargo = dinero(d.cargoCents)
   const yaDevuelto = d.devueltoCents >= d.cargoCents
   const devolvioParte = !yaDevuelto && d.devueltoCents > 0 && `De los ${cargo} que cobraste ya le devolviste ${dinero(d.devueltoCents)}.`
-  const contesta = d.contestado
-    ? 'Ya contestaste: el banco lo está revisando.'
-    : d.limite && d.limite > d.ahora
-      ? `Contéstale al banco antes del ${dia(d.limite)}: ${CORREO}`
-      : `Revisa si todavía se puede contestar: ${CORREO}`
+  const contesta = comoSeContesta(d)
   const comprobante = yaDevuelto && `Tú ya se lo habías devuelto${d.contestado ? '.' : ': mándale al banco ese comprobante.'}`
 
   const s = d.saldo

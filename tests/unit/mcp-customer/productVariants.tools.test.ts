@@ -199,12 +199,26 @@ describe('create_product_with_variants', () => {
           { name: 'Playera · S', price: 299 },
           { name: 'Playera · M', price: 299 },
         ],
+        iva: '16 %',
+        trackInventory: false,
       },
+      message:
+        'Se crea «Playera» en «Ropa» con 2 variantes de Talla (S, M), a $299.00 cada una. Llevan IVA de 16 %. No se cuentan sus existencias. Quedan activas para vender desde ese momento.',
     })
     expect(r.expectedSourceFingerprint).toEqual(expect.any(String))
     expect(r.confirmationArguments.expectedSourceFingerprint).toBe(r.expectedSourceFingerprint)
     expect(mockCreate).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('dice que las existencias empiezan en 0, y las opciones con todos sus valores', async () => {
+    const r = await call('create_product_with_variants', {
+      ...{ ...args, trackInventory: true },
+      options: [...args.options, { name: 'Color', values: ['Negro'] }],
+    })
+    expect(r.message).toContain('con 2 variantes de Talla (S, M) y Color (Negro), a $299.00 cada una.')
+    expect(r.message).toContain('Se cuentan sus existencias y empiezan en 0.')
+    expect(r.preview).toMatchObject({ trackInventory: true, initialStock: 0 })
   })
 
   it('con la confirmación (y la huella de la vista previa) crea el padre y sus variantes, y audita', async () => {
@@ -874,6 +888,20 @@ describe('group_shopify_family (confirmación en dos pasos del catálogo)', () =
       expect.anything(),
       expect.objectContaining({ action: 'PRODUCT_GROUP_FROM_SHOPIFY', entityId: 'g7' }),
     )
+  })
+
+  it.each([
+    ['cambió desde que la vio: no dice que quedó', { motivo: 'Cambió desde que lo viste' }, false],
+    ['ya estaba agrupada: quedó como se pidió', { motivo: 'Ya estaba agrupada', groupId: 'g7' }, true],
+  ])('ninguna se agrupó porque %s (hz:39ee10e9:D4, Codex r4 #8)', async (_que, saltada, ok) => {
+    mockShopifyBatch.mockResolvedValue({ applied: [], skipped: [{ shopifyProductId: spid, ...saltada }] })
+    const preview = await call('group_shopify_family', { venueId: 'v1', shopifyProductId: spid })
+    const r = await call('group_shopify_family', {
+      ...preview.confirmationArguments,
+      confirm: true,
+      confirmationToken: preview.confirmationToken,
+    })
+    expect(r).toMatchObject({ ok, applied: [], skipped: [saltada], message: expect.stringMatching(/^0 agrupado/) })
   })
 
   it('🔴 sin `menu:update` no muestra ni agrupa', async () => {

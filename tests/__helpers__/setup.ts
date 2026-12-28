@@ -581,6 +581,7 @@ const prismaMock: any = {
   // MCP tool-call audit (12h bad-experience audit cron)
   mcpToolCall: createMockModel(),
   mcpFeedback: createMockModel(),
+  mcpConfirmationReceipt: createMockModel(),
   // Sale verification (PlayTelecom SIM-sale documentation / back-office review)
   saleVerification: createMockModel(),
   // Live demo sessions (demo.dashboard.avoqado.io)
@@ -784,6 +785,8 @@ prismaMock.venueSettings.findUnique.mockResolvedValue(null)
 // sessions yet (auth.permisosDeLaApp.test.ts, auth.loginSuspendedVenue.test.ts) keep passing;
 // tests exercising the Session itself override with their own mockResolvedValue.
 prismaMock.session.create.mockResolvedValue({ id: 'session-mock-default' })
+// hz:4c6cc82a:D1: cada petición pregunta quién es SUPERADMIN (`sesionDeSuperadmin`). Por default, nadie.
+prismaMock.staff.findMany.mockResolvedValue([])
 // Parte A (sesiones revocables) — Task 10: idem, para el primer RefreshGrant que el login
 // emite justo después (issueGrant). Mismo motivo que el default de session.create arriba.
 prismaMock.refreshGrant.create.mockResolvedValue({ id: 'refresh-grant-mock-default' })
@@ -869,6 +872,17 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 jest.mock('@/services/shared/versionDeCajas', () => ({
   subirVersionDeCajas: jest.fn().mockResolvedValue(BigInt(1)),
   leerVersionDeCajas: jest.fn().mockResolvedValue(BigInt(0)),
+}))
+
+// hz:39ee10e9:D4: el recibo que hace que una confirmación del asistente se aplique una sola vez son tres accesos más a la base en cada
+// herramienta del catálogo. Aquí una confirmación vigente aplica y una vista previa no avisa; el de verdad lo prueba la integración
+// (`mcp/confirmacionUnaVez.integration.test.ts`).
+jest.mock('@/mcp/confirmationReceipt', () => ({
+  aplicarUnaVez: async ({ vigente }: { vigente: boolean }, aplicar: () => Promise<unknown>) => (vigente ? aplicar() : null),
+  avisoDeCambioRepetido: async () => null,
+  aplicarYAnotar: async (_de: unknown, aplicar: () => Promise<unknown>) => aplicar(),
+  huellaDeLlavePropia: () => 'llave',
+  haceCuanto: () => '1 min',
 }))
 
 console.log('Jest global setup file loaded.')
