@@ -90,6 +90,7 @@ describe('sinDescuentosDeCuenta', () => {
     ['sin filas y con algo sólo en el total', 30, [], true],
     ['sólo de productos', 28.35, [veinte, ocho], true],
     ['de productos y algo más sólo en el total', 33.35, [veinte, ocho], false],
+    ['de productos, y el total anota menos que ellos', 20, [veinte, ocho], false],
     [
       'uno de toda la cuenta',
       20,

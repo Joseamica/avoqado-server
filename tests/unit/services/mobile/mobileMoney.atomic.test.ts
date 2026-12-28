@@ -221,7 +221,7 @@ describe('mobile money writers own the lock and transaction', () => {
       cobrosPorServicioQuitados: [],
     }
     prismaMock.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : { ...order, paidAmount: 1 }))
-    tx.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : order))
+    tx.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : { ...order, orderDiscounts: [] }))
     const topologyOrders = [order, source].map(row => ({ ...row, tableId: null, createdAt: new Date('2026-10-01T00:00:00Z') }))
     tx.order.findMany.mockImplementation(async ({ where }: { where: { id?: { in: string[] } } }) =>
       where.id ? topologyOrders.filter(row => where.id!.in.includes(row.id)) : [],

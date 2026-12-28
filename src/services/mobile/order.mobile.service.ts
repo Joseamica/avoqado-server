@@ -6064,6 +6064,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
+      total: true,
       discountAmount: true,
       orderDiscounts: { select: { id: true, ...COLUMNAS_DEL_ESPEJO } },
       serviceCharges: { select: { id: true, isAutomatic: true, aplicacionId: true } },
@@ -6194,6 +6195,15 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   for (const r of results) {
     const t = await recalculateOrderTotals(r.id, 0, 0, tx)
     totalsPerSeat.push({ id: r.id, orderNumber: r.orderNumber, seat: r.seat, total: t.total })
+  }
+  // 🔴 DINERO (hz:3d4be3d8:D3): si un descuento ya vale más que su producto (le bajaron las piezas), su cuenta se queda en $0 y lo que sobra,
+  // que antes absorbían los demás puestos, se les cobraría. Sin filas de descuento no se mira, como siempre.
+  const suma = [src, ...totalsPerSeat].reduce((s, c) => s + aCentavos(c.total), 0)
+  if (source.orderDiscounts.length > 0 && suma !== aCentavos(source.total)) {
+    throw new BadRequestError(
+      'Esta cuenta no se puede dividir por puesto: sus importes no cuadran al centavo y no se movió nada. Pide a un gerente que revise la cuenta.',
+      'SEPARAR_NO_CUADRA',
+    )
   }
   return { source, seats, seatsToMove, results: totalsPerSeat, sourceTotals: src, movedItemIds }
 }
@@ -6329,6 +6339,7 @@ export async function mergeOrdersInTransaction(
         taxAmount: true,
         covers: true,
         cobrosPorServicioQuitados: true,
+        orderDiscounts: { select: COLUMNAS_DEL_ESPEJO, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: { select: { serviceChargeId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
         ...valesDeLaCuenta,
       },
@@ -6345,6 +6356,7 @@ export async function mergeOrdersInTransaction(
         customerName: true,
         table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
+        subtotal: true,
         discountAmount: true,
         orderDiscounts: { select: { id: true, ...COLUMNAS_DEL_ESPEJO }, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: {
@@ -6394,6 +6406,20 @@ export async function mergeOrdersInTransaction(
     }
     if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
       throw new BadRequestError('Quita los cobros por servicio de la cuenta origen antes de fusionarla.')
+    }
+  }
+  // 🔴 DINERO (hz:3d4be3d8:D3): la cuenta que rebaja más de lo que vale está en $0; junta, lo que le sobra se lo quitaría a la otra. Sólo con
+  // descuentos de producto en alguna de las dos; el % y los cargos del destino sí se recalculan sobre lo que llega, como siempre.
+  if (!separacion && [...target.orderDiscounts, ...source.orderDiscounts].some(f => renglonDelEspejo(f) !== null)) {
+    for (const [order, label] of [
+      [target, 'destino'],
+      [source, 'origen'],
+    ] as const) {
+      if (order.discountAmount.gt(order.subtotal)) {
+        throw new BadRequestError(
+          `Quita los descuentos de la cuenta ${label} antes de fusionarla: rebajan más de lo que valen sus productos.`,
+        )
+      }
     }
   }
   const partes = !separacion && conPartes ? await partesQueSeJuntanEnTx(tx, venueId, target.id, source.id) : null

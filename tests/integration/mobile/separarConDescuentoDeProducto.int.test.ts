@@ -12,16 +12,19 @@ import {
   applyOrderDiscount,
   getOrder,
   mergeOrders,
+  payCashOrder,
+  removeOrderDiscount,
   splitOrderBySeat,
   splitOrderItems,
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { processIntents, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { filaDelAutomatico } from '@/services/shared/decidirAutomatico'
 import { buildItemDiscountRow, filaDeAjustesDePrecio, filaDeCortesias, filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
-import { borrarLasMesas, dinero, negocio, recalcular, renglon } from '@tests/__helpers__/mesaSeparada'
+import { borrarLasMesas, cambiarCantidad, delCatalogo, dinero, negocio, recalcular, renglon } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
@@ -36,6 +39,11 @@ const QUITA_PARA_DIVIDIR = 'Quita los descuentos (o la recompensa) antes de divi
 const QUITA_PARA_JUNTAR =
   'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.'
 const DISTINTOS = 'Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.'
+
+const NO_CUADRA_POR_PUESTO =
+  'Esta cuenta no se puede dividir por puesto: sus importes no cuadran al centavo y no se movió nada. Pide a un gerente que revise la cuenta.'
+const rebajaDeMas = (lado: string) =>
+  `Quita los descuentos de la cuenta ${lado} antes de fusionarla: rebajan más de lo que valen sus productos.`
 
 type Negocio = Awaited<ReturnType<typeof negocio>> & { tardes: string; deMano: string }
 type Fila = Omit<Prisma.OrderDiscountUncheckedCreateInput, 'orderId'>
@@ -115,6 +123,46 @@ const otraMesa = async (n: Negocio, o?: Opciones) => {
   return cuenta(n, o, mesa.id)
 }
 
+type RebajaDeMas = { conPan?: boolean; deCuenta?: boolean; piezas?: number }
+/**
+ * Puesto 1: Plato, 2 × $100 con −$120. Puesto 2: Pan $50. La terminal manda su carrito completo con 1 pieza: cambian la cantidad y el importe
+ * del renglón, no su rebaja, que ya vale más que él; el Pan absorbe lo que sobra y la cuenta queda en $30. `piezas: 2` = sin ese cambio.
+ */
+async function conRebajaDeMas(n: Negocio, { conPan = true, deCuenta = false, piezas = 1 }: RebajaDeMas = {}) {
+  const { id: orderId } = await prisma.order.create({
+    data: {
+      venueId: n.venueId,
+      tableId: n.tableId,
+      orderNumber: randomUUID(),
+      servedById: n.staffId,
+      covers: 2,
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+      contratoDePrecio: 'IVA_INCLUIDO',
+    },
+    select: { id: true },
+  })
+  const deCatalogo = { discountAmount: 120, appliedDiscountId: n.deMano }
+  const plato = await renglon(orderId, 'Plato', 200, 0, 1, { quantity: 2, unitPrice: 100, seat: 1, ...deCatalogo })
+  const pan = conPan ? await renglon(orderId, 'Pan', 50, 0, 2, { seat: 2 }) : ''
+  await prisma.orderDiscount.create({
+    data: buildItemDiscountRow({
+      orderId,
+      itemId: plato,
+      discount: { id: n.deMano, type: 'FIXED_AMOUNT', name: '$120', value: 120 },
+      discountAmountPesos: 120,
+      appliedById: null,
+    }),
+  })
+  if (deCuenta) await prisma.orderDiscount.create({ data: { ...diezDeCuenta(), orderId } })
+  await recalcular(orderId)
+  const productId = await delCatalogo(n.venueId, plato, 'Plato', 100)
+  const bajarA = (cantidad: number) => cambiarCantidad(n.venueId, orderId, productId, plato, cantidad)
+  if (piezas !== 2) await bajarA(piezas)
+  return { ...n, orderId, plato, pan, bajarA }
+}
+
 const total = async (orderId: string) => Number((await dinero(orderId)).total)
 const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: { id: 'asc' }, take: 20 })
 /** Cada descuento de producto de la cuenta, por el nombre de su producto: la fila entera, sin su cuenta. */
@@ -139,13 +187,14 @@ const foto = async (orderId: string) => ({
   huella: await huella(orderId),
 })
 
-const separar = async (m: Cuenta, itemIds: string[], orderId = m.orderId) =>
+const separar = async (m: LaCuenta, itemIds: string[], orderId = m.orderId) =>
   (await splitOrderItems(m.venueId, orderId, itemIds, m.staffId, { newLocalOrderId: `llave-${randomUUID()}` })).created.id
-const deshacer = (m: Cuenta, nueva: string) =>
+const deshacer = (m: LaCuenta, nueva: string) =>
   mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
-const juntar = (m: Cuenta, destino: string, origen: string) => mergeOrders(m.venueId, destino, origen, m.staffId, { porCuenta: true })
-const porPuesto = async (m: Cuenta) => (await splitOrderBySeat(m.venueId, m.orderId, m.staffId)).created[0].id
-const subir = async (m: Cuenta, type: SyncIntentInput['type'], payload: SyncIntentInput['payload'], id = randomUUID()) =>
+const juntar = (m: Negocio, destino: string, origen: string) => mergeOrders(m.venueId, destino, origen, m.staffId, { porCuenta: true })
+type LaCuenta = Negocio & { orderId: string }
+const porPuesto = async (m: LaCuenta) => (await splitOrderBySeat(m.venueId, m.orderId, m.staffId)).created[0].id
+const subir = async (m: LaCuenta, type: SyncIntentInput['type'], payload: SyncIntentInput['payload'], id = randomUUID()) =>
   (
     await processIntents({
       venueId: m.venueId,
@@ -250,6 +299,32 @@ describe('Separar', () => {
   })
 })
 
+describe('El que la terminal pone a mano con la mesa ya abierta', () => {
+  // Es de la cuenta, dirigido a un producto; no vive en el renglón (`espejo: false`). Las guías del soporte lo dicen así.
+  it('sigue como hoy, aunque sea de un solo producto: hay que quitarlo', async () => {
+    const m = await laMesa()
+    const productId = await delCatalogo(m.venueId, m.pan, 'Pan', 50)
+    const { id } = await prisma.discount.create({
+      data: {
+        venueId: m.venueId,
+        name: 'Pan',
+        type: 'PERCENTAGE',
+        value: 10,
+        scope: 'ITEM',
+        targetItemIds: [productId],
+        isStackable: true,
+      },
+      select: { id: true },
+    })
+    expect(await applyPredefinedDiscount(m.venueId, m.orderId, id, undefined)).toMatchObject({ success: true, amount: 5 })
+    expect(await total(m.orderId)).toBe(197)
+    const otra = await otraMesa(m)
+    await expect(separar(m, [m.cafe])).rejects.toMatchObject({ statusCode: 400, message: QUITA_PARA_SEPARAR })
+    await expect(porPuesto(m)).rejects.toMatchObject({ statusCode: 400, message: QUITA_PARA_DIVIDIR })
+    await expect(juntar(m, otra.orderId, m.orderId)).rejects.toMatchObject({ statusCode: 400, message: QUITA_PARA_JUNTAR })
+  })
+})
+
 describe('Deshacer', () => {
   it.each<[string, Opciones, (m: Cuenta) => string[]]>([
     ['se fue el Café', {}, m => [m.cafe]],
@@ -273,6 +348,27 @@ describe('Deshacer', () => {
 
     const otraVez = await separar(m, cuales(m))
     expect([await total(m.orderId), await total(otraVez)]).toEqual(separadas)
+  })
+
+  it.each<[string, string, (m: Cuenta, nueva: string) => Promise<unknown>]>([
+    [
+      'ya se cobró la cuenta del producto con descuento',
+      'SEPARACION_COBRADA',
+      (m, nueva) => payCashOrder(m.venueId, nueva, { amount: 15_200, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() }),
+    ],
+    ['ese producto se volvió a separar', 'SEPARACION_CAMBIO', (m, nueva) => separar(m, [m.cafe], nueva)],
+    [
+      'le quitaron su descuento',
+      'SEPARACION_CAMBIO',
+      async (m, nueva) => removeOrderDiscount(m.venueId, nueva, (await deProducto(nueva)).Café.id, m.staffId),
+    ],
+  ])('%s: ya no se deshace (%s), y no se mueve nada', async (_caso, code, cambiar) => {
+    const m = await laMesa()
+    const nueva = await separar(m, [m.cafe, m.postre])
+    await cambiar(m, nueva)
+    const antes = [await foto(m.orderId), await foto(nueva)]
+    await expect(deshacer(m, nueva)).rejects.toMatchObject({ statusCode: 409, code })
+    expect([await foto(m.orderId), await foto(nueva)]).toEqual(antes)
   })
 })
 
@@ -303,6 +399,22 @@ describe('Dividir por puesto', () => {
       await expect(porPuesto(m)).rejects.toMatchObject({ statusCode: 400, message: QUITA_PARA_DIVIDIR })
       expect(await foto(m.orderId)).toEqual(antes)
     }
+  })
+
+  it('si el descuento ya vale más que su producto, no se divide: el otro puesto acabaría pagando $20 de más', async () => {
+    const m = await conRebajaDeMas(await elNegocio())
+    expect(await total(m.orderId)).toBe(30)
+    const antes = await foto(m.orderId)
+    await expect(porPuesto(m)).rejects.toMatchObject({ statusCode: 400, code: 'SEPARAR_NO_CUADRA', message: NO_CUADRA_POR_PUESTO })
+    expect(await subir(m, 'SPLIT_BY_SEAT', { orderId: m.orderId })).toMatchObject({ status: 'REJECTED', message: NO_CUADRA_POR_PUESTO })
+    expect(await foto(m.orderId)).toEqual(antes)
+    expect(await prisma.order.count({ where: { venueId: m.venueId } })).toBe(1)
+  })
+
+  it('la misma cuenta con sus 2 piezas sí se divide: $80 y $50', async () => {
+    const m = await conRebajaDeMas(await elNegocio(), { piezas: 2 })
+    const puestoDos = await porPuesto(m)
+    expect([await total(m.orderId), await total(puestoDos)]).toEqual([80, 50])
   })
 
   it('con cobro por servicio, el rechazo de hoy', async () => {
@@ -377,6 +489,33 @@ describe('Juntar', () => {
       await expect(juntar(m, m.orderId, origen.orderId)).rejects.toMatchObject({ statusCode: 400, message: QUITA_PARA_JUNTAR })
       expect([await foto(m.orderId), await foto(origen.orderId)]).toEqual(antes)
     }
+  })
+
+  it.each(['origen', 'destino'] as const)('si los descuentos de la cuenta %s ya valen más que sus productos, no se juntan', async lado => {
+    const m = await laMesa()
+    const rebajada = await conRebajaDeMas(m, { conPan: false })
+    expect([await total(m.orderId), await total(rebajada.orderId)]).toEqual([202, 0])
+    const [destino, origen] = lado === 'origen' ? [m.orderId, rebajada.orderId] : [rebajada.orderId, m.orderId]
+    const antes = [await foto(destino), await foto(origen)]
+    await expect(juntar(m, destino, origen)).rejects.toMatchObject({ statusCode: 400, message: rebajaDeMas(lado) })
+    expect([await foto(destino), await foto(origen)]).toEqual(antes)
+  })
+
+  it('tampoco dos partes de la misma cuenta, si a la original le bajaron las piezas', async () => {
+    const m = await conRebajaDeMas(await elNegocio(), { deCuenta: true, piezas: 2 })
+    const nueva = await separar(m, [m.pan])
+    await m.bajarA(1)
+    expect([await total(m.orderId), await total(nueva)]).toEqual([0, 45])
+    const antes = [await foto(m.orderId), await foto(nueva)]
+    await expect(juntar(m, m.orderId, nueva)).rejects.toMatchObject({ statusCode: 400, message: rebajaDeMas('destino') })
+    expect([await foto(m.orderId), await foto(nueva)]).toEqual(antes)
+  })
+
+  it('si la cuenta completa todavía alcanza a cubrirlos, sí: el total es la suma de los dos', async () => {
+    const m = await laMesa()
+    const rebajada = await conRebajaDeMas(m)
+    await juntar(m, m.orderId, rebajada.orderId)
+    expect(await total(m.orderId)).toBe(232)
   })
 
   it('las partes de dos mesas distintas siguen sin juntarse', async () => {

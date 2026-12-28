@@ -18,7 +18,7 @@ type Fila = Pick<OrderDiscount, keyof typeof COLUMNAS_DEL_ESPEJO>
 
 /**
  * El único renglón al que apunta una fila que duplica su descuento, con ese mismo importe: el que la caja puso sola, el de un producto elegido a
- * mano o el ajuste de precio de un solo producto. `null` = sigue la regla de siempre: cortesías, canjes, vales, partes de una cuenta ya
+ * mano o el ajuste de precio de un solo producto. `null` = sigue la regla de siempre: cortesías, canjes, vales V7, partes de una cuenta ya
  * separada, y todo lo que toca a varios renglones o a la cuenta.
  */
 export function renglonDelEspejo(fila: Fila): string | null {
@@ -36,10 +36,10 @@ export async function mudarDeCuentaEnTx(tx: Prisma.TransactionClient, filas: Arr
 }
 
 /**
- * ¿Todo lo que rebaja la cuenta es de un producto? Con filas, tampoco puede quedar algo anotado sólo en el total: el recálculo es la suma de
- * las filas y lo perdería. Sin filas no se mira, como siempre.
+ * ¿Todo lo que rebaja la cuenta es de un producto? Con filas, el total tiene que anotar justo lo que suman: el recálculo es esa suma y
+ * cualquier diferencia cambiaría lo que se debe. Sin filas no se mira, como siempre.
  */
 export const sinDescuentosDeCuenta = (cuenta: { discountAmount: Prisma.Decimal; orderDiscounts: Fila[] }): boolean =>
   cuenta.orderDiscounts.length === 0 ||
   (cuenta.orderDiscounts.every(f => renglonDelEspejo(f) !== null) &&
-    aCentavos(cuenta.discountAmount) <= cuenta.orderDiscounts.reduce((s, f) => s + aCentavos(f.amount), 0))
+    aCentavos(cuenta.discountAmount) === cuenta.orderDiscounts.reduce((s, f) => s + aCentavos(f.amount), 0))

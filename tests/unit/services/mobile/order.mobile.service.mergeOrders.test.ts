@@ -112,6 +112,7 @@ describe('mergeOrders frees the source table even when the source order came fro
           specialRequests: null,
           contratoDePrecio: 'IVA_INCLUIDO',
           cobrosPorServicioQuitados: [],
+          orderDiscounts: [],
           serviceCharges: [],
           originSystem: null,
         })
