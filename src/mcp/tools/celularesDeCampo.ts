@@ -12,6 +12,7 @@ import { listarCelularesDeCampo } from '@/services/tpv/campo/celular/celularesDe
 import { generarCodigos } from '@/services/tpv/campo/celular/codigoDeCelular.service'
 import { desvincularCelular } from '@/services/tpv/campo/celular/desvincularCelular.service'
 import { listarRetenidos, resolverRetenido } from '@/services/tpv/campo/celular/graciaDelCelular.service'
+import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const SERIALIZED_OFF_MSG = 'El inventario serializado no está activo en este local (módulo SERIALIZED_INVENTORY apagado).'
 const NO_SUPERVISOR_MSG = 'Se requiere rol de supervisor o superior en la organización.'
@@ -166,7 +167,10 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
         }
 
         if (accion === 'GENERAR_CODIGO') {
+          const otro = cayoEnOtro(personaId)
+          if (otro) return otro
           if (!confirm) {
+            siSeRepite({ sin: ['staffId', 'promoterName'] })
             return text({
               ok: false,
               requiresConfirmation: true,
@@ -187,15 +191,17 @@ export function registerCelularesDeCampoTools(server: McpServer, scope: McpScope
         }
 
         // DESVINCULAR
-        let celular = celularId ?? null
-        if (!celular) {
-          const fila = await prisma.celularDeCampo.findFirst({
-            where: { organizationId, staffIdVinculado: personaId },
-            select: { id: true },
-          })
-          if (!fila) return text({ ok: false, error: 'Esa persona no tiene un celular vinculado.' })
-          celular = fila.id
-        }
+        const fila = await prisma.celularDeCampo.findFirst({
+          where: celularId ? { organizationId, id: celularId } : { organizationId, staffIdVinculado: personaId },
+          select: { id: true, staffIdVinculado: true },
+        })
+        if (!fila && !celularId) return text({ ok: false, error: 'Esa persona no tiene un celular vinculado.' })
+        const celular = fila?.id ?? celularId!
+        // El aparato que se VIO y de quien era: entre medias pudo vincular otro, o ése pudo pasar a otra persona.
+        const otro = cayoEnOtro([personaId, celular, fila?.staffIdVinculado ?? null])
+        if (otro) return otro
+        if (!confirm && personaId && fila && fila.staffIdVinculado !== personaId)
+          return text({ ok: false, error: `Ese celular no es de ${personaNombre}. Indica sólo la persona o sólo el celular.` })
         if (!confirm) {
           return text({
             ok: false,

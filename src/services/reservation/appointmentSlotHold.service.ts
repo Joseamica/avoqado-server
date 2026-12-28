@@ -94,6 +94,7 @@ export interface LockedRescheduleReservation {
   partySize: number
   classSessionId: string | null
   status: string
+  updatedAt: Date
 }
 
 interface LockedRescheduleAppointmentHold extends LockedNormalAppointmentHold {
@@ -197,7 +198,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", status
+           "assignedStaffId", "partySize", "classSessionId", status, "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE

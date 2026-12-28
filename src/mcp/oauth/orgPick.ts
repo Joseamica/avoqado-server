@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken'
 import { ACCESS_TOKEN_SECRET } from '@/config/env'
 import prisma from '@/utils/prismaClient'
 import { emisionDelToken, motivoDeConcesionInvalidada } from '@/utils/passwordChangeGuard'
+import { avisarEntradaRechazada, esPersonaSuperadmin } from '@/services/access/sesionDeSuperadmin'
 
 /**
  * Org picker for the MCP OAuth consent flow. A connection is bound to ONE active
@@ -10,6 +11,10 @@ import { emisionDelToken, motivoDeConcesionInvalidada } from '@/utils/passwordCh
  * signed token — the password is NEVER echoed back into the page.
  */
 const ORG_PICK_AUDIENCE = 'avoqado-mcp-orgpick'
+const VIGENCIA_MS = 5 * 60_000
+
+/** hz:4c6cc82a:D1 · los pases que dio ESTE proceso y cuándo vencen; el de un SUPERADMIN tiene que estar aquí. */
+const emitidos = new Map<string, number>()
 
 /**
  * `verificadoEn`: cuándo se comprobó la identidad (contraseña o sesión). 🔴 El token lleva ESA hora,
@@ -17,11 +22,15 @@ const ORG_PICK_AUDIENCE = 'avoqado-mcp-orgpick'
  * selector —y a la autorización que nace de él— «posterior» al corte (Codex ronda 9, P1).
  */
 export function issueOrgPickToken(staffId: string, verificadoEn?: Date, requestHash?: string): string {
-  return jwt.sign({ sub: staffId, emitidoMs: verificadoEn?.getTime() ?? Date.now(), requestHash }, ACCESS_TOKEN_SECRET, {
+  const token = jwt.sign({ sub: staffId, emitidoMs: verificadoEn?.getTime() ?? Date.now(), requestHash }, ACCESS_TOKEN_SECRET, {
     audience: ORG_PICK_AUDIENCE,
-    expiresIn: '5m',
+    expiresIn: VIGENCIA_MS / 1000,
     algorithm: 'HS256',
   })
+  const ahora = Date.now()
+  for (const [viejo, vence] of emitidos) if (vence <= ahora) emitidos.delete(viejo)
+  emitidos.set(token, ahora + VIGENCIA_MS)
+  return token
 }
 
 /**
@@ -52,6 +61,10 @@ export async function verificarTokenDelSelector(
     return null // expired / tampered / wrong audience
   }
   if (!decoded.sub || (requestHash !== undefined && decoded.requestHash !== requestHash)) return null
+  if (!emitidos.has(token) && (await esPersonaSuperadmin(decoded.sub))) {
+    avisarEntradaRechazada(decoded.sub, undefined, 'conectar el asistente')
+    return null
+  }
   const staff = await prisma.staff.findUnique({ where: { id: decoded.sub }, select: { active: true } })
   if (!staff?.active) return null
   const emision = emisionDelToken(decoded)

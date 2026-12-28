@@ -32,6 +32,7 @@ const req = () =>
     headers: {},
     authContext: {
       userId: 'staff-objetivo',
+      sid: 'sesion-1',
       orgId: 'org-1',
       venueId: 'venue-1',
       role: 'WAITER',
@@ -64,6 +65,12 @@ describe.each([
     expect(r.statusCode).toBe(403)
     expect(r.body).toMatchObject({ code: IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN })
     expect(r.cleared).toContain('accessToken')
+  })
+
+  it('hz:4c6cc82a:D1: lleva la sesión de quien actúa', async () => {
+    jest.mocked(servicio as jest.Mock).mockRejectedValue(noEsSuperadmin())
+    await handler(req(), res(), jest.fn())
+    expect(servicio).toHaveBeenCalledWith(expect.objectContaining({ sid: 'sesion-1' }))
   })
 
   it('otro error (400) no cierra la cookie', async () => {

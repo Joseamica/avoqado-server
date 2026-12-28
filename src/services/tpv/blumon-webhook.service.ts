@@ -16,12 +16,14 @@
  * - Detect discrepancies for investigation
  */
 
+import { randomUUID } from 'crypto'
 import { parcharProcessorData } from '../shared/parcheDeProcessorData'
 import prisma from '../../utils/prismaClient'
 import { Prisma, ProviderType, EventStatus, VenueStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { isVenueOperational } from '@/lib/venueStatus.constants'
 import { esFolioDelMotor } from './avisoDelMotorSql'
+import { diferenciaEnCentavos } from '../shared/orderBalance'
 
 /**
  * Helper function for async delay
@@ -43,6 +45,9 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * Exact uppercase match only (as Blumon sends it).
  */
 export const REVERSAL_OPERATION_TYPES = ['DEVOLUCION', 'CANCELACION', 'REVERSO'] as const
+
+/** `eventId` prefix of a notice that came without folio nor operation number (hz:f90179f7:D1). */
+export const EVENTO_SIN_FOLIO = 'blumon-tpv-sin-folio-'
 
 /** Aviso de una venta del motor propio: folio de 32 hex en minúsculas. Sólo lo liga `conciliarAvisosDelMotor`, por folio exacto. */
 export const esVentaDelMotor = (p: BlumonWebhookPayload): boolean =>
@@ -537,7 +542,9 @@ export async function processBlumonPaymentWebhook(payload: BlumonWebhookPayload)
       event = await prisma.providerEventLog.create({
         data: {
           provider: ProviderType.PAYMENT_PROCESSOR,
-          eventId: eventIdString,
+          // Without operation number nor reference there is nothing to dedup by, but the row still needs OUR prefix: the 24 h ORPHANED
+          // alert and the money cases select by it, so a NULL id waited forever unseen. The retry skips it on purpose (hz:f90179f7:D1).
+          eventId: eventIdString ?? `${EVENTO_SIN_FOLIO}${randomUUID()}`,
           type: payload.operationType ?? 'VENTA',
           payload: payload as unknown as Prisma.InputJsonValue,
           venueId: scopeVenueId,
@@ -1097,7 +1104,7 @@ async function attemptPaymentMatch(
     // Tip-aware comparison — Blumon charges base+tip (prod fix 2026-06-24:
     // 67/67 historical "discrepancies" were exactly the tip).
     const amountMatches = (p: { amount: unknown; tipAmount: unknown }): boolean =>
-      Math.abs(blumonAmount - (parseFloat(String(p.amount)) + parseFloat(String(p.tipAmount ?? 0)))) < 0.01
+      diferenciaEnCentavos(blumonAmount, parseFloat(String(p.amount)) + parseFloat(String(p.tipAmount ?? 0))) === 0
 
     /**
      * Brand check for tiers keyed on a recyclable value. FAIL-OPEN by design:

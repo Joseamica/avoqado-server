@@ -203,6 +203,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   McpRefreshToken: 'Staff, Auth, Permissions & Time',
   McpToolCall: 'Staff, Auth, Permissions & Time',
   McpFeedback: 'Staff, Auth, Permissions & Time',
+  McpConfirmationReceipt: 'Staff, Auth, Permissions & Time',
   StaffPasskey: 'Staff, Auth, Permissions & Time',
   user_sessions: 'Staff, Auth, Permissions & Time',
   Session: 'Staff, Auth, Permissions & Time',
@@ -714,6 +715,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   ConsumerAuthAccount: 'Customers, Consumers & Reviews',
   OtpChallenge: 'Customers, Consumers & Reviews',
   Review: 'Customers, Consumers & Reviews',
+  ReviewAnswer: 'Customers, Consumers & Reviews',
   // Fase 0 — consentimiento y captura de datos para campañas de correo
   BirthdayAutomation: 'Customers, Consumers & Reviews',
   ConsentEvent: 'Customers, Consumers & Reviews',

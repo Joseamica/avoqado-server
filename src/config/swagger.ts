@@ -4,6 +4,8 @@ import { PORT } from './env' // Assuming PORT is exported from env.ts
 import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../utils/tokenDeLaApi'
+import { AvoqadoJwtPayload } from '../security'
+import { superadminSinSesion } from '../services/access/sesionDeSuperadmin'
 
 const swaggerOptions: swaggerJsdoc.Options = {
   definition: {
@@ -194,7 +196,7 @@ const swaggerOptions: swaggerJsdoc.Options = {
 export const swaggerSpec = swaggerJsdoc(swaggerOptions)
 
 // Middleware to protect Swagger UI with authentication
-const swaggerAuthMiddleware = (req: Request, res: Response, next: NextFunction) => {
+const swaggerAuthMiddleware = async (req: Request, res: Response, next: NextFunction) => {
   try {
     // Check for cookie-based authentication first (Dashboard Web)
     let token = req.cookies?.accessToken
@@ -301,6 +303,10 @@ const swaggerAuthMiddleware = (req: Request, res: Response, next: NextFunction) 
     // Verify the token
     const decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET!, { algorithms: ['HS256'] })
     if (!esTokenDeLaApi(decoded)) throw new Error('Token no válido para esta API')
+    // hz:4c6cc82a:D1: si la base no contesta es 503 y conserva la cookie; sólo un «no» la cierra.
+    const rechazada = await superadminSinSesion(decoded as AvoqadoJwtPayload, req).catch(() => null)
+    if (rechazada === null) return res.status(503).send('No se pudo verificar tu sesión en este momento. Intenta de nuevo.')
+    if (rechazada) throw new Error('Sesión cerrada')
     next()
   } catch {
     // Clear cookie if it exists but is invalid

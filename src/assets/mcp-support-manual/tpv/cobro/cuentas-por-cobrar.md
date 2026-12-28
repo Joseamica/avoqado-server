@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.3
 sourceRepo: avoqado-tpv
-sourceRef: 27dfdeef3121fd300c3b4e699297fe3d6f8984ea
+sourceRef: f269092ab29927f459e803c03d0330497146b160
 deviceTested: 2026-12-25
 keywords:
   - cuentas por cobrar
@@ -47,6 +47,7 @@ Ahí están las cuentas abiertas sin mesa que todavía deben: la que se abre sol
 ## Problemas frecuentes
 
 - La clienta ya está aquí y su cuenta no sale: primero hay que marcar su llegada en la reservación, en el panel o en el POS. Hasta entonces no hay cuenta que cobrar. Si la cita era gratis o ya se pagó completa, tampoco sale: no hay nada que cobrar.
+- En restaurantes, bares y cafeterías, desde la versión 2.25.4, la lista dice «Reserva a las…» en vez de «Cita a las…».
 - Cobra sólo lo que falta: si la clienta pagó un anticipo en línea o ya dejó una parte, el importe ya viene descontado.
 - «Se ven 50 de …. Busca por nombre o folio para encontrar las demás.»: la lista enseña las 50 más nuevas. Las demás salen al buscarlas.
 - «No encontramos «…»»: revisa cómo se escribe. Si ya se pagó, está en *Pagos*.

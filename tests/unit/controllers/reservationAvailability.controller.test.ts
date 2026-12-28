@@ -163,6 +163,28 @@ describe('reservation availability controller boundaries', () => {
     )
   })
 
+  // hz:4088e050:D6
+  it('reagendar pasa la duración elegida (D3) y, como instantes, el horario que veía la pantalla', async () => {
+    const rescheduleSpy = jest.spyOn(reservationService, 'rescheduleReservation').mockResolvedValue({ id: 'rescheduled' } as any)
+    const body = {
+      startsAt: '2026-08-22T15:00:00.000Z',
+      endsAt: '2026-08-22T16:00:00.000Z',
+      duration: 60,
+      expectedStartsAt: '2026-08-22T08:00:00-06:00',
+      expectedEndsAt: '2026-08-22T15:00:00.000Z',
+    }
+    await dashboardController.rescheduleReservation(
+      { params: { venueId: 'venue-1', id: 'reservation-1' }, body, authContext: { userId: 'staff-1' } } as any,
+      responseMock(),
+      jest.fn(),
+    )
+    expect(rescheduleSpy.mock.calls[0][2]).toMatchObject({
+      duration: 60,
+      expectedStartsAt: new Date('2026-08-22T14:00:00.000Z'),
+      expectedEndsAt: new Date('2026-08-22T15:00:00.000Z'),
+    })
+  })
+
   it('dashboard update and generic reschedule strip over-capacity consent from data and map it into trusted context', async () => {
     const updateSpy = jest.spyOn(reservationService, 'updateReservation').mockResolvedValue({ id: 'updated' } as any)
     const rescheduleSpy = jest.spyOn(reservationService, 'rescheduleReservation').mockResolvedValue({ id: 'rescheduled' } as any)
@@ -3232,6 +3254,55 @@ describe('reservation availability controller boundaries', () => {
     const payload = res.json.mock.calls[0][0]
     expect(payload).not.toHaveProperty('appointmentWindowSemantics')
     expect(payload).not.toHaveProperty('staffSelection')
+  })
+
+  // hz:341cde6e:D1: la página suma estas duraciones para buscar horas; si a un servicio le faltaba la suya, buscaba menos de lo que se reserva
+  // y cada intento chocaba con «la duración cambió».
+  it('public venue info manda la duración con la que de verdad se reserva cada servicio de cita', async () => {
+    jest.spyOn(basePlanService, 'venueHasFeatureAccess').mockResolvedValue(false)
+    jest.spyOn(ecommerceCapability, 'canVenueChargeOnline').mockResolvedValue(false)
+    prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-1', name: 'Venue', slug: 'venue', type: 'SERVICES', timezone: 'UTC' } as any)
+    const servicio = (id: string, duration: number | null, durationMinutes: number | null, type = 'APPOINTMENTS_SERVICE') => ({
+      id,
+      type,
+      duration,
+      durationMinutes,
+      upfrontPolicy: null,
+      modifierGroups: [],
+      productStaff: [],
+    })
+    prismaMock.venue.findUnique.mockResolvedValue({
+      name: 'Venue',
+      slug: 'venue',
+      whatsappContactMode: 'DISABLED',
+      products: [
+        servicio('propia', 30, 90),
+        servicio('la-otra', null, 45),
+        servicio('ninguna', null, null),
+        servicio('evento', null, null, 'EVENT'),
+        servicio('clase', null, null, 'CLASS'),
+      ],
+    } as any)
+    jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+      ...settings,
+      scheduling: { ...settings.scheduling, defaultDurationMin: 75 },
+      payments: { appointmentUpfrontDefault: 'at_venue', classUpfrontDefault: 'required' },
+    } as any)
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getVenueInfo({ params: { venueSlug: 'venue' } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    const { products } = res.json.mock.calls[0][0]
+    expect(products.map((p: any) => [p.id, p.duration])).toEqual([
+      ['propia', 30],
+      ['la-otra', 45],
+      ['ninguna', 75],
+      ['evento', null],
+      ['clase', null],
+    ])
+    expect(products[0]).not.toHaveProperty('durationMinutes')
   })
 
   it('public venue info publica la política de cancelación con lista blanca (y null si los ajustes vienen parciales)', async () => {

@@ -143,6 +143,7 @@ import {
   pinScreenLockLearnRateLimiter,
   pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import { exigirAparatoDeLaSucursal } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
 import { emailRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
 import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
 import {
@@ -155,6 +156,7 @@ import {
 } from '../schemas/mobile/dactilar.mobile.schema'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
+import { checadaDelPosSchema } from '../schemas/mobile/checadorDelPos.schema'
 import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
@@ -632,13 +634,13 @@ router.post('/auth/passkey/verify', authMobileController.passkeyVerify)
 
 /**
  * POST /api/v1/mobile/auth/passkey/register/challenge
- * Generate WebAuthn registration options for the authenticated user.
+ * Body: { password: string }. Confirm the current password before starting registration.
  */
 router.post('/auth/passkey/register/challenge', authenticateTokenMiddleware, authMobileController.passkeyRegisterChallenge)
 
 /**
  * POST /api/v1/mobile/auth/passkey/register/verify
- * Verify the attestation and persist the new credential.
+ * Return the challengeKey from registration with the attestation.
  */
 router.post('/auth/passkey/register/verify', authenticateTokenMiddleware, authMobileController.passkeyRegisterVerify)
 
@@ -1787,7 +1789,50 @@ router.delete(
  *       401:
  *         description: Invalid PIN
  */
-router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEntryMobileController.identifyByPin)
+router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.identifyByPin)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/time-clock/registrar:
+ *   post:
+ *     tags: [Mobile - Time Clock]
+ *     summary: Registra una checada que la caja guardó con su llave (con o sin internet)
+ *     description: |
+ *       Sin sesión y sin PIN: `firma` es la que contestó `identify` a un aparato registrado, y dice de quién es. La misma `llave` dos veces
+ *       es la misma checada (200 con `repetida: true`). Iniciar un descanso no va aquí: pide internet (`break/start`). La hora es la del toque; si no se puede saber, 422 y no se guarda.
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [tipo, llave, firma, ocurrioAt]
+ *             properties:
+ *               tipo: { type: string, enum: [ENTRADA, SALIDA, FIN_DESCANSO] }
+ *               llave: { type: string, format: uuid }
+ *               firma: { type: string }
+ *               ocurrioAt: { type: string, format: date-time }
+ *               edadMs: { type: integer, description: "Cuánto esperó en la caja, con su reloj monotónico" }
+ *               timeEntryId: { type: string, description: "La entrada de la que habla, o `llaveEntrada`; sin ninguna, la del turno" }
+ *               llaveEntrada: { type: string, format: uuid }
+ *               descanso: { type: string, description: "En FIN_DESCANSO, el que la caja conoce: su id, o la llave de su `break/start` si se quedó sin respuesta" }
+ *               nota: { type: string }
+ *               checkInPhoto: { type: string, description: "JPEG en base64" }
+ *     responses:
+ *       201: { description: Registrada }
+ *       200: { description: Ya estaba registrada }
+ *       403: { description: ATTENDANCE_DISABLED }
+ *       404: { description: "ENTRADA_NO_ENCONTRADA o DESCANSO_NO_ENCONTRADO" }
+ *       409: { description: "YA_TIENE_ENTRADA, ENTRADA_SE_ENCIMA, YA_TIENE_SALIDA, SALIDA_SE_ENCIMA, LLAVE_REUSADA, PERSONA_DADA_DE_BAJA, DESCANSO_POR_REVISAR o CHECADA_EN_PROCESO" }
+ *       422: { description: "FIRMA_INVALIDA, HORA_FUERA_DE_RANGO o SALIDA_ANTES_DE_ENTRADA" }
+ */
+// Sin límite propio a propósito: la firma no se adivina, y una caja que vuelve de un día sin internet sube todo de golpe.
+router.post('/venues/:venueId/time-clock/registrar', validateRequest(checadaDelPosSchema), timeEntryMobileController.registrar)
 
 /**
  * @openapi
@@ -1828,7 +1873,7 @@ router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEnt
  *       401:
  *         description: Invalid PIN
  */
-router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEntryMobileController.clockIn)
+router.post('/venues/:venueId/time-clock/clock-in', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.clockIn)
 
 /**
  * @openapi
@@ -1872,7 +1917,7 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *       409:
  *         description: "TURNO_YA_CERRADO: con `timeEntryId`, ese turno ya no es el abierto (ya se cerró, o hay otro). Opcional: `clockOutTime` (ISO), la hora en que se cerró ese turno, si se conoce."
  */
-router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEntryMobileController.clockOut)
+router.post('/venues/:venueId/time-clock/clock-out', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.clockOut)
 
 /**
  * @openapi
@@ -1881,7 +1926,7 @@ router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEn
  *     tags: [Mobile - Time Clock]
  *     summary: Start break (by PIN)
  */
-router.post('/venues/:venueId/time-clock/break/start', pinLoginRateLimiter, timeEntryMobileController.startBreak)
+router.post('/venues/:venueId/time-clock/break/start', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.startBreak)
 
 /**
  * @openapi
@@ -1890,7 +1935,7 @@ router.post('/venues/:venueId/time-clock/break/start', pinLoginRateLimiter, time
  *     tags: [Mobile - Time Clock]
  *     summary: End break (by PIN)
  */
-router.post('/venues/:venueId/time-clock/break/end', pinLoginRateLimiter, timeEntryMobileController.endBreak)
+router.post('/venues/:venueId/time-clock/break/end', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.endBreak)
 
 // ============================================================================
 // DEVICE REGISTRATION (Push Notifications)

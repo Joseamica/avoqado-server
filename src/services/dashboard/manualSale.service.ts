@@ -5,6 +5,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { logAction } from './activity-log.service'
+import { loVistoCambio } from '../shared/loVistoCambio'
 import {
   resolveIccid,
   resolveVenue,
@@ -63,7 +64,7 @@ const VENUE_TIMEZONE_DEFAULT = 'America/Mexico_City'
 
 export type CreateOneManualSaleResult =
   | { ok: true; orderId: string; verificationId: string; venueId: string; saleStatus: ManualSaleOutcome }
-  | { ok: false; error: string }
+  | { ok: false; error: string; code?: string }
 
 interface ManualSaleAuditPayload {
   serializedItemId: string
@@ -99,6 +100,8 @@ type TxResult =
 /** `requireLinkingNumber` = el interruptor del número de vinculación de la organización (`isLinkingNumberEnabledForOrg`). */
 export interface ManualSaleOptions {
   requireLinkingNumber: boolean
+  /** Lo que se dijo que se vendería, dónde y por quién. Si al vender es otra cosa (cambió un nombre, un código o la ficha), no se registra. */
+  visto?: { ficha: string; tienda: string; vendedor: string }
 }
 
 interface RowNumbers {
@@ -108,7 +111,7 @@ interface RowNumbers {
 /** Una fila de «crear» de la vista previa con sus números ya normalizados (para marcar repetidos al final). */
 type NumberedRow = RowNumbers & { result: RowResult; iccid: string }
 
-const isPortabilidadSale = (saleType: string): boolean => /portabilidad/i.test(saleType)
+export const isPortabilidadSale = (saleType: string): boolean => /portabilidad/i.test(saleType)
 
 /** Sólo dígitos (quita espacios, guiones, puntos y paréntesis) y 9 o 10 de ellos, como en la terminal (Ruling A8-1). */
 function readNumber(raw: string | undefined, missing: string, invalid: string): string | { error: string } {
@@ -123,7 +126,7 @@ function readNumber(raw: string | undefined, missing: string, invalid: string): 
  * Ruling A8-4). Apagado: se ignoran por completo, sin validar ni guardar ni buscar repetidos — la plantilla vieja, el
  * MCP y cualquier otro negocio siguen igual que antes. Puro: no toca la base.
  */
-function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolean): RowNumbers | { error: string } {
+export function resolveRowNumbers(row: ManualSaleRowInput, requireLinkingNumber: boolean): RowNumbers | { error: string } {
   if (!requireLinkingNumber) return { linkingNumber: null, portedNumber: null }
   const linking = readNumber(row.linkingNumber, 'Falta el número de vinculación', 'Número de vinculación inválido')
   const ported = isPortabilidadSale(row.saleType)
@@ -255,6 +258,8 @@ export async function createOneManualSale(
           const staffResult = await resolveStaffByCode(orgId, row.promoterCode, row.promoterName, tx)
           if (isError(staffResult)) return { ok: false as const, error: staffResult.error }
           const sellerStaffId = staffResult.staff.id
+          // El mismo nombre o código ya es de otra tienda o de otra persona: la venta quedaría donde nadie confirmó.
+          if (opts.visto && (venue.id !== opts.visto.tienda || sellerStaffId !== opts.visto.vendedor)) throw loVistoCambio()
 
           // resolveCategory falls back to the SIM's own categoryId when the sheet's
           // "Tipo de SIM" column is empty (the controller-approved 4th arg).
@@ -338,12 +343,13 @@ export async function createOneManualSale(
           //    still SUPERVISOR_HELD/ADMIN_HELD and never PROMOTER_HELD — under ENFORCE mode the
           //    precheck would throw SIM_NOT_ACCEPTED and roll back the whole row. Step 1 (the SIM's
           //    lock, then no record of the ICCID sold) still blocks re-selling an already-sold SIM.
-          await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
+          const { item: vendido } = await serializedInventoryService.markAsSold(venue.id, item.serialNumber, orderItem.id, tx, {
             staffId: sellerStaffId,
             skipCustodyCheck: true,
             // Backdate the SIM's soldAt to the real sale day (not the upload day).
             soldAt,
           })
+          if (opts.visto && vendido.id !== opts.visto.ficha) throw loVistoCambio()
 
           // 7. Payment (COMPLETED, pesos 1:1, no processor fees, net == amount).
           //    NOTE: `PaymentSource` has no DASHBOARD_MANUAL value (that lives on
@@ -465,7 +471,7 @@ export async function createOneManualSale(
     logger.error(`[MANUAL SALE] createOneManualSale failed for iccid=${row.iccid}: ${(err as Error).message}`)
     // Un error operativo ya viene escrito para el operador (p. ej. la tienda con las ventas apagadas): la fila dice POR QUÉ
     // no se creó. Lo inesperado se queda con el texto genérico, sin detalles internos (hz:0b19f986:D6).
-    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message }
+    if (err instanceof AppError && err.isOperational && err.statusCode < 500) return { ok: false, error: err.message, code: err.code }
     if ((err as { code?: string })?.code === 'P2028') return { ok: false, error: SIN_CONFIRMAR_ERROR }
     return { ok: false, error: 'No se pudo registrar la venta' }
   }

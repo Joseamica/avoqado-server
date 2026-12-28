@@ -13,6 +13,7 @@ import { StaffRole } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
+import { createSession } from '@/services/auth/session.service'
 import { getInitialStage } from '@/services/crm/accounts.service'
 import prisma from '@/utils/prismaClient'
 
@@ -109,9 +110,11 @@ beforeAll(async () => {
   await prisma.staffVenue.create({ data: { staffId: yona.id, venueId, role: StaffRole.VIEWER, active: true } })
   await prisma.platformAccess.create({ data: { email: yonaEmail, verScope: 'todos', whatsappScope: 'todos', createdById: founder.id } })
   staffIds.push(founder.id, seller.id, yona.id)
-  const sign = (sub: string, role: StaffRole) =>
-    jwt.sign({ sub, orgId, venueId, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
-  founderToken = sign(founder.id, StaffRole.SUPERADMIN)
+  const sign = (sub: string, role: StaffRole, sid?: string) =>
+    jwt.sign({ sub, orgId, venueId, role, sid }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
+  // Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+  const { id: sid } = await createSession({ staffId: founder.id, venueId, authMethod: 'PASSWORD' })
+  founderToken = sign(founder.id, StaffRole.SUPERADMIN, sid)
   sellerToken = sign(seller.id, StaffRole.VIEWER)
   yonaToken = sign(yona.id, StaffRole.VIEWER)
 

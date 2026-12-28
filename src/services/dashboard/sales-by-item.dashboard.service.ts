@@ -27,6 +27,7 @@ import { localInstantRaw, localWallClockRaw, utcTsParam } from '@/utils/sqlDates
 import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
 import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sqlHoraReal, sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
+import { COBRO_QUE_CUBRE } from '@/services/shared/pagadaPeroAbierta'
 import { lineGrossSql, lineOrderDiscountSql, lineRevenueSql } from './lineRevenue'
 import { NOMBRE_DEL_CANAL, sqlCanalDeLaCuenta, type SalesChannel } from './salesSummaryCanales'
 import { sqlColumnasDelCosto, sqlJoinsDelCosto } from './costoDeLoVendido'
@@ -83,7 +84,7 @@ export interface SalesByItemFilters {
   /**
    * Costo de lo vendido, ganancia y margen (hz:5fad4f26:D19, «Ventas por categoría»). Por omisión NO: el costo es un dato sensible
    * y sólo lo recibe quien puede ver el inventario (lo decide el controlador). Funciona con cualquier `groupBy` MENOS `paymentMethod`
-   * (una cuenta pagada con dos métodos repetiría su costo en cada uno: Codex D19 #7); ahí se ignora. Ver
+   * (Codex D19 #7: entonces una cuenta pagada con dos métodos repetía su costo en cada uno); ahí se ignora. Ver
    * `costoDeLoVendido.ts` para de dónde sale cada costo.
    */
   incluirCosto?: boolean
@@ -456,12 +457,8 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // Build query based on groupBy option
   const { selectFields, groupByFields, orderByField } = buildGroupByClause(groupBy, !!areas?.size)
 
-  // Add Payment JOIN only when grouping by paymentMethod. A REFUND row (e.g. the delivery provider's
-  // compensation for a removed line, spec KDS Uber [N-14]) is not a way the order was paid: joining it
-  // would count every surviving line a second time. (Two PAYMENT rows of a split still duplicate — known.)
-  // IS DISTINCT FROM, not <>: `type` is nullable and a legacy NULL row is a real payment.
-  const paymentJoin =
-    groupBy === 'paymentMethod' ? `LEFT JOIN "Payment" pay ON pay."orderId" = o.id AND pay.type IS DISTINCT FROM 'REFUND'` : ''
+  // Forma de pago (hz:dffff673:D5): UNA por cuenta, nunca un JOIN directo a `Payment`, que repetía cada renglón por cada cobro.
+  const paymentJoin = groupBy === 'paymentMethod' ? `CROSS JOIN LATERAL (${sqlFormaDePagoDeLaCuenta()}) fdp` : ''
 
   // Add Terminal JOIN only when grouping by device
   const terminalJoin = groupBy === 'device' ? 'LEFT JOIN "Terminal" t ON t.id = o."terminalId"' : ''
@@ -1149,6 +1146,33 @@ interface GroupByClause {
 }
 
 /**
+ * Con qué se pagó la cuenta `o`, UNA respuesta por cuenta (hz:dffff673:D5). Pagada con dos formas distintas es `SPLIT`, un renglón
+ * propio, como Square («Dividir forma de pago», visto el 27-dic-2026): repartirla dejaría piezas en fracciones.
+ *   · Cuenta el cobro que cubre la cuenta (`COBRO_QUE_CUBRE`: ni rechazado, ni en proceso, ni devolución), sin lo que su devolución
+ *     volvió a deber (`reopenedAmount`: un abono devuelto ya no paga nada). Uno de $0 sólo dice la forma si no hay otro.
+ *   · Las formas que crea el negocio se guardan todas como `OTHER`: cada tipo de pago es una distinta.
+ *   · Sin cobros, una cuenta que todavía debe es `UNPAID`; una pagada que no guardó su cobro sigue en `OTHER`.
+ */
+function sqlFormaDePagoDeLaCuenta(): string {
+  return `SELECT CASE
+        WHEN COUNT(DISTINCT (c.method, c.tipo)) FILTER (WHERE c.vigente > 0) > 1 THEN 'SPLIT'
+        ELSE COALESCE(
+          MIN(c.method) FILTER (WHERE c.vigente > 0),
+          MIN(c.method) FILTER (WHERE c.amount <= 0),
+          CASE WHEN o."paymentStatus" = 'PAID' THEN 'OTHER' ELSE 'UNPAID' END
+        )
+      END AS forma
+      FROM (
+        SELECT p.method::text AS method, p.amount, CASE WHEN p.method = 'OTHER' THEN COALESCE(p."tenderTypeId", '') END AS tipo,
+          p.amount - COALESCE((
+            SELECT SUM(r."reopenedAmount") FROM "Payment" r
+            WHERE r."orderId" = o.id AND r.status = 'COMPLETED' AND r.type = 'REFUND' AND r."processorData"->>'originalPaymentId' = p.id
+          ), 0) AS vigente
+        FROM "Payment" p WHERE p."orderId" = o.id AND ${COBRO_QUE_CUBRE}
+      ) c`
+}
+
+/**
  * Build SQL SELECT, GROUP BY, and ORDER BY clauses based on groupBy option
  *
  * `categoriaPorDato` (hz:5fad4f26:D1, sólo con `groupBy = 'category'`): el negocio usa áreas de reportes, así que se agrupa por el
@@ -1199,22 +1223,20 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
       }
 
     case 'paymentMethod':
-      // Payment method is in the Payment table, not Order
-      // We need to join with Payment and group by payment method
       return {
         selectFields: `
           NULL as "productId",
-          COALESCE(pay.method::text, 'OTHER') as product_name,
+          fdp.forma as product_name,
           NULL as product_sku,
           NULL as category_name,
           NULL as channel,
-          COALESCE(pay.method::text, 'OTHER') as payment_method,
+          fdp.forma as payment_method,
           NULL as source,
           NULL as terminal_id,
           NULL as product_group_id,
           NULL as product_group_name,
         `,
-        groupByFields: "COALESCE(pay.method::text, 'OTHER')",
+        groupByFields: 'fdp.forma',
         orderByField: 'gross_sales',
       }
 
@@ -1311,10 +1333,12 @@ function buildGroupByClause(groupBy: GroupByOption, categoriaPorDato = false): G
  */
 function formatPaymentMethodName(paymentMethod: string | null): string {
   const methodMap: Record<string, string> = {
+    SPLIT: 'Varias formas de pago',
+    UNPAID: 'Sin cobrar',
     CASH: 'Efectivo',
-    CARD: 'Tarjeta',
-    TRANSFER: 'Transferencia',
-    WALLET: 'Monedero',
+    BANK_TRANSFER: 'Transferencia',
+    DIGITAL_WALLET: 'Cartera digital',
+    CRYPTOCURRENCY: 'Cripto',
     OTHER: 'Otro',
     CREDIT_CARD: 'Tarjeta de Crédito',
     DEBIT_CARD: 'Tarjeta de Débito',

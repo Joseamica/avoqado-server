@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { ACCESS_TOKEN_SECRET } from '../config/env'
+import { esFirmaNuestra } from './llavesParaLeer'
 
 /**
  * Stateless, signed one-click email-unsubscribe tokens.
@@ -38,17 +39,17 @@ export interface UnsubscribeTokenData {
 
 const KEY_LABEL = 'avoqado-unsubscribe-token-v1'
 
-function unsubscribeKey(): Buffer {
+function unsubscribeKey(secret: string): Buffer {
   // HMAC the fixed label under the app secret → a distinct, stable subkey.
-  return crypto.createHmac('sha256', ACCESS_TOKEN_SECRET).update(KEY_LABEL).digest()
+  return crypto.createHmac('sha256', secret).update(KEY_LABEL).digest()
 }
 
 function b64url(input: Buffer | string): string {
   return Buffer.from(input).toString('base64url')
 }
 
-function sign(b64Body: string): string {
-  return crypto.createHmac('sha256', unsubscribeKey()).update(b64Body).digest('base64url')
+function sign(b64Body: string, secret = ACCESS_TOKEN_SECRET): string {
+  return crypto.createHmac('sha256', unsubscribeKey(secret)).update(b64Body).digest('base64url')
 }
 
 export function signUnsubscribeToken(data: UnsubscribeTokenData): string {
@@ -67,12 +68,7 @@ export function verifyUnsubscribeToken(token: string | undefined | null): Unsubs
   if (dot <= 0 || dot === token.length - 1) return null
 
   const b64Body = token.slice(0, dot)
-  const providedSig = token.slice(dot + 1)
-  const expectedSig = sign(b64Body)
-
-  const a = Buffer.from(providedSig)
-  const b = Buffer.from(expectedSig)
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
+  if (!esFirmaNuestra(token.slice(dot + 1), secret => sign(b64Body, secret))) return null
 
   let payload: UnsubscribePayload
   try {

@@ -170,6 +170,14 @@ export function applyBufferToEndsAt(endsAt: Date, bufferAfterMin: number): Date 
   return bufferAfterMin > 0 ? new Date(endsAt.getTime() + bufferAfterMin * 60_000) : endsAt
 }
 
+/** Cuánto dura un servicio de cita al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
+export function duracionDelServicio(
+  product: { duration: number | null; durationMinutes: number | null },
+  defaultDurationMin: number,
+): number {
+  return product.duration ?? product.durationMinutes ?? defaultDurationMin
+}
+
 export async function resolveCanonicalAppointmentDuration(
   db: ReservationDbClient,
   args: CanonicalAppointmentDurationArgs,
@@ -200,7 +208,7 @@ export async function resolveCanonicalAppointmentDuration(
     if (!product) {
       throw new BadRequestError('Uno o más servicios de cita no existen en esta sucursal')
     }
-    const duration = product.duration ?? product.durationMinutes ?? args.settings.scheduling.defaultDurationMin
+    const duration = duracionDelServicio(product, args.settings.scheduling.defaultDurationMin)
     if (!Number.isInteger(duration) || duration <= 0) {
       throw new BadRequestError('Uno o más servicios tienen una duración inválida')
     }
@@ -247,7 +255,7 @@ export async function resolveAppointmentBaseDurationIfAllAppointments(
   for (const productId of productIds) {
     const product = byId.get(productId)
     if (!product) return null
-    const duration = product.duration ?? product.durationMinutes ?? args.settings.scheduling.defaultDurationMin
+    const duration = duracionDelServicio(product, args.settings.scheduling.defaultDurationMin)
     if (!Number.isInteger(duration) || duration <= 0) return null
     total += duration
   }

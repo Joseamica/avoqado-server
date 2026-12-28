@@ -2,6 +2,7 @@ import { WaitlistStatus } from '@prisma/client'
 import { laEntradaEsta } from '@/services/reservation/estadoDeCita'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -44,7 +45,7 @@ export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, m
   const entry = await withDeadlockRetry(
     async tx => {
       if (data.customerId) await exigirClienteVivo(tx, venueId, data.customerId)
-      return tx.reservationWaitlistEntry.create({
+      const nuevo = await tx.reservationWaitlistEntry.create({
         data: {
           venueId,
           customerId: data.customerId,
@@ -60,6 +61,8 @@ export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, m
           customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
         },
       })
+      await quedaHecho(tx, 'add_to_waitlist')
+      return nuevo
     },
     { etiqueta: 'addToWaitlist' },
   )

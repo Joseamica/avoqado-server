@@ -104,6 +104,8 @@ export interface TerminalPaymentRequest {
   tipCents?: number
   rating?: number
   skipReview?: boolean
+  /** La caja que cobra se encarga de la calificación. Sólo se guarda: ni viaja a la terminal ni distingue una réplica. */
+  posHandlesReview?: boolean
   orderId?: string
   venueId: string
   requestedBy: string // userId
@@ -2253,6 +2255,7 @@ class TerminalPaymentService {
           processedByStaffId: request.processedByStaffId ?? null,
           rating: request.rating ?? null,
           skipReview: request.skipReview ?? true,
+          posHandlesReview: request.posHandlesReview ?? null,
           expiresAt: new Date(Date.now() + PAYMENT_TIMEOUT_MS),
           // `[]` = creada y todavía no entregada a ningún socket (distinto de `null` = procedencia desconocida).
           deliveryProvenance: { deliveries: [] },

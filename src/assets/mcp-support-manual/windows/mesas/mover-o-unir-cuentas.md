@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 387144fac3766f01237ceb8a609d5b0e98e36783
 keywords:
   - mover mesa
   - cambiar de mesa
@@ -17,6 +17,8 @@ keywords:
   - juntar cuentas
   - pasar la cuenta a otra mesa
   - ya se juntó con otra
+  - moví la mesa y no se guardó
+  - todavía se está guardando
 ---
 
 ## Antes de empezar
@@ -38,7 +40,12 @@ keywords:
 - «Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.»: otro aparato la juntó mientras la tenías abierta. Regresa a *Mesas* y abre la mesa: ahí siguen sus productos.
 - «Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.»: abre la mesa que se va a liberar y toca *Quitar* en *Acciones* › *Descuentos* (o *Cobros por servicio*); junta las cuentas. Revisa el total: lo que pasó toma el % y el servicio de la cuenta que se queda; vuelve a poner sólo lo que falte. Si el aviso sale otra vez, quítalo también en la otra.
 - «Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.»: la cuenta origen es la de la mesa que se libera. Ábrela, quítalo en *Acciones* › *Descuentos*, junta las cuentas y vuelve a ponerlo.
+- «Ese cambio todavía se está guardando. Espera un momento.»: el internet va lento y el primer toque sigue en camino. No lo repitas: aunque salgas de la mesa termina solo.
+- En el plano sale «Mesa 5: Se aplicará al sincronizar»: el internet falló cuando ya habías salido de la mesa. Quedó guardado y sube solo; no lo repitas. Si sale en rojo «Mesa 5: No se pudo mover la cuenta: …», no se hizo: el aviso trae el motivo.
+- «Mesa 5: No se pudo confirmar. Revisa la cuenta»: abre la mesa y mira si quedó. Si no, hazlo otra vez.
+- «Mesa 5: Entró otra persona antes de este cambio: no se hizo.»: cambiaste varias mesas a la vez y alguien entró con su PIN antes de que terminara. Las que dice el aviso quedaron como estaban: hazlo otra vez con ésas.
+- Moviste o uniste una cuenta con internet lento, saliste de la mesa y no quedó: en una versión anterior del POS, salir antes de tiempo lo perdía. Hazlo otra vez y actualiza la app.
 
 ## Sin internet
 
-- Sin conexión, mover y unir quedan guardados en la computadora y salen igual «Cuenta movida» o «Cuentas unidas en la mesa …»; se envían cuando vuelva la red: no los repitas.
+- Sin conexión, mover y unir quedan guardados en la computadora: sale «Se aplicará al sincronizar» y se envían solos cuando vuelva la red. No los repitas.

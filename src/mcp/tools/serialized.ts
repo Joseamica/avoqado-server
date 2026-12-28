@@ -4,16 +4,17 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard, ScopeError } from '../guard'
 import { text } from '../respond'
-import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
+import { fichaDeLaOrganizacion, serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import { simCustodyService } from '@/services/serialized-inventory/custody.service'
 import { auditMcpWrite } from '../audit'
 import { ROLE_HIERARCHY } from '@/lib/permissions'
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
 import { stockDashboardService } from '@/services/stock-dashboard/stockDashboard.service'
 import { orgInventoryByResponsibleService } from '@/services/organization-dashboard/orgInventoryByResponsible.service'
 import { simRegistrationService } from '@/services/serialized-inventory/simRegistration.service'
 import { hasPermission } from '@/services/access/access.service'
+import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
 
 const SERIALIZED_OFF_MSG = 'El inventario serializado no está activo en este local (módulo SERIALIZED_INVENTORY apagado).'
 
@@ -30,6 +31,11 @@ const CUSTODY_STATE_ES: Record<string, string> = {
 
 export function registerSerializedTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
+  /** Quién trae un artículo es dato de gerencia: lo mismo que pide la cadena de custodia del panel. */
+  const veCustodia = (venueId: string) => {
+    const role = scope.perVenueAccess.get(venueId)?.role
+    return !!role && ROLE_HIERARCHY[role] >= ROLE_HIERARCHY[StaffRole.MANAGER]
+  }
 
   /**
    * Org-level read gate for the responsible-inventory table: there must be an
@@ -122,11 +128,11 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_serialized_item',
-    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (frees it back into inventory / the custody chain and unlinks it from the order it was sold on) or DAMAGED (removes it from the sellable chain). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
+    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (it goes back to the warehouse and is unlinked from the order it was sold on) or DAMAGED (it goes back to the warehouse, stops counting as available, no new sale of it can be started — one already open can still finish — and stays linked to its sale, if any). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       serialNumber: z.string().min(1).describe('Serial number / ICCID / barcode of the item'),
-      action: z.enum(['returned', 'damaged']).describe("'returned' reverses a sale; 'damaged' marks it unsellable"),
+      action: z.enum(['returned', 'damaged']).describe("'returned' unlinks it from its sale; 'damaged' records that it is damaged"),
       confirm: z.boolean().optional().describe('Must be true to actually change the item state; without it you get a preview'),
     },
     async ({ venueId, serialNumber, action, confirm }) => {
@@ -137,26 +143,71 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       if (!(await moduleService.isModuleEnabled(venueId, MODULE_CODES.SERIALIZED_INVENTORY))) {
         return text({ ok: false, moduleRequired: true, error: SERIALIZED_OFF_MSG })
       }
+      const ficha = await prisma.serializedItem.findUnique({
+        where: {
+          venueId_serialNumber: { venueId, serialNumber: await serializedInventoryService.resolveStoredSerial(venueId, serialNumber) },
+        },
+        select: {
+          id: true,
+          serialNumber: true,
+          status: true,
+          custodyState: true,
+          orderItemId: true,
+          assignedPromoterId: true,
+          assignedSupervisorId: true,
+          category: { select: { name: true } },
+          orderItem: { select: { order: { select: { orderNumber: true } } } },
+          assignedPromoter: { select: { firstName: true, lastName: true } },
+          assignedSupervisor: { select: { firstName: true, lastName: true } },
+        },
+      })
+      if (!ficha) return text({ ok: false, error: `No encontré «${serialNumber}» en esta sucursal.` })
+      const venta = ficha.orderItem?.order.orderNumber ?? null
+      const { id, status, custodyState, orderItemId, assignedPromoterId, assignedSupervisorId } = ficha
+      const visto = { id, status, custodyState, orderItemId, assignedPromoterId, assignedSupervisorId }
+      // Con ficha de la organización, la serie es el mismo artículo en todas sus sucursales; sin ella, en otra puede ser uno distinto.
+      const enTodas = !!(await fichaDeLaOrganizacion(prisma, venueId, ficha.serialNumber))
+      const otro = cayoEnOtro([visto, enTodas])
+      if (otro) return otro
       if (!confirm) {
+        const queda = action === 'returned' ? 'RETURNED' : 'DAMAGED'
+        const effect =
+          `${ficha.status === queda ? 'ya estaba' : 'queda'} como ${action === 'returned' ? 'devuelto' : 'dañado'} y ` +
+          `${ficha.custodyState === 'ADMIN_HELD' ? 'sigue en el' : 'regresa al'} almacén`
+        const aCargo = [ficha.assignedPromoter, assignedSupervisorId === assignedPromoterId ? null : ficha.assignedSupervisor]
+        // Quién lo trae sólo lo ve quien puede ver la cadena de custodia (`sim_custody`).
+        const heldBy = veCustodia(venueId)
+          ? aCargo.flatMap(p => (p ? [`${p.firstName} ${p.lastName}`.trim()] : []))
+          : aCargo.some(p => p)
+            ? ['quien lo traía']
+            : []
         return text({
           ok: false,
           requiresConfirmation: true,
-          change: {
-            serialNumber,
-            action,
-            effect:
-              action === 'returned'
-                ? 'libera el SIM al inventario y lo desliga de la orden (NO reembolsa al cliente)'
-                : 'marca el item como no vendible',
-          },
-          message: `Esto marcará el serial "${serialNumber}" como ${action === 'returned' ? 'DEVUELTO — libera el SIM al inventario y lo desliga de la venta, pero NO reembolsa al cliente (el reembolso, si aplica, se maneja aparte: efectivo a mano o tarjeta en la terminal)' : 'DAÑADO (no vendible)'}. Confirma con el operador; luego vuelve a llamar con confirm:true.`,
+          change: { serialNumber: ficha.serialNumber, action, effect, sale: venta, heldBy },
+          message: [
+            `«${ficha.serialNumber}» (${ficha.category.name}) ${effect}.`,
+            ficha.status === 'AVAILABLE' ? 'Deja de contarse como disponible.' : null,
+            // Un dañado no se empieza a vender, pero a una venta ya abierta se le acepta el dinero (hz:3d4be3d8:D4).
+            action === 'damaged'
+              ? `Ya no se puede empezar una venta con él en ${enTodas ? 'ninguna' : 'esta'} sucursal; una que ya estuviera abierta sí puede terminar.`
+              : ficha.status === 'DAMAGED'
+                ? 'Se le quita la marca de dañado, que impedía empezar a venderlo; si otro registro de este mismo artículo sigue dañado, todavía no se puede empezar una venta con él.'
+                : null,
+            venta
+              ? `${action === 'returned' ? 'Se desliga de' : 'Sigue ligado a'} la venta ${venta}, que no cambia: aquí no se le devuelve dinero al cliente.`
+              : null,
+            heldBy.length ? `Ya no está a cargo de ${heldBy.join(' ni de ')}.` : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
       try {
         const item =
           action === 'returned'
-            ? await serializedInventoryService.markAsReturned(venueId, serialNumber)
-            : await serializedInventoryService.markAsDamaged(venueId, serialNumber)
+            ? await serializedInventoryService.markAsReturned(venueId, serialNumber, visto)
+            : await serializedInventoryService.markAsDamaged(venueId, serialNumber, visto)
         await auditMcpWrite(scope, {
           action: 'SERIALIZED_ITEM_MARKED',
           entity: 'SerializedItem',
@@ -166,6 +217,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         })
         return text({ ok: true, item: { serialNumber: item.serialNumber, status: item.status, custodyState: item.custodyState } })
       } catch (err) {
+        // La ficha existe (se acaba de leer): si ya no está como se vio, la vendieron o la movieron justo antes.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') return text(YA_CAMBIO)
         return text({ ok: false, error: (err as Error).message })
       }
     },
@@ -189,8 +242,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       // visibility. Mirror the dashboard timeline controller, which requires OWNER/ADMIN/MANAGER/
       // SUPERADMIN (simCustody.dashboard.controller listEvents) — so a low-role staffer in scope
       // can't read the org-wide custody history the dashboard would 403.
-      const callerRole = scope.perVenueAccess.get(venueId)?.role
-      if (!callerRole || ROLE_HIERARCHY[callerRole] < ROLE_HIERARCHY[StaffRole.MANAGER]) {
+      if (!veCustodia(venueId)) {
         return text({ ok: false, error: 'Solo OWNER, ADMIN o MANAGER pueden ver la cadena de custodia de un serial.' })
       }
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
@@ -312,6 +364,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
         })
       }
 
+      const otro = cayoEnOtro(target.id)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -426,6 +480,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       }
       const [toSupervisorStaffId, toSupervisorFullName] = matches[0]
 
+      const otro = cayoEnOtro(toSupervisorStaffId)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -604,6 +660,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       }
       const [toPromoterStaffId, toPromoterFullName] = matches[0]
 
+      const otro = cayoEnOtro(toPromoterStaffId)
+      if (otro) return otro
       if (!confirm) {
         return text({
           ok: false,
@@ -612,7 +670,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toPromoterFullName}". Solo se mueven los que un promotor ya trae ` +
             '(aceptados en la TPV o pendientes de aceptar); los que siguen en bodega o en poder del supervisor se rechazan con ' +
-            'NOT_IN_PROMOTER_STATE (hay que asignarlos por la cadena normal). Ni la venta ni el supervisor se tocan. Confirma con ' +
+            'NOT_IN_PROMOTER_STATE (hay que asignarlos por la cadena normal). Los ya aceptados quedan aceptados a nombre de ' +
+            `"${toPromoterFullName}", sin que los acepte en la TPV. Ni la venta ni el supervisor se tocan. Confirma con ` +
             'el operador; luego vuelve a llamar con confirm:true.',
         })
       }

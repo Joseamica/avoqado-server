@@ -139,6 +139,15 @@ export async function processUberEvent(eventRowId: string, deps: UberProcessDeps
       await markEventResult(eventRowId, DeliveryOrderEventStatus.FAILED, undefined, 'SIN_VINCULO')
       return { outcome: 'ORPHANED' }
     }
+    // El canal ya es de OTRA tienda: esta solicitud era para la anterior. Reintentarla pisaría la carta de la nueva (Codex r7).
+    if (identidad.storeId && identidad.storeId !== evento.channelLink.externalLocationId) {
+      await markEventResult(eventRowId, DeliveryOrderEventStatus.PROCESSED)
+      logger.warn('📋 [Uber] pidió el menú de una tienda que ya no es la de este canal: no se manda', {
+        eventRowId,
+        storeId: identidad.storeId,
+      })
+      return { outcome: 'NOT_AN_ORDER' }
+    }
     const r = await syncChannelMenu(evento.channelLink, { force: true })
     // Un menú que el proveedor pidió y no pudimos mandar NO se marca como procesado: queda
     // FAILED y la reconciliación lo reintenta. Marcarlo visto lo enterraría.

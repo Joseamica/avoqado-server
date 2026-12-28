@@ -52,6 +52,16 @@ describe('uber.adapter — estado de la tienda (uAPI)', () => {
     expect(new Date(body.is_offline_until).getTime()).toBeGreaterThan(Date.now())
   })
 
+  it('🔴 la pausa se acaba sola en una hora, así que el adaptador pide que se la renueven', async () => {
+    // Las dos van juntas: larga, una respuesta perdida dejaría la tienda cerrada meses; corta sin renovar, Uber abre con el panel en «Pausado».
+    await uberAdapter.setStoreStatus(true, STORE)
+    const { is_offline_until } = api.mock.calls[0][0].body as { is_offline_until: string }
+    const minutos = (new Date(is_offline_until).getTime() - Date.now()) / 60_000
+    expect(minutos).toBeGreaterThan(50) // varias vueltas de 10 minutos
+    expect(minutos).toBeLessThanOrEqual(60)
+    expect(uberAdapter.pausaConVencimiento).toBe(true)
+  })
+
   it('REANUDAR manda ONLINE por la misma ruta', async () => {
     await uberAdapter.setStoreStatus(false, STORE)
 

@@ -35,6 +35,7 @@ describe('superadmin resetPassword', () => {
 
     const data = prismaMock.staff.update.mock.calls.at(-1)![0].data
     expect(data.lastPasswordReset).toBeInstanceOf(Date)
+    expect(data.passkeys).toEqual({ deleteMany: {} })
     expect(data.lastPasswordReset.getTime()).toBeGreaterThanOrEqual(before)
   })
 

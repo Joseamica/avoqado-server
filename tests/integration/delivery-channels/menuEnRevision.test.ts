@@ -32,7 +32,12 @@ jest.mock('@/services/delivery-channels/core/adapterRegistry', () => ({
   }),
 }))
 jest.mock('@/services/delivery-channels/core/menuSnapshot.service', () => ({
-  buildMenuSnapshot: jest.fn(async () => ({ venueId: 'v', generatedAt: 'x', categories: [] })),
+  // Con un producto: un catálogo vacío tiene su propia regla (no se manda) y no llegaría al POST.
+  buildMenuSnapshot: jest.fn(async () => ({
+    venueId: 'v',
+    generatedAt: 'x',
+    categories: [{ name: 'C', products: [{ plu: 'S1', name: 'P', price: 10, modifierGroups: [] }] }],
+  })),
 }))
 jest.mock('@/services/delivery-channels/core/deliveryHours.service', () => ({
   resolveDeliveryHours: jest.fn(async () => ({ horario: {}, fuente: 'ESTIMADO' })),

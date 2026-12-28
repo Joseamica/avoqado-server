@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.59
 sourceRepo: avoqado-android
-sourceRef: 2f041deef165b915f75f75fa4f81a1aff4b0bf9f
+sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
 keywords:
   - canjear puntos
   - canjear recompensa
@@ -89,11 +89,11 @@ Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el 
 - Si al canjear sale «La cuenta cambió: revisa los puntos.», no se canjeó nada: cambió la cuenta, el programa o el saldo del cliente (por ejemplo, gastó puntos en otra cuenta). La app vuelve a leer la cuenta y los puntos: espera la oferta nueva y, si *Canjear* se prende, revísala y tócalo. Si sigue en gris, revisa que elegiste al menos el mínimo de puntos (y al menos 1) y lo que diga el diálogo.
 - En una cuenta de *Mesas*, *Quitar* la recompensa también se puede si la cuenta ya tiene un pago registrado: los puntos le regresan al cliente y la cuenta sube; lo pagado se conserva y lo que falta se cobra normal. Una cuenta pagada completa, o la de un pedido en línea con un pago, ya no deja quitarla.
 - Si después de canjear cambias el cliente de la cuenta (*Cliente* › *Cambiar cliente*, o lo quitas), la recompensa se quita sola y los puntos le regresan al cliente anterior; la cuenta vuelve a su total. Si la cuenta ya recibió un pago, sale «Esta cuenta ya recibió un pago y lleva un descuento o un canje que sólo es del cliente actual, así que no se puede cambiar de cliente. Cóbrala a su nombre: el saldo lo puede pagar cualquiera.» y no se cambia nada: se cobra a nombre de la clienta que canjeó. Lo que canjeó un acompañante se queda.
-- En *Cobrar*, *Usar puntos* sale en gris con el carrito vacío. Con productos, su ventana dice por qué no se puede: «Agrega el cliente para usar sus puntos.», que no tienes permiso para canjear o para dejar cuentas por cobrar, o que no llega al mínimo de puntos.
+- En *Cobrar*, *Usar puntos* sale en gris con el carrito vacío. Con algo en el carrito, su ventana dice por qué no se puede: «Agrega productos para usar los puntos.» (la venta sólo trae importes tecleados), «Agrega el cliente para usar sus puntos.», que no tienes permiso para canjear o para dejar cuentas por cobrar, o que no llega al mínimo de puntos.
 - Si sale «Con cupón, premio de sellos o un descuento que pide aprobación, usa «Pagar después» y canjea los puntos en Más › Cuentas.», usa *Atajos* › *Pagar después* y después *Recompensas* en *Cuentas*.
 - Si sale «Esta venta ya se mandó una vez a «Pagar después»…», termínala desde *Atajos* › *Pagar después* y canjea los puntos en *Más* › *Cuentas*.
 - Si sale «El cliente cambió: vuelve a tocar «Usar puntos».», no se guardó nada: revisa el cliente de la venta y vuelve a intentarlo.
-- Si sale «No hay productos válidos para crear la orden», la venta sólo trae importes tecleados: una cuenta para después necesita productos del catálogo.
+- Si sale «No hay productos válidos para crear la orden», la venta sólo trae importes tecleados: una cuenta para después necesita productos del catálogo. Con *Usar puntos* eso sólo pasa en versiones anteriores.
 - Si la cuenta se abre pero *Recompensas* no, abajo dice por qué con el folio (por ejemplo «La cuenta #… quedó en Cuentas: …» o «La cuenta #… ya no está abierta (pagada o cancelada): ya no admite puntos.»).
 - Si cambias de pestaña (o giras la pantalla) con la cuenta abierta o mientras se guarda, la cuenta no se pierde: queda en *Más* › *Cuentas*; ábrela ahí y da clic en *Recompensas*.
 - Mientras la cuenta está abierta encima de *Cobrar*, el lector de códigos y las teclas de *Cobrar* no agregan nada a la venta de abajo.
@@ -113,6 +113,7 @@ Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el 
 
 - Sin conexión, *Recompensas* sale en gris con «Sin conexión: canjear puntos necesita internet. Se puede en cuanto vuelva la red.», en *Mesas* y en *Cuentas*. No se canjea nada: vuelve a tocarlo cuando regrese la red.
 - Quitar la recompensa también necesita internet.
+- «Mesa 5: No se pudo confirmar. Revisa la cuenta», en el plano de *Mesas*: saliste de la mesa antes de que el servidor contestara. Ábrela antes de canjear otra vez: si *Recompensas* dice «Ya en la cuenta: Recompensas — 500 puntos», los puntos ya se usaron. En versiones anteriores no lo dice ahí: míralo en *Descuentos*, en «Aplicados».
 - Sin conexión, la ventana de *Usar puntos* dice «Sin conexión: canjear puntos necesita internet. Se puede en cuanto vuelva la red.» y no sale *Continuar*; al volver la red vuelve a leer los puntos y sale *Continuar*.
 - Si se va la red con la cuenta abierta encima de *Cobrar*, se porta igual que en *Cuentas*. Si cobras en efectivo sin conexión y después la cierras, sale «La cuenta de … quedó en Cuentas: revisa ahí si el cobro quedó registrado.»: el pago guardado se sube solo al volver la red; revísalo en *Más* › *Cuentas*.
 - Si la red o el servidor fallan justo al tocar *Continuar*, sale «La cuenta de … quedó guardada en el aparato y se sube sola. Cuando suba, canjea los puntos en Más › Cuentas.». No la vuelvas a mandar: nunca se crea dos veces. Cuando suba, ábrela en *Cuentas* y canjea.

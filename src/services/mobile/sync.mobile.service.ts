@@ -57,7 +57,7 @@ import {
   staffCanManageAllTables,
 } from '../../middlewares/checkTableOwnership.middleware'
 import * as tableService from '../tpv/table.tpv.service'
-import { nombreDeCuentaDe } from '../tpv/fichas.service'
+import { comensalesDe, nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import { leerDeshacerSeparacion, permisoDeUnir } from './separarCuenta/unirPartes'
 import { desenlaceDeLaLlave, leerLlaveDeSeparar, PRODUCTOS_PEDIDOS } from './separarCuenta/desenlaceDeLaLlave'
@@ -107,6 +107,7 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_REPETIDO,
 } from '../shared/cuentaConAbono'
+import { SI_NO_ESTA_RETIRADA } from '../shared/terminalScopedWrites'
 import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 import { idVigente } from '@/services/customer/fichaVigente'
 import { MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK } from '../online-ordering/card/guards'
@@ -1761,7 +1762,7 @@ async function applyOpenTable(
   const horaRealDeLaMesa = horaRealDelAparato({ isOfflineReplay: true, createdAtLocal: intent.createdAtLocal }, llegadaDeLaPeticion())
   await assertTableService(venueId)
   const tableId = String(intent.payload.tableId ?? '')
-  const covers = Number(intent.payload.covers ?? 1)
+  const covers = comensalesDe(intent.payload.covers)
   const localOrderId = typeof intent.payload.localOrderId === 'string' ? intent.payload.localOrderId : null
   if (!tableId) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'OPEN_TABLE requiere tableId' }
@@ -2609,7 +2610,7 @@ async function aplicarRondaTardia(p: {
     venueId,
     tableId: original.tableId,
     staffId,
-    covers: original.covers && original.covers > 0 ? original.covers : 1,
+    covers: comensalesDe(original.covers),
     cuentaPedida: original.id,
     aparato: aparatoDeLaRonda(p.deviceId, staffId),
     // D93: la hora del aparato de la ronda (sólo reportes), validada contra la llegada de este intent; sin ella, la llamada de hoy.
@@ -2781,7 +2782,8 @@ async function applyPayCash(
       }
     }
     const terminal = await prisma.terminal.findFirst({
-      where: { venueId, serialNumber: terminalSerialNumber, status: 'ACTIVE' },
+      // El efectivo ya se cobró: que alguien la haya puesto «Inactiva» o en mantenimiento después no lo rechaza (hz:4c6cc82a:D2).
+      where: { venueId, serialNumber: terminalSerialNumber, ...SI_NO_ESTA_RETIRADA },
       select: { id: true },
     })
     const shift = terminal ? await prisma.shift.findFirst({ where: { id: declaredShift, venueId }, select: { id: true } }) : null

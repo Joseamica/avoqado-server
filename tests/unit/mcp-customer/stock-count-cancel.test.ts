@@ -255,10 +255,11 @@ describe('cancel_stock_count — por el catálogo (token de confirmación)', () 
     expect(mockCancel).not.toHaveBeenCalled()
   })
 
-  it('control — el catálogo sólo ata `expectedRevision` donde la vista previa la devuelve arriba: hoy, sólo cancel_stock_count', () => {
+  it('control — el catálogo sólo ata `expectedRevision` donde la vista previa la devuelve arriba: hoy, estas tres', () => {
     // Las demás herramientas con `expectedRevision` en su esquema (save/publish/set_hybrid_campaign_status, set_feature_list_price,
     // set_promotion_group_status, configure_receipt_layout) la RECIBEN del agente y su vista previa no la devuelve en el primer nivel
     // (`receiptLayout` usa `revisionActual`), así que la línea del catálogo no les cambia nada. Si una nueva la devuelve, decide aquí.
+    // `correct_break` y `remove_added_time_entry` la devuelven a propósito: su paso 2 la exige (confirmar-checada-por-el-catalogo.test.ts).
     const fs = require('fs') as typeof import('fs')
     const path = require('path') as typeof import('path')
     const ts = require('typescript') as typeof import('typescript')
@@ -283,6 +284,6 @@ describe('cancel_stock_count — por el catálogo (token de confirmación)', () 
       }
       visit(ast, null)
     }
-    expect([...conRevisionEnLaVista]).toEqual(['cancel_stock_count'])
+    expect([...conRevisionEnLaVista]).toEqual(['cancel_stock_count', 'correct_break', 'remove_added_time_entry'])
   })
 })

@@ -98,6 +98,7 @@ jest.mock('@/services/billing/planesEditablesListos', () => ({
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
+import { createSession } from '@/services/auth/session.service'
 import prisma from '@/utils/prismaClient'
 import { ensureHybridPublicationPrices } from '@/services/launchCampaigns/hybridPrices'
 import { productKeySql } from '@/services/launchCampaigns/hybridProduct'
@@ -431,8 +432,10 @@ beforeAll(async () => {
   })
   Object.assign(superadmin, { staffId: staff.id, orgId: org.id, venueId: venue.id })
   await prisma.staffVenue.create({ data: { staffId: staff.id, venueId: venue.id, role: 'SUPERADMIN', active: true } })
+  // Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+  const { id: sid } = await createSession({ staffId: staff.id, venueId: venue.id, authMethod: 'PASSWORD' })
   superadmin.token = jwt.sign(
-    { sub: staff.id, orgId: org.id, venueId: venue.id, role: 'SUPERADMIN' },
+    { sub: staff.id, orgId: org.id, venueId: venue.id, role: 'SUPERADMIN', sid },
     process.env.ACCESS_TOKEN_SECRET as string,
     { expiresIn: '1h' },
   )

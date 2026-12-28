@@ -18,6 +18,8 @@ jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
 jest.mock('@/services/master-catalog/masterCatalogAccess.service', () => ({
   resolveMasterCatalogAccess: jest.fn(async () => ({ canRead: false })),
 }))
+// hz:4c6cc82a:D1: aquí nadie es SUPERADMIN (su caso: authStatus.superadminVigente.test.ts).
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: async () => false }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {

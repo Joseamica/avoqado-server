@@ -9,6 +9,7 @@
 import { randomUUID } from 'crypto'
 import type { Request, Response } from 'express'
 import logger from '@/config/logger'
+import * as casosDeDinero from '@/services/moneyCases/abrirCasos'
 import prisma from '@/utils/prismaClient'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { recordPayment } from '@/controllers/tpv/payment.tpv.controller'
@@ -302,6 +303,36 @@ describe('La terminal cobró la cuenta completa cuando otro aparato ya la había
         .mock.calls.filter(([l]) => l.action === 'ORDERS_MERGED')
         .map(([l]) => l.data),
     ).toEqual([expect.objectContaining({ sourceOrderId: k, motivo: 'COBRARON_LA_CUENTA_COMPLETA' })])
+  })
+
+  // Sin la versión se junta sólo por el importe: siempre queda un caso para que alguien lo coteje (founder, 26-dic; hz:1122f93f:D3).
+  const dudas = async (k: string) => {
+    const { id } = await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: k }, select: { id: true } })
+    return (await prisma.moneyAnomaly.findMany({ where: { stripeEventId: `union-por-importe:${id}` }, take: 5 })).map(c => [
+      c.category,
+      c.amount?.toFixed(2),
+    ])
+  }
+
+  it('juntarla sólo por el importe deja un caso, y el reintento no lo repite', async () => {
+    const { o, k } = await separada()
+    const registro = { attemptId: randomUUID(), amount: 22_000 }
+    await registrar(o, registro)
+    await registrar(o, registro)
+    expect(await quedo(k)).toBe('juntada')
+    expect(await dudas(k)).toEqual([['SPLIT_MERGED_BY_AMOUNT', '100.00']])
+  })
+
+  it('si el caso no se puede abrir no se junta: la tarjeta se registra una vez y el reintento contesta el mismo pago', async () => {
+    const { o, k } = await separada()
+    jest.spyOn(casosDeDinero, 'abrirCasos').mockRejectedValueOnce(new Error('la base no contestó'))
+    const registro = { attemptId: randomUUID(), amount: 22_000 }
+    const pago = await registrar(o, registro)
+    expect((await registrar(o, registro)).id).toBe(pago.id)
+    expect(await cobrado()).toEqual([[o, 'COMPLETED', 220]])
+    expect(await quedo(k)).toEqual({ vale: 100, pide: 100 })
+    expect(await dudas(k)).toEqual([])
+    expect(await sobrepagos(o)).toBe(1)
   })
 
   it('la separan justo antes de que la terminal tome la cuenta', async () => {

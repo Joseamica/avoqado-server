@@ -24,6 +24,7 @@ export class ScopeError extends Error {
 const INTERNAL_ERROR_SHAPES: RegExp[] = [
   /\bprisma\.[a-zA-Z]+\./i, // Invalid `prisma.venue.findMany()` invocation
   /\bPrisma[A-Za-z]*(Error|ClientKnownRequestError)\b/,
+  /\bTransaction (API error|already closed)\b/i, // se cerró sola: no dice si alcanzó a guardar
   /\bP\d{4}\b/, // Prisma error codes: P1001 (unreachable), P2002 (unique), P2003 (FK)…
   /\b(findMany|findUnique|findFirst|createMany|updateMany|upsert|\$transaction|\$queryRaw)\b/,
   /\b(SELECT|INSERT INTO|UPDATE|DELETE FROM|JOIN)\b.*\b(FROM|WHERE|VALUES|SET)\b/i,

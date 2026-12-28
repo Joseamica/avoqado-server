@@ -432,6 +432,8 @@ describe('Organization Config Routes', () => {
 
   describe('Org Categories CRUD', () => {
     const header = authHeader(superadminContext)
+    // Con el módulo de inventario serializado; sin él contestan 403 (hz:28afb55e:D2).
+    beforeEach(() => prismaMock.organizationModule.findFirst.mockResolvedValue({ id: 'om-1' } as any))
 
     describe('GET /org-categories', () => {
       it('should return categories array', async () => {

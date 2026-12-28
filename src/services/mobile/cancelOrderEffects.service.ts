@@ -9,6 +9,7 @@ import { revertQualifiedReferral } from '@/services/referrals/referralRefund.ser
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { HTTP_TYPE, envelopeSchema } from './http-operation.mobile.service'
+import { comensalesParaLaApp } from '@/services/tpv/fichas.service'
 
 const effectsSchema = z
   .object({
@@ -148,7 +149,7 @@ export async function tryDrainCancelledOrderEffects(key: ReceiptKey): Promise<bo
           status: table.status,
           orderId: table.currentOrderId,
           orderNumber: table.currentOrder?.orderNumber ?? null,
-          covers: table.currentOrder?.covers ?? null,
+          covers: comensalesParaLaApp(table.currentOrder?.covers),
           waiter: table.currentOrder?.servedBy ?? null,
         })
       )

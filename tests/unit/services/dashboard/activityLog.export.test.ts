@@ -98,6 +98,20 @@ describe('summarizeLogData', () => {
 })
 
 describe('exportActivityLog', () => {
+  it('🔴 «Fecha y hora» va en la hora del negocio, no en la universal (hz:fe08a09c:D4)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Sucursal Centro', timezone: 'America/Tijuana' })
+    prismaMock.activityLog.count.mockResolvedValue(1)
+    prismaMock.activityLog.findMany.mockResolvedValue([
+      { id: 'a1', action: 'VENUE_UPDATED', data: null, createdAt: new Date('2026-12-25T02:30:00.000Z'), staff: null, venueId: 'v1' },
+    ])
+    prismaMock.staffVenue.findMany.mockResolvedValue([])
+    const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), send: jest.fn() }
+
+    await exportActivityLog({ params: { venueId: 'v1' }, query: { format: 'csv', columns: 'createdAt' } } as any, res as any, jest.fn())
+
+    expect(res.send.mock.calls[0][0].toString('utf8').split('\r\n')[1]).toBe('2026-12-24 18:30:00')
+  })
+
   // Permisos 4e-3 (hz:1c2e2347:D7): en el archivo, «Detalle» dice QUIÉN autorizó; «Datos (JSON)» conserva lo que se guardó.
   it('la descarga dice el nombre en «Detalle»', async () => {
     const GERENTE = `c${'g'.repeat(24)}`

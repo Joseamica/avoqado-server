@@ -88,3 +88,12 @@ it('🔴 un nivel declarado que no sea info/warn se ignora: el 5xx sigue en erro
   await request(armarApp()).get('/api/v1/nivel-raro').expect(500)
   expect(await nivelDe('/api/v1/nivel-raro')).toBe('error')
 })
+
+// hz:4c6cc82a:D1 · detrás de Cloudflare `req.ip` es el borde, igual para miles de personas.
+it('el inicio y el fin guardan la dirección de la persona, no la del borde', async () => {
+  await request(armarApp()).get('/api/v1/ok').set('CF-Connecting-IP', '203.0.113.9').expect(200)
+  await new Promise(resolve => setImmediate(resolve))
+  const conDireccion = (llamadas: unknown[][], i: number) => llamadas.map(c => (c[i] as { ip?: string })?.ip)
+  expect(conDireccion((logger.info as jest.Mock).mock.calls, 1)).toContain('203.0.113.9')
+  expect(conDireccion((logger.log as jest.Mock).mock.calls, 2)).toContain('203.0.113.9')
+})

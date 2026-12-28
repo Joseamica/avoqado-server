@@ -108,6 +108,24 @@ function huella(payload: unknown): string {
  * Sin `menuConRevision` todo es como siempre: el 2xx sella la huella.
  */
 export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?: boolean } = {}): Promise<MenuSyncResult> {
+  // 🔴 UN envío a la vez por canal (Codex r4): la pasada automática y el «mándame tu carta» de Uber se cruzaban, el viejo podía llegar
+  // después del nuevo y allá quedaba la carta vieja con la huella de la nueva. El que espera relee el canal y arma su carta al salir.
+  // Con revisión (Rappi) no hace falta: su pendiente se reserva con la fila bloqueada en la base.
+  // ponytail: fila en memoria, basta con una sola instancia del servidor; con varias, candado por canal en la base.
+  if (hasAdapter(link.provider) && adapterFor(link.provider).menuConRevision) return enviarMenu(link, opts)
+  const mio = (enviosEnFila.get(link.id) ?? Promise.resolve()).then(() => enviarMenu(link, opts))
+  const cola = mio.catch(() => undefined)
+  enviosEnFila.set(link.id, cola)
+  try {
+    return await mio
+  } finally {
+    if (enviosEnFila.get(link.id) === cola) enviosEnFila.delete(link.id)
+  }
+}
+
+const enviosEnFila = new Map<string, Promise<unknown>>()
+
+async function enviarMenu(link: DeliveryChannelLink, opts: { force?: boolean }): Promise<MenuSyncResult> {
   if (!hasAdapter(link.provider)) return { outcome: 'NO_PUBLISHER', linkId: link.id }
 
   const adapter = adapterFor(link.provider)
@@ -117,22 +135,32 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
   try {
     // 🔴 Codex r2: la copia que trae la pasada puede ser vieja (el dueño guardó su lista, precios u horario después). Se relee
     // la configuración vigente justo antes de armar el menú. Con revisión (Rappi), la reserva bajo candado lo vuelve a
-    // comprobar; sin revisión (Uber), lo que quede de ventana se corrige solo en la siguiente pasada (la huella cambia).
+    // comprobar; sin revisión (Uber), lo que quede de ventana se corrige solo en la siguiente pasada (la huella cambia). También
+    // el permiso y la huella: mientras esperaba su turno, otro envío o una revocación los pudo cambiar.
     link = await conConfigVigente(link)
     // 1. 🔴 Con un menú en revisión no se publica NADA encima, ni con `force`: el veredicto que llegue sería del menú
     // anterior y sellaría el nuevo (o lo tiraría). Es la salida barata: ni snapshot ni red.
     const enRevision = leerMenuEnRevision(link.config)
     if (enRevision) return await seguirEnRevision(link, enRevision)
 
+    // 🔴 La huella se OLVIDA antes de mandar y se vuelve a anotar sólo con el «sí» del proveedor. Al revés, un envío que llegó y perdió
+    // su respuesta dejaba anotada la carta ANTERIOR: al volver a ella se daba por publicada y allá seguía la otra (Codex r3). Así, lo
+    // que no se sabe cómo terminó se manda otra vez en la siguiente pasada. Con revisión (Rappi) eso ya lo hace la pendiente.
+    const olvidarHuella = async () => {
+      if (!conRevision) await prisma.deliveryChannelLink.update({ where: { id: link.id }, data: { lastMenuHash: null } })
+    }
+
     // Sólo los productos de ESTE canal (`config.productoIds`, o la lista vieja `config.productos`; sin lista, todo el catálogo),
     // con sus precios, sacados de la MISMA copia del catálogo (D1: un código cambiado o reusado no publica otro producto). Va
     // antes de la huella: cambiar la lista republica. Una lista mal escrita truena aquí y cae al catch (FAILED, sin publicar).
     const { snapshot, precios } = aplicarSeleccion(await buildMenuSnapshot(link.venueId), link.config)
-    // 🔴 Codex r1 #1: una lista válida puede no dejar NINGÚN producto (SKU que ya no existen o se archivaron). Un menú vacío
-    // BORRA el de Uber (reemplaza el menú entero): no se publica, y queda a la vista como FAILED.
-    const llave = idsDelCanal(link.config) ? 'productoIds' : productosDelCanal(link.config) ? 'productos' : null
-    if (llave && snapshot.categories.length === 0) {
-      throw new Error(`Ningún producto de la lista del canal (config.${llave}) está activo en el catálogo: no se publica un menú vacío`)
+    // 🔴 NUNCA se manda un menú sin productos, haya lista o no, ni con `force`: Uber reemplaza el menú entero, así que uno vacío
+    // BORRA la carta, y si la hizo el negocio a mano (conectó sin cargar productos) no se puede regresar. Tampoco cuando «ya es la
+    // nuestra»: `lastMenuHash` no lo prueba (respuesta perdida, permiso retirado a media pasada, menú manual). Para dejar de vender
+    // en la app se pausa el canal. Queda FAILED y se publica solo en cuanto haya un producto.
+    if (snapshot.categories.length === 0) {
+      await olvidarHuella()
+      throw new Error('El canal no tiene ningún producto activo que publicar: no se manda un menú vacío, borraría la carta del proveedor')
     }
 
     // 🔴 El horario va SIEMPRE, y entra en la huella: si el dueño cambia sus horas, el menú
@@ -164,6 +192,7 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
       reserva = reservada
     }
 
+    await olvidarHuella()
     let r: PublicacionDeMenu
     try {
       r = await adapter.publishMenu(snapshot, link.externalLocationId, { availability, precios })
@@ -211,8 +240,10 @@ export async function syncChannelMenu(link: DeliveryChannelLink, opts: { force?:
       }
 
       // 6. Sin revisión, el 2xx ES «publicado»: se sella en el acto, como siempre.
+      // Sólo con el MISMO permiso y la MISMA tienda con que se mandó: si cambiaron mientras viajaba, la respuesta tardía no vuelve a
+      // dar la carta por publicada (`revocarTienda` acaba de olvidar la huella); no encuentra la fila y queda FAILED.
       await prisma.deliveryChannelLink.update({
-        where: { id: link.id },
+        where: { id: link.id, revocationVersion: link.revocationVersion, externalLocationId: link.externalLocationId },
         data: { lastMenuHash: actual, lastMenuSyncAt: new Date() },
       })
       await guardarProblemas(link, r.problemas)
@@ -559,12 +590,20 @@ export function revisionDeMenuOf(config: unknown): RevisionDeMenu {
 }
 
 /**
- * El canal con su `config` VIGENTE (Codex r2): la pasada del job lo leyó antes y el dueño pudo cambiar su lista de
- * productos, precios u horario. Sin fila (se borró a media pasada) sigue con la copia: lo de abajo no encuentra a quién escribir.
+ * El canal con su `config`, permiso y huella VIGENTES (Codex r2 y r4): la pasada del job lo leyó antes y el dueño pudo cambiar su
+ * lista de productos, precios u horario. Si ya es de OTRA tienda, el trabajo se descarta: era para la anterior, y la nueva puede llevar
+ * su menú a mano (Codex r5 y r6); si se sincroniza sola, le toca en la siguiente pasada. Sin fila (se borró a media pasada) sigue
+ * con la copia: lo de abajo no encuentra a quién escribir.
  */
 async function conConfigVigente(link: DeliveryChannelLink): Promise<DeliveryChannelLink> {
-  const fila = await prisma.deliveryChannelLink.findUnique({ where: { id: link.id }, select: { config: true } })
-  return fila ? { ...link, config: fila.config } : link
+  const fila = await prisma.deliveryChannelLink.findUnique({
+    where: { id: link.id },
+    select: { config: true, revocationVersion: true, lastMenuHash: true, externalLocationId: true },
+  })
+  if (fila?.externalLocationId && fila.externalLocationId !== link.externalLocationId) {
+    throw new Error('El canal cambió de tienda mientras se sincronizaba: este trabajo era para la anterior y se descarta')
+  }
+  return fila ? { ...link, ...fila } : link
 }
 
 /** Los canales que deben mantenerse sincronizados: activos y con el auto-sync prendido. */
@@ -687,16 +726,16 @@ export async function syncChannelAvailability(link: DeliveryChannelLink): Promis
   const previo = new Set(((link.config as { soldOutSkus?: string[] } | null)?.soldOutSkus ?? []) as string[])
 
   const agotar = [...deben].filter(sku => !previo.has(sku))
-  // Un agotado que ya salió del menú del canal se queda anotado: si regresa a la lista, se revive entonces. Con la lista por
-  // producto, lo anotado es código: se busca de qué producto es hoy (acotado al negocio y a esos códigos).
+  // Sólo se revive lo que hoy se vende en este canal. Un agotado que salió del menú o que alguien apagó se queda anotado, y se revive
+  // cuando regrese: si el canal se quedó sin productos, allá sigue la última carta y revivirlo lo volvería a ofrecer (Codex r2 #1).
+  // Lo anotado es código: se busca de qué producto es hoy (acotado al negocio y a esos códigos).
   const candidatos = [...previo].filter(sku => !deben.has(sku))
-  const revivir = !lista
-    ? candidatos.filter(sku => !delCanal || delCanal.has(sku))
-    : candidatos.length === 0
+  const revivir =
+    candidatos.length === 0
       ? []
       : (
           await prisma.product.findMany({
-            where: { venueId: link.venueId, sku: { in: candidatos } },
+            where: { venueId: link.venueId, sku: { in: candidatos }, active: true, deletedAt: null, category: { active: true } },
             select: { id: true, sku: true },
             take: candidatos.length, // el SKU es único por negocio
           })

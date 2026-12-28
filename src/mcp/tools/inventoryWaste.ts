@@ -39,6 +39,7 @@ import type { WasteReasonCode } from '@/services/shared/wasteReasons'
 import { parseWasteSchema, WasteQuerySchema } from '@/schemas/mobile/inventoryWaste.mobile.schema'
 import type { McpScope } from '../scope'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
+import { haceCuanto } from '../confirmationReceipt'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
@@ -97,7 +98,7 @@ const UNIT_WORDS: Record<string, [string, string]> = {
   FOOT: ['pie', 'pies'],
 }
 
-function cantidadLegible(quantity: Prisma.Decimal, unit: string): string {
+export function cantidadLegible(quantity: Prisma.Decimal, unit: string): string {
   const q = quantity.toString()
   const abbr = UNIT_ABBR[unit]
   if (abbr) return `${q} ${abbr}`
@@ -410,6 +411,20 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
       const motivo = WASTE_REASONS[payload.reasonCode].label
       const tipo = item.itemType === 'PRODUCT' ? 'Producto' : 'Insumo'
       const nota = payload.note ? `, nota: «${payload.note}»` : ''
+      // Cada vista previa trae otro folio: quien perdió la respuesta y pide otra la restaría dos veces (hz:39ee10e9:D4).
+      const igual = await prisma.inventoryWasteReport.findFirst({
+        where: {
+          venueId,
+          status: 'APPLIED',
+          [item.itemType === 'PRODUCT' ? 'productId' : 'rawMaterialId']: item.itemId,
+          declaredQuantity: payload.quantity,
+          reasonCode: payload.reasonCode,
+          createdAt: { gte: new Date(Date.now() - 3_600_000) },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      })
+      const yaHayUna = igual ? `OJO: hace ${haceCuanto(igual.createdAt)} ya se registró una merma igual; pregunta si ésta es otra. ` : ''
 
       return text({
         ok: false,
@@ -424,7 +439,7 @@ export function registerInventoryWasteTools(server: McpServer, scope: McpScope):
           folio: payload.idempotencyKey,
         },
         message:
-          `Vas a registrar una merma de ${cantidad} de «${item.name}» (${tipo.toLowerCase()}), motivo: ${motivo}${nota}. ` +
+          `${yaHayUna}Vas a registrar una merma de ${cantidad} de «${item.name}» (${tipo.toLowerCase()}), motivo: ${motivo}${nota}. ` +
           'Se descuenta de la existencia hasta donde alcance; lo que no haya queda anotado como «sin existencia». No se puede deshacer. ' +
           `Folio: ${payload.idempotencyKey}. Confirma con el operador y, sólo con su sí, vuelve a llamar con los datos de confirmationPayload tal cual (confirm:true).`,
         confirmationPayload: {

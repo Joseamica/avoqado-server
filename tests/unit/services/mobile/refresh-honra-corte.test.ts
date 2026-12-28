@@ -13,9 +13,11 @@
 import prisma from '@/utils/prismaClient'
 import * as jwtService from '@/jwt.service'
 import { refreshAccessToken } from '@/services/mobile/auth.mobile.service'
+import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
 import * as guard from '@/utils/passwordChangeGuard'
 
 jest.mock('@/utils/passwordChangeGuard')
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: jest.fn(async () => false) }))
 
 const prismaMock = prisma as any
 
@@ -72,5 +74,15 @@ describe('refresco movil y el corte de sesion', () => {
     await refreshAccessToken(tokenValido)
 
     expect(guard.motivoDeSesionInvalidada).toHaveBeenCalledWith(STAFF_ID, 1_700_000_000)
+  })
+
+  // Si renovara, la entrada nueva daría 401, la app volvería a renovar y se quedaría en ciclo.
+  it('🔴 hz:4c6cc82a:D1: la cuenta de un SUPERADMIN sin su sesión guardada no renueva', async () => {
+    ;(guard.motivoDeSesionInvalidada as jest.Mock).mockResolvedValue(null)
+    jest.mocked(superadminSinSesion).mockResolvedValueOnce(true)
+
+    await expect(refreshAccessToken(tokenValido)).rejects.toMatchObject({ statusCode: 401, code: 'SESSION_CLOSED' })
+    expect(superadminSinSesion).toHaveBeenCalledWith(expect.objectContaining({ sub: STAFF_ID }))
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 })

@@ -5,6 +5,7 @@ import {
   type FiltrosHistorial,
 } from '@/services/dashboard/productInventory.service'
 import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '@/services/access/basePlan.service'
+import { fechaEnElArchivo } from '../horaDelNegocio'
 import { construirWhereKeyset, fecha, sinFuncion, str } from './comun'
 import type { Exportador } from './types'
 import { TIPOS_DEL_FILTRO_HISTORIAL } from '@/schemas/dashboard/inventory.schema'
@@ -34,7 +35,7 @@ const TIPO_MOVIMIENTO: Record<string, string> = {
 const TIPOS_DEL_FILTRO = new Set<string>(TIPOS_DEL_FILTRO_HISTORIAL)
 
 export const HISTORIAL_INVENTARIO_COLUMNAS: ExportColumnDef<FilaHistorial>[] = [
-  { id: 'createdAt', label: 'Fecha', value: r => (r.createdAt ? new Date(r.createdAt).toISOString() : '') },
+  { id: 'createdAt', label: 'Fecha', value: r => fechaEnElArchivo(new Date(r.createdAt), r.zona) },
   { id: 'itemName', label: 'Nombre', value: r => r.itemName ?? '' },
   { id: 'category', label: 'Producto o insumo', value: r => (r.category === 'INGREDIENT' ? 'Insumo' : 'Producto') },
   { id: 'sku', label: 'SKU', value: r => r.sku ?? '' },

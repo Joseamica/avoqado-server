@@ -1,6 +1,6 @@
 ---
 title: Revisar reseñas
-description: Consulta las calificaciones y los comentarios de tus clientes, y escribe la pregunta que ven al terminar de pagar.
+description: Consulta las calificaciones y los comentarios de tus clientes, y escribe las preguntas que ven al terminar de pagar.
 product: dashboard
 category: clientes
 featureCode: AVOQADO_REVIEWS
@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-25
+lastVerified: 2026-12-27
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-clientes
@@ -24,6 +24,9 @@ keywords:
   - sólo salen las reseñas de la última semana
   - reseñas de otro mes
   - cambiar la pregunta de las estrellas
+  - agregar más preguntas a la calificación
+  - preguntar por la comida y el servicio por separado
+  - promedio de cada pregunta
   - no salen las estrellas
   - ya no pide la calificación antes de cobrar
   - calificación en la pantalla del cliente
@@ -50,21 +53,26 @@ Si las reseñas vienen de una integración externa, como Google, la sincronizaci
 
 Las estrellas salen cuando tu cliente ya pagó, nunca antes de cobrar, y no detienen el siguiente cobro:
 
-- **En la terminal**, junto al QR del ticket.
-- **En la pantalla del cliente** de la caja, si tu caja tiene una segunda pantalla que el cliente puede tocar.
-- **En su ticket digital**, cuando lo abre en su celular. Necesita el plan Pro o uno mayor.
+- **En la pantalla del cliente** de la caja, si tu caja tiene una segunda pantalla que el cliente puede tocar. Salen todas tus preguntas; si todavía no recibe lo que pagó (acaba de pedir su comida, es para llevar o recoge un pedido en línea), sólo la principal.
+- **En la terminal**, junto al QR del ticket, cuando paga con tarjeta. Ahí sólo sale «¿Cómo te atendimos?», y no sale si la caja ya se lo pregunta en su pantalla.
+- **En su ticket digital**, cuando lo abre en su celular: todas. En los pedidos de tu tienda en línea, aunque los paguen al recoger, y en las ligas de pago sale sólo la principal. Necesita el plan Pro o uno mayor.
+
+Sólo se le pregunta a quien tiene la pantalla enfrente. Por eso no sale en la caja si cobras una mesa (tu cliente sigue sentado) o una entrega a domicilio, ni cuando alguien compra sólo un paquete de clases o paga su cita antes de que empiece. A todos les queda su ticket digital.
 
 Con 1 a 3 estrellas se le pregunta qué puedes mejorar. Con 5, si ya pusiste tu liga de Google, se le lleva a dejarte una reseña ahí. Cada cobro se califica una sola vez.
 
-Esto aplica desde la versión 2.25.4 de la terminal y la 2.25.88 del punto de venta. En una versión anterior, las estrellas salen antes de cobrar.
+Esto aplica en las versiones más nuevas de la terminal y del punto de venta. Antes de la 2.25.4 de la terminal y de la 2.25.88 del punto de venta, las estrellas salen antes de cobrar.
 
-## Cambiar la pregunta
+## Cambiar o agregar preguntas
 
 1. En **Reseñas**, toca **Configuración**.
 2. Escribe en **Tu pregunta** (hasta 60 caracteres) y toca **Guardar**. Si la dejas vacía, sale «¿Cómo te atendimos?».
-3. Si ahí mismo ves **Poner mi liga de Google**, tócalo y pega la liga de tu negocio para que las 5 estrellas lleguen a Google.
+3. Si quieres saber más, agrega hasta 2: toca una de **Sugeridas para tu negocio** o **Agregar otra pregunta**. En **Así la ve tu cliente** ves cómo queda. La **X** quita una.
+4. Si ahí mismo ves **Poner mi liga de Google**, tócalo y pega la liga de tu negocio para que las 5 estrellas lleguen a Google.
 
-Tu pregunta sale en la pantalla del cliente y en el ticket digital; la terminal siempre dice «¿Cómo te atendimos?». Escribir la tuya necesita el plan Pro o uno mayor. Por ahora es una sola pregunta.
+Todas salen juntas en una sola pantalla, cada una con sus estrellas. Mientras más pongas, más se llena la pantalla y menos clientes terminan: deja sólo las que vas a usar. Tu calificación, el aviso de mala reseña y Google salen de la principal. Escribir tus preguntas necesita el plan Pro o uno mayor.
+
+En **Reseñas**, **Promedio por pregunta** enseña el de cada una que agregaste, y cada tarjeta trae lo que contestó ese cliente. Si cambias el texto, lo ya contestado se queda con el que leyó tu cliente.
 
 ## Problemas frecuentes
 
@@ -72,6 +80,8 @@ Si no salen las estrellas, revisa en este orden:
 
 - Que ese aparato tenga prendido **Pedir calificación** (en la caja: **Más > Ajustes > Cobro > Propinas**). Los aparatos nuevos de tiendas, cafeterías y otros giros de mostrador nacen sin preguntar: préndelo en cada uno.
 - En la caja, que tenga pantalla para el cliente y que en **Más > Pantalla del cliente** esté prendido **El cliente elige propina y calificación**. Con una sola pantalla no se pregunta.
+- Que no sea una mesa, una entrega ni la compra de un paquete: ahí la caja no pregunta, a propósito.
+- En la terminal, que haya pagado con tarjeta.
 - Que hubiera internet al cobrar: una venta guardada sin conexión no pide estrellas.
 - En el ticket digital, que tu plan sea Pro o mayor.
 

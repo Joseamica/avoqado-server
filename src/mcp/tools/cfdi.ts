@@ -12,7 +12,7 @@ import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { hasPermission } from '@/services/access/access.service'
 import { emitRefundCreditNote, getRefundCreditNoteStatus, type RefundCreditNoteStatus } from '@/services/fiscal/cfdiCreditNote.service'
 import { operationHash } from '@/utils/operationHash'
-import { sendCfdiByEmail } from '@/services/fiscal/cfdiEmail.service'
+import { correoDelReceptor, sendCfdiByEmail } from '@/services/fiscal/cfdiEmail.service'
 import { estadoDeCancelacion, extraccionesPendientes, type EstadoDeCancelacion } from '@/services/fiscal/cfdi.service'
 import { vistaPreviaContrato, confirmarContratoIvaIncluido } from '@/services/fiscal/confirmarContratoDePrecio.service'
 import {
@@ -28,6 +28,7 @@ import { MOTIVO_MODALIDAD_NO_PERMITIDA } from '@/services/fiscal/saldoFiscal'
 import { CAMPOS_DE_LA_REGLA, facturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '@/services/fiscal/facturaDeLaVenta'
 import { formaDeLaApp } from '@/services/fiscal/formaDePagoComprobada.service'
 import { motivosQueCierranElQr } from '@/services/fiscal/autofacturaDelTicket'
+import { siSeRepite } from '../loQueSeVio'
 
 /**
  * C2: lo que el operador tiene que leer cuando la cancelación quedó EN DUDA (el POST no tuvo respuesta clara). T10 (R2 e I3 de la T2): la
@@ -865,14 +866,19 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       }
       const cfdi = await prisma.cfdi.findFirst({
         where: { id: cfdiId, venueId },
-        select: { status: true, serie: true, folio: true, uuid: true, receptorNombre: true, receptorRfc: true },
+        select: { status: true, serie: true, folio: true, uuid: true, receptorNombre: true, receptorRfc: true, entrada: true },
       })
       if (!cfdi) return text({ ok: false, error: 'No encontré esa factura en tus locales.' })
       if (cfdi.status !== 'STAMPED') return text({ ok: false, error: 'Sólo se puede enviar por correo una factura timbrada.' })
 
       const folio = [cfdi.serie, cfdi.folio].filter(Boolean).join('-') || cfdi.uuid
-      const destino = email ?? 'el correo del receptor registrado al facturar'
       if (!confirm) {
+        // El mismo que usa el envío; sin él (facturas viejas) va al que tiene guardado el proveedor de facturación, y aquí no se conoce.
+        const destino =
+          email ??
+          (await correoDelReceptor(cfdi.entrada, venueId)) ??
+          'el correo que el proveedor de facturación tiene de ese cliente (aquí no lo puedo ver; para elegirlo tú, pásame uno)'
+        siSeRepite()
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1043,7 +1049,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               : r.status === 'STAMP_FAILED'
                 ? (r.cfdi?.lastError ?? 'El PAC rechazó el timbrado.')
                 : (r.reasons?.join(' | ') ?? r.reason ?? null)
-        return text({ ok: r.status === 'NOTHING_TO_INVOICE', status: r.status, ...(enDuda ? { enDuda: true } : {}), motivo, excluidas })
+        return text({ ok: false, status: r.status, ...(enDuda ? { enDuda: true } : {}), motivo, excluidas })
       }
       await auditMcpWrite(scope, {
         action: 'CFDI_GLOBAL_ISSUED',

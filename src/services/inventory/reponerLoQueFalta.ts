@@ -12,6 +12,8 @@
  */
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import { devolucionCubreLaVenta, sumarDevuelto } from '@/services/shared/devolucionCompleta'
+import { diferenciaEnCentavos } from '@/services/shared/orderBalance'
 import { esValeRevendido } from '@/services/shared/renglonDeVale'
 import { baseQuantity, createCustomerReturnPostingInTx } from './inventoryPosting.service'
 
@@ -156,7 +158,7 @@ export async function quedaTodaDevueltaEnTx(
   // Misma lectura que hacía la terminal (venta de cada devolución COMPLETED), acotada: una venta no tiene mil devoluciones.
   const devoluciones = await db.payment.findMany({
     where: { venueId, orderId, type: 'REFUND', status: 'COMPLETED' },
-    select: { amount: true },
+    select: { amount: true, reopenedAmount: true },
     take: TOPE + 1,
   })
   if (devoluciones.length > TOPE) {
@@ -164,9 +166,10 @@ export async function quedaTodaDevueltaEnTx(
     return false
   }
   const mercancia = Math.max(0, Number(orden.total) - Number(orden.tipAmount ?? 0))
-  if (mercancia <= 0.01) return false
-  const total = devoluciones.reduce((sum, d) => sum + Math.abs(Number(d.amount)), 0)
-  return total - estaVezPesos < mercancia - 0.01 && total >= mercancia - 0.01
+  if (diferenciaEnCentavos(mercancia, 0) <= 0) return false
+  const { devuelto, reabierto } = sumarDevuelto(devoluciones)
+  const cubre = (importe: number) => devolucionCubreLaVenta(db, { venueId, orderId, mercancia, devuelto: importe, reabierto })
+  return (await cubre(devuelto)) && !(await cubre(devuelto - estaVezPesos))
 }
 
 export interface Regreso {

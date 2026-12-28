@@ -355,6 +355,15 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
   // ── hz:5b427945:D4 · un recuento deja lo que se contó ──────────────────────
   describe.each(deCadaUno)('recuento de %s', (_n, crear) => {
     const recuento = (contado: number, vio: number) => ({ type: 'COUNT', quantity: contado - vio, expectedStock: vio })
+    /**
+     * Una salida de 4. Si el conteo tiene apartado el lote más de lo que ella reintenta (3 veces en ~120 ms; pasa con la máquina cargada),
+     * contesta «intente de nuevo» sin mover nada: se repite, como haría la persona.
+     */
+    const salidaDe4 = async (a: Articulo) => {
+      let r = await ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })
+      while (r.status === 409 && /intente de nuevo/.test(r.body.message)) r = await ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })
+      return r
+    }
 
     it('nadie lo movió: queda en lo contado', async () => {
       const a = await crear()
@@ -386,7 +395,7 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
     it('🔴 el recuento que no cambia nada, en el mismo instante que una salida: si se rechaza, tampoco deja su fecha (Codex código r1 #4)', async () => {
       for (let i = 0; i < 8; i++) {
         const a = await crear()
-        const [r, salida] = await Promise.all([ajustar(a, recuento(20, 20)), ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })])
+        const [r, salida] = await Promise.all([ajustar(a, recuento(20, 20)), salidaDe4(a)])
         expect(salida.status).toBe(200)
         expect([200, 409]).toContain(r.status)
         if (a.ruta === 'products') continue
@@ -400,7 +409,7 @@ describe('«¿Es otro?» al ajustar existencias a mano (hz:5b427945:D1 y D2)', (
       async contado => {
         for (let i = 0; i < 6; i++) {
           const a = await crear()
-          const [r, salida] = await Promise.all([ajustar(a, recuento(contado, 20)), ajustar(a, { type: 'ADJUSTMENT', quantity: -4 })])
+          const [r, salida] = await Promise.all([ajustar(a, recuento(contado, 20)), salidaDe4(a)])
           expect(salida.status).toBe(200)
           expect([200, 409]).toContain(r.status)
           expect(await a.existencia()).toBe(r.status === 200 ? contado - 4 : 16)

@@ -77,7 +77,7 @@ export function registerWhiteLabelOpsTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'staff_attendance',
-    'Asistencia del personal (check-in/out, tarde/ausente, ventas del día) de tu organización, opcionalmente filtrada por venueId/día/status. Responde "¿quién llegó/faltó/llegó tarde hoy?". White-label.',
+    'Asistencia del personal (check-in/out, tarde/ausente, ventas del día) de tu organización, opcionalmente filtrada por venueId/día/status. Responde "¿quién llegó/faltó/llegó tarde hoy?". clockInFromDeviceClock / clockOutFromDeviceClock / breaksFromDeviceClock = la hora es la del aparato, sin confirmar. White-label.',
     {
       venueId: z.string().optional().describe('Limit to one venue; omit for the whole organization'),
       date: z

@@ -63,6 +63,12 @@ export function aBooleanoWithVoids(v: unknown): true | undefined {
   return v === true || v === '1' || v === 'true' ? true : undefined
 }
 
+/** Pestañas de Pagos que recortan la lista («Todos» no filtra). */
+export const PESTANAS_DE_PAGOS = ['completed', 'pending', 'refunded'] as const
+export type PestanaDePagos = (typeof PESTANAS_DE_PAGOS)[number]
+/** `statusTab` como llega en la query o en un exporte guardado; «all» o cualquier otra cosa es sin pestaña. */
+export const pestanaDePagos = (v: unknown): PestanaDePagos | undefined => PESTANAS_DE_PAGOS.find(t => t === v)
+
 /**
  * El mismo `AmountFilter` que usa el dashboard (`@/components/filters`): operador y
  * uno o dos valores. La aritmética de abajo replica al pie de la letra
@@ -106,6 +112,24 @@ export function amountPredicate(expr: Prisma.Sql, filter: AmountFilter | undefin
   }
 }
 
+/**
+ * El mismo filtro para un `where` de Prisma sobre UNA columna (`total`, `tipAmount`).
+ * 🔴 `Decimal` y nunca el número: Prisma manda 99.99 como 99.98999…, y «igual a $99.99» no encontraba la venta.
+ */
+export function amountWhere(filter: AmountFilter): Prisma.DecimalFilter {
+  const v = new Prisma.Decimal(Number(filter.value) || 0)
+  switch (filter.operator) {
+    case 'gt':
+      return { gt: v }
+    case 'lt':
+      return { lt: v }
+    case 'eq':
+      return { equals: v }
+    case 'between':
+      return { gte: v, lte: new Prisma.Decimal(Number(filter.value2) || 0) }
+  }
+}
+
 /** Réplica en Node del mismo filtro — para las filas que no viven en Postgres (QR legacy). */
 export function passesAmountFilter(value: number, filter: AmountFilter | undefined): boolean {
   if (!filter) return true
@@ -128,12 +152,14 @@ export function passesAmountFilter(value: number, filter: AmountFilter | undefin
 /**
  * Lee `<prefix>Op` / `<prefix>Value` / `<prefix>Value2` de la query ya validada.
  * Sin operador no hay filtro (igual que un `AmountFilter | null` en el cliente).
+ * El exporte en segundo plano guarda el filtro ya convertido (`{ total: { operator, value } }`) y su reintento lo lee de ahí.
  */
 export function amountFilterFromQuery(q: Record<string, unknown>, prefix: string): AmountFilter | undefined {
-  const op = q[`${prefix}Op`]
+  const guardado = (q[prefix] ?? {}) as Partial<AmountFilter>
+  const op = guardado.operator ?? q[`${prefix}Op`]
   if (typeof op !== 'string' || !(AMOUNT_OPERATORS as readonly string[]).includes(op)) return undefined
-  const value = q[`${prefix}Value`]
-  const value2 = q[`${prefix}Value2`]
+  const value = guardado.value ?? q[`${prefix}Value`]
+  const value2 = guardado.value2 ?? q[`${prefix}Value2`]
   return {
     operator: op as AmountOperator,
     value: value === undefined || value === '' ? undefined : Number(value),
