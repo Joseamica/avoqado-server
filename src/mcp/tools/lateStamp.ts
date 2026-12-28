@@ -127,7 +127,8 @@ async function loQueGanaria(venueId: string, customerId: string, v: SaleStampPre
 
 /**
  * La venta ya es suya: sólo lo que le FALTA por ella, porque eso se completa al confirmar (Codex existencias r2 B5). Lo que ya ganó no se
- * vuelve a calcular con las reglas de hoy: aunque hoy se den más puntos, se queda con los suyos (Codex dinero r3 #5).
+ * vuelve a calcular con las reglas de hoy: aunque hoy se den más puntos, se queda con los suyos (Codex dinero r3 #5). «Hoy»: al confirmar
+ * se vuelve a ver si todavía le toca (Codex dinero r4 B3).
  */
 async function loQueSeCompleta(venueId: string, orderId: string, customerId: string, v: SaleStampPreview) {
   const [visita, puntosSuyos, { puntos }] = await Promise.all([
@@ -137,10 +138,13 @@ async function loQueSeCompleta(venueId: string, orderId: string, customerId: str
   ])
   const sello = sumaSello(v).respuesta === 'sí'
   const gana = [!puntosSuyos && puntos > 0 && cuantos(puntos, 'punto', 'puntos'), sello && '1 sello'].filter(x => !!x) as string[]
-  const falta = [...(!visita && !v.premio!.sinSello ? ['su visita'] : []), ...gana]
-  if (!falta.length) return 'Ya ganó todo lo que le tocaba por ella.'
+  // Lo cobrado de más en un cambio suma a sus compras sin contarle otra visita.
+  const { sinSello, base } = v.premio!
+  const compra = sinSello ? base > 0 && `${formatoPesos(base)} en sus compras` : 'su visita'
+  const falta = [...(!visita && compra ? [compra] : []), ...gana]
+  if (!falta.length) return 'No encontré que le falte nada.'
   return enFrases([
-    `Le falta${gana.length ? ', como mínimo,' : ''} ${enLista(falta)}: al confirmar se le acredita, sin repetir lo que ya ganó.`,
+    `Hoy le falta${gana.length ? ', como mínimo,' : ''} ${enLista(falta)}: al confirmar se le acredita lo que todavía le toque, sin repetir lo que ya ganó.`,
     sello && (await conEseSello(venueId, customerId)),
   ])
 }
@@ -337,7 +341,6 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         }
 
         try {
-          const seriaElPrimero = await leLlegariaSuTarjeta(venueId, cliente.id).catch(() => false)
           const resultado = await attachCustomerToOrder(venueId, venta.id, cliente.id, scope.staffId, {
             actor,
             historicalOnly,
@@ -366,13 +369,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
           ).catch(() => ['No se pudo comprobar qué ganó con ella: revísalo en su ficha.'])
           return text({
             ...{ ok: true, venta: venta.orderNumber, cliente: nombre, loyalty: resultado.loyalty },
-            message: enFrases([
-              `Listo: la venta ${venta.orderNumber} quedó a nombre de ${nombre}.`,
-              ...acreditado,
-              seriaElPrimero &&
-                resultado.loyalty?.stamped &&
-                'Fue su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
-            ]),
+            message: enFrases([`Listo: la venta ${venta.orderNumber} quedó a nombre de ${nombre}.`, ...acreditado]),
           })
         } catch (err) {
           const mensaje = (err as Error).message

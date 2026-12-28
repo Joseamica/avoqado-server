@@ -1198,6 +1198,10 @@ it('🔴 si sería su primer sello, avisa del correo antes del «sí» (sólo la
   expect(await vista()).not.toContain(dice) // sin correo no hay a dónde
   await prisma.customer.update({ where: { id: ana.id }, data: { email: 'd9-ana@ejemplo.test' } })
   expect(await vista()).toContain(`puede ganar un sello. ${dice}`)
+  // Con lista de «qué da sello», una cuenta que no trae nada de ella no lo promete (Codex dinero r4 B5).
+  await prisma.loyaltyConfig.update({ where: { venueId }, data: { stampEarnProductIds: ['otro-producto'] } })
+  expect(await vista()).not.toMatch(/sello/)
+  expect((await mundo.c.call('record_manual_payment', pedir({ customerId: ana.id, amount: 300 }))).message).not.toMatch(/sello/)
   comoEstaba()
 })
 

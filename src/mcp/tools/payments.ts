@@ -106,6 +106,7 @@ import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
 import { leLlegariaSuTarjeta } from '@/services/wallet/firstStampEmail.service'
+import { ventaCalificaParaSello } from '@/services/wallet/stampLedger.service'
 import { cantidadLegible } from './existencias'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
@@ -429,11 +430,28 @@ function enRenglones(renglones: RenglonConExistencias[]): string[] {
   )
 }
 
-/** Los puntos y el sello que daría hoy una venta. Sin programa prendido, nada; y no lo crea (`calculatePointsForAmount` a secas, sí). */
-export async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number; sinSello: boolean }) {
-  const programa = await prisma.loyaltyConfig.findUnique({ where: { venueId }, select: { active: true, stampsEnabled: true } })
+/**
+ * Los puntos que daría hoy una venta, y si trae algo que dé sello. Sin programa prendido, nada; y no lo crea (`calculatePointsForAmount` a
+ * secas, sí). Sin `orderId`, un cobro suelto: no trae productos, así que con lista de «qué da sello» no da.
+ */
+export async function loQueGanaHoy(venueId: string, { base, sinSello }: { base: number; sinSello: boolean }, orderId?: string | null) {
+  const programa = await prisma.loyaltyConfig.findUnique({
+    where: { venueId },
+    select: {
+      ...{ active: true, stampsEnabled: true },
+      ...{ stampEarnProductIds: true, stampEarnCategoryIds: true, stampEarnCategoryProductIds: true },
+    },
+  })
   if (!programa || base <= 0 || !(await venueHasFeatureAccess(venueId, 'LOYALTY_PROGRAM'))) return { puntos: 0, sello: false }
-  return { puntos: programa.active ? await calculatePointsForAmount(venueId, base) : 0, sello: programa.stampsEnabled && !sinSello }
+  const daSello = () =>
+    orderId
+      ? // `null`: que sí cobra algo ya lo dice `base`; en un pedido de plataforma sus cobros todavía no están.
+        ventaCalificaParaSello(prisma, venueId, orderId, programa, undefined, null)
+      : !programa.stampEarnProductIds.length && !programa.stampEarnCategoryIds.length
+  return {
+    puntos: programa.active ? await calculatePointsForAmount(venueId, base) : 0,
+    sello: programa.stampsEnabled && !sinSello && (await daSello()),
+  }
 }
 /** Los puntos y sellos que de verdad dio una venta: «605 puntos», «1 sello». */
 export async function loQueGano(db: Pick<Prisma.TransactionClient, 'loyaltyTransaction' | 'stampEvent'>, venueId: string, orderId: string) {
@@ -2325,6 +2343,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           ? await loQueGanaHoy(
               venueId,
               orderId ? await premioDeLaVenta(venueId, orderId, sinPropina, conPaquete) : { base: sinPropina, sinSello: false },
+              orderId,
             )
           : { puntos: 0, sello: false }
         const suTitular = duenaId ?? customerId

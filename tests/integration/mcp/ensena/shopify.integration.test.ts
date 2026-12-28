@@ -445,13 +445,13 @@ it('🔴 shopify_connect_apply · más de 200: dice cuántos se quedan con cada 
   const conDesde = { ...vista.confirmationArguments, desde: 200, confirm: true, confirmationToken: vista.confirmationToken }
   expect(await mundo.c.call('shopify_connect_apply', conDesde)).toMatchObject({ ok: false, needsInput: true })
   expect(await prisma.shopifyVariantLink.count({ where: { product: { venueId: t.venueId }, connectChoice: null } })).toBe(1)
-  expect(
-    await mundo.c.call('shopify_connect_apply', {
-      ...vista.confirmationArguments,
-      confirm: true,
-      confirmationToken: vista.confirmationToken,
-    }),
-  ).toMatchObject({
+  const si = (v: any) =>
+    mundo.c.call('shopify_connect_apply', { ...v.confirmationArguments, confirm: true, confirmationToken: v.confirmationToken })
+  // Con otro nombre un producto cambia de lugar en la lista y pudo quedarse sin ver: se pide verla otra vez (Codex dinero r4 B1).
+  await prisma.product.update({ where: { id: a.id }, data: { name: 'S-Abrigo' } })
+  expect(await si(vista)).toMatchObject({ ok: false, needsInput: true })
+  expect(await prisma.shopifyVariantLink.count({ where: { product: { venueId: t.venueId }, connectChoice: null } })).toBe(1)
+  expect(await si(await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'AVOQADO' }))).toMatchObject({
     ...{ ok: true, solicitado: true },
   })
 })

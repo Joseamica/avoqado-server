@@ -1285,7 +1285,7 @@ async function loElegido(db: Prisma.TransactionClient, link: ContextoVista, desd
     SELECT count(*)::int AS elegidas, (count(*) FILTER (WHERE choice = 'AVOQADO'))::int AS "deAvoqado",
            (count(*) FILTER (WHERE nueva))::int AS nuevas, (count(*) FILTER (WHERE nueva AND choice = 'AVOQADO'))::int AS "nuevasDeAvoqado",
            (SELECT count(*) FROM d WHERE NOT vigente)::int AS "porDecidir",
-           COALESCE(md5(string_agg(concat_ws(':', "variantLinkId", choice, "avoqadoQty", "shopifyQty"), ',' ORDER BY "variantLinkId")), '') AS huella,
+           COALESCE(md5(string_agg(concat_ws(':', "variantLinkId", choice, "avoqadoQty", "shopifyQty", name), ',' ORDER BY "variantLinkId")), '') AS huella,
            COALESCE((SELECT json_agg(x) FROM (SELECT * FROM e ORDER BY nueva DESC, name, "variantLinkId" LIMIT ${ELECCIONES_EN_LA_LISTA} OFFSET ${desde}) x), '[]') AS filas
       FROM e`
   // Como `getConnectReview`: sin los ceros que guarda la columna.

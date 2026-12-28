@@ -1147,6 +1147,7 @@ describe('herramientas MCP de Shopify', () => {
       // Un producto que ya coincide no «toma» el número de Shopify: si deja de coincidir, se detiene (Codex dinero r3 #4).
       expect(d.get('shopify_connect_apply')).toContain('los que ya coinciden se quedan como están')
       expect(d.get('shopify_connect_apply')).toContain('ahí se detiene')
+      expect(d.get('shopify_connect_apply')).toContain('con lo que haya entrado y salido en Avoqado mientras se conectaba, y los que ya')
       for (const n of ['shopify_connect_preview', 'shopify_connect_apply']) expect(d.get(n)).not.toContain('`')
     })
 

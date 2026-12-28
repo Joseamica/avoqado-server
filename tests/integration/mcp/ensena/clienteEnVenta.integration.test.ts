@@ -169,7 +169,7 @@ ensena(
       contesta: listo(
         v,
         'Ana Prueba',
-        'Le contó como visita. Ganó 605 puntos y 1 sello. Su tarjeta va en 1 de 10. Fue su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
+        'Le contó como visita. Ganó 605 puntos y 1 sello. Su tarjeta va en 1 de 10.',
         loyalty({
           ...{ stampsEnabled: true, stamped: true, stampsEarned: 1, stampsAdded: 1, promotionName: null },
           saleCard: { stampsEarned: 1, stampsRequired: 10, completed: false, rewardLabel: 'Un café gratis', rewardPending: false },
@@ -335,7 +335,7 @@ ensena(
         },
         { dice: 'No le contó como visita ni ganó puntos ni sellos.', regla: 'cómo está hoy' },
         {
-          dice: 'Le falta, como mínimo, su visita y 605 puntos: al confirmar se le acredita, sin repetir lo que ya ganó.',
+          dice: 'Hoy le falta, como mínimo, su visita y 605 puntos: al confirmar se le acredita lo que todavía le toque, sin repetir lo que ya ganó.',
           guarda: [
             suVisita(v, ana)[1],
             { tabla: 'LoyaltyTransaction', es: { orderId: v.id, customerId: ana.id }, a: { type: 'EARN', points: 605 } },
@@ -380,7 +380,7 @@ ensena(
         },
         { dice: 'Le contó como visita. Ganó 300 puntos.', sigueIgual: { tabla: 'Customer', es: { id: ana.id, loyaltyPoints: 300 } } },
         {
-          dice: 'Le falta, como mínimo, 1 sello: al confirmar se le acredita, sin repetir lo que ya ganó.',
+          dice: 'Hoy le falta, como mínimo, 1 sello: al confirmar se le acredita lo que todavía le toque, sin repetir lo que ya ganó.',
           guarda: suSello(v, ana, 1)[0],
         },
         { dice: 'Con ese sello su tarjeta llega al menos a 1 de 10.', guarda: suSello(v, ana, 1)[1] },
@@ -394,7 +394,7 @@ ensena(
       contesta: listo(
         v,
         'Ana Prueba',
-        'Le contó como visita. Ganó 300 puntos y 1 sello. Su tarjeta va en 1 de 10. Fue su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
+        'Le contó como visita. Ganó 300 puntos y 1 sello. Su tarjeta va en 1 de 10.',
         loyalty({
           ...{ stampsEnabled: true, stamped: true, stampsEarned: 1, stampsAdded: 1, promotionName: null },
           saleCard: { stampsEarned: 1, stampsRequired: 10, completed: false, rewardLabel: 'Un café gratis', rewardPending: false },
@@ -416,13 +416,34 @@ describe('lo que no se puede o ya no es', () => {
     await mundo.c.call(HERRAMIENTA, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
     const otra = await mundo.c.call(HERRAMIENTA, pedirCon(v, ana))
     expect(otra).toMatchObject({ ok: false, requiresConfirmation: true, preview: { cambioCliente: 'Ana Prueba → Ana Prueba' } })
-    expect(otra.message).toContain(
-      'ya está a nombre de Ana Prueba. Le contó como visita. Ganó 605 puntos. Ya ganó todo lo que le tocaba por ella.',
-    )
-    expect(otra.message).not.toMatch(/Hoy gana|Le falta/)
+    expect(otra.message).toContain('ya está a nombre de Ana Prueba. Le contó como visita. Ganó 605 puntos. No encontré que le falte nada.')
+    expect(otra.message).not.toMatch(/Hoy gana|le falta,/)
     const si = { ...otra.confirmationArguments, confirm: true, confirmationToken: otra.confirmationToken }
     expect(await mundo.c.call(HERRAMIENTA, si)).toMatchObject({ ok: true })
     expect(await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })).toMatchObject({ totalVisits: 1, loyaltyPoints: 605 })
+  })
+
+  it('🔴 la venta nueva de un cambio, sin sus compras al día: dice que faltan, y se le suman sin contarle otra visita', async () => {
+    const { venueId, owner } = mundo.m
+    await programa({})
+    const ana = await clienta('Ana')
+    const [vieja, v] = [await venta(), await venta()]
+    await prisma.exchange.create({
+      data: {
+        ...{ venueId, idempotencyKey: `d9-${++n}-${Date.now()}`, requestHash: 'x', status: 'NEEDS_REVIEW', settlementKind: 'COLLECT' },
+        ...{ originalOrderId: vieja.id, originalPaymentId: vieja.paymentId, newOrderId: v.id, lines: {}, staffId: owner },
+        ...{ returnedAmount: 0, takenAmount: 300, differenceAmount: 300 },
+      },
+    })
+    await prisma.orderCustomer.create({ data: { orderId: v.id, customerId: ana.id, isPrimary: true } })
+    await prisma.order.update({ where: { id: v.id }, data: { customerId: ana.id, customerName: 'Ana Prueba', customerEmail: ana.email } })
+    const vista = await mundo.c.call(HERRAMIENTA, pedirCon(v, ana))
+    expect(vista.message).toContain('Hoy le falta $300.00 en sus compras: al confirmar se le acredita lo que todavía le toque')
+    const si = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
+    expect(await mundo.c.call(HERRAMIENTA, si)).toMatchObject({ ok: true })
+    const quedo = await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })
+    expect([quedo.totalVisits, Number(quedo.totalSpent)]).toEqual([0, 300])
+    await prisma.exchange.deleteMany({ where: { newOrderId: v.id } })
   })
 
   it.each([
