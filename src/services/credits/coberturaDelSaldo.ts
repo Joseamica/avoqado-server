@@ -59,7 +59,7 @@ type Union = 'conjunction' | 'disjunction'
 const { ListFormat } = Intl as unknown as {
   ListFormat: new (idioma: string, opciones: { type: Union }) => { format(nombres: string[]): string }
 }
-const enLista = (nombres: string[], type: Union) => new ListFormat('es', { type }).format(nombres)
+export const enLista = (nombres: string[], type: Union = 'conjunction') => new ListFormat('es', { type }).format(nombres)
 const porNombre = (a: string, b: string) => a.localeCompare(b, 'es')
 /** Dos clases con el mismo nombre se dicen una sola vez. */
 export const enOrden = (nombres: string[]) => [...new Set(nombres)].sort(porNombre)

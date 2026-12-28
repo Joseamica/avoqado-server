@@ -4,13 +4,14 @@
  * Mounted at /dashboard/organizations/:orgId from dashboard.routes.ts.
  *
  * Pipeline per endpoint:
- *   authenticateToken → rate-limit → checkPermission → controller
+ *   authenticateToken → módulo → rate-limit → checkPermission → controller
  */
 
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryOrg } from '../../middlewares/requireSerializedInventory.middleware'
 import {
   approveRequest,
   countRequests,
@@ -37,6 +38,7 @@ const limiter = rateLimit({
 router.get(
   '/sim-registration-requests',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   listRequests,
@@ -45,6 +47,7 @@ router.get(
 router.get(
   '/sim-registration-requests/count',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   countRequests,
@@ -53,6 +56,7 @@ router.get(
 router.post(
   '/sim-registration-requests/:id/approve',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   approveRequest,
@@ -61,6 +65,7 @@ router.post(
 router.post(
   '/sim-registration-requests/:id/reject',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   rejectRequest,
@@ -69,6 +74,7 @@ router.post(
 router.get(
   '/pending-stock-approvals',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   listStockApprovals,
@@ -77,6 +83,7 @@ router.get(
 router.get(
   '/pending-stock-approvals/count',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   countStockApprovals,
@@ -85,6 +92,7 @@ router.get(
 router.post(
   '/pending-stock-approvals/approve',
   authenticateTokenMiddleware,
+  requireSerializedInventoryOrg,
   limiter,
   checkPermission('sim-custody:approve-registration'),
   approveStockItems,

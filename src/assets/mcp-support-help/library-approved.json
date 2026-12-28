@@ -481,7 +481,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "fb75b8f5c2741881226e0d9c3d1bf96c74854bdfb9c9ddf996677c4add59a337",
+      "sha256": "f430447ada7d1bca3cffc2a41e384351b67afb5d23d24a506fa121f3cbb6897f",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -2011,7 +2011,7 @@
       "requiredPermissions": []
     },
     "tpv/sesion/pin-incorrecto": {
-      "sha256": "b4f03de0f2e61ac2100842dccfa71e3ba4fd28afb5e8011bda95609e957a878f",
+      "sha256": "8ac0b351af9df43a828bb4c29674ef96f4d493515889b26badc560ee7c0b76eb",
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
@@ -2485,7 +2485,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
-      "sha256": "30ec51b62639e7e06c9e58b6193509b6a9463d9db0b64fb43b1222751d06a536",
+      "sha256": "d2342a8f084173bd38667286e1b49180a02f0844e2d4ef93a1537c4f9f8dc604",
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {

@@ -28,6 +28,14 @@ export async function subirVersionDeLaCuenta(tx: Prisma.TransactionClient, cuent
   return filas[0]!.version
 }
 
+/**
+ * Marca la fila de la cuenta sin cambiarle nada, bajo su candado. Para quien cambia algo de la cuenta en OTRA tabla (sus personas) sin subir la
+ * versión: un cobro que la esperaba con la foto de antes choca, la vuelve a leer y ya no cobra con la persona que se quitó (hz:39ee10e9:D9).
+ */
+export async function marcarLaCuenta(tx: Prisma.TransactionClient, cuenta: { venueId: string; orderId: string }): Promise<void> {
+  await tx.$executeRaw`UPDATE "Order" SET "updatedAt" = "updatedAt" WHERE id = ${cuenta.orderId} AND "venueId" = ${cuenta.venueId}`
+}
+
 export async function declararVersionPropia(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
   await tx.$queryRaw`
     SELECT set_config(${MARCA_VERSION_DE_LA_CUENTA},
