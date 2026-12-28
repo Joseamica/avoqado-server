@@ -33,6 +33,8 @@ export async function soltarClaseSinLiga(r: { id: string; venueId: string; class
           cancelledBy: 'SYSTEM',
           cancellationReason: 'No se pudo abrir el pago en línea',
           depositStatus: 'EXPIRED',
+          // hz:0f02ba7c:D5: su número queda libre: la clienta vuelve a tocar y es otra reserva.
+          idempotencyKey: null,
         },
       })
       if (count === 1) await enqueuePassSessionSync(tx, r.venueId, r.classSessionId)
