@@ -17,6 +17,7 @@ keywords:
   - olvidé marcar mi salida
   - no me deja checar entrada
   - este aparato no está dado de alta
+  - el celular no me deja checar
   - salida olvidada
 ---
 
@@ -39,6 +40,7 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 - Si el nombre que saluda no es el tuyo, toca *Cambiar usuario* y escribe tu PIN.
 - «Este aparato todavía no está dado de alta en esta sucursal…»: pasa los primeros segundos después de instalar la app o de cambiar de sucursal. Espera un minuto y vuelve a intentar; si sigue igual, cierra sesión en el POS y entra otra vez con tu cuenta.
 - «Este aparato está retirado de esta sucursal…»: lo dieron de baja en el panel, y cerrar sesión no lo regresa. Checa en otro aparato; si debe volver a usarse, pide que lo revise una persona del equipo de Avoqado.
+- «Para usar el reloj checador en este celular, alguien del equipo tiene que entrar con su cuenta.»: nadie que siga activo en tu negocio ha entrado en ese celular. Entra ahí con tu correo y contraseña (si hay una sesión abierta, ciérrala antes) y vuelve a checar, o checa en otro aparato de la sucursal.
 
 ## Sin internet
 
