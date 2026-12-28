@@ -215,7 +215,7 @@ interface HorarioDeLaPersona {
 }
 
 /** Los turnos de esa persona que EMPIEZAN en esa fecha, con el descanso o el horario especial de esa fecha; null si lo guardado está mal. */
-function turnosDeLaPersona(persona: HorarioDeLaPersona, localDate: string): Rato[] | null {
+function ratosDeLaPersona(persona: HorarioDeLaPersona, localDate: string): Rato[] | null {
   const applicable = persona.exceptions.filter(exception => exception.startDate <= localDate && exception.endDate >= localDate)
   if (applicable.some(exception => exception.kind === 'OFF')) return []
   if (applicable.length === 0) return scheduleDayIntervals(persona.weekly ?? persona.venueOperatingHours, localDate, persona.timezone)
@@ -228,10 +228,10 @@ export function staffScheduleAllowsWindow(args: HorarioDeLaPersona & { startsAt:
     if (!validDate(args.startsAt) || !validDate(args.endsAt) || args.startsAt.getTime() >= args.endsAt.getTime()) return false
     const localDate = formatInTimeZone(args.startsAt, args.timezone, 'yyyy-MM-dd')
     if (!Array.isArray(args.exceptions) || args.exceptions.some(exception => !isValidPersistedException(exception))) return false
-    const turnos = turnosDeLaPersona(args, localDate)
+    const turnos = ratosDeLaPersona(args, localDate)
     if (!turnos) return false
     // Y la noche que empezó ayer: a la 1:00 a. m. del sábado atiende quien trabajó el viernes (hz:dfe25992:D33).
-    const anoche = turnosDeLaPersona(args, otroDia(localDate, -1)) ?? []
+    const anoche = ratosDeLaPersona(args, otroDia(localDate, -1)) ?? []
 
     return normalizedIntervals([...anoche, ...turnos]).some(
       interval => interval.startsAt.getTime() <= args.startsAt.getTime() && interval.endsAt.getTime() >= args.endsAt.getTime(),
