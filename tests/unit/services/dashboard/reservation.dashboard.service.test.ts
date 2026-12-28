@@ -5136,6 +5136,7 @@ describe('rescheduleAppointmentReservation', () => {
       venueId: VENUE,
       confirmationCode: 'RES-APPT1',
       status: 'CONFIRMED',
+      customerId: null as string | null,
       classSessionId: null,
       productId: 'product-1',
       productIds: ['product-1', 'product-2'],
