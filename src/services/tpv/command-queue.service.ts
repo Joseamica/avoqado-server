@@ -43,7 +43,7 @@ import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
 import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
-import { SI_NO_ESTA_RETIRADA } from '@/services/shared/terminalScopedWrites'
+import { siElComandoPuede } from '@/services/shared/terminalScopedWrites'
 import { logAction } from '../dashboard/activity-log.service'
 
 /** Estados en los que un comando todavía puede entregarse o pedir permiso para ejecutarse. */
@@ -1014,9 +1014,6 @@ export class TpvCommandQueueService {
       case 'EXIT_MAINTENANCE':
         updates.status = TerminalStatus.ACTIVE
         break
-      case 'SHUTDOWN':
-        updates.status = TerminalStatus.INACTIVE
-        break
       case 'REACTIVATE':
         updates.status = TerminalStatus.ACTIVE
         updates.isLocked = false
@@ -1026,7 +1023,7 @@ export class TpvCommandQueueService {
     if (Object.keys(updates).length > 0) {
       // Una retirada no cambia de estado por contestar un comando que ya iba en camino (hz:7d798c6d:D3); el comando se cierra igual.
       const [terminal] = await db.terminal.updateManyAndReturn({
-        where: { id: terminalId, ...(updates.status && SI_NO_ESTA_RETIRADA) },
+        where: { id: terminalId, ...(updates.status && siElComandoPuede(commandType)) },
         data: {
           ...updates,
           updatedAt: new Date(),

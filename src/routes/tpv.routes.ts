@@ -57,6 +57,7 @@ import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizaci
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
 import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
 import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
+import { exigirTerminalQuePuedeEntrar } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
@@ -2700,7 +2701,13 @@ router.get('/get-version', appUpdateController.getSpecificVersion) // Public (no
  */
 router.put('/terminals/:serialNumber/settings', authenticateTokenMiddleware, terminalController.updateTpvSettings)
 
-router.post('/venues/:venueId/auth', pinLoginRateLimiter, validateRequest(pinLoginSchema), authController.staffSignIn)
+router.post(
+  '/venues/:venueId/auth',
+  validateRequest(pinLoginSchema),
+  exigirTerminalQuePuedeEntrar,
+  pinLoginRateLimiter,
+  authController.staffSignIn,
+)
 
 /**
  * @openapi

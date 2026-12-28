@@ -10,6 +10,7 @@ import { TerminalStatus, type TpvCommandType } from '@prisma/client'
 
 import { updateTpv } from '@/services/dashboard/tpv.dashboard.service'
 import { updateTerminal } from '@/services/dashboard/terminals.superadmin.service'
+import { activateTerminal } from '@/services/dashboard/terminal-activation.service'
 import { updateTerminalForOrg } from '@/services/organization-dashboard/orgTerminals.service'
 import { tpvCommandQueueService } from '@/services/tpv/command-queue.service'
 import { tpvHealthService } from '@/services/tpv/tpv-health.service'
@@ -202,4 +203,82 @@ it('🔴 LA CARRERA del latido: la retiran mientras se procesa → no la regresa
   expect(como).toBe('bloqueada')
   await expect(latido).rejects.toMatchObject({ statusCode: 401 })
   expect((await enLaBase(t.id)).status).toBe('RETIRED')
+})
+
+// hz:4c6cc82a:D2: «Inactiva» la pone y la quita una persona. Antes la terminal volvía sola a «Activa» con su siguiente latido.
+describe('una terminal ya activada que alguien puso «Inactiva» no vuelve sola', () => {
+  const latir = (id: string) =>
+    tpvHealthService.processHeartbeat({ terminalId: id, timestamp: new Date().toISOString(), status: 'ACTIVE', version: '2.22.1' })
+  const comando = async (status: TerminalStatus, commandType: TpvCommandType) => {
+    const t = await terminal(status)
+    const c = await prisma.tpvCommandQueue.create({
+      data: { terminalId: t.id, venueId: f.venueA, commandType, status: 'SENT', requestedBy: f.ana },
+    })
+    return { t, c }
+  }
+
+  it('🔴 el latido la deja «Inactiva» y sí anota que sigue viva', async () => {
+    const t = await terminal('INACTIVE')
+    await latir(t.id)
+    await latir(t.id)
+    expect(await prisma.terminal.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({
+      status: 'INACTIVE',
+      version: '2.22.1',
+      lastHeartbeat: expect.any(Date),
+    })
+  })
+
+  it('🔴 LA CARRERA: la ponen «Inactiva» mientras se procesa su latido → se queda «Inactiva»', async () => {
+    const t = await terminal('ACTIVE')
+    const barrera = await retenerTerminal(t.id)
+    const latido = latir(t.id)
+    latido.catch(() => {})
+    expect(await esperarBloqueado(barrera.pid, latido)).toBe('bloqueada')
+    barrera.soltar(async tx => void (await tx.terminal.update({ where: { id: t.id }, data: { status: 'INACTIVE' } })))
+    await barrera.transaccion
+    await latido
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it('🔴 volver a pedir la activación sin código (app reinstalada) contesta sus datos y no la activa', async () => {
+    const t = await terminal('INACTIVE')
+    expect(await activateTerminal(t.serialNumber!, 'LOQUESEA')).toMatchObject({ terminalId: t.id, venueId: f.venueA })
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it.each([
+    ['por HTTP', (id: string, serie: string) => tpvHealthService.acknowledgeCommand(id, serie, 'SUCCESS')],
+    ['por socket', (id: string, serie: string) => tpvCommandQueueService.handleCommandResult(id, serie, 'SUCCESS')],
+  ] as const)(
+    '%s: «Salir de mantenimiento» atrasado no la activa; «Reactivar» sí; «Apagar» no la pone «Inactiva»',
+    async (_via, acusar) => {
+      const salir = await comando('INACTIVE', 'EXIT_MAINTENANCE')
+      await acusar(salir.c.id, salir.t.serialNumber!)
+      expect((await enLaBase(salir.t.id)).status).toBe('INACTIVE')
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: salir.c.id } })).status).toBe('COMPLETED')
+
+      const reactivar = await comando('INACTIVE', 'REACTIVATE')
+      await acusar(reactivar.c.id, reactivar.t.serialNumber!)
+      expect((await enLaBase(reactivar.t.id)).status).toBe('ACTIVE')
+
+      // Si «Apagar» la dejara «Inactiva», al prenderla nadie podría entrar a cobrar.
+      const apagar = await comando('ACTIVE', 'SHUTDOWN')
+      await acusar(apagar.c.id, apagar.t.serialNumber!)
+      expect((await enLaBase(apagar.t.id)).status).toBe('ACTIVE')
+      expect((await prisma.tpvCommandQueue.findUniqueOrThrow({ where: { id: apagar.c.id } })).status).toBe('COMPLETED')
+    },
+  )
+
+  it('🔴 «Salir de mantenimiento» contestado «no estoy en mantenimiento»: tampoco la activa', async () => {
+    const { t, c } = await comando('INACTIVE', 'EXIT_MAINTENANCE')
+    await tpvHealthService.acknowledgeCommand(c.id, t.serialNumber!, 'REJECTED')
+    expect((await enLaBase(t.id)).status).toBe('INACTIVE')
+  })
+
+  it('el vigilante de terminales sin conexión no pone «Inactiva» a una ya activada', async () => {
+    const t = await terminal('ACTIVE')
+    await prisma.terminal.update({ where: { id: t.id }, data: { lastHeartbeat: new Date('2026-12-02T18:00:00Z') } })
+    await tpvHealthService.checkOfflineTerminals()
+    expect((await enLaBase(t.id)).status).toBe('ACTIVE')
+  })
 })

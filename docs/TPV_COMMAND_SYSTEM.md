@@ -175,14 +175,9 @@ if (terminal.status === TerminalStatus.MAINTENANCE) {
 **Current Behavior (FIXED):**
 
 ```typescript
-// Heartbeat only changes status for INACTIVE -> ACTIVE (terminal coming online)
-let newStatus = terminal.status // Keep current status
-
-if (terminal.status === TerminalStatus.INACTIVE && status === 'ACTIVE') {
-  newStatus = TerminalStatus.ACTIVE
-  logger.info(`Terminal ${terminal.id} came online (INACTIVE -> ACTIVE)`)
-}
-// MAINTENANCE status ONLY changes via EXIT_MAINTENANCE command
+// The heartbeat NEVER writes `status` (hz:4c6cc82a:D2). It changes only when a person sets it or a command is acknowledged:
+//   MAINTENANCE_MODE -> MAINTENANCE · EXIT_MAINTENANCE -> ACTIVE (only from MAINTENANCE) · REACTIVATE / REMOTE_ACTIVATE -> ACTIVE
+// SHUTDOWN does not change it: an INACTIVE terminal cannot sign in, and "offline" comes from its last contact.
 ```
 
 **Why:** Prevents this race condition:

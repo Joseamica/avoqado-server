@@ -170,20 +170,8 @@ export async function activateTerminal(serialNumber: string, activationCode: str
     // This handles app reinstalls / data clears gracefully
     // Android needs venueId to proceed to login screen
 
-    // IMPORTANT: Reactivate terminal if status is INACTIVE (but NOT RETIRED)
-    // This handles the case where terminal went offline temporarily
-    // 🚨 SECURITY: Never auto-reactivate RETIRED terminals
-    // 🚨 SECURITY: Nor MAINTENANCE — this path is public and asks for no code (only the printed serial); leaving
-    // maintenance is the owner's EXIT_MAINTENANCE command, the same rule the heartbeat follows (tpv-health.service).
-    if (terminal.status === 'INACTIVE') {
-      // Guarded write: if the owner saved MAINTENANCE after our read, that wins (Codex r1 P2).
-      const { count } = await prisma.terminal.updateMany({
-        where: { id: terminal.id, status: 'INACTIVE' },
-        data: { status: 'ACTIVE' },
-      })
-      if (count === 1) logger.info(`Terminal ${serialNumber} status updated from ${terminal.status} to ACTIVE`)
-    }
-
+    // 🚨 SECURITY: aquí no se comprueba ningún código (basta la serie impresa), así que no cambia el estado: ni «Inactiva» (hz:4c6cc82a:D2),
+    // ni MAINTENANCE, ni RETIRED. Los quita una persona.
     return {
       venueId: terminal.venueId,
       terminalId: terminal.id,

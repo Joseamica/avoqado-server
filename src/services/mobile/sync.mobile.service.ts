@@ -107,6 +107,7 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_REPETIDO,
 } from '../shared/cuentaConAbono'
+import { SI_NO_ESTA_RETIRADA } from '../shared/terminalScopedWrites'
 import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 import { idVigente } from '@/services/customer/fichaVigente'
 import { MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK } from '../online-ordering/card/guards'
@@ -2781,7 +2782,8 @@ async function applyPayCash(
       }
     }
     const terminal = await prisma.terminal.findFirst({
-      where: { venueId, serialNumber: terminalSerialNumber, status: 'ACTIVE' },
+      // El efectivo ya se cobró: que alguien la haya puesto «Inactiva» o en mantenimiento después no lo rechaza (hz:4c6cc82a:D2).
+      where: { venueId, serialNumber: terminalSerialNumber, ...SI_NO_ESTA_RETIRADA },
       select: { id: true },
     })
     const shift = terminal ? await prisma.shift.findFirst({ where: { id: declaredShift, venueId }, select: { id: true } }) : null

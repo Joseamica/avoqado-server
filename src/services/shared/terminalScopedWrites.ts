@@ -1,4 +1,4 @@
-import { Prisma, TerminalStatus } from '@prisma/client'
+import { Prisma, TerminalStatus, type TpvCommandType } from '@prisma/client'
 
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -75,6 +75,13 @@ const RETIRADA_NO_CAMBIA_DE_SERIE =
  * condición en el WHERE de la escritura, no en un `if` previo: así tampoco la quita quien leyó la terminal antes de que la retiraran.
  */
 export const SI_NO_ESTA_RETIRADA = { status: { not: TerminalStatus.RETIRED } }
+
+/**
+ * Desde qué estado puede moverla el acuse de un comando. «Salir de mantenimiento» sólo saca de MAINTENANCE (hz:4c6cc82a:D2): si llega tarde,
+ * no activa a la que entre tanto alguien puso «Inactiva».
+ */
+export const siElComandoPuede = (comando: TpvCommandType) =>
+  comando === 'EXIT_MAINTENANCE' ? { status: TerminalStatus.MAINTENANCE } : SI_NO_ESTA_RETIRADA
 
 /**
  * `writeScopedTerminal` para una edición que puede traer `status` o cambiar la serie: si no la pide un superadmin comprobado, no saca de

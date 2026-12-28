@@ -66,7 +66,10 @@ const suBitacora = async (dia: string) => {
 }
 /** Iniciar un descanso pide internet: va por la ruta de siempre, con el PIN. */
 const iniciaDescanso = (llave?: string) =>
-  request(server).post(`/api/v1/mobile/venues/${venueId}/time-clock/break/start`).send({ pin: PIN, llave })
+  request(server)
+    .post(`/api/v1/mobile/venues/${venueId}/time-clock/break/start`)
+    .set({ 'X-Device-Id': APARATO, 'X-Device-Platform': 'ANDROID' })
+    .send({ pin: PIN, llave })
 /** Un turno de Ana con sus descansos, como los dejaron los aparatos con internet. */
 const turno = (datos: Omit<Prisma.TimeEntryUncheckedCreateInput, 'staffId' | 'venueId' | 'breaks'>, ...descansos: [Date, Date?][]) =>
   prisma.timeEntry.create({
