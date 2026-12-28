@@ -119,6 +119,7 @@ describe('deviceCatalog', () => {
       ['una tableta Samsung con pluma, en minúsculas', DeviceFormFactor.PHONE, 'sm-p613', false],
       ['sin modelo', DeviceFormFactor.PHONE, null, false],
       ['con el modelo vacío', DeviceFormFactor.PHONE, '', false],
+      ['una computadora con la ventana chica', DeviceFormFactor.PHONE, 'Windows 11', false],
       ['una tableta bien clasificada', DeviceFormFactor.TABLET, 'SM-A276U', false],
       ['sin clase', null, 'SM-A276U', false],
     ])('%s', (_caso, formFactor, modelIdentifier, esperado) => {

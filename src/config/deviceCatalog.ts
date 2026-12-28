@@ -243,8 +243,8 @@ export function resolveDeviceModel(
   return { brand: brand || 'Desconocido', model, formFactor }
 }
 
-/** La app clasifica por el ancho de la pantalla y guarda como celular a la Nexgo («N86») y a una tableta Samsung chica con zoom. */
-const NO_ES_CELULAR = /^(N\d\d(?!\d)|SM-[TXP])/i
+/** La app clasifica por el ancho y guarda como celular a la Nexgo («N86»), a una tableta Samsung chica con zoom y a una PC con la ventana chica. */
+const NO_ES_CELULAR = /^(N\d\d(?!\d)|SM-[TXP]|Windows)/i
 
 /** ¿Es de verdad un celular? Con la duda, no. Sólo la usa el reloj checador (`pinSoloDesdeSusAparatos.middleware.ts`). */
 export function esCelular(aparato: { formFactor: DeviceFormFactor | null; modelIdentifier: string | null }): boolean {

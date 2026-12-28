@@ -186,6 +186,7 @@ describe('sigue igual', () => {
   it.each<[string, () => Aparato]>([
     ['una tableta', () => aparato('TABLET', 'samsung', 'SM-X210')],
     ['la computadora de Windows', () => aparato('TABLET', 'Avoqado', 'Windows 11')],
+    ['una computadora que se registró con la ventana chica', () => aparato('PHONE', 'Avoqado', 'Windows 11')],
     ['un equipo de escritorio', () => aparato('DESKTOP', 'Avoqado', 'Windows 11')],
     ['un equipo de mostrador', () => aparato('COUNTERTOP_POS', 'SUNMI', 'D3')],
     ['un equipo de mano', () => aparato('HANDHELD_POS', 'PAX', 'A910S')],
