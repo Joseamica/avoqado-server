@@ -214,7 +214,7 @@ describe('attach_customer_to_sale', () => {
     expect(out.preview.sumaSello).toBe('sí')
     expect(out.message).toBe(
       'La venta ORD-1790121567183 de $85.00, del 14 de octubre de 2026 a las 10:09, queda a nombre de Dany. ' +
-        'Le cuenta como visita y como compra de $85.00. Hoy gana, como mínimo, 1 sello. Con ese sello su tarjeta va en 3 de 7.',
+        'Le cuenta como visita y como compra de $85.00. Hoy gana, como mínimo, 1 sello; con una promoción activa puede ganar más. Con ese sello su tarjeta llega al menos a 3 de 7.',
     )
     expect(out.confirmationArgs).toEqual({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1', confirm: true })
     expect(mockAttach).not.toHaveBeenCalled()
@@ -254,7 +254,7 @@ describe('attach_customer_to_sale', () => {
     mockPreview.mockResolvedValue({ ...VISTA_SI, ...over })
     mockGanaHoy.mockResolvedValue({ puntos: 85, sello: true })
     const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
-    expect(out.message).toContain(`Hoy gana, como mínimo, 85 puntos. ${dice}`)
+    expect(out.message).toContain(`Hoy gana, como mínimo, 85 puntos; con una promoción activa puede ganar más. ${dice}`)
     expect(out.message).not.toContain('Con ese sello')
   })
 
@@ -274,7 +274,7 @@ describe('attach_customer_to_sale', () => {
     const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1' }))
     expect(mockGanaHoy).toHaveBeenCalledWith('v1', premio)
     expect(out.message).toContain(
-      'Se le suman $20.00 a sus compras, sin contarle otra visita. Hoy gana, como mínimo, 20 puntos. No gana sello:',
+      'Se le suman $20.00 a sus compras, sin contarle otra visita. Hoy gana, como mínimo, 20 puntos; con una promoción activa puede ganar más. No gana sello:',
     )
   })
 
@@ -328,7 +328,10 @@ describe('attach_customer_to_sale', () => {
   it('🔴 ya quedó y no se pudo leer cuánto ganó: sigue siendo un sí', async () => {
     mockQuedo.mockRejectedValue(new Error('se cayó la base'))
     const out = parse(await call({ venueId: 'v1', orderNumber: VENTA.orderNumber, customerId: 'cust-1', confirm: true }))
-    expect(out).toMatchObject({ ok: true, message: 'Listo: la venta ORD-1790121567183 quedó a nombre de Dany.' })
+    expect(out).toMatchObject({
+      ok: true,
+      message: 'Listo: la venta ORD-1790121567183 quedó a nombre de Dany. No se pudo comprobar qué ganó con ella: revísalo en su ficha.',
+    })
   })
 
   it.each([

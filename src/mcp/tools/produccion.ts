@@ -48,16 +48,28 @@ const hora = (iso: string, zona: string) =>
 const loQueEntra = (zona: string) => (entra: LoQueEntra[]) =>
   entra.map(e => [e.rawMaterialId, e.entra, e.costo, e.caduca && dia(e.caduca, zona)])
 const noSePudo = (err: AppError) => (err.code === LO_VISTO_CAMBIO ? YA_CAMBIO : { ok: false, error: err.message, code: err.code })
-const loQueSale = (sale: LoQueSale[]) => sale.map(s => [s.rawMaterialId, s.sale])
+const loQueSale = (sale: LoQueSale[]) => sale.map(s => [s.rawMaterialId, s.sale, s.yaUsado])
 
 /** Cada insumo que sale al deshacer; `ya` = ya se guardó. */
 const enPalabras = (s: LoQueSale, ya: boolean) => {
   const caducado = resta(s.producido, s.sale)
   const queda = resta(s.habia, s.sale)
+  // Codex existencias r1 H4: lo que ya no está en su lote se quita de otros, y lo que no alcanza queda debiéndose.
+  const usado = s.yaUsado ?? 0
+  const deOtros = queda < 0 ? resta(usado, -queda) : usado
   return [
     s.sale > 0
-      ? `${ya ? verbo(s.sale, 'Se quitó', 'Se quitaron') : verbo(s.sale, 'Se quita', 'Se quitan')} ${di(s.sale, s.unit)} de «${s.name}»: ${deCuantoACuanto(s.habia, queda, ya)}${queda < 0 ? ', porque ya se usaron' : ''}.`
+      ? `${ya ? verbo(s.sale, 'Se quitó', 'Se quitaron') : verbo(s.sale, 'Se quita', 'Se quitan')} ${di(s.sale, s.unit)} de «${s.name}»: ${deCuantoACuanto(s.habia, queda, ya)}${queda < 0 && s.yaUsado === null ? ', porque ya habían salido' : ''}.`
       : `De «${s.name}» no se ${ya ? 'quitó' : 'quita'} nada.`,
+    ...(usado > 0
+      ? [
+          `De esa producción ya ${verbo(usado, 'había', 'habían')} salido ${di(usado, s.unit)}: ${
+            deOtros <= 0
+              ? `por eso ${ya ? 'queda' : 'quedaría'} en negativo`
+              : `${deOtros < usado ? `${di(deOtros, s.unit)} se ` : 'se '}${ya ? verbo(deOtros, 'quitó', 'quitaron') : verbo(deOtros, 'quita', 'quitan')} de otros lotes${deOtros < usado ? ' y lo demás queda en negativo' : ''}`
+          }.`,
+        ]
+      : []),
     ...(caducado > 0
       ? [
           `Ya ${verbo(caducado, 'había', 'habían')} caducado ${di(caducado, s.unit)}, que no se ${ya ? verbo(caducado, 'volvió', 'volvieron') : verbo(caducado, 'vuelve', 'vuelven')} a quitar.`,
@@ -193,7 +205,7 @@ export function registerProductionTools(server: McpServer, scope: McpScope): voi
               },
               dice: [
                 `${verbo(e.entra, 'Entra', 'Entran')} ${di(e.entra, i.unit)} de «${i.name}» (SKU ${i.sku}): ${deCuantoACuanto(from, e.quedan, false)}.`,
-                ...detalles(e, { unidad: i.unit, zona, ya: false, entra: true }),
+                ...detalles(e, { unidad: i.unit, zona, ya: false }),
                 ultima
                   ? `La última producción fue de ${di(Number(ultima.quantity), i.unit)} (${hora(ultima.createdAt, zona)}${ultima.createdByName ? `, ${ultima.createdByName}` : ''})${ultima.undoneAt ? ' y ya se deshizo' : ''}.`
                   : 'Es su primera producción.',

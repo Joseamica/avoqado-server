@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { registerCreditPackTools } from '../../../src/mcp/tools/creditPacks'
 import type { McpScope } from '../../../src/mcp/scope'
 import { conTodasSusClases } from '../../../src/services/credits/coberturaDelSaldo'
+import { vencimientoDesde } from '../../../src/services/credits/vigenciaDesdePrimeraClase'
 import { aceptaPaquetes } from '../../../src/services/credits/paqueteVendible'
 
 const mockGetPacks = jest.fn()
@@ -27,6 +28,8 @@ const mockSell = jest.fn()
 const mockPurchaseCount = jest.fn()
 const mockComprasFindMany = jest.fn()
 const mockCanjeGuardado = jest.fn()
+/** Los usos vivos de la compra (`usosVivos`). */
+const mockUsos = jest.fn(async (): Promise<object[]> => [])
 
 jest.mock('@/services/dashboard/creditPack.dashboard.service', () => ({
   getCreditPacks: (...a: unknown[]) => mockGetPacks(...(a as [])),
@@ -71,6 +74,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findMany: (...a: unknown[]) => mockComprasFindMany(...(a as [])),
     },
     $transaction: (pasos: unknown[]) => Promise.all(pasos),
+    $queryRaw: () => mockUsos(),
     order: { findMany: async () => [] },
     creditTransaction: {
       findMany: async () => [],
@@ -866,7 +870,14 @@ describe('hz:79185340:D6 · vigencia desde la primera clase en las vistas previa
     id: 'bal1',
     remainingQuantity: 10,
     product: { name: 'Yoga' },
-    creditPackPurchase: { itemBalances: [], expiresAt: null, daysFromFirstClass: 30, creditPack: { name: 'Pack 10' }, ...compra },
+    creditPackPurchase: {
+      id: 'compra1',
+      itemBalances: [],
+      expiresAt: null,
+      daysFromFirstClass: 30,
+      creditPack: { name: 'Pack 10' },
+      ...compra,
+    },
     ...over,
   })
   const canjear = async (b: ReturnType<typeof saldo>) => {
@@ -899,11 +910,17 @@ describe('hz:79185340:D6 · vigencia desde la primera clase en las vistas previa
     expect((await vender({ validityDays: null })).message).toContain('10 créditos de Yoga. No vence. Aquí no se cobra')
   })
 
-  it('redeem_credit de una compra sin estrenar → «Con este uso empieza a contar su vigencia de 30 días.» (y lee los días de la compra)', async () => {
+  /** El día en que vence si el primer uso es de hoy, como lo guarda el canje. */
+  const siEsHoy = () =>
+    new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'long' }).format(
+      vencimientoDesde(new Date(), 30, 'America/Mexico_City'),
+    )
+
+  it('redeem_credit de una compra sin estrenar → dice que empieza hoy y hasta cuándo (y lee los días de la compra)', async () => {
     const out = await canjear(saldo({}))
     expect(out.requiresConfirmation).toBe(true)
     expect(out.message).toBe(
-      'Se usa 1 crédito de «Yoga» del paquete «Pack 10» de Ana T: hoy tiene 10 y quedarían 9. Con este uso empieza a contar su vigencia de 30 días.',
+      `Se usa 1 crédito de «Yoga» del paquete «Pack 10» de Ana T: hoy tiene 10 y quedarían 9. Con este uso empieza a contar su vigencia de 30 días: hoy, hasta el ${siEsHoy()}.`,
     )
     expect(mockBalanceFindMany.mock.calls[0][0].select.creditPackPurchase.select).toMatchObject({ daysFromFirstClass: true })
     expect(mockRedeem).not.toHaveBeenCalled()
@@ -912,12 +929,14 @@ describe('hz:79185340:D6 · vigencia desde la primera clase en las vistas previa
   it('redeem_credit de un Ilimitado sin estrenar → también lo dice', async () => {
     const out = await canjear(saldo({}, { unlimited: true, remainingQuantity: 99999, product: { name: 'Lagree' } }))
     expect(out.message).toBe(
-      'Se registra 1 uso de «Lagree» del paquete ilimitado «Pack 10» de Ana T. Con este uso empieza a contar su vigencia de 30 días.',
+      `Se registra 1 uso de «Lagree» del paquete ilimitado «Pack 10» de Ana T. Con este uso empieza a contar su vigencia de 30 días: hoy, hasta el ${siEsHoy()}.`,
     )
   })
 
   it('redeem_credit de una compra ya estrenada (con fecha) → el texto de siempre', async () => {
-    const out = await canjear(saldo({ expiresAt: new Date('2027-02-15T05:59:59.999Z') }))
+    const hora = new Date(Date.now() - 10 * 86_400_000)
+    mockUsos.mockResolvedValueOnce([{ compra: 'compra1', reservationId: null, hora }])
+    const out = await canjear(saldo({ expiresAt: vencimientoDesde(hora, 30, 'America/Mexico_City') }))
     expect(out.message).toBe('Se usa 1 crédito de «Yoga» del paquete «Pack 10» de Ana T: hoy tiene 10 y quedarían 9.')
   })
 })

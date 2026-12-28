@@ -10,7 +10,7 @@ import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
-import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
+import { cayoEnOtro, saleAparte, YA_CAMBIO } from '../loQueSeVio'
 import { BAJA_CON_LA_DEVOLUCION, enCantidades, nombradas, SE_AJUSTA_SOLO } from './payments'
 import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 import { es } from 'date-fns/locale'
@@ -314,7 +314,9 @@ function loDeshecho(d: LoQueSeDeshace, r: Pick<Reservation, 'depositStatus' | 'd
   const nombres = (premios: string[]) => `su${premios.length > 1 ? 's premios' : ' premio'} ${enLista(premios.map(p => `«${p}»`))}`
   const seVa = d.premiosQueSeVan.length > 0 && nombres(d.premiosQueSeVan)
   return [
-    cuenta && cuenta.seCancela && `Su cuenta ${cuenta.orderNumber} de ${mxn(cuenta.total)} se ${hecho ? 'canceló' : 'cancela'}.`,
+    cuenta &&
+      cuenta.seCancela &&
+      `Su cuenta ${cuenta.orderNumber} de ${mxn(cuenta.total)} se ${hecho ? 'canceló; en las cajas puede tardar un momento en quitarse' : 'cancela'}.`,
     cuenta && !cuenta.seCancela && `Su cuenta ${cuenta.orderNumber} de ${mxn(cuenta.total)}, ya cerrada, no se cancela.`,
     r.depositStatus === 'PAID' &&
       !r.refundStatus &&
@@ -366,7 +368,7 @@ function loCorregido({ plan, paquetes, lugares }: LoQueSeCorrige, tz: string, ha
   ]
 }
 const LE_TOCA_SU_SELLO = 'Con su llegada le toca un sello en su tarjeta: se le pone solo en unos minutos, si hoy no llegó a su tope.'
-const SE_AVISA_LO_PENDIENTE = 'Se le avisa a los encargados del negocio.'
+const SE_AVISA_LO_PENDIENTE = 'Después se les avisa a los encargados del negocio.'
 /** La cuenta que se abre al llegar con lo que pagó en línea. */
 const comoQuedaSuCuenta = (total: number, falta: number) =>
   falta > 0 ? `${mxn(total)} y faltan ${mxn(falta)}` : `${mxn(total)} y ya queda pagada`
@@ -400,8 +402,17 @@ function loDeSuPaquete(p: LoQueRegresa, tz: string, hecho = false): string {
     const porque = p.reembolsado ? 'ese paquete ya se le devolvió' : p.tardia !== null ? tarde : 'así lo tiene configurado el negocio'
     return `No ${hecho ? 'regresó' : 'regresa'} ${p.usadas === 1 ? 'el crédito' : `ninguno de los ${creditos(p.usadas)}`} de ${paquete}: ${porque}.`
   }
-  if (p.ilimitado)
-    return `${paquete[0].toUpperCase()}${paquete.slice(1)} no pierde nada${p.tardia === null ? '' : ', pero queda anotado que canceló tarde'}.`
+  if (p.ilimitado) {
+    const vigencia =
+      p.vence && p.vence <= new Date()
+        ? ' Ese paquete ya venció.'
+        : !p.cambiaDeVigencia
+          ? ''
+          : p.vence
+            ? ` Ahora vale hasta el ${fechaLarga(p.vence, tz)}.`
+            : ` Sus ${p.dias} días vuelven a empezar con su próxima reserva.`
+    return `${paquete[0].toUpperCase()}${paquete.slice(1)} no pierde nada${p.tardia === null ? '' : ', pero queda anotado que canceló tarde'}.${vigencia}`
+  }
   const cuantos =
     p.regresan === p.usadas
       ? `${p.regresan === 1 ? (hecho ? 'Regresó' : 'Regresa') : hecho ? 'Regresaron' : 'Regresan'} ${creditos(p.regresan)} a ${paquete}`
@@ -418,11 +429,12 @@ function loDeSuPaquete(p: LoQueRegresa, tz: string, hecho = false): string {
           : ''
   return `${cuantos}${luego}.`
 }
-/** Por dónde se entera el CLIENTE de que se canceló, con la regla de quien lo avisa. */
+/** Por dónde se entera el CLIENTE de que se canceló, con la regla de quien lo avisa. `hecho`: ya se canceló, y el aviso sale aparte. */
 function comoSeLeAvisa(
   r: Reservation & { customer: { email: string | null; phone: string | null } | null },
   deposit: RespuestaDelDeposito | null,
   sinCancelar: boolean,
+  hecho = false,
 ): string {
   if (deposit === 'settled') return ''
   const queda = { ...r, ...(deposit === 'keep' ? { depositStatus: 'FORFEITED' as const } : {}) }
@@ -433,8 +445,8 @@ function comoSeLeAvisa(
     ...(correo && (r.customer?.email || r.guestEmail) ? ['correo'] : []),
     ...(whatsApp && (r.customer?.phone || r.guestPhone) ? ['WhatsApp'] : []),
   ]
-  if (medios.length) return `Se le avisa por ${enLista(medios)}.`
-  return `No se le avisa: no dejó ${correo && whatsApp ? 'correo ni teléfono' : 'correo'}.`
+  if (medios.length) return hecho ? saleAparte(`Su aviso por ${enLista(medios)}`) : `Después se le avisa por ${enLista(medios)}.`
+  return `No se le ${hecho ? 'avisó' : 'avisa'}: no dejó ${correo && whatsApp ? 'correo ni teléfono' : 'correo'}.`
 }
 
 type ConDeposito = Pick<Reservation, 'id' | 'venueId' | 'depositAmount' | 'depositStatus' | 'depositSettledAt' | 'refundStatus'>
@@ -1033,7 +1045,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         porPagar && `La liga para pagar sus ${enPesos(porPagar)} de ${palabraDelDeposito(reservation)} deja de servir.`,
         !yaEstaba && reason && `Se anota: «${reason}».`,
         reservation.aggregatorBooking
-          ? 'Vino de un pase (TotalPass o Wellhub): también se cancela ahí, y el pase le avisa.'
+          ? 'Vino de un pase (TotalPass o Wellhub): después también se cancela ahí, y el pase le avisa.'
           : comoSeLeAvisa(reservation, conSuDinero, yaEstaba),
       ]
         .filter(Boolean)
@@ -1079,6 +1091,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           `La reserva ${confirmationCode} de ${deQuienEs(reservation)} quedó cancelada.`,
           ...paquetes.map(p => loDeSuPaquete(p, tz, true)),
           await comoQuedoSuDeposito(updated),
+          reservation.aggregatorBooking
+            ? 'En su pase (TotalPass o Wellhub) se cancela aparte: aquí no se confirma que ya haya quedado.'
+            : comoSeLeAvisa(reservation, conSuDinero, yaEstaba, true),
         ]
         return text({ ok: true, reservation: updated, message: quedo.filter(Boolean).join(' ') })
       } catch (err) {
@@ -1366,7 +1381,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             ...(va.corregido.plan.pending.length > 0 ? [SE_AVISA_LO_PENDIENTE] : []),
             ...(cleanReason ? [`Se anota: «${cleanReason}».`] : []),
           ].join(' ')
-          const binding = { venueId, confirmationCode, reason: cleanReason ?? null, visto: operationHash(message) }
+          // Lo que se corrige y lo que paga su cuenta; no lo que sólo es de hoy (el total de su cuenta, cómo va su tarjeta): Codex existencias r1 H13.
+          const visto = operationHash([reservation.startsAt, va.corregido, cuenta?.pagado ?? null, sello])
+          const binding = { venueId, confirmationCode, reason: cleanReason ?? null, visto }
           if (!confirmationToken?.trim()) {
             return text({
               ok: false,
@@ -1415,6 +1432,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
                 ...loCorregido(corregido, reservation.venue.timezone, !!suCuenta || !!va?.despues.sello, true),
                 ...(suCuenta ? [suCuenta.trim()] : []),
                 ...(va?.despues.sello ? [LE_TOCA_SU_SELLO] : []),
+                ...(pending.length > 0 ? [saleAparte('El aviso a los encargados del negocio')] : []),
               ].join(' '),
         })
       } catch (err) {

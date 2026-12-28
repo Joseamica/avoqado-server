@@ -275,7 +275,7 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
             requiresConfirmation: true,
             fecha: desde, // arriba, no sólo en `preview`: así la firma de la confirmación ata este día
             preview: {
-              ...{ persona: nombre, puesto: va.positionName, relacion: va.relation ? RELACION[va.relation] : SIN_DEFINIR, fecha: desde },
+              ...{ persona: nombre, puesto: va.positionName, relacion: va.relation ?? SIN_DEFINIR, fecha: desde },
               checaEntradaYSalida: va.tracksAttendance,
             },
             message: cuenta(va, false),

@@ -82,13 +82,13 @@ function segunLaVenta(v: SaleStampPreview | null): Respuesta {
 /** Cuándo se acredita lo de una venta que todavía no se cobra, y lo que falta por acreditarse de una ya cobrada. */
 const AL_COBRARSE = 'Su visita y lo que gane se acreditan cuando se cobre completa.'
 
-/** hz:39ee10e9:D9: a dónde llega su tarjeta con un sello más: con el último gana su premio. */
+/** hz:39ee10e9:D9: a dónde llega su tarjeta con un sello más: con el último gana su premio. «Al menos»: una promoción puede dar más. */
 export async function conEseSello(venueId: string, customerId: string): Promise<string> {
   const { stampsEarned, stampsRequired, rewardLabel } = await getStampCardStatus(venueId, customerId)
   const van = stampsEarned + 1
   return van >= stampsRequired
     ? `Con ese sello completa su tarjeta y gana «${rewardLabel}».`
-    : `Con ese sello su tarjeta va en ${van} de ${stampsRequired}.`
+    : `Con ese sello su tarjeta llega al menos a ${van} de ${stampsRequired}.`
 }
 
 /** hz:39ee10e9:D9: qué gana el cliente si hoy se le pone esa venta: su visita, sus puntos y su sello. */
@@ -105,7 +105,7 @@ async function loQueGanaria(venueId: string, customerId: string, v: SaleStampPre
       ? premio.base > 0 && `Se le suman ${formatoPesos(premio.base)} a sus compras, sin contarle otra visita.`
       : `Le cuenta como visita y como compra de ${formatoPesos(premio.total)}.`,
     // «Como mínimo»: una promoción de lealtad puede dar más, y eso se decide al acreditar.
-    gana.length > 0 && `Hoy gana, como mínimo, ${enLista(gana)}.`,
+    gana.length > 0 && `Hoy gana, como mínimo, ${enLista(gana)}; con una promoción activa puede ganar más.`,
     sello && (await conEseSello(venueId, customerId)),
     !sello && v.stampsEnabled && `No gana sello: ${porque}.`,
     sello && (await leLlegariaSuTarjeta(venueId, customerId)) && 'Es su primer sello: le llega un correo con su tarjeta.',
@@ -267,17 +267,8 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
           const owners = [current.customerId, current.orderCustomers[0]?.customerId].filter(Boolean)
           if (owners.some(id => id !== cliente.id))
             return text({ ok: false, error: 'Esta venta ya tiene un cliente asignado y no se puede reemplazar.' })
-          // Ya es suya, y lo que le falte por acreditarse se acredita solo: no hay nada que autorizar.
-          if (owners.length)
-            return text({
-              ok: true,
-              alreadyAttached: true,
-              ...{ venta: venta.orderNumber, cliente: nombre },
-              message: enFrases([
-                `La venta ${venta.orderNumber} ya está a nombre de ${nombre}: no hay nada que cambiar.`,
-                ...(await loQueSeAcredito(venueId, venta.id, cliente.id)),
-              ]),
-            })
+          // Ya es suya: pedirlo otra vez termina lo que no se le acreditó (Codex existencias r1 H10).
+          const yaEsSuya = owners.length > 0
           // 🔴 Vista previa obligatoria: liga un cliente a una venta cobrada y puede darle puntos y un sello (producto gratis).
           const vista = await previewSaleStamp({ venueId, orderId: venta.id, customerId: cliente.id })
           const { respuesta, porque } = sumaSello(vista)
@@ -293,16 +284,23 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
             preview: {
               venta: venta.orderNumber,
               cliente: nombre,
-              cambioCliente: `Sin cliente → ${nombre}`,
+              cambioCliente: `${yaEsSuya ? nombre : 'Sin cliente'} → ${nombre}`,
               sumaSello: respuesta,
               motivo: porque,
               minutosDesdeElCobro: vista?.minutosDesdeElCobro ?? null,
             },
             message: enFrases([
-              `La venta ${venta.orderNumber} de ${formatoPesos(current.total)}, del ${formatInTimeZone(current.createdAt, current.venue.timezone || DEFAULT_TIMEZONE, "d 'de' MMMM 'de' yyyy 'a las' HH:mm", { locale: es })}, queda a nombre de ${nombre}.`,
+              `La venta ${venta.orderNumber} de ${formatoPesos(current.total)}, del ${formatInTimeZone(current.createdAt, current.venue.timezone || DEFAULT_TIMEZONE, "d 'de' MMMM 'de' yyyy 'a las' HH:mm", { locale: es })}, ${yaEsSuya ? 'ya está' : 'queda'} a nombre de ${nombre}.`,
               traia && traia !== nombre && `Hoy dice «${traia}»: se cambia por su nombre, su teléfono y su correo.`,
               (!traia || traia === nombre) && otrosDatos && 'El teléfono y el correo que hoy trae se cambian por los suyos.',
-              ...(await loQueGanaria(venueId, cliente.id, vista, current._count.orderCustomers)),
+              ...(yaEsSuya
+                ? [
+                    ...(await loQueSeAcredito(venueId, venta.id, cliente.id)),
+                    vista?.premio
+                      ? 'Al confirmar se completa lo que le falte, sin repetir lo que ya ganó.'
+                      : vista?.decision !== 'OPEN' && `Ya no gana nada más con ella: ${segunLaVenta(vista).porque}.`,
+                  ]
+                : await loQueGanaria(venueId, cliente.id, vista, current._count.orderCustomers)),
             ]),
             confirmationArgs: { ...Object.fromEntries(Object.entries(entrada).filter(([, v]) => v !== undefined)), confirm: true },
           })
@@ -334,7 +332,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
             venta.id,
             resultado.customerId ?? cliente.id,
             resultado.loyalty?.saleCard,
-          ).catch(() => [])
+          ).catch(() => ['No se pudo comprobar qué ganó con ella: revísalo en su ficha.'])
           return text({
             ...{ ok: true, venta: venta.orderNumber, cliente: nombre, loyalty: resultado.loyalty },
             message: enFrases([`Listo: la venta ${venta.orderNumber} quedó a nombre de ${nombre}.`, ...acreditado]),

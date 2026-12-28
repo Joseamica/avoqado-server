@@ -151,7 +151,7 @@ describe('register_production (hz:ddfcd1d0:D4)', () => {
       undoneAt: null,
     })
     expect(data?.message).toContain(
-      'Entran 40 piezas de «Concha horneada» (SKU CONCHA-H): hoy hay -2 y quedarían 38. 2 piezas cubren lo que ya se vendió sin existencia. Su costo es de $160.00.',
+      'Entran 40 piezas de «Concha horneada» (SKU CONCHA-H): hoy hay -2 y quedarían 38. 2 piezas cubren lo que ya había salido sin existencia. Su costo es de $160.00.',
     )
     expect(data?.message).toContain('La última producción fue de 40 piezas (')
     expect(data?.message).toMatch(/No se descuentan los ingredientes con que se hizo\.$/)

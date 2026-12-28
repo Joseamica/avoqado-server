@@ -71,7 +71,7 @@ const loQueSeCierra = (
 ) => [
   ...diferencias.map(d => {
     const { nombre, unit } = insumo(d.itemId)
-    const costo = d.reason === 'NOT_DISPATCHED' ? '' : d.costo > 0 ? ` y cuesta ${formatoPesos(d.costo)}` : ' y no tiene costo guardado'
+    const costo = d.reason === 'NOT_DISPATCHED' ? '' : ` y cuesta ${formatoPesos(d.costo)}`
     return `Se ${ya ? 'cerró' : 'cierra'} la diferencia de ${di(d.cantidad, unit)} de «${nombre}» ${POR_QUE_FALTO[d.reason]}${costo}${d.pendiente > 0 ? `; ${ya ? verbo(d.pendiente, 'queda', 'quedan') : verbo(d.pendiente, 'quedaría', 'quedarían')} ${di(d.pendiente, unit)} por recibir o cerrar` : ''}.`
   }),
   `No ${ya ? 'cambiaron' : 'cambian'} las existencias de ninguna sucursal.`,
@@ -286,7 +286,6 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
         const otro = va && cayoEnOtro(exacto(va))
         if (otro) return otro
         if (!confirm && va) {
-          const costo = loQueCuesta(va)
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -294,18 +293,18 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
             message: [
               `Se despacha el traslado ${number} de «${sourceVenue.name}» a «${destinationVenue.name}».`,
               ...loQueSale(va, false),
-              costo > 0 ? `Lo que sale cuesta ${formatoPesos(costo)}.` : 'Lo que sale no tiene costo guardado.',
+              `Lo que sale cuesta ${formatoPesos(loQueCuesta(va))}.`,
               'Queda en camino hasta que lo reciban, y ya no se puede cancelar.',
             ].join(' '),
           })
         }
-        const transfer = await dispatchInterVenueTransfer(
-          venueId,
-          transferId,
-          pedido,
-          scope.staffId,
-          va ? soloSiEs(exacto(va), exacto) : undefined,
-        )
+        const soloLoVisto = va && soloSiEs(exacto(va), exacto)
+        // Lo que de verdad quedó: entre el ensayo y esto se sigue vendiendo (Codex existencias r1 H5).
+        let salio: RenglonQueSale[] = []
+        const transfer = await dispatchInterVenueTransfer(venueId, transferId, pedido, scope.staffId, renglones => {
+          soloLoVisto?.(renglones)
+          salio = renglones
+        })
         if (va)
           await auditMcpWrite(scope, {
             action: 'MCP_INTER_VENUE_TRANSFER_DISPATCHED',
@@ -318,7 +317,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
           ok: true,
           transfer,
           message: va
-            ? [`Listo: salió el traslado ${number} a «${destinationVenue.name}».`, ...loQueSale(va, true)].join(' ')
+            ? [`Listo: salió el traslado ${number} a «${destinationVenue.name}».`, ...loQueSale(salio, true)].join(' ')
             : `El traslado ${number} ya se había despachado; no salió nada otra vez.`,
         })
       } catch (err) {

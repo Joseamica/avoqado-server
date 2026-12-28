@@ -146,18 +146,18 @@ it.each([
 })
 
 // hz:39ee10e9:D9: antes del «sí» se dice qué sale o qué se cierra, en llano; el costo que falta se dice, no se esconde.
-it('dice qué sale, de dónde a dónde y cuánto queda; sin costo guardado, lo dice', async () => {
+it('dice qué sale, de dónde a dónde y cuánto queda; un costo de $0.00 se dice tal cual', async () => {
   const args = { venueId: 'v1', transferId: 't1', idempotencyKey: 'c5d2d49a-a693-4b10-97f3-c4ebcb40cd9d', items: [] }
   expect(parse(await call('dispatch_inter_venue_transfer', args)).message).toBe(
-    'Se despacha el traslado TR-1 de «Almacén» a «Tienda». Salen 5 kg de «Huevo»: hoy hay 8 y quedarían 3. Lo que sale no tiene costo guardado. Queda en camino hasta que lo reciban, y ya no se puede cancelar.',
+    'Se despacha el traslado TR-1 de «Almacén» a «Tienda». Salen 5 kg de «Huevo»: hoy hay 8 y quedarían 3. Lo que sale cuesta $0.00. Queda en camino hasta que lo reciban, y ya no se puede cancelar.',
   )
 })
 
 it.each([
-  ['DAMAGED', 'porque llegó con daños y no tiene costo guardado'],
-  ['LOST_IN_TRANSIT', 'porque se perdió en el camino y no tiene costo guardado'],
-  ['QUANTITY_ERROR', 'por un error de cantidad y no tiene costo guardado'],
-  ['OTHER', 'por otro motivo y no tiene costo guardado'],
+  ['DAMAGED', 'porque llegó con daños y cuesta $0.00'],
+  ['LOST_IN_TRANSIT', 'porque se perdió en el camino y cuesta $0.00'],
+  ['QUANTITY_ERROR', 'por un error de cantidad y cuesta $0.00'],
+  ['OTHER', 'por otro motivo y cuesta $0.00'],
   ['NOT_DISPATCHED', 'porque no se despachó'],
 ])('una diferencia %s se dice en llano', async (reason, porque) => {
   mockCierra.mockReturnValue({ diferencias: [{ itemId: 'i1', cantidad: 1, reason, costo: 0, pendiente: 1 }], status: 'PARTIALLY_RECEIVED' })

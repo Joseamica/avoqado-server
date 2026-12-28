@@ -155,14 +155,14 @@ ensena(
         { dice: 'Hoy dice «Mesa de Juan»: se cambia por su nombre, su teléfono y su correo.', guarda: cabecera },
         { dice: 'Le cuenta como visita y como compra de $300.00.', guarda: suVisita(v, ana) },
         {
-          dice: 'Hoy gana, como mínimo, 605 puntos y 1 sello.',
+          dice: 'Hoy gana, como mínimo, 605 puntos y 1 sello; con una promoción activa puede ganar más.',
           guarda: [
             { tabla: 'LoyaltyTransaction', es: { orderId: v.id, customerId: ana.id }, a: { type: 'EARN', points: 605 } },
             { tabla: 'Customer', es: { id: ana.id }, de: { loyaltyPoints: 0 }, a: { loyaltyPoints: 605 } },
             suSello(v, ana, 1)[0],
           ],
         },
-        { dice: 'Con ese sello su tarjeta va en 1 de 10.', guarda: suSello(v, ana, 1)[1] },
+        { dice: 'Con ese sello su tarjeta llega al menos a 1 de 10.', guarda: suSello(v, ana, 1)[1] },
         { dice: 'Es su primer sello: le llega un correo con su tarjeta.', regla: 'sale después de guardar; se comprueba en `mandado`' },
       ],
       datos: datos(pedir, v, 'Ana Prueba', 'sí', ELEGIBLE),
@@ -216,7 +216,7 @@ ensena(
       mensaje: [
         { dice: `${v.es} Ana Prueba.`, guarda: quedaSuya(v, ana) },
         { dice: 'Le cuenta como visita y como compra de $300.00.', guarda: suVisita(v, ana) },
-        { dice: 'Hoy gana, como mínimo, 1 sello.', guarda: suSello(v, ana, 10) },
+        { dice: 'Hoy gana, como mínimo, 1 sello; con una promoción activa puede ganar más.', guarda: suSello(v, ana, 10) },
         {
           dice: 'Con ese sello completa su tarjeta y gana «Un café gratis».',
           guarda: [
@@ -312,20 +312,64 @@ ensena('attach_customer_to_sale', 'el negocio no tiene puntos ni sellos', ['venu
   }
 })
 
+ensena(
+  'attach_customer_to_sale',
+  'ya era suya, pero sus puntos no se le acreditaron: se completan',
+  ['venueId', 'orderNumber', 'customerId'],
+  async () => {
+    await programa({ active: true })
+    const ana = await clienta('Ana')
+    const v = await venta()
+    await prisma.orderCustomer.create({ data: { orderId: v.id, customerId: ana.id, isPrimary: true } })
+    await prisma.order.update({ where: { id: v.id }, data: { customerId: ana.id, customerName: 'Ana Prueba', customerEmail: ana.email } })
+    const pedir = pedirCon(v, ana)
+    const suyos = datos(pedir, v, 'Ana Prueba', 'no', SIN_SELLOS)
+    return {
+      c: mundo.c,
+      interno: await interno(ana),
+      conocidos: [mundo.m.venueId, META],
+      pedir,
+      mensaje: [
+        {
+          dice: v.es.replace('queda a nombre de', 'ya está a nombre de Ana Prueba.'),
+          sigueIgual: { tabla: 'Order', es: { id: v.id, customerId: ana.id, total: 300 } },
+        },
+        { dice: 'No le contó como visita ni ganó puntos ni sellos.', regla: 'cómo está hoy' },
+        {
+          dice: 'Al confirmar se completa lo que le falte, sin repetir lo que ya ganó.',
+          guarda: [
+            suVisita(v, ana)[1],
+            { tabla: 'LoyaltyTransaction', es: { orderId: v.id, customerId: ana.id }, a: { type: 'EARN', points: 605 } },
+            {
+              ...{ tabla: 'Customer', es: { id: ana.id } },
+              ...{ de: { loyaltyPoints: 0, totalVisits: 0, totalSpent: 0 }, a: { loyaltyPoints: 605, totalVisits: 1, totalSpent: 300 } },
+            },
+          ],
+        },
+      ],
+      datos: { ...suyos, preview: { ...suyos.preview, cambioCliente: 'Ana Prueba → Ana Prueba' } },
+      contesta: listo(v, 'Ana Prueba', 'Le contó como visita. Ganó 605 puntos.', loyalty()),
+    }
+  },
+)
+
 describe('lo que no se puede o ya no es', () => {
   const HERRAMIENTA = 'attach_customer_to_sale'
   const deQuienEs = (id: string) => prisma.order.findUniqueOrThrow({ where: { id }, select: { customerId: true } })
 
-  it('ya está a su nombre: lo dice sin pedir un «sí»', async () => {
+  it('🔴 ya es suya y ya ganó lo suyo: conserva sus dos pasos y no le da nada dos veces', async () => {
     await programa({ active: true })
     const ana = await clienta('Ana')
     const v = await venta()
     const vista = await mundo.c.call(HERRAMIENTA, pedirCon(v, ana))
     await mundo.c.call(HERRAMIENTA, { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
-    expect(await mundo.c.call(HERRAMIENTA, pedirCon(v, ana))).toEqual({
-      ...{ ok: true, alreadyAttached: true, venta: v.folio, cliente: 'Ana Prueba' },
-      message: `La venta ${v.folio} ya está a nombre de Ana Prueba: no hay nada que cambiar. Le contó como visita. Ganó 605 puntos.`,
-    })
+    const otra = await mundo.c.call(HERRAMIENTA, pedirCon(v, ana))
+    expect(otra).toMatchObject({ ok: false, requiresConfirmation: true, preview: { cambioCliente: 'Ana Prueba → Ana Prueba' } })
+    expect(otra.message).toContain('ya está a nombre de Ana Prueba. Le contó como visita. Ganó 605 puntos.')
+    expect(otra.message).not.toMatch(/Hoy gana/)
+    const si = { ...otra.confirmationArguments, confirm: true, confirmationToken: otra.confirmationToken }
+    expect(await mundo.c.call(HERRAMIENTA, si)).toMatchObject({ ok: true })
+    expect(await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })).toMatchObject({ totalVisits: 1, loyaltyPoints: 605 })
   })
 
   it.each([

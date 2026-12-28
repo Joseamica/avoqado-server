@@ -322,6 +322,15 @@ ensena(
   },
 )
 
+it('🔴 set_supplier_price · el precio se compara como se guarda: repetirlo con más decimales no abre otra tarifa', async () => {
+  const x = await compra([{ pricePerUnit: 0.33333333 }])
+  const contesto = await mundo.c.call('set_supplier_price', { ...x.ids, pricePerUnit: 1 / 3 })
+  const precio = { pricePerUnit: 0.33333333, unit: 'KILOGRAM' }
+  expect(contesto).toMatchObject({ ok: true, change: { from: precio, to: precio } })
+  expect(contesto.requiresConfirmation).toBeUndefined()
+  expect(await prisma.supplierPricing.count({ where: { supplierId: x.ids.supplierId } })).toBe(1)
+})
+
 it('set_supplier_price · si programan otro precio o le quitan el descuento antes del «sí», no lo cambia', async () => {
   const x = await compra([{ pricePerUnit: 18, minimumQuantity: 10, bulkDiscount: 0.05 }])
   const pedir = { ...x.ids, pricePerUnit: 20 }
@@ -372,7 +381,7 @@ const asigna = (
     ],
     datos: {
       fecha: desde,
-      preview: { persona: 'ana QA', puesto: p.name, relacion: o.comoSeDice, fecha: desde, checaEntradaYSalida: o.checa },
+      preview: { persona: 'ana QA', puesto: p.name, relacion: o.relation ?? 'Sin definir', fecha: desde, checaEntradaYSalida: o.checa },
     },
     conocidos: [venueId, ana, p.id],
     interno: { 'StaffAssignment.createdById': [owner, 'quien lo pide'] },

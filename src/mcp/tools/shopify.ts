@@ -41,7 +41,7 @@ import { connectChoicesBodySchema, listaDeElecciones } from '@/schemas/dashboard
 import { ensayar, type Revisar, soloSiEs } from '@/utils/ensayar'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
-import { cayoEnOtro, porQueNo, YA_CAMBIO } from '../loQueSeVio'
+import { cayoEnOtro, porQueNo, saleAparte, YA_CAMBIO } from '../loQueSeVio'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
 import { verbo } from './existencias'
@@ -155,9 +155,10 @@ function alResolver(v: Omit<ShopifyReviewPreview, 'reviewId' | 'suggestion' | 's
     ...(v.enPausa ? [`Su sincronización con Shopify, que estaba en pausa, ${ya ? 'se reanudó' : 'se reanuda'}.`] : []),
     ...(enNegativo && !ya
       ? [
-          'Como hay existencias en negativo, a dueños y administradores les llega el aviso de que se vendió dos veces la misma pieza, uno al día.',
+          'Quedan existencias en negativo: después se les avisa a dueños y administradores que se vendió dos veces la misma pieza, una vez al día.',
         ]
       : []),
+    ...(enNegativo && ya ? [saleAparte('El aviso de existencias en negativo para dueños y administradores')] : []),
   ].join(' ')
 }
 const VUELVE_A_VER = 'Algún producto ya no pide elegir o sus números cambiaron: pide shopify_connect_preview otra vez'

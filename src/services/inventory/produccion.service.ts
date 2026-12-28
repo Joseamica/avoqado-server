@@ -78,6 +78,8 @@ export interface LoQueSale {
   producido: number
   sale: number
   habia: number
+  /** Lo que ya no estaba en su lote (se vendió, se tiró…) y se quita de otros. `null`: una producción sin lote no lo sabe. */
+  yaUsado: number | null
 }
 
 type InsumoBloqueado = {
@@ -652,6 +654,7 @@ export async function deshacerProduccion(
         salio.push({
           ...{ rawMaterialId: i.rawMaterialId, name: i.name, unit: i.unit, producido: Number(i.quantity), sale: aQuitar.toNumber() },
           habia: Number(porId.get(i.rawMaterialId)!.currentStock),
+          yaUsado: lote ? (lote.loUsado?.cantidad.toNumber() ?? 0) : null,
         })
         const yaCaducado = caducado.greaterThan(0) ? { alreadyExpired: caducado.toString() } : {}
         if (aQuitar.lessThanOrEqualTo(0)) {

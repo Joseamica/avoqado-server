@@ -380,7 +380,7 @@ describe('MCP RH', () => {
       expect(out.message).toBe(
         'Ana López tendrá el puesto «Coach» desde el 1 de octubre de 2026, con la relación «Renta de silla o cabina». No checa entrada y salida: no sale en Turnos, Puntualidad ni Nómina, salvo que llegue a checar. No cambia su rol ni sus permisos.',
       )
-      expect(out.preview).toMatchObject({ relacion: 'Renta de silla o cabina', checaEntradaYSalida: false })
+      expect(out.preview).toMatchObject({ relacion: 'RENTA_SILLA', checaEntradaYSalida: false })
       alAsignar({ tracksAttendance: false, porOtroPuesto: true })
       expect((await armar().call('assign_staff_position', base)).message).toContain(
         'En este puesto no checa entrada y salida, pero sigue saliendo en Turnos, Puntualidad y Nómina por otro puesto que tiene.',

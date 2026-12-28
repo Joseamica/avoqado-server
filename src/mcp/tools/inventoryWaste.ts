@@ -55,7 +55,7 @@ import { haceCuanto } from '../confirmationReceipt'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
-import { cantidadLegible, seEnciendeElAviso, unidadLegible } from './existencias'
+import { cantidadLegible, suAviso, unidadLegible } from './existencias'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 
 const FEATURE = 'INVENTORY_TRACKING'
@@ -98,7 +98,7 @@ function loQueSale({ exacto, quedan, aviso }: LoQueHaceLaMerma, unit: string, ya
       : sale > 0
         ? ['En el reporte de mermas va sin costo.']
         : []),
-    ...seEnciendeElAviso(aviso, quedan, unit),
+    ...suAviso(aviso, quedan, unit, ya),
   ]
 }
 /** Para quien puede registrar merma pero no ver el inventario. */

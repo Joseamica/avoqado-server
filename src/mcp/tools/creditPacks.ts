@@ -27,6 +27,7 @@ import {
   otrasClases,
 } from '@/services/credits/coberturaDelSaldo'
 import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
+import { usosVivos, vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
@@ -79,16 +80,22 @@ async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
       quantity: true,
       customer: { select: { firstName: true, lastName: true } },
       creditItemBalance: { select: { remainingQuantity: true, unlimited: true, product: { select: { name: true } }, ...OTRAS_NOMBRES } },
-      creditPackPurchase: { select: { status: true, creditPack: { select: { name: true } } } },
+      creditPackPurchase: {
+        select: { status: true, venueId: true, expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } },
+      },
     },
   })
   if (!tx) return null
+  const { venueId, expiresAt, daysFromFirstClass } = tx.creditPackPurchase
   const { remainingQuantity, unlimited, product } = conNombreJunto(tx.creditItemBalance)
-  const quedan = unlimited
+  const leQueda = unlimited
     ? 'Su paquete es ilimitado.'
     : tx.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED
       ? 'El paquete ya se acabó.'
       : `De ${product?.name ?? 'ese servicio'} le ${remainingQuantity === 1 ? 'queda' : 'quedan'} ${remainingQuantity} en ese paquete.`
+  // Su vigencia cuenta desde el primer uso, y éste pudo ponerla o adelantarla (Codex existencias r1 H9).
+  const quedan =
+    daysFromFirstClass != null && expiresAt ? `${leQueda} Vence el ${fechaDelNegocio(expiresAt, await zonaDe(venueId))}.` : leQueda
   const hecho = {
     customer: `${tx.customer.firstName ?? ''} ${tx.customer.lastName ?? ''}`.trim() || '(sin nombre)',
     product: product?.name ?? '(servicio)',
@@ -96,6 +103,7 @@ async function canjeHecho(where: Prisma.CreditTransactionWhereUniqueInput) {
     quantity: -tx.quantity,
     remaining: remainingQuantity,
     ...(unlimited ? { unlimited: true } : {}),
+    expiresAt: expiresAt?.toISOString() ?? null,
     transactionId: tx.id,
   }
   return { hecho, quedan }
@@ -394,6 +402,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           ...OTRAS_NOMBRES,
           creditPackPurchase: {
             select: {
+              id: true,
               expiresAt: true,
               daysFromFirstClass: true,
               creditPack: { select: { name: true } },
@@ -479,14 +488,21 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const restante = saldo - cantidad
       // hz:79185340:D6 (Codex código r1 H8, revisión final M2): sin estrenar, este canje es el que pone la fecha.
       const { expiresAt, daysFromFirstClass } = target.creditPackPurchase
-      const estrena =
-        daysFromFirstClass != null && !expiresAt
-          ? ` Con este ${cantidad === 1 ? 'uso' : 'canje'} empieza a contar su vigencia de ${dias(daysFromFirstClass)}.`
-          : ''
-      const vence =
-        ilimitado && target.creditPackPurchase.expiresAt
-          ? fechaDelNegocio(target.creditPackPurchase.expiresAt, await zonaDe(venueId))
-          : null
+      const zona = !confirm && (ilimitado || daysFromFirstClass != null) ? await zonaDe(venueId) : ''
+      const este = `Con este ${cantidad === 1 ? 'uso' : 'canje'}`
+      let estrena = ''
+      if (!confirm && daysFromFirstClass != null) {
+        // Lo que va a escribir `recalcularVigencia`: cuenta desde el uso más temprano, y éste es de hoy (Codex existencias r1 H9).
+        const compra = target.creditPackPurchase.id
+        const primera = (await usosVivos(prisma, [compra])).get(compra)?.[0]?.hora
+        const ahora = new Date()
+        const vencera = vencimientoDesde(primera && primera < ahora ? primera : ahora, daysFromFirstClass, zona)
+        if (!expiresAt)
+          estrena = ` ${este} empieza a contar su vigencia de ${dias(daysFromFirstClass)}: hoy, hasta el ${fechaDelNegocio(vencera, zona)}.`
+        else if (vencera.getTime() !== expiresAt.getTime())
+          estrena = ` ${este} sus ${dias(daysFromFirstClass)} cuentan desde hoy: vence el ${fechaDelNegocio(vencera, zona)} y no el ${fechaDelNegocio(expiresAt, zona)}.`
+      }
+      const vence = zona && ilimitado && expiresAt ? fechaDelNegocio(expiresAt, zona) : null
 
       // Se acaba el paquete entero, no sólo esa clase: deja de estar activo.
       const seAcaba =

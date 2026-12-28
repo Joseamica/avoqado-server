@@ -396,11 +396,11 @@ describe('herramientas MCP de Shopify', () => {
     const { call } = await conectar()
     const { p, r } = await enDosPasos(call, 'shopify_review_resolve', { venueId: 'centro', reviewId: 'r1', choice: 'SHOPIFY' })
     expect(p.message).toBe(
-      'Las existencias de «Camisa · M» en Avoqado pasan de 5 a -1, como dice Shopify. Se descartan 2 envíos a Shopify que estaban atorados. Su sincronización con Shopify, que estaba en pausa, se reanuda. Como hay existencias en negativo, a dueños y administradores les llega el aviso de que se vendió dos veces la misma pieza, uno al día.',
+      'Las existencias de «Camisa · M» en Avoqado pasan de 5 a -1, como dice Shopify. Se descartan 2 envíos a Shopify que estaban atorados. Su sincronización con Shopify, que estaba en pausa, se reanuda. Quedan existencias en negativo: después se les avisa a dueños y administradores que se vendió dos veces la misma pieza, una vez al día.',
     )
     expect(p).toMatchObject({ enviosAtorados: 2, sincronizacionEnPausa: true, explicacion: p.message })
     expect(r.mensaje).toBe(
-      'Las existencias de «Camisa · M» en Avoqado pasaron de 5 a -1, como dice Shopify. Se descartaron 2 envíos que estaban atorados. Su sincronización con Shopify, que estaba en pausa, se reanudó.',
+      'Las existencias de «Camisa · M» en Avoqado pasaron de 5 a -1, como dice Shopify. Se descartaron 2 envíos que estaban atorados. Su sincronización con Shopify, que estaba en pausa, se reanudó. El aviso de existencias en negativo para dueños y administradores sale aparte, y aquí no se confirma que haya llegado.',
     )
   })
 

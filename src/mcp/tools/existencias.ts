@@ -4,6 +4,7 @@ import { es } from 'date-fns/locale'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
+import { saleAparte } from '../loQueSeVio'
 
 /** Unidades que se dicen con abreviatura (invariable). */
 const UNIT_ABBR: Record<string, string> = {
@@ -72,28 +73,29 @@ export const zonaDe = async (venueId: string) =>
 export const deCuantoACuanto = (habia: number, quedan: number, ya: boolean) =>
   ya ? `${verbo(quedan, 'queda', 'quedan')} ${quedan}` : `hoy hay ${habia} y ${verbo(quedan, 'quedaría', 'quedarían')} ${quedan}`
 
-/** Lo que vale lo que se mueve, lo que cubre de ventas sin existencia y cuándo caduca. */
+/** Lo que vale lo que se mueve, lo que cubre de lo que salió sin existencia y cuándo caduca. */
 export const detalles = (
   { costo, cubre = 0, caduca }: { costo: number; cubre?: number; caduca?: Date | null },
-  { unidad, zona, ya, entra }: { unidad: string; zona: string; ya: boolean; entra: boolean },
+  { unidad, zona, ya }: { unidad: string; zona: string; ya: boolean },
 ): string[] => [
   ...(cubre > 0
     ? [
-        `${di(cubre, unidad)} ${ya ? verbo(cubre, 'cubrió', 'cubrieron') : verbo(cubre, 'cubre', 'cubren')} lo que ya se vendió sin existencia.`,
+        `${di(cubre, unidad)} ${ya ? verbo(cubre, 'cubrió', 'cubrieron') : verbo(cubre, 'cubre', 'cubren')} lo que ya había salido sin existencia.`,
       ]
     : []),
-  ...(ya
-    ? []
-    : [
-        costo > 0 ? `Su costo es de ${formatoPesos(costo)}.` : `${entra ? 'Entra' : 'Sale'} sin costo, porque no tiene uno guardado.`,
-        ...(caduca ? [`Su caducidad es el ${dia(caduca, zona)}.`] : []),
-      ]),
+  ...(ya ? [] : [`Su costo es de ${formatoPesos(costo)}.`, ...(caduca ? [`Su caducidad es el ${dia(caduca, zona)}.`] : [])]),
 ]
 
-/** El aviso de existencia baja que se enciende al guardar. */
-export const seEnciendeElAviso = (aviso: { minimo: number; avisaAEncargados: boolean } | null, quedan: number, unidad: string): string[] =>
-  aviso
-    ? [
-        `${quedan > 0 ? `Queda en su punto de reorden (${di(aviso.minimo, unidad)}) o menos` : 'Se acaba'} y se enciende su aviso de existencia baja${aviso.avisaAEncargados ? ', que también les llega a gerentes y dueños' : ''}.`,
-      ]
-    : []
+/** El aviso de existencia baja: sale después de guardar. */
+export const suAviso = (
+  aviso: { minimo: number; avisaAEncargados: boolean } | null,
+  quedan: number,
+  unidad: string,
+  ya: boolean,
+): string[] => {
+  if (!aviso) return []
+  const cual = `su aviso de existencia baja${aviso.avisaAEncargados ? ' para gerentes y dueños' : ''}`
+  const porque =
+    quedan > 0 ? `${ya ? 'Quedó' : 'Queda'} en su punto de reorden (${di(aviso.minimo, unidad)}) o menos` : ya ? 'Se acabó' : 'Se acaba'
+  return [ya ? saleAparte(`${porque}: ${cual}`) : `${porque}: después de guardar sale ${cual}.`]
+}

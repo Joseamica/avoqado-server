@@ -259,7 +259,11 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
               p.trackInventory
                 ? `Deja de descontar sus propias existencias: ${verbo(habia, 'queda', 'quedan')} en ${habia}, sin moverse.`
                 : 'Hoy no descuenta nada al venderse.',
-              ...(va.sueltaShopify ? ['Deja de sincronizar sus existencias con Shopify, y lo que falte mandarle se descarta.'] : []),
+              ...(va.sueltaShopify
+                ? [
+                    'Deja de sincronizar sus existencias con Shopify: lo que todavía no se le manda ya no se manda, y un envío que iba en camino puede llegar.',
+                  ]
+                : []),
               'No cambia las ventas anteriores ni las existencias de hoy.',
             ].join(' '),
           })

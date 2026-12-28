@@ -48,7 +48,7 @@ const losDias = (weekday: number, startMinute: number | null) =>
   `Los ${DAYS[weekday]}${weekday === 0 || weekday === 6 ? 's' : ''}${startMinute === null ? ', todo el día' : ` a las ${hhmm(startMinute)}`}`
 
 /** hz:39ee10e9:D9: el cambio en palabras, para quien autoriza. `otra`: la regla que manda cuando no está ésta. */
-function elCambio(donde: string, de: number | null, a: number | null, otra: string | null, porClase = ' por clase'): string[] {
+function elCambio(donde: string, de: number | null, a: number | null, otra: string | null, porClase: string): string[] {
   const hasta = (n: number) => (n === 0 ? 'no tener lugares' : `tener hasta ${cuantos(n, 'lugar', 'lugares')}${porClase}`)
   if (a === null)
     return [
@@ -238,7 +238,16 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         const suya = [minuto, null].map(m => rules.weekly.find(w => w.weekday === dow && w.startMinute === m)).find(Boolean)
         otra = suya ? laDelDia(suya) : elGeneral
       }
-      const otro = cayoEnOtro([target, actual, nuevo, otra, cupoDeLaClase])
+      const porClase = ruleScope === 'SESSION' ? '' : ' por clase'
+      const cambio = [
+        ...elCambio(donde, hoy, maxSpots, otra, porClase),
+        maxSpots !== null &&
+          cupoDeLaClase !== null &&
+          maxSpots > cupoDeLaClase &&
+          `La clase es de ${cuantos(cupoDeLaClase, 'lugar', 'lugares')}: no se les ofrecen más.`,
+      ]
+      // Sólo lo que se le dice de este cambio: que muevan el tope general no lo toca si su regla manda (Codex existencias r1 H13).
+      const otro = cayoEnOtro([target, actual, nuevo, ...cambio])
       if (otro) return otro
       if (maxSpots !== null && maxSpots === hoy)
         return text({
@@ -255,11 +264,7 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
           requiresConfirmation: true,
           preview: { regla: target, actual, nuevo },
           message: enFrases([
-            ...elCambio(donde, hoy, maxSpots, otra, ruleScope === 'SESSION' ? '' : undefined),
-            maxSpots !== null &&
-              cupoDeLaClase !== null &&
-              maxSpots > cupoDeLaClase &&
-              `La clase es de ${cuantos(cupoDeLaClase, 'lugar', 'lugares')}: no se les ofrecen más.`,
+            ...cambio,
             ruleScope === 'DEFAULT' && rules.weekly.length > 0 && 'Los días y las horas con su propia regla se quedan igual.',
             // A cuántas les cambia es el dato de hoy: se siguen creando clases.
             ruleScope === 'SESSION'
@@ -293,9 +298,10 @@ export function registerPassIntegrationTools(server: McpServer, scope: McpScope)
         message: enFrases([
           `Listo: ${minuscula(donde)}, ${
             maxSpots === null
-              ? `se quitó el límite para ${SOCIOS}`
+              ? `se quitó el límite de ${cuantos(hoy as number, 'lugar', 'lugares')}${porClase} para ${SOCIOS}`
               : `${SOCIOS} ${maxSpots === 0 ? 'ya no tienen lugares' : `tienen hasta ${cuantos(maxSpots, 'lugar', 'lugares')}`}`
           }.`,
+          maxSpots === null && (otra ? `Queda ${otra}.` : 'Se les ofrecen todos los lugares libres.'),
           seLesManda(proveedores),
         ]),
       })

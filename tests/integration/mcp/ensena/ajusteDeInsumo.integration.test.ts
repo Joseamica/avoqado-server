@@ -107,7 +107,7 @@ ensena(
           ],
         },
         {
-          dice: '2 kg cubren lo que ya se vendió sin existencia.',
+          dice: '2 kg cubren lo que ya había salido sin existencia.',
           guarda: { tabla: 'StockBatch', es: { rawMaterialId: r.id, initialQuantity: 10 }, a: { remainingQuantity: 8 } },
         },
         {
@@ -132,7 +132,7 @@ ensena(
       },
       contesta: {
         ...{ ok: true, venueId: mundo.m.venueId, rawMaterialId: r.id, ingredient: 'Crema', unit: 'KILOGRAM', delta: 10, newStock: 8 },
-        message: 'Listo. Entraron 10 kg de «Crema»: quedan 8. 2 kg cubrieron lo que ya se vendió sin existencia.',
+        message: 'Listo. Entraron 10 kg de «Crema»: quedan 8. 2 kg cubrieron lo que ya había salido sin existencia.',
       },
     }
   },
@@ -145,8 +145,7 @@ ensena(
   async () => {
     const r = await insumo('Harina', 10, 20, [{ remainingQuantity: 4, costPerUnit: 15 }, { remainingQuantity: 6 }], { reorderPoint: 5 })
     const pedir = { venueId: mundo.m.venueId, rawMaterialId: r.id, delta: -7, unit: 'KILOGRAM', type: 'ADJUSTMENT', reason: 'Se mojó' }
-    const aviso =
-      'Queda en su punto de reorden (5 kg) o menos y se enciende su aviso de existencia baja, que también les llega a gerentes y dueños.'
+    const cual = 'su aviso de existencia baja para gerentes y dueños'
     return {
       ...{ c: mundo.c, pedir, conocidos: [mundo.m.venueId, 'OTHER', '$120.00', 7] },
       interno: {
@@ -183,7 +182,7 @@ ensena(
           ],
         },
         {
-          dice: aviso,
+          dice: `Queda en su punto de reorden (5 kg) o menos: después de guardar sale ${cual}.`,
           guarda: [
             {
               tabla: 'LowStockAlert',
@@ -204,7 +203,7 @@ ensena(
       },
       contesta: {
         ...{ ok: true, venueId: mundo.m.venueId, rawMaterialId: r.id, ingredient: 'Harina', unit: 'KILOGRAM', delta: -7, newStock: 3 },
-        message: `Listo. Salieron 7 kg de «Harina»: quedan 3. ${aviso}`,
+        message: `Listo. Salieron 7 kg de «Harina»: quedan 3. Quedó en su punto de reorden (5 kg) o menos: ${cual} sale aparte, y aquí no se confirma que haya llegado.`,
       },
     }
   },
@@ -316,7 +315,7 @@ ensena('quarantine_batch', 'liberar un lote con el insumo en negativo', ['venueI
         guarda: mueve(r, -2, 5, 'ADJUSTMENT', 'Lote liberado de cuarentena: Pasó la revisión', { batchId: r.lotes[0] }),
       },
       {
-        dice: '2 kg cubren lo que ya se vendió sin existencia.',
+        dice: '2 kg cubren lo que ya había salido sin existencia.',
         guarda: lote(r.lotes[0], { remainingQuantity: 5 }, { remainingQuantity: 3 }),
       },
       { dice: 'Su costo es de $500.00.', guarda: { tabla: 'RawMaterialMovement', es: { rawMaterialId: r.id }, a: { costImpact: 500 } } },
@@ -325,7 +324,7 @@ ensena('quarantine_batch', 'liberar un lote con el insumo en negativo', ['venueI
     datos: { change: { insumo: 'Queso', lote: nombre, label: 'Estado del lote', from: 'Retenido', to: 'Activo' } },
     contesta: {
       ...{ ok: true, lote: nombre, insumo: 'Queso', estado: 'Activo', disponible: 3, cubrioDeuda: 2 },
-      message: `Listo. Quedó liberado el lote ${nombre} de «Queso». Regresaron 5 kg a existencias: quedan 3. 2 kg cubrieron lo que ya se vendió sin existencia.`,
+      message: `Listo. Quedó liberado el lote ${nombre} de «Queso». Regresaron 5 kg a existencias: quedan 3. 2 kg cubrieron lo que ya había salido sin existencia.`,
     },
   }
 })

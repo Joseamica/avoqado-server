@@ -232,13 +232,13 @@ ensena('cancel_reservation', 'clase a tiempo: regresa a un paquete que se había
           { tabla: 'CreditPackPurchase', es: { id: x.compraId }, de: { status: 'EXHAUSTED' }, a: { status: 'ACTIVE' } },
         ],
       },
-      { dice: 'Se le avisa por correo y WhatsApp.', regla: 'el aviso sale después de guardar; se comprueba en `mandado`' },
+      { dice: 'Después se le avisa por correo y WhatsApp.', regla: 'el aviso sale después de guardar; se comprueba en `mandado`' },
     ],
     datos: datos(x.r),
     contesta: contesta(
       x.r,
       { customer: ana.ficha, ...x.ligado },
-      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. Regresó 1 crédito a su paquete «${x.pack.name}», que vuelve a servir.`,
+      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. Regresó 1 crédito a su paquete «${x.pack.name}», que vuelve a servir. Su aviso por correo y WhatsApp sale aparte, y aquí no se confirma que haya llegado.`,
       1,
       'TIME_BASED:free (≥12h)',
     ),
@@ -269,7 +269,7 @@ ensena('cancel_reservation', 'clase tarde, de dos lugares, y sin a dónde avisar
     contesta: contesta(
       x.r,
       { customer: ana.ficha, ...x.ligado },
-      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. No regresó ninguno de los 2 créditos de su paquete «${x.pack.name}»: se canceló con menos de 12 horas.`,
+      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. No regresó ninguno de los 2 créditos de su paquete «${x.pack.name}»: se canceló con menos de 12 horas. No se le avisó: no dejó correo ni teléfono.`,
       0,
       'TIME_BASED:late (0%)',
     ),
@@ -294,13 +294,13 @@ ensena('cancel_reservation', 'clase tarde con la mitad de regreso', ['venueId', 
         dice: `De los 2 créditos que usó de su paquete «${x.pack.name}» sólo regresa 1, porque se cancela con menos de 12 horas.`,
         guarda: regreso(x, 1),
       },
-      { dice: 'Se le avisa por WhatsApp.', regla: 'se comprueba en `mandado`' },
+      { dice: 'Después se le avisa por WhatsApp.', regla: 'se comprueba en `mandado`' },
     ],
     datos: datos(x.r),
     contesta: contesta(
       x.r,
       { customer: ana.ficha, ...x.ligado },
-      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. De los 2 créditos que usó de su paquete «${x.pack.name}» sólo regresó 1, porque se canceló con menos de 12 horas.`,
+      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. De los 2 créditos que usó de su paquete «${x.pack.name}» sólo regresó 1, porque se canceló con menos de 12 horas. Su aviso por WhatsApp sale aparte, y aquí no se confirma que haya llegado.`,
       1,
       'TIME_BASED:late (50%)',
     ),
@@ -325,13 +325,13 @@ ensena('cancel_reservation', 'clase tarde con paquete ilimitado', ['venueId', 'c
         dice: `Su paquete ilimitado «${x.pack.name}» no pierde nada, pero queda anotado que canceló tarde.`,
         guarda: regreso(x, 1, { reason: expect.stringContaining('TIME_BASED:late · ') }),
       },
-      { dice: 'Se le avisa por correo.', regla: 'se comprueba en `mandado`' },
+      { dice: 'Después se le avisa por correo.', regla: 'se comprueba en `mandado`' },
     ],
     datos: datos(x.r),
     contesta: contesta(
       x.r,
       { customer: ana.ficha, ...x.ligado },
-      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. Su paquete ilimitado «${x.pack.name}» no pierde nada, pero queda anotado que canceló tarde.`,
+      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. Su paquete ilimitado «${x.pack.name}» no pierde nada, pero queda anotado que canceló tarde. Su aviso por correo sale aparte, y aquí no se confirma que haya llegado.`,
       1,
       'TIME_BASED:late (0%)',
     ),
@@ -339,6 +339,46 @@ ensena('cancel_reservation', 'clase tarde con paquete ilimitado', ['venueId', 'c
     mandado: avisado(ana.email!),
   }
 })
+
+ensena(
+  'cancel_reservation',
+  'era la primera clase de un ilimitado: sus días vuelven a empezar',
+  ['venueId', 'confirmationCode'],
+  async () => {
+    const ana = await clienta({ email: `ana${n}@example.test` })
+    const compra = { daysFromFirstClass: 30, expiresAt: enHoras(24 * 32) }
+    const x = await claseConPaquete(ana.id, 48, { unlimited: true, quedan: 99_000, compra })
+    const suyo = `Su paquete ilimitado «${x.pack.name}» no pierde nada. Sus 30 días vuelven a empezar con su próxima reserva.`
+    return {
+      ...comun(),
+      pedir: pedir(x.r),
+      mensaje: [
+        {
+          dice: `Se cancela la reserva ${x.r.confirmationCode} de ${ana.nombre}: «Yoga», el ${cuando(x.r.startsAt)}.`,
+          guarda: cancelada(x.r),
+        },
+        {
+          dice: suyo,
+          guarda: [
+            ...regreso(x, 1),
+            { tabla: 'CreditPackPurchase', es: { id: x.compraId }, de: { expiresAt: expect.any(String) }, a: { expiresAt: null } },
+          ],
+        },
+        { dice: 'Después se le avisa por correo.', regla: 'se comprueba en `mandado`' },
+      ],
+      datos: datos(x.r),
+      contesta: contesta(
+        x.r,
+        { customer: ana.ficha, ...x.ligado },
+        `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. ${suyo} Su aviso por correo sale aparte, y aquí no se confirma que haya llegado.`,
+        1,
+        'TIME_BASED:free (≥12h)',
+      ),
+      alRepetir: repetida(x.r),
+      mandado: avisado(ana.email!),
+    }
+  },
+)
 
 ensena('cancel_reservation', 'era su primera clase: los días del paquete vuelven a empezar', ['venueId', 'confirmationCode'], async () => {
   const ana = await clienta({ email: `ana${n}@example.test` })
@@ -358,13 +398,13 @@ ensena('cancel_reservation', 'era su primera clase: los días del paquete vuelve
           { tabla: 'CreditPackPurchase', es: { id: x.compraId }, de: { expiresAt: expect.any(String) }, a: { expiresAt: null } },
         ],
       },
-      { dice: 'Se le avisa por correo.', regla: 'se comprueba en `mandado`' },
+      { dice: 'Después se le avisa por correo.', regla: 'se comprueba en `mandado`' },
     ],
     datos: datos(x.r),
     contesta: contesta(
       x.r,
       { customer: ana.ficha, ...x.ligado },
-      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. Regresó 1 crédito a su paquete «${x.pack.name}»; sus 30 días vuelven a empezar con su próxima reserva.`,
+      `La reserva ${x.r.confirmationCode} de ${ana.nombre} quedó cancelada. Regresó 1 crédito a su paquete «${x.pack.name}»; sus 30 días vuelven a empezar con su próxima reserva. Su aviso por correo sale aparte, y aquí no se confirma que haya llegado.`,
       1,
       'TIME_BASED:free (≥12h)',
     ),
@@ -431,14 +471,14 @@ ensena('cancel_reservation', 'cita de dos servicios a tiempo: su depósito se le
         dice: 'Se le devuelven $300 a su tarjeta.',
         guarda: cancelada(r, { depositStatus: 'PAID' }, { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, { depositAmount: 300 }),
       },
-      { dice: 'Se le avisa por correo.', regla: 'se comprueba en `mandado`' },
+      { dice: 'Después se le avisa por correo.', regla: 'se comprueba en `mandado`' },
     ],
     datos: datos(r),
     contesta: contesta(
       r,
       // La cuenta de intentos y su hora se anotan otra vez al llegar la respuesta de Stripe.
       { customer: ana.ficha, ...suServicio(corte), refundRetryCount: 0, refundRequestedAt: expect.any(String) },
-      `La reserva ${r.confirmationCode} de ${ana.nombre} quedó cancelada. Su depósito ya se devolvió.`,
+      `La reserva ${r.confirmationCode} de ${ana.nombre} quedó cancelada. Su depósito ya se devolvió. Su aviso por correo sale aparte, y aquí no se confirma que haya llegado.`,
     ),
     alRepetir: repetida(r, 'Su depósito ya se devolvió.', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }),
     mandado: { leer: () => [stripe.refund.mock.calls.length, ...avisado().leer()], es: [1, ana.email!] },
@@ -463,13 +503,13 @@ ensena(
           dice: 'El negocio se queda con sus $300: no se le devuelven.',
           guarda: cancelada(r, { depositStatus: 'PAID' }, { depositStatus: 'FORFEITED' }, { depositAmount: 300 }),
         },
-        { dice: 'Se le avisa por correo.', regla: 'el WhatsApp no puede decir que se lo queda; se comprueba en `mandado`' },
+        { dice: 'Después se le avisa por correo.', regla: 'el WhatsApp no puede decir que se lo queda; se comprueba en `mandado`' },
       ],
       datos: datos(r),
       contesta: contesta(
         r,
         { customer: ana.ficha, ...suServicio(corte) },
-        `La reserva ${r.confirmationCode} de ${ana.nombre} quedó cancelada. El negocio se quedó con su depósito.`,
+        `La reserva ${r.confirmationCode} de ${ana.nombre} quedó cancelada. El negocio se quedó con su depósito. Su aviso por correo sale aparte, y aquí no se confirma que haya llegado.`,
       ),
       alRepetir: repetida(r, 'El negocio se quedó con su depósito.', { depositStatus: 'FORFEITED' }),
       mandado: avisado(ana.email!),
@@ -526,10 +566,14 @@ ensena('cancel_reservation', 'mesa con anticipo por pagar', ['venueId', 'confirm
         dice: 'La liga para pagar sus $200 de anticipo deja de servir.',
         guarda: cancelada(r, { depositStatus: 'PENDING' }, { depositStatus: 'EXPIRED' }, { depositAmount: 200 }),
       },
-      { dice: 'Se le avisa por correo.', regla: 'se comprueba en `mandado`' },
+      { dice: 'Después se le avisa por correo.', regla: 'se comprueba en `mandado`' },
     ],
     datos: datos(r),
-    contesta: contesta(r, { customer: null }, `La reserva ${r.confirmationCode} de Luis quedó cancelada.`),
+    contesta: contesta(
+      r,
+      { customer: null },
+      `La reserva ${r.confirmationCode} de Luis quedó cancelada. Su aviso por correo sale aparte, y aquí no se confirma que haya llegado.`,
+    ),
     alRepetir: repetida(r, '', { depositStatus: 'EXPIRED' }),
     mandado: avisado('luis@example.test'),
   }
@@ -708,7 +752,7 @@ ensena('undo_check_in', 'cita con su cuenta sin cobrar', ['venueId', 'confirmati
     contesta: yaDeshecha(
       x,
       { customer: ana.ficha, ...suServicio(corte) },
-      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $800 se canceló.`,
+      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $800 se canceló; en las cajas puede tardar un momento en quitarse.`,
     ),
     alRepetir: YA_DESHECHA(x.r),
   }
@@ -763,7 +807,7 @@ ensena('undo_check_in', 'clase con paquete: se va el sello y el premio que llen�
     contesta: yaDeshecha(
       x,
       { customer: ana.ficha, ...clase.ligado },
-      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $0 se canceló. Se le quitó el sello que ganó al llegar, y con él su premio «Una clase gratis», que no había usado.`,
+      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $0 se canceló; en las cajas puede tardar un momento en quitarse. Se le quitó el sello que ganó al llegar, y con él su premio «Una clase gratis», que no había usado.`,
     ),
     alRepetir: YA_DESHECHA(x.r),
   }
@@ -854,7 +898,7 @@ ensena('undo_check_in', 'cita pagada en línea: su cuenta se anula con lo que ya
     contesta: yaDeshecha(
       x,
       { customer: ana.ficha, ...suServicio(corte) },
-      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $300 se canceló. Los $300 que pagó en línea siguen pagados en la reserva. Regresó a existencias 1 Corte. Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.`,
+      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta!.orderNumber} de $300 se canceló; en las cajas puede tardar un momento en quitarse. Los $300 que pagó en línea siguen pagados en la reserva. Regresó a existencias 1 Corte. Lo que haya dado de comisión, puntos, sellos o referidos se ajusta solo en unos minutos.`,
     ),
     alRepetir: YA_DESHECHA(x.r),
   }
@@ -923,7 +967,7 @@ ensena('undo_check_in', 'cuenta donde ya usó puntos y un premio', ['venueId', '
     contesta: yaDeshecha(
       x,
       { customer: ana.ficha, ...suServicio(corte) },
-      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta.orderNumber} de $650 se canceló. Le regresaron 50 puntos que había usado en esa cuenta. Volvió a tener su premio «$100 menos», que estaba en esa cuenta.`,
+      `Se deshizo la llegada de ${ana.nombre}: su reserva ${x.r.confirmationCode} quedó otra vez «Confirmada». Su cuenta ${x.cuenta.orderNumber} de $650 se canceló; en las cajas puede tardar un momento en quitarse. Le regresaron 50 puntos que había usado en esa cuenta. Volvió a tener su premio «$100 menos», que estaba en esa cuenta.`,
     ),
     alRepetir: YA_DESHECHA(x.r),
   }
@@ -1106,7 +1150,7 @@ ensena('undo_no_show', 'su última clase del paquete, y le toca un sello', ['ven
         ],
       },
       { dice: toca, regla: 'el barrido de sellos la toma después; aquí queda formada (`stampEligibleAt`)' },
-      { dice: 'Con ese sello su tarjeta va en 1 de 10.', regla: 'dónde va hoy su tarjeta; se le pone después' },
+      { dice: 'Con ese sello su tarjeta llega al menos a 1 de 10.', regla: 'dónde va hoy su tarjeta; se le pone después' },
       {
         dice: 'Se anota: «Llegó tarde».',
         guarda: corregida(x.r, {}, { statusLog: expect.arrayContaining([expect.objectContaining({ reason: 'Llegó tarde' })]) }),
@@ -1237,11 +1281,20 @@ ensena('undo_no_show', 'clase de dos lugares sin pagar, con uno ya ocupado', ['v
       })),
       { dice: suLugar, guarda: corregida(r, { spotIds: ['1', '2'] }, { spotIds: ['1'] }) },
       {
-        dice: 'Se le avisa a los encargados del negocio.',
+        dice: 'Después se les avisa a los encargados del negocio.',
         guarda: { tabla: 'Notification', es: { recipientId: mundo.m.owner }, a: { type: 'RESERVATION_NEEDS_REVIEW' } },
       },
     ],
-    contesta: { ...caso.contesta, message: listo(r, ana.nombre, ...pendientes, suLugar) },
+    contesta: {
+      ...caso.contesta,
+      message: listo(
+        r,
+        ana.nombre,
+        ...pendientes,
+        suLugar,
+        'El aviso a los encargados del negocio sale aparte, y aquí no se confirma que haya llegado.',
+      ),
+    },
   }
 })
 
@@ -1311,6 +1364,19 @@ describe('undo_no_show · lo que no se puede o ya no es', () => {
     expect(await prisma.reservation.findUnique({ where: { id: r.id }, include: { noShowCorrection: true } })).toMatchObject({
       ...{ status: 'NO_SHOW', noShowCorrection: null },
     })
+
+  it('un sello que ganó mientras tanto no detiene la corrección: eso sólo era de hoy', async () => {
+    const { venueId } = mundo.m
+    const ana = await clienta()
+    const x = await claseConPaquete(ana.id, -1)
+    const premia = { stampsEnabled: true, stampEarnProductIds: [x.r.productId!] }
+    await prisma.loyaltyConfig.upsert({ where: { venueId }, create: { venueId, ...premia }, update: premia })
+    await noVino(x.r)
+    const vista = await mundo.c.call('undo_no_show', pedir(x.r))
+    expect(vista.message).toContain('llega al menos a 1 de 10')
+    await prisma.stampCard.create({ data: { venueId, customerId: ana.id, cycle: 1, stampsEarned: 3, stampsRequired: 10 } })
+    expect(await mundo.c.call('undo_no_show', { ...pedir(x.r), confirmationToken: vista.confirmationToken })).toMatchObject({ ok: true })
+  })
 
   it('su cita sigue confirmada: lo dice sin pedir un «sí»', async () => {
     const r = await reserva((await clienta()).id, 1)

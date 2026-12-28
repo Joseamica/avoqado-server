@@ -261,7 +261,7 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
     expect(out.message).toContain('Esta clase no estaba pagada: cóbrala en caja')
     expect(out.message).toContain('No había crédito que descontar: cóbralo o regálalo')
     expect(out.message).toContain('La multa ya se cobró a la tarjeta: si corresponde, reembólsala desde el pago')
-    expect(out.message).toContain('Se le avisa a los encargados del negocio.')
+    expect(out.message).toContain('Después se les avisa a los encargados del negocio.')
     expect(out.message).not.toMatch(/vuelve a descontar/)
     nothingWritten()
   })

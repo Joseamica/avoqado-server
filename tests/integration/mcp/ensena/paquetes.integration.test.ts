@@ -5,7 +5,7 @@ import { registerCreditPackTools } from '@/mcp/tools/creditPacks'
 import prisma from '@/utils/prismaClient'
 import { type Caso, comprobarQueSeDetiene, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
 import { categoria } from '../../commission/_mundoComisiones'
-import { laFila, mundoDelAsistente } from './_mundo'
+import { enZ, laFila, mundoDelAsistente } from './_mundo'
 
 // Antes que el mundo: los paquetes se borran primero, y el negocio al final.
 afterAll(async () => {
@@ -27,6 +27,9 @@ async function clienta() {
     ...(await prisma.customer.create({ data: { venueId: mundo.m.venueId, firstName: nombre, lastName: 'Prueba' } })),
   }
 }
+/** El día del negocio que cae `dias` días después de hoy: ese día todavía se sirve completo. */
+const dentroDe = (dias: number) =>
+  formatInTimeZone(new Date(Date.now() + dias * 86_400_000), 'America/Mexico_City', "d 'de' MMMM 'de' yyyy", { locale: es })
 const clase = async (name: string) =>
   prisma.product.create({
     data: {
@@ -250,6 +253,7 @@ ensena('redeem_credit', 'el último de esa clase, y con él se acaba el paquete'
         pack: p.name,
         quantity: 1,
         remaining: 0,
+        expiresAt: null,
         transactionId: laFila(guardado, 'CreditTransaction').id,
       },
       message: `Se usó 1 crédito de «Yin» de ${ana.nombre}. El paquete ya se acabó.`,
@@ -291,6 +295,7 @@ ensena('redeem_credit', 'dos de una clase, y del paquete todavía queda otra', [
         pack: p.name,
         quantity: 2,
         remaining: 0,
+        expiresAt: vence.toISOString(),
         transactionId: laFila(guardado, 'CreditTransaction').id,
       },
       message: `Se usaron 2 créditos de «Yin» de ${ana.nombre}. De Yin le quedan 0 en ese paquete.`,
@@ -316,7 +321,7 @@ ensena('redeem_credit', 'un ilimitado sin estrenar', ['venueId', 'search'], asyn
     mensaje: [
       { dice: `Se registra 1 uso de «Barre» del paquete ilimitado «${p.name}» de ${ana.nombre}.`, guarda: canje(compra, 1) },
       {
-        dice: 'Con este uso empieza a contar su vigencia de 30 días.',
+        dice: `Con este uso empieza a contar su vigencia de 30 días: hoy, hasta el ${dentroDe(30)}.`,
         guarda: { tabla: 'CreditPackPurchase', es: { id: compra.id }, de: { expiresAt: null }, a: { expiresAt: expect.any(String) } },
       },
     ],
@@ -341,10 +346,56 @@ ensena('redeem_credit', 'un ilimitado sin estrenar', ['venueId', 'search'], asyn
         quantity: 1,
         remaining: 99_998,
         unlimited: true,
+        expiresAt: enZ(laFila(guardado, 'CreditPackPurchase').expiresAt),
         transactionId: laFila(guardado, 'CreditTransaction').id,
       },
-      message: `Se registró 1 uso de «Barre» de ${ana.nombre}. Su paquete es ilimitado.`,
+      message: `Se registró 1 uso de «Barre» de ${ana.nombre}. Su paquete es ilimitado. Vence el ${dentroDe(30)}.`,
     }),
-    alRepetir: { alreadyRedeemed: true, message: 'Este canje ya estaba hecho: no se descontó otra vez. Su paquete es ilimitado.' },
+    alRepetir: {
+      alreadyRedeemed: true,
+      message: `Este canje ya estaba hecho: no se descontó otra vez. Su paquete es ilimitado. Vence el ${dentroDe(30)}.`,
+    },
+  }
+})
+
+ensena('redeem_credit', 'su primera clase es la próxima semana y usa uno hoy: vence antes', ['venueId', 'search'], async () => {
+  const yin = await clase('Yin')
+  const vencia = new Date(Date.now() + 37 * 86_400_000)
+  const { ana, p, compra, saldoDe } = await suPaquete([{ clase: yin, quedan: 4 }], { daysFromFirstClass: 30, expiresAt: vencia })
+  return {
+    c: mundo.c,
+    conocidos: [mundo.m.venueId, mundo.m.owner],
+    interno: await porSuLlave(),
+    pedir: { venueId: mundo.m.venueId, search: ana.nombre },
+    mensaje: [
+      {
+        dice: `Se usa 1 crédito de «Yin» del paquete «${p.name}» de ${ana.nombre}: hoy tiene 4 y quedarían 3.`,
+        guarda: [usa(saldoDe(yin.id), 4, 3), canje(compra, 1)],
+      },
+      {
+        dice: `Con este uso sus 30 días cuentan desde hoy: vence el ${dentroDe(30)} y no el ${dentroDe(37)}.`,
+        guarda: {
+          ...{ tabla: 'CreditPackPurchase', es: { id: compra.id } },
+          ...{ de: { expiresAt: vencia.toISOString().replace('Z', '') }, a: { expiresAt: expect.any(String) } },
+        },
+      },
+    ],
+    datos: {
+      ...deLaVista(saldoDe(yin.id)),
+      preview: { customer: ana.nombre, product: 'Yin', pack: p.name, expiresAt: vencia.toISOString(), remaining: 4, after: 3 },
+    },
+    contesta: guardado => ({
+      ok: true,
+      redeemed: {
+        ...{ customer: ana.nombre, product: 'Yin', pack: p.name, quantity: 1, remaining: 3 },
+        expiresAt: enZ(laFila(guardado, 'CreditPackPurchase').expiresAt),
+        transactionId: laFila(guardado, 'CreditTransaction').id,
+      },
+      message: `Se usó 1 crédito de «Yin» de ${ana.nombre}. De Yin le quedan 3 en ese paquete. Vence el ${dentroDe(30)}.`,
+    }),
+    alRepetir: {
+      alreadyRedeemed: true,
+      message: `Este canje ya estaba hecho: no se descontó otra vez. De Yin le quedan 3 en ese paquete. Vence el ${dentroDe(30)}.`,
+    },
   }
 })

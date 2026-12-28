@@ -129,11 +129,11 @@ ensena(
           guarda: entra(bolillo, -3, 20.5, 0, { status: 'ACTIVE' }),
         },
         {
-          dice: '3 piezas cubren lo que ya se vendió sin existencia.',
+          dice: '3 piezas cubren lo que ya había salido sin existencia.',
           guarda: { tabla: 'StockBatch', es: { rawMaterialId: bolillo.id, initialQuantity: 20.5 }, a: { remainingQuantity: 17.5 } },
         },
         {
-          dice: 'Entra sin costo, porque no tiene uno guardado.',
+          dice: 'Su costo es de $0.00.',
           guarda: { tabla: 'RawMaterialMovement', es: { rawMaterialId: bolillo.id, quantity: 20.5 }, a: { costImpact: 0 } },
         },
         { dice: 'Es su primera producción.', regla: 'no tenía ninguna' },
@@ -261,8 +261,8 @@ ensena('undo_production', 'una parte ya caducó y otra ya se vendió', ['venueId
   await prisma.rawMaterial.update({ where: { id: bolillo.id }, data: { currentStock: 3 } })
   const orden = [concha, bolillo].sort((a, b) => (a.id < b.id ? -1 : 1))
   const dice = (ya: boolean) => ({
-    [concha.id]: `${ya ? 'Se quitaron 4 piezas de «Concha»: quedan -4' : 'Se quitan 4 piezas de «Concha»: hoy hay 0 y quedarían -4'}, porque ya se usaron. Ya habían caducado 6 piezas, que no se ${ya ? 'volvieron' : 'vuelven'} a quitar.`,
-    [bolillo.id]: `${ya ? 'Se quitaron 10 piezas de «Bolillo»: quedan -7' : 'Se quitan 10 piezas de «Bolillo»: hoy hay 3 y quedarían -7'}, porque ya se usaron.`,
+    [concha.id]: `${ya ? 'Se quitaron 4 piezas de «Concha»: quedan -4' : 'Se quitan 4 piezas de «Concha»: hoy hay 0 y quedarían -4'}. De esa producción ya habían salido 4 piezas: por eso ${ya ? 'queda' : 'quedaría'} en negativo. Ya habían caducado 6 piezas, que no se ${ya ? 'volvieron' : 'vuelven'} a quitar.`,
+    [bolillo.id]: `${ya ? 'Se quitaron 10 piezas de «Bolillo»: quedan -7' : 'Se quitan 10 piezas de «Bolillo»: hoy hay 3 y quedarían -7'}. De esa producción ya habían salido 7 piezas: por eso ${ya ? 'queda' : 'quedaría'} en negativo.`,
   })
   const deshecha = { rawMaterialId: expect.any(String), type: 'ADJUSTMENT', unit: 'PIECE', reason: 'Producción deshecha' }
   const efectos: Record<string, Efecto[]> = {
@@ -318,6 +318,46 @@ ensena('undo_production', 'una parte ya caducó y otra ya se vendió', ['venueId
         })),
       },
       message: ['Listo: la producción quedó deshecha.', ...orden.map(({ id }) => dice(true)[id])].join(' '),
+    },
+    alRepetir: { alreadyUndone: true, message: 'Esa producción ya estaba deshecha; no se quitó nada otra vez.' },
+  }
+})
+
+ensena('undo_production', 'lo que se vendió de ella se quita de la siguiente', ['venueId', 'runId'], async () => {
+  const concha = await horneada('Concha', 0, 4)
+  const primera = await producir(concha.id, 10)
+  const { createdAt } = await prisma.inventoryProductionRun.findUniqueOrThrow({ where: { id: primera.runId } })
+  // Se vendieron 4 de la primera, y luego salió otra producción de 10.
+  await prisma.stockBatch.update({ where: { id: primera.items[0].batchId! }, data: { remainingQuantity: 6 } })
+  await prisma.rawMaterial.update({ where: { id: concha.id }, data: { currentStock: 6 } })
+  const segunda = await producir(concha.id, 10, primera.runId)
+  const [uno, dos] = [primera, segunda].map(r => r.items[0].batchId!)
+  return {
+    ...{ c: mundo.c, conocidos: [mundo.m.venueId] },
+    interno: { ...interno, 'InventoryProductionRun.undoneAt': 'cuándo' },
+    pedir: { venueId: mundo.m.venueId, runId: primera.runId },
+    mensaje: [
+      { dice: `Se deshace la producción del ${hora(createdAt)} (${await laDuena()}).`, regla: 'cuál es' },
+      {
+        dice: 'Se quitan 10 piezas de «Concha»: hoy hay 16 y quedarían 6. De esa producción ya habían salido 4 piezas: se quitan de otros lotes.',
+        guarda: [
+          { tabla: 'RawMaterial', es: { id: concha.id }, de: { currentStock: 16 }, a: { currentStock: 6 } },
+          ...sale(concha.id, uno, 16, 6, 0, -24).slice(1),
+          sale(concha.id, dos, 10, 4, 6, -16)[1],
+          { tabla: 'StockBatch', es: { id: dos }, de: { remainingQuantity: 10 }, a: { remainingQuantity: 6 } },
+        ],
+      },
+      QUEDA_MARCADA(primera.runId),
+    ],
+    datos: {
+      ...{ venueId: mundo.m.venueId, runId: primera.runId },
+      items: [{ rawMaterialId: concha.id, name: 'Concha', unit: 'PIECE', quantity: '10', stockNow: 16 }],
+    },
+    contesta: {
+      ...{ ok: true, venueId: mundo.m.venueId, runId: primera.runId, alreadyUndone: false, undoneAt: expect.any(String) },
+      items: [{ rawMaterialId: concha.id, name: 'Concha', unit: 'PIECE', quantity: '10', newStock: '6' }],
+      message:
+        'Listo: la producción quedó deshecha. Se quitaron 10 piezas de «Concha»: quedan 6. De esa producción ya habían salido 4 piezas: se quitaron de otros lotes.',
     },
     alRepetir: { alreadyUndone: true, message: 'Esa producción ya estaba deshecha; no se quitó nada otra vez.' },
   }

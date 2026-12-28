@@ -472,7 +472,7 @@ ensena(
           sigueIgual: { tabla: 'Inventory', es: { productId: p.id, currentStock: 10 } },
         },
         {
-          dice: 'Deja de sincronizar sus existencias con Shopify, y lo que falte mandarle se descarta.',
+          dice: 'Deja de sincronizar sus existencias con Shopify: lo que todavía no se le manda ya no se manda, y un envío que iba en camino puede llegar.',
           guarda: [
             {
               ...{ tabla: 'ShopifyVariantLink', es: { productId: p.id } },

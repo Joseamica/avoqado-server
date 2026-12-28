@@ -343,21 +343,21 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         select: { id: true, pricePerUnit: true, unit: true },
       })
       const version = vigente?.id ?? 'sin-precio'
+      const pedido = new Decimal(pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
       const change = {
         from: vigente ? { pricePerUnit: num(vigente.pricePerUnit), unit: vigente.unit } : null,
-        to: { pricePerUnit, unit: rawMaterial.unit },
+        to: { pricePerUnit: pedido.toNumber(), unit: rawMaterial.unit },
       }
       const stale = () => text({ ...YA_CAMBIO, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
       const yaLoTiene = () =>
         text({
-          ...{ ok: true, unchanged: true, venueId, supplierId, rawMaterialId, change },
-          message: `«${supplier.name}» ya cobra $${precioEnTexto(new Decimal(vigente!.pricePerUnit))} ${porUnidad(rawMaterial.unit)} de «${rawMaterial.name}».`,
+          // Vale lo pedido, aunque la lectura de arriba sea de antes de que otra persona lo guardara (Codex existencias r1 H14).
+          ...{ ok: true, unchanged: true, venueId, supplierId, rawMaterialId, change: { from: change.to, to: change.to } },
+          message: `«${supplier.name}» ya cobra $${precioEnTexto(pedido)} ${porUnidad(rawMaterial.unit)} de «${rawMaterial.name}».`,
         })
       // Codex r1 #6: si la confirmación anterior sí se guardó y se perdió la respuesta, ya vale lo pedido: no hay nada que repetir.
       // Se compara como lo guarda la columna, a 8 decimales (Codex r2 #6).
-      const yaQuedo =
-        vigente?.unit === rawMaterial.unit &&
-        new Decimal(vigente.pricePerUnit).eq(new Decimal(pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD))
+      const yaQuedo = vigente?.unit === rawMaterial.unit && new Decimal(vigente.pricePerUnit).eq(pedido)
       if (yaQuedo) return yaLoTiene()
       if (confirm && expectedPricingId !== version) return stale()
       const guardar = (revisar: Revisar<TarifaQueCambia>) =>

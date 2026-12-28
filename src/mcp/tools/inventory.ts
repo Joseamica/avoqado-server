@@ -37,7 +37,7 @@ import { BatchStatus, MovementType, RawMaterialMovementType, RawMaterialCategory
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import { cayoEnOtro, porQueNo, siSeRepite } from '../loQueSeVio'
 import { ensayar, soloSiEs } from '@/utils/ensayar'
-import { deCuantoACuanto, detalles, di, dia, seEnciendeElAviso, verbo, zonaDe } from './existencias'
+import { deCuantoACuanto, detalles, di, dia, suAviso, verbo, zonaDe } from './existencias'
 
 const MOVEMENT_TYPE = {
   adjustment: MovementType.ADJUSTMENT,
@@ -79,8 +79,8 @@ const loQueHaceElAjuste = (name: string, delta: number, h: LoQueHaceElAjuste, un
     : verbo(n, entra ? 'Entra' : 'Sale', entra ? 'Entran' : 'Salen')
   return [
     `${mueve} ${di(n, unidad)} de «${name}»: ${deCuantoACuanto(h.habia, h.quedan, ya)}.`,
-    ...detalles(h, { unidad, zona, ya, entra }),
-    ...seEnciendeElAviso(h.aviso, h.quedan, unidad),
+    ...detalles(h, { unidad, zona, ya }),
+    ...suAviso(h.aviso, h.quedan, unidad, ya),
   ]
 }
 
@@ -102,7 +102,7 @@ const loQueHaceConElLote = (
     ...(n > 0
       ? [
           `${retiene ? verbo(n, ya ? 'Salió' : 'Sale', ya ? 'Salieron' : 'Salen') : verbo(n, ya ? 'Regresó' : 'Regresa', ya ? 'Regresaron' : 'Regresan')} ${di(n, unidad)} ${retiene ? 'de' : 'a'} existencias: ${deCuantoACuanto(h.habia, Number(new Decimal(h.habia).add(h.mueve)), ya)}.`,
-          ...detalles({ costo: h.costo, cubre: h.cubre }, { unidad, zona, ya, entra: !retiene }),
+          ...detalles({ costo: h.costo, cubre: h.cubre }, { unidad, zona, ya }),
         ]
       : retiene
         ? [

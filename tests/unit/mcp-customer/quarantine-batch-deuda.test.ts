@@ -91,7 +91,7 @@ describe('quarantine_batch · liberar con el insumo en negativo (D14)', () => {
     const data = await c.call(args)
     expect(data?.requiresConfirmation).toBe(true)
     expect(data?.message).toContain(
-      'Regresan 5 kg a existencias: hoy hay -2 y quedarían 3. 2 kg cubren lo que ya se vendió sin existencia. Su costo es de $500.00.',
+      'Regresan 5 kg a existencias: hoy hay -2 y quedarían 3. 2 kg cubren lo que ya había salido sin existencia. Su costo es de $500.00.',
     )
     expect(mockRelease).not.toHaveBeenCalled()
   })

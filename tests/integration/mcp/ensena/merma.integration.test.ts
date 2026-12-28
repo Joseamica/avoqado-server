@@ -230,7 +230,7 @@ ensena(
           ],
         },
         {
-          dice: 'Queda en su punto de reorden (2 L) o menos y se enciende su aviso de existencia baja, que también les llega a gerentes y dueños.',
+          dice: 'Queda en su punto de reorden (2 L) o menos: después de guardar sale su aviso de existencia baja para gerentes y dueños.',
           guarda: [
             {
               tabla: 'LowStockAlert',
@@ -251,7 +251,7 @@ ensena(
         '1',
         '1',
         '0',
-        'Listo: quedó registrada la merma de 1 L de «Leche». Se descontó 1 L de existencias: hoy quedan 2 L. En el reporte de mermas suma $30.00. Queda en su punto de reorden (2 L) o menos y se enciende su aviso de existencia baja, que también les llega a gerentes y dueños.',
+        'Listo: quedó registrada la merma de 1 L de «Leche». Se descontó 1 L de existencias: hoy quedan 2 L. En el reporte de mermas suma $30.00. Quedó en su punto de reorden (2 L) o menos: su aviso de existencia baja para gerentes y dueños sale aparte, y aquí no se confirma que haya llegado.',
       ),
     }
   },

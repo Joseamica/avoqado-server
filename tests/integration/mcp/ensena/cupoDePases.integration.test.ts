@@ -183,7 +183,7 @@ ensena(
       contesta: contesta(
         `${s.dia} todo el día`,
         'se quita la excepción (se usa el tope general (sin tope (todos los lugares libres)))',
-        `l${donde}, se quitó el límite para ${SOCIOS}.`,
+        `l${donde}, se quitó el límite de 2 lugares por clase para ${SOCIOS}. Se les ofrecen todos los lugares libres.`,
       ),
     }
   },
@@ -243,6 +243,17 @@ describe('lo que ya no es', () => {
       maxSpots: null,
     })
     expect(message).toContain(`Hoy quedaría la regla de los ${plural(s.dia)} a las 09:00: 3 lugares por clase.`)
+  })
+
+  it('mover el tope general no detiene el cambio de una hora con su propia regla', async () => {
+    const s = await clase(3, '09:00')
+    const general = await regla('DEFAULT', 4)
+    await regla('WEEKLY', 5, { weekday: s.weekday, startMinute: 540 })
+    const pedir = { venueId: mundo.m.venueId, scope: 'WEEKLY', weekday: s.weekday, startTime: '09:00', maxSpots: 2 }
+    const vista = await mundo.c.call(HERRAMIENTA, pedir)
+    await prisma.aggregatorCapacityRule.update({ where: { id: general.id }, data: { maxSpots: 9 } })
+    const si = { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken }
+    expect(await mundo.c.call(HERRAMIENTA, si)).toMatchObject({ ok: true, resultado: '2 lugar(es)' })
   })
 
   it('🔴 si alguien movió la regla que quedaría, se detiene', async () => {
