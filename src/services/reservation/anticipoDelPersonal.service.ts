@@ -530,12 +530,15 @@ const exigirElQueVio = ({ pedidoEl }: DelQueVio, hoy: Anticipo) => {
 
 /** La liga del mismo anticipo, al mismo teléfono, no sale dos veces en este rato. */
 const RECIEN_MANDADA_MS = 60_000
-/** Las que van en camino. ponytail: en memoria, el SERVIDOR es uno; al publicar conviven dos unos segundos y podrían salir dos mensajes. */
-const enCamino = new Map<string, Promise<'SENT' | 'FAILED'>>()
+/**
+ * Las que van en camino y las que acaban de salir. No se mira la hora guardada en la cita: una lectura atrasada todavía no la trae.
+ * ponytail: en memoria, el SERVIDOR es uno; al publicar conviven dos unos segundos y podrían salir dos mensajes.
+ */
+const mandadas = new Map<string, Promise<'SENT' | 'FAILED'>>()
 
 /**
- * hz:0e9fdf20:D23: la pida quien la pida (la caja, el panel o la IA), sale una vez. Quien la pide mientras WhatsApp contesta (hasta 10 s) espera
- * ese mismo envío y recibe su mismo resultado: antes la veía «Sin enviar», la mandaba y al cliente le llegaban dos.
+ * hz:0e9fdf20:D23: la pida quien la pida (la caja, el panel o la IA), sale una vez por minuto. Quien la pide mientras WhatsApp contesta (hasta
+ * 10 s) espera ese mismo envío y recibe su mismo resultado: antes la veía «Sin enviar», la mandaba y al cliente le llegaban dos.
  */
 export async function mandarLigaDelAnticipo(
   a: DelQueVio & { staffId: string; procedencia?: Procedencia },
@@ -547,18 +550,19 @@ export async function mandarLigaDelAnticipo(
   })
   if (!cita) return 'FAILED'
   exigirElQueVio(a, cita)
-  const { depositAmount, depositRequestedAt, depositLinkSentAt } = cita
+  const { depositAmount, depositRequestedAt } = cita
   if (!depositAmount || !depositRequestedAt) return 'FAILED'
   const { phone } = contactoDeLaReserva(cita)
   if (!phone) return 'NO_PHONE'
 
-  // De la lectura a aquí no se espera nada: si otro envío acaba de terminar, esa lectura ya trae su hora.
   const cual = [reservationId, depositRequestedAt.getTime(), phone].join(' ')
-  const yaVa = enCamino.get(cual)
-  if (yaVa) return yaVa
-  if (depositLinkSentAt && Date.now() - depositLinkSentAt.getTime() < RECIEN_MANDADA_MS) return 'SENT'
-  const envio = enviarLiga(cita, phone, depositAmount, a).finally(() => enCamino.delete(cual))
-  enCamino.set(cual, envio)
+  const ya = mandadas.get(cual)
+  if (ya) return ya
+  const envio = enviarLiga(cita, phone, depositAmount, a)
+  mandadas.set(cual, envio)
+  const olvidar = () => mandadas.delete(cual)
+  if ((await envio) === 'SENT') setTimeout(olvidar, RECIEN_MANDADA_MS).unref()
+  else olvidar()
   return envio
 }
 
@@ -581,19 +585,24 @@ async function enviarLiga(
       10_000,
     )
     // hz:0e9fdf20:D1: mientras WhatsApp contestaba pudieron pedir otro importe o corregir el teléfono: «Enviada» no hablaría de éste.
-    await prisma.reservation
-      .updateMany({
-        where: {
-          id: reservationId,
-          venueId,
-          depositRequestedAt,
-          guestPhone,
-          customerId,
-          ...(customer && { customer: { phone: customer.phone } }),
-        },
-        data: { depositLinkSentAt: new Date() },
-      })
-      .catch(error => logger.error('[ANTICIPO DEL PERSONAL] Liga enviada sin anotar', { reservationId, venueId, error }))
+    await withDeadlockRetry(
+      async tx => {
+        // D23: si su teléfono se está guardando en este momento, espera a que termine; si no, todavía vería el de antes.
+        if (customerId) await tx.$queryRaw`SELECT 1 FROM "Customer" WHERE "id" = ${customerId} FOR SHARE`
+        await tx.reservation.updateMany({
+          where: {
+            id: reservationId,
+            venueId,
+            depositRequestedAt,
+            guestPhone,
+            customerId,
+            ...(customer && { customer: { phone: customer.phone } }),
+          },
+          data: { depositLinkSentAt: new Date() },
+        })
+      },
+      { etiqueta: 'anticipo-liga-enviada' },
+    ).catch(error => logger.error('[ANTICIPO DEL PERSONAL] Liga enviada sin anotar', { reservationId, venueId, error }))
     void logAction({
       staffId,
       venueId,

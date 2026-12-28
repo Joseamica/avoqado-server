@@ -51,7 +51,9 @@ import { updateCustomer } from '@/services/dashboard/customer.dashboard.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 import { ligarContacto } from '@/services/public/sesionDeCliente.service'
+import { mandarLigaDelAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import { olvidarLigasEnviadas } from '@/services/reservation/contactoDeLaReserva'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 jest.setTimeout(60_000)
@@ -589,14 +591,16 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
       await dosVeces(`${id}/deposit-request`, { amount: 300, sendWhatsApp: true })
       expect(meta).toHaveBeenCalledTimes(1)
-      await haceRato(id)
+      pasaUnMinuto()
       await dosVeces(`${id}/deposit-request/send`)
       expect(meta).toHaveBeenCalledTimes(2)
     })
 
-    /** Salió hace más de un minuto: volver a mandarla ya es otro mensaje. */
-    const haceRato = (id: string) =>
-      prisma.reservation.update({ where: { id }, data: { depositLinkSentAt: new Date(Date.now() - 61_000) } })
+    /** Pasa el minuto en que no sale otra igual. */
+    let relojes: jest.SpyInstance
+    beforeEach(() => (relojes = jest.spyOn(global, 'setTimeout')))
+    afterEach(() => relojes.mockRestore())
+    const pasaUnMinuto = () => relojes.mock.calls.filter(([, ms]) => ms === 60_000).forEach(([olvidar]) => olvidar())
 
     it.each<[string, () => unknown, string]>([
       ['sale', aceptada, 'SENT'],
@@ -632,9 +636,27 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       expect(await Promise.all([mandar(), mandar(), mandar()])).toEqual(['SENT', 'SENT', 'SENT'])
       expect(await mandar()).toBe('SENT')
       expect(meta).toHaveBeenCalledTimes(2)
-      await haceRato(id)
+      pasaUnMinuto()
       expect(await mandar()).toBe('SENT')
       expect(meta).toHaveBeenCalledTimes(3)
+    })
+
+    it('D23 · otra caja leyó la cita antes de que saliera, y esa lectura contesta después: un solo mensaje', async () => {
+      const { id: reservationId } = await pedida({ customerId: await ficha() })
+      const manda = () => mandarLigaDelAnticipo({ venueId: venueId!, reservationId, staffId: staffId! })
+      const deVerdad = prisma.reservation.findFirst.bind(prisma.reservation)
+      let otra!: ReturnType<typeof manda>
+      meta.mockImplementationOnce(async () => {
+        const lectura = jest
+          .spyOn(prisma.reservation, 'findFirst')
+          .mockImplementationOnce(((q: any) => deVerdad(q).then(vieja => una.then(() => vieja))) as any)
+        otra = manda()
+        lectura.mockRestore()
+        return aceptada()
+      })
+      const una = manda()
+      expect([await una, await otra]).toEqual(['SENT', 'SENT'])
+      expect(meta).toHaveBeenCalledTimes(1)
     })
 
     it('reenviar y que esta vez no salga no borra cuándo salió la anterior', async () => {
@@ -647,7 +669,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
     it('Meta la aceptó y la base no guardó la hora: dice que salió', async () => {
       const { id } = await pedida({ customerId: await ficha() })
-      const falla = jest.spyOn(prisma.reservation, 'updateMany').mockRejectedValueOnce(new Error('la base no contestó'))
+      const falla = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('la base no contestó'))
       const r = await panel('post', `${id}/deposit-request/send`)
       falla.mockRestore()
       expect(r).toMatchObject({ status: 200, body: { whatsapp: 'SENT' } })
@@ -716,6 +738,31 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         })
         expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'SENT' })
         expect((await leer(id)).depositLinkSentAt).toBeNull()
+      })
+
+      it('D23 · sale mientras se guarda el teléfono corregido: no guarda que salió, y volver a mandarla sí llega al nuevo', async () => {
+        const [viejo, nuevo] = [telefono(), telefono()]
+        const { id, customerId: suFicha } = await pedida({ customerId: await ficha(viejo) })
+        let corrige!: Promise<unknown>
+        meta.mockImplementationOnce(async () => {
+          // `updateCustomer` ya buscó qué ligas olvidar y todavía no termina.
+          await new Promise<void>(yaBusco => {
+            corrige = prisma.$transaction(async tx => {
+              await tx.$queryRaw`SELECT 1 FROM "Customer" WHERE "id" = ${suFicha} FOR NO KEY UPDATE`
+              await olvidarLigasEnviadas(tx, { venueId: venueId!, customerId: suFicha! })
+              yaBusco()
+              await new Promise(listo => setTimeout(listo, 400))
+              await tx.customer.update({ where: { id: suFicha! }, data: { phone: nuevo } })
+            })
+          })
+          return aceptada()
+        })
+        await panel('post', `${id}/deposit-request/send`).expect(200)
+        await corrige
+        expect((await leer(id)).depositLinkSentAt).toBeNull()
+        await panel('post', `${id}/deposit-request/send`).expect(200)
+        expect(mensajes().map(m => m.a)).toEqual([`52${viejo}`, `52${nuevo}`])
+        expect((await leer(id)).depositLinkSentAt).not.toBeNull()
       })
 
       it('le ligan su ficha, con otro teléfono, mientras Meta contesta: no guarda que salió', async () => {
