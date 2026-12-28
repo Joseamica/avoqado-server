@@ -247,14 +247,13 @@ describe('createReservation PostgreSQL contract', () => {
   // los minutos del extra; el SERVIDOR no los vuelve a sumar (antes: servicio de 60 + extra de 15 quedaba de 90).
   it('D6: la cita de la página publicada dura servicio + extra, sin sumar el extra dos veces', async () => {
     const extra = [{ productId: productA, modifierId, quantity: 1 }]
-    // Con lista de servicios, el controlador ya puso `duration` = el catálogo (60).
+    // Con lista o sin ella, `duration` es lo que sumó la página: servicio + extra (75).
     const conLista = nextWindow(75)
     const a = await createReservation(
       venueId,
-      { ...conLista, duration: 60, productId: productA, productIds: [productA], modifierSelections: extra, guestName: 'D6' },
+      { ...conLista, duration: 75, productId: productA, productIds: [productA], modifierSelections: extra, guestName: 'D6' },
       { writeOrigin: 'PUBLIC' },
     )
-    // Sin lista (página vieja), `duration` es lo que sumó la página: servicio + extra (75).
     const sinLista = nextWindow(75)
     const b = await createReservation(
       venueId,
@@ -317,7 +316,7 @@ describe('createReservation PostgreSQL contract', () => {
     expect(await inspector.calendarSyncOutbox.count({ where: { venueId } })).toBe(0)
   })
 
-  it('mints a base modifier hold with the final interval and keeps legacy raw compatibility', async () => {
+  it('mints a modifier hold with the final interval, whether or not the received end already carries the extras', async () => {
     const baseWindow = nextWindow(60)
     const base = await mintNormalAppointmentHold({
       venueId,
@@ -326,7 +325,8 @@ describe('createReservation PostgreSQL contract', () => {
       modifierSelections: [{ productId: productA, modifierId }],
       windowSemantics: 'base',
     })
-    const legacyWindow = nextWindow(60)
+    // Sin `base`, la página manda servicio + extra (hz:390a177e:D1).
+    const legacyWindow = nextWindow(75)
     const legacy = await mintNormalAppointmentHold({
       venueId,
       ...legacyWindow,

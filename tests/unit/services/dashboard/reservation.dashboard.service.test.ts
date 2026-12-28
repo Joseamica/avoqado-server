@@ -1155,12 +1155,9 @@ describe('Reservation Dashboard Service', () => {
         jest
           .spyOn(reservationSettingsService, 'getReservationSettings')
           .mockResolvedValue(makeReservationSettings({ capacityMode: 'pacing', pacingMaxPerSlot: null }))
-        prismaMock.product.findFirst.mockResolvedValue({
-          id: 'prod-1',
-          price: new Prisma.Decimal(100),
-          eventCapacity: null,
-          type: 'APPOINTMENTS_SERVICE',
-        } as any)
+        const servicio = { id: 'prod-1', price: new Prisma.Decimal(100), eventCapacity: null, type: 'APPOINTMENTS_SERVICE', duration: 60 }
+        prismaMock.product.findFirst.mockResolvedValue(servicio as any)
+        prismaMock.product.findMany.mockResolvedValue([servicio] as any)
         prismaMock.reservation.findUnique.mockResolvedValue(null)
         prismaMock.reservation.create.mockImplementation(async ({ data }: any) => createMockReservation(data))
         const occupancy = jest

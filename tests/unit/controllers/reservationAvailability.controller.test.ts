@@ -3053,7 +3053,12 @@ describe('reservation availability controller boundaries', () => {
       publicBooking: { ...settings.publicBooking, showStaffPicker: false },
     })
     prismaMock.product.findMany.mockResolvedValue(
-      expectedProductIds.map(id => ({ id, type: 'APPOINTMENTS_SERVICE', duration: 3, durationMinutes: null })) as any,
+      expectedProductIds.map(id => ({
+        id,
+        type: 'APPOINTMENTS_SERVICE',
+        duration: 60 / expectedProductIds.length,
+        durationMinutes: null,
+      })) as any,
     )
     prismaMock.productModifierGroup.findMany.mockResolvedValue([])
     prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
