@@ -22,7 +22,7 @@ import {
 } from '@/services/master-catalog/catalogManagedMask.service'
 import { resolveCatalogVenueContext } from '@/services/master-catalog/masterCatalogRead.service'
 import { ScopeError, requireCatalogWriteScope } from '../guard'
-import { loQueImporta, loQueImporto, loQuePublica, loQuePublico } from '../loQueCambiaEnElCatalogo'
+import { loQueImporta, loQueImporto, loQuePublica, loQuePublico, otrosQueImporta } from '../loQueCambiaEnElCatalogo'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
 
@@ -118,6 +118,13 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
   )
 
   server.tool(
+    'get_catalog_import_changes',
+    'Read another page (50 items) of what a previewed catalog import would change, with today and new values. preview_catalog_import returns page 1 in `changes`; when it also returns `totalPages`, read the remaining pages before asking the user to confirm.',
+    { importBatchId: z.string().min(1).max(256), page: z.number().int().min(1).max(1000) },
+    async ({ importBatchId, page }) => text(await otrosQueImporta((await readContext(scope)).organizationId, importBatchId, page)),
+  )
+
+  server.tool(
     'confirm_catalog_import',
     'Confirm a previously previewed catalog import.',
     {
@@ -161,7 +168,7 @@ export function registerMasterCatalogTools(server: McpServer, scope: McpScope) {
     async input => {
       const context = await commandContext(scope)
       const quedo = await catalogPublicationService.confirm(context, input as never)
-      return text({ ...quedo, message: await loQuePublico(context.organizationId, quedo) })
+      return text({ ...quedo, ...(await loQuePublico(context.organizationId, quedo)) })
     },
   )
 

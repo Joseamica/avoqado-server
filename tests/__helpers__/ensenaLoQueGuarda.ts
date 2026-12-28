@@ -338,10 +338,13 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
 
   // 3. Repetir la misma confirmación (se perdió la respuesta) no guarda ni manda nada otra vez, y no contesta «ya cambió».
   const repetida = await confirmar(c, herramienta, vista, caso.loConfirma)
-  // Repetir vuelve a preguntarle a Stripe cómo va: sólo se mueve la hora de la siguiente pregunta.
-  const otraVez = cambiosDe(despues, await fotoQuieta()).filter(
-    x => !x.antes || !x.despues || Object.keys(x.despues).some(k => k !== 'updatedAt' && k !== 'nextCheckAt'),
-  )
+  // Repetir vuelve a preguntarle a Stripe cómo va ESA devolución: sólo se mueve la hora de la siguiente pregunta.
+  const otraPregunta = (x: Cambio) =>
+    x.tabla === 'OnlineOrderCardRefund' &&
+    x.antes &&
+    x.despues &&
+    Object.keys(x.despues).every(k => k === 'updatedAt' || k === 'nextCheckAt')
+  const otraVez = cambiosDe(despues, await fotoQuieta()).filter(x => !otraPregunta(x))
   exigir(!otraVez.length, `Repetir la confirmación volvió a guardar:\n${enCorto(otraVez)}`)
   exigir(!repetida.stale && !repetida.needsInput, `Repetir la confirmación contestó: ${JSON.stringify(repetida)}`)
   // Y contesta lo que ya se hizo: un error distinto también dejaría la base igual.

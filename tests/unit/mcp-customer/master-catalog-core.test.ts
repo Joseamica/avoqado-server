@@ -82,7 +82,7 @@ describe('H1A venue catalog permission defaults', () => {
 describe('H1A exact MCP tool surface', () => {
   beforeEach(() => jest.clearAllMocks())
 
-  it('lists exactly seven tools and enforces schemas through the real MCP protocol', async () => {
+  it('lists exactly eight tools and enforces schemas through the real MCP protocol', async () => {
     const server = new McpServer({ name: 'catalog-test', version: '1.0.0' })
     const client = new Client({ name: 'catalog-client-test', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -94,6 +94,7 @@ describe('H1A exact MCP tool surface', () => {
       'list_catalog_items',
       'get_catalog_item',
       'preview_catalog_import',
+      'get_catalog_import_changes',
       'confirm_catalog_import',
       'preview_catalog_publication',
       'confirm_catalog_publication',

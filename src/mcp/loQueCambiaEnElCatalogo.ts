@@ -8,12 +8,14 @@ import {
   type CatalogImportStagedPayloadV1,
 } from '@/services/master-catalog/catalogImportStagedPayload.service'
 import { CATALOG_ITEM_DETAIL_SELECT, type CatalogItemDetailRow } from '@/services/master-catalog/catalogItem.types'
+import { CATALOG_PUBLICATION_TARGET_CAP } from '@/services/master-catalog/catalogPublicationPreview.service'
 import type { CatalogPublicationPreview, CatalogPublicationPreviewLine, CatalogPublicationResult } from '@/types/master-catalog'
 import prisma from '@/utils/prismaClient'
 import { unidadLegible } from './tools/existencias'
 
-/** Cuántos artículos trae `changes`, y cuántos caben en una frase; de lo demás se dice cuántos faltan. */
-const EN_LA_LISTA = 20
+/** Cuántos artículos de un archivo trae cada página de `changes`; los demás se piden con `get_catalog_import_changes`. */
+const POR_PAGINA = 50
+/** Cuántos caben en una frase; de más sólo se dice cuántos son. */
 const EN_EL_MENSAJE = 3
 
 const CAMPOS: Record<string, string> = {
@@ -98,10 +100,10 @@ function enFrase(valores: Valor[]): string {
 const sinArticulo = (campo: string) => nombreDe(campo).replace(/^(el|la|los) /, '')
 const enDatos = (valores: Valor[]) => valores.map(v => ({ field: sinArticulo(v.campo), from: v.de, to: v.a }))
 const cuantos = (n: number, uno: string, varios: string) => `${n.toLocaleString('es-MX')} ${n === 1 ? uno : varios}`
-/** «La lista enseña los primeros 20; faltan 5.» */
+/** «La lista enseña los primeros 50; faltan 5, que se pueden pedir antes de confirmar.» */
 const cuantosFaltan = (total: number) =>
-  total > EN_LA_LISTA
-    ? `La lista enseña los primeros ${EN_LA_LISTA}; ${total - EN_LA_LISTA === 1 ? 'falta 1' : `faltan ${(total - EN_LA_LISTA).toLocaleString('es-MX')}`}.`
+  total > POR_PAGINA
+    ? `La lista enseña los primeros ${POR_PAGINA}; ${total - POR_PAGINA === 1 ? 'falta 1, que se puede' : `faltan ${(total - POR_PAGINA).toLocaleString('es-MX')}, que se pueden`} pedir antes de confirmar.`
     : 'Están en la lista.'
 const juntas = (frases: Array<string | false | undefined>) => frases.filter(Boolean).join(' ')
 
@@ -139,7 +141,7 @@ async function losProductos(organizationId: string, lineas: Array<{ productId: s
   const filas = await prisma.product.findMany({
     where: { id: { in: lineas.map(l => l.productId) }, venue: { organizationId } },
     select: { id: true, name: true, price: true, venue: { select: { name: true } } },
-    take: EN_LA_LISTA,
+    take: CATALOG_PUBLICATION_TARGET_CAP,
   })
   return new Map(filas.map(p => [p.id, p]))
 }
@@ -150,12 +152,11 @@ export async function loQuePublica(organizationId: string, vista: CatalogPublica
   const falta = lines.filter(l => l.diagnosticCode || deLaSucursal(l, 'UNDECIDED').length)
   const cambian = lines.filter(l => activa || cambiaron(l).length || deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE').length)
   const deQuien = vista.canConfirm ? cambian : falta
-  const enLaLista = deQuien.slice(0, EN_LA_LISTA)
-  const productos = await losProductos(organizationId, enLaLista)
+  const productos = await losProductos(organizationId, deQuien)
   const donde = (l: { productId: string }) => `«${productos.get(l.productId)?.name}» en ${productos.get(l.productId)?.venue.name}`
   const sucursales = cuantos(new Set(deQuien.map(l => l.venueId)).size, 'sucursal', 'sucursales')
   const frase = (l: CatalogPublicationPreviewLine) => {
-    if (activa) return `Se activa ${donde(l)}, con su precio de ${formatoPesos(productos.get(l.productId)!.price)}.`
+    if (activa) return `Se activa ${donde(l)}; su precio hoy es ${formatoPesos(productos.get(l.productId)!.price)}.`
     const respeta = deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE')
     const sinDecidir = deLaSucursal(l, 'UNDECIDED')
     if (!vista.canConfirm) return `${donde(l)}: ${l.diagnostic ?? `falta decidir ${porDecidir(sinDecidir)}.`}`
@@ -165,17 +166,20 @@ export async function loQuePublica(organizationId: string, vista: CatalogPublica
   const message = juntas([
     !vista.canConfirm && 'Todavía no se puede publicar.',
     !deQuien.length && 'Nada cambia: esos productos ya están como en el catálogo.',
-    ...(pocos ? enLaLista.map(frase) : []),
+    ...(pocos ? deQuien.map(frase) : []),
     !pocos && `${vista.canConfirm ? 'Cambian' : 'Hay que revisar'} ${cuantos(deQuien.length, 'producto', 'productos')} en ${sucursales}.`,
-    !pocos && cuantosFaltan(deQuien.length),
+    !pocos && 'Están en la lista.',
     vista.canConfirm && !activa && !!deQuien.length && 'Los precios de venta no cambian.',
   ])
   return {
     message,
-    changes: enLaLista.map(l => ({
+    // Todos: `lines` ya los trae y sin su nombre no se sabe cuál es cuál.
+    changes: deQuien.map(l => ({
       product: productos.get(l.productId)?.name,
       venue: productos.get(l.productId)?.venue.name,
-      ...(activa ? { active: { from: false, to: true } } : { values: enDatos(cambiaron(l)) }),
+      ...(activa
+        ? { active: { from: false, to: true }, priceToday: formatoPesos(productos.get(l.productId)!.price) }
+        : { values: enDatos(cambiaron(l)) }),
       ...(deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE').length
         ? { keptFromVenue: deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE').map(v => ({ field: sinArticulo(v.campo), value: v.de })) }
         : {}),
@@ -191,29 +195,63 @@ export async function loQuePublico(
   r: CatalogPublicationResult | { state: 'IN_PROGRESS'; retryAfterSeconds: number },
 ) {
   if (r.state === 'IN_PROGRESS')
-    return `Todavía se está publicando. Pregunta otra vez en ${cuantos(r.retryAfterSeconds, 'segundo', 'segundos')}.`
+    return { message: `Todavía se está publicando. Pregunta otra vez en ${cuantos(r.retryAfterSeconds, 'segundo', 'segundos')}.` }
   const quedaron = r.lines.filter(l => l.status === 'APPLIED')
-  if (!quedaron.length) return 'No cambió nada: esos productos ya estaban como en el catálogo.'
-  const sucursales = cuantos(new Set(quedaron.map(l => l.venueId)).size, 'sucursal', 'sucursales')
-  if (quedaron.length > EN_EL_MENSAJE) return `Quedaron publicados ${cuantos(quedaron.length, 'producto', 'productos')} en ${sucursales}.`
-  const productos = await losProductos(organizationId, quedaron)
-  const nombres = enLista(quedaron.map(l => `«${productos.get(l.productId)?.name}» en ${productos.get(l.productId)?.venue.name}`))
-  if (r.operation === 'CATALOG_PRODUCT_ACTIVATION') return `Quedó activo ${nombres}.`
-  return `${quedaron.length === 1 ? 'Quedó publicado' : 'Quedaron publicados'} ${nombres}.`
+  const respetadas = await prisma.catalogPublicationFieldDecision.findMany({
+    where: { organizationId, line: { batchId: r.publicationBatchId }, decision: 'APPROVE_LOCAL_OVERRIDE' },
+    select: { lineId: true, field: true, after: true },
+    orderBy: { field: 'asc' },
+    take: CATALOG_PUBLICATION_TARGET_CAP,
+  })
+  const loSuyo = new Map<string, Valor[]>()
+  for (const d of respetadas)
+    loSuyo.set(d.lineId, [...(loSuyo.get(d.lineId) ?? []), { campo: d.field, de: legible(d.field, d.after), a: null }])
+  const conSuyo = r.lines.filter(l => loSuyo.has(l.lineId))
+  if (!quedaron.length && !conSuyo.length) return { message: 'No cambió nada: esos productos ya estaban como en el catálogo.' }
+  const activa = r.operation === 'CATALOG_PRODUCT_ACTIVATION'
+  const productos = await losProductos(organizationId, [...quedaron, ...conSuyo])
+  const donde = (l: { productId: string }) => `«${productos.get(l.productId)?.name}» en ${productos.get(l.productId)?.venue.name}`
+  const precio = (l: { productId: string }) => formatoPesos(productos.get(l.productId)!.price)
+  const sucursales = (de: typeof quedaron) => cuantos(new Set(de.map(l => l.venueId)).size, 'sucursal', 'sucursales')
+  const quedo = () => {
+    if (quedaron.length > EN_EL_MENSAJE)
+      return `${activa ? 'Quedaron activos' : 'Quedaron publicados'} ${cuantos(quedaron.length, 'producto', 'productos')} en ${sucursales(quedaron)}.`
+    if (activa) return quedaron.map(l => `Quedó activo ${donde(l)}; su precio es ${precio(l)}.`).join(' ')
+    return `${quedaron.length === 1 ? 'Quedó publicado' : 'Quedaron publicados'} ${enLista(quedaron.map(donde))}.`
+  }
+  return {
+    message: juntas([
+      !!quedaron.length && quedo(),
+      ...(conSuyo.length <= EN_EL_MENSAJE
+        ? conSuyo.map(l => `${donde(l)} conserva ${suyos(loSuyo.get(l.lineId)!)}: quedó aprobado.`)
+        : [`Quedó aprobado que ${cuantos(conSuyo.length, 'producto conserve', 'productos conserven')} lo suyo en ${sucursales(conSuyo)}.`]),
+      !!quedaron.length && 'A las cajas les llega aparte: aquí todavía no se confirma.',
+    ]),
+    ...(activa
+      ? {
+          activated: quedaron.map(l => ({
+            product: productos.get(l.productId)?.name,
+            venue: productos.get(l.productId)?.venue.name,
+            price: precio(l),
+          })),
+        }
+      : {}),
+  }
 }
 
 // ── Importar al catálogo ─────────────────────────────────────────────────────
 
 const enElArchivo = (organizationId: string, batchId: string, sourceSheet: string) => ({ organizationId, batchId, sourceSheet })
 
-/** Cuántos artículos trae de cada cosa y los primeros, con lo que se va a guardar. */
-async function losDelArchivo(organizationId: string, batchId: string) {
+/** Cuántos artículos trae de cada cosa y los de esa página, con lo que se va a guardar. */
+async function losDelArchivo(organizationId: string, batchId: string, page = 1) {
   const [lineas, conteo] = await Promise.all([
     prisma.catalogImportLine.findMany({
       where: enElArchivo(organizationId, batchId, 'Items'),
       select: { payload: true, catalogItemId: true },
       orderBy: { sourceRow: 'asc' },
-      take: EN_LA_LISTA,
+      skip: (page - 1) * POR_PAGINA,
+      take: POR_PAGINA,
     }),
     prisma.$queryRaw<Array<{ que: string; n: number }>>`
       SELECT "payload"->'command'->>'operation' AS que, count(*)::int AS n FROM "CatalogImportLine"
@@ -229,39 +267,24 @@ async function losDelArchivo(organizationId: string, batchId: string) {
 }
 const elArticulo = (i: { name: string; sku: string }) => `«${i.name}» (${i.sku})`
 
-export async function loQueImporta(organizationId: string, vista: CatalogImportPreviewResult) {
-  if (!vista.canConfirm)
-    return {
-      message: vista.errorCount
-        ? `El archivo tiene ${cuantos(vista.errorCount, 'error', 'errores')} y no se puede importar. Corrígelo y súbelo otra vez.`
-        : 'El archivo es demasiado grande para importarlo de una vez. Pártelo en varios y súbelos por separado.',
-      changes: [],
-      totalChanges: 0,
-    }
-  const { lineas, partes, total } = await losDelArchivo(organizationId, vista.importBatchId)
+/** Los artículos de esa página del archivo, dato por dato: de cómo están hoy a como quedarían. */
+async function losArticulos(organizationId: string, batchId: string, page = 1) {
+  const { lineas, partes, total } = await losDelArchivo(organizationId, batchId, page)
   const payloads = lineas.map(l => l.payload as unknown as CatalogImportStagedPayloadV1)
   const nuevos = payloads.flatMap(p => (p.command.operation === 'RETIRE' ? [] : [p.command.input]))
   const deHoy = (where: { id: { in: string[] } }) => ({
     where: { organizationId, ...where },
     select: { id: true, name: true },
   })
-  const [hoy, marcas, fabricantes, familias, propuestas, ligas] = await Promise.all([
+  const [hoy, marcas, fabricantes, familias] = await Promise.all([
     prisma.catalogItem.findMany({
       where: { organizationId, id: { in: lineas.flatMap(l => l.catalogItemId ?? []) } },
       select: CATALOG_ITEM_DETAIL_SELECT,
-      take: EN_LA_LISTA,
+      take: POR_PAGINA,
     }),
-    prisma.catalogBrand.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.brandId) } }), take: EN_LA_LISTA }),
-    prisma.catalogManufacturer.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.manufacturerId) } }), take: EN_LA_LISTA }),
-    prisma.catalogFamily.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.familyId) } }), take: EN_LA_LISTA }),
-    prisma.$queryRaw<Array<{ tipo: string; nombre: string; total: number }>>`
-      SELECT tipo, nombre, count(*) OVER ()::int AS total FROM (
-        SELECT DISTINCT ON (p->>'capacityMarker') p->>'referenceType' AS tipo, p->>'name' AS nombre
-        FROM "CatalogImportLine" l CROSS JOIN LATERAL jsonb_array_elements(l."payload"->'referenceProposals') p
-        WHERE l."batchId" = ${vista.importBatchId} AND l."organizationId" = ${organizationId} AND l."sourceSheet" = 'Items'
-        ORDER BY p->>'capacityMarker', l."sourceRow") x
-      ORDER BY tipo, nombre LIMIT ${EN_LA_LISTA}`,
-    prisma.catalogImportLine.count({ where: enElArchivo(organizationId, vista.importBatchId, 'VenueBindingRequests') }),
+    prisma.catalogBrand.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.brandId) } }), take: POR_PAGINA }),
+    prisma.catalogManufacturer.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.manufacturerId) } }), take: POR_PAGINA }),
+    prisma.catalogFamily.findMany({ ...deHoy({ id: { in: nuevos.map(i => i.familyId) } }), take: POR_PAGINA }),
   ])
   const porId = new Map(hoy.map(i => [i.id, i]))
   const nombres = new Map([
@@ -307,6 +330,44 @@ export async function loQueImporta(organizationId: string, vista: CatalogImportP
         .filter(v => v.de !== v.a),
     }
   })
+  return {
+    ...{ articulos, partes, total },
+    changes: articulos.map(({ que, name, sku, valores }) => ({ item: name, sku, action: que, values: enDatos(valores) })),
+  }
+}
+
+/** Otra página de `changes`: los artículos que no cupieron en la vista previa del archivo. */
+export async function otrosQueImporta(organizationId: string, importBatchId: string, page: number) {
+  const lote = await prisma.catalogImportBatch.findFirst({ where: { id: importBatchId, organizationId }, select: { state: true } })
+  if (lote?.state !== 'PREVIEWED')
+    return {
+      ok: false,
+      error: lote?.state === 'APPLIED' ? 'Ese archivo ya se importó.' : 'No encontramos esa vista previa: sube el archivo otra vez.',
+    }
+  const { changes, total } = await losArticulos(organizationId, importBatchId, page)
+  return { ok: true, page, totalPages: Math.ceil(total / POR_PAGINA), totalChanges: total, changes }
+}
+
+export async function loQueImporta(organizationId: string, vista: CatalogImportPreviewResult) {
+  if (!vista.canConfirm)
+    return {
+      message: vista.errorCount
+        ? `El archivo tiene ${cuantos(vista.errorCount, 'error', 'errores')} y no se puede importar. Corrígelo y súbelo otra vez.`
+        : 'El archivo es demasiado grande para importarlo de una vez. Pártelo en varios y súbelos por separado.',
+      changes: [],
+      totalChanges: 0,
+    }
+  const [{ articulos, partes, total, changes }, propuestas, ligas] = await Promise.all([
+    losArticulos(organizationId, vista.importBatchId),
+    prisma.$queryRaw<Array<{ tipo: string; nombre: string; total: number }>>`
+      SELECT tipo, nombre, count(*) OVER ()::int AS total FROM (
+        SELECT DISTINCT ON (p->>'capacityMarker') p->>'referenceType' AS tipo, p->>'name' AS nombre
+        FROM "CatalogImportLine" l CROSS JOIN LATERAL jsonb_array_elements(l."payload"->'referenceProposals') p
+        WHERE l."batchId" = ${vista.importBatchId} AND l."organizationId" = ${organizationId} AND l."sourceSheet" = 'Items'
+        ORDER BY p->>'capacityMarker', l."sourceRow") x
+      ORDER BY tipo, nombre LIMIT ${POR_PAGINA}`,
+    prisma.catalogImportLine.count({ where: enElArchivo(organizationId, vista.importBatchId, 'VenueBindingRequests') }),
+  ])
   const frase = (x: (typeof articulos)[number]) => {
     if (x.que === 'retire') return `Se retira ${elArticulo(x)} del catálogo, y ya no se puede regresar.`
     if (x.que === 'update') return x.valores.length ? `${elArticulo(x)}: ${enFrase(x.valores)}.` : `${elArticulo(x)} queda igual.`
@@ -329,8 +390,9 @@ export async function loQueImporta(organizationId: string, vista: CatalogImportP
       !!ligas && `El archivo pide ligar ${cuantos(ligas, 'producto', 'productos')} de sucursal: eso no se hace aquí.`,
       'Las sucursales no cambian hasta que lo publiques.',
     ]),
-    changes: articulos.map(({ que, name, sku, valores }) => ({ item: name, sku, action: que, values: enDatos(valores) })),
+    changes,
     totalChanges: total,
+    ...(total > POR_PAGINA ? { totalPages: Math.ceil(total / POR_PAGINA) } : {}),
     ...(propuestas.length ? { newReferences: propuestas.map(p => `${REFERENCIA[p.tipo].replace(/^(la|el) /, '')} ${p.nombre}`) } : {}),
   }
 }

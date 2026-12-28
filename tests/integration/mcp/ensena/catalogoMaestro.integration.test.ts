@@ -126,12 +126,32 @@ async function articulo(
 const PUBLICA: Caso['loConfirma'] = {
   herramienta: 'confirm_catalog_publication',
   con: v => ({ publicationBatchId: v.publicationBatchId, previewToken: v.previewToken, idempotencyKey: llave }),
-  // Lo preparado, su aviso a las cajas y la copia de lo último que se publicó, que guarda la liga.
-  borrador: [
-    ...['CatalogPublicationBatch', 'CatalogPublicationLine', 'CatalogPublicationFieldDecision', 'CatalogIdempotencyRecord'],
-    ...['CatalogPublicationOutbox', 'CatalogVenueEventSequence', 'CatalogVenueBinding'],
-  ],
+  borrador: ['CatalogPublicationBatch', 'CatalogPublicationLine', 'CatalogPublicationFieldDecision', 'CatalogIdempotencyRecord'],
 }
+/** Lo que se guarda al publicar además del producto: la copia de lo publicado, en su liga, y el aviso que sale después a las cajas. */
+async function alPublicar({ liga, conocidos = [] as unknown[] }: { liga: { id: string }; conocidos?: unknown[] }) {
+  const { orgId, venueId } = mundo.m
+  const { revision } = await prisma.catalogVenueBinding.findUniqueOrThrow({ where: { id: liga.id } })
+  const fila = await prisma.catalogVenueEventSequence.findFirst({ where: { venueId } })
+  const aviso = Number(fila?.lastIssuedSequence ?? 0) + 1
+  const interno: NonNullable<Caso['interno']> = {
+    ...porDentro(
+      'CatalogVenueBinding',
+      ['managedFieldMask', 'lastPublishedManagedHash', 'productUpdatedAtObserved', 'lastPublishedManagedSnapshot'],
+      'la copia de lo que se publicó, para saber después qué cambió la sucursal',
+    ),
+    'CatalogVenueBinding.revision': [revision + 1, 'cuántas veces ha cambiado la liga'],
+    'CatalogVenueBinding.managedHashVersion': [1, 'cómo se hizo esa copia'],
+    'CatalogVenueBinding.lastPublishedCatalogRevision': [1, 'qué versión del artículo se publicó'],
+    'CatalogVenueOverride.decidedAt': 'cuándo se aprobó',
+    CatalogPublicationOutbox: 'el aviso que sale después a las cajas: el mensaje dice que todavía no se confirma',
+    'CatalogPublicationOutbox.venueSequence': [aviso, 'su turno'],
+    CatalogVenueEventSequence: 'la cuenta de avisos de la sucursal',
+    'CatalogVenueEventSequence.lastIssuedSequence': [aviso, 'el turno del aviso'],
+  }
+  return { interno, conocidos: [orgId, ...(fila ? [fila.id] : []), ...conocidos] }
+}
+const A_LAS_CAJAS = 'A las cajas les llega aparte: aquí todavía no se confirma.'
 let llave = ''
 const nuevaLlave = () => (llave = `publicar-${++n}`)
 const deLaVista = (operation: string) => ({
@@ -161,7 +181,7 @@ ensena(
   'publicar el costo',
   ['operation=CATALOG_FIELDS_PUBLISH', 'idempotencyKey', 'targets[].catalogItemId', 'targets[].venueId', 'targets[].productId'],
   async () => {
-    const { producto, destino } = await articulo('Vela de vainilla')
+    const { producto, liga, destino } = await articulo('Vela de vainilla')
     const pedir = { operation: 'CATALOG_FIELDS_PUBLISH', idempotencyKey: nuevaLlave(), targets: [destino] }
     return {
       c: mundo.c,
@@ -179,8 +199,8 @@ ensena(
         changes: [{ product: 'Vela de vainilla', venue: 'Centro', values: [{ field: 'costo', from: '$80.00', to: '$90.00' }] }],
         totalChanges: 1,
       },
-      contesta: quedo('CATALOG_FIELDS_PUBLISH', 'Quedó publicado «Vela de vainilla» en Centro.'),
-      conocidos: [],
+      contesta: quedo('CATALOG_FIELDS_PUBLISH', `Quedó publicado «Vela de vainilla» en Centro. ${A_LAS_CAJAS}`),
+      ...(await alPublicar({ liga })),
       loConfirma: PUBLICA,
     }
   },
@@ -193,6 +213,26 @@ async function publicado(destino: { catalogItemId: string; venueId: string; prod
   const { publicationBatchId, previewToken } = v
   const r = await mundo.c.call('confirm_catalog_publication', { publicationBatchId, previewToken, idempotencyKey, confirm: true })
   return r.lines[0].lineId as string
+}
+
+/** Publicar todo lo del catálogo menos el costo, que se queda como lo tiene la sucursal. */
+const menosSuCosto = (overrideId: string) =>
+  ['cost', 'description', 'imageUrl', 'name', 'satProductKey', 'satUnitKey', 'type', 'unit'].map(field =>
+    field === 'cost' ? { field, decision: 'APPROVE_LOCAL_OVERRIDE', overrideId } : { field, decision: 'PUBLISH_CORPORATE' },
+  )
+
+/** Que la sucursal conserve su costo. Lo pide otra persona: quien lo pide no lo puede aprobar. */
+async function pideLoSuyo(bindingId: string) {
+  const { orgId: organizationId, ana, venueId } = mundo.m
+  await prisma.staffVenue.updateMany({ where: { staffId: ana, venueId }, data: { role: 'MANAGER' } })
+  const deAna = { organizationId, venueId, orgRole: null, actor: { type: 'HUMAN', staffId: ana, impersonating: false } } as never
+  const idempotencyKey = nuevaLlave()
+  const pedida = await previewCatalogOverrideRequest(deAna, {
+    ...{ bindingId, idempotencyKey, requests: [{ field: 'cost', reason: 'Otro proveedor' }] },
+  } as never)
+  const { requestBatchId, previewToken } = pedida as { requestBatchId: string; previewToken: string }
+  await confirmCatalogOverrideRequest(deAna, { requestBatchId, previewToken, idempotencyKey, confirm: true } as never)
+  return (await prisma.catalogVenueOverride.findFirstOrThrow({ where: { bindingId } })).id
 }
 
 ensena(
@@ -210,27 +250,15 @@ ensena(
     'targets[].decisions[].overrideId',
   ],
   async () => {
-    const { orgId: organizationId, ana, owner, venueId } = mundo.m
+    const { owner } = mundo.m
     const { producto, liga, destino } = await articulo('Vela de canela')
     await publicado(destino)
     await prisma.product.update({
       where: { id: producto.id },
       data: { name: 'Vela canela', description: 'Vela', unit: 'UNIT', cost: '80' },
     })
-    // La pidió otra persona: quien la pide no la puede aprobar.
-    await prisma.staffVenue.updateMany({ where: { staffId: ana, venueId }, data: { role: 'MANAGER' } })
-    const deAna = { organizationId, venueId, orgRole: null, actor: { type: 'HUMAN', staffId: ana, impersonating: false } } as never
-    const idempotencyKey = nuevaLlave()
-    const pedida = await previewCatalogOverrideRequest(deAna, {
-      ...{ bindingId: liga.id, idempotencyKey, requests: [{ field: 'cost', reason: 'Otro proveedor' }] },
-    } as never)
-    const { requestBatchId, previewToken } = pedida as { requestBatchId: string; previewToken: string }
-    await confirmCatalogOverrideRequest(deAna, { requestBatchId, previewToken, idempotencyKey, confirm: true } as never)
-    const excepcion = await prisma.catalogVenueOverride.findFirstOrThrow({ where: { bindingId: liga.id } })
-    const campos = ['cost', 'description', 'imageUrl', 'name', 'satProductKey', 'satUnitKey', 'type', 'unit']
-    const decisions = campos.map(field =>
-      field === 'cost' ? { field, decision: 'APPROVE_LOCAL_OVERRIDE', overrideId: excepcion.id } : { field, decision: 'PUBLISH_CORPORATE' },
-    )
+    const excepcion = await prisma.catalogVenueOverride.findUniqueOrThrow({ where: { id: await pideLoSuyo(liga.id) } })
+    const decisions = menosSuCosto(excepcion.id)
     return {
       c: mundo.c,
       pedir: { operation: 'CATALOG_FIELDS_PUBLISH', idempotencyKey: nuevaLlave(), targets: [{ ...destino, decisions }] },
@@ -271,9 +299,11 @@ ensena(
         ],
         totalChanges: 1,
       },
-      contesta: quedo('CATALOG_FIELDS_PUBLISH', 'Quedó publicado «Vela de canela» en Centro.'),
-      interno: porDentro('CatalogVenueOverride', ['decidedAt'], 'cuándo se aprobó'),
-      conocidos: ['$80.00'],
+      contesta: quedo(
+        'CATALOG_FIELDS_PUBLISH',
+        `Quedó publicado «Vela de canela» en Centro. «Vela de canela» en Centro conserva su costo de $80.00: quedó aprobado. ${A_LAS_CAJAS}`,
+      ),
+      ...(await alPublicar({ liga, conocidos: ['$80.00'] })),
       loConfirma: PUBLICA,
     }
   },
@@ -284,14 +314,14 @@ ensena(
   'activar un producto',
   ['operation=CATALOG_PRODUCT_ACTIVATION', 'idempotencyKey', 'targets[].catalogItemId', 'targets[].venueId', 'targets[].productId'],
   async () => {
-    const { producto, destino } = await articulo('Vela de lavanda', { active: false })
+    const { producto, liga, destino } = await articulo('Vela de lavanda', { active: false })
     await publicado(destino)
     return {
       c: mundo.c,
       pedir: { operation: 'CATALOG_PRODUCT_ACTIVATION', idempotencyKey: nuevaLlave(), targets: [destino] },
       mensaje: [
         {
-          dice: 'Se activa «Vela de lavanda» en Centro, con su precio de $140.00.',
+          dice: 'Se activa «Vela de lavanda» en Centro; su precio hoy es $140.00.',
           guarda: {
             tabla: 'Product',
             es: { id: producto.id, name: 'Vela de lavanda', price: 140 },
@@ -303,11 +333,14 @@ ensena(
       datos: {
         ...deLaVista('CATALOG_PRODUCT_ACTIVATION'),
         lines: [expect.objectContaining(destino)],
-        changes: [{ product: 'Vela de lavanda', venue: 'Centro', active: { from: false, to: true } }],
+        changes: [{ product: 'Vela de lavanda', venue: 'Centro', active: { from: false, to: true }, priceToday: '$140.00' }],
         totalChanges: 1,
       },
-      contesta: quedo('CATALOG_PRODUCT_ACTIVATION', 'Quedó activo «Vela de lavanda» en Centro.'),
-      conocidos: [],
+      contesta: guardado => ({
+        ...quedo('CATALOG_PRODUCT_ACTIVATION', `Quedó activo «Vela de lavanda» en Centro; su precio es $140.00. ${A_LAS_CAJAS}`)(guardado),
+        activated: [{ product: 'Vela de lavanda', venue: 'Centro', price: '$140.00' }],
+      }),
+      ...(await alPublicar({ liga })),
       loConfirma: PUBLICA,
     }
   },
@@ -325,7 +358,7 @@ ensena(
     'targets[].sourceLineId',
   ],
   async () => {
-    const { producto, destino } = await articulo('Vela de rosas')
+    const { producto, liga, destino } = await articulo('Vela de rosas')
     const sourceLineId = await publicado(destino)
     return {
       c: mundo.c,
@@ -343,8 +376,8 @@ ensena(
         changes: [{ product: 'Vela de rosas', venue: 'Centro', values: [{ field: 'costo', from: '$90.00', to: '$80.00' }] }],
         totalChanges: 1,
       },
-      contesta: quedo('CATALOG_FIELDS_REVERSION', 'Quedó publicado «Vela de rosas» en Centro.'),
-      conocidos: [],
+      contesta: quedo('CATALOG_FIELDS_REVERSION', `Quedó publicado «Vela de rosas» en Centro. ${A_LAS_CAJAS}`),
+      ...(await alPublicar({ liga })),
       loConfirma: PUBLICA,
     }
   },
@@ -352,7 +385,7 @@ ensena(
 
 ensena(
   'preview_catalog_publication',
-  'veinticinco de una vez: dice cuántos faltan en la lista',
+  'veinticinco de una vez: los trae todos con su nombre',
   ['operation=CATALOG_FIELDS_PUBLISH', 'idempotencyKey', 'targets[].catalogItemId', 'targets[].venueId', 'targets[].productId'],
   async () => {
     const todos = []
@@ -362,7 +395,7 @@ ensena(
       pedir: { operation: 'CATALOG_FIELDS_PUBLISH', idempotencyKey: nuevaLlave(), targets: todos.map(t => t.destino) },
       mensaje: [
         {
-          dice: 'Cambian 25 productos en 1 sucursal. La lista enseña los primeros 20; faltan 5.',
+          dice: 'Cambian 25 productos en 1 sucursal. Están en la lista.',
           guarda: todos.map(({ producto }) => ({
             tabla: 'Product',
             es: { id: producto.id, price: 140 },
@@ -375,14 +408,14 @@ ensena(
       datos: {
         ...deLaVista('CATALOG_FIELDS_PUBLISH'),
         lines: todos.map(t => expect.objectContaining(t.destino)),
-        changes: todos.slice(0, 20).map(({ producto }) => ({
+        changes: todos.map(({ producto }) => ({
           ...{ product: producto.name, venue: 'Centro' },
           values: [{ field: 'costo', from: '$80.00', to: '$90.00' }],
         })),
         totalChanges: 25,
       },
-      contesta: quedo('CATALOG_FIELDS_PUBLISH', 'Quedaron publicados 25 productos en 1 sucursal.'),
-      conocidos: [],
+      contesta: quedo('CATALOG_FIELDS_PUBLISH', `Quedaron publicados 25 productos en 1 sucursal. ${A_LAS_CAJAS}`),
+      ...(await alPublicar(todos[0])),
       loConfirma: PUBLICA,
     }
   },
@@ -414,6 +447,35 @@ it('lo que ya está como en el catálogo no se anuncia como cambio, ni antes ni 
   expect(vista.message).toBe('Nada cambia: esos productos ya están como en el catálogo.')
   const quedo = await mundo.c.call('confirm_catalog_publication', { ...PUBLICA!.con(vista), confirm: true })
   expect(quedo.message).toBe('No cambió nada: esos productos ya estaban como en el catálogo.')
+})
+
+it('🔴 el gerente le cambia el precio antes del «sí»: se activa con el suyo, y al terminar dice cuál', async () => {
+  const { producto, destino } = await articulo('Vela de jazmín', { active: false })
+  await publicado(destino)
+  const vista = await mundo.c.call('preview_catalog_publication', {
+    ...{ operation: 'CATALOG_PRODUCT_ACTIVATION', idempotencyKey: nuevaLlave(), targets: [destino] },
+  })
+  expect(vista.message).toBe('Se activa «Vela de jazmín» en Centro; su precio hoy es $140.00.')
+  await prisma.product.update({ where: { id: producto.id }, data: { price: '120' } })
+  const quedo = await mundo.c.call('confirm_catalog_publication', { ...PUBLICA!.con(vista), confirm: true })
+  expect(quedo.message).toBe(`Quedó activo «Vela de jazmín» en Centro; su precio es $120.00. ${A_LAS_CAJAS}`)
+  expect(await prisma.product.findUniqueOrThrow({ where: { id: producto.id } })).toMatchObject({ active: true })
+})
+
+it('🔴 sólo se aprueba que la sucursal conserve su costo: al terminar no dice que nada cambió', async () => {
+  const { producto, liga, destino } = await articulo('Vela de sándalo')
+  await publicado(destino)
+  await prisma.product.update({ where: { id: producto.id }, data: { cost: '80' } })
+  const overrideId = await pideLoSuyo(liga.id)
+  const decisions = menosSuCosto(overrideId)
+  const vista = await mundo.c.call('preview_catalog_publication', {
+    ...{ operation: 'CATALOG_FIELDS_PUBLISH', idempotencyKey: nuevaLlave(), targets: [{ ...destino, decisions }] },
+  })
+  expect(vista.message).toBe('«Vela de sándalo» en Centro: la sucursal conserva su costo de $80.00. Los precios de venta no cambian.')
+  const quedo = await mundo.c.call('confirm_catalog_publication', { ...PUBLICA!.con(vista), confirm: true })
+  expect(quedo.lines).toMatchObject([{ status: 'NO_CHANGE' }])
+  expect(quedo.message).toBe('«Vela de sándalo» en Centro conserva su costo de $80.00: quedó aprobado.')
+  expect(await prisma.catalogVenueOverride.findUniqueOrThrow({ where: { id: overrideId } })).toMatchObject({ status: 'APPROVED' })
 })
 
 // ── Importar por Excel ───────────────────────────────────────────────────────
@@ -687,24 +749,47 @@ ensena('preview_catalog_import', 'retirar un artículo', ['fileBase64', 'origina
   }
 })
 
-ensena('preview_catalog_import', 'veintidós de una vez: dice cuántos faltan en la lista', ['fileBase64', 'originalFilename'], async () => {
-  const todos = Array.from({ length: 22 }, (_, i) => ({ sku: `CAJA-${i + 10}`, name: `Caja ${i + 10}`, venta: 200 + i, costo: 100 + i }))
-  return {
-    c: mundo.c,
-    pedir: archivo(todos.map(t => ({ corporate_sku: t.sku, name: t.name, precio: t.venta, costo: t.costo }))),
-    mensaje: [
-      {
-        dice: 'El archivo trae 22 artículos: 22 nuevos. La lista enseña los primeros 20; faltan 2.',
-        guarda: todos.flatMap(t => nuevo(t.sku, t.name, t).guarda),
-      },
-      NO_SUCURSALES,
-    ],
-    datos: { ...delArchivo, changes: todos.slice(0, 20).map(t => nuevo(t.sku, t.name, t).enLaLista), totalChanges: 22 },
-    contesta: importado('Quedó importado en el catálogo: 22 artículos nuevos. Las sucursales no cambian hasta que lo publiques.'),
-    interno: delArticulo(),
-    conocidos: [mundo.m.owner, mundo.m.orgId, marca, fabricante, familia],
-    loConfirma: IMPORTA,
-  }
+ensena(
+  'preview_catalog_import',
+  'cincuenta y dos de una vez: dice cuántos faltan y se pueden pedir',
+  ['fileBase64', 'originalFilename'],
+  async () => {
+    const todos = Array.from({ length: 52 }, (_, i) => ({ sku: `CAJA-${i + 10}`, name: `Caja ${i + 10}`, venta: 200 + i, costo: 100 + i }))
+    return {
+      c: mundo.c,
+      pedir: archivo(todos.map(t => ({ corporate_sku: t.sku, name: t.name, precio: t.venta, costo: t.costo }))),
+      mensaje: [
+        {
+          dice: 'El archivo trae 52 artículos: 52 nuevos. La lista enseña los primeros 50; faltan 2, que se pueden pedir antes de confirmar.',
+          guarda: todos.flatMap(t => nuevo(t.sku, t.name, t).guarda),
+        },
+        NO_SUCURSALES,
+      ],
+      datos: { ...delArchivo, changes: todos.slice(0, 50).map(t => nuevo(t.sku, t.name, t).enLaLista), totalChanges: 52, totalPages: 2 },
+      contesta: importado('Quedó importado en el catálogo: 52 artículos nuevos. Las sucursales no cambian hasta que lo publiques.'),
+      interno: delArticulo(),
+      conocidos: [mundo.m.owner, mundo.m.orgId, marca, fabricante, familia],
+      loConfirma: IMPORTA,
+    }
+  },
+)
+
+it('🔴 los que no cupieron se piden antes de confirmar, con lo que cambia de cada uno', async () => {
+  const todos = Array.from({ length: 51 }, (_, i) => ({ sku: `FRASCO-${i + 10}`, name: `Frasco ${i + 10}`, venta: 80 + i, costo: 40 + i }))
+  const vista = await mundo.c.call(
+    'preview_catalog_import',
+    archivo(todos.map(t => ({ corporate_sku: t.sku, name: t.name, precio: t.venta, costo: t.costo }))),
+  )
+  const pagina = (page: number, importBatchId = vista.importBatchId) => mundo.c.call('get_catalog_import_changes', { importBatchId, page })
+  expect((await pagina(1)).changes).toEqual(vista.changes)
+  const ultimo = todos[50]
+  expect(await pagina(2)).toEqual({
+    ...{ ok: true, page: 2, totalPages: 2, totalChanges: 51 },
+    changes: [nuevo(ultimo.sku, ultimo.name, ultimo).enLaLista],
+  })
+  expect(await pagina(1, 'de-otra-organizacion')).toMatchObject({ ok: false, error: expect.stringContaining('No encontramos') })
+  expect((await mundo.c.call('confirm_catalog_import', { ...IMPORTA!.con(vista), confirm: true })).state).toBe('APPLIED')
+  expect(await pagina(2)).toMatchObject({ ok: false, error: 'Ese archivo ya se importó.' })
 })
 
 it('un archivo con errores dice cuántos y no se puede importar', async () => {
