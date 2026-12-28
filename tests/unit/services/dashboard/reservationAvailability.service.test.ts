@@ -588,6 +588,24 @@ describe('Reservation Availability Service', () => {
         expect(slots.map(slot => formatInTimeZone(slot.startsAt, 'America/Tijuana', 'HH:mm'))).toEqual(['23:30', '00:30', '01:30'])
       })
 
+      it('🔴 y si la primera 1:30 ya está ocupada, se ofrece la segunda, que está libre', async () => {
+        jest.setSystemTime(new Date('2027-11-01T18:00:00.000Z'))
+        const config = bar({ sunday: { enabled: true, ranges: [{ open: '00:30', close: '03:00' }] } })
+        prismaMock.reservation.findMany.mockResolvedValue([
+          createMockReservation({
+            startsAt: new Date('2027-11-07T08:30:00.000Z'),
+            endsAt: new Date('2027-11-07T09:30:00.000Z'),
+            blockedEndsAt: new Date('2027-11-07T09:30:00.000Z'),
+          }),
+        ])
+        const slots = await getAvailableSlots(VENUE_ID, '2027-11-07', { partySize: 2 }, config as any, 'America/Tijuana')
+        expect(slots.map(slot => slot.startsAt.toISOString())).toEqual(['2027-11-07T07:30:00.000Z', '2027-11-07T09:30:00.000Z'])
+      })
+
+      it('un mes que no existe es «fecha inválida», no un error del servidor', async () => {
+        await expect(horas('2027-13-01')).rejects.toThrow('Fecha de disponibilidad inválida')
+      })
+
       it('la última hora del día que cierra a la medianoche', async () => {
         const config = bar({ friday: { enabled: true, ranges: [{ open: '21:00', close: '00:00' }] } })
         expect(await horas(VIERNES, {}, config)).toEqual(['2027-01-15T21:00', '2027-01-15T22:00', '2027-01-15T23:00'])

@@ -1,5 +1,5 @@
 import { Prisma, ReservationStatus } from '@prisma/client'
-import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '../../utils/prismaClient'
 import { getDefaultOperatingHours, isStaffAware, type OperatingHours, type ReservationConfig } from './reservationSettings.service'
 import { BadRequestError } from '../../errors/AppError'
@@ -215,7 +215,7 @@ export async function getAvailableSlots(
   const pacingMax = moduleConfig?.scheduling?.pacingMaxPerSlot ?? null
 
   const operatingHours: OperatingHours = moduleConfig?.operatingHours ?? getDefaultOperatingHours()
-  const { dateStr } = resolveVenueCalendarDate(date, venueTimezone)
+  const dateStr = resolveVenueCalendarDate(date, venueTimezone)
   // A la 1:00 a. m. del sábado sigue abierta la noche del viernes. Por fecha verdadera siempre cuenta; por noche, sólo si «hoy» ya es sábado.
   const cuentaLaNocheDeAyer = !options.serviceDay || dateStr === formatInTimeZone(checkedAt, venueTimezone, 'yyyy-MM-dd')
   const turnos = [
@@ -237,17 +237,11 @@ export async function getAvailableSlots(
 
   // For each time range, generate slot start times (converted to UTC)
   const slotStarts: Date[] = []
-  // En su hora local: al atrasarse el reloj (frontera norte) la 1:30 pasa dos veces, y quien elige sólo ve «1:30».
-  const yaOfrecidas = new Set<string>()
   for (const turno of turnos) {
     const cursor = new Date(turno.startsAt)
     while (cursor.getTime() + defaultDuration * 60000 <= turno.endsAt.getTime()) {
       if (cursor.getTime() >= earliestBookable.getTime() && cursor.getTime() <= latestBookable) {
-        const local = formatInTimeZone(cursor, venueTimezone, "yyyy-MM-dd'T'HH:mm")
-        if (!yaOfrecidas.has(local) && (turno.entero || local.startsWith(dateStr))) {
-          yaOfrecidas.add(local)
-          slotStarts.push(new Date(cursor))
-        }
+        if (turno.entero || formatInTimeZone(cursor, venueTimezone, 'yyyy-MM-dd') === dateStr) slotStarts.push(new Date(cursor))
       }
       cursor.setTime(cursor.getTime() + slotInterval * 60000)
     }
@@ -516,43 +510,22 @@ export async function getAvailableSlots(
     })
   }
 
-  return availableSlots
+  // Al atrasarse el reloj (frontera norte) la 1:30 pasa dos veces y quien elige sólo ve «1:30»: se ofrece una, la primera que esté libre.
+  const yaOfrecidas = new Set<string>()
+  return availableSlots.filter(slot => {
+    if (slot.available === false) return true
+    const hora = formatInTimeZone(slot.startsAt, venueTimezone, "yyyy-MM-dd'T'HH:mm")
+    return !yaOfrecidas.has(hora) && yaOfrecidas.add(hora)
+  })
 }
 
-function resolveVenueCalendarDate(
-  date: Date | string,
-  venueTimezone: string,
-): { dateStr: string; dayKey: 'sunday' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' } {
-  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-
-  if (typeof date === 'string') {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-    if (match) {
-      const year = Number(match[1])
-      const month = Number(match[2])
-      const day = Number(match[3])
-      const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-      return {
-        dateStr: `${match[1]}-${match[2]}-${match[3]}`,
-        dayKey: dayNames[utcDay],
-      }
-    }
-  }
-
-  const parsed = date instanceof Date ? date : new Date(date)
+/** La fecha del calendario del negocio; una fecha suelta («2027-01-16») ya lo es. */
+function resolveVenueCalendarDate(date: Date | string, venueTimezone: string): string {
+  const parsed = new Date(date)
   if (Number.isNaN(parsed.getTime())) {
     throw new BadRequestError('Fecha de disponibilidad inválida')
   }
-
-  const venueDate = toZonedTime(parsed, venueTimezone)
-  const yyyy = venueDate.getFullYear()
-  const mm = String(venueDate.getMonth() + 1).padStart(2, '0')
-  const dd = String(venueDate.getDate()).padStart(2, '0')
-
-  return {
-    dateStr: `${yyyy}-${mm}-${dd}`,
-    dayKey: dayNames[venueDate.getDay()],
-  }
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : formatInTimeZone(parsed, venueTimezone, 'yyyy-MM-dd')
 }
 
 // ==========================================
@@ -583,7 +556,7 @@ export async function getClassSessionSlots(
   onlineCapacityPercent: number,
   venueTimezone: string = 'America/Mexico_City',
 ): Promise<ClassSlot[]> {
-  const { dateStr } = resolveVenueCalendarDate(date, venueTimezone)
+  const dateStr = resolveVenueCalendarDate(date, venueTimezone)
 
   // Date range for the requested day in venue timezone
   const dayStart = fromZonedTime(`${dateStr}T00:00:00`, venueTimezone)

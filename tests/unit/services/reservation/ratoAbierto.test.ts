@@ -33,6 +33,17 @@ describe('ratoAbierto', () => {
     expect(ratoAbierto('2026-12-25', TZ, open, close)).toBeNull()
   })
 
+  it('la frontera adelanta el reloj: a las 2:00 que no existen se abre a las 3:00, no a la 1:00', () => {
+    expect(iso(ratoAbierto('2027-03-14', 'America/Tijuana', '02:00', '06:00'))).toEqual([
+      '2027-03-14T10:00:00.000Z',
+      '2027-03-14T13:00:00.000Z',
+    ])
+    expect(iso(ratoAbierto('2027-03-14', 'America/Tijuana', '01:00', '06:00'))).toEqual([
+      '2027-03-14T09:00:00.000Z',
+      '2027-03-14T13:00:00.000Z',
+    ])
+  })
+
   it('el día siguiente cruza de mes y de año', () => {
     expect(otroDia('2026-12-31', 1)).toBe('2027-01-01')
     expect(otroDia('2027-03-01', -1)).toBe('2027-02-28')
@@ -46,6 +57,11 @@ describe('ratosDelDia', () => {
   it('la noche es del viernes, no del sábado', () => {
     expect(ratosDelDia(viernes, '2026-12-25', TZ)).toHaveLength(1)
     expect(ratosDelDia(viernes, '2026-12-26', TZ)).toEqual([])
+  })
+
+  it('un turno guardado vacío (null) no tumba a los demás', () => {
+    const conBasura = semana({ friday: { enabled: true, ranges: [null, { open: '18:00', close: '02:00' }] } })
+    expect(ratosDelDia(conBasura, '2026-12-25', TZ)).toHaveLength(1)
   })
 
   it('un día apagado no abre aunque conserve sus turnos', () => {

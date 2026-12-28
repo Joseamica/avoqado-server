@@ -230,12 +230,15 @@ export function staffScheduleAllowsWindow(args: HorarioDeLaPersona & { startsAt:
     if (!Array.isArray(args.exceptions) || args.exceptions.some(exception => !isValidPersistedException(exception))) return false
     const turnos = ratosDeLaPersona(args, localDate)
     if (!turnos) return false
-    // Y la noche que empezó ayer: a la 1:00 a. m. del sábado atiende quien trabajó el viernes (hz:dfe25992:D33).
-    const anoche = ratosDeLaPersona(args, otroDia(localDate, -1)) ?? []
-
-    return normalizedIntervals([...anoche, ...turnos]).some(
-      interval => interval.startsAt.getTime() <= args.startsAt.getTime() && interval.endsAt.getTime() >= args.endsAt.getTime(),
-    )
+    const cubren = (ratos: Rato[]) =>
+      normalizedIntervals(ratos).some(
+        interval => interval.startsAt.getTime() <= args.startsAt.getTime() && interval.endsAt.getTime() >= args.endsAt.getTime(),
+      )
+    if (cubren(turnos)) return true
+    // Y la noche que empezó ayer (a la 1:00 a. m. del sábado atiende quien trabajó el viernes) o la que sigue mañana sin corte, para quien
+    // capturó viernes hasta las 12 y sábado desde las 12 (hz:dfe25992:D33).
+    const vecinos = [-1, 1].flatMap(dias => ratosDeLaPersona(args, otroDia(localDate, dias)) ?? [])
+    return cubren([...turnos, ...vecinos])
   } catch {
     return false
   }
@@ -414,7 +417,7 @@ async function assertLoadedStaffEligible(
       where: {
         staffVenueId: member.id,
         venueId: args.venueId,
-        startDate: { lte: localDate },
+        startDate: { lte: otroDia(localDate, 1) },
         endDate: { gte: otroDia(localDate, -1) },
       },
       select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
@@ -652,7 +655,7 @@ export async function findEligibleStaffForDayWindows(
       where: {
         venueId: args.venueId,
         staffVenueId: { in: staffVenueIds },
-        startDate: { lte: lastLocalDate },
+        startDate: { lte: otroDia(lastLocalDate, 1) },
         endDate: { gte: otroDia(firstLocalDate, -1) },
       },
       select: { staffVenueId: true, startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
@@ -840,7 +843,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
       where: {
         venueId: args.venueId,
         staffVenueId: { in: staffVenueIds },
-        startDate: { lte: localDate },
+        startDate: { lte: otroDia(localDate, 1) },
         endDate: { gte: otroDia(localDate, -1) },
       },
       select: { staffVenueId: true, startDate: true, endDate: true, kind: true, startTime: true, endTime: true },

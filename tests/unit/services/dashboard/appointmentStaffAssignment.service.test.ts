@@ -279,6 +279,22 @@ describe('staffScheduleAllowsWindow · la noche que cruza la medianoche (hz:dfe2
   it('su horario propio manda sobre el del negocio', () => {
     expect(cita('2026-12-26', '01:00', { weekly: hours() })).toBe(false)
   })
+
+  it('viernes hasta las 12 y sábado desde las 12: atiende de corrido la cita de 23:30 a 00:30', () => {
+    const partido = {
+      ...bar,
+      friday: { enabled: true, ranges: [{ open: '18:00', close: '00:00' }] },
+      saturday: { enabled: true, ranges: [{ open: '00:00', close: '02:00' }] },
+    }
+    expect(cita('2026-12-25', '23:30', { weekly: partido })).toBe(true)
+    expect(cita('2026-12-25', '23:30', { weekly: { ...partido, saturday: bar.saturday } })).toBe(false)
+    // También si lo del sábado es un horario especial de esa fecha.
+    expect(
+      cita('2026-12-25', '23:30', { weekly: { ...partido, saturday: bar.saturday }, ...especial('2026-12-26', '00:00', '02:00') }),
+    ).toBe(true)
+    // Libre el sábado: ya no hay quien termine la cita.
+    expect(cita('2026-12-25', '23:30', { weekly: partido, ...libre('2026-12-26') })).toBe(false)
+  })
 })
 
 describe('flags and locking', () => {
@@ -500,8 +516,8 @@ describe('assertStaffEligible', () => {
     expect(tx.staffScheduleException.findMany.mock.calls[0][0].where).toEqual({
       staffVenueId: 'sv-1',
       venueId: 'venue-1',
-      startDate: { lte: '2026-07-21' },
-      // Desde el día anterior: su descanso o su horario especial también vale para la madrugada (hz:dfe25992:D33).
+      // Del día anterior al siguiente: su descanso o su horario especial también vale para la madrugada (hz:dfe25992:D33).
+      startDate: { lte: '2026-07-22' },
       endDate: { gte: '2026-07-20' },
     })
     expect(tx.staffSchedule.findFirst.mock.calls[0][0]).toEqual({

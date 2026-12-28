@@ -861,6 +861,20 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     // Whitelist the type filter so junk values don't trigger arbitrary code paths.
     const flowType: 'class' | 'appointment' | null = type === 'class' || type === 'appointment' ? type : null
 
+    // Skip sessions that are too close to start to satisfy the venue's
+    // minimum-notice policy. The customer can't book them anyway —
+    // createReservation throws ValidationError once they try — so hiding
+    // them here avoids a confusing "requiere X minutos de anticipacion"
+    // toast after they've already picked a class.
+    const minNoticeMin = settings.scheduling?.minNoticeMin ?? 0
+    const earliestStart = minNoticeMin > 0 ? new Date(Date.now() + minNoticeMin * 60 * 1000) : null
+
+    // Mirror the booking-window's other half: cap the window at
+    // now + maxAdvanceDays so we don't surface classes the venue would
+    // refuse to book "con tanta anticipacion".
+    const maxAdvanceDays = settings.scheduling?.maxAdvanceDays ?? 0
+    const latestStart = maxAdvanceDays > 0 ? new Date(Date.now() + maxAdvanceDays * 24 * 60 * 60 * 1000) : null
+
     // ── Range mode (Phase 2 stretch — date-first class listing) ────────────
     // Activated when caller passes dateFrom (and implicitly dateTo). Restricted
     // to type=class so we don't accidentally fan out the operating-hours
@@ -876,19 +890,6 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       if (!rango.ok) throw new BadRequestError(MENSAJE_DE_RANGO_DEL_HORARIO[rango.motivo])
 
       const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
-      // Skip sessions that are too close to start to satisfy the venue's
-      // minimum-notice policy. The customer can't book them anyway —
-      // createReservation throws ValidationError once they try — so hiding
-      // them here avoids a confusing "requiere X minutos de anticipacion"
-      // toast after they've already picked a class.
-      const minNoticeMin = settings.scheduling?.minNoticeMin ?? 0
-      const earliestStart = minNoticeMin > 0 ? new Date(Date.now() + minNoticeMin * 60 * 1000) : null
-
-      // Mirror the booking-window's other half: cap the window at
-      // now + maxAdvanceDays so we don't surface classes the venue would
-      // refuse to book "con tanta anticipacion".
-      const maxAdvanceDays = settings.scheduling?.maxAdvanceDays ?? 0
-      const latestStart = maxAdvanceDays > 0 ? new Date(Date.now() + maxAdvanceDays * 24 * 60 * 60 * 1000) : null
       const requestedEnd = rango.hasta
       const effectiveEnd = latestStart && latestStart < requestedEnd ? latestStart : requestedEnd
 
@@ -983,17 +984,19 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)
         return res.json({
           date,
-          slots: classSlots.map(s => ({
-            startsAt: s.startsAt,
-            endsAt: s.endsAt,
-            available: s.available,
-            classSessionId: s.classSessionId,
-            capacity: s.capacity,
-            enrolled: s.enrolled,
-            remaining: s.remaining,
-            takenSpotIds: s.takenSpotIds ?? [],
-            instructor: s.instructor ?? null,
-          })),
+          slots: classSlots
+            .filter(s => (!earliestStart || s.startsAt >= earliestStart) && (!latestStart || s.startsAt <= latestStart))
+            .map(s => ({
+              startsAt: s.startsAt,
+              endsAt: s.endsAt,
+              available: s.available,
+              classSessionId: s.classSessionId,
+              capacity: s.capacity,
+              enrolled: s.enrolled,
+              remaining: s.remaining,
+              takenSpotIds: s.takenSpotIds ?? [],
+              instructor: s.instructor ?? null,
+            })),
         })
       }
     }

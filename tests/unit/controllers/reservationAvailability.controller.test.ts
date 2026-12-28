@@ -3259,6 +3259,36 @@ describe('reservation availability controller boundaries', () => {
     })
   })
 
+  it('la clase de ese día que el alta rechazaría por anticipación no se ofrece (hz:dfe25992:D33)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ type: 'CLASS' })
+    const clase = (id: string, horas: number) => ({
+      classSessionId: id,
+      startsAt: new Date(Date.now() + horas * 3_600_000),
+      endsAt: new Date(Date.now() + (horas + 1) * 3_600_000),
+      duration: 60,
+      capacity: 10,
+      enrolled: 0,
+      remaining: 10,
+      available: true,
+      takenSpotIds: [],
+    })
+    jest.spyOn(availabilityService, 'getClassSessionSlots').mockResolvedValue([clase('ya', 1), clase('si', 24), clase('lejos', 24 * 7 + 1)])
+    jest
+      .spyOn(settingsService, 'getReservationSettings')
+      .mockResolvedValue({ ...settings, scheduling: { ...settings.scheduling, maxAdvanceDays: 7, minNoticeMin: 120 } })
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getAvailability(
+      { params: { venueSlug: 'venue' }, query: { date, productId: 'class-product' } } as any,
+      res,
+      next,
+    )
+
+    expect(next).not.toHaveBeenCalled()
+    expect((res.json as jest.Mock).mock.calls[0][0].slots.map((s: any) => s.classSessionId)).toEqual(['si'])
+  })
+
   it('public reschedule preserves stored duration/current staff and canonical persisted products', async () => {
     const reservation = {
       id: 'reservation-1',
