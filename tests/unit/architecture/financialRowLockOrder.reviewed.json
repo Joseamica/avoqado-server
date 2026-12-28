@@ -877,6 +877,11 @@
       "loops": 0,
       "reason": "Varias Orders: pasa el conjunto COMPLETO una sola vez al helper canónico, nunca por grupos; sesiones/vales previos cuando aplican."
     },
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.abrirDevolucionEnTerminal#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Una venta y su ascendencia en una transacción propia que sólo relee el Payment, sin apartarlo; no espera después ningún otro candado. Cruce real con el saldo a favor en repeticionBajoCandado.integration.test.ts."
+    },
     "src/services/terminal-payment.service.ts#TerminalPaymentService.closeRow#closeRowFromPaymentTx": {
       "count": 1,
       "loops": 0,
