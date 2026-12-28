@@ -534,9 +534,16 @@ interface UpdateVenuePricingStructureData {
  * @param venueId Venue ID
  * @param accountType Optional account type filter
  * @param includeInactive Include inactive pricing structures (default: false)
+ * @param includeScheduled Todas las activas, también las programadas y las que ya terminaron. Sin él va una por posición: la que
+ *   se cobra hoy o, si ninguna rige, la próxima. Las pantallas publicadas toman una fila cualquiera y enseñaban otra (hz:a2645786:D3).
  * @returns List of pricing structures
  */
-export async function getVenuePricingStructures(venueId?: string, accountType?: AccountType, includeInactive: boolean = false) {
+export async function getVenuePricingStructures(
+  venueId?: string,
+  accountType?: AccountType,
+  includeInactive: boolean = false,
+  includeScheduled: boolean = false,
+) {
   const where: any = {}
 
   if (venueId) {
@@ -572,9 +579,21 @@ export async function getVenuePricingStructures(venueId?: string, accountType?: 
     venueId,
     accountType,
     includeInactive,
+    includeScheduled,
   })
 
-  return pricingStructures
+  if (includeInactive || includeScheduled) return pricingStructures
+
+  const ahora = new Date()
+  const posicion = (t: { venueId: string; accountType: AccountType }) => `${t.venueId}|${t.accountType}`
+  const elegida = new Map<string, (typeof pricingStructures)[number]>()
+  // De la más nueva a la más vieja: primero pasan las programadas (se queda la próxima) y luego la primera que rige.
+  for (const t of pricingStructures) {
+    const previa = elegida.get(posicion(t))
+    const rige = t.effectiveFrom <= ahora && (!t.effectiveTo || t.effectiveTo >= ahora)
+    if (t.effectiveFrom > ahora || (rige && (!previa || previa.effectiveFrom > ahora))) elegida.set(posicion(t), t)
+  }
+  return pricingStructures.filter(t => elegida.get(posicion(t)) === t)
 }
 
 /**
@@ -859,17 +878,17 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
   }
   // Adelantarla por encima de otra que empezó en medio: esa otra le ganaría, y la pantalla diría «guardado».
   if (rige?.id === id && effectiveFrom && effectiveFrom < rige.effectiveFrom) {
-    const enMedio = await prisma.venuePricingStructure.findMany({
+    const otra = await prisma.venuePricingStructure.findFirst({
       where: {
         venueId: rige.venueId,
         accountType: rige.accountType,
         active: true,
         effectiveFrom: { gt: effectiveFrom, lt: rige.effectiveFrom },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: prisma.venuePricingStructure.fields.effectiveFrom } }],
       },
       orderBy: { effectiveFrom: 'desc' },
-      select: { effectiveFrom: true, effectiveTo: true },
+      select: { effectiveFrom: true },
     })
-    const otra = enMedio.find(t => !t.effectiveTo || t.effectiveTo >= t.effectiveFrom)
     if (otra) {
       const dia = formatInVenueTimezone(otra.effectiveFrom, undefined, 'dd/MM/yyyy')
       throw new BadRequestError(

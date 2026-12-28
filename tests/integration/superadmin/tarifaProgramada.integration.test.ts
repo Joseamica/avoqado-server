@@ -245,6 +245,27 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     expect(await Promise.all([mas(enMexico(enDias(-3)), -1), enMexico(enDias(-3)), new Date()].map(valorEn))).toEqual([1, 4, 4])
   })
 
+  it('la lista manda por posición la que se cobra hoy: las pantallas publicadas eligen una y se quedaban con otra', async () => {
+    const lista = async (conProgramadas?: boolean) =>
+      (await tarifas.getVenuePricingStructures(f.venueId, undefined, false, conProgramadas)).map(t => Number(t.creditRate) * 100)
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    // Sólo hay programadas: la próxima, como hoy.
+    await sembrar(6, enMexico(enDias(20)))
+    await sembrar(5, enMexico(enDias(10)))
+    expect(await lista()).toEqual([5])
+    // La de hoy, con una programada: la tarjeta del panel abría la programada y ya no dejaba corregir la de hoy.
+    await sembrar(3, enMexico(enDias(-2)))
+    expect(await lista()).toEqual([3])
+    // La programada ya empezó y la de antes sigue abierta debajo: «Tarifas por Venue» enseñaba la de antes.
+    const { id } = await sembrar(2, enMexico(enDias(-1)))
+    expect(await lista()).toEqual([2])
+    // Una que ya terminó no tapa a la que rige.
+    await prisma.venuePricingStructure.update({ where: { id }, data: { effectiveTo: mas(new Date(), -1000) } })
+    expect(await lista()).toEqual([3])
+    // Quien sí las distingue las pide todas.
+    expect(await lista(true)).toEqual([6, 5, 2, 3])
+  })
+
   it('la tarjeta del panel reconoce la que otra pantalla guardó para ese día: si ya rigió no la reescribe', async () => {
     await sembrar(2, enMexico(enDias(-5))) // como la guarda la pantalla de tarifas
     const guardar = (dia: Date) => guardarTarifaDelNegocio({ ...alcance(), ...tasas(0.03), effectiveFrom: dia.toISOString().slice(0, 10) })
