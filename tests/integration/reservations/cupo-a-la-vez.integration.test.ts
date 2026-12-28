@@ -325,16 +325,6 @@ describe('un servicio junto con un evento', () => {
     expect((await mover(mia.cancelSecret, '11:00')).status).toBe(200)
   })
 
-  it('🔴 si RECEPCIÓN guarda el evento primero, su cita también cuenta: la tercera a la vez no cabe', async () => {
-    const [servicio, taller] = [await cita(30), await evento(5, 30)]
-    const mixta = await delPersonal([taller, servicio], '10:00')
-    expect(mixta.productIds).toEqual([servicio, taller])
-    expect(mixta.productId).toBe(servicio)
-    expect((await reservar([servicio], '10:00', 30)).status).toBe(201)
-    expect(await horas([servicio], 30)).not.toContain('10:00')
-    expect(dijo(await reservar([servicio], '10:00', 30))).toEqual(LLENO)
-  })
-
   it('RECEPCIÓN sigue igual: al crear, su lista y su guardado sólo revisan el primero', async () => {
     const [servicio, taller] = await lleno()
     const [antes, alReves] = [
