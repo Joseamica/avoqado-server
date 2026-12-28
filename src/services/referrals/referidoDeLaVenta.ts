@@ -1,0 +1,42 @@
+import type { Request } from 'express'
+
+import logger from '@/config/logger'
+import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { captureReferral, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
+
+/**
+ * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items` y en `mobile/orders`, opcional).
+ *
+ * Se registra al crear la venta, o al recuperarla por su llave, y por eso siempre ANTES de su pago: `onOrderPaid` sólo califica un
+ * referido que ya existe cuando la cuenta se paga. Con una segunda llamada de la terminal se perdía sin red, en «Pagar después» y si
+ * la app se cerraba. Pide lo mismo que `POST /referrals/capture` (permiso y plan) y nunca lanza: el cliente ya tiene su descuento, así
+ * que un referido que no procede no puede tumbar la venta ni trabar la cola.
+ */
+export async function registrarReferidoDeLaVenta(req: Request<any>, orderId: string): Promise<void> {
+  const { referralCode, customerId, staffId } = req.body
+  const codigo = typeof referralCode === 'string' ? referralCode.trim() : ''
+  if (codigo.length < 3 || codigo.length > 64 || typeof customerId !== 'string' || !customerId) return
+
+  const venueId: string = req.params.venueId
+  try {
+    if (!(await tienePermisoEnVenue(req, 'referral:read')) || !(await venueHasFeatureAccess(venueId, 'REFERRAL_PROGRAM'))) {
+      logger.warn('[referral] la venta traía un referido y no se registró: falta el permiso o el plan', { venueId, orderId })
+      return
+    }
+    await captureReferral({
+      venueId,
+      referralCode: codigo,
+      newCustomerId: customerId,
+      capturedByStaffVenueId: staffId,
+      intendedOrderId: orderId,
+    })
+  } catch (error: any) {
+    if (error?.code === 'P2002') return // reintento con la misma llave: esta venta ya tiene su referido
+    if (error?.message in VALIDATION_REASON_MESSAGE_ES) {
+      logger.warn('[referral] la venta traía un referido que no procede', { venueId, orderId, reason: error.message })
+      return
+    }
+    logger.error('[referral] no se pudo registrar el referido de la venta', { venueId, orderId, error: error?.message })
+  }
+}
