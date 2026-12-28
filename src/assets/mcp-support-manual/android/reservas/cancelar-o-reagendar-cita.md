@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 939deafcda200f5acbd715cd12acbba1b8249cf3
+sourceRef: 2b22a7d39cb75aa8797126ae2ec552acffde83ae
 deviceTested: 2026-12-26
 keywords:
   - cancelar cita
@@ -79,7 +79,7 @@ keywords:
 
 ## Sin internet
 
-- Desde la versión 2.25.76, cancelar, reagendar (también arrastrando la cita en *Calendario*) y *Editar* necesitan internet: sin conexión sale «Sin conexión: para cancelar la reserva necesitas internet. Inténtalo cuando regrese.» (o «… para reagendar…»). La cita no cambia y no se guarda nada en el aparato: hazlo otra vez cuando vuelva el internet.
+- Desde la versión 2.25.76, cancelar, reagendar (también arrastrando la cita en *Calendario*) y *Editar* necesitan internet: sin conexión sale «Sin conexión: para cancelarla necesitas internet. Inténtalo cuando regrese.» (o «… para reagendar…»). La cita no cambia y no se guarda nada en el aparato: hazlo otra vez cuando vuelva el internet.
 - Desde la versión 2.25.76, si abres *Editar* sin conexión sale «Sin conexión: para editar necesitas internet. Inténtalo cuando regrese.» con *Reintentar*, y *Guardar* sale apagado hasta que se lea la cita.
 - Mientras espera la respuesta, el botón (*Reprogramar cita*, *Confirmar cancelación* o *Guardar*) dice «Guardando…» y los demás salen apagados. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
 - Si la conexión falla justo en ese momento, sale «Sin conexión: no sabemos si se guardó. Revisa la reserva.» y la cita como está en ese momento. Cuando vuelva el internet, abre la cita y, si no cambió, toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces.

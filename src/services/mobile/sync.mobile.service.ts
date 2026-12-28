@@ -107,6 +107,7 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_REPETIDO,
 } from '../shared/cuentaConAbono'
+import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 import { idVigente } from '@/services/customer/fichaVigente'
 import { MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK } from '../online-ordering/card/guards'
@@ -2780,11 +2781,11 @@ async function applyPayCash(
         message: 'PAY_CASH: el turno de la venta debe ser un cuid v1 del servidor',
       }
     }
-    const terminal = await prisma.terminal.findFirst({
-      where: { venueId, serialNumber: terminalSerialNumber, status: 'ACTIVE' },
-      select: { id: true },
-    })
-    const shift = terminal ? await prisma.shift.findFirst({ where: { id: declaredShift, venueId }, select: { id: true } }) : null
+    // Sólo que la terminal sea de este negocio, no su estado ni si sigue en la lista: el efectivo ya se cobró (hz:4c6cc82a:D2 y D5).
+    const esDelNegocio =
+      (await prisma.terminal.findFirst({ where: { venueId, serialNumber: terminalSerialNumber }, select: { id: true } })) ||
+      (await serieBloqueada(terminalSerialNumber))?.venueId === venueId
+    const shift = esDelNegocio ? await prisma.shift.findFirst({ where: { id: declaredShift, venueId }, select: { id: true } }) : null
     if (!shift)
       return {
         id: intent.id,

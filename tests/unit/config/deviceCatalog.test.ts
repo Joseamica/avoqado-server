@@ -1,6 +1,6 @@
 import { DeviceFormFactor } from '@prisma/client'
 
-import { DEVICE_CATALOG, resolveBrand, resolveDeviceModel } from '../../../src/config/deviceCatalog'
+import { DEVICE_CATALOG, esCelular, resolveBrand, resolveDeviceModel } from '../../../src/config/deviceCatalog'
 
 describe('deviceCatalog', () => {
   // ── FEATURE: resolución por catálogo ──────────────────────────────────────────
@@ -103,6 +103,27 @@ describe('deviceCatalog', () => {
 
     it('capitaliza marcas desconocidas en vez de dejarlas gritando', () => {
       expect(resolveBrand('MARCARARA')).toBe('Marcarara')
+    })
+  })
+
+  describe('esCelular', () => {
+    it.each<[string, DeviceFormFactor | null, string | null, boolean]>([
+      ['un celular Samsung (serie A)', DeviceFormFactor.PHONE, 'SM-A276U', true],
+      ['un celular Samsung (serie S)', DeviceFormFactor.PHONE, 'SM-S942B', true],
+      ['un Motorola', DeviceFormFactor.PHONE, 'moto g84 5G', true],
+      ['un Xiaomi', DeviceFormFactor.PHONE, '23090RA98G', true],
+      ['una Nexgo que la app mandó como celular', DeviceFormFactor.PHONE, 'N86', false],
+      ['otra Nexgo, con apellido', DeviceFormFactor.PHONE, 'N86 Pro', false],
+      ['una tableta Samsung que la app mandó como celular', DeviceFormFactor.PHONE, 'SM-X133', false],
+      ['una tableta Samsung de antes', DeviceFormFactor.PHONE, 'SM-T220', false],
+      ['una tableta Samsung con pluma, en minúsculas', DeviceFormFactor.PHONE, 'sm-p613', false],
+      ['sin modelo', DeviceFormFactor.PHONE, null, false],
+      ['con el modelo vacío', DeviceFormFactor.PHONE, '', false],
+      ['una computadora con la ventana chica', DeviceFormFactor.PHONE, 'Windows 11', false],
+      ['una tableta bien clasificada', DeviceFormFactor.TABLET, 'SM-A276U', false],
+      ['sin clase', null, 'SM-A276U', false],
+    ])('%s', (_caso, formFactor, modelIdentifier, esperado) => {
+      expect(esCelular({ formFactor, modelIdentifier })).toBe(esperado)
     })
   })
 

@@ -197,6 +197,7 @@ describe('Subir ventas fuera de TPV — dos peticiones iguales a la vez (D5)', (
       expect(await createOneManualSale(orgId, vendedorId, filaDe(serial), OPCIONES)).toEqual({
         ok: false,
         error: `«${serial}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`,
+        code: 'ITEM_DAMAGED',
       })
     } finally {
       espia.mockRestore()

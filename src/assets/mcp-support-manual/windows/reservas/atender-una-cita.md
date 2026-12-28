@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 939deafcda200f5acbd715cd12acbba1b8249cf3
+sourceRef: 2b22a7d39cb75aa8797126ae2ec552acffde83ae
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -112,7 +112,7 @@ keywords:
 
 ## Sin internet
 
-- Desde la versión 2.25.76, confirmar, registrar la llegada (*Marcar llegada*), completar y marcar *No se presentó* necesitan internet: sin conexión sale, por ejemplo, «Sin conexión: para marcar la llegada necesitas internet. Inténtalo cuando regrese.» (o «… para confirmar la reserva…», «… para completar la reserva…», «… para marcar «No se presentó»…»). La cita no cambia y no se guarda nada en la computadora: hazlo otra vez cuando vuelva el internet.
+- Desde la versión 2.25.76, confirmar, registrar la llegada (*Marcar llegada*), completar y marcar *No se presentó* necesitan internet: sin conexión sale, por ejemplo, «Sin conexión: para marcar la llegada necesitas internet. Inténtalo cuando regrese.» (o «… para confirmarla…», «… para completarla…», «… para marcar «No se presentó»…»). La cita no cambia y no se guarda nada en la computadora: hazlo otra vez cuando vuelva el internet.
 - *Deshacer llegada* también necesita internet: sin conexión sale apagado, con «Sin conexión: para deshacer la llegada necesitas internet. Inténtalo cuando regrese.». Si la conexión falla a media espera y la cita sigue *Llegó*, tócalo otra vez: no se deshace dos veces. Si sale «Esa llegada ya se deshizo. La de ahora es otra, más nueva: revísala.», alguien ya la volvió a registrar: mira la hora antes de tocar algo. Si al tocar *Marcar llegada* sale «Esa llegada ya se deshizo. Si ya llegó, márcala otra vez.», tócalo otra vez sólo si ya está ahí.
 - Mientras espera la respuesta, el botón dice «Guardando…» y los demás salen apagados. No se repite solo: aunque la app tenga que volver a mandarlo por dentro (por ejemplo, al renovar la sesión), Avoqado lo guarda una sola vez.
 - Si la conexión falla justo en ese momento, sale «Sin conexión: no sabemos si se guardó. Revisa la reserva.» y la cita como está en ese momento; al marcar la llegada agrega «Si ya dice «Llegó», puede que su comanda no haya salido: confírmalo con quien la atiende.». Si la cita ya dice *Llegó*, la llegada sí quedó. Si no cambió, cuando vuelva el internet toca el mismo botón otra vez: si el primero sí había llegado, no se aplica dos veces y la comanda sale una sola vez.

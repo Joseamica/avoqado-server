@@ -49,6 +49,23 @@ describe('esErrorTransitorio — el SQLSTATE que Prisma deja adentro', () => {
     expect(esErrorTransitorio(choque)).toBe(esperado)
   })
 
+  it.each([
+    ['Payment_terminalId_fkey', true],
+    ['Payment_shiftId_fkey', false],
+    ['Payment_orderId_fkey', false],
+    ['Order_terminalId_fkey', false],
+    [undefined, false],
+  ])('hz:4c6cc82a:D5 · P2003 de %s → transitorio: %s', (constraint, esperado) => {
+    // Forma medida el 28-dic contra Postgres con Prisma 6.19.3.
+    const meta = { modelName: 'Payment', constraint }
+    const llave = new Prisma.PrismaClientKnownRequestError('Foreign key constraint violated', {
+      code: 'P2003',
+      clientVersion: '6.19.3',
+      meta,
+    })
+    expect(esErrorTransitorio(llave)).toBe(esperado)
+  })
+
   it('un error de modelo sin código con otro SQLSTATE NO es transitorio', () => {
     expect(esErrorTransitorio(deModelo('42P01'))).toBe(false)
   })

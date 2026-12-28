@@ -340,6 +340,8 @@ export interface TerminalRefundResult {
   requestId: string
   status: 'opened' | 'rejected' | 'timeout'
   errorMessage?: string
+  /** Lo más que se puede devolver, calculado al mandarla. */
+  maxRefundableCents?: number
 }
 
 interface PendingPayment {
@@ -5500,7 +5502,9 @@ class TerminalPaymentService {
               (esFolioDelMotor(variante.attemptId)
                 ? 'Es del motor propio: a los 90 s del aviso se registra solo' +
                   // El aviso al dueño sale si lo soltó el SERVIDOR; con la declaración del cajero, no (`instanteDeLiberacionPorVentana`).
-                  (previousFailureCode === 'OPERATOR_RECONCILED_NO_CHARGE' ? '. Avísale al dueño: a él no le llega. ' : ' y se le avisa al dueño. ') +
+                  (previousFailureCode === 'OPERATOR_RECONCILED_NO_CHARGE'
+                    ? '. Avísale al dueño: a él no le llega. '
+                    : ' y se le avisa al dueño. ') +
                   'Si algo no cuadra, a los 30 min abre su caso en «Casos de dinero».'
                 : `Revisar el evento ${variante.eventLogId} y conciliar a mano.`),
           ],
@@ -6324,6 +6328,8 @@ class TerminalPaymentService {
     outcomeEvidence?: string | null
     /** S6 (A6): soporte pidió soltar la terminal y hay rastro de dinero de ese cobro: no se soltó nada. */
     heldByMoneyEvidence?: boolean
+    /** Hay un pago de ese cobro y no se pudo ligar: la solicitud sigue sin confirmar. */
+    pagoSinLigar?: boolean
     /** A6 · fix 1: la fila no estaba en UNKNOWN; ¿sigue apartando su terminal? (el espejo del predicado de la admisión). */
     slotHeld?: boolean
   }> {
@@ -6469,7 +6475,13 @@ class TerminalPaymentService {
           where: { requestId, venueId },
           select: { status: true, paymentId: true },
         })
-        return { requestId, released: false, status: fresh?.status ?? null, paymentId: fresh?.paymentId ?? undefined }
+        return {
+          requestId,
+          released: false,
+          status: fresh?.status ?? null,
+          paymentId: fresh?.paymentId ?? undefined,
+          ...(fresh?.status === TerminalPaymentRequestStatus.UNKNOWN && { pagoSinLigar: true }),
+        }
       }
       // Codex r4 (P2-N4): misma carrera que los barridos — liberada por la ventana y pagada entre la lectura y el cierre.
       avisarAprobacionTardiaTrasVentana(cierre, {
@@ -6842,7 +6854,7 @@ class TerminalPaymentService {
       }, REFUND_OPEN_TIMEOUT_MS)
 
       this.pendingRefundRequests.set(requestId, {
-        resolve,
+        resolve: r => resolve({ ...r, maxRefundableCents: target.remainingRefundableCents }),
         reject,
         timeout,
         requestId,
@@ -9136,20 +9148,18 @@ class TerminalPaymentService {
         }
         if (preguntada === undefined || contestoActiva) {
           const socket = socketManager.getServer()?.sockets.sockets.get(entry.socketId)
-          socket
-            ?.timeout(PAYMENT_DELIVERY_ACK_TIMEOUT_MS)
-            .emit(
-              'terminal:payment_probe',
-              {
-                requestId: f.requestId,
-                terminalId: f.terminalId,
-                venueId: f.venueId,
-                amountCents: f.amountCents,
-                tipCents: f.tipCents,
-                timestamp: now.toISOString(),
-              },
-              () => undefined,
-            )
+          socket?.timeout(PAYMENT_DELIVERY_ACK_TIMEOUT_MS).emit(
+            'terminal:payment_probe',
+            {
+              requestId: f.requestId,
+              terminalId: f.terminalId,
+              venueId: f.venueId,
+              amountCents: f.amountCents,
+              tipCents: f.tipCents,
+              timestamp: now.toISOString(),
+            },
+            () => undefined,
+          )
           this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido, socketId: entry.socketId })
           preguntas += 1
         }

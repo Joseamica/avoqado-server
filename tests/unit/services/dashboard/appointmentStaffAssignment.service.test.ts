@@ -1,4 +1,5 @@
 import type { ReservationConfig } from '@/services/dashboard/reservationSettings.service'
+import { fromZonedTime } from 'date-fns-tz'
 import {
   assertOrganizationStaffAvailability,
   assertStaffEligible,
@@ -224,6 +225,101 @@ describe('staffScheduleAllowsWindow', () => {
   })
 })
 
+describe('staffScheduleAllowsWindow · la noche que cruza la medianoche (hz:dfe25992:D33)', () => {
+  const timezone = 'America/Mexico_City'
+  const bar = {
+    ...hours(),
+    friday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+    saturday: { enabled: false, ranges: [] },
+  }
+  /** 2026-12-25 es viernes. Una hora desde la que se diga, en la hora del negocio. */
+  const cita = (fecha: string, hora: string, cambios: Record<string, unknown> = {}, minutos = 60) => {
+    const startsAt = fromZonedTime(`${fecha}T${hora}:00`, timezone)
+    return staffScheduleAllowsWindow({
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + minutos * 60_000),
+      timezone,
+      weekly: null,
+      exceptions: [],
+      venueOperatingHours: bar,
+      ...cambios,
+    } as any)
+  }
+  const libre = (fecha: string) => ({ exceptions: [{ startDate: fecha, endDate: fecha, kind: 'OFF' }] })
+  const especial = (fecha: string, startTime: string, endTime: string) => ({
+    exceptions: [{ startDate: fecha, endDate: fecha, kind: 'HOURS', startTime, endTime }],
+  })
+
+  it('quien usa el horario del negocio atiende la noche completa del viernes', () => {
+    expect(cita('2026-12-25', '23:30')).toBe(true)
+    expect(cita('2026-12-26', '01:00')).toBe(true)
+    expect(cita('2026-12-26', '01:30')).toBe(false)
+    expect(cita('2026-12-26', '03:00')).toBe(false)
+  })
+
+  it('libre el viernes: tampoco la 1:00 a. m. del sábado', () => {
+    expect(cita('2026-12-26', '01:00', libre('2026-12-25'))).toBe(false)
+  })
+
+  it('libre el sábado: su noche del viernes sí la termina', () => {
+    expect(cita('2026-12-26', '01:00', libre('2026-12-26'))).toBe(true)
+  })
+
+  it('horario especial sólo el viernes, de 20:00 a 1:00', () => {
+    const cambios = especial('2026-12-25', '20:00', '01:00')
+    expect(cita('2026-12-26', '00:00', cambios)).toBe(true)
+    expect(cita('2026-12-26', '00:30', cambios)).toBe(false)
+    expect(cita('2026-12-25', '18:00', cambios)).toBe(false)
+  })
+
+  it('horario especial del sábado: no le quita la noche del viernes', () => {
+    expect(cita('2026-12-26', '01:00', especial('2026-12-26', '10:00', '14:00'))).toBe(true)
+  })
+
+  it('su horario propio manda sobre el del negocio', () => {
+    expect(cita('2026-12-26', '01:00', { weekly: hours() })).toBe(false)
+  })
+
+  it('viernes hasta las 12 y sábado desde las 12: atiende de corrido la cita de 23:30 a 00:30', () => {
+    const partido = {
+      ...bar,
+      friday: { enabled: true, ranges: [{ open: '18:00', close: '00:00' }] },
+      saturday: { enabled: true, ranges: [{ open: '00:00', close: '02:00' }] },
+    }
+    expect(cita('2026-12-25', '23:30', { weekly: partido })).toBe(true)
+    expect(cita('2026-12-25', '23:30', { weekly: { ...partido, saturday: bar.saturday } })).toBe(false)
+    // También si lo del sábado es un horario especial de esa fecha.
+    expect(
+      cita('2026-12-25', '23:30', { weekly: { ...partido, saturday: bar.saturday }, ...especial('2026-12-26', '00:00', '02:00') }),
+    ).toBe(true)
+    // Libre el sábado: ya no hay quien termine la cita.
+    expect(cita('2026-12-25', '23:30', { weekly: partido, ...libre('2026-12-26') })).toBe(false)
+  })
+})
+
+describe('staffScheduleAllowsWindow · la noche que la frontera adelanta el reloj (hz:dfe25992:D33)', () => {
+  it('el turno que ese día no existe (2:00 a 3:00) no le quita los demás', () => {
+    const timezone = 'America/Tijuana'
+    const weekly = {
+      ...hours(),
+      saturday: { enabled: true, ranges: [{ open: '18:00', close: '01:30' }] },
+      sunday: {
+        enabled: true,
+        ranges: [
+          { open: '02:00', close: '03:00' },
+          { open: '09:00', close: '18:00' },
+        ],
+      },
+    }
+    const atiende = (hora: string) => {
+      const startsAt = fromZonedTime(`2027-03-14T${hora}:00`, timezone)
+      const endsAt = new Date(startsAt.getTime() + 30 * 60_000)
+      return staffScheduleAllowsWindow({ startsAt, endsAt, timezone, weekly, exceptions: [], venueOperatingHours: hours() } as any)
+    }
+    expect([atiende('00:00'), atiende('10:00'), atiende('03:00')]).toEqual([true, true, false])
+  })
+})
+
 describe('flags and locking', () => {
   it.each([
     [false, 'pacing', false, false],
@@ -443,8 +539,9 @@ describe('assertStaffEligible', () => {
     expect(tx.staffScheduleException.findMany.mock.calls[0][0].where).toEqual({
       staffVenueId: 'sv-1',
       venueId: 'venue-1',
-      startDate: { lte: '2026-07-21' },
-      endDate: { gte: '2026-07-21' },
+      // Del día anterior al siguiente: su descanso o su horario especial también vale para la madrugada (hz:dfe25992:D33).
+      startDate: { lte: '2026-07-22' },
+      endDate: { gte: '2026-07-20' },
     })
     expect(tx.staffSchedule.findFirst.mock.calls[0][0]).toEqual({
       where: { staffVenueId: 'sv-1', venueId: 'venue-1' },

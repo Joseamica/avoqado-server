@@ -12,9 +12,19 @@ const mockPlan = jest.fn()
 const mockAudit = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { rawMaterial: { findFirst: (...a: unknown[]) => mockFind(...a) } },
+  default: {
+    rawMaterial: { findFirst: (...a: unknown[]) => mockFind(...a) },
+    venue: { findUnique: async () => ({ timezone: 'America/Mexico_City' }) },
+  },
 }))
-jest.mock('@/services/dashboard/rawMaterial.service', () => ({ adjustStock: (...a: unknown[]) => mockAdjust(...a) }))
+const mockHace = jest.fn()
+jest.mock('@/services/dashboard/rawMaterial.service', () => ({
+  // Como el servicio: ya con todo escrito, enseña lo que hizo; si ahí se detiene (el ensayo de la vista previa), no se guardó nada.
+  adjustStock: async (...a: unknown[]) => {
+    ;(a[5] as undefined | ((hizo: unknown) => void))?.(await mockHace(a[2]))
+    return mockAdjust(...a.slice(0, 4))
+  },
+}))
 jest.mock('@/services/dashboard/productInventory.service', () => ({ adjustInventoryStock: jest.fn() }))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({ serializedInventoryService: {} }))
 jest.mock('@/services/access/access.service', () => ({
@@ -63,6 +73,12 @@ beforeEach(async () => {
   mockFind.mockResolvedValue(ingredient)
   mockPlan.mockResolvedValue(null)
   mockAdjust.mockResolvedValue({ ...ingredient, currentStock: new Decimal(82) })
+  mockHace.mockImplementation(async ({ quantity }: { quantity: number }) => {
+    const { currentStock, costPerUnit } = await mockFind()
+    const quedan = currentStock.add(quantity).toNumber()
+    const costo = costPerUnit.mul(quantity).abs().toNumber()
+    return { habia: currentStock.toNumber(), quedan, costo, cubre: 0, caduca: null, aviso: null }
+  })
   c = await connected()
 })
 afterEach(async () => c.close())
@@ -92,6 +108,24 @@ describe('adjust_raw_material_stock — stock and confirmation', () => {
       'daniel',
     )
     expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('dice en llano cuánto entra, cuánto queda, su costo y con qué se anota', async () => {
+    expect((await c.call(args)).data?.message).toBe(
+      'Entran 82 L de «Leche»: hoy hay 0 y quedarían 82. Su costo es de $1,640.00. Se anota como ajuste. Motivo: «Existencias iniciales verificadas».',
+    )
+  })
+
+  it('🔴 si entretanto cambió su costo, se detiene sin guardar; si sólo se vendió, no', async () => {
+    const confirmarCon = async (cambio: object) => {
+      mockFind.mockResolvedValue(ingredient)
+      const { data } = await c.call(args)
+      mockFind.mockResolvedValue({ ...ingredient, ...cambio })
+      return (await c.call({ ...data?.confirmationArguments, confirm: true, confirmationToken: data?.confirmationToken })).data
+    }
+    expect(await confirmarCon({ costPerUnit: new Decimal(25) })).toMatchObject({ ok: false, stale: true })
+    expect(mockAdjust).not.toHaveBeenCalled()
+    expect(await confirmarCon({ currentStock: new Decimal(-1) })).toMatchObject({ ok: true })
   })
 
   it('no permite confirmar sin token ni cambiar la cantidad confirmada', async () => {

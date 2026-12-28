@@ -218,6 +218,15 @@
       "paginas": []
     },
     {
+      "id": "accion:nav:Checkout/tipo-de-pedido",
+      "tipo": "accion",
+      "nombre": "Tipo de pedido",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt:343",
+      "quienLaVe": "Todos en Cobrar con productos en el carrito, menos en giros sin comida (CheckoutViewModel.kt:619). Las líneas son del commit a44bdff05110fa32b526552d9c6dd0f06ef160fd (hz:0dc01bdd:D3), posterior a la ref de este inventario: su página lleva versionMin.",
+      "equipos": ["PAX", "NEXGO"],
+      "paginas": ["tpv/cobro/para-llevar-entrega-o-recoger"]
+    },
+    {
       "id": "accion:nav:Checkout/cobrar",
       "tipo": "accion",
       "nombre": "Cobrar",

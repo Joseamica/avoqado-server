@@ -279,15 +279,11 @@ export const deleteTerminal = async (req: Request, res: Response, next: NextFunc
 }
 
 /**
- * Send remote activation command to a pre-registered terminal
- *
- * This allows SUPERADMIN to remotely activate a terminal that has been
- * pre-registered but not yet activated through the normal activation code flow.
- * The terminal must have sent at least one heartbeat (proof of physical device).
+ * Activa a distancia, sin código, una terminal registrada que nunca se ha activado (hz:4c6cc82a:D6): queda activada aquí mismo.
  *
  * @route POST /api/v1/dashboard/superadmin/terminals/:terminalId/remote-activate
  * @param req Request with terminalId in params
- * @param res Response with command queue result
+ * @param res La activación ya hecha: `message` dice qué va a ver quien tiene la terminal
  */
 export const sendRemoteActivation = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -300,7 +296,7 @@ export const sendRemoteActivation = async (req: Request, res: Response, next: Ne
 
     return res.status(200).json({
       data: result,
-      message: 'Remote activation command sent successfully',
+      message: result.message,
     })
   } catch (error) {
     next(error)

@@ -143,6 +143,7 @@ import {
   pinScreenLockLearnRateLimiter,
   pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import { exigirAparatoDeLaSucursal } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
 import { emailRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
 import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
 import {
@@ -1788,7 +1789,7 @@ router.delete(
  *       401:
  *         description: Invalid PIN
  */
-router.post('/venues/:venueId/time-clock/identify', pinLoginRateLimiter, timeEntryMobileController.identifyByPin)
+router.post('/venues/:venueId/time-clock/identify', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.identifyByPin)
 
 /**
  * @openapi
@@ -1872,7 +1873,7 @@ router.post('/venues/:venueId/time-clock/registrar', validateRequest(checadaDelP
  *       401:
  *         description: Invalid PIN
  */
-router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEntryMobileController.clockIn)
+router.post('/venues/:venueId/time-clock/clock-in', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.clockIn)
 
 /**
  * @openapi
@@ -1916,7 +1917,7 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *       409:
  *         description: "TURNO_YA_CERRADO: con `timeEntryId`, ese turno ya no es el abierto (ya se cerró, o hay otro). Opcional: `clockOutTime` (ISO), la hora en que se cerró ese turno, si se conoce."
  */
-router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEntryMobileController.clockOut)
+router.post('/venues/:venueId/time-clock/clock-out', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.clockOut)
 
 /**
  * @openapi
@@ -1925,7 +1926,7 @@ router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEn
  *     tags: [Mobile - Time Clock]
  *     summary: Start break (by PIN)
  */
-router.post('/venues/:venueId/time-clock/break/start', pinLoginRateLimiter, timeEntryMobileController.startBreak)
+router.post('/venues/:venueId/time-clock/break/start', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.startBreak)
 
 /**
  * @openapi
@@ -1934,7 +1935,7 @@ router.post('/venues/:venueId/time-clock/break/start', pinLoginRateLimiter, time
  *     tags: [Mobile - Time Clock]
  *     summary: End break (by PIN)
  */
-router.post('/venues/:venueId/time-clock/break/end', pinLoginRateLimiter, timeEntryMobileController.endBreak)
+router.post('/venues/:venueId/time-clock/break/end', exigirAparatoDeLaSucursal, pinLoginRateLimiter, timeEntryMobileController.endBreak)
 
 // ============================================================================
 // DEVICE REGISTRATION (Push Notifications)

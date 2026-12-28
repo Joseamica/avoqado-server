@@ -97,6 +97,45 @@ describe('resolveDeliveryHours — de dónde salen las horas que publicamos', ()
     })
   })
 
+  describe('hz:dfe25992:D33 · el horario de reservas que cierra después de la medianoche', () => {
+    const cerrado = { enabled: false, ranges: [] as { open: string; close: string }[] }
+    const turnos = (...r: [string, string][]) => ({ enabled: true, ranges: r.map(([open, close]) => ({ open, close })) })
+    const resolver = async (dias: Record<string, unknown>) => {
+      const semanaCerrada = Object.fromEntries(Object.keys(semana()).map(d => [d, cerrado]))
+      mockedReservas.mockResolvedValue({ operatingHours: { ...semanaCerrada, ...dias } })
+      return resolveDeliveryHours(link())
+    }
+
+    it('sale partido en la medianoche, y el sábado cerrado abre sólo esa madrugada', async () => {
+      const r = await resolver({ friday: turnos(['18:00', '02:00']), saturday: { ...turnos(['09:00', '14:00']), enabled: false } })
+      expect(r.fuente).toBe('RESERVAS')
+      expect(r.horario.friday).toEqual(turnos(['18:00', '23:59']))
+      expect(r.horario.saturday).toEqual(turnos(['00:00', '02:00']))
+      expect(esHorarioValido(r.horario)).toBe(true)
+    })
+
+    it('el sábado abierto conserva sus turnos y suma la madrugada; domingo pasa al lunes', async () => {
+      const r = await resolver({
+        friday: turnos(['18:00', '02:00']),
+        saturday: turnos(['13:00', '23:00']),
+        sunday: turnos(['20:00', '01:00']),
+      })
+      expect(r.horario.saturday).toEqual(turnos(['00:00', '02:00'], ['13:00', '23:00']))
+      expect(r.horario.monday).toEqual(turnos(['00:00', '01:00']))
+    })
+
+    it('cerrar a la medianoche no abre el día siguiente', async () => {
+      const r = await resolver({ friday: turnos(['18:00', '00:00']) })
+      expect(r.horario.friday).toEqual(turnos(['18:00', '23:59']))
+      expect(r.horario.saturday).toEqual(cerrado)
+    })
+
+    it('regresión: el horario propio del canal sigue sin aceptar la madrugada', async () => {
+      mockedReservas.mockResolvedValue(null)
+      expect((await resolveDeliveryHours(link({ deliveryHours: semana('18:00', '02:00') }))).fuente).toBe('ESTIMADO')
+    })
+  })
+
   describe('esHorarioValido', () => {
     it('🔴 rechaza un día PRENDIDO sin rangos: sería "abierto de nunca a nunca"', () => {
       expect(esHorarioValido({ ...semana(), tuesday: { enabled: true, ranges: [] } })).toBe(false)

@@ -99,7 +99,6 @@ const NOMBRES_A_MANO: Record<string, { veces: number; porque: string }> = {
   'mcp/tools/help.ts': { veces: 1, porque: 'guía general para el modelo' },
   'mcp/tools/hybridBilling.ts': { veces: 1, porque: 'descripción de la herramienta' },
   'mcp/tools/promotions.ts': { veces: 1, porque: 'descripción de la herramienta' },
-  'mcp/tools/seats.ts': { veces: 2, porque: 'la baja del plan clásico (PRO → FREE): los planes nuevos toman otro camino' },
   'mcp/tools/upsell.ts': { veces: 1, porque: 'descripción de la herramienta' },
   'services/billing/cotizacionDeLaOferta.ts': { veces: 1, porque: 'Plan Básico clásico (v1)' },
   'services/billing/nombresDeLosPlanes.ts': { veces: 1, porque: 'la fuente de los nombres' },
@@ -193,6 +192,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'mcp/tools/hybridBilling.ts': { usa: { contratos: 2 }, porque: 'sólo el nombre de la entidad en la bitácora' },
   'mcp/tools/launchCampaigns.ts': { usa: { planTier: 8 }, porque: CAMPANA },
   'mcp/tools/planAdmin.ts': { usa: { contratos: 9, estado: 2, planTier: 5 }, porque: ESTADO_COMUN },
+  'mcp/tools/seats.ts': { usa: { estado: 2, planTier: 1 }, porque: ESTADO_COMUN },
   'mcp/tools/subscriptions.ts': {
     usa: { contratos: 1, planTier: 2, codigos: 1 },
     porque: 'los renglones de superadmin/subscription.service, que ya traen el plan nuevo',

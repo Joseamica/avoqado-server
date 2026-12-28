@@ -45,22 +45,23 @@ type SalePostingItem = {
   productName?: string | null
   quantity: number
   weightQuantity?: Prisma.Decimal | number | string | null
-  modifiers?: Array<{ quantity: number; modifier: Record<string, unknown> | null }> | null
+  weightUnit?: string | null
+  modifiers?: Array<{ quantity: number; name?: string | null; modifier: Record<string, unknown> | null }> | null
   /** El renglón vino de un vale por área v7 (puede tener su reserva de inventario ACTIVE). */
   areaTicketLineId?: string | null
   /** D1: el vale de este renglón se volvió a cobrar en otra cuenta (`renglonDeVale.ts`): aquí no se descuenta. */
   releasedAreaTicketLineId?: string | null
 }
 
+const mueveInventario = ({ modifier }: { modifier: Record<string, unknown> | null }): boolean =>
+  !!((modifier as any)?.rawMaterialId && (modifier as any)?.quantityPerUnit) || !!(modifier as any)?.linkedProductId
+
 /**
  * ¿El renglón trae un extra que mueve inventario? Uno con insumo (`rawMaterialId` + `quantityPerUnit`) o uno ligado a un platillo del
  * menú (`linkedProductId`, encargo 27771e). Los dos son efectos aparte del producto: si el renglón se cae a medias, va a conciliación
  * manual en vez de repetir o perder el extra. Su espejo en SQL es `ordenDescuentaInventarioSql`.
  */
-const itemHasInventoryModifiers = (item: SalePostingItem): boolean =>
-  !!item.modifiers?.some(
-    m => ((m.modifier as any)?.rawMaterialId && (m.modifier as any)?.quantityPerUnit) || (m.modifier as any)?.linkedProductId,
-  )
+const itemHasInventoryModifiers = (item: SalePostingItem): boolean => !!item.modifiers?.some(mueveInventario)
 
 /**
  * La MISMA pregunta del bucle de abajo —«¿a este renglón le nace línea de deducción?»— pero en
@@ -120,49 +121,20 @@ export function ordenDescuentaInventarioSql(alias = 'o'): string {
 export const baseQuantity = (item: Pick<SalePostingItem, 'quantity' | 'weightQuantity'>): Prisma.Decimal =>
   item.weightQuantity != null ? new Prisma.Decimal(item.weightQuantity as any) : new Prisma.Decimal(item.quantity)
 
+const valeDeVenta = (venueId: string, orderId: string) => ({
+  venueId_sourceKind_sourceId_effectKind: { venueId, sourceKind: 'ORDER' as const, sourceId: orderId, effectKind: 'SALE' as const },
+})
+
 /**
- * Crea el posting SALE de una orden DENTRO de la transacción del cobro.
- * Una línea por item deducible; sin items deducibles → SKIPPED('NO_ITEMS');
- * `skipReason` explícito (p.ej. área-tickets que ya dedujeron en su propia
- * transacción) → SKIPPED sin líneas. El duplicado devuelve el existente.
+ * Qué renglones de la venta descuentan existencias, y con qué extras. Una sola regla: la usan el vale al cerrarse la venta y la vista previa
+ * del asistente (`existenciasPorRevisar`).
  */
-export async function createSalePostingInTx(
-  tx: Prisma.TransactionClient,
-  params: {
-    venueId: string
-    orderId: string
-    items: SalePostingItem[]
-    staffId?: string | null
-    skipReason?: string
-  },
+async function renglonesQueDescuentan(
+  db: Pick<Prisma.TransactionClient, 'areaTicketLine' | 'product'>,
+  params: { venueId: string; items: SalePostingItem[]; skipReason?: string },
 ) {
-  const { venueId, orderId, skipReason } = params
-  let items = params.items ?? []
-
-  // 🔴 El pre-check va ANTES del create, no en un catch de P2002: dentro de una
-  // transacción interactiva Postgres ABORTA la tx entera al violar el UNIQUE, y
-  // cualquier query posterior (el findUnique del fallback viejo) muere con
-  // 25P02 "current transaction is aborted" — tirando el cobro completo en vez
-  // de devolver el duplicado. Con el pre-check en la MISMA tx, el replay
-  // secuencial (orden re-cobrada tras un refund) encuentra el posting original
-  // sin tocar el UNIQUE. Dos cobros verdaderamente concurrentes siguen chocando
-  // en el índice, pero esa carrera ya la pierde la transacción del pago misma
-  // (idempotencyKey) antes de llegar aquí.
-  const existing = await tx.inventoryPosting.findUnique({
-    where: {
-      venueId_sourceKind_sourceId_effectKind: {
-        venueId,
-        sourceKind: 'ORDER',
-        sourceId: orderId,
-        effectKind: 'SALE',
-      },
-    },
-  })
-  if (existing) {
-    logger.warn('🔄 [InventoryPosting] Posting duplicado — devolviendo el existente', { venueId, orderId })
-    return existing
-  }
-
+  const { venueId, skipReason } = params
+  let items = params.items
   const lines: Array<{
     effectKey: string
     orderItemId: string
@@ -182,7 +154,7 @@ export async function createSalePostingInTx(
     : [...new Set(items.map(i => i.areaTicketLineId).filter((id): id is string => typeof id === 'string' && id.length > 0))]
   const filasDeVale = (
     lineasDeVale.length > 0
-      ? await tx.areaTicketLine.findMany({
+      ? await db.areaTicketLine.findMany({
           where: {
             id: { in: lineasDeVale },
             areaTicket: { venueId, orderId: { not: null } },
@@ -226,7 +198,7 @@ export async function createSalePostingInTx(
     // OTRO venue nunca queda clasificado y por tanto nunca genera línea de
     // deducción (audit Codex fase 5 — varios caminos aceptan un orderId externo
     // sin verificar a quién pertenece).
-    const methods = await getProductInventoryMethods(productIds, tx as any, venueId)
+    const methods = await getProductInventoryMethods(productIds, db as any, venueId)
     for (const item of items) {
       if (!item.productId) continue
       if (esValeRevendido(item)) continue
@@ -241,6 +213,182 @@ export async function createSalePostingInTx(
       })
     }
   }
+
+  return { items, lines, lineasPropias }
+}
+
+/** Un renglón de la venta como lo ve quien la cobra: el producto, cuánto y con qué extras de los que mueven existencias. */
+export type RenglonConExistencias = { producto: string; cantidad: Prisma.Decimal; peso: string | null; extras: string[] }
+
+const comoRenglon = (
+  item: { productName?: string | null; weightQuantity?: unknown; weightUnit?: string | null } | undefined,
+  cantidad: Prisma.Decimal,
+  extras: Array<string | null | undefined> = [],
+): RenglonConExistencias => ({
+  producto: item?.productName ?? 'un producto sin nombre',
+  cantidad,
+  peso: item?.weightQuantity != null ? (item.weightUnit ?? 'KILOGRAM') : null,
+  extras: [...new Set(extras.map(e => e ?? 'un extra'))],
+})
+
+/**
+ * Qué renglones de la cuenta pasarían HOY por el descuento de existencias al quedar pagada: los mismos que elegiría su vale. Qué sale de
+ * verdad (ingredientes, ligados) lo decide el descuento al correr y se lee después en `comoQuedaronLasExistencias` (hz:39ee10e9:D9).
+ */
+export async function existenciasPorRevisar(venueId: string, orderId: string) {
+  const [vale, venta] = await Promise.all([
+    prisma.inventoryPosting.findUnique({ where: valeDeVenta(venueId, orderId), select: { id: true } }),
+    prisma.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { items: { include: { modifiers: { include: { modifier: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
+    }),
+  ])
+  if (vale || !venta) return { yaPaso: !!vale, conProductos: false, renglones: [] }
+  // `items` y no `venta.items`: los de un vale de área traen los extras como estaban al emitirse, que son los que se descuentan.
+  const { items, lines } = await renglonesQueDescuentan(prisma, { venueId, items: venta.items })
+  return {
+    yaPaso: false,
+    conProductos: items.some(i => i.productId),
+    renglones: lines.map(l => {
+      const item = items.find(i => i.id === l.orderItemId)
+      const extras = (item?.modifiers ?? []).filter(mueveInventario).map(m => m.name ?? (m.modifier?.name as string | undefined))
+      return comoRenglon(item, l.expectedQuantityBase, extras)
+    }),
+  }
+}
+
+/**
+ * Cómo quedaron las existencias de una venta (lo que salió) o de una devolución por artículos (lo que regresó), leído de sus movimientos, y
+ * qué renglones siguen sin confirmarse o fallaron.
+ * Un renglón puede haber descontado una parte y no saberse cuál falta (producto y extra se guardan aparte): por eso no se dice «falta X».
+ */
+export async function comoQuedaronLasExistencias(
+  db: Pick<Prisma.TransactionClient, 'inventoryPosting' | 'orderItem'>,
+  venueId: string,
+  deQue: { venta: string } | { devoluciones: string[] },
+) {
+  const esVenta = 'venta' in deQue
+  // Una devolución repartida entre varios cobros deja un vale por cada una: se leen todos (Codex dinero r1 B2).
+  const vales = await db.inventoryPosting.findMany({
+    where: esVenta
+      ? { venueId, sourceKind: 'ORDER', sourceId: deQue.venta, effectKind: 'SALE' }
+      : { venueId, sourceKind: 'REFUND_PAYMENT', sourceId: { in: deQue.devoluciones }, effectKind: 'CUSTOMER_RETURN' },
+    select: {
+      status: true,
+      skipReason: true,
+      createdAt: true,
+      lines: {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          status: true,
+          productId: true,
+          orderItemId: true,
+          expectedQuantityBase: true,
+          movements: {
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            select: { quantity: true, inventory: { select: { product: { select: { id: true, name: true } } } } },
+          },
+          rawMovements: { select: { quantity: true, unit: true, rawMaterial: { select: { id: true, name: true } } } },
+        },
+      },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: esVenta ? 1 : deQue.devoluciones.length,
+  })
+  if (!vales.length) return null
+  // Con el vale cerrado (la venta se canceló) ya nadie va a descontar lo que quedó.
+  const lineas = vales.flatMap(v => v.lines.map(l => ({ ...l, cerrada: v.status === 'SKIPPED' })))
+  const ids = lineas.flatMap(l => l.orderItemId ?? [])
+  const items = await db.orderItem.findMany({
+    where: { id: { in: ids }, order: { venueId } },
+    select: { id: true, productName: true, weightQuantity: true, weightUnit: true },
+    take: ids.length,
+  })
+  const itemDe = (l: { orderItemId: string | null }) => items.find(i => i.id === l.orderItemId)
+
+  const movimientos = lineas.flatMap(l => {
+    // El producto del renglón se descuenta antes que los ligados a sus extras, que siempre salen por pieza, también si es el mismo.
+    const elDelRenglon = l.movements.find(m => m.inventory.product.id === l.productId)
+    return [
+      ...l.movements.map(m => ({
+        ...m.inventory.product,
+        cantidad: m.quantity,
+        // La unidad con que se vendió, no la del catálogo de hoy.
+        unidad: m === elDelRenglon ? comoRenglon(itemDe(l), m.quantity).peso : null,
+      })),
+      ...l.rawMovements.map(m => ({ ...m.rawMaterial, cantidad: m.quantity, unidad: m.unit as string | null })),
+    ]
+  })
+  // Por su id: dos productos pueden llamarse igual, y se nombran como se llaman hoy en existencias.
+  const juntas = new Map<string, (typeof movimientos)[number]>()
+  for (const s of movimientos) {
+    const de = `${s.id}|${s.unidad}`
+    const cantidad = esVenta ? s.cantidad.negated() : s.cantidad
+    juntas.set(de, { ...s, cantidad: cantidad.plus(juntas.get(de)?.cantidad ?? 0) })
+  }
+  const seMovieron = [...juntas.values()].filter(s => s.cantidad.greaterThan(0))
+
+  const renglones = (estado: 'PENDING' | 'FAILED') =>
+    lineas.filter(l => !l.cerrada && l.status === estado).map(l => comoRenglon(itemDe(l), l.expectedQuantityBase))
+  const porConfirmar = renglones('PENDING')
+  const conError = renglones('FAILED')
+  return {
+    desde: vales[0].createdAt,
+    seMovieron,
+    porConfirmar,
+    conError,
+    // Un vale que otro camino ya había descontado (o de puro importe) no dice nada de lo que salió.
+    nada:
+      !seMovieron.length &&
+      !porConfirmar.length &&
+      !conError.length &&
+      (lineas.length > 0 || vales.every(v => v.skipReason === 'NO_TRACKED_ITEMS')),
+  }
+}
+
+/**
+ * Crea el posting SALE de una orden DENTRO de la transacción del cobro.
+ * Una línea por item deducible; sin items deducibles → SKIPPED('NO_ITEMS');
+ * `skipReason` explícito (p.ej. área-tickets que ya dedujeron en su propia
+ * transacción) → SKIPPED sin líneas. El duplicado devuelve el existente.
+ */
+export async function createSalePostingInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    venueId: string
+    orderId: string
+    items: SalePostingItem[]
+    staffId?: string | null
+    skipReason?: string
+  },
+) {
+  const { venueId, orderId, skipReason } = params
+
+  // 🔴 El pre-check va ANTES del create, no en un catch de P2002: dentro de una
+  // transacción interactiva Postgres ABORTA la tx entera al violar el UNIQUE, y
+  // cualquier query posterior (el findUnique del fallback viejo) muere con
+  // 25P02 "current transaction is aborted" — tirando el cobro completo en vez
+  // de devolver el duplicado. Con el pre-check en la MISMA tx, el replay
+  // secuencial (orden re-cobrada tras un refund) encuentra el posting original
+  // sin tocar el UNIQUE. Dos cobros verdaderamente concurrentes siguen chocando
+  // en el índice, pero esa carrera ya la pierde la transacción del pago misma
+  // (idempotencyKey) antes de llegar aquí.
+  const existing = await tx.inventoryPosting.findUnique({
+    where: {
+      venueId_sourceKind_sourceId_effectKind: {
+        venueId,
+        sourceKind: 'ORDER',
+        sourceId: orderId,
+        effectKind: 'SALE',
+      },
+    },
+  })
+  if (existing) {
+    logger.warn('🔄 [InventoryPosting] Posting duplicado — devolviendo el existente', { venueId, orderId })
+    return existing
+  }
+
+  const { items, lines, lineasPropias } = await renglonesQueDescuentan(tx, { venueId, items: params.items ?? [], skipReason })
 
   // 🔴 El motivo del skip distingue casos que NO son lo mismo (fase 5, audit
   // Codex). "NO_ITEMS" para todo escondía tres realidades:

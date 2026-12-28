@@ -19,6 +19,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
   MENSAJE_SIN_PERMISO_DEL_PORTAL,
   permisoDelGuardadoDeLaSucursal,
@@ -976,6 +977,8 @@ router.post(
  *         description: Validation error or incorrect current password
  *       401:
  *         description: Unauthorized
+ *       429:
+ *         description: The person changed their own PIN too many times in 24 hours; nothing was saved
  */
 router.patch(
   '/:venueId/account',
@@ -13824,6 +13827,7 @@ router.post(
 router.get(
   '/venues/:venueId/sale-verifications',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.listSaleVerifications,
 )
@@ -13854,6 +13858,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/summary',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getSaleVerificationsSummary,
 )
@@ -13884,6 +13889,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/daily',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getDailySalesData,
 )
@@ -13908,6 +13914,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/staff',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getStaffWithVerifications,
 )
@@ -13959,6 +13966,7 @@ router.get(
 router.patch(
   '/venues/:venueId/sale-verifications/:id/review',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('sale-verifications:review'),
   saleVerificationController.reviewSaleVerification,
 )

@@ -5,7 +5,12 @@ import { NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { getStampCardStatus, reverseStampForOrder, ventaCalificaParaSello, visitasDelDia } from '@/services/wallet/stampLedger.service'
-import { awardLoyaltyForPaidOrder, type AwardLoyaltyForPaidOrderArgs, type AwardLoyaltyForPaidOrderResult } from './loyaltyOnPaidOrder'
+import {
+  awardLoyaltyForPaidOrder,
+  premioDeLaVenta,
+  type AwardLoyaltyForPaidOrderArgs,
+  type AwardLoyaltyForPaidOrderResult,
+} from './loyaltyOnPaidOrder'
 import { cerrarLealtadDeLaVenta, registrarErrorDeLealtad } from './cierreDeLealtad'
 import { MARCA_LEALTAD_REABIERTA } from './lealtadReabierta'
 import { esVentaYaCobrada, ventaTieneReembolso } from './ligaDeClienteEnVenta'
@@ -933,6 +938,8 @@ export interface SaleStampPreview {
   qualifies?: boolean
   dailyLimitReached: boolean
   minutosDesdeElCobro: number | null
+  /** hz:39ee10e9:D9: sobre cuánto se le acreditaría hoy su visita y sus puntos, con la misma regla que al ligarlo. Ausente: nada. */
+  premio?: { total: number; base: number; sinSello: boolean }
 }
 
 /** Vista previa ANTES de ligar (MCP). Sin primario, el cliente se volvería primario: por eso cuenta como elegible. */
@@ -953,5 +960,11 @@ export async function previewSaleStamp(args: { venueId: string; orderId: string;
     dailyLimitReached:
       decision === 'ELIGIBLE' ? await topeDelDiaAlcanzado(args.venueId, args.customerId, programa, horaDeLaVenta(venta, nowMs)) : false,
     minutosDesdeElCobro: minutosDesde(foto.settledAt, nowMs),
+    ...(esElegibleParaLealtad(foto, nowMs) ? { premio: await premioDe({ ...venta, venueId: args.venueId }) } : {}),
   }
+}
+
+async function premioDe(venta: Venta & { venueId: string }) {
+  const { orderTotal: total, ...premio } = await premioDeLaVenta(venta.venueId, venta.id, await baseDeLealtadDeLaVenta(prisma, venta), true)
+  return { total, ...premio }
 }

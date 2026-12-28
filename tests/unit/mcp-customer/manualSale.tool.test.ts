@@ -24,6 +24,7 @@ const mockHasPermission = jest.fn()
 const mockLinkingFlag = jest.fn()
 
 jest.mock('@/services/dashboard/manualSale.service', () => ({
+  ...jest.requireActual('@/services/dashboard/manualSale.service'), // los números, con la regla de verdad
   createOneManualSale: (...a: unknown[]) => mockCreateOneManualSale(...(a as [])),
 }))
 const mockResolveStaff = jest.fn()
@@ -82,7 +83,7 @@ function buildScope(perVenue: Array<[string, UserAccess]>): McpScope {
 beforeEach(() => {
   jest.clearAllMocks()
   mockHasPermission.mockReturnValue(true) // default: staff has manual-sales:create somewhere in the org
-  mockResolveIccid.mockResolvedValue({ item: { id: 'sim1' } })
+  mockResolveIccid.mockResolvedValue({ item: { id: 'sim1', serialNumber: baseInput.iccid } })
   mockResolveStaff.mockResolvedValue({ staff: { id: 'juan', firstName: 'Juan', lastName: 'Pérez', employeeCode: 'PROMO-42' } })
   mockLinkingFlag.mockResolvedValue(false) // default: org sin el interruptor del número de vinculación
   handlers.clear()
@@ -96,12 +97,11 @@ describe('record_serialized_sale — confirm gating', () => {
     expect(out.ok).toBe(false)
     expect(out.requiresConfirmation).toBe(true)
     expect(out.message).toEqual(expect.any(String))
-    // Spanish, human-readable, mentions iccid/vendedor/tienda/amount, ends with the confirm:true instruction.
+    // Spanish, human-readable, mentions iccid/vendedor/tienda/amount. How to confirm is added once by the catalog.
     expect(out.message).toContain(baseInput.iccid)
     expect(out.message).toContain(baseInput.promoterName)
     expect(out.message).toContain(baseInput.storeName)
     expect(out.message).toContain('250')
-    expect(out.message).toMatch(/confirm\s*:\s*true/i)
     expect(mockCreateOneManualSale).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -138,7 +138,7 @@ describe('record_serialized_sale — confirm:true executes + audits', () => {
     const [orgId, actorStaffId, row, opts] = mockCreateOneManualSale.mock.calls[0]
     expect(orgId).toBe('org-1')
     expect(actorStaffId).toBe('s1')
-    expect(opts).toEqual({ requireLinkingNumber: false })
+    expect(opts).toEqual({ requireLinkingNumber: false, visto: { ficha: 'sim1', tienda: 'v1', vendedor: 'juan' } })
     expect(mockLinkingFlag).toHaveBeenCalledWith('org-1')
     expect(row).toMatchObject({
       iccid: baseInput.iccid,
@@ -167,11 +167,17 @@ describe('record_serialized_sale — confirm:true executes + audits', () => {
   // A8-2: con el interruptor prendido el servicio exige el número; sin él, la fila falla con el motivo del servicio en
   // vez de entrar sin número.
   it('passes requireLinkingNumber from the org flag (prendido)', async () => {
-    mockLinkingFlag.mockResolvedValueOnce(true)
-    mockCreateOneManualSale.mockResolvedValueOnce({ ok: false, error: 'Falta el número de vinculación' })
-    const out = parse(await call({ ...baseInput, confirm: true }))
-    expect(mockCreateOneManualSale.mock.calls[0][3]).toEqual({ requireLinkingNumber: true })
-    expect(out).toMatchObject({ ok: false, error: 'Falta el número de vinculación' })
+    mockLinkingFlag.mockResolvedValue(true)
+    mockCreateOneManualSale.mockResolvedValueOnce({ ok: true, orderId: 'ord-1', verificationId: 'ver-1', venueId: 'v1' })
+    await call({ ...baseInput, linkingNumber: '5512345678', confirm: true })
+    expect(mockCreateOneManualSale.mock.calls[0][3]).toEqual({
+      requireLinkingNumber: true,
+      visto: { ficha: 'sim1', tienda: 'v1', vendedor: 'juan' },
+    })
+    // hz:39ee10e9:D9: sin el número se dice desde la vista previa, y confirmando tampoco llega al servicio.
+    for (const confirm of [undefined, true])
+      expect(parse(await call({ ...baseInput, confirm }))).toEqual({ ok: false, error: 'Falta el número de vinculación' })
+    expect(mockCreateOneManualSale).toHaveBeenCalledTimes(1)
   })
 
   it('service {ok:false} surfaces the Spanish error via text(), no throw, no audit', async () => {
@@ -251,12 +257,21 @@ describe('record_serialized_sale — venta rechazada', () => {
 describe('record_serialized_sale — número de vinculación', () => {
   const numbered = { ...baseInput, saleType: 'Portabilidad', linkingNumber: '55 1234-5678', portedNumber: '5599998888' }
 
-  it('la vista previa muestra los dos números y no escribe nada', async () => {
+  it('la vista previa muestra los dos números como quedan y no escribe nada', async () => {
+    mockLinkingFlag.mockResolvedValueOnce(true)
     const out = parse(await call(numbered))
     expect(out.requiresConfirmation).toBe(true)
-    expect(out.change).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888' })
-    expect(out.message).toContain('55 1234-5678')
-    expect(out.message).toContain('5599998888')
+    expect(out.change).toMatchObject({ linkingNumber: '5512345678', portedNumber: '5599998888' })
+    expect(out.message).toContain('Número de vinculación: 5512345678. Número portado: 5599998888.')
+    expect(mockCreateOneManualSale).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con el interruptor apagado no se guardan, y lo dice (hz:39ee10e9:D9)', async () => {
+    const out = parse(await call(numbered))
+    // Las llaves de siempre siguen trayendo lo que se pidió; que no se guarda va aparte (Codex del código r1 #9).
+    expect(out.change).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888', numbersSaved: false })
+    expect(out.message).toContain('El número de vinculación 55 1234-5678 y el número portado 5599998888 no se guardan en la venta')
     expect(mockCreateOneManualSale).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -267,7 +282,7 @@ describe('record_serialized_sale — número de vinculación', () => {
     const out = parse(await call({ ...numbered, confirm: true }))
     const [, , row, opts] = mockCreateOneManualSale.mock.calls[0]
     expect(row).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888', saleType: 'Portabilidad' })
-    expect(opts).toEqual({ requireLinkingNumber: true })
+    expect(opts).toEqual({ requireLinkingNumber: true, visto: { ficha: 'sim1', tienda: 'v1', vendedor: 'juan' } })
     expect(out.ok).toBe(true)
     expect(mockAudit.mock.calls[0][1].data).toMatchObject({ linkingNumber: '55 1234-5678', portedNumber: '5599998888' })
   })

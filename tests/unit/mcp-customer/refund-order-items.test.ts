@@ -18,6 +18,7 @@ const mockAjustes = jest.fn()
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
     venueFilter: (v: string) => ({ venueId: { in: [v] } }),
+    tienePermiso: () => true,
     requirePermission: (perm: string, v: string) => {
       if (v === 'sin-efectivo' && perm === 'payments:refund-to-cash') throw new Error('Forbidden: missing payments:refund-to-cash')
     },
@@ -31,7 +32,12 @@ jest.mock('@/services/dashboard/reembolsoEnVariosCobros.service', () => ({
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: (...a: unknown[]) => mockFindFirst(...a), findUnique: (...a: unknown[]) => mockFindUnique(...a) },
+    payment: {
+      findFirst: (...a: unknown[]) => mockFindFirst(...a),
+      findUnique: (...a: unknown[]) => mockFindUnique(...a),
+      findMany: async () => [],
+    },
+    orderItem: { findMany: async () => [{ id: 'i1', productName: 'Vela', weightQuantity: null, weightUnit: null }] },
     exchangeCreditLink: { findFirst: async () => null },
     venueSettings: { findUnique: (...a: unknown[]) => mockAjustes(...a) },
   },
@@ -227,8 +233,9 @@ it('🔴 lo ya devuelto que no cabe: con partes, «NO confirmes»; sin partes, q
   mockPreview.mockResolvedValue({ ...vista, terminalCards: [tarjeta('t1', 'RETURNED', 80000, false)] })
   const r = await correr({})
   expect(r.requiresConfirmation).toBe(true)
-  expect(r.message).toContain('Si sí, NO confirmes')
-  expect(r.message).not.toContain('`covers`')
+  expect(r.instruction).toContain('Si sí, NO confirmes')
+  expect(r.instruction).not.toContain('`covers`')
+  expect(r.message).toContain('Si fue por estos productos, no confirmes: ese dinero ya se devolvió.')
 
   mockPreview.mockResolvedValue(faltaTerminal(80000, [tarjeta('t1', 'RETURNED', 50000, false)]))
   expect((await correr({})).error).toMatch(/descuéntalo.* Si no, quita productos/)
@@ -275,13 +282,17 @@ it('🔴 si la terminal ya devolvió algo de la cuenta, lo enseña en pesos y pi
   mockPreview.mockResolvedValue({ ...vista, terminalCards: [{ ...devuelta, covered: false }] })
   const r = await correr({})
   expect(r.preview.terminalCards).toEqual([expect.objectContaining({ refundPaymentId: 'r2', amount: 550, covered: false })])
-  expect(r.message).toContain('pregunta si fue por estos productos')
+  expect(r.instruction).toMatch(/pregunta si fue por estos productos\. Si sí, .*r2 en `covers`/)
+  // Lo que lee la persona no trae claves ni nombres de campos.
+  expect(r.message).toContain('de una tarjeta de esta cuenta. Si fue por estos productos, no confirmes: dilo y se descuenta.')
+  expect(r.message).not.toMatch(/covers|parts|confirm:true|r2/)
 
   mockPreview.mockResolvedValue({ ...vista, coveredCents: 50000, terminalCards: [{ ...devuelta, covered: true }] })
   const conSi = await correr({ covers: ['r2'] })
   expect(mockPreview).toHaveBeenLastCalledWith(expect.objectContaining({ covers: ['r2'] }))
   expect(conSi.preview.alreadyReturnedOnTerminal).toBe(500)
   expect(conSi.message).not.toContain('OJO')
+  expect(conSi.instruction).toBeUndefined()
 
   await correr({ confirm: true, parts, covers: ['r2'] })
   expect(mockRefund).toHaveBeenCalledWith(expect.objectContaining({ covers: ['r2'], parts }))

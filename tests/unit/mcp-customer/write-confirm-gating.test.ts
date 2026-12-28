@@ -25,7 +25,13 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   getVenueSeatStatus: jest.fn(),
   getDowngradePreview: jest.fn(),
   scheduleDowngradeToFree: (...a: unknown[]) => mockSchedule(...(a as [])),
+  equipoAlPasarAGratis: (...a: unknown[]) => mockEquipo(...a),
 }))
+const persona = (id: string, firstName: string) => ({ id, role: 'WAITER', staff: { firstName, lastName: '', lastLoginAt: null } })
+const mockEquipo = jest.fn()
+const mockPlan = jest.fn()
+jest.mock('@/services/dashboard/planState.service', () => ({ getPlanState: (...a: unknown[]) => mockPlan(...a) }))
+jest.mock('@/services/access/seatCap.service', () => ({ getPendingInvitationCount: async () => 0 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 const mockEstado = jest.fn()
 const mockQuitarTarjeta = jest.fn()
@@ -40,7 +46,11 @@ const mockVigente = jest.fn()
 jest.mock('@/services/billing/nombresDeLosPlanes', () => ({ vigenteV2ParaMostrar: (...a: unknown[]) => mockVigente(...a) }))
 const mockVersiones = jest.fn()
 jest.mock('@/mcp/guard', () => ({
-  createGuard: () => ({ venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }), requirePermission: jest.fn() }),
+  createGuard: () => ({
+    venueFilter: (v?: string) => ({ venueId: { in: [v ?? 'v1'] } }),
+    requirePermission: jest.fn(),
+    tienePermiso: () => true,
+  }),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -119,7 +129,20 @@ describe('set_menu_item_price — confirm-gated (customer-visible price)', () =>
 describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
   beforeEach(() => {
     mockEstado.mockReset()
-    mockVenueFindUnique.mockReset().mockResolvedValue({ conContratosNuevos: false })
+    mockVenueFindUnique.mockReset().mockResolvedValue({ conContratosNuevos: false, name: 'Centro', timezone: 'America/Mexico_City' })
+    mockEquipo
+      .mockReset()
+      .mockResolvedValue({ elegidos: ['sv1'], tope: 2, seQuedan: [persona('sv1', 'Ana')], seVan: [persona('sv2', 'Bea')], lugares: 0 })
+    mockPlan.mockReset().mockResolvedValue({
+      hasPlan: true,
+      state: 'active',
+      planTier: 'PREMIUM',
+      planName: 'Plan Premium',
+      stripeSubscriptionId: 'sub_1',
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: '2027-01-05T18:00:00.000Z',
+      grandfathered: false,
+    })
     mockQuitarTarjeta.mockReset()
     mockSchedule.mockReset()
     mockAudit.mockReset()
@@ -151,6 +174,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       mockVigente.mockReset().mockResolvedValue({ definition: conElNombre('Básico') })
       mockVersiones.mockReset().mockResolvedValue([{ number: 2, definition: conElNombre('Básico') }])
       mockVenueFindUnique.mockResolvedValue({ conContratosNuevos: true })
+      mockEquipo.mockResolvedValue({ elegidos: [], tope: 2, seQuedan: [persona('sv1', 'Ana')], seVan: [persona('sv2', 'Bea')], lugares: 0 })
       mockEstado.mockResolvedValue({ manda: basico, obligacion: cobroDelBasico })
     })
 
@@ -184,7 +208,7 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       expect(out.requiresConfirmation).toBe(true)
       expect(out.change).toMatchObject({ from: 'Básico', to: 'sin cobro automático' })
       expect(out.message).toBe(
-        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige aquí quién se queda (keepStaffVenueIds no se usa): si al terminar ya no caben todos, se apagan solos los que sobran, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: se reactivan desde Equipo con «Volver a activarlas». Confirma con el operador y vuelve a llamar con confirm:true.',
+        'Se detendrá el cobro del plan Básico; lo que ya pagó se respeta. Con este plan no se elige quién se queda: si al terminar ya no caben todos, pierden el acceso los que sobren, primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar, nunca los propietarios. Sin otro plan caben 2: con tu equipo de hoy (2 personas) perdería el acceso Bea. Nadie se borra: los vuelves a activar en Equipo.',
       )
       expect(mockQuitarTarjeta).not.toHaveBeenCalled()
       expect(mockSchedule).not.toHaveBeenCalled()
@@ -259,28 +283,45 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
     })
   })
 
-  it('without confirm → preview, does NOT schedule the downgrade', async () => {
-    const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: ['sv1', 'sv2'] }))
+  // El detalle de cada caso, contra la base: tests/integration/mcp/ensena/bajarAGratis.integration.test.ts (hz:39ee10e9:D9).
+  it('without confirm → preview with the real plan and names, does NOT schedule the downgrade', async () => {
+    const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: ['sv1'] }))
     expect(out.requiresConfirmation).toBe(true)
-    expect(out.change).toMatchObject({ from: 'PRO', keepUsers: 2 })
-    expect(out.message).toMatch(/AGENDAR/)
+    expect(out.change).toMatchObject({ from: 'PREMIUM', keepUsers: 1, stay: ['Ana'], leave: ['Bea'] })
+    expect(out.message).toMatch(/^Se cancela el Plan Premium de Centro: lo conservas hasta el 5 de enero de 2027 y ya no se renueva\. /)
     expect(mockSchedule).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
 
   // An empty list (allowed only at/under the cap) keeps today's team; whoever no longer fits when the plan ends is
-  // deactivated automatically in Shopify's order. The preview must say THAT, not "el resto se DESACTIVA".
+  // deactivated automatically in Shopify's order. The preview must say THAT, and that nobody loses access today.
   it('empty keep list → the preview explains the automatic order, not a blanket deactivation', async () => {
+    mockEquipo.mockResolvedValue({ elegidos: [], tope: 2, seQuedan: [persona('sv1', 'Ana')], seVan: [] })
     const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [] }))
     expect(out.requiresConfirmation).toBe(true)
-    expect(out.message).toMatch(/se desactivan solos/)
-    expect(out.message).toMatch(/invitaciones pendientes/)
-    expect(out.message).not.toMatch(/el resto se DESACTIVA/)
+    expect(out.message).toContain('cabe todo tu equipo de hoy (Ana)')
+    expect(out.message).toMatch(/primero quien lleve más tiempo sin entrar/)
+    expect(out.change.leave).toEqual([])
+  })
+
+  it.each([
+    ['sin plan', { hasPlan: false, stripeSubscriptionId: null }, 'Esta sucursal no tiene un plan base activo.'],
+    ['sin suscripción', { hasPlan: true, stripeSubscriptionId: null }, 'No hay suscripción de Stripe que cancelar. Contacta a soporte.'],
+  ])('%s: lo dice en vez de pedir el sí', async (_caso, plan, error) => {
+    mockPlan.mockResolvedValue(plan)
+    expect(parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: [] }))).toEqual({ ok: false, error })
+    expect(mockSchedule).not.toHaveBeenCalled()
   })
 
   it('confirm:true → schedules the downgrade and audits', async () => {
     const out = parse(await call('downgrade_venue_to_free', { venueId: 'v1', keepStaffVenueIds: ['sv1'], confirm: true }))
-    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], { reason: undefined, comment: undefined, staffId: 's1' })
+    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], {
+      reason: undefined,
+      comment: undefined,
+      staffId: 's1',
+      suscripcion: 'sub_1',
+      elegidos: ['sv1'],
+    })
     expect(mockAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'PLAN_DOWNGRADE_SCHEDULED' }))
     expect(out.ok).toBe(true)
   })
@@ -293,7 +334,13 @@ describe('downgrade_venue_to_free — confirm-gated (plan/billing)', () => {
       comment: 'Caro',
       confirm: true,
     })
-    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], { reason: 'TOO_EXPENSIVE', comment: 'Caro', staffId: 's1' })
+    expect(mockSchedule).toHaveBeenCalledWith('v1', ['sv1'], {
+      reason: 'TOO_EXPENSIVE',
+      comment: 'Caro',
+      staffId: 's1',
+      suscripcion: 'sub_1',
+      elegidos: ['sv1'],
+    })
     expect(mockAudit).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ data: expect.objectContaining({ reason: 'TOO_EXPENSIVE', comment: 'Caro' }) }),

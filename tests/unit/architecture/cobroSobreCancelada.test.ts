@@ -72,7 +72,7 @@ const ESCRITORES: Record<string, { clase: string; marcadores: Array<[string, str
   'services/dashboard/manualPayment.service.ts#createManualPayment': {
     clase: 'RECHAZA otra cuenta cancelada / REABRE la de un folio (S9)',
     marcadores: [
-      ['createManualPayment', 'No se puede registrar un pago en una orden cancelada'],
+      ['createManualPayment', 'throw new BadRequestError(textoDeCuentaAnulada(order.mergedIntoOrderId, MENSAJE_CUENTA_ANULADA))'],
       ['createManualPayment', 'esCuentaDeFolioEnTx('],
       ['createManualPayment', REABRE],
       ['createManualPayment', NOTA],

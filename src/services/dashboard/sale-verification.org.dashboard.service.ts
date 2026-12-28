@@ -31,6 +31,7 @@ import {
 } from './sale-verification.dashboard.service'
 import { monthBucketSql, dayBucketSql, weekLabelSql, isoWeekKeySql, buildRangeConditions } from './sale-verification.org.sql'
 import { venueCivilDate } from '../../utils/venueDateKeys'
+import { operationHash } from '../../utils/operationHash'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
 import socketManager from '../../communication/sockets'
 import {
@@ -47,6 +48,8 @@ import {
   type NumberMatch,
 } from '../playtelecom/linkingNumber.duplicates'
 import { isLinkingNumberEnabledForOrg } from '../playtelecom/linkingNumber.flag'
+import { loVistoCambio } from '../shared/loVistoCambio'
+import { TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
 import { SocketEventType } from '../../communication/sockets/types'
 
 // ============================================================
@@ -1377,6 +1380,8 @@ export async function reopenOrgSaleVerification(
     saleVerificationId: string
     reopenedById: string
     reason: string
+    /** `operationHash` de la venta que se enseñó. Si ya no es ésa, no se reabre. */
+    visto?: string
   },
 ) {
   const trimmedReason = params.reason?.trim() ?? ''
@@ -1412,20 +1417,23 @@ export async function reopenOrgSaleVerification(
     throw createServiceError('Reopen is only available on serialized-inventory venues', 403)
   }
 
-  const updated = await prisma.saleVerification.update({
-    where: { id: existing.id },
-    data: {
-      status: 'PENDING',
-      reviewedById: null,
-      reviewedAt: null,
-      reviewNotes: null,
-      rejectionReasons: [],
-    },
-    include: {
-      staff: { select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true } },
-      reviewedBy: { select: { id: true, firstName: true, lastName: true } },
-      payment: { select: { id: true, amount: true, status: true, createdAt: true } },
-    },
+  const updated = await prisma.$transaction(async tx => {
+    if (params.visto && operationHash(await tomarVenta(tx, orgId, existing.id)) !== params.visto) throw loVistoCambio()
+    return tx.saleVerification.update({
+      where: { id: existing.id },
+      data: {
+        status: 'PENDING',
+        reviewedById: null,
+        reviewedAt: null,
+        reviewNotes: null,
+        rejectionReasons: [],
+      },
+      include: {
+        staff: { select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true } },
+        reviewedBy: { select: { id: true, firstName: true, lastName: true } },
+        payment: { select: { id: true, amount: true, status: true, createdAt: true } },
+      },
+    })
   })
 
   // Audit trail — Render logs / BetterStack are the system of record.
@@ -1583,6 +1591,70 @@ async function moverCuentaAlImporte(
   return { orderId: orden.id, antes: foto(orden), despues: foto(saldo) }
 }
 
+const NOMBRE = { select: { firstName: true, lastName: true } }
+const VENTA_COMO_ESTA = {
+  id: true,
+  venueId: true,
+  staffId: true,
+  createdAt: true,
+  serialNumbers: true,
+  status: true,
+  isPortabilidad: true,
+  linkingNumber: true,
+  portedNumber: true,
+  reviewNotes: true,
+  rejectionReasons: true,
+  reviewedById: true,
+  reviewedBy: NOMBRE,
+  staff: NOMBRE,
+  venue: { select: { name: true, timezone: true } },
+  payment: {
+    select: {
+      amount: true,
+      netAmount: true,
+      ...TENDER_SEMANTICS_SELECT,
+      order: { select: { orderNumber: true, type: true, total: true, paidAmount: true, remainingBalance: true, paymentStatus: true } },
+    },
+  },
+} satisfies Prisma.SaleVerificationSelect
+export type VentaComoEsta = Prisma.SaleVerificationGetPayload<{ select: typeof VENTA_COMO_ESTA }>
+
+/** La venta con su cobro y su cuenta: lo que una corrección puede cambiar. `null` si no es de esta organización. */
+export const ventaComoEsta = (orgId: string, id: string, tx: Prisma.TransactionClient = prisma) =>
+  tx.saleVerification.findFirst({ where: { id, venue: { organizationId: orgId } }, select: VENTA_COMO_ESTA })
+
+/** La venta como está, con su revisión tomada: nadie la cambia hasta que termine `tx`. */
+async function tomarVenta(tx: Prisma.TransactionClient, orgId: string, id: string): Promise<VentaComoEsta> {
+  await tx.$queryRaw`SELECT 1 FROM "SaleVerification" WHERE id = ${id} FOR UPDATE`
+  const venta = await ventaComoEsta(orgId, id, tx)
+  if (!venta) throw createServiceError('Venta no encontrada', 404)
+  return venta
+}
+
+/** Lo que `editOrgSaleVerification` lanza al terminar un ensayo: deshace su transacción y sale antes de avisarle al promotor. */
+class EnsayoDeEdicion extends Error {
+  constructor(readonly cambio: { hoy: VentaComoEsta; queda: VentaComoEsta }) {
+    super('Ensayo de la corrección: no se escribió nada')
+  }
+}
+
+/**
+ * hz:39ee10e9:D9 · `editOrgSaleVerification` completo y sin escribir nada: cómo está y cómo quedaría la venta, o el rechazo que daría al guardar.
+ * Así lo que se enseña antes de confirmar sale de quien lo guarda, no de una copia de sus reglas (igual que `ensayarReembolso`).
+ */
+export async function ensayarEdicionDeVenta(
+  orgId: string,
+  params: Omit<Parameters<typeof editOrgSaleVerification>[1], 'ensayo' | 'visto'>,
+): Promise<{ hoy: VentaComoEsta; queda: VentaComoEsta }> {
+  try {
+    await editOrgSaleVerification(orgId, { ...params, ensayo: true })
+  } catch (error) {
+    if (error instanceof EnsayoDeEdicion) return error.cambio
+    throw error
+  }
+  throw new Error('El ensayo de la corrección no se detuvo')
+}
+
 /**
  * Edit/correct a sale verification at org scope (back-office, OWNER-only).
  *
@@ -1606,6 +1678,10 @@ export async function editOrgSaleVerification(
     /** Motivos categorizados (opcionales) para el reporte a Walmart. */
     rejectionReasons?: SaleVerificationRejectionReason[]
     reason: string
+    /** Correrlo todo y deshacerlo (`ensayarEdicionDeVenta`). */
+    ensayo?: true
+    /** `operationHash` de lo que enseñó `ensayarEdicionDeVenta`. Si al guardar no es eso mismo, no se guarda nada. */
+    visto?: string
   },
 ) {
   const trimmedReason = params.reason?.trim() ?? ''
@@ -1702,6 +1778,7 @@ export async function editOrgSaleVerification(
     let methodChanged = false
     let viaExcepcionEfectivoManual = false
     let cuentaMovida: Awaited<ReturnType<typeof moverCuentaAlImporte>> | null = null
+    let hoy: VentaComoEsta | null = null
     if (existing.payment) {
       // D2 (Codex r1): corregir el importe mueve la cuenta, así que la cuenta se toma PRIMERO, en el orden global de todo
       // dinero ligado a una orden (Order → Payment, `lockExistingOrderForPayment`): un cobro tardío de la TPV o un reembolso
@@ -1714,6 +1791,7 @@ export async function editOrgSaleVerification(
           : null
       const candado = await bloquearConSuOriginal(tx, { paymentId: existing.payment.id, venueId: existing.venueId }, 'proteccion')
       if (!candado.existe) throw createServiceError('Venta no encontrada', 404)
+      if (params.ensayo || params.visto) hoy = await tomarVenta(tx, orgId, existing.id)
       const vigente = await tx.payment.findUniqueOrThrow({
         where: { id: existing.payment.id },
         select: { amount: true, method: true, feeAmount: true },
@@ -1853,6 +1931,11 @@ export async function editOrgSaleVerification(
       },
     })
 
+    if (hoy) {
+      const cambio = { hoy, queda: (await ventaComoEsta(orgId, existing.id, tx))! }
+      if (params.ensayo) throw new EnsayoDeEdicion(cambio)
+      if (operationHash(cambio) !== params.visto) throw loVistoCambio()
+    }
     return { sv, statusBefore }
   }, ORDER_LOCK_WAIT_BUDGET)
 
@@ -1897,6 +1980,8 @@ export async function setOrgSaleVerificationNumbers(
     portedNumber?: string
     allowNineDigits?: boolean
     reason?: string
+    /** Los números que se enseñaron: si ya no son ésos, no se corrige nada. */
+    visto?: { linkingNumber: string | null; portedNumber: string | null }
   },
 ) {
   // Apagado ⇒ 403 antes que cualquier otra cosa (regla de todo el número de vinculación).
@@ -1931,6 +2016,7 @@ export async function setOrgSaleVerificationNumbers(
     if (!sv) throw createServiceError('Venta no encontrada', 404)
     const venue = await tx.venue.findUnique({ where: { id: sv.venueId }, select: { organizationId: true } })
     if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a este negocio', 403)
+    if (params.visto && fields.some(({ field }) => sv[field] !== params.visto![field])) throw loVistoCambio()
     if (!sv.isPortabilidad && fields.some(f => f.field === 'portedNumber')) {
       throw new BadRequestError('Esta venta no es de portabilidad: no lleva número portado', 'NOT_PORTABILIDAD')
     }
