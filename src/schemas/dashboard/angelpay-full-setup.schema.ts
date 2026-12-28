@@ -94,8 +94,11 @@ export const fullSetupAngelPaySchema = z
         monthlyServiceFee: z.number().min(0).optional(),
       })
       .optional(),
-    // Desde cuándo rige cada tarifa programada que la pantalla avisó que se cancela. Sin él (pantallas anteriores), no avisó ninguna.
-    scheduledPricingSeen: z.array(z.string()).max(500, 'Demasiadas tarifas programadas').optional(),
+    // Las tarifas programadas que la pantalla avisó que se cancelan, en la versión que enseñó. Sin él (pantallas anteriores), no avisó ninguna.
+    scheduledPricingSeen: z
+      .array(z.object({ id: z.string(), updatedAt: z.string().datetime({ message: 'Fecha inválida' }) }))
+      .max(500, 'Demasiadas tarifas programadas')
+      .optional(),
     settlement: z
       .object({
         // Scalar legacy: aplica como default cuando un tipo de tarjeta NO tiene
