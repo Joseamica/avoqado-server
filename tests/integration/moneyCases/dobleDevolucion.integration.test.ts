@@ -66,7 +66,7 @@ const enLaTerminal = (s: Seed, cents: number, cobro = s.payments[s.payments.leng
       merchantAccountId: cobro.merchantAccountId,
       authorizationNumber: 'ANGELPAY_SDK',
       referenceNumber: `REF-${llave.slice(0, 12)}`,
-      isPartialRefund: true,
+      isPartialRefund: cents < Number(cobro.amount) * 100,
       currency: 'MXN',
       processor: 'angelpay',
       idempotencyKey: llave,
@@ -129,7 +129,10 @@ async function otraCuentaDeLaCompra(s: Seed) {
   return cobro(200)
 }
 
-const correElVigilante = () => abrirCasosPorDetectores(undefined)
+/** Una vuelta en la que este detector SÍ corrió: el vigilante se traga el error de cada uno, y «sin caso» pasaría con él caído (Codex r1 #1). */
+const correElVigilante = async () => {
+  expect(await abrirCasosPorDetectores(undefined)).toHaveProperty('doblesDevoluciones')
+}
 const casos = (s: Seed) => prisma.moneyAnomaly.findMany({ where: { venueId: s.venueId, category: CATEGORIA }, take: 10 })
 const moverAntes = (id: string, ms: number) => prisma.payment.update({ where: { id }, data: { createdAt: new Date(Date.now() - ms) } })
 /** La hora de una fila queda `ms` después de la otra: así se ven dos transacciones que esperaron la misma cuenta. */
@@ -159,7 +162,7 @@ describe('hz:dbbb9a75:D5 · la terminal registra un reembolso y la compra ya ten
     expect(mas).toHaveLength(0)
     expect(caso).toMatchObject({ stripeEventId: `doble-devolucion-terminal:${terminal.id}`, owner: 'Avoqado', resolvedAt: null })
     expect(caso.amount?.toFixed(2)).toBe('200.00')
-    expect(caso.dueAt).not.toBeNull()
+    expect(Math.abs(caso.dueAt!.getTime() - caso.detectedAt.getTime() - 3 * DIA_MS)).toBeLessThan(60_000)
     expect(caso.expectedState).toMatchObject({ orderId: s.order.id, orderNumber: s.order.orderNumber })
     expect(caso.observedState).toMatchObject({
       terminalMonto: '200.00',
@@ -191,6 +194,23 @@ describe('hz:dbbb9a75:D5 · la terminal registra un reembolso y la compra ya ten
     const [caso] = await casos(s)
     expect(caso.amount?.toFixed(2)).toBe('200.00')
     expect(caso.observedState).toMatchObject({ terminalMonto: '200.00', otroMonto: '300.00' })
+  })
+
+  it('antes salieron $100 y $50, y la terminal devolvió $200: los suma, nombra los dos y el monto son esos $150', async () => {
+    const s = await venta()
+    const uno = await enLaCaja(s, 10000)
+    const dos = await enLaCaja(s, 5000)
+    await enLaTerminal(s, 20000)
+
+    await correElVigilante()
+
+    const [caso] = await casos(s)
+    expect(caso.amount?.toFixed(2)).toBe('150.00')
+    expect(caso.observedState).toMatchObject({
+      terminalMonto: '200.00',
+      otroMonto: '150.00',
+      otrosReembolsos: `${uno.refundId}, ${dos.refundId}`,
+    })
   })
 
   it('la terminal registró PRIMERO y la caja devolvió después, viéndola: sin caso', async () => {

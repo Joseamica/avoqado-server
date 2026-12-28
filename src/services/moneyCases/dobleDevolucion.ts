@@ -34,8 +34,9 @@ export const DOBLES_DEVOLUCIONES_POR_CORRIDA = 200
 export const LIMITE_DE_DOBLES_DEVOLUCIONES_MS = 20_000
 
 const MOTIVO =
-  'La terminal registró este reembolso a la tarjeta y la compra ya tenía otro que no salió de la terminal. Revisa con el negocio si fueron por productos ' +
-  'distintos y ciérralo «Explicado». Si fue el mismo producto dos veces, recupera lo que salió de más y ciérralo «Devuelto»'
+  'La terminal registró un reembolso a la tarjeta y hay otro cercano en la misma compra. Confirma con el negocio cuánto recibió el cliente ' +
+  'por cada uno. Si fueron por productos distintos, ciérralo «Explicado». Si fue lo mismo dos veces, recupera lo que salió de más y ' +
+  'ciérralo «Devuelto»'
 
 const deLaTerminal = (p: Prisma.Sql) =>
   Prisma.sql`(${p}.method IN ('CREDIT_CARD', 'DEBIT_CARD') AND COALESCE(jsonb_exists(${p}."processorData", 'isPartialRefund'), FALSE))`
