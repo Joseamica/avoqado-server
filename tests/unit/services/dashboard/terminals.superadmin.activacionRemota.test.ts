@@ -17,7 +17,7 @@ const nueva = {
 beforeEach(() => {
   prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
   prismaMock.terminal.updateMany.mockResolvedValue({ count: 1 })
-  prismaMock.tpvCommandQueue.findMany.mockResolvedValue([])
+  prismaMock.tpvCommandQueue.findMany.mockResolvedValue([]) // ninguna migración en curso
   prismaMock.tpvCommandQueue.create.mockResolvedValue({ id: 'c1', correlationId: 'x1', status: 'COMPLETED' } as never)
 })
 

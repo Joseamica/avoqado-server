@@ -542,6 +542,15 @@ describe('activar a distancia una terminal que nunca se ha activado (hz:4c6cc82a
     },
   )
 
+  it('🔴 se cancelan todas las viejas, no sólo las primeras: cada toque de antes dejaba una más', async () => {
+    const t = await enActivarTerminal()
+    for (let i = 0; i < 21; i++) await ordenVieja(t.id, 'SENT')
+    for (let i = 0; i < 21; i++) await ordenVieja(t.id, 'PENDING')
+    await sendRemoteActivation(t.id, f.ana)
+    expect(await prisma.tpvCommandQueue.count({ where: { terminalId: t.id, status: 'PENDING' } })).toBe(0)
+    expect(await prisma.tpvCommandQueue.count({ where: { terminalId: t.id, status: 'CANCELLED' } })).toBe(21)
+  })
+
   it.each([
     ['SENT', undefined],
     ['EXECUTING', 2],
@@ -564,6 +573,7 @@ describe('activar a distancia una terminal que nunca se ha activado (hz:4c6cc82a
       await sendRemoteActivation(desactivada.id, f.ana)
       await deactivateTpv(f.venueA, desactivada.id)
       await acusar(otra.id, desactivada.serie)
+      expect(await comoQuedo(otra.id)).toBe('COMPLETED')
       expect((await enLaBase(desactivada.id)).activatedAt).toBeNull()
     },
   )

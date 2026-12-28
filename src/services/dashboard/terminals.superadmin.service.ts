@@ -7,12 +7,7 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, IncompatibleDeviceError, NotFoundError, TerminalBrandChangeBlocked } from '../../errors/AppError'
 import { generateActivationCode as generateActivationCodeUtil } from './terminal-activation.service'
 import { notifyAffectedTerminals } from '../superadmin/merchantAccount.service'
-import {
-  AUN_POR_ENTREGAR_O_EJECUTAR,
-  estadosCancelables,
-  exigirSinMigracionEnCurso,
-  tpvCommandQueueService,
-} from '../tpv/command-queue.service'
+import { exigirSinMigracionEnCurso, tpvCommandQueueService } from '../tpv/command-queue.service'
 import { updateTpvSettings, type TpvSettings } from './tpv.dashboard.service'
 import {
   assertAngelPayLoginsInVenue,
@@ -1064,18 +1059,18 @@ export async function sendRemoteActivation(terminalId: string, staffId: string) 
   const comando = await prisma.$transaction(async tx => {
     // Primero los comandos y luego la terminal, como el acuse: en otro orden, los dos se esperarían. Uno viejo la reiniciaría a media
     // venta. El que la terminal ya empezó no se puede cancelar: termina, y su acuse no cambia a una ya activada (`siElComandoPuede`).
-    const viejos = await tx.tpvCommandQueue.findMany({
-      where: { terminalId, commandType: 'REMOTE_ACTIVATE', status: { in: AUN_POR_ENTREGAR_O_EJECUTAR } },
-      select: { id: true, payload: true },
-      orderBy: { id: 'asc' },
-      take: 20,
+    await tx.tpvCommandQueue.updateMany({
+      where: {
+        terminalId,
+        commandType: 'REMOTE_ACTIVATE',
+        // Lo mismo que deja cancelar `cancelCommand`.
+        OR: [
+          { status: { in: ['PENDING', 'QUEUED'] } },
+          { status: { in: ['SENT', 'RECEIVED'] }, payload: { path: ['_deliveryProtocol'], equals: 2 } },
+        ],
+      },
+      data: { status: 'CANCELLED', resultMessage: 'La terminal ya se activó sin esta orden.' },
     })
-    for (const { id, payload } of viejos) {
-      await tx.tpvCommandQueue.updateMany({
-        where: { id, status: { in: estadosCancelables(payload) } },
-        data: { status: 'CANCELLED', resultMessage: 'La terminal ya se activó sin esta orden.' },
-      })
-    }
     const activada = await tx.terminal.updateMany({
       where: { id: terminalId, venueId: terminal.venueId, ...siElComandoPuede('REMOTE_ACTIVATE') },
       data: {

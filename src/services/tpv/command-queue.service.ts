@@ -47,11 +47,7 @@ import { siElComandoPuede } from '@/services/shared/terminalScopedWrites'
 import { logAction } from '../dashboard/activity-log.service'
 
 /** Estados en los que un comando todavía puede entregarse o pedir permiso para ejecutarse. */
-export const AUN_POR_ENTREGAR_O_EJECUTAR: TpvCommandStatus[] = ['PENDING', 'QUEUED', 'SENT', 'RECEIVED']
-
-/** Hasta dónde se deja cancelar una orden: con entrega confirmada, mientras la terminal no empieza; sin ella, sólo la que no ha salido. */
-export const estadosCancelables = (payload: unknown): TpvCommandStatus[] =>
-  (payload as { _deliveryProtocol?: number } | null)?._deliveryProtocol === 2 ? AUN_POR_ENTREGAR_O_EJECUTAR : ['PENDING', 'QUEUED']
+const AUN_POR_ENTREGAR_O_EJECUTAR: TpvCommandStatus[] = ['PENDING', 'QUEUED', 'SENT', 'RECEIVED']
 
 /**
  * 🔴 Migración DIFERIDA en curso (Codex r2, 16-oct): la terminal sigue en este venue sólo hasta que ejecute su
@@ -860,7 +856,10 @@ export class TpvCommandQueueService {
       throw new NotFoundError(`Command ${commandId} not found`)
     }
 
-    const cancellable = estadosCancelables(command.payload)
+    const cancellable: TpvCommandStatus[] =
+      (command.payload as { _deliveryProtocol?: number } | null)?._deliveryProtocol === 2
+        ? ['PENDING', 'QUEUED', 'SENT', 'RECEIVED']
+        : ['PENDING', 'QUEUED']
     if (!cancellable.includes(command.status)) {
       throw new BadRequestError(`Cannot cancel command in status ${command.status}. The command must not have started execution.`)
     }
