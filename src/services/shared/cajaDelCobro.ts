@@ -139,6 +139,9 @@ export function horaDelCobro(e: {
   llegada: Date
 }): Date | null {
   if (!e.tipo) return null
+  // La de la terminal, corregida por su reloj: si iba atrasado, el cobro parecía de antes de abrir y su efectivo no entraba a ninguna caja
+  // (hz:4c6cc82a:D11). El POS conserva la hora que ya enseñó en «Movimientos» (hz:ddb06eb6:D2).
+  if (e.deLaCola && e.tipo === 'TPV_ANDROID' && e.clientCreatedAt) return horaDelToque(e.clientCreatedAt) ?? e.clientCreatedAt
   if (e.deLaCola) return e.clientCreatedAt
   return marcaSuCola(e.tipo, e.versionCode) ? e.llegada : null
 }

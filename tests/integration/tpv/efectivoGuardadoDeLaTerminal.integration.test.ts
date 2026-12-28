@@ -545,24 +545,48 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     expect([await ventasDe(m.b), await avisos(m)]).toEqual([[50, 1], 0])
   })
 
+  const laCajaDe = (m: Mundo, shiftId: string, openedAt: Date, closedAt: Date | null) =>
+    prisma.cashDrawerSession.create({
+      data: {
+        venueId: m.venueId,
+        shiftId,
+        openedByStaffId: m.staffId,
+        openedByName: 'Ana',
+        startingAmount: 0,
+        openedAt,
+        closedAt,
+        status: closedAt ? 'CLOSED' : 'OPEN',
+      },
+    })
+  const elCajon = async (m: Mundo) =>
+    (await prisma.cashDrawerEvent.findMany({ where: { venueId: m.venueId }, orderBy: { posteriorAlCierre: 'desc' } })).map(e => [
+      e.sessionId,
+      e.posteriorAlCierre,
+      Number(e.amount),
+    ])
+
+  // Una hora de atraso: cobró a las 12:20 y la terminal dice 11:20, antes de que abriera la caja de B. El turno y el cajón usan la misma hora.
+  it.each([
+    ['cree seguir en A', (m: Mundo) => m.a],
+    ['ya sabe de B', (m: Mundo) => m.b],
+  ])('con el reloj atrasado, lo cobrado en B entra al turno Y a la caja de B: la terminal %s', async (_caso, declarado) => {
+    const m = await dosTurnos({ desfase: -60 })
+    await laCajaDe(m, m.a, hace(120), hace(30))
+    const deB = await laCajaDe(m, m.b, hace(20), null)
+    const localOrderId = cuid()
+    await todoEntro(m, abrir(m, 10, localOrderId), pedir(m, 9, { localOrderId }, cuid()), cobrar(8, { localOrderId }, declarado(m)))
+    expect(await ventasDe(m.b)).toEqual([50, 1])
+    expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
+    expect((await getTenderBreakdown(m.venueId, hace(20), new Date(), deB.id)).tenderBreakdown).toEqual([
+      { method: 'CASH', total: 50, tips: 0 },
+    ])
+  })
+
   // Con más de un día sin internet el pago no guarda la hora del aparato: lo que lo distingue es la marca de su turno.
   it('ni el corte parcial de la caja de B ni su detalle en el panel enseñan lo que se cobró en A', async () => {
     const m = await dosTurnos({ desde: 48 * 60 })
-    const caja = (shiftId: string, openedAt: Date, closedAt: Date | null) =>
-      prisma.cashDrawerSession.create({
-        data: {
-          venueId: m.venueId,
-          shiftId,
-          openedByStaffId: m.staffId,
-          openedByName: 'Ana',
-          startingAmount: 0,
-          openedAt,
-          closedAt,
-          status: closedAt ? 'CLOSED' : 'OPEN',
-        },
-      })
-    const deA = await caja(m.a, hace(48 * 60), hace(30))
-    const deB = await caja(m.b, hace(20), null)
+    const deA = await laCajaDe(m, m.a, hace(48 * 60), hace(30))
+    const deB = await laCajaDe(m, m.b, hace(20), null)
     const [vieja, deHoy] = [cuid(), cuid()]
     await todoEntro(
       m,
@@ -575,8 +599,7 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
       cobrar(7, { localOrderId: deHoy }, m.b),
     )
     // El de A «llegó después» a su caja; el de B, a la suya.
-    const movimientos = await prisma.cashDrawerEvent.findMany({ where: { venueId: m.venueId }, orderBy: { posteriorAlCierre: 'desc' } })
-    expect(movimientos.map(e => [e.sessionId, e.posteriorAlCierre, Number(e.amount)])).toEqual([
+    expect(await elCajon(m)).toEqual([
       [deA.id, true, 100],
       [deB.id, false, 50],
     ])
