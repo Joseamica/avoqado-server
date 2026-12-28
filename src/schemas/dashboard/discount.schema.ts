@@ -8,6 +8,8 @@
 
 import { z } from 'zod'
 
+import { EN_LA_CAJA_SI_O_NO } from '../../services/dashboard/reglasDeDescuento'
+
 // ==========================================
 // ENUMS
 // ==========================================
@@ -57,6 +59,9 @@ const Categorias = z.array(z.string({ invalid_type_error: 'Cada categoría debe 
   invalid_type_error: 'Las categorías deben ser una lista',
 })
 
+// La caja lo pone sola al agregar el producto; `isAutomatic` es la tienda en línea. Si puede ir solo lo decide el servicio.
+const EnLaCaja = z.boolean({ invalid_type_error: EN_LA_CAJA_SI_O_NO })
+
 // Una cortesía siempre vale 100 (como en `createDiscount`): el formulario esconde «Valor», así que lo que llegue ahí no se pide ni se revisa.
 const conValorDeCortesia = (body: unknown) =>
   (body as { type?: unknown } | null | undefined)?.type === 'COMP' ? { ...(body as object), value: 100 } : body
@@ -78,6 +83,7 @@ const crearDescuento = z
 
     // Automatic application
     isAutomatic: z.boolean().default(false),
+    autoApplyInPos: EnLaCaja.optional(),
     priority: enteroDesde(0, 'La prioridad').default(0),
 
     // Rules
@@ -187,6 +193,7 @@ export const updateDiscountBodySchema = z.object({
 
   // Automatic application
   isAutomatic: z.boolean().optional(),
+  autoApplyInPos: EnLaCaja.optional(),
   priority: enteroDesde(0, 'La prioridad').optional(),
 
   // Rules

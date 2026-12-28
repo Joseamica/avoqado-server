@@ -3,7 +3,7 @@
  */
 import { Prisma } from '@prisma/client'
 
-import { motivoNoEntraSolo, MotivoNoEntraSolo, TEXTO_NO_ENTRA_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
+import { CAMPOS_PARA_ENTRAR_SOLO, motivoNoEntraSolo, MotivoNoEntraSolo, TEXTO_NO_ENTRA_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
 
 type Fila = Parameters<typeof motivoNoEntraSolo>[0]
 
@@ -23,6 +23,7 @@ const valida: Fila = {
   requiresApproval: false,
   source: null,
   couponCodes: [],
+  customerDiscounts: [],
 }
 
 describe('motivoNoEntraSolo', () => {
@@ -47,6 +48,7 @@ describe('motivoNoEntraSolo', () => {
     [{ customerGroupId: 'g' }, 'GRUPO'],
     [{ requiresApproval: true }, 'APROBACION'],
     [{ couponCodes: [{ id: 'c' }] }, 'CUPON'],
+    [{ customerDiscounts: [{ id: 'a' }] }, 'CLIENTES'],
     // Para el motor un tope en 0 sí es tope (rebaja $0 o ya no le quedan usos).
     [{ maxDiscountAmount: D(0) }, 'TOPE_DE_PESOS'],
     [{ maxTotalUses: 0 }, 'TOPE_DE_USOS'],
@@ -80,13 +82,23 @@ describe('motivoNoEntraSolo', () => {
     expect(motivoNoEntraSolo({ ...valida, scope: 'ORDER', couponCodes: [{ id: 'c' }] })).toBe('CUPON')
   })
 
+  it('uno asignado a clientes lo dice antes que sus demás condiciones, y después del cupón', () => {
+    const asignado: Fila = { ...valida, scope: 'ORDER', customerDiscounts: [{ id: 'a' }] }
+    expect(motivoNoEntraSolo(asignado)).toBe('CLIENTES')
+    expect(motivoNoEntraSolo({ ...asignado, couponCodes: [{ id: 'c' }] })).toBe('CUPON')
+  })
+
+  it('una asignación apagada no estorba: sólo se leen las activas', () => {
+    expect(CAMPOS_PARA_ENTRAR_SOLO.customerDiscounts).toEqual({ where: { active: true }, select: { id: true }, take: 1 })
+  })
+
   it('APAGADO sólo sale cuando no hay nada más: apagado y con compra mínima dice la compra mínima', () => {
     expect(motivoNoEntraSolo({ ...valida, active: false, minPurchaseAmount: D(100) })).toBe('COMPRA_MINIMA')
   })
 
   it('cada motivo tiene su texto', () => {
     const textos = Object.values(TEXTO_NO_ENTRA_SOLO)
-    expect(textos).toHaveLength(12)
+    expect(textos).toHaveLength(13)
     textos.forEach(texto => expect(texto.trim()).not.toBe(''))
   })
 })

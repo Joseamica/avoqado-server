@@ -11,14 +11,22 @@ import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
+import AppError, { BadRequestError } from '../../errors/AppError'
 import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
 import {
   CAMBIO_CRUZADO,
   dondeEscribir,
+  EN_LA_CAJA_SI_O_NO,
   esCambioCruzado,
   validarCambioDeDescuento,
   valorAlEditar,
 } from '../../services/dashboard/reglasDeDescuento'
+import { comoQueda, exigirQuePuedaEntrarSolo, exigirQueSigaEntrandoSolo } from '../../services/shared/descuentoSoloEnLaCajaTx'
+
+/** Las apps no pasan por Zod: aquí se revisa lo mismo que en el esquema del panel. */
+function exigirSiONo(autoApplyInPos: unknown) {
+  if (autoApplyInPos !== undefined && typeof autoApplyInPos !== 'boolean') throw new BadRequestError(EN_LA_CAJA_SI_O_NO)
+}
 
 // ==========================================
 // LIST DISCOUNTS
@@ -112,6 +120,7 @@ export async function createDiscount(req: Request, res: Response) {
       targetModifierGroupIds,
       customerGroupId,
       isAutomatic,
+      autoApplyInPos,
       priority,
       minPurchaseAmount,
       maxDiscountAmount,
@@ -143,6 +152,7 @@ export async function createDiscount(req: Request, res: Response) {
     if (!type) {
       return res.status(400).json({ success: false, message: 'type es requerido' })
     }
+    exigirSiONo(autoApplyInPos)
     if (value === undefined || value === null) {
       return res.status(400).json({ success: false, message: 'value es requerido' })
     }
@@ -161,47 +171,50 @@ export async function createDiscount(req: Request, res: Response) {
 
     const staffVenueId = (req.authContext as any)?.staffVenueId
 
+    const data = {
+      venueId,
+      name: name.trim(),
+      description: description || null,
+      type,
+      value: type === 'COMP' ? 100 : value,
+      scope: scope || 'ORDER',
+      targetItemIds: targetItemIds || [],
+      targetCategoryIds: targetCategoryIds || [],
+      targetModifierIds: targetModifierIds || [],
+      targetModifierGroupIds: targetModifierGroupIds || [],
+      customerGroupId: customerGroupId || null,
+      isAutomatic: isAutomatic ?? false,
+      autoApplyInPos: autoApplyInPos ?? false,
+      priority: priority ?? 0,
+      minPurchaseAmount: minPurchaseAmount ?? null,
+      maxDiscountAmount: maxDiscountAmount ?? null,
+      minQuantity: minQuantity ?? null,
+      buyQuantity: buyQuantity ?? null,
+      getQuantity: getQuantity ?? null,
+      getDiscountPercent: getDiscountPercent ?? null,
+      buyItemIds: buyItemIds || [],
+      getItemIds: getItemIds || [],
+      validFrom: validFrom ? new Date(validFrom) : null,
+      validUntil: validUntil ? new Date(validUntil) : null,
+      daysOfWeek: daysOfWeek || [],
+      timeFrom: timeFrom || null,
+      timeUntil: timeUntil || null,
+      maxTotalUses: maxTotalUses ?? null,
+      maxUsesPerCustomer: maxUsesPerCustomer ?? null,
+      requiresApproval: requiresApproval ?? false,
+      compReason: compReason || null,
+      applyBeforeTax: applyBeforeTax ?? true,
+      modifyTaxBasis: modifyTaxBasis ?? true,
+      isStackable: isStackable ?? false,
+      stackPriority: stackPriority ?? 0,
+      active: active ?? true,
+      createdById: staffVenueId || null,
+    }
     const discount = await withDeadlockRetry(
-      tx =>
-        tx.discount.create({
-          data: {
-            venueId,
-            name: name.trim(),
-            description: description || null,
-            type,
-            value: type === 'COMP' ? 100 : value,
-            scope: scope || 'ORDER',
-            targetItemIds: targetItemIds || [],
-            targetCategoryIds: targetCategoryIds || [],
-            targetModifierIds: targetModifierIds || [],
-            targetModifierGroupIds: targetModifierGroupIds || [],
-            customerGroupId: customerGroupId || null,
-            isAutomatic: isAutomatic ?? false,
-            priority: priority ?? 0,
-            minPurchaseAmount: minPurchaseAmount ?? null,
-            maxDiscountAmount: maxDiscountAmount ?? null,
-            minQuantity: minQuantity ?? null,
-            buyQuantity: buyQuantity ?? null,
-            getQuantity: getQuantity ?? null,
-            getDiscountPercent: getDiscountPercent ?? null,
-            buyItemIds: buyItemIds || [],
-            getItemIds: getItemIds || [],
-            validFrom: validFrom ? new Date(validFrom) : null,
-            validUntil: validUntil ? new Date(validUntil) : null,
-            daysOfWeek: daysOfWeek || [],
-            timeFrom: timeFrom || null,
-            timeUntil: timeUntil || null,
-            maxTotalUses: maxTotalUses ?? null,
-            maxUsesPerCustomer: maxUsesPerCustomer ?? null,
-            requiresApproval: requiresApproval ?? false,
-            compReason: compReason || null,
-            applyBeforeTax: applyBeforeTax ?? true,
-            modifyTaxBasis: modifyTaxBasis ?? true,
-            isStackable: isStackable ?? false,
-            stackPriority: stackPriority ?? 0,
-            active: active ?? true,
-            createdById: staffVenueId || null,
-          },
+      async tx => {
+        await exigirQuePuedaEntrarSolo(tx, { venueId, discountId: null, resultante: comoQueda(null, data) })
+        return tx.discount.create({
+          data,
           include: {
             customerGroup: {
               select: {
@@ -211,7 +224,8 @@ export async function createDiscount(req: Request, res: Response) {
               },
             },
           },
-        }),
+        })
+      },
       { etiqueta: 'createDiscount' },
     )
 
@@ -228,6 +242,7 @@ export async function createDiscount(req: Request, res: Response) {
       },
     })
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message, code: error.code })
     logger.error('Error creating discount (mobile)', { error })
     return res.status(500).json({ success: false, message: 'Error al crear descuento' })
   }
@@ -266,6 +281,7 @@ export async function updateDiscount(req: Request, res: Response) {
       targetModifierGroupIds,
       customerGroupId,
       isAutomatic,
+      autoApplyInPos,
       priority,
       minPurchaseAmount,
       maxDiscountAmount,
@@ -291,6 +307,7 @@ export async function updateDiscount(req: Request, res: Response) {
       active,
     } = req.body
 
+    exigirSiONo(autoApplyInPos)
     const cambio = { type, value, scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
@@ -306,46 +323,49 @@ export async function updateDiscount(req: Request, res: Response) {
       return res.status(400).json({ success: false, message: 'El valor del monto fijo debe ser positivo' })
     }
 
+    const data = {
+      ...(name !== undefined && { name: name.trim() }),
+      ...(description !== undefined && { description }),
+      ...(type !== undefined && { type }),
+      ...(valor !== undefined && { value: valor }),
+      ...(scope !== undefined && { scope }),
+      ...(targetItemIds !== undefined && { targetItemIds }),
+      ...(targetCategoryIds !== undefined && { targetCategoryIds }),
+      ...(targetModifierIds !== undefined && { targetModifierIds }),
+      ...(targetModifierGroupIds !== undefined && { targetModifierGroupIds }),
+      ...(customerGroupId !== undefined && { customerGroupId }),
+      ...(isAutomatic !== undefined && { isAutomatic }),
+      ...(autoApplyInPos !== undefined && { autoApplyInPos }),
+      ...(priority !== undefined && { priority }),
+      ...(minPurchaseAmount !== undefined && { minPurchaseAmount }),
+      ...(maxDiscountAmount !== undefined && { maxDiscountAmount }),
+      ...(minQuantity !== undefined && { minQuantity }),
+      ...(buyQuantity !== undefined && { buyQuantity }),
+      ...(getQuantity !== undefined && { getQuantity }),
+      ...(getDiscountPercent !== undefined && { getDiscountPercent }),
+      ...(buyItemIds !== undefined && { buyItemIds }),
+      ...(getItemIds !== undefined && { getItemIds }),
+      ...(validFrom !== undefined && { validFrom: validFrom ? new Date(validFrom) : null }),
+      ...(validUntil !== undefined && { validUntil: validUntil ? new Date(validUntil) : null }),
+      ...(daysOfWeek !== undefined && { daysOfWeek }),
+      ...(timeFrom !== undefined && { timeFrom }),
+      ...(timeUntil !== undefined && { timeUntil }),
+      ...(maxTotalUses !== undefined && { maxTotalUses }),
+      ...(maxUsesPerCustomer !== undefined && { maxUsesPerCustomer }),
+      ...(requiresApproval !== undefined && { requiresApproval }),
+      ...(compReason !== undefined && { compReason }),
+      ...(applyBeforeTax !== undefined && { applyBeforeTax }),
+      ...(modifyTaxBasis !== undefined && { modifyTaxBasis }),
+      ...(isStackable !== undefined && { isStackable }),
+      ...(stackPriority !== undefined && { stackPriority }),
+      ...(active !== undefined && { active }),
+    }
     const discount = await withDeadlockRetry(
-      tx =>
-        tx.discount.update({
+      async tx => {
+        await exigirQueSigaEntrandoSolo(tx, { venueId, discountId, cambio: data })
+        return tx.discount.update({
           where: dondeEscribir(discountId, existing, cambio),
-          data: {
-            ...(name !== undefined && { name: name.trim() }),
-            ...(description !== undefined && { description }),
-            ...(type !== undefined && { type }),
-            ...(valor !== undefined && { value: valor }),
-            ...(scope !== undefined && { scope }),
-            ...(targetItemIds !== undefined && { targetItemIds }),
-            ...(targetCategoryIds !== undefined && { targetCategoryIds }),
-            ...(targetModifierIds !== undefined && { targetModifierIds }),
-            ...(targetModifierGroupIds !== undefined && { targetModifierGroupIds }),
-            ...(customerGroupId !== undefined && { customerGroupId }),
-            ...(isAutomatic !== undefined && { isAutomatic }),
-            ...(priority !== undefined && { priority }),
-            ...(minPurchaseAmount !== undefined && { minPurchaseAmount }),
-            ...(maxDiscountAmount !== undefined && { maxDiscountAmount }),
-            ...(minQuantity !== undefined && { minQuantity }),
-            ...(buyQuantity !== undefined && { buyQuantity }),
-            ...(getQuantity !== undefined && { getQuantity }),
-            ...(getDiscountPercent !== undefined && { getDiscountPercent }),
-            ...(buyItemIds !== undefined && { buyItemIds }),
-            ...(getItemIds !== undefined && { getItemIds }),
-            ...(validFrom !== undefined && { validFrom: validFrom ? new Date(validFrom) : null }),
-            ...(validUntil !== undefined && { validUntil: validUntil ? new Date(validUntil) : null }),
-            ...(daysOfWeek !== undefined && { daysOfWeek }),
-            ...(timeFrom !== undefined && { timeFrom }),
-            ...(timeUntil !== undefined && { timeUntil }),
-            ...(maxTotalUses !== undefined && { maxTotalUses }),
-            ...(maxUsesPerCustomer !== undefined && { maxUsesPerCustomer }),
-            ...(requiresApproval !== undefined && { requiresApproval }),
-            ...(compReason !== undefined && { compReason }),
-            ...(applyBeforeTax !== undefined && { applyBeforeTax }),
-            ...(modifyTaxBasis !== undefined && { modifyTaxBasis }),
-            ...(isStackable !== undefined && { isStackable }),
-            ...(stackPriority !== undefined && { stackPriority }),
-            ...(active !== undefined && { active }),
-          },
+          data,
           include: {
             customerGroup: {
               select: {
@@ -355,7 +375,8 @@ export async function updateDiscount(req: Request, res: Response) {
               },
             },
           },
-        }),
+        })
+      },
       { etiqueta: 'updateDiscount' },
     )
 
@@ -373,6 +394,7 @@ export async function updateDiscount(req: Request, res: Response) {
     })
   } catch (error) {
     if (esCambioCruzado(error)) return res.status(409).json({ success: false, message: CAMBIO_CRUZADO })
+    if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message, code: error.code })
     logger.error('Error updating discount (mobile)', { error })
     return res.status(500).json({ success: false, message: 'Error al actualizar descuento' })
   }

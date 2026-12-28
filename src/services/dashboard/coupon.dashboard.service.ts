@@ -18,6 +18,7 @@ import { logAction } from './activity-log.service'
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { ahorroDeAplicaciones, ahorroDelCanje } from '../shared/aplicacionDelDescuento'
+import { EN_LA_CAJA_SIN_CUPON, exigirQueNoSePongaSolo } from '../shared/descuentoSoloEnLaCajaTx'
 import { getContext } from '@/observability/executionContext'
 
 // ==========================================
@@ -340,6 +341,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
     throw new NotFoundError('El descuento no existe')
   }
   if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
+  if (data.active ?? true) exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CUPON)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUses,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -430,10 +432,12 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   // Check coupon exists and belongs to venue
   const existing = await prisma.couponCode.findFirst({
     where: { id: couponId, discount: { venueId } },
+    include: { discount: { select: { autoApplyInPos: true } } },
   })
   if (!existing) {
     throw new NotFoundError('El cupón no existe')
   }
+  if (data.active && !existing.active) exigirQueNoSePongaSolo(existing.discount, EN_LA_CAJA_SIN_CUPON)
   const cambio = {
     maxUses: data.maxUses,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -585,6 +589,7 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
     throw new NotFoundError('El descuento no existe')
   }
   if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
+  exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CUPON)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUsesPerCode,
     maxUsesPerCustomer: data.maxUsesPerCustomer,

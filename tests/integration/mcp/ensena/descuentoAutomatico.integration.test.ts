@@ -1,4 +1,7 @@
-/** hz:39ee10e9:D9 · `create_discount` automático: cuánto quita de verdad y que se aplica solo. El manual no pide confirmar. */
+/**
+ * hz:39ee10e9:D9 · `create_discount` automático: cuánto quita de verdad y que se aplica solo. El manual no pide confirmar.
+ * hz:3d4be3d8:D3 · `set_discount_auto_apply_in_pos`: que lo ponga sola la caja.
+ */
 import prisma from '@/utils/prismaClient'
 import { issueConfirmation } from '@/mcp/confirmation'
 import { registerDiscountTools } from '@/mcp/tools/discounts'
@@ -23,7 +26,7 @@ const interno = (creadora: string) => ({
   'Discount.createdById': [creadora, 'quien lo crea es quien confirma'] as [unknown, string],
 })
 const ACTIVO = 'Queda activo desde ahora.'
-/** hz:3d4be3d8:D3: ninguna caja ni terminal lo pone sola todavía. */
+/** hz:3d4be3d8:D3: `create_discount` nunca lo marca para la caja; eso va con su propia herramienta (abajo). */
 const DONDE = 'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.'
 const SIN_COMBOS = '(sin contar combos, promociones ni paquetes)'
 const COMBOS = '«una cuenta con paquete», abajo, y tests/unit/services/dashboard/discountEnginePromotions'
@@ -125,6 +128,53 @@ ensena('create_discount', 'monto', ['venueId', 'name', 'type=fixed_amount', 'val
   datos: { preview: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50, automatic: true, minPurchase: null, maxDiscount: null } },
   contesta: { ok: true, discount: { name: 'Bienvenida', type: 'FIXED_AMOUNT', value: 50 } },
 }))
+
+/** Uno del catálogo que sí puede ir solo; la caja lo lee por su marca. */
+const deProductos = (cambios: Record<string, unknown>) =>
+  prisma.discount.create({
+    data: { venueId: mundo.m.venueId, name: 'Hora feliz', type: 'PERCENTAGE', value: 20, scope: 'ITEM', targetItemIds: ['p1'], ...cambios },
+  })
+const EN_LA_CAJA = 'tests/unit/services/shared/descuentoSoloEnLaCaja'
+const enLaCaja = (id: string, a: boolean, igual: Record<string, unknown> = {}) => ({
+  tabla: 'Discount',
+  es: { id, venueId: mundo.m.venueId, name: 'Hora feliz', value: 20, ...igual },
+  de: { autoApplyInPos: !a },
+  a: { autoApplyInPos: a },
+})
+
+ensena('set_discount_auto_apply_in_pos', 'prender', ['venueId', 'discount', 'enabled=true'], async () => {
+  const { id } = await deProductos({ daysOfWeek: [2, 4], timeFrom: '17:00', timeUntil: '19:00' })
+  return {
+    c: mundo.c,
+    conocidos: conocidos(),
+    pedir: { venueId: mundo.m.venueId, discount: 'hora fel', enabled: true },
+    mensaje: [
+      { dice: '«Hora feliz» (20 %): se pone solo en la caja: no → sí.', guarda: enLaCaja(id, true) },
+      {
+        dice: 'Sólo martes, jueves, de 17:00 a 19:00.',
+        guarda: enLaCaja(id, true, { daysOfWeek: [2, 4], timeFrom: '17:00', timeUntil: '19:00' }),
+      },
+      { dice: 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.', regla: EN_LA_CAJA },
+    ],
+    datos: { change: { discount: 'Hora feliz', label: 'Se pone solo en la caja', from: 'no', to: 'sí' } },
+    contesta: { ok: true, discount: { id, name: 'Hora feliz', enabled: true } },
+  }
+})
+
+ensena('set_discount_auto_apply_in_pos', 'apagar', ['venueId', 'discount', 'enabled=false'], async () => {
+  const { id } = await deProductos({ name: 'Hora feliz', autoApplyInPos: true })
+  return {
+    c: mundo.c,
+    conocidos: conocidos(),
+    pedir: { venueId: mundo.m.venueId, discount: id, enabled: false },
+    mensaje: [
+      { dice: '«Hora feliz» (20 %): se pone solo en la caja: sí → no.', guarda: enLaCaja(id, false) },
+      { dice: 'La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.', regla: EN_LA_CAJA },
+    ],
+    datos: { change: { discount: 'Hora feliz', label: 'Se pone solo en la caja', from: 'sí', to: 'no' } },
+    contesta: { ok: true, discount: { id, name: 'Hora feliz', enabled: false } },
+  }
+})
 
 it('una cuenta con paquete: la cortesía quita lo demás, no el paquete', async () => {
   const { venueId } = mundo.m

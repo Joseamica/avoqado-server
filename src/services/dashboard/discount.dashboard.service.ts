@@ -18,6 +18,14 @@ import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { CAMPOS_PARA_ENTRAR_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
+import {
+  comoQueda,
+  EN_LA_CAJA_SIN_CLIENTE,
+  exigirQueNoSePongaSolo,
+  exigirQuePuedaEntrarSolo,
+  exigirQueSigaEntrandoSolo,
+} from '@/services/shared/descuentoSoloEnLaCajaTx'
 import { getContext } from '@/observability/executionContext'
 
 // ==========================================
@@ -38,6 +46,7 @@ interface DiscountListItem {
     color: string | null
   } | null
   isAutomatic: boolean
+  autoApplyInPos: boolean
   priority: number
   validFrom: Date | null
   validUntil: Date | null
@@ -82,6 +91,8 @@ interface CreateDiscountRequest {
   customerGroupId?: string
   // Automatic application
   isAutomatic?: boolean
+  /** La CAJA lo pone sola al agregar el producto; `isAutomatic` manda en la tienda en línea. */
+  autoApplyInPos?: boolean
   priority?: number
   // Rules
   minPurchaseAmount?: number
@@ -127,6 +138,8 @@ interface UpdateDiscountRequest {
   targetModifierGroupIds?: string[]
   customerGroupId?: string | null
   isAutomatic?: boolean
+  /** La CAJA lo pone sola al agregar el producto; `isAutomatic` manda en la tienda en línea. */
+  autoApplyInPos?: boolean
   priority?: number
   minPurchaseAmount?: number | null
   maxDiscountAmount?: number | null
@@ -332,8 +345,14 @@ export async function getDiscountById(venueId: string, discountId: string) {
     WHERE od."discountId" = ${discountId} AND o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA}`
   const { total, ligasPagadas } = uso
 
+  // Los mismos dos datos que frenan «Caja». `couponCodes` y `customerDiscounts` de arriba no sirven: traen 10 y también los apagados.
+  const { couponCodes, customerDiscounts } = CAMPOS_PARA_ENTRAR_SOLO
+  const activos = await prisma.discount.findUnique({ where: { id: discountId, venueId }, select: { couponCodes, customerDiscounts } })
+
   return {
     ...discount,
+    hasActiveCoupon: !!activos?.couponCodes.length,
+    hasAssignedCustomers: !!activos?.customerDiscounts.length,
     usage: { total, pos: total - ligasPagadas, ligasPagadas },
     value: Number(discount.value),
     minPurchaseAmount: discount.minPurchaseAmount ? Number(discount.minPurchaseAmount) : null,
@@ -397,6 +416,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
 
   const discount = await withDeadlockRetry(
     async tx => {
+      await exigirQuePuedaEntrarSolo(tx, { venueId, discountId: null, resultante: comoQueda(null, data) })
       const nuevo = await tx.discount.create({
         data: {
           venueId,
@@ -411,6 +431,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
           targetModifierGroupIds: data.targetModifierGroupIds || [],
           customerGroupId: data.customerGroupId,
           isAutomatic: data.isAutomatic ?? false,
+          autoApplyInPos: data.autoApplyInPos ?? false,
           priority: data.priority ?? 0,
           minPurchaseAmount: data.minPurchaseAmount,
           maxDiscountAmount: data.maxDiscountAmount,
@@ -460,7 +481,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: { name: discount.name },
+    data: { name: discount.name, ...(discount.autoApplyInPos && { autoApplyInPos: true }) },
   })
 
   return {
@@ -514,8 +535,9 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
   }
 
   const discount = await withDeadlockRetry(
-    tx =>
-      tx.discount.update({
+    async tx => {
+      await exigirQueSigaEntrandoSolo(tx, { venueId, discountId, cambio: { ...data, value: valor } })
+      return tx.discount.update({
         where: dondeEscribir(discountId, existing, data as unknown as Record<string, unknown>),
         data: {
           ...(data.name !== undefined && { name: data.name }),
@@ -529,6 +551,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
           ...(data.targetModifierGroupIds !== undefined && { targetModifierGroupIds: data.targetModifierGroupIds }),
           ...(data.customerGroupId !== undefined && { customerGroupId: data.customerGroupId }),
           ...(data.isAutomatic !== undefined && { isAutomatic: data.isAutomatic }),
+          ...(data.autoApplyInPos !== undefined && { autoApplyInPos: data.autoApplyInPos }),
           ...(data.priority !== undefined && { priority: data.priority }),
           ...(data.minPurchaseAmount !== undefined && { minPurchaseAmount: data.minPurchaseAmount }),
           ...(data.maxDiscountAmount !== undefined && { maxDiscountAmount: data.maxDiscountAmount }),
@@ -562,7 +585,8 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
             },
           },
         },
-      }),
+      })
+    },
     { etiqueta: 'updateDiscount' },
   ).catch(error => {
     throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
@@ -576,7 +600,10 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
     action: 'DISCOUNT_UPDATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: { name: discount.name },
+    data: {
+      name: discount.name,
+      ...(discount.autoApplyInPos !== existing.autoApplyInPos && { autoApplyInPos: discount.autoApplyInPos }),
+    },
   })
 
   return {
@@ -655,6 +682,7 @@ export async function cloneDiscount(venueId: string, discountId: string, created
           targetModifierGroupIds: original.targetModifierGroupIds,
           customerGroupId: original.customerGroupId,
           isAutomatic: original.isAutomatic,
+          autoApplyInPos: false, // «Caja» se marca a mano en cada uno
           priority: original.priority,
           minPurchaseAmount: original.minPurchaseAmount,
           maxDiscountAmount: original.maxDiscountAmount,
@@ -837,6 +865,8 @@ export async function assignDiscountToCustomer(
       customerId_discountId: { customerId, discountId },
     },
   })
+
+  if (!existing?.active) exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CLIENTE)
 
   const cambio = { maxUses: options?.maxUses }
   const invalido = validarCambioDeDescuento(existing, cambio)

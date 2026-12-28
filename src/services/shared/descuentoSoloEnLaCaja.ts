@@ -17,6 +17,7 @@ export type MotivoNoEntraSolo =
   | 'GRUPO'
   | 'APROBACION'
   | 'CUPON'
+  | 'CLIENTES'
   | 'REFERIDOS'
 
 /** El `select` de `Discount` que pide `motivoNoEntraSolo`. */
@@ -34,13 +35,15 @@ export const CAMPOS_PARA_ENTRAR_SOLO = {
   requiresApproval: true,
   source: true,
   couponCodes: { where: { active: true }, select: { id: true }, take: 1 },
+  customerDiscounts: { where: { active: true }, select: { id: true }, take: 1 },
 } satisfies Prisma.DiscountSelect
 
 /** `null` = puede ponerse solo. */
 export function motivoNoEntraSolo(d: Prisma.DiscountGetPayload<{ select: typeof CAMPOS_PARA_ENTRAR_SOLO }>): MotivoNoEntraSolo | null {
-  // Primero lo que cambia CÓMO se usa: de un premio o un cupón sería falso decir «tu equipo lo escoge al cobrar».
+  // Primero lo que cambia CÓMO se usa: de un premio, un cupón o uno de ciertos clientes sería falso decir «tu equipo lo escoge al cobrar».
   if (d.source === 'REFERRAL_TIER') return 'REFERIDOS'
   if (d.couponCodes.length > 0) return 'CUPON'
+  if (d.customerDiscounts.length > 0) return 'CLIENTES'
   if (d.type !== 'PERCENTAGE') return 'TIPO'
   if (d.value.lte(0) || d.value.gte(100)) return 'PORCENTAJE'
   if (d.scope !== 'ITEM' && d.scope !== 'CATEGORY') return 'ALCANCE'
@@ -68,6 +71,7 @@ export const TEXTO_NO_ENTRA_SOLO: Record<MotivoNoEntraSolo, string> = {
   GRUPO: 'Para un grupo de clientes todavía no se pone solo en la caja: tu equipo lo escoge al cobrar.',
   APROBACION: 'Pide la aprobación de un gerente, así que no se puede poner solo.',
   CUPON: 'Tiene un cupón: se pone con su código.',
+  CLIENTES: 'Está asignado a clientes: se pone al elegir a uno de ellos.',
   REFERIDOS: 'Es un premio de referidos: se pone al usar el premio.',
 }
 

@@ -11,8 +11,10 @@ import { Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
+import AppError from '../../errors/AppError'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
 import { esPremioDeReferidos, PREMIO_SIN_CUPON_NUEVO, validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
+import { EN_LA_CAJA_SIN_CUPON, exigirQueNoSePongaSolo } from '../../services/shared/descuentoSoloEnLaCajaTx'
 import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
 // ==========================================
@@ -102,6 +104,7 @@ export async function createCoupon(req: Request, res: Response) {
     if (esPremioDeReferidos(discount)) {
       return res.status(400).json({ success: false, message: PREMIO_SIN_CUPON_NUEVO })
     }
+    if (active ?? true) exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CUPON)
 
     // Normalize code to uppercase
     const normalizedCode = code.toUpperCase().trim()
@@ -172,6 +175,7 @@ export async function createCoupon(req: Request, res: Response) {
       },
     })
   } catch (error) {
+    if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message, code: error.code })
     logger.error('Error creating coupon (mobile)', { error })
     return res.status(500).json({ success: false, message: 'Error al crear cupón' })
   }
@@ -193,12 +197,14 @@ export async function updateCoupon(req: Request, res: Response) {
     // Verify coupon exists and belongs to venue (through discount)
     const existing = await prisma.couponCode.findFirst({
       where: { id: couponId, discount: { venueId } },
+      include: { discount: { select: { autoApplyInPos: true } } },
     })
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Cupón no encontrado' })
     }
 
     const { code, maxUses, maxUsesPerCustomer, minPurchaseAmount, validFrom, validUntil, active } = req.body
+    if (active && !existing.active) exigirQueNoSePongaSolo(existing.discount, EN_LA_CAJA_SIN_CUPON)
     const cambio = { maxUses, maxUsesPerCustomer, validFrom, validUntil }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
@@ -277,6 +283,7 @@ export async function updateCoupon(req: Request, res: Response) {
     })
   } catch (error) {
     if (esCambioCruzado(error)) return res.status(409).json({ success: false, message: CAMBIO_CRUZADO })
+    if (error instanceof AppError) return res.status(error.statusCode).json({ success: false, message: error.message, code: error.code })
     logger.error('Error updating coupon (mobile)', { error })
     return res.status(500).json({ success: false, message: 'Error al actualizar cupón' })
   }

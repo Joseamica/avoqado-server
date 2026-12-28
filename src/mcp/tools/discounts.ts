@@ -7,10 +7,12 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { isWholeCents } from '@/services/product-variants/variantNaming'
-import { createDiscount } from '@/services/dashboard/discount.dashboard.service'
+import { createDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { validarCambioDeDescuento, valorAlEditar } from '@/services/dashboard/reglasDeDescuento'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
+import { revisarCambio } from '@/services/shared/descuentoSoloEnLaCajaTx'
+import { DIAS } from './loyaltyPromotions'
 
 // D14 v2 (Codex r2 #2): los errores de tipo de los límites, en español; 0 y negativos los decide la regla única.
 const limiteDeUsos = z
@@ -27,6 +29,9 @@ const DISCOUNT_TYPE_MAP: Record<string, DiscountType> = {
   fixed_amount: DiscountType.FIXED_AMOUNT,
   comp: DiscountType.COMP,
 }
+
+/** Los premios de referidos comparten nombre entre sí («Premio de referidos 15 %») y nadie los edita: no son candidatos al buscar. */
+const SIN_PREMIOS_DE_REFERIDOS = { OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }] }
 
 /**
  * Parse a coupon validity date to a real UTC instant. A bare `YYYY-MM-DD` is resolved in the
@@ -47,7 +52,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_discounts',
-    'Discounts & promotions configured in a venue you can access: name, type (PERCENTAGE = % off, FIXED_AMOUNT = money off, COMP = comp), value, conditions (minimum purchase, max discount, uses per customer), whether active, and how many coupon codes it has. Defaults to active ones. Answers "¿qué promociones / descuentos tengo activos?". Pass venueId.',
+    'Discounts & promotions configured in a venue you can access: name, type (PERCENTAGE = % off, FIXED_AMOUNT = money off, COMP = comp), value, conditions (minimum purchase, max discount, uses per customer), whether active, whether the ONLINE STORE applies it by itself, whether the REGISTER (POS) puts it by itself, and how many coupon codes it has. Defaults to active ones. Answers "¿qué promociones / descuentos tengo activos?". Pass venueId.',
     {
       venueId: z.string().describe('Venue whose discounts to list (must be in your scope)'),
       includeInactive: z.boolean().optional().describe('Also include inactive/deactivated discounts'),
@@ -66,6 +71,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           maxDiscountAmount: true,
           maxUsesPerCustomer: true,
           active: true,
+          isAutomatic: true,
+          autoApplyInPos: true,
           deactivatedReason: true,
           _count: { select: { couponCodes: true } },
         },
@@ -83,6 +90,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           maxDiscount: d.maxDiscountAmount != null ? Number(d.maxDiscountAmount) : null,
           maxUsesPerCustomer: d.maxUsesPerCustomer,
           active: d.active,
+          automatic: d.isAutomatic, // se aplica solo en la TIENDA EN LÍNEA
+          autoApplyInPos: d.autoApplyInPos, // la CAJA lo pone sola
           couponCodes: d._count.couponCodes,
           ...(d.deactivatedReason ? { deactivatedReason: d.deactivatedReason } : {}),
         })),
@@ -133,7 +142,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_discount',
-    'Create a NEW discount / promotion in a venue you can access: name, type (percentage / fixed_amount / comp) and value — for percentage 0–100, for fixed_amount the money off, comp = full comp. Optionally a minimum purchase, a maximum discount cap, and whether it applies automatically. This WRITES — requires discounts:create. (Creating the promo is config; APPLYING it to a live order is a separate money-touching action.)',
+    'Create a NEW discount / promotion in a venue you can access: name, type (percentage / fixed_amount / comp) and value — for percentage 0–100, for fixed_amount the money off, comp = full comp. Optionally a minimum purchase, a maximum discount cap, and whether it applies by itself in the online store. To have the REGISTER put it by itself, create it first and then use set_discount_auto_apply_in_pos. This WRITES — requires discounts:create. (Creating the promo is config; APPLYING it to a live order is a separate money-touching action.)',
     {
       venueId: z.string().describe('Venue to create the discount in (must be in your scope)'),
       name: z.string().min(1).describe('Promotion name, e.g. "2x1 martes"'),
@@ -154,7 +163,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
         .refine(isWholeCents, 'Hasta 2 decimales')
         .optional()
         .describe('Maximum discount amount (cap)'),
-      automatic: z.boolean().optional().describe('Apply automatically when conditions are met'),
+      automatic: z.boolean().optional().describe('ONLINE STORE only: apply by itself to signed-in customers when conditions are met'),
       confirm: z.boolean().optional().describe('Required to actually create an AUTOMATIC discount; without it you get a preview'),
     },
     async ({ venueId, name, type, value: pedido, description, minPurchase, maxDiscount, automatic, confirm }) => {
@@ -206,7 +215,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             otroNumero ? `Pediste ${value}, pero una cortesía siempre es del 100 %.` : null,
             description ? `Su descripción será «${description}»: es sólo texto, no cambia cuándo se aplica.` : null,
             'Queda activo desde ahora.',
-            // hz:3d4be3d8:D3: hoy ninguna caja ni terminal lo pone sola. Si eso cambia, cambia también esta frase.
+            // hz:3d4be3d8:D3: aquí nace sin marcar para la caja; eso se prende aparte (`set_discount_auto_apply_in_pos`).
             'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.',
           ]
             .filter(Boolean)
@@ -253,6 +262,98 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
   )
 
   server.tool(
+    'set_discount_auto_apply_in_pos',
+    'Turn ON or OFF that the REGISTER (POS) puts an existing discount by itself on every sale of its products, without staff picking it ("se pone solo en la caja"), in a venue you can access. Only a percentage discount on products or categories, without conditions, coupon codes or assigned customers, can go by itself: if it cannot, it answers why. This is NOT the online store (that is the automatic option of create_discount). It changes what customers pay, so by DEFAULT it only PREVIEWS; call again with confirm:true to apply. If the name matches several discounts it returns the candidates with their id. This WRITES — requires discounts:update.',
+    {
+      venueId: z.string().describe('Venue that owns the discount (must be in your scope)'),
+      discount: z.string().min(1).describe('Discount name or part of it (see list_discounts), or the exact id of a returned candidate'),
+      enabled: z.boolean().describe('true = the register puts it by itself; false = staff pick it at checkout'),
+      confirm: z.boolean().optional().describe('Must be true to actually change it; without it you get a preview'),
+    },
+    async ({ venueId, discount, enabled, confirm }) => {
+      const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('discounts:update', venueId) // el mismo permiso que editarlo en el panel
+      const gate = await planGateMessage(venueId, 'PROMOTIONS', 'Las promociones') // PRO tier
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const matches = await prisma.discount.findMany({
+        where: {
+          ...where,
+          AND: [SIN_PREMIOS_DE_REFERIDOS, { OR: [{ id: discount }, { name: { contains: discount, mode: 'insensitive' as const } }] }],
+        },
+        select: {
+          id: true,
+          name: true,
+          value: true,
+          active: true,
+          autoApplyInPos: true,
+          daysOfWeek: true,
+          timeFrom: true,
+          timeUntil: true,
+          validFrom: true,
+          validUntil: true,
+        },
+        take: 5,
+      })
+      const d = matches.find(m => m.id === discount) ?? matches[0]
+      if (!d) return text({ ok: false, error: `No encontré un descuento que coincida con "${discount}".` })
+      if (matches.length > 1 && d.id !== discount)
+        return text({
+          ok: false,
+          ambiguous: true,
+          error: `"${discount}" coincide con varios descuentos: escoge uno por su id.`,
+          matches: matches.map(m => ({ id: m.id, name: m.name })),
+        })
+
+      const otro = cayoEnOtro(d)
+      if (otro) return otro
+      if (d.autoApplyInPos === enabled)
+        return text({ ok: true, unchanged: true, message: `«${d.name}» ya ${enabled ? '' : 'no '}se pone solo en la caja.` })
+
+      try {
+        if (!confirm) {
+          await revisarCambio(prisma, { venueId, discountId: d.id, cambio: { autoApplyInPos: enabled } }) // si no puede, su motivo
+          const [from, to] = enabled ? ['no', 'sí'] : ['sí', 'no']
+          const horas = d.timeFrom && d.timeUntil ? `de ${d.timeFrom} a ${d.timeUntil}` : ''
+          const horario = [...d.daysOfWeek.map(dia => DIAS[dia]), horas].filter(Boolean).join(', ')
+          const TODAS = 'la caja lo pone sola en todas las ventas de los productos que participan.'
+          const ahora = new Date()
+          const desdeCuando = !d.active
+            ? 'Está apagado: la caja no lo pondrá hasta que lo actives.'
+            : d.validUntil && d.validUntil < ahora
+              ? 'Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.'
+              : d.validFrom && d.validFrom > ahora
+                ? `Su vigencia todavía no empieza: desde ese día ${TODAS}`
+                : `Desde ese momento ${TODAS}`
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            change: { discount: d.name, label: 'Se pone solo en la caja', from, to },
+            message: [
+              `«${d.name}» (${Number(d.value)} %): se pone solo en la caja: ${from} → ${to}.`,
+              enabled && horario ? `Sólo ${horario}.` : null,
+              enabled ? desdeCuando : 'La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          })
+        }
+        const updated = await updateDiscount(venueId, d.id, { autoApplyInPos: enabled })
+        await auditMcpWrite(scope, {
+          action: 'DISCOUNT_UPDATED',
+          entity: 'Discount',
+          entityId: d.id,
+          venueId,
+          data: { name: updated.name, autoApplyInPos: updated.autoApplyInPos },
+        })
+        return text({ ok: true, discount: { id: d.id, name: updated.name, enabled: updated.autoApplyInPos } })
+      } catch (err) {
+        return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  server.tool(
     'create_coupon',
     'Create a NEW coupon code for an EXISTING discount/promotion in a venue you can access (e.g. code "VERANO20" on the "Verano" discount). Find the discount by name. Optionally limit total uses, uses per customer, a minimum purchase, and a validity window. Customers redeem the code at checkout. This WRITES — requires coupons:create.',
     {
@@ -282,12 +383,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const matches = await prisma.discount.findMany({
-        // Los premios de referidos no llevan cupón y comparten nombre entre sí («Premio de referidos 15 %»): no son candidatos.
-        where: {
-          ...where,
-          name: { contains: discountName, mode: 'insensitive' as const },
-          AND: [{ OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }] }],
-        },
+        where: { ...where, name: { contains: discountName, mode: 'insensitive' as const }, AND: [SIN_PREMIOS_DE_REFERIDOS] },
         select: { id: true, name: true },
         take: 5,
       })
