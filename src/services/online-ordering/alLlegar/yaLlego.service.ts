@@ -340,7 +340,7 @@ function cuentaDelGuardado(
     whatsappConsent: request.whatsappConsent,
     requiresAcceptance: false,
     channel: request.channel,
-    beneficios: customerId ? { customerId, eleccion: sinLosQuitados(request.beneficios, o.quitar), cuponYaPuesto: g.createdAt } : null,
+    beneficios: customerId ? { customerId, eleccion: sinLosQuitados(request.beneficios, o.quitar), cuponYaPuesto: true } : null,
     paquete: 'YA_GASTADO',
     ahora: o.ahora,
     validarTotal: o.validarTotal,

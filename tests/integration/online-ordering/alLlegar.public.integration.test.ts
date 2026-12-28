@@ -225,6 +225,7 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     await prisma.onlineOrderCharge.deleteMany({ where: v })
     await prisma.onlineOrder.deleteMany({ where: v })
     await prisma.order.deleteMany({ where: v })
+    await prisma.discount.deleteMany({ where: v })
     await prisma.product.deleteMany({ where: v })
     await prisma.menuCategory.deleteMany({ where: v })
     await prisma.customer.deleteMany({ where: v })
@@ -270,6 +271,28 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     expect(otra.status).toBe(200)
     expect(otra.body.data).toEqual({ ...r.body.data, replay: true })
     expect(await prisma.onlineOrderGuardado.count({ where: { venueId: venueId!, idempotencyKey: key } })).toBe(1)
+  })
+
+  it('hz:2eb4740a:D4 · AL_LLEGAR con un cupón que hoy no vale: 409 con el total sin él y no guarda; en su día, sí guarda', async () => {
+    const vista: Vista = (await info()).alLlegar
+    const clienta = siguienteClienta()
+    const diaDe = (dias: number) => Number(formatInTimeZone(new Date(Date.now() + dias * 86_400_000), TZ, 'i')) % 7
+    const discount = await prisma.discount.create({
+      data: { venueId: venueId!, name: 'Miércoles', type: 'PERCENTAGE', value: 10, scope: 'ORDER', active: true, daysOfWeek: [diaDe(2)] },
+    })
+    await prisma.couponCode.create({ data: { discountId: discount.id, code: `MIER${RUN}` } })
+    const conCupon = cuerpo(vista, { beneficios: { cupon: `MIER${RUN}` } })
+
+    const key = llave()
+    const fuera = await pedir(key, conCupon, clienta)
+    expect([fuera.status, fuera.body.code]).toEqual([409, 'PRICE_CHANGED'])
+    expect(await guardadoDe(key)).toBeNull()
+    expect((await pedir(key, conCupon, clienta)).status).toBe(409) // la misma llave repite la decisión
+
+    await prisma.discount.update({ where: { id: discount.id }, data: { daysOfWeek: [diaDe(0)] } })
+    const aTiempo = llave()
+    expect((await pedir(aTiempo, conCupon, clienta)).status).toBe(201)
+    expect((await guardadoDe(aTiempo))!.request).toMatchObject({ beneficios: { cupon: `MIER${RUN}` } })
   })
 
   it('AL_LLEGAR con CARD_ONLINE sin la ventana que vio: error de validación por HTTP y no se guarda nada', async () => {

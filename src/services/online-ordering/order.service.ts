@@ -96,6 +96,7 @@ import { getProvider } from '@/services/payments/provider-registry'
 import { nombreParaElCliente } from '@/services/shared/ticketTotals'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
+import { validateCouponCode } from '@/services/dashboard/coupon.dashboard.service'
 import {
   BENEFIT_UNAVAILABLE,
   aplicarBeneficiosEnTx,
@@ -559,7 +560,7 @@ export async function writeOnlineOrderInTx(
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
     /** `cuponYaPuesto` (hz:2eb4740a:D4): el pedido se hizo antes con ese cupón y aquí sólo nace su cuenta; ver `aplicarBeneficiosEnTx`. */
-    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null; cuponYaPuesto?: true | Date } | null
+    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null; cuponYaPuesto?: true } | null
     /**
      * Lo cubierto con su paquete: `GASTAR` = se gasta aquí, con esta cuenta (si ya no alcanza, `PaqueteNoAlcanza` revierte todo);
      * `YA_GASTADO` = lo gastó el guardado al pedir. Obligatorio: quien llama lo decide.
@@ -1175,6 +1176,11 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       throw new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
         quote: toPublicQuote(quote),
       })
+    }
+    // hz:2eb4740a:D4: el cupón se PONE al pedir, y un guardado no canjea nada hasta que llega: los días y horas del cupón se miran aquí. Lo
+    // demás del cupón (vigencia, usos, mínimo) se sigue decidiendo al llegar.
+    if (alLlegar && eleccion?.cupon && (await validateCouponCode(input.venueId, eleccion.cupon)).errorCode === 'OUT_OF_SCHEDULE') {
+      throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, 'CUPON', horaDeVenta)
     }
     if (requiresAcceptance) {
       acceptDeadlineAt = new Date(now.getTime() + ACCEPT_TIMEOUT_MINUTES * 60_000)

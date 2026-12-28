@@ -83,14 +83,6 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     gastarPuntos,
   } = m
 
-  /** El pedido se hizo hace tres días y su cupón vale un solo día de la semana: el de aquel día, o el de HOY (que aquel día no valía). */
-  const pidioHaceTresDias = async (guardadoId: string, discountId: string, vale: 'EN_SU_DIA' | 'OTRO_DIA') => {
-    const createdAt = new Date(Date.now() - 3 * 86_400_000)
-    const dia = Number(formatInTimeZone(vale === 'EN_SU_DIA' ? createdAt : new Date(), TZ, 'i')) % 7
-    await prisma.onlineOrderGuardado.update({ where: { id: guardadoId }, data: { createdAt } })
-    await prisma.discount.update({ where: { id: discountId }, data: { daysOfWeek: [dia] } })
-  }
-
   it('crea el folio normal de 30 min con el mismo folio y token; repetir (respuesta perdida) contesta YA_LLEGO en «Por pagar»', async () => {
     const g = await guardado()
     const ahora = new Date()
@@ -242,25 +234,15 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
     await sinEscribir(g)
   })
 
-  it('hz:2eb4740a:D4 · pidió con su cupón en su horario y llega cuando ya terminó: se respeta, sin «cambió el total»', async () => {
+  it('hz:2eb4740a:D4 · pidió con su cupón y llega fuera de sus días, o el dueño los cambió mientras: se respeta, sin «cambió el total»', async () => {
     const c = await clienta({})
     const cc = await cupon()
     const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo }, total: '180.00' })
-    await pidioHaceTresDias(g.id, cc.discountId, 'EN_SU_DIA')
+    const manana = Number(formatInTimeZone(new Date(Date.now() + 86_400_000), TZ, 'i')) % 7
+    await prisma.discount.update({ where: { id: cc.discountId }, data: { daysOfWeek: [manana] } })
     const r = await convertir(g.id)
     expect(r).toMatchObject({ outcome: 'OK' })
     expect(await totalDe(r.orderId!)).toBe('180.00')
-  })
-
-  it('hz:2eb4740a:D4 · la tienda guardó sin revisar un cupón que ese día no valía: al llegar no entra, y paga lo que vio', async () => {
-    const c = await clienta({})
-    const cc = await cupon()
-    // La cotización salió sin beneficios («Tus beneficios se calculan al pedir»): lo que vio es el total completo.
-    const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo }, total: '200.00' })
-    await pidioHaceTresDias(g.id, cc.discountId, 'OTRO_DIA')
-    const r = await convertir(g.id)
-    expect(r).toMatchObject({ outcome: 'CAMBIO_DE_TOTAL', antes: '200.00', ahora: '200.00', quitar: ['CUPON'] })
-    await sinEscribir(g)
   })
 
   it('confirmó quitar el cupón y antes del segundo toque se gastan los puntos: quita los dos y nunca vuelve a meter el cupón', async () => {
