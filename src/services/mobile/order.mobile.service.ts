@@ -159,6 +159,18 @@ import {
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
 import {
+  anotarAutomaticosSinComprobarEnTx,
+  AUTO_DISCOUNT_INVALIDO,
+  conHoraDeLaVenta,
+  decidirAutomaticos,
+  filaDelAutomatico,
+  idsDeAutomaticos,
+  soloDescuentosVivosEnTx,
+  type AutoDiscountDelRenglon,
+  type AutomaticoDelRenglon,
+} from '../shared/decidirAutomatico'
+import { zonaDelNegocio } from '../exports/horaDelNegocio'
+import {
   apartarUsoDeMesaEnTx,
   devolverUsoDeLaFilaQueSeQuitaEnTx,
   etiquetarFilaDelImporteLibreEnTx,
@@ -422,6 +434,11 @@ export interface CreateOrderItemInput {
    *  (order.tpv.service.ts). Validated the same way: must exist, belong to
    *  this venue, and be currently active/within its validity window. */
   discountId?: string | null
+  /**
+   * hz:3d4be3d8:D3: el descuento que la caja puso SOLA en este renglón, con la regla que firmó el SERVIDOR (`decidirAutomatico.ts`). Sólo
+   * cuenta en un producto sin otra rebaja (`discountId`, cortesía, «Ajuste de precio», promoción): si la hay, manda la otra.
+   */
+  autoDiscount?: AutoDiscountDelRenglon | null
   isCortesia?: boolean
   cortesiaReason?: string | null
   /** Venta por peso: kilos pesados (0.001–99.999) — REQUIRED when the product
@@ -1704,6 +1721,8 @@ export async function buildOrderItemsData(
   motivosPorRenglon: Map<string, MotivoDeDescuento>
   /** D7 v16: los renglones que el cliente vio a otro importe (sólo con `precioMostrado.revisaPorRenglon`). Vacío = todos cuadran. */
   renglonesDistintos: RenglonDistinto[]
+  /** hz:3d4be3d8:D3: los renglones que la caja rebajó sola (su `id` ya viaja en `itemsData`), y los de la cola cuya firma no es nuestra. */
+  automaticos: AutomaticoDelRenglon[]
 }> {
   // Validate items array
   if (!items || items.length === 0) {
@@ -1718,6 +1737,7 @@ export async function buildOrderItemsData(
   const ajustesDePrecio: Array<{ itemId: string; pesos: number }> = []
   const motivosPorRenglon = new Map<string, MotivoDeDescuento>()
   const renglonesDistintos: RenglonDistinto[] = []
+  const automaticos: AutomaticoDelRenglon[] = []
   // D7 v16 (r17 #2): el importe del renglón ya con su descuento contra el que vio el cliente; la cortesía se valora después (fuera).
   const compararRenglon = (item: CreateOrderItemInput, total: number, descuento: number) => {
     const vistoCents = precioMostrado?.revisaPorRenglon && !item.isCortesia ? precioMostradoValido(item.displayedLineTotal) : null
@@ -1832,6 +1852,28 @@ export async function buildOrderItemsData(
     throw sinAprobacionDelDescuento()
   }
 
+  // hz:3d4be3d8:D3: los renglones que la caja rebajó sola. En línea, uno que no se puede comprobar se quita antes de cobrar; de la cola ya
+  // se cobró: entra sin él y con rastro.
+  const conAutomatico = productInputs.flatMap(({ autoDiscount, discountId, isCortesia, adjustedUnitPrice, promotionRef, productId }, k) =>
+    autoDiscount != null && !discountId && !isCortesia && adjustedUnitPrice == null && !promotionRef
+      ? [{ llave: String(k), autoDiscount, producto: products.find(p => p.id === productId)! }]
+      : [],
+  )
+  const llegada = precioMostrado?.llegada ?? new Date()
+  const decisiones =
+    conAutomatico.length > 0
+      ? await decidirAutomaticos(
+          cliente,
+          venueId,
+          await zonaDelNegocio(venueId, cliente),
+          conAutomatico.map(r => ({ ...r, autoDiscount: conHoraDeLaVenta(r.autoDiscount, precioMostrado?.horaDeLaVenta ?? llegada) })),
+          llegada,
+        )
+      : null
+  if (compAuthority?.isOfflineReplay !== true && [...(decisiones?.values() ?? [])].some(d => !d.entra)) {
+    throw new BadRequestError('Un descuento de esta venta no se pudo comprobar. Quítalo y vuelve a cobrar.', AUTO_DISCOUNT_INVALIDO)
+  }
+
   // «Se cobra el precio que vio el cliente» (`decidirPrecios`): el precio de cada línea es el de la base, salvo que la tablet haya
   // mostrado uno MENOR que fue real en su ventana; cada extra de la línea, igual. Sin activación, `precios` es `null`: cada línea va a
   // `product.price`, los extras a su `price`, y nada más cambia.
@@ -1905,6 +1947,7 @@ export async function buildOrderItemsData(
     if (appliedDiscount) {
       validateDiscountScopeForItem(appliedDiscount, { productId: product.id, categoryId: product.categoryId })
     }
+    const automatico = decisiones?.get(String(k))
 
     // «Ajuste de precio» (D12): la caja bajó a mano el precio del producto. Se guarda como descuento del renglón; sin
     // cortesía, y sólo si baja el precio que decidió el servidor (si no, o si es 0, se ignora, nunca un 400). Todo en centavos enteros:
@@ -1938,15 +1981,21 @@ export async function buildOrderItemsData(
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
       calculateDiscountPesos(appliedDiscount, itemTotal) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
+    } else if (automatico?.entra) {
+      const { name, value } = automatico
+      lineDiscount = calculateDiscountCents({ type: 'PERCENTAGE', name, value }, Math.round(itemTotal * 100)) / 100
     }
+    // Una rebaja de 0 centavos no es descuento: el renglón queda como si nada.
+    const quedaElAutomatico = automatico !== undefined && (!automatico.entra || lineDiscount > 0)
     const discountAmount = ajuste > 0 ? roundPesos(ajuste + lineDiscount) : lineDiscount
     itemDiscountTotal += discountAmount
     compararRenglon(item, itemTotal, discountAmount)
     // Encargo f998c8: un renglón con descuento o ajuste y motivo lleva id propio, para que su fila de descuento lo copie.
     const motivo = appliedDiscount || ajuste > 0 ? motivoDelDescuento(item.discountReason, item.discountReasonComment) : {}
     const tieneMotivo = Object.keys(motivo).length > 0
-    const id = ajuste > 0 || tieneMotivo ? cuid() : null
+    const id = ajuste > 0 || tieneMotivo || quedaElAutomatico ? cuid() : null
     if (id && ajuste > 0) ajustesDePrecio.push({ itemId: id, pesos: ajuste })
+    if (id && quedaElAutomatico) automaticos.push({ itemId: id, decision: automatico, pesos: lineDiscount })
     if (id && tieneMotivo) motivosPorRenglon.set(id, motivo)
 
     return {
@@ -1962,7 +2011,7 @@ export async function buildOrderItemsData(
       weightQuantity: product.soldByWeight ? new Prisma.Decimal(weightKg!) : null,
       weightUnit: product.soldByWeight ? ('KILOGRAM' as const) : null,
       discountAmount: new Prisma.Decimal(discountAmount),
-      appliedDiscountId: appliedDiscount?.id || null,
+      appliedDiscountId: appliedDiscount?.id || (quedaElAutomatico && automatico.entra ? automatico.discountId : null),
       taxAmount: new Prisma.Decimal(0),
       total: new Prisma.Decimal(itemTotal),
       notes: item.notes || null,
@@ -2047,6 +2096,7 @@ export async function buildOrderItemsData(
     ajustesDePrecio,
     motivosPorRenglon,
     renglonesDistintos,
+    automaticos,
   }
 }
 
@@ -2701,6 +2751,7 @@ export async function crearVentaDeMostradorEnTx(
     ajustesDePrecio,
     motivosPorRenglon,
     renglonesDistintos,
+    automaticos,
   } = itemsNormales.length > 0
     ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
     : {
@@ -2714,6 +2765,7 @@ export async function crearVentaDeMostradorEnTx(
         ajustesDePrecio: [] as Array<{ itemId: string; pesos: number }>,
         motivosPorRenglon: new Map<string, MotivoDeDescuento>(),
         renglonesDistintos: [] as RenglonDistinto[],
+        automaticos: [] as AutomaticoDelRenglon[],
       }
 
   // El helper también crea vales: sólo ESTE flujo aplica cortesías, sobre el bruto ya calculado con peso y extras.
@@ -2926,6 +2978,7 @@ export async function crearVentaDeMostradorEnTx(
   ): VentaDeMostradorCreada['usosPorSumar'] => ({
     ids: [
       ...venta.discounts.map(d => d.id),
+      ...idsDeAutomaticos(automaticos),
       ...(conDelCliente && prep.descuentoDelCliente ? [prep.descuentoDelCliente.discountId] : []),
       ...(importeLibreRegistrado && etiquetaQueSuma ? [etiquetaQueSuma.discountId] : []),
     ],
@@ -2958,6 +3011,15 @@ export async function crearVentaDeMostradorEnTx(
   })
   const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, cajaDeLaVenta)
   const turnoDeLaOrden = await turnoDeLaOrdenQueNace(tx, venueId, ventaDeLaCola, turnoVivo)
+
+  // hz:3d4be3d8:D3: el dueño pudo borrar el descuento después de que se leyó: el renglón entra sin liga y con el nombre que vio el cliente.
+  const vivos = await soloDescuentosVivosEnTx(tx, venueId, idsDeAutomaticos(automaticos))
+  for (const a of automaticos) {
+    if (!a.decision.entra || !a.decision.discountId || vivos.has(a.decision.discountId)) continue
+    const motivo = 'DESCUENTO_BORRADO'
+    a.decision = { ...a.decision, discountId: null, sinComprobar: motivo, rastro: { ...a.decision.rastro, motivo } }
+    itemsData.find(item => item.id === a.itemId).appliedDiscountId = null
+  }
 
   const createdOrder = await tx.order.create({
     data: {
@@ -3028,7 +3090,8 @@ export async function crearVentaDeMostradorEnTx(
   // (order.tpv.service.ts) so dashboard discount-breakdown reporting,
   // which reads OrderDiscount, also reflects mobile-applied item
   // discounts. One row per discounted item (same shape as TPV).
-  const discountedItems = createdOrder.items.filter((item: any) => item.appliedDiscountId)
+  const rebajadosSolos = new Set(automaticos.map(a => a.itemId))
+  const discountedItems = createdOrder.items.filter((item: any) => item.appliedDiscountId && !rebajadosSolos.has(item.id))
   const appliedByStaffVenue =
     validatedStaffId && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
       ? await tx.staffVenue.findFirst({
@@ -3088,6 +3151,17 @@ export async function crearVentaDeMostradorEnTx(
     await tx.orderDiscount.create({ data: { ...fila, ...motivosPorRenglon.get(item.id) } })
     await anotarSiEntroSinAprobacion(fila, pideAprobacionDeGerente(discount))
   }
+  // hz:3d4be3d8:D3: una fila por renglón que la caja rebajó sola, con lo que vio el cliente. No pide aprobación ni dice quién la puso.
+  for (const { itemId, decision, pesos } of automaticos) {
+    if (decision.entra) await tx.orderDiscount.create({ data: filaDelAutomatico({ orderId: createdOrder.id, itemId, decision, pesos }) })
+  }
+  await anotarAutomaticosSinComprobarEnTx(tx, {
+    venueId,
+    orderId: createdOrder.id,
+    staffId: validatedStaffId ?? null,
+    automaticos,
+    data: { orderNumber: createdOrder.orderNumber, source: fuente, enLaCola },
+  })
   // D12: UNA fila «Ajuste de precio» con todos los renglones ajustados (el descuento ya vive en cada uno ⇒ espejo).
   // Encargo 1afe04: pide aprobación como un descuento con «Requiere aprobación» ⇒ la sesión que lo aplicó y quién lo aprobó; de la
   // cola sin la acreditación, sin aprobador y con el rastro `DESCUENTO_SIN_APROBACION_SIN_RED` (+ aviso al dueño, D22).

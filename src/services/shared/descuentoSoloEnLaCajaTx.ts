@@ -88,7 +88,7 @@ export async function exigirQuePuedaEntrarSolo(tx: TxConReintento, revision: Rev
   await revisar(tx, revision, null)
 }
 
-type Edicion = Puerta & { venueId: string; discountId: string; cambio: { autoApplyInPos?: boolean; active?: boolean } }
+type Edicion = Puerta & { venueId: string; discountId: string; cambio: { autoApplyInPos?: boolean; active?: boolean; value?: unknown } }
 
 /** Lee el descuento y revisa cómo queda con `cambio`. Sola no aparta nada: así la usa el asistente para decir el motivo antes del «sí». */
 export async function revisarCambio(db: Lector, { cambio, ...donde }: Edicion): Promise<void> {

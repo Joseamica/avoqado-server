@@ -6,20 +6,20 @@ import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { firmarReglaDeCaja, reglaDeCaja, ReglaDeCaja } from '../../security'
 import prisma from '../../utils/prismaClient'
-import { CAMPOS_PARA_ENTRAR_SOLO, motivoNoEntraSolo, TOPE_DE_AUTOMATICOS } from '../shared/descuentoSoloEnLaCaja'
+import {
+  CAMPOS_PARA_ENTRAR_SOLO,
+  CAMPOS_QUE_SE_FIRMAN,
+  loQueSeFirma,
+  motivoNoEntraSolo,
+  TOPE_DE_AUTOMATICOS,
+} from '../shared/descuentoSoloEnLaCaja'
 
 const CAMPOS = {
   ...CAMPOS_PARA_ENTRAR_SOLO,
-  id: true,
-  name: true,
+  ...CAMPOS_QUE_SE_FIRMAN,
   priority: true,
   targetItemIds: true,
   targetCategoryIds: true,
-  validFrom: true,
-  validUntil: true,
-  daysOfWeek: true,
-  timeFrom: true,
-  timeUntil: true,
 } satisfies Prisma.DiscountSelect
 
 /** `productIds` o `categoryIds`, según `scope`. Vacía = todos. */
@@ -54,16 +54,7 @@ export async function automaticosDeLaCaja(venueId: string, emitidaEn: Date): Pro
   return descuentos.flatMap(d => {
     // Otra vez, en cada lectura: un cupón o un cliente asignado se guardan sin candado y pueden cruzarse con quien lo marcó.
     if (motivoNoEntraSolo(d) !== null) return []
-    const regla = reglaDeCaja.safeParse({
-      id: d.id,
-      name: d.name,
-      value: d.value.toDecimalPlaces(2).toNumber(),
-      validFrom: d.validFrom?.toISOString() ?? null,
-      validUntil: d.validUntil?.toISOString() ?? null,
-      daysOfWeek: d.daysOfWeek,
-      timeFrom: d.timeFrom || null,
-      timeUntil: d.timeUntil || null,
-    })
+    const regla = reglaDeCaja.safeParse(loQueSeFirma(d))
     if (!regla.success) {
       // Las apps guardan días y horas sin revisarlos: una regla que después no se podría leer no baja, pero tampoco tira el catálogo.
       logger.warn('Un descuento que se pone solo no baja a la caja: trae algo que no se puede firmar', {

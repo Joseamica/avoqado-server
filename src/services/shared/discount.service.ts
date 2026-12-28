@@ -214,6 +214,8 @@ export type ItemDiscountRowInput = {
   discount: any
   discountAmountPesos: number
   appliedById: string | null
+  /** hz:3d4be3d8:D3: lo puso la caja sola, no una persona. Con `discount.id: null`, uno que ya no está en el catálogo. */
+  automatico?: boolean
 }
 
 /**
@@ -225,7 +227,7 @@ export type ItemDiscountRowInput = {
  * reflects item discounts applied through either channel identically.
  */
 export function buildItemDiscountRow(input: ItemDiscountRowInput): Prisma.OrderDiscountUncheckedCreateInput {
-  const { orderId, itemId, discount, discountAmountPesos, appliedById } = input
+  const { orderId, itemId, discount, discountAmountPesos, appliedById, automatico } = input
   const amountPesos = roundPesos(discountAmountPesos)
   return {
     orderId,
@@ -236,7 +238,7 @@ export function buildItemDiscountRow(input: ItemDiscountRowInput): Prisma.OrderD
     amount: new Prisma.Decimal(amountPesos),
     taxReduction: 0,
     isComp: discount.type === 'COMP',
-    isManual: true,
+    ...(automatico ? { isManual: false, isAutomatic: true } : { isManual: true }),
     compReason: discount.type === 'COMP' ? discount.compReason || discount.name : null,
     appliedById,
     appliedToItemIds: [itemId],

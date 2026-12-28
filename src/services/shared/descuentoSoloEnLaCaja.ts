@@ -77,3 +77,27 @@ export const TEXTO_NO_ENTRA_SOLO: Record<MotivoNoEntraSolo, string> = {
 
 /** Cuántos descuentos marcados y activos puede tener un negocio. */
 export const TOPE_DE_AUTOMATICOS = 200
+
+/** El `select` de `Discount` que pide `loQueSeFirma`. */
+export const CAMPOS_QUE_SE_FIRMAN = {
+  id: true,
+  name: true,
+  value: true,
+  validFrom: true,
+  validUntil: true,
+  daysOfWeek: true,
+  timeFrom: true,
+  timeUntil: true,
+} satisfies Prisma.DiscountSelect
+
+/** La regla como viaja firmada a la caja. Al volver con la venta se compara contra esto mismo, para saber si el dueño cambió algo. */
+export const loQueSeFirma = (d: Prisma.DiscountGetPayload<{ select: typeof CAMPOS_QUE_SE_FIRMAN }>) => ({
+  id: d.id,
+  name: d.name,
+  value: d.value.toDecimalPlaces(2).toNumber(),
+  validFrom: d.validFrom?.toISOString() ?? null,
+  validUntil: d.validUntil?.toISOString() ?? null,
+  daysOfWeek: [...d.daysOfWeek].sort(),
+  timeFrom: d.timeFrom || null,
+  timeUntil: d.timeUntil || null,
+})

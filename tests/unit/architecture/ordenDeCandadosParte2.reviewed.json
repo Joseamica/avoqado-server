@@ -405,6 +405,11 @@
       "clase": "EN_TX",
       "etiqueta": "canjearCuponEnTx"
     },
+    "src/services/shared/decidirAutomatico.ts#soloDescuentosVivosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "soloDescuentosVivosEnTx",
+      "nota": "hz:3d4be3d8:D3: FOR KEY SHARE de Discount, por id, justo antes de insertar la orden: el mismo candado que toma la llave foránea de sus renglones. Sólo choca con borrar el descuento; el uso se suma después del commit, en su propia transacción (sumarUsosDeVentaEnTx)."
+    },
     "src/services/shared/porCobrar.ts#apartarClientesDelFiado": {
       "clase": "EN_TX",
       "etiqueta": "apartarClientesDelFiado"
