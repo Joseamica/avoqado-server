@@ -2075,8 +2075,8 @@ async function cambiaDePersona(
     const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
     if (!ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId) return true
   }
-  if (!reservation.customerId || writeOrigin === 'MCP') return false
-  if (![data.guestName, data.guestPhone, data.guestEmail].some(dato => dato?.trim())) return false
+  // Sin nombre es corregir el contacto de esa cita: se puede. Las apps publicadas lo mandan siempre al pasar a invitado.
+  if (!reservation.customerId || !data.guestName?.trim() || writeOrigin === 'MCP') return false
   const actual = await tx.reservation.findUnique({
     where: { id: reservation.id },
     select: {
