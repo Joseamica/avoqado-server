@@ -2061,27 +2061,42 @@ const cambiaElContacto = (
 /**
  * hz:01434b10:D5: ¿la edición quiere pasar la reserva a otra persona? No se puede, como en Square: de su cliente son el paquete, el
  * anticipo, la cuenta y la liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». La ficha juntada con la suya es la
- * misma persona. Las apps ya instaladas también lo intentan con «Continuar como invitado»: mandan sólo otro nombre, la reserva sigue
- * saliendo a nombre del cliente y su recordatorio podía irse al correo del otro. El MCP corrige el contacto a propósito: no cuenta.
+ * misma persona. Las apps ya instaladas también lo intentan con «Continuar como invitado»: mandan otro nombre, teléfono o correo, la
+ * reserva sigue saliendo a nombre del cliente y su recordatorio podía irse al otro (también si se llaman igual, Codex r2). El MCP corrige el contacto a propósito: no cuenta.
  */
 async function cambiaDePersona(
   tx: Prisma.TransactionClient,
   venueId: string,
   reservation: { id: string; customerId: string | null },
-  data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
+  data: Pick<UpdateReservationInput, 'customerId' | 'guestName' | 'guestPhone' | 'guestEmail'>,
   writeOrigin: WriteOrigin,
 ): Promise<boolean> {
   if (data.customerId && data.customerId !== reservation.customerId) {
     const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
     if (!ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId) return true
   }
-  if (!reservation.customerId || !data.guestName?.trim() || writeOrigin === 'MCP') return false
+  if (!reservation.customerId || writeOrigin === 'MCP') return false
+  if (![data.guestName, data.guestPhone, data.guestEmail].some(dato => dato?.trim())) return false
   const actual = await tx.reservation.findUnique({
     where: { id: reservation.id },
-    select: { guestName: true, customer: { select: { firstName: true, lastName: true } } },
+    select: {
+      guestName: true,
+      guestPhone: true,
+      guestEmail: true,
+      customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
+    },
   })
-  const suyo = [actual?.customer?.firstName, actual?.customer?.lastName].filter(Boolean).join(' ')
-  return !igualContacto(data.guestName, actual?.guestName) && !igualContacto(data.guestName, suyo)
+  const ficha = actual?.customer
+  const nombreDeLaFicha = [ficha?.firstName, ficha?.lastName].filter(Boolean).join(' ')
+  // Vacío no es de otra persona; lo que ya traía la reserva o su ficha, tampoco.
+  const deOtra = (nuevo: string | null | undefined, ...suyos: (string | null | undefined)[]) =>
+    !!nuevo?.trim() && !suyos.some(suyo => igualContacto(nuevo, suyo))
+  return (
+    deOtra(data.guestName, actual?.guestName, nombreDeLaFicha) ||
+    deOtra(data.guestEmail, actual?.guestEmail, ficha?.email) ||
+    (deOtra(data.guestPhone, actual?.guestPhone, ficha?.phone) &&
+      ![actual?.guestPhone, ficha?.phone].some(suyo => suyo && phonesMatch(data.guestPhone!, suyo)))
+  )
 }
 
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
