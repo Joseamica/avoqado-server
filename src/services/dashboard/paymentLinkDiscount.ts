@@ -157,7 +157,7 @@ export function esCompatibleConLigas(d: CandidatoALiga): { ok: true } | { ok: fa
             : d.type === 'COMP'
               ? 'Es una cortesía'
               : d.isAutomatic
-                ? 'Se aplica solo en el POS'
+                ? 'Es automático: no se usa en ligas de pago'
                 : bogo
                   ? 'Es una promoción de tipo 2×1'
                   : d.scope !== 'ORDER'
