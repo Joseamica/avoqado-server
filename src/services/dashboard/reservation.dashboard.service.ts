@@ -324,7 +324,10 @@ const productosConCupo = (tx: Prisma.TransactionClient, venueId: string, ids: st
     take: MAX_BOOKED_PRODUCTS,
   })
 
-/** Las personas de la reserva caben en el cupo en línea de cada uno de sus eventos, contando también las que lo traen junto a una cita. */
+/**
+ * Las personas de la reserva caben en el cupo en línea de cada uno de sus eventos, contando también las que lo traen junto a una cita.
+ * Cuentan las que coinciden a la vez: dos que van una después de la otra ocupan un solo lugar.
+ */
 async function exigirCupoDeEventos(
   tx: Prisma.TransactionClient,
   a: {
@@ -340,8 +343,8 @@ async function exigirCupoDeEventos(
   for (const { id, type, eventCapacity } of a.productos) {
     if (!eventCapacity || type === 'APPOINTMENTS_SERVICE') continue
     const cupo = Math.floor((eventCapacity * a.settings.scheduling.onlineCapacityPercent) / 100)
-    const otras = await tx.$queryRaw<{ partySize: number }[]>`
-      SELECT "partySize"
+    const otras = await tx.$queryRaw<{ partySize: number; startsAt: Date; blockedEndsAt: Date }[]>`
+      SELECT "partySize", "startsAt", "blockedEndsAt"
       FROM "Reservation"
       WHERE "venueId" = ${a.venueId}
         AND ("productId" = ${id} OR ${id} = ANY("productIds"))
@@ -350,7 +353,10 @@ async function exigirCupoDeEventos(
         AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
       FOR UPDATE
     `
-    if (otras.reduce((suma, r) => suma + (r.partySize ?? 1), 0) + a.personas > cupo) {
+    // El máximo cae al empezar este rato o al empezar alguna de las otras.
+    const momentos = [a.startsAt, ...otras.map(r => r.startsAt).filter(inicio => inicio > a.startsAt)]
+    const ocupados = momentos.map(m => otras.reduce((n, r) => (r.startsAt <= m && r.blockedEndsAt > m ? n + (r.partySize ?? 1) : n), 0))
+    if (Math.max(...ocupados) + a.personas > cupo) {
       throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
     }
   }
@@ -3012,18 +3018,16 @@ async function rescheduleAppointmentWithHold(args: {
       }
     }
 
-    // hz:390a177e:D1: una cita con evento tampoco se mueve encima de un evento lleno.
-    if (reservation.productIds.length > 1) {
-      await exigirCupoDeEventos(tx, {
-        venueId,
-        productos: await productosConCupo(tx, venueId, reservation.productIds),
-        startsAt: newStartsAt,
-        blockedEndsAt: rescheduledBlockedEndsAt,
-        personas: reservation.partySize,
-        settings,
-        excludeReservationId: reservation.id,
-      })
-    }
+    // hz:390a177e:D1: un evento, solo o con su cita, tampoco se mueve encima de uno lleno.
+    await exigirCupoDeEventos(tx, {
+      venueId,
+      productos: await productosConCupo(tx, venueId, reservationBookedProductIds(reservation)),
+      startsAt: newStartsAt,
+      blockedEndsAt: rescheduledBlockedEndsAt,
+      personas: reservation.partySize,
+      settings,
+      excludeReservationId: reservation.id,
+    })
 
     // D679 (C5): cada pase Ilimitado con el que se pagó la cita tiene que seguir vigente a la hora nueva.
     const pases = await pasesDeLaReserva(tx, venueId, reservation.id)
