@@ -15,6 +15,7 @@ jest.mock('@/services/wallet/firstStampEmail.service', () => ({ sendFirstStampEm
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
 
 import prisma from '@/utils/prismaClient'
+import { runWithContext } from '@/observability/executionContext'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { getCurrentSession } from '@/services/mobile/cash-drawer.mobile.service'
@@ -113,5 +114,35 @@ describe('D23 · la venta del cajón trae la llave con la que el aparato mandó 
     await payCashOrder(venueId, orderId, { amount: 30000, tip: 0, staffId, idempotencyKey: K })
 
     expect((await ventaDelCajon(orderId)).paymentIdempotencyKey).toBe(K)
+  })
+
+  // hz:ddb06eb6:D2: dos cobros sin internet que suben juntos. La caja los recibe a la misma hora y cada uno conserva la suya.
+  it('🔴 dos de la cola suben juntos ⇒ cada venta con la hora en que se cobró; `createdAt` = la llegada', async () => {
+    const cobros = [90, 73].map(minutos => ({ hora: Date.now() - minutos * 60_000, id: randomUUID() }))
+    const mesas = [await mesa(), await mesa()]
+    const llegada = Date.now()
+
+    // La hora sólo se guarda si se sabe de qué aparato viene: la petición lo dice, como la abre `requestLogger`.
+    const aparatoDelPos = randomUUID()
+    await prisma.terminal.create({ data: { venueId, name: 'Caja D3', type: 'POS_ANDROID', deviceUid: aparatoDelPos } })
+    const intents = cobros.map((c, i) => ({
+      id: c.id,
+      seq: ++seq,
+      type: 'PAY_CASH',
+      createdAtLocal: c.hora,
+      payload: { localOrderId: mesas[i].localOrderId, amountCents: 30000, tipCents: 0 },
+    }))
+
+    const acks = await runWithContext(
+      { correlationId: randomUUID(), source: 'http', entrypoint: 'POST /sync/intents', aparatoDelPos },
+      () => processIntents(params(intents)),
+    )
+
+    expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED'])
+    for (const [i, c] of cobros.entries()) {
+      const venta = await ventaDelCajon(mesas[i].orderId)
+      expect(venta).toMatchObject({ paymentIdempotencyKey: c.id, horaDelCobro: new Date(c.hora).toISOString() })
+      expect(new Date(venta.createdAt).getTime()).toBeGreaterThanOrEqual(llegada - 1_000)
+    }
   })
 })

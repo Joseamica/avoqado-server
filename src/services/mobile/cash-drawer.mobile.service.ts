@@ -416,7 +416,7 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
       sessionId: session.id,
       error: error instanceof Error ? error.message : String(error),
     })
-    return new Map<string, string | null>()
+    return new Map<string, DatosDelCobro>()
   })
   return {
     ...formatSession(session, incluirEsperado, llaves),
@@ -1220,7 +1220,7 @@ export async function closeSession(params: CloseSessionParams) {
       sessionId: closedSession.id,
       error: error instanceof Error ? error.message : String(error),
     })
-    return new Map<string, string | null>()
+    return new Map<string, DatosDelCobro>()
   })
   // `shiftId` es ADITIVO: el turno que este cierre cerró, o `null` si no había ninguno abierto.
   // hz:de3ca3e4:D1 (plan v11 C): recién firmada, nada pudo llegar después todavía: «Llegó después» va vacío (con su forma).
@@ -2255,7 +2255,7 @@ function dollarsToDecimal(dollars: number): Decimal {
  * Una sesión CERRADA lo revela siempre: ese es el resultado que el cajero debe ver al
  * confirmar su conteo, y por eso el cierre no necesita tratarse aparte.
  */
-function formatSession(session: any, incluirEsperado = false, llaves?: Map<string, string | null>, tardios?: LoQueLlegoDespues) {
+function formatSession(session: any, incluirEsperado = false, llaves?: Map<string, DatosDelCobro>, tardios?: LoQueLlegoDespues) {
   const expectedAmount = calculateExpectedAmount(session)
   const revelar = incluirEsperado || session.status !== 'OPEN'
 
@@ -2319,8 +2319,12 @@ function formatSession(session: any, incluirEsperado = false, llaves?: Map<strin
  * tiene. En todo lo demás el campo NO VIENE, y eso quiere decir «no lo sé» (no es una venta del servidor, la lectura falló, el pago ya
  * no está en esta sucursal, o es un eco de `/sync`, `pay-in` o `pay-out`). El POS sólo descarta una copia suya por identidad cuando el
  * campo viene; sin él adivina como antes. Un `null` inventado le haría creer que la venta no es de ninguna de sus copias.
+ *
+ * hz:ddb06eb6:D2: `horaDelCobro` viene junto con esa llave: a qué hora se cobró la venta, o `null` si no se sabe (app vieja, panel, reloj
+ * del aparato descartado: ver `cajaDelCobro.horaDelCobro`). Es sólo para enseñarla: `createdAt` sigue siendo la LLEGADA, que es la que
+ * leen las reglas de dinero (founder, 16-nov: docs/decisiones-de-producto/precedentes.md, «Hora de un cobro hecho sin internet»).
  */
-function formatEvent(event: any, llaves?: Map<string, string | null>) {
+function formatEvent(event: any, llaves?: Map<string, DatosDelCobro>) {
   return {
     id: event.id,
     sessionId: event.sessionId,
@@ -2334,10 +2338,13 @@ function formatEvent(event: any, llaves?: Map<string, string | null>) {
     staffName: event.staffName,
     orderId: event.orderId,
     localId: event.localId ?? null,
-    ...(event.localId && llaves?.has(event.localId) ? { paymentIdempotencyKey: llaves.get(event.localId) ?? null } : {}),
+    ...(event.localId ? llaves?.get(event.localId) : undefined),
     createdAt: event.createdAt.toISOString(),
   }
 }
+
+/** Lo que la venta que escribió el SERVIDOR toma de su pago. Se copia tal cual a la respuesta ([formatEvent]). */
+type DatosDelCobro = { paymentIdempotencyKey: string | null; horaDelCobro: string | null }
 
 /**
  * 🔴 D23 (`hz:e5ee98bc:D23`): `localId` de cada venta en efectivo que escribió el SERVIDOR → la llave con la que el aparato mandó
@@ -2349,8 +2356,8 @@ function formatEvent(event: any, llaves?: Map<string, string | null>) {
  * (todo cobro del POS la manda: el `PAY_CASH` con el id del intent, la cola de cobros con el id de su fila y el cobro con red con su
  * llave), así que se resuelve al LEER: cubre a los 8 escritores de `postCashSaleToDrawer` y a las ventas de antes, sin migración.
  *
- * Devuelve sólo las ventas cuyo pago SE ENCONTRÓ (`localId` → llave, o `null` si el pago no tiene). Una sola lectura, acotada a la
- * sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: el job de «SIM de Evento» de PlayTelecom mueve la orden y sus
+ * Devuelve sólo las ventas cuyo pago SE ENCONTRÓ (`localId` → su llave y su hora del cobro, `null` si el pago no la tiene). Una sola
+ * lectura, acotada a la sucursal y con tope. Un pago que ya no está en esta sucursal (Codex r2: el job de «SIM de Evento» de PlayTelecom mueve la orden y sus
  * pagos a otra y deja la caja) no se encontró: su venta sale SIN el campo («no lo sé»), nunca con un `null` que diga «no es tuya».
  * 🔴 Si la lectura FALLA, LANZA (Codex POS r5 #3): el campo ausente en una venta del servidor le dice al POS «servidor viejo» y lo
  * empareja por importe, así que tragarse la falla le hacía tomar la venta de otra caja por su propio cobro y omitir $40 del cajón.
@@ -2361,7 +2368,7 @@ async function llavesDeLosCobros(
   venueId: string,
   events: Array<{ type: string; localId?: string | null }>,
   db: Pick<Prisma.TransactionClient, 'payment'> = prisma,
-): Promise<Map<string, string | null>> {
+): Promise<Map<string, DatosDelCobro>> {
   const ventaDelPago = new Map<string, string>() // paymentId → localId
   for (const event of events) {
     const paymentId = event.type === 'CASH_SALE' ? paymentIdDeLaVentaDelServidor(event.localId) : null
@@ -2370,13 +2377,18 @@ async function llavesDeLosCobros(
   if (ventaDelPago.size === 0) return new Map()
   const pagos = await db.payment.findMany({
     where: { venueId, id: { in: [...ventaDelPago.keys()] } },
-    select: { id: true, idempotencyKey: true },
+    select: { id: true, idempotencyKey: true, horaDelCobro: true },
     take: ventaDelPago.size,
   })
-  const llaves = new Map<string, string | null>()
+  const llaves = new Map<string, DatosDelCobro>()
   for (const pago of pagos) {
     const localId = ventaDelPago.get(pago.id)
-    if (localId) llaves.set(localId, pago.idempotencyKey ?? null)
+    if (localId) {
+      llaves.set(localId, {
+        paymentIdempotencyKey: pago.idempotencyKey ?? null,
+        horaDelCobro: pago.horaDelCobro?.toISOString() ?? null,
+      })
+    }
   }
   return llaves
 }
