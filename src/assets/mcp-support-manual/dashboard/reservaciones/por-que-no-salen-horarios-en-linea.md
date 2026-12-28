@@ -16,6 +16,8 @@ keywords:
   - reservar en línea
   - horario de reservaciones
   - disponibilidad
+  - cierro a las 2 de la mañana
+  - horario después de medianoche
   - este negocio no recibe reservas en línea por ahora
   - no hay servicios disponibles
   - no pueden reservar mesa en línea
@@ -49,4 +51,6 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 - «Este horario ya no está disponible. Por favor elige otro horario.»: otro grupo ganó la última mesa. Al volver a pedir las horas, ésa ya no sale.
 - Al cliente que cambia su horario desde su liga sólo le salen las horas donde cabe su grupo. Si la mesa que le pusiste está ocupada a la hora nueva, su reservación queda sin mesa: asígnale otra.
 - El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas*. Para verlos se necesita permiso para ver el menú y el equipo.
-- *Editar disponibilidad* cambia el horario de todas las semanas: si cierras un día, se cierra ese día cada semana.
+- Si cierras después de la medianoche, escríbelo tal cual en *Editar disponibilidad*: viernes de 18:00 a 02:00. Debajo sale «Viernes: cierra a las 2:00 del sábado». En tu página, quien elige el viernes ve también esas horas de la madrugada, aunque el sábado esté cerrado. En el *Calendario* del panel salen el sábado, que es su fecha.
+- Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora.
+- El horario de *Editar disponibilidad* se repite todas las semanas. *Cambio único*, para una sola fecha, todavía no se puede usar: dice «Muy pronto».

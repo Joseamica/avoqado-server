@@ -376,6 +376,61 @@ describe('cuánto se queda cada grupo en su mesa', () => {
     expect((await reservar(4, h(18, 15))).status).toBe(201)
   })
 
+  // hz:dfe25992:D33 + D22: la noche es del día en que ABRE; cada hora se guarda en su fecha verdadera.
+  it('un bar que cierra a las 2:00: la 1:00 a. m. es la última llegada, y la lista contesta lo mismo que el guardado', async () => {
+    await mesas([4])
+    await ajustes({ operatingHours: abierto('18:00', '02:00'), tableDurationMin: null })
+    const manana = h(0, 0, 1).toISOString().slice(0, 10)
+    const de = async (fecha: string, noche: string) =>
+      (await publica('get', `/availability?date=${fecha}&duration=60&type=appointment&partySize=4${noche}`)).body.slots
+        .filter((s: any) => s.available)
+        .map((s: any) => s.startsAt)
+    const madrugada = (xs: string[]) => xs.filter(x => x >= h(0, 0, 1).toISOString() && x < h(3, 0, 1).toISOString())
+    const noche = madrugada(await de(dia, '&serviceDay=true'))
+    expect(noche.at(-1)).toBe(h(1, 0, 1).toISOString())
+    expect(madrugada(await de(manana, ''))).toEqual(noche)
+    expect((await delPanel({ date: manana })).map(s => s.startsAt).filter(x => madrugada([x]).length)).toEqual(noche)
+    for (const min of [0, 30, 60, 75, 90, 119]) {
+      const r = await reservar(4, h(0, min, 1))
+      expect([min, r.status]).toEqual([min, noche.includes(h(0, min, 1).toISOString()) || min < 60 ? 201 : 409])
+      await prisma.reservation.deleteMany({ where: { venueId } })
+    }
+  })
+
+  it('… y a la 1:00 se topa con las mesas, con «Máximo por horario» y con quien llegó a las 23:30', async () => {
+    await mesas([4])
+    await ajustes({ operatingHours: abierto('18:00', '02:00'), tableDurationMin: null })
+    const una = h(1, 0, 1)
+    const laDa = async () =>
+      (await publica('get', `/availability?date=${dia}&duration=60&type=appointment&partySize=4&serviceDay=true`)).body.slots.some(
+        (s: any) => s.available && s.startsAt === una.toISOString(),
+      )
+    const [a, b] = await Promise.all([reservar(4, una), reservar(4, una)])
+    expect([a.status, b.status].sort()).toEqual([201, 409])
+    expect(await laDa()).toBe(false)
+    await prisma.reservation.deleteMany({ where: { venueId } })
+
+    expect((await reservar(4, h(23, 30))).status).toBe(201) // dos horas: hasta la 1:30
+    expect(await laDa()).toBe(false)
+    expect(motivo(await reservar(4, una))).toEqual(NO_CABE)
+    await prisma.reservation.deleteMany({ where: { venueId } })
+
+    await mesas([4, 4])
+    await ajustes({ pacingMaxPerSlot: 1 })
+    const primera = await reservar(4, una)
+    expect(primera.status).toBe(201)
+    expect(await laDa()).toBe(false)
+    expect(motivo(await reservar(4, una))).toEqual(NO_CABE)
+
+    // «Cambiar horario» a esa misma noche, desde las 20:00.
+    await ajustes({ pacingMaxPerSlot: null })
+    const otra = await reservar(4)
+    const cambio = cambiar(otra)
+    const apartado = await cambio.apartar(una.toISOString())
+    expect((await cambio.mover(una.toISOString(), apartado.body.holdId)).status).toBe(200)
+    expect((await fila(otra)).startsAt).toEqual(una)
+  })
+
   it('una hora en que el restaurante no recibe tampoco se guarda', async () => {
     await mesas([4])
     for (const hora of [h(4), h(8, 45), h(22, 15), h(20, 7)]) expect(motivo(await reservar(4, hora))).toEqual(NO_CABE)

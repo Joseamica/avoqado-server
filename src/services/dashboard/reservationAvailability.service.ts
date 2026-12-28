@@ -1,8 +1,9 @@
 import { Prisma, ReservationStatus } from '@prisma/client'
-import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '../../utils/prismaClient'
 import { getDefaultOperatingHours, isStaffAware, type OperatingHours, type ReservationConfig } from './reservationSettings.service'
 import { BadRequestError } from '../../errors/AppError'
+import { otroDia, ratosDelDia } from '../reservation/ratoAbierto'
 import {
   findEligibleStaffForDayWindows,
   findLegacyStaffAvailabilityForDayWindows,
@@ -134,6 +135,13 @@ export interface SlotOptions {
    */
   includePast?: boolean
   /**
+   * hz:dfe25992:D33: con un horario que cierra después de la medianoche, la página de reservas pide la NOCHE completa del día (el viernes
+   * trae hasta la 1:00 a. m. del sábado). Sin esto cada hora sale en su fecha verdadera: el POS y «Crear cita» del panel pegan la hora a la
+   * fecha elegida, y con la noche completa guardarían la 1:00 a. m. un día antes.
+   */
+  serviceDay?: boolean
+
+  /**
    * hz:dfe25992:D22: pregunta la CLIENTA (la página de reservas o su liga «Cambiar horario»), para un grupo de tantas personas. Sólo cambia
    * algo en una reserva de MESA: la hora sale si queda lugar para su grupo. Al personal se le dice qué mesas quedan, pero puede sentar de
    * más. Lo pone el controlador; no es un parámetro de la consulta pública.
@@ -246,14 +254,17 @@ export async function getAvailableSlots(
   const onlineCapacityPercent = moduleConfig?.scheduling?.onlineCapacityPercent ?? 100
   const pacingMax = moduleConfig?.scheduling?.pacingMaxPerSlot ?? null
 
-  // Get operating hours for this day of week
   const operatingHours: OperatingHours = moduleConfig?.operatingHours ?? getDefaultOperatingHours()
-  const { dateStr, dayKey } = resolveVenueCalendarDate(date, venueTimezone)
-  const daySchedule = operatingHours[dayKey]
-
-  if (!daySchedule.enabled || daySchedule.ranges.length === 0) {
-    return [] // Venue closed on this day
-  }
+  const dateStr = resolveVenueCalendarDate(date, venueTimezone)
+  // A la 1:00 a. m. del sábado sigue abierta la noche del viernes. Por fecha verdadera siempre cuenta; por noche, sólo si «hoy» ya es sábado.
+  const cuentaLaNocheDeAyer = !options.serviceDay || dateStr === formatInTimeZone(checkedAt, venueTimezone, 'yyyy-MM-dd')
+  const turnos = [
+    ...(cuentaLaNocheDeAyer ? ratosDelDia(operatingHours, otroDia(dateStr, -1), venueTimezone) : []).map(rato => ({
+      ...rato,
+      entero: false,
+    })),
+    ...ratosDelDia(operatingHours, dateStr, venueTimezone).map(rato => ({ ...rato, entero: options.serviceDay === true })),
+  ]
 
   // Un slot que ya no se puede reservar (pasado o dentro del aviso mínimo) no
   // debe OFRECERSE: antes solo createReservation lo validaba (422) y los
@@ -266,14 +277,11 @@ export async function getAvailableSlots(
 
   // For each time range, generate slot start times (converted to UTC)
   const slotStarts: Date[] = []
-  for (const range of daySchedule.ranges) {
-    const rangeStart = fromZonedTime(`${dateStr}T${range.open}:00`, venueTimezone)
-    const rangeEnd = fromZonedTime(`${dateStr}T${range.close}:00`, venueTimezone)
-
-    const cursor = new Date(rangeStart)
-    while (cursor.getTime() + antesDeCerrar * 60000 <= rangeEnd.getTime()) {
+  for (const turno of turnos) {
+    const cursor = new Date(turno.startsAt)
+    while (cursor.getTime() + antesDeCerrar * 60000 <= turno.endsAt.getTime()) {
       if (cursor.getTime() >= earliestBookable.getTime() && cursor.getTime() <= latestBookable) {
-        slotStarts.push(new Date(cursor))
+        if (turno.entero || formatInTimeZone(cursor, venueTimezone, 'yyyy-MM-dd') === dateStr) slotStarts.push(new Date(cursor))
       }
       cursor.setTime(cursor.getTime() + slotInterval * 60000)
     }
@@ -565,43 +573,25 @@ export async function getAvailableSlots(
     })
   }
 
-  return availableSlots
+  // Al atrasarse el reloj (frontera norte) la 1:30 pasa dos veces y quien elige sólo ve «1:30»: se ofrece una, la primera que esté libre.
+  const porHora = new Map<string, AvailableSlot>()
+  for (const slot of availableSlots) {
+    const hora = formatInTimeZone(slot.startsAt, venueTimezone, "yyyy-MM-dd'T'HH:mm")
+    const antes = porHora.get(hora)
+    if (!antes || (antes.available === false && slot.available !== false)) porHora.set(hora, slot)
+  }
+  return [...porHora.values()]
 }
 
-function resolveVenueCalendarDate(
-  date: Date | string,
-  venueTimezone: string,
-): { dateStr: string; dayKey: 'sunday' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' } {
-  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-
-  if (typeof date === 'string') {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-    if (match) {
-      const year = Number(match[1])
-      const month = Number(match[2])
-      const day = Number(match[3])
-      const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-      return {
-        dateStr: `${match[1]}-${match[2]}-${match[3]}`,
-        dayKey: dayNames[utcDay],
-      }
-    }
-  }
-
-  const parsed = date instanceof Date ? date : new Date(date)
-  if (Number.isNaN(parsed.getTime())) {
+/** La fecha del calendario del negocio; una fecha suelta («2027-01-16») ya lo es. */
+function resolveVenueCalendarDate(date: Date | string, venueTimezone: string): string {
+  const parsed = new Date(date)
+  const suelta = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+  // JavaScript lee «2027-02-29» como el 1 de marzo.
+  if (Number.isNaN(parsed.getTime()) || (suelta && parsed.toISOString().slice(0, 10) !== date)) {
     throw new BadRequestError('Fecha de disponibilidad inválida')
   }
-
-  const venueDate = toZonedTime(parsed, venueTimezone)
-  const yyyy = venueDate.getFullYear()
-  const mm = String(venueDate.getMonth() + 1).padStart(2, '0')
-  const dd = String(venueDate.getDate()).padStart(2, '0')
-
-  return {
-    dateStr: `${yyyy}-${mm}-${dd}`,
-    dayKey: dayNames[venueDate.getDay()],
-  }
+  return suelta ? date : formatInTimeZone(parsed, venueTimezone, 'yyyy-MM-dd')
 }
 
 // ==========================================
@@ -632,7 +622,7 @@ export async function getClassSessionSlots(
   onlineCapacityPercent: number,
   venueTimezone: string = 'America/Mexico_City',
 ): Promise<ClassSlot[]> {
-  const { dateStr } = resolveVenueCalendarDate(date, venueTimezone)
+  const dateStr = resolveVenueCalendarDate(date, venueTimezone)
 
   // Date range for the requested day in venue timezone
   const dayStart = fromZonedTime(`${dateStr}T00:00:00`, venueTimezone)

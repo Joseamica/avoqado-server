@@ -23,7 +23,7 @@ import {
   resolveChargeableStripeMerchant as resolveActiveStripeMerchant,
   canVenueChargeOnline,
 } from '../../services/payments/ecommerceCapability'
-import { formatInTimeZone, toZonedTime } from 'date-fns-tz'
+import { formatInTimeZone } from 'date-fns-tz'
 import { es as esLocale } from 'date-fns/locale'
 import emailService from '../../services/email.service'
 import { sendReservationConfirmationWhatsApp, formatModifiersForWhatsApp } from '../../services/whatsapp.service'
@@ -85,6 +85,7 @@ import { conPlazo } from '@/utils/conPlazo'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
+import { diaDeLaSemana, nocheDelDia } from '@/services/reservation/ratoAbierto'
 import { mesaEnLinea, recibeMesas } from '@/services/reservation/salonDeMesas'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
@@ -111,39 +112,25 @@ type UpfrontPolicy = Exclude<(typeof UPFRONT_POLICY_VALUES)[number], 'inherit'>
 
 /**
  * Whether a class session's [startsAt, endsAt) interval lies entirely within
- * one of the operating-hours ranges for that day of week. Used by the public
+ * one of the operating-hours ranges open at that time (hz:dfe25992:D33: 1am
+ * on Saturday belongs to Friday's 18:00–02:00). Used by the public
  * class listing to hide sessions an admin created outside of the venue's
  * operating hours (e.g. a 6am Pilates when operatingHours starts at 9am).
- *
- * If the venue's operating hours are mis-configured we err on the side of
- * showing the session — better to expose it than silently hide.
  */
 function classSessionFitsOperatingHours(startsAt: Date, endsAt: Date, operatingHours: OperatingHours, timezone: string): boolean {
-  const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
-  // Convert both endpoints to venue-local wall-clock to compare against the
-  // operatingHours config (which is stored as HH:MM strings in venue tz).
-  const startLocal = toZonedTime(startsAt, timezone)
-  const endLocal = toZonedTime(endsAt, timezone)
-  const dayKey = DAY_KEYS[startLocal.getDay()]
-  const day = operatingHours[dayKey]
-  if (!day || !day.enabled || day.ranges.length === 0) return false
-  // HH:MM helpers
-  const toMinutes = (d: Date) => d.getHours() * 60 + d.getMinutes()
-  const parseHHMM = (s: string) => {
-    const [h, m] = s.split(':').map(Number)
-    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0)
-  }
-  const startMin = toMinutes(startLocal)
-  // Session that crosses midnight: pin endMin to 24h so we only match against
-  // ranges that span past midnight — there are none in the current schema,
-  // so a midnight-crossing session is implicitly hidden.
-  const endMin = startLocal.toDateString() === endLocal.toDateString() ? toMinutes(endLocal) : 24 * 60
-  for (const r of day.ranges) {
-    const open = parseHHMM(r.open)
-    const close = parseHHMM(r.close)
-    if (startMin >= open && endMin <= close) return true
-  }
-  return false
+  return nocheDelDia(operatingHours, startsAt, timezone).some(rato => rato.startsAt <= startsAt && rato.endsAt >= endsAt)
+}
+
+/**
+ * The operating hours the venue admin actually saved, or null. The normalizer falls back to a default schedule (09-22 Mon-Sat, Sun closed)
+ * when nobody touched them; hiding classes by that default would make a 6am Yoga vanish from the public page for no obvious reason.
+ */
+async function horarioPuestoPorElNegocio(
+  venueId: string,
+  operatingHours: OperatingHours | null | undefined,
+): Promise<OperatingHours | null> {
+  const raw = await prisma.reservationSettings.findUnique({ where: { venueId }, select: { operatingHours: true } })
+  return raw?.operatingHours != null && operatingHours ? operatingHours : null
 }
 
 /**
@@ -873,7 +860,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
   try {
     const { venueSlug } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const { date, dateFrom, dateTo, duration, partySize, staffId, productId, productIds, includeFull, windowSemantics, type } =
+    const { date, dateFrom, dateTo, duration, partySize, staffId, productId, productIds, includeFull, windowSemantics, serviceDay, type } =
       req.query as any
 
     const settings = await getReservationSettings(venue.id)
@@ -888,6 +875,20 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
 
     // Whitelist the type filter so junk values don't trigger arbitrary code paths.
     const flowType: 'class' | 'appointment' | null = type === 'class' || type === 'appointment' ? type : null
+
+    // Skip sessions that are too close to start to satisfy the venue's
+    // minimum-notice policy. The customer can't book them anyway —
+    // createReservation throws ValidationError once they try — so hiding
+    // them here avoids a confusing "requiere X minutos de anticipacion"
+    // toast after they've already picked a class.
+    const minNoticeMin = settings.scheduling?.minNoticeMin ?? 0
+    const earliestStart = minNoticeMin > 0 ? new Date(Date.now() + minNoticeMin * 60 * 1000) : null
+
+    // Mirror the booking-window's other half: cap the window at
+    // now + maxAdvanceDays so we don't surface classes the venue would
+    // refuse to book "con tanta anticipacion".
+    const maxAdvanceDays = settings.scheduling?.maxAdvanceDays ?? 0
+    const latestStart = maxAdvanceDays > 0 ? new Date(Date.now() + maxAdvanceDays * 24 * 60 * 60 * 1000) : null
 
     // ── Range mode (Phase 2 stretch — date-first class listing) ────────────
     // Activated when caller passes dateFrom (and implicitly dateTo). Restricted
@@ -904,19 +905,6 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       if (!rango.ok) throw new BadRequestError(MENSAJE_DE_RANGO_DEL_HORARIO[rango.motivo])
 
       const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
-      // Skip sessions that are too close to start to satisfy the venue's
-      // minimum-notice policy. The customer can't book them anyway —
-      // createReservation throws ValidationError once they try — so hiding
-      // them here avoids a confusing "requiere X minutos de anticipacion"
-      // toast after they've already picked a class.
-      const minNoticeMin = settings.scheduling?.minNoticeMin ?? 0
-      const earliestStart = minNoticeMin > 0 ? new Date(Date.now() + minNoticeMin * 60 * 1000) : null
-
-      // Mirror the booking-window's other half: cap the window at
-      // now + maxAdvanceDays so we don't surface classes the venue would
-      // refuse to book "con tanta anticipacion".
-      const maxAdvanceDays = settings.scheduling?.maxAdvanceDays ?? 0
-      const latestStart = maxAdvanceDays > 0 ? new Date(Date.now() + maxAdvanceDays * 24 * 60 * 60 * 1000) : null
       const requestedEnd = rango.hasta
       const effectiveEnd = latestStart && latestStart < requestedEnd ? latestStart : requestedEnd
 
@@ -944,23 +932,11 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         orderBy: { startsAt: 'asc' },
       })
 
-      // Hide sessions that fall outside the venue's CONFIGURED operating
-      // hours. The normalizer falls back to a default schedule (09-22 Mon-Sat,
-      // Sun closed) when the venue admin never touched operatingHours — we
-      // don't want to apply that default silently here, because then a venue
-      // that scheduled 6am Yoga without restricting hours would see those
-      // sessions vanish from the public listing for no obvious reason.
-      // Query the raw column to detect "user opted in to hours" vs "default".
-      const rawSettings = await prisma.reservationSettings.findUnique({
-        where: { venueId: venue.id },
-        select: { operatingHours: true },
-      })
-      const operatingHoursConfigured = rawSettings?.operatingHours != null
-      const operatingHours = settings.operatingHours ?? null
-      const sessionsInHours =
-        operatingHoursConfigured && operatingHours
-          ? sessionsRaw.filter(s => classSessionFitsOperatingHours(s.startsAt, s.endsAt, operatingHours, tz))
-          : sessionsRaw
+      // Hide sessions that fall outside the venue's CONFIGURED operating hours.
+      const horario = await horarioPuestoPorElNegocio(venue.id, settings.operatingHours)
+      const sessionsInHours = horario
+        ? sessionsRaw.filter(s => classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz))
+        : sessionsRaw
 
       const slots = sessionsInHours.map(session => {
         const enrolled = session.reservations.reduce((sum, r) => sum + r.partySize, 0)
@@ -1009,19 +985,25 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       if (product?.type === 'CLASS') {
         const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
         const classSlots = await availabilityService.getClassSessionSlots(venue.id, leadProductId, date!, onlinePercent, tz)
+        // Un día cerrado se puede tocar por la noche de ayer (hz:dfe25992:D33): de él, sólo las clases que la lista de arriba enseña.
+        const cerrado = settings.operatingHours?.[diaDeLaSemana(date!)]?.enabled === false
+        const horario = cerrado ? await horarioPuestoPorElNegocio(venue.id, settings.operatingHours) : null
         return res.json({
           date,
-          slots: classSlots.map(s => ({
-            startsAt: s.startsAt,
-            endsAt: s.endsAt,
-            available: s.available,
-            classSessionId: s.classSessionId,
-            capacity: s.capacity,
-            enrolled: s.enrolled,
-            remaining: s.remaining,
-            takenSpotIds: s.takenSpotIds ?? [],
-            instructor: s.instructor ?? null,
-          })),
+          slots: classSlots
+            .filter(s => (!earliestStart || s.startsAt >= earliestStart) && (!latestStart || s.startsAt <= latestStart))
+            .filter(s => !horario || classSessionFitsOperatingHours(s.startsAt, s.endsAt, horario, tz))
+            .map(s => ({
+              startsAt: s.startsAt,
+              endsAt: s.endsAt,
+              available: s.available,
+              classSessionId: s.classSessionId,
+              capacity: s.capacity,
+              enrolled: s.enrolled,
+              remaining: s.remaining,
+              takenSpotIds: s.takenSpotIds ?? [],
+              instructor: s.instructor ?? null,
+            })),
         })
       }
     }
@@ -1073,6 +1055,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
         productIds: canonicalProducts.productIds,
         includeFull,
         windowSemantics,
+        serviceDay,
         personasDeLaClienta: partySize !== undefined ? Number(partySize) : 1,
       },
       settings,
@@ -2451,7 +2434,7 @@ async function assertCanReschedule(
 export async function getRescheduleAvailability(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueSlug, cancelSecret } = req.params
-    const { date } = req.query as { date?: string }
+    const { date, serviceDay } = req.query as { date?: string; serviceDay?: boolean }
     if (!date) throw new BadRequestError('date es requerido (YYYY-MM-DD)')
 
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
@@ -2472,6 +2455,7 @@ export async function getRescheduleAvailability(req: Request, res: Response, nex
         staffId: reservation.assignedStaffId ?? undefined,
         excludeReservationId: reservation.id,
         fixedDurationMin: reservation.duration,
+        serviceDay,
         personasDeLaClienta: reservation.partySize,
       },
       settings,

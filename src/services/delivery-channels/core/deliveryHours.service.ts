@@ -74,8 +74,12 @@ function esHora(v: unknown): v is string {
   return h >= 0 && h <= 23 && m >= 0 && m <= 59
 }
 
-/** ¿Esto que sacamos de un Json tiene forma de horario semanal, o es basura? */
-export function esHorarioValido(v: unknown): v is HorarioSemanal {
+/**
+ * ¿Esto que sacamos de un Json tiene forma de horario semanal, o es basura?
+ * @param cruza Acepta un turno que cierra «antes» de abrir (18:00 a 02:00). Sólo el horario de RESERVAS lo trae, y se parte en la medianoche
+ *   antes de publicarse: Rappi y Uber no reciben turnos que crucen.
+ */
+export function esHorarioValido(v: unknown, cruza = false): v is HorarioSemanal {
   if (!v || typeof v !== 'object') return false
   const o = v as Record<string, unknown>
   return DIAS.every(dia => {
@@ -85,8 +89,29 @@ export function esHorarioValido(v: unknown): v is HorarioSemanal {
     // horario ENTERO: publicar la mitad buena y la mitad rota es peor que caer al estimado,
     // porque nadie se entera de la mitad rota.
     if (d.enabled && d.ranges.length === 0) return false
-    return d.ranges.every(r => esHora(r?.open) && esHora(r?.close) && r.close > r.open)
+    return d.ranges.every(r => esHora(r?.open) && esHora(r?.close) && (r.close > r.open || (cruza && r.close < r.open)))
   })
+}
+
+/** Viernes 18:00 a 02:00 = viernes 18:00 a 23:59 + sábado 00:00 a 02:00, aunque el sábado esté cerrado (hz:dfe25992:D33). */
+function partirEnLaMedianoche(horario: HorarioSemanal): HorarioSemanal {
+  const abiertos = DIAS.flatMap((dia, i) => (horario[dia].enabled ? horario[dia].ranges.map(r => ({ dia, i, ...r })) : []))
+  if (abiertos.every(r => r.close > r.open)) return horario
+
+  const semana = Object.fromEntries(DIAS.map(dia => [dia, { enabled: false, ranges: [] }])) as unknown as HorarioSemanal
+  const abrir = (dia: keyof HorarioSemanal, open: string, close: string) => {
+    if (open < close) semana[dia] = { enabled: true, ranges: [...semana[dia].ranges, { open, close }] }
+  }
+  for (const { dia, i, open, close } of abiertos) {
+    if (close > open) {
+      abrir(dia, open, close)
+    } else {
+      abrir(dia, open, '23:59')
+      abrir(DIAS[(i + 1) % 7], '00:00', close)
+    }
+  }
+  for (const dia of DIAS) semana[dia].ranges.sort((a, b) => a.open.localeCompare(b.open))
+  return semana
 }
 
 /**
@@ -109,7 +134,8 @@ export async function resolveDeliveryHours(link: DeliveryChannelLink, opts: { av
   const reservas = await prisma.reservationSettings
     .findUnique({ where: { venueId: link.venueId }, select: { operatingHours: true } })
     .catch(() => null)
-  if (esHorarioValido(reservas?.operatingHours)) return { horario: reservas!.operatingHours as HorarioSemanal, fuente: 'RESERVAS' }
+  const delNegocio: unknown = reservas?.operatingHours
+  if (esHorarioValido(delNegocio, true)) return { horario: partirEnLaMedianoche(delNegocio), fuente: 'RESERVAS' }
 
   // 3. Nadie lo configuró. Se estima, y se GRITA — un horario adivinado que se presenta como
   //    certeza es peor que no tenerlo, porque nadie lo revisa.
