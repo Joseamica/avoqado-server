@@ -534,8 +534,8 @@ interface UpdateVenuePricingStructureData {
  * @param venueId Venue ID
  * @param accountType Optional account type filter
  * @param includeInactive Include inactive pricing structures (default: false)
- * @param includeScheduled Todas las activas, también las programadas y las que ya terminaron. Sin él va una por posición: la que
- *   se cobra hoy o, si ninguna rige, la próxima. Las pantallas publicadas toman una fila cualquiera y enseñaban otra (hz:a2645786:D3).
+ * @param includeScheduled Todas las activas, también las programadas y las anteriores. Sin él va una por posición: la que se cobra
+ *   hoy; si ninguna rige, la próxima; y si no hay, la última. Las pantallas publicadas toman una fila cualquiera (hz:a2645786:D3).
  * @returns List of pricing structures
  */
 export async function getVenuePricingStructures(
@@ -587,11 +587,13 @@ export async function getVenuePricingStructures(
   const ahora = new Date()
   const posicion = (t: { venueId: string; accountType: AccountType }) => `${t.venueId}|${t.accountType}`
   const elegida = new Map<string, (typeof pricingStructures)[number]>()
+  const programada = (t: { effectiveFrom: Date }) => t.effectiveFrom > ahora
+  const sirve = (t: { effectiveFrom: Date; effectiveTo: Date | null }) =>
+    !t.effectiveTo || t.effectiveTo >= (programada(t) ? t.effectiveFrom : ahora)
   // De la más nueva a la más vieja: primero pasan las programadas (se queda la próxima) y luego la primera que rige.
   for (const t of pricingStructures) {
     const previa = elegida.get(posicion(t))
-    const rige = t.effectiveFrom <= ahora && (!t.effectiveTo || t.effectiveTo >= ahora)
-    if (t.effectiveFrom > ahora || (rige && (!previa || previa.effectiveFrom > ahora))) elegida.set(posicion(t), t)
+    if (!previa || (sirve(t) && (!sirve(previa) || programada(previa)))) elegida.set(posicion(t), t)
   }
   return pricingStructures.filter(t => elegida.get(posicion(t)) === t)
 }
@@ -721,19 +723,18 @@ export async function createVenuePricingStructure(data: CreateVenuePricingStruct
     })
     const effectiveFrom = existingWithSameDate?.effectiveFrom ?? inicio
 
-    // La que rige sigue hasta 1 ms antes de la nueva (hz:a2645786:D3): el lector del cobro incluye los dos extremos. Se terminan todas
-    // las que empezaron antes, también una guardada hoy con hora si la nueva es de hoy; una programada para después no se toca.
-    const ended = await tx.venuePricingStructure.updateMany({
+    // La anterior no se termina: rige la más nueva que ya empezó, así que sigue sola hasta que empiece ésta, aunque luego se mueva
+    // (hz:a2645786:D3; ponerle fecha de fin dejaba días sin tarifa). Sólo se apaga una de hoy guardada con hora: le ganaría a ésta.
+    const ahora = new Date()
+    await tx.venuePricingStructure.updateMany({
       where: {
         venueId: data.venueId,
         accountType: data.accountType,
         active: true,
-        effectiveFrom: { lte: new Date(Math.max(Date.now(), effectiveFrom.getTime())), not: effectiveFrom },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveFrom } }],
+        effectiveFrom: { gt: effectiveFrom, lte: ahora },
       },
-      data: { effectiveTo: new Date(effectiveFrom.getTime() - 1) },
+      data: { active: false, effectiveTo: ahora },
     })
-    logger.info('Ended previous venue pricing structures', { venueId: data.venueId, accountType: data.accountType, count: ended.count })
 
     if (existingWithSameDate) {
       // Update the existing structure instead of creating a new one

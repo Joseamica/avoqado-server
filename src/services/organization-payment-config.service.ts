@@ -88,6 +88,7 @@ export async function getEffectivePricing(venueId: string, accountType?: Account
   const venuePricing = await db.venuePricingStructure.findMany({
     where: { venueId, ...baseWhere },
     orderBy: [{ accountType: 'asc' }, { effectiveFrom: 'desc' }],
+    distinct: ['accountType'], // la anterior sigue abierta debajo de la que rige (hz:a2645786:D3)
   })
 
   if (venuePricing.length > 0) {

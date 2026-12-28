@@ -264,6 +264,28 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     expect(await lista()).toEqual([3])
     // Quien sí las distingue las pide todas.
     expect(await lista(true)).toEqual([6, 5, 2, 3])
+    // Una programada que termina antes de empezar nunca va a regir: no tapa a la que sí.
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    await sembrar(6, enMexico(enDias(20)))
+    await sembrar(5, enMexico(enDias(10)), enMexico(enDias(5)))
+    expect(await lista()).toEqual([6])
+    // Si todas terminaron, la última, como hoy: sin ninguna, «Copiar de otro venue» conservaba las tarifas de la sucursal anterior.
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    await sembrar(3, enMexico(enDias(-9)), enMexico(enDias(-5)))
+    await sembrar(2, enMexico(enDias(-5)), enMexico(enDias(-1)))
+    expect(await lista()).toEqual([2])
+  })
+
+  it('mover una programada nunca deja días sin tarifa: la anterior sigue hasta que otra empieza', async () => {
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    const { id: programada } = await crear(2, enDias(10))
+    const { id: manana } = await crear(3, enDias(1))
+    await crear(2.5, enDias(10)) // corregirla en su fecha terminaba la del 3 %
+    await tarifas.updateVenuePricingStructure(programada, { ...tasas(0.04), effectiveFrom: enDias(15) })
+    expect(await Promise.all([1, 10, 14, 15].map(d => valorEn(enMexico(enDias(d)))))).toEqual([3, 3, 3, 4])
+    // Y mover la otra después de ésa: rige la que empezó al último.
+    await tarifas.updateVenuePricingStructure(manana, { ...tasas(0.05), effectiveFrom: enDias(20) })
+    expect(await Promise.all([15, 19, 20].map(d => valorEn(enMexico(enDias(d)))))).toEqual([4, 4, 5])
   })
 
   it('la tarjeta del panel reconoce la que otra pantalla guardó para ese día: si ya rigió no la reescribe', async () => {
