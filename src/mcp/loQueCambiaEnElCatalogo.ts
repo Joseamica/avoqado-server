@@ -165,7 +165,8 @@ export async function loQuePublica(organizationId: string, vista: CatalogPublica
   const falta = lines.filter(l => l.diagnosticCode || deLaSucursal(l, 'UNDECIDED').length)
   const conservan = lines.filter(l => deLaSucursal(l, 'APPROVE_LOCAL_OVERRIDE').length)
   const cambian = lines.filter(l => activa || cambiaron(l).length)
-  const deQuien = vista.canConfirm ? lines.filter(l => cambian.includes(l) || conservan.includes(l)) : falta
+  const suyas = new Set([...cambian, ...conservan])
+  const deQuien = vista.canConfirm ? lines.filter(l => suyas.has(l)) : falta
   const productos = await losProductos(organizationId, deQuien)
   const donde = (l: { productId: string }) => `«${productos.get(l.productId)?.name}» en ${productos.get(l.productId)?.venue.name}`
   const cuales = (de: typeof lines) =>
@@ -224,7 +225,7 @@ export async function loQuePublico(
     where: { organizationId, line: { batchId: r.publicationBatchId }, decision: 'APPROVE_LOCAL_OVERRIDE' },
     select: { lineId: true, field: true, after: true },
     orderBy: { field: 'asc' },
-    take: CATALOG_PUBLICATION_TARGET_CAP * 10, // son 10 datos por producto
+    take: CATALOG_PUBLICATION_TARGET_CAP * 10, // caben todos los datos que puede tener cada producto
   })
   const loSuyo = new Map<string, Valor[]>()
   for (const d of respetadas) loSuyo.set(d.lineId, [...(loSuyo.get(d.lineId) ?? []), valor(d.field, legible(d.field, d.after), null)])

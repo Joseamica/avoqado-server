@@ -284,14 +284,23 @@ it('🔴 la póliza ya está y sólo faltó marcarla: no dice que falta ni que s
   expect(await prisma.payrollRun.findFirst({ where: { rfc }, select: { posted: true } })).toEqual({ posted: true })
 })
 
-it('🔴 se registró la póliza y falló sólo su marca: dice que las dos quedaron', async () => {
+it.each([
+  ['al correrla', false],
+  ['al terminar una que ya tenía su póliza', true],
+])('🔴 %s, falló sólo su marca: dice que las dos están y que falta terminarla', async (_c, yaExistia) => {
   await persona('Ana Prueba', 20000)
+  if (yaExistia) {
+    await si(await correr())
+    await prisma.payrollRun.updateMany({ where: { rfc }, data: { posted: false, status: 'DRAFT', journalEntryId: null } })
+  }
   const v = await correr()
   const marca = jest.spyOn(prisma.payrollRun, 'update').mockRejectedValueOnce(new Error('se cayó la conexión'))
   const hecho = await si(v)
   marca.mockRestore()
-  expect(hecho).toMatchObject({ ok: true, yaExistia: false, polizaPosteada: true, neto: 17141.35 })
-  expect(hecho.mensaje).toBeUndefined()
+  expect(hecho).toMatchObject({ ok: true, yaExistia, polizaPosteada: true, neto: 17141.35 })
+  expect(hecho.mensaje).toBe(
+    'La nómina está guardada y su póliza contable está registrada, pero no se pudo marcar como terminada. Pide otra vez esta misma nómina para terminarla: no se calcula ni se registra de nuevo.',
+  )
   expect(await prisma.journalEntry.count({ where: { rfc } })).toBe(1)
 })
 

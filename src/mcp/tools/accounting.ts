@@ -1707,6 +1707,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       let v: NominaPorGuardar | undefined
       let otro: ReturnType<typeof cayoEnOtro> = null
       let faltaLaPoliza: string | undefined
+      let faltaMarcarla = false
       let r: RunPayrollResult
       try {
         r = await runPayroll(venueId, per, cada, fechaPago, { staffId: scope.staffId }, porGuardar => {
@@ -1721,7 +1722,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         const { soloPoliza, totals, isnCents } = laQueSeIbaAGuardar
         const quedo = await corridaConSuPoliza(laQueSeIbaAGuardar, per, cada).catch(() => null)
         if (!quedo || quedo.posted || (soloPoliza && !quedo.conPoliza)) throw err
-        // Pudo registrarse y fallar sólo su marca: entonces no falta (Codex dinero r2 B11).
+        // Pudo registrarse y fallar sólo su marca: entonces no falta la póliza, falta terminarla, y se dice (Codex dinero r2 B11 y r3 #2).
+        faltaMarcarla = quedo.conPoliza
         if (!quedo.conPoliza)
           faltaLaPoliza =
             (await porQueNoEntraLaPoliza(laQueSeIbaAGuardar).catch(() => null)) ??
@@ -1813,6 +1815,12 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         ...(faltaLaPoliza
           ? {
               mensaje: `La nómina quedó guardada, pero falta su póliza contable. ${faltaLaPoliza} Cuando se pueda, pide otra vez esta misma nómina: sólo se registra la póliza, no se calcula de nuevo.`,
+            }
+          : {}),
+        ...(faltaMarcarla
+          ? {
+              mensaje:
+                'La nómina está guardada y su póliza contable está registrada, pero no se pudo marcar como terminada. Pide otra vez esta misma nómina para terminarla: no se calcula ni se registra de nuevo.',
             }
           : {}),
         polizaPosteada: r.posted,

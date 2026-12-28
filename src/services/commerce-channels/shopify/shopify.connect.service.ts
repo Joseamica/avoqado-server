@@ -1138,7 +1138,7 @@ export type FilaElegida = {
   quedara: string
   nueva: boolean
 }
-/** Cuántas elecciones se enseñan una por una; las demás se ven paginadas en la vista previa. */
+/** Cuántas elecciones se enseñan de una vez; las demás se piden con `desde`, en el mismo orden (Codex dinero r3 #3). */
 const ELECCIONES_EN_LA_LISTA = 200
 /**
  * hz:39ee10e9:D9 · Lo que se autoriza al aplicar: las elecciones vigentes (`nuevas`: las de este guardado), cuántas se quedan con el número
@@ -1272,7 +1272,7 @@ export async function contarPorDecidir(db: Prisma.TransactionClient, link: Conte
 }
 
 /** Las elecciones vigentes, en todas las páginas; `nuevas`, las de este guardado, que salen primero. Agregado: acotado por diseño. */
-async function loElegido(db: Prisma.TransactionClient, link: ContextoVista, nuevas: string[] = []): Promise<LoElegido> {
+async function loElegido(db: Prisma.TransactionClient, link: ContextoVista, desde = 0, nuevas: string[] = []): Promise<LoElegido> {
   const { DESDE, QUEDARA, DECIDE, VIGENTE } = sqlDeVista(link)
   const [r] = await db.$queryRaw<LoElegido[]>`
     WITH d AS (
@@ -1286,7 +1286,7 @@ async function loElegido(db: Prisma.TransactionClient, link: ContextoVista, nuev
            (count(*) FILTER (WHERE nueva))::int AS nuevas, (count(*) FILTER (WHERE nueva AND choice = 'AVOQADO'))::int AS "nuevasDeAvoqado",
            (SELECT count(*) FROM d WHERE NOT vigente)::int AS "porDecidir",
            COALESCE(md5(string_agg(concat_ws(':', "variantLinkId", choice, "avoqadoQty", "shopifyQty"), ',' ORDER BY "variantLinkId")), '') AS huella,
-           COALESCE((SELECT json_agg(x) FROM (SELECT * FROM e ORDER BY nueva DESC, name, "variantLinkId" LIMIT ${ELECCIONES_EN_LA_LISTA}) x), '[]') AS filas
+           COALESCE((SELECT json_agg(x) FROM (SELECT * FROM e ORDER BY nueva DESC, name, "variantLinkId" LIMIT ${ELECCIONES_EN_LA_LISTA} OFFSET ${desde}) x), '[]') AS filas
       FROM e`
   // Como `getConnectReview`: sin los ceros que guarda la columna.
   const entero = (n: string) => new Prisma.Decimal(n).toString()
@@ -1328,6 +1328,8 @@ export async function saveConnectChoices(
     todos?: EleccionConexion
     /** hz:39ee10e9:D9 · El asistente: qué queda elegido con esto, ya escrito y antes de guardarse. */
     revisar?: Revisar<LoElegido & { guardadas: number }>
+    /** Desde cuál de las elecciones trae `filas`. */
+    desde?: number
   },
   deps: { hasAccess?: (venueId: string) => Promise<boolean> } = {},
 ): Promise<{ guardadas: number; porDecidir: number }> {
@@ -1354,7 +1356,7 @@ export async function saveConnectChoices(
     }
     const ctx = { id: l.id, generation: l.generation, tokenVersion: s.tokenVersion }
     const { DESDE, QUEDARA, DECIDE, VIGENTE } = sqlDeVista(ctx)
-    const revisar = async (nuevas: string[]) => i.revisar?.({ guardadas: nuevas.length, ...(await loElegido(tx, ctx, nuevas)) })
+    const revisar = async (nuevas: string[]) => i.revisar?.({ guardadas: nuevas.length, ...(await loElegido(tx, ctx, i.desde, nuevas)) })
 
     if (i.todos) {
       // Las candidatas por id (§10.3) y, en UNA sentencia, la misma opción con lo que hay AHORA como «lo que se vio».
@@ -1453,7 +1455,7 @@ export async function saveConnectChoices(
 }
 
 export async function requestApplyShopifyConnect(
-  i: { venueId: string; staffId: string; expected?: ConexionVista; revisar?: Revisar<LoElegido> },
+  i: { venueId: string; staffId: string; expected?: ConexionVista; revisar?: Revisar<LoElegido>; desde?: number },
   deps: { hasAccess?: (venueId: string) => Promise<boolean> } = {},
 ): Promise<{ applyRequestedAt: Date }> {
   if (!(await (deps.hasAccess ?? accesoReal)(i.venueId))) {
@@ -1488,7 +1490,8 @@ export async function requestApplyShopifyConnect(
     })
     // Con la sucursal ya tomada nadie más elige: lo que se lee aquí es lo que se va a aplicar.
     if (i.revisar && vigente && pedido.count === 1) {
-      i.revisar(await loElegido(tx, { id: vigente.id, generation: vigente.generation, tokenVersion: vigente.store.tokenVersion }))
+      const ctx = { id: vigente.id, generation: vigente.generation, tokenVersion: vigente.store.tokenVersion }
+      i.revisar(await loElegido(tx, ctx, i.desde))
     }
     return pedido
   })

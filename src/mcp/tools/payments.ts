@@ -105,6 +105,7 @@ import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { conNombreDelCobro, mesesEnElRecibo, nombreEnElRecibo } from '@/services/shared/nombreDelPago'
 import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { enLista } from '@/services/credits/coberturaDelSaldo'
+import { leLlegariaSuTarjeta } from '@/services/wallet/firstStampEmail.service'
 import { cantidadLegible } from './existencias'
 
 // Maps the tool's friendly reasons to the service's RefundReason values.
@@ -2326,6 +2327,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
               orderId ? await premioDeLaVenta(venueId, orderId, sinPropina, conPaquete) : { base: sinPropina, sinSello: false },
             )
           : { puntos: 0, sello: false }
+        const suTitular = duenaId ?? customerId
+        const avisaSuTarjeta = gana.sello && !!suTitular && (await leLlegariaSuTarjeta(venueId, suTitular))
         // Qué sale lo decide el descuento al correr, después del pago: aquí va la regla y qué renglones revisa hoy; al terminar, lo que salió.
         const existencias = orderId && salda ? await existenciasPorRevisar(venueId, orderId) : null
         const porRevisar = enRenglones(existencias?.renglones ?? [])
@@ -2386,6 +2389,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             gana.puntos
               ? `${titularDice} gana puntos: hoy serían al menos ${gana.puntos}${gana.sello ? ', y puede ganar un sello' : ''}.`
               : gana.sello && `${titularDice} puede ganar un sello.`,
+            avisaSuTarjeta && 'Si gana su primer sello, se le manda un correo con su tarjeta: aquí no se confirma que le llegue.',
             existencias?.yaPaso && 'Volver a pagarla no descuenta existencias otra vez.',
             existencias?.conProductos &&
               // Un renglón que se revisa puede no llevar nada (su extra está ligado a un producto sin existencias).

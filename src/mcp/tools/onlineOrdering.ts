@@ -100,6 +100,9 @@ const COMO_QUEDO_LO_APARTADO: Record<string, string> = {
   CAPTURED: 'OJO: su tarjeta ya se había cobrado en el Stripe del negocio y no se liberó: revisa si hay que devolvérselo.',
 }
 const LO_APARTADO_SIN_CONFIRMAR = 'Todavía no se confirma que se haya liberado lo apartado en su tarjeta: se sigue intentando solo.'
+/** No haberlo leído no es que se siga intentando (Codex dinero r3 #1). */
+const NO_SE_LEYO_LA_TARJETA =
+  'No pude leer en qué quedó lo apartado en su tarjeta: revisa el pedido antes de pedirle otro pago o de devolverle algo.'
 /** hz:be9ff982:D1: devolver uno pagado «al llegar» sin que hayan llegado por él: la vista previa dice en qué va. */
 const QUE_CIERRA: Partial<Record<EfectoDeDevolucion, string>> = {
   EN_ESPERA: ' (ya se pagó y todavía no llegan por él)',
@@ -647,11 +650,11 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       // La tarjeta se dice como quedó, no como se pidió: soltarla puede tardar o llegar tarde (Codex dinero r1 B9).
       const cargo = tarjeta
         ? await prisma.onlineOrderCharge
-            .findFirst({ where: { venueId, onlineOrder: { orderId } }, select: { status: true } })
+            .findFirst({ where: { venueId, onlineOrder: { orderId } }, select: { status: true, capturedAmount: true } })
             .catch(() => null)
         : null
       const cobrada = seCobra && cargo?.status === 'CAPTURED'
-      const seSolto = COMO_QUEDO_LO_APARTADO[cargo?.status ?? ''] ?? LO_APARTADO_SIN_CONFIRMAR
+      const seSolto = cargo ? (COMO_QUEDO_LO_APARTADO[cargo.status] ?? LO_APARTADO_SIN_CONFIRMAR) : NO_SE_LEYO_LA_TARJETA
       // Fase 2: aceptar un pedido con tarjeta que no se pudo cobrar lo deja RECHAZADO (y libera lo apartado): el servicio lo
       // contesta como STALE + REJECTED y aquí se dice con todas sus letras.
       if (action === 'ACCEPT' && tarjeta && result.outcome === 'STALE' && result.status === 'REJECTED') {
@@ -678,7 +681,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       if (result.outcome !== 'OK') {
         const noSePudo = fallo(result, action === 'READY' ? 'listo' : 'entregado')
         // Con un abono por otra vía no se acepta, pero lo apartado sí se soltó: también se dice.
-        const soltada = action === 'ACCEPT' && ['RELEASING', 'RELEASED', 'CAPTURE_FAILED'].includes(cargo?.status ?? '')
+        const soltada =
+          action === 'ACCEPT' &&
+          !!tarjeta &&
+          (!cargo || result.outcome === 'HAS_PAYMENTS' || ['RELEASING', 'RELEASED', 'CAPTURE_FAILED'].includes(cargo.status))
         return text(soltada ? { ...noSePudo, error: frases(noSePudo.error, seSolto) } : noSePudo)
       }
       // A12: ya estaba entregado (se entregó solo entre la vista previa y la confirmación): éxito sin otra bitácora.
@@ -729,10 +735,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                 // Un pedido con tarjeta se acepta cobrándola, o soltándola si entretanto se terminó de pagar por otra vía.
                 seCobra &&
                   (cobrada
-                    ? `Se cobraron ${formatoPesos(order.card!.amount)} a su tarjeta.`
+                    ? `Se cobraron ${formatoPesos(cargo!.capturedAmount ?? order.card!.amount)} a su tarjeta.`
                     : cargo
                       ? `Ya estaba pagado por otra vía. ${seSolto}`
-                      : 'No pude leer si se cobró lo apartado en su tarjeta: revisa el pedido antes de pedirle otro pago.'),
+                      : seSolto),
                 apartado && !seCobra && seSolto,
                 (cobrada || yaSeEntrego || (action === 'ACCEPT' && !conDinero && order.total === 0)) &&
                   `Falta que se pongan al día ${cobrada ? cuentaPara : 'las existencias'}: es aparte, y aquí todavía no se confirma.`,

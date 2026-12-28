@@ -835,6 +835,40 @@ describe('la tarjeta, como quedó y no como se pidió', () => {
     expect(await prisma.onlineOrderCharge.findFirst({ where: { onlineOrderId: p.onlineId } })).toMatchObject({ status: 'RELEASED' })
   })
 
+  it('🔴 con un abono por otro lado y la tarjeta ya cobrada a mano en Stripe: avisa que hay que revisarla', async () => {
+    const p = await pedido({ tarjeta: true })
+    banco = 'ya la cobró'
+    await prisma.order.update({ where: { id: p.orderId }, data: { paymentStatus: 'PARTIAL', paidAmount: 50, remainingBalance: 150 } })
+    const { hecho } = await responde(p, 'ACCEPT')
+    expect(hecho).toMatchObject({ ok: false, code: 'ORDER_HAS_PAYMENTS' })
+    expect(hecho.error).toMatch(/OJO: su tarjeta ya se había cobrado en el Stripe del negocio/)
+  })
+
+  it.each([
+    ['al rechazarlo', 'REJECT', { reason: 'CLOSED' }, {}],
+    ['al aceptarlo con un abono', 'ACCEPT', {}, { paymentStatus: 'PARTIAL', paidAmount: 50, remainingBalance: 150 }],
+    ['al aceptarlo ya pagado', 'ACCEPT', {}, { paymentStatus: 'PAID', paidAmount: 200, remainingBalance: 0 }],
+    ['al aceptarlo cobrándola', 'ACCEPT', {}, {}],
+  ] as const)(
+    '🔴 %s, no se pudo leer en qué quedó la tarjeta: lo dice, y no que «se sigue intentando»',
+    async (_c, action, mas, cuenta) => {
+      const p = await pedido({ tarjeta: true })
+      await prisma.order.update({ where: { id: p.orderId }, data: cuenta })
+      const vista = await mundo.c.call(RESPONDE, pide(p, action, mas))
+      const real = prisma.onlineOrderCharge.findFirst.bind(prisma.onlineOrderCharge)
+      const leer = jest
+        .spyOn(prisma.onlineOrderCharge, 'findFirst')
+        .mockImplementation(((a: any) => (a.where?.onlineOrder ? Promise.reject(new Error('se cayó la conexión')) : real(a))) as any)
+      const hecho = await mundo.c.call(RESPONDE, {
+        ...{ ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken },
+      })
+      leer.mockRestore()
+      const dicho = hecho.mensaje ?? hecho.error
+      expect(dicho).toContain('No pude leer en qué quedó lo apartado en su tarjeta: revisa el pedido antes de pedirle otro pago')
+      expect(dicho).not.toMatch(/se sigue intentando|Ya estaba pagado|Se cobraron/)
+    },
+  )
+
   it('🔴 la terminan de pagar por otra vía después de leerlo: no dice que se cobró la tarjeta', async () => {
     const p = await pedido({ tarjeta: true })
     const vista = await mundo.c.call(RESPONDE, pide(p, 'ACCEPT'))

@@ -371,16 +371,24 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'shopify_connect_apply',
-    'Aplica una conexión con Shopify que ya está lista para revisar y empieza a sincronizar. Los productos nuevos y los que ya coinciden toman el número que tenga Shopify al aplicarse; en los que ya existían en Avoqado con otro número hay que elegir, sin preselección: en elecciones, por producto, AVOQADO (se queda el número de Avoqado y se manda a Shopify la diferencia) o SHOPIFY (Avoqado toma el de Shopify con lo que entró y salió en Avoqado mientras se conectaba), máximo 50 por llamada; o en todos, la misma opción para todos los que faltan en todas las páginas. No se aplica mientras falte alguno (porDecidir en shopify_connect_preview). Primero muestra los cambios (actual → nuevo) y cuántos faltan; se guarda y se aplica al llamar de nuevo con confirm:true y los argumentos de la vista previa. Si un número cambió mientras tanto, pide revisar otra vez. Requiere administrar la configuración y acceso al conector con Shopify.',
+    'Aplica una conexión con Shopify que ya está lista para revisar y empieza a sincronizar. Los productos nuevos toman el número que tenga Shopify al aplicarse, y los que ya coinciden se quedan como están; si antes de llegar a uno cambian sus números y hace falta elegir, ahí se detiene. En los que ya existían en Avoqado con otro número hay que elegir, sin preselección: en elecciones, por producto, AVOQADO (se queda el número de Avoqado y se manda a Shopify la diferencia) o SHOPIFY (Avoqado toma el de Shopify con lo que entró y salió en Avoqado mientras se conectaba), máximo 50 por llamada; o en todos, la misma opción para todos los que faltan en todas las páginas. No se aplica mientras falte alguno (porDecidir en shopify_connect_preview). Primero muestra los cambios (actual → nuevo) y cuántos faltan; se guarda y se aplica al llamar de nuevo con confirm:true y los argumentos de la vista previa. Si un número cambió mientras tanto, pide revisar otra vez. Requiere administrar la configuración y acceso al conector con Shopify.',
     {
       venueId: venueIdField(),
       elecciones: eleccionesField(),
       todos: CUERPO_ELECCIONES.todos.describe('La misma opción para TODOS los productos que faltan por elegir, en todas las páginas'),
       expectedElecciones: CUERPO_ELECCIONES.elecciones.describe('La llena la vista previa; no la cambies'),
       expectedSourceFingerprint: huellaField(),
+      desde: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          'Sólo para ver: con más de 200 productos, desde cuál seguir la lista (el «siguiente» que se te dio). No se manda al confirmar',
+        ),
       confirm: confirmField(),
     },
-    async ({ venueId, elecciones, todos, expectedElecciones, expectedSourceFingerprint, confirm }) => {
+    async ({ venueId, elecciones, todos, expectedElecciones, expectedSourceFingerprint, desde, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('settings:manage', venueId)
       const sin = await sinConector(venueId)
@@ -404,10 +412,10 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
         type Queda = LoElegido & { guardadas?: number }
         type Cuerpo = { elecciones?: EleccionVista[]; todos?: Eleccion }
         const aplicar = (revisar: Revisar<LoElegido>) =>
-          requestApplyShopifyConnect({ ...quien, expected: { linkId: vista.linkId, generation: vista.generation }, revisar })
+          requestApplyShopifyConnect({ ...quien, expected: { linkId: vista.linkId, generation: vista.generation }, revisar, desde })
         // Corre completo y se deshace: qué queda elegido, en TODAS las páginas, y si con eso ya se aplica.
         const ensayo = (cuerpo: Cuerpo | null) =>
-          ensayar<Queda>(revisar => (cuerpo ? saveConnectChoices({ ...quien, vista, ...cuerpo, revisar }) : aplicar(revisar)))
+          ensayar<Queda>(revisar => (cuerpo ? saveConnectChoices({ ...quien, vista, ...cuerpo, revisar, desde }) : aplicar(revisar)))
         const exacto = (q: Queda) => [q.huella, q.guardadas ?? 0, q.porDecidir > 0]
 
         if (confirm !== true || expectedSourceFingerprint === undefined || (pedidas.length > 0 && expectedElecciones === undefined)) {
@@ -473,7 +481,23 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
           const [nuevas, yaElegidas] = [va.filas.filter(f => f.nueva), va.filas.filter(f => !f.nueva)]
           const lista = faltan ? nuevas : va.filas
           const ya = va.elegidas - va.nuevas
-          const sinEnsenar = (faltan ? va.nuevas : va.elegidas) - lista.length
+          const total = faltan ? va.nuevas : va.elegidas
+          const vistos = (desde ?? 0) + lista.length
+          const sinEnsenar = total - vistos
+          const cambios = lista.map(f => ({
+            ...{ producto: f.name, sku: f.sku, eleccion: f.choice, avoqado: f.avoqadoQty, shopify: f.shopifyQty },
+            ...(cuerpo && !f.nueva ? { yaElegida: true } : {}),
+            cambio: cambioDe(f, f.choice),
+          }))
+          // Lo que no cupo, en el mismo orden y sin otro «sí»: el de la primera vista previa ya las protege a todas (Codex dinero r3 #3).
+          if (desde) {
+            return text({
+              ...{ ok: true, venueId, cambios, siguiente: sinEnsenar > 0 ? vistos : null },
+              mensaje: lista.length
+                ? `Del ${desde + 1} al ${vistos} de ${total}. ${sinEnsenar > 0 ? `Faltan de ver ${sinEnsenar}.` : 'Son los últimos.'} Aquí no se guarda ni se aplica nada.`
+                : `Ya no hay más: son ${total}. Aquí no se guarda ni se aplica nada.`,
+            })
+          }
           const unoPorUno = (filas: FilaElegida[]) => filas.map(f => quedaAsi(f, f.choice))
           const porNumero = (total: number, deAvoqado: number) =>
             `en ${total - deAvoqado} se queda el número de Shopify y en ${deAvoqado} el de Avoqado.`
@@ -517,21 +541,14 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
             expectedSourceFingerprint: huellaDe(connection),
             ...(todos ? { todos } : {}),
             resumen,
-            ...(lista.length
-              ? {
-                  cambios: lista.map(f => ({
-                    ...{ producto: f.name, sku: f.sku, eleccion: f.choice, avoqado: f.avoqadoQty, shopify: f.shopifyQty },
-                    ...(cuerpo && !f.nueva ? { yaElegida: true } : {}),
-                    cambio: cambioDe(f, f.choice),
-                  })),
-                }
-              : {}),
+            ...(lista.length ? { cambios } : {}),
             ...(cuerpo?.elecciones ? { faltanPorDecidir: faltan } : guardadas ? { faltanPorDecidir: resumen.porDecidir } : {}),
             // El catálogo fija estas cantidades en la confirmación (catalog.ts): si cambian, el token deja de servir.
             ...(cuerpo?.elecciones ? { expectedElecciones: cuerpo.elecciones } : {}),
             ...(sinEnsenar
               ? {
-                  verLosDemas: `Enséñale los otros ${sinEnsenar} con shopify_connect_preview (filtro CAMBIAN, por páginas) antes de pedir el «sí».`,
+                  siguiente: vistos,
+                  verLosDemas: `Enséñale los otros ${sinEnsenar} antes de pedir el «sí»: repite esta misma llamada con desde: ${vistos}, y luego con cada «siguiente» que te dé. Confirma con el confirmationToken de ésta, sin desde.`,
                 }
               : {}),
             message: mensaje,

@@ -61,10 +61,10 @@ function elCambio(donde: string, de: number | null, a: number | null, otra: stri
     otra ? `Hoy se usa ${otra}.` : 'Hoy se les ofrecen todos los lugares libres.',
   ]
 }
-/** Se guarda aquí y el proveedor lo recibe después: nunca se da por publicado. */
+/** Se guarda aquí; al proveedor sólo se le manda si cambian los lugares que ya tiene publicados, y después (Codex dinero r3 #7). */
 const seLesManda = (proveedores: Array<keyof typeof PROVIDER_LABEL>) =>
   proveedores.length > 0 &&
-  `El cambio se le${proveedores.length > 1 ? 's' : ''} manda a ${enLista(proveedores.map(p => PROVIDER_LABEL[p]))} en los próximos minutos: aquí no se confirma que ya lo tenga${proveedores.length > 1 ? 'n' : ''}.`
+  `Si con eso cambian los lugares que se les ofrecen, se le${proveedores.length > 1 ? 's' : ''} manda a ${enLista(proveedores.map(p => PROVIDER_LABEL[p]))} en los próximos minutos: aquí no se confirma que ya lo tenga${proveedores.length > 1 ? 'n' : ''}.`
 const enFrases = (partes: Array<string | false>) => partes.filter(Boolean).join(' ')
 const NO_SESSION = 'No encontré esa clase en este negocio. Búscala con list_class_sessions y usa su id.'
 

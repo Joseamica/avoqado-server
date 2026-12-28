@@ -105,7 +105,7 @@ ensena('set_aggregator_capacity_rule', 'baja el tope general', ['venueId', 'scop
       { dice: 'Hoy le cambia a 2 clases de los próximos 14 días.', regla: 'las ligadas sin regla propia; se siguen creando clases' },
       { dice: 'Quien ya reservó conserva su lugar.', regla: 'el tope sólo limita reservas nuevas' },
       {
-        dice: 'El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.',
+        dice: 'Si con eso cambian los lugares que se les ofrecen, se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.',
         guarda: seEncarga([totalpass], [una, propia, igual]),
       },
     ],
@@ -113,7 +113,7 @@ ensena('set_aggregator_capacity_rule', 'baja el tope general', ['venueId', 'scop
     contesta: contesta(
       'Tope general',
       '2 lugar(es)',
-      `en general, ${SOCIOS} tienen hasta 2 lugares. El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.`,
+      `en general, ${SOCIOS} tienen hasta 2 lugares. Si con eso cambian los lugares que se les ofrecen, se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.`,
     ),
   }
 })
@@ -141,7 +141,7 @@ ensena(
         },
         { dice: 'Hoy le cambia a 1 clase de los próximos 14 días.', regla: 'las ligadas a esa hora; se siguen creando clases' },
         {
-          dice: 'El cambio se les manda a TotalPass y Wellhub en los próximos minutos: aquí no se confirma que ya lo tengan.',
+          dice: 'Si con eso cambian los lugares que se les ofrecen, se les manda a TotalPass y Wellhub en los próximos minutos: aquí no se confirma que ya lo tengan.',
           guarda: seEncarga(dos, [s]),
         },
       ],
@@ -153,7 +153,7 @@ ensena(
         ...([
           `${s.dia} 09:00`,
           '3 lugar(es)',
-          `l${donde}, ${SOCIOS} tienen hasta 3 lugares. El cambio se les manda a TotalPass y Wellhub en los próximos minutos: aquí no se confirma que ya lo tengan.`,
+          `l${donde}, ${SOCIOS} tienen hasta 3 lugares. Si con eso cambian los lugares que se les ofrecen, se les manda a TotalPass y Wellhub en los próximos minutos: aquí no se confirma que ya lo tengan.`,
         ] as const),
       ),
     }
@@ -214,7 +214,7 @@ ensena(
         },
         { dice: 'La clase es de 6 lugares: no se les ofrecen más.', sigueIgual: { tabla: 'ClassSession', es: { id: s.id, capacity: 6 } } },
         {
-          dice: 'El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.',
+          dice: 'Si con eso cambian los lugares que se les ofrecen, se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.',
           guarda: seEncarga([totalpass], [s]),
         },
       ],
@@ -223,7 +223,7 @@ ensena(
         ...([
           `Yoga · ${s.dia} ${s.corta}`,
           '8 lugar(es)',
-          `e${donde}, ${SOCIOS} tienen hasta 8 lugares. El cambio se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.`,
+          `e${donde}, ${SOCIOS} tienen hasta 8 lugares. Si con eso cambian los lugares que se les ofrecen, se le manda a TotalPass en los próximos minutos: aquí no se confirma que ya lo tenga.`,
         ] as const),
       ),
     }

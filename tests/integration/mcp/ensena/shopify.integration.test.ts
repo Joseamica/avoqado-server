@@ -424,10 +424,36 @@ it('🔴 shopify_connect_apply · más de 200: dice cuántos se quedan con cada 
     '«S-Zapato»: Shopify pasa de 6 a 5, como dice Avoqado. También se aplica lo que ya estaba elegido en 202 productos: en 200 se queda el número de Shopify y en 2 el de Avoqado. Aquí van 200 uno por uno: antes de decir que sí, pide ver los otros 3.',
   )
   expect(vista.cambios).toHaveLength(200)
-  expect(vista.verLosDemas).toContain('los otros 3 con shopify_connect_preview')
+  expect(vista).toMatchObject({ siguiente: 200, verLosDemas: expect.stringContaining('los otros 3 antes de pedir el «sí»') })
   // Lo de ahora va primero, aunque por su nombre iría al final.
   expect(vista.cambios[0]).toEqual(cambio(a, 'AVOQADO', '5', 6, 'Shopify 6 → 5 (Avoqado se queda en 5)'))
   expect(vista.cambios[1]).toMatchObject({ producto: 'S-Ya 001', yaElegida: true })
+  // Los que faltan siguen justo donde se quedó: ninguno se salta ni se repite (Codex dinero r3 #3).
+  const resto = await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'AVOQADO', desde: 200 })
+  expect(resto).toMatchObject({
+    ok: true,
+    siguiente: null,
+    mensaje: 'Del 201 al 203 de 203. Son los últimos. Aquí no se guarda ni se aplica nada.',
+  })
+  expect(resto.requiresConfirmation).toBeUndefined()
+  expect(resto.cambios.map((x: { producto: string }) => x.producto)).toEqual(['S-Ya 200', 'S-Ya 201', 'S-Ya 202'])
+  expect(new Set([...vista.cambios, ...resto.cambios].map((x: { producto: string }) => x.producto)).size).toBe(203)
+  const pasado = await mundo.c.call('shopify_connect_apply', { venueId: t.venueId, todos: 'AVOQADO', desde: 203 })
+  expect(pasado).toMatchObject({ cambios: [], siguiente: null, mensaje: expect.stringContaining('Ya no hay más: son 203.') })
+  expect(await prisma.shopifyVariantLink.count({ where: { product: { venueId: t.venueId }, connectChoice: null } })).toBe(1)
+  // Con `desde` no hay nada que confirmar; el «sí» es el de la primera vista previa.
+  const conDesde = { ...vista.confirmationArguments, desde: 200, confirm: true, confirmationToken: vista.confirmationToken }
+  expect(await mundo.c.call('shopify_connect_apply', conDesde)).toMatchObject({ ok: false, needsInput: true })
+  expect(await prisma.shopifyVariantLink.count({ where: { product: { venueId: t.venueId }, connectChoice: null } })).toBe(1)
+  expect(
+    await mundo.c.call('shopify_connect_apply', {
+      ...vista.confirmationArguments,
+      confirm: true,
+      confirmationToken: vista.confirmationToken,
+    }),
+  ).toMatchObject({
+    ...{ ok: true, solicitado: true },
+  })
 })
 
 it('🔴 shopify_connect_apply · lo que se acaba de elegir ya no vale (se vendió una pieza en medio): pide verlo otra vez', async () => {

@@ -1,5 +1,6 @@
 /** hz:39ee10e9:D9 · `record_manual_payment`: a quién le queda el pago y qué más mueve, dicho antes del «sí». */
 import type { Prisma } from '@prisma/client'
+import { env } from '@/config/env'
 import prisma from '@/utils/prismaClient'
 import { registerPaymentTools } from '@/mcp/tools/payments'
 import { type Caso, comprobarQueSeDetiene, type Efecto, ensena } from '../../../__helpers__/ensenaLoQueGuarda'
@@ -1186,6 +1187,20 @@ ensena(
     }
   },
 )
+
+it('🔴 si sería su primer sello, avisa del correo antes del «sí» (sólo la vista previa: no se manda nada)', async () => {
+  const { venueId } = mundo.m
+  await prisma.loyaltyConfig.create({ data: { venueId, active: false, stampsEnabled: true } })
+  const ana = await clienta('Ana')
+  const { id } = await cuenta(300, ana)
+  const dice = 'Si gana su primer sello, se le manda un correo con su tarjeta: aquí no se confirma que le llegue.'
+  const vista = async () => (await mundo.c.call('record_manual_payment', pedir({ orderId: id, amount: 300 }))).message
+  const base = jest.replaceProperty(env, 'BASE_URL', 'https://ejemplo.test')
+  expect(await vista()).not.toContain(dice) // sin correo no hay a dónde
+  await prisma.customer.update({ where: { id: ana.id }, data: { email: 'd9-ana@ejemplo.test' } })
+  expect(await vista()).toContain(`puede ganar un sello. ${dice}`)
+  base.restore()
+})
 
 it('la cuenta cambió de persona mientras se leía: no registra nada', async () => {
   const [ana, beto] = [await clienta('Ana'), await clienta('Beto')]

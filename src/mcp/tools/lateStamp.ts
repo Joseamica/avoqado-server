@@ -82,13 +82,20 @@ function segunLaVenta(v: SaleStampPreview | null): Respuesta {
 /** Cuándo se acredita lo de una venta que todavía no se cobra, y lo que falta por acreditarse de una ya cobrada. */
 const AL_COBRARSE = 'Su visita y lo que gane se acreditan cuando se cobre completa.'
 
-/** hz:39ee10e9:D9: a dónde llega su tarjeta con un sello más: con el último gana su premio. «Al menos»: una promoción puede dar más. */
+/**
+ * hz:39ee10e9:D9: a dónde llega su tarjeta con un sello más: con el último gana su premio. «Al menos»: una promoción puede dar más. Si es el
+ * primero, también se le manda por correo (Codex dinero r3 #6: se dice en todo lo que da un sello).
+ */
 export async function conEseSello(venueId: string, customerId: string): Promise<string> {
   const { stampsEarned, stampsRequired, rewardLabel } = await getStampCardStatus(venueId, customerId)
   const van = stampsEarned + 1
-  return van >= stampsRequired
-    ? `Con ese sello completa su tarjeta y gana «${rewardLabel}».`
-    : `Con ese sello su tarjeta llega al menos a ${van} de ${stampsRequired}.`
+  const llega =
+    van >= stampsRequired
+      ? `Con ese sello completa su tarjeta y gana «${rewardLabel}».`
+      : `Con ese sello su tarjeta llega al menos a ${van} de ${stampsRequired}.`
+  return (await leLlegariaSuTarjeta(venueId, customerId))
+    ? `${llega} Es su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.`
+    : llega
 }
 
 /** Sus puntos y su sello con esa venta, con las reglas de hoy. «Como mínimo»: una promoción de lealtad puede dar más, y se decide al acreditar. */
@@ -112,21 +119,30 @@ async function loQueGanaria(venueId: string, customerId: string, v: SaleStampPre
     gana.length > 0 && `Hoy gana, como mínimo, ${enLista(gana)}; con una promoción activa puede ganar más.`,
     sello && (await conEseSello(venueId, customerId)),
     !sello && v.stampsEnabled && `No gana sello: ${porque}.`,
-    sello &&
-      (await leLlegariaSuTarjeta(venueId, customerId)) &&
-      'Es su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
     acompanan > 0 &&
       !premio.sinSello &&
       `También le cuenta como visita a ${cuantos(acompanan, 'persona más que ya estaba', 'personas más que ya estaban')} en la venta.`,
   ]
 }
 
-/** La venta ya es suya: lo que le toca por ella con las reglas de hoy, porque lo que falte se completa al confirmar (Codex existencias r2 B5). */
-async function loQueSeCompleta(venueId: string, v: SaleStampPreview) {
-  const toca = [!v.premio!.sinSello && 'su visita', ...(await puntosYSello(venueId, v))].filter(x => !!x) as string[]
-  return toca.length
-    ? `Por esa venta hoy le tocan, como mínimo, ${enLista(toca)}: al confirmar se completa lo que le falte, sin repetir lo que ya ganó.`
-    : 'Al confirmar se completa lo que le falte, sin repetir lo que ya ganó.'
+/**
+ * La venta ya es suya: sólo lo que le FALTA por ella, porque eso se completa al confirmar (Codex existencias r2 B5). Lo que ya ganó no se
+ * vuelve a calcular con las reglas de hoy: aunque hoy se den más puntos, se queda con los suyos (Codex dinero r3 #5).
+ */
+async function loQueSeCompleta(venueId: string, orderId: string, customerId: string, v: SaleStampPreview) {
+  const [visita, puntosSuyos, { puntos }] = await Promise.all([
+    prisma.customerOrderMetric.findUnique({ where: { customerId_orderId: { customerId, orderId } }, select: { id: true } }),
+    prisma.loyaltyTransaction.findFirst({ where: { customerId, orderId, type: 'EARN' }, select: { id: true } }),
+    loQueGanaHoy(venueId, v.premio!),
+  ])
+  const sello = sumaSello(v).respuesta === 'sí'
+  const gana = [!puntosSuyos && puntos > 0 && cuantos(puntos, 'punto', 'puntos'), sello && '1 sello'].filter(x => !!x) as string[]
+  const falta = [...(!visita && !v.premio!.sinSello ? ['su visita'] : []), ...gana]
+  if (!falta.length) return 'Ya ganó todo lo que le tocaba por ella.'
+  return enFrases([
+    `Le falta${gana.length ? ', como mínimo,' : ''} ${enLista(falta)}: al confirmar se le acredita, sin repetir lo que ya ganó.`,
+    sello && (await conEseSello(venueId, customerId)),
+  ])
 }
 
 /** Lo que de verdad se le acreditó, leído de lo guardado. */
@@ -311,7 +327,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
                 ? [
                     ...(await loQueSeAcredito(venueId, venta.id, cliente.id)),
                     vista?.premio
-                      ? await loQueSeCompleta(venueId, vista)
+                      ? await loQueSeCompleta(venueId, venta.id, cliente.id, vista)
                       : vista?.decision !== 'OPEN' && `Ya no gana nada más con ella: ${segunLaVenta(vista).porque}.`,
                   ]
                 : await loQueGanaria(venueId, cliente.id, vista, current._count.orderCustomers)),
@@ -321,6 +337,7 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
         }
 
         try {
+          const seriaElPrimero = await leLlegariaSuTarjeta(venueId, cliente.id).catch(() => false)
           const resultado = await attachCustomerToOrder(venueId, venta.id, cliente.id, scope.staffId, {
             actor,
             historicalOnly,
@@ -349,7 +366,13 @@ export function registerLateStampTools(server: McpServer, scope: McpScope) {
           ).catch(() => ['No se pudo comprobar qué ganó con ella: revísalo en su ficha.'])
           return text({
             ...{ ok: true, venta: venta.orderNumber, cliente: nombre, loyalty: resultado.loyalty },
-            message: enFrases([`Listo: la venta ${venta.orderNumber} quedó a nombre de ${nombre}.`, ...acreditado]),
+            message: enFrases([
+              `Listo: la venta ${venta.orderNumber} quedó a nombre de ${nombre}.`,
+              ...acreditado,
+              seriaElPrimero &&
+                resultado.loyalty?.stamped &&
+                'Fue su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.',
+            ]),
           })
         } catch (err) {
           const mensaje = (err as Error).message

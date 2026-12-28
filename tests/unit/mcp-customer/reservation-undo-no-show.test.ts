@@ -39,6 +39,7 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockP
 jest.mock('@/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: async () => ({ stampsEarned: 9, stampsRequired: 10, rewardLabel: 'Una clase gratis' }),
 }))
+jest.mock('@/services/wallet/firstStampEmail.service', () => ({ leLlegariaSuTarjeta: async () => true }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -252,6 +253,7 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
     expect(message).toContain('Después se abre su cuenta con los $300 que ya pagó en línea: hoy es de $300 y ya queda pagada.')
     expect(message).toContain('le toca un sello en su tarjeta')
     expect(message).toContain('Con ese sello completa su tarjeta y gana «Una clase gratis».')
+    expect(message).toContain('Es su primer sello: se le manda un correo con su tarjeta, y aquí no se confirma que le llegue.')
     expect(message).not.toContain('sólo cambia el estado')
   })
 

@@ -104,6 +104,9 @@ const LES_FALTA: Record<string, string[]> = {
   ].map(r => (/^[A-Z]/.test(r) ? `reasonCode=${r}` : r)),
 }
 
+/** Sólo sirven para ver más de la lista: con ellos no hay «sí» que dar, y su prueba comprueba que así no se guarda nada (`shopify`, «más de 200»). */
+const SOLO_PARA_VER: Record<string, string[]> = { shopify_connect_apply: ['desde'] }
+
 const CASOS = join(__dirname, '../../integration/mcp/ensena')
 type Datos = Record<string, string[]>
 
@@ -146,7 +149,9 @@ for (const isSuperAdmin of [true, false]) {
   for (const [nombre, esquema] of todas)
     if (CONFIRMAR.some(k => k in esquema) || (nombre.startsWith('preview_') && todas.has(nombre.replace('preview_', 'confirm_'))))
       // Lo de los dos perfiles junto: un dato que sólo ve Avoqado también se prueba.
-      herramientas[nombre] = [...new Set([...(herramientas[nombre] ?? []), ...datosDelEsquema(conFormaReal(nombre, esquema))])]
+      herramientas[nombre] = [...new Set([...(herramientas[nombre] ?? []), ...datosDelEsquema(conFormaReal(nombre, esquema))])].filter(
+        d => !SOLO_PARA_VER[nombre]?.includes(d),
+      )
 }
 
 /** Lo que declara cada `ensena(…)`, leído del código: si no se puede leer tal cual, no cuenta. */
