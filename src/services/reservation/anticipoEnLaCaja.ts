@@ -56,6 +56,7 @@ async function buscarToque(tx: Prisma.TransactionClient, cita: Cita, action: Mov
   if (!suyo) return null
   if (suyo.action === DESCARTADO) return DESCARTADO
   return {
+    // ve-posteriores: búsqueda por llave del movimiento de esta cita; no suma nada
     cashEvent: await tx.cashDrawerEvent.findFirst({ where: { venueId: cita.venueId, localId: llaveDelMovimiento(action, cita.id) } }),
   }
 }
@@ -75,6 +76,7 @@ export async function yaSeRegistro(tx: Prisma.TransactionClient, cita: Cita & Pi
   const [quien, venue, movimiento] = await Promise.all([
     quienLoRegistro(tx, cita.id, action),
     tx.venue.findUnique({ where: { id: cita.venueId }, select: { timezone: true } }),
+    // ve-posteriores: búsqueda por llave, para decir en qué caja quedó; no suma nada
     tx.cashDrawerEvent.findFirst({
       where: { venueId: cita.venueId, localId: llaveDelMovimiento(action, cita.id) },
       select: { session: { select: { deviceName: true, cashRegister: { select: { name: true } } } } },
