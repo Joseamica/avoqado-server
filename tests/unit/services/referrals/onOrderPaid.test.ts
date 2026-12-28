@@ -161,9 +161,11 @@ describe('onOrderPaid', () => {
       where: { qualifyingOrderId: 'o1', status: 'PENDING' },
       data: { status: 'QUALIFIED', qualifiedAt: expect.any(Date) },
     })
-    // Second call's claim.count === 0 must short-circuit BEFORE re-fetching
-    // or incrementing — only one referral.findFirst / customer.update pair.
-    expect(prismaMock.referral.findFirst).toHaveBeenCalledTimes(1)
+    // Second call's claim.count === 0 must short-circuit BEFORE re-fetching the claimed row
+    // or incrementing — only one re-fetch / customer.update pair. (hz:0dc01bdd:D17: the PENDING
+    // lookup that takes the customer's lock first is a separate read and runs on every call.)
+    const refetches = prismaMock.referral.findFirst.mock.calls.filter(([args]: any[]) => args.where.status === 'QUALIFIED')
+    expect(refetches).toHaveLength(1)
     expect(prismaMock.customer.update).toHaveBeenCalledTimes(1) // a single increment
   })
 
@@ -284,7 +286,9 @@ describe('onOrderPaid', () => {
 
     await onOrderPaid({ orderId: 'o5', venueId: 'v1' })
 
-    expect(prismaMock.referral.findFirst).not.toHaveBeenCalled()
+    // Only the PENDING lookup (hz:0dc01bdd:D17): no re-fetch of a claimed row, no increment.
+    expect(prismaMock.referral.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.referral.findFirst.mock.calls[0][0].where.status).toBe('PENDING')
     expect(prismaMock.customer.update).not.toHaveBeenCalled()
   })
 

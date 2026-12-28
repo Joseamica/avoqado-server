@@ -104,4 +104,18 @@ describe.each([
     await vender(CON_REFERIDO)
     expect(capturar).toHaveBeenCalledTimes(1)
   })
+
+  // Codex r1 #6: otra operación tiene ocupada la ficha de la clienta. La venta ya existe: la terminal no se queda esperando.
+  it('el registro no termina: la venta contesta igual, con un tope de espera', async () => {
+    jest.useFakeTimers()
+    try {
+      capturar.mockReturnValue(new Promise(() => {}))
+      const venta = vender(CON_REFERIDO)
+      await jest.advanceTimersByTimeAsync(2_000)
+      await venta
+      expect(capturar).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  }, 5_000)
 })

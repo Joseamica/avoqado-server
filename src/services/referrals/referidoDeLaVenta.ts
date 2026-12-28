@@ -3,17 +3,29 @@ import type { Request } from 'express'
 import logger from '@/config/logger'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
+import { conPlazo } from '@/utils/conPlazo'
 import { captureReferral, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
+
+/** Lo más que la venta, que ya existe, espera a su referido. */
+const TOPE_DE_ESPERA_MS = 2_000
 
 /**
  * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items` y en `mobile/orders`, opcional).
  *
- * Se registra al crear la venta, o al recuperarla por su llave, y por eso siempre ANTES de su pago: `onOrderPaid` sólo califica un
- * referido que ya existe cuando la cuenta se paga. Con una segunda llamada de la terminal se perdía sin red, en «Pagar después» y si
- * la app se cerraba. Pide lo mismo que `POST /referrals/capture` (permiso y plan) y nunca lanza: el cliente ya tiene su descuento, así
- * que un referido que no procede no puede tumbar la venta ni trabar la cola.
+ * Se registra al crear la venta, o al recuperarla por su llave, y por eso ANTES de su pago. Con una segunda llamada de la terminal se
+ * perdía sin red, en «Pagar después» y si la app se cerraba. Pide lo mismo que `POST /referrals/capture` (permiso y plan) y nunca
+ * lanza: el cliente ya tiene su descuento, así que un referido que no procede no puede tumbar la venta ni trabar la cola.
+ *
+ * Tampoco la detiene: si algo tiene ocupada la ficha de la clienta, a los 2 s la venta contesta y el registro termina solo. Si para
+ * entonces ya se pagó, `captureReferral` lo califica (hz:f0195707:D1).
  */
 export async function registrarReferidoDeLaVenta(req: Request<any>, orderId: string): Promise<void> {
+  await conPlazo(registrar(req, orderId), TOPE_DE_ESPERA_MS).catch(() =>
+    logger.warn('[referral] la venta contestó sin esperar a su referido: se sigue registrando', { venueId: req.params.venueId, orderId }),
+  )
+}
+
+async function registrar(req: Request<any>, orderId: string): Promise<void> {
   const { referralCode, customerId, staffId } = req.body
   const codigo = typeof referralCode === 'string' ? referralCode.trim() : ''
   if (codigo.length < 3 || codigo.length > 64 || typeof customerId !== 'string' || !customerId) return
