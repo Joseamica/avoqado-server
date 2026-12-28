@@ -36,7 +36,11 @@ export interface Caso {
    * pago). Como función, recibe lo que se guardó: para repetir un dato que nace al guardarse (un folio).
    */
   contesta: Fila | ((guardado: Cambio[]) => Fila)
-  /** Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen («$1,250.50»). */
+  /**
+   * Lo que ya se conocía antes de pedir (quien pide, la sucursal), y los totales que se dicen y la base no guarda, tal como se leen
+   * («$1,250.50»). Un nombre o una descripción con un precio adentro se declara COMPLETO («Vela (2 por $999.00)»): su importe sólo se
+   * perdona ahí, no en las demás frases (Codex r10 del código #3).
+   */
   conocidos: unknown[]
   /**
    * Lo que se guarda y no se enseña, y por qué. 'Tabla': una fila nueva de la que ninguna frase habla. 'Tabla.columna': una columna de una
@@ -273,11 +277,13 @@ export async function comprobarQueEnsena(c: Conexion, herramienta: string, caso:
   ]
   const numeros = new Set([...cambios.flatMap(x => [x.fila, x.antes]), caso.conocidos, caso.mensaje].flatMap(numerosDe))
   const enLaBase = (n: number) => numeros.has(n)
+  const conPrecio = caso.conocidos.filter((v): v is string => typeof v === 'string' && /[^\s]\s*\$\d|\$[\d,.]+\s*[^\s\d,.]/.test(v))
+  const sinSusNombres = (frase: string) => conPrecio.reduce((f, nombre) => f.split(nombre).join(''), frase)
   for (const [frase, pesos] of [
     ...caso.mensaje.map(p => [p.dice, deLaFrase(p)] as const),
     [String(resultado.message ?? resultado.mensaje ?? ''), alTerminar] as const,
   ])
-    for (const [importe] of sinLoCitado(frase).matchAll(/\$[\d,]+(\.\d+)?/g)) {
+    for (const [importe] of sinLoCitado(sinSusNombres(frase)).matchAll(/\$[\d,]+(\.\d+)?/g)) {
       const n = Number(importe.replace(/[$,]/g, ''))
       exigir(pesos.includes(n) || caso.conocidos.includes(importe), `«${frase}»: ${importe} no es de nada que se haya guardado.`)
     }

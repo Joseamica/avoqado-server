@@ -184,7 +184,7 @@ ensena(
   },
 )
 
-/** El negocio puede poner un precio en el nombre: no es dinero de este pago, y el caso lo declara en `conocidos`. */
+/** El negocio puede poner un precio en el nombre: no es dinero de este pago, y el caso declara el nombre completo en `conocidos`. */
 const CON_PRECIO = 'Vela (2 por $999.00)'
 ensena(
   'record_manual_payment',
@@ -197,7 +197,7 @@ ensena(
     return {
       c: mundo.c,
       interno: { ...interno(), ...existencias.interno },
-      conocidos: [mundo.m.venueId, mundo.m.owner, '$999.00', ...existencias.conocidos],
+      conocidos: [mundo.m.venueId, mundo.m.owner, CON_PRECIO, ...existencias.conocidos],
       pedir: pedir({ orderId: id, customerId: beto.id, amount: 100 }),
       mensaje: [
         {

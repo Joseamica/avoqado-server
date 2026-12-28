@@ -4,7 +4,7 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard, ScopeError } from '../guard'
 import { text } from '../respond'
-import { serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
+import { fichaDeLaOrganizacion, serializedInventoryService } from '@/services/serialized-inventory/serializedInventory.service'
 import { simCustodyService } from '@/services/serialized-inventory/custody.service'
 import { auditMcpWrite } from '../audit'
 import { ROLE_HIERARCHY } from '@/lib/permissions'
@@ -128,7 +128,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_serialized_item',
-    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (it goes back to the warehouse and is unlinked from the order it was sold on) or DAMAGED (it goes back to the warehouse, stops counting as available, no new sale of it can be started in any venue — one already open can still finish — and stays linked to its sale, if any). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
+    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (it goes back to the warehouse and is unlinked from the order it was sold on) or DAMAGED (it goes back to the warehouse, stops counting as available, no new sale of it can be started — one already open can still finish — and stays linked to its sale, if any). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       serialNumber: z.string().min(1).describe('Serial number / ICCID / barcode of the item'),
@@ -165,7 +165,9 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       const venta = ficha.orderItem?.order.orderNumber ?? null
       const { id, status, custodyState, orderItemId, assignedPromoterId, assignedSupervisorId } = ficha
       const visto = { id, status, custodyState, orderItemId, assignedPromoterId, assignedSupervisorId }
-      const otro = cayoEnOtro(visto)
+      // Con ficha de la organización, la serie es el mismo artículo en todas sus sucursales; sin ella, en otra puede ser uno distinto.
+      const enTodas = !!(await fichaDeLaOrganizacion(prisma, venueId, ficha.serialNumber))
+      const otro = cayoEnOtro([visto, enTodas])
       if (otro) return otro
       if (!confirm) {
         const queda = action === 'returned' ? 'RETURNED' : 'DAMAGED'
@@ -188,9 +190,9 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
             ficha.status === 'AVAILABLE' ? 'Deja de contarse como disponible.' : null,
             // Un dañado no se empieza a vender, pero a una venta ya abierta se le acepta el dinero (hz:3d4be3d8:D4).
             action === 'damaged'
-              ? 'Ya no se puede empezar una venta con él, en ninguna sucursal; una que ya estuviera abierta sí puede terminar.'
+              ? `Ya no se puede empezar una venta con él en ${enTodas ? 'ninguna' : 'esta'} sucursal; una que ya estuviera abierta sí puede terminar.`
               : ficha.status === 'DAMAGED'
-                ? 'Se le quita la marca de dañado, que impedía venderlo; si la misma serie sigue marcada en otro registro, todavía no se puede vender.'
+                ? 'Se le quita la marca de dañado, que impedía empezar a venderlo; si otro registro de este mismo artículo sigue dañado, todavía no se puede empezar una venta con él.'
                 : null,
             venta
               ? `${action === 'returned' ? 'Se desliga de' : 'Sigue ligado a'} la venta ${venta}, que no cambia: aquí no se le devuelve dinero al cliente.`
