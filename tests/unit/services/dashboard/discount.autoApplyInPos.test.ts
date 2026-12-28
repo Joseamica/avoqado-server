@@ -1,6 +1,6 @@
 /**
- * hz:3d4be3d8:D3: prender y apagar «se pone solo en la caja» (`autoApplyInPos`) desde las dos puertas que escriben un descuento (panel y
- * apps), y lo que ya no se le puede dar a uno marcado (un cupón o un cliente asignado). La regla pura: `descuentoSoloEnLaCaja.test.ts`.
+ * hz:3d4be3d8:D3: «se pone solo en la caja» (`autoApplyInPos`) se prende y se apaga desde el panel; las dos puertas que escriben un descuento
+ * (panel y apps) cuidan al que ya está marcado, y a ése no se le da un cupón ni un cliente. La regla pura: `descuentoSoloEnLaCaja.test.ts`.
  */
 import { Prisma } from '@prisma/client'
 import type { Request, Response } from 'express'
@@ -23,8 +23,7 @@ import {
 import { TEXTO_NO_ENTRA_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
 
 const D = (n: number) => new Prisma.Decimal(n)
-const QUITA = ' Quita «Caja» para guardarlo así.'
-const SIN_CUPON = 'Este descuento se pone solo en la caja. Quita «Caja» en el descuento para poder darle un cupón.'
+const SIN_CUPON = 'Este descuento se pone solo en la caja. Quita «Caja» en el descuento, desde el panel, para poder darle un cupón.'
 const SIN_CLIENTE = 'Este descuento se pone solo en la caja para todos. Quita «Caja» en el descuento para poder asignarlo a un cliente.'
 
 /** Un % de productos que sí puede ponerse solo; `o` lo cambia. */
@@ -69,23 +68,11 @@ const porElPanel = async (accion: () => Promise<unknown>): Promise<Resultado> =>
     e => ({ status: e.statusCode, message: e.message, code: e.code }),
   )
 
-type Puerta = { crear: (body: object) => Promise<Resultado>; editar: (body: object) => Promise<Resultado> }
-const PUERTAS: Array<[string, Puerta]> = [
-  [
-    'panel',
-    {
-      crear: body => porElPanel(() => createDiscount('v1', body as any)),
-      editar: body => porElPanel(() => updateDiscount('v1', 'd1', body)),
-    },
-  ],
-  [
-    'apps',
-    {
-      crear: body => porLaApp(movilDescuentos.createDiscount, { venueId: 'v1' }, body),
-      editar: body => porLaApp(movilDescuentos.updateDiscount, { venueId: 'v1', discountId: 'd1' }, body),
-    },
-  ],
-]
+type Guardar = (body: object) => Promise<Resultado>
+const crear: Guardar = body => porElPanel(() => createDiscount('v1', body as any))
+const editar: Guardar = body => porElPanel(() => updateDiscount('v1', 'd1', body))
+const crearEnLaApp: Guardar = body => porLaApp(movilDescuentos.createDiscount, { venueId: 'v1' }, body)
+const editarEnLaApp: Guardar = body => porLaApp(movilDescuentos.updateDiscount, { venueId: 'v1', discountId: 'd1' }, body)
 
 /** Lo que hay guardado (lo que lee la puerta y lo que lee la transacción ya con el candado) y cuántos otros hay prendidos. */
 const guardado = (actual: any, { alAbrir = actual, otros = 0 } = {}) => {
@@ -109,7 +96,7 @@ beforeEach(() => {
   prismaMock.discount.create.mockImplementation(async ({ data }: any) => fila({ ...data, id: 'nuevo' }))
 })
 
-describe.each(PUERTAS)('%s · crear', (_n, { crear }) => {
+describe('Crear en el panel', () => {
   it('🔴 marcado y de toda la cuenta → 400 con el motivo, y no se crea', async () => {
     const r = await crear({ ...NUEVO, scope: 'ORDER', autoApplyInPos: true })
     expect(r).toEqual({ status: 400, message: TEXTO_NO_ENTRA_SOLO.ALCANCE, code: 'AUTO_POS_NO_APLICA' })
@@ -145,17 +132,58 @@ describe.each(PUERTAS)('%s · crear', (_n, { crear }) => {
   })
 })
 
-describe.each(PUERTAS)('%s · editar', (_n, { editar }) => {
-  it('🔴 ponerle sólo la compra mínima a uno ya marcado → 400 con el motivo y cómo guardarlo', async () => {
+describe.each([
+  ['panel', editar, ' Quita «Caja» para guardarlo así.'],
+  ['apps', editarEnLaApp, ' Quita «Caja» en el panel para guardarlo así.'],
+])('Editar uno marcado · %s', (_n, guardar, quita) => {
+  it('🔴 ponerle la compra mínima → 400 con el motivo y cómo guardarlo', async () => {
     guardado(fila({ autoApplyInPos: true }))
-    expect(await editar({ minPurchaseAmount: 100 })).toEqual({
+    expect(await guardar({ minPurchaseAmount: 100 })).toEqual({
       status: 400,
-      message: TEXTO_NO_ENTRA_SOLO.COMPRA_MINIMA + QUITA,
+      message: TEXTO_NO_ENTRA_SOLO.COMPRA_MINIMA + quita,
       code: 'AUTO_POS_NO_APLICA',
     })
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 
+  it('cambiarle el nombre → se guarda y no toca la marca; toma su fila y no hace esperar a todo el negocio', async () => {
+    guardado(fila({ autoApplyInPos: true }), { otros: 200 })
+    expect((await guardar({ name: 'Miércoles' })).message).toBeUndefined()
+    expect(prismaMock.discount.update.mock.calls[0][0].data).toEqual({ name: 'Miércoles' })
+    expect(candados()).toEqual(['fila d1'])
+    expect(prismaMock.discount.count).not.toHaveBeenCalled()
+  })
+
+  it('apagarlo, o editarlo apagado, no se rechaza aunque haya 200 prendidos', async () => {
+    guardado(fila({ autoApplyInPos: true }), { otros: 200 })
+    expect((await guardar({ active: false })).message).toBeUndefined()
+    expect((await guardar({ active: true, name: 'Miércoles' })).message).toBeUndefined() // ya contaba
+    guardado(fila({ autoApplyInPos: true, active: false }), { otros: 200 })
+    expect((await guardar({ name: 'Miércoles' })).message).toBeUndefined()
+    expect(prismaMock.discount.update).toHaveBeenCalledTimes(3)
+  })
+
+  it('🔴 reactivar el 201 → 409; el 200 sí entra, no se cuenta a sí mismo, y toma primero el candado del negocio', async () => {
+    guardado(fila({ autoApplyInPos: true, active: false }), { otros: 200 })
+    expect(await guardar({ active: true })).toMatchObject({ status: 409, code: 'AUTO_POS_TOPE' })
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+    expect(candados()).toEqual(['negocio automaticos:v1', 'fila d1'])
+    guardado(fila({ autoApplyInPos: true, active: false }), { otros: 199 })
+    expect((await guardar({ active: true })).message).toBeUndefined()
+    expect(prismaMock.discount.count).toHaveBeenLastCalledWith({
+      where: { venueId: 'v1', autoApplyInPos: true, active: true, id: { not: 'd1' } },
+    })
+  })
+
+  it('🔴 alguien lo marcó después de abrirlo: decide lo que hay con su fila ya tomada, no lo que se leyó antes', async () => {
+    guardado(fila({ autoApplyInPos: true }), { alAbrir: fila() })
+    expect(await guardar({ minPurchaseAmount: 100 })).toMatchObject({ status: 400, code: 'AUTO_POS_NO_APLICA' })
+    expect(prismaMock.discount.findUnique.mock.calls[0][0].where).toEqual({ id: 'd1', venueId: 'v1' })
+    expect(prismaMock.$queryRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(prismaMock.discount.findUnique.mock.invocationCallOrder[0])
+  })
+})
+
+describe('Marcarlo y desmarcarlo en el panel', () => {
   it.each([
     ['compra mínima', { minPurchaseAmount: D(100) }, 'COMPRA_MINIMA'],
     ['un cupón activo', { couponCodes: [{ id: 'k1' }] }, 'CUPON'],
@@ -166,71 +194,34 @@ describe.each(PUERTAS)('%s · editar', (_n, { editar }) => {
     expect(prismaMock.discount.update).not.toHaveBeenCalled()
   })
 
-  it('cambiarle el nombre a uno marcado → se guarda y no toca la marca; toma su fila y no hace esperar a todo el negocio', async () => {
-    guardado(fila({ autoApplyInPos: true }), { otros: 200 })
-    expect((await editar({ name: 'Miércoles' })).message).toBeUndefined()
-    expect(prismaMock.discount.update.mock.calls[0][0].data).toEqual({ name: 'Miércoles' })
-    expect(candados()).toEqual(['fila d1'])
-    expect(prismaMock.discount.count).not.toHaveBeenCalled()
+  it('marcar uno que sí puede → primero el candado del negocio y luego su fila', async () => {
+    guardado(fila())
+    expect((await editar({ autoApplyInPos: true })).message).toBeUndefined()
+    expect(prismaMock.discount.update.mock.calls[0][0].data).toEqual({ autoApplyInPos: true })
+    expect(candados()).toEqual(['negocio automaticos:v1', 'fila d1'])
   })
-
-  it.each([{ autoApplyInPos: true }, { active: true }])(
-    'prenderlo con %j → primero el candado del negocio y luego su fila',
-    async cambio => {
-      guardado(fila({ autoApplyInPos: true, active: false, ...cambio }))
-      await editar(cambio)
-      expect(candados()).toEqual(['negocio automaticos:v1', 'fila d1'])
-    },
-  )
 
   it('quitarle «Caja» y ponerle compra mínima en el mismo guardado → se guarda', async () => {
     guardado(fila({ autoApplyInPos: true }))
     expect((await editar({ autoApplyInPos: false, minPurchaseAmount: 100 })).message).toBeUndefined()
     expect(prismaMock.discount.update.mock.calls[0][0].data).toEqual({ autoApplyInPos: false, minPurchaseAmount: 100 })
   })
+})
 
-  it('apagar uno marcado, o editarlo apagado, no se rechaza aunque haya 200 prendidos', async () => {
-    guardado(fila({ autoApplyInPos: true }), { otros: 200 })
-    expect((await editar({ active: false })).message).toBeUndefined()
-    expect((await editar({ autoApplyInPos: true, active: true, name: 'Miércoles' })).message).toBeUndefined() // ya contaba
-    guardado(fila({ autoApplyInPos: true, active: false }), { otros: 200 })
-    expect((await editar({ name: 'Miércoles' })).message).toBeUndefined()
-    expect(prismaMock.discount.update).toHaveBeenCalledTimes(3)
-  })
-
-  it('🔴 reactivar el 201 → 409; el 200 sí entra, y no se cuenta a sí mismo', async () => {
-    guardado(fila({ autoApplyInPos: true, active: false }), { otros: 200 })
-    expect(await editar({ active: true })).toMatchObject({ status: 409, code: 'AUTO_POS_TOPE' })
-    expect(prismaMock.discount.update).not.toHaveBeenCalled()
-    guardado(fila({ autoApplyInPos: true, active: false }), { otros: 199 })
-    expect((await editar({ active: true })).message).toBeUndefined()
-    expect(prismaMock.discount.count).toHaveBeenLastCalledWith({
-      where: { venueId: 'v1', autoApplyInPos: true, active: true, id: { not: 'd1' } },
-    })
-  })
-
-  it('🔴 alguien lo marcó después de abrirlo: decide lo que hay con su fila ya tomada, no lo que se leyó antes', async () => {
-    guardado(fila({ autoApplyInPos: true }), { alAbrir: fila() })
-    expect(await editar({ minPurchaseAmount: 100 })).toMatchObject({ status: 400, code: 'AUTO_POS_NO_APLICA' })
-    expect(prismaMock.discount.findUnique.mock.calls[0][0].where).toEqual({ id: 'd1', venueId: 'v1' })
-    expect(prismaMock.$queryRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(prismaMock.discount.findUnique.mock.invocationCallOrder[0])
+describe('Las apps no prenden ni apagan «Caja»: lo que manden en ese campo no cuenta', () => {
+  it.each([true, false, 'true', null])('autoApplyInPos: %j', async autoApplyInPos => {
+    expect((await crearEnLaApp({ ...NUEVO, autoApplyInPos })).message).toBeUndefined()
+    expect(prismaMock.discount.create.mock.calls[0][0].data).not.toHaveProperty('autoApplyInPos')
+    guardado(fila({ autoApplyInPos: true }))
+    expect((await editarEnLaApp({ name: 'Miércoles', autoApplyInPos })).message).toBeUndefined()
+    expect(prismaMock.discount.update.mock.calls[0][0].data).toEqual({ name: 'Miércoles' })
+    expect(candados()).toEqual(['fila d1'])
+    // Tampoco sirve para saltarse el motivo: sigue marcado.
+    expect(await editarEnLaApp({ minPurchaseAmount: 100, autoApplyInPos })).toMatchObject({ status: 400, code: 'AUTO_POS_NO_APLICA' })
   })
 })
 
-describe('Las demás puertas del descuento', () => {
-  it('las apps no pasan por Zod: algo que no es sí o no → 400 y no se escribe', async () => {
-    const mal = { status: 400, message: '«Se pone solo en la caja» debe ser sí o no' }
-    guardado(fila())
-    for (const autoApplyInPos of ['true', 1, null, { set: true }]) {
-      for (const [, puerta] of PUERTAS.filter(([n]) => n === 'apps')) {
-        expect(await puerta.crear({ ...NUEVO, autoApplyInPos })).toMatchObject(mal)
-        expect(await puerta.editar({ autoApplyInPos })).toMatchObject(mal)
-      }
-    }
-    expect(prismaMock.discount.create).not.toHaveBeenCalled()
-    expect(prismaMock.discount.update).not.toHaveBeenCalled()
-  })
-
+describe('Duplicar, la bitácora y Zod', () => {
   it('«Duplicar» uno marcado → la copia nace sin marcar', async () => {
     guardado(fila({ autoApplyInPos: true }))
     await cloneDiscount('v1', 'd1')

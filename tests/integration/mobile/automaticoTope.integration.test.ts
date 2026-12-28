@@ -122,7 +122,6 @@ const porLaApp = async (id: string, cambio: object) => {
 describe.each([
   ['los dos en el panel', porElPanel, porElPanel],
   ['«Caja» en el panel y lo otro en la app', porElPanel, porLaApp],
-  ['«Caja» en la app y lo otro en el panel', porLaApp, porElPanel],
 ])('🔴 dos personas editan el mismo a la vez · %s', (_n, quienMarca, quienCondiciona) => {
   it.each([{ requiresApproval: true }, { minPurchaseAmount: 100 }])(
     'una marca «Caja» y la otra pone %j: nunca quedan las dos',

@@ -8,8 +8,6 @@
 
 import { z } from 'zod'
 
-import { EN_LA_CAJA_SI_O_NO } from '../../services/dashboard/reglasDeDescuento'
-
 // ==========================================
 // ENUMS
 // ==========================================
@@ -60,7 +58,7 @@ const Categorias = z.array(z.string({ invalid_type_error: 'Cada categoría debe 
 })
 
 // La caja lo pone sola al agregar el producto; `isAutomatic` es la tienda en línea. Si puede ir solo lo decide el servicio.
-const EnLaCaja = z.boolean({ invalid_type_error: EN_LA_CAJA_SI_O_NO })
+const EnLaCaja = z.boolean({ invalid_type_error: '«Se pone solo en la caja» debe ser sí o no' })
 
 // Una cortesía siempre vale 100 (como en `createDiscount`): el formulario esconde «Valor», así que lo que llegue ahí no se pide ni se revisa.
 const conValorDeCortesia = (body: unknown) =>

@@ -101,6 +101,18 @@ describe('create_coupon (write)', () => {
     expect(mockCreateCoupon).not.toHaveBeenCalled()
   })
 
+  it('hz:3d4be3d8:D3: uno que se pone solo en la caja → dice por qué no lleva cupón en vez de pedir el «sí»', async () => {
+    for (const confirm of [undefined, true]) {
+      mockDiscountFind.mockResolvedValueOnce([{ id: 'd1', name: 'Verano', autoApplyInPos: true }])
+      expect(parse(await call({ venueId: 'v1', discountName: 'Verano', code: 'verano20', confirm }))).toEqual({
+        ok: false,
+        error: 'Este descuento se pone solo en la caja. Quita «Caja» en el descuento, desde el panel, para poder darle un cupón.',
+      })
+    }
+    expect(mockDiscountFind.mock.calls[0][0].select).toMatchObject({ autoApplyInPos: true })
+    expect(mockCreateCoupon).not.toHaveBeenCalled()
+  })
+
   it('confirm:true → uppercases the code, resolves the discount, creates + audits', async () => {
     mockDiscountFind.mockResolvedValueOnce([{ id: 'd1', name: 'Verano' }])
     mockCreateCoupon.mockResolvedValueOnce({ id: 'cc1', code: 'VERANO20' })

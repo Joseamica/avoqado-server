@@ -11,7 +11,7 @@ import { createDiscount, updateDiscount } from '@/services/dashboard/discount.da
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { validarCambioDeDescuento, valorAlEditar } from '@/services/dashboard/reglasDeDescuento'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
-import { revisarCambio } from '@/services/shared/descuentoSoloEnLaCajaTx'
+import { EN_LA_CAJA_SIN_CUPON, revisarCambio } from '@/services/shared/descuentoSoloEnLaCajaTx'
 import { DIAS } from './loyaltyPromotions'
 
 // D14 v2 (Codex r2 #2): los errores de tipo de los límites, en español; 0 y negativos los decide la regla única.
@@ -384,7 +384,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
       const matches = await prisma.discount.findMany({
         where: { ...where, name: { contains: discountName, mode: 'insensitive' as const }, AND: [SIN_PREMIOS_DE_REFERIDOS] },
-        select: { id: true, name: true },
+        select: { id: true, name: true, autoApplyInPos: true },
         take: 5,
       })
       if (matches.length === 0)
@@ -400,6 +400,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           matches: matches.map(m => m.name),
         })
       }
+      if (matches[0].autoApplyInPos) return text({ ok: false, error: EN_LA_CAJA_SIN_CUPON })
 
       // M4: parse the validity window venue-local (never bare new Date()) and validate it.
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })

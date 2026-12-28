@@ -17,7 +17,6 @@ import { DiscountScope, DiscountType } from '@prisma/client'
 export const SIN_CATEGORIAS = 'Elige al menos una categoría para un descuento por categorías'
 export const LIMITE_INVALIDO = 'Los límites de uso van de 1 en adelante; déjalo vacío para que sea ilimitado'
 export const FORMA_INVALIDA = 'El tipo, el alcance, las categorías o los límites de uso no tienen el formato correcto'
-export const EN_LA_CAJA_SI_O_NO = '«Se pone solo en la caja» debe ser sí o no'
 export const FALTA_EL_VALOR = 'Este descuento está guardado como cortesía; vuelve a abrirlo y escribe su nuevo valor'
 export const CAMBIO_CRUZADO = 'Alguien más lo cambió mientras lo editabas; vuelve a abrirlo e inténtalo otra vez'
 export const RANGO_AL_REVES =

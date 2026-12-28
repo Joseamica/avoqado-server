@@ -1,6 +1,6 @@
 /**
- * Lo que revisa quien ESCRIBE «se pone solo en la caja» (`Discount.autoApplyInPos`, hz:3d4be3d8:D3): el panel, las apps y el MCP, dentro de su
- * transacción. Qué descuento puede ir solo lo decide `descuentoSoloEnLaCaja.ts`.
+ * Lo que revisa quien ESCRIBE un descuento por «se pone solo en la caja» (`Discount.autoApplyInPos`, hz:3d4be3d8:D3), dentro de su transacción.
+ * Se prende y se apaga en el panel y en el MCP; las apps sólo cuidan al que ya está marcado. Qué puede ir solo: `descuentoSoloEnLaCaja.ts`.
  */
 import { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
@@ -56,15 +56,18 @@ async function candadoDeAutomaticos(tx: TxConReintento, venueId: string): Promis
 }
 
 type Lector = Pick<Prisma.TransactionClient, 'discount'>
-type Revision = { venueId: string; discountId: string | null; resultante: Descuento }
+/** `desdeLaApp`: en la tableta no existe «Caja», así que el rechazo dice dónde se quita. */
+type Puerta = { desdeLaApp?: boolean }
+type Revision = Puerta & { venueId: string; discountId: string | null; resultante: Descuento }
 
 /** `APAGADO` no se rechaza: uno marcado puede estar apagado, y no cuenta en el tope hasta que se reactiva. */
-async function revisar(tx: Lector, { venueId, discountId, resultante }: Revision, guardado: Descuento | null): Promise<void> {
+async function revisar(tx: Lector, { venueId, discountId, resultante, desdeLaApp }: Revision, guardado: Descuento | null): Promise<void> {
   if (!resultante.autoApplyInPos) return
   const motivo = motivoNoEntraSolo(resultante)
   if (motivo && motivo !== 'APAGADO')
     throw new BadRequestError(
-      TEXTO_NO_ENTRA_SOLO[motivo] + (guardado?.autoApplyInPos ? ' Quita «Caja» para guardarlo así.' : ''),
+      TEXTO_NO_ENTRA_SOLO[motivo] +
+        (guardado?.autoApplyInPos ? ` Quita «Caja»${desdeLaApp ? ' en el panel' : ''} para guardarlo así.` : ''),
       NO_APLICA,
     )
 
@@ -85,13 +88,13 @@ export async function exigirQuePuedaEntrarSolo(tx: TxConReintento, revision: Rev
   await revisar(tx, revision, null)
 }
 
-type Edicion = { venueId: string; discountId: string; cambio: { autoApplyInPos?: boolean; active?: boolean } }
+type Edicion = Puerta & { venueId: string; discountId: string; cambio: { autoApplyInPos?: boolean; active?: boolean } }
 
 /** Lee el descuento y revisa cómo queda con `cambio`. Sola no aparta nada: así la usa el asistente para decir el motivo antes del «sí». */
-export async function revisarCambio(db: Lector, { venueId, discountId, cambio }: Edicion): Promise<void> {
-  const guardado = await db.discount.findUnique({ where: { id: discountId, venueId }, select: CAMPOS })
+export async function revisarCambio(db: Lector, { cambio, ...donde }: Edicion): Promise<void> {
+  const guardado = await db.discount.findUnique({ where: { id: donde.discountId, venueId: donde.venueId }, select: CAMPOS })
   if (!guardado) return // lo borraron: el `update` de quien llama lo dice
-  await revisar(db, { venueId, discountId, resultante: comoQueda(guardado, cambio) }, guardado)
+  await revisar(db, { ...donde, resultante: comoQueda(guardado, cambio) }, guardado)
 }
 
 /**
@@ -104,7 +107,8 @@ export async function exigirQueSigaEntrandoSolo(tx: TxConReintento, edicion: Edi
   await revisarCambio(tx, edicion)
 }
 
-export const EN_LA_CAJA_SIN_CUPON = 'Este descuento se pone solo en la caja. Quita «Caja» en el descuento para poder darle un cupón.'
+export const EN_LA_CAJA_SIN_CUPON =
+  'Este descuento se pone solo en la caja. Quita «Caja» en el descuento, desde el panel, para poder darle un cupón.'
 export const EN_LA_CAJA_SIN_CLIENTE =
   'Este descuento se pone solo en la caja para todos. Quita «Caja» en el descuento para poder asignarlo a un cliente.'
 
