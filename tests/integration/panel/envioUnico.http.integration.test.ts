@@ -487,7 +487,7 @@ describe('qué contesta la repetición', () => {
     for (const otraSesion of [
       { 'x-quien': socia, 'x-sucursal': 'otra' },
       { 'x-quien': duena, 'x-actor': socia },
-    ]) {
+    ] as Record<string, string>[]) {
       const [p, s] = await huella(otraSesion)
       expect([p === persona, s === sesionSuya]).toEqual([true, false])
     }
