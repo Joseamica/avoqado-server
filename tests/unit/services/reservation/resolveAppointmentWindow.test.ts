@@ -241,22 +241,8 @@ describe('resolveAppointmentWindow', () => {
 })
 
 describe('assertLegacyAppointmentDurationFloor', () => {
-  it('keeps default settings byte-compatible without querying the catalog', async () => {
-    const db = productDb([{ id: 'a', duration: 60, durationMinutes: null }])
-
-    await expect(
-      assertLegacyAppointmentDurationFloor(db, {
-        venueId: 'venue-1',
-        productIds: ['a'],
-        rawDurationMin: 5,
-        settings: settings(),
-      }),
-    ).resolves.toBeUndefined()
-    expect(db.product.findMany).not.toHaveBeenCalled()
-  })
-
-  it.each([settings({ capacityMode: 'per_staff' }), settings({ showStaffPicker: true })])(
-    'fails closed for a staff-aware stale legacy duration',
+  it.each([settings(), settings({ capacityMode: 'per_staff' }), settings({ showStaffPicker: true })])(
+    'fails closed for a stale legacy duration',
     async staffAwareSettings => {
       const db = productDb([{ id: 'a', duration: 60, durationMinutes: null }])
 

@@ -592,18 +592,23 @@ export async function createReservation(
         finalEndsAt = resolvedWindow.finalEndsAt
         finalDuration = resolvedWindow.finalDurationMin
         blockedEndsAt = resolvedWindow.blockedEndsAt
+        finSinExtras = resolvedWindow.baseEndsAt
       } else {
-        if (isAppointment && isStaffAware(settings)) {
+        const modifiers = await resolveModifierSelections(tx, bookedProductIds, data.modifierSelections ?? [])
+        const desdeLaPagina = context.writeOrigin === 'PUBLIC' && !nacePagada
+        if (isAppointment && (desdeLaPagina || isStaffAware(settings))) {
           const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
           await assertLegacyAppointmentDurationFloor(tx, {
             venueId,
             productIds: bookedProductIds,
-            rawDurationMin: Math.min(data.duration, rawIntervalDurationMin),
+            // La ventana de la página ya trae los minutos de los extras (hz:fa9494ad:D6).
+            rawDurationMin: desdeLaPagina
+              ? rawIntervalDurationMin - modifiers.totalDurationDelta
+              : Math.min(data.duration, rawIntervalDurationMin),
             settings,
           })
         }
 
-        const modifiers = await resolveModifierSelections(tx, bookedProductIds, data.modifierSelections ?? [])
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
@@ -641,7 +646,7 @@ export async function createReservation(
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
-      // hz:7adb287b:D1: lo apartado ya se revisó y se le respeta; si el dueño alargó un servicio después, el resto no lo apartó nadie.
+      // hz:7adb287b:D1: lo apartado ya se revisó y se le respeta.
       const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
       if (context.writeOrigin === 'PUBLIC' && conCita && !nacePagada && (!context.appointmentHoldId || finSinExtras > data.endsAt)) {
         await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finSinExtras, settings })

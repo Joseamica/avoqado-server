@@ -1,7 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import type { ReservationConfig } from '@/services/dashboard/reservationSettings.service'
-import { isStaffAware } from '@/services/reservation/reservationStaffMode'
 import {
   resolveModifierSelections,
   type ModifierSelectionInput,
@@ -303,12 +302,11 @@ export async function resolveAppointmentWindow(
   }
 }
 
+/** Lo pedido (sin extras) no puede durar menos que el servicio hoy: la página trae el catálogo nuevo y pide la hora otra vez (hz:341cde6e:D1). */
 export async function assertLegacyAppointmentDurationFloor(
   db: ReservationDbClient,
   args: LegacyAppointmentDurationFloorArgs,
 ): Promise<void> {
-  if (!isStaffAware(args.settings)) return
-
   const canonical = await resolveCanonicalAppointmentDuration(db, args)
   if (args.rawDurationMin < canonical.canonicalBaseDurationMin) {
     throw appointmentWindowChanged(canonical.canonicalBaseDurationMin)

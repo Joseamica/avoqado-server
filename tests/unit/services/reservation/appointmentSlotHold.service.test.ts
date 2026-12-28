@@ -234,7 +234,7 @@ describe('mintNormalAppointmentHold', () => {
       modifierSelections: [{ productId, modifierId: 'modifier-1' }],
     })
 
-    expect(floor).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ venueId, productIds: [productId], rawDurationMin: 60 }))
+    expect(floor).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ venueId, productIds: [productId], rawDurationMin: 45 })) // 60 menos los 15 del extra
     expect(modifiers).toHaveBeenCalledTimes(1)
     expect(prismaMock.slotHold.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ endsAt: rawEndsAt, windowSemantics: null }),

@@ -1161,6 +1161,7 @@ describe('Reservation Dashboard Service', () => {
           eventCapacity: null,
           type: 'APPOINTMENTS_SERVICE',
         } as any)
+        jest.spyOn(appointmentWindowService, 'assertLegacyAppointmentDurationFloor').mockResolvedValue()
         prismaMock.reservation.findUnique.mockResolvedValue(null)
         prismaMock.reservation.create.mockImplementation(async ({ data }: any) => createMockReservation(data))
         const occupancy = jest
