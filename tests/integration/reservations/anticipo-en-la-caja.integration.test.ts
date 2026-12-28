@@ -337,9 +337,10 @@ describe('D24 · el anticipo que se deja en la caja (integration, real DB)', () 
 
     // Codex código r1 #1: «Revisar» lo puede tocar otra persona (cambio de turno) o al otro día, cuando esa llave ya venció en el SERVIDOR.
     it.each([
-      ['otra persona', { quien: 'DUEÑA' as const }, async () => undefined],
-      ['al otro día', {}, async () => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } })],
-    ])('se perdió la respuesta y repite el mismo toque %s: contesta lo de la primera vez', async (_quien, o, antes) => {
+      ['otra persona', { quien: 'DUEÑA' as const }, false],
+      ['al otro día', {}, true],
+    ])('se perdió la respuesta y repite el mismo toque %s: contesta lo de la primera vez', async (_quien, o, venceLaLlave) => {
+      const antes = async () => void (venceLaLlave && (await prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } })))
       const c = await cita()
       const [entra, sale] = [randomUUID(), randomUUID()]
       const recibido = await recibir(c, {}, { llave: entra })
