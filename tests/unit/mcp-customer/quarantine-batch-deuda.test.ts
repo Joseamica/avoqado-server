@@ -13,14 +13,22 @@ import type { McpScope } from '@/mcp/scope'
 
 const mockFindBatch = jest.fn()
 const mockRelease = jest.fn()
+const mockHace = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { stockBatch: { findFirst: (...a: unknown[]) => mockFindBatch(...a) } },
+  default: {
+    stockBatch: { findFirst: (...a: unknown[]) => mockFindBatch(...a) },
+    venue: { findUnique: async () => ({ timezone: 'America/Mexico_City' }) },
+  },
 }))
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({
   getBatchesForRawMaterial: jest.fn(),
   quarantineBatch: jest.fn(),
-  releaseBatchFromQuarantine: (...a: unknown[]) => mockRelease(...a),
+  // Como el servicio: ya con todo escrito, enseña lo que hizo; si ahí se detiene (el ensayo de la vista previa), no se guardó nada.
+  releaseBatchFromQuarantine: async (...a: unknown[]) => {
+    ;(a[4] as undefined | ((hizo: unknown) => void))?.(mockHace())
+    return mockRelease(...a.slice(0, 4))
+  },
 }))
 jest.mock('@/services/dashboard/rawMaterial.service', () => ({ adjustStock: jest.fn() }))
 jest.mock('@/services/dashboard/productInventory.service', () => ({ adjustInventoryStock: jest.fn() }))
@@ -73,6 +81,7 @@ beforeEach(async () => {
   mockFindBatch.mockResolvedValue(lote)
   // Lo que devuelve el servicio: el lote liberado YA con la deuda pagada (5 − 2 = 3).
   mockRelease.mockResolvedValue({ ...lote, status: 'ACTIVE', remainingQuantity: new Decimal(3) })
+  mockHace.mockReturnValue({ estado: 'ACTIVE', mueve: 5, habia: -2, costo: 500, cubre: 2, leQueda: 5, caduca: null })
   c = await connected()
 })
 afterEach(async () => c.close())
@@ -81,8 +90,9 @@ describe('quarantine_batch · liberar con el insumo en negativo (D14)', () => {
   it('la vista previa dice cuánto cubre lo vendido sin existencia y cuánto queda disponible', async () => {
     const data = await c.call(args)
     expect(data?.requiresConfirmation).toBe(true)
-    expect(data?.message).toContain('2 KILOGRAM cubren lo que se vendió sin existencia')
-    expect(data?.message).toContain('3 KILOGRAM quedan disponibles')
+    expect(data?.message).toContain(
+      'Regresan 5 kg a existencias: hoy hay -2 y quedarían 3. 2 kg cubren lo que ya se vendió sin existencia. Su costo es de $500.00.',
+    )
     expect(mockRelease).not.toHaveBeenCalled()
   })
 
@@ -93,9 +103,9 @@ describe('quarantine_batch · liberar con el insumo en negativo (D14)', () => {
     expect(data).toMatchObject({ ok: true, disponible: 3, cubrioDeuda: 2 })
   })
 
-  it('sin deuda, la vista previa queda como antes', async () => {
-    mockFindBatch.mockResolvedValue({ ...lote, rawMaterial: { name: 'Queso', currentStock: new Decimal(4) } })
+  it('sin deuda, la vista previa no habla de lo vendido sin existencia', async () => {
+    mockHace.mockReturnValue({ ...mockHace(), habia: 4, cubre: 0 })
     const data = await c.call(args)
-    expect(data?.message).toContain('regresa 5 KILOGRAM al disponible')
+    expect(data?.message).toContain('Regresan 5 kg a existencias: hoy hay 4 y quedarían 9. Su costo es de $500.00.')
   })
 })

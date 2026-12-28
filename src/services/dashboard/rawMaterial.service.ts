@@ -40,6 +40,7 @@ import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 import { getContext } from '@/observability/executionContext'
+import type { Revisar } from '@/utils/ensayar'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -779,12 +780,26 @@ export function adjustStock(...a: Parameters<typeof ajustarUnaVez>): Promise<Raw
   return repetirSiCambioElModo(() => ajustarUnaVez(...a))
 }
 
+/** hz:39ee10e9:D9 · Lo que hace un ajuste, para enseñarlo antes de confirmar y compararlo al guardar. */
+export interface LoQueHaceElAjuste {
+  habia: number
+  quedan: number
+  /** Lo que valen las piezas que entran o salen. */
+  costo: number
+  /** De lo que entra, lo que se fue a cubrir ventas que lo dejaron en negativo. */
+  cubre: number
+  caduca: Date | null
+  /** Queda en su mínimo o por debajo, y se enciende su aviso (abajo, después de guardar). */
+  aviso: { minimo: number; avisaAEncargados: boolean } | null
+}
+
 async function ajustarUnaVez(
   venueId: string,
   rawMaterialId: string,
   data: AdjustStockDto,
   staffId?: string,
   regreso?: RegresoDeReembolso | null,
+  alTerminar?: Revisar<LoQueHaceElAjuste>,
 ): Promise<RawMaterial> {
   const movementType = data.type as RawMaterialMovementType
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
@@ -844,6 +859,18 @@ async function ajustarUnaVez(
     })
   }
 
+  // Con todo escrito y antes de guardar. Sólo si alguien lo va a mirar: el panel no lo pide.
+  const enseñar = async (tx: Prisma.TransactionClient, quedan: Decimal, hizo: Partial<LoQueHaceElAjuste>) => {
+    if (!alTerminar) return
+    const seEnciende =
+      quedan.lessThanOrEqualTo(rawMaterial.reorderPoint) &&
+      !(await tx.lowStockAlert.findFirst({ where: { rawMaterialId, status: 'ACTIVE' }, select: { id: true } }))
+    alTerminar({
+      ...{ habia: quedan.sub(data.quantity).toNumber(), quedan: quedan.toNumber(), costo: 0, cubre: 0, caduca: null, ...hizo },
+      aviso: seEnciende ? { minimo: Number(rawMaterial.reorderPoint), avisaAEncargados: true } : null,
+    })
+  }
+
   // Handle stock deductions using FIFO
   if (data.quantity < 0) {
     const deductionAmount = Math.abs(data.quantity)
@@ -855,6 +882,10 @@ async function ajustarUnaVez(
       createdBy: staffId,
       alRevisar: revisar,
       antes: anotar,
+      despues: (tx, movs) =>
+        enseñar(tx, new Decimal(movs[movs.length - 1].newStock), {
+          costo: movs.reduce((t, m) => t.sub(m.costImpact ?? 0), new Decimal(0)).toNumber(),
+        }),
     })
     // La salida ya quedó guardada: si releer falla, se contesta con lo que ella dijo. Un 500 haría que la repitieran y saliera dos veces
     // (hz:5b427945:D1, Codex código r1 #1).
@@ -964,6 +995,13 @@ async function ajustarUnaVez(
         const newStockAtomic = updatedRm.currentStock
         const previousStockAtomic = newStockAtomic.sub(data.quantity)
 
+        // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear. El D33 de una venta de antes lleva su
+        // valor a 4 decimales, como hoy: es lo que suma el lector de hoy.
+        const costImpact = credito
+          ? credito.importe
+          : costoDelRegreso
+            ? costoDelRegreso.valor
+            : (importe ?? created.costPerUnit.mul(data.quantity))
         const movimiento = await tx.rawMaterialMovement.create({
           data: {
             rawMaterialId,
@@ -974,13 +1012,7 @@ async function ajustarUnaVez(
             unit: rawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear. El D33 de una venta de antes lleva su
-            // valor a 4 decimales, como hoy: es lo que suma el lector de hoy.
-            costImpact: credito
-              ? credito.importe
-              : costoDelRegreso
-                ? costoDelRegreso.valor
-                : (importe ?? created.costPerUnit.mul(data.quantity)),
+            costImpact,
             reason: data.reason || `Entrada manual (lote ${created.batchNumber})`,
             reference: data.reference,
             postingLineId: regreso?.postingLineId,
@@ -988,6 +1020,10 @@ async function ajustarUnaVez(
           },
         })
         if (credito) await guardarCreditoDelRegreso(tx, movimiento.id, credito)
+        await enseñar(tx, newStockAtomic, {
+          ...{ costo: Number(costImpact), caduca: created.expirationDate },
+          cubre: alTerminar ? new Decimal(data.quantity).sub(created.remainingQuantity).toNumber() : 0,
+        })
 
         return { batch: created, updated: updatedRm }
       },
@@ -1014,11 +1050,13 @@ async function ajustarUnaVez(
       async tx => {
         await leerSaldoConCandado(tx, venueId, rawMaterialId)
         await anotar(tx)
-        return tx.rawMaterial.update({
+        const contado = await tx.rawMaterial.update({
           where: { id: rawMaterialId },
           // `undefined` = no se toca: reescribir la que se leyó antes del candado borraba la de un conteo recién hecho (Codex código r3 #3).
           data: { lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : undefined },
         })
+        await enseñar(tx, contado.currentStock, {})
+        return contado
       },
       { etiqueta: 'adjustStock' },
     )
