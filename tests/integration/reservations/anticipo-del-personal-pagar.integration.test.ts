@@ -844,6 +844,18 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         expect((await leer(id)).depositLinkSentAt).toBeNull()
       })
 
+      // hz:01434b10:D5: el cuerpo de «Continuar como invitado» en las apps ya instaladas: su JSON omite los nulos, no manda `customerId`.
+      it('la app vieja la pasa a invitado con otra persona: no se guarda, y su liga sigue siendo de ella', async () => {
+        const depositLinkSentAt = new Date(Date.now() - HORA)
+        const { id } = await pedida({ customerId: await ficha(), depositLinkSentAt })
+        const antes = await leer(id)
+        const { body } = await panel('put', id, {
+          cuerpo: { guestName: 'Beto', guestPhone: telefono(), partySize: antes.partySize },
+        }).expect(400)
+        expect(body.code).toBe('RESERVATION_CUSTOMER_LOCKED')
+        expect(await leer(id)).toEqual(antes)
+      })
+
       it('le ligan su ficha, con otro teléfono, mientras Meta contesta: no guarda que salió', async () => {
         const { id } = await pedida({ customerId: null, guestPhone: telefono() })
         const suFicha = await ficha()

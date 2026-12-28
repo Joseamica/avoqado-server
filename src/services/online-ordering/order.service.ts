@@ -45,6 +45,7 @@ import { admisionAlLlegar, estadoAlEscribir, mismaVentana, type AdmisionAlLlegar
 import { decisionDeLaLlave } from './alLlegar/decisionDeLaLlave'
 import {
   escribirGuardadoEnTx,
+  enQueVa,
   guardadoComoResultado,
   guardadoDeLaLlave,
   type GuardadoCreado,
@@ -96,6 +97,7 @@ import { getProvider } from '@/services/payments/provider-registry'
 import { nombreParaElCliente } from '@/services/shared/ticketTotals'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import type { LogActionParams } from '@/services/dashboard/activity-log.service'
+import { validateCouponCode } from '@/services/dashboard/coupon.dashboard.service'
 import {
   BENEFIT_UNAVAILABLE,
   aplicarBeneficiosEnTx,
@@ -558,7 +560,8 @@ export async function writeOnlineOrderInTx(
     pickupDeadlineAt?: Date
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
-    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
+    /** `cuponYaPuesto` (hz:2eb4740a:D4): el pedido se hizo antes con ese cupón y aquí sólo nace su cuenta; ver `aplicarBeneficiosEnTx`. */
+    beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null; cuponYaPuesto?: true } | null
     /**
      * Lo cubierto con su paquete: `GASTAR` = se gasta aquí, con esta cuenta (si ya no alcanza, `PaqueteNoAlcanza` revierte todo);
      * `YA_GASTADO` = lo gastó el guardado al pedir. Obligatorio: quien llama lo decide.
@@ -586,6 +589,7 @@ export async function writeOnlineOrderInTx(
         orderId: order.orderId,
         customerId: i.beneficios.customerId,
         eleccion: i.beneficios.eleccion ?? {},
+        cuponYaPuesto: i.beneficios.cuponYaPuesto,
       })
     : null
   const total = canje ? canje.total : new Prisma.Decimal(i.quote.total)
@@ -963,7 +967,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     const propio = await guardadoDeLaLlave(tx, input.venueId, input.idempotencyKey)
     if (propio) {
       if (propio.requestHash !== requestHash) throw conflictoDeLlave()
-      if (!propio.salidaDeReservaId) return guardadoComoResultado(propio, true)
+      if (!propio.salidaDeReservaId) return guardadoComoResultado(propio, true, await enQueVa(tx, propio, reloj()))
       // Shake al salir: el cierre de HOY, nunca el techo guardado.
       const valeHasta = valeHastaDeHoy(propio, (await plazosDeSalida(tx, [propio])).get(propio.id), reloj())
       return guardadoComoResultado({ ...propio, valeHasta }, true)
@@ -1173,6 +1177,11 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       throw new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
         quote: toPublicQuote(quote),
       })
+    }
+    // hz:2eb4740a:D4: el cupón se PONE al pedir, y un guardado no canjea nada hasta que llega: si hoy no sirve (sus días y horas, su
+    // vigencia, sus usos) se dice aquí, como en el pedido normal. Al llegar su horario ya no se mira; lo demás, sí.
+    if (alLlegar && eleccion?.cupon && !(await validateCouponCode(input.venueId, eleccion.cupon)).valid) {
+      throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, 'CUPON', horaDeVenta)
     }
     if (requiresAcceptance) {
       acceptDeadlineAt = new Date(now.getTime() + ACCEPT_TIMEOUT_MINUTES * 60_000)

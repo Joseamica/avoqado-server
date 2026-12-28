@@ -18,10 +18,12 @@ jest.mock('@/services/dashboard/staffSchedule.service', () => ({
   replaceStaffSchedule: (...args: unknown[]) => mockReplaceStaffSchedule(...(args as [])),
 }))
 jest.mock('@/services/dashboard/productStaff.service', () => ({
+  profesionistasActivos: jest.fn(),
   getProductStaff: (...args: unknown[]) => mockGetProductStaff(...(args as [])),
   replaceProductStaff: (...args: unknown[]) => mockReplaceProductStaff(...(args as [])),
 }))
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
+  exigirQueCambieDeClase: jest.fn(),
   createReservation: jest.fn(),
   rescheduleAppointmentReservation: jest.fn(),
   cancelReservation: jest.fn(),
@@ -32,6 +34,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   updateReservation: jest.fn(),
 }))
 jest.mock('@/services/dashboard/reservationSettings.service', () => ({
+  exigirCuentaParaAprobar: jest.fn(),
   getReservationSettings: jest.fn(),
   updateReservationSettings: jest.fn(),
 }))

@@ -15,7 +15,11 @@ jest.mock('@/mcp/guard', () => ({
     requirePermission: (...a: unknown[]) => mockPermission(...a),
   }),
 }))
-jest.mock('@/services/dashboard/paymentLink.service', () => ({ createPaymentLink: (...a: unknown[]) => mockCreate(...a) }))
+jest.mock('@/services/dashboard/paymentLink.service', () => ({
+  exigirLigaEditable: jest.fn(),
+  exigirImporteDentroDelTope: jest.fn(),
+  createPaymentLink: (...a: unknown[]) => mockCreate(...a),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...a) }))
 const handlers = new Map<string, (a: any) => Promise<any>>()
 const scope: any = { staffId: 'staff-fixture', activeOrg: 'org-fixture' }

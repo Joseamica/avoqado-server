@@ -328,10 +328,19 @@ export async function fullSetupAngelPayMerchant(input: FullSetupAngelPayInput, c
         if (input.pricing) {
           // Deactivate any current pricing for this venue + accountType so the
           // new merchant in this slot does not inherit stale pricing.
+          // Una programada sólo se cancela si la pantalla la avisó y sigue como la enseñó (hz:19df0a5a:D3): si queda otra, no se guarda nada.
+          const vistas = input.scheduledPricingSeen ?? []
+          const deLaPosicion = { venueId: input.venueId, accountType: input.slot.accountType, active: true }
           await tx.venuePricingStructure.updateMany({
-            where: { venueId: input.venueId, accountType: input.slot.accountType, active: true },
+            where: { ...deLaPosicion, OR: [{ effectiveFrom: { lte: new Date() }, id: { notIn: vistas.map(t => t.id) } }, ...vistas] },
             data: { active: false },
           })
+          if (await tx.venuePricingStructure.count({ where: deLaPosicion })) {
+            throw new ConflictError(
+              'Esta posición tiene una tarifa programada que no se avisó, o que cambió mientras activabas. No se guardó nada: vuelve a tocar «Activar merchant» para revisarla. Si no sale el aviso, recarga la página.',
+              'PRICING_SCHEDULED_SINCE_REVIEW',
+            )
+          }
           const pricing = await tx.venuePricingStructure.create({
             data: {
               venueId: input.venueId,

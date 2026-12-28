@@ -224,4 +224,51 @@ describe('fullSetupAngelPayMerchant (integration)', () => {
     expect(config?.primaryAccountId).toBe(createdMerchantId)
     expect(config?.secondaryAccountId).toBe(discovered.id)
   })
+
+  it('sólo cancela las tarifas programadas que la pantalla avisó, en la versión que enseñó; si queda otra, no guarda nada (hz:19df0a5a:D3)', async () => {
+    const tasas = { debitRate: 0.02, creditRate: 0.025, amexRate: 0.03, internationalRate: 0.035, includesTax: true, taxRate: 0.16 }
+    const posicion = { venueId: VENUE_ID_2, accountType: 'PRIMARY' as const }
+    const el3 = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+    const programar = (effectiveFrom: Date) => prisma.venuePricingStructure.create({ data: { ...posicion, ...tasas, effectiveFrom } })
+    const activas = () => prisma.venuePricingStructure.findMany({ where: { ...posicion, active: true }, orderBy: { effectiveFrom: 'asc' } })
+    const alta = (vistas?: { id: string; updatedAt: Date }[]) =>
+      fullSetupAngelPayMerchant({
+        venueId: VENUE_ID_2,
+        login: { mode: 'new', email: 'apfs-programada@avoqado.io', pin: '333333', environment: 'QA' },
+        merchant: { mode: 'create', externalMerchantId: '7000002', name: 'P', affiliation: 'AF-P', displayName: 'P' },
+        slot: { accountType: 'PRIMARY', mode: 'fill' },
+        pricing: { ...tasas, creditRate: 0.04, effectiveFrom: new Date().toISOString() },
+        scheduledPricingSeen: vistas?.map(({ id, updatedAt }) => ({ id, updatedAt: updatedAt.toISOString() })),
+      })
+    const seNiega = async (vistas?: { id: string; updatedAt: Date }[]) => {
+      const antes = await activas()
+      await expect(alta(vistas)).rejects.toMatchObject({ statusCode: 409, code: 'PRICING_SCHEDULED_SINCE_REVIEW' })
+      expect(await activas()).toEqual(antes)
+      expect(await prisma.venuePaymentConfig.findUnique({ where: { venueId: VENUE_ID_2 } })).toBeNull()
+    }
+
+    await programar(new Date(Date.now() - 24 * 60 * 60 * 1000)) // la vigente: se reemplaza sin preguntar, como siempre
+    const vista = await programar(el3)
+    await seNiega() // una pestaña de antes, que no sabe avisar
+    await seNiega([])
+    // Otra persona la borra y programa otra para el MISMO instante.
+    await prisma.venuePricingStructure.delete({ where: { id: vista.id } })
+    const otra = await programar(el3)
+    await seNiega([vista])
+    // O le cambia la tasa o la fecha a la misma (también si queda terminando antes de empezar).
+    const cambiada = await prisma.venuePricingStructure.update({
+      where: { id: otra.id },
+      data: { creditRate: 0.05, effectiveTo: new Date(el3.getTime() - 24 * 60 * 60 * 1000) },
+    })
+    await seNiega([otra])
+    // O la adelanta: ya empezó, pero la que se avisó no era ésta.
+    const adelantada = await prisma.venuePricingStructure.update({
+      where: { id: otra.id },
+      data: { creditRate: 0.06, effectiveFrom: new Date(Date.now() - 1000), effectiveTo: null },
+    })
+    await seNiega([cambiada])
+
+    const result = await alta([adelantada])
+    expect((await activas()).map(t => t.id)).toEqual([result.pricingStructureId])
+  })
 })

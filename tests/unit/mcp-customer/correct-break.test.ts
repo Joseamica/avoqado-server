@@ -16,7 +16,10 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: { timeEntryBreak: { findFirst: (...a: unknown[]) => mockDescanso(...a) } },
 }))
-jest.mock('@/services/dashboard/descansoCorregido.service', () => ({ corregirDescanso: (...a: unknown[]) => mockCorregir(...a) }))
+jest.mock('@/services/dashboard/descansoCorregido.service', () => ({
+  revisarDescanso: jest.fn(),
+  corregirDescanso: (...a: unknown[]) => mockCorregir(...a),
+}))
 
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>
 const montar = (scopes = ['mcp:read', 'mcp:write']) => {

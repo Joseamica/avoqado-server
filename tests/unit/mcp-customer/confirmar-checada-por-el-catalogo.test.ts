@@ -24,8 +24,15 @@ jest.mock('@/utils/prismaClient', () => ({
     },
   },
 }))
-jest.mock('@/services/dashboard/checadaAgregada.service', () => ({ quitarChecadaAgregada: (...a: unknown[]) => mockQuitar(...a) }))
-jest.mock('@/services/dashboard/descansoCorregido.service', () => ({ corregirDescanso: (...a: unknown[]) => mockCorregir(...a) }))
+jest.mock('@/services/dashboard/checadaAgregada.service', () => ({
+  revisarChecadaAgregada: jest.fn(),
+  exigirQueSePuedaQuitar: jest.fn(),
+  quitarChecadaAgregada: (...a: unknown[]) => mockQuitar(...a),
+}))
+jest.mock('@/services/dashboard/descansoCorregido.service', () => ({
+  revisarDescanso: jest.fn(),
+  corregirDescanso: (...a: unknown[]) => mockCorregir(...a),
+}))
 
 let c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
 const checada = (validationStatus: string) =>

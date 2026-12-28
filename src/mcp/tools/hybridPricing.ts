@@ -10,10 +10,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
-import { listPriceBoard, saveListPrice } from '@/services/launchCampaigns/hybridListPrice.service'
+import { listPriceBoard, saveListPrice, juzgarPrecioDeLista } from '@/services/launchCampaigns/hybridListPrice.service'
 import { priceGapSummary, priceGapVenues, type PriceGapSummaryRow } from '@/services/launchCampaigns/hybridPriceGap.service'
 import {
   createPercentPromotion,
@@ -21,6 +21,8 @@ import {
   percentPromotionBody,
   previewPercentPromotion,
   setPromotionGroupStatus,
+  juzgarEstadoDelGrupo,
+  juzgarPromocion,
 } from '@/services/launchCampaigns/hybridPromotionGroup.service'
 import { siSeRepite } from '../loQueSeVio'
 
@@ -96,7 +98,9 @@ export function registerHybridPricingTools(server: McpServer, scope: McpScope) {
       write()
       const current = (await listPriceBoard()).find(row => row.productKey === productKey)
       if (!current) return text({ ok: false, error: 'Producto no encontrado.' })
-      if (!approved)
+      if (!approved) {
+        const no = await noSePuede(() => juzgarPrecioDeLista({ productKey, price }))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -114,6 +118,7 @@ export function registerHybridPricingTools(server: McpServer, scope: McpScope) {
               : ''
           } Vuelve a llamar con confirm: true.`,
         })
+      }
       try {
         const row = await saveListPrice({ productKey, price, expectedRevision }, scope.staffId)
         await auditMcpWrite(scope, {
@@ -199,6 +204,8 @@ export function registerHybridPricingTools(server: McpServer, scope: McpScope) {
       try {
         if (!approved) {
           const { rows, creatable } = await previewPercentPromotion(input)
+          const no = await noSePuede(() => juzgarPromocion(input, rows))
+          if (no) return no
           siSeRepite()
           return text({
             ok: false,
@@ -253,6 +260,8 @@ export function registerHybridPricingTools(server: McpServer, scope: McpScope) {
       write()
       try {
         if (!approved) {
+          const no = await noSePuede(() => juzgarEstadoDelGrupo(groupId, { status, expectedRevision }))
+          if (no) return no
           const group = await getPromotionGroup(groupId)
           return text({
             ok: false,

@@ -22,6 +22,7 @@ jest.mock('@/services/launchCampaigns/hybridPromotionGroup.service', () => ({
   previewPercentPromotion: (...args: unknown[]) => preview(...args),
   createPercentPromotion: (...args: unknown[]) => create(...args),
   getPromotionGroup: (...args: unknown[]) => group(...args),
+  juzgarEstadoDelGrupo: jest.fn(),
   setPromotionGroupStatus: (...args: unknown[]) => groupStatus(...args),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))

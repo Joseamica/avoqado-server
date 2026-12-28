@@ -6,11 +6,12 @@ import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { BadRequestError } from '@/errors/AppError'
 import {
   adjustPoints,
+  exigirNumerosDelPrograma,
   getLoyaltyTransactions,
   nombresDelPrograma,
   updateLoyaltyConfig,
@@ -18,8 +19,8 @@ import {
   type ConfigDeSellosActual,
   type NombreDelPrograma,
 } from '@/services/dashboard/loyalty.dashboard.service'
-import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
-import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
+import { assertValidDesign, getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
+import { adjustStamps, contarVersionDeCartilla, exigirTotalPosible, getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { canjearPuntosConLlave } from '@/services/mobile/canjeDePuntosConLlave'
@@ -364,6 +365,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
       if (!confirm) {
         const estado = await getStampCardStatus(venueId, c.id)
+        const no = await noSePuede(() => exigirTotalPosible(estado.stampsEarned, stampsEarned, estado.stampsRequired))
+        if (no) return no
         const version = await contarVersionDeCartilla(estado.stampCardId)
         // Completarla da un premio y abre otra: pedirlo otra vez da otro premio. Lo demás sólo deja el mismo número.
         if (stampsEarned >= estado.stampsRequired) siSeRepite({ sin: ['search'] })
@@ -810,6 +813,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // así la vista previa no ofrece confirmar algo que el guardado va a rechazar. Lee la configuración de arriba, nunca la crea.
         let comboDespues: ParteDeConfig[] | null | undefined
         try {
+          exigirNumerosDelPrograma(data)
           const revisado = await validarProgramaDeSellos(
             venueId,
             data,
@@ -1012,6 +1016,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       }
 
       if (!confirm) {
+        const no = await noSePuede(() => assertValidDesign(patch as Parameters<typeof saveCardDesign>[1]))
+        if (no) return no
         // 🔴 Vista previa obligatoria: esto lo ve TODO cliente del negocio en su
         // telefono, y un color equivocado no da ningun error — Apple lo ignora y
         // pinta la tarjeta gris. Que un humano lea el cambio antes es la unica

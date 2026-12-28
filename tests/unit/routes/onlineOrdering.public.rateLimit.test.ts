@@ -39,6 +39,10 @@ jest.mock('@/services/online-ordering/order.service', () => ({
   getTrackingByToken: jest.fn(),
   abandonCardPayment: jest.fn(async () => ({ venueId: 'x', orderNumber: '' })),
 }))
+jest.mock('@/services/online-ordering/resolverLlave.service', () => ({
+  __esModule: true,
+  resolverLlave: jest.fn(async () => ({ estado: 'CERRADO' })),
+}))
 jest.mock('@/services/online-ordering/presence.service', () => ({ __esModule: true, getAcceptingStatus: jest.fn() }))
 jest.mock('@/services/online-ordering/menu.service', () => ({ __esModule: true, getPublicMenu: jest.fn() }))
 jest.mock('@/services/online-ordering/quote.service', () => ({ __esModule: true, quoteCart: jest.fn(), toPublicQuote: jest.fn() }))
@@ -81,6 +85,19 @@ it('S5: abandonar el pago usa el MISMO limitador que cancelar (10 por minuto, cu
   expect((await abandonar()).status).toBe(429)
   const cancelar = await request(app).post(`/venues/pagos/ordering/orders/${token}/cancel`).set('CF-Connecting-IP', '198.51.100.20')
   expect(cancelar.status).toBe(429)
+})
+
+it('hz:16b4e757:D4: preguntar cómo terminó un pedido tiene su propio tope (60 por minuto) y no gasta el de pedir', async () => {
+  const preguntar = () =>
+    request(app)
+      .post('/venues/dudas/ordering/orders/resolve')
+      .set('CF-Connecting-IP', '198.51.100.21')
+      .set('Idempotency-Key', 'k'.repeat(32))
+  for (let i = 0; i < 60; i++) expect((await preguntar()).status).toBe(200)
+  const deMas = await preguntar()
+  expect(deMas.status).toBe(429)
+  expect(deMas.body).toMatchObject({ code: 'RATE_LIMIT_EXCEEDED' })
+  expect((await post('dudas', '198.51.100.21')).status).toBe(201)
 })
 
 describe('Shake al salir (hz:a5bfc2b4:D1): en el WiFi del estudio todas comparten IP', () => {

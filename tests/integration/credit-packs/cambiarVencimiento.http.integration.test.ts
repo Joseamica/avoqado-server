@@ -607,10 +607,13 @@ describe('El asistente (`change_credit_pack_expiration`, con el catálogo real)'
     expect([...uno.purchases, ...dos.purchases].map((p: any) => p.purchaseId).sort()).toEqual([...ids].sort())
   })
 
-  it('una fecha pasada o que no existe se rechaza al confirmar; sin permiso no se ve ni se cambia', async () => {
+  it('una fecha pasada o que no existe se rechaza sin pedir el «sí»; sin permiso no se ve ni se cambia', async () => {
     const c = await deNueva('Tamara')
-    for (const expiresOn of [dia(-1), '2027-02-30'])
-      expect(await confirmar(await llamar('Tamara', { expiresOn }))).toMatchObject({ ok: false, error: expect.any(String) })
+    for (const expiresOn of [dia(-1), '2027-02-30']) {
+      const r = await llamar('Tamara', { expiresOn })
+      expect(r).toMatchObject({ ok: false, error: expect.any(String) })
+      expect(r.requiresConfirmation).toBeUndefined()
+    }
     const { servidor, cliente } = await conPermisos(['creditPacks:read', 'creditPacks:redeem'])
     const r = await cliente
       .callTool({
