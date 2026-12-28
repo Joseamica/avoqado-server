@@ -9,11 +9,13 @@ import {
   terminarAsignacion,
   type AsignacionDto,
   type AsignacionHecha,
+  desdeCuandoCambia,
+  hastaCuandoTermina,
 } from '@/services/dashboard/rh/asignaciones.service'
 import { asegurarSedeNoMarcaBlanca } from '@/services/dashboard/rh/marcaBlanca'
 import { hoyDeLaSede } from '@/services/dashboard/rh/vigencias'
 import { checaPorDefault } from '@/services/dashboard/rh/checaAsistencia'
-import { archivarPuesto, crearPuesto, listarPuestos, type PuestoDto } from '@/services/dashboard/rh/puestos.service'
+import { archivarPuesto, crearPuesto, listarPuestos, type PuestoDto, exigirPuestoNuevo } from '@/services/dashboard/rh/puestos.service'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { cayoEnOtro, YA_CAMBIO } from '../loQueSeVio'
@@ -21,7 +23,7 @@ import { dia } from './existencias'
 import { LO_VISTO_CAMBIO } from '@/services/shared/loVistoCambio'
 import { ensayar, type Revisar, soloSiEs } from '@/utils/ensayar'
 import type { McpScope } from '../scope'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 
 // RH fase 1a (spec RH §6-7): puestos y asignaciones. Gratis (sin candado de plan). Asignar un puesto NUNCA cambia el rol
 // ni los permisos de nadie. Relación vacía = «Sin definir».
@@ -133,6 +135,8 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
     async ({ venueId, name, suggestedRole, suggestedRelation, tracksAttendanceDefault, confirm }) => {
       await puertaDeEscritura(venueId)
       if (!confirm) {
+        const no = await noSePuede(() => exigirPuestoNuevo(prisma, venueId, name))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -321,6 +325,7 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
         const actual = await prisma.staffAssignment.findFirst({
           where: { id: assignmentId, venueId },
           select: {
+            effectiveFrom: true,
             effectiveTo: true,
             positionId: true,
             relation: true,
@@ -348,7 +353,12 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
           cambios.checaEntradaYSalida = `${sino(actual.tracksAttendance)} → ${sino(tracksAttendance)}`
         }
         if (Object.keys(cambios).length === 0) return text({ ok: false, error: 'Eso ya es lo que tiene: no hay nada que cambiar.' })
-        const desde = fecha ?? (await hoyDeLaSedeCivil(venueId))
+        let desde: string
+        try {
+          desde = await desdeCuandoCambia(prisma, venueId, fecha, actual.effectiveFrom)
+        } catch (err) {
+          return rechazo(err)
+        }
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -404,11 +414,21 @@ export function registerRhTools(server: McpServer, scope: McpScope) {
       if (!confirm) {
         const actual = await prisma.staffAssignment.findFirst({
           where: { id: assignmentId, venueId },
-          select: { effectiveTo: true, position: { select: { name: true } }, staff: { select: { firstName: true, lastName: true } } },
+          select: {
+            effectiveFrom: true,
+            effectiveTo: true,
+            position: { select: { name: true } },
+            staff: { select: { firstName: true, lastName: true } },
+          },
         })
         if (!actual) return text({ ok: false, error: 'Esa asignación no existe en esta sucursal.' })
         if (actual.effectiveTo) return text({ ok: false, error: 'Esa asignación ya terminó.' })
-        const ultimoDia = fecha ?? (await hoyDeLaSedeCivil(venueId))
+        let ultimoDia: string
+        try {
+          ultimoDia = await hastaCuandoTermina(prisma, venueId, fecha, actual.effectiveFrom)
+        } catch (err) {
+          return rechazo(err)
+        }
         return text({
           ok: false,
           requiresConfirmation: true,

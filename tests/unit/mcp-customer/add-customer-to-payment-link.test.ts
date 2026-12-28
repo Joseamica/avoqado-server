@@ -20,7 +20,10 @@ jest.mock('@/mcp/guard', () => ({
     },
   }),
 }))
-jest.mock('@/services/dashboard/paymentLink.service', () => ({ updatePaymentLink: (...a: unknown[]) => mockUpdate(...(a as [])) }))
+jest.mock('@/services/dashboard/paymentLink.service', () => ({
+  exigirLigaEditable: jest.fn(),
+  updatePaymentLink: (...a: unknown[]) => mockUpdate(...(a as [])),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

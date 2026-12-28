@@ -4,11 +4,22 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { cayoEnOtro } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { planGateMessage } from '../planGate'
-import { listServiceCharges, applyServiceCharge, rechazarCargoSiYaHayDinero } from '@/services/mobile/service-charge.mobile.service'
-import { createServiceCharge, listServiceChargeCatalog, updateServiceCharge } from '@/services/dashboard/serviceCharge.dashboard.service'
+import {
+  listServiceCharges,
+  applyServiceCharge,
+  exigirCargoSinAplicar,
+  rechazarCargoSiYaHayDinero,
+} from '@/services/mobile/service-charge.mobile.service'
+import {
+  createServiceCharge,
+  exigirCambioPosible,
+  exigirQueCabe,
+  listServiceChargeCatalog,
+  updateServiceCharge,
+} from '@/services/dashboard/serviceCharge.dashboard.service'
 import { createServiceChargeBodySchema, updateServiceChargeBodySchema } from '@/schemas/dashboard/serviceCharge.schema'
 import AppError, { BadRequestError } from '@/errors/AppError'
 import { Prisma } from '@prisma/client'
@@ -81,6 +92,8 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
       const otro = cayoEnOtro([orderId, charge.id, charge.name, charge.type, String(charge.value), amount, String(order.total)])
       if (otro) return otro
       if (!confirm) {
+        const no = await noSePuede(() => exigirCargoSinAplicar(prisma, orderId, serviceChargeId))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -140,7 +153,8 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
         if (!serviceChargeId) {
           const nuevo = createServiceChargeBodySchema.safeParse(campos)
           if (!nuevo.success) return text({ ok: false, error: nuevo.error.issues[0].message })
-          if (!confirm)
+          if (!confirm) {
+            await exigirQueCabe(prisma, venueId, nuevo.data.name)
             return text({
               ok: false,
               requiresConfirmation: true,
@@ -148,6 +162,7 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
               ivaIncluido: true,
               message: `Se dará de alta «${nuevo.data.name}». ${AVISO} Confirma con el usuario y vuelve a llamar con confirm:true.`,
             })
+          }
           const cobro = await createServiceCharge(venueId, nuevo.data, scope.staffId, await mcpProvenance(scope))
           return text({ ok: true, cobro })
         }
@@ -162,7 +177,8 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
         })
         if (!cambio.success) return text({ ok: false, error: cambio.error.issues[0].message })
         const { expectedUpdatedAt: visto, ...cambios } = cambio.data
-        if (!confirm)
+        if (!confirm) {
+          await exigirCambioPosible(prisma, venueId, actual, cambios)
           return text({
             ok: false,
             requiresConfirmation: true,
@@ -171,6 +187,7 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
             expectedUpdatedAt: visto,
             message: `Las cuentas que ya están abiertas no cambian. Confirma con el usuario y vuelve a llamar con confirm:true y este expectedUpdatedAt.`,
           })
+        }
         const cobro = await updateServiceCharge(
           venueId,
           serviceChargeId,

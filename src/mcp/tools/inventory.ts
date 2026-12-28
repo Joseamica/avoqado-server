@@ -6,20 +6,21 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { registerInventoryWasteTools } from './inventoryWaste'
 import { registerProductionTools } from './produccion'
-import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
+import { adjustInventoryStock, exigirQueAlcance } from '@/services/dashboard/productInventory.service'
 import {
   createRawMaterial,
   updateRawMaterial,
   adjustStock as adjustRawMaterialStock,
   type LoQueHaceElAjuste,
+  exigirCostoSiSeCompra,
 } from '@/services/dashboard/rawMaterial.service'
 import { AdjustStockSchema, COSTO_MAYOR_A_CERO, precioDeSurtido } from '@/schemas/dashboard/inventory.schema'
-import { listPresentations, setPresentations } from '@/services/dashboard/rawMaterialPresentation.service'
+import { listPresentations, setPresentations, exigirPresentacionesValidas } from '@/services/dashboard/rawMaterialPresentation.service'
 import { getAutoReorderConfig, setAutoReorderConfig, vistaPreviaDelReorden } from '@/services/dashboard/autoReorder.service'
 import {
   getBatchesForRawMaterial,
@@ -361,6 +362,10 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       const otro = cayoEnOtro(matches[0].id)
       if (otro) return otro
       if (!confirm) {
+        const actual = new Prisma.Decimal(currentStock)
+        // A 3 decimales, como lo guarda la columna.
+        const no = await noSePuede(() => exigirQueAlcance(actual, actual.add(delta).toDecimalPlaces(3)))
+        if (no) return no
         siSeRepite({ sin: ['name'] })
         return text({
           ok: false,
@@ -576,7 +581,9 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           needsInput: true,
           error: 'El mínimo debe ser menor o igual al punto de reorden; éste no puede superar el máximo configurado.',
         })
-      if (!confirm)
+      if (!confirm) {
+        const no = await noSePuede(() => exigirCostoSiSeCompra(existing, fields))
+        if (no) return no
         return text({
           ok: true,
           requiresConfirmation: true,
@@ -597,6 +604,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           },
           message: `Editar "${existing.name}" en esta sucursal (${existing.unit}). Cambiar costos recalcula las recetas relacionadas y lo que ya tienes pasa a valer el costo nuevo, salvo lo que entró con orden de compra, llegó de otra sucursal o está retenido; no modifica cantidades, unidades ni ventas anteriores. Confirma los valores mostrados.`,
         })
+      }
       if (!expectedUpdatedAt) return text({ ok: false, needsInput: true, error: 'Solicita una nueva vista previa.' })
       const updated = await updateRawMaterial(venueId, rawMaterialId, changes, scope.staffId, expectedUpdatedAt)
       return text({
@@ -1108,6 +1116,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       ])
       if (otro) return otro
       if (!confirm) {
+        const no = await noSePuede(() => exigirPresentacionesValidas(rm.unit, presentations))
+        if (no) return no
         // Sin empaque vacío o sin precio de surtido se conserva el guardado (como hace el guardado): el previo enseña ese.
         const nuevas = presentations.map(p => {
           const guardada = actuales.find(a => a.name === p.name.trim())

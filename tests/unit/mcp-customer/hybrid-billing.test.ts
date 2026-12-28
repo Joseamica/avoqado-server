@@ -14,6 +14,7 @@ const quotedCard = jest.fn(),
   listOffers = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridPurchase.service', () => ({
   ...jest.requireActual('@/services/launchCampaigns/hybridPurchase.service'),
+  juzgarCotizacion: jest.fn(),
   createHybridQuote: (...args: unknown[]) => createQuote(...args),
   acceptHybridQuote: (...args: unknown[]) => acceptQuote(...args),
   getHybridPurchaseStatus: (...args: unknown[]) => getStatus(...args),
@@ -23,6 +24,7 @@ jest.mock('@/services/launchCampaigns/hybridPurchase.service', () => ({
 }))
 jest.mock('@/services/launchCampaigns/hybridManagement.service', () => ({
   ...jest.requireActual('@/services/launchCampaigns/hybridManagement.service'),
+  juzgarSeleccion: jest.fn(),
   getHybridContract: (...args: unknown[]) => getContract(...args),
   cancelHybridContract: (...args: unknown[]) => cancelContract(...args),
 }))
@@ -34,6 +36,7 @@ jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
 }))
 jest.mock('@/services/launchCampaigns/hybridCampaign.service', () => ({
   ...jest.requireActual('@/services/launchCampaigns/hybridCampaign.service'),
+  juzgarAlta: jest.fn(),
   createHybridCampaign: (...args: unknown[]) => createCampaign(...args),
   listPublicHybridOffers: (...args: unknown[]) => listOffers(...args),
 }))
@@ -140,6 +143,7 @@ describe('hybrid customer MCP money and permission boundaries', () => {
     const tool = toolsFor().get('cancel_hybrid_contract')!
     const previa = read(await tool({ venueId: 'venue', contractId: 'contract', expectedRevision: 1 }))
     expect(previa).toMatchObject({ requiresConfirmation: true, preview: { current: { unpaidRenewal: { cancelsWith: [{ id: 'otra' }] } } } })
+    expect(previa.alsoCancelContractIds).toEqual(['otra']) // el catálogo los copia a lo que se confirma
     expect(previa.mensaje).toBe(
       'Todavía no vemos el pago de la renovación de Comisiones (contratada en $230.00 MXN al mes) → se cancela hoy y ya no se intentará cobrar. Se cobran juntas y se cancelan juntas: también Lealtad. Si el banco ya lo había cobrado, conserva ese mes y no se renueva.',
     )

@@ -548,6 +548,8 @@ export async function postCashRefundToDrawer(posting: CashRefundDrawerPosting): 
   }
 }
 
+export const sinCajaParaDevolver = () => new ConflictError('Abre caja para devolver en efectivo.', 'CASH_DRAWER_NOT_OPEN')
+
 /**
  * Pedidos en línea fase 2 (T10, Codex r5 #2): la salida de caja de «Devolver por otro medio» en efectivo, DENTRO de la transacción
  * de quien resuelve. A diferencia de `postCashRefundToDrawer` (post-commit, fail-open), aquí la caja SÍ autoriza: sin una caja
@@ -566,7 +568,7 @@ export async function postPayOutInTx(
   })
   if (previo) return previo.id
   const sessionId = await cajaAbiertaBloqueadaEnTx(tx, i.venueId, i.caja)
-  if (!sessionId) throw new ConflictError('Abre caja para devolver en efectivo.', 'CASH_DRAWER_NOT_OPEN')
+  if (!sessionId) throw sinCajaParaDevolver()
   const event = await tx.cashDrawerEvent.create({
     data: {
       sessionId,

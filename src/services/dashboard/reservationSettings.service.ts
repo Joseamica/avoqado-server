@@ -339,6 +339,27 @@ export function dejaDepositoSinMonto(current: AjusteDeDeposito | null, next: Aju
   )
 }
 
+export function exigirCuentaParaAprobar(
+  current: { requireAccount?: boolean; requireCustomerApproval?: boolean } | null | undefined,
+  normalized: Record<string, unknown>,
+): void {
+  // 🔴 Fase 1 — aprobar clientes exige que se pida cuenta: sin cuenta no hay a quién
+  // aprobar. El CHECK de la migración lo garantiza en la base, pero ahí el fallo sale como
+  // un 500 ilegible; aquí sale como una instrucción de qué prender primero. Se evalúa
+  // contra la fila ACTUAL, no sólo contra el payload: prender la aprobación en un venue que
+  // ya pide cuenta es válido aunque el payload no mencione `requireAccount`.
+  const nextRequireApproval =
+    typeof normalized.requireCustomerApproval === 'boolean'
+      ? normalized.requireCustomerApproval
+      : (current?.requireCustomerApproval ?? false)
+  const nextRequireAccount = typeof normalized.requireAccount === 'boolean' ? normalized.requireAccount : (current?.requireAccount ?? false)
+  if (nextRequireApproval && !nextRequireAccount) {
+    throw new BadRequestError(
+      'Para aprobar clientes primero activa "Requerir cuenta" en Reservaciones > Configuración: sin cuenta no hay a quién aprobar.',
+    )
+  }
+}
+
 /**
  * Update reservation settings for a venue.
  */
@@ -376,22 +397,7 @@ export async function updateReservationSettings(venueId: string, data: Reservati
 
     if (dejaDepositoSinMonto(current, normalized)) throw new BadRequestError(MENSAJE_DEPOSITO_SIN_MONTO)
 
-    // 🔴 Fase 1 — aprobar clientes exige que se pida cuenta: sin cuenta no hay a quién
-    // aprobar. El CHECK de la migración lo garantiza en la base, pero ahí el fallo sale como
-    // un 500 ilegible; aquí sale como una instrucción de qué prender primero. Se evalúa
-    // contra la fila ACTUAL, no sólo contra el payload: prender la aprobación en un venue que
-    // ya pide cuenta es válido aunque el payload no mencione `requireAccount`.
-    const nextRequireApproval =
-      typeof normalized.requireCustomerApproval === 'boolean'
-        ? normalized.requireCustomerApproval
-        : (current?.requireCustomerApproval ?? false)
-    const nextRequireAccount =
-      typeof normalized.requireAccount === 'boolean' ? normalized.requireAccount : (current?.requireAccount ?? false)
-    if (nextRequireApproval && !nextRequireAccount) {
-      throw new BadRequestError(
-        'Para aprobar clientes primero activa "Requerir cuenta" en Reservaciones > Configuración: sin cuenta no hay a quién aprobar.',
-      )
-    }
+    exigirCuentaParaAprobar(current, normalized)
 
     const wasStaffAware = current?.capacityMode === 'per_staff' || current?.showStaffPicker === true
     const nextCapacityMode = typeof normalized.capacityMode === 'string' ? normalized.capacityMode : (current?.capacityMode ?? 'pacing')

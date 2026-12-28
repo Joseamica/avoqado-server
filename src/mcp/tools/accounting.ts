@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 
 import { getBankAndCashSummary, getBusinessSummary, getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
-import { createAccount, getCatalog, seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
+import { createAccount, getCatalog, resolveScopeOrNull, seedBaseChart } from '@/services/fiscal/chartOfAccounts.service'
 import { getMappings, setMapping } from '@/services/fiscal/accountMapping.service'
 import { createManualEntry, listEntries } from '@/services/fiscal/journalEntry.service'
 import { currentPeriod, getTrialBalance } from '@/services/fiscal/trialBalance.service'
@@ -1964,6 +1964,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'CFDI', 'El candado de periodo')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
       if (!confirm) {
+        if (!(await resolveScopeOrNull(venueId))) return text({ ok: false, needsFiscalSetup: true })
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -2007,6 +2008,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'CFDI', 'El candado de periodo')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
       if (!confirm) {
+        if (!(await resolveScopeOrNull(venueId))) return text({ ok: false, needsFiscalSetup: true })
         return text({
           ok: false,
           requiresConfirmation: true,
