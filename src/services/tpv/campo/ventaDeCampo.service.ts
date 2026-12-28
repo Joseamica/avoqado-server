@@ -352,7 +352,7 @@ const esDeEstaVenta = (
 /** La SIM (registrada, sin vender, en custodia de la persona) y el precio contra el de su categoría HOY. */
 async function revisarLaSimYElPrecio(t: Trabajo, precio: Prisma.Decimal): Promise<{ serializedItemId: string; precio: Prisma.Decimal }> {
   const scan = await serializedInventoryService.scan(t.venueId, t.serial)
-  if (scan.status === 'module_disabled') throw new BadRequestError('Serialized inventory module is not enabled for this venue') // el de sellSerializedItem
+  if (scan.status === 'module_disabled') throw new BadRequestError('Módulo de inventario serializado no habilitado') // el de sellSerializedItem
   if (scan.status === 'already_sold') throw simYaVendida()
   if (scan.status === 'not_registered' || !scan.item)
     throw new ConflictError('Esta SIM no está registrada en el inventario.', 'SIM_NO_REGISTRADA')

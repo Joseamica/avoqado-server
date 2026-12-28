@@ -12,9 +12,11 @@ import prisma from '../../utils/prismaClient'
 import { moduleService, MODULE_CODES } from '../modules/module.service'
 import { getMergedCategories } from '../dashboard/category-resolution.service'
 import logger from '@/config/logger'
+import { ConflictError } from '../../errors/AppError'
 import { SimCustodyError } from '../../lib/sim-custody-error-codes'
 import { buildCustodyDataForScanner } from './custodyAssignment.helper'
 import { parseDbDateRange } from '../../utils/datetime'
+import { mismoNombre } from '../../utils/mismoNombre'
 
 // ==========================================
 // SERIAL NORMALIZATION
@@ -46,6 +48,38 @@ function normalizeSerials(serials: string[]): string[] {
 const MX_ICCID_REGEX = /^8952\d{15,16}F?$/
 export function isValidMxIccid(raw: string): boolean {
   return MX_ICCID_REGEX.test(normalizeSerial(raw))
+}
+
+/**
+ * El rechazo de un artículo marcado como dañado (hz:3d4be3d8:D4). Es un error y no un `ScanStatus` nuevo: un estado deja vender a
+ * quien olvide mirarlo, y las terminales de hoy leen uno desconocido como «no está dada de alta»; el `message` de un error sí lo pintan.
+ */
+export function articuloDanado(serialNumber: string): ConflictError {
+  return new ConflictError(`«${serialNumber}» está marcado como dañado y no se puede vender. Avísale a tu gerente.`, 'ITEM_DAMAGED')
+}
+
+/**
+ * Una misma serie puede tener varias fichas: la de la organización y la que crea la carga de existencias de cada sucursal. Se vende una,
+ * pero el daño pudo quedar en otra (`markAsDamaged` marca la de la sucursal; las perdidas se marcaron por script en la de la organización):
+ * quien vende pregunta por todas (hz:3d4be3d8:D4). Sin ficha de la organización sólo cuentan las de su
+ * sucursal (una vieja pudo guardarse en minúsculas): las de dos sucursales son artículos distintos.
+ */
+export async function danadoEnSuOtraFicha(
+  client: Prisma.TransactionClient,
+  { venueId, organizationId, serialNumber }: Pick<SerializedItem, 'venueId' | 'organizationId' | 'serialNumber'>,
+): Promise<boolean> {
+  const mismaSerie = { serialNumber: { in: [...new Set([serialNumber, serialNumber.toUpperCase(), serialNumber.toLowerCase()])] } }
+  const deLaOrganizacion = venueId
+    ? await client.serializedItem.findFirst({
+        where: { ...mismaSerie, venueId: null, organization: { venues: { some: { id: venueId } } } },
+        select: { organizationId: true },
+      })
+    : { organizationId }
+  const suyas = deLaOrganizacion
+    ? [{ organizationId: deLaOrganizacion.organizationId }, { venue: { organizationId: deLaOrganizacion.organizationId! } }]
+    : [{ venueId }]
+  const danadas = await client.serializedItem.count({ where: { ...mismaSerie, status: 'DAMAGED', OR: suyas } })
+  return danadas > 0
 }
 
 // ==========================================
@@ -103,6 +137,7 @@ export class SerializedInventoryService {
    * - 'already_sold': Item exists but was already sold
    * - 'not_registered': Item doesn't exist in system
    * - 'module_disabled': Module is not enabled for this venue
+   * @throws ConflictError ITEM_DAMAGED: un dañado no se vende. Un devuelto (RETURNED) sí: regresó al inventario.
    */
   async scan(venueId: string, serialNumber: string): Promise<ScanResult> {
     serialNumber = normalizeSerial(serialNumber)
@@ -125,11 +160,12 @@ export class SerializedInventoryService {
     // made them wrongly "not_registered" and unsellable. Match case-insensitively
     // so the scan always finds the SIM. (Asana 1215767957979215, 2026-06-16.)
     const item = await this.db.serializedItem.findFirst({
-      where: { venueId, serialNumber: { equals: serialNumber, mode: 'insensitive' } },
+      where: { venueId, serialNumber: mismoNombre(serialNumber) },
       include: { category: true },
     })
 
     if (item) {
+      if (item.status === 'DAMAGED') throw articuloDanado(item.serialNumber)
       if (item.status === 'SOLD') {
         return {
           found: true,
@@ -139,6 +175,7 @@ export class SerializedInventoryService {
           suggestedPrice: null,
         }
       }
+      if (await danadoEnSuOtraFicha(this.db, item)) throw articuloDanado(item.serialNumber)
 
       return {
         found: true,
@@ -153,6 +190,7 @@ export class SerializedInventoryService {
     const orgItem = await this.findOrgItem(venueId, serialNumber)
 
     if (orgItem) {
+      if (orgItem.status === 'DAMAGED') throw articuloDanado(orgItem.serialNumber)
       if (orgItem.status === 'SOLD') {
         return {
           found: true,
@@ -162,6 +200,7 @@ export class SerializedInventoryService {
           suggestedPrice: null,
         }
       }
+      if (await danadoEnSuOtraFicha(this.db, orgItem)) throw articuloDanado(orgItem.serialNumber)
 
       return {
         found: true,
@@ -321,16 +360,19 @@ export class SerializedInventoryService {
       skipCustodyCheck?: boolean
       /** Override the sold timestamp (manual back-office sales backdate to the real sale day). */
       soldAt?: Date
+      /** La ficha que ya se revisó y con la que se armó el renglón: se vende ésa, sin volver a buscarla por su serie. */
+      fichaId?: string
     },
   ): Promise<{ item: SerializedItem; deprecationWarning: string | null }> {
     serialNumber = normalizeSerial(serialNumber)
     const client = tx || this.db
 
     // 1. Locate item (venue-level first, org-level fallback)
-    const item =
-      (await client.serializedItem.findUnique({
-        where: { venueId_serialNumber: { venueId, serialNumber } },
-      })) ?? (await this.findOrgItem(venueId, serialNumber, client))
+    const item = opts?.fichaId
+      ? await client.serializedItem.findUniqueOrThrow({ where: { id: opts.fichaId } })
+      : ((await client.serializedItem.findUnique({
+          where: { venueId_serialNumber: { venueId, serialNumber } },
+        })) ?? (await this.findOrgItem(venueId, serialNumber, client)))
 
     if (!item) {
       // Preserve legacy error surface: attempt update to trigger Prisma's not-found.
@@ -352,18 +394,22 @@ export class SerializedInventoryService {
 
     // 3. Update — include sellingVenueId for org-level items
     const isOrgLevel = !item.venueId
-    const updated = await client.serializedItem.update({
-      where: { id: item.id },
-      data: {
-        status: 'SOLD',
-        custodyState: 'SOLD', // anti-drift mirror
-        soldAt: opts?.soldAt ?? new Date(),
-        orderItemId,
-        ...(isOrgLevel ? { sellingVenueId: venueId } : {}),
-      },
-    })
+    const data = {
+      status: 'SOLD' as const,
+      custodyState: 'SOLD' as const, // anti-drift mirror
+      soldAt: opts?.soldAt ?? new Date(),
+      orderItemId,
+      ...(isOrgLevel ? { sellingVenueId: venueId } : {}),
+    }
+    // Dentro de una transacción la venta todavía se puede deshacer: si alguien marcó dañada esta ficha u otra de la misma serie después de
+    // revisarla, se rechaza en vez de pisar la marca. Sin ella (después del cobro) se termina de marcar: el dinero ya entró (hz:3d4be3d8:D4).
+    if (tx) {
+      const { count } = await tx.serializedItem.updateMany({ where: { id: item.id, status: { not: 'DAMAGED' } }, data })
+      if (!count || (await danadoEnSuOtraFicha(tx, item))) throw articuloDanado(item.serialNumber)
+      return { item: { ...item, ...data }, deprecationWarning }
+    }
 
-    return { item: updated, deprecationWarning }
+    return { item: await client.serializedItem.update({ where: { id: item.id }, data }), deprecationWarning }
   }
 
   /**
@@ -383,7 +429,7 @@ export class SerializedInventoryService {
     // lowercase serials so a sellable SIM is never blocked at the sell gate.
     const item =
       (await this.db.serializedItem.findFirst({
-        where: { venueId, serialNumber: { equals: serialNumber, mode: 'insensitive' } },
+        where: { venueId, serialNumber: mismoNombre(serialNumber) },
       })) ?? (await this.findOrgItem(venueId, serialNumber, this.db))
     if (!item) return { deprecationWarning: null }
     const deprecationWarning = await this.applyCustodyPrecheck(item, opts)
@@ -982,7 +1028,7 @@ export class SerializedInventoryService {
         venueId: null,
         // Case-insensitive defense-in-depth (matches scan()/ensureSellable()):
         // tolerate legacy lowercase serials. (Asana 1215767957979215.)
-        serialNumber: { equals: serialNumber, mode: 'insensitive' },
+        serialNumber: mismoNombre(serialNumber),
       },
       include: { category: true },
     })

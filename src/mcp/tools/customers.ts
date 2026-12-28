@@ -17,6 +17,7 @@ import {
   decideCustomerApprovalFromDashboard,
   updateCustomer,
 } from '@/services/dashboard/customer.dashboard.service'
+import { venueRequiresApproval } from '@/services/public/customerBookingAccess.service'
 import { MobileUpdateCustomerSchema } from '@/schemas/dashboard/customer.schema'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
@@ -554,7 +555,15 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       const [customer] = await prisma.customer.findMany({
         where: { ...where, active: true, id: customerId },
         take: 1,
-        select: { id: true, firstName: true, lastName: true, email: true, approvalStatus: true, approvalVersion: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          approvalStatus: true,
+          approvalVersion: true,
+          approvalDecidedAt: true,
+        },
       })
       if (!customer) {
         return text({ ok: false, error: `No encontré al cliente ${customerId} en ese negocio.` })
@@ -562,18 +571,34 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
 
       const nombre = [customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.email || customer.id
       const etiqueta = decision === 'APPROVED' ? 'APROBAR' : 'RECHAZAR'
-      const otro = cayoEnOtro([customer.id, customer.approvalVersion])
+      const pideAprobacion = await venueRequiresApproval(prisma, venueId)
+      const otro = cayoEnOtro([customer.id, customer.approvalVersion, customer.email, pideAprobacion])
       if (otro) return otro
 
       if (!confirm) {
+        // El correo sale de la misma fila que la decisión (`decideCustomerApproval`): también al aprobar, y no si ya estaba decidido así.
+        const yaDecidido = customer.approvalStatus === decision && !!customer.approvalDecidedAt
+        const correo = yaDecidido ? null : customer.email
+        const aviso = yaDecidido
+          ? 'Ya estaba decidido así: no cambia nada, ni el motivo, ni sale correo.'
+          : [
+              pideAprobacion
+                ? `${decision === 'APPROVED' ? 'Aprobar le permite' : 'Rechazar le impide'} reservar en línea.`
+                : 'Hoy el negocio no pide aprobación: puede reservar en línea con esta decisión o sin ella.',
+              // El aviso sale segundos después y lee la ficha en ese momento (`customerApprovalOutbox`): se dice la de hoy, no se promete.
+              correo ? `Le llega un correo; hoy su ficha tiene ${correo}.` : 'Le llegaría un correo, pero hoy su ficha no tiene.',
+            ].join(' ')
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null },
+          preview: { customer: nombre, from: customer.approvalStatus, to: decision, reason: reason ?? null, correo },
           message:
             `Vas a ${etiqueta} a ${nombre}: ${customer.approvalStatus} → ${decision}` +
-            (reason ? `\nMotivo (lo verá el cliente): ${reason}` : '') +
-            (decision === 'REJECTED' ? '\n\nRechazar le impide reservar en línea y le llega un correo.' : '') +
+            // La plantilla de aprobación no lleva el motivo; la de rechazo, sí. Si ya estaba decidido así, ni se guarda.
+            (reason && !yaDecidido
+              ? `\nMotivo (${decision === 'REJECTED' ? 'va en el correo de rechazo' : 'sólo queda guardado, no va en el correo'}): ${reason}`
+              : '') +
+            `\n\n${aviso}` +
             '\n\nConfirma con el operador que esto es lo que pidió; luego vuelve a llamar con confirm:true.',
         })
       }

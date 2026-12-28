@@ -1,10 +1,19 @@
 /** hz:39ee10e9:D9 · `create_discount` automático: cuánto quita de verdad y que se aplica solo. El manual no pide confirmar. */
 import prisma from '@/utils/prismaClient'
+import { issueConfirmation } from '@/mcp/confirmation'
 import { registerDiscountTools } from '@/mcp/tools/discounts'
+import { resolveScope } from '@/mcp/scope'
 import { evaluateAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
 import { orden } from '../../commission/_mundoComisiones'
 import { ensena } from '../../../__helpers__/ensenaLoQueGuarda'
+import { conectarPorElCatalogo } from '../../../__helpers__/mcp-por-el-catalogo'
 import { mundoDelAsistente } from './_mundo'
+
+// El catálogo certificado crece por tandas y aquí se prueba con todas prendidas.
+jest.mock('@/mcp/directory/catalog', () => {
+  const real = jest.requireActual('@/mcp/directory/catalog')
+  return { ...real, DIRECTORY_TOOLS: real.directoryToolsForTier(real.DIRECTORY_TIERS.length) }
+})
 
 const mundo = mundoDelAsistente('descuento', registerDiscountTools)
 const pedir = (args: Record<string, unknown>) => ({ venueId: mundo.m.venueId, automatic: true, ...args })
@@ -143,4 +152,32 @@ it('una cortesía sin otro número pedido no trae el «Pediste»', async () => {
 it('🔴 el manual sigue igual: se crea sin confirmar y contesta el número que se pidió (así lo revisó el directorio)', async () => {
   const r = await mundo.c.call('create_discount', { venueId: mundo.m.venueId, name: 'A mano', type: 'comp', value: 30 })
   expect(r).toEqual({ ok: true, discount: { id: r.discount.id, name: 'A mano', type: 'COMP', value: 30 } })
+})
+
+describe('lo que ya funcionaba sigue igual', () => {
+  const dueno = async () => ({ ...(await resolveScope(mundo.m.owner, mundo.m.orgId)), scopes: ['mcp:read', 'mcp:write'] })
+
+  it('en el catálogo certificado, uno que no es automático se crea en un paso, como siempre', async () => {
+    const scope = await dueno()
+    const c = await conectarPorElCatalogo(s => registerDiscountTools(s, scope), scope, 'directory')
+    try {
+      const args = { venueId: mundo.m.venueId, type: 'percentage', value: 10 }
+      const certificado = await c.call('create_discount', { ...args, name: 'Vecinos' })
+      expect(certificado).toEqual({ ok: true, discount: { id: expect.any(String), name: 'Vecinos', type: 'PERCENTAGE', value: 10 } })
+      expect(await mundo.c.call('create_discount', { ...args, name: 'Vecinas' })).toEqual({
+        ...certificado,
+        discount: { ...certificado.discount, id: expect.any(String), name: 'Vecinas' },
+      })
+      expect(Object.keys(c.esquema('create_discount'))).not.toContain('automatic') // el automático no se ofrece ahí
+    } finally {
+      await c.close()
+    }
+  })
+
+  it('una confirmación que firmó la versión anterior, sin decir en quién cayó, todavía sirve', async () => {
+    const intent = pedir({ name: 'De antes', type: 'percentage', value: 10 })
+    const confirmationToken = issueConfirmation(await dueno(), 'create_discount', intent, {})
+    expect(await mundo.c.call('create_discount', { ...intent, confirm: true, confirmationToken })).toMatchObject({ ok: true })
+    expect(await prisma.discount.count({ where: { venueId: mundo.m.venueId, name: 'De antes' } })).toBe(1)
+  })
 })

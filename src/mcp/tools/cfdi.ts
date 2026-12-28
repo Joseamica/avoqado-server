@@ -12,7 +12,7 @@ import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { hasPermission } from '@/services/access/access.service'
 import { emitRefundCreditNote, getRefundCreditNoteStatus, type RefundCreditNoteStatus } from '@/services/fiscal/cfdiCreditNote.service'
 import { operationHash } from '@/utils/operationHash'
-import { sendCfdiByEmail } from '@/services/fiscal/cfdiEmail.service'
+import { correoDelReceptor, sendCfdiByEmail } from '@/services/fiscal/cfdiEmail.service'
 import { estadoDeCancelacion, extraccionesPendientes, type EstadoDeCancelacion } from '@/services/fiscal/cfdi.service'
 import { vistaPreviaContrato, confirmarContratoIvaIncluido } from '@/services/fiscal/confirmarContratoDePrecio.service'
 import {
@@ -870,14 +870,18 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
       }
       const cfdi = await prisma.cfdi.findFirst({
         where: { id: cfdiId, venueId },
-        select: { status: true, serie: true, folio: true, uuid: true, receptorNombre: true, receptorRfc: true },
+        select: { status: true, serie: true, folio: true, uuid: true, receptorNombre: true, receptorRfc: true, entrada: true },
       })
       if (!cfdi) return text({ ok: false, error: 'No encontré esa factura en tus locales.' })
       if (cfdi.status !== 'STAMPED') return text({ ok: false, error: 'Sólo se puede enviar por correo una factura timbrada.' })
 
       const folio = [cfdi.serie, cfdi.folio].filter(Boolean).join('-') || cfdi.uuid
-      const destino = email ?? 'el correo del receptor registrado al facturar'
       if (!confirm) {
+        // El mismo que usa el envío; sin él (facturas viejas) va al que tiene guardado el proveedor de facturación, y aquí no se conoce.
+        const destino =
+          email ??
+          (await correoDelReceptor(cfdi.entrada, venueId)) ??
+          'el correo que el proveedor de facturación tiene de ese cliente (aquí no lo puedo ver; para elegirlo tú, pásame uno)'
         siSeRepite()
         return text({
           ok: false,

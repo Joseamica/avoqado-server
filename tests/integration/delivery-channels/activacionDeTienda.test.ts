@@ -11,10 +11,13 @@ import { DeliveryProvider, StaffRole } from '@prisma/client'
 import { env } from '@/config/env'
 import prisma from '@/utils/prismaClient'
 import * as uberHttp from '@/services/delivery-channels/providers/uber-eats/uber.http'
+import * as uberToken from '@/services/delivery-channels/providers/uber-eats/uber.token'
 import * as intents from '@/services/delivery-channels/core/deliveryConnectIntent.service'
 import * as claims from '@/services/delivery-channels/core/deliveryStoreClaim.service'
 import * as adapterRegistry from '@/services/delivery-channels/core/adapterRegistry'
 import { pauseChannelLink, updateChannelLink } from '@/services/delivery-channels/core/deliveryChannelLink.service'
+import { syncChannelAvailability, syncChannelMenu } from '@/services/delivery-channels/core/menuSync.service'
+import { uberAdapter } from '@/services/delivery-channels/providers/uber-eats/uber.adapter'
 import { processUberEvent } from '@/services/delivery-channels/providers/uber-eats/uber.eventProcessor'
 import { activarTiendaUber, textoResultado } from '@/controllers/delivery-channels/uber.oauth.controller'
 
@@ -138,6 +141,8 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     await prisma.deliveryConnectIntent.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
     await prisma.activityLog.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
     await prisma.deliveryChannelLink.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.product.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.menuCategory.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
     await prisma.venueFeature.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
     await prisma.staffVenue.deleteMany({ where: { staffId } })
     await prisma.venue.deleteMany({ where: { id: { in: [venueA, venueB] } } })
@@ -393,6 +398,199 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
     expect(await prisma.deliveryChannelLink.count({ where: { externalLocationId: s2, ownerAuthorizedAt: { not: null } } })).toBe(0)
     // La reclamación que creó la fila la suelta: S2 no queda atada a este negocio.
     expect(await prisma.deliveryChannelLink.count({ where: { externalLocationId: s2 } })).toBe(0)
+  })
+
+  it('🔴 la carta de Uber nunca se vacía: ni al conectar sin productos cargados, ni al apagarlos todos', async () => {
+    // hz:nube0000:na3c3139. Uber REEMPLAZA el menú entero: uno sin artículos borra la carta que el negocio hizo a mano.
+    const store = nuevaTienda()
+    const menus: number[] = []
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) menus.push((o.body as { items: unknown[] }).items.length)
+      return OK
+    })
+    const pasada = async () => (await syncChannelMenu(await link(store))).outcome
+
+    expect(outcome(await activar(await activando(venueB, [store])), store)).toBe('ACTIVATED')
+    expect(await pasada()).toBe('FAILED')
+    expect(menus).toEqual([])
+
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueB, name: 'Café', slug: `cafe-${sufijo}` } })
+    const producto = await prisma.product.create({
+      data: { venueId: venueB, categoryId: categoria.id, name: 'Latte', sku: `LATTE-${sufijo}`, price: 60 },
+    })
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toEqual([1])
+
+    await prisma.product.update({ where: { id: producto.id }, data: { active: false } })
+    expect(await pasada()).toBe('FAILED')
+    expect(menus).toEqual([1])
+
+    // La carta sigue allá, así que un agotado que se apagó NO se vuelve a ofrecer; al prenderlo, sí.
+    const agotados: string[] = []
+    jest.spyOn(uberAdapter, 'setItemSoldOut').mockImplementation(async (sku, _tienda, agotado) => {
+      agotados.push(`${sku}:${agotado}`)
+      return { ok: true, status: 200, raw: '' }
+    })
+    await prisma.deliveryChannelLink.update({ where: { id: (await link(store)).id }, data: { config: { soldOutSkus: [producto.sku] } } })
+    await syncChannelAvailability(await link(store))
+    expect(agotados).toEqual([])
+
+    // Uber pide la carta mientras todo está apagado: la de allá ya no cuenta como publicada, y sale en cuanto haya un producto.
+    expect((await syncChannelMenu(await link(store), { force: true })).outcome).toBe('FAILED')
+    await prisma.product.update({ where: { id: producto.id }, data: { active: true } })
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toEqual([1, 1])
+    await syncChannelAvailability(await link(store))
+    expect(agotados).toEqual([`${producto.sku}:false`])
+  })
+
+  it('🔴 tras una revocación, al reconectar la carta se publica de nuevo aunque nada haya cambiado en Avoqado', async () => {
+    // hz:8e9e1f77:D1. Sin permiso, la carta de allá la pudo cambiar el negocio a mano: la huella de antes ya no prueba nada.
+    const store = nuevaTienda()
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Té', slug: `te-${sufijo}` } })
+    await prisma.product.create({ data: { venueId: venueA, categoryId: categoria.id, name: 'Chai', sku: `CHAI-${sufijo}`, price: 55 } })
+    let menus = 0
+    let alPublicar: () => Promise<void> = async () => {}
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) {
+        menus++
+        await alPublicar()
+      }
+      return OK
+    })
+    const conectar = async () => expect(outcome(await activar(await activando(venueA, [store])), store)).toBe('ACTIVATED')
+    const pasada = async () => (await syncChannelMenu(await link(store))).outcome
+
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(await pasada()).toBe('UNCHANGED')
+
+    await deprovisionar(store)
+    expect((await link(store)).lastMenuHash).toBeNull()
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toBe(2)
+
+    // Y si el permiso se retira MIENTRAS el envío viaja, su respuesta tardía no vuelve a dar la carta por publicada.
+    alPublicar = async () => {
+      alPublicar = async () => {}
+      await deprovisionar(store)
+    }
+    expect((await syncChannelMenu(await link(store), { force: true })).outcome).toBe('FAILED')
+    expect((await link(store)).lastMenuHash).toBeNull()
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect(menus).toBe(4)
+
+    // Y una copia del canal leída ANTES de la revocación: relee el permiso y manda la carta de ahora, no se queda en FAILED.
+    const viejo = await link(store)
+    await deprovisionar(store)
+    await conectar()
+    expect(await pasada()).toBe('PUBLISHED')
+    expect((await syncChannelMenu(viejo, { force: true })).outcome).toBe('PUBLISHED')
+    expect(await pasada()).toBe('UNCHANGED')
+  })
+
+  it('🔴 dos envíos de la misma tienda a la vez, con una revocación en medio: al final allá queda la carta de ahora', async () => {
+    // Codex r4: el viejo (Latte) sale, el dueño cambia a Té y reconecta, y Uber pide la carta. Si el viejo llegaba DESPUÉS del nuevo,
+    // allá quedaba Latte y aquí la huella de Té: «al día» para siempre.
+    const store = nuevaTienda()
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Barra', slug: `barra-${sufijo}` } })
+    const base = { venueId: venueA, categoryId: categoria.id, price: 60 }
+    const latte = await prisma.product.create({ data: { ...base, name: 'Latte', sku: `LATTE-${sufijo}` } })
+    let alla = ''
+    let soltarElViejo = () => {}
+    let salioElViejo = () => {}
+    const viejoEnCamino = new Promise<void>(r => (salioElViejo = r))
+    const detenido = new Promise<void>(r => (soltarElViejo = r))
+    let envios = 0
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) {
+        if (++envios === 1) {
+          salioElViejo()
+          await detenido
+        }
+        alla = JSON.stringify(o.body)
+      }
+      return OK
+    })
+    const conectar = async () => expect(outcome(await activar(await activando(venueA, [store])), store)).toBe('ACTIVATED')
+
+    await conectar()
+    const viejo = syncChannelMenu(await link(store))
+    await viejoEnCamino
+    await prisma.product.update({ where: { id: latte.id }, data: { active: false } })
+    await prisma.product.create({ data: { ...base, name: 'Matcha', sku: `MATCHA-${sufijo}` } })
+    await deprovisionar(store)
+    await conectar()
+    const nuevo = syncChannelMenu(await link(store), { force: true })
+    await new Promise(r => setTimeout(r, 300)) // sin la fila, aquí el nuevo ya habría llegado y sellado
+    soltarElViejo()
+    await Promise.all([viejo, nuevo])
+    await syncChannelMenu(await link(store))
+
+    expect(alla).toContain(`MATCHA-${sufijo}`)
+    expect(alla).not.toContain(`LATTE-${sufijo}`)
+    expect((await syncChannelMenu(await link(store))).outcome).toBe('UNCHANGED')
+  })
+
+  it('🔴 si el canal cambia de tienda mientras un envío espera su turno, ese envío se descarta: no toca ninguna de las dos', async () => {
+    // Codex r5 y r6: mandaba la lista de la nueva a la vieja, o pisaba la carta que la nueva lleva a mano.
+    const [vieja, nueva] = [nuevaTienda(), nuevaTienda()]
+    const categoria = await prisma.menuCategory.create({ data: { venueId: venueA, name: 'Jugos', slug: `jugos-${sufijo}` } })
+    await prisma.product.create({ data: { venueId: venueA, categoryId: categoria.id, name: 'Verde', sku: `VERDE-${sufijo}`, price: 45 } })
+    const recibieron: string[] = []
+    let salio = () => {}
+    let soltar = () => {}
+    const enCamino = new Promise<void>(r => (salio = r))
+    const detenido = new Promise<void>(r => (soltar = r))
+    jest.spyOn(uberToken, 'getUberAppToken').mockResolvedValue('token-de-prueba')
+    jest.spyOn(uberHttp, 'uberRequest').mockImplementation(async (_deps, o) => {
+      if (/\/menus$/.test(o.path)) {
+        recibieron.push(o.storeId as string)
+        if (recibieron.length === 1) {
+          salio()
+          await detenido
+        }
+      }
+      return OK
+    })
+    expect(outcome(await activar(await activando(venueA, [vieja])), vieja)).toBe('ACTIVATED')
+
+    const primero = syncChannelMenu(await link(vieja))
+    await enCamino
+    const enEspera = syncChannelMenu(await link(vieja), { force: true })
+    const { id } = await link(vieja)
+    await prisma.deliveryChannelLink.update({ where: { id }, data: { externalLocationId: nueva } })
+    soltar()
+
+    expect((await primero).outcome).toBe('FAILED') // era de la otra tienda: no da por publicada la de ahora
+    expect((await enEspera).outcome).toBe('FAILED')
+    expect(recibieron).toEqual([vieja])
+    await expect(syncChannelAvailability({ ...(await link(nueva)), externalLocationId: vieja })).rejects.toThrow('cambió de tienda')
+    // La nueva, si se sincroniza sola, recibe la suya en la siguiente pasada.
+    expect((await syncChannelMenu(await link(nueva))).outcome).toBe('PUBLISHED')
+    expect(recibieron).toEqual([vieja, nueva])
+
+    // Y el «mándame tu carta» que Uber hizo para la VIEJA, al reintentarse, tampoco toca la nueva: se da por terminado (Codex r7).
+    const eventId = `t18-menu-${vieja}`
+    const pedido = await prisma.deliveryOrderEvent.create({
+      data: {
+        provider: DeliveryProvider.UBER_EATS,
+        externalEventId: eventId,
+        eventType: 'store.menu_refresh_request',
+        payload: { event_id: eventId, event_type: 'store.menu_refresh_request', meta: { user_id: vieja, resource_id: vieja } },
+        channelLinkId: id,
+        venueId: venueA,
+        dedupKey: `UBER_EATS:${eventId}`,
+      },
+    })
+    await processUberEvent(pedido.id)
+    expect(recibieron).toEqual([vieja, nueva])
+    expect((await prisma.deliveryOrderEvent.findUniqueOrThrow({ where: { id: pedido.id } })).status).toBe('PROCESSED')
   })
 
   it('revocación registrada POR TIENDA después de reclamar (el webhook no alcanzó a ver el vínculo) ⇒ la finalización la ve (P1-3)', async () => {

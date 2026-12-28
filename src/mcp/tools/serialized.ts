@@ -128,7 +128,7 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_serialized_item',
-    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (it goes back to the warehouse and is unlinked from the order it was sold on) or DAMAGED (it goes back to the warehouse, stops counting as available and stays linked to its sale, if any). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
+    'Mark a serialized item (SIM / ICCID / barcode) as RETURNED (it goes back to the warehouse and is unlinked from the order it was sold on) or DAMAGED (it goes back to the warehouse, stops counting as available, can no longer be sold and stays linked to its sale, if any). Identify it by serial number within a venue you can access. IMPORTANT: this changes INVENTORY state only — it does NOT refund the customer or reverse the payment. Any money refund is separate (cash by hand, or a card refund done physically on the terminal). By DEFAULT it only PREVIEWS; call again with confirm:true to apply. This WRITES — requires inventory:adjust.',
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       serialNumber: z.string().min(1).describe('Serial number / ICCID / barcode of the item'),
@@ -169,7 +169,6 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
       if (otro) return otro
       if (!confirm) {
         const queda = action === 'returned' ? 'RETURNED' : 'DAMAGED'
-        // Sin «ya no se puede vender» ni «queda libre para venderse»: la terminal todavía no distingue un dañado (hz:3d4be3d8:D4).
         const effect =
           `${ficha.status === queda ? 'ya estaba' : 'queda'} como ${action === 'returned' ? 'devuelto' : 'dañado'} y ` +
           `${ficha.custodyState === 'ADMIN_HELD' ? 'sigue en el' : 'regresa al'} almacén`
@@ -187,6 +186,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
           message: [
             `«${ficha.serialNumber}» (${ficha.category.name}) ${effect}.`,
             ficha.status === 'AVAILABLE' ? 'Deja de contarse como disponible.' : null,
+            // Un dañado no se vende (hz:3d4be3d8:D4). De un devuelto no se promete que sí: puede haber otra ficha suya dañada, o faltar que se lo asignen a alguien.
+            action === 'damaged' ? 'Ya no se puede vender.' : ficha.status === 'DAMAGED' ? 'Deja de estar marcado como dañado.' : null,
             venta
               ? `${action === 'returned' ? 'Se desliga de' : 'Sigue ligado a'} la venta ${venta}, que no cambia: aquí no se le devuelve dinero al cliente.`
               : null,
@@ -663,7 +664,8 @@ export function registerSerializedTools(server: McpServer, scope: McpScope) {
           message:
             `Esto pasará ${serialNumbers.length} SIM(s) a "${toPromoterFullName}". Solo se mueven los que un promotor ya trae ` +
             '(aceptados en la TPV o pendientes de aceptar); los que siguen en bodega o en poder del supervisor se rechazan con ' +
-            'NOT_IN_PROMOTER_STATE (hay que asignarlos por la cadena normal). Ni la venta ni el supervisor se tocan. Confirma con ' +
+            'NOT_IN_PROMOTER_STATE (hay que asignarlos por la cadena normal). Los ya aceptados quedan aceptados a nombre de ' +
+            `"${toPromoterFullName}", sin que los acepte en la TPV. Ni la venta ni el supervisor se tocan. Confirma con ` +
             'el operador; luego vuelve a llamar con confirm:true.',
         })
       }

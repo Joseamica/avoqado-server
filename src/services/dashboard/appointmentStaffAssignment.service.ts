@@ -96,7 +96,7 @@ export interface FindEligibleStaffForDayWindowsArgs {
 
 export interface FindLegacyStaffAvailabilityForDayWindowsArgs {
   venueId: string
-  staffId: string
+  staffIds: string[]
   windows: StaffDayWindow[]
   checkedAt: Date
   excludeReservationId?: string
@@ -472,7 +472,7 @@ async function assertLoadedStaffEligible(
 }
 
 function candidateConflictOr(
-  candidates: AllocationCandidate[],
+  candidates: Pick<AllocationCandidate, 'staffId'>[],
   venuesByStaff: Map<string, string[]>,
   staffField: 'assignedStaffId' | 'staffId',
 ) {
@@ -480,6 +480,16 @@ function candidateConflictOr(
     [staffField]: candidate.staffId,
     venueId: { in: venuesByStaff.get(candidate.staffId) ?? [] },
   }))
+}
+
+function groupVenuesByStaff(memberships: { staffId: string; venueId: string }[]): Map<string, string[]> {
+  const venuesByStaff = new Map<string, string[]>()
+  for (const membership of memberships) {
+    const venueIds = venuesByStaff.get(membership.staffId) ?? []
+    if (!venueIds.includes(membership.venueId)) venueIds.push(membership.venueId)
+    venuesByStaff.set(membership.staffId, venueIds)
+  }
+  return venuesByStaff
 }
 
 function nextLocalDate(localDate: string): string {
@@ -506,67 +516,59 @@ function intervalsOverlap(left: TimeInterval, right: TimeInterval): boolean {
 }
 
 /**
- * Read-side counterpart of assertLegacyStaffEligible. It intentionally skips
- * ProductStaff and StaffSchedule, but still filters every generated window by
- * active membership, venue-master blocks, and organization-wide commitments.
+ * Read-side counterpart of assertLegacyStaffEligible, for one or many people: who is free in each window. It intentionally skips
+ * ProductStaff and StaffSchedule, but still filters every generated window by active membership, venue-master blocks, and
+ * organization-wide commitments (hz:dfe25992:D38). One read per table for the whole day, never per person or per hour.
  */
 export async function findLegacyStaffAvailabilityForDayWindows(
   db: Prisma.TransactionClient,
   args: FindLegacyStaffAvailabilityForDayWindowsArgs,
-): Promise<boolean[]> {
+): Promise<Set<string>[]> {
   if (!validDate(args.checkedAt)) throw new BadRequestError('La ventana de la cita es inválida')
   for (const window of args.windows) assertValidWindow(window.startsAt, window.endsAt, args.checkedAt)
   if (args.windows.length === 0) return []
 
-  const member = await loadExplicitMembership(db, args.venueId, args.staffId)
-  if (!member) return args.windows.map(() => false)
+  // En qué sucursales de la organización de ésta trabaja cada quien: con ésta se sabe quién es miembro activo, con las demás dónde buscar.
+  const memberships = await db.staffVenue.findMany({
+    where: { staffId: { in: args.staffIds }, venue: { organization: { venues: { some: { id: args.venueId } } } } },
+    select: { staffId: true, venueId: true, active: true, staff: { select: { active: true } } },
+  })
+  const members = memberships.filter(row => row.venueId === args.venueId && row.active && row.staff.active)
+  if (members.length === 0) return args.windows.map(() => new Set())
+  const staffIds = members.map(member => member.staffId)
+  const venuesByStaff = groupVenuesByStaff(memberships)
 
   const envelope = {
     startsAt: new Date(Math.min(...args.windows.map(window => window.startsAt.getTime()))),
     endsAt: new Date(Math.max(...args.windows.map(window => window.endsAt.getTime()))),
   }
-  const memberships = await db.staffVenue.findMany({
-    where: { staffId: args.staffId, venue: { organizationId: member.venue.organizationId } },
-    select: { venueId: true },
-  })
-  const venueIds = [...new Set(memberships.map(membership => membership.venueId))]
   const overlap = { startsAt: { lt: envelope.endsAt }, endsAt: { gt: envelope.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationOverlap = { startsAt: { lt: envelope.endsAt }, blockedEndsAt: { gt: envelope.startsAt } }
 
   const [reservations, classes, holds, externalBlocks] = await Promise.all([
-    db.reservation
-      .findMany({
-        where: {
-          venueId: { in: venueIds },
-          assignedStaffId: args.staffId,
-          status: { in: ACTIVE_RESERVATION_STATUSES },
-          ...reservationOverlap,
-          ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
-        },
-        select: { startsAt: true, endsAt: true, blockedEndsAt: true },
-      })
-      // El intervalo ocupado termina en el fin de BLOQUE, no en el del servicio.
-      // `?? endsAt` es la red: sin el dato, la cita sigue ocupando su horario.
-      .then(rows => rows.map(row => ({ startsAt: row.startsAt, endsAt: row.blockedEndsAt ?? row.endsAt }))),
-    db.classSession.findMany({
+    db.reservation.findMany({
       where: {
-        venueId: { in: venueIds },
-        assignedStaffId: args.staffId,
-        status: 'SCHEDULED',
-        ...overlap,
+        OR: candidateConflictOr(members, venuesByStaff, 'assignedStaffId'),
+        status: { in: ACTIVE_RESERVATION_STATUSES },
+        ...reservationOverlap,
+        ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
       },
-      select: { startsAt: true, endsAt: true },
+      select: { assignedStaffId: true, startsAt: true, endsAt: true, blockedEndsAt: true },
+    }),
+    db.classSession.findMany({
+      where: { OR: candidateConflictOr(members, venuesByStaff, 'assignedStaffId'), status: 'SCHEDULED', ...overlap },
+      select: { assignedStaffId: true, startsAt: true, endsAt: true },
     }),
     db.slotHold.findMany({
       where: {
-        venueId: { in: venueIds },
-        staffId: args.staffId,
+        OR: candidateConflictOr(members, venuesByStaff, 'staffId'),
         ...overlap,
         expiresAt: { gt: args.checkedAt },
         ...(args.excludeHoldId && { id: { not: args.excludeHoldId } }),
       },
       select: {
+        staffId: true,
         startsAt: true,
         endsAt: true,
         expiresAt: true,
@@ -578,21 +580,31 @@ export async function findLegacyStaffAvailabilityForDayWindows(
       where: {
         OR: [
           { venueId: args.venueId, staffId: null, ...overlap },
-          { staffId: args.staffId, ...overlap },
+          { staffId: { in: staffIds }, ...overlap },
         ],
       },
-      select: { startsAt: true, endsAt: true, staffId: true, venueId: true },
+      select: { startsAt: true, endsAt: true, staffId: true },
     }),
   ])
 
+  // `staffId: null` es un bloqueo del calendario del negocio: ocupa a todos.
+  const busy: (TimeInterval & { staffId: string | null })[] = [
+    // El intervalo ocupado termina en el fin de BLOQUE, no en el del servicio.
+    // `?? endsAt` es la red: sin el dato, la cita sigue ocupando su horario.
+    ...reservations.map(row => ({ staffId: row.assignedStaffId, startsAt: row.startsAt, endsAt: row.blockedEndsAt ?? row.endsAt })),
+    ...classes.map(row => ({ staffId: row.assignedStaffId, startsAt: row.startsAt, endsAt: row.endsAt })),
+    ...holds.filter(row => isLiveSlotHold(row, args.checkedAt, args.excludeReservationId)),
+    ...externalBlocks,
+  ]
+
   return args.windows.map(window => {
-    const interval = { startsAt: window.startsAt, endsAt: window.endsAt }
-    return !(
-      reservations.some(row => intervalsOverlap(row, interval)) ||
-      classes.some(row => intervalsOverlap(row, interval)) ||
-      holds.some(row => isLiveSlotHold(row, args.checkedAt, args.excludeReservationId) && intervalsOverlap(row, interval)) ||
-      externalBlocks.some(row => intervalsOverlap(row, interval))
-    )
+    const free = new Set(staffIds)
+    for (const row of busy) {
+      if (!intervalsOverlap(row, window)) continue
+      if (row.staffId === null) return new Set()
+      free.delete(row.staffId)
+    }
+    return free
   })
 }
 
@@ -683,12 +695,7 @@ export async function findEligibleStaffForDayWindows(
     }),
   ])
 
-  const venuesByStaff = new Map<string, string[]>()
-  for (const membership of organizationMemberships) {
-    const venueIds = venuesByStaff.get(membership.staffId) ?? []
-    if (!venueIds.includes(membership.venueId)) venueIds.push(membership.venueId)
-    venuesByStaff.set(membership.staffId, venueIds)
-  }
+  const venuesByStaff = groupVenuesByStaff(organizationMemberships)
   const envelopeOverlap = { startsAt: { lt: envelope.endsAt }, endsAt: { gt: envelope.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationEnvelopeOverlap = { startsAt: { lt: envelope.endsAt }, blockedEndsAt: { gt: envelope.startsAt } }
@@ -874,12 +881,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
   ])
   if (venueMasterBlock) throw noAvailableStaff()
 
-  const venuesByStaff = new Map<string, string[]>()
-  for (const membership of organizationMemberships) {
-    const venueIds = venuesByStaff.get(membership.staffId) ?? []
-    if (!venueIds.includes(membership.venueId)) venueIds.push(membership.venueId)
-    venuesByStaff.set(membership.staffId, venueIds)
-  }
+  const venuesByStaff = groupVenuesByStaff(organizationMemberships)
   const overlap = { startsAt: { lt: args.endsAt }, endsAt: { gt: args.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationOverlap = { startsAt: { lt: args.endsAt }, blockedEndsAt: { gt: args.startsAt } }
