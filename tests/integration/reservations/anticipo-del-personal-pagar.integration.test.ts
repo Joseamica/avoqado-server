@@ -669,6 +669,20 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       expect(meta).toHaveBeenCalledTimes(1)
     })
 
+    it('D23 · le agregan la lada mientras sale: la liga llegó a ese teléfono, y la cita dice que se envió', async () => {
+      const guestPhone = telefono()
+      const { id } = await pedida({ customerId: null, guestPhone })
+      meta.mockImplementationOnce(async () => {
+        await panel('put', id, { cuerpo: { guestPhone: `+52${guestPhone}` } }).expect(200)
+        return aceptada()
+      })
+      const { body } = await panel('post', `${id}/deposit-request/send`).expect(200)
+      expect(body).toMatchObject({
+        whatsapp: 'SENT',
+        reservation: { guestPhone: `+52${guestPhone}`, depositLinkSentAt: expect.any(String) },
+      })
+    })
+
     it('D23 · el minuto cuenta desde que WhatsApp la aceptó, no desde que se terminó de anotar', async () => {
       const { id } = await pedida({ customerId: await ficha() })
       const mandar = () => mandarLigaDelAnticipo({ venueId: venueId!, reservationId: id, staffId: staffId! })
@@ -768,11 +782,13 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       const otraFicha = async (id: string, phone: string) => updateCustomer(venueId!, (await leer(id)).customerId!, { phone }, staffId)
 
       it.each<[string, (id: string) => Promise<unknown>]>([
-        ['corrigen el teléfono de la cita', id => conOtroTelefono(id, telefono())],
+        ['corrigen el teléfono de la cita', id => conOtroTelefono(id, telefono())], // sin ficha: con ella, manda el de la ficha
         ['corrigen el teléfono de su ficha', id => otraFicha(id, telefono())],
         ['piden otro importe', id => otroImporte(id)],
-      ])('%s mientras Meta contesta: no guarda que salió', async (_caso, accion) => {
-        const { id } = await pedida({ customerId: await ficha() })
+      ])('%s mientras Meta contesta: no guarda que salió', async (caso, accion) => {
+        const { id } = await pedida(
+          caso.endsWith('de la cita') ? { customerId: null, guestPhone: telefono() } : { customerId: await ficha() },
+        )
         meta.mockImplementation(async () => {
           await accion(id)
           return aceptada()

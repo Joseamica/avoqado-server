@@ -535,6 +535,8 @@ const RECIEN_MANDADA_MS = 60_000
  * ponytail: en memoria, el SERVIDOR es uno; al publicar conviven dos unos segundos y podrían salir dos mensajes.
  */
 const mandadas = new Map<string, Promise<'SENT' | 'FAILED'>>()
+/** El mismo teléfono con o sin su lada es el mismo: no le sale otra liga, y la que salió cuenta como suya. */
+const elMismo = (telefono: string) => canonicalPhoneE164(telefono) ?? telefono
 
 /**
  * hz:0e9fdf20:D23: la pida quien la pida (la caja, el panel o la IA), sale una vez por minuto. Quien la pide mientras WhatsApp contesta (hasta
@@ -555,7 +557,7 @@ export async function mandarLigaDelAnticipo(
   const { phone } = contactoDeLaReserva(cita)
   if (!phone) return 'NO_PHONE'
 
-  const cual = [reservationId, depositRequestedAt.getTime(), canonicalPhoneE164(phone) ?? phone].join(' ')
+  const cual = [reservationId, depositRequestedAt.getTime(), elMismo(phone)].join(' ')
   const ya = mandadas.get(cual)
   if (ya) return ya
   const olvidar = () => mandadas.delete(cual)
@@ -572,7 +574,7 @@ async function enviarLiga(
   { staffId, procedencia }: { staffId: string; procedencia?: Procedencia },
   alSalir: () => void,
 ): Promise<'SENT' | 'FAILED'> {
-  const { id: reservationId, venueId, venue, customer, customerId, guestPhone, depositRequestedAt } = cita
+  const { id: reservationId, venueId, venue, depositRequestedAt } = cita
   try {
     const cuando = formatInTimeZone(cita.startsAt, venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
     await sendPaymentLinkShareWhatsApp(
@@ -589,18 +591,15 @@ async function enviarLiga(
     await withDeadlockRetry(
       async tx => {
         // D23: si su teléfono se está guardando en este momento, espera a que termine; si no, todavía vería el de antes.
-        if (customerId) await tx.$queryRaw`SELECT 1 FROM "Customer" WHERE "id" = ${customerId} FOR SHARE`
-        await tx.reservation.updateMany({
-          where: {
-            id: reservationId,
-            venueId,
-            depositRequestedAt,
-            guestPhone,
-            customerId,
-            ...(customer && { customer: { phone: customer.phone } }),
-          },
-          data: { depositLinkSentAt: new Date() },
+        await tx.$queryRaw`SELECT 1 FROM "Customer" WHERE "id" = (SELECT "customerId" FROM "Reservation" WHERE "id" = ${reservationId}) FOR SHARE`
+        await tx.$queryRaw`SELECT 1 FROM "Reservation" WHERE "id" = ${reservationId} FOR UPDATE`
+        const hoy = await tx.reservation.findFirst({
+          where: { id: reservationId, venueId, depositRequestedAt },
+          include: { customer: true },
         })
+        const suTelefono = hoy && contactoDeLaReserva(hoy).phone
+        if (!suTelefono || elMismo(suTelefono) !== elMismo(phone)) return
+        await tx.reservation.update({ where: { id: reservationId }, data: { depositLinkSentAt: new Date() } })
       },
       { etiqueta: 'anticipo-liga-enviada' },
     ).catch(error => logger.error('[ANTICIPO DEL PERSONAL] Liga enviada sin anotar', { reservationId, venueId, error }))
