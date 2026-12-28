@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FORMA_DE_LLAVE_DEL_CAJON } from '@/lib/llaveDelCajon'
 import { FORMA_DE_LLAVE_DE_CUENTA } from '@/lib/llavesDeCuenta'
 import { FORMA_DE_LLAVE_DE_MESA } from '@/lib/llavesDeMesa'
 import { FORMA_DE_LLAVE_DE_TARJETAS } from '@/lib/llavesDeTarjetas'
@@ -49,6 +50,8 @@ export const createPermissionOverrideSchema = z.object({
               `|${FORMA_DE_LLAVE_DE_MERMA}` +
               // Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta en una mesa, atada a su id local, `llavesDeMesa.ts`.
               `|${FORMA_DE_LLAVE_DE_MESA}` +
+              // hz:e255fb63:D1: abrir el cajón sin una venta, atada a esa apertura, `llaveDelCajon.ts`.
+              `|${FORMA_DE_LLAVE_DEL_CAJON}` +
               '|cierre-caja:c[a-z0-9]{24}:c[a-z0-9]{24})$',
           ),
           {

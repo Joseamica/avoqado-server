@@ -9421,6 +9421,13 @@ router.get(
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
 )
+// hz:e255fb63:D1: quién abrió el cajón sin una venta. Es control de la caja, como el esperado: lo ve quien ve el esperado.
+router.get(
+  '/venues/:venueId/cash-drawer/no-sale-opens',
+  authenticateTokenMiddleware,
+  checkPermission(PERMISO_VER_ESPERADO),
+  cashDrawerController.getNoSaleOpens,
+)
 // hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
 router.get(
   '/venues/:venueId/cash-without-drawer',
