@@ -56,8 +56,9 @@ export async function resolverAtribucionDelAlta(a: AtribucionDelAlta): Promise<A
 
 export interface DatosNegocioNuevo {
   email: string
-  /** Hash de bcrypt; `null` para quien entra sólo con Google. */
+  /** Hash de bcrypt; `null` para quien entra con Google o código. */
   hashedPassword: string | null
+  emailCodeLogin?: boolean
   firstName: string
   lastName: string
   organizationName: string
@@ -91,6 +92,7 @@ export async function crearNegocioNuevo(tx: Prisma.TransactionClient, d: DatosNe
       ...(d.googleId ? { googleId: d.googleId } : {}),
       active: true,
       emailVerified: d.emailVerified,
+      ...(d.emailCodeLogin ? { emailCodeLogin: true } : {}),
       lastLoginAt: new Date(),
     },
   })

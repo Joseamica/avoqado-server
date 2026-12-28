@@ -910,6 +910,44 @@ const numberOutcomeFields = (o: NumberOutcomes): Pick<ProofOfSaleResult, 'linkin
 })
 
 /**
+ * Lo que `createOrUpdateProofOfSale` haría hoy con esta foto y estos números de una terminal nueva, sin escribir: la vista previa del
+ * asistente (hz:39ee10e9:D9). Decide con las mismas funciones que la escritura (`placePhotos`, `numberNotWritten`).
+ */
+export async function reviewProofOfSale(
+  orgId: string,
+  p: {
+    paymentId: string
+    photoUrls: string[]
+    photoLabel: 'Vinculacion' | 'Portabilidad'
+    capture: TerminalCapture
+    linkingNumber?: string
+    portedNumber?: string
+  },
+) {
+  const sv = await prisma.saleVerification.findFirst({ where: { paymentId: p.paymentId, venue: { organizationId: orgId } } })
+  if (!sv) return null
+  const applied = (sv.appliedCaptureSeqs ?? {}) as AppliedCaptureSeqs
+  const { slot } = placePhotos(sv.photos, p.photoUrls, undefined, p.photoLabel)
+  const enabled = await isLinkingNumberEnabledForOrg(orgId)
+  const numero = (field: NumberField, sent?: string) =>
+    sent === undefined
+      ? null
+      : {
+          antes: field === 'linking' ? sv.linkingNumber : sv.portedNumber,
+          queda: enabled ? toTerminalDigits(field, sent) : sent,
+          porQueNo: enabled ? numberNotWritten(sv, applied, field, p.capture) : ('DISABLED' as const),
+        }
+  return {
+    status: sv.status,
+    rechazo: sv.status === 'REJECTED' ? { code: 'SALE_REJECTED', message: SALE_REJECTED_MESSAGE } : null,
+    updatedAt: sv.updatedAt,
+    reemplaza: !!sv.photos[slot!],
+    linking: numero('linking', p.linkingNumber),
+    ported: numero('ported', p.portedNumber),
+  }
+}
+
+/**
  * Create or update proof-of-sale photo for a payment
  * Supports both:
  * - Legacy flow: create new record (old TPV versions, or a paid sale whose verification was never created)

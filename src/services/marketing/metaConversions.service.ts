@@ -4,7 +4,7 @@
  * El navegador sólo le cuenta a Meta que alguien dejó su correo en la landing. Desde aquí, cada 15 min (job
  * `meta-conversiones`), el SERVIDOR le avisa tres hitos de cada organización que se dio de alta sola y llegó por un
  * anuncio de Meta, UNA vez cada uno:
- *   - `CompleteRegistration`: el dueño ya verificó su correo y tiene contraseña o Google (landing, panel o Google), con la
+ *   - `CompleteRegistration`: el dueño ya verificó su correo y puede entrar con contraseña, Google o código del panel, con la
  *     hora en que se vio así por primera vez.
  *   - `PrimeraVenta` (personalizado): su primer cobro real (la misma regla que «ya cobró» del CRM).
  *   - `Subscribe`: su primer pago a Avoqado (Stripe o «Por cobrar»), con el importe en pesos.
@@ -188,7 +188,7 @@ async function cuentasCreadas(v: Vuelta): Promise<Hito[]> {
       AND EXISTS (
         SELECT 1 FROM "StaffOrganization" so JOIN "Staff" s ON s."id" = so."staffId"
         WHERE so."organizationId" = o."id" AND so."role" = 'OWNER' AND so."isActive" AND s."active" AND s."emailVerified"
-          AND (s."password" IS NOT NULL OR s."googleId" IS NOT NULL))
+          AND (s."password" IS NOT NULL OR s."googleId" IS NOT NULL OR s."emailCodeLogin"))
     ORDER BY COALESCE(m."attempts", 0), o."createdAt", o."id"
     LIMIT ${BATCH}`
   return rows.map(r => ({ organizationId: r.organizationId, eventTime: r.eventTime ?? v.now }))

@@ -257,6 +257,8 @@ export async function assertCustomerAttributionUnderLock(
     actor?: CustomerAttributionActor
     paymentId?: string
     historicalOnly?: boolean
+    /** hz:39ee10e9:D9: se autorizó viendo la venta sin otro cliente. En una cuenta abierta tampoco se le quita al que llegó entretanto. */
+    sinReemplazar?: boolean
   },
 ): Promise<void> {
   const actor = args.actor ?? {}
@@ -276,10 +278,11 @@ export async function assertCustomerAttributionUnderLock(
   })
   if (!order) throw new NotFoundError('Venta no encontrada')
   const paid = await ventaYaCobradaBajoCandado(tx, args, order)
-  if (!paid?.cobrada && !args.historicalOnly) return
+  if (!paid?.cobrada && !args.historicalOnly && !args.sinReemplazar) return
   const owners = await duenosDeLaVenta(tx, args.orderId, order.customerId)
   if (reemplazaAlDueno(owners, args.customerId))
     throw new ConflictError('Esta venta ya tiene un cliente asignado y no se puede reemplazar.', CODIGO_CLIENTE_YA_ASIGNADO)
+  if (!paid?.cobrada && !args.historicalOnly) return
   // Una repetición no crea autoridad nueva ni modifica el beneficiario de la venta.
   if (owners.length > 0 && args.customerId) return
   if (!args.customerId) return

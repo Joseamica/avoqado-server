@@ -686,7 +686,8 @@ export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next
 export const releaseOrderKey = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, externalId } = req.params
-    const resultado = await liberarLlaveDePagarDespues(venueId, externalId, req.authContext?.userId ?? null)
+    const cliente = typeof req.body?.customerId === 'string' ? req.body.customerId : null
+    const resultado = await liberarLlaveDePagarDespues(venueId, externalId, req.authContext?.userId ?? null, cliente)
     res.status(200).json({ success: true, ...resultado })
   } catch (error) {
     logger.error('Error in releaseOrderKey controller:', error)

@@ -437,7 +437,7 @@
       "nombre": "Cambiar forma de entrega",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:271",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); opciones «En tienda», «Para llevar», «Entrega», «Pickup» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:282-285).",
-      "paginas": []
+      "paginas": ["android/ordenes/para-llevar-entrega-o-recoger"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/dividir-cuenta",
@@ -918,7 +918,7 @@
       "nombre": "Cumplimiento",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2517",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144).",
-      "paginas": []
+      "paginas": ["android/ordenes/para-llevar-entrega-o-recoger"]
     },
     {
       "id": "accion:nav:\"table-order\"/aplicar-descuento",

@@ -31,6 +31,7 @@ import {
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
@@ -55,6 +56,7 @@ import {
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { cancelPassBookingFromVenue } from '@/services/aggregators/core/venueCancellation'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
+import { quedaHecho } from '@/utils/quedaHecho'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
@@ -914,12 +916,12 @@ export async function createReservation(
           depositAmount,
           depositStatus: depositStatus as any,
           depositExpiresAt,
-          idempotencyKey:
-            depositAmount && !nacePagada
+          // hz:0f02ba7c:D5: el número de la página gana, también con anticipo: con él la reconoce su segundo envío.
+          idempotencyKey: context.numeroDeApartado
+            ? llaveDelApartado(venueId, context.numeroDeApartado)
+            : depositAmount && !nacePagada
               ? depositIdempotencyKey
-              : context.numeroDeApartado
-                ? llaveDelApartado(venueId, context.numeroDeApartado)
-                : undefined,
+              : undefined,
           ...(nacePagada && {
             depositPaidAt: nacePagada.pagadaEn,
             depositProcessorRef: nacePagada.paymentIntentId,
@@ -984,6 +986,7 @@ export async function createReservation(
       }
 
       if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation, modifierRows)
+      await quedaHecho(tx, 'create_reservation')
 
       return { reservation, pushRowIds, overCapacity }
     },
@@ -1370,6 +1373,8 @@ async function transitionReservation(
   startsAtVisto?: Date,
   /** Corre antes de escribir y con la cita tomada: si truena, no cambia nada. */
   antesDeEscribir?: (tx: Prisma.TransactionClient, tomada: { startsAt: Date } | undefined) => Promise<unknown>,
+  /** ¿Dijo qué se hace con lo que ya pagó? Sólo cambia lo que se le contesta si la cita ya es a otra hora. */
+  decideSuDinero = false,
 ) {
   const reservation = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
@@ -1430,7 +1435,7 @@ async function transitionReservation(
     if (antesDeEscribir || horaDeQuienDecide) {
       const filas = await tx.$queryRaw<{ startsAt: Date }[]>`
         SELECT "startsAt" FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-      if (filas?.[0]) revisarHoraVista(filas[0], horaDeQuienDecide)
+      if (filas?.[0]) revisarHoraVista(filas[0], horaDeQuienDecide, decideSuDinero)
       await antesDeEscribir?.(tx, filas?.[0])
     }
     // RACE GUARD: only update if the row is still in the source status we just read.
@@ -1652,6 +1657,7 @@ export async function markNoShow(
         }),
       opts.startsAtVisto,
       opts.answersDepositQuestion ? tx => revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW') : undefined,
+      !!deposit,
     )
   } catch (error) {
     // Ya estaba en «No asistió», o contestaron otra cosa antes (409).
@@ -1697,8 +1703,15 @@ export async function cancelReservation(
   // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
   // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `startsAtVisto`: la hora que veía al
-  // contestarlo; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
-  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; startsAtVisto?: Date; procedencia?: Record<string, string> } = {},
+  // cancelar; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
+  // `clasesVistas` (hz:39ee10e9:D9): cuántas clases del paquete se dijo que regresan; si ya son otras, no se cancela.
+  opciones: {
+    decididaEn?: Date
+    deposit?: DecisionDelDeposito
+    startsAtVisto?: Date
+    procedencia?: Record<string, string>
+    clasesVistas?: number
+  } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1734,15 +1747,12 @@ export async function cancelReservation(
             // Codex r4 #1: el plazo se mide con el MISMO instante con que la liga admitió la cancelación, no con el reloj de la
             // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
             ahora: decididaEn,
-            policy: {
-              creditRefundMode: recienInscrita(cancelada, cancelledBy, decididaEn) ? 'ALWAYS' : politica.creditRefundMode,
-              creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
-              creditLateRefundPercent: politica.creditLateRefundPercent,
-            },
+            policy: politicaDeSusClases(politica, cancelada, cancelledBy, decididaEn),
             reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
           tx,
         )
+        if (opciones.clasesVistas !== undefined && opciones.clasesVistas !== refundResult.creditsRefunded) throw loVistoCambio()
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación. Si se devuelve, la
         // devolución la hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         // hz:0e9fdf20:D4: si hay algo que preguntar y nadie lo contestó, se cancela igual y su dinero queda sin decidir.
@@ -1781,6 +1791,7 @@ export async function cancelReservation(
         // hz:0e9fdf20:D4: lo que pagó al reservar no detiene al personal: una app sin D4 nunca recibe un 409 que no conocía.
         if (loPidioElPersonal(suya)) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
       },
+      !!opciones.deposit,
     )
   } catch (err) {
     if ((err as { code?: string })?.code === 'RESERVATION_CHANGED') throw err
@@ -1845,6 +1856,35 @@ function recienInscrita(reserva: Inscrita, quien: string, ahora: Date): boolean 
     return false
   // `confirmedAt` y no `createdAt`: cambiarla de clase crea otra reserva, y con ella no vuelven a empezar los 15 minutos.
   return !!reserva.confirmedAt && ahora.getTime() - reserva.confirmedAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
+}
+
+/** La política de las clases de su paquete para ESTA cancelación. La usan quien cancela y quien lo dice antes. */
+const politicaDeSusClases = (
+  { creditRefundMode, creditFreeRefundHoursBefore, creditLateRefundPercent }: ReservationConfig['cancellation'],
+  reserva: Inscrita,
+  quien: string,
+  ahora: Date,
+) => ({
+  creditRefundMode: recienInscrita(reserva, quien, ahora) ? ('ALWAYS' as const) : creditRefundMode,
+  creditFreeRefundHoursBefore,
+  creditLateRefundPercent,
+})
+
+/** hz:39ee10e9:D9 · Las clases de su paquete que le regresarían si `quien` cancela esta reserva en `ahora`: la cuenta de `cancelReservation`. */
+export async function clasesAlCancelar(
+  reserva: Inscrita & { id: string; venueId: string; startsAt: Date; classTimeChangedAt: Date | null },
+  quien: string,
+  ahora: Date,
+) {
+  const politica = politicaDeCancelacionDeLaReserva((await getReservationSettings(reserva.venueId)).cancellation, reserva, ahora)
+  const { clasesQueRegresan } = await import('./creditPack.public.service')
+  return clasesQueRegresan({
+    venueId: reserva.venueId,
+    reservationId: reserva.id,
+    startsAt: reserva.startsAt,
+    policy: politicaDeSusClases(politica, reserva, quien, ahora),
+    ahora,
+  })
 }
 
 /** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */
@@ -3176,7 +3216,7 @@ const CAMPOS_DEL_DEPOSITO = [
   'depositRequestedAt',
   'depositLinkSentAt',
   'depositSettledAt',
-  // hz:0e9fdf20:D6: hoy van vacíos (con una devolución, D4 no deja cambiar de clase); si eso cambia, la nueva no pierde la devolución.
+  // hz:0e9fdf20:D5: la fecha en que se lo regresó el banco. Lo demás de una devolución va vacío: con una, D4 no deja cambiar de clase.
   'depositRefundedAt',
   'refundStatus',
   'refundRequestedAt',
@@ -3291,7 +3331,9 @@ export async function rescheduleClassReservation(args: {
         throw new ConflictError(
           reservation.depositStatus === 'PENDING'
             ? `Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada${oQuitarlo}.`
-            : 'El pago de esta reserva está en disputa: no se puede cambiar de clase.',
+            : esClienta
+              ? 'Reclamaste este pago a tu banco: mientras se resuelve no puedes cambiar de clase.'
+              : 'El cliente reclamó este pago a su banco: mientras se resuelve no se puede cambiar de clase.',
           'DEPOSIT_NOT_SETTLED',
         )
       }

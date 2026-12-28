@@ -478,7 +478,7 @@ export async function cambiarDestinoDeTarjeta(
 export async function cambiarTelefonoDeSaldoAFavor(
   venueId: string,
   giftCardId: string,
-  p: { telefono: string; staffId: string; expectedPhoneLast4?: string; ipAddress?: string; userAgent?: string },
+  p: { telefono: string; staffId: string; expectedPhoneLast4?: string | null; ipAddress?: string; userAgent?: string },
 ): Promise<{ phoneLast4: string }> {
   return withDeadlockRetry(tx => cambiarTelefonoDeSaldoAFavorEnTx(tx, { venueId, giftCardId, ...p }), {
     etiqueta: 'cambiarTelefonoDeSaldoAFavor',

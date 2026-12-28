@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client'
-import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import {
   assertLegacyStaffEligible,
@@ -9,12 +8,7 @@ import {
   shouldAutoAssign,
 } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/services/dashboard/reservationAvailability.service'
-import {
-  getReservationSettings,
-  isStaffAware,
-  type OperatingHours,
-  type ReservationConfig,
-} from '@/services/dashboard/reservationSettings.service'
+import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
   assertLegacyAppointmentDurationFloor,
@@ -25,6 +19,7 @@ import {
 } from '@/services/reservation/resolveAppointmentWindow'
 import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
+import { nocheDelDia } from '@/services/reservation/ratoAbierto'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
@@ -103,7 +98,13 @@ export interface MintRescheduleAppointmentHoldInput {
 const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
 
 /** hz:a71fa74a:D7: la llave con la que una cita de la página guarda el número de su apartado (`Reservation.idempotencyKey`). */
-export const llaveDelApartado = (venueId: string, numero: string) => `apartado:${venueId}:${numero}`
+const APARTADO = 'apartado:'
+export const llaveDelApartado = (venueId: string, numero: string) => `${APARTADO}${venueId}:${numero}`
+/**
+ * hz:0f02ba7c:D5: el final del número de un envío. Con él la página reconoce SU reserva y va en sus direcciones de regreso. El número
+ * completo no se contesta: con él se puede repetir el envío. Una reserva sin número guarda otra llave, que no es de ningún envío: `null`.
+ */
+export const marcaDelEnvio = (llave: string | null) => (llave?.startsWith(APARTADO) ? llave.slice(-10) : null)
 
 /** El 409 de hoy de un apartado que ya no sirve; hz:ea4f509b:D7 lo usa también la apertura de la cita por pagar. */
 export function invalidHold(): ConflictError {
@@ -142,17 +143,10 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
       return false
     }
 
-    const localDate = formatInTimeZone(startsAt, timezone, 'yyyy-MM-dd')
-    const dayKey = formatInTimeZone(startsAt, timezone, 'EEEE').toLowerCase() as keyof OperatingHours
-    const day = settings.operatingHours[dayKey]
-    if (!day?.enabled || !Array.isArray(day.ranges)) return false
-
     const intervalMs = intervalMin * 60_000
-    return day.ranges.some(range => {
-      const rangeStartsAt = fromZonedTime(`${localDate}T${range.open}:00`, timezone)
-      const rangeEndsAt = fromZonedTime(`${localDate}T${range.close}:00`, timezone)
-      const offsetMs = startsAt.getTime() - rangeStartsAt.getTime()
-      return offsetMs >= 0 && offsetMs % intervalMs === 0 && endsAt.getTime() <= rangeEndsAt.getTime()
+    return nocheDelDia(settings.operatingHours, startsAt, timezone).some(rato => {
+      const offsetMs = startsAt.getTime() - rato.startsAt.getTime()
+      return offsetMs >= 0 && offsetMs % intervalMs === 0 && endsAt.getTime() <= rato.endsAt.getTime()
     })
   } catch {
     return false

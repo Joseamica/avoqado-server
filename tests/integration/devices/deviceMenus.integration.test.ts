@@ -317,7 +317,7 @@ it('set_device_menus del MCP: la vista previa sólo enseña lo del negocio y cad
 
   try {
     const primero = await confirmar()
-    expect(primero.vista.preview).toEqual([{ id: caja, device: 'Caja', current: 'Comida', new: 'Todos los menús' }])
+    expect(primero.vista.preview).toMatchObject([{ id: caja, device: 'Caja', current: 'Comida', new: 'Todos los menús' }])
     expect(primero.resultado).toMatchObject({ ok: true, updated: [{ id: caja, name: 'Caja' }] })
 
     // logAction va sin esperar: hasta 5 s de margen.

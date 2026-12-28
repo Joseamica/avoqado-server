@@ -3,6 +3,7 @@ import {
   getAvailabilityQuerySchema,
   publicCreateHoldBodySchema,
   publicCreateReservationBodySchema,
+  rescheduleAvailabilityQuerySchema,
   rescheduleBodySchema,
   rescheduleHoldBodySchema,
   updateReservationBodySchema,
@@ -46,6 +47,16 @@ describe('getAvailabilityQuerySchema — staff-aware query contract', () => {
     expect(getAvailabilityQuerySchema.parse({ date, includeFull: 'false' }).includeFull).toBe(false)
     expect(getAvailabilityQuerySchema.safeParse({ date, includeFull: '1' }).success).toBe(false)
     expect(getAvailabilityQuerySchema.safeParse({ date, includeFull: 'yes' }).success).toBe(false)
+  })
+
+  it.each([
+    ['reservar', getAvailabilityQuerySchema],
+    ['cambiar horario', rescheduleAvailabilityQuerySchema],
+  ])('hz:dfe25992:D33 · %s acepta pedir la noche completa (`serviceDay`), y sin ella no cambia nada', (_nombre, schema) => {
+    expect((schema.parse({ date, serviceDay: 'true' }) as any).serviceDay).toBe(true)
+    expect((schema.parse({ date, serviceDay: 'false' }) as any).serviceDay).toBe(false)
+    expect(schema.parse({ date })).not.toHaveProperty('serviceDay')
+    expect(schema.safeParse({ date, serviceDay: '1' }).success).toBe(false)
   })
 
   it('accepts a non-empty server-resolved reservationId for dashboard reschedule availability', () => {

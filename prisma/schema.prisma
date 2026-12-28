@@ -1426,6 +1426,8 @@ model VenueSettings {
   googleReviewLink    String? // Raw: full Google review URL OR bare Place ID (normalized to a writereview URL on read)
   /// Lo que se le pregunta al cliente ya pagado, en la segunda pantalla y en su ticket (Pro). null = la de fábrica de cada pantalla.
   reviewQuestion      String?
+  /// Las que el dueño agregó, hasta 2 (Pro; hz:736a17d8:D1). Salen abajo de la principal, en la misma pantalla; nunca en la terminal.
+  reviewExtraQuestions String[] @default([])
 
   // Inventory
   trackInventory    Boolean       @default(false)
@@ -1510,8 +1512,9 @@ model Staff {
   // NOTE: email is GLOBALLY UNIQUE (industry standard: Stripe, Shopify, Toast)
   // One person = one Staff account, can be member of multiple orgs via StaffVenue
   email    String  @unique
-  password String? // Null for PIN-only users or OAuth users
+  password String? // También puede faltar en cuentas de PIN o Google.
   googleId String? @unique // Google OAuth ID
+  emailCodeLogin Boolean @default(false) // Sólo las altas verificadas por código del panel.
   // pin      String? // ❌ REMOVER - Se mueve a StaffVenue
 
   // Profile
@@ -6611,6 +6614,10 @@ model Review {
 
   comment String?
 
+  /// La pregunta del dueño que leyó el cliente. null = la de fábrica, o la pantalla no dijo cuál (la terminal, las apps anteriores).
+  question String?
+  answers  ReviewAnswer[]
+
   // Customer info
   customerName  String?
   customerEmail String?
@@ -6643,6 +6650,17 @@ model Review {
   @@index([paymentId]) // ✅ Nuevo índice
   @@index([servedById]) // ✅ Nuevo índice
   @@index([venueId, createdAt])
+}
+
+/// Las estrellas de una pregunta que el dueño agregó, con el texto que leyó el cliente (hz:736a17d8:D1).
+model ReviewAnswer {
+  id       String @id @default(cuid())
+  reviewId String
+  review   Review @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  question String
+  rating   Int // 1-5
+
+  @@unique([reviewId, question])
 }
 
 /// La serie de una terminal «Retirada» que alguien borró: bloqueada hasta que un superadmin la libera (hz:7d798c6d:D7). La escribe el
@@ -7108,6 +7126,9 @@ model TerminalPaymentRequest {
   processedByStaffId      String?
   rating                  Int?
   skipReview              Boolean                      @default(true)
+  /// La caja que cobra se encarga de la calificación: la pregunta en su pantalla del cliente, o no toca preguntar (sólo paquetes). La
+  /// terminal entonces no pregunta. null = no lo dijo (apps anteriores). No es `skipReview`, que en la terminal también salta la propina.
+  posHandlesReview        Boolean?
   paymentId               String? // the recorded Payment.id once COMPLETED (soft ref)
   resultJson              Json? // full terminal result, for idempotent replay
   lateResult              Boolean                      @default(false) // result arrived after TIMED_OUT/UNKNOWN
@@ -22096,6 +22117,7 @@ enum AuthMethod {
   PIN
   BIOMETRIC
   GOOGLE
+  EMAIL_CODE
 }
 
 /// Una sesión autenticada — el `sid` que el JWT lleva adentro. Revocarla es lo que hace que

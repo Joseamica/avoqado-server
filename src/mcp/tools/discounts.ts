@@ -9,7 +9,8 @@ import { auditMcpWrite } from '../audit'
 import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { createDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
-import { validarCambioDeDescuento } from '@/services/dashboard/reglasDeDescuento'
+import { validarCambioDeDescuento, valorAlEditar } from '@/services/dashboard/reglasDeDescuento'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 
 // D14 v2 (Codex r2 #2): los errores de tipo de los límites, en español; 0 y negativos los decide la regla única.
 const limiteDeUsos = z
@@ -173,11 +174,19 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           error: `Un descuento porcentual no puede ser mayor a 100% (pediste ${value}%). Para un monto fijo usa type:"fixed_amount".`,
         })
       }
-      // Confirm-gate an AUTOMATIC discount (M3): it applies BY ITSELF to qualifying orders with no
+      // Confirm-gate an AUTOMATIC discount (M3): in the online store it applies BY ITSELF, with no
       // staff action, so a mis-created one silently discounts real sales. Manual discounts (staff must
       // pick them per order) are benign config and execute directly.
+      // Lo que se guarda: una cortesía siempre es del 100 %, se pida el número que se pida.
+      const guardado = valorAlEditar(null, { type: DISCOUNT_TYPE_MAP[type], value }) ?? value
       if (automatic === true && !confirm) {
-        const human = type === 'percentage' ? `${value}%` : type === 'comp' ? 'cortesía total' : `$${value}`
+        const cortesia = type === 'comp'
+        const quita =
+          (type === 'fixed_amount' ? formatoPesos(guardado) : `el ${guardado} %`) +
+          ' de la cuenta (sin contar combos, promociones ni paquetes)' +
+          (maxDiscount !== undefined ? `, hasta ${formatoPesos(maxDiscount)}` : '') +
+          (minPurchase ? `, en cuentas de ${formatoPesos(minPurchase)} o más` : '')
+        const otroNumero = cortesia && value !== 0 && value !== guardado
         siSeRepite()
         return text({
           ok: false,
@@ -185,12 +194,23 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           preview: {
             name,
             type: DISCOUNT_TYPE_MAP[type],
-            value,
+            value: guardado,
+            ...(otroNumero ? { requestedValue: value } : {}),
+            ...(description ? { description } : {}),
             automatic: true,
             minPurchase: minPurchase ?? null,
             maxDiscount: maxDiscount ?? null,
           },
-          message: `Vas a crear un descuento AUTOMÁTICO "${name}" (${human}) que se aplicará solo, sin acción del staff, a toda orden que califique. Confirma con confirm:true.`,
+          message: [
+            `Se crea ${cortesia ? 'la cortesía' : 'el descuento'} «${name}»: quita ${quita}.`,
+            otroNumero ? `Pediste ${value}, pero una cortesía siempre es del 100 %.` : null,
+            description ? `Su descripción será «${description}»: es sólo texto, no cambia cuándo se aplica.` : null,
+            'Queda activo desde ahora.',
+            // hz:3d4be3d8:D3: hoy ninguna caja ni terminal lo pone sola. Si eso cambia, cambia también esta frase.
+            'En tu tienda en línea se aplica solo a quien entra con su cuenta; en la caja y en la terminal, tu equipo lo escoge.',
+          ]
+            .filter(Boolean)
+            .join(' '),
         })
       }
       try {
@@ -219,9 +239,13 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           entity: 'Discount',
           entityId: d.id,
           venueId,
-          data: { name, type: DISCOUNT_TYPE_MAP[type], value },
+          data: { name, type: DISCOUNT_TYPE_MAP[type], value: automatic === true ? guardado : value },
         })
-        return text({ ok: true, discount: { id: d.id, name: d.name, type: DISCOUNT_TYPE_MAP[type], value } })
+        // El que no es automático contesta como siempre: así lo revisó el directorio de Claude y OpenAI.
+        return text({
+          ok: true,
+          discount: { id: d.id, name: d.name, type: DISCOUNT_TYPE_MAP[type], value: automatic === true ? guardado : value },
+        })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

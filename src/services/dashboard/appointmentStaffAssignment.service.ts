@@ -3,6 +3,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
+import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reservation/ratoAbierto'
 import type { OperatingHours, ReservationConfig } from './reservationSettings.service'
 
 const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
@@ -96,16 +97,11 @@ export interface FindEligibleStaffForDayWindowsArgs {
 
 export interface FindLegacyStaffAvailabilityForDayWindowsArgs {
   venueId: string
-  staffId: string
+  staffIds: string[]
   windows: StaffDayWindow[]
   checkedAt: Date
   excludeReservationId?: string
   excludeHoldId?: string
-}
-
-interface TimeInterval {
-  startsAt: Date
-  endsAt: Date
 }
 
 interface AllocationCandidate {
@@ -137,19 +133,9 @@ function noAvailableStaff(): ConflictError {
   return new ConflictError('No hay profesionistas disponibles para este horario')
 }
 
-function timeRangeToInterval(localDate: string, timezone: string, open: unknown, close: unknown): TimeInterval | null {
-  if (typeof open !== 'string' || typeof close !== 'string' || !TIME_PATTERN.test(open) || !TIME_PATTERN.test(close) || close <= open) {
-    return null
-  }
-  const startsAt = fromZonedTime(`${localDate}T${open}:00`, timezone)
-  const endsAt = fromZonedTime(`${localDate}T${close}:00`, timezone)
-  if (!validDate(startsAt) || !validDate(endsAt) || startsAt.getTime() >= endsAt.getTime()) return null
-  return { startsAt, endsAt }
-}
-
-function normalizedIntervals(intervals: TimeInterval[]): TimeInterval[] {
+function normalizedIntervals(intervals: Rato[]): Rato[] {
   const ordered = [...intervals].sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
-  const result: TimeInterval[] = []
+  const result: Rato[] = []
   for (const interval of ordered) {
     const previous = result[result.length - 1]
     if (!previous || interval.startsAt.getTime() > previous.endsAt.getTime()) {
@@ -161,19 +147,19 @@ function normalizedIntervals(intervals: TimeInterval[]): TimeInterval[] {
   return result
 }
 
-function scheduleDayIntervals(schedule: OperatingHours, weekday: string, localDate: string, timezone: string): TimeInterval[] | null {
+function scheduleDayIntervals(schedule: OperatingHours, localDate: string, timezone: string): Rato[] | null {
   if (!schedule || typeof schedule !== 'object') return null
-  const day = (schedule as unknown as Record<string, unknown>)[weekday]
+  const day = (schedule as unknown as Record<string, unknown>)[diaDeLaSemana(localDate)]
   if (!day || typeof day !== 'object') return null
   const candidate = day as { enabled?: unknown; ranges?: unknown }
   if (typeof candidate.enabled !== 'boolean' || !Array.isArray(candidate.ranges)) return null
   if (!candidate.enabled) return []
 
-  const intervals: TimeInterval[] = []
+  const intervals: Rato[] = []
   for (const range of candidate.ranges) {
     if (!range || typeof range !== 'object') return null
     const persisted = range as { open?: unknown; close?: unknown }
-    const interval = timeRangeToInterval(localDate, timezone, persisted.open, persisted.close)
+    const interval = ratoAbierto(localDate, timezone, persisted.open, persisted.close)
     if (!interval) return null
     intervals.push(interval)
   }
@@ -206,7 +192,7 @@ function isValidPersistedException(exception: StaffScheduleExceptionWindow): boo
     typeof exception.endTime === 'string' &&
     TIME_PATTERN.test(exception.startTime) &&
     TIME_PATTERN.test(exception.endTime) &&
-    exception.endTime > exception.startTime
+    exception.endTime !== exception.startTime
   )
 }
 
@@ -221,39 +207,38 @@ export function isLiveSlotHold(hold: LiveSlotHoldInput, checkedAt: Date, exclude
   return Boolean(hold.heldForReservation && LIVE_RESCHEDULE_PARENT_STATUSES.includes(hold.heldForReservation.status as ReservationStatus))
 }
 
-export function staffScheduleAllowsWindow(args: {
-  startsAt: Date
-  endsAt: Date
+interface HorarioDeLaPersona {
   timezone: string
   weekly: OperatingHours | null
   exceptions: StaffScheduleExceptionWindow[]
   venueOperatingHours: OperatingHours
-}): boolean {
+}
+
+/** Los turnos de esa persona que EMPIEZAN en esa fecha, con el descanso o el horario especial de esa fecha; null si lo guardado está mal. */
+function ratosDeLaPersona(persona: HorarioDeLaPersona, localDate: string): Rato[] | null {
+  const applicable = persona.exceptions.filter(exception => exception.startDate <= localDate && exception.endDate >= localDate)
+  if (applicable.some(exception => exception.kind === 'OFF')) return []
+  if (applicable.length === 0) return scheduleDayIntervals(persona.weekly ?? persona.venueOperatingHours, localDate, persona.timezone)
+  const especiales = applicable.map(exception => ratoAbierto(localDate, persona.timezone, exception.startTime, exception.endTime))
+  return especiales.every(rato => rato !== null) ? especiales : null
+}
+
+export function staffScheduleAllowsWindow(args: HorarioDeLaPersona & { startsAt: Date; endsAt: Date }): boolean {
   try {
     if (!validDate(args.startsAt) || !validDate(args.endsAt) || args.startsAt.getTime() >= args.endsAt.getTime()) return false
     const localDate = formatInTimeZone(args.startsAt, args.timezone, 'yyyy-MM-dd')
-    const weekday = formatInTimeZone(args.startsAt, args.timezone, 'EEEE').toLowerCase()
     if (!Array.isArray(args.exceptions) || args.exceptions.some(exception => !isValidPersistedException(exception))) return false
-    const applicable = args.exceptions.filter(exception => exception.startDate <= localDate && exception.endDate >= localDate)
-
-    if (applicable.some(exception => exception.kind === 'OFF')) return false
-    const hourExceptions = applicable.filter(exception => exception.kind === 'HOURS')
-    let intervals: TimeInterval[] | null
-    if (hourExceptions.length > 0) {
-      intervals = []
-      for (const exception of hourExceptions) {
-        const interval = timeRangeToInterval(localDate, args.timezone, exception.startTime, exception.endTime)
-        if (!interval) return false
-        intervals.push(interval)
-      }
-    } else {
-      intervals = scheduleDayIntervals(args.weekly ?? args.venueOperatingHours, weekday, localDate, args.timezone)
-    }
-    if (!intervals) return false
-
-    return normalizedIntervals(intervals).some(
-      interval => interval.startsAt.getTime() <= args.startsAt.getTime() && interval.endsAt.getTime() >= args.endsAt.getTime(),
-    )
+    const turnos = ratosDeLaPersona(args, localDate)
+    if (!turnos) return false
+    const cubren = (ratos: Rato[]) =>
+      normalizedIntervals(ratos).some(
+        interval => interval.startsAt.getTime() <= args.startsAt.getTime() && interval.endsAt.getTime() >= args.endsAt.getTime(),
+      )
+    if (cubren(turnos)) return true
+    // Y la noche que empezó ayer (a la 1:00 a. m. del sábado atiende quien trabajó el viernes) o la que sigue mañana sin corte, para quien
+    // capturó viernes hasta las 12 y sábado desde las 12 (hz:dfe25992:D33).
+    const vecinos = [-1, 1].flatMap(dias => ratosDeLaPersona(args, otroDia(localDate, dias)) ?? [])
+    return cubren([...turnos, ...vecinos])
   } catch {
     return false
   }
@@ -432,8 +417,8 @@ async function assertLoadedStaffEligible(
       where: {
         staffVenueId: member.id,
         venueId: args.venueId,
-        startDate: { lte: localDate },
-        endDate: { gte: localDate },
+        startDate: { lte: otroDia(localDate, 1) },
+        endDate: { gte: otroDia(localDate, -1) },
       },
       select: { startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
     }),
@@ -472,7 +457,7 @@ async function assertLoadedStaffEligible(
 }
 
 function candidateConflictOr(
-  candidates: AllocationCandidate[],
+  candidates: Pick<AllocationCandidate, 'staffId'>[],
   venuesByStaff: Map<string, string[]>,
   staffField: 'assignedStaffId' | 'staffId',
 ) {
@@ -482,9 +467,14 @@ function candidateConflictOr(
   }))
 }
 
-function nextLocalDate(localDate: string): string {
-  const [year, month, day] = localDate.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10)
+function groupVenuesByStaff(memberships: { staffId: string; venueId: string }[]): Map<string, string[]> {
+  const venuesByStaff = new Map<string, string[]>()
+  for (const membership of memberships) {
+    const venueIds = venuesByStaff.get(membership.staffId) ?? []
+    if (!venueIds.includes(membership.venueId)) venueIds.push(membership.venueId)
+    venuesByStaff.set(membership.staffId, venueIds)
+  }
+  return venuesByStaff
 }
 
 function candidateSupportsProducts(mappingsByMember: Map<string, Set<string>>, candidateId: string, productCount: number): boolean {
@@ -501,72 +491,64 @@ function sortAllocationCandidates<T extends AllocationCandidate>(candidates: T[]
   })
 }
 
-function intervalsOverlap(left: TimeInterval, right: TimeInterval): boolean {
+function intervalsOverlap(left: Rato, right: Rato): boolean {
   return left.startsAt.getTime() < right.endsAt.getTime() && left.endsAt.getTime() > right.startsAt.getTime()
 }
 
 /**
- * Read-side counterpart of assertLegacyStaffEligible. It intentionally skips
- * ProductStaff and StaffSchedule, but still filters every generated window by
- * active membership, venue-master blocks, and organization-wide commitments.
+ * Read-side counterpart of assertLegacyStaffEligible, for one or many people: who is free in each window. It intentionally skips
+ * ProductStaff and StaffSchedule, but still filters every generated window by active membership, venue-master blocks, and
+ * organization-wide commitments (hz:dfe25992:D38). One read per table for the whole day, never per person or per hour.
  */
 export async function findLegacyStaffAvailabilityForDayWindows(
   db: Prisma.TransactionClient,
   args: FindLegacyStaffAvailabilityForDayWindowsArgs,
-): Promise<boolean[]> {
+): Promise<Set<string>[]> {
   if (!validDate(args.checkedAt)) throw new BadRequestError('La ventana de la cita es inválida')
   for (const window of args.windows) assertValidWindow(window.startsAt, window.endsAt, args.checkedAt)
   if (args.windows.length === 0) return []
 
-  const member = await loadExplicitMembership(db, args.venueId, args.staffId)
-  if (!member) return args.windows.map(() => false)
+  // En qué sucursales de la organización de ésta trabaja cada quien: con ésta se sabe quién es miembro activo, con las demás dónde buscar.
+  const memberships = await db.staffVenue.findMany({
+    where: { staffId: { in: args.staffIds }, venue: { organization: { venues: { some: { id: args.venueId } } } } },
+    select: { staffId: true, venueId: true, active: true, staff: { select: { active: true } } },
+  })
+  const members = memberships.filter(row => row.venueId === args.venueId && row.active && row.staff.active)
+  if (members.length === 0) return args.windows.map(() => new Set())
+  const staffIds = members.map(member => member.staffId)
+  const venuesByStaff = groupVenuesByStaff(memberships)
 
   const envelope = {
     startsAt: new Date(Math.min(...args.windows.map(window => window.startsAt.getTime()))),
     endsAt: new Date(Math.max(...args.windows.map(window => window.endsAt.getTime()))),
   }
-  const memberships = await db.staffVenue.findMany({
-    where: { staffId: args.staffId, venue: { organizationId: member.venue.organizationId } },
-    select: { venueId: true },
-  })
-  const venueIds = [...new Set(memberships.map(membership => membership.venueId))]
   const overlap = { startsAt: { lt: envelope.endsAt }, endsAt: { gt: envelope.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationOverlap = { startsAt: { lt: envelope.endsAt }, blockedEndsAt: { gt: envelope.startsAt } }
 
   const [reservations, classes, holds, externalBlocks] = await Promise.all([
-    db.reservation
-      .findMany({
-        where: {
-          venueId: { in: venueIds },
-          assignedStaffId: args.staffId,
-          status: { in: ACTIVE_RESERVATION_STATUSES },
-          ...reservationOverlap,
-          ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
-        },
-        select: { startsAt: true, endsAt: true, blockedEndsAt: true },
-      })
-      // El intervalo ocupado termina en el fin de BLOQUE, no en el del servicio.
-      // `?? endsAt` es la red: sin el dato, la cita sigue ocupando su horario.
-      .then(rows => rows.map(row => ({ startsAt: row.startsAt, endsAt: row.blockedEndsAt ?? row.endsAt }))),
-    db.classSession.findMany({
+    db.reservation.findMany({
       where: {
-        venueId: { in: venueIds },
-        assignedStaffId: args.staffId,
-        status: 'SCHEDULED',
-        ...overlap,
+        OR: candidateConflictOr(members, venuesByStaff, 'assignedStaffId'),
+        status: { in: ACTIVE_RESERVATION_STATUSES },
+        ...reservationOverlap,
+        ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
       },
-      select: { startsAt: true, endsAt: true },
+      select: { assignedStaffId: true, startsAt: true, endsAt: true, blockedEndsAt: true },
+    }),
+    db.classSession.findMany({
+      where: { OR: candidateConflictOr(members, venuesByStaff, 'assignedStaffId'), status: 'SCHEDULED', ...overlap },
+      select: { assignedStaffId: true, startsAt: true, endsAt: true },
     }),
     db.slotHold.findMany({
       where: {
-        venueId: { in: venueIds },
-        staffId: args.staffId,
+        OR: candidateConflictOr(members, venuesByStaff, 'staffId'),
         ...overlap,
         expiresAt: { gt: args.checkedAt },
         ...(args.excludeHoldId && { id: { not: args.excludeHoldId } }),
       },
       select: {
+        staffId: true,
         startsAt: true,
         endsAt: true,
         expiresAt: true,
@@ -578,21 +560,31 @@ export async function findLegacyStaffAvailabilityForDayWindows(
       where: {
         OR: [
           { venueId: args.venueId, staffId: null, ...overlap },
-          { staffId: args.staffId, ...overlap },
+          { staffId: { in: staffIds }, ...overlap },
         ],
       },
-      select: { startsAt: true, endsAt: true, staffId: true, venueId: true },
+      select: { startsAt: true, endsAt: true, staffId: true },
     }),
   ])
 
+  // `staffId: null` es un bloqueo del calendario del negocio: ocupa a todos.
+  const busy: (Rato & { staffId: string | null })[] = [
+    // El intervalo ocupado termina en el fin de BLOQUE, no en el del servicio.
+    // `?? endsAt` es la red: sin el dato, la cita sigue ocupando su horario.
+    ...reservations.map(row => ({ staffId: row.assignedStaffId, startsAt: row.startsAt, endsAt: row.blockedEndsAt ?? row.endsAt })),
+    ...classes.map(row => ({ staffId: row.assignedStaffId, startsAt: row.startsAt, endsAt: row.endsAt })),
+    ...holds.filter(row => isLiveSlotHold(row, args.checkedAt, args.excludeReservationId)),
+    ...externalBlocks,
+  ]
+
   return args.windows.map(window => {
-    const interval = { startsAt: window.startsAt, endsAt: window.endsAt }
-    return !(
-      reservations.some(row => intervalsOverlap(row, interval)) ||
-      classes.some(row => intervalsOverlap(row, interval)) ||
-      holds.some(row => isLiveSlotHold(row, args.checkedAt, args.excludeReservationId) && intervalsOverlap(row, interval)) ||
-      externalBlocks.some(row => intervalsOverlap(row, interval))
-    )
+    const free = new Set(staffIds)
+    for (const row of busy) {
+      if (!intervalsOverlap(row, window)) continue
+      if (row.staffId === null) return new Set()
+      free.delete(row.staffId)
+    }
+    return free
   })
 }
 
@@ -663,8 +655,8 @@ export async function findEligibleStaffForDayWindows(
       where: {
         venueId: args.venueId,
         staffVenueId: { in: staffVenueIds },
-        startDate: { lte: lastLocalDate },
-        endDate: { gte: firstLocalDate },
+        startDate: { lte: otroDia(lastLocalDate, 1) },
+        endDate: { gte: otroDia(firstLocalDate, -1) },
       },
       select: { staffVenueId: true, startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
     }),
@@ -683,12 +675,7 @@ export async function findEligibleStaffForDayWindows(
     }),
   ])
 
-  const venuesByStaff = new Map<string, string[]>()
-  for (const membership of organizationMemberships) {
-    const venueIds = venuesByStaff.get(membership.staffId) ?? []
-    if (!venueIds.includes(membership.venueId)) venueIds.push(membership.venueId)
-    venuesByStaff.set(membership.staffId, venueIds)
-  }
+  const venuesByStaff = groupVenuesByStaff(organizationMemberships)
   const envelopeOverlap = { startsAt: { lt: envelope.endsAt }, endsAt: { gt: envelope.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationEnvelopeOverlap = { startsAt: { lt: envelope.endsAt }, blockedEndsAt: { gt: envelope.startsAt } }
@@ -740,7 +727,7 @@ export async function findEligibleStaffForDayWindows(
         status: { in: ACTIVE_RESERVATION_STATUSES },
         startsAt: {
           gte: fromZonedTime(`${firstLocalDate}T00:00:00`, timezone),
-          lt: fromZonedTime(`${nextLocalDate(firstLocalDate)}T00:00:00`, timezone),
+          lt: fromZonedTime(`${otroDia(firstLocalDate, 1)}T00:00:00`, timezone),
         },
         ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
       },
@@ -856,8 +843,8 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
       where: {
         venueId: args.venueId,
         staffVenueId: { in: staffVenueIds },
-        startDate: { lte: localDate },
-        endDate: { gte: localDate },
+        startDate: { lte: otroDia(localDate, 1) },
+        endDate: { gte: otroDia(localDate, -1) },
       },
       select: { staffVenueId: true, startDate: true, endDate: true, kind: true, startTime: true, endTime: true },
     }),
@@ -874,12 +861,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
   ])
   if (venueMasterBlock) throw noAvailableStaff()
 
-  const venuesByStaff = new Map<string, string[]>()
-  for (const membership of organizationMemberships) {
-    const venueIds = venuesByStaff.get(membership.staffId) ?? []
-    if (!venueIds.includes(membership.venueId)) venueIds.push(membership.venueId)
-    venuesByStaff.set(membership.staffId, venueIds)
-  }
+  const venuesByStaff = groupVenuesByStaff(organizationMemberships)
   const overlap = { startsAt: { lt: args.endsAt }, endsAt: { gt: args.startsAt } }
   // Ver nota en `assertOrganizationStaffAvailability`: sólo Reservation tiene buffer.
   const reservationOverlap = { startsAt: { lt: args.endsAt }, blockedEndsAt: { gt: args.startsAt } }
@@ -928,7 +910,7 @@ export async function resolveStaffAssignment(tx: Prisma.TransactionClient, args:
         status: { in: ACTIVE_RESERVATION_STATUSES },
         startsAt: {
           gte: fromZonedTime(`${localDate}T00:00:00`, timezone),
-          lt: fromZonedTime(`${nextLocalDate(localDate)}T00:00:00`, timezone),
+          lt: fromZonedTime(`${otroDia(localDate, 1)}T00:00:00`, timezone),
         },
         ...(args.excludeReservationId && { id: { not: args.excludeReservationId } }),
       },

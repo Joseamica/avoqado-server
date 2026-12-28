@@ -35,7 +35,7 @@ export function correoCapturado(entrada: unknown): string | undefined {
  * factura ORIGINAL que acredita, del mismo negocio: las capturadas antes del 30-sep traían el de un perfil por RFC, que podía
  * ser de otra persona. Sin fuente fiable, `undefined` (no se adivina).
  */
-async function correoDelReceptor(entrada: unknown, venueId: string): Promise<string | undefined> {
+export async function correoDelReceptor(entrada: unknown, venueId: string): Promise<string | undefined> {
   const egreso = entrada as { tipo?: unknown; originalCfdiId?: unknown } | null
   if (egreso?.tipo !== 'EGRESO') return correoCapturado(entrada)
   if (typeof egreso.originalCfdiId !== 'string') return undefined

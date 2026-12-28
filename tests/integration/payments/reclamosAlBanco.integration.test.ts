@@ -1,6 +1,6 @@
 /**
- * Integration (REAL DB) — la revisión de cada hora de los reclamos al banco, cuenta por cuenta de Stripe (hz:0e9fdf20:D7; las citas las
- * suma hz:0e9fdf20:D5), y la de lo que el negocio reembolsó desde su Stripe (hz:866db0a4:D1). Stripe va simulado; la base es real.
+ * Integration (REAL DB) — la revisión de cada hora de los reclamos al banco, cuenta por cuenta de Stripe (hz:0e9fdf20:D7, y las citas en
+ * hz:0e9fdf20:D5), y la de lo que el negocio reembolsó desde su Stripe (hz:866db0a4:D1). Stripe va simulado; la base es real.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
@@ -8,12 +8,15 @@ const listDisputes = jest.fn()
 const listAccountRefunds = jest.fn()
 jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => ({ listDisputes, listAccountRefunds }) }))
 // A quién se le avisa lo prueba `reclamoDeVenta.integration`; el de verdad arrastra los sockets y la terminal.
-jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: async () => [] }))
+const mockDuenos = jest.fn(async (_venueId: string): Promise<Array<{ staffId: string }>> => [])
+jest.mock('@/services/tpv/avisoDeCobroTardio', () => ({ __esModule: true, duenosYGerentes: (v: string) => mockDuenos(v) }))
 
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { revisarDevolucionesDeVentas } from '@/services/payments/devolucionDeVenta'
+import type { DisputeState } from '@/services/payments/providers/provider.interface'
+import { CATEGORIA_RECLAMO_DE_CITA } from '@/services/payments/reclamoDeCita'
 import { CATEGORIA_SIN_REVISAR, revisarReclamos } from '@/services/payments/reclamosAlBanco'
 
 const RUN = Date.now()
@@ -209,27 +212,146 @@ describe('revisarReclamos: qué cuentas se leen y qué pasa si una falla (integr
     expect(otro.resolvedAt).toBeNull()
   })
 
-  it('un reclamo de una venta deja su caso; el de una cita (hz:0e9fdf20:D5) se salta', async () => {
+  const reclamo = (paymentIntentId: string | null, extra: Partial<DisputeState> = {}): DisputeState => ({
+    id: `du_${alAzar()}${alAzar()}`,
+    status: 'needs_response',
+    reason: 'fraudulent',
+    amountCents: 50_000,
+    currency: 'MXN',
+    chargeAmountCents: 50_000,
+    amountRefundedCents: 0,
+    dueBy: null,
+    paymentIntentId,
+    metadata: {},
+    ...extra,
+  })
+  /** Lo que Stripe contesta de cada cuenta. */
+  const contesta = (porCuenta: Record<string, DisputeState[]>) => listDisputes.mockImplementation(async c => porCuenta[c.id] ?? [])
+  const susReclamos = async (venueId: string) =>
+    (await prisma.moneyAnomaly.findMany({ where: { venueId, category: { not: CATEGORIA_SIN_REVISAR } }, select: { stripeEventId: true } }))
+      .map(c => c.stripeEventId)
+      .sort()
+  const suCita = (venueId: string) => prisma.reservation.findFirstOrThrow({ where: { venueId } })
+  const suPago = async (venueId: string) => (await prisma.payment.findFirstOrThrow({ where: { venueId } })).processorId
+
+  it('un reclamo de una venta deja su caso, y el de una cita (hz:0e9fdf20:D5) el suyo', async () => {
     const { cuentaId, venueId } = await negocio({ cobro: 'pago' })
-    const { processorId } = await prisma.payment.findFirstOrThrow({ where: { venueId } })
-    const reclamo = (id: string, metadata: Record<string, string>) => ({
-      id: `${id}_${cuentaId}`,
-      status: 'needs_response',
-      reason: 'fraudulent',
-      amountCents: 50_000,
-      currency: 'MXN',
-      chargeAmountCents: 50_000,
-      amountRefundedCents: 0,
-      dueBy: null,
-      paymentIntentId: processorId,
-      metadata,
-    })
-    listDisputes.mockImplementation(async c =>
-      c.id === cuentaId ? [reclamo('du_venta', {}), reclamo('du_cita', { reservationId: 'x' })] : [],
-    )
+    const pago = await suPago(venueId)
+    const [venta, cita] = [reclamo(pago), reclamo(pago, { metadata: { reservationId: 'x' } })]
+    contesta({ [cuentaId]: [venta, cita] })
     await revisarReclamos()
-    const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId }, select: { stripeEventId: true } })
-    expect(abiertos).toEqual([{ stripeEventId: `reclamo-venta:du_venta_${cuentaId}` }])
+    expect(await susReclamos(venueId)).toEqual([`reclamo-venta:${venta.id}`, `reclamo:${cita.id}`])
+  })
+
+  describe('las citas y las clases (hz:0e9fdf20:D5)', () => {
+    /** El de la cita de ese negocio. */
+    const deSuCita = async (venueId: string, extra: Partial<DisputeState> = {}) => {
+      const { id, depositProcessorRef } = await suCita(venueId)
+      return reclamo(depositProcessorRef, { metadata: { reservationId: id }, ...extra })
+    }
+
+    it('una cita en DISPUTED pagada hace 600 días sigue mirándose', async () => {
+      const [enDisputa, pagada] = [await negocio({ cobro: 'cita', dias: 600 }), await negocio({ cobro: 'cita', dias: 600 })]
+      await prisma.reservation.updateMany({ where: { venueId: enDisputa.venueId }, data: { depositStatus: 'DISPUTED' } })
+      await revisarReclamos()
+      expect(leidas()).toContain(enDisputa.cuentaId)
+      expect(leidas()).not.toContain(pagada.cuentaId)
+    })
+
+    it('sólo entran los que traen reservationId: una liga, un paquete, un pedido y un cobro propio del negocio se ignoran; una cita entra', async () => {
+      const [ventas, cita] = [await negocio({ cobro: 'paquete' }), await negocio({ cobro: 'cita' })]
+      const { stripePaymentIntentId } = await prisma.creditPackPurchase.findFirstOrThrow({ where: { venueId: ventas.venueId } })
+      const deLaCita = await deSuCita(cita.venueId)
+      contesta({
+        [ventas.cuentaId]: [
+          reclamo('pi_liga', { metadata: { type: 'payment_link' } }),
+          reclamo(stripePaymentIntentId),
+          reclamo('pi_pedido', { metadata: { orderId: 'o' } }),
+          reclamo('pi_propio'),
+        ],
+        [cita.cuentaId]: [deLaCita],
+      })
+      await revisarReclamos()
+      const deCitas = (venueId: string) => prisma.moneyAnomaly.findMany({ where: { venueId, category: CATEGORIA_RECLAMO_DE_CITA } })
+      expect(await deCitas(ventas.venueId)).toEqual([])
+      expect(await deCitas(cita.venueId)).toEqual([expect.objectContaining({ stripeEventId: `reclamo:${deLaCita.id}` })])
+      expect(await suCita(cita.venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+    })
+
+    it('segunda corrida sin novedades: ninguna transacción', async () => {
+      const { cuentaId, venueId } = await negocio({ cobro: 'cita' })
+      // Con dueño: sin nadie a quién avisar, el reclamo no queda «avisado» y se vuelve a intentar (`reclamo-al-banco.integration`).
+      const { id: staffId } = await prisma.staff.create({
+        data: { email: `itest-reclamo-${RUN}-${alAzar()}@example.test`, firstName: 'IT', lastName: 'OWNER' },
+      })
+      mockDuenos.mockResolvedValueOnce([{ staffId }])
+      contesta({ [cuentaId]: [await deSuCita(venueId), await deSuCita(venueId, { status: 'won' })] })
+      await revisarReclamos()
+      const transacciones = jest.spyOn(prisma, '$transaction')
+      try {
+        await revisarReclamos()
+        expect(transacciones).not.toHaveBeenCalled()
+      } finally {
+        transacciones.mockRestore()
+      }
+      expect(await suCita(venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+      // El aviso se va con su persona (`onDelete: Cascade`).
+      await prisma.staff.delete({ where: { id: staffId } })
+    })
+
+    it('un caso sin cita se vuelve a intentar aunque Stripe diga lo mismo', async () => {
+      const { cuentaId, venueId } = await negocio({ cobro: 'cita' })
+      const { id } = await suCita(venueId)
+      const tarde = `pi_tarde_${alAzar()}`
+      contesta({ [cuentaId]: [reclamo(tarde, { metadata: { reservationId: id } })] })
+      await revisarReclamos()
+      expect(await suCita(venueId)).toMatchObject({ depositStatus: 'PAID' })
+      await prisma.reservation.update({ where: { id }, data: { depositProcessorRef: tarde } })
+      await revisarReclamos()
+      expect(await suCita(venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+    })
+
+    it('un reclamo que truena no frena a los demás de su cuenta; una falla en ventas no frena a las citas, ni al revés', async () => {
+      /** Un importe que no cabe en la base: su transacción truena. */
+      const TRUENA = { amountCents: 9e15, chargeAmountCents: 9e15 }
+      const [citas, falla] = [await negocio({ cobro: 'cita' }), await negocio({ cobro: 'cita' })]
+      contesta({ [citas.cuentaId]: [await deSuCita(citas.venueId, TRUENA), await deSuCita(citas.venueId)] })
+      await revisarReclamos()
+      expect(await suCita(citas.venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+      expect(await casos(citas.cuentaId)).toHaveLength(1)
+
+      // El mismo negocio con una venta: truena la venta y la cita entra; luego truena la cita y la venta entra.
+      const pago = `pi_venta_${alAzar()}`
+      const order = await prisma.order.create({
+        data: { venueId: falla.venueId, orderNumber: `IT-${alAzar()}`, subtotal: 500, taxAmount: 0, total: 500 },
+      })
+      await prisma.payment.create({
+        data: {
+          venueId: falla.venueId,
+          orderId: order.id,
+          ecommerceMerchantId: falla.cuentaId,
+          amount: 500,
+          method: 'CREDIT_CARD',
+          status: 'COMPLETED',
+          processor: 'stripe',
+          processorId: pago,
+          source: 'WEB',
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: 500,
+        },
+      })
+      contesta({ [falla.cuentaId]: [reclamo(pago, TRUENA), await deSuCita(falla.venueId)] })
+      await revisarReclamos()
+      expect(await suCita(falla.venueId)).toMatchObject({ depositStatus: 'DISPUTED' })
+      expect(await casos(falla.cuentaId)).toHaveLength(1)
+
+      const venta = reclamo(pago)
+      contesta({ [falla.cuentaId]: [venta, await deSuCita(falla.venueId, TRUENA)] })
+      await revisarReclamos()
+      expect(await susReclamos(falla.venueId)).toContain(`reclamo-venta:${venta.id}`)
+      expect(await casos(falla.cuentaId)).toHaveLength(1)
+    })
   })
 
   it('hz:866db0a4:D1: los reembolsos se leen desde hace 75 días; la cuenta que falla no frena a las demás ni abre un caso', async () => {

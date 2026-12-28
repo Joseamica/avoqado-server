@@ -130,6 +130,7 @@ export interface TokenPayload {
   permissions?: any
   correlationId?: string
   terminalSerialNumber?: string // Terminal serial for auto-attribution
+  sid?: string // `Session.id`: en la terminal sólo la lleva la entrada de un SUPERADMIN (hz:4c6cc82a:D1)
 }
 
 /**
@@ -383,6 +384,7 @@ export function generateAccessToken(payload: TokenPayload): string {
     venueId: payload.venueId,
     role: payload.role,
     ...(payload.terminalSerialNumber && { terminalSerialNumber: payload.terminalSerialNumber }),
+    ...(payload.sid && { sid: payload.sid }),
     iat: nowSeconds,
     exp: nowSeconds + TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
   }
@@ -411,6 +413,7 @@ export function generateRefreshToken(payload: TokenPayload): string {
     venueId: payload.venueId,
     type: 'refresh',
     ...(payload.terminalSerialNumber && { terminalSerialNumber: payload.terminalSerialNumber }),
+    ...(payload.sid && { sid: payload.sid }),
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7, // 7 days expiry
   }

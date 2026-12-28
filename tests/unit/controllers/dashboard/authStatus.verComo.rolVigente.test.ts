@@ -17,6 +17,7 @@ jest.mock('@/services/access/rolVigente', () => ({
   rolVigente: jest.fn(),
   superadminPorConfirmar: jest.requireActual('@/services/access/rolVigente').superadminPorConfirmar,
 }))
+jest.mock('@/services/access/sesionDeSuperadmin', () => ({ superadminSinSesion: jest.fn(async () => false) }))
 
 import { StaffRole } from '@prisma/client'
 import { generateImpersonationAccessToken } from '@/jwt.service'

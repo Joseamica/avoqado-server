@@ -57,6 +57,7 @@ interface Alta {
   verificado?: boolean
   password?: string | null
   googleId?: string | null
+  emailCodeLogin?: boolean
   email?: string
   orgEmail?: string
   phone?: string
@@ -88,6 +89,7 @@ async function alta(a: Alta = {}) {
       emailVerified: a.verificado ?? true,
       password: a.password === undefined ? 'hash' : a.password,
       googleId: a.googleId ?? null,
+      emailCodeLogin: a.emailCodeLogin ?? false,
     },
   })
   ids.staff.push(staff.id)
@@ -221,6 +223,8 @@ describe('qué altas salen y con qué', () => {
     // Cuenta creada por cada camino de alta propia que llegó de Meta.
     o.landing = await alta()
     o.google = await alta({ source: 'dashboard_signup_google', password: null, googleId: `g-${suffix}` })
+    o.codigo = await alta({ source: 'dashboard_signup', password: null, emailCodeLogin: true })
+    o.codigoSinVerificar = await alta({ source: 'dashboard_signup', password: null, emailCodeLogin: true, verificado: false })
     o.utmSinFbclid = await alta({ utm: { utm_source: 'facebook_ads' } })
     // Las que NO salen.
     o.sinVerificar = await alta({ verificado: false })
@@ -296,9 +300,14 @@ describe('qué altas salen y con qué', () => {
     for (const k of ['landing', 'google', 'utmSinFbclid']) expect(deLaOrg(meta.enviados, o[k])).toContain('CompleteRegistration')
   })
 
-  it('no salen: sin verificar, sin contraseña ni Google, otra fuente, prueba interna, oculta, antes de arrancar, hecha a mano, demo o con una sucursal movida', () => {
+  it('cuenta nueva del panel con código: una conversión sólo después de verificar el correo', () => {
+    expect(deLaOrg(meta.enviados, o.codigo)).toEqual(['CompleteRegistration'])
+  })
+
+  it('no salen: sin verificar, sin acceso al panel, otra fuente, prueba interna, oculta, antes de arrancar, hecha a mano, demo o con una sucursal movida', () => {
     for (const k of [
       'sinVerificar',
+      'codigoSinVerificar',
       'sinContrasena',
       'deGoogleAds',
       'metaverso',

@@ -522,6 +522,7 @@ describe('Customer Dashboard Service', () => {
           active: true,
           codePrefix: 'MINEG',
           newCustomerDiscountPercent: 10,
+          welcomeMessageTemplate: 'Trae tu identificación',
         } as any)
         prismaMock.venue.findUnique.mockResolvedValueOnce({ slug: 'mi-negocio', name: 'Mi Negocio' } as any)
         prismaMock.customer.updateMany.mockResolvedValueOnce({ count: 0 } as any)
@@ -533,6 +534,14 @@ describe('Customer Dashboard Service', () => {
       it('si el reparto le dio código, el correo lleva ESE', async () => {
         const send = await altaConReparto('DEL-REPARTO-9')
         expect(send).toHaveBeenCalledWith(expect.objectContaining({ referralCode: 'DEL-REPARTO-9' }))
+      })
+
+      it('lleva el mensaje que escribió el negocio (hz:5f9d6fb6:D1)', async () => {
+        const send = await altaConReparto('DEL-REPARTO-9')
+        expect(prismaMock.referralProgramConfig.findUnique).toHaveBeenLastCalledWith(
+          expect.objectContaining({ select: expect.objectContaining({ welcomeMessageTemplate: true }) }),
+        )
+        expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ mensaje: 'Trae tu identificación' }))
       })
 
       it('si no quedó ningún código guardado, no se manda correo', async () => {

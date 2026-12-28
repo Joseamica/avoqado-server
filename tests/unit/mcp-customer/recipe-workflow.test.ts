@@ -40,7 +40,11 @@ jest.mock('@/utils/prismaClient', () => ({
 jest.mock('@/services/dashboard/recipe.service', () => ({ getRecipe: (...a: unknown[]) => mockRecipe(...a), createRecipe: jest.fn() }))
 jest.mock('@/services/dashboard/productInventoryIntegration.service', () => ({
   recipeInventoryFingerprint: () => 'recipe-fingerprint',
-  setProductInventoryMethod: (...a: unknown[]) => mockEnable(...a),
+  // Como el servicio: ya con todo escrito, enseña lo que hizo; si ahí se detiene (el ensayo de la vista previa), no se guardó nada.
+  setProductInventoryMethod: async (...a: any[]) => {
+    a[3].revisar({ sueltaShopify: false })
+    return mockEnable(...a)
+  },
 }))
 jest.mock('@/services/dashboard/rawMaterial.service', () => ({
   updateRawMaterial: (...a: unknown[]) => mockUpdate(...a),

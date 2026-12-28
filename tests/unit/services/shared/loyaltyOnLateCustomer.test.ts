@@ -10,7 +10,10 @@ import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { tablaDeUnaVenta, type FilaDeLealtad } from '@tests/__helpers__/ordenConMarcasDeLealtad'
 
-jest.mock('@/services/shared/loyaltyOnPaidOrder', () => ({ awardLoyaltyForPaidOrder: jest.fn() }))
+jest.mock('@/services/shared/loyaltyOnPaidOrder', () => ({
+  awardLoyaltyForPaidOrder: jest.fn(),
+  premioDeLaVenta: jest.fn(async (_v: string, _o: string, orderTotal: number) => ({ orderTotal, base: orderTotal, sinSello: false })),
+}))
 jest.mock('@/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn(),
   reverseStampForOrder: jest.fn(),
@@ -1141,8 +1144,16 @@ describe('previewSaleStamp (vista previa del MCP)', () => {
       dailyLimitReached: false,
       minutosDesdeElCobro: 30,
       orderNumber: 'ORD-1',
+      premio: { total: 80, base: 80, sinSello: false },
     })
     expect(awardMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:39ee10e9:D9: a la que ya no le toca nada no le promete visita ni puntos', async () => {
+    conVenta({ orderCustomers: [], paymentStatus: 'PARTIAL' })
+    const v = await previewSaleStamp({ venueId: VENUE, orderId: ORDER, customerId: CUST })
+    expect(v?.decision).toBe('OPEN')
+    expect(v).not.toHaveProperty('premio')
   })
 
   it('D42: con los puntos apagados y los sellos prendidos la vista previa dice que sí hay sellos', async () => {

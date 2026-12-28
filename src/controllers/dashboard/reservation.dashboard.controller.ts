@@ -286,12 +286,12 @@ export async function updateReservation(req: Request, res: Response, next: NextF
 }
 
 /**
- * hz:0e9fdf20:D4: `expectedStartsAt`, la hora de la cita que veía quien dijo qué se hace con su dinero. Sólo cuenta junto con `deposit`; sin
- * ella (apps de antes), como siempre.
+ * hz:0e9fdf20:D4: `expectedStartsAt`, la hora de la cita que veía quien la canceló o la marcó «No asistió», haya dicho o no qué se hace con
+ * su dinero. Sin ella (apps de antes), como siempre.
  */
 function horaQueVeia(req: Request): Date | undefined {
-  const { deposit, expectedStartsAt } = req.body ?? {}
-  if (expectedStartsAt == null || !leerDecision(deposit)) return undefined
+  const { expectedStartsAt } = req.body ?? {}
+  if (expectedStartsAt == null) return undefined
   const hora = horaDeLaCitaVista.safeParse(expectedStartsAt)
   if (!hora.success) throw new BadRequestError(hora.error.issues[0].message)
   return new Date(hora.data)
@@ -302,7 +302,7 @@ function horaQueVeia(req: Request): Date | undefined {
  *
  * hz:0e9fdf20:D4, los dos opcionales:
  * - `deposit` (`REFUND`, `KEEP` o `SETTLED`): qué se hace con lo que el CLIENTE ya pagó. Sin él, se cancela y queda sin decidir.
- * - `expectedStartsAt` (ISO): la hora de la cita que enseñaba la pantalla al decidirlo. Si la reagendaron, 409 `APPOINTMENT_TIME_CHANGED`
+ * - `expectedStartsAt` (ISO): la hora de la cita que enseñaba la pantalla. Si la reagendaron, 409 `APPOINTMENT_TIME_CHANGED`
  *   y no cambia nada. Repetir lo ya hecho contesta lo ya hecho.
  */
 export async function deleteReservation(req: Request, res: Response, next: NextFunction) {
@@ -461,7 +461,7 @@ export async function undoReservationCheckIn(req: Request, res: Response, next: 
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    const result = await deshacerLlegada({
+    const { deshecho: _paraElAsistente, ...result } = await deshacerLlegada({
       reservationId: id,
       venueId,
       actor: { type: 'HUMAN', staffId: userId },

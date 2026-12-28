@@ -1,4 +1,5 @@
 import type { ReservationConfig } from '@/services/dashboard/reservationSettings.service'
+import { fromZonedTime } from 'date-fns-tz'
 import {
   assertOrganizationStaffAvailability,
   assertStaffEligible,
@@ -224,6 +225,101 @@ describe('staffScheduleAllowsWindow', () => {
   })
 })
 
+describe('staffScheduleAllowsWindow · la noche que cruza la medianoche (hz:dfe25992:D33)', () => {
+  const timezone = 'America/Mexico_City'
+  const bar = {
+    ...hours(),
+    friday: { enabled: true, ranges: [{ open: '18:00', close: '02:00' }] },
+    saturday: { enabled: false, ranges: [] },
+  }
+  /** 2026-12-25 es viernes. Una hora desde la que se diga, en la hora del negocio. */
+  const cita = (fecha: string, hora: string, cambios: Record<string, unknown> = {}, minutos = 60) => {
+    const startsAt = fromZonedTime(`${fecha}T${hora}:00`, timezone)
+    return staffScheduleAllowsWindow({
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + minutos * 60_000),
+      timezone,
+      weekly: null,
+      exceptions: [],
+      venueOperatingHours: bar,
+      ...cambios,
+    } as any)
+  }
+  const libre = (fecha: string) => ({ exceptions: [{ startDate: fecha, endDate: fecha, kind: 'OFF' }] })
+  const especial = (fecha: string, startTime: string, endTime: string) => ({
+    exceptions: [{ startDate: fecha, endDate: fecha, kind: 'HOURS', startTime, endTime }],
+  })
+
+  it('quien usa el horario del negocio atiende la noche completa del viernes', () => {
+    expect(cita('2026-12-25', '23:30')).toBe(true)
+    expect(cita('2026-12-26', '01:00')).toBe(true)
+    expect(cita('2026-12-26', '01:30')).toBe(false)
+    expect(cita('2026-12-26', '03:00')).toBe(false)
+  })
+
+  it('libre el viernes: tampoco la 1:00 a. m. del sábado', () => {
+    expect(cita('2026-12-26', '01:00', libre('2026-12-25'))).toBe(false)
+  })
+
+  it('libre el sábado: su noche del viernes sí la termina', () => {
+    expect(cita('2026-12-26', '01:00', libre('2026-12-26'))).toBe(true)
+  })
+
+  it('horario especial sólo el viernes, de 20:00 a 1:00', () => {
+    const cambios = especial('2026-12-25', '20:00', '01:00')
+    expect(cita('2026-12-26', '00:00', cambios)).toBe(true)
+    expect(cita('2026-12-26', '00:30', cambios)).toBe(false)
+    expect(cita('2026-12-25', '18:00', cambios)).toBe(false)
+  })
+
+  it('horario especial del sábado: no le quita la noche del viernes', () => {
+    expect(cita('2026-12-26', '01:00', especial('2026-12-26', '10:00', '14:00'))).toBe(true)
+  })
+
+  it('su horario propio manda sobre el del negocio', () => {
+    expect(cita('2026-12-26', '01:00', { weekly: hours() })).toBe(false)
+  })
+
+  it('viernes hasta las 12 y sábado desde las 12: atiende de corrido la cita de 23:30 a 00:30', () => {
+    const partido = {
+      ...bar,
+      friday: { enabled: true, ranges: [{ open: '18:00', close: '00:00' }] },
+      saturday: { enabled: true, ranges: [{ open: '00:00', close: '02:00' }] },
+    }
+    expect(cita('2026-12-25', '23:30', { weekly: partido })).toBe(true)
+    expect(cita('2026-12-25', '23:30', { weekly: { ...partido, saturday: bar.saturday } })).toBe(false)
+    // También si lo del sábado es un horario especial de esa fecha.
+    expect(
+      cita('2026-12-25', '23:30', { weekly: { ...partido, saturday: bar.saturday }, ...especial('2026-12-26', '00:00', '02:00') }),
+    ).toBe(true)
+    // Libre el sábado: ya no hay quien termine la cita.
+    expect(cita('2026-12-25', '23:30', { weekly: partido, ...libre('2026-12-26') })).toBe(false)
+  })
+})
+
+describe('staffScheduleAllowsWindow · la noche que la frontera adelanta el reloj (hz:dfe25992:D33)', () => {
+  it('el turno que ese día no existe (2:00 a 3:00) no le quita los demás', () => {
+    const timezone = 'America/Tijuana'
+    const weekly = {
+      ...hours(),
+      saturday: { enabled: true, ranges: [{ open: '18:00', close: '01:30' }] },
+      sunday: {
+        enabled: true,
+        ranges: [
+          { open: '02:00', close: '03:00' },
+          { open: '09:00', close: '18:00' },
+        ],
+      },
+    }
+    const atiende = (hora: string) => {
+      const startsAt = fromZonedTime(`2027-03-14T${hora}:00`, timezone)
+      const endsAt = new Date(startsAt.getTime() + 30 * 60_000)
+      return staffScheduleAllowsWindow({ startsAt, endsAt, timezone, weekly, exceptions: [], venueOperatingHours: hours() } as any)
+    }
+    expect([atiende('00:00'), atiende('10:00'), atiende('03:00')]).toEqual([true, true, false])
+  })
+})
+
 describe('flags and locking', () => {
   it.each([
     [false, 'pacing', false, false],
@@ -443,8 +539,9 @@ describe('assertStaffEligible', () => {
     expect(tx.staffScheduleException.findMany.mock.calls[0][0].where).toEqual({
       staffVenueId: 'sv-1',
       venueId: 'venue-1',
-      startDate: { lte: '2026-07-21' },
-      endDate: { gte: '2026-07-21' },
+      // Del día anterior al siguiente: su descanso o su horario especial también vale para la madrugada (hz:dfe25992:D33).
+      startDate: { lte: '2026-07-22' },
+      endDate: { gte: '2026-07-20' },
     })
     expect(tx.staffSchedule.findFirst.mock.calls[0][0]).toEqual({
       where: { staffVenueId: 'sv-1', venueId: 'venue-1' },
@@ -791,19 +888,22 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
     endsAt: new Date(`2026-07-21T${String(16 + index).padStart(2, '0')}:00:00.000Z`),
   }))
 
+  const primeMembers = (tx: any, venuesByStaff: Record<string, string[]>) =>
+    tx.staffVenue.findMany.mockResolvedValue(
+      Object.entries(venuesByStaff).flatMap(([staffId, ids]) =>
+        ids.map(venueId => ({ staffId, venueId, active: true, staff: { active: true } })),
+      ),
+    )
+  const quienes = (free: Set<string>[]) => free.map(set => [...set])
+
   it('batches organization-wide reservation, class, live-hold and personal conflicts into aligned windows', async () => {
     const tx = txMock()
-    tx.staffVenue.findFirst.mockResolvedValue({
-      id: 'sv-1',
-      staffId: 'staff-1',
-      startDate: new Date('2024-01-01T00:00:00.000Z'),
-      venue: { organizationId: 'org-1', timezone: 'UTC' },
-    })
-    tx.staffVenue.findMany.mockResolvedValue([{ venueId: 'venue-1' }, { venueId: 'venue-other' }])
-    tx.reservation.findMany.mockResolvedValue([{ startsAt: windows[0].startsAt, endsAt: windows[0].endsAt }])
-    tx.classSession.findMany.mockResolvedValue([{ startsAt: windows[1].startsAt, endsAt: windows[1].endsAt }])
+    primeMembers(tx, { 'staff-1': ['venue-1', 'venue-other'], 'staff-2': ['venue-1'] })
+    tx.reservation.findMany.mockResolvedValue([{ assignedStaffId: 'staff-1', startsAt: windows[0].startsAt, endsAt: windows[0].endsAt }])
+    tx.classSession.findMany.mockResolvedValue([{ assignedStaffId: 'staff-1', startsAt: windows[1].startsAt, endsAt: windows[1].endsAt }])
     tx.slotHold.findMany.mockResolvedValue([
       {
+        staffId: 'staff-1',
         startsAt: windows[2].startsAt,
         endsAt: windows[2].endsAt,
         expiresAt: new Date('2026-07-21T21:00:00.000Z'),
@@ -815,21 +915,22 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
       { startsAt: windows[3].startsAt, endsAt: windows[3].endsAt, staffId: 'staff-1', venueId: null },
     ])
 
-    await expect(
-      findLegacyStaffAvailabilityForDayWindows(tx, {
-        venueId: 'venue-1',
-        staffId: 'staff-1',
-        windows,
-        checkedAt,
-        excludeReservationId: 'reservation-self',
-        excludeHoldId: 'hold-self',
-      }),
-    ).resolves.toEqual([false, false, false, false, true])
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, {
+      venueId: 'venue-1',
+      staffIds: ['staff-1', 'staff-2'],
+      windows,
+      checkedAt,
+      excludeReservationId: 'reservation-self',
+      excludeHoldId: 'hold-self',
+    })
+    expect(quienes(free)).toEqual([['staff-2'], ['staff-2'], ['staff-2'], ['staff-2'], ['staff-1', 'staff-2']])
 
     expect(tx.reservation.findMany.mock.calls[0][0].where).toEqual(
       expect.objectContaining({
-        venueId: { in: ['venue-1', 'venue-other'] },
-        assignedStaffId: 'staff-1',
+        OR: [
+          { assignedStaffId: 'staff-1', venueId: { in: ['venue-1', 'venue-other'] } },
+          { assignedStaffId: 'staff-2', venueId: { in: ['venue-1'] } },
+        ],
         id: { not: 'reservation-self' },
       }),
     )
@@ -840,18 +941,27 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
     expect(tx.externalBusyBlock.findMany).toHaveBeenCalledTimes(1)
   })
 
+  it('un bloqueo del calendario del negocio (sin persona) ocupa a todos', async () => {
+    const tx = txMock()
+    primeMembers(tx, { 'staff-1': ['venue-1'], 'staff-2': ['venue-1'] })
+    for (const model of ['reservation', 'classSession', 'slotHold']) tx[model].findMany.mockResolvedValue([])
+    tx.externalBusyBlock.findMany.mockResolvedValue([{ startsAt: windows[0].startsAt, endsAt: windows[0].endsAt, staffId: null }])
+
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, {
+      venueId: 'venue-1',
+      staffIds: ['staff-1', 'staff-2'],
+      windows: windows.slice(0, 2),
+      checkedAt,
+    })
+    expect(quienes(free)).toEqual([[], ['staff-1', 'staff-2']])
+  })
+
   it('hz:dfe25992:D30: su propio apartado vivo no le quita la hora; el de otra reserva sí', async () => {
     const tx = txMock()
-    tx.staffVenue.findFirst.mockResolvedValue({
-      id: 'sv-1',
-      staffId: 'staff-1',
-      startDate: new Date('2024-01-01T00:00:00.000Z'),
-      venue: { organizationId: 'org-1', timezone: 'UTC' },
-    })
-    tx.staffVenue.findMany.mockResolvedValue([{ venueId: 'venue-1' }])
     for (const model of ['reservation', 'classSession', 'externalBusyBlock']) tx[model].findMany.mockResolvedValue([])
     tx.slotHold.findMany.mockResolvedValue([
       {
+        staffId: 'staff-1',
         startsAt: windows[2].startsAt,
         endsAt: windows[2].endsAt,
         expiresAt: new Date('2026-07-21T21:00:00.000Z'),
@@ -859,8 +969,11 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
         heldForReservation: { status: 'CONFIRMED' },
       },
     ])
-    const horas = (excludeReservationId: string) =>
-      findLegacyStaffAvailabilityForDayWindows(tx, { venueId: 'venue-1', staffId: 'staff-1', windows, checkedAt, excludeReservationId })
+    const horas = async (excludeReservationId: string) => {
+      primeMembers(tx, { 'staff-1': ['venue-1'] })
+      const args = { venueId: 'venue-1', staffIds: ['staff-1'], windows, checkedAt, excludeReservationId }
+      return (await findLegacyStaffAvailabilityForDayWindows(tx, args)).map(set => set.has('staff-1'))
+    }
 
     await expect(horas('reservation-self')).resolves.toEqual([true, true, true, true, true])
     await expect(horas('reservation-otra')).resolves.toEqual([true, true, false, true, true])
@@ -868,16 +981,20 @@ describe('findLegacyStaffAvailabilityForDayWindows', () => {
 
   it('fails closed for missing or inactive legacy membership without conflict reads', async () => {
     const tx = txMock()
-    tx.staffVenue.findFirst.mockResolvedValue(null)
+    const activa = { active: true, staff: { active: true } }
+    tx.staffVenue.findMany.mockResolvedValue([
+      { staffId: 'staff-1', venueId: 'venue-1', ...activa, active: false },
+      { staffId: 'staff-2', venueId: 'venue-1', ...activa, staff: { active: false } },
+      { staffId: 'staff-3', venueId: 'venue-other', ...activa },
+    ])
 
-    await expect(
-      findLegacyStaffAvailabilityForDayWindows(tx, {
-        venueId: 'venue-1',
-        staffId: 'staff-1',
-        windows,
-        checkedAt,
-      }),
-    ).resolves.toEqual([false, false, false, false, false])
+    const free = await findLegacyStaffAvailabilityForDayWindows(tx, {
+      venueId: 'venue-1',
+      staffIds: ['staff-1', 'staff-2', 'staff-3'],
+      windows,
+      checkedAt,
+    })
+    expect(quienes(free)).toEqual([[], [], [], [], []])
     expect(tx.reservation.findMany).not.toHaveBeenCalled()
   })
 })

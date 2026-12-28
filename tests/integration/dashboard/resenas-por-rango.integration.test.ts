@@ -88,6 +88,7 @@ describe('el rango son días completos del negocio', () => {
         ratingCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
         sentiment: { positive: 0, neutral: 0, negative: 0 },
         trend: 0,
+        questions: [],
       },
     })
   })

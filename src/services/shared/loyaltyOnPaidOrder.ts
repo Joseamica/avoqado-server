@@ -128,7 +128,7 @@ interface PremioDeLaVenta {
  * Una venta sin crédito que no es de un cambio sale igual que siempre (la base es `orderTotal`). Dos lecturas por índice (tres con
  * paquete). hz:433063d4:D18: lo cobrado por un paquete tampoco da puntos (`valorDeLosPaquetes`); `conPaquete` lo dice quien llama.
  */
-async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: number, conPaquete: boolean): Promise<PremioDeLaVenta> {
+export async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: number, conPaquete: boolean): Promise<PremioDeLaVenta> {
   const [credito, sinSello, paquetes] = await Promise.all([
     prisma.payment.aggregate({
       // Los cobros capturados con el crédito, sin reembolsos (`type` admite NULL: el `not` pelón la dejaría fuera).

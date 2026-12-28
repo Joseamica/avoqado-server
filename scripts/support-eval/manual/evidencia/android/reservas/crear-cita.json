@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/crear-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d641d6489677f9b338a6282a731051757f1ce6e9",
+  "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -13,37 +13,37 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 126,
+      "linea": 128,
       "cita": "Icon(Icons.Filled.Add, \"Crear\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 181,
+      "linea": 183,
       "cita": "onSlotTap = ::openSheetAtSlot,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 284,
+      "linea": 293,
       "cita": "label = \"Crear ${viewModel.cosa}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 212,
+      "linea": 219,
       "cita": "placeholder = \"Seleccionar cliente\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 222,
+      "linea": 229,
       "cita": "placeholder = \"Seleccionar servicio\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 229,
+      "linea": 236,
       "cita": "sectionLabel = \"Fecha y hora\","
     },
     {
@@ -55,26 +55,26 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 239,
+      "linea": 250,
       "cita": "sectionLabel = \"Detalles\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 137,
+      "linea": 144,
       "cita": "else -> \"Crear\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 167,
+      "linea": 174,
       "cita": "primaryActionEnabled = canSubmit && !isSubmitting && result == null && editLoaded,"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 352,
-      "cita": "message = if (isEditing) \"¡Reserva actualizada!\" else \"¡Reserva creada!\","
+      "linea": 364,
+      "cita": "message = \"¡${viewModel.cosa.replaceFirstChar { it.uppercase() }} ${if (isEditing) \"actualizada\" else \"creada\"}!\","
     }
   ],
   "permisos": [
@@ -101,7 +101,7 @@
     {
       "permiso": "customers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 467
+      "linea": 526
     },
     {
       "permiso": "menu:read",
@@ -111,7 +111,7 @@
     {
       "permiso": "menu:read",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 246
+      "linea": 293
     },
     {
       "permiso": "menu:read",
@@ -135,67 +135,67 @@
     {
       "afirmacion": "Desde la 2.25.76 crear necesita internet: sin red no se guarda nada en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 238
+      "linea": 269
     },
     {
-      "afirmacion": "«Sin conexión: para crear una reserva necesitas internet. Inténtalo cuando regrese.»",
+      "afirmacion": "«Sin conexión: para agendar necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 458
+      "linea": 530
     },
     {
       "afirmacion": "Lo escrito sigue ahí: el aviso no cierra el formulario",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 275
+      "linea": 287
     },
     {
       "afirmacion": "Mientras dice «Guardando…» el formulario no se puede cerrar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 147
+      "linea": 154
     },
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 221
+      "linea": 252
     },
     {
       "afirmacion": "Si sigue sin respuesta: «No sabemos si se creó»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 361
+      "linea": 373
     },
     {
       "afirmacion": "«Sin conexión: no sabemos si se creó. Toca «Crear» otra vez cuando regrese el internet: no se duplica.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 442
+      "linea": 512
     },
     {
       "afirmacion": "El segundo «Crear» del mismo formulario lleva la misma llave",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 69
+      "linea": 71
     },
     {
       "afirmacion": "Si se cambió el formulario y la primera sí se creó: «Revisa la agenda»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 116
+      "linea": 123
     },
     {
       "afirmacion": "«Ya se había mandado con otros datos: revisa la agenda antes de crearla otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 443
+      "linea": 513
     },
     {
       "afirmacion": "Versión anterior: lo guardado sin internet sale en Operaciones por revisar con su motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 445
+      "linea": 516
     },
     {
       "afirmacion": "Versión anterior, cita nueva: «Pudo haberse creado: búscala en la agenda…»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 615
+      "linea": 656
     },
     {
       "afirmacion": "Versión anterior, cita nueva: «Era para <nombre> · <día/mes hora>»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 643
+      "linea": 684
     }
   ],
   "rutas": [
@@ -227,57 +227,57 @@
     {
       "ruta": "Problema: «Crear» apagado dice qué falta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 185
+      "linea": 192
     },
     {
       "ruta": "Problema: el texto de lo que falta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/CreateReservationDraft.kt",
-      "linea": 49
+      "linea": 58
     },
     {
       "ruta": "Problema: «Horario lleno» con «Sobre-agendar»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 306
+      "linea": 318
     },
     {
       "ruta": "Problema: el botón Sobre-agendar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 311
+      "linea": 323
     },
     {
       "ruta": "Si aparece «Este servicio no tiene profesionistas configurados…»: servicio con profesionistas sin asignar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/DetailsSection.kt",
-      "linea": 221
+      "linea": 222
     },
     {
       "ruta": "Paso 4: con profesionistas, al elegir el servicio hay que volver a elegir horario",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 378
+      "linea": 443
     },
     {
       "ruta": "Problema: «Puede que esta cita ya exista» («esta reserva» en restaurantes, bares y cafeterías)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 328
+      "linea": 340
     },
     {
       "ruta": "Problema: «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 728
+      "linea": 796
     },
     {
       "ruta": "Problema: el botón «Ver la cita»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 333
+      "linea": 345
     },
     {
       "ruta": "Problema: «Ver la cita» sólo abre la cita; la lista de espera se queda como está",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 718
+      "linea": 786
     },
     {
       "ruta": "Problema: el botón «Crear otra»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 345
+      "linea": 357
     },
     {
       "ruta": "Problema: «Quitar» en la fila de la lista de espera",
@@ -317,7 +317,7 @@
     {
       "ruta": "Problema: «No se pudieron cargar las clases.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 161
+      "linea": 163
     },
     {
       "ruta": "Problema: «Sin actualizar desde las 09:02»",
@@ -327,12 +327,12 @@
     {
       "ruta": "Problema: *Actualizar* junto a la hora",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 169
+      "linea": 171
     },
     {
       "ruta": "Problema: sin internet, la hora va junto a «Sin conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
-      "linea": 145
+      "linea": 147
     },
     {
       "ruta": "Problema: el Calendario se pone al día solo cada 30 segundos, y con el PIN la recarga vuelve a dar «no»",
@@ -342,7 +342,7 @@
     {
       "ruta": "Problema: con internet la búsqueda es de todo el negocio, y dice si hay más («… escribe más para afinar»)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt",
-      "linea": 80
+      "linea": 81
     },
     {
       "ruta": "Problema: «Sin conexión: buscando sólo entre los clientes guardados en este aparato»",
@@ -357,7 +357,7 @@
     {
       "ruta": "Problema: el servicio es opcional en los giros de mesa: «Servicio (opcional)»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 219
+      "linea": 226
     },
     {
       "ruta": "Problema: qué giros reservan mesa",
@@ -367,12 +367,12 @@
     {
       "ruta": "Problema: «Sin servicio»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/ServiceSection.kt",
-      "linea": 139
+      "linea": 143
     },
     {
       "ruta": "Problema: «No pudimos ver cuánto tiempo apartar. Toca «Crear» otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 604
+      "linea": 663
     },
     {
       "ruta": "Problema: cada mesa dice para cuántas personas es, o «Ocupada»",
@@ -398,6 +398,31 @@
       "ruta": "Problema: «No pudimos cargar los clientes.» con «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/CustomerSection.kt",
       "linea": 123
+    },
+    {
+      "ruta": "Problemas: la hora no está en la lista, al crear",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
+      "linea": 225
+    },
+    {
+      "ruta": "Problemas: al editar, la persona nueva está ocupada",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
+      "linea": 221
+    },
+    {
+      "ruta": "Problemas: la lista viene en camino",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
+      "linea": 241
+    },
+    {
+      "ruta": "Problemas: la lista no llegó",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
+      "linea": 161
+    },
+    {
+      "ruta": "Problemas: «Reintentar» pide la lista otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/DateTimeSection.kt",
+      "linea": 309
     }
   ],
   "aparato": {
@@ -413,12 +438,15 @@
       "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-tablet/f10-creada.png",
       "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-tablet/j01-crear-duda.png",
       "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-tablet/k03-crear-cita.png",
-      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-tablet/k08-sin-servicio.png"
+      "docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/fotos-tablet/k08-sin-servicio.png",
+      "docs/audit/2026-12-27-duracion-de-ajustes/full-testing/capturas/01-corte-90.png",
+      "docs/audit/2026-12-27-duracion-de-ajustes/full-testing/capturas/03-aviso-120.png",
+      "docs/audit/2026-12-27-duracion-de-ajustes/full-testing/capturas/04-elige-otra-vez-la-hora.png"
     ],
     "filasCreadas": [
       "Reservas de prueba en la base desechable; ninguna fila en la base compartida"
     ],
-    "nota": "Se vio: «Crear reserva» en un restaurante y «Crear cita» en una estética, reservar mesa sin servicio, las mesas con su capacidad y las «Ocupada» al final, el aviso al elegir una, y toques repetidos con una sola fila. No se tocó aquí: «Horario lleno» ni el PIN de gerente del calendario. Las capturas f, g, h e i son de las dos compilaciones anteriores del mismo día (1fcb86a3c y 128e1a02f), con las mismas pantallas; las j, k y l, de ésta. Detalle: docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/tablet.md."
+    "nota": "Se vio: «Crear reserva» en un restaurante y «Crear cita» en una estética, reservar mesa sin servicio, las mesas con su capacidad y las «Ocupada» al final, el aviso al elegir una, y toques repetidos con una sola fila. No se tocó aquí: «Horario lleno» ni el PIN de gerente del calendario. Las capturas f, g, h e i son de las dos compilaciones anteriores del mismo día (1fcb86a3c y 128e1a02f), con las mismas pantallas; las j, k y l, de ésta. Detalle: docs/audit/2026-12-25-mesas-en-la-tablet/full-testing/tablet.md. El aviso de la hora ocupada se vio el 27-dic en la misma tableta, con la rama de hz:c4dc4b15:D1: docs/audit/2026-12-27-aviso-de-persona-ocupada/recorrido-temprano.md. El 28-dic, en la SAMSUNG del laboratorio (hz:c4dc4b15:D3): un servicio sin duración propia dura lo de los Ajustes, el aviso «La duración del servicio cambió…» exige elegir otra vez la hora con «Crear» en gris, y «No sabemos si se creó» no duplica. Recorrido en docs/audit/2026-12-27-duracion-de-ajustes/full-testing/report.md (371fa44af y 30e727a2d)."
   },
   "codex": {
     "lote": 4,
