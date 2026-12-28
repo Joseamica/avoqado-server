@@ -10,8 +10,8 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 044ce2086a6941be45388437d03f2e436560eb6b
-deviceTested: 2026-11-18
+sourceRef: 10f8b699ce6b07dc4eb1d1227ed131543cec7d17
+deviceTested: 2026-12-28
 keywords:
   - reembolso
   - reembolsar
@@ -21,6 +21,8 @@ keywords:
   - reembolsar el cobro por servicio
   - cancelar cobro
   - devolver con
+  - reembolso sin confirmar
+  - confirmar estado
   - la app ya ajustó este pedido
 ---
 
@@ -35,17 +37,23 @@ keywords:
 3. Si sale *Reabastecer existencias*, marca sólo los productos que sí regresaron al inventario.
 4. Si sale *Incluir propina en el reembolso*, revísala: marcada, también se devuelve propina, y puede venir ya marcada. En *Motivo del reembolso*, elige el motivo.
 5. Si sale *Reembolsar con* (en versiones anteriores, *Devolver con*), elige cómo devuelves el dinero. Si dice *Este cobro fue con tarjeta*, toca *Abrir en la terminal* y que ahí confirmen el reembolso con la tarjeta.
-6. Si no, toca *Reembolsar* con el importe.
+6. Si no, toca *Reembolsar* con el importe. Al ver «Reembolso completado» o «registrado», toca *Listo*.
 
 ## Problemas frecuentes
 
-- El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si al elegir productos sale «Lo elegido suma…» (en versiones anteriores, «El importe supera lo disponible»), valen más que lo que queda en ese cobro: quita productos o, si la cuenta se pagó con varios cobros, reembólsalos desde el que alcance. Si ninguno alcanza, reembolsa en total lo que valen, y nada más, sin propina: primero los cobros que digan *Abrir en la terminal*, con ese botón; lo que falte, en *Reembolsos por importe* de los demás, con *Incluir propina* apagada. Si dice «De este cobro ya no queda venta por reembolsar» y la cuenta se pagó con varios cobros, hazlo desde otro. Si «El importe supera lo disponible» sale en *Reembolsos por importe*, escribe un importe menor.
-- Si el botón no se prende, arriba de él dice qué falta (por ejemplo, «Elige el motivo del reembolso.»).
-- Si dice que sólo se registra («Esto sólo lo registra…» o «Tú le haces la transferencia; aquí sólo queda registrado.»), el POS no mueve el dinero: se lo devuelves tú por ese medio. Lo pagado dentro de Uber Eats, Rappi u otra app lo devuelve la app, no tú (aunque una versión anterior del aviso te lo pida): si aún no lo hace, que el cliente lo pida ahí.
-- Si se pagó con tarjeta en un pedido en línea, se reembolsa en el panel, en *Ventas* › *Historial de ventas*: así regresa a la tarjeta.
-- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», no se registró nada: ese descuento entra solo, no lo repitas. Si al día siguiente no aparece y la app sí te lo descontó, vuelve a intentarlo. Si la app te descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise una persona del equipo de Avoqado.
-- Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Si no lo tienes, debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o si tiene que hacerlo él desde su usuario.
+- El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si sale «El importe supera lo disponible», escribe uno menor.
+- Si la cuenta se pagó con varios cobros, elige el producto desde cualquiera: un solo reembolso dice cuánto sale de cada uno. Lo de una tarjeta de la terminal se reembolsa allá, completo y con su propina: toca *Abrir en la terminal*, una a la vez. Aquí se descuenta solo; si pregunta «¿Fue por este producto?», contesta, y toca *Reembolsar* por lo que falta. Si sale «Lo elegido suma…», ya no queda tanto por devolver: quita productos o, si tu versión no reparte, actualiza la app.
+- Si el botón no se prende, arriba dice qué falta.
+- Si dice que sólo se registra («Esto sólo lo registra…» o «Tú le haces la transferencia; aquí sólo queda registrado.»), el dinero lo devuelves tú por ese medio. Lo pagado dentro de Uber Eats, Rappi u otra app lo devuelve la app, no tú: si no lo hace, que el cliente lo pida ahí.
+- Un pedido en línea pagado con tarjeta se reembolsa en el panel, en *Ventas* › *Historial de ventas*.
+- En un pedido de una app de reparto (Uber Eats), si sale «La app ya ajustó este pedido…» o «Ese producto ya lo retiró la app…», ese descuento entra solo, no lo repitas. Si al día siguiente no aparece, vuelve a intentarlo. Si descontó otro producto, elígelo en *Reembolsar productos*; si tampoco se puede, pide que lo revise una persona del equipo de Avoqado.
+- Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o lo hace él desde su usuario.
 
-## Sin internet
+## Sin internet o si no contesta
 
-Si sale «Sin conexión: no se pudo confirmar el reembolso. Antes de repetirlo, revisa en Ventas si ya aparece.», no lo repitas hasta revisar la venta en *Ventas*.
+«Reembolsando…» no deja salir hasta saber cómo quedó: con internet lento, hasta un minuto.
+
+- «El reembolso no se hizo»: lee por qué. Sin internet, espera a que vuelva y repítelo.
+- «Reembolso sin confirmar»: quizá sí se hizo. No entregues el dinero ni hagas otro. Con internet, toca *Confirmar estado* en esa venta; puede otra persona con permiso. Mientras, *Emitir reembolso* y *Cambio* están en gris.
+- «…la venta ya tiene otro»: revísala, alguien ya reembolsó.
+- «…se abrió en la terminal y todavía puede salir»: termínalo allá. Si lo cancelaron, espera 3 minutos.
