@@ -900,13 +900,18 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     // read, then use the same canonical lead throughout every branch.
     const canonicalProducts = normalizeBookedProductIds({ productId, productIds })
     const leadProductId = canonicalProducts.leadProductId
+    let duracionPedida = duration !== undefined ? Number(duration) : undefined
 
     // Branch 1: product-scoped CLASS availability (existing behavior preserved).
     if (leadProductId) {
       const product = await prisma.product.findFirst({
         where: { id: leadProductId, venueId: venue.id, active: true },
-        select: { type: true },
+        select: { type: true, duration: true, durationMinutes: true },
       })
+      // hz:390a177e:D1: la liga vieja sigue pidiendo lo que duraba el evento cuando la abrió. Sólo aquí: RECEPCIÓN sí puede dejarlo más corto.
+      if (product?.type === 'EVENT') {
+        duracionPedida = Math.max(duracionPedida ?? 0, duracionDelServicio(product, settings.scheduling.defaultDurationMin))
+      }
 
       if (product?.type === 'CLASS') {
         const onlinePercent = settings.scheduling?.onlineCapacityPercent ?? 100
@@ -969,7 +974,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
       venue.id,
       date!,
       {
-        duration: duration !== undefined ? Number(duration) : undefined,
+        duration: duracionPedida,
         partySize: partySize !== undefined ? Number(partySize) : undefined,
         staffId,
         productId: canonicalProducts.leadProductId,
