@@ -17,7 +17,7 @@ describe.each(['UBER_EATS', 'RAPPI'] as const)('la pausa de un canal de %s, de u
   const n = `${provider}-${Date.now()}`
   let orgId: string, venueId: string, id: string
   /** Lo que ve el cliente en la app, y cómo contesta a cada petición (en orden): demora y si la acepta. */
-  let abierta: boolean, guion: { ms: number; ok: boolean }[], recibidas: boolean[]
+  let abierta: boolean, guion: { ms: number; ok: boolean }[], recibidas: boolean[], tienda: string, alLlamar: () => void
 
   beforeAll(async () => {
     orgId = (await prisma.organization.create({ data: { name: `Org ${n}`, email: `${n}@t.mx`, phone: '5555555555' } })).id
@@ -27,10 +27,14 @@ describe.each(['UBER_EATS', 'RAPPI'] as const)('la pausa de un canal de %s, de u
     abierta = true
     guion = []
     recibidas = []
+    tienda = `t-${n}-${Math.random()}`
+    alLlamar = () => undefined
     jest.spyOn(adapterRegistry, 'hasAdapter').mockReturnValue(true)
     jest.spyOn(adapterRegistry, 'adapterFor').mockReturnValue({
       pausaConVencimiento: provider === 'UBER_EATS',
-      setStoreStatus: async (paused: boolean) => {
+      setStoreStatus: async (paused: boolean, deQuien: string) => {
+        if (deQuien !== tienda) return { ok: true, status: 200, raw: '' } // otro canal pausado de la misma base
+        alLlamar()
         const { ms, ok } = guion.shift() ?? { ms: 0, ok: true }
         await sleep(ms)
         recibidas.push(paused)
@@ -39,15 +43,17 @@ describe.each(['UBER_EATS', 'RAPPI'] as const)('la pausa de un canal de %s, de u
       },
     } as never)
     const link = await prisma.deliveryChannelLink.create({
-      data: { venueId, provider, externalLocationId: `t-${n}-${Math.random()}`, webhookSecret: 'x', status: 'ACTIVE' },
+      data: { venueId, provider, externalLocationId: tienda, webhookSecret: 'x', status: 'ACTIVE' },
     })
     id = link.id
   })
   afterEach(async () => {
     jest.restoreAllMocks()
+    if (!venueId) return
     await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
   })
   afterAll(async () => {
+    if (!venueId) return
     await prisma.activityLog.deleteMany({ where: { venueId } })
     await prisma.venue.delete({ where: { id: venueId } })
     await prisma.organization.delete({ where: { id: orgId } })
@@ -88,8 +94,9 @@ describe.each(['UBER_EATS', 'RAPPI'] as const)('la pausa de un canal de %s, de u
     it('🔴 el dueño lo prende mientras se renueva la pausa: la app acaba abierta', async () => {
       await pauseChannelLink(venueId, id, true)
       guion = [{ ms: 150, ok: true }]
+      const empezo = new Promise<void>(r => (alLlamar = r))
       const renovacion = renovarPausas()
-      await sleep(50)
+      await empezo
       await Promise.all([renovacion, pauseChannelLink(venueId, id, false)])
       expect({ abierta, ...(await panel()) }).toEqual({ abierta: true, status: 'ACTIVE', snoozedUntil: null })
       expect(recibidas).toEqual([true, true, false])

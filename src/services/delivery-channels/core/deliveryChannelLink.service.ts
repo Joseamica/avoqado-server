@@ -507,8 +507,21 @@ export async function updateChannelLink(
  * por tenant), un segundo lookup da el mensaje de validación correcto en vez de un
  * 404 genérico.
  */
-export async function pauseChannelLink(...args: Parameters<typeof pausarOReanudar>): Promise<DeliveryChannelLinkSafe> {
-  return deUnaEnUna(args[1], () => pausarOReanudar(...args))
+export async function pauseChannelLink(
+  venueId: string,
+  linkId: string,
+  paused: boolean,
+  performedBy?: string,
+  /**
+   * Reanudar SÓLO una pausa con reloj (el POS o el job), leído en el mismo estado previo que usa el
+   * CAS: si entre la revisión del llamador y esta lectura el dueño la volvió indefinida, no se reabre.
+   * `VENCIDO` exige además que el reloj ya haya pasado (un re-snooze a futuro tampoco se reabre).
+   */
+  soloSnooze?: 'CUALQUIERA' | 'VENCIDO',
+  /** «Me saturé»: cuándo se reabre. Se guarda JUNTO con la pausa, nunca después: si fallaba el segundo paso quedaba sin fecha. */
+  hasta: Date | null = null,
+): Promise<DeliveryChannelLinkSafe> {
+  return deUnaEnUna(linkId, () => pausarOReanudar(venueId, linkId, paused, performedBy, soloSnooze, hasta))
 }
 
 const pausasEnFila = new Map<string, Promise<unknown>>()
@@ -534,15 +547,9 @@ async function pausarOReanudar(
   venueId: string,
   linkId: string,
   paused: boolean,
-  performedBy?: string,
-  /**
-   * Reanudar SÓLO una pausa con reloj (el POS o el job), leído en el mismo estado previo que usa el
-   * CAS: si entre la revisión del llamador y esta lectura el dueño la volvió indefinida, no se reabre.
-   * `VENCIDO` exige además que el reloj ya haya pasado (un re-snooze a futuro tampoco se reabre).
-   */
-  soloSnooze?: 'CUALQUIERA' | 'VENCIDO',
-  /** «Me saturé»: cuándo se reabre. Se guarda JUNTO con la pausa, nunca después: si fallaba el segundo paso quedaba sin fecha. */
-  hasta: Date | null = null,
+  performedBy: string | undefined,
+  soloSnooze: 'CUALQUIERA' | 'VENCIDO' | undefined,
+  hasta: Date | null,
 ): Promise<DeliveryChannelLinkSafe> {
   const newStatus = paused ? DeliveryChannelStatus.PAUSED : DeliveryChannelStatus.ACTIVE
 
