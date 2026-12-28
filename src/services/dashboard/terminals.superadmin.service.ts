@@ -7,7 +7,12 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, IncompatibleDeviceError, NotFoundError, TerminalBrandChangeBlocked } from '../../errors/AppError'
 import { generateActivationCode as generateActivationCodeUtil } from './terminal-activation.service'
 import { notifyAffectedTerminals } from '../superadmin/merchantAccount.service'
-import { tpvCommandQueueService } from '../tpv/command-queue.service'
+import {
+  AUN_POR_ENTREGAR_O_EJECUTAR,
+  estadosCancelables,
+  exigirSinMigracionEnCurso,
+  tpvCommandQueueService,
+} from '../tpv/command-queue.service'
 import { updateTpvSettings, type TpvSettings } from './tpv.dashboard.service'
 import {
   assertAngelPayLoginsInVenue,
@@ -990,9 +995,13 @@ export async function deleteTerminal(terminalId: string, actor?: TerminalActor, 
 
   // Acotado a la organización cuando llama su dashboard: si la terminal pasó a otra en medio, 404 (ver `updateTerminal`).
   await deleteScopedTerminal(
-    tx => tx.terminal.delete({ where: scopedTerminalWhere(terminalId, scope) }),
+    // La regla de arriba, otra vez al borrar: pudieron activarla en medio.
+    tx =>
+      tx.terminal.delete({
+        where: { ...scopedTerminalWhere(terminalId, scope), NOT: { status: 'ACTIVE', activatedAt: { not: null } } },
+      }),
     actor?.staffId,
-    'Terminal not found',
+    'La terminal cambió mientras se eliminaba. Actualiza y vuelve a intentarlo.',
   )
 
   logger.info(`Terminal ${terminalId} deleted successfully`)
@@ -1024,7 +1033,8 @@ function exigirActivable<T extends { status: TerminalStatus; activatedAt: Date |
 }
 
 /**
- * Activa a distancia, sin código, una terminal que nunca se ha activado (hz:4c6cc82a:D6). La llaman el SUPERADMIN y Mi Organización.
+ * Activa a distancia, sin código, una terminal sin activar, aunque nunca se haya encendido (hz:4c6cc82a:D6). La llaman el SUPERADMIN y
+ * Mi Organización.
  *
  * La activa aquí y no con un comando: sin activar, la app no late ni pide comandos, así que la orden nunca le llegaba. Lo que sí hace es
  * preguntar `activation-status` al arrancar y cada 10 s desde «Activar Terminal»: al ver que ya está activada guarda su sucursal y pasa
@@ -1044,11 +1054,8 @@ export async function sendRemoteActivation(terminalId: string, staffId: string) 
   }
   assertDeviceActionSupported(terminal, { kind: 'REMOTE_COMMAND', commandType: 'REMOTE_ACTIVATE' })
 
-  // Una que nunca se ha activado no late, pero sí pregunta si ya lo está. Es una ayuda para quien activa, no un permiso.
+  // Una que nunca se ha activado no late, pero sí pregunta si ya lo está. Sólo decide qué se le dice a quien la activa.
   const ultimoContacto = Math.max(terminal.lastHeartbeat?.getTime() ?? 0, terminal.lastActivationStatusCheckAt?.getTime() ?? 0)
-  if (!ultimoContacto) {
-    throw new BadRequestError('Esta terminal todavía no se ha conectado. Enciéndela y conéctala a internet, y vuelve a intentarlo.')
-  }
   const terminalOnline = ultimoContacto > Date.now() - 2 * 60 * 1000
 
   const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } })
@@ -1056,11 +1063,19 @@ export async function sendRemoteActivation(terminalId: string, staffId: string) 
 
   const comando = await prisma.$transaction(async tx => {
     // Primero los comandos y luego la terminal, como el acuse: en otro orden, los dos se esperarían. Uno viejo la reiniciaría a media
-    // venta o la volvería a activar después de una baja.
-    await tx.tpvCommandQueue.updateMany({
-      where: { terminalId, commandType: 'REMOTE_ACTIVATE', status: { in: ['PENDING', 'QUEUED', 'SENT', 'RECEIVED', 'EXECUTING'] } },
-      data: { status: 'CANCELLED', resultMessage: 'La terminal ya se activó sin esta orden.' },
+    // venta. El que la terminal ya empezó no se puede cancelar: termina, y su acuse no cambia a una ya activada (`siElComandoPuede`).
+    const viejos = await tx.tpvCommandQueue.findMany({
+      where: { terminalId, commandType: 'REMOTE_ACTIVATE', status: { in: AUN_POR_ENTREGAR_O_EJECUTAR } },
+      select: { id: true, payload: true },
+      orderBy: { id: 'asc' },
+      take: 20,
     })
+    for (const { id, payload } of viejos) {
+      await tx.tpvCommandQueue.updateMany({
+        where: { id, status: { in: estadosCancelables(payload) } },
+        data: { status: 'CANCELLED', resultMessage: 'La terminal ya se activó sin esta orden.' },
+      })
+    }
     const activada = await tx.terminal.updateMany({
       where: { id: terminalId, venueId: terminal.venueId, ...siElComandoPuede('REMOTE_ACTIVATE') },
       data: {
@@ -1076,6 +1091,8 @@ export async function sendRemoteActivation(terminalId: string, staffId: string) 
       exigirActivable(await tx.terminal.findUnique({ where: { id: terminalId } }))
       throw new ConflictError('La terminal cambió de sucursal. Actualiza y vuelve a intentarlo.')
     }
+    // Ya con el candado de la terminal, el mismo que toma la migración: una que empiece a la vez se ve aquí, o espera a que esto termine.
+    await exigirSinMigracionEnCurso(terminalId, terminal.venueId, tx)
     return tx.tpvCommandQueue.create({
       data: {
         terminalId,

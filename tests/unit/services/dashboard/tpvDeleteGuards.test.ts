@@ -74,7 +74,7 @@ describe('deleteTpv — guardas contra pérdida de atribución de ventas', () =>
 
     await expect(deleteTpv(VENUE, TPV)).resolves.toBeUndefined()
     // Acotado al venue con el que se leyó (4ª auditoría de Codex del spec «pantalla del cliente», 2026-09-17).
-    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: TPV, venueId: VENUE } })
+    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: TPV, venueId: VENUE, activatedAt: null } })
   })
 
   it('el conteo de historial está acotado a ESA terminal', async () => {

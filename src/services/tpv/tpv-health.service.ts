@@ -808,7 +808,16 @@ export class TpvHealthService {
             shouldUpdate &&
             (
               await tx.terminal.updateMany({
-                where: { id: command.terminal.id, ...(updateData.status && siElComandoPuede(command.commandType)) },
+                where: {
+                  id: command.terminal.id,
+                  ...(updateData.status && siElComandoPuede(command.commandType)),
+                  // Activada por otra orden más nueva y después desactivada: contestar tarde ésta no la activa otra vez (hz:4c6cc82a:D6).
+                  ...(command.commandType === 'REMOTE_ACTIVATE' && {
+                    commandQueue: {
+                      none: { commandType: 'REMOTE_ACTIVATE', status: 'COMPLETED', createdAt: { gt: command.createdAt } },
+                    },
+                  }),
+                },
                 data: updateData,
               })
             ).count === 1

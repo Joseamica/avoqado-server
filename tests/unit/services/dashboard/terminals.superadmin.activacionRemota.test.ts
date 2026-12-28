@@ -1,11 +1,8 @@
 import { prismaMock } from '@tests/__helpers__/setup'
 
-const queueCommandMock = jest.fn()
-jest.mock('@/services/tpv/command-queue.service', () => ({ tpvCommandQueueService: { queueCommand: queueCommandMock } }))
-
 import { sendRemoteActivation } from '@/services/dashboard/terminals.superadmin.service'
 
-// hz:7d798c6d:D2 — el dueño lee este motivo tal cual en Mi Organización: en español, y a una retirada nunca se le pide encenderla.
+// hz:7d798c6d:D2 — el dueño lee este motivo tal cual en Mi Organización: en español.
 const nueva = {
   id: 't1',
   venueId: 'v1',
@@ -20,6 +17,7 @@ const nueva = {
 beforeEach(() => {
   prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
   prismaMock.terminal.updateMany.mockResolvedValue({ count: 1 })
+  prismaMock.tpvCommandQueue.findMany.mockResolvedValue([])
   prismaMock.tpvCommandQueue.create.mockResolvedValue({ id: 'c1', correlationId: 'x1', status: 'COMPLETED' } as never)
 })
 
@@ -29,7 +27,6 @@ it.each([
   ['retirada que ya estaba activada', { status: 'RETIRED', activatedAt: new Date() }, /está retirada/],
   ['ya activada', { activatedAt: new Date() }, /ya está activada/],
   ['sin número de serie', { serialNumber: null }, /número de serie/],
-  ['nueva, sin encender', {}, /Enciéndela y conéctala a internet/],
   ['tableta o impresora', { type: 'KDS', lastHeartbeat: new Date() }, /no admite/],
 ])('🔴 activar a distancia una %s: dice el motivo y no la toca', async (_, cambios, motivo) => {
   prismaMock.terminal.findUnique.mockResolvedValue({ ...nueva, ...cambios } as never)
@@ -40,6 +37,7 @@ it.each([
 
 // hz:4c6cc82a:D6 — sin activar, la app no late: haber preguntado `activation-status` es lo que dice que ya está encendida.
 it.each([
+  ['que nunca se ha encendido', {}, false, /^Terminal activada\. En cuanto se encienda con internet, pide el PIN\.$/],
   ['parada en «Activar Terminal»', { lastActivationStatusCheckAt: new Date() }, true, /pide el PIN sola en unos segundos/],
   ['que preguntó ayer y está apagada', { lastActivationStatusCheckAt: new Date(Date.now() - 864e5) }, false, /En cuanto se encienda/],
   ['que late, porque la habían desactivado', { lastHeartbeat: new Date() }, true, /pide el PIN sola en unos segundos/],
@@ -59,5 +57,6 @@ it.each([
     where: { id: 't1', venueId: 'v1', status: { not: 'RETIRED' }, activatedAt: null },
     data: expect.objectContaining({ status: 'ACTIVE', activatedAt: expect.any(Date), activatedBy: 's1', activationCode: null }),
   })
-  expect(queueCommandMock).not.toHaveBeenCalled()
+  // Sólo el renglón ya cerrado del historial: nada que la terminal pueda recoger después.
+  expect(prismaMock.tpvCommandQueue.create.mock.calls).toEqual([[{ data: expect.objectContaining({ status: 'COMPLETED' }) }]])
 })

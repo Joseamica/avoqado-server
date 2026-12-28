@@ -54,6 +54,8 @@ describe('central terminal hard-delete guard', () => {
     prismaMock.terminal.findUnique.mockResolvedValue(terminal())
 
     await expect(deleteTerminal('terminal-1')).resolves.toEqual({ success: true })
-    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: 'terminal-1' } })
+    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({
+      where: { id: 'terminal-1', NOT: { status: 'ACTIVE', activatedAt: { not: null } } },
+    })
   })
 })

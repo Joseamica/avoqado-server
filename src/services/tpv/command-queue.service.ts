@@ -47,7 +47,32 @@ import { siElComandoPuede } from '@/services/shared/terminalScopedWrites'
 import { logAction } from '../dashboard/activity-log.service'
 
 /** Estados en los que un comando todavía puede entregarse o pedir permiso para ejecutarse. */
-const AUN_POR_ENTREGAR_O_EJECUTAR: TpvCommandStatus[] = ['PENDING', 'QUEUED', 'SENT', 'RECEIVED']
+export const AUN_POR_ENTREGAR_O_EJECUTAR: TpvCommandStatus[] = ['PENDING', 'QUEUED', 'SENT', 'RECEIVED']
+
+/** Hasta dónde se deja cancelar una orden: con entrega confirmada, mientras la terminal no empieza; sin ella, sólo la que no ha salido. */
+export const estadosCancelables = (payload: unknown): TpvCommandStatus[] =>
+  (payload as { _deliveryProtocol?: number } | null)?._deliveryProtocol === 2 ? AUN_POR_ENTREGAR_O_EJECUTAR : ['PENDING', 'QUEUED']
+
+/**
+ * 🔴 Migración DIFERIDA en curso (Codex r2, 16-oct): la terminal sigue en este venue sólo hasta que ejecute su
+ * borrado de migración, y en ese momento pasa al destino. Un comando nuevo de aquí quedaría huérfano (y antes,
+ * otro borrado de este venue le llegaba ya en el destino). Nada nuevo hasta que la migración termine o se cancele.
+ * No estorba a la migración: su propio borrado se encola cuando no hay otro en vuelo (lo exige `updateTerminal`).
+ * Una migración SIN diferir ya movió la terminal: ahí manda el venue nuevo, y el viejo no pasa el `if` de `queueCommand`.
+ */
+export async function exigirSinMigracionEnCurso(terminalId: string, venueId: string, db: Prisma.TransactionClient): Promise<void> {
+  const borradosEnVuelo = await db.tpvCommandQueue.findMany({
+    where: { terminalId, venueId, commandType: 'FACTORY_RESET', status: { in: AUN_POR_ENTREGAR_O_EJECUTAR } },
+    select: { payload: true },
+    take: 20,
+  })
+  if (borradosEnVuelo.some(c => (c.payload as { _migrationIntent?: unknown } | null)?._migrationIntent)) {
+    throw new ConflictError(
+      'Esta terminal se está migrando a otra sucursal: no se le pueden mandar comandos hasta que la migración termine o se cancele.',
+      'TERMINAL_MIGRATION_PENDING',
+    )
+  }
+}
 
 export const MENSAJE_TERMINAL_TRASLADADA =
   'TERMINAL_MOVED: la terminal ya no está en la sucursal que mandó el comando; no se entrega ni se ejecuta.'
@@ -435,22 +460,7 @@ export class TpvCommandQueueService {
       throw new BadRequestError('Terminal does not belong to this venue')
     }
 
-    // 🔴 Migración DIFERIDA en curso (Codex r2, 16-oct): la terminal sigue en este venue sólo hasta que ejecute su
-    // borrado de migración, y en ese momento pasa al destino. Un comando nuevo de aquí quedaría huérfano (y antes,
-    // otro borrado de este venue le llegaba ya en el destino). Nada nuevo hasta que la migración termine o se cancele.
-    // No estorba a la migración: su propio borrado se encola cuando no hay otro en vuelo (lo exige `updateTerminal`).
-    // Una migración SIN diferir ya movió la terminal: ahí manda el venue nuevo, y el viejo no pasa el `if` de arriba.
-    const borradosEnVuelo = await db.tpvCommandQueue.findMany({
-      where: { terminalId, venueId, commandType: 'FACTORY_RESET', status: { in: AUN_POR_ENTREGAR_O_EJECUTAR } },
-      select: { payload: true },
-      take: 20,
-    })
-    if (borradosEnVuelo.some(c => (c.payload as { _migrationIntent?: unknown } | null)?._migrationIntent)) {
-      throw new ConflictError(
-        'Esta terminal se está migrando a otra sucursal: no se le pueden mandar comandos hasta que la migración termine o se cancele.',
-        'TERMINAL_MIGRATION_PENDING',
-      )
-    }
+    await exigirSinMigracionEnCurso(terminalId, venueId, db)
 
     assertDeviceActionSupported(terminal, { kind: 'REMOTE_COMMAND', commandType })
 
@@ -850,10 +860,7 @@ export class TpvCommandQueueService {
       throw new NotFoundError(`Command ${commandId} not found`)
     }
 
-    const cancellable: TpvCommandStatus[] =
-      (command.payload as { _deliveryProtocol?: number } | null)?._deliveryProtocol === 2
-        ? ['PENDING', 'QUEUED', 'SENT', 'RECEIVED']
-        : ['PENDING', 'QUEUED']
+    const cancellable = estadosCancelables(command.payload)
     if (!cancellable.includes(command.status)) {
       throw new BadRequestError(`Cannot cancel command in status ${command.status}. The command must not have started execution.`)
     }
