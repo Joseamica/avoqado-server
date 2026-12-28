@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 2b22a7d39cb75aa8797126ae2ec552acffde83ae
+sourceRef: 64a799cecbf817c56e723e9096bdeffb7ab31776
 deviceTested: 2026-12-26
 keywords:
   - cancelar cita
@@ -72,7 +72,7 @@ keywords:
 - *Si pagó un depósito al reservar* (desde la versión 2.25.88): a tiempo dice «Se le devuelven $… a su tarjeta.» y no hay nada que elegir. Si es tarde según tus reglas, o la cita ya empezó, pregunta «¿Qué hacemos con sus $…?»: elige *Se le devuelven* o *El negocio se los queda*. Si ya empezó, también sale *Sí vino: ya se los descontamos*. *Confirmar cancelación* se prende al elegir. En una versión anterior no pregunta: ese dinero queda sin decidir y un gerente lo contesta en el panel, en esa reservación.
 - Si dice «Ya habían contestado: …», otra persona decidió antes: vale lo que dice el aviso, no lo que elegiste. Para cambiarlo, un gerente lo ve en el panel.
 - Si sale «La cita cambió de hora. Revísala antes de cancelarla.» (o «La reserva…»), no se canceló: otra persona la movió. Mira la hora nueva y, si todavía hay que cancelarla, toca *Cancelar* otra vez.
-- Los botones que devuelven o retienen dinero esperan un segundo antes de aceptar el toque: si no responde, tócalo otra vez.
+- Los botones que devuelven o retienen dinero se prenden un segundo después de tu último toque, también al elegir otra opción o escribir el motivo: espera sin tocar nada y tócalo una vez.
 - Si dice «… de anticipo y su cita ya empezó. Primero di qué pasó en la caja», no se canceló: contesta esa pregunta arriba de la cita, o cancélala en el panel.
 - Para avisar por WhatsApp necesitas su teléfono. Para avisar por correo necesitas su correo. Si faltan ambos, guarda con «Sin notificación» y avísale por tu cuenta.
 - Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).
