@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9e5398a6e53a96e89bbb23e95f44fdae46f9120d
+sourceRef: b44520502da35463ed44f0f044ef7cfe5cbf82c7
 keywords:
   - no salen horarios
   - no pueden agendar en línea
@@ -37,5 +37,5 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 
 - El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas* de *Reservaciones* › *Ajustes* › *General*. Para verlos se necesita permiso para ver el menú y el equipo.
 - Si cierras después de la medianoche, escríbelo tal cual en *Editar disponibilidad*: viernes de 18:00 a 02:00. Debajo sale «Viernes: cierra a las 2:00 del sábado». En tu página, quien elige el viernes ve también esas horas de la madrugada, aunque el sábado esté cerrado. En el *Calendario* del panel salen el sábado, que es su fecha.
-- Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora.
+- Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora, o a un día le falta una hora («Jueves: falta una hora»). Pon la hora que falta o quita ese horario.
 - El horario de *Editar disponibilidad* se repite todas las semanas. *Cambio único*, para una sola fecha, todavía no se puede usar: dice «Muy pronto».
