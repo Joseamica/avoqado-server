@@ -18,11 +18,15 @@ import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { eventosDelCorte } from '../shared/eventosDelCorte'
 import { conNombreDelCobro } from '../shared/nombreDelPago'
 import { nombrePropio } from '../shared/seccionDelCobro'
+import { escaparLike, plegarTexto, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
+import { rangoDelImporte } from '../mobile/estimate.mobile.service'
 
 interface ShiftFilters {
   staffId?: string
   startTime?: string
   endTime?: string
+  /** Sólo la lista (`getShifts`): persona, subtotal o ID del corte. */
+  search?: string
 }
 
 interface PaginationResponse<T> {
@@ -72,6 +76,35 @@ export function serializeShiftCashReconciliation(shift: {
   }
 }
 
+/**
+ * «Buscar» de Cortes de caja (hz:fefe1a4f:D8): por la persona (sin acentos, con las palabras en cualquier orden), por el subtotal como
+ * sale en la lista, o por el ID. `null` = no se busca nada.
+ */
+async function condicionDeBusqueda(venueId: string, search = ''): Promise<Prisma.ShiftWhereInput | null> {
+  const texto = search.split('\u0000').join('').trim().slice(0, 100) // Postgres no acepta el byte nulo
+  if (!texto) return null
+  const nombre = Prisma.sql`translate(lower(concat_ws(' ', s."firstName", s."lastName")), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
+  const palabras = plegarTexto(texto).split(/\s+/).filter(Boolean)
+  // Sólo quien tiene cortes en ESTE negocio: son las personas de una caja, no una lista que crezca con las ventas.
+  const personas = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT s."id" FROM "Staff" s
+    WHERE s."id" IN (SELECT "staffId" FROM "Shift" WHERE "venueId" = ${venueId})
+      AND ${Prisma.join(
+        palabras.map(p => Prisma.sql`${nombre} LIKE ${`%${escaparLike(p)}%`} ESCAPE '!'`),
+        ' AND ',
+      )}`
+  const importe = rangoDelImporte(texto)
+  return {
+    OR: [
+      { staffId: { in: personas.map(p => p.id) } },
+      // `Decimal`: con el número suelto, 9.71 viaja como 9.710000000000001 y no encuentra el corte.
+      ...(importe ? [{ totalSales: { gte: new Prisma.Decimal(importe.gte), lt: new Prisma.Decimal(importe.lt) } }] : []),
+      // Desde 4 caracteres: con menos, casi cualquier texto está dentro de algún ID.
+      ...(/^[a-z0-9]{4,}$/i.test(texto) ? [{ id: { contains: texto.toLowerCase() } }] : []),
+    ],
+  }
+}
+
 export async function getShifts(
   venueId: string,
   page: number,
@@ -113,6 +146,8 @@ export async function getShifts(
   if (staffId) {
     whereClause.staffId = staffId
   }
+
+  Object.assign(whereClause, await condicionDeBusqueda(venueId, filters.search))
 
   const skip = (page - 1) * pageSize
 
