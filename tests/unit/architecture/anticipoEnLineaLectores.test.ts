@@ -174,6 +174,7 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/priorCompletedPayments.ts': 'NO-SUMA: ¿es el primer cobro de la cuenta? (conteo)',
   'services/shared/receiptForPayment.service.ts': 'NO-SUMA: cobro por id para la liga del recibo',
   'services/shared/vendedorDelMovimiento.ts': 'NO-SUMA: fragmento de atribución por vendedor',
+  'services/shared/ventaDeCobrar.ts': 'NO-SUMA: sólo pide que no haya ningún cobro antes de corregir el tipo de pedido',
   'services/storeCredit/respaldoDeLaRaiz.ts': 'NO-SUMA: respaldo de la raíz de un crédito, por id',
   'services/storeCredit/storeCreditRefund.service.ts': 'NO-SUMA: lee un cobro por id; ya rechaza el anticipo',
   'services/storeCredit/terminalRefundMarker.ts': 'NO-SUMA: existencia contra marcas en memoria',
