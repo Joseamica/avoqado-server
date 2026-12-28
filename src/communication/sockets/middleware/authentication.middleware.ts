@@ -1,3 +1,4 @@
+import type { Request } from 'express'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../../utils/tokenDeLaApi'
 import { AuthenticatedSocket, SocketAuthenticationError, SocketAuthorizationError, SocketAuthContext } from '../types'
@@ -9,6 +10,7 @@ import { OPERATIONAL_VENUE_STATUSES } from '../../../lib/venueStatus.constants'
 import { isSessionAliveCached } from '../../../services/auth/sessionCache'
 import { onWithContext } from '../../../observability/socketContext'
 import { esSuperadminReal, rolVigente, superadminPorConfirmar } from '../../../services/access/rolVigente'
+import { superadminSinSesion } from '../../../services/access/sesionDeSuperadmin'
 
 /**
  * Cada cuánto se revalida, SOBRE EL MISMO SOCKET, que la sesión sigue viva y que
@@ -189,6 +191,12 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
     if (superadmin && !(await esSuperadminReal(superadmin))) {
       logger.warn('Socket connection rejected: no longer SUPERADMIN', { correlationId, socketId: socket.id, staffId: superadmin })
       return next(new SocketAuthenticationError('Ya no eres SUPERADMIN. Inicia sesión de nuevo.', socket.id, correlationId))
+    }
+
+    // hz:4c6cc82a:D1: la entrada de una persona SUPERADMIN trae su propia sesión, viva (misma regla que la API).
+    const { headers, address } = socket.handshake
+    if (await superadminSinSesion(decoded, { headers, ip: address, originalUrl: 'avisos en vivo' } as unknown as Request)) {
+      return next(new SocketAuthenticationError('Sesión cerrada. Inicia sesión de nuevo.', socket.id, correlationId))
     }
 
     // hz:nube0000:na9ffc0c: el panel dice qué sucursal está VIENDO; la sesión puede ser de otra (liga directa, volver a entrar desde

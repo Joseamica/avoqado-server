@@ -5,10 +5,13 @@ import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboar
 import { cambiarTelefonoDeSaldoAFavor } from '@/services/giftCards/giftCardCuenta.service'
 import { MENSAJE_TELEFONO_NO_PERMITIDO, mensajeTelefonoDesactualizado, sobresDeSaldoAFavorEntre } from '@/services/giftCards/giftCardLedger'
 import { telefonoDeTarjeta } from '@/services/giftCards/giftCardEntrega'
+import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { storeCreditDeClientes } from '@/services/storeCredit/customerStoreCreditBalance'
 import { storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
+import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import prisma from '@/utils/prismaClient'
 import { createGuard } from '../guard'
+import { cayoEnOtro } from '../loQueSeVio'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
@@ -117,19 +120,44 @@ export function registerStoreCreditTools(server: McpServer, scope: McpScope): vo
       const base = guard.venueFilter(venueId)
       requireWriteScopeAlways(scope, 'giftCards:manage', 'cambia el teléfono de un saldo a favor')
       guard.requirePermission('giftCards:manage', venueId)
+      const card = await prisma.giftCard.findFirst({
+        where: { ...base, id: giftCardId, status: { in: ['ACTIVE', 'BLOCKED'] } },
+        select: {
+          id: true,
+          status: true,
+          recipientPhone: true,
+          recipientName: true,
+          codeLast4: true,
+          balance: true,
+          customer: { select: { id: true, firstName: true, lastName: true } },
+        },
+      })
+      const deQuien = nombreDeLaClienta(card?.customer) ?? card?.recipientName ?? 'un cliente sin nombre'
+      // El saldo es de referencia: cambia a cada rato y no cambia lo que se pide. El teléfono de antes lo compara el servicio, ya con el saldo tomado.
+      const otro = cayoEnOtro([card?.customer?.id ?? null, deQuien])
+      if (otro) return otro
       if (confirm) {
         try {
-          const r = await cambiarTelefonoDeSaldoAFavor(venueId, giftCardId, { telefono: phone, staffId: scope.staffId, expectedPhoneLast4 })
-          return text({ ok: true, giftCardId, phoneLast4: r.phoneLast4 })
+          const r = await cambiarTelefonoDeSaldoAFavor(venueId, giftCardId, {
+            telefono: phone,
+            staffId: scope.staffId,
+            // La vista previa lo devuelve si había uno; sin él, se vio que no tenía.
+            expectedPhoneLast4: expectedPhoneLast4 ?? null,
+          })
+          return text({
+            ok: true,
+            giftCardId,
+            phoneLast4: r.phoneLast4,
+            message:
+              card?.status === 'BLOCKED'
+                ? `El saldo a favor de ${deQuien} quedó con el teléfono que termina en ${r.phoneLast4}, pero sigue bloqueado: todavía no se puede gastar.`
+                : `El saldo a favor de ${deQuien} ya se gasta con el teléfono que termina en ${r.phoneLast4}.`,
+          })
         } catch (error) {
           if (error instanceof AppError && error.code) return text({ ok: false, code: error.code, error: error.message })
           throw error
         }
       }
-      const card = await prisma.giftCard.findFirst({
-        where: { ...base, id: giftCardId, status: { in: ['ACTIVE', 'BLOCKED'] } },
-        select: { id: true, status: true, recipientPhone: true },
-      })
       if (!card) return text({ ok: false, code: 'STORE_CREDIT_NOT_FOUND', error: 'No se encontró ese saldo a favor en esta sucursal.' })
       if (!(await sobresDeSaldoAFavorEntre(prisma, venueId, [card.id])).has(card.id)) {
         return text({ ok: false, code: 'STORE_CREDIT_PHONE_NOT_ALLOWED', error: MENSAJE_TELEFONO_NO_PERMITIDO })
@@ -156,7 +184,12 @@ export function registerStoreCreditTools(server: McpServer, scope: McpScope): vo
         // expectedPhoneLast4 en la raíz: el catálogo lo ata al token, así la confirmación compara contra el teléfono que se VIO.
         ...(actual ? { expectedPhoneLast4: actual } : {}),
         preview: { giftCardId: card.id, estado: card.status, telefonoActualUltimos4: actual, telefonoNuevoUltimos4: nuevo.slice(-4) },
-        message: `Vas a cambiar el teléfono con que se gasta este saldo a favor: ahora termina en ${actual ?? '(sin teléfono)'} y pasará a terminar en ${nuevo.slice(-4)}. No manda la página ni el código ni mueve el saldo. Confirma con el operador antes de continuar.`,
+        message: [
+          `El saldo a favor de ${deQuien} (código terminado en ${card.codeLast4}) se gastará con el teléfono que termina en ${nuevo.slice(-4)}, ${actual ? `ya no con el que termina en ${actual}` : 'hoy no tiene teléfono'}.`,
+          ...(actual ? ['Un código que ya se haya mandado al teléfono anterior deja de servir.'] : []),
+          `El saldo no cambia: hoy tiene ${formatoPesos(card.balance)}${card.status === 'BLOCKED' ? ' y está bloqueado' : ''}. No se le manda nada.`,
+        ].join(' '),
+        instruction: 'Muéstrale este mensaje a la persona y espera su «sí».',
       })
     },
   )

@@ -1,4 +1,4 @@
-import { broadcastSuperadminTerminalUpdate, broadcastTpvCommand } from '../../communication/sockets'
+import { broadcastSuperadminTerminalUpdate, broadcastTpvCommand, broadcastTpvStatusUpdate } from '../../communication/sockets'
 import { Prisma, TerminalStatus, type TerminalType } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { assertDeviceActionSupported } from '../device-capabilities.service'
@@ -7,7 +7,7 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, IncompatibleDeviceError, NotFoundError, TerminalBrandChangeBlocked } from '../../errors/AppError'
 import { generateActivationCode as generateActivationCodeUtil } from './terminal-activation.service'
 import { notifyAffectedTerminals } from '../superadmin/merchantAccount.service'
-import { tpvCommandQueueService } from '../tpv/command-queue.service'
+import { exigirSinMigracionEnCurso, tpvCommandQueueService } from '../tpv/command-queue.service'
 import { updateTpvSettings, type TpvSettings } from './tpv.dashboard.service'
 import {
   assertAngelPayLoginsInVenue,
@@ -28,6 +28,7 @@ import {
   scopedTerminalWhere,
   serieBloqueada,
   serieDeUnaRetirada,
+  siElComandoPuede,
   writeScopedTerminal,
   writeTerminalStatus,
 } from '../shared/terminalScopedWrites'
@@ -989,9 +990,13 @@ export async function deleteTerminal(terminalId: string, actor?: TerminalActor, 
 
   // Acotado a la organización cuando llama su dashboard: si la terminal pasó a otra en medio, 404 (ver `updateTerminal`).
   await deleteScopedTerminal(
-    tx => tx.terminal.delete({ where: scopedTerminalWhere(terminalId, scope) }),
+    // La regla de arriba, otra vez al borrar: pudieron activarla en medio.
+    tx =>
+      tx.terminal.delete({
+        where: { ...scopedTerminalWhere(terminalId, scope), NOT: { status: 'ACTIVE', activatedAt: { not: null } } },
+      }),
     actor?.staffId,
-    'Terminal not found',
+    'La terminal cambió mientras se eliminaba. Actualiza y vuelve a intentarlo.',
   )
 
   logger.info(`Terminal ${terminalId} deleted successfully`)
@@ -1014,108 +1019,116 @@ export async function deleteTerminal(terminalId: string, actor?: TerminalActor, 
   return { success: true }
 }
 
+/** ¿Se puede activar? Se pregunta al leerla y otra vez si la escritura no la encontró: ya cambió, y se dice qué pasó. */
+function exigirActivable<T extends { status: TerminalStatus; activatedAt: Date | null }>(terminal: T | null): asserts terminal is T {
+  if (!terminal) throw new NotFoundError('Terminal not found')
+  // Va primero: a una retirada no se le pide encenderla ni conectarla.
+  if (terminal.status === 'RETIRED') throw new BadRequestError(TERMINAL_RETIRADA)
+  if (terminal.activatedAt) throw new BadRequestError('Esta terminal ya está activada.')
+}
+
 /**
- * Send Remote Activation Command
+ * Activa a distancia, sin código, una terminal sin activar, aunque nunca se haya encendido (hz:4c6cc82a:D6). La llaman el SUPERADMIN y
+ * Mi Organización.
  *
- * Sends a REMOTE_ACTIVATE command to a pre-registered terminal.
- * The terminal must have a serialNumber and must have sent at least one heartbeat.
- * Only SUPERADMIN can use this function.
+ * La activa aquí y no con un comando: sin activar, la app no late ni pide comandos, así que la orden nunca le llegaba. Lo que sí hace es
+ * preguntar `activation-status` al arrancar y cada 10 s desde «Activar Terminal»: al ver que ya está activada guarda su sucursal y pasa
+ * al PIN. El renglón del comando se guarda ya cerrado, para el historial; nada queda pendiente.
  *
  * @param terminalId Terminal ID (CUID)
- * @param staffId Staff ID (SUPERADMIN) who is sending the command
- * @returns Command queue result
+ * @param staffId Quién la activa
  */
 export async function sendRemoteActivation(terminalId: string, staffId: string) {
-  logger.info(`Sending remote activation command to terminal ${terminalId} by staff ${staffId}`)
-
-  // Fetch terminal with venue info
   const terminal = await prisma.terminal.findUnique({
     where: { id: terminalId },
-    include: {
-      venue: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          timezone: true,
-        },
-      },
-    },
+    include: { venue: { select: { id: true, name: true, slug: true, timezone: true } } },
   })
-
-  if (!terminal) {
-    throw new NotFoundError('Terminal not found')
-  }
-
-  // Va primero: a una retirada no se le pide encenderla ni conectarla.
-  if (terminal.status === 'RETIRED') {
-    throw new BadRequestError(TERMINAL_RETIRADA)
-  }
-
-  // Validate terminal is not already activated
-  if (terminal.activatedAt) {
-    throw new BadRequestError('Esta terminal ya está activada.')
-  }
-
-  // Validate terminal has a serial number (required for identification)
+  exigirActivable(terminal)
   if (!terminal.serialNumber) {
     throw new BadRequestError('Esta terminal no tiene número de serie, y sin él no se puede activar a distancia.')
   }
+  assertDeviceActionSupported(terminal, { kind: 'REMOTE_COMMAND', commandType: 'REMOTE_ACTIVATE' })
 
-  // Check if terminal has ever sent a heartbeat (proof of physical device)
-  if (!terminal.lastHeartbeat) {
-    throw new BadRequestError('Esta terminal todavía no se ha conectado. Enciéndela y conéctala a internet, y vuelve a intentarlo.')
-  }
+  // Una que nunca se ha activado no late, pero sí pregunta si ya lo está. Sólo decide qué se le dice a quien la activa.
+  const ultimoContacto = Math.max(terminal.lastHeartbeat?.getTime() ?? 0, terminal.lastActivationStatusCheckAt?.getTime() ?? 0)
+  const terminalOnline = ultimoContacto > Date.now() - 2 * 60 * 1000
 
-  // Get staff info for audit trail
-  const staff = await prisma.staff.findUnique({
-    where: { id: staffId },
-    select: { id: true, firstName: true, lastName: true, email: true },
-  })
+  const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } })
+  const ahora = new Date()
 
-  const staffName = staff ? `${staff.firstName} ${staff.lastName}`.trim() : 'SUPERADMIN'
-
-  // Queue the REMOTE_ACTIVATE command with venue info payload
-  const result = await tpvCommandQueueService.queueCommand({
-    terminalId: terminal.id,
-    venueId: terminal.venueId,
-    commandType: 'REMOTE_ACTIVATE',
-    payload: {
-      venueId: terminal.venue.id,
-      venueName: terminal.venue.name,
-      venueSlug: terminal.venue.slug,
-      venueTimezone: terminal.venue.timezone,
-      terminalId: terminal.id,
-      terminalName: terminal.name,
-      serialNumber: terminal.serialNumber,
-    },
-    priority: 'HIGH',
-    requestedBy: staffId,
-    requestedByName: staffName,
-    source: 'DASHBOARD',
+  const comando = await prisma.$transaction(async tx => {
+    // Primero los comandos y luego la terminal, como el acuse: en otro orden, los dos se esperarían. Uno viejo la reiniciaría a media
+    // venta. El que la terminal ya empezó no se puede cancelar: termina, y su acuse no cambia a una ya activada (`siElComandoPuede`).
+    await tx.tpvCommandQueue.updateMany({
+      where: {
+        terminalId,
+        commandType: 'REMOTE_ACTIVATE',
+        // Lo mismo que deja cancelar `cancelCommand`.
+        OR: [
+          { status: { in: ['PENDING', 'QUEUED'] } },
+          { status: { in: ['SENT', 'RECEIVED'] }, payload: { path: ['_deliveryProtocol'], equals: 2 } },
+        ],
+      },
+      data: { status: 'CANCELLED', resultMessage: 'La terminal ya se activó sin esta orden.' },
+    })
+    const activada = await tx.terminal.updateMany({
+      where: { id: terminalId, venueId: terminal.venueId, ...siElComandoPuede('REMOTE_ACTIVATE') },
+      data: {
+        status: 'ACTIVE',
+        activatedAt: ahora,
+        activatedBy: staffId,
+        activationCode: null,
+        activationCodeExpiry: null,
+        activationAttempts: 0,
+      },
+    })
+    if (activada.count !== 1) {
+      exigirActivable(await tx.terminal.findUnique({ where: { id: terminalId } }))
+      throw new ConflictError('La terminal cambió de sucursal. Actualiza y vuelve a intentarlo.')
+    }
+    // Ya con el candado de la terminal, el mismo que toma la migración: una que empiece a la vez se ve aquí, o espera a que esto termine.
+    await exigirSinMigracionEnCurso(terminalId, terminal.venueId, tx)
+    return tx.tpvCommandQueue.create({
+      data: {
+        terminalId,
+        venueId: terminal.venueId,
+        commandType: 'REMOTE_ACTIVATE',
+        priority: 'HIGH',
+        status: 'COMPLETED',
+        resultStatus: 'SUCCESS',
+        resultMessage: 'Se activó a distancia, sin código.',
+        executedAt: ahora,
+        requestedBy: staffId,
+        requestedByName: staff ? `${staff.firstName} ${staff.lastName}`.trim() : 'SUPERADMIN',
+      },
+    })
   })
 
   // hz:ca1aa9d3:D1: la activación a distancia (SUPERADMIN y panel de la organización) queda en la bitácora del dueño,
   // con el mismo asiento que las demás órdenes a una terminal.
-  if (!result.replayed) {
-    void logAction({
-      staffId,
-      venueId: terminal.venueId,
-      action: 'COMMAND_SENT',
-      entity: 'Terminal',
-      entityId: terminal.id,
-      data: { command: 'REMOTE_ACTIVATE' },
-    })
-  }
-
-  logger.info(`Remote activation command queued for terminal ${terminalId}`, {
-    commandId: result.commandId,
-    correlationId: result.correlationId,
-    status: result.status,
+  void logAction({
+    staffId,
+    venueId: terminal.venueId,
+    action: 'COMMAND_SENT',
+    entity: 'Terminal',
+    entityId: terminal.id,
+    data: { command: 'REMOTE_ACTIVATE' },
   })
+  broadcastTpvStatusUpdate(terminal.id, terminal.venueId, { status: TerminalStatus.ACTIVE })
+  broadcastSuperadminTerminalUpdate(terminal.id)
+  logger.info(`Terminal ${terminalId} activated remotely by staff ${staffId}`)
 
   return {
-    ...result,
+    commandId: comando.id,
+    correlationId: comando.correlationId,
+    status: comando.status,
+    queued: false,
+    terminalOnline,
+    // Al pasar sola desde «Activar Terminal», la app no recarga sus cuentas para tarjeta; al abrirla de nuevo, sí.
+    message: terminalOnline
+      ? 'Terminal activada. Si está en «Activar Terminal», pide el PIN sola en unos segundos. Si «Tarjeta» sale apagada, cierra la app y vuelve a abrirla.'
+      : 'Terminal activada. En cuanto se encienda con internet, pide el PIN.',
+    expiresAt: null,
     terminal: {
       id: terminal.id,
       name: terminal.name,

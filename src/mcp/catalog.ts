@@ -4,7 +4,7 @@ import type { McpScope } from './scope'
 import { ScopeError } from './errors'
 import { text } from './respond'
 import { CONFIRMATION_TTL, issueConfirmation, loFirmado, validConfirmation } from './confirmation'
-import { aplicarUnaVez, aplicarYAnotar, avisoDeCambioRepetido, huellaDeLlavePropia } from './confirmationReceipt'
+import { aplicarUnaVez, aplicarYAnotar, avisoDeCambioRepetido, crearUnaVez, huellaDeLlavePropia } from './confirmationReceipt'
 import { cambioPedido, conVista, LLAVES_PROPIAS } from './loQueSeVio'
 import { DIRECTORY_TOOLS, type McpProfile } from './directory/catalog'
 import { DIRECTORY_DESCRIPTIONS } from './directory/descriptions'
@@ -193,6 +193,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   get_activity_log: 'read',
   get_announcement: 'read',
   get_cash_drawer_status: 'read',
+  get_catalog_import_changes: 'read',
   get_catalog_item: 'read',
   get_crypto_operation: 'read',
   get_device_performance: 'read',
@@ -562,8 +563,11 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   work_shifts: 'read',
 }
 
-/** Herramientas que, con la confirmación ya vencida, sólo contestan el recibo de lo que esa confirmación hizo (nunca lo hacen). */
-const CONTESTAN_SU_RECIBO = new Set(['redeem_loyalty_on_check'])
+/**
+ * Herramientas que, con la confirmación ya vencida, sólo contestan lo que esa confirmación hizo (nunca lo hacen): cada una revisa
+ * `confirmacionVencida` (lo exige `mcp-lo-que-se-vio.test.ts`).
+ */
+export const CONTESTAN_SU_RECIBO = new Set(['issue_refund', 'redeem_loyalty_on_check', 'refund_order_items'])
 
 /**
  * Quien reconoce la repetición por su cuenta conserva su comportamiento y sus mensajes; las demás se aplican una vez con `aplicarUnaVez`
@@ -575,6 +579,21 @@ const RECONOCEN_POR_ESTADO = new Set([
   'resolve_payment_link_card_refund',
   // Repetida contesta «ya estaba cancelada» y en qué va HOY la devolución de su depósito (founder, 7-dic: hz:ea4f509b:D2).
   'cancel_reservation',
+])
+/**
+ * Las que crean algo SIN pedir confirmación y, con los mismos datos, lo crean otra vez (hz:39ee10e9:D5): pasan por `crearUnaVez`. Las demás
+ * que escriben directo fijan un valor o la base rechaza la segunda. Una nueva se clasifica en `mcp-crean-sin-confirmar.test.ts`.
+ */
+export const CREAN_SIN_CONFIRMAR = new Set([
+  'add_customer_note',
+  'add_journal_entry',
+  'add_to_waitlist',
+  'create_discount', // el automático sí pide confirmación, y esa la cubre `aplicarUnaVez`
+  'create_inter_venue_transfer',
+  'create_modifier_group',
+  'create_product',
+  'create_reservation',
+  'register_fixed_asset',
 ])
 const llavePropia = (args: Record<string, unknown>) => LLAVES_PROPIAS.map(llave => args[llave]).find(valor => valor != null)
 const reconoceLaRepeticion = (tool: string, args: Record<string, unknown>) =>
@@ -632,7 +651,21 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
       !config.inputSchema?.previewToken &&
       !config.inputSchema?.previewDigest &&
       !config.inputSchema?.confirmationToken
-    const baseInput = profile === 'directory' ? directoryInputSchema(name, config.inputSchema) : config.inputSchema
+    const creaSinConfirmar = CREAN_SIN_CONFIRMAR.has(name)
+    const baseInput =
+      profile === 'directory'
+        ? directoryInputSchema(name, config.inputSchema)
+        : creaSinConfirmar
+          ? {
+              ...config.inputSchema,
+              lastSeenCreationId: z
+                .string()
+                .optional()
+                .describe(
+                  'Sólo si contestó que ya se hizo y la persona dijo que quiere OTRO igual: el lastSeenCreationId de esa respuesta.',
+                ),
+            }
+          : config.inputSchema
     const inputSchema = needsPreview
       ? {
           ...baseInput,
@@ -645,7 +678,19 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
       : baseInput
     const included = profile === 'manual' || DIRECTORY_TOOLS.has(name)
     // Directory answers drop fiscal and third-party integration identifiers (see directory/redact.ts).
-    const run = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a), name) : callback
+    // Lo guardado pudo salir por el otro perfil: se filtra como todo lo de éste.
+    const filtrar = <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) =>
+      profile === 'directory' ? redactDirectoryResult(r, name) : r
+    const ejecutar = profile === 'directory' ? async (...a: any[]) => redactDirectoryResult(await callback(...a), name) : callback
+    const run = creaSinConfirmar
+      ? ({ lastSeenCreationId, ...pedido }: Record<string, any>, ...resto: any[]) =>
+          pedido.confirm === true
+            ? ejecutar(pedido, ...resto)
+            : crearUnaVez(
+                { scope, tool: name, args: pedido, otroIgual: lastSeenCreationId, ofreceOtro: profile === 'manual', filtrar },
+                async () => structureToolResult(await ejecutar(pedido, ...resto)),
+              )
+      : ejecutar
     const granted = () => included && (scope.scopes ?? ['mcp:read']).includes(readOnly ? 'mcp:read' : 'mcp:write')
     const tool = register(
       name,
@@ -695,9 +740,6 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
           )
         if (input.confirm === true && !reconoceLaRepeticion(name, intent)) {
           if (!vigente && !vencida) return pideOtraVistaPrevia()
-          // Lo guardado pudo salir por el otro perfil: se filtra como todo lo de éste.
-          const filtrar = <T extends Parameters<typeof redactDirectoryResult>[0]>(r: T) =>
-            profile === 'directory' ? redactDirectoryResult(r, name) : r
           const unaVez = await aplicarUnaVez({ token: confirmationToken, scope, tool: name, vigente, filtrar }, async () =>
             structureToolResult(await conVista({ visto: loFirmado(confirmationToken)?.cae }, () => run(input, ...args.slice(1)))),
           )

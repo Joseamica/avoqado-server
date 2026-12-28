@@ -33,6 +33,7 @@ jest.mock('@/utils/prismaClient', () => ({
       update: jest.fn(),
     },
     order: { findMany: jest.fn() },
+    reservationSettings: { findUnique: async () => ({ requireCustomerApproval: true }) },
   },
 }))
 
@@ -135,6 +136,36 @@ describe('decide_customer_approval (write con confirm de dos pasos)', () => {
     expect(out.requiresConfirmation).toBe(true)
     expect(out.message).toContain('Ana')
     expect(mockDecide).not.toHaveBeenCalled()
+  })
+
+  // hz:3d4be3d8:D2: el correo sale también al APROBAR, y antes sólo se decía al rechazar.
+  it.each([
+    [
+      'APPROVED',
+      { email: 'ana@t.com' },
+      'ana@t.com',
+      'Aprobar le permite reservar en línea. Le llega un correo; hoy su ficha tiene ana@t.com.',
+    ],
+    [
+      'REJECTED',
+      { email: 'ana@t.com' },
+      'ana@t.com',
+      'Rechazar le impide reservar en línea. Le llega un correo; hoy su ficha tiene ana@t.com.',
+    ],
+    ['APPROVED', { email: null }, null, 'Le llegaría un correo, pero hoy su ficha no tiene.'],
+    [
+      'APPROVED',
+      { email: 'ana@t.com', approvalStatus: 'APPROVED', approvalDecidedAt: new Date() },
+      null,
+      'no cambia nada, ni el motivo, ni sale correo',
+    ],
+  ])('%s con %j dice a dónde sale el correo', async (decision, fila, correo, texto) => {
+    mockCustomerFindMany.mockResolvedValueOnce([
+      { id: 'c1', firstName: 'Ana', lastName: 'López', approvalStatus: 'PENDING', approvalVersion: 2, approvalDecidedAt: null, ...fila },
+    ])
+    const out = parse(await call({ venueId: 'v1', customerId: 'c1', decision }))
+    expect(out.preview.correo).toBe(correo)
+    expect(out.message).toContain(texto)
   })
 
   it('🔴 con `confirm:true` decide, toma la versión de la fila (no del LLM) y audita', async () => {

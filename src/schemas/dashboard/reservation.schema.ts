@@ -21,8 +21,9 @@ const timeRangeSchema = z
     },
     { required_error: 'El rango horario es requerido', invalid_type_error: 'El rango horario debe ser un objeto' },
   )
-  .refine(data => data.close > data.open, {
-    message: 'La hora de cierre debe ser posterior a la hora de apertura',
+  // Cerrar «antes» de abrir (18:00 a 02:00) es cerrar al día siguiente (hz:dfe25992:D33; se lee en `ratoAbierto`).
+  .refine(data => data.close !== data.open, {
+    message: 'La hora de cierre debe ser distinta a la de apertura',
   })
 
 export const dayScheduleSchema = z.object(
@@ -44,18 +45,49 @@ export const dayScheduleSchema = z.object(
   },
 )
 
-export const weeklyScheduleSchema = z.object(
-  {
-    monday: dayScheduleSchema,
-    tuesday: dayScheduleSchema,
-    wednesday: dayScheduleSchema,
-    thursday: dayScheduleSchema,
-    friday: dayScheduleSchema,
-    saturday: dayScheduleSchema,
-    sunday: dayScheduleSchema,
-  },
-  { required_error: 'El horario semanal es requerido', invalid_type_error: 'El horario semanal debe ser un objeto' },
-)
+const DIAS_DE_LA_SEMANA = [
+  ['monday', 'lunes'],
+  ['tuesday', 'martes'],
+  ['wednesday', 'miércoles'],
+  ['thursday', 'jueves'],
+  ['friday', 'viernes'],
+  ['saturday', 'sábado'],
+  ['sunday', 'domingo'],
+] as const
+
+export const weeklyScheduleSchema = z
+  .object(
+    {
+      monday: dayScheduleSchema,
+      tuesday: dayScheduleSchema,
+      wednesday: dayScheduleSchema,
+      thursday: dayScheduleSchema,
+      friday: dayScheduleSchema,
+      saturday: dayScheduleSchema,
+      sunday: dayScheduleSchema,
+    },
+    { required_error: 'El horario semanal es requerido', invalid_type_error: 'El horario semanal debe ser un objeto' },
+  )
+  // Sólo se revisa el turno que cruza la medianoche: dos turnos encimados del mismo día siempre se han podido guardar, y rechazarlos ahora
+  // le impediría a ese negocio guardar cualquier otro ajuste de reservas.
+  .superRefine((semana, ctx) => {
+    DIAS_DE_LA_SEMANA.forEach(([dia, nombre], i) => {
+      const [siguiente, nombreSiguiente] = DIAS_DE_LA_SEMANA[(i + 1) % 7]
+      if (!semana[dia].enabled) return
+      semana[dia].ranges.forEach((noche, n) => {
+        if (noche.close >= noche.open) return
+        const delMismoDia = semana[dia].ranges.find((otro, j) => j !== n && (otro.close > noche.open || otro.close < otro.open))
+        const delSiguiente = semana[siguiente].enabled ? semana[siguiente].ranges.find(otro => otro.open < noche.close) : undefined
+        const encimado = delMismoDia ?? delSiguiente
+        if (!encimado) return
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [dia, 'ranges', n],
+          message: `El horario del ${nombre} cierra a las ${noche.close} del ${nombreSiguiente} y se encima con el turno del ${delMismoDia ? nombre : nombreSiguiente} de las ${encimado.open}`,
+        })
+      })
+    })
+  })
 
 export const operatingHoursSchema = weeklyScheduleSchema.optional()
 
@@ -98,8 +130,8 @@ export const staffScheduleExceptionSchema = z
       if (!value.endTime) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endTime'], message: 'La hora final es requerida' })
       }
-      if (value.startTime && value.endTime && value.endTime <= value.startTime) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endTime'], message: 'La hora final debe ser posterior a la inicial' })
+      if (value.startTime && value.endTime && value.endTime === value.startTime) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endTime'], message: 'La hora final debe ser distinta a la inicial' })
       }
     } else if (value.startTime !== undefined || value.endTime !== undefined) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['startTime'], message: 'Una excepción OFF no acepta horas' })
@@ -237,6 +269,8 @@ export const getAvailabilityQuerySchema = z
     includeFull: availabilityBooleanSchema.optional(),
     // Sólo la atiende el panel (`SlotOptions.includePast`).
     includePast: availabilityBooleanSchema.optional(),
+    // Sólo la atiende la página de reservas (`SlotOptions.serviceDay`).
+    serviceDay: availabilityBooleanSchema.optional(),
     windowSemantics: availabilityWindowSemanticsSchema.optional(),
     type: z.enum(['class', 'appointment']).optional(),
   })
@@ -514,6 +548,7 @@ export const publicRescheduleBodySchema = z
 // but scoped by cancelSecret server-side so it can exclude the moving reservation.
 export const rescheduleAvailabilityQuerySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date debe ser YYYY-MM-DD'),
+  serviceDay: availabilityBooleanSchema.optional(),
 })
 
 // Reschedule hold (appointments): reserve the target slot for ~10 min before confirm.

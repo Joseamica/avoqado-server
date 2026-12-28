@@ -175,14 +175,13 @@ if (terminal.status === TerminalStatus.MAINTENANCE) {
 **Current Behavior (FIXED):**
 
 ```typescript
-// Heartbeat only changes status for INACTIVE -> ACTIVE (terminal coming online)
-let newStatus = terminal.status // Keep current status
-
-if (terminal.status === TerminalStatus.INACTIVE && status === 'ACTIVE') {
-  newStatus = TerminalStatus.ACTIVE
-  logger.info(`Terminal ${terminal.id} came online (INACTIVE -> ACTIVE)`)
-}
-// MAINTENANCE status ONLY changes via EXIT_MAINTENANCE command
+// The heartbeat NEVER writes `status` (hz:4c6cc82a:D2). It changes only when a person sets it or a command is acknowledged:
+//   MAINTENANCE_MODE -> MAINTENANCE (never from INACTIVE: it cannot even be queued) · EXIT_MAINTENANCE -> ACTIVE (only from MAINTENANCE)
+//   REACTIVATE -> ACTIVE · REMOTE_ACTIVATE -> ACTIVE (HTTP ack only, and only if the terminal was never activated)
+// «Activar remotamente» (`remote-activate`) no longer queues REMOTE_ACTIVATE (hz:4c6cc82a:D6): an app that was never activated sends
+// no heartbeat and pulls no commands, so it never got it. The server activates the row itself and stores the command already COMPLETED;
+// the app sees it in `activation-status`, which it asks on start and every 10 s from the activation screen.
+// SHUTDOWN does not change it: an INACTIVE terminal cannot sign in, and "offline" comes from its last contact.
 ```
 
 **Why:** Prevents this race condition:

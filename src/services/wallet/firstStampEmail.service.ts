@@ -51,6 +51,19 @@ export function passPublicUrls(venueSlug: string, customerId: string): WalletPas
   }
 }
 
+/** hz:39ee10e9:D9: si hoy ganara un sello, ¿le llegaría su tarjeta por correo? La misma regla de abajo, antes de sellar. */
+export async function leLlegariaSuTarjeta(venueId: string, customerId: string): Promise<boolean> {
+  const cliente = await prisma.customer.findFirst({
+    where: { id: customerId, venueId },
+    select: { email: true, venue: { select: { slug: true } } },
+  })
+  if (!cliente?.email || !cliente.venue.slug || !passPublicUrls(cliente.venue.slug, customerId)) return false
+  return !(await prisma.stampEvent.findFirst({
+    where: { venueId, type: 'EARN', part: 0, stampCard: { customerId } },
+    select: { id: true },
+  }))
+}
+
 export async function sendFirstStampEmailIfDue(venueId: string, customerId: string, stampCardId: string): Promise<void> {
   try {
     const card = await prisma.stampCard.findUnique({

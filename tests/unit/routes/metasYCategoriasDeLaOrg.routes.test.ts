@@ -107,6 +107,8 @@ function persona({ fichaOwner, duenaDeLaOrg }: { fichaOwner: boolean; duenaDeLaO
 }
 
 beforeEach(() => {
+  // Con el módulo de inventario serializado: sin él las categorías de la org contestan 403 a cualquiera (hz:28afb55e:D2).
+  prismaMock.organizationModule.findFirst.mockResolvedValue({ id: 'om-1' } as any)
   for (const [, , , escritor] of ESCRITURAS) escritor.mockClear()
   ;(metas.getOrgGoals as jest.Mock).mockClear()
   prismaMock.venue.findFirst.mockResolvedValue({ id: VA } as any)

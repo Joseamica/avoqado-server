@@ -9,6 +9,7 @@ import { Prisma, StaffRole } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
+import { createSession } from '@/services/auth/session.service'
 import prisma from '@/utils/prismaClient'
 import { estadoIvaPorProducto, prepararEncendido, revisarEncendido } from '@/services/fiscal/encendidoIva.service'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
@@ -696,8 +697,10 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
       const staffId = (await prisma.staff.create({ data: { email: `enc-${randomUUID()}@t.mx`, firstName: 'IVA', lastName: 'Super' } })).id
       staffs.push(staffId)
       await prisma.staffVenue.create({ data: { staffId, venueId: x.venueId, role: StaffRole.SUPERADMIN, active: true } })
+      // Con su sesión guardada, como la real (hz:4c6cc82a:D1).
+      const { id: sid } = await createSession({ staffId, venueId: x.venueId, authMethod: 'PASSWORD' })
       const token = jwt.sign(
-        { sub: staffId, orgId: x.organizationId, venueId: x.venueId, role: StaffRole.SUPERADMIN },
+        { sub: staffId, orgId: x.organizationId, venueId: x.venueId, role: StaffRole.SUPERADMIN, sid },
         process.env.ACCESS_TOKEN_SECRET as string,
         { expiresIn: '15m' },
       )

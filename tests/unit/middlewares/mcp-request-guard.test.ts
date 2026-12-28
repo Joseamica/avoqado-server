@@ -479,6 +479,16 @@ describe('registro: al empezar y al terminar', () => {
     )
   })
 
+  it('hz:4c6cc82a:D1: y desde qué dirección y con qué programa', () => {
+    correr(toolCall(), 'staff-1', {
+      headers: { ...CABECERAS_VALIDAS, 'cf-connecting-ip': '203.0.113.9', 'user-agent': 'Claude-User/1.0' },
+    })
+    expect(mockedLogger.info).toHaveBeenCalledWith(
+      'mcp.request inicio',
+      expect.objectContaining({ ip: '203.0.113.9', userAgent: 'Claude-User/1.0' }),
+    )
+  })
+
   it('el inicio se registra DENTRO del contexto (lleva el mismo correlationId que el fin)', () => {
     let entrypointAlRegistrar: string | undefined
     mockedLogger.info.mockImplementation((msg: string) => {

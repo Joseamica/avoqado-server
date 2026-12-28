@@ -119,4 +119,40 @@ describe('createOrderWithItems — la hora real de la venta sin red', () => {
     )
     expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
   })
+
+  // hz:0dc01bdd:D3 (Codex terminal r3 #2): la terminal perdió la respuesta de «Recoger», la cajera lo cambió a «Para llevar» y cobró sin
+  // internet. Al subir, la venta ya existía: se queda con lo último que eligió, sin tocar las de otras cajas.
+  describe('la venta que sube ya existía con esta llave y trae otro tipo de pedido', () => {
+    const sube = () =>
+      createOrderWithItems(venueId, input([line('l-1')], { externalId: 'venta-1', isOfflineReplay: true, orderType: 'TAKEOUT' }))
+    const yaExiste = async (source: string) => {
+      await createOrderWithItems(venueId, input([line('l-1')], { externalId: 'venta-1', orderType: 'PICKUP' }))
+      stored = { ...stored, source }
+      prismaMock.order.create.mockClear()
+      prismaMock.order.updateMany.mockClear()
+    }
+
+    it('de «Cobrar» de la terminal: gana el tipo que sube si nadie la ha cobrado, también si la limpieza de 24 h ya la anuló', async () => {
+      await yaExiste('TPV')
+      await sube()
+      expect(prismaMock.order.create).not.toHaveBeenCalled()
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: 'order-1',
+          venueId,
+          source: 'TPV',
+          tableId: null,
+          status: { in: ['PENDING', 'CANCELLED'] },
+          paymentStatus: 'PENDING',
+        }),
+        data: { type: 'TAKEOUT' },
+      })
+    })
+
+    it('del POS: no se toca', async () => {
+      await yaExiste('AVOQADO_ANDROID')
+      await sube()
+      expect(prismaMock.order.updateMany).not.toHaveBeenCalled()
+    })
+  })
 })

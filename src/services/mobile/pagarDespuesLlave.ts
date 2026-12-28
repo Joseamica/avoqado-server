@@ -15,6 +15,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { duenoDeLaCuenta } from '@/services/shared/porCobrar'
 
 type Tx = Prisma.TransactionClient
 
@@ -53,15 +54,41 @@ export async function rechazarSiLaLlaveSeCerroEnTx(tx: Tx, venueId: string, exte
   }
 }
 
+/** De quién es la venta que ya existía, cuando no es del cliente que la caja manda ahora. */
+export type DeOtroCliente = { name: string | null; orderNumber: string }
+
+/**
+ * hz:f240839f:D14 (Codex r3 a r5): la caja perdió la respuesta, cambió de cliente y reintenta con la misma llave. La deuda sigue siendo
+ * del primero. Lo compara el SERVIDOR porque sabe quién debe (`duenoDeLaCuenta`) y porque el cliente mandado ya pasó por
+ * `fichaJuntadaEnCuerpo`. null = es del mismo, o la caja no mandó cliente.
+ */
+export async function deOtroCliente(
+  db: Pick<Tx, 'order' | 'customer'>,
+  orderId: string,
+  customerId: string | null | undefined,
+): Promise<DeOtroCliente | null> {
+  const mandado = customerId?.trim()
+  if (!mandado) return null
+  const orden = await db.order.findUnique({
+    where: { id: orderId },
+    select: { orderNumber: true, customerId: true, orderCustomers: { select: { customerId: true, isPrimary: true } } },
+  })
+  const dueno = orden && duenoDeLaCuenta(orden)
+  if (!orden || dueno === mandado) return null
+  const ficha = dueno ? await db.customer.findUnique({ where: { id: dueno }, select: { firstName: true, lastName: true } }) : null
+  return { name: [ficha?.firstName, ficha?.lastName].filter(Boolean).join(' ') || null, orderNumber: orden.orderNumber }
+}
+
 export type ResultadoDeCerrarLaLlave =
   | { released: true }
-  | { released: false; order: { id: string; total: number; status: string; paymentStatus: string } }
+  | { released: false; order: { id: string; total: number; status: string; paymentStatus: string; otherCustomer?: DeOtroCliente } }
 
 /** Cierra la llave si su cuenta no existe (idempotente); si existe, la devuelve sin cerrar nada. */
 export async function liberarLlaveDePagarDespues(
   venueId: string,
   externalId: string,
   staffId: string | null,
+  customerId?: string | null,
 ): Promise<ResultadoDeCerrarLaLlave> {
   const llave = externalId.trim()
   const dePagarDespues = llave.startsWith(PREFIJO_DE_PAGAR_DESPUES) && llave.length <= LARGO_MAXIMO
@@ -75,9 +102,16 @@ export async function liberarLlaveDePagarDespues(
       select: { id: true, total: true, status: true, paymentStatus: true },
     })
     if (cuenta) {
+      const otherCustomer = await deOtroCliente(tx, cuenta.id, customerId)
       return {
         released: false as const,
-        order: { id: cuenta.id, total: Number(cuenta.total), status: cuenta.status, paymentStatus: cuenta.paymentStatus },
+        order: {
+          id: cuenta.id,
+          total: Number(cuenta.total),
+          status: cuenta.status,
+          paymentStatus: cuenta.paymentStatus,
+          ...(otherCustomer ? { otherCustomer } : {}),
+        },
       }
     }
     await tx.orderKeyRelease.upsert({

@@ -634,7 +634,7 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
   it.each([
     ['por pagar', { depositStatus: 'PENDING' }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
     ['pagado sin su cobro de Stripe', { depositProcessorRef: null }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
-    ['en disputa', { depositStatus: 'DISPUTED' }, 'DEPOSIT_NOT_REFUNDABLE', /no tiene un anticipo pagado/],
+    ['en disputa', { depositStatus: 'DISPUTED' }, 'DEPOSIT_NOT_REFUNDABLE', /^El cliente reclamó este pago a su banco:/],
     [
       'con la devolución pedida',
       { refundStatus: 'PENDING', refundRetryCount: 1, refundRequestedAt: new Date() },

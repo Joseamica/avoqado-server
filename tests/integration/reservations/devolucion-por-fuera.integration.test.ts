@@ -18,7 +18,13 @@ import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
+import {
+  abrirOrdenTrasLlegada,
+  checkInReservation,
+  checkInReservationAndOpenOrder,
+  undoCheckInConSello,
+  type CheckInActor,
+} from '@/services/reservation/checkIn.service'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
@@ -270,6 +276,13 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     expect(await casos(r.id)).toHaveLength(0)
   })
 
+  it('🔴 lo que le regresó el banco (REFUNDED sin refundStatus) no es una devolución: una que no llegó no abre su caso', async () => {
+    const r = await pagada({ depositStatus: 'REFUNDED', depositRefundedAt: new Date() })
+    expect(await correr(enStripe(r, [[300, 'FAILED']], 0))).toBe(0)
+    expect(await casos(r.id)).toHaveLength(0)
+    expect(await leer(r.id)).toMatchObject({ depositStatus: 'REFUNDED', refundStatus: null })
+  })
+
   it('🔴 mientras Stripe la tenga pendiente no se da por devuelta, aunque el cargo ya diga $300', async () => {
     const r = await pagada()
     expect(await correr(enStripe(r, [[300, 'PENDING']]))).toBe(0)
@@ -343,16 +356,39 @@ describe('D6 · depósito devuelto desde el Stripe del negocio (integration, rea
     expect(Number(caso.amount)).toBe(300)
   })
 
-  it('🔴 la llegada y la vuelta a la vez: o la cuenta nace sin descuento, o queda su caso; nunca las dos cosas ni ninguna', async () => {
+  /** Cuántas veces se lo descontó su cuenta, cómo quedó el depósito y qué casos dejó. */
+  const quedo = async (id: string) => ({
+    descontado: (await pagosDeSusCuentas(id)).length,
+    depositStatus: (await leer(id)).depositStatus,
+    casos: (await casos(id)).map(c => c.stripeEventId?.split(':')[0]),
+  })
+  // La llegada se guarda antes de que nazca su cuenta: si la vuelta cae en medio, nadie ha dicho qué pasó en la caja y queda ese caso.
+  const EN_MEDIO = { descontado: 0, depositStatus: 'REFUNDED', casos: ['deposito-devuelto-sin-respuesta'] }
+
+  it('🔴 la llegada y la vuelta a la vez: o la cuenta nace sin descuento, o queda su caso; nunca descontado y «Reembolsado»', async () => {
     for (let i = 0; i < 6; i++) {
       const r = await pagada()
       await Promise.all([llegada(r.id), correr(enStripe(r, [[300]]))])
-      const descontado = (await pagosDeSusCuentas(r.id)).length
-      const { depositStatus } = await leer(r.id)
-      expect({ descontado, depositStatus, casos: (await casos(r.id)).length }).toEqual(
-        descontado ? { descontado: 1, depositStatus: 'PAID', casos: 1 } : { descontado: 0, depositStatus: 'REFUNDED', casos: 0 },
-      )
+      expect([
+        { descontado: 1, depositStatus: 'PAID', casos: ['deposito-devuelto-por-fuera'] },
+        { descontado: 0, depositStatus: 'REFUNDED', casos: [] },
+        EN_MEDIO,
+      ]).toContainEqual(await quedo(r.id))
     }
+  })
+
+  it('🔴 cruce forzado: ya se guardó la llegada y su cuenta todavía no nace; la vuelta cae en medio', async () => {
+    const r = await pagada()
+    const cmd = { reservationId: r.id, venueId: venueId!, actor, source: 'DASHBOARD' as const, now: new Date() }
+    const llego = await prisma.$transaction(tx => checkInReservation(tx, cmd))
+    expect(await correr(enStripe(r, [[300]]))).toBe(1)
+    const { orderId } = await abrirOrdenTrasLlegada(cmd, llego)
+    expect(await quedo(r.id)).toEqual(EN_MEDIO)
+    // Se cobra completa: ese dinero ya regresó.
+    const cuenta = await prisma.order.findUniqueOrThrow({ where: { id: orderId! } })
+    expect([Number(cuenta.total), Number(cuenta.paidAmount)]).toEqual([800, 0])
+    await correr(enStripe(r, [[300]]))
+    expect(await quedo(r.id)).toEqual(EN_MEDIO)
   })
 
   it('🔴 cruce forzado: la llegada ya descontó y no ha terminado; la tarea la espera, se repite y la ve', async () => {

@@ -8,6 +8,7 @@ import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { deductStockForModifiers, deductStockForRecipe, OrderModifierForInventory } from './rawMaterial.service'
 import { logAction } from './activity-log.service'
 import { ensureQuantityInventoryRow } from './quantityInventoryRow'
+import type { Revisar } from '@/utils/ensayar'
 import { operationHash } from '@/utils/operationHash'
 import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostProductForUpdateV1 } from './recipe-cost-graph-lock'
 import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../commerce-channels/shopify/shopify.store.service'
@@ -738,11 +739,16 @@ export function recipeInventoryFingerprint(product: { id: string; updatedAt: Dat
   })
 }
 
+/** hz:39ee10e9:D9 · Lo que cambia además del método, para enseñarlo antes de confirmar: si con esto deja de sincronizarse con Shopify. */
+export interface LoQueCambiaElMetodo {
+  sueltaShopify: boolean
+}
+
 export async function setProductInventoryMethod(
   venueId: string,
   productId: string,
   inventoryMethod: InventoryMethod,
-  actor?: { staffId?: string; source?: string; expectedSourceFingerprint?: string },
+  actor?: { staffId?: string; source?: string; expectedSourceFingerprint?: string; revisar?: Revisar<LoQueCambiaElMetodo> },
 ) {
   // 🔴 Por negocio: el permiso se autorizó en `venueId`; un producto de otro negocio no existe.
   const product = await prisma.product.findUnique({
@@ -767,6 +773,12 @@ export async function setProductInventoryMethod(
       if (recipeInventoryFingerprint(live) !== actor.expectedSourceFingerprint)
         throw new AppError('El producto o la receta cambió. Solicita una nueva vista previa antes de activar el inventario.', 409)
     }
+    const pareja =
+      actor?.revisar &&
+      (await tx.shopifyVariantLink.findUnique({
+        where: { productId },
+        select: { suspendedReason: true, locationLink: { select: { status: true } } },
+      }))
     const updated = await tx.product.update({
       where: { id: productId, venueId },
       data: {
@@ -780,6 +792,9 @@ export async function setProductInventoryMethod(
     else await pedirCuadreAlVolverACantidad(tx, productId)
     // Si el asistente se abandona tras este paso, el producto ya es «por cantidad»: necesita su fila.
     await ensureQuantityInventoryRow(tx, updated)
+    actor?.revisar?.({
+      sueltaShopify: inventoryMethod === 'RECIPE' && !!pareja && !pareja.suspendedReason && pareja.locationLink.status !== 'DISCONNECTED',
+    })
   })
 
   logAction({

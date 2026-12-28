@@ -19,6 +19,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
   MENSAJE_SIN_PERMISO_DEL_PORTAL,
   permisoDelGuardadoDeLaSucursal,
@@ -34,6 +35,7 @@ import { chatbotRateLimitMiddleware } from '../middlewares/chatbot-rate-limit.mi
 import { tokenBudgetMiddleware } from '../middlewares/token-budget.middleware'
 import { enLaSucursalDeLaPantalla } from '../middlewares/sucursalDeLaPantalla.middleware'
 import { passwordResetRateLimiter } from '../middlewares/password-reset-rate-limit.middleware'
+import { limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta } from '../middlewares/limitesDeCodigo'
 import { requireJsonBodyMiddleware } from '../middlewares/requireJsonBody.middleware'
 import { validateRequest } from '../middlewares/validation' // Verifica esta ruta
 import * as merchantRoutingDashboardController from '../controllers/dashboard/merchantRouting.dashboard.controller'
@@ -222,6 +224,8 @@ import { setCajaDelAparatoSchema, updateTerminalTpvSettingsSchema, updateTpvSche
 import { ListDeviceMenuOptionsSchema, ListDeviceMenusSchema, SetTerminalMenusSchema } from '../schemas/dashboard/deviceMenus.schema'
 import {
   loginSchema,
+  requestEmailCodeSchema,
+  verifyEmailCodeSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
   confirmEmailChangeSchema,
@@ -753,6 +757,33 @@ router.get(
   authDashboardController.getAuthStatus,
 )
 
+const emailCodeByIp = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => ipDelCliente(req) || 'desconocida',
+  message: { success: false, code: 'DEMASIADOS_INTENTOS', message: 'Espera 15 minutos para volver a intentarlo.' },
+})
+
+router.post(
+  '/auth/email-code/request',
+  requireJsonBodyMiddleware,
+  emailCodeByIp,
+  validateRequest(requestEmailCodeSchema),
+  // La cuota por correo vive en la reserva atómica. Un reintento no gasta otro envío.
+  authDashboardController.requestEmailCodeController,
+)
+router.post(
+  '/auth/email-code/verify',
+  requireJsonBodyMiddleware,
+  emailCodeByIp,
+  validateRequest(verifyEmailCodeSchema),
+  limiteIntentosDeCodigo,
+  limiteDiarioDeIntentosDeCodigoEnAlta,
+  authDashboardController.verifyEmailCodeController,
+)
+
 /**
  * @openapi
  * /api/v1/dashboard/auth/login:
@@ -946,6 +977,8 @@ router.post(
  *         description: Validation error or incorrect current password
  *       401:
  *         description: Unauthorized
+ *       429:
+ *         description: The person changed their own PIN too many times in 24 hours; nothing was saved
  */
 router.patch(
   '/:venueId/account',
@@ -13794,6 +13827,7 @@ router.post(
 router.get(
   '/venues/:venueId/sale-verifications',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.listSaleVerifications,
 )
@@ -13824,6 +13858,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/summary',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getSaleVerificationsSummary,
 )
@@ -13854,6 +13889,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/daily',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getDailySalesData,
 )
@@ -13878,6 +13914,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/staff',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getStaffWithVerifications,
 )
@@ -13929,6 +13966,7 @@ router.get(
 router.patch(
   '/venues/:venueId/sale-verifications/:id/review',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('sale-verifications:review'),
   saleVerificationController.reviewSaleVerification,
 )

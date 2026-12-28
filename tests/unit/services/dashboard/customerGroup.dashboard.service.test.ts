@@ -171,7 +171,7 @@ describe('CustomerGroup Dashboard Service', () => {
       prismaMock.customerGroup.findFirst.mockResolvedValue(null)
 
       await expect(getCustomerGroupById('venue-123', 'nonexistent')).rejects.toThrow(NotFoundError)
-      await expect(getCustomerGroupById('venue-123', 'nonexistent')).rejects.toThrow('Customer group not found')
+      await expect(getCustomerGroupById('venue-123', 'nonexistent')).rejects.toThrow('El grupo de clientes no existe en este negocio')
     })
 
     it('should enforce multi-tenant isolation (venueId filter)', async () => {
@@ -279,7 +279,7 @@ describe('CustomerGroup Dashboard Service', () => {
         createCustomerGroup('venue-123', {
           name: 'VIP',
         }),
-      ).rejects.toThrow('Customer group "VIP" already exists in this venue')
+      ).rejects.toThrow('Ya existe un grupo de clientes llamado "VIP" en este negocio')
     })
 
     it('should create group with autoAssignRules', async () => {
@@ -362,7 +362,7 @@ describe('CustomerGroup Dashboard Service', () => {
         updateCustomerGroup('venue-123', 'nonexistent', {
           name: 'Test',
         }),
-      ).rejects.toThrow('Customer group not found')
+      ).rejects.toThrow('El grupo de clientes no existe en este negocio')
     })
 
     it('should throw BadRequestError if new name already exists (different group)', async () => {
@@ -376,7 +376,7 @@ describe('CustomerGroup Dashboard Service', () => {
         updateCustomerGroup('venue-123', 'group-123', {
           name: 'VIP',
         }),
-      ).rejects.toThrow('Customer group "VIP" already exists in this venue')
+      ).rejects.toThrow('Ya existe un grupo de clientes llamado "VIP" en este negocio')
     })
 
     it('should allow updating to same name (no duplicate error)', async () => {
@@ -440,7 +440,7 @@ describe('CustomerGroup Dashboard Service', () => {
       prismaMock.customerGroup.findFirst.mockResolvedValue(null)
 
       await expect(deleteCustomerGroup('venue-123', 'nonexistent')).rejects.toThrow(NotFoundError)
-      await expect(deleteCustomerGroup('venue-123', 'nonexistent')).rejects.toThrow('Customer group not found')
+      await expect(deleteCustomerGroup('venue-123', 'nonexistent')).rejects.toThrow('El grupo de clientes no existe en este negocio')
     })
 
     it('should enforce multi-tenant isolation (venueId filter)', async () => {
@@ -487,7 +487,9 @@ describe('CustomerGroup Dashboard Service', () => {
       prismaMock.customerGroup.findFirst.mockResolvedValue(null)
 
       await expect(assignCustomersToGroup('venue-123', 'nonexistent', ['c1'])).rejects.toThrow(NotFoundError)
-      await expect(assignCustomersToGroup('venue-123', 'nonexistent', ['c1'])).rejects.toThrow('Customer group not found')
+      await expect(assignCustomersToGroup('venue-123', 'nonexistent', ['c1'])).rejects.toThrow(
+        'El grupo de clientes no existe en este negocio',
+      )
     })
 
     it('should throw BadRequestError if some customers not found or wrong venue', async () => {
@@ -503,7 +505,7 @@ describe('CustomerGroup Dashboard Service', () => {
       await expect(assignCustomersToGroup('venue-123', 'group-123', ['c1', 'c2'])).rejects.toThrow(BadRequestError)
 
       await expect(assignCustomersToGroup('venue-123', 'group-123', ['c1', 'c2'])).rejects.toThrow(
-        'One or more customers not found or do not belong to this venue',
+        'Uno o más clientes no existen en este negocio',
       )
     })
 
@@ -555,7 +557,9 @@ describe('CustomerGroup Dashboard Service', () => {
       prismaMock.customerGroup.findFirst.mockResolvedValue(null)
 
       await expect(removeCustomersFromGroup('venue-123', 'nonexistent', ['c1'])).rejects.toThrow(NotFoundError)
-      await expect(removeCustomersFromGroup('venue-123', 'nonexistent', ['c1'])).rejects.toThrow('Customer group not found')
+      await expect(removeCustomersFromGroup('venue-123', 'nonexistent', ['c1'])).rejects.toThrow(
+        'El grupo de clientes no existe en este negocio',
+      )
     })
 
     it('should return 0 removedCount if no customers were in the group', async () => {

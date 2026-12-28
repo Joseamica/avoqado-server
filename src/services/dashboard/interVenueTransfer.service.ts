@@ -12,8 +12,10 @@ import {
 import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { crearYMarcar } from '@/utils/quedaHecho'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
+import type { Revisar } from '@/utils/ensayar'
 import { parseDbDateRange, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import logger from '@/config/logger'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -127,6 +129,32 @@ export interface ResolveInterVenueTransferVarianceInput {
     reason: InterVenueTransferVarianceReason
     notes?: string
   }>
+}
+
+/** hz:39ee10e9:D9 · Lo que sale en cada renglón, para enseñarlo antes de confirmar y compararlo al guardar. */
+export interface RenglonQueSale {
+  itemId: string
+  rawMaterialId: string
+  nombre: string
+  unit: Unit
+  sale: number
+  pidieron: number
+  /** «2 caja»: cuántas, si el renglón va en presentación y son exactas. */
+  enPresentacion: { nombre: string; sale: number; pidieron: number | null } | null
+  motivo: string | null
+  /** Para qué área de la tienda va. */
+  area: string | null
+  habia: number
+  quedan: number
+  costo: number
+}
+/** Cada diferencia que se cierra, y lo que le queda pendiente al renglón. */
+export interface DiferenciaQueSeCierra {
+  itemId: string
+  cantidad: number
+  reason: InterVenueTransferVarianceReason
+  costo: number
+  pendiente: number
 }
 
 /**
@@ -561,25 +589,27 @@ export async function createInterVenueTransfer(contextVenueId: string, input: Cr
   }
 
   const autoApproved = input.mode === InterVenueTransferMode.PUSH
-  const transfer = await prisma.interVenueTransfer.create({
-    data: {
-      organizationId,
-      number: transferNumber(),
-      externalReference: input.externalReference,
-      mode: input.mode,
-      status: autoApproved ? InterVenueTransferStatus.APPROVED : InterVenueTransferStatus.REQUESTED,
-      sourceVenueId: input.sourceVenueId,
-      destinationVenueId: input.destinationVenueId,
-      notes: input.notes,
-      fiscalUuid: input.fiscalUuid,
-      fiscalReference: input.fiscalReference,
-      requestedByStaffId: staffId,
-      approvedByStaffId: autoApproved ? staffId : undefined,
-      approvedAt: autoApproved ? new Date() : undefined,
-      items: { create: renglones },
-    },
-    include: TRANSFER_DETAIL_INCLUDE,
-  })
+  const transfer = await crearYMarcar('create_inter_venue_transfer', db =>
+    db.interVenueTransfer.create({
+      data: {
+        organizationId,
+        number: transferNumber(),
+        externalReference: input.externalReference,
+        mode: input.mode,
+        status: autoApproved ? InterVenueTransferStatus.APPROVED : InterVenueTransferStatus.REQUESTED,
+        sourceVenueId: input.sourceVenueId,
+        destinationVenueId: input.destinationVenueId,
+        notes: input.notes,
+        fiscalUuid: input.fiscalUuid,
+        fiscalReference: input.fiscalReference,
+        requestedByStaffId: staffId,
+        approvedByStaffId: autoApproved ? staffId : undefined,
+        approvedAt: autoApproved ? new Date() : undefined,
+        items: { create: renglones },
+      },
+      include: TRANSFER_DETAIL_INCLUDE,
+    }),
+  )
 
   void logAction({
     staffId,
@@ -909,6 +939,7 @@ export async function dispatchInterVenueTransfer(
   transferId: string,
   input: DispatchInterVenueTransferInput,
   staffId: string,
+  revisar?: Revisar<RenglonQueSale[]>,
 ) {
   await assertTransferContextFeatureAccess(sourceVenueId, transferId, 'source')
   const hash = requestHash(input.items)
@@ -947,6 +978,7 @@ export async function dispatchInterVenueTransfer(
       // Apagado (`Prisma.empty`) el candado sale letra por letra como hoy.
       const importeDelLote = prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty
 
+      const salio: RenglonQueSale[] = []
       for (const item of transfer.items) {
         const dispatchItem = dispatchItems.get(item.id)
         if (!dispatchItem) throw new AppError('La salida contiene un insumo ajeno al traslado', 400)
@@ -986,6 +1018,7 @@ export async function dispatchInterVenueTransfer(
         }
         const allocations = allocateDispatchFIFO(batches, quantity)
         let stock = new Decimal(rawMaterial.currentStock)
+        let costo = new Decimal(0)
 
         for (const [index, allocation] of allocations.entries()) {
           const previousStock = stock
@@ -1023,6 +1056,8 @@ export async function dispatchInterVenueTransfer(
               ...(salida ? { valueDispatched: salida.costo } : {}),
             },
           })
+          const costoDelLote = salida ? salida.costo : allocation.quantity.mul(allocation.costPerUnit)
+          costo = costo.add(costoDelLote)
           await tx.rawMaterialMovement.create({
             data: {
               rawMaterialId: item.sourceRawMaterialId,
@@ -1033,7 +1068,7 @@ export async function dispatchInterVenueTransfer(
               unit: rawMaterial.unit,
               previousStock,
               newStock: stock,
-              costImpact: salida ? salida.costo.neg() : allocation.quantity.mul(allocation.costPerUnit).neg(),
+              costImpact: costoDelLote.neg(),
               reason: `Salida de traslado ${transfer.number}`,
               reference: transfer.id,
               createdBy: staffId,
@@ -1041,20 +1076,40 @@ export async function dispatchInterVenueTransfer(
           })
         }
         await tx.rawMaterial.update({ where: { id: item.sourceRawMaterialId }, data: { currentStock: stock } })
+        const motivo = dispatchItem.shortfallReason?.trim() || null
+        // Para la remisión: las cajas tecleadas, o las que hacen los kilos que mandó la tablet si son exactas (si no, dice los kilos).
+        const enPresentacion =
+          item.presentationFactor &&
+          (dispatchItem.presentationQuantity ??
+            presentacionDeLaBase(quantity, item.presentationFactor, { completa: item.presentationQuantityRequested }))
         await tx.interVenueTransferItem.update({
           where: { id: item.id },
           data: {
             quantityDispatched: quantity,
-            dispatchShortfallReason: dispatchItem.shortfallReason?.trim() || null,
-            // Para la remisión: las cajas tecleadas, o las que hacen los kilos que mandó la tablet si son exactas (si no, dice los kilos).
-            ...(item.presentationFactor && {
-              presentationQuantityDispatched:
-                dispatchItem.presentationQuantity ??
-                presentacionDeLaBase(quantity, item.presentationFactor, { completa: item.presentationQuantityRequested }),
-            }),
+            dispatchShortfallReason: motivo,
+            ...(item.presentationFactor && { presentationQuantityDispatched: enPresentacion }),
             rawMaterialName: rawMaterial.name,
             storageLocation: rawMaterial.storageLocation ?? null,
           },
+        })
+        salio.push({
+          ...{
+            itemId: item.id,
+            rawMaterialId: item.sourceRawMaterialId,
+            nombre: rawMaterial.name,
+            unit: rawMaterial.unit,
+            motivo,
+            area: item.destinationArea,
+          },
+          ...{ sale: quantity.toNumber(), pidieron: Number(item.quantityRequested), costo: costo.toNumber() },
+          ...{ habia: Number(rawMaterial.currentStock), quedan: stock.toNumber() },
+          enPresentacion:
+            item.presentationName && enPresentacion
+              ? {
+                  ...{ nombre: item.presentationName, sale: Number(enPresentacion) },
+                  pidieron: item.presentationQuantityRequested && Number(item.presentationQuantityRequested),
+                }
+              : null,
         })
       }
 
@@ -1069,6 +1124,7 @@ export async function dispatchInterVenueTransfer(
           version: { increment: 1 },
         },
       })
+      revisar?.(salio)
       return false
     },
     { reintentarInterbloqueo: true, etiqueta: 'dispatchInterVenueTransfer' },
@@ -1504,6 +1560,7 @@ export async function resolveInterVenueTransferVariance(
   transferId: string,
   input: ResolveInterVenueTransferVarianceInput,
   staffId: string,
+  revisar?: Revisar<{ diferencias: DiferenciaQueSeCierra[]; status: InterVenueTransferStatus }>,
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
@@ -1558,6 +1615,7 @@ export async function resolveInterVenueTransferVariance(
       },
     })
     const inputIds = new Set<string>()
+    const diferencias: DiferenciaQueSeCierra[] = []
 
     for (const varianceItem of input.items) {
       if (inputIds.has(varianceItem.itemId)) throw new AppError('No se puede repetir un insumo en la resolución', 400)
@@ -1615,6 +1673,10 @@ export async function resolveInterVenueTransferVariance(
         },
       })
       item.quantityVarianceResolved = nextResolved
+      diferencias.push({
+        ...{ itemId: item.id, cantidad: quantity.toNumber(), reason: varianceItem.reason, costo: varianceCost.toNumber() },
+        pendiente: item.quantityRequested.sub(item.quantityReceived).sub(nextResolved).toNumber(),
+      })
       await tx.interVenueTransferItem.update({ where: { id: item.id }, data: { quantityVarianceResolved: nextResolved } })
     }
 
@@ -1634,6 +1696,7 @@ export async function resolveInterVenueTransferVariance(
         version: { increment: 1 },
       },
     })
+    revisar?.({ diferencias, status })
   })
 
   if (!replayed) {

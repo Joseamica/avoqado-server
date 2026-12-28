@@ -103,3 +103,22 @@ describe('stopImpersonation — no regala un token normal de 24 h con el puesto 
     expect(generateAccessToken).not.toHaveBeenCalled()
   })
 })
+
+describe('hz:4c6cc82a:D1 · «Ver como» conserva la sesión de quien actúa', () => {
+  beforeEach(() => jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(true))
+
+  it('al empezar', async () => {
+    await startImpersonation({ ...params, sid: 'sesion-1' })
+    expect(jest.mocked(generateImpersonationAccessToken).mock.calls[0][5]).toBe('sesion-1')
+  })
+
+  it('al extender', async () => {
+    await extendImpersonation({ ...sesion, sid: 'sesion-1', effectiveUserId: 'staff-super', effectiveRole: StaffRole.WAITER } as never)
+    expect(jest.mocked(generateImpersonationAccessToken).mock.calls[0][5]).toBe('sesion-1')
+  })
+
+  it('al salir', async () => {
+    await stopImpersonation({ ...sesion, sid: 'sesion-1' } as never)
+    expect(jest.mocked(generateAccessToken).mock.calls[0][5]).toEqual({ sid: 'sesion-1' })
+  })
+})

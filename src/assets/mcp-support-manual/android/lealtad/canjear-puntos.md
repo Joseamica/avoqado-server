@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.59
 sourceRepo: avoqado-android
-sourceRef: c9b9967f45cb40796b6a55daf2e25a2322d682c1
+sourceRef: 7f5d6a9b581047a77f778ac8c12c475688526810
 deviceTested: 2026-11-26
 keywords:
   - canjear puntos
@@ -75,7 +75,7 @@ En *Cuentas* los puntos pueden cubrir toda la cuenta. Si la cuenta queda en $0.0
 
 ## Desde Cobrar: «Usar puntos»
 
-Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el permiso para dejar cuentas por cobrar, productos del catálogo en la venta y el cliente en la venta.
+Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el permiso para dejar cuentas por cobrar y el cliente en la venta. La venta puede llevar productos, *Otro importe* o los dos.
 
 1. En *Cobrar*, agrega los productos y el cliente (*Agregar cliente*).
 2. En el menú *⋯* del carrito, toca *Usar puntos*.
@@ -90,11 +90,14 @@ Desde la versión 2.25.61. Hace falta lo mismo que en *Pagar después*, más el 
 - Si al canjear sale «La cuenta cambió: revisa los puntos.», no se canjeó nada: cambió la cuenta, el programa o el saldo del cliente (por ejemplo, gastó puntos en otra cuenta). La app vuelve a leer la cuenta y los puntos: espera la oferta nueva y, si *Canjear* se prende, revísala y tócalo. Si sigue en gris, revisa que elegiste al menos el mínimo de puntos (y al menos 1) y lo que diga el diálogo.
 - En una cuenta de *Mesas*, *Quitar* la recompensa también se puede si la cuenta ya tiene un pago registrado: los puntos le regresan al cliente y la cuenta sube; lo pagado se conserva y lo que falta se cobra normal. Una cuenta pagada completa, o la de un pedido en línea con un pago, ya no deja quitarla.
 - Si después de canjear cambias el cliente de la cuenta (*Cliente* › *Cambiar cliente*, o lo quitas), la recompensa se quita sola y los puntos le regresan al cliente anterior; la cuenta vuelve a su total. Si la cuenta ya recibió un pago, sale «Esta cuenta ya recibió un pago y lleva un descuento o un canje que sólo es del cliente actual, así que no se puede cambiar de cliente. Cóbrala a su nombre: el saldo lo puede pagar cualquiera.» y no se cambia nada: se cobra a nombre de la clienta que canjeó. Lo que canjeó un acompañante se queda.
-- En *Cobrar*, *Usar puntos* sale en gris con el carrito vacío. Con algo en el carrito, su ventana dice por qué no se puede: «Agrega productos para usar los puntos.» (la venta sólo trae importes tecleados), «Agrega el cliente para usar sus puntos.», que no tienes permiso para canjear o para dejar cuentas por cobrar, o que no llega al mínimo de puntos.
+- En *Cobrar*, *Usar puntos* sale en gris con el carrito vacío. Con algo en el carrito, su ventana dice por qué no se puede: «Agrega el cliente para usar sus puntos.», que no tienes permiso para canjear o para dejar cuentas por cobrar, o que no llega al mínimo de puntos.
 - Si sale «Con cupón, premio de sellos o un descuento que pide aprobación, usa «Pagar después» y canjea los puntos en Más › Cuentas.», usa *Atajos* › *Pagar después* y después *Recompensas* en *Cuentas*.
 - Si sale «Esta venta ya se mandó una vez a «Pagar después»…», termínala desde *Atajos* › *Pagar después* y canjea los puntos en *Más* › *Cuentas*.
 - Si sale «El cliente cambió: vuelve a tocar «Usar puntos».», no se guardó nada: revisa el cliente de la venta y vuelve a intentarlo.
-- Si sale «No hay productos válidos para crear la orden», la venta sólo trae importes tecleados: una cuenta para después necesita productos del catálogo. Con *Usar puntos* eso sólo pasa en versiones anteriores.
+- Si sale «No hay productos válidos para crear la orden» o «Agrega productos para usar los puntos.», es una versión anterior: no dejaba para después una venta con sólo *Otro importe*. Actualiza la app; mientras, cóbrala en el momento.
+- Si sale «El importe es demasiado grande. Revisa la cantidad.», la venta no se dejó para después: revisa la cantidad y el precio de cada renglón.
+- Si sale «Ese importe es la cuenta de una mesa: cóbrala en «Mesas»…», ese renglón de *Otro importe* se llama «Cuenta …»: así se guardaba la cuenta de una mesa en versiones anteriores, y pudo haberse pagado ya. Revisa la mesa en *Mesas* o, si tu puesto tiene «Ventas», en *Ventas*. Si no es de una mesa, quítalo y agrégalo otra vez con una nota que no empiece con «Cuenta».
+- Si sale «Esta venta ya estaba guardada a nombre de …, no del que elegiste (folio …)…», un intento anterior sí se guardó, con el primer cliente. No la captures otra vez todavía: búscala por su folio en *Más* › *Cuentas*.
 - Si la cuenta se abre pero *Recompensas* no, abajo dice por qué con el folio (por ejemplo «La cuenta #… quedó en Cuentas: …» o «La cuenta #… ya no está abierta (pagada o cancelada): ya no admite puntos.»).
 - Si cambias de pestaña (o giras la pantalla) con la cuenta abierta o mientras se guarda, la cuenta no se pierde: queda en *Más* › *Cuentas*; ábrela ahí y toca *Recompensas*.
 - Mientras la cuenta está abierta encima de *Cobrar*, el lector de códigos y las teclas de *Cobrar* no agregan nada a la venta de abajo.

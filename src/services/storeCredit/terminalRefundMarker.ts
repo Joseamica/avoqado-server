@@ -50,8 +50,7 @@ export function hayDevolucionEnTerminal(paymentId: string): boolean {
 
 /**
  * Rechaza (409, sin escribir) si la terminal está devolviendo este cobro o cualquier otro de la misma COMPRA (sus otros cobros y los de las
- * cuentas que un «Cambio» ligó con ella, `cuentasDeLaCompraBloqueadaEnTx`): el dinero sale una vez de la compra, no de cada cobro (hz:801a9cf9:D2). Sin
- * marcas vivas, ni una consulta.
+ * cuentas que un «Cambio» ligó con ella, `cuentasDeLaCompraBloqueadaEnTx`): el dinero sale una vez de la compra, no de cada cobro (hz:801a9cf9:D2).
  * 🔴 S10 (I1): se llama DENTRO de la transacción de dinero, bajo su candado y DESPUÉS de reconocer la llave (`db` = esa transacción):
  * una repetición contesta lo que la primera escribió, nunca este 409 mientras la primera todavía puede abonar.
  */
@@ -60,16 +59,12 @@ export async function rechazarSiLaTerminalEstaDevolviendo(
   de: { orderId: string | null; paymentId?: string },
   db: Prisma.TransactionClient,
 ): Promise<void> {
+  // Las marcas se leen al final: esperar el candado puede tardar, y mientras tanto alguien pudo abrir la terminal (Codex r26).
+  const cuentas = de.orderId ? await cuentasDeLaCompraBloqueadaEnTx(db, venueId, de.orderId) : []
   const marcados = marcadosVivos()
   if (marcados.length === 0) return
   const directo = !!de.paymentId && marcados.includes(de.paymentId)
-  if (
-    directo ||
-    (de.orderId &&
-      (await db.payment.count({
-        where: { venueId, orderId: { in: await cuentasDeLaCompraBloqueadaEnTx(db, venueId, de.orderId) }, id: { in: marcados } },
-      })) > 0)
-  )
+  if (directo || (await db.payment.count({ where: { venueId, orderId: { in: cuentas }, id: { in: marcados } } })) > 0)
     throw new ConflictError(
       'La terminal está devolviendo un cobro de esta compra. Espera a que termine y revisa cuánto queda por devolver.',
       'STORE_CREDIT_TERMINAL_REFUND_IN_PROGRESS',

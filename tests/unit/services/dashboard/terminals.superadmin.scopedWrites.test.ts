@@ -178,7 +178,9 @@ describe('deleteTerminal con el ámbito de la organización', () => {
   it('borra acotado a la organización', async () => {
     await deleteTerminal('term-1', undefined, orgScope)
 
-    expect(mockedPrisma.terminal.delete).toHaveBeenCalledWith({ where: orgWhere })
+    expect(mockedPrisma.terminal.delete).toHaveBeenCalledWith({
+      where: { ...orgWhere, NOT: { status: 'ACTIVE', activatedAt: { not: null } } },
+    })
   })
 
   it('si la terminal ya pasó a otra organización, responde 404 y no la reporta borrada', async () => {
@@ -191,7 +193,9 @@ describe('deleteTerminal con el ámbito de la organización', () => {
   it('sin ámbito (superadmin) sigue borrando sólo por id', async () => {
     await deleteTerminal('term-1')
 
-    expect(mockedPrisma.terminal.delete).toHaveBeenCalledWith({ where: { id: 'term-1' } })
+    expect(mockedPrisma.terminal.delete).toHaveBeenCalledWith({
+      where: { id: 'term-1', NOT: { status: 'ACTIVE', activatedAt: { not: null } } },
+    })
   })
 })
 

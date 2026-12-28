@@ -13,7 +13,7 @@ import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { BadRequestError, TerminalBusyError } from '@/errors/AppError'
-import { hayDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import { hayDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => ({
   __esModule: true,
@@ -404,6 +404,56 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  // Codex r27: otra caja pasaba ese mismo cobro a saldo a favor y todavía no guardaba cuando la terminal leyó cuánto quedaba.
+  describe('mientras otra caja lo pasa a saldo a favor', () => {
+    const conVenta = { ...cardPayment, id: 'pay-cruce', orderId: 'orden-cruce' }
+    const alBloquear = (devuelto: number) =>
+      prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+        if (!/FOR UPDATE/.test(q.join('?'))) return []
+        // La otra revisa la marca con la venta bloqueada: ya tiene que estar puesta. Al soltarla, su devolución ya se lee.
+        marcadaAlEsperar = hayDevolucionEnTerminal('pay-cruce')
+        prismaMock.payment.findUnique.mockResolvedValue({ ...conVenta, processorData: { refundedAmount: devuelto } })
+        return [{ id: 'orden-cruce', scopeTooLarge: false }]
+      })
+    let marcadaAlEsperar = false
+    beforeEach(() => {
+      marcadaAlEsperar = false
+      prismaMock.payment.findUnique.mockResolvedValue(conVenta)
+    })
+    afterEach(() => {
+      prismaMock.$queryRaw.mockReset()
+      olvidarDevolucionEnTerminal('pay-cruce')
+    })
+
+    it('🔴 si la otra devolvió todo, la terminal no abre nada y no queda marca', async () => {
+      alBloquear(120)
+      await expect(terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))).rejects.toBeInstanceOf(
+        BadRequestError,
+      )
+      expect(marcadaAlEsperar).toBe(true)
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+    })
+
+    it('🔴 si devolvió una parte, la terminal abre sólo con lo que queda', async () => {
+      alBloquear(50)
+      ackWith('opened')
+      const r = await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))
+      expect(r.maxRefundableCents).toBe(7000)
+      expect(emit.mock.calls[0][1].maxRefundableCents).toBe(7000)
+    })
+
+    it('si no se pudo mirar (la venta sigue ocupada), no sale nada y no queda marca', async () => {
+      prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+        if (/FOR UPDATE/.test(q.join('?'))) throw new Error('timeout')
+        return []
+      })
+      await expect(terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))).rejects.toThrow('timeout')
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+    })
   })
 
   it('si «sólo saldo» la rechaza antes de emitir, no deja marca', async () => {

@@ -603,9 +603,10 @@ export async function deleteTpv(venueId: string, tpvId: string, staffId?: string
   // 4. Eliminar la terminal, acotada al venue con el que se leyó: si se mudó a otro negocio entre la lectura y el
   //    borrado, el negocio anterior ya no puede borrarla (auditoría de Codex, 4ª ronda, 2026-09-17).
   await deleteScopedTerminal(
-    tx => tx.terminal.delete({ where: scopedTerminalWhere(tpvId, { venueId }) }),
+    // `activatedAt`, otra vez al borrar: pudieron activarla en medio.
+    tx => tx.terminal.delete({ where: { ...scopedTerminalWhere(tpvId, { venueId }), activatedAt: null } }),
     staffId,
-    `Terminal con ID ${tpvId} no encontrada en la sucursal ${venueId}.`,
+    'La terminal cambió mientras se eliminaba. Actualiza y vuelve a intentarlo.',
   )
 
   logAction({

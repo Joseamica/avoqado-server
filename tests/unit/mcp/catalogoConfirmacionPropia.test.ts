@@ -12,6 +12,7 @@ import { configureToolCatalog } from '@/mcp/catalog'
 import { registerProcurementTools } from '@/mcp/tools/procurement'
 import type { McpScope } from '@/mcp/scope'
 import { ConflictError } from '@/errors/AppError'
+import { prismaMock } from '@tests/__helpers__/setup'
 
 const mockEmailReview = jest.fn()
 const mockResend = jest.fn()
@@ -67,8 +68,12 @@ afterEach(async () => {
 
 it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda UNA vez con la llave de la vista previa', async () => {
   await connect(s => registerProcurementTools(s, scope))
-  mockEmailReview.mockResolvedValue({ orderNumber: 'OC-7', autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' } })
+  mockEmailReview.mockResolvedValue({
+    orderNumber: 'OC-7',
+    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos', supplierEmail: 'pedidos@lacteos.mx' },
+  })
   mockResend.mockResolvedValue({ state: 'SENT' })
+  prismaMock.purchaseOrder.findFirst.mockResolvedValue({ supplier: { email: 'pedidos@lacteos.mx' } })
 
   const preview = await call('resend_purchase_order_email', { venueId: V1, purchaseOrderId: PO })
   expect(preview).toMatchObject({ requiresConfirmation: true, preview: expect.stringContaining('OC-7') })
@@ -83,12 +88,15 @@ it('«Reenviar correo» por el catálogo real: vista previa → confirmar manda 
   })
   expect(r).toMatchObject({ ok: true, emailState: 'SENT' })
   expect(mockResend).toHaveBeenCalledTimes(1)
-  expect(mockResend).toHaveBeenCalledWith(V1, PO, 'staff-1', preview.confirmationKey, { source: 'customer-mcp' })
+  expect(mockResend).toHaveBeenCalledWith(V1, PO, 'staff-1', preview.confirmationKey, { source: 'customer-mcp' }, 'pedidos@lacteos.mx')
 })
 
 it('«Reenviar correo» sigue negando la confirmación sin la vista previa (sin token, o de otra orden)', async () => {
   await connect(s => registerProcurementTools(s, scope))
-  mockEmailReview.mockResolvedValue({ orderNumber: 'OC-7', autoReorderResend: { blockedReason: null, supplierName: 'Lácteos' } })
+  mockEmailReview.mockResolvedValue({
+    orderNumber: 'OC-7',
+    autoReorderResend: { blockedReason: null, supplierName: 'Lácteos', supplierEmail: 'pedidos@lacteos.mx' },
+  })
   const preview = await call('resend_purchase_order_email', { venueId: V1, purchaseOrderId: PO })
 
   const otra = await call('resend_purchase_order_email', {
@@ -262,8 +270,8 @@ describe('refund_payment_link_to_card', () => {
   })
 
   it.each([
-    ['PENDING', true, 'en camino'],
-    ['UNKNOWN', true, 'en camino'],
+    ['PENDING', true, 'falta que se confirme'],
+    ['UNKNOWN', true, 'falta que se confirme'],
     ['FAILED', false, 'no salió'],
   ])('si queda %s lo dice, sin anunciarlo como hecho', async (status, ok, mensaje) => {
     await conectar()
