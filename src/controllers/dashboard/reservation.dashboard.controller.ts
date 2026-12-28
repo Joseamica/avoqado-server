@@ -32,6 +32,7 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
+import { SE_OFRECE_PEDIR_ANTICIPO } from '../../services/reservation/seOfrecePedirAnticipo'
 
 // ==========================================
 // RESERVATION DASHBOARD CONTROLLER
@@ -675,7 +676,8 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     // (low-frequency admin endpoint) instead of in getReservationSettings to keep
     // the hot booking paths free of an extra merchant lookup.
     const canChargeOnline = await canVenueChargeOnline(venueId)
-    res.json({ ...settings, canChargeOnline })
+    // hz:0e9fdf20:D23: si la caja ofrece «Pedir anticipo» al crear una cita.
+    res.json({ ...settings, canChargeOnline, depositRequestsOffered: SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline })
   } catch (error) {
     next(error)
   }

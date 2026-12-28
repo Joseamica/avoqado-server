@@ -50,6 +50,7 @@ import {
   yaContestaron,
 } from './preguntaDelAnticipo'
 import { reservationServiceIds, resolveServicesMany } from './reservation-services.resolver'
+import { SE_OFRECE_PEDIR_ANTICIPO } from './seOfrecePedirAnticipo'
 import { isReservationPrepaymentTenderKind, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 
 const topesDelCobro = () => {
@@ -329,6 +330,7 @@ export async function anticipoEnLaFicha(cita: Reservation) {
     depositPayUrl: venue ? ligaDeLaReserva(venue.slug, cita.cancelSecret) : null,
     depositPayable: pagable,
     depositRequestable: {
+      offered: SE_OFRECE_PEDIR_ANTICIPO,
       ok: !rechazo,
       motivo: rechazo?.message ?? null,
       code: rechazo?.code ?? null,
