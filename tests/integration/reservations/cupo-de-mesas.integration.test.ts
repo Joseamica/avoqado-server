@@ -1131,7 +1131,7 @@ describe('quién está sentado ahora', () => {
       await prisma.orderItem.createMany({ data: [enA, enB].map(orderId => ({ orderId, ...precio })) })
       await moveOrderToTable(venueId, enB, a.id)
       son(18, 30)
-      const loQueSale = async () => [await horas(4), await delPanel({ partySize: '4' })]
+      const loQueSale = async () => [await horas(4), await delPanel({ partySize: '4' })] as const
       const antes = await loQueSale()
       expect(antes[0].includes(iso(19, 45))).toBe(seOfrece)
       await mergeOrders(venueId, enA, enB)
