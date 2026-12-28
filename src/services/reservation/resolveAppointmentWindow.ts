@@ -55,7 +55,7 @@ export interface CanonicalAppointmentDurationArgs {
   venueId: string
   productIds: string[]
   settings: ReservationConfig
-  /** Una cita puede llevar eventos: cada uno suma lo que publica el catálogo (sin duración, nada). */
+  /** Una cita puede llevar eventos: cada uno suma su duración, igual que un servicio. */
   conEventos?: boolean
 }
 
@@ -197,7 +197,7 @@ export async function conSuPreparacion<T extends { endsAt: Date; productIds: str
   })
 }
 
-/** Cuánto dura un servicio de cita al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
+/** Cuánto dura un servicio de cita o un evento al reservarlo. El catálogo público manda ésta, para que la página busque la misma (hz:341cde6e:D1). */
 export function duracionDelServicio(
   product: { duration: number | null; durationMinutes: number | null },
   defaultDurationMin: number,
@@ -235,10 +235,6 @@ export async function resolveCanonicalAppointmentDuration(
     if (!product) {
       throw new BadRequestError('Uno o más servicios de cita no existen en esta sucursal')
     }
-    if (product.type === 'EVENT') {
-      canonicalBaseDurationMin += product.duration ?? 0
-      continue
-    }
     const duration = duracionDelServicio(product, args.settings.scheduling.defaultDurationMin)
     if (!Number.isInteger(duration) || duration <= 0) {
       throw new BadRequestError('Uno o más servicios tienen una duración inválida')
@@ -247,11 +243,9 @@ export async function resolveCanonicalAppointmentDuration(
     // UN solo buffer al final de la cita, el MAYOR de los servicios incluidos.
     // Sumarlos inflaría una cita de tres servicios hasta volverla invendible, y
     // la limpieza real ocurre una vez, al terminar la sesión completa.
-    bufferAfterMin = Math.max(bufferAfterMin, sanitizeBufferAfterMin(product.bufferAfterMin))
+    // Es de las citas: un evento no lo lleva.
+    if (product.type !== 'EVENT') bufferAfterMin = Math.max(bufferAfterMin, sanitizeBufferAfterMin(product.bufferAfterMin))
   }
-
-  // Sólo eventos sin duración: lo de fábrica, que es el rato que ofrece la lista.
-  canonicalBaseDurationMin ||= args.settings.scheduling.defaultDurationMin
 
   // El buffer viaja APARTE de la duración canónica a propósito: si entrara aquí,
   // el widget mostraría una hora de fin falsa y `APPOINTMENT_WINDOW_CHANGED`
@@ -260,10 +254,10 @@ export async function resolveCanonicalAppointmentDuration(
 }
 
 /**
- * La duración base canónica SOLO si cada id es un servicio de cita válido.
+ * La duración base canónica SOLO si cada id es un servicio de cita o un evento válido.
  *
  * Devuelve `null` —en vez de tirar— cuando la lista está vacía, es demasiado
- * larga, o incluye algo que no es `APPOINTMENTS_SERVICE` (una mesa, un evento,
+ * larga, o incluye algo que no se vende por rato (una mesa, una clase,
  * un producto de otro venue). Eso deja que la DISPONIBILIDAD la consulte en el
  * camino legacy sin romper los flujos que no son de citas, que sí pasan por
  * aquí con productos de otro tipo.
@@ -271,7 +265,7 @@ export async function resolveCanonicalAppointmentDuration(
  * Misma semántica de relleno que `resolveCanonicalAppointmentDuration`: un
  * servicio sin duración cuenta como `defaultDurationMin`, NUNCA como cero.
  */
-export async function resolveAppointmentBaseDurationIfAllAppointments(
+export async function resolveBaseDurationIfSoldByTime(
   db: ReservationDbClient,
   args: CanonicalAppointmentDurationArgs,
 ): Promise<number | null> {
@@ -279,7 +273,7 @@ export async function resolveAppointmentBaseDurationIfAllAppointments(
   if (productIds.length === 0 || productIds.length > MAX_BOOKED_PRODUCTS) return null
 
   const products = await db.product.findMany({
-    where: { id: { in: productIds }, venueId: args.venueId, type: 'APPOINTMENTS_SERVICE' },
+    where: { id: { in: productIds }, venueId: args.venueId, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT'] } },
     select: { id: true, duration: true, durationMinutes: true },
   })
   if (products.length !== productIds.length) return null
@@ -311,7 +305,10 @@ export async function resolveAppointmentWindow(
   const modifiers = await resolveModifierSelections(tx, canonical.productIds, input.modifierSelections)
   const expectedBaseEndsAt = new Date(input.startsAt.getTime() + canonical.canonicalBaseDurationMin * 60_000)
   const extrasEnElFin = input.traeExtras ? modifiers.totalDurationDelta * 60_000 : 0
-  if (Math.abs(input.baseEndsAt.getTime() - extrasEnElFin - expectedBaseEndsAt.getTime()) > BASE_WINDOW_TOLERANCE_MS) {
+  // Con los extras ya sumados, la lista de horas no puede corregir la duración: un minuto de diferencia se dice como cualquiera, o la
+  // clienta vería «ocupado» en esa misma hora una y otra vez.
+  const tolerancia = input.traeExtras ? BASE_WINDOW_TOLERANCE_MS - 1 : BASE_WINDOW_TOLERANCE_MS
+  if (Math.abs(input.baseEndsAt.getTime() - extrasEnElFin - expectedBaseEndsAt.getTime()) > tolerancia) {
     throw appointmentWindowChanged(canonical.canonicalBaseDurationMin, input.startsAt)
   }
 

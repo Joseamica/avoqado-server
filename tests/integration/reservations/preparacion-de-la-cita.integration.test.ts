@@ -41,6 +41,7 @@ const semana = Object.fromEntries(
     { enabled: true, ranges: [{ open: '09:00', close: '22:00' }] },
   ]),
 )
+const BASE = `/api/v1/public/venues/${slug}`
 const LLENO = [409, 'Este horario ya no está disponible. Por favor elige otro horario.']
 let orgId: string | undefined
 let venueId: string | undefined
@@ -49,9 +50,10 @@ let n = 0
 
 // Cada petición, otra visitante: el tope público es por IP real.
 const publico = (metodo: 'get' | 'post', ruta: string) =>
-  request(app)
-    [metodo](`/api/v1/public/venues/${slug}${ruta}`)
-    .set('cf-connecting-ip', `10.84.${Math.floor(++n / 250)}.${n % 250}`)
+  (metodo === 'get' ? request(app).get(BASE + ruta) : request(app).post(BASE + ruta)).set(
+    'cf-connecting-ip',
+    `10.84.${Math.floor(++n / 250)}.${n % 250}`,
+  )
 const rato = (hora: string, minutos = 60) => {
   const inicio = fromZonedTime(`${fecha}T${hora}:00`, TZ)
   return { startsAt: inicio.toISOString(), endsAt: new Date(inicio.getTime() + minutos * 60_000).toISOString() }

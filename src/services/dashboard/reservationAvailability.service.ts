@@ -13,7 +13,7 @@ import {
   applyBufferToEndsAt,
   conSuPreparacion,
   MAX_BUFFER_AFTER_MIN,
-  resolveAppointmentBaseDurationIfAllAppointments,
+  resolveBaseDurationIfSoldByTime,
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
 } from '../reservation/resolveAppointmentWindow'
@@ -234,9 +234,9 @@ export async function getAvailableSlots(
     // suma en el navegador y un servicio sin duración le suma cero, así que
     // pedía 35 min para una cita que el catálogo dice que dura 2 h 5 min y
     // ofrecía horarios que en realidad no caben (Amaena, 2026-08-05). El
-    // catálogo manda; si los productos no son servicios de cita, no cambia nada.
+    // catálogo manda; si los productos no se venden por rato, no cambia nada.
     const requested = options.duration ?? moduleConfig?.scheduling?.defaultDurationMin ?? 60
-    const canonicalBaseMin = await resolveAppointmentBaseDurationIfAllAppointments(prisma, {
+    const canonicalBaseMin = await resolveBaseDurationIfSoldByTime(prisma, {
       venueId,
       productIds: requestedProductIds,
       settings: normalizedSettings,
