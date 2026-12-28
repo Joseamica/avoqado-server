@@ -112,16 +112,13 @@ describe('D2 · corregir cobros pasados con algo programado', () => {
     expect(await costoEn(new Date())).toBe(0.01)
     expect(await costoEn(mas(inicio, -1))).toBe(0.01)
     expect(await costoEn(inicio)).toBe(0.09)
-    const nueva = await exigir(findActiveProviderCostStructure(f.merchantId))
-    expect(nueva.id).not.toBe(antes.id)
-    expect(await costoEn(mas(nueva.effectiveFrom, -1))).toBe(0.02) // los pagos de antes siguen encontrando el suyo
+    const vieja = await exigir(prisma.providerCostStructure.findUnique({ where: { id: antes.id } }))
+    expect(vieja.active).toBe(false)
   })
 
   it('guardar el costo de hoy desde la tarjeta del panel deja el programado', async () => {
     const { providerId } = await prisma.merchantAccount.findUniqueOrThrow({ where: { id: f.merchantId } })
-    const desde = new Date()
-    await guardarCostoDeLaCuenta({ providerId, merchantAccountId: f.merchantId, ...tasas(0.01), effectiveFrom: desde.toISOString() })
-    expect(await costoEn(mas(desde, -1))).toBe(0.02)
+    await guardarCostoDeLaCuenta({ providerId, merchantAccountId: f.merchantId, ...tasas(0.01), effectiveFrom: new Date().toISOString() })
     expect(await costoEn(new Date())).toBe(0.01)
     expect(await costoEn(mas(inicio, -1))).toBe(0.01)
     expect(await costoEn(inicio)).toBe(0.09)
@@ -229,12 +226,35 @@ describe('D3 · programar la tarifa del negocio sin hueco', () => {
     expect(effectiveFrom).toEqual(enMexico(enDias(-2)))
   })
 
-  it('la tarjeta del panel no borra la tarifa anterior: los pagos de antes la siguen encontrando', async () => {
-    const encimada = mas(new Date(), -5 * DIA)
-    await sembrar(2, encimada)
-    const desde = new Date()
-    await guardarTarifaDelNegocio({ ...alcance(), ...tasas(0.03), effectiveFrom: desde.toISOString() })
-    expect(await Promise.all([mas(encimada, -1), encimada, mas(desde, -1), desde].map(valorEn))).toEqual([1, 2, 2, 3])
+  it('adelantar la que rige por encima de otra que le ganaría se rechaza; decía «guardado» y seguía rigiendo la otra', async () => {
+    await prisma.venuePricingStructure.deleteMany({ where: alcance() })
+    await sembrar(3, enMexico(enDias(-2))) // la de la tarjeta del panel: sigue abierta debajo de la que estaba programada
+    const { id } = await sembrar(2, enMexico(enDias(-1)))
+    await expect(tarifas.updateVenuePricingStructure(id, { ...tasas(0.04), effectiveFrom: enDias(-3) })).rejects.toThrow(
+      `Otra tarifa empezó el ${enDias(-2).toISOString().slice(0, 10).split('-').reverse().join('/')}`,
+    )
+    expect(await valorEn(new Date())).toBe(2)
+    // Lo que el aviso propone sí funciona: cambiar sólo los porcentajes.
+    await tarifas.updateVenuePricingStructure(id, { ...tasas(0.04), effectiveFrom: enDias(-1) })
+    expect(await Promise.all([enMexico(enDias(-2)), new Date()].map(valorEn))).toEqual([3, 4])
+  })
+
+  it('adelantar la que rige sin brincarse a otra sigue como siempre', async () => {
+    const { id } = await sembrar(2, enMexico(enDias(-1)))
+    await tarifas.updateVenuePricingStructure(id, { ...tasas(0.04), effectiveFrom: enDias(-3) })
+    expect(await Promise.all([mas(enMexico(enDias(-3)), -1), enMexico(enDias(-3)), new Date()].map(valorEn))).toEqual([1, 4, 4])
+  })
+
+  it('la tarjeta del panel reconoce la que otra pantalla guardó para ese día: si ya rigió no la reescribe', async () => {
+    await sembrar(2, enMexico(enDias(-5))) // como la guarda la pantalla de tarifas
+    const guardar = (dia: Date) => guardarTarifaDelNegocio({ ...alcance(), ...tasas(0.03), effectiveFrom: dia.toISOString().slice(0, 10) })
+    await expect(guardar(enDias(-5))).rejects.toMatchObject({ code: 'VERSION_QUE_YA_RIGIO' })
+    expect(await valorEn(enMexico(enDias(-3)))).toBe(2)
+    // La de hoy guardada hoy sí se corrige en su fila, como siempre.
+    const hoyDelPanel = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }))
+    const { id } = await crear(2, hoyDelPanel)
+    expect((await guardar(hoyDelPanel)).id).toBe(id)
+    expect(await valorEn(new Date())).toBe(3)
   })
 
   it('«Precio al venue» (la tarjeta del panel) cambia la de hoy y deja la programada', async () => {

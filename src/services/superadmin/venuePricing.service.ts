@@ -4,7 +4,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { AccountType } from '@prisma/client'
-import { inicioDeVigencia, venueStartOfDay } from '@/utils/datetime'
+import { formatInVenueTimezone, inicioDeVigencia, venueStartOfDay } from '@/utils/datetime'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import {
   cuentasDeLaOrganizacion,
@@ -856,6 +856,26 @@ export async function updateVenuePricingStructure(id: string, data: UpdateVenueP
     throw new BadRequestError(
       'Esta tarifa ya rige: moverla dejaría días sin tarifa. Para cambiarla desde otro día, guarda una tarifa nueva con esa fecha.',
     )
+  }
+  // Adelantarla por encima de otra que empezó en medio: esa otra le ganaría, y la pantalla diría «guardado».
+  if (rige?.id === id && effectiveFrom && effectiveFrom < rige.effectiveFrom) {
+    const enMedio = await prisma.venuePricingStructure.findMany({
+      where: {
+        venueId: rige.venueId,
+        accountType: rige.accountType,
+        active: true,
+        effectiveFrom: { gt: effectiveFrom, lt: rige.effectiveFrom },
+      },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { effectiveFrom: true, effectiveTo: true },
+    })
+    const otra = enMedio.find(t => !t.effectiveTo || t.effectiveTo >= t.effectiveFrom)
+    if (otra) {
+      const dia = formatInVenueTimezone(otra.effectiveFrom, undefined, 'dd/MM/yyyy')
+      throw new BadRequestError(
+        `Otra tarifa empezó el ${dia} y seguiría rigiendo. Elige una fecha posterior a ésa, o deja la fecha como estaba y cambia sólo los porcentajes.`,
+      )
+    }
   }
   if (rige && rige.id !== id && existingPricingStructure.effectiveFrom <= ahora) {
     throw new BadRequestError('Esta tarifa ya no es la que rige: hay otra más nueva. Actualiza la página y corrige la de hoy.')

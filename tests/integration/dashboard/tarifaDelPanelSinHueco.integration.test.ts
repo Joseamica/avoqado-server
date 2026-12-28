@@ -95,8 +95,7 @@ async function guardarCosto(body: Record<string, unknown>): Promise<any> {
 const tarifa = (fecha: string, base: number) => ({ ...tasas(base), effectiveFrom: fecha })
 const tarifaVigente = async (en = AHORA) => findActiveVenuePricingStructure(venueId, 'PRIMARY', en)
 const costoVigente = async (en = AHORA) => findActiveProviderCostStructure(cuentaId, en)
-/** Las que rigen a la vez: la anterior sigue activa, pero terminada (los pagos de antes la buscan por su fecha). */
-const activas = () => prisma.venuePricingStructure.count({ where: { venueId, accountType: 'PRIMARY', active: true, effectiveTo: null } })
+const activas = () => prisma.venuePricingStructure.count({ where: { venueId, accountType: 'PRIMARY', active: true } })
 
 describe('tarifa del negocio desde el panel (PricingCard)', () => {
   it('fecha vacía (hoy en México): la nueva rige al instante, sin hueco ni doble tarifa', async () => {
@@ -248,7 +247,7 @@ describe('costo de la cuenta desde el panel (CostCard)', () => {
     expect(await guardarCosto(costo(HOY, 0.012))).toBeNull()
     expect(await guardarCosto(costo(HOY, 0.013))).toBeNull()
     expect(Number((await costoVigente())!.debitRate)).toBeCloseTo(0.013)
-    expect(await prisma.providerCostStructure.count({ where: { merchantAccountId: cuentaId, active: true, effectiveTo: null } })).toBe(1)
+    expect(await prisma.providerCostStructure.count({ where: { merchantAccountId: cuentaId, active: true } })).toBe(1)
   })
 
   it('🔴 un costo con fecha de mañana en México ⇒ 400 y el de hoy sigue vigente', async () => {

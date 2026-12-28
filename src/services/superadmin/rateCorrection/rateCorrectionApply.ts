@@ -97,23 +97,17 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
   }
 
   if (args.newProviderRates) {
-    // Inline end-and-create — NOT the dead-code updateProviderCosts (which lacks includesTax).
+    // Inline deactivate-and-create — NOT the dead-code updateProviderCosts (which lacks includesTax).
     const { providerId } = await prisma.merchantAccount.findUniqueOrThrow({
       where: { id: merchantAccountId },
       select: { providerId: true },
     })
     const ahora = new Date()
     await prisma.$transaction([
-      // El anterior termina 1 ms antes y sigue activo: los pagos de antes lo buscan por su fecha. Uno programado para después sigue en
-      // pie y entra en su día (hz:a2645786:D2).
+      // Un costo programado para después sigue en pie y entra en su fecha (hz:a2645786:D2).
       prisma.providerCostStructure.updateMany({
-        where: {
-          merchantAccountId,
-          active: true,
-          effectiveFrom: { lt: ahora },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }],
-        },
-        data: { effectiveTo: new Date(ahora.getTime() - 1) },
+        where: { merchantAccountId, active: true, effectiveFrom: { lte: ahora } },
+        data: { active: false, effectiveTo: ahora },
       }),
       prisma.providerCostStructure.create({
         data: {
