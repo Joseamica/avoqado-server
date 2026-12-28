@@ -5451,6 +5451,7 @@ describe('rescheduleAppointmentReservation', () => {
       staffId: 'staff-1',
       startsAt: newStart,
       endsAt: newEnd,
+      blockedEndsAt: newEnd, // sin preparación, ocupa hasta que termina (hz:bea1acdf:D1)
       checkedAt: new Date('2026-08-01T10:00:00.000Z'),
       excludeReservationId: 'res-appt-1',
       excludeHoldId: 'h1',
