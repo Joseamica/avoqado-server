@@ -593,25 +593,25 @@ export function esperaParaCambiarPinPropio(staffId: string): number {
  * ni entrar por PIN ni autorizar gastan de aquí, y al revés.
  *
  * Sólo cuenta el PIN equivocado (401): se devuelve lo que sale bien, «ya tiene entrada», asistencia apagada o un error del servidor. Y
- * el mismo PIN que acaba de fallar con la misma persona, porque la TPV toma el 401 como sesión vencida y lo reenvía sola varias veces.
+ * un PIN que ya falló con la misma persona, porque la TPV toma el 401 como sesión vencida y lo reenvía sola varias veces.
  *
  * ponytail: en memoria, como los demás topes de PIN; vale mientras el SERVIDOR sea una sola instancia. Una tabla si hace falta.
  */
+const UN_DIA_MS = 24 * 60 * 60 * 1000
 const llaveDeChecadorTpv = (req: Request) => `pin-checador-tpv:${getRealUserId(req.authContext!)}`
 const almacenChecadorTpv = new AlmacenPorVentana()
-/** El último intento fallido de cada persona, resumido: a lo más uno por empleado. */
-const ultimoFalloEnChecadorTpv = new Map<string, string>()
+/** Los PIN que ya fallaron, resumidos: el segundo fallo igual no gasta. Caduca solo, como la cuenta. */
+const fallosDelChecadorTpv = new AlmacenPorVentana()
+fallosDelChecadorTpv.init({ windowMs: UN_DIA_MS } as Options)
 const noEsOtroPinEquivocado = (req: Request, res: Response) => {
   if (res.statusCode !== 401) return true
   const intento = createHash('sha256')
     .update(JSON.stringify([req.body?.staffId, req.body?.pin]))
     .digest('base64')
-  const repetido = ultimoFalloEnChecadorTpv.get(llaveDeChecadorTpv(req)) === intento
-  ultimoFalloEnChecadorTpv.set(llaveDeChecadorTpv(req), intento)
-  return repetido
+  return fallosDelChecadorTpv.increment(`${llaveDeChecadorTpv(req)}:${intento}`).totalHits > 1
 }
 const checadorTpvRateLimiter: RateLimitRequestHandler = rateLimit({
-  windowMs: 24 * 60 * 60 * 1000,
+  windowMs: UN_DIA_MS,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
@@ -620,6 +620,7 @@ const checadorTpvRateLimiter: RateLimitRequestHandler = rateLimit({
   keyGenerator: llaveDeChecadorTpv,
   handler: (req: Request, res: Response) => {
     const { resetTime } = (req as unknown as { topeChecadorTpv: RateLimitInfo }).topeChecadorTpv
+    almacenChecadorTpv.devolverEnVentana(llaveDeChecadorTpv(req), resetTime) // el que se frena no probó ningún PIN
     const espera = Math.max(1, Math.ceil((resetTime!.getTime() - Date.now()) / 1000))
     const horas = Math.ceil(espera / 3600)
     logger.warn('🚨 Tope de PIN equivocados al checar en la terminal excedido (por persona)', {

@@ -171,6 +171,43 @@ describe('a quien checa bien no lo frena', () => {
     expect((await checar('reenvio', PIN_BUENO)).status).toBe(429)
   })
 
+  it('dos PIN viejos reenviados por turnos desde dos terminales cuentan dos, no cada vez', async () => {
+    for (let i = 0; i < 12; i++) expect((await checar('alterna', i % 2 ? '9998' : '9999')).status).toBe(401)
+    for (let i = 0; i < MAX - 3; i++) expect((await checar('alterna', pinMalo(i))).status).toBe(401)
+    expect((await checar('alterna', PIN_BUENO)).status).toBe(201)
+    expect((await checar('alterna', pinMalo(MAX))).status).toBe(401)
+    expect((await checar('alterna', PIN_BUENO)).status).toBe(429)
+  })
+
+  it('el que se frena mientras otra checada buena va en camino no gasta el último intento', async () => {
+    for (let i = 0; i < MAX - 1; i++) await checar('en-camino', pinMalo(i))
+    let termina = () => {}
+    const llego = new Promise<void>(yaLlego => {
+      jest.mocked(timeEntryService.clockIn).mockImplementationOnce(async () => {
+        yaLlego()
+        await new Promise<void>(r => (termina = r))
+        return { id: 'te-1' } as any
+      })
+    })
+    const primera = checar('en-camino', PIN_BUENO)
+    await llego
+    expect((await checar('en-camino', PIN_BUENO)).status).toBe(429)
+    termina()
+    expect((await primera).status).toBe(201)
+    expect((await checar('en-camino', PIN_BUENO)).status).toBe(201)
+  })
+
+  it('al día siguiente el PIN de ayer vuelve a contar: su recuerdo caduca con la cuenta', async () => {
+    const real = Date.now()
+    let adelanto = 0
+    jest.spyOn(Date, 'now').mockImplementation(() => real + adelanto)
+    expect((await checar('ayer', '9999')).status).toBe(401)
+    adelanto = DIA + 60_000
+    expect((await checar('ayer', '9999')).status).toBe(401)
+    for (let i = 0; i < MAX - 1; i++) expect((await checar('ayer', pinMalo(i))).status).toBe(401)
+    expect((await checar('ayer', PIN_BUENO)).status).toBe(429)
+  })
+
   it('el mismo PIN con otra persona sí cuenta', async () => {
     for (let i = 0; i < MAX; i++) expect((await checar('mismo-pin', '9999', { a: `companero-${i}` })).status).toBe(401)
     expect((await checar('mismo-pin', PIN_BUENO)).status).toBe(429)
