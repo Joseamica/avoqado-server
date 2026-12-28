@@ -1924,6 +1924,14 @@
       "paginas": ["android/caja/registrar-ingreso-de-efectivo"]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/contar-billetes-y-monedas",
+      "tipo": "accion",
+      "nombre": "Contar billetes y monedas",
+      "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt:101",
+      "quienLaVe": "Quien abre o cierra la caja (cash-drawer:pos-section, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:434): sale debajo del monto en «Abrir caja» y «Cerrar caja», también cuando la pide un cobro. Funciona sin red.",
+      "paginas": ["android/caja/contar-billetes-y-monedas"]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/retirar-efectivo",
       "tipo": "accion",
       "nombre": "Egreso",
