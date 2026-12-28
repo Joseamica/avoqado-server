@@ -19,6 +19,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
   MENSAJE_SIN_PERMISO_DEL_PORTAL,
   permisoDelGuardadoDeLaSucursal,
@@ -13929,6 +13930,7 @@ router.get(
 router.patch(
   '/venues/:venueId/sale-verifications/:id/review',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('sale-verifications:review'),
   saleVerificationController.reviewSaleVerification,
 )
