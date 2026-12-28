@@ -12,8 +12,11 @@ declare global {
       authContext?: AuthContext
       correlationId?: string
       authenticated?: boolean
-      /** El número de un guardado del panel, ya fuera del encabezado (`envioUnico.middleware`); `cerrar`: sólo pregunta si llegó. */
-      envio?: { numero: string; cerrar: boolean }
+      /**
+       * El número de un guardado del panel, ya fuera del encabezado (`envioUnico.middleware`). `huella`: la sesión del primer intento, sólo en una
+       * repetición. `cerrar`: sólo pregunta si llegó.
+       */
+      envio?: { numero: string; huella?: string; cerrar: boolean }
       /** Esta respuesta le dice al panel que aquí puede preguntar por un guardado (`X-Envio-Unico`). */
       avisaEnvioUnico?: boolean
       sdkContext?: SDKContext

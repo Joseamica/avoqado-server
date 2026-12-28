@@ -1,11 +1,14 @@
 /**
  * Un guardado del panel se hace UNA vez (hz:dffff673:D9).
  *
- * El panel manda cada guardado con su número (`Idempotency-Key: envio_<uuid>`). Si se pierde la respuesta, pregunta por ese número en
- * `POST /envios/cerrar` y sólo hay dos respuestas: «sí llegó, y esto contesté» o «no llegó, y ya no va a entrar»; con la segunda lo manda de
- * nuevo, con otro número. Antes se veía «Error, intenta de nuevo», la persona tocaba otra vez y quedaban dos iguales. Aquí nadie adivina por
- * datos parecidos.
+ * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`). Si se pierde la respuesta, lo manda otra vez con el MISMO
+ * número: si ya se había hecho, se contesta lo de la primera vez; si no había llegado, se hace. Cuando la pantalla ya no espera, pregunta en
+ * `POST /envios/cerrar`, que nunca lo hace: «sí llegó, y esto contesté» o «no llegó, y ya no va a entrar». Antes se veía «Error, intenta de nuevo»,
+ * la persona tocaba otra vez y quedaban dos iguales. Aquí nadie adivina por datos parecidos.
  *
+ * - `rutaDeUnaVez` va primero que todo: esos guardados llegan por `/dashboard/una-vez/…`, que una versión anterior no conoce y contesta 404. Así
+ *   ningún número lo atiende quien no lo respetaría (al publicar o al regresar de versión).
+ * - La repetición trae además la huella de la sesión del primer intento (`envio_<uuid>_<huella>`): si entró otra persona, no se hace a su nombre.
  * - `recibirEnvio` va antes que todo lo que mira `Idempotency-Key`: toma el número y quita el encabezado, para que las rutas que lo usan con otro
  *   sentido no lo vean. Y pone el aviso `X-Envio-Unico`, con el que el panel sabe que puede preguntar.
  * - `envioUnico` va al final de `authenticateTokenMiddleware`: aparta el número en la base ANTES de hacer nada y anota la respuesta ANTES de
@@ -20,7 +23,9 @@ import logger from '@/config/logger'
 import { cifrarCon, descifrarCon } from '@/utils/cifradoConSecreto'
 import prisma from '@/utils/prismaClient'
 
-const NUMERO = /^envio_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+/** Con o sin guiones: sin HTTPS el navegador no da `randomUUID` (`llaveNueva` del panel). */
+const NUMERO = /^(envio_[0-9a-f-]{32,36})(?:_([0-9a-f]{16}))?$/i
+const UNA_VEZ = '/api/v1/dashboard/una-vez/'
 const ESCRITURAS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const TOPE_DE_RESPUESTA = 5 * 1024 * 1024
 /** Al publicar, el proceso anterior sigue terminando lo suyo ~110 s (medido el 27-dic): hasta aquí, lo que él tomó «se está haciendo». */
@@ -41,16 +46,21 @@ const NEGATIVAS = {
   'no-disponible': [503, 'ENVIO_NO_DISPONIBLE', 'No se pudo guardar en este momento. Intenta de nuevo.'],
 } as const
 
+export function rutaDeUnaVez(req: Request, _res: Response, next: NextFunction): void {
+  if (req.url.startsWith(UNA_VEZ)) req.url = req.originalUrl = `/api/v1/dashboard/${req.url.slice(UNA_VEZ.length)}`
+  next()
+}
+
 export function recibirEnvio(req: Request, res: Response, next: NextFunction): void {
   // Apagado (`ENVIO_UNICO=off`) el panel vuelve a como era; un número que ya salió se sigue respetando.
   if (process.env.ENVIO_UNICO !== 'off') {
     res.setHeader('X-Envio-Unico', '1')
     req.avisaEnvioUnico = true
   }
-  const numero = req.get('Idempotency-Key')
-  if (numero && NUMERO.test(numero) && ESCRITURAS.has(req.method)) {
+  const [, numero, huella] = NUMERO.exec(req.get('Idempotency-Key') ?? '') ?? []
+  if (numero && ESCRITURAS.has(req.method)) {
     delete req.headers['idempotency-key']
-    req.envio = { numero, cerrar: req.path === RUTA_DE_CERRAR }
+    req.envio = { numero, huella, cerrar: req.path === RUTA_DE_CERRAR }
   }
   next()
 }
@@ -63,10 +73,12 @@ const huellaDeLaSesion = ({ userId, realUserId, orgId, venueId, role }: NonNulla
     .slice(0, 16)
 
 export async function envioUnico(req: Request, res: Response, next: NextFunction): Promise<void> {
-  if (req.avisaEnvioUnico) res.setHeader('X-Envio-Unico', huellaDeLaSesion(req.authContext!))
+  const deEstaSesion = huellaDeLaSesion(req.authContext!)
+  if (req.avisaEnvioUnico) res.setHeader('X-Envio-Unico', deEstaSesion)
   if (!req.envio) return next()
-  const { numero, cerrar } = req.envio
+  const { numero, huella, cerrar } = req.envio
   req.envio = undefined // hay rutas que revisan la sesión dos veces en la misma petición
+  if (huella && huella !== deEstaSesion && !cerrar) return negar(res, 'ajeno')
 
   const id = createHash('sha256').update(numero).digest('hex')
   const staffId = req.authContext!.realUserId ?? req.authContext!.userId

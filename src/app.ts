@@ -75,6 +75,7 @@ import appUpdateRoutes from './routes/superadmin/appUpdate.routes'
 import settlementReportRoutes from './routes/settlement-report.routes'
 import { authenticateTokenMiddleware } from './middlewares/authenticateToken.middleware'
 import { authorizeRole } from './middlewares/authorizeRole.middleware'
+import { rutaDeUnaVez } from './middlewares/envioUnico.middleware'
 import { redactUrlSecrets, requestLoggerMiddleware } from './middlewares/requestLogger'
 import { requireWhatsappSignatureHeader } from './middlewares/whatsappSignature.middleware'
 import { isJsonBodyParseError } from './utils/httpErrors'
@@ -123,6 +124,9 @@ app.use((req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
   res.once('close', onDone)
   next()
 })
+
+// Los guardados del panel que llegan por `/dashboard/una-vez/…`: de aquí en adelante son su ruta de siempre, también en el log.
+app.use(rutaDeUnaVez)
 
 // Guardia de retención del event loop: anota qué peticiones están en vuelo para poder
 // NOMBRAR a la que retiene el hilo (el histograma de arriba da el número, no la ruta).

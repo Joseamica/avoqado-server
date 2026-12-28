@@ -1,7 +1,8 @@
 /**
  * Integración (base REAL desechable) — hz:dffff673:D9: un guardado del panel se hace una sola vez.
  *
- * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`) y, si se pierde la respuesta, lo vuelve a mandar igual.
+ * El panel manda cada toque de «Guardar» con su número (`Idempotency-Key: envio_<uuid>`) por `/dashboard/una-vez/…` y, si se pierde la respuesta, lo
+ * vuelve a mandar igual.
  * Primera parte: por las rutas reales del panel. Segunda: qué contesta la repetición en cada caso, con rutas de prueba detrás del mismo paso.
  */
 import { randomUUID } from 'crypto'
@@ -15,7 +16,7 @@ jest.setTimeout(60000)
 import app from '@/app'
 import { getCorsConfig } from '@/config/corsOptions'
 import { McpRetentionJob } from '@/jobs/mcp-retention.job'
-import { envioUnico, recibirEnvio } from '@/middlewares/envioUnico.middleware'
+import { envioUnico, recibirEnvio, rutaDeUnaVez } from '@/middlewares/envioUnico.middleware'
 import prisma from '@/utils/prismaClient'
 
 const RUN = `${Date.now()}-${process.pid}`
@@ -166,6 +167,41 @@ describe('por las rutas del panel', () => {
       delete process.env.ENVIO_UNICO
     }
     expect(await cuantos('Apagado')).toBe(1)
+  })
+
+  // La versión anterior del SERVIDOR no conoce `/una-vez`: contesta 404 y no hace nada. Así ningún número lo puede atender quien lo ignora.
+  it('por `/una-vez` llega a la misma ruta, con y sin repetirse', async () => {
+    const numero = numeroNuevo()
+    const mandar = (base: string) =>
+      request(server)
+        .post(`${base}/venues/${venueId}/modifier-groups?x=1`)
+        .set('Authorization', sesion(duena))
+        .set('Idempotency-Key', numero)
+        .send({ ...grupo, name: 'Una vez' })
+    const uno = await mandar('/api/v1/dashboard/una-vez')
+    const dos = await mandar('/api/v1/dashboard/una-vez')
+    const tres = await mandar('/api/v1/dashboard')
+    expect([uno, dos, tres].map(r => [r.status, estado(r)])).toEqual([
+      [201, 'nuevo'],
+      [201, 'hecho'],
+      [201, 'hecho'],
+    ])
+    expect(await cuantos('Una vez')).toBe(1)
+  })
+
+  it('nadie más ve `/una-vez`: ni el registro ni lo que decide por la dirección', () => {
+    const pasos = (app as any)._router.stack.map((capa: { name: string }) => capa.name) as string[]
+    expect(pasos.indexOf('rutaDeUnaVez')).toBeGreaterThan(-1)
+    expect(pasos.indexOf('rutaDeUnaVez')).toBeLessThan(pasos.indexOf('eventLoopGuardMiddleware'))
+    const ver = (url: string) => {
+      const req = { url, originalUrl: url } as Request
+      rutaDeUnaVez(req, {} as Response, () => undefined)
+      return [req.url, req.originalUrl]
+    }
+    expect(ver('/api/v1/dashboard/una-vez/venues/v1/x?y=1')).toEqual(Array(2).fill('/api/v1/dashboard/venues/v1/x?y=1'))
+    for (const otra of ['/api/v1/dashboard/venues/una-vez/x', '/api/v1/dashboard/una-vezx', '/api/v1/mobile/una-vez/x']) {
+      expect(ver(otra)).toEqual([otra, otra])
+    }
   })
 
   it('cerrar: exige sesión y número, y el que se cerró ya no entra', async () => {
@@ -392,6 +428,24 @@ describe('qué contesta la repetición', () => {
     expect(estado(await cerrar(numero))).toBe('no-disponible')
     espia.mockRestore()
     expect([estado(await mandar('json', numero)), hechas]).toEqual(['nuevo', 1])
+  })
+
+  // La repetición lleva la huella de la sesión con la que se tocó «Guardar»: si mientras tanto entró otra persona, no se hace a su nombre.
+  it('la repetición sólo se hace con la sesión del primer intento; el cierre no la exige', async () => {
+    const huella = (await request(rutas).get('/json')).headers['x-envio-unico']
+    hechas = 0
+    const numero = numeroNuevo()
+    const otra = await mandar('json', `${numero}_${huella}`, { 'x-quien': socia })
+    expect([otra.status, estado(otra), hechas]).toEqual([409, 'ajeno', 0])
+    const suya = await mandar('json', `${numero}_${huella}`)
+    expect([suya.status, estado(suya), hechas]).toEqual([201, 'nuevo', 1])
+    expect(estado(await mandar('json', numero))).toBe('hecho')
+    expect(estado(await cerrar(`${numero}_${'0'.repeat(16)}`))).toBe('hecho')
+  })
+
+  it('sin HTTPS el navegador hace el número sin guiones: también vale', async () => {
+    const numero = `envio_${randomUUID().replace(/-/g, '')}`
+    expect([estado(await mandar('json', numero)), estado(await mandar('json', numero)), hechas]).toEqual(['nuevo', 'hecho', 1])
   })
 
   it('la huella de la sesión cambia al entrar en «Ver como»', async () => {

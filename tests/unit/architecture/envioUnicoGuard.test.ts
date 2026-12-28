@@ -53,6 +53,13 @@ describe('todo guardado del panel pasa por `envioUnico`', () => {
     expect(todas.filter(r => /^\/auth\//.test(r.ruta) && !r.conSesion).length).toBeGreaterThan(0)
   })
 
+  // El panel manda sus guardados por `/dashboard/una-vez/…` para que una versión anterior conteste 404 en vez de hacerlos sin mirar su número.
+  it('ninguna ruta del panel podría atender `/una-vez/…` por su cuenta', () => {
+    const patrones = todas.map(r => new RegExp(`^${r.ruta.replace(/:[A-Za-z0-9_]+(\([^)]*\))?\??/g, '[^/]+')}/?$`, 'i'))
+    expect(patrones.some(p => p.test('/cualquiera/account'))).toBe(true) // sí hay una ruta que empieza con lo que sea
+    expect(todas.map(r => `/una-vez${r.ruta}`).filter(ruta => patrones.some(p => p.test(ruta)))).toEqual([])
+  })
+
   it('ninguna escritura fuera de la lista se salta la sesión del panel', () => {
     const fuera = todas.filter(r => !r.conSesion && !SIN_SESION_DEL_PANEL.some(p => p.test(r.ruta))).map(r => r.ruta)
     expect(fuera).toEqual([])
