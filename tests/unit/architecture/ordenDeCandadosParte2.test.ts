@@ -582,8 +582,10 @@ function analizarCuerpos(modulos: Map<string, Modulo>, rev: Revisado, genericos:
     // (d) y (e): sólo el cuerpo.
     const dentro = declaradosDentro(cuerpo)
     const m = moduloDe(cuerpo)
+    // `undefined` también es un identificador para TypeScript, y no hay nada suyo que cambiar.
+    const deTodos = new Set(['prisma', 'undefined', ...m.globales])
     const afuera = (e: ts.Expression) =>
-      e.kind === ts.SyntaxKind.ThisKeyword || (ts.isIdentifier(e) && !dentro.has(e.text) && !m.globales.has(e.text) && e.text !== 'prisma')
+      e.kind === ts.SyntaxKind.ThisKeyword || (ts.isIdentifier(e) && !dentro.has(e.text) && !deTodos.has(e.text))
     for (const { raiz: r, escrito } of escrituras(cuerpo))
       if (afuera(r)) out.push(`(d) ${donde}: escribe «${escrito.getText()}», declarado fuera del cuerpo (${m.archivo}:${linea(escrito)})`)
     const visitar = (n: ts.Node) => {
@@ -1137,6 +1139,11 @@ describe('Red por traba: la forma que el tipo no ve (S5b)', () => {
         'src/b.ts': 'export async function aplicar(_tx: unknown, estado: { n: number }) { estado = { n: 1 }; return estado }',
       })
       expect(con(reasigna, '(e)')).toEqual([])
+      const sinValor = hallazgos({
+        'src/a.ts': `${CLIENTE}import { aplicar } from './b'\nexport async function f() {\n  await withDeadlockRetry(async tx => { await aplicar(tx, undefined) }, { etiqueta: 'f' })\n}`,
+        'src/b.ts': 'export async function aplicar(_tx: unknown, audits?: string[]) { audits?.push("x") }',
+      })
+      expect(con(sinValor, '(e)')).toEqual([])
     })
 
     it('una función que recibe tx y llama withDeadlockRetry falla; la rama sin tx de una función revisada pasa (Ruling 21)', () => {

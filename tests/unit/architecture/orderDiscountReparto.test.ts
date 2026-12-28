@@ -164,6 +164,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: ['filaDeCortesias(', 'buildItemDiscountRow(', 'filaDeDescuentoDeCatalogoEnCuenta(', SYNC],
   },
+  // hz:3d4be3d8:D3: la fila (espejo) del descuento que la caja puso sola en un renglón nuevo de la ronda.
+  'src/services/tpv/order.tpv.service.ts#addItemsToOrder': {
+    clase: 'ESCRIBE',
+    marcas: [HISTORICO, 'filaDelAutomatico(', 'importesDeLasFilas(', SYNC],
+  },
   'src/services/tpv/order.tpv.service.ts#applyDiscount': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', SYNC],
