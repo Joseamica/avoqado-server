@@ -8,17 +8,18 @@ import { looksLikeAndroidIdFallback, sameTerminalSerial } from '../../utils/term
 import { broadcastSuperadminTerminalUpdate, broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
 // import { tpvCommandExecutionService } from './command-execution.service'
 import { tpvCommandQueueService } from './command-queue.service'
-import { SI_NO_ESTA_RETIRADA, serieBloqueada } from '../shared/terminalScopedWrites'
+import { SI_NO_ESTA_RETIRADA, serieBloqueada, siElComandoPuede } from '../shared/terminalScopedWrites'
 import type { BoundTpvCommandTarget } from '../../middlewares/bindTpvCommandTarget.middleware'
 
 /**
  * Map of command types to terminal status changes
  * Used to update terminal status after successful command execution
+ * SHUTDOWN no cambia el estado (hz:4c6cc82a:D2): «Inactiva» no deja entrar, y al prenderla nadie podría cobrar. Que está apagada lo dice su
+ * último contacto.
  */
 const COMMAND_STATUS_UPDATES: Partial<Record<TpvCommandType, TerminalStatus>> = {
   MAINTENANCE_MODE: TerminalStatus.MAINTENANCE,
   EXIT_MAINTENANCE: TerminalStatus.ACTIVE,
-  SHUTDOWN: TerminalStatus.INACTIVE,
   REACTIVATE: TerminalStatus.ACTIVE,
   REMOTE_ACTIVATE: TerminalStatus.ACTIVE, // Remote activation sets terminal to ACTIVE
 }
@@ -203,25 +204,7 @@ export class TpvHealthService {
       // Device clocks can drift; liveness is when the server receives contact.
       const heartbeatDate = new Date()
 
-      // Determine the status to set based on current terminal status and heartbeat
-      // **Design Decision (2025-12-01):**
-      // Heartbeat does NOT change terminal status EXCEPT for INACTIVE → ACTIVE transition.
-      // Status changes should ONLY happen via explicit commands (MAINTENANCE_MODE, EXIT_MAINTENANCE, etc.)
-      // This prevents race conditions where:
-      //   1. Dashboard sends MAINTENANCE_MODE command
-      //   2. TPV sends heartbeat with status=ACTIVE (before command is processed)
-      //   3. Server resets terminal to ACTIVE (BUG!)
-      //   4. Command arrives and sets maintenance locally, but server already reset it
-      let newStatus: TerminalStatus = terminal.status // Keep current status by default
-
-      if (terminal.status === TerminalStatus.INACTIVE && status === 'ACTIVE') {
-        // Only allow status change: INACTIVE → ACTIVE (terminal coming online after being inactive)
-        newStatus = TerminalStatus.ACTIVE
-        logger.info(`Terminal ${terminal.id} came online (INACTIVE → ACTIVE via heartbeat)`)
-      }
-      // MAINTENANCE status can ONLY be changed via EXIT_MAINTENANCE command
-      // ACTIVE → MAINTENANCE via MAINTENANCE_MODE command
-      // This prevents race conditions with heartbeat
+      // El latido NUNCA cambia el estado (hz:4c6cc82a:D2): lo cambian una persona o el acuse de un comando.
 
       // Task 7: merge authAttempts (if the batch sent any) into the SAME systemInfo Json
       // column that already stores platform/memory/uptime. Old TPVs that omit the field
@@ -236,12 +219,11 @@ export class TpvHealthService {
             }
           : terminal.systemInfo
 
-      // `newStatus` sale de la lectura de arriba: si la retiraron mientras tanto, este latido no la regresa (hz:7d798c6d:D3).
+      // Si la retiraron mientras tanto, contesta como a una retirada (hz:7d798c6d:D3).
       const updatedTerminal = await prisma.terminal
         .update({
           where: { id: terminal.id, ...SI_NO_ESTA_RETIRADA },
           data: {
-            status: newStatus,
             lastHeartbeat: heartbeatDate,
             version: version || terminal.version,
             systemInfo: mergedSystemInfo as any,
@@ -826,7 +808,7 @@ export class TpvHealthService {
             shouldUpdate &&
             (
               await tx.terminal.updateMany({
-                where: { id: command.terminal.id, ...(updateData.status && SI_NO_ESTA_RETIRADA) },
+                where: { id: command.terminal.id, ...(updateData.status && siElComandoPuede(command.commandType)) },
                 data: updateData,
               })
             ).count === 1
@@ -893,7 +875,7 @@ export class TpvHealthService {
             shouldSyncState &&
             (
               await tx.terminal.updateMany({
-                where: { id: command.terminal.id, ...(syncUpdateData.status && SI_NO_ESTA_RETIRADA) },
+                where: { id: command.terminal.id, ...(syncUpdateData.status && siElComandoPuede(command.commandType)) },
                 data: syncUpdateData,
               })
             ).count === 1
