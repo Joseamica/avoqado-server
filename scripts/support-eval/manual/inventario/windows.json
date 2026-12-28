@@ -408,7 +408,7 @@
       "nombre": "Cumplimiento",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2517",
       "quienLaVe": "Quien abre la mesa; guarda con «Guardar» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2978). Si el negocio activó la propiedad de mesa, la cuenta de otro mesero queda «solo lectura» salvo con tables:manage-all (app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt:138; app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:304).",
-      "paginas": []
+      "paginas": ["windows/ordenes/para-llevar-entrega-o-recoger"]
     },
     {
       "id": "accion:nav:\"table-order\"/aplicar-descuento",
@@ -716,7 +716,7 @@
       "nombre": "En tienda / Para llevar / Entrega / Pickup",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:281",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56); sin gate propio (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:246).",
-      "paginas": []
+      "paginas": ["windows/ordenes/para-llevar-entrega-o-recoger"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/dividir-cuenta",
