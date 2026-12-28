@@ -67,6 +67,7 @@ const mockPorDevolver = jest.fn()
 const mockEfecto = jest.fn()
 const mockCredito = jest.fn()
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
+  exigirCajaParaDevolver: jest.fn(),
   listCardRefunds: (...a: unknown[]) => mockListCardRefunds(...(a as [])),
   porDevolverDeUnPedido: (...a: unknown[]) => mockPorDevolver(...(a as [])),
   efectoDeDevolverUnPedido: (...a: unknown[]) => mockEfecto(...(a as [])),
@@ -111,6 +112,8 @@ jest.mock('@/services/online-ordering/transitions.service', () => ({
 jest.mock('@/services/online-ordering/settings.service', () => ({
   getSettings: (...a: unknown[]) => mockGetSettings(...(a as [])),
   getSettingsWithSaved: async (...a: unknown[]) => ({ settings: await mockGetSettings(...(a as [])), saved: true }),
+  juzgarAjustes: jest.fn(),
+  exigirTiendaConfigurada: jest.fn(),
   updateSettings: (...a: unknown[]) => mockUpdateSettings(...(a as [])),
   pauseOnlineOrdering: (...a: unknown[]) => mockPause(...(a as [])),
   storeRequirements: (...a: unknown[]) => mockRequirements(...(a as [])),

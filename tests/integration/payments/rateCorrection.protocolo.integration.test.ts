@@ -16,6 +16,7 @@ import { previewRateCorrection } from '@/services/superadmin/rateCorrection/rate
 import { applyRateCorrection } from '@/services/superadmin/rateCorrection/rateCorrectionApply'
 import { reverseRateCorrection } from '@/services/superadmin/rateCorrection/rateCorrectionReverse'
 import * as moduloDelProtocolo from '@/services/shared/cobroDelProtocolo'
+import * as alcance from '@/services/superadmin/rateCorrection/rateCorrectionScope'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO } from '@/services/shared/cobroDelProtocolo'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
@@ -288,6 +289,91 @@ describe('Codex R12 (pasada exhaustiva) · R12-4: la corrección de tarifas excl
     expect(bitacora('RATE_CORRECTION_REVERSED')).toEqual([
       expect.objectContaining({ data: expect.objectContaining({ excludedProtocolPaymentIds: [viejo.id] }) }),
     ])
+  })
+
+  it('dos correcciones encimadas: la vieja no se revierte mientras la nueva siga aplicada; en orden, cada cobro vuelve a como estaba (hz:19df0a5a:D1)', async () => {
+    const comun = await legacy()
+    const vieja = await applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })
+    const soloDeLaNueva = await legacy()
+    const nueva = await applyRateCorrection(
+      { ...args('CREATE_COST'), newVenueRates: { ...tarifasNuevas, creditRate: 0.1 } },
+      { staffId: f.staffId },
+    )
+    expect([vieja.paymentCount, nueva.paymentCount]).toEqual([1, 2])
+    const trasLaNueva = await foto(comun)
+    expect(trasLaNueva.fee).toBeCloseTo(10.5, 6)
+
+    await expect(reverseRateCorrection(vieja.id, { staffId: f.staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/corrección más nueva/),
+    })
+    expect(await foto(comun)).toEqual(trasLaNueva)
+    expect(await prisma.rateCorrectionBatch.findUnique({ where: { id: vieja.id } })).toMatchObject({ status: 'APPLIED' })
+
+    await reverseRateCorrection(nueva.id, { staffId: f.staffId })
+    expect((await foto(comun)).fee).toBeCloseTo(8.5, 6)
+    expect(await costoDe(soloDeLaNueva.id)).toBeNull()
+    await reverseRateCorrection(vieja.id, { staffId: f.staffId })
+    expect((await foto(comun)).fee).toBe(3)
+    expect(await costoDe(comun.id)).toBeNull()
+  })
+
+  it('dos correcciones a la vez: la que calculó antes de que terminara la otra no escribe nada (hz:19df0a5a:D1)', async () => {
+    const p = await legacy()
+    // La primera ya contó las correcciones hechas; antes de su transacción, otra entera entra y termina.
+    const contar = alcance.correccionesHechas
+    let otra!: Awaited<ReturnType<typeof applyRateCorrection>>
+    jest.spyOn(alcance, 'correccionesHechas').mockImplementationOnce(async (db, venueId) => {
+      const antes = await contar(db, venueId)
+      otra = await applyRateCorrection(
+        { ...args('CREATE_COST'), newVenueRates: { ...tarifasNuevas, creditRate: 0.1 } },
+        { staffId: f.staffId },
+      )
+      return antes
+    })
+
+    await expect(applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringMatching(/Otra corrección de esta sucursal terminó/),
+    })
+    expect((await foto(p)).fee).toBeCloseTo(10.5, 6)
+    expect(await prisma.rateCorrectionBatch.count({ where: { venueId: f.venueId, status: 'FAILED', entries: { none: {} } } })).toBe(1)
+
+    // La que falló no estorba para deshacer la que sí quedó.
+    await reverseRateCorrection(otra.id, { staffId: f.staffId })
+    expect((await foto(p)).fee).toBe(3)
+    expect(await costoDe(p.id)).toBeNull()
+  })
+
+  it('un corte al terminar de aplicar no deja cobros corregidos sin poder deshacerse (hz:19df0a5a:D1)', async () => {
+    const p = await legacy()
+    const antes = await foto(p)
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION no_aplicar() RETURNS trigger AS $$ BEGIN
+      IF NEW."status" = 'APPLIED' AND NEW."venueId" = '${f.venueId}' THEN RAISE EXCEPTION 'corte de prueba'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
+    await prisma.$executeRawUnsafe(
+      'CREATE TRIGGER no_aplicar BEFORE UPDATE ON "RateCorrectionBatch" FOR EACH ROW EXECUTE FUNCTION no_aplicar()',
+    )
+    try {
+      await expect(applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })).rejects.toThrow(/corte de prueba/)
+    } finally {
+      await prisma.$executeRawUnsafe('DROP FUNCTION no_aplicar() CASCADE')
+    }
+    expect(await foto(p)).toEqual(antes)
+    expect(await prisma.rateCorrectionEntry.count({ where: { paymentId: p.id } })).toBe(0)
+  })
+
+  it('dos toques en «Deshacer»: sólo uno escribe; y un importe de liquidación que estaba vacío regresa vacío (hz:19df0a5a:D1)', async () => {
+    const p = await legacy()
+    await prisma.venueTransaction.update({ where: { paymentId: p.id }, data: { netSettlementAmount: null } })
+    const lote = await applyRateCorrection(args('CREATE_COST'), { staffId: f.staffId })
+    const liquidacion = async () => (await exigir(prisma.venueTransaction.findUnique({ where: { paymentId: p.id } }))).netSettlementAmount
+    expect(Number(await liquidacion())).toBeCloseTo(91.5, 6)
+
+    const dos = await Promise.allSettled([1, 2].map(() => reverseRateCorrection(lote.id, { staffId: f.staffId })))
+    expect(dos.map(d => d.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(dos.find(d => d.status === 'rejected')).toMatchObject({ reason: { statusCode: 400 } })
+    expect((await foto(p)).fee).toBe(3)
+    expect(await liquidacion()).toBeNull()
   })
 
   const obligacionPara = (p: { id: string; orderId: string | null }, sufijo: string) =>
@@ -738,7 +824,38 @@ describe('Codex R15-2 · la corrección de tarifas PROTEGE el par ORIGINAL → r
     expect(Number((await pago(otroViejo.id)).feeAmount)).toBeCloseTo(8.5, 6)
   })
 
-  it('REVERSE · un original OCUPADO (en el lote) aparta de la reversa a sí mismo y a su reembolso (quedan como el lote los dejó, explicado y sin esperar); el resto se revierte y el lote queda REVERSED', async () => {
+  it('dos correcciones EN CURSO que comparten un reembolso: la segunda espera a la primera y no corrige sólo lo demás (hz:19df0a5a:D1)', async () => {
+    const original = await legacy()
+    const reembolso = await reembolsar(original)
+    await retrodatar(original.id)
+    const soloDeLaSegunda = await legacy()
+    // La primera (sólo el reembolso) se queda con sus candados tomados; la segunda alcanza el reembolso y otro cobro.
+    const bloquear = moduloDelProtocolo.bloquearPayments
+    let entro!: () => void, soltar!: () => void
+    const adentro = new Promise<void>(res => (entro = res))
+    const compuerta = new Promise<void>(res => (soltar = res))
+    jest.spyOn(moduloDelProtocolo, 'bloquearPayments').mockImplementationOnce(async (db, ids, marcador) => {
+      const resultado = await bloquear(db, ids, marcador)
+      entro()
+      await compuerta
+      return resultado
+    })
+    const { createdAt } = await pago(reembolso.id)
+    const primera = applyRateCorrection({ ...args('CREATE_COST'), dateFrom: createdAt, dateTo: createdAt }, ctx())
+    await adentro
+    const segunda = applyRateCorrection(desdeHaceMedaHora(), ctx()).then(
+      () => 'aplicada',
+      (e: Error) => e.message,
+    )
+    // Sin el turno, la segunda ya habría terminado aquí con el otro cobro corregido.
+    expect(await Promise.race([segunda, new Promise(res => setTimeout(() => res('esperando'), 1500))])).toBe('esperando')
+    soltar()
+    await expect(primera).resolves.toMatchObject({ paymentCount: 1 })
+    expect(await segunda).toMatch(/Otra corrección de esta sucursal terminó/)
+    expect(Number((await pago(soloDeLaSegunda.id)).feeAmount)).toBe(3)
+  })
+
+  it('REVERSE · con un original OCUPADO (en el lote) no se deshace NADA, sin esperar, y se pide reintentar; libre, se deshace completo (hz:19df0a5a:D1)', async () => {
     const viejo = await legacy()
     const reembolso = await reembolsar(viejo)
     const otro = await legacy()
@@ -752,7 +869,7 @@ describe('Codex R15-2 · la corrección de tarifas PROTEGE el par ORIGINAL → r
     try {
       expect(await mutex.pausadaEn(10_000)).toBe(true)
       reverse = Act.lanzar('reverse con el original ocupado', reverseRateCorrection(lote.id, ctx()))
-      expect(await Act.carrera(reverse, 5000)).toMatchObject({ estado: 'ASENTADA', ok: true })
+      expect(await Act.carrera(reverse, 5000)).toMatchObject({ estado: 'ASENTADA', ok: false })
     } catch (error) {
       fallo = { error }
     } finally {
@@ -761,20 +878,17 @@ describe('Codex R15-2 · la corrección de tarifas PROTEGE el par ORIGINAL → r
     await Act.cerrar(fallo)
     await Act.afirmar(async () => {
       await ajena.resultado()
-      const resultado = await reverse.resultado()
-      expect(resultado.status).toBe('REVERSED')
-      expect(resultado.excludedBusyPaymentIds.sort()).toEqual([viejo.id, reembolso.id].sort())
-      expect(resultado).toMatchObject({ excludedProtocolPaymentIds: [], excludedBusyCount: 2 })
-      // El original y su reembolso quedaron como el lote los dejó; el otro legacy volvió a $3 y perdió el costo creado.
-      expect(Number((await pago(viejo.id)).feeAmount)).toBeCloseTo(8.5, 6)
-      expect(await costoDe(viejo.id)).not.toBeNull()
-      expect(Number((await pago(otro.id)).feeAmount)).toBe(3)
-      expect(await costoDe(otro.id)).toBeNull()
-      expect(bitacora('RATE_CORRECTION_REVERSED')).toEqual([
-        expect.objectContaining({
-          data: expect.objectContaining({ excludedBusyPaymentIds: expect.arrayContaining([viejo.id, reembolso.id]), paymentCount: 1 }),
-        }),
-      ])
+      await expect(reverse.resultado()).rejects.toMatchObject({
+        statusCode: 409,
+        message: expect.stringMatching(/No se deshizo nada: inténtalo otra vez/),
+      })
+      for (const p of [viejo, reembolso, otro]) expect(await costoDe(p.id)).not.toBeNull()
+      expect(Number((await pago(otro.id)).feeAmount)).toBeCloseTo(8.5, 6)
+      expect(bitacora('RATE_CORRECTION_REVERSED')).toEqual([])
+
+      await expect(reverseRateCorrection(lote.id, ctx())).resolves.toMatchObject({ status: 'REVERSED', excludedBusyCount: 0 })
+      for (const p of [viejo, reembolso, otro]) expect(await costoDe(p.id)).toBeNull()
+      expect(Number((await pago(viejo.id)).feeAmount)).toBe(3)
     })
   })
 })

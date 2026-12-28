@@ -292,7 +292,7 @@ describe('yaLlego: la caja convierte el pedido guardado en el folio normal', () 
       whatsappConsent: true,
       requiresAcceptance: false,
       channel: 'QR',
-      beneficios: { customerId: CLIENTA, eleccion: { premioId: PREMIO, puntos: 50, cupon: 'HOLA' } },
+      beneficios: { customerId: CLIENTA, eleccion: { premioId: PREMIO, puntos: 50, cupon: 'HOLA' }, cuponYaPuesto: true },
       // hz:a5bfc2b4:D1: lo cubierto con su paquete se gastó al pedir.
       paquete: 'YA_GASTADO',
       ahora: LLEGA,
@@ -829,13 +829,13 @@ describe('yaLlego: el total (R2) y los beneficios', () => {
   it('quitarBeneficios: nace sin ésos y conserva los demás', async () => {
     await llamar({ quitarBeneficios: ['PUNTOS', 'CUPON'] })
 
-    expect(cuentaPasada().beneficios).toEqual({ customerId: CLIENTA, eleccion: { premioId: PREMIO } })
+    expect(cuentaPasada().beneficios).toEqual({ customerId: CLIENTA, eleccion: { premioId: PREMIO }, cuponYaPuesto: true })
   })
 
   it('quitarBeneficios con todos: canjea sin elección (la ficha sigue, sin premio, puntos ni cupón)', async () => {
     await llamar({ quitarBeneficios: ['PUNTOS', 'CUPON', 'PREMIO'] })
 
-    expect(cuentaPasada().beneficios).toEqual({ customerId: CLIENTA, eleccion: null })
+    expect(cuentaPasada().beneficios).toEqual({ customerId: CLIENTA, eleccion: null, cuponYaPuesto: true })
   })
 
   it('canje que la deja en $0: OK pagado en Por entregar, y después del commit el cierre en $0 y el despertar de Wallet', async () => {

@@ -165,17 +165,13 @@ export function rechazarCancelacionLocalDeRappi(order: { source: string; posRawD
   if (order.source === 'RAPPI') throw new BadRequestError(instruccionesParaCancelarRappi(order.posRawData), 'RAPPI_CANCEL_IN_PROVIDER')
 }
 
-/**
- * Candado de la orden → relectura → 400 si ya tiene dinero (PAID/PARTIAL) → 409 si hay un cobro de terminal vivo.
- * El orden importa: con dinero adentro la respuesta es «no se puede; usa Reembolso», y no se consulta la terminal.
- * Devuelve la fila releída bajo el candado; la escritura de la cancelación va inmediatamente después, en la misma tx.
- */
-export async function assertOrderCancellableUnderLock(
-  tx: CancelGuardTx,
+/** Lo que impide cancelarla por cómo está la cuenta. No toma candados ni escribe: también la corre la vista previa del asistente. */
+export async function rechazarSiNoSePuedeCancelar(
+  db: Pick<Prisma.TransactionClient, 'payment'>,
+  order: Pick<OrdenBajoCandado, 'source' | 'posRawData' | 'status' | 'paymentStatus' | 'tableId'>,
   input: { venueId: string; orderId: string },
-  opciones: OrderCancelGuardOptions = {},
-): Promise<OrdenBajoCandado> {
-  const order = await lockAndReadOrderForCancel(tx, input, opciones.notFoundMessage)
+  opciones: OrderCancelGuardOptions,
+): Promise<void> {
   rechazarCancelacionLocalDeRappi(order)
   if (opciones.rechazarYaCancelada && (order.status === 'CANCELLED' || order.status === 'DELETED')) {
     throw new ConflictError('Esta cuenta ya estaba cancelada.', 'ORDER_ALREADY_CANCELLED')
@@ -192,7 +188,7 @@ export async function assertOrderCancellableUnderLock(
     )
   }
   if (opciones.contarPagosRegistrados) {
-    const pagos = await tx.payment.count({
+    const pagos = await db.payment.count({
       where: {
         orderId: input.orderId,
         venueId: input.venueId,
@@ -205,6 +201,20 @@ export async function assertOrderCancellableUnderLock(
       throw new BadRequestError(opciones.mensajeConDinero ?? MENSAJE_CUENTA_CON_PAGOS)
     }
   }
+}
+
+/**
+ * Candado de la orden → relectura → 400 si ya tiene dinero (PAID/PARTIAL) → 409 si hay un cobro de terminal vivo.
+ * El orden importa: con dinero adentro la respuesta es «no se puede; usa Reembolso», y no se consulta la terminal.
+ * Devuelve la fila releída bajo el candado; la escritura de la cancelación va inmediatamente después, en la misma tx.
+ */
+export async function assertOrderCancellableUnderLock(
+  tx: CancelGuardTx,
+  input: { venueId: string; orderId: string },
+  opciones: OrderCancelGuardOptions = {},
+): Promise<OrdenBajoCandado> {
+  const order = await lockAndReadOrderForCancel(tx, input, opciones.notFoundMessage)
+  await rechazarSiNoSePuedeCancelar(tx, order, input, opciones)
 
   await assertNoLiveTerminalCharge(tx, input)
 

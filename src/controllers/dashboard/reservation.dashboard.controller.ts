@@ -16,7 +16,7 @@ import {
   deshacerLlegada,
 } from '../../services/reservation/checkIn.service'
 import { leerDecision } from '../../services/reservation/decisionDelDeposito'
-import { horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
+import { anticipoVisto, horaDeLaCitaVista } from '../../schemas/dashboard/reservation.schema'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -32,6 +32,7 @@ import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '../../services/reservation/resolveAppointmentWindow'
 import { previewUndoNoShow, resolveNoShowCorrection, undoNoShow } from '../../services/reservation/undoNoShow.service'
 import { afterNoShowCorrection } from '../../services/reservation/noShowNotices.service'
+import { SE_OFRECE_PEDIR_ANTICIPO } from '../../services/reservation/seOfrecePedirAnticipo'
 
 // ==========================================
 // RESERVATION DASHBOARD CONTROLLER
@@ -278,6 +279,8 @@ export async function updateReservation(req: Request, res: Response, next: NextF
       data,
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,
+      // Sólo las apps llegan aquí: el panel no edita reservas (medido el 28-dic-2026).
+      { desdeLaApp: true },
     )
     res.json(reservation)
   } catch (error) {
@@ -289,12 +292,15 @@ export async function updateReservation(req: Request, res: Response, next: NextF
  * hz:0e9fdf20:D4: `expectedStartsAt`, la hora de la cita que veía quien la canceló o la marcó «No asistió», haya dicho o no qué se hace con
  * su dinero. Sin ella (apps de antes), como siempre.
  */
-function horaQueVeia(req: Request): Date | undefined {
-  const { expectedStartsAt } = req.body ?? {}
-  if (expectedStartsAt == null) return undefined
-  const hora = horaDeLaCitaVista.safeParse(expectedStartsAt)
-  if (!hora.success) throw new BadRequestError(hora.error.issues[0].message)
-  return new Date(hora.data)
+const horaQueVeia = (req: Request) => fechaVista(req.body?.expectedStartsAt, horaDeLaCitaVista)
+/** hz:0e9fdf20:D23: `expectedRequestedAt`, el `depositRequestedAt` que enseñaba la pantalla de quien lo quitó o mandó su liga. */
+const anticipoQueVeia = (req: Request) => fechaVista(req.body?.expectedRequestedAt, anticipoVisto)
+
+function fechaVista(valor: unknown, esquema: typeof horaDeLaCitaVista): Date | undefined {
+  if (valor == null) return undefined
+  const fecha = esquema.safeParse(valor)
+  if (!fecha.success) throw new BadRequestError(fecha.error.issues[0].message)
+  return new Date(fecha.data)
 }
 
 /**
@@ -353,13 +359,18 @@ export async function requestDeposit(req: Request, res: Response, next: NextFunc
 }
 
 /**
- * POST /venues/:venueId/reservations/:id/deposit-request/send (hz:0e9fdf20:D1)
+ * POST /venues/:venueId/reservations/:id/deposit-request/send (hz:0e9fdf20:D1) → `{ whatsapp, reservation }`
+ * `expectedRequestedAt` (ISO, opcional): si ya es otro anticipo, 409 `DEPOSIT_REQUEST_CHANGED`.
  */
 export async function sendDepositLink(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    res.json({ whatsapp: await reenviarLigaDelAnticipo({ venueId, reservationId: req.params.id, staffId: userId }) })
+    const a = { venueId, reservationId: req.params.id, staffId: userId, pedidoEl: anticipoQueVeia(req) }
+    const whatsapp = await reenviarLigaDelAnticipo(a)
+    // D23: cómo quedó la cita, con la hora en que salió: la caja no la supone. Si no se pudo releer, el mensaje ya salió: no es un error.
+    const reservation = await reservationService.getReservationById(venueId, a.reservationId).catch(() => null)
+    res.json({ whatsapp, reservation })
   } catch (error) {
     next(error)
   }
@@ -367,12 +378,14 @@ export async function sendDepositLink(req: Request, res: Response, next: NextFun
 
 /**
  * DELETE /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ * `expectedRequestedAt` (ISO, opcional): si ya es otro anticipo, 409 `DEPOSIT_REQUEST_CHANGED`.
  */
 export async function removeDepositRequest(req: Request, res: Response, next: NextFunction) {
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
-    res.json({ reservation: await laFichaDespuesDe(await quitarAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
+    const a = { venueId, reservationId: req.params.id, staffId: userId, pedidoEl: anticipoQueVeia(req) }
+    res.json({ reservation: await laFichaDespuesDe(await quitarAnticipo(a)) })
   } catch (error) {
     next(error)
   }
@@ -675,7 +688,8 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     // (low-frequency admin endpoint) instead of in getReservationSettings to keep
     // the hot booking paths free of an extra merchant lookup.
     const canChargeOnline = await canVenueChargeOnline(venueId)
-    res.json({ ...settings, canChargeOnline })
+    // hz:0e9fdf20:D23: si la caja ofrece «Pedir anticipo» al crear una cita.
+    res.json({ ...settings, canChargeOnline, depositRequestsOffered: SE_OFRECE_PEDIR_ANTICIPO && canChargeOnline })
   } catch (error) {
     next(error)
   }

@@ -14,12 +14,17 @@ const tx = {
   payment: { update: jest.fn() },
   venueTransaction: { update: jest.fn() },
   transactionCost: { update: jest.fn(), delete: jest.fn() },
+  rateCorrectionEntry: { findFirst: jest.fn(async (): Promise<unknown> => null) },
+  rateCorrectionBatch: {
+    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUniqueOrThrow: jest.fn(async () => ({ id: 'b1', status: 'REVERSED' })),
+  },
 }
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    rateCorrectionBatch: { findUnique: jest.fn(), update: jest.fn() },
+    rateCorrectionBatch: { findUnique: jest.fn() },
     $transaction: jest.fn(async cb => cb(tx)),
   },
 }))
@@ -67,7 +72,6 @@ describe('reverseRateCorrection', () => {
         },
       ],
     })
-    ;(prisma.rateCorrectionBatch.update as jest.Mock).mockResolvedValue({ id: 'b1', status: 'REVERSED' })
 
     await reverseRateCorrection('b1', { staffId: 's1' })
 
@@ -79,8 +83,9 @@ describe('reverseRateCorrection', () => {
     )
     expect(tx.transactionCost.update).toHaveBeenCalled()
     expect(tx.transactionCost.delete).not.toHaveBeenCalled()
-    expect(prisma.rateCorrectionBatch.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: 'REVERSED' }) }),
+    // El estado va en la misma transacción que los importes, y sólo si seguía aplicada.
+    expect(tx.rateCorrectionBatch.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'b1', status: 'APPLIED' }, data: expect.objectContaining({ status: 'REVERSED' }) }),
     )
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'RATE_CORRECTION_REVERSED' }))
   })
@@ -104,11 +109,45 @@ describe('reverseRateCorrection', () => {
         },
       ],
     })
-    ;(prisma.rateCorrectionBatch.update as jest.Mock).mockResolvedValue({ id: 'b1', status: 'REVERSED' })
 
     await reverseRateCorrection('b1', { staffId: 's1' })
 
     expect(tx.transactionCost.delete).toHaveBeenCalledWith({ where: { paymentId: 'p2' } })
+  })
+
+  it('no revierte si otra corrección más nueva ya cambió alguno de sus cobros, y dice cuál revertir primero (hz:19df0a5a:D1)', async () => {
+    const aplicada = new Date('2026-12-27T16:00:00Z')
+    ;(prisma.rateCorrectionBatch.findUnique as jest.Mock).mockResolvedValue({
+      id: 'b1',
+      venueId: 'v1',
+      status: 'APPLIED',
+      entries: [{ paymentId: 'p1', costCreated: true, createdAt: aplicada }],
+    })
+    tx.rateCorrectionEntry.findFirst.mockResolvedValueOnce({ batch: { createdAt: new Date('2026-12-28T16:15:00Z') } })
+
+    await expect(reverseRateCorrection('b1', { staffId: 's1' })).rejects.toThrow(/28\/12\/2026 10:15/)
+
+    expect(tx.rateCorrectionEntry.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { paymentId: { in: ['p1'] }, batchId: { not: 'b1' }, createdAt: { gt: aplicada }, batch: { status: 'APPLIED' } },
+      }),
+    )
+    expect(tx.payment.update).not.toHaveBeenCalled()
+    expect(tx.transactionCost.delete).not.toHaveBeenCalled()
+  })
+
+  it('si otra reversa del mismo lote le ganó, no vuelve a escribir los importes', async () => {
+    ;(prisma.rateCorrectionBatch.findUnique as jest.Mock).mockResolvedValue({
+      id: 'b1',
+      venueId: 'v1',
+      status: 'APPLIED',
+      entries: [{ paymentId: 'p1', costCreated: true, createdAt: new Date() }],
+    })
+    tx.rateCorrectionBatch.updateMany.mockResolvedValueOnce({ count: 0 })
+
+    await expect(reverseRateCorrection('b1', { staffId: 's1' })).rejects.toThrow(/ya no está aplicada/)
+    expect(tx.payment.update).not.toHaveBeenCalled()
+    expect(tx.transactionCost.delete).not.toHaveBeenCalled()
   })
 
   it('throws when batch is not APPLIED', async () => {

@@ -322,6 +322,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
 
   const alcance = (corePermissions: string[]) =>
     ({
+      clientId: 'd1q',
       staffId,
       activeOrg: orgId,
       allowedVenueIds: [venueId],
@@ -2096,7 +2097,7 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         const LA = (c: Cita, answer: Respuesta, mas: object = {}) => ({
           staffId,
           venueId,
-          data: { confirmationCode: c.confirmationCode, answer, source: 'customer-mcp', ...mas },
+          data: { confirmationCode: c.confirmationCode, answer, source: 'customer-mcp', mcpClientId: 'd1q', ...mas },
         })
 
         const noVino = await pagada(EMPEZADA())
@@ -2177,6 +2178,23 @@ describe('D1 · «¿Qué pasó en la caja?» (integration, real DB)', () => {
         expect(r.error).toContain('El cliente ya lo pagó')
         await seNiega(pagadaAMedias, () => pide(pagadaAMedias, 'remove'), { code: 'DEPOSIT_ALREADY_PAID' })
         await seNiega(pagadaAMedias, () => pide(pagadaAMedias, 'resend'), { code: 'DEPOSIT_NOT_PAYABLE' })
+      })
+
+      it.each(['remove', 'resend'])('D23 · %s: si después del «sí» la caja pidió otro anticipo, ése no se toca', async action => {
+        const c = await conTelefono(PEDIDO())
+        const vista = await vistaDe(c, mas => pide(c, action, mas))
+        const otro = { depositAmount: pesos(200), depositRequestedAt: new Date(Date.now() + 1_000) }
+        // De quién viene la escritura se lee ya con el «sí» revisado, justo antes de hacerla.
+        const enMedio = jest.spyOn(prisma.mcpOAuthClient, 'findUnique').mockImplementationOnce((async () => {
+          await prisma.reservation.update({ where: { id: c.id }, data: otro })
+          return null
+        }) as any)
+        const r = await vista.si()
+        expect(enMedio).toHaveBeenCalled()
+        enMedio.mockRestore()
+        expect(r).toMatchObject({ ok: false, code: 'DEPOSIT_REQUEST_CHANGED', depositAmount: 200, depositStatus: 'PENDING' })
+        expect(await leer(c.id)).toMatchObject(otro)
+        expect(porWhatsApp).not.toHaveBeenCalled()
       })
 
       it('el depósito que se paga al reservar en línea no se pide, ni se quita, ni se reenvía', async () => {

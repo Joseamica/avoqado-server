@@ -93,7 +93,11 @@ describe('S11 · confirmar la tarjeta con los beneficios del borrador', () => {
     expect(await confirmCardAuthorization('ch1')).toBe('CREATED')
     expect(mockWrite).toHaveBeenCalledWith(
       prismaMock,
-      expect.objectContaining({ customerId: 'cust1', beneficios: { customerId: 'cust1', eleccion: { premioId: 'r1' } } }),
+      expect.objectContaining({
+        customerId: 'cust1',
+        // hz:2eb4740a:D4: la tarjeta ya se autorizó con el cupón puesto; que su horario termine mientras paga no se lo quita.
+        beneficios: { customerId: 'cust1', eleccion: { premioId: 'r1' }, cuponYaPuesto: true },
+      }),
     )
     expect(despertarPasesTrasCommit).toHaveBeenCalledWith('v1', ['cust1'])
     expect(releaseCharge).not.toHaveBeenCalled()

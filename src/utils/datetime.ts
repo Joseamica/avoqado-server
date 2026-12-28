@@ -833,3 +833,27 @@ export function isWithinVenueSchedule(schedule: VenueSchedule, now: Date, timezo
   }
   return false
 }
+
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
+
+/**
+ * La misma ventana, como la lee una persona: «lun a vie, de 5:00 pm a 7:00 pm» (hz:2eb4740a:D4). Tres o más días seguidos van como
+ * rango, también si cruzan el domingo («vie a dom»). Con una sola orilla no hay hora que decir: `isWithinVenueSchedule` tampoco la mide.
+ */
+export function horarioEnPalabras({ daysOfWeek, timeFrom, timeUntil }: VenueSchedule): string {
+  const dias = [1, 2, 3, 4, 5, 6, 0].filter(dia => daysOfWeek.includes(dia))
+  const inicios = dias.filter(dia => !dias.includes((dia + 6) % 7)) // el que no tiene a su víspera abre una racha
+  let texto = dias
+    .map(dia => DIAS_CORTOS[dia])
+    .join(', ')
+    .replace(/, ([^,]*)$/, ' y $1')
+  if (inicios.length === 0) texto = 'todos los días'
+  else if (inicios.length === 1 && dias.length > 2)
+    texto = `${DIAS_CORTOS[inicios[0]]} a ${DIAS_CORTOS[(inicios[0] + dias.length - 1) % 7]}`
+
+  const hora = (hhmm: string) => {
+    const [h, m] = hhmm.split(':')
+    return `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'am' : 'pm'}`
+  }
+  return timeFrom && timeUntil ? `${texto}, de ${hora(timeFrom)} a ${hora(timeUntil)}` : texto
+}

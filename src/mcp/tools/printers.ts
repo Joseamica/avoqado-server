@@ -21,12 +21,13 @@ import {
   listStations,
   previewRouting,
   setKitchenDisplay,
+  exigirPantallaPosible,
 } from '@/services/dashboard/printStation.dashboard.service'
 import { getKitchenPendingAlerts } from '@/services/printing/kitchenPending.service'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import type { McpScope } from '../scope'
 
 /**
@@ -168,6 +169,8 @@ export function registerPrinterTools(server: McpServer, scope: McpScope): void {
       if (!estacion) return text({ ok: false, error: 'Esa estación no existe en este negocio.' })
 
       if (!confirm) {
+        const no = await noSePuede(() => exigirPantallaPosible(venueId, estacion, enabled, scope.staffId))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

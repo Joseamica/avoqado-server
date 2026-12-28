@@ -627,6 +627,27 @@ async function canjeadoQuePuedeRegresar(tx: DbDeLectura, venueId: string, giftCa
   return Prisma.Decimal.max(CERO(), sumaDe('REDEEM').minus(sumaDe('REDEEM_REVERSAL')))
 }
 
+/**
+ * r1 (F7): el techo cuenta también lo que los canjes de este sobre todavía pueden regresar con un reembolso; así un reverso legítimo nunca lo
+ * rebasa y nunca hay que rechazarlo. Ej.: $10,000 → canje $5,000 → ajuste +$5,000 se rechaza.
+ */
+export async function exigirAjusteDentroDelTope(
+  db: DbDeLectura,
+  venueId: string,
+  giftCardId: string,
+  nuevo: Prisma.Decimal,
+): Promise<void> {
+  const reversibles = await canjeadoQuePuedeRegresar(db, venueId, giftCardId)
+  if (!nuevo.plus(reversibles).greaterThan(MAXIMO_POR_SOBRE)) return
+  throw new GiftCardError(
+    'GIFT_CARD_AMOUNT_OUT_OF_RANGE',
+    reversibles.isZero()
+      ? `Con este ajuste la tarjeta pasaría de ${formatoPesos(MAXIMO_POR_SOBRE)}, el máximo por tarjeta.`
+      : `Con este ajuste la tarjeta podría pasar de ${formatoPesos(MAXIMO_POR_SOBRE)}, el máximo por tarjeta: ${formatoPesos(reversibles)} de sus canjes todavía pueden regresar a su saldo con un reembolso.`,
+    422,
+  )
+}
+
 async function codigoVigente(tx: DbDeLectura, venueId: string, giftCardId: string): Promise<{ display: string; last4: string }> {
   const s = await tx.giftCard.findFirst({ where: { id: giftCardId, venueId }, select: { codeEnc: true, codeLast4: true } })
   if (!s) throw noEncontrada()
@@ -699,19 +720,8 @@ export async function operarSobreDeGerenteEnTx(
       throw new GiftCardError('GIFT_CARD_AMOUNT_OUT_OF_RANGE', 'El ajuste debe ser mayor a cero y con centavos exactos.', 422)
     }
     if (p.op.direccion === 'INCREMENT') {
-      // r1 (F7): el techo cuenta también lo que los canjes de este sobre todavía pueden regresar con un reembolso; así un
-      // reverso legítimo nunca lo rebasa y nunca hay que rechazarlo. Ej.: $10,000 → canje $5,000 → ajuste +$5,000 se rechaza.
-      const reversibles = await canjeadoQuePuedeRegresar(tx, p.venueId, card.id)
       const nuevo = card.balance.plus(monto)
-      if (nuevo.plus(reversibles).greaterThan(MAXIMO_POR_SOBRE)) {
-        throw new GiftCardError(
-          'GIFT_CARD_AMOUNT_OUT_OF_RANGE',
-          reversibles.isZero()
-            ? `Con este ajuste la tarjeta pasaría de ${formatoPesos(MAXIMO_POR_SOBRE)}, el máximo por tarjeta.`
-            : `Con este ajuste la tarjeta podría pasar de ${formatoPesos(MAXIMO_POR_SOBRE)}, el máximo por tarjeta: ${formatoPesos(reversibles)} de sus canjes todavía pueden regresar a su saldo con un reembolso.`,
-          422,
-        )
-      }
+      await exigirAjusteDentroDelTope(tx, p.venueId, card.id, nuevo)
       const r = await tx.giftCard.updateMany({ where: { id: card.id, venueId: p.venueId }, data: { balance: { increment: monto } } })
       if (r.count !== 1) throw noEncontrada()
       const fila = await tx.giftCardActivity.create({

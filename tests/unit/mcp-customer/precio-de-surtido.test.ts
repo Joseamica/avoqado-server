@@ -10,9 +10,10 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValu
 jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: jest.fn(), requirePermission: jest.fn() }) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({ serializedInventoryService: {} }))
-jest.mock('@/services/dashboard/productInventory.service', () => ({ adjustInventoryStock: jest.fn() }))
-jest.mock('@/services/dashboard/rawMaterial.service', () => ({ createRawMaterial: jest.fn() }))
+jest.mock('@/services/dashboard/productInventory.service', () => ({ exigirQueAlcance: jest.fn(), adjustInventoryStock: jest.fn() }))
+jest.mock('@/services/dashboard/rawMaterial.service', () => ({ exigirCostoSiSeCompra: jest.fn(), createRawMaterial: jest.fn() }))
 jest.mock('@/services/dashboard/rawMaterialPresentation.service', () => ({
+  exigirPresentacionesValidas: jest.fn(),
   listPresentations: (...a: unknown[]) => mockListar(...a),
   setPresentations: (...a: unknown[]) => mockGuardar(...a),
 }))

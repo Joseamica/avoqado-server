@@ -37,13 +37,14 @@ import {
   getShopifyReviewPreview,
   requestShopifyResync,
   type ShopifyReviewPreview,
+  exigirConexionActiva,
 } from '@/services/commerce-channels/shopify/shopify.dashboard.service'
 import { connectChoicesBodySchema, listaDeElecciones } from '@/schemas/dashboard/shopify.schema'
 import { ensayar, type Revisar, soloSiEs } from '@/utils/ensayar'
 import { auditMcpWrite } from '../audit'
 import { createGuard } from '../guard'
 import { cayoEnOtro, porQueNo, saleAparte, YA_CAMBIO } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import type { McpScope } from '../scope'
 import { verbo } from './existencias'
 
@@ -351,6 +352,8 @@ export function registerShopifyTools(server: McpServer, scope: McpScope) {
       const sin = await sinConector(venueId)
       if (sin) return sin
       if (confirm !== true) {
+        const no = await noSePuede(() => exigirConexionActiva(venueId))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

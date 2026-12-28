@@ -200,6 +200,87 @@ export async function faltaParaCardAlLlegar(
 }
 
 /**
+ * Todo lo que un cambio de ajustes puede rechazar, sobre lo que QUEDARÍA. `updateSettings` lo corre bajo su candado; la vista previa del
+ * asistente, antes de pedir el «sí» (hz:3d4be3d8:D1). No escribe.
+ */
+export async function juzgarAjustes(db: Prisma.TransactionClient, venueId: string, rawPatch: OnlineOrderingSettingsPatch) {
+  // R9: «Nadie» se paga en caja, así que en el mismo parche `requiresAcceptance:false` gana sobre `acceptsPayAtPickup:false`.
+  const patch: OnlineOrderingSettingsPatch = rawPatch.requiresAcceptance === false ? { ...rawPatch, acceptsPayAtPickup: true } : rawPatch
+  const existing = await db.onlineOrderingSettings.findUnique({ where: { venueId } })
+  const current = existing ? rowToConfig(existing) : { ...DEFAULT_CONFIG, lastInboxPollAt: null, lastToPayPollAt: null }
+  // R18: sólo al PASAR de apagada (o sin fila) a encendida; apagar, otros campos o repetir `enabled: true` nunca lo exigen. Se
+  // decide sobre el estado leído bajo el candado; los requisitos son datos del negocio (fuera de este candado) pero se leen con
+  // el `db` de quien llama (r5: nunca el cliente raíz aquí dentro) y si falta algo la transacción se deshace sin escribir.
+  if (!current.enabled && patch.enabled === true) await assertStoreRequirements(venueId, db)
+  // A (founder, 2-nov): el switch de tarjeta es la PREFERENCIA del negocio y viene prendido; prenderlo no exige Stripe (la tienda
+  // ofrece tarjeta sólo con un comercio cobrable, `getInfo`). Lo que sí se exige es no dejar la tienda sin cómo cobrar.
+  // R16: la primera vez, el horario arranca con el de reservas si existe y es válido. Sin horario la tienda abriría 24 h; la
+  // casa ya decidió lo contrario para reparto (`deliveryHours.service.ts`: equivocarse hacia 24/7 mete pedidos de madrugada).
+  // H5 (r2): con la validación de PEDIDOS (admite 22:00–02:00), no la de reparto, que descartaría un horario nocturno.
+  const preloadHours = !existing && patch.hours === undefined ? await preloadReservationHours(db, venueId) : undefined
+
+  const merged = {
+    ...current,
+    ...patch,
+    hours: patch.hours !== undefined ? patch.hours : (current.hours ?? (preloadHours as unknown as HorarioSemanal | undefined) ?? null),
+  }
+  // Tienda híbrida, sobre el estado COMBINADO (lo leído bajo el candado + el parche). `=== false` y no `!`: una fila sin el campo no es «Nadie».
+  if (merged.requiresAcceptance === false) {
+    if (!merged.acceptsPayAtPickup) throw new BadRequestError('Con "Nadie" se paga en caja', 'PAY_AT_PICKUP_REQUIRED')
+    if (merged.enabled && !merged.hours) {
+      throw new BadRequestError('Pon tu horario: con "Nadie", los folios se cancelan al cierre', 'HOURS_REQUIRED')
+    }
+    // Sólo al ENTRAR a «Nadie» con la tienda encendida (encender, o pasar a «Nadie» ya encendida); quien ya está ahí no lo repite.
+    const yaEstabaAsi = current.enabled && current.requiresAcceptance === false
+    const hayLatido = !!current.lastToPayPollAt && Date.now() - current.lastToPayPollAt.getTime() <= FOLIO_DEVICE_WINDOW_MS
+    if (merged.enabled && !yaEstabaAsi && !hayLatido) {
+      throw new ConflictError('Ningún aparato puede cobrar folios todavía: actualiza la terminal o el POS', 'NO_FOLIO_DEVICE')
+    }
+  }
+  // D661 (r1 #10): sólo al PRENDER la tarjeta de «Nadie», en cualquier modo (es el consentimiento para cuando esté en «Nadie»), exige
+  // que una caja ACTUALIZADA haya avisado en la misma ventana que los folios. Apagarla o repetirla nunca lo pide. Lo que de verdad
+  // protege al cobro es la regla del sondeo rápido (90 s) de `cardOnlineAvailable`; esto evita prender algo que hoy no tiene quién lo abra.
+  if (patch.cardOnlineNadie === true && !current.cardOnlineNadie) {
+    const avisoDeCaja = existing?.lastCardAlertPollAt
+    if (!avisoDeCaja || Date.now() - avisoDeCaja.getTime() > FOLIO_DEVICE_WINDOW_MS) {
+      throw new ConflictError(
+        'Ninguna caja puede avisar los pedidos pagados en línea todavía: actualiza la terminal o el POS',
+        'NO_CARD_ALERT_DEVICE',
+      )
+    }
+  }
+
+  // Pedir sin caja prendida (§3.9): sólo al PRENDER «al llegar» exige una caja capaz (app nueva con quien cobra y abre pedidos, en 7 días),
+  // leída bajo el candado. Apagarlo o repetirlo nunca lo pide, y las cajas viejas nunca bloquean: sólo salen en el aviso de la vista.
+  if (patch.prepareOnArrival === true && !current.prepareOnArrival && !(await estadoDeCajas(venueId, new Date(), db)).hayCapaz) {
+    throw new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE')
+  }
+
+  // Tarjeta con la caja apagada (hz:be9ff982:D1): sólo al PRENDERLA, sobre lo que QUEDARÍA (lo leído bajo el candado + el parche).
+  // Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
+  if (patch.cardAlLlegar === true && !current.cardAlLlegar) {
+    const falta = await faltaParaCardAlLlegar(venueId, merged, db)
+    if (falta) throw falta
+  }
+
+  if (merged.enabled && !merged.acceptsPayAtPickup) {
+    if (!merged.acceptsCardOnline) throw new BadRequestError('Activa al menos un medio de pago para recibir pedidos.', 'NO_PAYMENT_MODE')
+    // Sólo tarjeta: se consulta Stripe al ENCENDER la tienda o al QUITAR pagar al recoger (R31: el panel manda sólo lo que cambió
+    // —`buildPatch`— y el MCP lo que quiera; repetir los mismos valores con la cuenta caída no bloquea otros cambios, porque se
+    // compara contra lo leído bajo el candado; la tienda ya se ve en pausa por sí sola).
+    const llegaASoloTarjeta =
+      (patch.enabled === true && !current.enabled) || (patch.acceptsPayAtPickup === false && current.acceptsPayAtPickup)
+    if (llegaASoloTarjeta && !(await findCardMerchant(db, venueId))) {
+      throw new BadRequestError(
+        'Sin «Pagar al recoger» la tienda sólo cobraría con tarjeta, y tu cuenta de Stripe todavía no puede cobrar: déjalo prendido o conecta tu Stripe en Ligas de pago.',
+        'NO_PAYMENT_MODE',
+      )
+    }
+  }
+  return { patch, existing, current, preloadHours }
+}
+
+/**
  * A6 (P1-05): leer, combinar, validar y escribir van en UNA transacción con el candado del negocio (`pg_advisory_xact_lock`, sin
  * Redis): dos cambios simultáneos («encender» y «quitar pagar al recoger») se serializan y el segundo valida sobre el primero, así
  * nunca queda encendida sin medio de pago. El candado cubre también la primera creación (sin fila todavía). La bitácora va después.
@@ -209,82 +290,10 @@ export async function updateSettings(
   rawPatch: OnlineOrderingSettingsPatch,
   actorStaffId: string | null,
 ): Promise<OnlineOrderingSettingsRead> {
-  // R9: «Nadie» se paga en caja, así que en el mismo parche `requiresAcceptance:false` gana sobre `acceptsPayAtPickup:false`.
-  const patch: OnlineOrderingSettingsPatch = rawPatch.requiresAcceptance === false ? { ...rawPatch, acceptsPayAtPickup: true } : rawPatch
   const { row, bitacora, expresoLaTarjeta, cardFrom } = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'online-ordering-settings:' + venueId}))`
 
-    const existing = await tx.onlineOrderingSettings.findUnique({ where: { venueId } })
-    const current = existing ? rowToConfig(existing) : { ...DEFAULT_CONFIG, lastInboxPollAt: null, lastToPayPollAt: null }
-    // R18: sólo al PASAR de apagada (o sin fila) a encendida; apagar, otros campos o repetir `enabled: true` nunca lo exigen. Se
-    // decide sobre el estado leído bajo el candado; los requisitos son datos del negocio (fuera de este candado) pero se leen con
-    // el `tx` (r5: nunca el cliente raíz aquí dentro) y si falta algo la transacción se deshace sin escribir.
-    if (!current.enabled && patch.enabled === true) await assertStoreRequirements(venueId, tx)
-    // A (founder, 2-nov): el switch de tarjeta es la PREFERENCIA del negocio y viene prendido; prenderlo no exige Stripe (la tienda
-    // ofrece tarjeta sólo con un comercio cobrable, `getInfo`). Lo que sí se exige es no dejar la tienda sin cómo cobrar.
-    // R16: la primera vez, el horario arranca con el de reservas si existe y es válido. Sin horario la tienda abriría 24 h; la
-    // casa ya decidió lo contrario para reparto (`deliveryHours.service.ts`: equivocarse hacia 24/7 mete pedidos de madrugada).
-    // H5 (r2): con la validación de PEDIDOS (admite 22:00–02:00), no la de reparto, que descartaría un horario nocturno.
-    const preloadHours = !existing && patch.hours === undefined ? await preloadReservationHours(tx, venueId) : undefined
-
-    const merged = {
-      ...current,
-      ...patch,
-      hours: patch.hours !== undefined ? patch.hours : (current.hours ?? (preloadHours as unknown as HorarioSemanal | undefined) ?? null),
-    }
-    // Tienda híbrida, sobre el estado COMBINADO (lo leído bajo el candado + el parche). `=== false` y no `!`: una fila sin el campo no es «Nadie».
-    if (merged.requiresAcceptance === false) {
-      if (!merged.acceptsPayAtPickup) throw new BadRequestError('Con "Nadie" se paga en caja', 'PAY_AT_PICKUP_REQUIRED')
-      if (merged.enabled && !merged.hours) {
-        throw new BadRequestError('Pon tu horario: con "Nadie", los folios se cancelan al cierre', 'HOURS_REQUIRED')
-      }
-      // Sólo al ENTRAR a «Nadie» con la tienda encendida (encender, o pasar a «Nadie» ya encendida); quien ya está ahí no lo repite.
-      const yaEstabaAsi = current.enabled && current.requiresAcceptance === false
-      const hayLatido = !!current.lastToPayPollAt && Date.now() - current.lastToPayPollAt.getTime() <= FOLIO_DEVICE_WINDOW_MS
-      if (merged.enabled && !yaEstabaAsi && !hayLatido) {
-        throw new ConflictError('Ningún aparato puede cobrar folios todavía: actualiza la terminal o el POS', 'NO_FOLIO_DEVICE')
-      }
-    }
-    // D661 (r1 #10): sólo al PRENDER la tarjeta de «Nadie», en cualquier modo (es el consentimiento para cuando esté en «Nadie»), exige
-    // que una caja ACTUALIZADA haya avisado en la misma ventana que los folios. Apagarla o repetirla nunca lo pide. Lo que de verdad
-    // protege al cobro es la regla del sondeo rápido (90 s) de `cardOnlineAvailable`; esto evita prender algo que hoy no tiene quién lo abra.
-    if (patch.cardOnlineNadie === true && !current.cardOnlineNadie) {
-      const avisoDeCaja = existing?.lastCardAlertPollAt
-      if (!avisoDeCaja || Date.now() - avisoDeCaja.getTime() > FOLIO_DEVICE_WINDOW_MS) {
-        throw new ConflictError(
-          'Ninguna caja puede avisar los pedidos pagados en línea todavía: actualiza la terminal o el POS',
-          'NO_CARD_ALERT_DEVICE',
-        )
-      }
-    }
-
-    // Pedir sin caja prendida (§3.9): sólo al PRENDER «al llegar» exige una caja capaz (app nueva con quien cobra y abre pedidos, en 7 días),
-    // leída bajo el candado. Apagarlo o repetirlo nunca lo pide, y las cajas viejas nunca bloquean: sólo salen en el aviso de la vista.
-    if (patch.prepareOnArrival === true && !current.prepareOnArrival && !(await estadoDeCajas(venueId, new Date(), tx)).hayCapaz) {
-      throw new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE')
-    }
-
-    // Tarjeta con la caja apagada (hz:be9ff982:D1): sólo al PRENDERLA, sobre lo que QUEDARÍA (lo leído bajo el candado + el parche).
-    // Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
-    if (patch.cardAlLlegar === true && !current.cardAlLlegar) {
-      const falta = await faltaParaCardAlLlegar(venueId, merged, tx)
-      if (falta) throw falta
-    }
-
-    if (merged.enabled && !merged.acceptsPayAtPickup) {
-      if (!merged.acceptsCardOnline) throw new BadRequestError('Activa al menos un medio de pago para recibir pedidos.', 'NO_PAYMENT_MODE')
-      // Sólo tarjeta: se consulta Stripe al ENCENDER la tienda o al QUITAR pagar al recoger (R31: el panel manda sólo lo que cambió
-      // —`buildPatch`— y el MCP lo que quiera; repetir los mismos valores con la cuenta caída no bloquea otros cambios, porque se
-      // compara contra lo leído bajo el candado; la tienda ya se ve en pausa por sí sola).
-      const llegaASoloTarjeta =
-        (patch.enabled === true && !current.enabled) || (patch.acceptsPayAtPickup === false && current.acceptsPayAtPickup)
-      if (llegaASoloTarjeta && !(await findCardMerchant(tx, venueId))) {
-        throw new BadRequestError(
-          'Sin «Pagar al recoger» la tienda sólo cobraría con tarjeta, y tu cuenta de Stripe todavía no puede cobrar: déjalo prendido o conecta tu Stripe en Ligas de pago.',
-          'NO_PAYMENT_MODE',
-        )
-      }
-    }
+    const { patch, current, preloadHours } = await juzgarAjustes(tx, venueId, rawPatch)
 
     const data: Prisma.OnlineOrderingSettingsUncheckedUpdateInput = {}
     if (patch.enabled !== undefined) data.enabled = patch.enabled
@@ -379,6 +388,13 @@ export async function updateSettings(
   return rowToConfig(row)
 }
 
+const noConfigurada = () =>
+  new BadRequestError('La tienda en línea de este negocio todavía no está configurada.', 'ONLINE_ORDERING_NOT_CONFIGURED')
+
+export async function exigirTiendaConfigurada(venueId: string): Promise<void> {
+  if (!(await prisma.onlineOrderingSettings.count({ where: { venueId } }))) throw noConfigurada()
+}
+
 /**
  * R12: se frena la tienda 15, 30 o 60 minutos —o se reanuda con `null`— con el permiso `online-orders:pause` (D7, founder
  * 16-oct: gerente para arriba por default, otorgable; en el POS, con el PIN del gerente). Sólo toca `pausedUntil`; la pausa del
@@ -392,8 +408,6 @@ export async function pauseOnlineOrdering(
   now: Date = new Date(),
 ): Promise<{ pausedUntil: string | null; manualPause: boolean }> {
   const pausedUntil = minutes === null ? null : new Date(now.getTime() + minutes * 60_000)
-  const noConfigurada = () =>
-    new BadRequestError('La tienda en línea de este negocio todavía no está configurada.', 'ONLINE_ORDERING_NOT_CONFIGURED')
   if (minutes !== null) {
     // Pausar 15/30/60 es UNA escritura simple, como antes de la pausa sola (Codex p2v5-r3 #8): una transacción interactiva pediría su
     // conexión con un tope de 2 s y, con el pool ocupado, fallaría antes de pausar. No toca `autoPauseResumedAt`: al vencer, la tienda

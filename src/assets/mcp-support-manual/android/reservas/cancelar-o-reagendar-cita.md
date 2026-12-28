@@ -45,6 +45,9 @@ keywords:
   - el profesionista no está disponible en ese horario
   - no puedo reagendar una clase
   - muévela a otra clase
+  - cambiar de cliente una cita
+  - la cita quedó a nombre de otra persona
+  - no me deja cambiar el cliente
 ---
 
 ## Antes de empezar
@@ -69,6 +72,7 @@ keywords:
 - La reserva de una clase no se reagenda aquí: desde la versión 2.25.88, *Reagendar* ya no sale y la ficha dice «Es de una clase: se cambia a otra desde el panel, con «Reagendar» en esta reserva.». En *Editar*, su servicio y su hora tampoco se cambian. En una versión anterior sí sale, pero no se guarda nada: hay que moverla a otra clase en el panel.
 - *Editar* también sale sólo antes de marcar la llegada (desde la versión 2.25.88). En una versión anterior sí sale después, pero al tocar *Guardar* dice «No se puede cambiar: la cita ya está marcada como «Llegó».» y no se guarda nada. Si la llegada se marcó en otro aparato mientras tenías la cita abierta, al tocar *Editar* sale «Esta cita ya está como «Llegó» y no se puede editar.» («Esta reserva…» en restaurantes, bares y cafeterías). Si hay que corregir algo, toca *Deshacer llegada* (si sale), edítala y vuelve a marcar la llegada.
 - Una cita cancelada no se puede volver a abrir.
+- La cita quedó a nombre de otra persona: su cliente no se cambia. Cancélala y crea otra con el cliente correcto. En *Editar*, *Cliente* sale fijo y dice «Para cambiar de cliente, cancela esta cita y agenda otra.» (desde la versión 2.25.88). En una versión anterior deja elegir a otro, pero no lo cambia: puede decir que se actualizó, o «Esta reserva no puede cambiar de cliente…». Si es un invitado, ahí sí corriges su nombre, teléfono y correo.
 - *Si pagó un depósito al reservar* (desde la versión 2.25.88): a tiempo dice «Se le devuelven $… a su tarjeta.» y no hay nada que elegir. Si es tarde según tus reglas, o la cita ya empezó, pregunta «¿Qué hacemos con sus $…?»: elige *Se le devuelven* o *El negocio se los queda*. Si ya empezó, también sale *Sí vino: ya se los descontamos*. *Confirmar cancelación* se prende al elegir. En una versión anterior no pregunta: ese dinero queda sin decidir y un gerente lo contesta en el panel, en esa reservación.
 - Si dice «Ya habían contestado: …», otra persona decidió antes: vale lo que dice el aviso, no lo que elegiste. Para cambiarlo, un gerente lo ve en el panel.
 - Si sale «La cita cambió de hora. Revísala antes de cancelarla.» (o «La reserva…»), no se canceló: otra persona la movió. Mira la hora nueva y, si todavía hay que cancelarla, toca *Cancelar* otra vez.

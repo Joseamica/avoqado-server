@@ -81,14 +81,16 @@ const INVENTARIO: Record<string, number> = {
   'src/controllers/superadmin/appUpdate.controller.ts': 1,
   'src/controllers/superadmin/ecommerceMerchants.superadmin.controller.ts': 1,
   'src/controllers/superadmin/holidays.controller.ts': 1,
-  'src/controllers/superadmin/merchantAccount.controller.ts': 7,
+  // 2026-12-27 (hz:nube0000:na86e4ce): 7 → 9. No hay lecturas nuevas: las terminales y las tarifas activas de UN negocio en
+  // `getPaymentSetupSummary` ya se leían así; el 7 las escondía porque la ventana de esta guardia alcanzaba el `take: 1` de la
+  // consulta vecina, que ahora vive una sola vez en `loQueRigeHoy`.
+  'src/controllers/superadmin/merchantAccount.controller.ts': 9,
   'src/controllers/superadmin/onboarding.controller.ts': 5,
   'src/controllers/superadmin/pushNotifications.superadmin.controller.ts': 1,
   'src/controllers/superadmin/terminal.controller.ts': 1,
   'src/controllers/superadmin/terminalOrder.superadmin.controller.ts': 1,
   'src/controllers/tpv/menu.tpv.controller.ts': 1,
   'src/controllers/tpv/terminal.tpv.controller.ts': 2,
-  'src/controllers/venuePaymentConfig.controller.ts': 1,
   'src/controllers/webhook/google-calendar.webhook.controller.ts': 1,
   'src/jobs/areaTicketExternalReconciliation.job.ts': 1,
   'src/jobs/attendance-late-alert.job.ts': 3,
@@ -170,7 +172,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/attendanceLiveAlert.ts': 2,
   'src/services/dashboard/attendancePayroll.service.ts': 1,
   'src/services/dashboard/auth.service.ts': 1,
-  'src/services/dashboard/availableBalance.dashboard.service.ts': 2,
+  'src/services/dashboard/availableBalance.dashboard.service.ts': 1,
   'src/services/dashboard/badReviewNotification.service.ts': 1,
   // 2026-09-01: availableBalance bajó de 8 → 0. Calendar, byCardType, projection y
   // cash se agregaron en Postgres; timeline y saldo completo recorren páginas
@@ -267,13 +269,13 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/refunds.dashboard.service.ts': 1,
   'src/services/dashboard/reports.dashboard.service.ts': 1,
   'src/services/dashboard/reservation.dashboard.service.ts': 2,
-  'src/services/dashboard/reservationAvailability.service.ts': 8,
+  'src/services/dashboard/reservationAvailability.service.ts': 7,
   'src/services/dashboard/reservationSettings.service.ts': 3,
   'src/services/dashboard/reservationWaitlist.service.ts': 1,
   'src/services/dashboard/review.dashboard.service.ts': 1,
   'src/services/dashboard/sale-verification.dashboard.service.ts': 3,
   'src/services/dashboard/sale-verification.org.dashboard.service.ts': 3,
-  'src/services/dashboard/sales-summary.dashboard.service.ts': 2,
+  'src/services/dashboard/sales-summary.dashboard.service.ts': 1,
   'src/services/dashboard/seatReconciliation.service.ts': 1,
   'src/services/dashboard/settlementCalendar.dashboard.service.ts': 1,
   // sales-summary.dashboard.service.ts: 2 → 0 el 2026-09-24. El desglose por método de pago
@@ -401,6 +403,8 @@ const INVENTARIO: Record<string, number> = {
   'src/services/organization-payment-config.service.ts': 1,
   'src/services/organization/organization.service.ts': 7,
   'src/services/partner/partner.service.ts': 1,
+  // `plazosDeHoy`: una fila por cuenta × tarjeta (`distinct`, 5 tarjetas) de las cuentas pedidas; reemplaza la misma lectura en 3 archivos.
+  'src/services/payments/settlementCalculation.service.ts': 1,
   'src/services/printing/printConfig.service.ts': 4,
   'src/services/promoters/promoterLocation.service.ts': 3,
   'src/services/promoters/promoters.service.ts': 4,

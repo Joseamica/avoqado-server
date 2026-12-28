@@ -20,12 +20,17 @@ const idOf = (value: string | { id: string } | null | undefined) => (typeof valu
 const unknown = () =>
   new ConflictError('Aún estamos verificando el resultado del pago. Conservamos el mismo intento y tu lugar.', 'HYBRID_PROVIDER_UNKNOWN')
 
-export async function cancelHybridPurchase(venueId: string, purchaseId: string, staffId: string, expired = false) {
+export async function exigirCompraSinPagar(venueId: string, purchaseId: string) {
   const purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
-  if (['CANCELLED', 'EXPIRED'].includes(purchase.status)) return { status: purchase.status }
   if (['COMPLETED', 'PAID', 'DELIVERING'].includes(purchase.status))
     throw new ConflictError('El pago ya fue confirmado. Puedes gestionar la renovación desde tus suscripciones.', 'HYBRID_ALREADY_PAID')
+  return purchase
+}
+
+export async function cancelHybridPurchase(venueId: string, purchaseId: string, staffId: string, expired = false) {
+  const purchase = await exigirCompraSinPagar(venueId, purchaseId)
+  if (['CANCELLED', 'EXPIRED'].includes(purchase.status)) return { status: purchase.status }
   const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
   const subscriptionId = purchase.stripeSubscriptionId ?? operation?.providerId
   let providerClosed = false

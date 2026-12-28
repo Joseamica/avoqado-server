@@ -40,6 +40,11 @@ jest.mock('@/services/dashboard/interVenueTransfer.service', () => ({
     return mockResolve(...(args.slice(0, 4) as []))
   },
 }))
+const mockRecibos = jest.fn()
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: { interVenueTransferReceipt: { count: (...args: unknown[]) => mockRecibos(...(args as [])) } },
+}))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...args: unknown[]) => mockPlanGate(...(args as [])) }))
 // Recibir entra al certificado con la tanda de escrituras, que todavía no se publica: aquí ya está puesta.
 jest.mock('@/mcp/directory/catalog', () => {
@@ -83,8 +88,9 @@ const RENGLON = {
 beforeEach(() => {
   jest.clearAllMocks()
   mockPlanGate.mockResolvedValue(null)
+  mockRecibos.mockResolvedValue(0)
   mockGet.mockResolvedValue({
-    ...{ id: 't1', number: 'TR-1', version: 7, sourceVenueId: 'v1', destinationVenueId: 'v2' },
+    ...{ id: 't1', number: 'TR-1', version: 7, status: 'IN_TRANSIT', sourceVenueId: 'v1', destinationVenueId: 'v2' },
     ...{ sourceVenue: { name: 'Almacén' }, destinationVenue: { name: 'Tienda' } },
     items: [{ id: 'i1', unit: 'KILOGRAM', destinationRawMaterial: { name: 'Huevo' } }],
   })
@@ -218,6 +224,7 @@ describe('surtir en presentación', () => {
     mockGet.mockResolvedValue({
       id: 't1',
       version: 7,
+      status: 'IN_TRANSIT',
       items: [
         {
           id: 'i1',
@@ -250,7 +257,12 @@ describe('surtir en presentación', () => {
   // Codex r3 C: con 10 kg que salieron, 5 que llegaron y 2 cerrados como perdidos, faltan 3 y no 5.
   it('recibir: lo que falta es el saldo del SERVIDOR, ya sin la diferencia cerrada', async () => {
     const item = { id: 'i1', unit: 'KILOGRAM', quantityDispatched: '10', quantityReceived: '5', quantityPending: '3' }
-    mockGet.mockResolvedValue({ id: 't1', version: 7, items: [{ ...item, destinationRawMaterial: { name: 'Huevo' } }] })
+    mockGet.mockResolvedValue({
+      id: 't1',
+      version: 7,
+      status: 'IN_TRANSIT',
+      items: [{ ...item, destinationRawMaterial: { name: 'Huevo' } }],
+    })
     const args = { venueId: 'v2', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', quantity: 3 }] }
     expect(parse(await call('receive_inter_venue_transfer', args)).change.items[0].faltaPorRecibir).toBe('3 KILOGRAM')
   })
@@ -258,7 +270,7 @@ describe('surtir en presentación', () => {
   // Codex r3 A: el certificado descarta `expectedVersion` al confirmar; si la firma lo llevaba, pedía la vista previa para siempre.
   it.each(['manual', 'directory'] as const)('recibir en el MCP %s: la confirmación de la vista previa sí recibe', async perfil => {
     const item = { id: 'i1', unit: 'KILOGRAM', quantityPending: '3', destinationRawMaterial: { name: 'Huevo' } }
-    mockGet.mockResolvedValue({ id: 't1', version: 7, items: [item] })
+    mockGet.mockResolvedValue({ id: 't1', version: 7, status: 'IN_TRANSIT', items: [item] })
     const server = new McpServer({ name: 'traslados-test', version: '1' })
     const client = new Client({ name: 'test', version: '1' })
     const [a, b] = InMemoryTransport.createLinkedPair()

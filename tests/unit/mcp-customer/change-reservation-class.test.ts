@@ -12,6 +12,7 @@ const mockAudit = jest.fn()
 const mockProvenance = jest.fn()
 
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
+  exigirQueCambieDeClase: jest.fn(),
   rescheduleClassReservation: (...a: unknown[]) => mockChange(...a),
   cancelReservation: (...a: unknown[]) => mockCancel(...a),
   clasesAlCancelar: async () => [],

@@ -486,6 +486,19 @@ describe('S11 · lo que cambió entre cotizar y pedir: PRICE_CHANGED, nada escri
     await expect(pedir(nadie, { c, expectedTotal: '100.00' })).resolves.toMatchObject({ total: '100.00' })
   })
 
+  it('hz:2eb4740a:D4 · un cupón fuera de sus días: la cotización lo descarta y pedir con él ⇒ PRICE_CHANGED [CUPON], sin gastarlo', async () => {
+    const c = await clienta(nadie)
+    const cc = await cupon(nadie, 1)
+    const otroDia = [(new Date().getUTCDay() + 3) % 7]
+    await prisma.discount.update({ where: { id: cc.discountId }, data: { daysOfWeek: otroDia } })
+    expect((await cotizar(nadie, c, { cupon: cc.codigo })).descartados).toEqual(['CUPON'])
+    const err = await rechazo(pedir(nadie, { c, beneficios: { cupon: cc.codigo }, expectedTotal: '90.00' }))
+    expect(err).toMatchObject({ code: 'PRICE_CHANGED', details: { descartados: ['CUPON'] } })
+    // En su día, el mismo código entra.
+    await prisma.discount.update({ where: { id: cc.discountId }, data: { daysOfWeek: [0, 1, 2, 3, 4, 5, 6] } })
+    await expect(pedir(nadie, { c, beneficios: { cupon: cc.codigo }, expectedTotal: '90.00' })).resolves.toMatchObject({ total: '90.00' })
+  })
+
   it('Review Focus #1: dos pestañas usan el mismo premio A LA VEZ ⇒ una lo logra y la otra PRICE_CHANGED; dos folios con los mismos puntos ⇒ nunca negativo', async () => {
     const c = await clienta(nadie, { puntos: 300, premio: 10 })
     const [a, b] = await Promise.all([

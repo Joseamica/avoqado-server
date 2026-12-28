@@ -353,6 +353,18 @@ export async function assertLegacyCatalogGovernanceForVenue(
   return service.assertLegacy(tx, { ...input, organizationId: venue.organizationId })
 }
 
+const sinCandado = createCatalogGovernanceService({
+  acquireFence: (tx, { venueId }) =>
+    tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { id: true, organizationId: true, catalogGovernanceEnforcedAt: true } }),
+})
+
+/** La misma regla para la vista previa del asistente (hz:3d4be3d8:D1): sólo lee, así que no detiene a quien esté dando de alta. */
+export async function revisarGobiernoDelCatalogo(db: GovernanceTransaction, input: LegacyCatalogGovernanceForVenueInput): Promise<void> {
+  const venue = await db.venue.findUnique({ where: { id: input.venueId }, select: { organizationId: true } })
+  if (!venue) throw new AppError('Sucursal no encontrada', 404)
+  return sinCandado.assertLegacy(db, { ...input, organizationId: venue.organizationId })
+}
+
 export async function assertLegacyCatalogProductUpdateGovernance(
   tx: GovernanceTransaction,
   input: Omit<LegacyCatalogProductUpdateInput, 'organizationId'>,
