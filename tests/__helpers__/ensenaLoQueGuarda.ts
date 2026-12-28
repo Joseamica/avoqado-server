@@ -195,6 +195,12 @@ async function pedirVista(
     exigir(!vista.confirmationArguments, 'El catálogo ya dice con qué se confirma: quita `copia`')
     vista.confirmationArguments = { ...pedir, ...Object.fromEntries(copia.map(k => [k, vista[k]])) }
   }
+  // La que dice en `confirmationPayload` con qué exactamente se confirma: se copia tal cual.
+  if (vista.confirmationPayload) {
+    exigir(!vista.confirmationArguments, 'Dice dos veces con qué se confirma')
+    vista.confirmationArguments = vista.confirmationPayload
+    delete vista.confirmationPayload
+  }
   // Todo lo que pide la que confirma: así la guardia la da por probada junto con la que prepara.
   if (otra) expect(Object.keys({ ...otra.con(vista), confirm: true }).sort()).toEqual(Object.keys(c.esquema(otra.herramienta)).sort())
   const escribio = cambiosDe(antes, await fotoQuieta(), otra?.borrador)

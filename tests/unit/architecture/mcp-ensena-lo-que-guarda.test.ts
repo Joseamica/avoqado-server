@@ -72,6 +72,12 @@ const LES_FALTA: Record<string, string[]> = {
   attach_customer_to_sale: [],
   assign_customer_to_paid_sale: [],
   set_aggregator_capacity_rule: [],
+  // El folio lo pone la vista previa. Los demás motivos sólo quedan anotados; «Caducó» sí cambia de qué lote sale y va probado.
+  log_waste: [
+    'idempotencyKey',
+    ...['CONTAMINATED', 'OVERPRODUCTION', 'PREP_ERROR', 'BURNT', 'UNDERCOOKED', 'CUSTOMER_RETURN', 'WRONG_ORDER', 'CUSTOMER_CHANGE'],
+    ...['TESTING', 'STAFF_MEAL', 'PROMOTION', 'DONATION', 'THEFT', 'MISSING', 'PEST_DAMAGE'],
+  ].map(r => (/^[A-Z]/.test(r) ? `reasonCode=${r}` : r)),
 }
 
 const CASOS = join(__dirname, '../../integration/mcp/ensena')

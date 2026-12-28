@@ -4,6 +4,8 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { withSerializableRetry } from '../../utils/serializableRetry'
+import { ensayar } from '../../utils/ensayar'
+import { operationHash } from '../../utils/operationHash'
 import { BatchAllocationOrder, calculateFIFOAllocations, deductStockFIFOInTx, lockWasteBatchesInTx } from '../dashboard/fifoBatch.service'
 import { adjustInventoryStockInTx } from '../dashboard/productInventory.service'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
@@ -12,6 +14,7 @@ import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissi
 import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '../mobile/permission-override.mobile.service'
+import { loVistoCambio } from './loVistoCambio'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
 import { llaveDeRegistrarMerma, WASTE_KEY_PATTERN } from './wasteKey'
 import { preguntarSiEsOtraMerma } from '../inventory/esOtroAjuste'
@@ -720,6 +723,56 @@ export async function logWaste<T>(
   }
   return outcome.result
 }
+
+/** hz:39ee10e9:D9 · Lo que hace una merma: se enseña antes de confirmar y se compara al guardar. */
+export interface LoQueHaceLaMerma {
+  articulo: string
+  exacto: { deducted: string; unrecorded: string; costImpact: string | null; costState: WasteCostState }
+  /** Con lo que hay hoy: cambia con cada venta, así que se enseña de referencia y no se compara. */
+  quedan: number
+  /** Queda en su mínimo o por debajo, y se enciende su aviso. */
+  aviso: { minimo: number; avisaAEncargados: boolean } | null
+}
+
+async function loQueHace(tx: Prisma.TransactionClient, { reportId, deducted, unrecorded }: WasteSummary): Promise<LoQueHaceLaMerma> {
+  const { costImpact, costState, rawMaterial, product } = await tx.inventoryWasteReport.findUniqueOrThrow({
+    where: { id: reportId },
+    select: {
+      ...{ costImpact: true, costState: true },
+      product: { select: { name: true, inventory: { select: { currentStock: true } } } },
+      rawMaterial: {
+        select: {
+          ...{ name: true, currentStock: true, reorderPoint: true, notifyOnLowStock: true },
+          lowStockAlerts: { where: { status: 'ACTIVE' }, select: { id: true }, take: 1 },
+        },
+      },
+    },
+  })
+  // La misma condición de `checkAndCreateLowStockAlert`, que corre después de guardar.
+  const seEnciende =
+    rawMaterial &&
+    new Decimal(deducted).gt(0) &&
+    rawMaterial.currentStock.lte(rawMaterial.reorderPoint) &&
+    rawMaterial.lowStockAlerts.length === 0
+  return {
+    articulo: (rawMaterial ?? product)!.name,
+    exacto: { deducted, unrecorded, costImpact: costImpact?.toString() ?? null, costState },
+    quedan: Number(rawMaterial?.currentStock ?? product?.inventory?.currentStock ?? 0),
+    aviso: seEnciende ? { minimo: Number(rawMaterial.reorderPoint), avisaAEncargados: rawMaterial.notifyOnLowStock } : null,
+  }
+}
+
+/** Lo que haría esta merma si se confirmara ahora: corre `logWaste` completo y lo deshace. */
+export const ensayarMerma = (venueId: string, actorStaffId: string, input: WasteInput): Promise<LoQueHaceLaMerma> =>
+  ensayar(terminar => logWaste(venueId, actorStaffId, input, async (tx, summary) => terminar(await loQueHace(tx, summary))))
+
+/** La registra. Con `visto` (`operationHash` de `exacto`), sólo si va a hacer lo mismo que se enseñó; si no, no guarda nada. */
+export const registrarLaMermaVista = (venueId: string, actorStaffId: string, input: WasteInput, visto: string | undefined) =>
+  logWaste(venueId, actorStaffId, input, async (tx, report) => {
+    const hizo = await loQueHace(tx, report)
+    if (visto && operationHash(hizo.exacto) !== visto) throw loVistoCambio()
+    return { report, hizo }
+  })
 
 function voidResult(report: InventoryWasteReport, actorStaffId: string, canAdjust: boolean): VoidWasteResult {
   if (report.status === 'VOIDED') {
