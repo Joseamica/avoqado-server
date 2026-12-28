@@ -4,8 +4,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { AccountType } from '@prisma/client'
-import { fromZonedTime } from 'date-fns-tz'
-import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { inicioDeVigencia } from '@/utils/datetime'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import {
   cuentasDeLaOrganizacion,
@@ -641,13 +640,6 @@ export async function getActivePricingStructure(venueId: string, accountType: Ac
 
   return pricingStructure
 }
-
-/**
- * Desde qué instante rige. El panel manda el DÍA elegido como medianoche UTC, que en México son las 6 p. m. de la víspera: esa noche ya
- * se cobraba la nueva (hz:a2645786:D3). Un día empieza a las 0:00 de México; con hora es «desde ahora» y se respeta.
- */
-const inicioDeVigencia = (fecha: Date) =>
-  fecha.getTime() % 86_400_000 === 0 ? fromZonedTime(`${fecha.toISOString().slice(0, 10)}T00:00:00`, DEFAULT_TIMEZONE) : fecha
 
 /**
  * Create a new venue pricing structure

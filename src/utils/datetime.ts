@@ -92,6 +92,15 @@ export function venueStartOfDay(timezone: string = DEFAULT_TIMEZONE, referenceDa
 }
 
 /**
+ * Desde qué instante rige una tarifa, un costo o un plazo. El panel manda el DÍA elegido como medianoche UTC, que en México son las
+ * 6 p. m. de la víspera: esa noche ya se cobraba con la nueva (hz:a2645786:D3). Un día empieza a las 0:00 de México; con hora es «desde
+ * ahora» y se respeta. Una fila que ya estaba guardada a medianoche UTC conserva su instante: ahí mismo terminó la anterior.
+ */
+export function inicioDeVigencia(fecha: Date): Date {
+  return fecha.getTime() % 86_400_000 === 0 ? fromZonedTime(`${fecha.toISOString().slice(0, 10)}T00:00:00`, DEFAULT_TIMEZONE) : fecha
+}
+
+/**
  * Get end of day in venue timezone, converted to real UTC for Prisma queries.
  *
  * Example: venueEndOfDay('America/Mexico_City') on Feb 6
