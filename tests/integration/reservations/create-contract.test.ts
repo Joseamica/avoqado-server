@@ -26,10 +26,19 @@ let staffA: string
 let staffB: string
 let sequence = 0
 
+// Abierto siempre: las fechas salen de hoy y el horario de fábrica cierra el domingo.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
+/** Una hora en punto distinta cada vez (a las 15:00; las de `staffWindow` son a las 12:00). */
 function nextWindow(durationMin: number) {
   sequence += 1
-  const startsAt = new Date(Date.now() + (48 * 60 + sequence * 180) * 60_000)
-  startsAt.setUTCSeconds(0, 0)
+  const startsAt = new Date(Date.now() + (2 + sequence) * 86_400_000)
+  startsAt.setUTCHours(15, 0, 0, 0)
   return { startsAt, endsAt: new Date(startsAt.getTime() + durationMin * 60_000) }
 }
 
@@ -64,6 +73,7 @@ async function createVenue(suffix: string) {
       maxAdvanceDays: 365,
       capacityMode: 'pacing',
       googleCalendarPushEnabled: false,
+      operatingHours: todoElDia,
     },
   })
   return { venue, category }

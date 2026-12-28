@@ -17,6 +17,13 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   publishPushNotification: jest.fn().mockResolvedValue(undefined),
 }))
 
+// Abierto siempre: las fechas salen de hoy y el horario de fábrica cierra el domingo.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
 const RUN = Date.now()
 const slug = `itest-apartado-${RUN}`
 let orgId: string | undefined
@@ -62,7 +69,15 @@ beforeAll(async () => {
     })
   ).id
   await prisma.reservationSettings.create({
-    data: { venueId, publicBookingEnabled: true, minNoticeMin: 0, maxAdvanceDays: 60, capacityMode: 'pacing', pacingMaxPerSlot: 1 },
+    data: {
+      venueId,
+      publicBookingEnabled: true,
+      minNoticeMin: 0,
+      maxAdvanceDays: 60,
+      capacityMode: 'pacing',
+      pacingMaxPerSlot: 1,
+      operatingHours: todoElDia,
+    },
   })
   const cat = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `servicios-${RUN}` } })
   const servicio = (sku: string) =>

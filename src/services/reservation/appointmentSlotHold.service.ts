@@ -136,7 +136,8 @@ function fixedReservationEndsAt(reservation: LockedRescheduleReservation, starts
   return new Date(startsAt.getTime() + reservation.duration * 60_000)
 }
 
-function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: ReservationConfig, timezone: string): boolean {
+/** ¿Esa hora es una de las que ofrece el horario del negocio? */
+export function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: ReservationConfig, timezone: string): boolean {
   try {
     const intervalMin = settings.scheduling.slotIntervalMin
     if (!Number.isInteger(intervalMin) || intervalMin < 1 || !validDate(startsAt) || !validDate(endsAt) || endsAt <= startsAt) {
@@ -233,6 +234,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
 
       const settings = await getReservationSettings(input.venueId, tx)
       let heldEndsAt: Date
+      let offeredEndsAt = input.endsAt
 
       if (input.windowSemantics === 'base') {
         const resolved = await resolveAppointmentWindow(tx, {
@@ -244,6 +246,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           settings,
         })
         heldEndsAt = resolved.finalEndsAt
+        offeredEndsAt = resolved.baseEndsAt
       } else {
         await resolveCanonicalAppointmentDuration(tx, {
           venueId: input.venueId,
@@ -293,6 +296,12 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
         }
       }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
+      // hz:7adb287b:D1: el dueño pudo adelantar el cierre con la página abierta. Con el mismo fin que la lista: sin extras ni limpieza.
+      const venue = await tx.venue.findUnique({ where: { id: input.venueId }, select: { timezone: true } })
+      if (!venue) throw new NotFoundError('Negocio no encontrado')
+      if (!targetFitsVenueGrid(input.startsAt, offeredEndsAt, settings, venue.timezone)) {
+        throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+      }
 
       if (input.staffId && settings.publicBooking.showStaffPicker !== true) {
         throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')

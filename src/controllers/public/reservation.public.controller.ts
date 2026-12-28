@@ -39,6 +39,7 @@ import {
   fastFailLiveHold,
   llaveDelApartado,
   mintNormalAppointmentHold,
+  targetFitsVenueGrid,
   mintRescheduleAppointmentHold,
   SLOT_HOLD_TTL_MS,
 } from '@/services/reservation/appointmentSlotHold.service'
@@ -747,9 +748,10 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // the widget hides those money surfaces (free booking still works) so the
     // customer never sees a "pay"/"buy" button that would just dead-end at
     // checkout. Single source of truth: canVenueChargeOnline (Stripe Connect today).
-    const [canCharge, reservationsEntitled] = await Promise.all([
+    const [canCharge, reservationsEntitled, horarioDelDueno] = await Promise.all([
       canVenueChargeOnline(venue.id),
       venueHasFeatureAccess(venue.id, 'RESERVATIONS'),
+      horarioPuestoPorElNegocio(venue.id, settings.operatingHours),
     ])
     const bookingCapabilities = buildReservationBookingCapabilities({
       settings,
@@ -774,6 +776,8 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
       // that want to branch (e.g. skip the doomed relay POST for wa.me venues).
       chat: { mode: chatMode, canMessage },
       operatingHours: settings.operatingHours,
+      // hz:7adb287b:D4: false = es el horario de fábrica, que no esconde clases: el calendario de clases no apaga días con él.
+      operatingHoursSetByVenue: horarioDelDueno !== null,
       payments: settings.payments,
       // Whether the venue can collect money online (has a chargeable e-commerce
       // rail). Widget gate for the pre-pay step + credit-pack storefront.
@@ -1247,6 +1251,11 @@ export async function createReservation(req: Request, res: Response, next: NextF
         select: { type: true },
       })
       if (product?.type === 'APPOINTMENTS_SERVICE') {
+        // hz:7adb287b:D1: sin apartado, también tiene que caber en el horario de ahora. Recepción no pasa por aquí: ella sí puede fuera.
+        const [inicio, fin] = [new Date(req.body.startsAt), new Date(req.body.endsAt)]
+        if (!targetFitsVenueGrid(inicio, fin, settings, venue.timezone || 'America/Mexico_City')) {
+          throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+        }
         const pacingMax = isStaffAware(settings)
           ? (settings.scheduling?.pacingMaxPerSlot ?? null)
           : effectiveAppointmentPacing(settings.scheduling?.pacingMaxPerSlot)

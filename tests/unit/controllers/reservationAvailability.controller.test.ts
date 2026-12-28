@@ -35,6 +35,13 @@ const endsAt = new Date(`${date}T16:00:00.000Z`)
 const ordinarySlot = { startsAt, endsAt, availableTables: [], availableStaff: [] }
 const fullSlot = { ...ordinarySlot, available: false as const, reason: 'FULL' as const }
 
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
 const settings = {
   scheduling: {
     slotIntervalMin: 15,
@@ -49,7 +56,7 @@ const settings = {
   },
   publicBooking: { enabled: true, requirePhone: false, requireEmail: false, requireAccount: false, showStaffPicker: true },
   cancellation: { allowCustomerReschedule: true, minHoursBeforeStart: null },
-  operatingHours: {},
+  operatingHours: todoElDia,
 } as any
 
 function responseMock() {
