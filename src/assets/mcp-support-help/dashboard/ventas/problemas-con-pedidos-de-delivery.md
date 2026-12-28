@@ -24,6 +24,7 @@ keywords:
   - pausar Uber Eats
   - aceptación baja
   - menú sin publicar
+  - apagué todo y sigue saliendo en Uber
 ---
 
 ## Antes de empezar
@@ -61,6 +62,8 @@ Los pedidos ya aceptados siguen su curso.
 **La tarjeta dice «Aceptación 95%».** De los pedidos que te mandó la app, sólo ese porcentaje entró. Por debajo del 99% la app puede suspender la integración: deja el modo en **Automático** y el horario real.
 
 **La tarjeta dice «Menú sin publicar».** La app todavía no tiene tu carta de Avoqado: puede estar vendiendo otra carta o ninguna. Revisa que el canal tenga productos y horario y guarda; si el aviso sigue, pide ayuda.
+
+**Apagué todos mis productos y siguen saliendo en Uber o en Rappi.** Avoqado nunca manda una carta vacía: la app se queda con la última. Para dejar de vender ahí, apaga **Recibir pedidos** en la tarjeta del canal.
 
 ## Cuándo pedir ayuda
 

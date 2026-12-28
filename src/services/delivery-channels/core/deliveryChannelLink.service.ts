@@ -518,6 +518,38 @@ export async function pauseChannelLink(
    * `VENCIDO` exige además que el reloj ya haya pasado (un re-snooze a futuro tampoco se reabre).
    */
   soloSnooze?: 'CUALQUIERA' | 'VENCIDO',
+  /** «Me saturé»: cuándo se reabre. Se guarda JUNTO con la pausa, nunca después: si fallaba el segundo paso quedaba sin fecha. */
+  hasta: Date | null = null,
+): Promise<DeliveryChannelLinkSafe> {
+  return deUnaEnUna(linkId, () => pausarOReanudar(venueId, linkId, paused, performedBy, soloSnooze, hasta))
+}
+
+const pausasEnFila = new Map<string, Promise<unknown>>()
+
+/**
+ * 🔴 UNA orden a la vez por canal: pausar, reanudar y renovar esperan a que el proveedor conteste la anterior. Encimadas, una leía como
+ * cierto lo que la otra todavía no confirmaba, y la petición vieja podía llegar al final: tienda cerrada con el panel en activo (Codex r3).
+ * Nadie espera de más: cada llamada al proveedor trae su tiempo límite.
+ * ponytail: fila en memoria, basta con una sola instancia del servidor; con varias, candado por canal en la base.
+ */
+async function deUnaEnUna<T>(linkId: string, orden: () => Promise<T>): Promise<T> {
+  const mia = (pausasEnFila.get(linkId) ?? Promise.resolve()).then(orden)
+  const cola = mia.catch(() => undefined)
+  pausasEnFila.set(linkId, cola)
+  try {
+    return await mia
+  } finally {
+    if (pausasEnFila.get(linkId) === cola) pausasEnFila.delete(linkId)
+  }
+}
+
+async function pausarOReanudar(
+  venueId: string,
+  linkId: string,
+  paused: boolean,
+  performedBy: string | undefined,
+  soloSnooze: 'CUALQUIERA' | 'VENCIDO' | undefined,
+  hasta: Date | null,
 ): Promise<DeliveryChannelLinkSafe> {
   const newStatus = paused ? DeliveryChannelStatus.PAUSED : DeliveryChannelStatus.ACTIVE
 
@@ -579,14 +611,13 @@ export async function pauseChannelLink(
     )
   }
 
-  // CAS sobre ese estado exacto. 🔴 `snoozedUntil: null` SIEMPRE, en las dos direcciones. Esta
+  // CAS sobre ese estado exacto. 🔴 Sin `hasta`, `snoozedUntil: null` SIEMPRE, en las dos direcciones. Ésa
   // es la pausa INDEFINIDA (la del dashboard): la decidió una persona a propósito y no se
   // reactiva sola. Si no se limpiara, un snooze del POS que quedó vivo reanudaría la tienda que
-  // el dueño acaba de apagar — el peor error posible de esta feature. `snoozeChannelLink`
-  // vuelve a poner el reloj DESPUÉS, encima de esta escritura.
+  // el dueño acaba de apagar — el peor error posible de esta feature.
   const result = await prisma.deliveryChannelLink.updateMany({
     where: { id: linkId, venueId, status: previo.status, snoozedUntil: previo.snoozedUntil },
-    data: { status: newStatus, snoozedUntil: null },
+    data: { status: newStatus, snoozedUntil: hasta },
   })
   if (result.count === 0) throw new ConflictError('El canal cambió mientras se procesaba la pausa. Recarga e inténtalo de nuevo.')
 
@@ -629,7 +660,7 @@ export async function pauseChannelLink(
         // Se restaura el estado COMPLETO: un reanudar rechazado conserva su reloj (el job lo
         // reintenta) y una pausa indefinida rechazada no le borra el reloj a la del POS.
         await prisma.deliveryChannelLink.updateMany({
-          where: { id: linkId, venueId, status: newStatus, snoozedUntil: null },
+          where: { id: linkId, venueId, status: newStatus, snoozedUntil: hasta },
           data: { status: previo.status, snoozedUntil: previo.snoozedUntil },
         })
         logger.error('🚨 [DeliveryChannel] el proveedor NO aceptó la pausa — estado local revertido', {
@@ -642,7 +673,10 @@ export async function pauseChannelLink(
         })
         throw new ConflictError(
           !paused
-            ? 'No se pudo reactivar el canal en el proveedor. Reintenta o reactívalo desde su portal.'
+            ? // Donde la pausa se renueva (Uber), abrirla en su app no sirve: a los minutos se vuelve a cerrar.
+              adapter.pausaConVencimiento
+              ? 'No se pudo confirmar la reactivación: el canal sigue pausado. Vuelve a intentarlo.'
+              : 'No se pudo reactivar el canal en el proveedor. Reintenta o reactívalo desde su portal.'
             : previo.status === DeliveryChannelStatus.PAUSED
               ? 'El proveedor no confirmó la pausa indefinida: el canal sigue pausado como estaba. Reintenta.'
               : 'No se pudo pausar el canal en el proveedor: sigue recibiendo pedidos. Reintenta o pausa desde su portal.',
@@ -761,12 +795,10 @@ export async function snoozeChannelLink(
     )
   }
 
-  // Si el proveedor rechaza la pausa, esto LANZA y el reloj nunca se escribe: no queda un
-  // canal "con snooze" que en realidad sigue recibiendo pedidos.
-  const link = await pauseChannelLink(venueId, linkId, true, performedBy)
-
+  // Si el proveedor rechaza la pausa, esto LANZA y el estado anterior se restaura completo: no
+  // queda un canal "con snooze" que en realidad sigue recibiendo pedidos.
   const snoozedUntil = new Date(Date.now() + minutos * 60_000)
-  await prisma.deliveryChannelLink.updateMany({ where: { id: linkId, venueId }, data: { snoozedUntil } })
+  const link = await pauseChannelLink(venueId, linkId, true, performedBy, undefined, snoozedUntil)
 
   void logAction({
     staffId: performedBy,
@@ -854,4 +886,56 @@ export async function reanudarSnoozesVencidos(): Promise<{ reanudados: number; f
   }
 
   return { reanudados, fallidos, noReabiertos }
+}
+
+/**
+ * Repite la pausa en los proveedores donde se acaba sola (Uber: una hora), mientras aquí siga en pausa. Sin esto, un cierre por
+ * festivo volvía a recibir pedidos a la hora con el panel diciendo «Pausado» (hz:8e9e1f77:D2). La llama el job de las pausas.
+ *
+ * Las pausas del POS ya vencidas no se repiten: ésas las reabre `reanudarSnoozesVencidos`. Si una falla, la siguiente vuelta la
+ * repite antes de que se acabe la anterior.
+ */
+export async function renovarPausas(): Promise<{ renovadas: number; fallidas: number }> {
+  const porRenovar = () => ({
+    status: DeliveryChannelStatus.PAUSED,
+    OR: [{ snoozedUntil: null }, { snoozedUntil: { gt: new Date() } }],
+  })
+  let renovadas = 0
+  let fallidas = 0
+  for (let despuesDe: string | undefined; ; ) {
+    const pausados = await prisma.deliveryChannelLink.findMany({
+      where: { ...porRenovar(), ...(despuesDe ? { id: { gt: despuesDe } } : {}) },
+      select: { id: true, provider: true },
+      orderBy: { id: 'asc' },
+      take: PAGINA_DE_PAUSAS,
+    })
+
+    for (const canal of pausados) {
+      if (!hasAdapter(canal.provider)) continue
+      const adapter = adapterFor(canal.provider)
+      if (!adapter.pausaConVencimiento || !adapter.setStoreStatus) continue
+      try {
+        await deUnaEnUna(canal.id, async () => {
+          // Se relee al tocarle su turno: mientras esperaba lo pudieron reanudar, y renovarla volvería a cerrar la tienda.
+          const ahora = await prisma.deliveryChannelLink.findFirst({
+            where: { id: canal.id, ...porRenovar() },
+            select: { externalLocationId: true },
+          })
+          if (!ahora) return
+          const r = await adapter.setStoreStatus!(true, ahora.externalLocationId, 'Pausado desde el punto de venta')
+          if (!r.ok) throw new Error(`HTTP ${r.status}`)
+          renovadas++
+        })
+      } catch (error) {
+        fallidas++
+        logger.error('🚨 [DeliveryChannel] no se pudo renovar la pausa: si sigue fallando, el proveedor abrirá la tienda solo', {
+          linkId: canal.id,
+          provider: canal.provider,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    if (pausados.length < PAGINA_DE_PAUSAS) return { renovadas, fallidas }
+    despuesDe = pausados[pausados.length - 1].id
+  }
 }

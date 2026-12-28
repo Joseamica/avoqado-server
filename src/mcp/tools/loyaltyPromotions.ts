@@ -16,6 +16,7 @@ import {
   productosDeCategorias,
 } from '@/services/loyalty/promotions/loyaltyPromotion.service'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
+import { lista } from './staffPay.formato'
 
 /**
  * Promociones de lealtad (días de sellos/puntos dobles). Sólo el MCP libre: NO están en src/mcp/directory/catalog.ts.
@@ -51,6 +52,8 @@ function vistaPrevia(
   startDate: string,
   endDate: string | null,
   cfg: { active: boolean; stampsEnabled: boolean; pointsPerDollar: unknown; pointsPerVisit: number } | null,
+  /** Los nombres de lo elegido (productos o categorías). */
+  elegidos: string,
 ) {
   const sellos = cfg?.stampsEnabled ?? false
   // La regla del panel: da puntos si el programa está prendido Y da algo por peso o por visita.
@@ -58,24 +61,28 @@ function vistaPrevia(
   const np = i.productIds?.length ?? 0
   const nc = i.categoryIds?.length ?? 0
   const partes: string[] = []
+  const apagadas: string[] = [] // también se guarda: empezará a darlo el día que el negocio lo prenda
   if (i.kind === 'MULTIPLY') {
     const m = i.multiplier as number
-    if (sellos) partes.push(`${m} sellos en vez de 1`)
+    ;(sellos ? partes : apagadas).push(`${m} sellos en vez de 1`)
     // Como el panel: con productos o categorías sólo se multiplica la parte de la venta que califica.
     const alcance = np ? ' por esos productos' : nc ? ' en esas categorías' : ''
-    if (puntos) partes.push(`${m === 2 ? 'el doble de puntos' : `${m} veces los puntos`}${alcance}`)
+    ;(puntos ? partes : apagadas).push(`${m === 2 ? 'el doble de puntos' : `${m} veces los puntos`}${alcance}`)
   } else {
-    if (i.extraStamps != null && sellos) partes.push(`${i.extraStamps} ${i.extraStamps === 1 ? 'sello' : 'sellos'} de más`)
-    if (i.extraPoints != null && puntos) partes.push(`${i.extraPoints} puntos de más`)
+    if (i.extraStamps != null) (sellos ? partes : apagadas).push(`${i.extraStamps} ${i.extraStamps === 1 ? 'sello' : 'sellos'} de más`)
+    if (i.extraPoints != null) (puntos ? partes : apagadas).push(`${i.extraPoints} puntos de más`)
   }
   const lleva = np
-    ? ` que lleve ${np === 1 ? 'el producto elegido' : `alguno de los ${np} productos elegidos`}`
+    ? ` que lleve ${np === 1 ? elegidos : `alguno de estos ${np} productos: ${elegidos},`}`
     : nc
-      ? ` que lleve algo de ${nc === 1 ? 'la categoría elegida' : `las ${nc} categorías elegidas`}`
+      ? ` que lleve algo de ${nc === 1 ? `la categoría ${elegidos}` : `estas ${nc} categorías: ${elegidos},`}`
       : ''
-  const que = partes.length
-    ? `cada visita${lleva} da ${partes.join(' y ')}`
-    : 'la promoción quedaría sin efecto: el negocio no tiene prendidos esos beneficios'
+  const que =
+    `cada visita${lleva} ${partes.length ? `da ${partes.join(' y ')}` : 'no da nada hoy'}` +
+    // El multiplicador es uno solo: con los sellos prendidos no hace falta nombrar los puntos apagados. Lo que se pidió por su nombre, sí.
+    (apagadas.length && (i.kind === 'ADD' || !partes.length)
+      ? `; queda guardado para cuando el negocio lo prenda: ${apagadas.join(' y ')}`
+      : '')
   const extras: string[] = []
   if (i.daysOfWeek?.length) extras.push(`sólo ${i.daysOfWeek.map(d => DIAS[d]).join(', ')}`)
   if (i.timeFrom && i.timeUntil) extras.push(`de ${i.timeFrom} a ${i.timeUntil}`)
@@ -155,7 +162,18 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
         where,
         select: { active: true, stampsEnabled: true, pointsPerDollar: true, pointsPerVisit: true },
       })
-      const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg)
+      const { productIds, categoryIds } = validado.v
+      const deLaSucursal = (id: string[]) => ({
+        where: { venueId, id: { in: id } },
+        select: { name: true },
+        orderBy: { name: 'asc' as const },
+      })
+      const elegidos = productIds.length
+        ? await prisma.product.findMany({ ...deLaSucursal(productIds), take: productIds.length })
+        : categoryIds.length
+          ? await prisma.menuCategory.findMany({ ...deLaSucursal(categoryIds), take: categoryIds.length })
+          : []
+      const preview = vistaPrevia(validado.v, input.startDate, input.endDate ?? null, cfg, lista(elegidos.map(e => `«${e.name}»`)))
       // Lo que da hoy (sellos, puntos) y los productos que guarda de cada categoría se atan: si alguien los movió, es otra promoción
       // (hz:39ee10e9:D4, Codex r12 #8).
       const otro = cayoEnOtro([preview, await productosDeCategorias(prisma, venueId, validado.v.categoryIds)])
@@ -166,7 +184,8 @@ export function registerLoyaltyPromotionTools(server: McpServer, scope: McpScope
           ok: false,
           requiresConfirmation: true,
           preview,
-          message: `Voy a crear la promoción «${input.name}»: ${preview}.\n\nConfirma con el operador; luego vuelve a llamar con confirm:true.`,
+          // Al cobrar se mira primero si la venta gana algo por sí sola; si no, la promoción ni se consulta (`stampLedger`, `earnPoints`).
+          message: `Voy a crear la promoción «${input.name}»: ${preview}. Se suma a lo que la venta ya gana: si por sí sola no gana sello o puntos, la promoción tampoco se los da, y un producto que salió en $0 no cuenta.\n\nConfirma con el operador; luego vuelve a llamar con confirm:true.`,
         })
       }
 

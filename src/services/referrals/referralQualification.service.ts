@@ -630,6 +630,7 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
               rewardPercent,
               couponCode: percentCouponReward.couponCode!.code,
               validDays: config.rewardCouponExpiryDays,
+              mensaje: config.tierUpMessageTemplate,
               cardPng,
             })
           }
