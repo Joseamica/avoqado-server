@@ -146,17 +146,17 @@ const venceA = (cuando: Date) =>
   jwt.sign({ ...(jwt.decode(firma) as jwt.JwtPayload), exp: Math.floor(cuando.getTime() / 1000) }, process.env.ACCESS_TOKEN_SECRET!)
 
 describe('la firma que recibe la caja al identificarse', () => {
-  it('sólo la recibe un aparato registrado de esa sucursal; lo demás de la respuesta es lo de hoy', async () => {
+  it('sólo la recibe un aparato registrado de esa sucursal; a los demás no se les revisa el PIN', async () => {
     const conAparato = await identificar()
     expect(conAparato.status).toBe(200)
     expect(conAparato.body.firma).toEqual(expect.any(String))
 
     const sinAparato = await identificar({})
     const desconocido = await identificar({ 'X-Device-Id': `otra-${sufijo}`, 'X-Device-Platform': 'ANDROID' })
-    const deHoy = { ...conAparato.body, firma: undefined }
-    expect(sinAparato.body).toEqual(deHoy)
-    expect(desconocido.body).toEqual(deHoy)
-    expect(sinAparato.body).not.toHaveProperty('firma')
+    for (const r of [sinAparato, desconocido]) {
+      expect(r.status).toBe(409)
+      expect(r.body.code).toBe('APARATO_SIN_REGISTRAR')
+    }
   })
 
   it('no abre sesión: una ruta con sesión la rechaza', async () => {
