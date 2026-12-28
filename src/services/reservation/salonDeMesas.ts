@@ -68,15 +68,26 @@ async function leerMesas(client: Cliente, venueId: string) {
   }
 }
 
+/** De qué cuenta salió `o`: la que separó el MESERO, la de un puesto o la aparte de una ronda que llegó tarde. */
+const DE_DONDE_SALIO = Prisma.sql`
+  SELECT antes.id
+  FROM "Order" antes
+  WHERE antes."venueId" = o."venueId" AND antes.id = COALESCE(
+    (SELECT s."sourceOrderId" FROM "SeparacionDeCuenta" s WHERE s."newOrderId" = o.id),
+    o."divididaDeId",
+    -- Con reserva propia es otra comida: el vínculo de la ronda tardía le llegó al juntarle esa cuenta
+    CASE WHEN o."reservationId" IS NULL THEN o."rondaTardiaDeId" END
+  )`
+
 /**
  * Las cuentas que hay ahora en cada mesa, ya cambiadas por la comida de la que son. Cuentan, igual que en el plano del POS, la que está viva sin
  * pagar aunque nadie haya marcado la mesa (la que abre «Llegó» sólo se liga a ella) y, si no queda ninguna, la apuntada en una mesa ocupada.
  *
- * UNA comida aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió (la que separó el MESERO, la de un
- * puesto, la aparte de una ronda que llegó tarde), y de ésa salen desde cuándo están, cuántos son y de qué reserva, aunque ya esté pagada o la
- * hayan juntado con otra. Así da lo mismo en qué orden paguen.
+ * UNA comida aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió, y de ésa salen desde cuándo están,
+ * cuántos son y de qué reserva, aunque ya esté pagada o la hayan juntado con otra. Así da lo mismo en qué orden paguen.
  *
- * Juntar cuentas es de dinero, no de sillas: la de una reserva que se juntó con otra de su misma mesa sigue contando mientras ésa siga.
+ * Juntar cuentas es de dinero, no de sillas: la de una reserva que se juntó con otra de su misma mesa sigue contando mientras ésa siga. Al juntarlas,
+ * el servicio por grupo puede dejarle a la que queda las personas de la otra: si traen el mismo número, los suyos son los de su reserva.
  */
 async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
   if (conLugares.length === 0) return []
@@ -105,34 +116,32 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
       WHERE t."venueId" = ${venueId} AND t.id IN (${ids}) AND t.status = 'OCCUPIED' AND t."currentOrderId" IS NOT NULL
         -- Al cobrar, el plano puede seguir apuntando a la pagada: si ahí hay otra viva, la pagada ya no dice quién está
         AND t.id NOT IN (SELECT mesa FROM vivas)
-    ), unidas AS (
-      SELECT mesa, id FROM en_la_mesa
+    ), suyas AS (
+      -- De cada una, la que le dio origen y las que se juntaron con ella, y de ésas lo mismo
+      SELECT mesa, id, false AS unida FROM en_la_mesa
       UNION
-      SELECT u.mesa, o.id FROM unidas u JOIN "Order" o ON o."mergedIntoOrderId" = u.id AND o."venueId" = ${venueId}
-    ), de_donde AS (
-      SELECT u.mesa, u.id AS cuenta, u.id AS origen, 0 AS salto
-      FROM unidas u
-      JOIN "Order" o ON o.id = u.id
-      WHERE (u.mesa, u.id) IN (SELECT mesa, id FROM en_la_mesa) OR (o."tableId" = u.mesa AND o."reservationId" IS NOT NULL)
-      UNION ALL
-      SELECT d.mesa, d.cuenta, antes.id, d.salto + 1
-      FROM de_donde d
-      JOIN "Order" o ON o.id = d.origen
-      LEFT JOIN "SeparacionDeCuenta" s ON s."newOrderId" = o.id
-      -- Con reserva propia es otra comida: el vínculo de la ronda tardía le llegó al juntarle esa cuenta
-      JOIN "Order" antes ON antes."venueId" = ${venueId}
-        AND antes.id = COALESCE(s."sourceOrderId", o."divididaDeId", CASE WHEN o."reservationId" IS NULL THEN o."rondaTardiaDeId" END)
-      WHERE d.salto < 20
-    ), origenes AS (
-      SELECT DISTINCT ON (mesa, cuenta) mesa, origen FROM de_donde ORDER BY mesa, cuenta, salto DESC
+      SELECT c.mesa, x.id, x.unida
+      FROM suyas c
+      JOIN "Order" o ON o.id = c.id AND o."venueId" = ${venueId}
+      CROSS JOIN LATERAL (
+        SELECT antes.id, c.unida FROM (${DE_DONDE_SALIO}) antes
+        UNION ALL
+        SELECT u.id, true FROM "Order" u WHERE u."mergedIntoOrderId" = o.id AND u."venueId" = o."venueId"
+      ) x
     )
     SELECT DISTINCT
       c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
-      COALESCE(NULLIF(o.covers, 0), r."partySize") AS personas, o."reservationId" AS reserva, t.id AS suya, t.capacity AS lugares
-    FROM origenes c
-    JOIN "Order" o ON o.id = c.origen
+      COALESCE(
+        CASE WHEN o.covers IN (SELECT u.covers FROM "Order" u WHERE u."mergedIntoOrderId" = o.id) THEN r."partySize" END,
+        NULLIF(o.covers, 0),
+        r."partySize"
+      ) AS personas,
+      o."reservationId" AS reserva, t.id AS suya, t.capacity AS lugares
+    FROM suyas c
+    JOIN "Order" o ON o.id = c.id AND o."venueId" = ${venueId}
     LEFT JOIN "Reservation" r ON r.id = o."reservationId"
     LEFT JOIN "Table" t ON t.id = o."tableId"
+    WHERE (NOT c.unida OR (o."tableId" = c.mesa AND o."reservationId" IS NOT NULL)) AND NOT EXISTS (${DE_DONDE_SALIO})
     ORDER BY desde, comida DESC`
 }
 
@@ -290,27 +299,40 @@ function sentadosAhora(
 }
 
 /**
- * Las mesas de los que ya están. Las sillas se reparten empezando por quien se queda más: así, a quien le faltan es a los que se van primero, y
- * la otra mesa que ocupan se desocupa con ellos. Una mesa con varios se desocupa cuando se va el último: ésa la lleva él y, de los demás, sólo
- * cuentan los que ahí no cupieron.
+ * Las mesas de los que ya están. Cada una es suya hasta que se va el último que tiene ahí una cuenta. Los que comparten mesa se cuentan juntos: si
+ * en las suyas no caben (con una silla de más), ocupan otra mientras no quepan. A quien sólo le pasaron parte de su cuenta a la mesa de otro
+ * grupo se le cuenta en la suya.
  */
 function lugaresDe(sentados: ReturnType<typeof sentadosAhora>, ahora: number): ReservaDeMesa[] {
-  const ocupados = new Map<string, number>()
-  return [...sentados]
-    .sort((a, b) => b.fin - a.fin)
-    .flatMap(({ comida, seguras, fin }) => {
-      let faltan = seguras // si nadie dijo cuántos son, no se les busca otra mesa por un número supuesto
-      return comida.mesas.flatMap(({ id: mesa, capacity }, i): ReservaDeMesa[] => {
-        const yaHay = ocupados.get(mesa)
-        const aqui = Math.min(capacity - (yaHay ?? 0), faltan)
-        ocupados.set(mesa, (yaHay ?? 0) + aqui)
-        faltan -= aqui
-        const sobran = i === comida.mesas.length - 1 ? faltan : 0
-        const r = { id: `sentados ${comida.id}`, inicio: ahora, fin }
-        if (yaHay !== undefined) return sobran > 1 ? [{ ...r, personas: sobran }] : [] // una silla más sí cabe, como en `porMesa`
-        return [{ ...r, mesa, personas: sobran > 0 ? capacity + sobran : Math.max(1, aqui) }]
+  const hastaCuando = new Map<string, number>()
+  for (const { comida, fin } of sentados) for (const { id } of comida.mesas) hastaCuando.set(id, Math.max(hastaCuando.get(id) ?? 0, fin))
+  const ocupadas = [...hastaCuando].map(([mesa, fin]) => ({ id: `en ${mesa}`, mesa, inicio: ahora, fin, personas: 1 }))
+
+  let juntos: Array<Array<(typeof sentados)[number] & { mesas: MesaDelSalon[] }>> = []
+  for (const s of sentados) {
+    const mesas = s.comida.mesas.filter(m => !m.visita)
+    const con = juntos.filter(j => j.some(o => o.mesas.some(m => mesas.some(x => x.id === m.id))))
+    juntos = [...juntos.filter(j => !con.includes(j)), [...con.flat(), { ...s, mesas }]]
+  }
+  const deMas = juntos.flatMap(j => {
+    const suyas: string[] = []
+    let sinSilla = 0
+    // Empezando por quien se queda más: los que no caben son los que se van primero, y su otra mesa se desocupa con ellos
+    return j
+      .sort((a, b) => b.fin - a.fin)
+      .flatMap(({ comida, mesas, seguras, fin }) => {
+        for (const m of mesas.filter(x => !suyas.includes(x.id))) {
+          suyas.push(m.id)
+          sinSilla -= m.capacity
+        }
+        sinSilla += seguras // si nadie dijo cuántos son, no se les busca otra mesa por un número supuesto
+        if (sinSilla <= 1) return []
+        const r = { id: `de más ${comida.id}`, inicio: ahora, fin, personas: sinSilla, ademasDe: [...suyas] }
+        sinSilla = 0
+        return [r]
       })
-    })
+  })
+  return [...ocupadas, ...deMas]
 }
 
 /**

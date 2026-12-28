@@ -19,6 +19,8 @@ export interface ReservaDeMesa {
   fin: number
   personas: number
   mesa?: string | null
+  /** Son los que no cupieron en las mesas que su grupo ya tiene: van en otra. */
+  ademasDe?: string[]
 }
 
 interface Rato {
@@ -56,7 +58,7 @@ const libre = (en: PorMesa, m: MesaDelSalon, r: ReservaDeMesa) => !en.get(m.id)!
  * renglón por cada otra que ocupa, la más chica con la que ya caben o, si ninguna alcanza, la más grande.
  */
 function porMesa(mesas: MesaDelSalon[], r: ReservaDeMesa, suya?: MesaDelSalon): ReservaDeMesa[] {
-  if (r.personas <= (suya ? suya.capacity + 1 : mesas[mesas.length - 1].capacity)) return suya ? [] : [r]
+  if (r.personas <= (suya ? suya.capacity + 1 : (mesas.at(-1)?.capacity ?? 0))) return suya ? [] : [r]
   const partes: ReservaDeMesa[] = []
   const otras = mesas.filter(m => m !== suya)
   for (let faltan = r.personas - (suya?.capacity ?? 0); faltan > 0 && otras.length; ) {
@@ -78,7 +80,7 @@ function repartir(mesas: MesaDelSalon[], reservas: ReservaDeMesa[]): Lugar {
   for (const r of [...reservas].sort(porHora)) {
     const suya = mesas.find(m => m.id === r.mesa && libre(puestas, m, r))
     if (suya) puestas.get(suya.id)!.push(r)
-    sueltas.push(...porMesa(mesas, r, suya))
+    sueltas.push(...porMesa(r.ademasDe ? mesas.filter(m => !r.ademasDe!.includes(m.id)) : mesas, r, suya))
   }
   return { puestas, sueltas: sueltas.sort(porHora) }
 }
