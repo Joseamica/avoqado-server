@@ -3249,7 +3249,7 @@ describe('reservation availability controller boundaries', () => {
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith({
       where: { id: 'class-product', venueId: 'venue-1', active: true },
-      select: { type: true },
+      select: { type: true, duration: true, durationMinutes: true },
     })
     expect(classAvailability).toHaveBeenCalledWith('venue-1', 'class-product', date, 100, 'UTC')
     expect(appointmentAvailability).not.toHaveBeenCalled()
@@ -3423,7 +3423,7 @@ describe('reservation availability controller boundaries', () => {
 
   // hz:341cde6e:D1: la página suma estas duraciones para buscar horas; si a un servicio le faltaba la suya, buscaba menos de lo que se reserva
   // y cada intento chocaba con «la duración cambió».
-  it('public venue info manda la duración con la que de verdad se reserva cada servicio de cita', async () => {
+  it('public venue info manda la duración con la que de verdad se reserva cada servicio de cita y cada evento', async () => {
     jest.spyOn(basePlanService, 'venueHasFeatureAccess').mockResolvedValue(false)
     jest.spyOn(ecommerceCapability, 'canVenueChargeOnline').mockResolvedValue(false)
     prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-1', name: 'Venue', slug: 'venue', type: 'SERVICES', timezone: 'UTC' } as any)
@@ -3464,7 +3464,7 @@ describe('reservation availability controller boundaries', () => {
       ['propia', 30],
       ['la-otra', 45],
       ['ninguna', 75],
-      ['evento', null],
+      ['evento', 75], // hz:390a177e:D1: igual que un servicio
       ['clase', null],
     ])
     expect(products[0]).not.toHaveProperty('durationMinutes')
