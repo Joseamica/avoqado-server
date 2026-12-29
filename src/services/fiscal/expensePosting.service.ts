@@ -199,7 +199,6 @@ async function postOneExpense(
   acct: (m: string) => string | undefined,
   tz: string,
   actorStaffId: string | null,
-  releer = true,
 ): Promise<PostedOutcome> {
   if (expense.posted) return { status: 'alreadyPosted' }
 
@@ -238,9 +237,10 @@ async function postOneExpense(
     return { status: 'posted', journalEntryId }
   } catch (e) {
     if (!(e instanceof GastoCambio)) throw e
-    // Lo pagaron, cancelaron o le hicieron su póliza a media generación: se toma como quedó. Los demás gastos no se detienen.
-    const comoQuedo = releer && (await prisma.expense.findFirst({ where: { id: expense.id, status: 'REGISTERED' } }))
-    return comoQuedo ? postOneExpense(venueId, comoQuedo, acct, tz, actorStaffId, false) : { status: 'skipped' }
+    // Lo pagaron, cancelaron o le hicieron su póliza a media generación: se toma como quedó. Termina porque un gasto sólo avanza
+    // (pendiente → pagado, sin póliza → con póliza). Los demás gastos no se detienen.
+    const comoQuedo = await prisma.expense.findFirst({ where: { id: expense.id, status: 'REGISTERED' } })
+    return comoQuedo ? postOneExpense(venueId, comoQuedo, acct, tz, actorStaffId) : { status: 'skipped' }
   }
 }
 

@@ -230,6 +230,15 @@ describe('generateExpensePoliciesForVenue', () => {
     expect(mPost.mock.calls[1][1].lines).toContainEqual({ ledgerAccountId: 'acc-CASH_RECEIPT', debitCents: 0, creditCents: 116_00 })
   })
 
+  it('lo pagan y otra persona genera su póliza mientras tanto → ya estaba, no «sin póliza»', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense({ paymentStatus: 'UNPAID' })])
+    p.expense.updateMany.mockResolvedValue({ count: 0 })
+    p.expense.findFirst
+      .mockResolvedValueOnce(dbExpense({ formaPago: '01' }))
+      .mockResolvedValueOnce({ ...dbExpense({ formaPago: '01' }), posted: true })
+    expect(await generateExpensePoliciesForVenue('v1')).toMatchObject({ posted: 0, alreadyPosted: 1, skipped: 0 })
+  })
+
   it('lo cancelan a media generación → se salta', async () => {
     p.expense.findMany.mockResolvedValue([dbExpense({})])
     p.expense.updateMany.mockResolvedValue({ count: 0 })
