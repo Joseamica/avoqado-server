@@ -1704,9 +1704,9 @@ function sinLlavesDeLineaRepetidas(items: CreateOrderItemInput[]): CreateOrderIt
  *   resuelve el SERVER desde `Terminal.fulfillmentAreaId`; `null`/undefined deja las
  *   líneas sin área ("se entrega en la caja, al momento"), que es el caso de todos
  *   los flujos que no son vales.
- * @param precioMostrado activa «se cobra el precio que vio el cliente» (sólo la creación de mostrador). SIN él, todo queda
- *   como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (vales, presupuestos), no se consulta el
- *   historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
+ * @param precioMostrado activa «se cobra el precio que vio el cliente» (la venta de mostrador y los sueltos de una venta de vales). SIN él,
+ *   todo queda como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (emitir un vale, presupuestos), no se
+ *   consulta el historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
  * @param db cliente de la transacción de quien llama; sin él, `prisma`. Quien lo pasa ya hizo el chequeo de preparación
  *   antes de abrir su transacción (ese chequeo consulta con su propio cliente).
  */
@@ -2396,67 +2396,16 @@ export async function anotarPreciosRespetadosEnTx(
 
 export type RefDePromocion = NonNullable<CreateOrderItemInput['promotionRef']>
 
-/** Lo que le falta (o le sobra) a un renglón de combo para poder venderse, en español; `null` si está bien o si no es un combo. */
-export function faltaDeLaPromocion(item: CreateOrderItemInput): string | null {
-  const ref = item.promotionRef
-  if (!ref) return null
-  const formaValida =
-    typeof ref.promotionId === 'string' &&
-    ref.promotionId.length > 0 &&
-    typeof ref.promotionInstanceId === 'string' &&
-    ref.promotionInstanceId.length > 0 &&
-    Array.isArray(ref.selections)
-  if (!formaValida) return 'promotionRef requiere promotionId, promotionInstanceId y selections'
-  // 🔴 Una línea es promoción O producto, nunca las dos. El servicio manda al motor todo lo que traiga promotionRef, así que un item mixto
-  // perdería su producto EN SILENCIO: se cobraría el combo y no la hamburguesa que el cajero también capturó. Es subcobro, así que se
-  // rechaza en vez de adivinar cuál de los dos quiso decir.
-  const traeLineaNormal =
-    (typeof item.productId === 'string' && item.productId.length > 0) ||
-    (typeof item.name === 'string' && item.name.length > 0) ||
-    typeof item.unitPrice === 'number'
-  if (traeLineaNormal) return 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón'
-  // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del
-  // valor. El contrato es una instancia por combo. Se tolera `quantity: 1` porque es lo que emite un carrito normal (su modelo de línea
-  // trae quantity=1 por default) y no cambia un centavo.
-  if (item.quantity != null && item.quantity !== 1)
-    return 'Una promoción no lleva cantidad: manda una línea por combo, cada una con su propio promotionInstanceId'
-  return null
-}
-
 /** Dedupe defensivo por instancia: dos líneas con el mismo instanceId son la MISMA promoción (un doble tap del cajero), no dos combos. */
 export const promocionesUnicasDe = (items: CreateOrderItemInput[]): RefDePromocion[] => [
   ...new Map(items.flatMap(it => (it.promotionRef ? [[it.promotionRef.promotionInstanceId, it.promotionRef] as const] : []))).values(),
 ]
 
-/**
- * Los combos de una venta nueva, con SU transacción: crea sus líneas, reparte el descuento al centavo y recalcula los totales de la orden.
- * Todo o nada: si el segundo truena, el primero se va con el rollback de la venta. Es el mismo servicio que usa el reducer offline.
- */
-export async function aplicarPromocionesEnTx(
-  tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; refs: RefDePromocion[]; soldAt: Date; deLaCola: boolean },
-): Promise<void> {
-  for (const ref of p.refs) {
-    const preparationOptions: [options?: { componentExternalIdPrefix: string }] = ref.selections.some(
-      s => s.serviceCourse?.preparationVersion === 1,
-    )
-      ? [{ componentExternalIdPrefix: `combo:${ref.promotionInstanceId}` }]
-      : []
-    await applyPromotionToOrder(
-      {
-        venueId: p.venueId,
-        orderId: p.orderId,
-        promotionId: ref.promotionId,
-        instanceId: ref.promotionInstanceId,
-        selections: ref.selections,
-        soldAt: p.soldAt,
-        deLaCola: p.deLaCola,
-      },
-      tx,
-      ...preparationOptions,
-    )
-  }
-}
+/** Los componentes de un combo con tiempos de cocina llevan un id propio por instancia; sin tiempos, nada. */
+export const opcionesDePreparacion = (ref: RefDePromocion): [options?: { componentExternalIdPrefix: string }] =>
+  ref.selections.some(s => s.serviceCourse?.preparationVersion === 1)
+    ? [{ componentExternalIdPrefix: `combo:${ref.promotionInstanceId}` }]
+    : []
 
 /**
  * La parte de `createOrderWithItems` de ANTES de su transacción (extraída sin cambiarla, S2b): valida, resuelve el personal, la
@@ -3525,15 +3474,23 @@ export async function crearVentaDeMostradorEnTx(
     }
   }
 
-  await aplicarPromocionesEnTx(tx, {
-    venueId,
-    orderId: createdOrder.id,
-    refs: promocionesUnicas,
-    // 🔴 hz:2790c379:D1: de la cola, la hora en que se cobró. Con la de la subida, un 2×1 que terminó durante la caída entraba a
-    // precio de lista y la venta quedaba debiendo lo que nadie debe.
-    soldAt: enLaCola ? precioMostrado.horaDeLaVenta : new Date(),
-    deLaCola: enLaCola,
-  })
+  for (const ref of promocionesUnicas) {
+    await applyPromotionToOrder(
+      {
+        venueId,
+        orderId: createdOrder.id,
+        promotionId: ref.promotionId,
+        instanceId: ref.promotionInstanceId,
+        selections: ref.selections,
+        // 🔴 hz:2790c379:D1: de la cola, la hora en que se cobró. Con la de la subida, un 2×1 que terminó durante la caída entraba a
+        // precio de lista y la venta quedaba debiendo lo que nadie debe.
+        soldAt: enLaCola ? precioMostrado.horaDeLaVenta : new Date(),
+        deLaCola: enLaCola,
+      },
+      tx,
+      ...opcionesDePreparacion(ref),
+    )
+  }
 
   // 🔴 DINERO. `applyPromotionToOrder` recalcula los totales con
   // `recalculateOrderTotals`, que es COMPARTIDO y sólo sabe de líneas,

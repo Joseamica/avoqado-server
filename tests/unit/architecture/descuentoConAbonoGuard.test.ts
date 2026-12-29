@@ -200,6 +200,8 @@ const EXENTOS: Record<string, string> = {
     'CUENTA NUEVA: la venta de la liga nace en esta operación, antes del cobro.',
   'services/exchanges/exchangeTx.ts#createExchangeSaleInTx': 'CUENTA NUEVA: la venta del «Cambio» nace en esta operación.',
   'services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx': 'CUENTA NUEVA: la venta de mostrador nace en esta operación.',
+  'services/mobile/order.mobile.service.ts#registrarCortesiasEnTx':
+    'CUENTA NUEVA: sólo la llaman la venta de mostrador y la de vales, que nacen en esa misma operación.',
   'services/tpv/order.tpv.service.ts#runCreateOrderTransaction': 'CUENTA NUEVA: la cuenta nace en esta operación.',
   'services/online-ordering/beneficios.service.ts#aplicarCuponEnTx':
     'CUENTA NUEVA: el pedido en línea se arma antes de su cobro (Codex r6 lo verificó).',

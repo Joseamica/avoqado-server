@@ -87,19 +87,20 @@ import {
 } from '../kds/kitchenTicketAuthoring.service'
 import {
   anotarPreciosRespetadosEnTx,
-  aplicarPromocionesEnTx,
   buildOrderItemsData,
   CreateOrderItemInput,
-  faltaDeLaPromocion,
   membresiaDeLaSesion,
   pideAprobacionDeGerente,
   ponerCortesias,
+  opcionesDePreparacion,
   promocionesUnicasDe,
   registrarCortesiasEnTx,
   validarCortesias,
   type CreateOrderInput,
 } from './order.mobile.service'
 import { assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
+import { applyPromotionToOrder } from '../promotions/promotion.service'
+import { faltaDeLaPromocion } from '../promotions/validatePromotion'
 
 const DEFAULT_CLAIM_TTL_SECONDS = 300
 const DEFAULT_SESSION_MAX_AGE_MINUTES = 30
@@ -2612,7 +2613,20 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
           }
           // Los combos: crean sus renglones y recalculan la cuenta. Aquí, antes de cualquier fila de descuento, el recálculo conserva en la
           // cabecera el descuento de los vales y de los sueltos; y antes del freno de inventario, que también debe ver sus productos.
-          await aplicarPromocionesEnTx(tx, { venueId, orderId: order.id, refs: promociones, soldAt: ahora, deLaCola: false })
+          for (const ref of promociones) {
+            await applyPromotionToOrder(
+              {
+                venueId,
+                orderId: order.id,
+                promotionId: ref.promotionId,
+                instanceId: ref.promotionInstanceId,
+                selections: ref.selections,
+                soldAt: ahora,
+              },
+              tx,
+              ...opcionesDePreparacion(ref),
+            )
+          }
           // 🔴 D5: antes de mandar la tarjeta a la terminal (o de recibir el efectivo), un freno de sólo lectura: si la liquidación de esta
           // venta va a rechazar por inventario, se dice ahora con su mismo 409 y todo se revierte (ni orden ni renglones; la sesión sigue
           // abierta con sus vales). La liquidación no cambia.

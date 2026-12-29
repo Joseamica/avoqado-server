@@ -101,3 +101,36 @@ export function validatePromotionForPublish(draft: PromotionDraft): ValidationRe
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true }
 }
+
+/** Lo que le falta (o le sobra) a un renglón de combo para poder venderse, en español; `null` si está bien o si no es un combo. */
+export function faltaDeLaPromocion(item: {
+  promotionRef?: { promotionId?: unknown; promotionInstanceId?: unknown; selections?: unknown } | null
+  productId?: unknown
+  name?: unknown
+  unitPrice?: unknown
+  quantity?: unknown
+}): string | null {
+  const ref = item.promotionRef
+  if (!ref) return null
+  const formaValida =
+    typeof ref.promotionId === 'string' &&
+    ref.promotionId.length > 0 &&
+    typeof ref.promotionInstanceId === 'string' &&
+    ref.promotionInstanceId.length > 0 &&
+    Array.isArray(ref.selections)
+  if (!formaValida) return 'promotionRef requiere promotionId, promotionInstanceId y selections'
+  // 🔴 Una línea es promoción O producto, nunca las dos. El servicio manda al motor todo lo que traiga promotionRef, así que un item mixto
+  // perdería su producto EN SILENCIO: se cobraría el combo y no la hamburguesa que el cajero también capturó. Es subcobro, así que se
+  // rechaza en vez de adivinar cuál de los dos quiso decir.
+  const traeLineaNormal =
+    (typeof item.productId === 'string' && item.productId.length > 0) ||
+    (typeof item.name === 'string' && item.name.length > 0) ||
+    typeof item.unitPrice === 'number'
+  if (traeLineaNormal) return 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón'
+  // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del
+  // valor. El contrato es una instancia por combo. Se tolera `quantity: 1` porque es lo que emite un carrito normal (su modelo de línea
+  // trae quantity=1 por default) y no cambia un centavo.
+  if (item.quantity != null && item.quantity !== 1)
+    return 'Una promoción no lleva cantidad: manda una línea por combo, cada una con su propio promotionInstanceId'
+  return null
+}
