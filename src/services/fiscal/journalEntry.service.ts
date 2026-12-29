@@ -156,6 +156,8 @@ export async function postJournalEntry(
   actor: { staffId?: string | null },
   /** El contribuyente con el que quien llama calculó la póliza: si el RFC de la sucursal ya es otro, no se escribe. */
   contribuyenteEsperado?: { organizationId: string; rfc: string },
+  /** Lo que debe quedar guardado JUNTO con la póliza nueva, en su misma transacción (si lanza, no hay póliza). Con una que ya existía no corre. */
+  alCrear?: (tx: Prisma.TransactionClient, entryId: string) => Promise<void>,
 ): Promise<JournalEntryDTO> {
   const scope = await requireScope(venueId)
   if (contribuyenteEsperado && (contribuyenteEsperado.organizationId !== scope.organizationId || contribuyenteEsperado.rfc !== scope.rfc)) {
@@ -276,6 +278,7 @@ export async function postJournalEntry(
             },
             select: { id: true },
           })
+          await alCrear?.(tx, created.id)
           await quedaHecho(tx, 'add_journal_entry')
           return { id: created.id, isNew: true }
         },

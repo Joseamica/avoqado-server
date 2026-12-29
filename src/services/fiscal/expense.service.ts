@@ -14,6 +14,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
+import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 
 /**
  * Gastos / CFDIs recibidos de proveedores (Buzón) — Capa B, lado de ENTRADAS.
@@ -98,6 +99,8 @@ export interface ExpenseDTO {
   tipoTercero: DiotTipoTercero
   comprobanteTipo: ReceivedComprobanteTipo
   metodoPago: ExpenseMetodoPago
+  /** Con qué se pagó (c_FormaPago del SAT; '01' = efectivo). null = no se dijo. */
+  formaPago: string | null
   categoria: ExpenseCategoria
   fechaEmision: string
   fechaPago: string | null
@@ -136,6 +139,23 @@ async function requireScope(venueId: string): Promise<CatalogScope> {
 
 const isInt = (n: number) => Number.isInteger(n)
 
+/** Forma de pago '01' = efectivo (catálogo SAT). Cualquier otra ⇒ banco. */
+export function isCashForma(formaPago: string | null | undefined): boolean {
+  return (formaPago ?? '').trim() === '01'
+}
+
+const CASH_DEDUCTION_LIMIT_CENTS = 2000_00
+
+/**
+ * LISR art. 27-III (lo que pidió el contador; no es un «efectivo = no deducible» plano). Pagado en efectivo NO es deducible si:
+ *   · pasa de $2,000 (el total del comprobante, con IVA), o
+ *   · es combustible, de cualquier monto.
+ * Sin deducción tampoco hay IVA acreditable (LIVA art. 5-I). Se decide al PAGAR: en el alta de un gasto pagado y en `markExpensePaid`.
+ */
+export function efectivoNoDeducible(e: { formaPago?: string | null; categoria: ExpenseCategoria; totalCents: number }): boolean {
+  return isCashForma(e.formaPago) && (e.categoria === 'COMBUSTIBLE' || e.totalCents > CASH_DEDUCTION_LIMIT_CENTS)
+}
+
 /** Deriva el tipo de tercero (para DIOT) a partir del RFC del proveedor. */
 export function deriveTipoTercero(proveedorRfc: string): DiotTipoTercero {
   const rfc = proveedorRfc.toUpperCase().trim()
@@ -163,6 +183,7 @@ function mapExpense(e: {
   tipoTercero: DiotTipoTercero
   comprobanteTipo: ReceivedComprobanteTipo
   metodoPago: ExpenseMetodoPago
+  formaPago: string | null
   categoria: ExpenseCategoria
   fechaEmision: Date
   fechaPago: Date | null
@@ -195,6 +216,7 @@ function mapExpense(e: {
     tipoTercero: e.tipoTercero,
     comprobanteTipo: e.comprobanteTipo,
     metodoPago: e.metodoPago,
+    formaPago: e.formaPago,
     categoria: e.categoria,
     fechaEmision: e.fechaEmision.toISOString().slice(0, 10),
     fechaPago: e.fechaPago ? e.fechaPago.toISOString().slice(0, 10) : null,
@@ -227,8 +249,14 @@ function mapExpense(e: {
  * RFC del proveedor, deriva el tipo de tercero y deduplica por folio fiscal. Idempotente por
  * (org, rfc, uuid) y (org, rfc, dedupeKey).
  */
-export async function createExpense(venueId: string, input: CreateExpenseInput, actor: { staffId?: string | null }): Promise<ExpenseDTO> {
-  const scope = await requireScope(venueId)
+export async function createExpense(
+  venueId: string,
+  input: CreateExpenseInput,
+  actor: { staffId?: string | null },
+  /** El contribuyente contra el que ya se validó el comprobante; sin él, el de la sucursal en este momento. */
+  contribuyente?: CatalogScope,
+): Promise<ExpenseDTO> {
+  const scope = contribuyente ?? (await requireScope(venueId))
 
   // --- Validación de forma ---
   const proveedorRfc = (input.proveedorRfc ?? '').toUpperCase().trim()
@@ -290,25 +318,15 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
   const metodoPago: ExpenseMetodoPago = input.metodoPago ?? 'PUE'
   const uuid = input.uuid && input.uuid.trim() ? input.uuid.trim().toUpperCase() : null
 
-  // Deducibilidad por DEFAULT según forma de pago, tipo de gasto e importe (LISR art. 27-III). No es un
-  // "efectivo = no deducible" plano — depende del monto y del tipo de gasto (lo que pidió el contador):
-  //   · Efectivo ≤ $2,000 por operación → SÍ deducible.
-  //   · Efectivo > $2,000 → NO deducible (debe pagarse por medio electrónico).
-  //   · Combustible en efectivo → NO deducible a cualquier monto (siempre requiere pago electrónico).
-  //   · Pago electrónico → deducible.
-  // Siempre se puede forzar con `deducible`/`ivaAcreditable` explícitos. El IVA acreditable sigue a la
-  // deducibilidad (si el gasto no es deducible para ISR, su IVA tampoco es acreditable).
   const categoria = input.categoria ?? 'GASTO_GENERAL'
-  const paidCash = (input.formaPago ?? null) === '01'
-  const CASH_DEDUCTION_LIMIT_CENTS = 2000_00
-  let defaultDeducible = true
-  if (paidCash) {
-    if (categoria === 'COMBUSTIBLE') defaultDeducible = false
-    else if (totalCents > CASH_DEDUCTION_LIMIT_CENTS) defaultDeducible = false
-  }
 
   // --- Estado de pago (cash-basis) ---
   const paid = input.paid ?? metodoPago === 'PUE'
+
+  // Deducibilidad por DEFAULT (LISR 27-III, ver `efectivoNoDeducible`). Siempre se puede forzar con `deducible`/`ivaAcreditable`
+  // explícitos. Sin deducción no hay IVA acreditable (LIVA 5-I), aunque lo pidan suelto.
+  const deducible = input.deducible ?? !(paid && efectivoNoDeducible({ formaPago: input.formaPago, categoria, totalCents }))
+
   let paymentStatus: ExpensePaymentStatus = 'UNPAID'
   let fechaPagoStr: string | null = null
   let paidCents = 0
@@ -355,8 +373,8 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
         ivaRetenidoCents,
         totalCents,
         taxBreakdown: input.taxBreakdown ?? Prisma.JsonNull,
-        deducible: input.deducible ?? defaultDeducible,
-        ivaAcreditable: input.ivaAcreditable ?? defaultDeducible,
+        deducible,
+        ivaAcreditable: deducible && (input.ivaAcreditable ?? true),
         paymentStatus,
         paidCents,
         paidPeriod,
@@ -378,7 +396,7 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
       entityId: created.id,
       staffId: actor.staffId ?? null,
       venueId,
-      data: { proveedorRfc, totalCents, metodoPago, paymentStatus, uuid },
+      data: { proveedorRfc, totalCents, metodoPago, formaPago: created.formaPago, paymentStatus, uuid },
     })
 
     // Sugerencia por monto (decisión del founder: "sugerir por monto, confirmar a mano"): si por su
@@ -459,30 +477,34 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
   return { needsFiscalSetup: false, organizationId: scope.organizationId, rfc: scope.rfc, expenses: rows.map(mapExpense), summary }
 }
 
+/** c_ClaveProdServ de lo que mueve un vehículo: diésel, gasolina regular y premium. El gas LP no: es el de la cocina. */
+const CLAVES_DE_COMBUSTIBLE = new Set(['15101505', '15101514', '15101515'])
+
 /**
  * Importa un gasto desde el XML de un CFDI recibido. Resuelve el RFC del contribuyente (receptor),
  * parsea el CFDI (valida que el receptor seamos nosotros), y crea el gasto. Reusa toda la validación
  * de createExpense (cuadre, dedupe por UUID, estado de pago).
  */
 export async function importExpenseFromXml(venueId: string, xml: string, actor: { staffId?: string | null }): Promise<ExpenseDTO> {
-  const scope = await resolveScopeOrNull(venueId)
-  if (!scope) {
-    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
-  }
+  const scope = await requireScope(venueId)
   const cfdi = parseCfdiReceived(xml, scope.rfc)
+  const { expense, conceptos } = cfdi
   const aviso = avisoSiNoEstaEnPesos(cfdi)
   if (aviso) {
     // Si ya la registraron a mano con su UUID, se dice eso: el aviso les pediría registrarla otra vez.
     // Sin UUID no se busca: la clave llevaría el importe en la otra moneda.
     const yaEsta =
-      cfdi.expense.uuid &&
+      expense.uuid &&
       (await prisma.expense.findFirst({
-        where: { organizationId: scope.organizationId, rfc: scope.rfc, dedupeKey: buildDedupeKey(cfdi.expense) },
+        where: { organizationId: scope.organizationId, rfc: scope.rfc, dedupeKey: buildDedupeKey(expense) },
         select: { id: true },
       }))
     throw new BadRequestError(yaEsta ? YA_REGISTRADO : aviso)
   }
-  return createExpense(venueId, { ...cfdi.expense, venueId }, actor)
+  const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
+  // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
+  const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMAS_DE_PAGO_SAT.has(expense.formaPago ?? '')
+  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope)
 }
 
 export interface AcreditableResult {
@@ -512,27 +534,23 @@ export async function getAcreditablePagado(venueId: string, period: string): Pro
 
   // Filtra por RFC (no por org): la declaración cubre TODOS los locales del contribuyente, aun en
   // otra organización Avoqado. El rfc se guarda normalizado (mayúsculas) al crear, igual que el scope.
-  const agg = await prisma.expense.aggregate({
-    where: {
-      rfc: scope.rfc,
-      status: 'REGISTERED',
-      comprobanteTipo: 'INGRESO',
-      deducible: true,
-      ivaAcreditable: true,
-      paymentStatus: 'PAID',
-      paidPeriod: period,
-    },
+  // Una sola lectura: dos podían mezclar el antes y el después de un pago.
+  const pagados = await prisma.expense.groupBy({
+    by: ['deducible', 'ivaAcreditable'],
+    where: { rfc: scope.rfc, status: 'REGISTERED', comprobanteTipo: 'INGRESO', paymentStatus: 'PAID', paidPeriod: period },
     _sum: { ivaCents: true, ivaRetenidoCents: true, isrRetenidoCents: true },
     _count: { _all: true },
   })
+  const acreditable = pagados.find(g => g.deducible && g.ivaAcreditable)
 
   return {
     organizationId: scope.organizationId,
     rfc: scope.rfc,
     period,
-    acreditablePagadoCents: agg._sum.ivaCents ?? 0,
-    ivaRetenidoTercerosCents: agg._sum.ivaRetenidoCents ?? 0,
-    isrRetenidoTercerosCents: agg._sum.isrRetenidoCents ?? 0,
-    expenseCount: agg._count._all,
+    acreditablePagadoCents: acreditable?._sum.ivaCents ?? 0,
+    // Lo que se le retuvo al proveedor se entera al SAT aunque el gasto no sea deducible (honorarios pagados en efectivo).
+    ivaRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.ivaRetenidoCents ?? 0), 0),
+    isrRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.isrRetenidoCents ?? 0), 0),
+    expenseCount: acreditable?._count._all ?? 0,
   }
 }
