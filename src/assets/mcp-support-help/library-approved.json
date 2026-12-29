@@ -765,7 +765,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "9a6911c6349fa86fa67f071a7a546da4729e95a7cbb73f68dc311720abb63275",
+      "sha256": "473bf4fc375c9809a8e0b3ab818cf5789e73868aa5293e4ebabaa7b1f7544fe0",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -2064,7 +2064,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "29b08d7f9c6eb25363bde959ff2e2211f86fa10c7a02626ba27c72126b82acf5",
+      "sha256": "e95ef8d3fd34c342ceb935abddacca55ca0f2266823cb53830b6e1aa365cdc39",
       "requiredPermissions": [
         "payments:create"
       ]

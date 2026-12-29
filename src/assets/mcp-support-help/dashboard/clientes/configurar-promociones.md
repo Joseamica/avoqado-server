@@ -38,7 +38,7 @@ keywords:
 
 Un **descuento** es la regla: cuánto, a qué productos y cuándo. Un **cupón** es un código ligado a un descuento.
 
-Un descuento se pone solo únicamente donde lo marques: en la **Caja** (la tableta, la computadora y la terminal de cobro, con y sin internet) o en la **Tienda en línea** (a quien entra con su cuenta). Donde no, lo escoge tu equipo. En el iPad todavía no se pone solo.
+Un descuento se pone solo únicamente donde lo marques: en la **Caja** (la tableta, la computadora y, desde su versión 2.25.4, la terminal de cobro; con y sin internet) o en la **Tienda en línea** (a quien entra con su cuenta). Donde no, lo escoge tu equipo. En el iPad todavía no se pone solo.
 
 ## Pasos
 
