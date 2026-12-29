@@ -80,8 +80,8 @@ function rechazoDeValidacion(reason: ValidationReason): ValidationResult {
  *      code's owner.
  *   4. `intendedOrderId`, when given, is not a gift-card account (R1: selling a gift card is not a purchase, so a referral
  *      bound to it would never qualify — `GIFT_CARD_SALE`). The charge already happened, so this never blocks the sale.
- *   5. The presenter must have no PRIOR PAID sale in this venue ("prior" = paid before `intendedOrderId`, once that one is paid). A
- *      paid gift-card account does not count either: the referral is captured at the first real purchase.
+ *   5. The presenter must have no PRIOR PAID sale in this venue. A paid gift-card account does not count either: the referral
+ *      is captured at the first real purchase.
  *
  * 🔴 Rule 5 used to be "zero prior Orders in this venue, in any state", and
  * that was a defect in two directions at once (founder decision 2026-08-18,
@@ -119,8 +119,6 @@ export async function validateReferralCode(input: ValidateInput): Promise<Valida
   )
 }
 
-const DINERO_COBRADO = { status: 'COMPLETED', type: { in: ['REGULAR', 'FAST'] } } satisfies Prisma.PaymentWhereInput
-
 /** La validación, dentro de una transacción que ya tomó el candado de la clienta y resolvió su ficha (la captura, Codex r7 #2). */
 export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.TransactionClient): Promise<ValidationResult> {
   const config = await db.referralProgramConfig.findUnique({
@@ -150,17 +148,6 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
     return rechazoDeValidacion('GIFT_CARD_SALE')
   }
 
-  // hz:f0195707:D2 (Codex r5 #1): registrar una venta YA pagada da lo mismo que haberlo hecho cuando terminó de pagarse: sólo cuentan las
-  // compras que la clienta ya había pagado (o abonado) para entonces. Antes, dos cajas a la vez se descartaban entre sí y nadie sumaba, y
-  // un registro tardío no podía corregirlo. Si la venta aún debe, o no es de ella, cuenta cualquiera, como siempre (r6 #2 y #3).
-  const pagoFinal = intendedOrderId
-    ? await db.payment.findFirst({
-        where: { orderId: intendedOrderId, order: { paymentStatus: 'PAID', customerId: input.newCustomerId }, ...DINERO_COBRADO },
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      })
-    : null
-  const antes = { createdAt: { lt: pagoFinal?.createdAt } }
   const priorPaidOrderCount = await db.order.count({
     where: {
       customerId: input.newCustomerId,
@@ -168,12 +155,7 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
       ...(intendedOrderId ? { id: { not: intendedOrderId } } : {}),
       OR: [{ paymentStatus: 'PAID' }, { payments: { some: { status: 'COMPLETED', type: 'REGULAR' } } }],
       // `AND`, never a top-level key: it must not collide with the `OR` above.
-      AND: [
-        WHERE_ORDEN_SIN_TARJETAS,
-        ...(pagoFinal
-          ? [{ OR: [{ payments: { some: { ...DINERO_COBRADO, ...antes } } }, { payments: { none: DINERO_COBRADO }, ...antes }] }]
-          : []),
-      ],
+      AND: [WHERE_ORDEN_SIN_TARJETAS],
     },
   })
   // hz:0dc01bdd:D17 (Codex r2 #2): una clienta nueva cuenta UNA vez, aunque después la hayan quitado de aquella venta en el panel.

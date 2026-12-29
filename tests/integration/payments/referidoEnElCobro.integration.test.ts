@@ -174,69 +174,30 @@ describe('el código de quien recomendó viaja en el cobro de un puro importe', 
     expect((await referidos()).map(r => r.referredCustomerId)).toEqual(conOtra ? [] : [clienta])
   })
 
-  // Codex r3 #5 y r5 #1: «cliente nuevo» = no tenía una compra pagada cuando pagó ÉSTA. Las que pagó después no le quitan su primera.
-  it('dos cajas cobran a la vez a la misma clienta y las dos ventas ya están pagadas al registrar: cuenta la primera, una vez', async () => {
+  // hz:f0195707:D2: «cliente nuevo» = no tiene otra compra pagada, como siempre. Límite aceptado (huecos-extremadamente-raros.md, 28-dic): si las
+  // dos ventas ya están pagadas antes de registrar, se descartan entre sí. Nunca cuentan dos.
+  it('dos cajas cobran a la vez a la misma clienta y las dos ventas ya están pagadas al registrar: no cuenta ninguna, nunca dos', async () => {
     const primera = await efectivoSinRegistrar()
     const segunda = await efectivoSinRegistrar()
 
     await Promise.all([correrElEfecto(segunda.id), correrElEfecto(primera.id)])
-    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', qualifyingOrderId: primera.orderId }])
-    expect(await sumados()).toBe(1)
+    expect(await referidos()).toEqual([])
+    expect(await sumados()).toBe(0)
   })
 
-  it('soporte registra tarde la primera compra aunque ya haya vuelto a comprar; con la segunda no se puede (Codex r5 #2)', async () => {
+  it('soporte lo registra a mano después de cobrar: cuenta; repetirlo termina de contar el que faltaba; si ya volvió a comprar, no', async () => {
     const primera = await efectivoSinRegistrar()
-    const segunda = await efectivo({ referralCode: undefined })
-    await expect(registrarAMano(segunda.orderId!)).rejects.toThrow('EXISTING_CUSTOMER')
     await registrarAMano(primera.orderId!)
     expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', qualifyingOrderId: primera.orderId }])
 
-    // Si se guardó y faltó contarlo, repetirlo a mano lo cuenta, aunque conteste que esa venta ya lo tiene.
+    // Si se guardó y faltó contarlo, repetirlo lo cuenta, aunque conteste que esa venta ya lo tiene.
     await prisma.referral.updateMany({ where: { venueId: f.venueId }, data: { status: 'PENDING', qualifiedAt: null } })
     await prisma.customer.update({ where: { id: recomienda }, data: { referralCount: 0 } })
     await expect(registrarAMano(primera.orderId!)).rejects.toMatchObject({ code: 'P2002' })
     expect(await sumados()).toBe(1)
-  })
 
-  // Codex r4 #2 y r6 #2: ni la fecha en que se CREÓ la cuenta ni un abono de antes dan por nueva a quien ya había comprado.
-  it.each([
-    ['sin abono', false],
-    ['con un abono de antes', true],
-  ])(
-    'un código puesto en una cuenta abierta antes (%s), cuando ya pagó otra, no cuenta: ni debiendo ni ya pagada',
-    async (_caso, conAbono) => {
-      const abierta = await prisma.order.create({
-        data: { venueId: f.venueId, orderNumber: `ABIERTA-${randomUUID()}`, customerId: clienta, subtotal: 50, taxAmount: 0, total: 50 },
-      })
-      const pagar = (amount: number, paymentStatus: 'PARTIAL' | 'PAID') =>
-        prisma.$transaction([
-          prisma.payment.create({
-            data: {
-              venueId: f.venueId,
-              orderId: abierta.id,
-              amount,
-              method: 'CASH',
-              status: 'COMPLETED',
-              feePercentage: 0,
-              feeAmount: 0,
-              netAmount: amount,
-            },
-          }),
-          prisma.order.update({ where: { id: abierta.id }, data: { paymentStatus } }),
-        ])
-      if (conAbono) await pagar(20, 'PARTIAL')
-      await efectivo({ referralCode: undefined })
-
-      await expect(registrarAMano(abierta.id)).rejects.toThrow('EXISTING_CUSTOMER')
-      await pagar(conAbono ? 30 : 50, 'PAID')
-      await expect(registrarAMano(abierta.id)).rejects.toThrow('EXISTING_CUSTOMER')
-    },
-  )
-
-  it('por equivocación se usa el ticket de una venta sin cliente: quien ya compró sigue sin contar como nueva (Codex r6 #3)', async () => {
-    const anonima = await efectivo({ customerId: undefined, referralCode: undefined })
-    await efectivo({ referralCode: undefined })
-    await expect(registrarAMano(anonima.orderId!)).rejects.toThrow('EXISTING_CUSTOMER')
+    const segunda = await efectivo({ referralCode: undefined })
+    await expect(registrarAMano(segunda.orderId!)).rejects.toThrow('EXISTING_CUSTOMER')
   })
 
   it('una clienta que ya había comprado sigue sin contar como nueva', async () => {

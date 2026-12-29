@@ -20,7 +20,6 @@ jest.mock('@/utils/prismaClient', () => ({
     referral: { create: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
     staffVenue: { findFirst: jest.fn() },
     order: { count: jest.fn(), findFirst: jest.fn() },
-    payment: { findFirst: jest.fn() },
     orderItem: { findFirst: jest.fn() },
   },
 }))
