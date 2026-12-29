@@ -5,6 +5,8 @@
 import {
   CAMBIO_CRUZADO,
   dondeEscribir,
+  FALTA_LA_HORA_DE_FIN,
+  FALTA_LA_HORA_DE_INICIO,
   FORMA_INVALIDA,
   LIMITE_INVALIDO,
   RANGO_AL_REVES,
@@ -144,7 +146,42 @@ describe('validarCambioDeDescuento · familia C (vigencia, D37)', () => {
   })
 })
 
+describe('validarCambioDeDescuento · familia E (las dos horas o ninguna, hz:3d4be3d8:D3)', () => {
+  const de18a22 = guardado({ timeFrom: '18:00', timeUntil: '22:00' })
+  const sinHoras = guardado({ timeFrom: null, timeUntil: null })
+
+  it('crear o duplicar con una sola hora: no; con las dos o sin ninguna: sí', () => {
+    expect(validarCambioDeDescuento(null, { timeFrom: '18:00' })).toBe(FALTA_LA_HORA_DE_FIN)
+    expect(validarCambioDeDescuento(null, { timeFrom: null, timeUntil: '22:00' })).toBe(FALTA_LA_HORA_DE_INICIO)
+    expect(validarCambioDeDescuento(null, { timeFrom: '18:00', timeUntil: '22:00' })).toBeNull()
+    expect(validarCambioDeDescuento(null, { timeFrom: null, timeUntil: null })).toBeNull()
+  })
+
+  it('🔴 editar mira el resultado: otra persona ya le quitó el horario y ésta, con su formulario viejo, sólo mueve una hora', () => {
+    expect(validarCambioDeDescuento(sinHoras, { timeFrom: '17:00' })).toBe(FALTA_LA_HORA_DE_FIN)
+    expect(validarCambioDeDescuento(sinHoras, { timeUntil: '23:00' })).toBe(FALTA_LA_HORA_DE_INICIO)
+    expect(validarCambioDeDescuento(de18a22, { timeUntil: null })).toBe(FALTA_LA_HORA_DE_FIN)
+    expect(validarCambioDeDescuento(de18a22, { timeFrom: '' })).toBe(FALTA_LA_HORA_DE_INICIO)
+    expect(validarCambioDeDescuento(de18a22, { timeFrom: '17:00' })).toBeNull()
+    expect(validarCambioDeDescuento(de18a22, { timeFrom: null, timeUntil: null })).toBeNull()
+  })
+
+  it('uno viejo que YA tiene una sola: editar otra cosa sí; mandarle horas, sólo si queda con las dos o sin ninguna', () => {
+    const aMedias = guardado({ timeFrom: '18:00', timeUntil: null })
+    expect(validarCambioDeDescuento(aMedias, { name: 'Otro', active: false })).toBeNull()
+    expect(validarCambioDeDescuento(aMedias, { timeFrom: '17:00' })).toBe(FALTA_LA_HORA_DE_FIN)
+    expect(validarCambioDeDescuento(aMedias, { timeUntil: '22:00' })).toBeNull()
+    expect(validarCambioDeDescuento(aMedias, { timeFrom: null })).toBeNull()
+  })
+})
+
 describe('dondeEscribir · dos ediciones a la vez', () => {
+  it('🔴 dos guardados en el mismo instante: si el cambio trae una hora, se escribe sólo si las dos siguen como se leyeron', () => {
+    const leido = guardado({ timeFrom: '18:00', timeUntil: '22:00' })
+    expect(dondeEscribir('d1', leido, { timeFrom: '17:00' })).toEqual({ id: 'd1', timeFrom: '18:00', timeUntil: '22:00' })
+    expect(dondeEscribir('d1', leido, { active: false })).toEqual({ id: 'd1' })
+  })
+
   it('🔴 Codex D37 r3 #1: si el cambio trae una fecha, se escribe sólo si las dos fechas siguen como se leyeron (dos guardados a la vez)', () => {
     const leido = guardado({ validFrom: new Date('2026-12-10T06:00:00.000Z'), validUntil: new Date('2026-12-21T05:59:59.999Z') })
     expect(dondeEscribir('k1', leido, { validUntil: new Date('2026-12-13T05:59:59.999Z') })).toEqual({

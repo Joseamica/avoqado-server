@@ -395,14 +395,6 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
     }
   }
 
-  // Validate time-based configuration
-  if (data.timeFrom && !data.timeUntil) {
-    throw new BadRequestError('Indica también la hora de fin del horario')
-  }
-  if (data.timeUntil && !data.timeFrom) {
-    throw new BadRequestError('Indica también la hora de inicio del horario')
-  }
-
   // Validate value based on type
   if (data.type === 'PERCENTAGE') {
     if (data.value < 0 || data.value > 100) {

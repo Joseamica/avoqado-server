@@ -11,6 +11,8 @@
  *   que YA está así se conserva mientras no se le manden fechas.
  * - Familia D (hz:ca356e9f:D1): el tipo y su número van en pareja. Una cortesía siempre guarda 100 (`valorAlEditar`), así que dejar de
  *   serlo exige decir el número: heredar ese 100 volvía «50 %» un descuento del 100 %.
+ * - Familia E (hz:3d4be3d8:D3): el horario lleva las dos horas o ninguna; con una sola valía todo el día (`isWithinVenueSchedule`). Uno
+ *   viejo que YA tiene una sola se conserva mientras no se le manden horas.
  */
 import { DiscountScope, DiscountType } from '@prisma/client'
 
@@ -21,6 +23,8 @@ export const FALTA_EL_VALOR = 'Este descuento está guardado como cortesía; vue
 export const CAMBIO_CRUZADO = 'Alguien más lo cambió mientras lo editabas; vuelve a abrirlo e inténtalo otra vez'
 export const RANGO_AL_REVES =
   '«Válido desde» tiene que ser antes de «Válido hasta». Revisa las fechas (si alguien más las cambió, vuelve a abrirlo)'
+export const FALTA_LA_HORA_DE_FIN = 'Indica también la hora de fin del horario'
+export const FALTA_LA_HORA_DE_INICIO = 'Indica también la hora de inicio del horario'
 
 const LIMITES = ['maxTotalUses', 'maxUsesPerCustomer', 'maxUses'] as const
 const REGLA = ['scope', 'targetCategoryIds', ...LIMITES] as const
@@ -29,8 +33,11 @@ const TIPOS = new Set<unknown>(Object.values(DiscountType))
 const PAREJA = ['type', 'value'] as const
 
 const FECHAS = ['validFrom', 'validUntil'] as const
+const HORAS = ['timeFrom', 'timeUntil'] as const
 
-type Guardado = Partial<Record<(typeof REGLA)[number] | (typeof FECHAS)[number] | (typeof PAREJA)[number], unknown>>
+type Guardado = Partial<
+  Record<(typeof REGLA)[number] | (typeof FECHAS)[number] | (typeof PAREJA)[number] | (typeof HORAS)[number], unknown>
+>
 
 /**
  * Un extremo de la vigencia en ms, leído IGUAL que lo guardan las puertas (`valor ? new Date(valor) : null`): un falso (null, '', 0)
@@ -85,6 +92,13 @@ export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Reco
     const hasta = final('validUntil')
     if (desde !== null && hasta !== null && desde > hasta) return RANGO_AL_REVES
   }
+
+  // Familia E: igual que las fechas, mira cómo quedan las dos.
+  if (!guardado || HORAS.some(campo => cambio[campo] !== undefined)) {
+    const [desde, hasta] = HORAS.map(campo => (cambio[campo] !== undefined ? cambio[campo] : guardado?.[campo]))
+    if (desde && !hasta) return FALTA_LA_HORA_DE_FIN
+    if (hasta && !desde) return FALTA_LA_HORA_DE_INICIO
+  }
   return null
 }
 
@@ -95,11 +109,11 @@ export function validarCambioDeDescuento(guardado: Guardado | null, cambio: Reco
  */
 export function dondeEscribir(id: string, guardado: Guardado, cambio: Record<string, unknown>) {
   const where: Record<string, unknown> = { id }
-  // Tres grupos, cada uno protegido SÓLO si el cambio lo trae: la regla (alcance, categorías, límites); la pareja tipo y número (sin
-  // ella, dos guardados a la vez dejaban una cortesía en 30 o un fijo de $30 en $100); y las fechas de la vigencia (D37, Codex r3 #1:
-  // no dejan «desde» después de «hasta»). Separados para que guardar un límite no choque con otra persona que sólo movió una fecha,
-  // ni al revés (r4 #2).
-  for (const grupo of [REGLA, PAREJA, FECHAS] as const) {
+  // Cuatro grupos, cada uno protegido SÓLO si el cambio lo trae: la regla (alcance, categorías, límites); la pareja tipo y número (sin
+  // ella, dos guardados a la vez dejaban una cortesía en 30 o un fijo de $30 en $100); las fechas de la vigencia (D37, Codex r3 #1:
+  // no dejan «desde» después de «hasta»); y las horas (no queda una sola). Separados para que guardar un límite no choque con otra
+  // persona que sólo movió una fecha, ni al revés (r4 #2).
+  for (const grupo of [REGLA, PAREJA, FECHAS, HORAS] as const) {
     if (!grupo.some(campo => cambio[campo] !== undefined)) continue
     for (const campo of grupo) {
       if (!(campo in guardado)) continue

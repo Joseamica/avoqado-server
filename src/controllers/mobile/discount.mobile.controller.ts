@@ -153,7 +153,16 @@ export async function createDiscount(req: Request, res: Response) {
     }
 
     // D14: ANDROID e iOS no pasan por Zod; la regla de alcance y límites es la misma del panel.
-    const invalido = validarCambioDeDescuento(null, { scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil })
+    const invalido = validarCambioDeDescuento(null, {
+      scope,
+      targetCategoryIds,
+      maxTotalUses,
+      maxUsesPerCustomer,
+      validFrom,
+      validUntil,
+      timeFrom,
+      timeUntil,
+    })
     if (invalido) return res.status(400).json({ success: false, message: invalido })
 
     // Validate value based on type
@@ -306,7 +315,18 @@ export async function updateDiscount(req: Request, res: Response) {
       active,
     } = req.body
 
-    const cambio = { type, value, scope, targetCategoryIds, maxTotalUses, maxUsesPerCustomer, validFrom, validUntil }
+    const cambio = {
+      type,
+      value,
+      scope,
+      targetCategoryIds,
+      maxTotalUses,
+      maxUsesPerCustomer,
+      validFrom,
+      validUntil,
+      timeFrom,
+      timeUntil,
+    }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
 
