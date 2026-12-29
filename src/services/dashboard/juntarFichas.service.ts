@@ -116,7 +116,8 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
     freno(g.quedaId, 'el grupo debe traer una ficha que queda y otras distintas que se van')
     return { frenos, seVan: [] }
   }
-  const fichas = await tx.customer.findMany({ where: { id: { in: ids } }, take: ids.length })
+  // La contraseña se pide por su nombre (el omit global la esconde, hz:60d1595d:D1): sin ella se perdería al juntar.
+  const fichas = await tx.customer.findMany({ where: { id: { in: ids } }, take: ids.length, omit: { password: false } })
   const porId = new Map(fichas.map(f => [f.id, f]))
   for (const id of ids) {
     const f = porId.get(id)
@@ -147,7 +148,8 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
     if (queda.password && s.password) freno(s.id, 'las dos tienen contraseña de cuenta')
     if (queda.providerId && s.providerId && queda.providerId !== s.providerId) freno(s.id, 'las dos entran con un proveedor distinto')
     const tieneCuenta = Boolean(s.password || s.providerId || s.consumerId || s.accountActivatedAt)
-    if (tieneCuenta && s.email && queda.email && !mismo(s.email, queda.email))
+    // La entrada con contraseña compara el correo tal cual: con otras mayúsculas ya no entraría (Codex r1, hz:60d1595d:D1).
+    if (tieneCuenta && s.email && queda.email && s.email !== queda.email)
       freno(s.id, 'su cuenta entra con un correo que no pasa a la que queda')
   }
 
