@@ -8,9 +8,11 @@ import { NextFunction, Request, Response } from 'express'
 
 import logger from '../../config/logger'
 
+const aparatoDe = (req: Request) => (typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null)
+
 /** hz:4e87da3e:D2 · la app que pide el relevo, tal como llega: el servicio decide con `relevoAlPrimerUso`. */
 const appDe = (req: Request) => ({ plataforma: req.headers['x-device-platform'], version: req.headers['x-app-version'] })
-import { switchUserByPin } from '../../services/mobile/switch-user.mobile.service'
+import { personasVigentes, switchUserByPin } from '../../services/mobile/switch-user.mobile.service'
 import { huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 import {
   learnScreenLockPin as learnScreenLockPinService,
@@ -23,7 +25,7 @@ import { ipDelCliente } from '../../utils/clientIp'
  */
 export const switchUser = async (req: Request, res: Response, next: NextFunction) => {
   const { venueId } = req.params
-  const { pin } = req.body as { pin: string }
+  const { pin, credencial, conservar } = req.body as { pin?: string | null; credencial?: string | null; conservar?: boolean | null }
   const ctx = (req as any).authContext
 
   try {
@@ -34,9 +36,11 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
     const resultado = await switchUserByPin({
       venueId,
       pin,
+      credencial,
+      conservar,
       sesionActualId: ctx?.sid ?? null,
       staffSalienteId: ctx?.userId ?? null,
-      deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
+      deviceId: aparatoDe(req),
       // Huella en lugar del PIN (hz:45c542ef:D1): null = lo de siempre. El esquema ya validó la forma.
       huella: huellaDelCuerpo(req.body),
       app: appDe(req),
@@ -62,15 +66,16 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
  */
 export const screenUnlock = async (req: Request, res: Response, next: NextFunction) => {
   const ctx = (req as any).authContext
-  const { pin, puedeRelevo } = req.body as { pin: string; puedeRelevo: boolean }
+  const { pin, puedeRelevo, conservar } = req.body as { pin: string; puedeRelevo: boolean; conservar?: boolean | null }
   try {
     const resultado = await screenUnlockService({
       venueId: req.params.venueId,
       pin,
       puedeRelevo,
+      conservar,
       sesionActualId: ctx?.sid ?? null,
       staffId: ctx?.userId,
-      deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
+      deviceId: aparatoDe(req),
       huella: huellaDelCuerpo(req.body),
       app: appDe(req),
       ipAddress: ipDelCliente(req),
@@ -89,7 +94,20 @@ export const screenUnlock = async (req: Request, res: Response, next: NextFuncti
 export const learnScreenLockPin = async (req: Request, res: Response, next: NextFunction) => {
   const ctx = (req as any).authContext
   try {
-    res.status(200).json(await learnScreenLockPinService({ venueId: req.params.venueId, staffId: ctx?.userId, pin: req.body.pin }))
+    const de = { venueId: req.params.venueId, staffId: ctx?.userId, pin: req.body.pin, deviceId: aparatoDe(req) }
+    res.status(200).json(await learnScreenLockPinService(de))
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:45c542ef:D4 · ¿Quiénes de los que esta caja recuerda siguen pudiendo entrar sin internet?
+ * @route POST /api/v1/mobile/venues/:venueId/auth/relevo/vigentes
+ */
+export const relevoVigentes = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.status(200).json({ personas: await personasVigentes(req.params.venueId, req.body.personas) })
   } catch (error) {
     next(error)
   }

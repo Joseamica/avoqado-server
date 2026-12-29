@@ -480,6 +480,7 @@ import {
 } from '../payments/cardInternationality.service'
 import { getAreaTicketLineIdsCoveredByInventoryReservations } from './order.tpv.service'
 import { resolveFastPaymentTarget } from './fastPaymentTarget'
+import { codigoDeReferido, registrarReferidoDelCobro, type ReferidoDelCobro } from '../referrals/referidoDeLaVenta'
 import { linkCustomerToExistingOrder, normalizeRequestedCustomerId, resolveFastOrderCustomer } from './fastPaymentCustomer'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
@@ -1444,6 +1445,7 @@ async function enqueueCommittedPaymentEffects(
     cashRetainedCents?: number
   },
   saleEffects = true,
+  referido?: ReferidoDelCobro,
 ): Promise<void> {
   if (payment.status !== 'COMPLETED') return
   const source = { venueId: payment.venueId, paymentId: payment.id, orderId: payment.orderId }
@@ -1469,7 +1471,7 @@ async function enqueueCommittedPaymentEffects(
       ...source,
       kind: 'REFERRAL',
       dedupeKey: 'referral:' + payment.orderId + ':v1',
-      payload: { expectsSettlement: true },
+      payload: { expectsSettlement: true, ...(referido && { referido }) },
     })
   if (saleEffects && payment.type !== 'TEST') await enqueuePaymentCommissionInTx(tx, payment.id)
 }
@@ -3118,6 +3120,8 @@ function horaDeLaVentaDeLaCola(paymentData: PaymentCreationData, llegada: Date):
 
 interface PaymentCreationData {
   venueId: string
+  /** hz:f0195707:D2: el código de quien recomendó, en un cobro sin orden previa (`/fast`). Sin validar: lo limpia `codigoDeReferido`. */
+  referralCode?: unknown
   amount: number // Amount in cents
   tip: number // Tip in cents
   status: 'COMPLETED' | 'PENDING' | 'FAILED' | 'PROCESSING' | 'REFUNDED'
@@ -5636,6 +5640,9 @@ export async function recordFastPayment(
   let effectiveCustomerId: unknown = paymentData.customerId
   let relayProcessedByStaffId: string | undefined
   let effectiveReviewRating = paymentData.reviewRating
+  // hz:f0195707:D2: el código de quien recomendó, en un cobro sin orden previa. Se registra con el pago y lo repite su efecto durable.
+  let codigoQueRefirio = codigoDeReferido(paymentData.referralCode)
+  let quienRefirio = [userId ?? null, paymentData.staffId ?? null]
 
   // 🔴 ¿Este dinero pertenece a una venta que YA existe? El cajero pudo mandar el cobro
   // desde el POS, cancelar, y la terminal cobrar igual. Ese cobro es de la venta que lo
@@ -5659,6 +5666,8 @@ export async function recordFastPayment(
       status: string
       customerId: string | null
       processedByStaffId: string | null
+      requestedById: string | null
+      referralCode: string | null
       rating: number | null
     } | null = null
     try {
@@ -5668,13 +5677,25 @@ export async function recordFastPayment(
         // terminal. La TPV registra el pago con SU payload, que no lo lleva — sin esto,
         // la venta con tarjeta nace anónima mientras la misma venta en efectivo sí trae
         // cliente.
-        select: { orderId: true, venueId: true, status: true, customerId: true, processedByStaffId: true, rating: true },
+        select: {
+          orderId: true,
+          venueId: true,
+          status: true,
+          customerId: true,
+          processedByStaffId: true,
+          requestedById: true,
+          referralCode: true,
+          rating: true,
+        },
       })
     } catch (err) {
-      logger.error('⚠️ [FastPayment] No se pudo leer la solicitud de arbitraje — se sigue como venta rápida', {
-        requestId: paymentData.terminalPaymentRequestId,
-        error: err instanceof Error ? err.message : String(err),
-      })
+      logger.error(
+        '🚨 [FastPayment] No se pudo leer la solicitud de arbitraje — se sigue como venta rápida, sin su cliente ni su referido',
+        {
+          requestId: paymentData.terminalPaymentRequestId,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      )
     }
 
     const target = resolveFastPaymentTarget(arbitrationRow, venueId)
@@ -5688,6 +5709,11 @@ export async function recordFastPayment(
     // presta ni su orden ni su cliente.
     effectiveCustomerId = normalizeRequestedCustomerId(paymentData.customerId) ?? target.seededCustomerId
     if (arbitrationRow?.rating != null) effectiveReviewRating = String(arbitrationRow.rating)
+    // hz:f0195707:D2: igual que el cliente, la terminal no conoce el código de quien recomendó: lo trae la solicitud del POS.
+    if (arbitrationRow?.venueId === venueId && arbitrationRow.referralCode) {
+      codigoQueRefirio = arbitrationRow.referralCode
+      quienRefirio = [arbitrationRow.requestedById, arbitrationRow.processedByStaffId]
+    }
 
     // La identidad elegida en el POS es la autoridad del relay. Se valida otra vez
     // al registrar porque pudo desactivarse mientras el cliente pasaba la tarjeta.
@@ -6050,6 +6076,10 @@ export async function recordFastPayment(
   const { link: customerLink, orderData: customerOrderData } = await t.time('resolveFastOrderCustomer', () =>
     resolveFastOrderCustomer(venueId, effectiveCustomerId),
   )
+  // hz:f0195707:D2: viaja con la clienta para la que se validó, aunque la venta quede sin cliente o le pongan otra después (Codex r3 #2).
+  const clientaReferida = normalizeRequestedCustomerId(effectiveCustomerId)
+  const referido: ReferidoDelCobro | undefined =
+    codigoQueRefirio && clientaReferida ? { codigo: codigoQueRefirio, clienta: clientaReferida, quien: quienRefirio } : undefined
   const reconciliationEnabled = await resolvePaymentShiftReconciliationEnabled(prisma, venueId)
 
   // ⭐ ATOMICITY: Wrap critical fast payment creation in transaction (all or nothing)
@@ -6558,6 +6588,8 @@ export async function recordFastPayment(
             validatedStaffId,
             true,
             avisoDeVentaApartada(newPayment, paymentData),
+            true,
+            referido,
           )
           await encolarAvisoDeCobroSinPermiso(tx, newPayment, paymentData.cobroSinPermiso)
           await encolarObligacionDeCosto(tx, newPayment, paymentData.registradoVia === 'webhook' ? 'webhook' : 'terminal')
@@ -6763,6 +6795,17 @@ export async function recordFastPayment(
       // Don't fail the payment if review creation fails
     }
   }
+
+  // hz:f0195707:D2: al momento, para que otra compra de la misma clienta en estos segundos no le quite ser la primera; sin esperarlo.
+  // Si falla, lo repite el efecto `REFERRAL` que nació con el dinero.
+  if (referido && payment.status === 'COMPLETED')
+    void registrarReferidoDelCobro(venueId, fastOrder.id, referido).catch(error =>
+      logger.warn('[referral] el referido del cobro no se registró al momento; lo repite su efecto', {
+        venueId,
+        orderId: fastOrder.id,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    )
 
   // Generate digital receipt for fast TPV payments (AVOQADO origin)
   let digitalReceipt = null

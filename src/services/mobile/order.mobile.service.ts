@@ -3418,9 +3418,10 @@ export async function crearVentaDeMostradorEnTx(
         promotionId: ref.promotionId,
         instanceId: ref.promotionInstanceId,
         selections: ref.selections,
-        // Venta EN LÍNEA: el instante es ahora. El acotado de reloj
-        // (clampSoldAt) es del camino offline, donde el cliente propone la hora.
-        soldAt: new Date(),
+        // 🔴 hz:2790c379:D1: de la cola, la hora en que se cobró. Con la de la subida, un 2×1 que terminó durante la caída entraba a
+        // precio de lista y la venta quedaba debiendo lo que nadie debe.
+        soldAt: enLaCola ? precioMostrado.horaDeLaVenta : new Date(),
+        deLaCola: enLaCola,
       },
       tx,
       ...preparationOptions,

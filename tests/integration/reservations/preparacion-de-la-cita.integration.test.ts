@@ -60,12 +60,12 @@ const rato = (hora: string, minutos = 60) => {
   const inicio = fromZonedTime(`${fecha}T${hora}:00`, TZ)
   return { startsAt: inicio.toISOString(), endsAt: new Date(inicio.getTime() + minutos * 60_000).toISOString() }
 }
-const servicio = async (bufferAfterMin: number, duration = 60, type: 'APPOINTMENTS_SERVICE' | 'EVENT' = 'APPOINTMENTS_SERVICE') =>
+const servicio = async (bufferAfterMin: number, duration = 60) =>
   (
     await prisma.product.create({
       data: {
         ...{ venueId: venueId!, categoryId, name: `P${++n}`, sku: `P-${n}-${RUN}` },
-        ...{ price: 100, availableOnline: true, type, duration, bufferAfterMin },
+        ...{ price: 100, availableOnline: true, type: 'APPOINTMENTS_SERVICE' as const, duration, bufferAfterMin },
       },
     })
   ).id
@@ -177,11 +177,11 @@ describe('la preparación de la otra clienta', () => {
     expect((await apartar([corta], '11:45', 30)).status).toBe(201)
   })
 
-  it('🔴 con un evento junto a la cita, también', async () => {
-    const [id, evento] = [await servicio(15, 30), await servicio(0, 30, 'EVENT')]
-    expect((await reservar([id, evento], '10:00')).status).toBe(201)
-    expect(dijo(await reservar([id, evento], '11:00'))).toEqual(LLENO)
-    expect((await reservar([id, evento], '11:15')).status).toBe(201)
+  it('🔴 con otro servicio que no la lleva, también', async () => {
+    const [id, otro] = [await servicio(15, 30), await servicio(0, 30)]
+    expect((await reservar([id, otro], '10:00')).status).toBe(201)
+    expect(dijo(await reservar([id, otro], '11:00'))).toEqual(LLENO)
+    expect((await reservar([id, otro], '11:15')).status).toBe(201)
   })
 
   it('🔴 con cupo de dos, la tercera a las 11:00 no cabe; con lugar, sí', async () => {

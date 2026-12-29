@@ -37,7 +37,6 @@ export async function recordFastPayment(req: Request, res: Response, next: NextF
       paymentData.customerId ? await customerAttributionActorForRecordedPayment(req) : {},
       llegada,
     )
-
     res.status(201).json({
       success: true,
       data: result,

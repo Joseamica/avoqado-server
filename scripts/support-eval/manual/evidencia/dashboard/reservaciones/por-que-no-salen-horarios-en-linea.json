@@ -210,7 +210,7 @@
       "linea": 663
     },
     {
-      "permiso": "reservations:update",
+      "permiso": "reservations:configure",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
       "linea": 80
     }
@@ -235,9 +235,9 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "Antes: Ajustes › General sólo administrador o dueño",
-      "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 672
+      "ruta": "Antes: guardar ajustes y horario pide «Configurar reservaciones» (hz:0e9fdf20:D25)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 80
     },
     {
       "ruta": "Paso 1: con la reserva en línea apagada el SERVIDOR no la ofrece",

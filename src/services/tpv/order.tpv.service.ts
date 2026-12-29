@@ -2330,7 +2330,9 @@ export async function addItemsToOrder(
             promotionId: ref.promotionId,
             instanceId: ref.promotionInstanceId,
             selections: ref.selections,
-            soldAt: combosVendidosEn ?? roundSentAt!,
+            // De la cola, la hora del aparato sin el piso de 24 h de la cocina: con él, la marca «por revisar» saldría de una hora inventada.
+            soldAt: (combosVendidosEn && precioMostrado?.horaDeLaVenta) ?? combosVendidosEn ?? roundSentAt!,
+            deLaCola: combosVendidosEn !== undefined, // sólo la cola la manda
           },
           tx,
           {

@@ -646,6 +646,9 @@ model Venue {
   /// Las cajas EXTRA de la sucursal (varias cajas, hz:de3ca3e4:D1). La «Caja principal» no tiene fila: es `cashRegisterId = null`.
   cashRegisters      CashRegister[]
 
+  /// hz:e255fb63:D1: las veces que se abrió el cajón sin una venta.
+  cashDrawerNoSaleOpens CashDrawerNoSaleOpen[]
+
   // Máquina de efectivo (QuickPay Mini)
   cashMachineCloses       CashMachineClose[]
   cashMachineIncidents    CashMachineIncident[]
@@ -7120,6 +7123,8 @@ model TerminalPaymentRequest {
   // integridad referencial. Es lo que permite que la venta con TARJETA nazca con
   // cliente sin que la TPV (que registra ese cobro) tenga que conocerlo.
   customerId              String?
+  /// hz:f0195707:D2: el código de quien recomendó, en un cobro SIN orden (puro importe). Como `customerId`: la terminal no lo conoce.
+  referralCode            String?
   // Snapshot del contrato que el POS ya resolvió antes de delegar el cobro. Se
   // conserva en servidor para que una TPV vieja o con otra sesión no pueda perder
   // vendedor/calificación al registrar el dinero.
@@ -18216,6 +18221,33 @@ model CashDrawerEvent {
   @@index([sessionId])
 }
 
+/// Una vez que alguien tocó «Abrir cajón» en el POS sin una venta (hz:e255fb63:D1). Aparte de `CashDrawerEvent` a propósito: no lleva dinero, no
+/// entra en ningún corte y las apps de antes no conocen el tipo. El cajón que se abre solo al cobrar en efectivo no deja fila aquí.
+/// No guarda si la impresora contestó (founder, 28-dic: «A», sólo quién y cuándo): docs/decisiones-de-producto/precedentes.md.
+model CashDrawerNoSaleOpen {
+  id                       String                 @id @default(cuid())
+  venueId                  String
+  venue                    Venue                  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  /// UUID que le puso el aparato ANTES de mandar la orden: la misma apertura subida dos veces es una fila.
+  localId                  String
+  staffId                  String
+  staffName                String
+  /// Quien puso su PIN, si se pidió. Sale de `PermissionOverride`, nunca de lo que diga el aparato.
+  authorizedByStaffVenueId String?
+  authorizedByName         String?
+  /// Quien tenía la sesión cuando subió, si ya no era quien la abrió.
+  uploadedByStaffId        String?
+  uploadedByName           String?
+  deviceUid                String?
+  /// La hora del toque; si el reloj del aparato no es creíble, la de llegada, y entonces lo dice [openedAtIsArrival].
+  openedAt                 DateTime
+  openedAtIsArrival        Boolean                @default(false)
+  createdAt                DateTime               @default(now())
+
+  @@unique([venueId, localId])
+  @@index([venueId, openedAt])
+}
+
 /// Una caja EXTRA de la sucursal (varias cajas por sucursal, spec 2026-12-03, D-M1). La «Caja principal» NO tiene fila: en
 /// `CashDrawerSession`, `Shift`, `Terminal` y `Payment`, `cashRegisterId = null` es la principal, así el historial y los caminos
 /// que no conocen la columna siguen en ella. Una caja no se borra: se archiva (`archivedAt`) y su historial queda.
@@ -21600,6 +21632,10 @@ model Promotion {
 
   status       PromotionStatus @default(DRAFT)
   displayOrder Int             @default(0)
+
+  /// Cómo estaba publicada antes de cada edición o de archivarse (las últimas 20): la venta cobrada sin internet que sube después entra
+  /// con lo que se cobró. Sólo la escribe y la lee `services/promotions/versionesDeLaPromocion.ts`.
+  versionesAnteriores Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

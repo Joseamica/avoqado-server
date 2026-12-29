@@ -1,0 +1,76 @@
+{
+  "pagina": "tpv/configuracion/terminal-retirada",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496",
+  "version": "2.25.2",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
+      "linea": 130,
+      "cita": "text = avisoDeRetirada ?:"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 68,
+      "cita": "subiendo && cobros > 0 ->"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 71,
+      "cita": "else -> \"Para volver a usarla, pide a Avoqado que la active.\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
+      "linea": 302,
+      "cita": "hayQueReabrir = true"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: sigue diciendo que está subiendo",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema: tiene cobros por subir",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 70
+    },
+    {
+      "ruta": "La tablet dice que cobre en otra",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt",
+      "linea": 11
+    },
+    {
+      "ruta": "Termina el cobro en curso y se va a Activar Terminal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt",
+      "linea": 31
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "NEXGO N86 y PAX A910S",
+    "version": "2.25.1 sandbox .ret12 (copia de prueba del código de sourceRef)",
+    "apkSha256": "c1aa933924dc1b98ee79fdb10cccf839b0727ac9beaaa587292160d15e336e38",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-28-retirada-app-abierta/full-testing/fotos/r9-cerrada.png",
+      "docs/audit/2026-12-28-retirada-app-abierta/full-testing/fotos/r6-subiendo.png",
+      "docs/audit/2026-12-28-retirada-app-abierta/full-testing/fotos/r9-recibo-al-vencer.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Base local desechable. El APK de la N86 es el de sourceRef; la PAX se probó con 0d064e17a, que sólo no trae la espera del efectivo de Mesas."
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

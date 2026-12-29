@@ -1,4 +1,13 @@
+import type { Prisma, ProductType } from '@prisma/client'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
+import { BadRequestError } from '@/errors/AppError'
+
+/**
+ * Lo que la clienta reserva en línea. Un «Boleto de evento» no: su fecha no la lee nadie y la página lo vendía a cualquier hora de cualquier
+ * día; el taller con fecha va como «Clase / Taller». RECEPCIÓN sí lo apunta (founder, 28-dic, hz:bea1acdf:D4: precedentes.md).
+ */
+export const SE_RESERVA_EN_LINEA: ProductType[] = ['APPOINTMENTS_SERVICE', 'CLASS']
+export const EVENTO_NO_SE_RESERVA_EN_LINEA = 'Los eventos no se reservan en línea. Contacta al negocio directamente.'
 
 interface PublicStaffSource {
   staffVenue: {
@@ -51,4 +60,13 @@ export function buildReservationBookingCapabilities(args: {
 
   capabilities.staffSelection = { enabled: true, staffByProductId }
   return capabilities
+}
+
+/** El evento que apuntó RECEPCIÓN tiene su fecha: desde su liga se podía mover a cualquier otra. */
+export async function rechazarMoverUnEvento(
+  db: Pick<Prisma.TransactionClient, 'product'>,
+  { venueId, productId, productIds }: { venueId: string; productId: string | null; productIds: string[] },
+): Promise<void> {
+  const eventos = await db.product.count({ where: { id: { in: [productId ?? '', ...productIds] }, venueId, type: 'EVENT' } })
+  if (eventos > 0) throw new BadRequestError('Un evento no se cambia de horario en línea. Contacta al negocio directamente.')
 }

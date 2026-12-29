@@ -98,12 +98,18 @@ import * as areaTicketExternalMobileController from '../controllers/mobile/areaT
 import * as permissionOverrideMobileController from '../controllers/mobile/permission-override.mobile.controller'
 import * as switchUserMobileController from '../controllers/mobile/switch-user.mobile.controller'
 import { createPermissionOverrideSchema } from '../schemas/mobile/permissionOverride.mobile.schema'
-import { screenLockLearnSchema, screenUnlockSchema, switchUserSchema } from '../schemas/mobile/switchUser.mobile.schema'
+import {
+  relevoVigentesSchema,
+  screenLockLearnSchema,
+  screenUnlockSchema,
+  switchUserSchema,
+} from '../schemas/mobile/switchUser.mobile.schema'
 import { attachCustomerToLatestPaymentSchema, attachCustomerToPaymentSchema } from '../schemas/mobile/paymentCustomer.mobile.schema'
 import { cashPaymentByKeyParamsSchema } from '../schemas/mobile/paymentByKey.mobile.schema'
 import { transactionCustomerSchema } from '../schemas/mobile/transactionCustomer.mobile.schema'
 import { manualOrderDiscountSchema } from '../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { voidOrderItemSchema } from '../schemas/mobile/voidOrderItem.mobile.schema'
+import { cajonSinVentaSchema } from '../schemas/mobile/cajonSinVenta.mobile.schema'
 import { comandaCanceladaSchema } from '../schemas/mobile/comandaCancelada.mobile.schema'
 import { handoffSchema, confirmExternalSettlementSchema, notChargedSchema } from '../schemas/mobile/areaTicketExternal.schema'
 import { areaRoleSchema } from '../schemas/mobile/areaTicketRole.schema'
@@ -1462,11 +1468,13 @@ router.post(
  *         application/json:
  *           schema:
  *             type: object
- *             required: [pin]
+ *             description: "`pin` o `credencial`, exactamente uno"
  *             properties:
  *               pin: { type: string, example: "1234", description: "4 a 10 dígitos" }
+ *               credencial: { type: string, description: "La `credencialDeRelevo` que esta caja guardó de quien entró sin internet" }
  *     responses:
- *       200: { description: Usuario cambiado; tokens y permisos nuevos }
+ *       200: { description: Usuario cambiado; tokens, permisos y `credencialDeRelevo` nuevos }
+ *       422: { description: "CREDENCIAL_YA_NO_VALE: le cambiaron el PIN, ya no trabaja aquí o es de otro aparato. La sesión de la caja sigue viva" }
  *       401: { description: PIN incorrecto, o no hay sesión viva en el aparato }
  *       429: { description: Demasiados intentos desde este aparato }
  */
@@ -1480,6 +1488,36 @@ router.post(
   pinSwitchUserRateLimiter,
   validateRequest(switchUserSchema),
   switchUserMobileController.switchUser,
+)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/auth/relevo/vigentes:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: De las personas que la caja recuerda para entrar sin internet, las que hoy siguen pudiendo entrar
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [personas]
+ *             properties:
+ *               personas:
+ *                 type: array
+ *                 maxItems: 50
+ *                 items: { type: object, required: [staffId, pinVersion], properties: { staffId: { type: string }, pinVersion: { type: string } } }
+ *     responses:
+ *       200: { description: "`{ personas: [{ pinVersion, user }] }`, con el `user` del login. La que falta ya no entra sin internet" }
+ */
+router.post(
+  '/venues/:venueId/auth/relevo/vigentes',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  validateRequest(relevoVigentesSchema),
+  switchUserMobileController.relevoVigentes,
 )
 
 /**
@@ -4322,6 +4360,21 @@ router.post(
   checkPermission('payments:create'),
   marcarPermiso('cash-drawer:pay-out', 'puedeRetirar'), // /sync es la otra puerta del PAY_OUT: misma regla con y sin red
   cashDrawerMobileController.syncEvents,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/cash-drawer/no-sale-opens
+ * hz:e255fb63:D1: «Abrir cajón» sin una venta. Body: { localId: UUID, openedAt: ISO, staffId? }
+ *
+ * No pide `cash-drawer:open-no-sale` a propósito: ya se tocó «Abrir cajón» (la app decidió, o un gerente puso su PIN) y rechazarlo borraría
+ * el registro. Sólo pide ser de la sucursal. La misma `localId` dos veces es la misma apertura (200).
+ */
+router.post(
+  '/venues/:venueId/cash-drawer/no-sale-opens',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  validateRequest(cajonSinVentaSchema),
+  cashDrawerMobileController.registrarAperturaSinVenta,
 )
 
 /**

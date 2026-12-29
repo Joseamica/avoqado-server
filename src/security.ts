@@ -562,6 +562,51 @@ export function leerFirmaDeReglaDeCaja(firma: unknown, venueId: string): (ReglaD
   }
 }
 
+const AUDIENCIA_DEL_RELEVO = 'avoqado-relevo-pos'
+
+/**
+ * hz:45c542ef:D4 — la credencial con que una caja abre, al volver la red, la sesión de alguien que entró ahí con su PIN sin internet. La caja
+ * la recibe cada vez que el SERVIDOR comprueba ese PIN y la guarda en lugar del PIN. No es una sesión (`type` y audiencia propios): sólo la
+ * canjea `switch-user`, encima de una sesión viva de ESE aparato, y deja de valer si le cambian el PIN o la dan de baja.
+ */
+export function firmarCredencialDeRelevo(de: { staffId: string; venueId: string; deviceUid: string; pinVersion: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign(
+    { sub: de.staffId, venueId: de.venueId, deviceUid: de.deviceUid, pinVersion: de.pinVersion, type: 'relevo-pos' },
+    secret,
+    { algorithm: 'HS256', issuer: 'avoqado-api', audience: AUDIENCIA_DEL_RELEVO, expiresIn: VIGENCIA_DEL_AUTOR_TPV },
+  )
+}
+
+type DondeSeUsa = { venueId: string; deviceUid: string }
+const deRelevo = (en: DondeSeUsa, verificar: (opciones: jwt.VerifyOptions & { complete?: false }) => jwt.JwtPayload) => {
+  try {
+    const de = verificar({ algorithms: ['HS256'], issuer: 'avoqado-api', audience: AUDIENCIA_DEL_RELEVO })
+    const vale = de.type === 'relevo-pos' && de.venueId === en.venueId && de.deviceUid === en.deviceUid
+    return vale && de.sub && typeof de.pinVersion === 'string' ? { staffId: de.sub, pinVersion: de.pinVersion } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Para ABRIR una sesión: de quién es, o `null` si no vale para ESTE negocio y ESTE aparato. Si la persona sigue pudiendo entrar lo dice la
+ * base, no esto. 🔴 hz:1122f93f:D4: sólo con la llave vigente: con una retirada no entra nadie.
+ */
+export function leerCredencialDeRelevo(credencial: string, en: DondeSeUsa): { staffId: string; pinVersion: string } | null {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  return secret ? deRelevo(en, opciones => jwt.verify(credencial, secret, opciones) as jwt.JwtPayload) : null
+}
+
+/**
+ * La misma credencial como FIRMA de lo que esa persona hizo en la caja sin internet: sólo dice de quién es, no abre nada. También la firmada
+ * con la llave anterior, como `leerFirmaDeAutorTpv`: la caja la guardó antes del cambio.
+ */
+export function autorDeLaCredencialDeRelevo(firma: string, en: DondeSeUsa): string | null {
+  return deRelevo(en, opciones => verificarJwtFirmadoAntes(firma, opciones))?.staffId ?? null
+}
+
 /**
  * Verify and decode a JWT token
  * @param token JWT token string

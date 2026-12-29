@@ -6,7 +6,7 @@ category: personal
 task: cambiar-de-usuario
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4
+sourceRef: 76abed4a13263bba5b9baad0bcb0ef46e64fba27
 keywords:
   - cambiar usuario
   - cambiar de cajero
@@ -18,6 +18,10 @@ keywords:
   - le cambié el rol
   - se cerró la sesión
   - mi propio PIN
+  - cambiar de usuario sin internet
+  - no conoce mi PIN
+  - no me deja cerrar sesión
+  - operación offline pendiente o en conciliación
   - se borró mi venta al cambiar usuario
   - venta a medias al cambiar de usuario
   - carrito guardado que nadie guardó
@@ -26,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-Lo que se ve y se puede hacer en el aparato depende de quién entró. Cambiar de usuario necesita internet. En teléfono no sale el círculo con iniciales: entra por *Más*.
+Lo que se ve y se puede hacer en el aparato depende de quién entró. Desde la versión 2.25.88, *Cambiar usuario* también funciona sin internet. En teléfono no sale el círculo con iniciales: entra por *Más*.
 
 ## Pasos
 
@@ -44,8 +48,13 @@ Lo que se ve y se puede hacer en el aparato depende de quién entró. Cambiar de
 - Si al tocar *Cambiar usuario* sale «Venta a medias · Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente…», la venta ya tiene una parte cobrada: cobra el saldo pendiente en *Cobrar* y luego cambia de usuario. Sale lo mismo al tocar *Cerrar sesión* o al cambiar de sucursal; en la versión 2.25.87 y anteriores ahí no avisaba y la venta quedaba debiendo en *Más* › *Cuentas*.
 - Si aparece «Demasiados intentos. Espera unos minutos o inicia sesión con tu contraseña.», espera o entra con correo y contraseña.
 - Si aparece «Esta sesión ya se cerró (por ejemplo, desde el panel). Vuelve a iniciar sesión.», el aparato se cerró desde el panel o en otro lado: entra con tu correo y tu contraseña.
-- Si aparece «Hay 1 operación sin enviar…» o «… operaciones sin enviar…», todavía no se puede cambiar de usuario. Espera a que se manden solas. Lo que el servidor rechazó no cuenta en ese número ni impide cambiar de usuario: sale en *Operaciones por revisar* y lo resuelve un gerente; no lo repitas.
+- Si aparece «Hay 1 operación sin enviar…» o «… operaciones sin enviar…», todavía no se puede cambiar de usuario. Espera a que se manden solas. Desde la versión 2.25.88 aquí casi no sale: lo de quien se va sube solo, a su nombre. Al *Cerrar sesión* o cambiar de sucursal sí hay que esperar (en versiones anteriores dice «operación offline pendiente o en conciliación»). Lo que el servidor rechazó no cuenta en ese número ni impide cambiar de usuario: sale en *Operaciones por revisar* y lo resuelve un gerente; no lo repitas.
 
 ## Sin internet
 
-- Si aparece «Sin conexión. Para cambiar de usuario necesitas internet.», vuelve a intentarlo cuando haya conexión.
+- Desde la versión 2.25.88, *Cambiar usuario* también funciona sin internet: entra quien ya había entrado con su PIN en ese aparato, con sus permisos de la última vez con internet. Lo que vende o cobra cada quien sube solo, a su nombre, cuando vuelve la red.
+- «Este aparato todavía no conoce tu PIN: la primera vez necesita internet»: esa persona no había entrado con su PIN en ese aparato, o se lo cambiaron. Sigue quien estaba, o entra cuando vuelva la red.
+- «Espera 30 segundos y vuelve a intentar»: se escribieron varios PIN que el aparato no conoce.
+- Para dejarle el aparato a otra persona usa *Cambiar usuario*, no *Cerrar sesión*: al cerrar sesión se olvidan los PIN y cada quien tiene que entrar otra vez con internet.
+- Si al volver la red se cierra la sesión y dice «el PIN con que entraste ya no sirve», le cambiaron el PIN o ya no tiene acceso: inicia sesión con correo y contraseña, o que entre otra persona. Lo que hizo no se pierde.
+- En una versión anterior sale «Sin conexión. Para cambiar de usuario necesitas internet.»: vuelve a intentarlo cuando haya conexión.

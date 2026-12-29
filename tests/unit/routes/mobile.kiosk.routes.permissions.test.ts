@@ -59,16 +59,16 @@ describe('self-service:check-in — quién lo tiene', () => {
     }
   })
 
-  it('HOST también, junto con reservations:update (hoy ya hace check-in)', () => {
-    expect(fabricaConcede(StaffRole.HOST, 'reservations:update')).toBe(true)
-    expect(fabricaConcede(StaffRole.HOST, KIOSK)).toBe(true)
+  it('HOST y CASHIER también, junto con reservations:update (marcan llegadas; la cajera desde hz:0e9fdf20:D25)', () => {
+    for (const role of [StaffRole.HOST, StaffRole.CASHIER]) {
+      expect(fabricaConcede(role, 'reservations:update')).toBe(true)
+      expect(fabricaConcede(role, KIOSK)).toBe(true)
+    }
   })
 
-  it('WAITER y CASHIER de fábrica NO lo tienen: tampoco traen reservations:update', () => {
-    for (const role of [StaffRole.WAITER, StaffRole.CASHIER]) {
-      expect(fabricaConcede(role, 'reservations:update')).toBe(false)
-      expect(fabricaConcede(role, KIOSK)).toBe(false)
-    }
+  it('WAITER de fábrica NO lo tiene: tampoco trae reservations:update', () => {
+    expect(fabricaConcede(StaffRole.WAITER, 'reservations:update')).toBe(false)
+    expect(fabricaConcede(StaffRole.WAITER, KIOSK)).toBe(false)
   })
 
   it('un puesto guardado (WAITER) lo pasa sólo con su casilla: reservations:update, `reservations:*` o `*:update` no lo regalan', () => {
