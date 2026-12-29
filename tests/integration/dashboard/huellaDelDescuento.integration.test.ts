@@ -107,6 +107,48 @@ it('🔴 una venta sube los usos entre abrir y guardar: no es un cambio', async 
   expect(await fila(id)).toMatchObject({ currentUses: 1, active: true })
 })
 
+describe('se perdió la respuesta de mi guardado y repito lo mismo (Codex r5, CA5-1)', () => {
+  const sinSello = async (id: string) => ({ ...(await fila(id)), updatedAt: null })
+  // Con cada forma de dato: lista en otro orden, número, fecha, hora y nada.
+  const TODO = {
+    ...{ ...ACTIVO, type: 'FIXED_AMOUNT', value: 12.5, targetItemIds: ['b', 'a'], minPurchaseAmount: 100.1, maxDiscountAmount: null },
+    ...{ validFrom: '2026-12-01T06:00:00Z', daysOfWeek: [4, 2], timeFrom: '17:00', timeUntil: '19:00', applyBeforeTax: false },
+  } as unknown as Cambio
+
+  it.each<[string, Cambio]>([
+    ['sólo «Caja»', CAJA],
+    ['«Activo» con todo lo demás', TODO],
+    ['«Activo» y lo vuelvo cortesía', { ...ACTIVO, type: 'COMP' }],
+  ])('🔴 %s: entra otra vez y no cambia nada', async (_c, mio) => {
+    const id = await nuevo('autoApplyInPos' in mio ? {} : APAGADO)
+    const vista = await abrir(id)
+    await guardar(id, mio, vista)
+    const ya = await sinSello(id)
+    await guardar(id, mio, vista)
+    expect(await sinSello(id)).toEqual(ya)
+  })
+
+  it('🔴 y entre los dos otra persona cambió otra cosa: entra y no le pisa nada; si mi cambio también trae lo que ella tocó, 409', async () => {
+    const id = await nuevo({ targetItemIds: ['m'], ...APAGADO })
+    const vista = await abrir(id)
+    await guardar(id, { ...ACTIVO, priority: 5 }, vista)
+    await guardar(id, { targetItemIds: ['n'], priority: 10 })
+    const suya = await sinSello(id)
+
+    await guardar(id, ACTIVO, vista)
+    expect(await sinSello(id)).toEqual(suya)
+    await expect(guardar(id, { ...ACTIVO, priority: 5 }, vista)).rejects.toMatchObject(CONFLICTO)
+    expect(await sinSello(id)).toEqual(suya)
+  })
+})
+
+it('🔴 el impuesto también decide cuánto: activarlo desde una pantalla que lo muestra distinto, 409 (Codex r5, CA5-3)', async () => {
+  const id = await nuevo(APAGADO)
+  const vista = await abrir(id)
+  await guardar(id, { applyBeforeTax: false })
+  await expect(guardar(id, ACTIVO, vista)).rejects.toMatchObject(CONFLICTO)
+})
+
 it('sin huella (un panel de antes, la tableta, el MCP) entra como hoy, y sólo cambia lo que manda', async () => {
   const id = await nuevo(APAGADO)
   await guardar(id, { targetItemIds: ['m'], priority: 10 })

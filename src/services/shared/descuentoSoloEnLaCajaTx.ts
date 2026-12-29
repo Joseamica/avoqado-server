@@ -34,10 +34,10 @@ const SIN_GUARDAR: Descuento = {
 }
 
 /** Cómo queda el descuento: lo guardado (`null` = se está creando) más lo que se va a escribir. */
-export function comoQueda(guardado: Descuento | null, cambio: object): Descuento {
-  const base = guardado ?? SIN_GUARDAR
+export function comoQueda<D extends Descuento>(guardado: D | null, cambio: object): D {
+  const base = guardado ?? (SIN_GUARDAR as D)
   const escrito = Object.fromEntries(Object.entries(cambio).filter(([campo, valor]) => campo in base && valor !== undefined))
-  const queda = { ...base, ...escrito } as Descuento
+  const queda = { ...base, ...escrito } as D
   const importe = (n: Prisma.Decimal | null) => (n === null ? null : new Prisma.Decimal(n))
   return {
     ...queda,
@@ -97,23 +97,28 @@ type Edicion = Puerta & {
 
 /** Lee el descuento y revisa cómo queda con `cambio`. Sola no aparta nada: así la usa el asistente para decir el motivo antes del «sí». */
 export async function revisarCambio(db: Lector, { cambio, ...donde }: Edicion): Promise<void> {
-  const guardado = await db.discount.findUnique({ where: { id: donde.discountId, venueId: donde.venueId }, select: CAMPOS })
+  const { couponCodes, customerDiscounts } = CAMPOS
+  const guardado = await db.discount.findUnique({
+    where: { id: donde.discountId, venueId: donde.venueId },
+    include: { couponCodes, customerDiscounts },
+  })
   if (!guardado) return // lo borraron: el `update` de quien llama lo dice
-  await revisar(db, { ...donde, resultante: comoQueda(guardado, cambio) }, guardado)
+  const resultante = comoQueda(guardado, cambio)
+  // Primero, que la regla siga siendo la que vio. Si lo que pide ya está puesto, pasa: es su propio guardado, que repite porque se perdió la
+  // respuesta (Codex r5, CA5-1).
+  const { expectedFingerprint: vio } = cambio
+  const deHoy = huellaDeLaRegla(guardado)
+  if (vio !== undefined && vio !== deHoy && huellaDeLaRegla(resultante) !== deHoy) throw new ConflictError(CAMBIO_CRUZADO)
+  await revisar(db, { ...donde, resultante }, guardado)
 }
 
 /**
  * Al editar, SIEMPRE (también uno sin marcar): lo revisa con su fila ya tomada. Sin tomarla, una persona marca «Caja», otra pone «Requiere
- * aprobación» en ese instante, cada una lee lo de antes y quedan las dos. Si trae la huella que vio, primero que la regla siga siendo ésa.
+ * aprobación» en ese instante, cada una lee lo de antes y quedan las dos.
  */
 export async function exigirQueSigaEntrandoSolo(tx: TxConReintento, edicion: Edicion): Promise<void> {
   if (edicion.cambio.autoApplyInPos || edicion.cambio.active) await candadoDeAutomaticos(tx, edicion.venueId)
   await tomarFilas(tx, edicion.venueId, [edicion.discountId])
-  const { expectedFingerprint } = edicion.cambio
-  if (expectedFingerprint !== undefined) {
-    const deHoy = await tx.discount.findUnique({ where: { id: edicion.discountId, venueId: edicion.venueId } })
-    if (deHoy && huellaDeLaRegla(deHoy) !== expectedFingerprint) throw new ConflictError(CAMBIO_CRUZADO)
-  }
   await revisarCambio(tx, edicion)
 }
 

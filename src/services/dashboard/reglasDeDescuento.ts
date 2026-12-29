@@ -146,17 +146,19 @@ const LO_QUE_DECIDE = [
   'minPurchaseAmount', 'maxDiscountAmount', 'minQuantity', 'maxTotalUses', 'maxUsesPerCustomer',
   'validFrom', 'validUntil', 'daysOfWeek', 'timeFrom', 'timeUntil',
   'priority', 'active', 'isAutomatic', 'autoApplyInPos', 'requiresApproval', 'isStackable', 'stackPriority',
+  'applyBeforeTax', 'modifyTaxBasis',
 ] as const
 
 /**
  * La versión de la regla que vio quien edita (hz:3d4be3d8:D3; F2 en docs/agentes/catalogo-de-mecanismos.md). Sin los usos ni `updatedAt`:
- * cada venta los mueve y daría un 409 falso. El orden de una lista no cuenta; null y [] son lo mismo, y Decimal y su número también.
+ * cada venta los mueve y daría un 409 falso. El orden de una lista no cuenta; null y [] son lo mismo, Decimal y su número también, y una
+ * fecha y su texto.
  */
 export function huellaDeLaRegla(descuento: Record<(typeof LO_QUE_DECIDE)[number], unknown>): string {
   const regla = LO_QUE_DECIDE.map(campo => {
-    const valor = descuento[campo] ?? []
-    if (Array.isArray(valor)) return valor.map(String).sort()
-    return valor instanceof Date ? valor.toISOString() : String(valor)
+    const esFecha = campo === 'validFrom' || campo === 'validUntil'
+    const valor = (esFecha ? instante(descuento[campo]) : descuento[campo]) ?? []
+    return Array.isArray(valor) ? valor.map(String).sort() : String(valor)
   })
   return createHash('sha256').update(JSON.stringify(regla)).digest('hex').slice(0, 32)
 }

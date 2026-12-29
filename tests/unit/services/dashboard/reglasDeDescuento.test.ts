@@ -275,6 +275,8 @@ describe('huellaDeLaRegla · la versión que vio quien edita (hz:3d4be3d8:D3)', 
     requiresApproval: false,
     isStackable: false,
     stackPriority: 0,
+    applyBeforeTax: true,
+    modifyTaxBasis: true,
   }
   const otra: Record<keyof typeof regla, unknown> = {
     type: 'FIXED_AMOUNT',
@@ -307,6 +309,8 @@ describe('huellaDeLaRegla · la versión que vio quien edita (hz:3d4be3d8:D3)', 
     requiresApproval: true,
     isStackable: true,
     stackPriority: 1,
+    applyBeforeTax: false,
+    modifyTaxBasis: false,
   }
   const huella = huellaDeLaRegla(regla)
 
@@ -319,7 +323,7 @@ describe('huellaDeLaRegla · la versión que vio quien edita (hz:3d4be3d8:D3)', 
     // prettier-ignore
     const NO_CAMBIAN_LA_REGLA = [
       'id', 'venueId', 'name', 'description', 'compReason', 'currentUses', 'updatedAt', 'createdAt', 'createdById',
-      'applyBeforeTax', 'modifyTaxBasis', 'source', 'deactivatedReason', 'deactivatedAt',
+      'source', 'deactivatedReason', 'deactivatedAt',
     ]
     expect([...Object.keys(regla), ...NO_CAMBIAN_LA_REGLA].sort()).toEqual(Object.keys(Prisma.DiscountScalarFieldEnum).sort())
   })
@@ -330,7 +334,8 @@ describe('huellaDeLaRegla · la versión que vio quien edita (hz:3d4be3d8:D3)', 
     )
   })
 
-  it('el orden de una lista no cuenta; vacía es lo mismo que nada, y un importe lo mismo que su número', () => {
+  it('el orden de una lista no cuenta; vacía es lo mismo que nada, un importe lo mismo que su número y una fecha lo mismo que su texto', () => {
+    expect(huellaDeLaRegla({ ...regla, validFrom: '2026-12-01T06:00:00Z' })).toBe(huella)
     expect(huellaDeLaRegla({ ...regla, targetItemIds: ['p2', 'p1'], daysOfWeek: [4, 2] })).toBe(huella)
     expect(huellaDeLaRegla({ ...regla, value: 20, getDiscountPercent: 50, minPurchaseAmount: 100.5 })).toBe(huella)
     expect(huellaDeLaRegla({ ...regla, targetItemIds: [] })).toBe(huellaDeLaRegla({ ...regla, targetItemIds: null }))
