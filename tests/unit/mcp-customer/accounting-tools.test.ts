@@ -947,19 +947,9 @@ describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
     expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0 })
   })
 
-  it.each([
-    ['toda a una tasa', { iva16BaseCents: 100000 }, '$160.00'],
-    ['repartida entre dos', { iva16BaseCents: 50000, iva8BaseCents: 50000, iva8Cents: 0 }, '$80.00 al 16 % y $40.00 al 8 %'],
-    [
-      'con el total bien y mal repartido',
-      { iva16BaseCents: 50000, iva8BaseCents: 50000, ivaCents: 12000, iva8Cents: 3998 },
-      '$40.00 al 8 %',
-    ],
-  ])('🔴 si el IVA no va con lo que compró, pregunta antes de guardar: %s', async (_caso, cambio, dice) => {
-    const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
-    expect(out).toMatchObject({ ok: false, ivaNoVa: true, error: expect.stringContaining(dice) })
-    expect(mockCreateExpense).not.toHaveBeenCalled()
-    expect(parse(await call('register_expense', { ...GASTO, ...cambio, ivaComoEnLaFactura: true })).ok).toBe(true)
+  it('lo que el usuario confirmó de su factura llega al alta', async () => {
+    await call('register_expense', { ...GASTO, iva16BaseCents: 100000, ivaComoEnLaFactura: true })
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ ivaCents: 8000, iva16BaseCents: 100000, ivaComoEnLaFactura: true })
   })
 
   it.each([

@@ -11,7 +11,6 @@ import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { getAccountLedger } from '@/services/fiscal/accountLedger.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { createExpense, importExpenseFromXml, listExpenses, compradoCents } from '@/services/fiscal/expense.service'
-import { formatMoney } from '@/services/shared/receiptLayout/format'
 import { FORMAS_DE_PAGO_SAT } from '@/services/fiscal/satCatalog'
 import { generateExpensePoliciesForVenue, markExpensePaid } from '@/services/fiscal/expensePosting.service'
 import { getDiot } from '@/services/fiscal/diot.service'
@@ -137,18 +136,6 @@ const FALTA_TASA_DE_IVA = {
   error:
     'No se guardó nada: el IVA no es el 16 % de toda la compra. Pregúntale al usuario cuánto compró a cada tasa, no lo supongas, y mándalo sin IVA en iva16BaseCents, iva8BaseCents (frontera), iva0BaseCents (alimentos, medicinas), exentoBaseCents y noObjetoBaseCents (no causa IVA). Entre todas suman la compra: subtotal − descuento + IEPS. En gasolina, la base del IVA que trae la factura va en iva16BaseCents (o en iva8BaseCents si es de frontera) y el resto en noObjetoBaseCents, porque parte del IEPS no causa IVA.',
 }
-
-/** El IVA se guarda como viene en la factura. Si no va con lo comprado a cada tasa, se dice antes: un gasto guardado no se corrige. */
-function ivaQueNoVa({ ivaCents, iva8Cents, iva16BaseCents: a16, iva8BaseCents: a8 = 0 }: IvaCapturado): string | null {
-  const [toca16, toca8] = [Math.round(a16 * 0.16), Math.round(a8 * 0.08)]
-  const porTasa = a16 && a8 && iva8Cents !== undefined ? [iva8Cents - toca8, ivaCents - iva8Cents - toca16] : []
-  if ((!a16 && !a8) || [ivaCents - toca16 - toca8, ...porTasa].every(d => Math.abs(d) <= 1)) return null
-  const serian = [a16 && `${formatMoney(toca16)} al 16 %`, a8 && `${formatMoney(toca8)} al 8 %`].filter(Boolean).join(' y ')
-  return `No se guardó nada: con lo que compró, el IVA serían ${serian}, y mandaste ${formatMoney(ivaCents)}${
-    porTasa.length ? ` (${formatMoney(iva8Cents ?? 0)} al 8 %)` : ''
-  }. Pregúntale al usuario: si se equivocó, corrígelo; si así viene en su factura, mándalo igual con ivaComoEnLaFactura=true.`
-}
-type IvaCapturado = { ivaCents: number; iva8Cents?: number; iva16BaseCents: number; iva8BaseCents?: number }
 
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -817,7 +804,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       ivaComoEnLaFactura: z
         .boolean()
         .optional()
-        .describe('true sólo si ya se avisó que el IVA no va con lo comprado y el usuario confirmó que así viene en su factura'),
+        .describe(
+          'true sólo si el IVA no salió de lo comprado a cada tasa y el usuario te confirmó que así viene en su factura; nunca lo supongas',
+        ),
       ivaRetenidoCents: z.number().int().min(0).optional().describe('IVA retenido al proveedor en centavos'),
       isrRetenidoCents: z.number().int().min(0).optional().describe('ISR retenido al proveedor en centavos'),
       metodoPago: z.enum(['PUE', 'PPD']).optional().describe('PUE (pago en una exhibición) o PPD (parcialidades/diferido)'),
@@ -858,9 +847,6 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       const comprado = compradoCents(args)
       if (!dijoLaTasa && Math.abs(args.ivaCents - Math.round(comprado * 0.16)) > 1) return text(FALTA_TASA_DE_IVA)
       const iva16BaseCents = dijoLaTasa ? (args.iva16BaseCents ?? 0) : comprado
-
-      const noVa = args.ivaComoEnLaFactura ? null : ivaQueNoVa({ ...args, iva16BaseCents })
-      if (noVa) return text({ ok: false, ivaNoVa: true, error: noVa })
 
       const e = await createExpense(venueId, { ...args, iva16BaseCents }, { staffId: scope.staffId })
       return text({

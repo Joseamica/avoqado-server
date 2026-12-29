@@ -459,6 +459,7 @@ const createExpenseSchema = z.object({
     iva8BaseCents: cents('base 8%').optional(),
     iva0BaseCents: cents('base 0%').optional(),
     noObjetoBaseCents: cents('importe que no causa IVA').optional(),
+    ivaComoEnLaFactura: z.boolean().optional(),
     exentoBaseCents: cents('base exenta').optional(),
     iepsCents: cents('IEPS').optional(),
     isrRetenidoCents: cents('ISR retenido').optional(),

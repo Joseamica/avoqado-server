@@ -72,6 +72,8 @@ export interface CreateExpenseInput {
   exentoBaseCents?: number
   /** Lo que no causa IVA (la cuota del IEPS en gasolina). Sólo para que la suma cuadre: no se guarda. */
   noObjetoBaseCents?: number
+  /** El IVA no es lo que sale de lo comprado, y quien captura confirmó que así viene en su factura (redondeo por renglón, dólares). */
+  ivaComoEnLaFactura?: boolean
   iepsCents?: number
   isrRetenidoCents?: number
   ivaRetenidoCents?: number
@@ -188,8 +190,8 @@ export const compradoCents = (e: Pick<CreateExpenseInput, 'subtotalCents' | 'des
 
 /**
  * El IVA de un gasto por tasa, con cuánto se compró a cada una (hz:45f9fb9c:D1). Nada se deduce del IVA: $86.21 al 16 % más $50 al 0 %
- * da el mismo que $86.19 más $50.02. A mano, lo comprado a cada tasa tiene que sumar la compra. El IVA es el que dice la factura, aunque
- * no sea la multiplicación exacta (redondea renglón por renglón, o viene de dólares): si no va, quien captura lo avisa antes.
+ * da el mismo que $86.19 más $50.02. A mano, lo comprado a cada tasa tiene que sumar la compra. Si el IVA no es la multiplicación (una
+ * factura redondea renglón por renglón, o viene de dólares), manda el de la factura, pero lo confirma una persona: aquí no se adivina.
  */
 function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
   const { ivaCents = 0, iva16BaseCents = 0, iva8BaseCents = 0, iva0BaseCents = 0, exentoBaseCents = 0, noObjetoBaseCents = 0 } = input
@@ -224,6 +226,16 @@ function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
     throw new BadRequestError('Compraste al 16 % y al 8 %: di también cuánto IVA fue al 8 %, como viene en tu factura.')
   }
   const iva8Cents = lasDos ? (input.iva8Cents ?? 0) : iva8BaseCents ? ivaCents : 0
+  const [toca16, toca8] = [Math.round(iva16BaseCents * 0.16), Math.round(iva8BaseCents * 0.08)]
+  const noVa = [ivaCents - toca16 - toca8, iva8Cents - toca8, ivaCents - iva8Cents - toca16].some(d => Math.abs(d) > 1)
+  if (noVa && !input.ivaComoEnLaFactura) {
+    const serian = [iva16BaseCents && `${formatMoney(toca16)} al 16 %`, iva8BaseCents && `${formatMoney(toca8)} al 8 %`].filter(Boolean)
+    throw new BadRequestError(
+      `Con lo que compraste a cada tasa, el IVA serían ${serian.join(' y ')}, y pusiste ${formatMoney(ivaCents)}${
+        lasDos ? ` (${formatMoney(iva8Cents)} al 8 %)` : ''
+      }. Revisa el IVA o a qué tasa fue cada compra; si así viene en tu factura, confírmalo.`,
+    )
+  }
   return { iva16Cents: ivaCents - iva8Cents, iva8Cents, iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
 }
 
