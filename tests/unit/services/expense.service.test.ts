@@ -591,7 +591,15 @@ describe('importExpenseFromXml: sólo guarda lo que está en pesos (hz:57ef22f9:
 
   it('🔴 sin timbrar todavía (sin folio fiscal) no entra: al llegar la timbrada se registraría dos veces (hz:f2a864fc:D1, Codex código r2 #1)', async () => {
     const enPesos = xml('Moneda="MXN"')
-    const sinTimbre = [enPesos.replace(/ UUID="[^"]*"/, ''), enPesos.replace(/<cfdi:Complemento>.*<\/cfdi:Complemento>/, '')]
+    const conFolio = (uuid: string) => enPesos.replace(/ UUID="[^"]*"/, uuid && ` UUID="${uuid}"`)
+    const sinTimbre = [
+      conFolio(''),
+      enPesos.replace(/<cfdi:Complemento>.*<\/cfdi:Complemento>/, ''),
+      // Un folio provisional o a medias tampoco: con el bueno haría otra llave (Codex código r3 #1).
+      conFolio('PENDIENTE'),
+      conFolio('6128396f-c09b-4ec6-8699-43c5f7e3b23'),
+      conFolio('6128396f&#45;c09b-4ec6-8699-43c5f7e3b230'),
+    ]
     for (const x of sinTimbre) await expect(importExpenseFromXml('v1', x, {})).rejects.toThrow(/no está timbrado/)
     expect(p.expense.create).not.toHaveBeenCalled()
   })

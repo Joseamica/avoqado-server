@@ -625,6 +625,9 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
   }
 }
 
+/** El UUID del timbre (Anexo 20): 32 hexadecimales en grupos de 8-4-4-4-12. */
+const FOLIO_FISCAL = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
 /** c_ClaveProdServ de lo que mueve un vehículo: diésel, gasolina regular y premium. El gas LP no: es el de la cocina. */
 const CLAVES_DE_COMBUSTIBLE = new Set(['15101505', '15101514', '15101515'])
 
@@ -650,8 +653,10 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
     throw new BadRequestError(yaEsta ? YA_REGISTRADO : aviso)
   }
   // Sin folio fiscal no es deducible (CFF 29-A), y al llegar la factura timbrada entraría otra vez, con otra llave.
-  if (!expense.uuid) {
-    throw new BadRequestError('Este XML no está timbrado por el SAT: no trae folio fiscal. Pídele al proveedor la factura timbrada.')
+  if (!FOLIO_FISCAL.test(expense.uuid ?? '')) {
+    throw new BadRequestError(
+      'Este XML no está timbrado por el SAT: no trae un folio fiscal válido. Pídele al proveedor la factura timbrada.',
+    )
   }
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
   // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
