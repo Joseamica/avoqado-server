@@ -483,6 +483,7 @@ const listExpensesSchema = z.object({
     proveedorRfc: z.string().max(20).optional(),
     includeCancelled: z.enum(['true', 'false']).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+    cursor: z.string().max(200).optional(),
   }),
 })
 
@@ -495,7 +496,7 @@ router.post(
   createExpenseController,
 )
 
-/** GET /accounting/expenses?period=&paymentStatus=&proveedorRfc= — lista los gastos del contribuyente. */
+/** GET /accounting/expenses?period=&paymentStatus=&proveedorRfc=&limit=&cursor= — lista los gastos del contribuyente. */
 router.get(
   '/expenses',
   checkFeatureAccess('CFDI'),

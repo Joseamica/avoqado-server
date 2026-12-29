@@ -211,6 +211,23 @@ it('una ronda de MESA rechazada que ya salió en papel sí se cierra: su comanda
   expect(await cerradas(folio)).toEqual([folio])
 })
 
+// hz:2eb4740a:D9 (Codex código r3 #1): quien sólo ve cuentas deja una nota. Una cabecera vacía contaría como folio cerrado y la pantalla borraría
+// la copia que le llegó por el WiFi del local, con sus platillos.
+it('la nota de quien sólo ve cuentas no crea ni cierra una comanda que todavía no existe', async () => {
+  const folio = `round:${randomUUID()}:${cocina}`
+  await markKitchenTicket({
+    venueId,
+    sourceKey: folio,
+    stationId: cocina,
+    action: 'FALLBACK_PRINTED',
+    label: null,
+    at: new Date(),
+    soloNota: true,
+  })
+  expect(await cerradas(folio)).toEqual([])
+  expect(await prisma.kdsOrder.count({ where: { venueId, sourceKey: folio } })).toBe(0)
+})
+
 it('si la venta no llega en 12 h, el aviso de papel sí la cierra: si no, la tarjeta se quedaría para siempre', async () => {
   const folio = `sale:${randomUUID()}:${cocina}`
   await subir('caja', salioEnPapel(folio, cocina))

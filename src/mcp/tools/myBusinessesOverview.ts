@@ -28,6 +28,7 @@ const NOMBRES: Record<keyof Cifras, string> = {
   refunds: 'Reembolsos',
   unpaid: 'Sin cobrar',
   transactions: 'Transacciones',
+  salesCount: 'Ventas (cuántas)',
   averageSale: 'Venta media',
   collected: 'Cobrado sin propina',
 }

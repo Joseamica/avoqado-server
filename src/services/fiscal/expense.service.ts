@@ -9,11 +9,13 @@ import {
 } from '@prisma/client'
 
 import { BadRequestError } from '../../errors/AppError'
+import { decodeCursor, encodeCursor } from '../../utils/chatCursor'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
+import { fechaFiscal } from './fechaFiscal'
 import { FORMAS_DE_PAGO_SAT } from './satCatalog'
 
 /**
@@ -28,7 +30,6 @@ import { FORMAS_DE_PAGO_SAT } from './satCatalog'
  * estos registros.
  */
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const YA_REGISTRADO = 'Este gasto ya fue registrado (folio fiscal o comprobante duplicado).'
 
 /** RFC genérico de extranjeros y de "público en general" del SAT. */
@@ -262,10 +263,8 @@ export async function createExpense(
   const proveedorRfc = (input.proveedorRfc ?? '').toUpperCase().trim()
   if (!proveedorRfc) throw new BadRequestError('El RFC del proveedor es requerido.')
   if (!input.proveedorNombre || !input.proveedorNombre.trim()) throw new BadRequestError('El nombre del proveedor es requerido.')
-  if (!DATE_RE.test(input.fechaEmision)) throw new BadRequestError('La fecha de emisión debe tener formato AAAA-MM-DD.')
-  if (input.fechaPago != null && input.fechaPago !== '' && !DATE_RE.test(input.fechaPago)) {
-    throw new BadRequestError('La fecha de pago debe tener formato AAAA-MM-DD.')
-  }
+  const fechaEmision = fechaFiscal(input.fechaEmision, 'La fecha de emisión')
+  if (input.fechaPago != null && input.fechaPago !== '') fechaFiscal(input.fechaPago, 'La fecha de pago')
 
   // --- Money (centavos enteros, no negativos) ---
   const subtotalCents = input.subtotalCents
@@ -296,6 +295,7 @@ export async function createExpense(
   }
   if (subtotalCents <= 0) throw new BadRequestError('El subtotal del gasto debe ser mayor a cero.')
   if (totalCents <= 0) throw new BadRequestError('El total del gasto debe ser mayor a cero.')
+  if (descuentoCents > subtotalCents) throw new BadRequestError('El descuento no puede ser mayor que el subtotal.')
 
   // Si no se desglosó el IVA por tasa, asume 16% (la tasa abrumadoramente común). La carga por
   // XML (slice 5) llena el desglose real por tasa; aquí es un default razonable para la DIOT.
@@ -338,9 +338,7 @@ export async function createExpense(
     paidPeriod = fechaPagoStr.slice(0, 7) // 'YYYY-MM' directo del string (sin parse → sin drift de zona)
   }
 
-  // Fechas como mediodía UTC: el día no se corre por zona horaria (igual que postJournalEntry).
-  const fechaEmision = new Date(`${input.fechaEmision}T12:00:00.000Z`)
-  const fechaPago = fechaPagoStr ? new Date(`${fechaPagoStr}T12:00:00.000Z`) : null
+  const fechaPago = fechaPagoStr ? fechaFiscal(fechaPagoStr, 'La fecha de pago') : null
 
   const dedupeKey = buildDedupeKey({ uuid, proveedorRfc, fechaEmision: input.fechaEmision, totalCents, folio: input.folio })
 
@@ -420,17 +418,33 @@ export interface ListExpensesFilters {
   /** Incluye cancelados (default: solo REGISTERED). */
   includeCancelled?: boolean
   limit?: number
+  /** El `nextCursor` de la página anterior. */
+  cursor?: string
 }
 
 export interface ListExpensesResult {
   needsFiscalSetup: boolean
   organizationId: string | null
   rfc: string | null
+  /** Una página, de la más nueva a la más vieja. */
   expenses: ExpenseDTO[]
+  /** De TODO lo que cumple el filtro, no sólo de esta página. */
   summary: { count: number; totalCents: number; ivaCents: number; deducibleCents: number }
+  /** Con qué pedir la página que sigue; null si ya no hay más. */
+  nextCursor: string | null
 }
 
-/** Lista los gastos del contribuyente (todos los locales del RFC) con un resumen agregado. */
+/** Por fecha y, el mismo día, por id: guarda la posición y no la fila, así que aguanta que esa fila cambie entre dos páginas. */
+function despuesDe(cursor: string): Prisma.ExpenseWhereInput {
+  try {
+    const { createdAt: fechaEmision, id } = decodeCursor(cursor)
+    return { OR: [{ fechaEmision: { lt: fechaEmision } }, { fechaEmision, id: { lt: id } }] }
+  } catch {
+    throw new BadRequestError('No se pudo seguir la lista de gastos desde ahí. Vuelve a abrirla.')
+  }
+}
+
+/** Lista los gastos del contribuyente (todos los locales del RFC), por páginas, con el resumen de todos. */
 export async function listExpenses(venueId: string, filters: ListExpensesFilters = {}): Promise<ListExpensesResult> {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) {
@@ -440,6 +454,7 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
       rfc: null,
       expenses: [],
       summary: { count: 0, totalCents: 0, ivaCents: 0, deducibleCents: 0 },
+      nextCursor: null,
     }
   }
 
@@ -457,24 +472,49 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
     where.fechaEmision = { gte: start, lt: end }
   }
 
-  const rows = await prisma.expense.findMany({
+  const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 200
+  // En la misma foto: una factura que entra entre las dos lecturas saldría en el resumen y no en la lista.
+  // La suma va aparte porque dentro del arreglo TypeScript pierde su tipo; no se manda a la base hasta la transacción.
+  const sumaPorDeducible = prisma.expense.groupBy({
+    by: ['deducible'],
     where,
-    orderBy: { fechaEmision: 'desc' },
-    take: filters.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 200,
+    orderBy: { deducible: 'asc' },
+    _sum: { totalCents: true, ivaCents: true, subtotalCents: true, descuentoCents: true, iepsCents: true },
+    _count: { _all: true },
   })
+  const [filas, grupos] = await prisma.$transaction(
+    [
+      prisma.expense.findMany({
+        where: filters.cursor ? { ...where, AND: despuesDe(filters.cursor) } : where,
+        orderBy: [{ fechaEmision: 'desc' }, { id: 'desc' }],
+        take: limit + 1, // la de sobra sólo dice si hay más
+      }),
+      sumaPorDeducible,
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
-  const summary = rows.reduce(
-    (acc, r) => {
-      acc.count += 1
-      acc.totalCents += r.totalCents
-      acc.ivaCents += r.ivaCents
-      if (r.deducible) acc.deducibleCents += r.subtotalCents - r.descuentoCents + r.iepsCents
+  const summary = grupos.reduce(
+    (acc, { deducible, _count, _sum }) => {
+      acc.count += _count._all
+      acc.totalCents += _sum.totalCents ?? 0
+      acc.ivaCents += _sum.ivaCents ?? 0
+      if (deducible) acc.deducibleCents += (_sum.subtotalCents ?? 0) - (_sum.descuentoCents ?? 0) + (_sum.iepsCents ?? 0)
       return acc
     },
     { count: 0, totalCents: 0, ivaCents: 0, deducibleCents: 0 },
   )
 
-  return { needsFiscalSetup: false, organizationId: scope.organizationId, rfc: scope.rfc, expenses: rows.map(mapExpense), summary }
+  const rows = filas.slice(0, limit)
+  const ultima = rows[rows.length - 1]
+  return {
+    needsFiscalSetup: false,
+    organizationId: scope.organizationId,
+    rfc: scope.rfc,
+    expenses: rows.map(mapExpense),
+    summary,
+    nextCursor: filas.length > limit ? encodeCursor({ createdAt: ultima.fechaEmision, id: ultima.id }) : null,
+  }
 }
 
 /** c_ClaveProdServ de lo que mueve un vehículo: diésel, gasolina regular y premium. El gas LP no: es el de la cocina. */

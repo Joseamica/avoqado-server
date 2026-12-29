@@ -1440,7 +1440,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "af4d4d032c90e8f0fd189e4202777448e65b84ae9140b564c5c7380fb2420521",
+      "sha256": "cb0ddc2abc26064cc90cdd7a0d2e809556b8e50f16033bdf77e22cbf89520059",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -2064,7 +2064,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "523afc4339125ae8b8d79c1dc2b51c0328b68ccc0d9b0bc2028ab4cb7859405f",
+      "sha256": "26acac6190ce97a699dd158c9172d161d5152510a2b0ceef8316bc54db31a8ad",
       "requiredPermissions": [
         "payments:create"
       ]

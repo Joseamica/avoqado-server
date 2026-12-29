@@ -176,7 +176,7 @@ type Importes = Omit<FilaDeVentas, 'venueId' | 'cubeta'>
 interface Caso {
   nombre: string
   siembra: (v: Sucursal) => Promise<unknown>
-  /** En pesos; lo que falta es 0 y `netSales` se calcula. */
+  /** En pesos; lo que falta es 0, `netSales` se calcula y sin `salesCount` cada cobro es de una venta distinta. */
   esperado: Partial<Omit<Importes, 'netSales'>>
 }
 
@@ -185,6 +185,19 @@ const CASOS: Caso[] = [
     nombre: 'normal, con propina',
     siembra: v => cuenta(v, { subtotal: 100, pagos: [{ amount: 100, tip: 10 }] }),
     esperado: { grossSales: 100, transactions: 1, charged: 100 },
+  },
+  {
+    // hz:57ef22f9:D5
+    nombre: 'una venta pagada en dos cobros, a horas distintas: dos transacciones y una sola venta',
+    siembra: v =>
+      cuenta(v, {
+        subtotal: 1000,
+        pagos: [
+          { amount: 300, at: v.a(6) },
+          { amount: 700, at: v.a(7) },
+        ],
+      }),
+    esperado: { grossSales: 1000, transactions: 2, salesCount: 1, charged: 1000 },
   },
   {
     nombre: 'centavos que en binario no son exactos',
@@ -378,10 +391,11 @@ const enCentavos = (i: Partial<Record<keyof Importes, number | null>>) => ({
   netSales: cents(i.netSales ?? 0)!,
   unpaid: cents(i.unpaid ?? 0)!,
   transactions: i.transactions ?? 0,
+  salesCount: i.salesCount ?? 0,
   charged: cents(i.charged ?? 0)!,
 })
 const conNeta = (e: Caso['esperado']) => {
-  const c = enCentavos(e)
+  const c = enCentavos({ ...e, salesCount: e.salesCount ?? e.transactions })
   return { ...c, netSales: c.grossSales - c.discounts - c.refunds }
 }
 
@@ -398,6 +412,7 @@ async function deHoy(v: Sucursal, desde = v.desde, hasta = v.hasta) {
     ...ventas!,
     unpaid: summary.unpaidSales,
     transactions: inicio.summary.totalTransactions,
+    salesCount: inicio.summary.salesCount,
     charged: inicio.summary.totalAmount,
   })
 }
@@ -521,7 +536,7 @@ it('dos sucursales en la misma lectura no se mezclan', async () => {
   const v = await venue(zona)
   await cuenta(v, { subtotal: 12, pagos: [{ amount: 12 }] })
   const filas = await ventasPorSucursal([v.id, otra[zona].id], zona, v.desde, v.hasta, 'day')
-  const base = { cubeta: DIA, discounts: 0, unpaid: 0, transactions: 1 }
+  const base = { cubeta: DIA, discounts: 0, unpaid: 0, transactions: 1, salesCount: 1 }
   expect(filas).toHaveLength(2)
   expect(filas).toEqual(
     expect.arrayContaining([

@@ -33,8 +33,18 @@ const custom = (from: string, to = from): PeriodoPedido => ({ period: 'custom', 
 
 const suffix = `panel-${Date.now()}`
 const cents = (n: number) => Math.round(n * 100)
-const EN_CERO: Cifras = { netSales: 0, grossSales: 0, discounts: 0, refunds: 0, unpaid: 0, transactions: 0, averageSale: 0, collected: 0 }
-const CAMPOS = ['netSales', 'grossSales', 'discounts', 'refunds', 'unpaid', 'transactions', 'collected'] as const
+const EN_CERO: Cifras = {
+  netSales: 0,
+  grossSales: 0,
+  discounts: 0,
+  refunds: 0,
+  unpaid: 0,
+  transactions: 0,
+  salesCount: 0,
+  averageSale: 0,
+  collected: 0,
+}
+const CAMPOS = ['netSales', 'grossSales', 'discounts', 'refunds', 'unpaid', 'transactions', 'salesCount', 'collected'] as const
 
 let orgA: { id: string; name: string }
 let orgB: { id: string; name: string }
@@ -62,11 +72,13 @@ interface Venta {
   devuelto?: number
   /** Una cuenta abierta: sólo se abonó esto. */
   abono?: number
+  /** Otro cobro de la misma venta, a otra hora: `importe` es la suma de los dos. */
+  otroCobro?: { cuando: string; importe: number }
 }
-async function venta(s: SucursalDelPanel, cuando: string, importe: number, { descuento = 0, devuelto, abono }: Venta = {}) {
+async function venta(s: SucursalDelPanel, cuando: string, importe: number, { descuento = 0, devuelto, abono, otroCobro }: Venta = {}) {
   const createdAt = reloj(cuando, s.timezone)
   const total = importe - descuento
-  const cobrado = abono ?? total
+  const cobrado = abono ?? total - (otroCobro?.importe ?? 0)
   const { id: orderId } = await prisma.order.create({
     data: {
       venueId: s.id,
@@ -93,7 +105,13 @@ async function venta(s: SucursalDelPanel, cuando: string, importe: number, { des
     netAmount: amount,
     createdAt,
   })
-  await prisma.payment.createMany({ data: [pago(cobrado, 'REGULAR'), ...(devuelto ? [pago(-devuelto, 'REFUND')] : [])] })
+  await prisma.payment.createMany({
+    data: [
+      pago(cobrado, 'REGULAR'),
+      ...(otroCobro ? [{ ...pago(otroCobro.importe, 'REGULAR'), createdAt: reloj(otroCobro.cuando, s.timezone) }] : []),
+      ...(devuelto ? [pago(-devuelto, 'REFUND')] : []),
+    ],
+  })
 }
 
 const renglon = (panel: PanelDeNegocios, s: { id: string }) => panel.venues.find(v => v.venueId === s.id)!
@@ -199,10 +217,11 @@ describe('las sumas', () => {
           netSales: 228.63,
           unpaid: 140,
           transactions: 7,
+          salesCount: 7,
           averageSale: 44.16,
           collected: 309.13,
         },
-        compare: { ...EN_CERO, grossSales: 82.41, netSales: 82.41, transactions: 2, averageSale: 41.21, collected: 82.41 },
+        compare: { ...EN_CERO, grossSales: 82.41, netSales: 82.41, transactions: 2, salesCount: 2, averageSale: 41.21, collected: 82.41 },
       },
     ])
     expect(panel.series).toHaveLength(1)
@@ -226,6 +245,7 @@ describe('las sumas', () => {
         netSales: 59.7,
         unpaid: 140,
         transactions: 3,
+        salesCount: 3,
         averageSale: 46.73,
         collected: 140.2,
       },
@@ -475,6 +495,25 @@ describe('lo que no se pudo leer', () => {
   })
 })
 
+describe('«Venta media» (hz:57ef22f9:D5)', () => {
+  it('divide entre ventas y no entre cobros: una venta pagada en dos partes, a horas o en días distintos, es una sola', async () => {
+    const s = await sucursal()
+    await venta(s, '2025-06-13T10:00', 1000, { otroCobro: { cuando: '2025-06-13T11:00', importe: 700 } })
+    await venta(s, '2025-06-12T10:00', 500, { otroCobro: { cuando: '2025-06-13T12:00', importe: 200 } })
+
+    // Hoy: 300 + 700 de la primera y 200 de la segunda.
+    const hoy = await armarPanel([s], HOY, T)
+    expect(renglon(hoy, s).current).toMatchObject({ transactions: 3, salesCount: 2, collected: 1200, averageSale: 600 })
+    expect(hoy.totals[0].current).toMatchObject({ transactions: 3, salesCount: 2, averageSale: 600 })
+    cuadra(hoy)
+
+    // Con los dos días juntos la segunda sigue siendo una sola venta: no se cuenta otra vez en cada día.
+    const dosDias = await armarPanel([s], custom('2025-06-12', '2025-06-13'), T)
+    expect(renglon(dosDias, s).current).toMatchObject({ transactions: 4, salesCount: 2, collected: 1500, averageSale: 750 })
+    cuadra(dosDias)
+  })
+})
+
 describe('el QR anterior', () => {
   const conQr: SucursalDelPanel = {
     id: MINDFORM,
@@ -498,8 +537,8 @@ describe('el QR anterior', () => {
     const panel = await armarPanel([conQr, vecina], HOY, T)
     expect(renglon(panel, conQr)).toMatchObject({
       state: 'open', // vendió, aunque no haya un solo cobro en esta base
-      current: { ...EN_CERO, grossSales: 300, netSales: 300, transactions: 3, averageSale: 100, collected: 300 },
-      compare: { ...EN_CERO, grossSales: 100, netSales: 100, transactions: 1, averageSale: 100, collected: 100 },
+      current: { ...EN_CERO, grossSales: 300, netSales: 300, transactions: 3, salesCount: 3, averageSale: 100, collected: 300 },
+      compare: { ...EN_CERO, grossSales: 100, netSales: 100, transactions: 1, salesCount: 1, averageSale: 100, collected: 100 },
     })
     expect(barra(panel, '09')).toEqual({ key: '09', current: 230, compare: 0 })
     expect(barra(panel, '13')).toEqual({ key: '13', current: 100, compare: 100 })

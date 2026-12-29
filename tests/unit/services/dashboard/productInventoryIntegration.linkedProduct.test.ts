@@ -149,7 +149,7 @@ describe('deductInventoryForProduct — extra ligado a un platillo del menú', (
 
   it('platillo principal pesado (2.5 kg): el extra ligado es por renglón → 1 porción, no 2.5', async () => {
     mockCatalogo({ [BURGER_ID]: { ...productos[BURGER_ID], soldByWeight: true } })
-    await deductInventoryForProduct(VENUE_ID, BURGER_ID, 2.5, ORDER_ID, 'staff-1', [extra()] as any, options)
+    await deductInventoryForProduct(VENUE_ID, BURGER_ID, 2.5, ORDER_ID, 'staff-1', [extra()] as any, { ...options, porPeso: true })
     const mov = (prismaMock.inventoryMovement.create.mock.calls[0][0] as any).data
     expect(mov.quantity.toString()).toBe('-1')
   })
