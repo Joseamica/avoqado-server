@@ -15,6 +15,8 @@ keywords:
   - me registré con Google en el panel y el POS me pide contraseña
   - no me deja entrar
   - ya no tienes acceso a esta sucursal
+  - se cerró la sesión sola y me sacó
+  - no tienes acceso a ninguna sucursal
   - no access to this venue
   - olvidé mi contraseña
   - no se pudo guardar tu sesión
@@ -55,7 +57,8 @@ Con huella o rostro: si ya entraste antes en este aparato y lo dejaste guardado,
 - No te preguntó a qué sucursal entrar: sólo pregunta la primera vez en ese aparato, y desde la versión 2.25.85 de la app. En una anterior, cámbiala en *Más* › *Sucursal*.
 - «Tu sesión venció. Vuelve a iniciar sesión.» al tocar la sucursal: pasó mucho tiempo en esa pantalla. Escribe otra vez tu contraseña.
 - «No se pudo guardar tu sesión. Vuelve a intentarlo. Si sigue igual, avisa a tu encargado: puede faltar espacio en este aparato.»: la tableta no pudo guardar tu entrada y por eso nadie quedó adentro. Libera espacio (borra fotos, videos o apps que no uses) y vuelve a tocar *Iniciar sesión*. Si con espacio libre sigue igual, avisa a soporte.
-- «Sin acceso: Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.» (en una versión anterior sale en inglés, «No access to this venue»): te desactivaron en esa sucursal. El dueño o un gerente te activa otra vez en el panel, en *Equipo*, con el interruptor *Activo* de tu ficha.
+- «Se cerró la sesión» o «Sin acceso», con «Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.» (en una versión anterior sale en inglés, «No access to this venue»): te dieron de baja en esa sucursal. Si la caja estaba abierta con tu cuenta, se cierra sola y regresa a la pantalla de entrar. Lo que cobraste en efectivo sin internet no se pierde: sube cuando entre otra persona en ese aparato. Si fue un error, el dueño o un gerente te activa otra vez en el panel, en *Equipo*, con el interruptor *Activo* de tu ficha. Si trabajas en otra sucursal, vuelve a entrar con tu cuenta.
+- «No tienes acceso a ninguna sucursal.» al entrar: tu cuenta está dada de baja en todas. Pide al dueño o a un gerente que te active.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
 - «Entrar con Google necesita Chrome actualizado en este aparato. Entra con tu correo y contraseña.»: actualiza Chrome en la tableta, o entra con correo y contraseña.

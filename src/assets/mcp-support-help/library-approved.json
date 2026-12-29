@@ -493,7 +493,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "2a89b9ace3e18f99fd3a9d7fd6f26fc1731e719e127e4d3925cd335d9ccf8dd3",
+      "sha256": "461aa3b538b1bd1a7018b6f2e09a552ad87d59e45aa82c4c70296aa8d1dcfc13",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -956,7 +956,7 @@
       ]
     },
     "dashboard/equipo/editar-persona": {
-      "sha256": "eed873b10b2f4bf7715676dc03b5d09a06e871470ac81a1ab6261276d7dc9ea3",
+      "sha256": "06792d259a4d55d1ecd980e39d48ffced0278a1bb69c70ed5202948fb261721c",
       "requiredPermissions": [
         "teams:read",
         "teams:update"
@@ -2522,7 +2522,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "81a143d3abeb1623f91e0535243357b086ea142dc017ef16622740ef3cac9851",
+      "sha256": "59e5c276c05ec2c74c55f9033ca81a0a0fd6a058040cb13a84930efb9b043966",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {

@@ -34,7 +34,7 @@ Dala de baja con *Desactivar*:
 - En *RH* › *Personas*, busca a la persona y toca ⋯ › *Desactivar* en su fila.
 - Sale «¿Desactivar miembro del equipo?». Toca *Desactivar*. Si sale «Miembro desactivado», ya quedó.
 
-Ya no puede entrar y su PIN se borra. Sus ventas, propinas y comisiones se conservan en tus reportes, y deja libre su lugar en tu plan.
+Ya no puede entrar y su PIN se borra. Si dejó una caja (tableta o computadora) abierta con su cuenta, esa caja se cierra sola en cuanto alguien la usa con internet. Sus ventas, propinas y comisiones se conservan en tus reportes, y deja libre su lugar en tu plan.
 
 ## Pasos
 
