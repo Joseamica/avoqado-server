@@ -482,7 +482,6 @@ describe('D1 · Mostrador: «Lo aplicó» es la sesión, no el vendedor elegido'
   it.each([
     ['el libre', { discount: 1000 }],
     ['el del catálogo', { orderDiscountId: LIBRE }],
-    ['el libre, de la cola sin red', { discount: 1000, isOfflineReplay: true, externalId: 'cola-d1' }],
   ])('%s: la fila dice la sesión', async (_c, extra) => {
     expect(await filaDe({ ...extra, sesionStaffId: 'sesion-1', performedBy: 'sesion-1' })).toMatchObject({
       amount: 10,
@@ -497,6 +496,22 @@ describe('D1 · Mostrador: «Lo aplicó» es la sesión, no el vendedor elegido'
     prismaMock.staffVenue.findFirst.mockImplementation(membresia as any)
     await createOrderWithItems(VENUE, venta({ descuentoConPermisoPropio: true, discount: 1000, sesionStaffId: 'dueno-1' }))
     expect(db.descuentos).toEqual([expect.objectContaining({ amount: 10, appliedById: null })])
+  })
+
+  // Codex r1: la cola la puede subir otra persona (entró después del corte); quien cobró lo dice la caja.
+  const deLaCola = (extra: Fila) =>
+    filaDe({ discount: 1000, isOfflineReplay: true, externalId: 'cola-d1', sesionStaffId: 'sube-1', performedBy: 'sube-1', ...extra })
+
+  it('de la cola: quien cobró según la caja, no quien la sube ni el vendedor elegido', async () => {
+    expect(await deLaCola({ operadorId: 'sesion-1' })).toMatchObject({ amount: 10, appliedById: 'sv-sesion-1' })
+  })
+
+  it('de la cola de una caja vieja (sin ese dato): el vendedor, como siempre; nunca quien la sube', async () => {
+    expect(await deLaCola({})).toMatchObject({ appliedById: 'sv-staff-1' })
+  })
+
+  it('en línea, lo que diga el aparato no cuenta: la sesión', async () => {
+    expect(await filaDe({ discount: 1000, sesionStaffId: 'sesion-1', operadorId: 'otra-1' })).toMatchObject({ appliedById: 'sv-sesion-1' })
   })
 
   it('regresión: sin sesión distinta, la fila sigue siendo de quien vende', async () => {

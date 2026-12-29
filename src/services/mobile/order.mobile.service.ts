@@ -506,6 +506,8 @@ export interface CreateOrderInput {
   performedBy?: string
   /** D13 (server-owned): la sesión del token. Una venta de la cola con un vendedor dado de baja queda a su nombre. */
   sesionStaffId?: string
+  /** hz:20d9a92c:D1: quién tenía la sesión en la caja al cobrar una venta de la cola. Lo dice el aparato: sólo para «Lo aplicó», nunca para permisos. */
+  operadorId?: string
   /** hz:e0b12f00:D2 (server-owned): la membresía de quien autorizó el descuento de cuenta que regala (el gerente del PIN o quien llama). */
   regaloAutorizadoPor?: string
   /**
@@ -3162,16 +3164,15 @@ export async function crearVentaDeMostradorEnTx(
   const discountedItems = createdOrder.items.filter(
     (item: any) => (item.appliedDiscountId || borradosPorRenglon.has(item.id)) && !rebajadosSolos.has(item.id),
   )
-  // hz:20d9a92c:D1: «Lo aplicó» es la SESIÓN que cobra (también de la cola: la caja sube cada venta con la de quien cobró), no el
-  // vendedor elegido, que sigue siendo el de la venta. Sin membresía aquí (dueño de la organización), sin autor; como en la TPV (D5).
-  const quienRebaja = input.sesionStaffId ?? input.performedBy ?? validatedStaffId
-  const appliedByStaffVenue =
-    quienRebaja && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
-      ? await tx.staffVenue.findFirst({
-          where: { staffId: quienRebaja, venueId },
-          select: { id: true },
-        })
-      : null
+  // hz:20d9a92c:D1: «Lo aplicó» es la SESIÓN que cobra, no el vendedor elegido, que sigue siendo el de la venta. Sin membresía aquí
+  // (dueño de la organización), sin autor; como en la TPV (D5). De la cola, la sesión es de quien la SUBE, que puede ser otra persona
+  // (Codex r1): quien cobró lo dice la caja (`operadorId`); sin ese dato o si no es del negocio, el vendedor, como siempre.
+  const llevaDescuento = discountedItems.length > 0 || ajustesDePrecio.length > 0 || !!orderDiscount || (input.discount ?? 0) > 0
+  const membresiaDe = async (staffId: string | undefined) =>
+    staffId && llevaDescuento ? await tx.staffVenue.findFirst({ where: { staffId, venueId }, select: { id: true } }) : null
+  const appliedByStaffVenue = enLaCola
+    ? ((await membresiaDe(input.operadorId)) ?? (await membresiaDe(validatedStaffId)))
+    : await membresiaDe(input.sesionStaffId ?? input.performedBy ?? validatedStaffId)
   // D6 · B: el juicio del descuento de cuenta, con lo que la venta aplica. Con el PIN de un gerente o de la cola sin permiso, lo puso
   // quien pidió el PIN (o la sesión), no el vendedor elegido (como D4); su autorizador queda en la fila.
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(
