@@ -12,6 +12,7 @@ import prisma from '@/utils/prismaClient'
 import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { cambiosDeDescuento, valorDeDescuento } from './cambiosDeDescuento'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
@@ -482,7 +483,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: { name: discount.name, ...(discount.autoApplyInPos && { autoApplyInPos: true }) },
+    data: { name: discount.name, value: valorDeDescuento(discount), ...(discount.autoApplyInPos && { autoApplyInPos: true }) },
   })
 
   return {
@@ -601,10 +602,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
     action: 'DISCOUNT_UPDATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: {
-      name: discount.name,
-      ...(discount.autoApplyInPos !== existing.autoApplyInPos && { autoApplyInPos: discount.autoApplyInPos }),
-    },
+    data: { name: discount.name, ...cambiosDeDescuento(existing, discount, data) },
   })
 
   return {

@@ -11,6 +11,7 @@
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { cambiosDeDescuento, valorDeDescuento } from './cambiosDeDescuento'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, Prisma } from '@prisma/client'
@@ -410,7 +411,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
     action: 'COUPON_CREATED',
     entity: 'Coupon',
     entityId: coupon.id,
-    data: { code: coupon.code },
+    data: { code: coupon.code, value: valorDeDescuento(coupon.discount) },
   })
 
   return {
@@ -513,7 +514,7 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
     action: 'COUPON_UPDATED',
     entity: 'Coupon',
     entityId: coupon.id,
-    data: { code: coupon.code },
+    data: { code: coupon.code, ...cambiosDeDescuento(existing, coupon, data) },
   })
 
   return {

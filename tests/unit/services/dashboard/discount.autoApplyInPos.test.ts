@@ -231,12 +231,12 @@ describe('Duplicar, la bitácora y Zod', () => {
   it('la bitácora dice cuándo cambió la marca, y sólo entonces', async () => {
     const anotado = () => (logAction as jest.Mock).mock.calls.at(-1)[0].data
     await createDiscount('v1', { ...NUEVO, autoApplyInPos: true } as any)
-    expect(anotado()).toEqual({ name: 'Martes', autoApplyInPos: true })
+    expect(anotado()).toEqual({ name: 'Martes', value: '20 %', autoApplyInPos: true })
     guardado(fila({ autoApplyInPos: true }))
     await updateDiscount('v1', 'd1', { autoApplyInPos: false })
-    expect(anotado()).toEqual({ name: 'Martes', autoApplyInPos: false })
+    expect(anotado()).toEqual({ name: 'Martes', changes: [{ autoApplyInPos: false }] })
     await updateDiscount('v1', 'd1', { name: 'Miércoles', autoApplyInPos: true })
-    expect(anotado()).toEqual({ name: 'Miércoles' })
+    expect(anotado()).toEqual({ name: 'Miércoles', changes: [{ name: 'Martes → Miércoles' }] })
   })
 
   it('Zod del panel: sin el campo no aparece; con otra cosa, el error sale en español', () => {
