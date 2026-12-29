@@ -1111,6 +1111,8 @@ type TpvCreateOrderWithItemsInput = {
     displayedUnitPrice?: number | null
     displayedModifierPrices?: Record<string, number> | null
     catalogAt?: string | null
+    /** hz:2eb4740a:D13: el descuento que la terminal puso sola. Lo ignora una cortesía, un descuento elegido a mano y un importe libre. */
+    autoDiscount?: AutoDiscountDelRenglon | null
   }>
   staffId: string
   /** Server-owned: permiso y actor de la sesión, nunca del body ni del vendedor elegido. */
@@ -1163,6 +1165,8 @@ type PreparedCheckoutLine = {
   lineGrossPesos: number
   lineDiscountPesos: number
   appliedDiscount: any | null
+  /** El que la terminal puso sola, si rebaja algo (hz:2eb4740a:D13). */
+  automatico: Extract<DecisionAutomatica, { entra: true }> | null
 }
 
 const PESOS_TOLERANCE = 0.01
@@ -1599,6 +1603,19 @@ export async function createOrderWithItems(
   // cuenta y la cajera ve el total nuevo antes de cobrar.
   const deCatalogo = input.items.filter((item): item is typeof item & { productId: string } => !!item.productId)
   const horaDeLaVenta = new Date()
+  // 🔴 DINERO (hz:2eb4740a:D13): con firma nuestra entra el descuento que vio el cliente; con una ajena, 400 sin crear nada, como en /mobile.
+  const conAutomatico = input.items.flatMap(({ autoDiscount: a, isCortesia, itemDiscountId, productId }, k) =>
+    a != null && productId && !isCortesia && !itemDiscountId
+      ? [{ llave: String(k), autoDiscount: conHoraDeLaVenta(a, horaDeLaVenta), producto: products.find(p => p.id === productId)! }]
+      : [],
+  )
+  const decisiones =
+    conAutomatico.length > 0 ? await decidirAutomaticos(prisma, venueId, await zonaDelNegocio(venueId), conAutomatico, horaDeLaVenta) : null
+  if ([...(decisiones?.values() ?? [])].some(d => !d.entra)) {
+    const yaCreada = await laQueYaSeCreo()
+    if (yaCreada) return yaCreada
+    throw new BadRequestError('Un descuento de esta venta no se pudo comprobar. Quítalo y vuelve a cobrar.', AUTO_DISCOUNT_INVALIDO)
+  }
   const { decididas, cambios } = await decidirPrecios(venueId, deCatalogo, { products, modifiers }, { horaDeLaVenta })
   if (cambios.length > 0) {
     const yaCreada = await laQueYaSeCreo()
@@ -1610,7 +1627,7 @@ export async function createOrderWithItems(
   const decididoDe = new Map(deCatalogo.map((item, k): [(typeof input.items)[number], PrecioDecidido] => [item, decididas[k]]))
   const preciosRespetados = rastroDePreciosRespetados(deCatalogo, decididas, { products, modifiers })
 
-  const preparedLines: PreparedCheckoutLine[] = input.items.map(item => {
+  const preparedLines: PreparedCheckoutLine[] = input.items.map((item, k) => {
     if (item.isCortesia && item.itemDiscountId) {
       throw new BadRequestError('An item cannot be both cortesía and discounted')
     }
@@ -1630,11 +1647,15 @@ export async function createOrderWithItems(
     if (appliedDiscount) {
       validateDiscountScopeForItem(appliedDiscount, { productId: product?.id ?? null, categoryId: product?.categoryId ?? null })
     }
+    const decision = decisiones?.get(String(k))
+    const automatico = decision?.entra ? decision : null
     const lineDiscountPesos = item.isCortesia
       ? lineGrossPesos
       : appliedDiscount
         ? calculateDiscountPesos(appliedDiscount, lineGrossPesos)
-        : 0
+        : automatico
+          ? calculateDiscountCents({ type: 'PERCENTAGE', name: automatico.name, value: automatico.value }, aCentavos(lineGrossPesos)) / 100
+          : 0
 
     return {
       input: item,
@@ -1645,6 +1666,7 @@ export async function createOrderWithItems(
       lineGrossPesos,
       lineDiscountPesos,
       appliedDiscount,
+      automatico: lineDiscountPesos > 0 ? automatico : null,
     }
   })
 
@@ -1893,6 +1915,9 @@ export async function createOrderWithItems(
           })
 
         const createdItems: Array<{ id: string; line: PreparedCheckoutLine }> = []
+        // Antes del primer renglón: el dueño pudo borrar el descuento hace un instante, y entonces entra sin liga.
+        const conRebaja = preparedLines.flatMap(line => (line.automatico ? [{ line, decision: line.automatico }] : []))
+        const automaticoDe = new Map((await desligarBorradosEnTx(tx, venueId, conRebaja)).map(a => [a.line, a.decision]))
 
         for (const line of preparedLines) {
           const item = await tx.orderItem.create({
@@ -1909,7 +1934,7 @@ export async function createOrderWithItems(
               total: decimalFromPesos(line.lineGrossPesos),
               isCortesia: !!line.input.isCortesia,
               cortesiaReason: line.input.isCortesia ? normalizeNotes(line.input.cortesiaReason) : null,
-              appliedDiscountId: line.appliedDiscount?.id || null,
+              appliedDiscountId: line.appliedDiscount?.id || automaticoDe.get(line)?.discountId || null,
               notes: normalizeNotes(line.input.notes),
               modifiers: {
                 create: line.modifierRows.map(modifier => ({
@@ -1949,6 +1974,20 @@ export async function createOrderWithItems(
             }),
           })
         }
+        // Una fila por renglón que la terminal rebajó sola, con lo que vio el cliente: ni pide aprobación ni dice quién la puso.
+        const automaticos = createdItems.flatMap(({ id: itemId, line }) => {
+          const decision = automaticoDe.get(line)
+          return decision ? [{ itemId, producto: line.product.name, decision, pesos: line.lineDiscountPesos }] : []
+        })
+        for (const { itemId, decision, pesos } of automaticos)
+          await tx.orderDiscount.create({ data: filaDelAutomatico({ orderId: order.id, itemId, decision, pesos }) })
+        await anotarAutomaticosSinComprobarEnTx(tx, {
+          venueId,
+          orderId: order.id,
+          staffId: input.performedBy ?? input.staffId ?? null,
+          automaticos,
+          data: { orderNumber: order.orderNumber, source: order.source, enLaCola: false, terminalId: resolvedTerminalId },
+        })
 
         // 4d: el cupón de quien no tiene «Canjear cupones» lo autoriza el PIN del gerente, también si no rebaja nada (cuenta un uso).
         const autorizoElCupon = cupon
@@ -2010,11 +2049,15 @@ export async function createOrderWithItems(
             }),
           })
         }
-        if (cortesiaItems.length > 0 || createdItems.some(item => item.line.appliedDiscount) || orderDiscountPesos > 0) {
+        const algunRenglonRebajado = createdItems.some(({ line }) => line.appliedDiscount || line.automatico)
+        if (cortesiaItems.length > 0 || algunRenglonRebajado || orderDiscountPesos > 0) {
           await sincronizarRepartos(tx, order.id)
         }
 
-        const usedDiscountIds = [...new Set(createdItems.map(item => item.line.appliedDiscount?.id).filter(Boolean) as string[])]
+        const usedDiscountIds = [
+          ...(createdItems.map(item => item.line.appliedDiscount?.id).filter(Boolean) as string[]),
+          ...idsDeAutomaticos(automaticos),
+        ]
         // El cupón sube sus contadores al canjearse (`finalizeCouponsForOrder`): aquí contaría dos veces.
         if (orderDiscount?.id && !cupon) usedDiscountIds.push(orderDiscount.id)
         if (usedDiscountIds.length > 0) {
