@@ -7123,6 +7123,8 @@ model TerminalPaymentRequest {
   // integridad referencial. Es lo que permite que la venta con TARJETA nazca con
   // cliente sin que la TPV (que registra ese cobro) tenga que conocerlo.
   customerId              String?
+  /// hz:f0195707:D2: el código de quien recomendó, en un cobro SIN orden (puro importe). Como `customerId`: la terminal no lo conoce.
+  referralCode            String?
   // Snapshot del contrato que el POS ya resolvió antes de delegar el cobro. Se
   // conserva en servidor para que una TPV vieja o con otra sesión no pueda perder
   // vendedor/calificación al registrar el dinero.

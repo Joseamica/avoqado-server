@@ -49,6 +49,12 @@ describe('hz:f0195707:D1 · captureReferral sobre una venta ya cobrada', () => {
     expect(db.referral.create.mock.invocationCallOrder[0]).toBeLessThan(calificar.mock.invocationCallOrder[0])
   })
 
+  it('esa venta ya tiene su referido (reintento, o soporte lo repite a mano) ⇒ se rechaza igual, pero termina de contarlo', async () => {
+    db.referral.create.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+    await expect(capturar('o1')).rejects.toMatchObject({ code: 'P2002' })
+    expect(calificar).toHaveBeenCalledWith({ orderId: 'o1', venueId: 'v1' })
+  })
+
   it.each(['PENDING', 'PARTIAL', 'REFUNDED'])('%s ⇒ no llama al gancho de «cuenta pagada»', async paymentStatus => {
     db.order.findFirst.mockResolvedValue({ id: 'o1', paymentStatus })
     await expect(capturar('o1')).resolves.toMatchObject(FILA)
