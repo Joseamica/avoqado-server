@@ -285,6 +285,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -405,6 +406,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CANCELLED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -432,6 +434,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CHECKED_IN',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -484,6 +487,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       abiertaConLigaDe: null,
       idDeLaLiga: 'reservation-1',
@@ -515,6 +519,7 @@ describe('reservation availability controller boundaries', () => {
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 30 * 60_000),
       classSessionId: 'old-session',
+      productIds: [],
       spotIds: [],
       guestEmail: null,
       abiertaConLigaDe: null,
@@ -969,6 +974,7 @@ describe('reservation availability controller boundaries', () => {
       venueId: 'venue-1',
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 48 * 60 * 60_000),
+      productIds: [],
       classSessionId: null,
     } as any
     jest.spyOn(reservationService, 'getReservationByCancelSecret').mockResolvedValue(reservation)
@@ -3254,7 +3260,7 @@ describe('reservation availability controller boundaries', () => {
     expect(next).not.toHaveBeenCalled()
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith({
       where: { id: 'class-product', venueId: 'venue-1', active: true },
-      select: { type: true, duration: true, durationMinutes: true },
+      select: { type: true },
     })
     expect(classAvailability).toHaveBeenCalledWith('venue-1', 'class-product', date, 100, 'UTC')
     expect(appointmentAvailability).not.toHaveBeenCalled()
