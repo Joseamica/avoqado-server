@@ -118,13 +118,26 @@ async function apartadosVivos(
       reservationCheckout: { select: { id: true } },
     },
   })
-  // hz:bea1acdf:D2 y hz:dfe25992:D41: quien cambia de hora sólo su evento o su mesa no ocupa el lugar de una cita.
-  const vivos = filas.filter(hold => {
-    const suya = hold.heldForReservation
-    const tipo = suya?.product?.type
-    const deMesa = tipo !== 'APPOINTMENTS_SERVICE' && recibeMesas(suya?.venue?.type)
-    return tipo !== 'EVENT' && !deMesa && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId)
-  })
+  // hz:bea1acdf:D2 y hz:dfe25992:D41: quien cambia de hora sólo su evento o su mesa no ocupa el lugar de una cita. Es de mesa si el giro
+  // recibe mesas y ninguno de sus servicios es una cita, no sólo el primero.
+  const sinCitaAlFrente = filas.filter(
+    ({ heldForReservation: suya }) => recibeMesas(suya?.venue?.type) && suya?.product?.type !== 'APPOINTMENTS_SERVICE',
+  )
+  const servicios = [...new Set(sinCitaAlFrente.flatMap(hold => hold.productIds))]
+  const citas = servicios.length
+    ? await client.product.findMany({
+        where: { venueId: args.venueId, id: { in: servicios }, type: 'APPOINTMENTS_SERVICE' },
+        select: { id: true },
+        take: servicios.length,
+      })
+    : []
+  const deMesa = new Set(sinCitaAlFrente.filter(hold => !citas.some(cita => hold.productIds.includes(cita.id))))
+  const vivos = filas.filter(
+    hold =>
+      hold.heldForReservation?.product?.type !== 'EVENT' &&
+      !deMesa.has(hold) &&
+      isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
+  )
   if (!args.conPreparacion) return vivos
   return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
 }

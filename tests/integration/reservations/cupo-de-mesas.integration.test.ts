@@ -2339,6 +2339,35 @@ describe('un hotel con restaurante que también da masajes (hz:dfe25992:D41)', (
     expect(await enLaPagina(masaje.id)).not.toContain(iso(18))
   })
 
+  it.each([
+    ['primero', 0],
+    ['después', 1],
+  ])('… también si su reserva trae otro servicio y el masaje va %s (auditoría del código r1)', async (_, lugar) => {
+    const { masaje } = await salonLleno()
+    const deAntes = await producto('SERVICE')
+    const productIds = [deAntes.id]
+    productIds.splice(lugar, 0, masaje.id)
+    await prisma.product.update({ where: { id: masaje.id }, data: { bufferAfterMin: 30 } })
+    const suya = await recepcion(1, h(12), { productId: productIds[0], productIds })
+    const { cancelSecret, ...guardada } = await prisma.reservation.findUniqueOrThrow({ where: { id: suya.body.id } })
+    expect([guardada.productId, guardada.productIds]).toEqual([productIds[0], productIds])
+    expect((await cambiar({ body: { cancelSecret } }).apartar(iso(17))).status).toBe(201)
+    const [apartado] = await prisma.slotHold.findMany({ where: { venueId } })
+    const salen = await enLaPagina(masaje.id)
+    expect(salen).not.toContain(iso(17))
+    expect(salen).not.toContain(apartado.endsAt.toISOString()) // la preparación del masaje también ocupa
+    const pide = { startsAt: iso(17), endsAt: iso(18), partySize: 1, productIds: [masaje.id] }
+    expect((await publica('post', '/reservations/hold').send(pide)).status).toBe(409)
+  })
+
+  it('una MESA que RECEPCIÓN apuntó en el POS con un servicio de los de antes tampoco le quita la hora a un masaje', async () => {
+    const { masaje } = await salonLleno()
+    const comida = await recepcion(2, h(12), { productId: (await producto('SERVICE')).id })
+    const { cancelSecret } = await prisma.reservation.findUniqueOrThrow({ where: { id: comida.body.id } })
+    expect((await cambiar({ body: { cancelSecret } }).apartar(iso(18))).status).toBe(201)
+    expect(await enLaPagina(masaje.id)).toContain(iso(18))
+  })
+
   it('en una estética las estaciones sí son de sus citas: con todas asignadas la hora no sale, como siempre', async () => {
     await prisma.venue.update({ where: { id: venueId }, data: { type: 'SALON' } })
     await ajustes({ pacingMaxPerSlot: 5 })
