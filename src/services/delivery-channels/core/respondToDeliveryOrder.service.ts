@@ -330,7 +330,8 @@ export async function acceptDeliveryOrder(venueId: string, orderId: string, staf
 const TEXTO_YA_ESTABA_LISTO =
   'Este pedido ya se marcó listo: desde aquí ya no se cancela. Si hace falta, pídeselo al soporte de la app de delivery.'
 
-const TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN = 'Alguien acaba de aceptar este pedido. Si de verdad no se puede preparar, ahora hay que cancelarlo.'
+const TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN =
+  'Alguien acaba de aceptar este pedido. Si de verdad no se puede preparar, ahora hay que cancelarlo.'
 
 /** Lo que ya no se cancela, y qué contestar. Se revisa al leer el pedido y otra vez con la reserva en mano (dos tablets a la vez). */
 function yaNoSeCancela(o: { status: OrderStatus; readyReportedAt: Date | null } | null): RespuestaPedido | null {
@@ -354,6 +355,8 @@ export async function denyDeliveryOrder(
   orderId: string,
   motivo: MotivoRechazo = 'OUT_OF_ITEMS',
   staffId?: string,
+  /** La persona eligió «Cancelar pedido» de uno ya aceptado (y lo confirmó); sin esto fue «No puedo». */
+  cancelarAceptado = false,
 ): Promise<RespuestaPedido> {
   const ctx = await contexto(venueId, orderId)
   if (!ctx) return { outcome: 'NOT_A_DELIVERY_ORDER' }
@@ -393,6 +396,10 @@ export async function denyDeliveryOrder(
         staffId,
       })
       return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje }
+    }
+    // 🔴 Aceptado a mano (sigue PENDING) y llega un «No puedo»: esa pantalla todavía no sabía que otra persona lo aceptó.
+    if (ctx.order.status === OrderStatus.PENDING && !cancelarAceptado) {
+      return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN }
     }
     const cancelar = () => ctx.adapter.cancelOrder!(ctx.externalOrderId, ctx.storeId, motivo)
     const s = await conReserva(venueId, orderId, 'DENY', cancelar, undefined, releer)

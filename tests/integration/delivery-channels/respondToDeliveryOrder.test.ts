@@ -122,7 +122,7 @@ describe('responder a un pedido de marketplace desde el POS', () => {
     const o = await nuevaOrden(OrderStatus.PENDING, `UBER_EATS:manual-${Date.now()}`)
     expect((await acceptDeliveryOrder(venueId, o.id, 'staff-1')).outcome).toBe('ACCEPTED')
 
-    const r = await denyDeliveryOrder(venueId, o.id, 'TOO_BUSY', 'staff-1')
+    const r = await denyDeliveryOrder(venueId, o.id, 'TOO_BUSY', 'staff-1', true)
 
     expect(r.outcome).toBe('CANCELLED')
     expect(spyCancel).toHaveBeenCalledTimes(1)

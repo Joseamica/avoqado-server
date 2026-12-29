@@ -235,6 +235,23 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
     expect(cancelDeliveryOrder).not.toHaveBeenCalled()
   })
 
+  it('🔴 «No puedo» que llega cuando otra persona YA lo aceptó ⇒ no se cancela: esa pantalla nunca preguntó si cancelar', async () => {
+    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+    venta({ externalId: 'UBER_EATS:uuid-uber-1', status: 'PENDING' })
+    canal('UBER_EATS', 'store-uber')
+
+    expect(await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS')).toEqual({
+      outcome: 'PROVEEDOR_NO_CANCELA',
+      mensaje: expect.stringContaining('acaba de aceptar'),
+    })
+    expect(api).not.toHaveBeenCalled()
+    expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+
+    // «Cancelar pedido» sí lo pide con todas sus letras.
+    expect(await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS', 'staff1', true)).toEqual({ outcome: 'CANCELLED' })
+    expect(api.mock.calls[0][0]).toMatchObject({ path: '/v1/delivery/order/uuid-uber-1/cancel' })
+  })
+
   it('🔴 aceptado A MANO en Rappi (la venta sigue PENDING) ⇒ también dice qué hacer, sin rechazo que Rappi no admite', async () => {
     venta({ status: 'PENDING' })
 
