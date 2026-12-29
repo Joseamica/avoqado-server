@@ -327,7 +327,9 @@ async function applyPromotionInTransaction(
         ? null
         : 'La promoción no estaba en vigencia al momento de la venta'
   const razones = [
-    ...(porQueRevisar ? [`${porQueRevisar}${deLaCola ? ': se respetó el precio que tenía en la caja' : ''}.`] : []),
+    ...(porQueRevisar
+      ? [`${porQueRevisar}${deLaCola ? ': se respetó el precio que tenía en la caja' : ': entró a precio de lista'}.`]
+      : []),
     ...problemasDeExtras,
   ]
 

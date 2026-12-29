@@ -1439,7 +1439,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/reporte-de-promociones": {
-      "sha256": "a31c210dd2a7fee03010a4e4869132846274c59492027338948cf439952c6cb5",
+      "sha256": "3632821dcb3ad41d283cc34e5ba9f6a36ebb12c6e0dc5e83f4cc1761dc3ad389",
       "requiredPermissions": [
         "reports:read"
       ],
