@@ -101,10 +101,12 @@ async function mesa(covers = 2): Promise<string> {
   const { id } = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 8, qrCode: randomUUID() } })
   return (await assignTable(venueId, id, staffId, covers)).order.id
 }
+// Entre dos rondas manda la hora: `externalId` empieza con la llave de la ronda, que es al azar.
+const enSuOrden = [{ createdAt: 'asc' as const }, { sequence: 'asc' as const }, { externalId: 'asc' as const }]
 const guardada = (id: string) =>
   prisma.order.findUniqueOrThrow({
     where: { id },
-    include: { items: { orderBy: [{ sequence: 'asc' }, { externalId: 'asc' }] }, orderDiscounts: { orderBy: { createdAt: 'asc' } } },
+    include: { items: { orderBy: enSuOrden }, orderDiscounts: { orderBy: { createdAt: 'asc' } } },
   })
 type Cuenta = Awaited<ReturnType<typeof guardada>>
 
