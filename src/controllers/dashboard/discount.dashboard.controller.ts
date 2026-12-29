@@ -13,6 +13,7 @@
 
 import { Request, Response, NextFunction } from 'express'
 import * as discountService from '@/services/dashboard/discount.dashboard.service'
+import { aparatosQuePonenSoloElDescuento } from '@/services/dashboard/descuentoEnLaCaja/aparatos.service'
 import { listarDescuentosAplicados } from '../../services/dashboard/descuentosAplicados.service'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 import {
@@ -274,6 +275,18 @@ export async function getActiveAutomaticDiscounts(req: Request, res: Response, n
     const discounts = await discountService.getActiveAutomaticDiscounts(venueId)
 
     res.json(discounts)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * GET /api/v1/dashboard/venues/:venueId/discounts/pos-devices
+ * Which registers already put a marked discount by themselves (hz:3d4be3d8:D3)
+ */
+export async function getDiscountPosDevices(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await aparatosQuePonenSoloElDescuento(req.params.venueId))
   } catch (error) {
     next(error)
   }

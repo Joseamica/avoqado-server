@@ -1,6 +1,6 @@
 ---
 title: Configurar promociones
-description: Crea y revisa descuentos y cupones para clientes.
+description: Crea y revisa descuentos y cupones, y elige dónde se pone solo un descuento.
 product: dashboard
 category: clientes
 featureCode: AVOQADO_PROMOTIONS
@@ -11,49 +11,55 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-29
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-clientes
+  - editar-clonar-o-eliminar-descuento
 keywords:
   - descuentos
   - cupones
   - crear una promoción
   - la promoción no aplica
+  - descuento automático
   - el descuento automático no se aplica solo
+  - el descuento no se pone solo
+  - hora feliz
+  - se quitó el descuento
+  - cobró sin descuento
+  - falta actualizar
+  - no me deja prender Caja
+  - descuento automático sin comprobar
   - el cupón no funciona
   - el equipo no ve la promoción
 ---
 
 ## Antes de empezar
 
-Antes de publicar una promoción, define objetivo, vigencia, restricciones y canal donde se comunicará. Distingue entre descuento y cupón: un descuento puede ser una regla operativa; un cupón suele depender de un código o condición específica.
+Un **descuento** es la regla: cuánto, a qué productos y cuándo. Un **cupón** es un código ligado a un descuento.
 
-Confirma también si la promoción aplica a todos los productos o solo a categorías, clientes o periodos concretos. Esto evita descuentos no deseados en caja o reportes confusos.
+Un descuento se pone solo únicamente donde lo marques: en la **Caja** (el POS de la tableta o la computadora, con y sin internet) o en la **Tienda en línea** (a quien entra con su cuenta). Donde no, lo escoge tu equipo. En la terminal y en el iPad todavía no se pone solo.
 
 ## Pasos
 
-1. Abre **Clientes > Promociones**.
-2. Entra a **Descuentos** para reglas de descuento.
-3. Entra a **Cupones** para códigos promocionales.
-4. Revisa nombre, valor, vigencia, restricciones y estado.
-5. Guarda y valida que la promoción aparezca activa o programada.
-6. Antes de comunicarla, prueba el flujo operativo que usará el equipo.
+1. Abre **Clientes > Promociones > Descuentos** y toca **Crear Descuento**. Los códigos están en **Códigos de Cupón**.
+2. En **Información Básica** escribe el nombre, el tipo y el valor; en **Alcance y Objetivos**, a qué aplica.
+3. En **Reglas y Tiempo** elige días, horas y fechas. Una hora feliz lleva **Hora de Inicio** y **Hora de Fin**.
+4. En **Opciones Avanzadas**, en **¿Dónde se pone solo?**, prende **Caja**, **Tienda en línea** o las dos.
+5. Con **Activo** prendido, toca **Crear Descuento**.
+6. Antes de anunciarlo, prueba un producto que debe llevarlo y otro que no.
 
 ## Problemas frecuentes
 
-Si un descuento con **Aplicación Automática** no se puso solo al cobrar, es normal: en la caja y en la terminal lo escoge tu equipo. En tu tienda en línea sí se pone solo, a quien entra con su cuenta y cumple las condiciones.
-
-Si una promoción no aplica, revisa vigencia, estado, restricciones y sucursal. Si aplica cuando no debería, desactiva la regla y revisa condiciones. Si el equipo no la ve, confirma permisos y canal de venta. Si hay diferencias en reportes, identifica si el monto aparece como descuento, cupón o ajuste.
-
-Para campañas sensibles, deja una nota interna con responsable, fecha de inicio, fecha de cierre y criterio de éxito.
-
-## Pruebas antes de comunicarla
-
-Antes de publicar una promoción, prueba un caso que debe aplicar y otro que no debe aplicar. Revisa producto, categoría, horario, sucursal, monto mínimo y cliente objetivo si existen restricciones. Esto evita descuentos accidentales o campañas que el equipo no puede operar.
-
-Si la promoción usa cupón, confirma el código exacto, mayúsculas o minúsculas si aplican, fecha de expiración y límite de uso.
+- **No me deja prender Caja:** la razón sale ahí mismo. Por ahora sólo se puede con un porcentaje mayor que 0 y menor que 100, de productos o de categorías, sin compra mínima, máximo en pesos, tope de usos, cantidad mínima, grupo de clientes, aprobación, cupón, clientes asignados ni premio de referidos. Los demás los escoge tu equipo. Si al editar **Caja** se apagó sola, corrige lo que dice y vuelve a prenderla.
+- **No se pone solo en una caja:** mira debajo de **Caja**. «Listo en …» son las que ya lo hacen; «Falta actualizar: …», las que tienen una versión anterior: ahí actualiza la app en **Más > Ajustes > Actualizar la app**. Mientras, lo escoge tu equipo.
+- **Lo acabo de cambiar y la caja sigue igual:** con internet lo toma sola en unos 5 minutos, o al momento con ⟳ en **Cobrar**. Sin internet usa lo último que bajó.
+- **Se cobró sin descuento, o con él ya pasada la hora:** cuenta la hora en que se agregó el producto, no la del cobro. Lo agregado en la hora feliz conserva su descuento, también las piezas que se sumen con + a ese renglón; lo que se agregue antes o después tocando el producto va a precio completo. No entra en combos ni en los servicios con los que se abre la cuenta de una cita, y tu equipo lo puede quitar.
+- **Dos descuentos en un producto:** en la caja entra uno solo, el de mayor **Prioridad**; si empatan, el de mayor porcentaje.
+- **«Descuento automático sin comprobar» en Configuración > Bitácora:** al guardar la venta, el descuento ya no coincidía con el panel, casi siempre porque se cambió o se borró mientras la caja vendía. Se cobró lo que vio el cliente.
+- **El equipo no la ve o le sale en gris:** fuera de sus días u horas sale en gris, al final de la lista. Si tiene cupón, sólo se da con su código. Si es nueva, toca ⟳ en **Cobrar**.
+- **Una promoción no aplica:** revisa que esté activa, su vigencia, sus condiciones y la sucursal. En un cupón, también el código exacto y sus usos.
 
 ## Cuándo pedir ayuda
 
-Pide soporte si una promoción activa no aplica después de validar restricciones, si aplica a productos fuera de alcance o si el reporte muestra descuentos duplicados. Comparte nombre de promoción, sucursal, producto, fecha y ejemplo de la venta.
+Escríbenos si sigue sin aplicar o si aplica a productos que no debe. Dinos el nombre de la promoción, la sucursal, el producto, la fecha y un ejemplo de la venta.

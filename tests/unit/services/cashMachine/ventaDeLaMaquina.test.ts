@@ -378,6 +378,7 @@ describe('Codex r1 #1 y decisión a: un folio PAGADO nace pagado y sin descuento
     ['cortesía de un renglón', { items: [{ name: 'Pastel', quantity: 1, unitPrice: 18750, isCortesia: true, cortesiaReason: 'x' }] }],
     ['descuento de renglón', { items: [{ productId: 'p1', quantity: 1, discountId: 'desc-r' }] }],
     ['«Ajuste de precio»', { items: [{ productId: 'p1', quantity: 1, adjustedUnitPrice: 18000 }] }],
+    ['descuento que la caja puso sola', { items: [{ productId: 'p1', quantity: 1, autoDiscount: { firma: 'f' } }] }],
     [
       'promoción',
       { items: [{ productId: 'p1', quantity: 1, promotionRef: { promotionId: 'pr', promotionInstanceId: 'i', selections: [] } }] },

@@ -405,6 +405,11 @@
       "clase": "EN_TX",
       "etiqueta": "canjearCuponEnTx"
     },
+    "src/services/shared/decidirAutomatico.ts#soloDescuentosVivosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "soloDescuentosVivosEnTx",
+      "nota": "hz:3d4be3d8:D3: FOR KEY SHARE de Discount, por id, antes de insertar los renglones: el mismo candado que toma su llave foránea. Sólo choca con borrar el descuento. En Cobrar y en la venta de vales, el uso se suma después del commit, en su propia transacción; en Mesas, al final de la misma (sumarUsosDeVentaEnTx, FOR NO KEY UPDATE por id): sube de modo sin ciclo, porque KEY SHARE no frena a otro NO KEY UPDATE y quien ya tiene la fila no se forma detrás del borrado."
+    },
     "src/services/shared/porCobrar.ts#apartarClientesDelFiado": {
       "clase": "EN_TX",
       "etiqueta": "apartarClientesDelFiado"
@@ -646,7 +651,7 @@
     "src/controllers/mobile/coupon.mobile.controller.ts#createCoupon": {
       "etiqueta": "createCoupon",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/controllers/mobile/coupon.mobile.controller.ts#deleteCoupon": {
       "etiqueta": "deleteCoupon",
@@ -656,7 +661,7 @@
     "src/controllers/mobile/coupon.mobile.controller.ts#updateCoupon": {
       "etiqueta": "updateCoupon",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/controllers/mobile/discount.mobile.controller.ts#createDiscount": {
       "etiqueta": "createDiscount",
@@ -803,12 +808,12 @@
     "src/services/dashboard/coupon.dashboard.service.ts#bulkGenerateCouponCodes": {
       "etiqueta": "bulkGenerateCouponCodes",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/coupon.dashboard.service.ts#createCouponCode": {
       "etiqueta": "createCouponCode",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/coupon.dashboard.service.ts#deleteCouponCode": {
       "etiqueta": "deleteCouponCode",
@@ -823,7 +828,7 @@
     "src/services/dashboard/coupon.dashboard.service.ts#updateCouponCode": {
       "etiqueta": "updateCouponCode",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/creditPack.public.service.ts#createCheckoutSession": {
       "etiqueta": "createCheckoutSession",
@@ -870,6 +875,11 @@
       "etiqueta": "removeCustomersFromGroup",
       "cantidad": 1,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+    },
+    "src/services/dashboard/discount.dashboard.service.ts#assignDiscountToCustomer": {
+      "etiqueta": "assignDiscountToCustomer",
+      "cantidad": 1,
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/discount.dashboard.service.ts#cloneDiscount": {
       "etiqueta": "cloneDiscount",
@@ -1100,6 +1110,12 @@
       "etiqueta": "cancelAreaTicketCheckout",
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): ordenCancelada."
+    },
+    "src/services/mobile/areaTicketV7.mobile.service.ts#materializeAreaTicketCheckout": {
+      "etiqueta": "materializeAreaTicketCheckout",
+      "cantidad": 2,
+      "serializable": true,
+      "nota": "hz:3d4be3d8:D3: armar la venta de vales (withSerializableRetry con reintentarInterbloqueo: sesión → vales → Discount KEY SHARE por id → alta; lo de afuera sale en el retorno y la bitácora va después del commit) y, ya guardada, la suma del uso de los descuentos que la caja puso solos: su transacción sólo toma una fila Discount, como en terminarVentaDeMostrador."
     },
     "src/services/mobile/auth.mobile.service.ts#deleteOwnAccount": {
       "etiqueta": "deleteOwnAccount",
@@ -1393,6 +1409,11 @@
     "src/services/tpv/discount.tpv.service.ts#applyCouponCode": {
       "etiqueta": "applyCouponCode",
       "cantidad": 1
+    },
+    "src/services/tpv/order.tpv.service.ts#addItemsToOrder": {
+      "etiqueta": "addItemsToOrder",
+      "cantidad": 1,
+      "nota": "hz:3d4be3d8:D3: la ronda de Mesas toma Order → Discount por id (KEY SHARE antes de escribir renglones de producto; NO KEY UPDATE al sumar el uso de cada descuento que la caja puso sola). Borrar un descuento va al revés (Discount → sus filas). El cuerpo sólo toca la base y todo lo que junta nace dentro del intento; el aviso a las pantallas va después del commit."
     },
     "src/services/tpv/order.tpv.service.ts#compItems": {
       "etiqueta": "compItems",

@@ -163,6 +163,9 @@ describe('toda orden nueva decide explícitamente si cae en el turno de caja', (
         String.raw`(?:\s*\/\/[^\n]*\n)*\s*const cajaDeLaVenta = await cajaDelCobroDeLaPeticion\(tx, venueId, \{\s*sesionCapturadaId: ventaDeLaCola\.cajaId \?\? null,\s*turnoCapturadoId: ventaDeLaCola\.expectedShiftId,\s*\}\)\n`,
         String.raw`\s*const turnoVivo = await turnoAbiertoDeLaCaja\(tx, venueId, cajaDeLaVenta\)\n`,
         String.raw`\s*const turnoDeLaOrden = await turnoDeLaOrdenQueNace\(tx, venueId, ventaDeLaCola, turnoVivo\)\n`,
+        // hz:3d4be3d8:D3: soltar la liga del descuento que el dueño borró va justo antes de guardar; no toca ni la caja ni el turno.
+        String.raw`(?:(?:\s*\/\/[^\n]*\n)*\s*const automaticos = await desligarBorradosEnTx\(tx, venueId, automaticosDecididos\)\n`,
+        String.raw`\s*for \(const \{ itemId, decision \} of automaticos\) \{\n\s*if \(decision\.entra\) itemsData\.find\(item => item\.id === itemId\)\.appliedDiscountId = decision\.discountId\n\s*\}\n)?`,
         // hz:ddfcd1d0:D5: el id que ya declaró quien llama (`declararSinVentaNuevaEnTx`) puede ir antes del venueId.
         String.raw`\s*const createdOrder = await tx\.order\.create\(\{\s*data: \{\s*(?:\.\.\.\(idDeLaVenta \? \{ id: idDeLaVenta \} : \{\}\),\s*)?venueId,\s*shiftId: turnoDeLaOrden\?\.id \?\? null,`,
       ].join(''),

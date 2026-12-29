@@ -19,6 +19,7 @@ import { logAction } from './activity-log.service'
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { ahorroDeAplicaciones, ahorroDelCanje } from '../shared/aplicacionDelDescuento'
+import { EN_LA_CAJA_SIN_CUPON, exigirQueNoSePongaSolo } from '../shared/descuentoSoloEnLaCajaTx'
 import { getContext } from '@/observability/executionContext'
 import { horarioEnPalabras, isWithinVenueSchedule } from '@/utils/datetime'
 
@@ -373,8 +374,9 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   const normalizedCode = await exigirCodigoLibre(data.code)
 
   const coupon = await withDeadlockRetry(
-    tx =>
-      tx.couponCode.create({
+    async tx => {
+      if (data.active ?? true) await exigirQueNoSePongaSolo(tx, venueId, data.discountId, EN_LA_CAJA_SIN_CUPON)
+      return tx.couponCode.create({
         data: {
           discountId: data.discountId,
           code: normalizedCode,
@@ -395,7 +397,8 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
             },
           },
         },
-      }),
+      })
+    },
     { etiqueta: 'createCouponCode' },
   ).catch(error => {
     throw chocoElCodigo(error) ? codigoRepetido(normalizedCode) : error
@@ -473,8 +476,9 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   }
 
   const coupon = await withDeadlockRetry(
-    tx =>
-      tx.couponCode.update({
+    async tx => {
+      if (data.active) await exigirQueNoSePongaSolo(tx, venueId, existing.discountId, EN_LA_CAJA_SIN_CUPON)
+      return tx.couponCode.update({
         where: dondeEscribir(couponId, existing, cambio),
         data: {
           ...(normalizedCode !== undefined && { code: normalizedCode }),
@@ -495,7 +499,8 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
             },
           },
         },
-      }),
+      })
+    },
     { etiqueta: 'updateCouponCode' },
   ).catch(error => {
     if (normalizedCode !== undefined && chocoElCodigo(error)) throw codigoRepetido(normalizedCode)
@@ -631,8 +636,9 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
 
   // Bulk create
   const coupons = await withDeadlockRetry(
-    tx =>
-      tx.couponCode.createMany({
+    async tx => {
+      await exigirQueNoSePongaSolo(tx, venueId, data.discountId, EN_LA_CAJA_SIN_CUPON)
+      return tx.couponCode.createMany({
         data: codes.map(code => ({
           discountId: data.discountId,
           code,
@@ -642,7 +648,8 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
           validUntil: data.validUntil,
           active: true,
         })),
-      }),
+      })
+    },
     { etiqueta: 'bulkGenerateCouponCodes' },
   ).catch(error => {
     throw chocoElCodigo(error)

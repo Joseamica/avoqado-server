@@ -44,8 +44,9 @@ describe('list_applied_discounts (read)', () => {
       to: new Date('2026-11-16T05:59:59.999Z'),
       totales: { count: 2, amount: 35.5 },
       porMotivo: [
-        { reason: 'Queja del cliente', count: 1, amount: 20 },
-        { reason: null, count: 1, amount: 15.5 },
+        { reason: 'Queja del cliente', isAutomatic: false, count: 1, amount: 20 },
+        { reason: null, isAutomatic: false, count: 1, amount: 15.5 },
+        { reason: null, isAutomatic: true, count: 7, amount: 70 },
       ],
       motivosRecortados: false,
       rows: [
@@ -61,6 +62,21 @@ describe('list_applied_discounts (read)', () => {
           reasonComment: null,
           appliedBy: 'Ana',
           authorizedBy: null,
+          isAutomatic: false,
+        },
+        {
+          id: 'od-2',
+          createdAt: new Date('2026-11-15T18:00:00Z'),
+          orderId: 'o2',
+          orderNumber: 'A-2',
+          name: 'Tardes',
+          type: 'PERCENTAGE',
+          amount: 10,
+          reason: null,
+          reasonComment: null,
+          appliedBy: null,
+          authorizedBy: null,
+          isAutomatic: true,
         },
       ],
       pagination: { page: 1, pageSize: 50, total: 2, totalPages: 1 },
@@ -75,8 +91,12 @@ describe('list_applied_discounts (read)', () => {
       diaDeNegocio: true, // el MCP siempre usa el día de negocio (hz:117e7d39:D6)
     })
     expect(out.ok).toBe(true)
-    expect(out.porMotivo[1]).toEqual({ reason: 'Sin motivo', count: 1, amount: 15.5 })
-    expect(out.descuentos[0]).toMatchObject({ folio: 'A-1', monto: 15.5, motivo: 'Sin motivo', aplico: 'Ana' })
+    expect(out.porMotivo[1]).toEqual({ reason: 'Sin motivo', isAutomatic: false, count: 1, amount: 15.5 })
+    // hz:3d4be3d8:D3: lo que nadie escogió no se lee como «Sin motivo».
+    const sola = 'La puso sola la caja, la tienda en línea o una liga de pago'
+    expect(out.porMotivo[2]).toEqual({ reason: sola, isAutomatic: true, count: 7, amount: 70 })
+    expect(out.descuentos[1]).toMatchObject({ folio: 'A-2', motivo: sola, automatico: true, aplico: null })
+    expect(out.descuentos[0]).toMatchObject({ folio: 'A-1', monto: 15.5, motivo: 'Sin motivo', automatico: false, aplico: 'Ana' })
     expect(out.pagination.total).toBe(2)
   })
 

@@ -240,7 +240,8 @@ const expectNoUnexpectedPrismaAccess = () => {
   // normalizarIvaDeProducto. Es acceso NUEVO e INTENCIONAL, no una fuga de H1.
   // `shopifyVariantLink`: P1-2 del conector Shopify — el PATCH genérico lee la pareja del producto (una lectura por índice
   // único; sólo escribe si el producto está ligado) para suspenderla o pedir el cuadre. Tampoco es una fuga de H1.
-  const allowedModels = new Set(['product', 'activityLog', 'venueIvaPorProducto', 'shopifyVariantLink'])
+  // `discount`: hz:3d4be3d8:D3 — el listado del POS baja también los descuentos que se ponen solos. Una lectura, en la raíz.
+  const allowedModels = new Set(['product', 'activityLog', 'venueIvaPorProducto', 'shopifyVariantLink', 'discount'])
   for (const [modelName, model] of Object.entries(prismaMock)) {
     if (allowedModels.has(modelName) || !model || typeof model !== 'object') continue
     for (const operation of Object.values(model as Record<string, unknown>)) {
@@ -365,6 +366,7 @@ describe('H1A legacy Product contracts', () => {
 
   it('freezes mobile list, create, update, and validation-error envelopes with exact legacy Prisma query shapes', async () => {
     prismaMock.product.findMany.mockResolvedValue([legacyMobileProductReturn])
+    prismaMock.discount.findMany.mockResolvedValue([])
     prismaMock.product.create.mockResolvedValue(legacyMobileProductReturn)
     prismaMock.product.findFirst.mockResolvedValue({ id: productId })
     prismaMock.product.update.mockResolvedValue(legacyMobileProductReturn)
@@ -381,11 +383,12 @@ describe('H1A legacy Product contracts', () => {
     const validationError = await request(app).post(`/venues/${venueId}/products`).send({ name: '   ' })
 
     expect(list.status).toBe(mobileFixture.list.status)
-    // "Se cobra el precio que vio el cliente" (T5): `catalogAt` es un campo ADITIVO en la raíz del listado; el resto del
-    // sobre (success + data, byte por byte) sigue congelado como lo leen las apps viejas.
-    const { catalogAt, ...listWithoutCatalogAt } = list.body
+    // "Se cobra el precio que vio el cliente" (T5) y hz:3d4be3d8:D3: `catalogAt` y `automaticos` son campos ADITIVOS en la raíz del
+    // listado; el resto del sobre (success + data, byte por byte) sigue congelado como lo leen las apps viejas.
+    const { catalogAt, automaticos, ...listDeSiempre } = list.body
     expect(catalogAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
-    expect(listWithoutCatalogAt).toEqual(mobileFixture.list.body)
+    expect(automaticos).toEqual([])
+    expect(listDeSiempre).toEqual(mobileFixture.list.body)
     expect(created.status).toBe(mobileFixture.create.status)
     expect(created.body).toEqual(mobileFixture.create.body)
     expect(updated.status).toBe(mobileFixture.update.status)

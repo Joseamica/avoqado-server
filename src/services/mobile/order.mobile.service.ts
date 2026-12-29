@@ -61,6 +61,13 @@ import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
+import {
+  COLUMNAS_DEL_ESPEJO,
+  mudarDeCuentaEnTx,
+  noRebajarDosVecesEnTx,
+  renglonDelEspejo,
+  sinDescuentosDeCuenta,
+} from './separarCuenta/espejoDeUnRenglon'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
@@ -159,6 +166,18 @@ import {
   validateDiscountScopeForItem,
 } from '../shared/discount.service'
 import { descuentosBorrados, estadoDelDescuentoQuitado } from '../shared/descuentoBorrado'
+import {
+  anotarAutomaticosSinComprobarEnTx,
+  AUTO_DISCOUNT_INVALIDO,
+  conHoraDeLaVenta,
+  decidirAutomaticos,
+  desligarBorradosEnTx,
+  filaDelAutomatico,
+  idsDeAutomaticos,
+  type AutoDiscountDelRenglon,
+  type AutomaticoDelRenglon,
+} from '../shared/decidirAutomatico'
+import { zonaDelNegocio } from '../exports/horaDelNegocio'
 import {
   apartarUsoDeMesaEnTx,
   devolverUsoDeLaFilaQueSeQuitaEnTx,
@@ -423,6 +442,11 @@ export interface CreateOrderItemInput {
    *  (order.tpv.service.ts). Validated the same way: must exist, belong to
    *  this venue, and be currently active/within its validity window. */
   discountId?: string | null
+  /**
+   * hz:3d4be3d8:D3: el descuento que la caja puso SOLA en este renglón, con la regla que firmó el SERVIDOR (`decidirAutomatico.ts`). Sólo
+   * cuenta en un producto sin otra rebaja (`discountId`, cortesía, «Ajuste de precio», promoción): si la hay, manda la otra.
+   */
+  autoDiscount?: AutoDiscountDelRenglon | null
   isCortesia?: boolean
   cortesiaReason?: string | null
   /** Venta por peso: kilos pesados (0.001–99.999) — REQUIRED when the product
@@ -856,8 +880,19 @@ export interface OrderDetailResponse {
   /**
    * Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita).
    * hz:39c8d06e:D2: `discountId` = el del catálogo (null en el manual); la caja lo quita de «Disponibles».
+   * hz:3d4be3d8:D3, aditivos: `isAutomatic` = se puso solo; `itemId` = el único renglón que rebaja. null = no supongas que es de la cuenta: puede
+   * ser de toda ella, de varios renglones, de un vale, la cortesía del catálogo de un producto, un canje de lealtad o la parte de una cuenta
+   * separada.
    */
-  discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
+  discounts: Array<{
+    id: string
+    discountId: string | null
+    name: string
+    amount: number
+    congeladoPorVales: boolean
+    itemId: string | null
+    isAutomatic: boolean
+  }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
   /** hz:c17d3715:D7, aditivo: los cargos vigentes de un pedido de app (bolsa, envío), que ya van dentro de `total`. 0 = no lleva. */
@@ -1682,7 +1717,10 @@ export async function buildOrderItemsData(
   precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; rechazarSiNoSeReconoce: boolean; revisaPorRenglon?: boolean },
   db?: Prisma.TransactionClient,
   compAuthority?: Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento' | 'isOfflineReplay'>,
-  /** D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto. */
+  /**
+   * D11: en una venta con vales no entra un descuento con tope de usos (`descuentoConTopeEnVales.ts`); `VALE` = área, `CAJA` = suelto.
+   * hz:3d4be3d8:D3: con `VALE`, `autoDiscount` también se ignora: un vale nunca lleva el descuento que la caja pone sola.
+   */
   opciones?: {
     sinDescuentosConTope?: 'VALE' | 'CAJA'
     /**
@@ -1714,6 +1752,8 @@ export async function buildOrderItemsData(
   yaNoEntrarian: Set<string>
   /** D7 v16: los renglones que el cliente vio a otro importe (sólo con `precioMostrado.revisaPorRenglon`). Vacío = todos cuadran. */
   renglonesDistintos: RenglonDistinto[]
+  /** hz:3d4be3d8:D3: los renglones que la caja rebajó sola (su `id` ya viaja en `itemsData`), y los de la cola cuya firma no es nuestra. */
+  automaticos: AutomaticoDelRenglon[]
 }> {
   // Validate items array
   if (!items || items.length === 0) {
@@ -1731,6 +1771,7 @@ export async function buildOrderItemsData(
   const borradosPorRenglon = new Map<string, any>()
   const yaNoEntrarian = new Set<string>()
   const renglonesDistintos: RenglonDistinto[] = []
+  const automaticos: AutomaticoDelRenglon[] = []
   // D7 v16 (r17 #2): el importe del renglón ya con su descuento contra el que vio el cliente; la cortesía se valora después (fuera).
   const compararRenglon = (item: CreateOrderItemInput, total: number, descuento: number) => {
     const vistoCents = precioMostrado?.revisaPorRenglon && !item.isCortesia ? precioMostradoValido(item.displayedLineTotal) : null
@@ -1860,6 +1901,29 @@ export async function buildOrderItemsData(
     throw sinAprobacionDelDescuento()
   }
 
+  // hz:3d4be3d8:D3: los renglones que la caja rebajó sola. En línea, uno que no se puede comprobar se quita antes de cobrar; de la cola ya
+  // se cobró: entra sin él y con rastro. Un vale de área nunca lo lleva.
+  const esVale = opciones?.sinDescuentosConTope === 'VALE'
+  const conAutomatico = productInputs.flatMap(({ autoDiscount, discountId, isCortesia, adjustedUnitPrice, promotionRef, productId }, k) =>
+    !esVale && autoDiscount != null && !discountId && !isCortesia && adjustedUnitPrice == null && !promotionRef
+      ? [{ llave: String(k), autoDiscount, producto: products.find(p => p.id === productId)! }]
+      : [],
+  )
+  const llegada = precioMostrado?.llegada ?? new Date()
+  const decisiones =
+    conAutomatico.length > 0
+      ? await decidirAutomaticos(
+          cliente,
+          venueId,
+          await zonaDelNegocio(venueId, cliente),
+          conAutomatico.map(r => ({ ...r, autoDiscount: conHoraDeLaVenta(r.autoDiscount, precioMostrado?.horaDeLaVenta ?? llegada) })),
+          llegada,
+        )
+      : null
+  if (compAuthority?.isOfflineReplay !== true && [...(decisiones?.values() ?? [])].some(d => !d.entra)) {
+    throw new BadRequestError('Un descuento de esta venta no se pudo comprobar. Quítalo y vuelve a cobrar.', AUTO_DISCOUNT_INVALIDO)
+  }
+
   // «Se cobra el precio que vio el cliente» (`decidirPrecios`): el precio de cada línea es el de la base, salvo que la tablet haya
   // mostrado uno MENOR que fue real en su ventana; cada extra de la línea, igual. Sin activación, `precios` es `null`: cada línea va a
   // `product.price`, los extras a su `price`, y nada más cambia.
@@ -1935,6 +1999,7 @@ export async function buildOrderItemsData(
         validateDiscountScopeForItem(appliedDiscount, { productId: product.id, categoryId: product.categoryId }),
       )
     }
+    const automatico = decisiones?.get(String(k))
 
     // «Ajuste de precio» (D12): la caja bajó a mano el precio del producto. Se guarda como descuento del renglón; sin
     // cortesía, y sólo si baja el precio que decidió el servidor (si no, o si es 0, se ignora, nunca un 400). Todo en centavos enteros:
@@ -1968,7 +2033,12 @@ export async function buildOrderItemsData(
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
       exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
+    } else if (automatico?.entra) {
+      const { name, value } = automatico
+      lineDiscount = calculateDiscountCents({ type: 'PERCENTAGE', name, value }, Math.round(itemTotal * 100)) / 100
     }
+    // Una rebaja de 0 centavos no es descuento: el renglón queda como si nada.
+    const quedaElAutomatico = automatico !== undefined && (!automatico.entra || lineDiscount > 0)
     const discountAmount = ajuste > 0 ? roundPesos(ajuste + lineDiscount) : lineDiscount
     itemDiscountTotal += discountAmount
     compararRenglon(item, itemTotal, discountAmount)
@@ -1976,9 +2046,10 @@ export async function buildOrderItemsData(
     const motivo = appliedDiscount || ajuste > 0 ? motivoDelDescuento(item.discountReason, item.discountReasonComment) : {}
     const tieneMotivo = Object.keys(motivo).length > 0
     const borrado = (appliedDiscount as { borrado?: true } | null)?.borrado === true
-    const id = ajuste > 0 || tieneMotivo || borrado ? cuid() : null
+    const id = ajuste > 0 || tieneMotivo || borrado || quedaElAutomatico ? cuid() : null
     if (id && borrado) borradosPorRenglon.set(id, appliedDiscount)
     if (id && ajuste > 0) ajustesDePrecio.push({ itemId: id, pesos: ajuste })
+    if (id && quedaElAutomatico) automaticos.push({ itemId: id, producto: product.name, decision: automatico, pesos: lineDiscount })
     if (id && tieneMotivo) motivosPorRenglon.set(id, motivo)
 
     return {
@@ -1994,7 +2065,7 @@ export async function buildOrderItemsData(
       weightQuantity: product.soldByWeight ? new Prisma.Decimal(weightKg!) : null,
       weightUnit: product.soldByWeight ? ('KILOGRAM' as const) : null,
       discountAmount: new Prisma.Decimal(discountAmount),
-      appliedDiscountId: borrado ? null : appliedDiscount?.id || null,
+      appliedDiscountId: borrado ? null : appliedDiscount?.id || (quedaElAutomatico && automatico.entra ? automatico.discountId : null),
       taxAmount: new Prisma.Decimal(0),
       total: new Prisma.Decimal(itemTotal),
       notes: item.notes || null,
@@ -2081,6 +2152,7 @@ export async function buildOrderItemsData(
     borradosPorRenglon,
     yaNoEntrarian,
     renglonesDistintos,
+    automaticos,
   }
 }
 
@@ -2737,6 +2809,7 @@ export async function crearVentaDeMostradorEnTx(
     borradosPorRenglon,
     yaNoEntrarian,
     renglonesDistintos,
+    automaticos: automaticosDecididos,
   } = itemsNormales.length > 0
     ? await buildOrderItemsData(venueId, itemsNormales, undefined, precioMostrado, tx, input, { revisarExtras: true })
     : {
@@ -2752,6 +2825,7 @@ export async function crearVentaDeMostradorEnTx(
         borradosPorRenglon: new Map<string, any>(),
         yaNoEntrarian: new Set<string>(),
         renglonesDistintos: [] as RenglonDistinto[],
+        automaticos: [] as AutomaticoDelRenglon[],
       }
 
   // El helper también crea vales: sólo ESTE flujo aplica cortesías, sobre el bruto ya calculado con peso y extras.
@@ -2826,12 +2900,14 @@ export async function crearVentaDeMostradorEnTx(
   // del negocio); si se borró o es de renglón, lo que se escribe es un importe libre «Descuento de la cuenta» y lo cubre el del manual.
   const cubiertoPorD4 = (d: Parameters<typeof pideAprobacionDeGerente>[0] & { scope?: string | null }) =>
     d?.scope === 'ORDER' && pideAprobacionDeGerente(d) && !!input.aprobacionDelDescuento
-  // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento, la fila de la cuenta es manual.
+  // Codex código r1 #2: la misma regla que `etiquetaPedida` (abajo): si un renglón ya trae ese descuento (a mano o puesto solo), la fila
+  // de la cuenta es manual.
+  const yaEnUnRenglon = new Set([...discounts.map(d => d.id), ...idsDeAutomaticos(automaticosDecididos)])
   const etiquetaRegistrada =
     etiquetaDeCuenta != null &&
     input.descuentoDeCatalogoId &&
     (enLaCola || etiquetaDeCuenta.scope === 'ORDER') &&
-    !discounts.some(d => d.id === input.descuentoDeCatalogoId)
+    !yaEnUnRenglon.has(input.descuentoDeCatalogoId)
       ? input.descuentoDeCatalogoId
       : null
   const etiquetaDelJuicio = cupon
@@ -2964,7 +3040,7 @@ export async function crearVentaDeMostradorEnTx(
     (enLaCola || etiquetaDeCuenta.scope === 'ORDER')
       ? { discountId: input.descuentoDeCatalogoId, name: etiquetaDeCuenta.name }
       : undefined
-  const etiquetaPedida = etiquetaQueSuma && !discounts.some(d => d.id === etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
+  const etiquetaPedida = etiquetaQueSuma && !yaEnUnRenglon.has(etiquetaQueSuma.discountId) ? etiquetaQueSuma : undefined
   const usosDeLaVenta = (
     conDelCliente: boolean,
     importeLibreRegistrado: boolean,
@@ -2972,6 +3048,7 @@ export async function crearVentaDeMostradorEnTx(
   ): VentaDeMostradorCreada['usosPorSumar'] => ({
     ids: [
       ...venta.discounts.map(d => d.id),
+      ...idsDeAutomaticos(automaticos),
       ...(conDelCliente && prep.descuentoDelCliente ? [prep.descuentoDelCliente.discountId] : []),
       ...(importeLibreRegistrado && etiquetaQueSuma ? [etiquetaQueSuma.discountId] : []),
     ],
@@ -3004,6 +3081,13 @@ export async function crearVentaDeMostradorEnTx(
   })
   const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, cajaDeLaVenta)
   const turnoDeLaOrden = await turnoDeLaOrdenQueNace(tx, venueId, ventaDeLaCola, turnoVivo)
+
+  // hz:3d4be3d8:D3: si el dueño borró el descuento después de que se leyó, el renglón entra sin liga. `usosDeLaVenta` (arriba) lee éstos: se
+  // llama después de guardar la venta.
+  const automaticos = await desligarBorradosEnTx(tx, venueId, automaticosDecididos)
+  for (const { itemId, decision } of automaticos) {
+    if (decision.entra) itemsData.find(item => item.id === itemId).appliedDiscountId = decision.discountId
+  }
 
   const createdOrder = await tx.order.create({
     data: {
@@ -3074,7 +3158,10 @@ export async function crearVentaDeMostradorEnTx(
   // (order.tpv.service.ts) so dashboard discount-breakdown reporting,
   // which reads OrderDiscount, also reflects mobile-applied item
   // discounts. One row per discounted item (same shape as TPV).
-  const discountedItems = createdOrder.items.filter((item: any) => item.appliedDiscountId || borradosPorRenglon.has(item.id))
+  const rebajadosSolos = new Set(automaticos.map(a => a.itemId))
+  const discountedItems = createdOrder.items.filter(
+    (item: any) => (item.appliedDiscountId || borradosPorRenglon.has(item.id)) && !rebajadosSolos.has(item.id),
+  )
   const appliedByStaffVenue =
     validatedStaffId && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
       ? await tx.staffVenue.findFirst({
@@ -3153,6 +3240,17 @@ export async function crearVentaDeMostradorEnTx(
       data: { ...como, name: d.name },
     })
   }
+  // hz:3d4be3d8:D3: una fila por renglón que la caja rebajó sola, con lo que vio el cliente. No pide aprobación ni dice quién la puso.
+  for (const { itemId, decision, pesos } of automaticos) {
+    if (decision.entra) await tx.orderDiscount.create({ data: filaDelAutomatico({ orderId: createdOrder.id, itemId, decision, pesos }) })
+  }
+  await anotarAutomaticosSinComprobarEnTx(tx, {
+    venueId,
+    orderId: createdOrder.id,
+    staffId: validatedStaffId ?? null,
+    automaticos,
+    data: { orderNumber: createdOrder.orderNumber, source: fuente, enLaCola, subidaPor: input.performedBy ?? null },
+  })
   // D12: UNA fila «Ajuste de precio» con todos los renglones ajustados (el descuento ya vive en cada uno ⇒ espejo).
   // Encargo 1afe04: pide aprobación como un descuento con «Requiere aprobación» ⇒ la sesión que lo aplicó y quién lo aprobó; de la
   // cola sin la acreditación, sin aprobador y con el rastro `DESCUENTO_SIN_APROBACION_SIN_RED` (+ aviso al dueño, D22).
@@ -4212,14 +4310,12 @@ export async function getOrder(
           },
         },
       },
-      // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
+      // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`) y de qué renglón es (`itemId`); no viaja.
       orderDiscounts: {
         select: {
           id: true,
-          amount: true,
-          reparto: true,
-          type: true,
-          aplicacionId: true,
+          ...COLUMNAS_DEL_ESPEJO,
+          isAutomatic: true,
           taxReduction: true,
           ...NOMBRE_DEL_DESCUENTO_SELECT,
         },
@@ -4346,6 +4442,8 @@ export async function getOrder(
       ticketName: nombreParaElCliente(d),
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),
+      itemId: renglonDelEspejo(d),
+      isAutomatic: d.isAutomatic === true,
     })),
     serviceChargeAmount: Number(flattenedOrder.serviceChargeAmount ?? 0),
     deliveryFee: cargosDeAppVigentes(flattenedOrder),
@@ -5465,11 +5563,12 @@ async function descuentosDeOtraClientaPorQuitar(
   if (ids.length === 0) return []
   const filas = await tx.orderDiscount.findMany({
     where: { id: { in: ids }, orderId },
-    select: { id: true, discountId: true, name: true, reparto: true },
+    select: { id: true, discountId: true, name: true, isAutomatic: true, ...COLUMNAS_DEL_ESPEJO },
     take: TOPE_DE_FILAS_DE_OTRA_CLIENTA * 2,
   })
   const ajenas = filas
-    .filter(f => !esFilaDeValeV7(f.reparto))
+    // hz:3d4be3d8:D3: el que la caja puso sola en un producto no era de la clienta, aunque su descuento hoy tenga cupón y sea de ella.
+    .filter(f => !esFilaDeValeV7(f.reparto) && !(f.isAutomatic && renglonDelEspejo(f) !== null))
     .sort((a, b) => (a.discountId ?? '').localeCompare(b.discountId ?? '') || a.id.localeCompare(b.id))
   if (ajenas.length === 0) return []
   if (order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, { id: orderId })))
@@ -5832,7 +5931,11 @@ export async function splitOrderItemsInTransaction(
   const bases = basesDeLosPorcentajes(source.items, filas)
   const vale = baseDelCargo(source.items, []) // sin descuentos: el total de cada renglón que cobra
   let reduccionQueSale = 0
+  // El descuento de UN producto no se parte: su fila, la misma, se va con él o se queda con él (hz:3d4be3d8:D3).
+  const conSuProducto = filas.filter(f => movingSet.has(renglonDelEspejo(f) ?? ''))
+  await mudarDeCuentaEnTx(tx, conSuProducto, source.id, created.id)
   for (const f of filas) {
+    if (renglonDelEspejo(f) !== null) continue
     // La primera vez la fila ES la aplicación: su id, la cuenta donde nació y su cliente (también null) viajan a las dos partes.
     const fila = f.aplicacionId
       ? f
@@ -6050,7 +6153,9 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       table: { select: { isTabSlot: true } },
       areaTicketCheckoutSession: { select: { id: true } },
       items: { select: { id: true, seat: true, areaTicketLineId: true, releasedAreaTicketLineId: true } },
-      orderDiscounts: { select: { id: true } },
+      total: true,
+      discountAmount: true,
+      orderDiscounts: { select: { id: true, ...COLUMNAS_DEL_ESPEJO } },
       serviceCharges: { select: { id: true, isAutomatic: true, aplicacionId: true } },
     },
   })
@@ -6074,8 +6179,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
   rechazarSiLaCuentaTieneVales(source)
   // 🔴 MONEY (auditoría): mismos guards que fusionar — descuentos/canjes/cargos
-  // se calcularon sobre la cuenta completa; dividirla cambiaría la base.
-  if (source.orderDiscounts.length > 0) {
+  // se calcularon sobre la cuenta completa; dividirla cambiaría la base. El de un solo producto, no: se va con él (hz:3d4be3d8:D3).
+  if (!sinDescuentosDeCuenta(source)) {
     throw new BadRequestError('Quita los descuentos (o la recompensa) antes de dividir por puesto.')
   }
   if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
@@ -6163,6 +6268,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       where: { id: { in: itemIds }, orderId: source.id },
       data: { orderId: newOrder.id },
     })
+    const conSuProducto = source.orderDiscounts.filter(f => itemIds.includes(renglonDelEspejo(f) ?? ''))
+    await mudarDeCuentaEnTx(tx, conSuProducto, source.id, newOrder.id)
     movedItemIds.push(...itemIds)
     results.push({ id: newOrder.id, orderNumber: newOrder.orderNumber, seat })
   }
@@ -6177,6 +6284,15 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   for (const r of results) {
     const t = await recalculateOrderTotals(r.id, 0, 0, tx)
     totalsPerSeat.push({ id: r.id, orderNumber: r.orderNumber, seat: r.seat, total: t.total })
+  }
+  // 🔴 DINERO (hz:3d4be3d8:D3): si un descuento ya vale más que su producto (le bajaron las piezas), su cuenta se queda en $0 y lo que sobra,
+  // que antes absorbían los demás puestos, se les cobraría. Sin filas de descuento no se mira, como siempre.
+  const suma = [src, ...totalsPerSeat].reduce((s, c) => s + aCentavos(c.total), 0)
+  if (source.orderDiscounts.length > 0 && suma !== aCentavos(source.total)) {
+    throw new BadRequestError(
+      'Esta cuenta no se puede dividir por puesto: sus importes no cuadran al centavo y no se movió nada. Pide a un gerente que revise la cuenta.',
+      'SEPARAR_NO_CUADRA',
+    )
   }
   return { source, seats, seatsToMove, results: totalsPerSeat, sourceTotals: src, movedItemIds }
 }
@@ -6221,7 +6337,8 @@ export async function splitOrderBySeat(venueId: string, orderId: string, staffId
  * comensales se re-aplican solos en el destino, así que esos no estorban.
  *
  * La excepción son las partes de una cuenta separada (T-S): ya son centavos de cada producto, así que se juntan con ellos
- * (`fundirPartesEnTx`) y, con `deshacerSeparacion`, vuelve la cuenta de antes (`reponerLoDeAntesEnTx`).
+ * (`fundirPartesEnTx`) y, con `deshacerSeparacion`, vuelve la cuenta de antes (`reponerLoDeAntesEnTx`). Y el descuento de un solo producto,
+ * que no depende de la cuenta: su fila pasa entera con él (hz:3d4be3d8:D3).
  */
 export async function mergeOrdersInTransaction(
   tx: TxConReintento,
@@ -6311,6 +6428,7 @@ export async function mergeOrdersInTransaction(
         taxAmount: true,
         covers: true,
         cobrosPorServicioQuitados: true,
+        orderDiscounts: { select: COLUMNAS_DEL_ESPEJO, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: { select: { serviceChargeId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
         ...valesDeLaCuenta,
       },
@@ -6327,7 +6445,9 @@ export async function mergeOrdersInTransaction(
         customerName: true,
         table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
-        orderDiscounts: { select: { aplicacionId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
+        subtotal: true,
+        discountAmount: true,
+        orderDiscounts: { select: { id: true, discountId: true, name: true, ...COLUMNAS_DEL_ESPEJO }, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: {
           select: { id: true, serviceChargeId: true, isAutomatic: true, aplicacionId: true },
           take: TOPE_DE_FILAS_AL_SEPARAR,
@@ -6368,13 +6488,27 @@ export async function mergeOrdersInTransaction(
   // Una sola vez: con la cuenta tomada (`FOR UPDATE`) nadie le inserta un descuento ni un cargo a media unión (su llave foránea espera).
   const conPartes = [...source.orderDiscounts, ...source.serviceCharges].some(f => f.aplicacionId)
   if (!separacion && !conPartes) {
-    if (source.orderDiscounts.length > 0) {
+    if (!sinDescuentosDeCuenta(source)) {
       throw new BadRequestError(
         'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
       )
     }
     if (source.serviceCharges.some(sc => !sc.isAutomatic)) {
       throw new BadRequestError('Quita los cobros por servicio de la cuenta origen antes de fusionarla.')
+    }
+  }
+  // 🔴 DINERO (hz:3d4be3d8:D3): la cuenta que rebaja más de lo que vale está en $0; junta, lo que le sobra se lo quitaría a la otra. Sólo con
+  // descuentos de producto en alguna de las dos; el % y los cargos del destino sí se recalculan sobre lo que llega, como siempre.
+  if (!separacion && [...target.orderDiscounts, ...source.orderDiscounts].some(f => renglonDelEspejo(f) !== null)) {
+    for (const [order, label] of [
+      [target, 'destino'],
+      [source, 'origen'],
+    ] as const) {
+      if (order.discountAmount.gt(order.subtotal)) {
+        throw new BadRequestError(
+          `Quita los descuentos de la cuenta ${label} antes de fusionarla: rebajan más de lo que valen sus productos.`,
+        )
+      }
     }
   }
   const partes = !separacion && conPartes ? await partesQueSeJuntanEnTx(tx, venueId, target.id, source.id) : null
@@ -6533,6 +6667,10 @@ export async function mergeOrdersInTransaction(
     data: { orderId: target.id },
   })
   await ponerComandasConSuCuenta(tx, venueId, source.id)
+  // Y el descuento de cada producto se va con él; al deshacer lo regresa `reponerLoDeAntesEnTx`.
+  const conSuProducto = separacion ? [] : source.orderDiscounts.filter(f => renglonDelEspejo(f) !== null)
+  await noRebajarDosVecesEnTx(tx, target.id, conSuProducto)
+  await mudarDeCuentaEnTx(tx, conSuProducto, source.id, target.id)
   // La INSTANCIA de cada combo sigue a sus productos, como al separar: si se quedaba en el origen cancelado, «Quitar combo» no la
   // encontraba en la cuenta que queda. La que el destino ya tiene (una ronda repetida) se queda: es única por cuenta.
   if (promotionIds.size > 0) {

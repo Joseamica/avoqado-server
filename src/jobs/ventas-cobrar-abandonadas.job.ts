@@ -31,25 +31,29 @@ import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaS
  *    (`CheckoutViewModel.createPayLaterOrder` lo exige), así que una con cliente puede ser una cuenta abierta A PROPÓSITO;
  *  - ningún `Payment` de ningún estado, ninguna asignación de pago y NINGUNA `TerminalPaymentRequest`, ni siquiera una rechazada
  *    (el POS intentó cobrarla: igual que el retiro de la TPV, se queda; Codex r3 #4);
- *  - SIN NINGÚN DESCUENTO y sin REFERIDO: que anularla no devuelva nada que un cobro tardío deje a medias o cuente dos veces
- *    (auditorías de Codex del 21-nov antes de ACTIVO; tras dos rondas con la misma familia, la pasada completa de abajo).
+ *  - SIN DESCUENTO QUE DEVOLVER y sin REFERIDO: que anularla no devuelva nada que un cobro tardío deje a medias o cuente dos veces
+ *    (auditorías de Codex del 21-nov antes de ACTIVO; tras dos rondas con la misma familia, la pasada completa de abajo). hz:3d4be3d8:D3
+ *    (28-dic): el que la caja puso sola en un producto no devuelve nada (`SIN_NADA_QUE_DEVOLVER`) y no la detiene; cualquier otro, sí.
  *  - creada Y tocada por última vez hace más de 24 h, y con la misma versión que al elegirla.
  *  - 🔴 hz:1c778b64:D1 (10-dic): también la venta de «Cobrar» del POS (`AVOQADO_ANDROID`/`AVOQADO_IOS`, PENDING o CONFIRMED) cuyas
  *    solicitudes a la terminal terminaron TODAS en «no se cobró» acreditado y ninguna es de las últimas 24 h; con o sin cliente. El
- *    detalle, en `abandonadaDeCobrar`. Los efectos de la tabla de abajo valen igual: sin descuentos, referidos, mesa ni pedido en línea.
+ *    detalle, en `abandonadaDeCobrar`. Los efectos de la tabla de abajo valen igual: sin descuento que devolver, referidos, mesa ni pedido
+ *    en línea.
  *
  * 🔴 Lo que una anulación devuelve, y por qué la limpieza no se cruza con ninguno (pasada completa, 21-nov). Si después llega el cobro
  * tardío, la venta se reabre (`reabrirSiRecibeDinero`) y NADIE vuelve a contar lo que la anulación devolvió:
  *   | efecto de anular (`cancelOrderInTransaction` + `publishCancelledOrder`) | cómo queda fuera                               |
  *   | comandas retiradas de la pantalla de cocina                            | a propósito: la cocina descarta > 12 h          |
- *   | uso de un descuento con tope (`usoContado`, D24)                       | sin ningún descuento                            |
- *   | canje de puntos o premio de sellos (se devuelve y se BORRA la fila)    | sin ningún descuento (si no, deuda que no hubo) |
- *   | apartado del cupón (cuenta sólo ventas vivas)                          | sin ningún descuento                            |
+ *   | uso de un descuento con tope (`usoContado`, D24)                       | sin fila que lo tenga contado                   |
+ *   | canje de puntos o premio de sellos (se devuelve y se BORRA la fila)    | sin esa fila (si no, deuda que no hubo)         |
+ *   | apartado del cupón (cuenta sólo ventas vivas)                          | sin fila con cupón                              |
  *   | referidos a VOID (`onOrderCancelled`, después del commit)              | sin referido bajo el candado + `sinReferidos`   |
  *   | vales V7 que se sueltan                                                | nacen CONFIRMED y sin la llave de Cobrar        |
  *   | sobres de tarjetas de regalo desactivados                              | su venta lleva la llave `giftcard:`             |
  *   | mesa que se libera · folio de la tienda (sello y cortesía)             | sin mesa · sin pedido en línea                  |
- *   | pases de Wallet de clientas con premio                                 | sólo nacen de un canje: sin ningún descuento    |
+ *   | pases de Wallet de clientas con premio                                 | sólo nacen de un canje: sin esa fila            |
+ *   | el automático de la caja: +1 en su contador por venta                  | anular no lo resta (su fila no lo tiene         |
+ *   |                                                                        | contado) y cobrarla tarde no lo vuelve a sumar  |
  *   Un efecto NUEVO de anular entra a esta tabla antes de activar la limpieza en otro lado.
  *
  * La anulación es la de siempre (`cancelOrderInTransaction`: retira la comanda de la pantalla de cocina, suelta vales, devuelve
@@ -60,7 +64,7 @@ import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaS
  * (promesa de D36, Codex r3 #1). Lo que el aparato nunca registra, el SERVIDOR no lo ve, anulada o no: igual que hoy (declarado).
  * La lista legacy de «Órdenes» de las TPV viejas ya no ofrece una venta anulada para cobrarla (`getOrders`, 21-nov). Una TPV vieja que
  * todavía la tenga abierta en pantalla puede cobrarla en vivo (Codex r2 #3): el dinero se registra y la venta se reabre con rastro, lo
- * mismo que pasaría sin la limpieza (la venta seguía abierta), y como no lleva descuentos ni referidos, nada se cuenta dos veces.
+ * mismo que pasaría sin la limpieza (la venta seguía abierta), y como no lleva descuento que devolver ni referidos, nada se cuenta dos veces.
  *
  * 🔴 El interruptor es `LIMPIEZA_VENTAS_COBRAR`. Sin valor, en el SERVIDOR real anula (`ACTIVO`): el founder dio su «sí, en prod» el
  * 22-nov («A»: que nazca prendida en el código, sin tocar Render), después de ver el ENSAYO con este código. «Real» = `NODE_ENV=production`
@@ -107,6 +111,11 @@ const LOTE = 100
 /** ENSAYO: cuántos negocios van al log, uno por línea (los de más ventas); el total siempre es de todos. */
 const NEGOCIOS_EN_EL_LOG = 500
 
+/** La fila `d` que la caja puso sola en un producto: ni uso contado, ni cupón, ni puntos, ni premio. Anular no devuelve nada de ella. */
+const SIN_NADA_QUE_DEVOLVER = Prisma.sql`
+  d."isAutomatic" AND NOT d."usoContado" AND d."couponCodeId" IS NULL AND d."loyaltyTransactionId" IS NULL
+  AND d.reparto ->> 'espejo' = 'true' AND NOT EXISTS (SELECT 1 FROM "StampReward" sr WHERE sr."orderDiscountId" = d.id)`
+
 /**
  * La regla completa. Se usa al elegir y, otra vez, con la venta tomada y antes de escribir nada (`comprobarBajoElCandado`): una
  * edición entre la elección y el candado (nombre, nota, otro estado) mueve `updatedAt` o `status` y la venta se queda (Codex r3 #3).
@@ -146,7 +155,7 @@ const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql, aprobadoDelB
   AND EXISTS (SELECT 1 FROM "OrderItem" i WHERE i."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "PaymentAllocation" pa WHERE pa."orderId" = o.id)
-  AND NOT EXISTS (SELECT 1 FROM "OrderDiscount" d WHERE d."orderId" = o.id)
+  AND NOT EXISTS (SELECT 1 FROM "OrderDiscount" d WHERE d."orderId" = o.id AND (${SIN_NADA_QUE_DEVOLVER}) IS NOT TRUE)
   AND NOT EXISTS (SELECT 1 FROM "Referral" rf WHERE rf."qualifyingOrderId" = o.id)
   AND o."createdAt" < ${utcTs(umbral)}
   AND o."updatedAt" < ${utcTs(umbral)}`

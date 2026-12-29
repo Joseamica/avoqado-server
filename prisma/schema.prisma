@@ -10805,8 +10805,10 @@ model Discount {
   customerGroup   CustomerGroup? @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
 
   // Automatic application
-  isAutomatic Boolean @default(false) // Apply automatically when conditions met
-  priority    Int     @default(0) // Higher priority = applied first
+  isAutomatic    Boolean @default(false) // Apply automatically when conditions met
+  // La CAJA lo pone sola al agregar el producto (hz:3d4be3d8:D3). Es independiente de `isAutomatic`, que manda en la tienda en línea.
+  autoApplyInPos Boolean @default(false)
+  priority       Int     @default(0) // Higher priority = applied first
 
   // Rules / Conditions
   minPurchaseAmount Decimal? @db.Decimal(10, 2) // Minimum order total required
