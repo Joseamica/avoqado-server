@@ -381,7 +381,7 @@ async function guardarPiezasEnTx(
       data: {
         trackInventory: true,
         inventoryMethod: 'QUANTITY',
-        ...(data.costPerUnit === undefined ? {} : { cost: new Decimal(data.costPerUnit) }),
+        cost: data.costPerUnit === undefined ? undefined : new Decimal(data.costPerUnit), // `undefined` = se queda el que tenga
         externalData: {
           ...(product.externalData as any),
           wizardCompleted: true,
