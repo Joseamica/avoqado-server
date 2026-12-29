@@ -9,7 +9,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     venue: { findUnique: jest.fn() },
-    expense: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    expense: { findMany: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
   },
 }))
 jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
@@ -31,11 +31,18 @@ import {
 
 const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
-  expense: { findMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock }
+  expense: { findMany: jest.Mock; findFirst: jest.Mock; updateMany: jest.Mock }
 }
 const mPost = postJournalEntry as jest.Mock
 const mMappings = getMappings as jest.Mock
 const mScope = resolveScopeOrNull as jest.Mock
+
+/** Como la de verdad: guarda lo que va junto con la póliza nueva y la devuelve. */
+const creaPoliza =
+  (id: string) => async (_v: string, _p: unknown, _a: unknown, _c: unknown, alCrear?: (tx: unknown, entryId: string) => Promise<void>) => {
+    await alCrear?.(p, id)
+    return { id }
+  }
 
 const sum = (lines: { debitCents: number; creditCents: number }[]) => ({
   debe: lines.reduce((n, l) => n + l.debitCents, 0),
@@ -179,6 +186,7 @@ const dbExpense = (over: Record<string, unknown> = {}) => ({
   uuid: 'UUID1234ABCD',
   folio: null,
   fechaEmision: new Date('2026-06-10T12:00:00.000Z'),
+  status: 'REGISTERED',
   posted: false,
   ...exp(over),
 })
@@ -189,8 +197,8 @@ describe('generateExpensePoliciesForVenue', () => {
     mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'EKU9003173C9', venueType: 'AUTO_SERVICE' })
     mMappings.mockResolvedValue(FULL_MAPPINGS)
     p.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
-    mPost.mockResolvedValue({ id: 'je1' })
-    p.expense.update.mockResolvedValue({})
+    mPost.mockImplementation(creaPoliza('je1'))
+    p.expense.updateMany.mockResolvedValue({ count: 1 })
   })
 
   it('sin RFC → needsFiscalSetup', async () => {
@@ -204,10 +212,20 @@ describe('generateExpensePoliciesForVenue', () => {
     const r = await generateExpensePoliciesForVenue('v1', { period: '2026-06' })
     expect(r.posted).toBe(2)
     expect(mPost).toHaveBeenCalledTimes(2)
-    expect(p.expense.update).toHaveBeenCalledWith({ where: { id: 'e1' }, data: { posted: true, journalEntryId: 'je1' } })
+    expect(p.expense.updateMany).toHaveBeenCalledWith({
+      where: { id: 'e1', status: 'REGISTERED', posted: false, paymentStatus: 'PAID' },
+      data: { posted: true, journalEntryId: 'je1' },
+    })
     // verifica que las líneas que se postearon cuadran
     const lines = mPost.mock.calls[0][1].lines
     expect(sum(lines).debe).toBe(sum(lines).haber)
+  })
+
+  it('uno cambia a media generación → se salta ése y los demás sí se generan', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense({}), dbExpense({ id: 'e2' })])
+    p.expense.updateMany.mockResolvedValueOnce({ count: 0 })
+    const r = await generateExpensePoliciesForVenue('v1')
+    expect(r).toMatchObject({ posted: 1, skipped: 1, missingMappings: [] })
   })
 
   it('gasto ya posteado → alreadyPosted, no re-postea', async () => {
@@ -243,8 +261,8 @@ describe('postExpensePolicy (uno)', () => {
     mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'EKU9003173C9', venueType: 'AUTO_SERVICE' })
     mMappings.mockResolvedValue(FULL_MAPPINGS)
     p.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
-    mPost.mockResolvedValue({ id: 'je9' })
-    p.expense.update.mockResolvedValue({})
+    mPost.mockImplementation(creaPoliza('je9'))
+    p.expense.updateMany.mockResolvedValue({ count: 1 })
   })
 
   it('gasto inexistente / de otro contribuyente → 0 candidatos', async () => {
@@ -310,22 +328,22 @@ describe('markExpensePaid', () => {
     mScope.mockResolvedValue({ organizationId: 'org1', rfc: 'EKU9003173C9', venueType: 'AUTO_SERVICE' })
     mMappings.mockResolvedValue(FULL_MAPPINGS)
     p.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
-    mPost.mockResolvedValue({ id: 'jepay' })
-    p.expense.update.mockResolvedValue({})
+    mPost.mockImplementation(creaPoliza('jepay'))
+    p.expense.updateMany.mockResolvedValue({ count: 1 })
   })
 
   it('gasto inexistente → notFound', async () => {
     p.expense.findFirst.mockResolvedValue(null)
     const r = await markExpensePaid('v1', 'nope', { fechaPago: '2026-06-20' }, { staffId: 's' })
     expect(r.notFound).toBe(true)
-    expect(p.expense.update).not.toHaveBeenCalled()
+    expect(p.expense.updateMany).not.toHaveBeenCalled()
   })
 
   it('ya pagado → alreadyPaid, no re-postea', async () => {
     p.expense.findFirst.mockResolvedValue(dbExpense({ paymentStatus: 'PAID' }))
     const r = await markExpensePaid('v1', 'e1', { fechaPago: '2026-06-20' }, { staffId: 's' })
     expect(r.alreadyPaid).toBe(true)
-    expect(p.expense.update).not.toHaveBeenCalled()
+    expect(p.expense.updateMany).not.toHaveBeenCalled()
   })
 
   it('PPD no posteado → sólo flipa estado (paidPeriod del pago), sin póliza de pago', async () => {
@@ -334,7 +352,7 @@ describe('markExpensePaid', () => {
     expect(r.marked).toBe(true)
     expect(r.paymentPosted).toBe(false)
     expect(mPost).not.toHaveBeenCalled()
-    expect(p.expense.update).toHaveBeenCalledWith(
+    expect(p.expense.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ paymentStatus: 'PAID', paidPeriod: '2026-07', paidCents: 116_00 }) }),
     )
   })
@@ -360,7 +378,7 @@ describe('markExpensePaid', () => {
     expect(mPost).not.toHaveBeenCalled()
     // no se debe flipar a PAID: como no hay otro camino que postee `expense-pay:<id>`,
     // marcarlo pagado dejaría Proveedores/IVA-pendiente abiertos para siempre.
-    expect(p.expense.update).not.toHaveBeenCalled()
+    expect(p.expense.updateMany).not.toHaveBeenCalled()
   })
 
   it('PPD ya posteado: si el posteo de la póliza de pago FALLA, NO deja el gasto en PAID (sin huérfano, reintentable)', async () => {
@@ -368,12 +386,12 @@ describe('markExpensePaid', () => {
     mPost.mockRejectedValueOnce(new Error('serialization failure'))
     await expect(markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05' }, { staffId: 's' })).rejects.toThrow()
     // el flip a PAID NO debe haberse commiteado antes de que la póliza de pago exista
-    expect(p.expense.update).not.toHaveBeenCalled()
+    expect(p.expense.updateMany).not.toHaveBeenCalled()
   })
 
   describe('pagado en efectivo (LISR 27-III)', () => {
     const BIG = { subtotalCents: 2500_00, ivaCents: 400_00, totalCents: 2900_00, paymentStatus: 'UNPAID' }
-    const guardado = () => p.expense.update.mock.calls[0][0].data
+    const guardado = () => p.expense.updateMany.mock.calls[0][0].data
 
     it('de más de $2,000 → queda NO deducible y su IVA no se acredita', async () => {
       p.expense.findFirst.mockResolvedValue(dbExpense(BIG))
@@ -413,6 +431,15 @@ describe('markExpensePaid', () => {
       expect(lines).toContainEqual({ ledgerAccountId: 'acc-custom', debitCents: 400_00, creditCents: 0 })
       expect(lines).toContainEqual({ ledgerAccountId: 'acc-CASH_RECEIPT', debitCents: 0, creditCents: 2900_00 })
       expect(sum(lines).debe).toBe(sum(lines).haber)
+    })
+  })
+
+  it('alguien lo cambió mientras tanto → 409 y no dice que quedó pagado', async () => {
+    p.expense.findFirst.mockResolvedValue(dbExpense({ paymentStatus: 'UNPAID' }))
+    p.expense.updateMany.mockResolvedValue({ count: 0 })
+    await expect(markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05' }, { staffId: 's' })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'GASTO_CAMBIO',
     })
   })
 

@@ -887,6 +887,7 @@ describe('register_expense (write) — gated CFDI + accounting:manage', () => {
         subtotalCents: 100000,
         ivaCents: 16000,
         totalCents: 116000,
+        formaPago: '03',
       }),
     )
     expect(out.ok).toBe(true)
@@ -916,10 +917,22 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     expect(out.faltaFormaDePago).toBeUndefined()
   })
 
-  it('register_expense pagado y sin decir con qué → avisa que la póliza lo sacará del banco', async () => {
-    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: null, deducible: true, ivaAcreditable: true })
+  it('register_expense pagado y sin decir con qué → NO lo guarda: pide el dato', async () => {
     const out = parse(await call('register_expense', GASTO))
-    expect(out.faltaFormaDePago).toMatch(/banco/)
+    expect(out).toMatchObject({ ok: false, faltaFormaDePago: true })
+    expect(mockCreateExpense).not.toHaveBeenCalled()
+  })
+
+  it('register_expense que todavía no se paga → no pide con qué', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'UNPAID', formaPago: null, deducible: true, ivaAcreditable: true })
+    expect(parse(await call('register_expense', { ...GASTO, metodoPago: 'PPD' })).ok).toBe(true)
+    expect(parse(await call('register_expense', { ...GASTO, paid: false })).ok).toBe(true)
+  })
+
+  it('mark_expense_paid sin decir con qué → NO lo marca: pide el dato', async () => {
+    const out = parse(await call('mark_expense_paid', { venueId: 'v1', expenseId: 'e1', fechaPago: '2026-07-05' }))
+    expect(out).toMatchObject({ ok: false, faltaFormaDePago: true })
+    expect(mockMarkExpensePaid).not.toHaveBeenCalled()
   })
 
   const PAGO = { needsFiscalSetup: false, notFound: false, alreadyPaid: false, marked: true, paymentPosted: false, missingMappings: [] }
@@ -934,8 +947,13 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
   })
 
   it('mark_expense_paid deducible → el IVA ya es acreditable', async () => {
-    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: true })
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: true, ivaAcreditable: true })
     expect(parse(await pagar()).nota).toMatch(/ya es acreditable/)
+  })
+
+  it('mark_expense_paid deducible pero con IVA que no se acredita → no afirma que sí', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: true, ivaAcreditable: false })
+    expect(parse(await pagar()).nota).not.toMatch(/ya es acreditable/)
   })
 
   it('mark_expense_paid al que le falta una cuenta → dice que NO se marcó', async () => {

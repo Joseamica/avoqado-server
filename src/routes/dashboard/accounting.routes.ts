@@ -428,10 +428,10 @@ const cents = (label: string) =>
     .min(0, { message: `El monto '${label}' no puede ser negativo.` })
 const dateStr = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: `La ${label} debe tener formato AAAA-MM-DD.` })
 
-/** Clave de c_FormaPago ('01' = efectivo). Un texto suelto («efectivo») se rechaza: contaría como pagado desde el banco. */
+/** Clave de c_FormaPago ('01' = efectivo). Un texto suelto («efectivo») o '99' (por definir) no dicen con qué: contarían como del banco. */
 const formaPagoSat = z
   .string()
-  .regex(/^\d{2}$/, { message: 'La forma de pago debe ser la clave de 2 dígitos del SAT.' })
+  .regex(/^(?!99)\d{2}$/, { message: 'Di con qué se pagó, con su clave de 2 dígitos del SAT (01 es efectivo).' })
   .nullable()
   .optional()
 

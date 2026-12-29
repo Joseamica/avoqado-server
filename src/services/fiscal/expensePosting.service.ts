@@ -1,13 +1,13 @@
-import { JournalEntrySource, JournalEntryType, type Expense } from '@prisma/client'
+import { JournalEntrySource, JournalEntryType, type Expense, type Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 
-import { BadRequestError } from '../../errors/AppError'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { efectivoNoDeducible, isCashForma } from './expense.service'
-import { postJournalEntry } from './journalEntry.service'
+import { postJournalEntry, type PostEntryInput } from './journalEntry.service'
 
 /**
  * Motor de pólizas de GASTOS (CFDIs recibidos) — Capa B, lado de entradas.
@@ -145,6 +145,46 @@ function cuentasDelGasto(expense: Expense, acct: (m: string) => string | undefin
   return m => ((m === 'EXPENSE_GENERAL' || m === 'COST_OF_GOODS_SOLD') && expense.ledgerAccountId ? expense.ledgerAccountId : acct(m))
 }
 
+/** 409: otra persona pagó el gasto, lo canceló o generó su póliza después de que se leyó. No se guardó nada; se reintenta viendo lo nuevo. */
+class GastoCambio extends ConflictError {
+  constructor() {
+    super('Alguien más acaba de cambiar este gasto. Revísalo y vuelve a intentarlo.', 'GASTO_CAMBIO')
+  }
+}
+
+/**
+ * Postea una póliza del gasto y guarda `data` en el gasto, las dos o ninguna, y sólo si el gasto sigue como se leyó. Por separado, un pago
+ * y una póliza a la vez dejaban «Pagado» con la deuda viva en Proveedores (hz:57ef22f9:D3).
+ */
+async function postearYGuardar(
+  leido: Expense,
+  venueId: string,
+  poliza: PostEntryInput,
+  staffId: string | null,
+  data: (entryId: string) => Prisma.ExpenseUpdateManyMutationInput,
+): Promise<string> {
+  let creada: string | null = null
+  const { id } = await postJournalEntry(venueId, poliza, { staffId }, undefined, async (tx, entryId) => {
+    await guardarSiSigueIgual(tx, leido, data(entryId))
+    creada = entryId
+  })
+  // Ya existía: o la acaba de escribir otra persona (el gasto ya no está como se leyó ⇒ 409) o el gasto se quedó sin marcar.
+  if (id !== creada) await guardarSiSigueIgual(prisma, leido, data(id))
+  return id
+}
+
+async function guardarSiSigueIgual(
+  tx: Prisma.TransactionClient,
+  leido: Expense,
+  data: Prisma.ExpenseUpdateManyMutationInput,
+): Promise<void> {
+  const { count } = await tx.expense.updateMany({
+    where: { id: leido.id, status: leido.status, posted: leido.posted, paymentStatus: leido.paymentStatus },
+    data,
+  })
+  if (count === 0) throw new GastoCambio()
+}
+
 interface PostedOutcome {
   status: 'posted' | 'alreadyPosted' | 'skipped'
   missing?: string[]
@@ -176,23 +216,29 @@ async function postOneExpense(
 
   const date = formatInTimeZone(expense.fechaEmision, tz, 'yyyy-MM-dd')
   const ref = expense.uuid ? expense.uuid.slice(0, 8) : (expense.folio ?? '')
-  const dto = await postJournalEntry(
-    venueId,
-    {
-      date,
-      type: JournalEntryType.EGRESO,
-      source: JournalEntrySource.EXPENSE,
-      sourceId: expense.id,
-      idempotencyKey: `expense:${expense.id}:v1`,
-      concept: `Gasto · ${expense.proveedorNombre}${ref ? ` · ${ref}` : ''}`,
+  try {
+    const journalEntryId = await postearYGuardar(
+      expense,
       venueId,
-      lines,
-    },
-    { staffId: actorStaffId },
-  )
-
-  await prisma.expense.update({ where: { id: expense.id }, data: { posted: true, journalEntryId: dto.id } })
-  return { status: 'posted', journalEntryId: dto.id }
+      {
+        date,
+        type: JournalEntryType.EGRESO,
+        source: JournalEntrySource.EXPENSE,
+        sourceId: expense.id,
+        idempotencyKey: `expense:${expense.id}:v1`,
+        concept: `Gasto · ${expense.proveedorNombre}${ref ? ` · ${ref}` : ''}`,
+        venueId,
+        lines,
+      },
+      actorStaffId,
+      entryId => ({ posted: true, journalEntryId: entryId }),
+    )
+    return { status: 'posted', journalEntryId }
+  } catch (e) {
+    // Cambió a media generación: sigue «Sin póliza» a la vista y la siguiente lo toma como quedó. Los demás gastos no se detienen.
+    if (e instanceof GastoCambio) return { status: 'skipped' }
+    throw e
+  }
 }
 
 /**
@@ -335,13 +381,14 @@ export interface MarkPaidResult {
   missingMappings: string[]
   /** Cómo quedó tras el pago (sólo si se marcó): en efectivo de más de $2,000, o combustible, deja de ser deducible. */
   deducible?: boolean
+  ivaAcreditable?: boolean
 }
 
 /**
  * Marca un gasto como PAGADO (cash-basis): registra fechaPago/paidPeriod/paidCents y, si el gasto ya
  * estaba posteado en DEVENGO (caso PPD), postea la póliza de PAGO (201.01→banco, 119.01→118.01). Si
  * aún no se había posteado, sólo flipa el estado y la próxima generación lo postea como PAGADO directo.
- * Idempotente por `expense-pay:<id>:v1`.
+ * Idempotente por `expense-pay:<id>:v1`. Si alguien más lo cambió mientras tanto, 409 `GASTO_CAMBIO` y no guarda nada.
  */
 export async function markExpensePaid(
   venueId: string,
@@ -371,13 +418,18 @@ export async function markExpensePaid(
   const paidPeriod = opts.fechaPago.slice(0, 7)
   const formaPago = opts.formaPago ?? expense.formaPago
   const yaNoDeducible = efectivoNoDeducible({ ...expense, formaPago })
+  const pagado = {
+    paymentStatus: 'PAID',
+    fechaPago: new Date(`${opts.fechaPago}T12:00:00.000Z`),
+    paidPeriod,
+    paidCents: expense.totalCents,
+    formaPago,
+    deducible: expense.deducible && !yaNoDeducible,
+    ivaAcreditable: expense.ivaAcreditable && !yaNoDeducible,
+  } satisfies Prisma.ExpenseUpdateManyMutationInput
 
-  // Si el gasto YA estaba devengado (PPD), la póliza de PAGO debe quedar posteada ANTES de marcar
-  // PAID. No hay otro camino que postee `expense-pay:<id>` (generateExpensePolicies sólo postea el
-  // devengo de gastos no posteados), así que marcar PAID primero y fallar el posteo —o faltar un
-  // mapeo— perdería la póliza de pago para siempre (el corte `alreadyPaid` bloquea el reintento) y
-  // dejaría Proveedores/IVA-pendiente abiertos sin respaldo. postJournalEntry es idempotente por la
-  // clave, así que postear-antes-de-flipar es seguro ante reintentos.
+  // Si el gasto YA estaba devengado (PPD), su póliza de PAGO y el «pagado» se guardan juntos (`postearYGuardar`): no hay otro
+  // camino que postee `expense-pay:<id>`, y un «pagado» sin ella dejaría Proveedores e IVA pendiente abiertos para siempre.
   if (expense.posted) {
     const mapResult = await getMappings(venueId)
     const accountByMovement = new Map<string, string>()
@@ -396,7 +448,8 @@ export async function markExpensePaid(
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
     const tz = venue?.timezone || DEFAULT_TZ
     const ref = expense.uuid ? expense.uuid.slice(0, 8) : (expense.folio ?? '')
-    await postJournalEntry(
+    await postearYGuardar(
+      expense,
       venueId,
       {
         date: formatInTimeZone(new Date(`${opts.fechaPago}T12:00:00.000Z`), tz, 'yyyy-MM-dd'),
@@ -408,27 +461,17 @@ export async function markExpensePaid(
         venueId,
         lines: lines.map(l => ({ ledgerAccountId: cuenta(l.movement)!, debitCents: l.debitCents, creditCents: l.creditCents })),
       },
-      { staffId: actor.staffId ?? null },
+      actor.staffId ?? null,
+      () => pagado,
     )
     base.paymentPosted = true
+  } else {
+    // Gasto aún sin devengar: no hay póliza de pago aquí; la próxima generación lo postea ya PAID, directo.
+    await guardarSiSigueIgual(prisma, expense, pagado)
   }
-
-  // La póliza de pago (si aplicaba) ya quedó posteada → ahora sí marcamos PAID. Para el caso no-PPD
-  // (gasto aún sin devengar) no hay póliza de pago aquí: la próxima generación lo postea PAID directo.
-  await prisma.expense.update({
-    where: { id: expense.id },
-    data: {
-      paymentStatus: 'PAID',
-      fechaPago: new Date(`${opts.fechaPago}T12:00:00.000Z`),
-      paidPeriod,
-      paidCents: expense.totalCents,
-      formaPago,
-      deducible: expense.deducible && !yaNoDeducible,
-      ivaAcreditable: expense.ivaAcreditable && !yaNoDeducible,
-    },
-  })
   base.marked = true
-  base.deducible = expense.deducible && !yaNoDeducible
+  base.deducible = pagado.deducible
+  base.ivaAcreditable = pagado.deducible && pagado.ivaAcreditable
 
   await logAction({
     action: 'EXPENSE_MARKED_PAID',

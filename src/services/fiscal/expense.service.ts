@@ -11,7 +11,7 @@ import {
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
-import { parseCfdiXml } from './cfdiReceived.parser'
+import { parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
 
@@ -469,6 +469,9 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
   return { needsFiscalSetup: false, organizationId: scope.organizationId, rfc: scope.rfc, expenses: rows.map(mapExpense), summary }
 }
 
+/** c_ClaveProdServ de lo que mueve un vehículo: diésel, gasolina regular y premium. El gas LP no: es el de la cocina. */
+const CLAVES_DE_COMBUSTIBLE = new Set(['15101505', '15101514', '15101515'])
+
 /**
  * Importa un gasto desde el XML de un CFDI recibido. Resuelve el RFC del contribuyente (receptor),
  * parsea el CFDI (valida que el receptor seamos nosotros), y crea el gasto. Reusa toda la validación
@@ -479,8 +482,9 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   if (!scope) {
     throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   }
-  const input = parseCfdiXml(xml, scope.rfc)
-  return createExpense(venueId, { ...input, venueId }, actor)
+  const { expense, conceptos } = parseCfdiReceived(xml, scope.rfc)
+  const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
+  return createExpense(venueId, { ...expense, categoria, venueId }, actor)
 }
 
 export interface AcreditableResult {
@@ -510,27 +514,30 @@ export async function getAcreditablePagado(venueId: string, period: string): Pro
 
   // Filtra por RFC (no por org): la declaración cubre TODOS los locales del contribuyente, aun en
   // otra organización Avoqado. El rfc se guarda normalizado (mayúsculas) al crear, igual que el scope.
-  const agg = await prisma.expense.aggregate({
-    where: {
-      rfc: scope.rfc,
-      status: 'REGISTERED',
-      comprobanteTipo: 'INGRESO',
-      deducible: true,
-      ivaAcreditable: true,
-      paymentStatus: 'PAID',
-      paidPeriod: period,
-    },
-    _sum: { ivaCents: true, ivaRetenidoCents: true, isrRetenidoCents: true },
-    _count: { _all: true },
-  })
+  const pagados = {
+    rfc: scope.rfc,
+    status: 'REGISTERED',
+    comprobanteTipo: 'INGRESO',
+    paymentStatus: 'PAID',
+    paidPeriod: period,
+  } satisfies Prisma.ExpenseWhereInput
+  const [agg, retenido] = await Promise.all([
+    prisma.expense.aggregate({
+      where: { ...pagados, deducible: true, ivaAcreditable: true },
+      _sum: { ivaCents: true },
+      _count: { _all: true },
+    }),
+    // Lo que se le retuvo al proveedor se entera al SAT aunque el gasto no sea deducible (honorarios pagados en efectivo).
+    prisma.expense.aggregate({ where: pagados, _sum: { ivaRetenidoCents: true, isrRetenidoCents: true } }),
+  ])
 
   return {
     organizationId: scope.organizationId,
     rfc: scope.rfc,
     period,
     acreditablePagadoCents: agg._sum.ivaCents ?? 0,
-    ivaRetenidoTercerosCents: agg._sum.ivaRetenidoCents ?? 0,
-    isrRetenidoTercerosCents: agg._sum.isrRetenidoCents ?? 0,
+    ivaRetenidoTercerosCents: retenido._sum.ivaRetenidoCents ?? 0,
+    isrRetenidoTercerosCents: retenido._sum.isrRetenidoCents ?? 0,
     expenseCount: agg._count._all,
   }
 }
