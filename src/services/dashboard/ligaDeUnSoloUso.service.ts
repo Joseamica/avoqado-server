@@ -92,12 +92,12 @@ const tomarLiga = async (tx: TxConReintento, linkId: string) =>
 const TOPE_DE_ANTERIORES = 50
 
 /** Las sesiones de Stripe de la liga que aún se podrían pagar. FAILED cuenta: tras un rechazo, Stripe deja reintentar ese intento. */
-const abiertasEnStripe = (db: Pick<Prisma.TransactionClient, 'checkoutSession'>, linkId: string, take: number) =>
+const abiertasEnStripe = (db: Pick<Prisma.TransactionClient, 'checkoutSession'>, linkId: string, tope: number) =>
   db.checkoutSession.findMany({
     where: { paymentLinkId: linkId, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
     select: { sessionId: true, createdAt: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take,
+    take: tope,
   })
 
 /**

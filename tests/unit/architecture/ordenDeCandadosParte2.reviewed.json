@@ -916,6 +916,14 @@
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): audits."
     },
+    "src/services/dashboard/ligaDeUnSoloUso.service.ts#abrirPagoDeStripe": {
+      "etiqueta": "abrirPagoDeStripe",
+      "cantidad": 1
+    },
+    "src/services/dashboard/ligaDeUnSoloUso.service.ts#reclamarCobro": {
+      "etiqueta": "reclamarCobroDeLaLiga",
+      "cantidad": 1
+    },
     "src/services/dashboard/loyalty.dashboard.service.ts#acreditarPuntosTrasElSello": {
       "etiqueta": "acreditarPuntosTrasElSello",
       "cantidad": 1,
