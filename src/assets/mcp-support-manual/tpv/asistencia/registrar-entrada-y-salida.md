@@ -7,7 +7,7 @@ task: registrar-entrada-y-salida
 requiredPermissions: []
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: 61af694d9262e32ce75200a402ba3e6af94e7d23
+sourceRef: ff701c8f2bcce788213a41e0fe02fbee765676d8
 keywords:
   - checar entrada
   - checar salida
@@ -38,7 +38,7 @@ La tarjeta de asistencia sale arriba del inicio cuando el negocio pide registrar
 - Si la terminal pide una foto, toca *Tomar Foto*, toma la foto y toca *Confirmar y Continuar*.
 - Si sale un recuadro rojo con *No se registró tu salida* (o *tu entrada*), lee el motivo e inténtalo otra vez.
 - Si dice *No se pudo confirmar tu salida*, no se sabe si quedó: toca *Reintentar*, si aparece, para ver tu estado; si sigues dentro, registra tu salida otra vez (si ya quedó, no se repite). Si te tienes que ir, avísale a tu gerente.
-- Si dice *No se registró tu salida. No hubo conexión.* con *Reintentar*, revisa el internet y toca *Reintentar*.
+- Si dice *No se registró tu salida. No hubo conexión.* o *No se pudo leer tu asistencia* con *Reintentar*, revisa el internet y toca *Reintentar*.
 - Si dice *No se pudo subir la foto*, tu entrada o tu salida todavía no se registra: con internet, toma la foto otra vez.
 - Si estás en descanso, la tarjeta dice *EN DESCANSO*: si ya te vas, toca *Registrar Salida*; con eso termina tu descanso y queda tu salida.
 - Una terminal sin actualizar no avisa: si no regresas al inicio, o la pantalla muestra *ENTRADA*, mira la tarjeta de asistencia del inicio antes de intentarlo otra vez.
