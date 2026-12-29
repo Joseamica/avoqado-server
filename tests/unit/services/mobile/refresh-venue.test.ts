@@ -371,6 +371,26 @@ describe('refresco: a quien le quitaron el acceso a la sucursal de su sesión se
     await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('conexión caída')
   })
 
+  // Se perdió la respuesta de una renovación y, antes de 60 s, la caja se cambió de sucursal: el eco le dio el acceso de la nueva con la llave
+  // de renovar de la anterior (Codex r2 #3). Si le quitan la anterior, sigue trabajando en la suya: la sesión sabe a cuál se cambió.
+  it('🔴 si la caja ya se había cambiado a otra sucursal suya y su llave viene atrasada, renueva en ésa', async () => {
+    primeSesion({ venuesConLlave: ['otro_venue'] })
+    primeStaff({ venues: [venue('un_tercero'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+    expect(venueDelTokenEmitido()).toBe('otro_venue')
+  })
+
+  it.each([
+    ['ya había regresado a la que le quitaron', ['otro_venue', 'venue_actual'], [venue('otro_venue')]],
+    ['tampoco le queda la otra', ['otro_venue'], [venue('un_tercero')]],
+  ])('🔴 se cambió, pero %s: se le cierra', async (_caso, venuesConLlave, venues) => {
+    primeSesion({ venuesConLlave })
+    primeStaff({ venues } as any)
+
+    await espera401()
+  })
+
   it('pidiendo otra sucursal suya, cambia: es la salida de siempre', async () => {
     primeStaff({ venues: [venue('otro_venue')] } as any)
 
@@ -473,6 +493,17 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
 
     expect(venueDelTokenEmitido()).toBe('otro_venue')
     expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hz:4c6cc82a:D19 · si REGRESA a una que ya estaba (o a donde nació), se anota otra vez: la última es donde está la caja', async () => {
+    primeSesion({ venueId: 'venue_actual', venuesConLlave: ['otro_venue'] })
+
+    await refreshAccessToken('refresh-viejo', 'venue_actual')
+
+    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+      where: { id: SESSION_ID, revokedAt: null },
+      data: { venuesConLlave: { push: 'venue_actual' } },
+    })
   })
 
   it('🔴 si la sacaron antes de anotar: el 401 de siempre, sin rotar ni entregar llaves', async () => {

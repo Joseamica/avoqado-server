@@ -1056,7 +1056,12 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // pintando y vendiendo el pendiente con un token de otro negocio (Codex r2). Mejor cortar y que vuelva a entrar.
   // hz:4e87da3e:D14: una sesión por PIN vive en SU sucursal (la de la fila `Session`), no en la que diga la llave: el servidor
   // anterior pudo dejarle una llave de otra sucursal (Codex D14 r1 #1 y #2). Con la suya operativa, regresa a ella.
-  const venueDeLaSesion = session?.authMethod === AuthMethod.PIN ? session.venueId : payload.venueId
+  const venueDeLaLlave = session?.authMethod === AuthMethod.PIN ? session.venueId : payload.venueId
+  // hz:4c6cc82a:D19: la llave puede venir atrasada: si se perdió la respuesta de una renovación y la caja se cambió de sucursal antes de 60 s,
+  // el eco le dio el acceso de la nueva con la llave de la anterior. Si ya no tiene la anterior, vale la última a la que se cambió.
+  const ultimoCambio = session?.authMethod === AuthMethod.PIN ? undefined : session?.venuesConLlave.at(-1)
+  const tieneFila = (id?: string) => staff.venues.some(v => v.venueId === id)
+  const venueDeLaSesion = venueDeLaLlave && !tieneFila(venueDeLaLlave) && tieneFila(ultimoCambio) ? ultimoCambio : venueDeLaLlave
   const sesionEn = requested ?? (venueDeLaSesion ? staff.venues.find(v => v.venueId === venueDeLaSesion) : undefined)
   // hz:4c6cc82a:D19 (28-dic): le quitaron el acceso a la sucursal de su sesión. Caer a otra suya le daba una llave de B a una caja que sigue
   // pintando A: todo se le negaba y nunca salía. Se corta con el motivo y al volver a entrar cae en la suya. Va antes de la guarda de PIN.
@@ -1111,8 +1116,10 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (ya no tiene acceso a la de la llave) NO se anota: la respuesta
   // puede perderse y nunca llegar (Codex r2 y r3 #2); se anota en la siguiente renovación, cuando la tablet presente su llave.
   // Si la fila ya no está viva (la sacaron entre la lectura y aquí), no se rota ni sale nada: el 401 de siempre.
+  // hz:4c6cc82a:D19: la PEDIDA se anota también si REGRESA a una que ya estaba: la última de la lista es donde está la caja.
   const anotable = requested ?? carried
-  if (session && anotable && anotable.venueId !== session.venueId && !session.venuesConLlave.includes(anotable.venueId)) {
+  const yaAnotadas = session ? [session.venueId, ...session.venuesConLlave] : []
+  if (session && anotable && (requested ? yaAnotadas.at(-1) !== requested.venueId : !yaAnotadas.includes(anotable.venueId))) {
     const anotada = await prisma.session.updateMany({
       where: { id: session.id, revokedAt: null },
       data: { venuesConLlave: { push: anotable.venueId } },

@@ -58,7 +58,7 @@ afterAll(async () => {
     await prisma.staffVenue.deleteMany({ where: { staffId } })
     await prisma.staff.deleteMany({ where: { id: staffId } })
   }
-  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.venue.deleteMany({ where: { organizationId: orgId } })
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await new Promise<void>(listo => server.close(() => listo()))
 })
@@ -69,7 +69,8 @@ async function entrar(): Promise<{ access: string; refresh: string }> {
   return { access: res.body.accessToken, refresh: res.body.refreshToken }
 }
 
-const renovar = (refreshToken: string) => request(server).post('/api/v1/mobile/auth/refresh').send({ refreshToken })
+const renovar = (refreshToken: string, venueId?: string) =>
+  request(server).post('/api/v1/mobile/auth/refresh').send({ refreshToken, venueId })
 
 /** Una ruta autenticada cualquiera del POS (exige `sid` vivo). */
 const rutaAutenticada = (access: string) => request(server).get('/api/v1/mobile/auth/passkeys').set('Authorization', `Bearer ${access}`)
@@ -169,4 +170,37 @@ it('si la renovación espera el candado de su familia más de 5 s: 503 SESSION_R
   expect((await sesion(sessionId)).revokedAt).toBeNull()
   // …y el reintento del aparato, con el MISMO R0, entra.
   expect((await renovar(r0)).status).toBe(200)
+})
+
+// hz:4c6cc82a:D19 (Codex r2 #3): el eco de 60 s devuelve la llave que ya se había emitido, aunque la caja pida ahora OTRA sucursal.
+it('la respuesta se perdió y la caja se cambió de sucursal: si le quitan la anterior, sigue en la nueva; si le quitan las dos, sale con el motivo', async () => {
+  const norte = await prisma.venue.create({ data: { organizationId: orgId, name: `N ${SUF}`, slug: `n-${SUF}`, status: 'ACTIVE' } })
+  await prisma.staffVenue.create({ data: { staffId, venueId: norte.id, role: StaffRole.CASHIER, active: true } })
+  const acceso = (enVenue: string, active: boolean) =>
+    prisma.staffVenue.updateMany({ where: { staffId, venueId: enVenue }, data: { active } })
+  const cuentas = (access: string, enVenue: string) =>
+    request(server).get(`/api/v1/mobile/venues/${enVenue}/orders`).set('Authorization', `Bearer ${access}`)
+  try {
+    const { refresh } = await entrar()
+    const r0: string = (await renovar(refresh, venueId)).body.refreshToken
+
+    expect((await renovar(r0)).status).toBe(200) // esta respuesta nunca llega
+    const cambio = await renovar(r0, norte.id)
+    expect({ status: cambio.status, cuentas: (await cuentas(cambio.body.accessToken, norte.id)).status }).toEqual({
+      status: 200,
+      cuentas: 200,
+    })
+
+    await acceso(venueId, false)
+    const sigue = await renovar(cambio.body.refreshToken)
+    expect({ status: sigue.status, message: sigue.body.message }).toEqual({ status: 200, message: undefined })
+    expect((await cuentas(sigue.body.accessToken, norte.id)).status).toBe(200)
+
+    await acceso(norte.id, false)
+    const sale = await renovar(sigue.body.refreshToken)
+    expect({ status: sale.status, code: sale.body.code }).toEqual({ status: 401, code: 'VENUE_NOT_OPERATIONAL' })
+  } finally {
+    await acceso(venueId, true)
+    await prisma.staffVenue.deleteMany({ where: { staffId, venueId: norte.id } })
+  }
 })
