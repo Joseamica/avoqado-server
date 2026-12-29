@@ -488,8 +488,8 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         if (la === 'CHARGED_ALL') {
           const { hizo, cuentaQueSeCancela, corrige } = await vistaPreviaDeDevolver({ ...a, answersDepositQuestion: true })
           const suCuenta = ficha.depositQuestion?.orderWithoutDeposit?.orderNumber
-          const total = await totalDeLaLlegada(prisma, a)
-          const pago = suCuenta ? `completa su cuenta ${suCuenta}` : total?.gt(0) ? `los ${enPesos(total)} completos` : 'completo'
+          // Sin su cuenta no se sabe cuánto le cobraron: decir lo que costaría hoy hacía devolver un anticipo que sí se descontó (hz:2eb4740a:D15).
+          const pago = suCuenta ? `completa su cuenta ${suCuenta}` : 'completo, sin que se los descontaran'
           let elDinero = [`Se le regresan ${cuanto} a su tarjeta. Sólo si ya pagó ${pago}.`]
           if (hizo === 'LLEGADA')
             elDinero = [

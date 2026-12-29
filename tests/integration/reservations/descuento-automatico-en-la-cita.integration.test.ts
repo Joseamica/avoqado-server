@@ -215,6 +215,15 @@ describe('🔴 la cuenta de la cita nace con el descuento que toca a la hora de 
     expect(await usos(id)).toBe(1)
   })
 
+  // En punto flotante, 5250 × 10.2 / 100 = 535.4999…: la clienta pagaba un centavo de más.
+  it.each([
+    [52.5, 10.2, '5.36', '47.14'],
+    [62.5, 10.04, '6.28', '56.22'],
+  ])('$%d con %d %% queda en medio centavo: se redondea a favor de la clienta', async (precio, value, rebaja, total) => {
+    await marca({ value })
+    expect(dinero(await llega(await cita(await servicio(precio))))).toEqual([precio.toFixed(2), rebaja, total, total])
+  })
+
   it('una clase con «ya está aquí» también, con la hora de la clase', async () => {
     const yoga = await servicio(250, { type: 'CLASS' })
     const id = await marca({ targetItemIds: [yoga], ...LA_CITA() })

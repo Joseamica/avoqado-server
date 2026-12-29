@@ -582,22 +582,27 @@
     {
       "ruta": "hz:2eb4740a:D15: la cuenta de la cita trae el descuento de la hora de la cita",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 243
+      "linea": 242
     },
     {
       "ruta": "hz:2eb4740a:D15: con un anticipo pagado, la rebaja no baja la cuenta de lo que pagó",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 265
+      "linea": 264
     },
     {
       "ruta": "hz:2eb4740a:D15: *Quitar descuento* en la cuenta de la cita",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
-      "linea": 156
+      "linea": 161
     },
     {
       "ruta": "hz:2eb4740a:D15: «¿Quitar «…»?»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
-      "linea": 184
+      "linea": 189
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: ya pagada, *Quitar descuento* no sale",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
+      "linea": 62
     }
   ],
   "aparato": {

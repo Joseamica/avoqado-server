@@ -751,12 +751,12 @@
     {
       "ruta": "hz:2eb4740a:D15: la cuenta de la cita trae el descuento de la hora de la cita",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 243
+      "linea": 242
     },
     {
       "ruta": "hz:2eb4740a:D15: con un anticipo pagado, la rebaja no baja la cuenta de lo que pagó",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 265
+      "linea": 264
     }
   ],
   "aparato": {
