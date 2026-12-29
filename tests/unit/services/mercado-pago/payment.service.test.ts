@@ -354,7 +354,7 @@ describe('refundPayment', () => {
   })
 })
 
-// hz:57ef22f9:D4 — «no se cobró» sólo cuando MP lo dijo; «no hay pago» sólo cuando MP contestó la lista.
+// hz:57ef22f9:D4 — «no se cobró» sólo cuando MP lo dijo.
 describe('¿se cobró? cuando se perdió la respuesta', () => {
   beforeEach(() => nock.cleanAll())
   const buscar = () =>
@@ -383,11 +383,9 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     expect(await buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).toMatchObject({ id: 1, status: 'approved' })
   })
 
-  it('lista vacía = no hay pago; sin lista o con error, lanza (nunca «no hay»)', async () => {
+  it('sin pago con esa referencia, null; un error de MP se propaga', async () => {
     buscar().reply(200, { results: [] })
     expect(await buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).toBeNull()
-    buscar().reply(200, {})
-    await expect(buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).rejects.toThrow('sin lista')
     buscar().reply(500)
     await expect(buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).rejects.toThrow()
   })

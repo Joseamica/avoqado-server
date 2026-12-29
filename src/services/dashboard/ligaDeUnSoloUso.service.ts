@@ -149,45 +149,67 @@ export async function abrirPagoDeStripe(
 
 /**
  * Justo antes de cobrar (Mercado Pago, Blumon): la sesión pasa a CHARGING sólo si la liga sigue disponible y, si es de un solo uso,
- * ningún otro pago suyo está cobrando, en espera o cobrado. Con `PAYMENT_NOT_CHARGED` la página sabe que ESTE envío no se cobró. La
- * liga EXPIRED sí pasa: el pago se abrió a tiempo. Un CHARGING sin respuesta estorba hasta que haya evidencia: su aviso, o el barrido
- * de Mercado Pago que pregunta por la referencia (`mercadopago-cierre-perdido.job.ts`).
+ * ningún otro pago suyo está cobrando, en espera o cobrado. La liga EXPIRED sí pasa: el pago se abrió a tiempo.
+ * 🔴 Un CHARGING sin respuesta aparta la liga hasta saber si se cobró; no vence con el tiempo (founder, 29-dic, «A»:
+ * docs/audit/2026-12-29-liga-un-solo-uso/direccion.md). Lo resuelve su aviso o el barrido (`mercadopago-cierre-perdido.job.ts`), que a los
+ * 15 min abre un caso de dinero si nadie sabe.
+ * `PAYMENT_NOT_CHARGED` = la página puede creer que no se cobró. En Mercado Pago (`mp`) la sesión se cancela en la MISMA transacción: el que
+ * llega tarde a un formulario ya cobrado no encuentra su sesión libre y nunca lo lee. Si un envío anterior pudo cobrar, tampoco se dice.
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
- * Un reintento frenado (`esReintento`) no dice «no se cobró»: el envío anterior pudo cobrar.
  */
 export async function reclamarCobro(
   sesion: { id: string; paymentLinkId: string },
   desde: CheckoutStatus,
-  esReintento = false,
+  mp?: { cuenta: string; metadata: Prisma.JsonValue; pudoCobrar: boolean },
 ): Promise<Date> {
-  const noSeCobro = (mensaje: string) =>
-    esReintento ? new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT') : new ConflictError(mensaje, 'PAYMENT_NOT_CHARGED')
-  return withDeadlockRetry(
+  const anotada = cuentaDeMp(mp?.metadata)
+  const { marca, motivo } = await withDeadlockRetry(
     async tx => {
       const marca = new Date()
       const { count } = await tx.checkoutSession.updateMany({
         // Un primer envío que entre tanto ya tiene número de pago dejó de ser el primero.
-        where: { id: sesion.id, status: desde, ...(!esReintento && { mpPaymentId: null }) },
-        data: { status: 'CHARGING', updatedAt: marca },
+        where: { id: sesion.id, status: desde, ...(mp && !mp.pudoCobrar && { mpPaymentId: null }) },
+        data: {
+          status: 'CHARGING',
+          updatedAt: marca,
+          ...(mp && !anotada && { metadata: { ...(mp.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
+        },
       })
       if (count === 0) throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')
-      const liga = await tomarLiga(tx, sesion.paymentLinkId)
-      if (!liga || liga.status === 'ARCHIVED' || liga.status === 'PAUSED') throw noSeCobro(LIGA_NO_DISPONIBLE)
-      if (liga.isReusable) return marca
-      if (liga.paymentCount > 0) throw noSeCobro(LIGA_YA_USADA)
-      const otra = await tx.checkoutSession.findFirst({
-        where: {
-          paymentLinkId: sesion.paymentLinkId,
-          id: { not: sesion.id },
-          OR: [{ status: { in: ['COMPLETED', 'CHARGING'] } }, { status: 'PENDING', mpPaymentId: { not: null } }],
-        },
-        select: { status: true },
-      })
-      if (otra) throw noSeCobro(otra.status === 'COMPLETED' ? LIGA_YA_USADA : PAGO_EN_PROCESO)
-      return marca
+      const motivo = await porQueNoSeCobra(tx, sesion, !!mp && !!anotada && anotada !== mp.cuenta)
+      if (!motivo) return { marca }
+      if (mp?.pudoCobrar) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+      if (!mp) throw new ConflictError(motivo, 'PAYMENT_NOT_CHARGED') // Blumon: su sesión queda como estaba, con la tarjeta ya capturada
+      await tx.checkoutSession.update({ where: { id: sesion.id }, data: { status: 'CANCELLED', cancelledAt: marca } })
+      return { marca, motivo }
     },
     { etiqueta: 'reclamarCobroDeLaLiga' },
   )
+  if (motivo) throw new ConflictError(motivo, 'PAYMENT_NOT_CHARGED')
+  return marca
+}
+
+async function porQueNoSeCobra(
+  tx: TxConReintento,
+  sesion: { id: string; paymentLinkId: string },
+  otraCuentaDeMp: boolean,
+): Promise<string | undefined> {
+  const liga = await tomarLiga(tx, sesion.paymentLinkId)
+  if (!liga || liga.status === 'ARCHIVED' || liga.status === 'PAUSED') return LIGA_NO_DISPONIBLE
+  if (!liga.isReusable) {
+    if (liga.paymentCount > 0) return LIGA_YA_USADA
+    const otra = await tx.checkoutSession.findFirst({
+      where: {
+        paymentLinkId: sesion.paymentLinkId,
+        id: { not: sesion.id },
+        OR: [{ status: { in: ['COMPLETED', 'CHARGING'] } }, { status: 'PENDING', mpPaymentId: { not: null } }],
+      },
+      select: { status: true },
+    })
+    if (otra) return otra.status === 'COMPLETED' ? LIGA_YA_USADA : PAGO_EN_PROCESO
+  }
+  // Repetir en la cuenta nueva un envío que ya salió a la anterior sería un cobro nuevo.
+  return otraCuentaDeMp ? 'El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.' : undefined
 }
 
 /** La cuenta de Mercado Pago con la que se abrió el pago. Se anota al abrirlo y nunca se reescribe. */

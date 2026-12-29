@@ -1,0 +1,63 @@
+import { Prisma } from '@prisma/client'
+import { utcTs } from '../../utils/sqlDates'
+import { abrirCasos } from './abrirCasos'
+
+/**
+ * Bandeja de casos de dinero (hz:57ef22f9:D4): una liga de pago mandó un cobro y nadie sabe si entró. Mientras tanto la liga está apartada.
+ * Un caso por sesión; lo abre y lo cierra el barrido (`mercadopago-cierre-perdido.job.ts`). El que cerró una persona no se reabre.
+ */
+export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
+const LLAVE = 'liga-sin-confirmar:'
+
+type Sesion = {
+  sessionId: string
+  amount: Prisma.Decimal
+  metadata: unknown
+  updatedAt: Date
+  ecommerceMerchant: { provider: { code: string } }
+  paymentLink: { id: string; title: string; venueId: string } | null
+}
+
+export async function abrirCasosDeCobrosSinConfirmar(
+  db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>,
+  sesiones: Sesion[],
+): Promise<number> {
+  return abrirCasos(
+    db,
+    sesiones.map(s => {
+      const proveedor = s.ecommerceMerchant.provider.code === 'MERCADO_PAGO' ? 'Mercado Pago' : 'Blumon'
+      return {
+        category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
+        key: `${LLAVE}${s.sessionId}`,
+        venueId: s.paymentLink?.venueId ?? null,
+        amount: s.amount,
+        expectedState: {
+          motivo: `Busca este cobro en ${proveedor} con su referencia. Si entró, regístralo o devuélvelo. Si no entró, ciérralo: para cobrar otra vez, el negocio crea otra liga`,
+        },
+        observedState: {
+          liga: s.paymentLink?.title ?? null,
+          paymentLinkId: s.paymentLink?.id ?? null,
+          sessionId: s.sessionId,
+          proveedor,
+          cuentaDelProveedor: (s.metadata as { mpUserId?: string } | null)?.mpUserId ?? null,
+          enviado: s.updatedAt.toISOString(),
+        },
+      }
+    }),
+  )
+}
+
+/** Ya se supo cómo terminó (llegó el aviso, lo encontró el barrido o el cliente reintentó y le contestaron): el caso se cierra solo. */
+export async function cerrarCobrosYaConfirmados(db: Pick<Prisma.TransactionClient, '$executeRaw'>, now: Date): Promise<number> {
+  return db.$executeRaw`
+    UPDATE "MoneyAnomaly" m
+    SET "resolvedAt" = ${utcTs(now)}, "resolvedBy" = 'SYSTEM', "resolutionKind" = 'EXPLICADO',
+        "resolution" = 'Ya se supo cómo terminó ese cobro.'
+    WHERE m."category" = ${CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR}
+      AND m."resolvedAt" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "CheckoutSession" cs
+        WHERE cs."sessionId" = substr(m."stripeEventId", ${LLAVE.length + 1}::int)
+          AND cs."status" = 'CHARGING' AND cs."mpPaymentId" IS NULL
+      )`
+}

@@ -238,8 +238,8 @@ export async function getPayment(accessToken: string, paymentId: string): Promis
 }
 
 /**
- * El pago que MP tiene con esa referencia (`external_reference` = `CheckoutSession.sessionId`), o `null` si contestó que no hay ninguno.
- * Sin esa lista en la respuesta lanza: «no lo sé» nunca es «no hay». Se busca en 12 meses (el default de MP son 3).
+ * El pago que MP tiene con esa referencia (`external_reference` = `CheckoutSession.sessionId`). 🔴 `null` no prueba que no se cobró: MP
+ * sólo busca en su ventana (11 meses aquí; su default son 3) y en la cuenta que pregunta.
  */
 export async function buscarPagoPorReferencia(accessToken: string, referencia: string): Promise<{ id: number; status: string } | null> {
   const { data } = await axios.get<{ results?: Array<{ id: number; status: string; external_reference?: string }> }>(
@@ -257,8 +257,7 @@ export async function buscarPagoPorReferencia(accessToken: string, referencia: s
       timeout: 15000,
     },
   )
-  if (!Array.isArray(data?.results)) throw new Error('MP search: respuesta sin lista de pagos')
-  const pagos = data.results.filter(p => p.external_reference === referencia)
+  const pagos = (data?.results ?? []).filter(p => p.external_reference === referencia)
   return pagos.find(p => p.status === 'approved') ?? pagos[0] ?? null
 }
 

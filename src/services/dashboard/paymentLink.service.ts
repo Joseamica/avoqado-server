@@ -4774,37 +4774,12 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const amountMxn = Number(session.amount)
   const applicationFeeMxn = (session.applicationFeeCents ?? 0) / 100
 
-  const { id: sesionId, paymentLink: liga } = session
-  const cuenta = cuentaDeMp(session.metadata)
   // CHARGING, con número de pago, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
-  const primerEnvio = session.status === 'PENDING' && !session.mpPaymentId && !!cuenta
-  const reclamar = async () => {
-    // El negocio conectó otra cuenta: repetirle este envío a la nueva sería un cobro nuevo.
-    if (cuenta && cuenta !== creds.mpUserId) {
-      throw primerEnvio
-        ? new ConflictError('El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.', 'PAYMENT_NOT_CHARGED')
-        : new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
-    }
-    // Si se pierde la respuesta, el barrido la averigua sólo en los 30 días que siguen a que se abrió el formulario.
-    if (primerEnvio && session.createdAt.getTime() < Date.now() - 7 * 24 * 60 * 60_000) {
-      throw new ConflictError('Esta página lleva varios días abierta. Vuelve a abrir la liga para pagar.', 'PAYMENT_NOT_CHARGED')
-    }
-    const marca = await reclamarCobro({ id: sesionId, paymentLinkId: liga.id }, session.status, !primerEnvio)
-    if (!cuenta) {
-      const metadata = { ...(session.metadata as Prisma.JsonObject | null), mpUserId: creds.mpUserId }
-      await prisma.checkoutSession.update({ where: { id: sesionId }, data: { metadata } })
-    }
-    return marca
-  }
-  const marca = await reclamar().catch(async error => {
-    // Se frenó antes de cobrar: la sesión se cancela, para que quien pierda esta respuesta no lea «Pago pendiente» al consultarla.
-    if (error?.code === 'PAYMENT_NOT_CHARGED') {
-      await prisma.checkoutSession.updateMany({
-        where: { id: sesionId, status: 'PENDING', mpPaymentId: null },
-        data: { status: 'CANCELLED', cancelledAt: new Date() },
-      })
-    }
-    throw error
+  const pudoCobrar = session.status === 'CHARGING' || !!session.mpPaymentId || !cuentaDeMp(session.metadata)
+  const marca = await reclamarCobro({ id: session.id, paymentLinkId: session.paymentLink.id }, session.status, {
+    cuenta: creds.mpUserId,
+    metadata: session.metadata,
+    pudoCobrar,
   })
   const payment = await createPayment({
     accessToken: creds.accessToken,
@@ -4825,7 +4800,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   }).catch(async error => {
     // MP contestó que no a su PRIMER envío y ningún reintento va en camino (misma `marca`): no cobró y la liga queda libre. Sin respuesta,
     // con 5xx, o si esto era un reintento (el primero pudo cobrar), no se sabe: se queda CHARGING hasta su aviso o el barrido.
-    if (primerEnvio && mpDijoQueNo(error)) {
+    if (!pudoCobrar && mpDijoQueNo(error)) {
       await prisma.checkoutSession.updateMany({
         where: { id: session.id, status: 'CHARGING', updatedAt: marca },
         data: { status: 'PENDING' },

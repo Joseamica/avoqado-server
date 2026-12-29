@@ -1,10 +1,10 @@
-import type { Prisma } from '@prisma/client'
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { cuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
+import { abrirCasosDeCobrosSinConfirmar, cerrarCobrosYaConfirmados } from '../services/moneyCases/cobrosDeLigaSinConfirmar'
 import { loadCredentials } from '../services/mercado-pago/connection.service'
 import { procesarPagoDeMercadoPago, type DesenlaceDePagoMp } from '../services/mercado-pago/payment-flow.service'
 import { buscarPagoPorReferencia } from '../services/mercado-pago/payment.service'
@@ -18,9 +18,9 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  *
  * El aviso de MP (`handleIpn`) responde 200 aunque falle, y el mismo aviso repetido sale como `duplicate`, así que
  * nadie reintentaba. Este barrido retoma, cada 5 min:
- *   0. envíos de una liga sin respuesta de MP (`CHARGING` sin número de pago, hz:57ef22f9:D4): se le pregunta por la referencia. Si hay
- *      pago, se anota su número y sigue por el punto 2; si contesta que no hay, la sesión se cancela y la liga queda libre.
- *      Mientras MP no conteste, o si en 30 días no contestó, esa liga sigue apartada: antes trabada que cobrada dos veces;
+ *   0. cobros de una liga sin respuesta (`CHARGING` sin número de pago, hz:57ef22f9:D4): a los 15 min se le pregunta a MP por la
+ *      referencia. Si hay pago, entra por el punto 1. Si no lo hay, no contesta, o el cobro fue con Blumon (que no se puede consultar), no
+ *      se deduce nada: la liga sigue apartada y nace UN caso de dinero, que se cierra solo cuando se sepa;
  *   1. eventos de pago en `error` (el cierre o la consulta a MP fallaron) o `pending` de más de 3 min (el proceso murió a
  *      la mitad);
  *   2. sesiones con número de pago de MP, sin `Payment`, no reembolsadas (`FAILED`) y sin evento abierto ni desenlace final
@@ -118,7 +118,10 @@ export class MercadoPagoCierrePerdidoJob {
       const desde = new Date(now.getTime() - VENTANA_MS)
       const opciones = (context: string) => ({ retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context })
 
-      await this.preguntarPorLosSinRespuesta(now, desde, opciones)
+      // Aparte: si esto falla, lo de siempre (puntos 1 y 2) corre igual.
+      await this.cobrosDeLigaSinRespuesta(now, opciones).catch(error =>
+        logger.error('🚨 [MP barrido] Falló la revisión de cobros de liga sin respuesta', { error }),
+      )
 
       // 2 → 1: sesiones con número de pago de MP, sin venta y sin desenlace final, sin ningún evento abierto de ese pago
       // (si lo hay, ya lo retoma el punto 1). Cada una se revisa como mucho cada 15 min: se le toca `updatedAt`.
@@ -145,24 +148,7 @@ export class MercadoPagoCierrePerdidoJob {
             LIMIT ${LOTE}`,
         opciones('mercadopago-cierre-perdido.sesiones'),
       )
-      for (const s of sinVenta) {
-        // Un evento propio por sesión; si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero.
-        const errorMessage = `sesión ${s.status} sin venta: la retoma el barrido`
-        await this.d.prisma.mercadoPagoWebhookEvent.upsert({
-          where: { mpUserId_dataId_requestId: { mpUserId: s.mpUserId, dataId: s.mpPaymentId, requestId: `barrido:${s.sessionId}` } },
-          create: {
-            mpUserId: s.mpUserId,
-            dataId: s.mpPaymentId,
-            requestId: `barrido:${s.sessionId}`,
-            eventType: 'payment',
-            action: 'barrido.sesion_sin_venta',
-            payload: { origen: 'barrido', sessionId: s.sessionId },
-            processingStatus: 'error',
-            errorMessage,
-          },
-          update: { processingStatus: 'error', errorMessage },
-        })
-      }
+      for (const s of sinVenta) await this.encolar(s, `sesión ${s.status} sin venta: la retoma el barrido`)
       if (sinVenta.length > 0) {
         await this.d.prisma.checkoutSession.updateMany({ where: { id: { in: sinVenta.map(s => s.id) } }, data: { updatedAt: now } })
         r.encoladas = sinVenta.length
@@ -292,60 +278,90 @@ export class MercadoPagoCierrePerdidoJob {
     }
   }
 
+  /** Un evento propio por sesión; si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero. */
+  private async encolar(s: { sessionId: string; mpPaymentId: string; mpUserId: string }, errorMessage: string): Promise<void> {
+    await this.d.prisma.mercadoPagoWebhookEvent.upsert({
+      where: { mpUserId_dataId_requestId: { mpUserId: s.mpUserId, dataId: s.mpPaymentId, requestId: `barrido:${s.sessionId}` } },
+      create: {
+        mpUserId: s.mpUserId,
+        dataId: s.mpPaymentId,
+        requestId: `barrido:${s.sessionId}`,
+        eventType: 'payment',
+        action: 'barrido.sesion_sin_venta',
+        payload: { origen: 'barrido', sessionId: s.sessionId },
+        processingStatus: 'error',
+        errorMessage,
+      },
+      update: { processingStatus: 'error', errorMessage },
+    })
+  }
+
   /**
-   * Punto 0. Si MP no contesta la pregunta, no se adivina: la sesión sigue `CHARGING` y se va al final de la fila (se le toca `updatedAt`),
-   * para que un vendedor con la cuenta desconectada no les quite el turno a los demás.
+   * Punto 0. ponytail: se pregunta cada 15 min mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. Cada revisada
+   * se va al final de la fila (`updatedAt`), para que un vendedor con la cuenta desconectada no les quite el turno a los demás.
    */
-  private async preguntarPorLosSinRespuesta(
-    now: Date,
-    desde: Date,
-    opciones: (context: string) => Parameters<typeof retry>[1],
-  ): Promise<void> {
-    const sinRespuesta = await this.d.retryEntry(
+  private async cobrosDeLigaSinRespuesta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]): Promise<void> {
+    const limite = new Date(now.getTime() - ESPACIADO_SESION_MS)
+    const enDuda = await this.d.retryEntry(
       () =>
         this.d.prisma.checkoutSession.findMany({
-          where: {
-            status: 'CHARGING',
-            mpPaymentId: null,
-            createdAt: { gte: desde },
-            updatedAt: { lt: new Date(now.getTime() - ESPACIADO_SESION_MS) },
-            ecommerceMerchant: { provider: { code: 'MERCADO_PAGO' } },
+          where: { status: 'CHARGING', mpPaymentId: null, paymentLinkId: { not: null }, updatedAt: { lt: limite } },
+          select: {
+            id: true,
+            sessionId: true,
+            amount: true,
+            metadata: true,
+            updatedAt: true,
+            ecommerceMerchantId: true,
+            ecommerceMerchant: { select: { providerMerchantId: true, provider: { select: { code: true } } } },
+            paymentLink: { select: { id: true, title: true, venueId: true } },
           },
-          select: { id: true, sessionId: true, ecommerceMerchantId: true, metadata: true, updatedAt: true },
           orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
           take: LOTE,
         }),
       opciones('mercadopago-cierre-perdido.sinRespuesta'),
     )
-    for (let i = 0; i < sinRespuesta.length; i += A_LA_VEZ) {
-      await Promise.all(sinRespuesta.slice(i, i + A_LA_VEZ).map(s => this.preguntarPorUno(s, now)))
+    const sinSaber: typeof enDuda = []
+    for (let i = 0; i < enDuda.length; i += A_LA_VEZ) {
+      await Promise.all(
+        enDuda.slice(i, i + A_LA_VEZ).map(async s => {
+          if (!(await this.encontroSuPago(s))) sinSaber.push(s)
+        }),
+      )
+    }
+    await cerrarCobrosYaConfirmados(this.d.prisma, now)
+    await abrirCasosDeCobrosSinConfirmar(this.d.prisma, sinSaber)
+    if (enDuda.length > 0) {
+      // Sólo las que siguen igual: si el cliente reintentó mientras se preguntaba, manda ese envío.
+      await this.d.prisma.checkoutSession.updateMany({
+        where: { id: { in: enDuda.map(s => s.id) }, status: 'CHARGING', updatedAt: { lt: limite } },
+        data: { updatedAt: now },
+      })
     }
   }
 
-  private async preguntarPorUno(
-    s: { id: string; sessionId: string; ecommerceMerchantId: string; metadata: unknown; updatedAt: Date },
-    now: Date,
-  ): Promise<void> {
-    // Con la misma `updatedAt`: si el cliente reintentó su envío mientras se preguntaba, manda ese envío.
-    const escribir = (data: Prisma.CheckoutSessionUpdateManyMutationInput) =>
-      this.d.prisma.checkoutSession.updateMany({
-        where: { id: s.id, status: 'CHARGING', mpPaymentId: null, updatedAt: s.updatedAt },
-        data,
-      })
+  /** Sólo «sí hay un pago» prueba algo. «No hay», sin respuesta u otra cuenta de Mercado Pago: no se sabe. */
+  private async encontroSuPago(s: {
+    sessionId: string
+    metadata: unknown
+    ecommerceMerchantId: string
+    ecommerceMerchant: { providerMerchantId: string | null; provider: { code: string } }
+  }): Promise<boolean> {
+    const mpUserId = s.ecommerceMerchant.providerMerchantId
+    if (s.ecommerceMerchant.provider.code !== 'MERCADO_PAGO' || !mpUserId) return false
     try {
       const creds = await this.d.cargarCredenciales(s.ecommerceMerchantId)
-      if (!creds) throw new Error('sin credenciales de Mercado Pago')
-      // Su «no hay ningún pago» no prueba nada si el pago se mandó a la cuenta anterior.
-      if (cuentaDeMp(s.metadata) !== creds.mpUserId) throw new Error('el negocio cambió de cuenta: la nueva no sabe de este pago')
+      if (!creds || cuentaDeMp(s.metadata) !== creds.mpUserId) return false
       const pago = await this.d.buscarPago(creds.accessToken, s.sessionId)
-      await escribir(pago ? { mpPaymentId: String(pago.id), updatedAt: s.updatedAt } : { status: 'CANCELLED', cancelledAt: now })
-      logger.info('[MP barrido] Envío sin respuesta: MP ya contestó', { sessionId: s.sessionId, mpPaymentId: pago?.id ?? null })
+      if (!pago) return false
+      await this.encolar({ sessionId: s.sessionId, mpPaymentId: String(pago.id), mpUserId }, 'cobro sin respuesta: MP sí tiene el pago')
+      return true
     } catch (error) {
-      logger.warn('[MP barrido] Envío sin respuesta y no se sabe si se cobró; su liga sigue apartada y se vuelve a preguntar', {
+      logger.warn('[MP barrido] No se pudo averiguar un cobro sin respuesta; su liga sigue apartada', {
         sessionId: s.sessionId,
         error: error instanceof Error ? error.message : String(error),
       })
-      await escribir({ updatedAt: now }).catch(e => logger.warn('[MP barrido] No se pudo espaciar la pregunta', { error: String(e) }))
+      return false
     }
   }
 
