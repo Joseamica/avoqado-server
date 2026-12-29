@@ -158,8 +158,7 @@ export async function abrirPagoDeStripe(
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
  */
 export async function reclamarCobro(
-  sesion: { id: string; paymentLinkId: string },
-  desde: CheckoutStatus,
+  sesion: { id: string; paymentLinkId: string; status: CheckoutStatus; updatedAt: Date },
   mp?: { cuenta: string; metadata: Prisma.JsonValue; pudoCobrar: boolean },
 ): Promise<Date> {
   const anotada = cuentaDeMp(mp?.metadata)
@@ -167,8 +166,8 @@ export async function reclamarCobro(
     async tx => {
       const marca = new Date()
       const { count } = await tx.checkoutSession.updateMany({
-        // Un primer envío que entre tanto ya tiene número de pago dejó de ser el primero.
-        where: { id: sesion.id, status: desde, ...(mp && !mp.pudoCobrar && { mpPaymentId: null }) },
+        // Sólo si nadie la tocó desde que se leyó: `pudoCobrar`, la cuenta anotada y su número de pago salen de esa lectura.
+        where: { id: sesion.id, status: sesion.status, updatedAt: sesion.updatedAt },
         data: {
           status: 'CHARGING',
           updatedAt: marca,

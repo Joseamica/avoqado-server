@@ -120,6 +120,7 @@ import { cerrarPagosAbiertos, LIGA_YA_USADA, PAGO_EN_PROCESO } from '@/services/
 import { loadCredentials } from '@/services/mercado-pago/connection.service'
 import { escribirDesenlaceDeMercadoPago } from '@/services/mercado-pago/payment-flow.service'
 import { MercadoPagoCierrePerdidoJob } from '@/jobs/mercadopago-cierre-perdido.job'
+import * as posting from '@/services/inventory/inventoryPosting.service'
 import { borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
 
 let m: MundoComisiones
@@ -140,6 +141,7 @@ afterEach(async () => {
   mockDemora = null
   mockCuentaMp = '1'
   await prisma.moneyAnomaly.deleteMany({ where: { venueId: m.venueId } })
+  await prisma.mercadoPagoWebhookEvent.deleteMany({ where: { mpUserId: `mp-${m.key}` } })
   await borrarMundoComisiones(m)
 })
 
@@ -201,6 +203,12 @@ const barrer = (minutos = 16) =>
     cron: { start: jest.fn(), stop: jest.fn() },
     now: () => new Date(Date.now() + minutos * 60_000),
   }).runNow()
+/** El dinero entró y la transacción de la venta se cae a la mitad. */
+const sinPoderGuardarVentas = async (hacer: () => Promise<unknown>) => {
+  const falla = jest.spyOn(posting, 'createSalePostingInTx').mockRejectedValue(new Error('la base no contestó'))
+  await hacer().finally(() => falla.mockRestore())
+}
+const ABIERTO = { category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: null as string | null }
 const sinConfirmar = () => prisma.moneyAnomaly.findMany({ where: { venueId: m.venueId }, select: { category: true, resolvedBy: true } })
 
 describe('Stripe: dos personas con la misma liga de un solo uso', () => {
@@ -416,6 +424,24 @@ const TARJETA_MP = { token: 't', paymentMethodId: 'visa', installments: 1, payer
 describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
   const abrir = async (shortCode: string) => (await createMercadoPagoPaymentIntentForPaymentLink(shortCode, {})).sessionId
   const pagar = (shortCode: string, id: string) => executeMercadoPagoPaymentForPaymentLink(shortCode, id, TARJETA_MP)
+  /** Un envío que ya leyó la sesión y se queda esperando las llaves; al llegarle, el negocio ya había cambiado de cuenta. */
+  const llegaTardeConLaCuenta = async (mpUserId: string, shortCode: string, id: string) => {
+    let seguir!: () => void
+    jest
+      .mocked(loadCredentials)
+      .mockImplementationOnce(
+        () =>
+          new Promise(
+            si => (seguir = () => si({ accessToken: 'x', publicKey: 'pk', mpUserId, expiresAt: new Date(Date.now() + 1e8) } as never)),
+          ),
+      )
+    const tarde = pagar(shortCode, id).then(
+      () => 'cobró',
+      e => e.code ?? 'en proceso',
+    )
+    while (!seguir) await new Promise(r => setTimeout(r, 5))
+    return { tarde, seguir }
+  }
   /** MP encuentra un pago con esa referencia. */
   const siCobro = (external_reference: string, status = 'approved') => {
     const pago = { id: 7_000_000 + ++mockN, status, external_reference, payment_type_id: 'credit_card' }
@@ -548,21 +574,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
   it('🔴 dos envíos del mismo formulario: al que llegó tarde nunca se le dice «no se cobró» si el otro cobró', async () => {
     const liga = await crearLiga('MERCADO_PAGO')
     const a = await abrir(liga.shortCode)
-    // El segundo ya leyó la sesión sin cobrar y se queda esperando las llaves; al llegarle, el negocio ya había cambiado de cuenta.
-    let seguir!: () => void
-    jest
-      .mocked(loadCredentials)
-      .mockImplementationOnce(
-        () =>
-          new Promise(
-            si => (seguir = () => si({ accessToken: 'x', publicKey: 'pk', mpUserId: '2', expiresAt: new Date(Date.now() + 1e8) } as never)),
-          ),
-      )
-    const tarde = pagar(liga.shortCode, a).then(
-      () => 'cobró',
-      e => e.code ?? 'en proceso',
-    )
-    while (!seguir) await new Promise(r => setTimeout(r, 5))
+    const { tarde, seguir } = await llegaTardeConLaCuenta('2', liga.shortCode, a)
     await pagar(liga.shortCode, a)
     seguir()
     expect(await tarde).toBe('en proceso')
@@ -585,6 +597,18 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       expect(await sesion(a)).toMatchObject({ status: 'COMPLETED', metadata: { mpUserId: '1' } })
       for (const _toque of [1, 2]) await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ code: 'PAYMENT_IN_FLIGHT' })
       expect((await sesion(b)).status).toBe('PENDING')
+    })
+
+    it('🔴 dos envíos que se cruzan con un cambio de cuenta: el atrasado no se manda a la cuenta nueva ni pisa la anotada', async () => {
+      const liga = await crearLiga('MERCADO_PAGO')
+      const a = await abrirDeAntes(liga.shortCode)
+      const { tarde, seguir } = await llegaTardeConLaCuenta('2', liga.shortCode, a)
+      mockMpCrear.mockResolvedValueOnce({ id: 6_500_000, status: 'in_process', status_detail: 'x', payment_type_id: 'credit_card' })
+      await pagar(liga.shortCode, a)
+      seguir()
+      expect(await tarde).toBe('en proceso')
+      expect(await sesion(a)).toMatchObject({ status: 'PENDING', mpPaymentId: '6500000', metadata: { mpUserId: '1' } })
+      expect(mockMpCrear).toHaveBeenCalledTimes(1)
     })
 
     it('🔴 su cuenta queda anotada al apartar la liga: un reintento tras cambiar de cuenta no la pisa ni se manda a la nueva', async () => {
@@ -678,24 +702,63 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       await barrer(32)
       expect((await sesion(a)).status).toBe('CHARGING')
       await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ code: 'PAYMENT_NOT_CHARGED', message: PAGO_EN_PROCESO })
-      expect(await sinConfirmar()).toEqual([{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: null }])
+      expect(await sinConfirmar()).toEqual([ABIERTO])
       const mpPaymentId = String(7_000_000 + ++mockN)
       await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(a)).id, mpPaymentId, status: 'COMPLETED' })
       await finalizeMercadoPagoCheckout({ sessionId: a, mpPaymentId })
       await barrer(48)
-      expect(await sinConfirmar()).toEqual([{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: 'SYSTEM' }])
+      expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'SYSTEM' }])
       expect(await ventas()).toBe(1)
     })
 
-    it('🔴 MP dice que sí hay un pago pero la venta no se puede guardar: también nace el caso, y se cierra en cuanto se guarda', async () => {
+    it('🔴 MP dice que sí cobró y al guardar la venta algo falla: el caso sigue abierto hasta que hay venta', async () => {
       const { a } = await enDuda()
-      const pago = siCobro(a)
-      mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+      await barrer(16) // MP todavía no sabe: nace el caso
+      siCobro(a)
+      await sinPoderGuardarVentas(() => barrer(32))
+      expect((await sesion(a)).status).toBe('COMPLETED')
+      expect([await ventas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
+      await barrer(48)
+      expect([await ventas(), await sinConfirmar()]).toEqual([1, [{ ...ABIERTO, resolvedBy: 'SYSTEM' }]])
+    })
+
+    it('🔴 la aprobación llegó al momento pero su venta no se pudo guardar: a los 15 min también nace el caso', async () => {
+      const liga = await crearLiga('MERCADO_PAGO')
+      const a = await abrir(liga.shortCode)
+      await sinPoderGuardarVentas(async () => {
+        const { paymentId } = await pagar(liga.shortCode, a)
+        mockMpConsultar.mockResolvedValue({ id: paymentId, status: 'approved', external_reference: a, payment_type_id: 'credit_card' })
+        await barrer(14)
+        expect(await sinConfirmar()).toEqual([])
+        await barrer(16)
+      })
+      expect([await ventas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
+      await barrer(32)
+      expect([await ventas(), await sinConfirmar()]).toEqual([1, [{ ...ABIERTO, resolvedBy: 'SYSTEM' }]])
+    })
+
+    it('🔴 MP contesta «en revisión» en un formulario de hace más de un año: el caso no se cierra', async () => {
+      const { a } = await enDuda()
+      await prisma.checkoutSession.update({ where: { sessionId: a }, data: { createdAt: new Date(Date.now() - 400 * 24 * 60 * 60_000) } })
       await barrer(16)
-      expect([await ventas(), await sinConfirmar()]).toEqual([0, [{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: null }]])
-      mockMpConsultar.mockResolvedValue(pago)
-      await barrer(21)
-      expect([await ventas(), await sinConfirmar()]).toEqual([1, [{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: 'SYSTEM' }]])
+      siCobro(a, 'in_process')
+      await barrer(32)
+      await barrer(48)
+      expect((await sesion(a)).status).toBe('PENDING')
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+
+    it('🔴 cada vuelta que falla cuenta: encontrar otra vez el pago no regresa el contador a cero', async () => {
+      const { a } = await enDuda()
+      siCobro(a)
+      mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+      for (const min of [16, 32, 48]) await barrer(min)
+      const eventos = await prisma.mercadoPagoWebhookEvent.findMany({
+        where: { requestId: `barrido:${a}` },
+        select: { errorMessage: true },
+      })
+      expect(eventos).toEqual([{ errorMessage: expect.stringMatching(/^\[barrido 3\//) }])
+      expect(await sinConfirmar()).toEqual([ABIERTO])
     })
 
     it('🔴 un caso que alguien ya cerró no se vuelve a abrir', async () => {
@@ -704,7 +767,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       await barrer(16)
       await prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { resolvedAt: new Date(), resolvedBy: 'staff' } })
       await barrer(32)
-      expect(await sinConfirmar()).toEqual([{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: 'staff' }])
+      expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
     })
 
     it('🔴 muchas que MP no contesta no le quitan su turno a las demás', async () => {
@@ -789,7 +852,7 @@ describe('Blumon: el SERVIDOR cobra una vez', () => {
     await barrer(16)
     await barrer(32)
     expect((await sesion(a)).status).toBe('CHARGING')
-    expect(await sinConfirmar()).toEqual([{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: null }])
+    expect(await sinConfirmar()).toEqual([ABIERTO])
     expect(mockAutorizar).toHaveBeenCalledTimes(1)
   })
 })

@@ -4,7 +4,11 @@ import { scheduleJob } from '../observability/jobContext'
 import { logAction } from '../services/dashboard/activity-log.service'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { cuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
-import { abrirCasosDeCobrosSinConfirmar, cerrarCobrosYaConfirmados } from '../services/moneyCases/cobrosDeLigaSinConfirmar'
+import {
+  abrirCasosDeCobrosSinConfirmar,
+  cerrarCobrosYaConfirmados,
+  SIN_VENTA_NI_DESENLACE,
+} from '../services/moneyCases/cobrosDeLigaSinConfirmar'
 import { loadCredentials } from '../services/mercado-pago/connection.service'
 import { procesarPagoDeMercadoPago, type DesenlaceDePagoMp } from '../services/mercado-pago/payment-flow.service'
 import { buscarPagoPorReferencia } from '../services/mercado-pago/payment.service'
@@ -18,10 +22,9 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  *
  * El aviso de MP (`handleIpn`) responde 200 aunque falle, y el mismo aviso repetido sale como `duplicate`, así que
  * nadie reintentaba. Este barrido retoma, cada 5 min:
- *   0. cobros de una liga sin respuesta (`CHARGING` sin número de pago, hz:57ef22f9:D4): a los 15 min se le pregunta a MP por la
- *      referencia. Si hay pago, entra por el punto 1. Si no lo hay, no contesta, o el cobro fue con Blumon (que no se puede consultar), no
- *      se deduce nada. Lo que siga en duda al final de la vuelta deja la liga apartada y abre UN caso de dinero, que se cierra solo cuando
- *      se sepa;
+ *   0. cobros de una liga que llevan 15 min sin venta (hz:57ef22f9:D4). Si se perdió la respuesta, se le pregunta a MP por la referencia: con
+ *      un pago, entra por el punto 1; si no lo hay, no contesta, o fue con Blumon (que no se puede consultar), no se deduce nada y su liga
+ *      sigue apartada. Lo que al final de la vuelta siga sin venta abre UN caso de dinero;
  *   1. eventos de pago en `error` (el cierre o la consulta a MP fallaron) o `pending` de más de 3 min (el proceso murió a
  *      la mitad);
  *   2. sesiones con número de pago de MP, sin `Payment`, no reembolsadas (`FAILED`) y sin evento abierto ni desenlace final
@@ -46,13 +49,6 @@ const LOTE = 25
 /** Preguntas a MP a la vez (hasta 15 s cada una): 25 sin respuesta tardan ~75 s, lejos de los 5 min de la siguiente vuelta. */
 const A_LA_VEZ = 5
 const CONTADOR = /^\[barrido (\d+)\//
-
-/** Se mandó el cobro y no se sabe cómo terminó. */
-const sinRespuesta = (now: Date) => ({
-  status: 'CHARGING' as const,
-  mpPaymentId: null,
-  updatedAt: { lt: new Date(now.getTime() - ESPACIADO_SESION_MS) },
-})
 
 type CronHandle = Pick<CronJob, 'start' | 'stop'>
 
@@ -127,8 +123,8 @@ export class MercadoPagoCierrePerdidoJob {
       const opciones = (context: string) => ({ retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context })
 
       // Aparte: si esto falla, lo de siempre (puntos 1 y 2) corre igual.
-      const enDuda = await this.preguntarPorLosSinRespuesta(now, opciones).catch(error => {
-        logger.error('🚨 [MP barrido] Falló la revisión de cobros de liga sin respuesta', { error })
+      const ligasSinVenta = await this.cobrosDeLigaSinVenta(now, desde, opciones).catch(error => {
+        logger.error('🚨 [MP barrido] Falló la revisión de cobros de liga sin venta', { error })
         return []
       })
 
@@ -157,7 +153,16 @@ export class MercadoPagoCierrePerdidoJob {
             LIMIT ${LOTE}`,
         opciones('mercadopago-cierre-perdido.sesiones'),
       )
-      for (const s of sinVenta) await this.encolar(s, `sesión ${s.status} sin venta: la retoma el barrido`)
+      for (const s of sinVenta) {
+        const evento = this.eventoDe(s, `sesión ${s.status} sin venta: la retoma el barrido`)
+        const { mpUserId, dataId, requestId, processingStatus, errorMessage } = evento
+        // Si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero.
+        await this.d.prisma.mercadoPagoWebhookEvent.upsert({
+          where: { mpUserId_dataId_requestId: { mpUserId, dataId, requestId } },
+          create: evento,
+          update: { processingStatus, errorMessage },
+        })
+      }
       if (sinVenta.length > 0) {
         await this.d.prisma.checkoutSession.updateMany({ where: { id: { in: sinVenta.map(s => s.id) } }, data: { updatedAt: now } })
         r.encoladas = sinVenta.length
@@ -280,8 +285,8 @@ export class MercadoPagoCierrePerdidoJob {
         }
       }
 
-      await this.casosDeLosQueSiguenEnDuda(enDuda, now).catch(error =>
-        logger.error('🚨 [MP barrido] No se pudieron abrir o cerrar los casos de cobros de liga sin confirmar', { error }),
+      await this.casosDeLasQueSiguenSinVenta(ligasSinVenta, now).catch(error =>
+        logger.error('🚨 [MP barrido] No se pudieron abrir o cerrar los casos de cobros de liga sin venta', { error }),
       )
       if (eventos.length > 0) logger.info('[MP barrido] Vuelta terminada', { ...r })
       return r
@@ -290,36 +295,39 @@ export class MercadoPagoCierrePerdidoJob {
     }
   }
 
-  /** Un evento propio por sesión; si ya existía (procesado: MP decía «pendiente»), se reabre con el contador en cero. */
-  private async encolar(s: { sessionId: string; mpPaymentId: string; mpUserId: string }, errorMessage: string): Promise<void> {
-    await this.d.prisma.mercadoPagoWebhookEvent.upsert({
-      where: { mpUserId_dataId_requestId: { mpUserId: s.mpUserId, dataId: s.mpPaymentId, requestId: `barrido:${s.sessionId}` } },
-      create: {
-        mpUserId: s.mpUserId,
-        dataId: s.mpPaymentId,
-        requestId: `barrido:${s.sessionId}`,
-        eventType: 'payment',
-        action: 'barrido.sesion_sin_venta',
-        payload: { origen: 'barrido', sessionId: s.sessionId },
-        processingStatus: 'error',
-        errorMessage,
-      },
-      update: { processingStatus: 'error', errorMessage },
-    })
+  /** El evento propio de una sesión: con él, el punto 1 consulta ese pago y cuenta sus intentos. */
+  private eventoDe(s: { sessionId: string; mpPaymentId: string; mpUserId: string }, errorMessage: string) {
+    return {
+      mpUserId: s.mpUserId,
+      dataId: s.mpPaymentId,
+      requestId: `barrido:${s.sessionId}`,
+      eventType: 'payment',
+      action: 'barrido.sesion_sin_venta',
+      payload: { origen: 'barrido', sessionId: s.sessionId },
+      processingStatus: 'error',
+      errorMessage,
+    }
   }
 
   /** Punto 0. ponytail: se pregunta cada 15 min mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. */
-  private async preguntarPorLosSinRespuesta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
-    const enDuda = await this.d.retryEntry(
+  private async cobrosDeLigaSinVenta(now: Date, desde: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
+    const pendientes = await this.d.retryEntry(
       () =>
         this.d.prisma.checkoutSession.findMany({
-          where: { ...sinRespuesta(now), paymentLinkId: { not: null } },
+          where: {
+            paymentLinkId: { not: null },
+            paymentId: null,
+            // Una aprobada sin venta de hace más de 30 días es de antes de esto: no se le abre caso.
+            OR: [{ status: 'CHARGING' }, { status: 'COMPLETED', mpPaymentId: { not: null }, updatedAt: { gte: desde } }],
+            AND: { updatedAt: { lt: new Date(now.getTime() - ESPACIADO_SESION_MS) } },
+          },
           select: {
             id: true,
             sessionId: true,
             amount: true,
             metadata: true,
             updatedAt: true,
+            mpPaymentId: true,
             ecommerceMerchantId: true,
             ecommerceMerchant: { select: { providerMerchantId: true, provider: { select: { code: true } } } },
             paymentLink: { select: { id: true, title: true, venueId: true } },
@@ -327,27 +335,34 @@ export class MercadoPagoCierrePerdidoJob {
           orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
           take: LOTE,
         }),
-      opciones('mercadopago-cierre-perdido.sinRespuesta'),
+      opciones('mercadopago-cierre-perdido.ligasSinVenta'),
     )
-    for (let i = 0; i < enDuda.length; i += A_LA_VEZ) await Promise.all(enDuda.slice(i, i + A_LA_VEZ).map(s => this.buscarSuPago(s)))
-    return enDuda
+    const sinRespuesta = pendientes.filter(s => !s.mpPaymentId) // con número, ya lo consulta el punto 1 o el 2
+    for (let i = 0; i < sinRespuesta.length; i += A_LA_VEZ) {
+      await Promise.all(sinRespuesta.slice(i, i + A_LA_VEZ).map(s => this.buscarSuPago(s)))
+    }
+    return pendientes
   }
 
   /**
-   * Al final de la vuelta: la que sigue sin resolverse, por lo que sea (MP no sabe, o sí hay pago y su venta no se pudo guardar), abre su
-   * caso y se va al final de la fila, para no quitarles el turno a las demás. Si el cliente reintentó mientras tanto, manda ese envío.
+   * Al final de la vuelta: la que sigue sin venta ni un «no» firme, por lo que sea, abre su caso y se va al final de la fila, para no
+   * quitarles el turno a las demás. Si el cliente reintentó mientras tanto, manda ese envío.
    */
-  private async casosDeLosQueSiguenEnDuda(
-    enDuda: Awaited<ReturnType<MercadoPagoCierrePerdidoJob['preguntarPorLosSinRespuesta']>>,
+  private async casosDeLasQueSiguenSinVenta(
+    pendientes: Awaited<ReturnType<MercadoPagoCierrePerdidoJob['cobrosDeLigaSinVenta']>>,
     now: Date,
   ): Promise<void> {
     await cerrarCobrosYaConfirmados(this.d.prisma, now)
-    if (enDuda.length === 0) return
-    const where = { ...sinRespuesta(now), id: { in: enDuda.map(s => s.id) } }
+    if (pendientes.length === 0) return
+    const where = {
+      id: { in: pendientes.map(s => s.id) },
+      ...SIN_VENTA_NI_DESENLACE,
+      NOT: { status: 'CHARGING' as const, updatedAt: { gte: new Date(now.getTime() - ESPACIADO_SESION_MS) } },
+    }
     const siguen = new Set((await this.d.prisma.checkoutSession.findMany({ where, select: { id: true }, take: LOTE })).map(s => s.id))
     await abrirCasosDeCobrosSinConfirmar(
       this.d.prisma,
-      enDuda.filter(s => siguen.has(s.id)),
+      pendientes.filter(s => siguen.has(s.id)),
     )
     await this.d.prisma.checkoutSession.updateMany({ where, data: { updatedAt: now } })
   }
@@ -366,7 +381,13 @@ export class MercadoPagoCierrePerdidoJob {
       if (!creds || cuentaDeMp(s.metadata) !== creds.mpUserId) return
       const pago = await this.d.buscarPago(creds.accessToken, s.sessionId)
       if (!pago) return
-      await this.encolar({ sessionId: s.sessionId, mpPaymentId: String(pago.id), mpUserId }, 'cobro sin respuesta: MP sí tiene el pago')
+      // Si ya estaba en la fila, no se toca: su contador sigue.
+      await this.d.prisma.mercadoPagoWebhookEvent.createMany({
+        data: [
+          this.eventoDe({ sessionId: s.sessionId, mpPaymentId: String(pago.id), mpUserId }, 'cobro sin respuesta: MP sí tiene el pago'),
+        ],
+        skipDuplicates: true,
+      })
     } catch (error) {
       logger.warn('[MP barrido] No se pudo averiguar un cobro sin respuesta; su liga sigue apartada', {
         sessionId: s.sessionId,

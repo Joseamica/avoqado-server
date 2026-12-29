@@ -3776,7 +3776,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
   // media autorización deja CHARGING — fail-closed: una sesión atorada es
   // infinitamente más barata que un doble cargo.
   // hz:57ef22f9:D4: y sólo si la liga sigue disponible y, si es de un solo uso, ningún otro pago suyo está cobrando o cobrado.
-  await reclamarCobro({ id: session.id, paymentLinkId: session.paymentLink.id }, 'PROCESSING')
+  await reclamarCobro({ ...session, paymentLinkId: session.paymentLink.id })
 
   // 3. Resolve provider and charge
   const provider = getProvider(session.ecommerceMerchant)
@@ -4776,11 +4776,14 @@ export async function executeMercadoPagoPaymentForPaymentLink(
 
   // CHARGING, con número de pago, o sin cuenta anotada (la abrió el SERVIDOR anterior a hz:57ef22f9:D4): hubo un envío que pudo cobrar.
   const pudoCobrar = session.status === 'CHARGING' || !!session.mpPaymentId || !cuentaDeMp(session.metadata)
-  const marca = await reclamarCobro({ id: session.id, paymentLinkId: session.paymentLink.id }, session.status, {
-    cuenta: creds.mpUserId,
-    metadata: session.metadata,
-    pudoCobrar,
-  })
+  const marca = await reclamarCobro(
+    { ...session, paymentLinkId: session.paymentLink.id },
+    {
+      cuenta: creds.mpUserId,
+      metadata: session.metadata,
+      pudoCobrar,
+    },
+  )
   const payment = await createPayment({
     accessToken: creds.accessToken,
     token: input.token,
