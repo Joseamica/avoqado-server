@@ -27,6 +27,7 @@ import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/
 import { superadminSinSesion } from '../../services/access/sesionDeSuperadmin'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
+import { decirDeQuienEs } from '../../middlewares/envioUnico.middleware'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
 import {
   mensajeDeCorte,
@@ -390,6 +391,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
         res.setHeader('Pragma', 'no-cache')
         res.setHeader('Expires', '0')
+        decirDeQuienEs(req, res, sesion)
 
         return res.status(200).json({
           authenticated: true,
@@ -891,6 +893,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       venueCount: enrichedVenues.length,
     })
 
+    decirDeQuienEs(req, res, sesion)
     return res.status(200).json({
       authenticated: true,
       user: userPayload,

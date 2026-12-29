@@ -157,6 +157,20 @@ describe('por las rutas del panel', () => {
     expect(movil.headers['x-envio-unico']).toBeUndefined()
   })
 
+  // Codex código r14 #1: el panel la pide al regresar a la pestaña. Contestaba «1», y a quien acababa de entrar se le contaba lo de la anterior.
+  it('🔴 `/auth/status` también dice de quién es la sesión, la misma que las demás; sin sesión, de nadie', async () => {
+    const pide = (ruta: string, quien?: string) =>
+      request(server)
+        .get(`/api/v1/dashboard/${ruta}`)
+        .set(quien ? { Cookie: `accessToken=${sesion(quien).slice(7)}`, Authorization: sesion(quien) } : {})
+    const [suya, otra, nadie] = [await pide('auth/status', duena), await pide('auth/status', socia), await pide('auth/status')]
+    expect([suya.body.authenticated, otra.body.authenticated, nadie.body.authenticated]).toEqual([true, true, false])
+    expect(suya.headers['x-envio-unico']).toMatch(/^[0-9a-f]{16}$/)
+    expect((await pide(`venues/${venueId}/modifier-groups`, duena)).headers['x-envio-unico']).toBe(suya.headers['x-envio-unico'])
+    expect(otra.headers['x-envio-unico']).not.toBe(suya.headers['x-envio-unico'])
+    expect(nadie.headers['x-envio-unico']).toBe('1')
+  })
+
   it('apagado: ya no ofrece números, pero uno que ya salió se sigue respetando y se dice de quién es la sesión', async () => {
     const numero = numeroNuevo()
     const prendido = await crearGrupo('Apagado', numero)

@@ -87,9 +87,14 @@ const mitad = (...partes: unknown[]) => createHash('sha256').update(JSON.stringi
 const huellaDeLaSesion = ({ userId, realUserId, orgId, venueId, role }: NonNullable<Request['authContext']>) =>
   mitad(realUserId ?? userId) + mitad(userId, realUserId, orgId, venueId, role)
 
+/** Con cada respuesta de una sesión, el panel sabe de quién es. `/auth/status` no pasa por `authenticateTokenMiddleware` y lo dice por su cuenta. */
+export function decirDeQuienEs(req: Request, res: Response, sesion: NonNullable<Request['authContext']>): void {
+  if (req.avisaEnvioUnico !== undefined) res.setHeader('X-Envio-Unico', (req.avisaEnvioUnico ? '' : 'off_') + huellaDeLaSesion(sesion))
+}
+
 export async function envioUnico(req: Request, res: Response, next: NextFunction): Promise<void> {
   const deEstaSesion = huellaDeLaSesion(req.authContext!)
-  if (req.avisaEnvioUnico !== undefined) res.setHeader('X-Envio-Unico', (req.avisaEnvioUnico ? '' : 'off_') + deEstaSesion)
+  decirDeQuienEs(req, res, req.authContext!)
   if (!req.envio) return next()
   const envio = req.envio
   const { numero, persona, cerrar } = envio
