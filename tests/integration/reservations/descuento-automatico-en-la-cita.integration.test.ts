@@ -11,7 +11,9 @@ import { Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { addAttendee } from '@/services/dashboard/classSession.dashboard.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
 import { depositPayable, pedirEnTx } from '@/services/reservation/anticipoDelPersonal.service'
@@ -46,6 +48,7 @@ afterEach(async () => {
   await prisma.reservation.deleteMany({ where: { venueId: m.venueId } })
   await prisma.classSession.deleteMany({ where: { venueId: m.venueId } })
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId: m.venueId } } })
+  await prisma.fiscalEmisor.deleteMany({ where: { venueId: m.venueId } })
   await borrarMundoComisiones(m)
   await prisma.discount.deleteMany({ where: { venueId: m.venueId } })
 })
@@ -409,5 +412,29 @@ describe('después de nacer, nadie lo recalcula', () => {
     const { id } = await llega(await cita(await servicio(300)))
     await payCashOrder(m.venueId, id, { amount: 24000, tip: 0, staffId: m.owner, idempotencyKey: randomUUID() } as never)
     expect(await guardada(id)).toMatchObject({ paymentStatus: 'PAID' })
+  })
+
+  it('ya cobrada: devolver el Corte regresa los $240 que pagó, y la factura sale por $240 con su descuento', async () => {
+    await marca()
+    await prisma.fiscalEmisor.create({
+      data: { venueId: m.venueId, rfc: 'AAA010101AAA', legalName: m.key, regimenFiscal: '601', lugarExpedicion: '01000' },
+    })
+    const cuenta = await llega(await cita(await servicio(300)))
+    await payCashOrder(m.venueId, cuenta.id, { amount: 24000, tip: 0, staffId: m.owner, idempotencyKey: randomUUID() } as never)
+
+    const factura = await loadOrderForCfdiFromDb(cuenta.id, { permitirEfectivo: true })
+    expect(factura).toMatchObject({ paidCents: 24000, totalCents: 24000 })
+    expect(factura!.unsupportedReasons ?? []).toEqual([])
+    expect(factura!.order.items.map(i => [Number(i.unitPrice), Number(i.discountAmount)])).toEqual([[300, 60]])
+
+    const { payments } = await guardada(cuenta.id)
+    const { refundId } = await issueRefund({
+      venueId: m.venueId,
+      paymentId: payments[0].id,
+      items: [{ orderItemId: cuenta.items[0].id }],
+      reason: 'OTHER',
+      staffId: m.owner,
+    })
+    expect(enPesos((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).amount)).toBe('-240.00')
   })
 })
