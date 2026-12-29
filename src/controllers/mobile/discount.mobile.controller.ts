@@ -13,6 +13,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import { conCuponActivo } from '../../services/dashboard/discountEngine.service'
+import { anotarDescuentoBorradoEnTx } from '../../services/shared/descuentoBorrado'
 import {
   CAMBIO_CRUZADO,
   dondeEscribir,
@@ -407,10 +408,12 @@ export async function deleteDiscount(req: Request, res: Response) {
     }
 
     await withDeadlockRetry(
-      tx =>
-        tx.discount.delete({
+      async tx => {
+        const borrado = await tx.discount.delete({
           where: { id: discountId },
-        }),
+        })
+        await anotarDescuentoBorradoEnTx(tx, borrado, req.authContext?.userId)
+      },
       { etiqueta: 'deleteDiscount' },
     )
 

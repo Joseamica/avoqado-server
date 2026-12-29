@@ -134,7 +134,8 @@ export function descuentoSinUsos(nombre: string): BadRequestError {
  * `opciones.enLaCola` (hz:e82938e1:D19, encargo 01765a): lo que llega de la cola sin red YA pasó frente al cliente (la venta de
  * Mostrador ya se cobró en efectivo; la mesa ya dio el descuento). El TOPE de usos no lo rechaza: rechazarlo dejaba el efectivo en el
  * cajón sin venta (como el canje del cupón, que en la cola nunca rechaza). Su uso cuenta igual y puede pasar del tope. Apagado y
- * vencido se siguen revisando como siempre.
+ * vencido se siguen revisando como siempre. Hoy sólo lo manda Mesas: la venta de Mostrador de la cola ya no pasa por aquí, porque ya se
+ * cobró (hz:2eb4740a:D1).
  *
  * 🔴 Va en un OBJETO a propósito: `discounts.forEach(validateDiscountActive)` le pasaba el ÍNDICE como segundo argumento, y un
  * `0` posicional como «hora» aceptaba en silencio un descuento vencido. Llámala siempre con una flecha.
@@ -231,7 +232,7 @@ export function buildItemDiscountRow(input: ItemDiscountRowInput): Prisma.OrderD
   const amountPesos = roundPesos(discountAmountPesos)
   return {
     orderId,
-    discountId: discount.id,
+    discountId: discount.borrado ? null : discount.id, // ya no existe (hz:2eb4740a:D1): la fila guarda su nombre y su valor
     type: discount.type,
     name: discount.name,
     value: discount.value,
@@ -430,7 +431,7 @@ export function filaDeDescuentoDeCatalogoEnCuenta(p: {
   const { discount } = p
   return {
     orderId: p.orderId,
-    discountId: discount.id,
+    discountId: discount.borrado ? null : discount.id,
     type: discount.type,
     name: discount.name,
     value: discount.value,

@@ -40,6 +40,7 @@ keywords:
   - no rebaja nada
   - los combos no llevan descuento
   - descuento vencido sin internet
+  - venta con descuento borrado necesita revisión
   - la cortesía sin internet regaló lo que agregó otra caja
   - se aplicará al sincronizar
   - me pide PIN al poner un descuento
@@ -141,5 +142,6 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Una cortesía de la lista de *Descuentos* dada sin conexión en una cuenta de *Mesas* regala sólo los productos que ese aparato tenía en la cuenta al tocarla. Lo que otra caja agregó mientras tanto se cobra. En la versión 2.25.84 y anteriores también se regalaba lo que agregó otra caja: revisa la cuenta con internet antes de cobrar.
 - *Cortesía en la cuenta* dada sin conexión regala sólo los productos que se veían al tocarla. Lo que otra caja agregó mientras tanto se cobra. En versiones anteriores del POS también se regalaba: revisa la cuenta con internet antes de cobrar.
 - Lo hecho sin conexión con un descuento que tiene tope de usos (cobrar en *Cobrar* o aplicarlo en una cuenta de *Mesas*) no se rechaza al volver el internet: se guarda y su uso cuenta, aunque pase del tope.
+- Si en *Cobrar* guardaste sin conexión una venta en efectivo con un descuento y, antes de que volviera el internet, el dueño lo apagó, lo borró o venció, la venta sube sola con el descuento que cobraste. Si ya decía «Necesita revisión», un gerente toca *Abrir revisión* y *Reintentar*.
 - Si en una cuenta de *Mesas* la tablet guarda un descuento sin conexión mientras sigue vigente, al volver el internet se aplica aunque ya haya vencido (si fue en las últimas 24 horas). Cuenta la hora en que la tablet lo guardó sin conexión, que casi siempre es al tocarlo. Si a esa hora ya había vencido, sólo se aplica si al volver el internet vuelve a estar vigente; si no, o si el dueño lo apagó mientras tanto, no se aplica y la tablet avisa que hay operaciones que necesitan revisión.
 - Si un descuento dado sin conexión en una cuenta de *Mesas* no rebaja nada (por ejemplo, un porcentaje en una cuenta que sólo trae combos), al volver el internet no se aplica ni gasta un uso, y la tablet avisa que hay operaciones que necesitan revisión.
