@@ -1,5 +1,5 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
-import { interpretarBusquedaDeClientes, sqlDeIdsDeClientes } from '@/services/shared/customerSearch'
+import { interpretarBusquedaDeClientes, sqlDeIdsDeClientes, sinPasarDelTope } from '@/services/shared/customerSearch'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
@@ -359,8 +359,17 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
 export async function conClientesHallados(venueId: string, filters: OrderFilters): Promise<OrderFilters> {
   if (!filters.search?.trim()) return filters
   const busqueda = interpretarBusquedaDeClientes(filters.search, { sinContacto: true })
-  const filas = busqueda ? await prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true })) : []
-  return { ...filters, clientesHallados: filas.map(f => f.id) }
+  if (!busqueda) return { ...filters, clientesHallados: [] }
+  // Sólo quienes compraron en esos días: si no, en un negocio grande las fichas nuevas sacarían de la lista a quien sí compró.
+  const enEsosDias = Prisma.sql`o."venueId" = ${venueId}${filters.startDate ? Prisma.sql` AND o."createdAt" >= ${new Date(filters.startDate)}` : Prisma.empty}${filters.endDate ? Prisma.sql` AND o."createdAt" <= ${new Date(filters.endDate)}` : Prisma.empty}`
+  const filas = await prisma.$queryRaw<{ id: string }[]>(
+    sqlDeIdsDeClientes(venueId, busqueda, {
+      tambienDeBaja: true,
+      y: Prisma.sql` AND ("id" IN (SELECT o."customerId" FROM "Order" o WHERE ${enEsosDias})
+        OR "id" IN (SELECT oc."customerId" FROM "OrderCustomer" oc JOIN "Order" o ON o."id" = oc."orderId" WHERE ${enEsosDias}))`,
+    }),
+  )
+  return { ...filters, clientesHallados: sinPasarDelTope(filas).map(f => f.id) }
 }
 
 /**

@@ -11,8 +11,9 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
+import { losQueLoNecesitan } from '@/lib/dependenciasDelEditor'
 import { DEFAULT_PERMISSIONS, getAllIndividualPermissions, permisosDeFabrica } from '@/lib/permissions'
-import { efectivosDeFila, filaConcede, permisosConocidos, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
+import { efectivosDeFila, filaConcede, listaTrasCambios, permisosConocidos, SELECT_FILA_DE_ROL, type FilaDeRol } from '@/lib/permisosDelRol'
 import {
   deleteRolePermissions,
   getAllRolePermissions,
@@ -58,9 +59,8 @@ const guardar = (cambios: { marcar: string[]; desmarcar: string[] }, extra = {})
     ...extra,
   })
 
-describe('el permiso en la etapa A: conocido, sin casilla y sin fábrica', () => {
+describe('el permiso en la etapa A: ni conocido, ni casilla, ni de fábrica', () => {
   it('no sale en el editor ni en la lista de ningún puesto', () => {
-    expect(permisosConocidos()).toContain(PERMISO_VER_CONTACTO)
     expect(getAllIndividualPermissions()).not.toContain(PERMISO_VER_CONTACTO)
     expect(Object.values(DEFAULT_PERMISSIONS).flat()).not.toContain(PERMISO_VER_CONTACTO)
   })
@@ -109,9 +109,11 @@ describe('la fila `fabricaConContacto`', () => {
 
   it('guardar una casilla deja la lista EXACTA de lo que se veía y apaga la marca', async () => {
     const seVeia = efectivosDeFila(WAITER, fila)
-    await guardar({ marcar: [], desmarcar: [PERMISO_VER_CONTACTO] })
+    const suelta = seVeia.find(p => !p.includes('*') && p !== PERMISO_VER_CONTACTO && losQueLoNecesitan(p).length === 0)!
+    await guardar({ marcar: [], desmarcar: [suelta] })
     expect(fila.fabricaConContacto).toBe(false)
-    expect(fila.exactPermissions).toEqual(seVeia.filter(p => p !== PERMISO_VER_CONTACTO).sort())
+    expect(fila.exactPermissions).toEqual(seVeia.filter(p => p !== suelta).sort())
+    expect(fila.exactPermissions).toContain(PERMISO_VER_CONTACTO)
   })
 
   it('cambiar sólo la Apariencia no la toca', async () => {
@@ -139,4 +141,13 @@ describe('la fila `fabricaConContacto`', () => {
     expect(prismaMock.venueRolePermission.upsert).toHaveBeenCalledTimes(1)
     expect(fila.fabricaConContacto).toBe(false)
   })
+})
+
+it('🔴 apagada no es un permiso conocido: abrir `customers:*` no lo guarda y el editor abierto antes de publicar sigue valiendo; el que ya venía se queda', () => {
+  expect(permisosConocidos()).not.toContain(PERMISO_VER_CONTACTO)
+  const sinEliminar = listaTrasCambios(['customers:*'], { marcar: [], desmarcar: ['customers:delete'] })
+  expect(sinEliminar).toEqual({ lista: expect.not.arrayContaining([PERMISO_VER_CONTACTO]) })
+  // De regreso de la etapa C: lo que ya estaba por su nombre no se pierde al cambiar otra casilla.
+  const deC = listaTrasCambios(['customers:read', 'menu:read', PERMISO_VER_CONTACTO], { marcar: [], desmarcar: ['menu:read'] })
+  expect(deC).toEqual({ lista: ['customers:read', PERMISO_VER_CONTACTO] })
 })

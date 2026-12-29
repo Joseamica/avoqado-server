@@ -98,7 +98,7 @@ afterAll(async () => {
 
 const clientes = async (q: string, sinContacto = true) =>
   (await getCustomers(venueId, 1, 50, q, undefined, undefined, undefined, undefined, undefined, undefined, { sinContacto })).data
-const SI = ['5543453965', '+52 1 55 4345 3965', '3965', CORREO.toUpperCase()]
+const SI = ['55.4345.3965', '55\u00a04345\u00a03965', '5543453965', '+52 1 55 4345 3965', '3965', CORREO.toUpperCase()]
 const NO = ['43453965', '554345396', '4345', '55434', 'dany.ruiz@correo', '@correo.mx', 'correo']
 
 /** Cada pantalla que busca: ¿esta búsqueda trae lo de Dany? */
@@ -238,3 +238,16 @@ describe('el contacto de la ficha elegida', () => {
     for (const r of [{ guestName: 'X' }, { customerId: id.deBaja }, { customerId: id.deOtro }]) expect(await con(r)).toEqual(r)
   })
 })
+
+it('🔴 con más de 5,000 clientes que se llaman igual, la venta de esos días no desaparece de la búsqueda', async () => {
+  const muchos = Array.from({ length: 5002 }, (_, i) => ({ venueId, firstName: 'Danya', createdAt: new Date(Date.now() + 60_000 + i) }))
+  await prisma.customer.createMany({ data: muchos })
+  try {
+    // Dany compró; las 5,002 fichas más nuevas no.
+    const filtros = await conClientesHallados(venueId, { search: 'dany' })
+    expect(filtros.clientesHallados).toContain(id.dany)
+    expect((await conClientesHallados(venueId, { search: 'dany', endDate: '2020-01-01' })).clientesHallados).toEqual([])
+  } finally {
+    await prisma.customer.deleteMany({ where: { venueId, firstName: 'Danya' } })
+  }
+}, 60_000)

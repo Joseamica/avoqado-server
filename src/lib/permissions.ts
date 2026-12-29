@@ -1157,12 +1157,7 @@ export function getRoleHierarchyLevel(role: StaffRole): number {
  * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
  * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
  */
-export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = [
-  'tpv:command:schedule',
-  'tpv:command:geofence',
-  // Etapa A de hz:e255fb63:D1: conocido y válido en un Conjunto; su casilla y a quién le llega de fábrica van en la etapa C.
-  PERMISO_VER_CONTACTO,
-] as const
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
 
 /**
  * Get all valid permissions in the system
@@ -1199,6 +1194,9 @@ export function getAllValidPermissions(): string[] {
 export function isValidPermission(permission: string): boolean {
   // Wildcard is always valid
   if (permission === '*:*') return true
+  // Etapa A de hz:e255fb63:D1: sólo se ACEPTA en una lista que ya lo traiga (si se regresa de la etapa C a ésta). No es conocido todavía: si
+  // lo fuera, abrir un comodín lo guardaría en el puesto y cambiaría la versión del editor con todo apagado.
+  if (permission === PERMISO_VER_CONTACTO) return true
 
   // Check if it's a resource:* or *:action wildcard
   if (permission.includes('*')) {

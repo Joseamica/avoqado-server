@@ -328,7 +328,7 @@ const FILTROS = [
 ]
 
 async function ponerPermisos(conContacto: boolean) {
-  const exactPermissions = permisosConocidos().filter(p => conContacto || p !== PERMISO_VER_CONTACTO)
+  const exactPermissions = [...permisosConocidos().filter(p => p !== PERMISO_VER_CONTACTO), ...(conContacto ? [PERMISO_VER_CONTACTO] : [])]
   await prisma.venueRolePermission.upsert({
     where: { venueId_role: { venueId, role: 'MANAGER' } },
     create: { venueId, role: 'MANAGER', exactPermissions, modifiedBy: staffIds[0] },
@@ -339,7 +339,8 @@ async function ponerPermisos(conContacto: boolean) {
 /** Qué rutas enseñan el contacto. Lo que no es texto (una imagen, un PDF) no cuenta aquí. */
 async function lasQueLoEnsenan(rutas: string[]) {
   const ensenan = new Set<string>()
-  const estados: Record<number, number> = {}
+  /** Qué contestó cada petición: taparla no puede cambiar su resultado, y una que no contestó no prueba nada. */
+  const estados: Record<string, number> = {}
   for (const ruta of rutas)
     for (const filtro of FILTROS) {
       const r = await request(server)
@@ -350,7 +351,7 @@ async function lasQueLoEnsenan(rutas: string[]) {
         })
         .timeout(15_000)
         .catch(error => ({ status: 0, text: String(error) }) as request.Response)
-      estados[r.status] = (estados[r.status] ?? 0) + 1
+      estados[ruta + filtro] = r.status
       if (r.text?.includes(TEL) || r.text?.includes(CORREO)) ensenan.add(ruta)
     }
   return { ensenan: [...ensenan].sort(), estados }
@@ -371,6 +372,9 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   const sin = await lasQueLoEnsenan(rutas)
   if (process.env.VER_RUTAS) console.log(JSON.stringify({ total: rutas.length, con, sin }, null, 1))
 
+  const distintas = Object.keys(con.estados).filter(p => con.estados[p] !== sin.estados[p])
+  expect(distintas).toEqual([])
+  expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 0)).toEqual([])
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
   // Con el permiso se ven donde siempre: la siembra llegó y la prueba mira de verdad.
   expect(con.ensenan.length).toBeGreaterThan(15)

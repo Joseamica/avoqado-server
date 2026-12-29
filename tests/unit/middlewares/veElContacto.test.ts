@@ -22,6 +22,9 @@ it('apagado (así sale la etapa A): todos lo ven y ni se pregunta (hz:e255fb63:D
 it('prendido, lo dice el permiso; si no se puede leer, no lo ve', async () => {
   process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
   permiso.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('base caída'))
-  expect([await veElContacto(req), await veElContacto(req), await veElContacto(req)]).toEqual([true, false, false])
+  expect([await veElContacto(req), await veElContacto({} as Request), await veElContacto({} as Request)]).toEqual([true, false, false])
   expect(permiso).toHaveBeenCalledWith(req, 'customers:view-contact')
+  // La misma petición no lo vuelve a leer: ya contestó que sí.
+  expect(await veElContacto(req)).toBe(true)
+  expect(permiso).toHaveBeenCalledTimes(3)
 })

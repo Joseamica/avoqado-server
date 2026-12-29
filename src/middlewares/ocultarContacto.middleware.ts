@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
-import { contactoSePuedeOcultar, PERMISO_VER_CONTACTO, taparContacto } from '@/lib/contactoDelCliente'
-import logger from '@/config/logger'
-import { tienePermisoEnVenue } from './permissionFlag.middleware'
+import { contactoSePuedeOcultar, taparContacto } from '@/lib/contactoDelCliente'
+import { veElContacto } from './veElContacto'
 
 /**
  * Aquí se sigue viendo el contacto con el permiso de cada pantalla (promesa aprobada por el founder, 29-dic): hay que poder llamarle a
@@ -28,11 +27,7 @@ export function ocultarContacto(req: Request, res: Response, next: NextFunction)
   res.json = (cuerpo: unknown) => {
     const tapado = taparContacto(cuerpo, { raizEsCliente: DE_CLIENTES.test(ruta) })
     if (tapado === cuerpo) return json(cuerpo)
-    void tienePermisoEnVenue(req, PERMISO_VER_CONTACTO)
-      .catch(error => {
-        logger.error('No se pudo leer si ve el contacto del cliente: se tapa', { error })
-        return false
-      })
+    void veElContacto(req)
       .then(loVe => {
         if (!res.headersSent) json(loVe ? cuerpo : tapado)
       })

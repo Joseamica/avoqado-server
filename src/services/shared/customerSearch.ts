@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
 import { NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { SQL_NO_ES_COBRO_DEL_MOMENTO } from './porCobrar'
 
@@ -104,13 +105,24 @@ const PREFIJO_MEXICANO = '^(00)?(521?|04[45])(?=[0-9]{10}$)'
 function interpretarSinContacto(entero: string): CustomerSearch | null {
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entero)) return { kind: 'CORREO_COMPLETO', correo: entero.toLowerCase() }
   const digits = entero.replace(/\D/g, '')
-  if (/^[0-9 +\-()]+$/.test(entero) && digits.length >= 4) {
+  // Los separadores que acepta el alta (`sinSeparadores`): también «55.1234.5678» y el espacio que pegan otros programas.
+  if (/^[\d\s+().-]+$/.test(entero) && digits.length >= 4) {
     if (digits.length === 4) return { kind: 'TERMINACION', digits }
     if (digits.length < 10 || digits.length > 15) return { kind: 'NADIE' }
     return { kind: 'TELEFONO_COMPLETO', digits: digits.replace(new RegExp(PREFIJO_MEXICANO), '') }
   }
   const words = plegarTexto(entero.slice(0, SEARCH_MAX_CHARS)).split(/\s+/).filter(Boolean).slice(0, SEARCH_MAX_WORDS)
   return words.length ? { kind: 'WORDS', words, sinContacto: true } : null
+}
+
+/**
+ * Para lo que se cuenta, se suma o se exporta (hz:e255fb63:D1): con más coincidencias que el tope se dice, nunca se calla lo que falta. Se
+ * usa con las búsquedas que piden UNO más que `SEARCH_PREFILTER_CAP`.
+ */
+export function sinPasarDelTope<T>(filas: T[]): T[] {
+  if (filas.length > SEARCH_PREFILTER_CAP)
+    throw new BadRequestError('Demasiados clientes coinciden con esa búsqueda. Escribe el nombre completo o elige menos días.')
+  return filas
 }
 
 /** Para un `LIKE … ESCAPE '!'`: `%`, `_` y `!` del texto dejan de ser comodín. La usan todas las búsquedas con `%texto%`. */
@@ -199,11 +211,11 @@ export function sqlDeFiltrosDeClientes(f: FiltrosDeClientes): Prisma.Sql {
 export function sqlDeIdsDeClientes(
   venueId: string,
   busqueda: CustomerSearch,
-  opciones: { tope?: number; filtros?: FiltrosDeClientes; tambienDeBaja?: boolean } = {},
+  opciones: { tope?: number; filtros?: FiltrosDeClientes; tambienDeBaja?: boolean; y?: Prisma.Sql } = {},
 ): Prisma.Sql {
   const tope = opciones.tope ?? SEARCH_PREFILTER_CAP
   return Prisma.sql`SELECT "id" FROM "Customer"
-    WHERE "venueId" = ${venueId} ${opciones.tambienDeBaja ? Prisma.empty : Prisma.sql`AND "active"`} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
+    WHERE "venueId" = ${venueId} ${opciones.tambienDeBaja ? Prisma.empty : Prisma.sql`AND "active"`} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}${opciones.y ?? Prisma.empty}
     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${tope + 1}`
 }
 
@@ -232,16 +244,30 @@ export function sqlDeSaldosPendientesDeClientes(venueId: string, customerIds: re
 /**
  * De los clientes de UNA página, los que se ven igual que otro cliente activo del negocio para quien no ve el contacto
  * (hz:e255fb63:D1): la app pide su teléfono completo antes de elegir. Una sola consulta, sobre todo el negocio.
+ *
+ * El nombre tal como se ve cuesta varias expresiones regulares por ficha (800 ms con 50 mil). Por eso primero se apartan, sin ninguna, las que
+ * podrían ser: las que miden lo mismo y tienen las mismas letras y, si en la página hay un «Cliente», las que traen un número o una arroba en el nombre.
+ * ponytail: quitar acentos a cada ficha es lo que cuesta: 57 ms con 5 mil clientes, 0.5 s con 50 mil; si un negocio llega, guardar el nombre
+ * sin acentos en su propia columna con índice.
  */
 export function sqlDeNombresRepetidos(venueId: string, customerIds: readonly string[]): Prisma.Sql {
   const nombre = Prisma.join(
     ['"firstName"', '"lastName"'].map(c => sqlNombreSinContacto(Prisma.raw(c))),
     ', ',
   )
-  return Prisma.sql`WITH visto AS (
-      SELECT "id", btrim(regexp_replace(${plegada(Prisma.sql`concat_ws(' ', ${nombre})`)}, '[[:space:]]+', ' ', 'g')) AS nombre
-      FROM "Customer" WHERE "venueId" = ${venueId} AND "active"
+  const comoSeVe = Prisma.sql`btrim(regexp_replace(${plegada(Prisma.sql`concat_ws(' ', ${nombre})`)}, '[[:space:]]+', ' ', 'g'))`
+  const pegado = Prisma.raw(`replace(concat("firstName", "lastName"), ' ', '')`)
+  const letras = plegada(pegado)
+  return Prisma.sql`WITH pagina AS MATERIALIZED (
+      SELECT "id", ${letras} AS letras, ${comoSeVe} AS nombre FROM "Customer"
+      WHERE "id" IN (${Prisma.join([...customerIds])}) AND "venueId" = ${venueId}
+    ), parecidos AS MATERIALIZED (
+      SELECT "id", ${comoSeVe} AS nombre FROM "Customer"
+      WHERE "venueId" = ${venueId} AND "active" AND (
+        (length(${pegado}) IN (SELECT length(letras) FROM pagina UNION SELECT length(replace(nombre, ' ', '')) FROM pagina)
+          AND ${letras} IN (SELECT letras FROM pagina UNION SELECT replace(nombre, ' ', '') FROM pagina))
+        OR ((SELECT bool_or(nombre LIKE '%cliente%') FROM pagina) AND ("firstName" ~ '[0-9@]' OR "lastName" ~ '[0-9@]'))
+      )
     )
-    SELECT "id" FROM visto WHERE "id" IN (${Prisma.join([...customerIds])})
-      AND nombre IN (SELECT nombre FROM visto GROUP BY nombre HAVING count(*) > 1)`
+    SELECT p."id" FROM pagina p WHERE EXISTS (SELECT 1 FROM parecidos o WHERE o.nombre = p.nombre AND o."id" <> p."id")`
 }

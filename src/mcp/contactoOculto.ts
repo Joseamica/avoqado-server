@@ -1,6 +1,13 @@
 import type { Prisma } from '@prisma/client'
-import { contactoSePuedeOcultar, esContacto, NOMBRE_DE_QUIEN_NO_TIENE, PERMISO_VER_CONTACTO, taparContacto } from '@/lib/contactoDelCliente'
-import { interpretarBusquedaDeClientes, sqlDeIdsDeClientes } from '@/services/shared/customerSearch'
+import {
+  cambiarContactos,
+  contactoSePuedeOcultar,
+  esContacto,
+  NOMBRE_DE_QUIEN_NO_TIENE,
+  PERMISO_VER_CONTACTO,
+  taparContacto,
+} from '@/lib/contactoDelCliente'
+import { interpretarBusquedaDeClientes, sinPasarDelTope, sqlDeIdsDeClientes } from '@/services/shared/customerSearch'
 import prisma from '@/utils/prismaClient'
 import { createGuard } from './guard'
 import { personSearchWhere } from './personSearch'
@@ -25,7 +32,7 @@ export async function clientesQueCoinciden(guard: Guard, venueId: string, texto:
   if (veContacto(guard, venueId)) return personSearchWhere(texto, { contact: true })
   const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto: true })
   const filas = busqueda ? await prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)) : []
-  return { id: { in: filas.map(f => f.id) } }
+  return { id: { in: sinPasarDelTope(filas).map(f => f.id) } }
 }
 
 /** Reservas, clases y pedidos en línea: hay que poder llamarle a quien reservó o pidió. Las mismas exentas del panel. */
@@ -82,8 +89,6 @@ function loTapado(antes: unknown, ahora: unknown, visto = new Map<string, string
   return visto
 }
 
-const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
 
 /** La respuesta de una herramienta sin contacto de clientes, para quien no lo ve en el negocio de ese dato. Sin nada que tapar, la misma. */
@@ -110,14 +115,11 @@ export function sinContactoDeClientes<T extends Resultado>(scope: McpScope, tool
       return nombraAUnCliente && esContacto(texto) ? NOMBRE_DE_QUIEN_NO_TIENE : texto
     })
     const tapado = taparContacto(sinNombres)
-    const repetidos = [...loTapado(datos, tapado)].sort(([a], [b]) => b.length - a.length)
-    const limpio = repetidos.length
-      ? conTextos(tapado, texto =>
-          repetidos.reduce((t, [dato, por]) => t.replace(new RegExp(`(?<!\\w)${literal(dato)}(?!\\w)`, 'g'), por), texto),
-        )
-      : tapado
+    // Una pasada por texto y una consulta al mapa: con 500 clientes, probar cada dato en cada texto tardaba 120 ms.
+    const repetidos = loTapado(datos, tapado)
+    const limpio = repetidos.size ? conTextos(tapado, texto => cambiarContactos(texto, c => repetidos.get(c) ?? c)) : tapado
     const nuevo = JSON.stringify(limpio, null, 2)
-    return nuevo === JSON.stringify(datos, null, 2) ? item : { ...item, text: nuevo }
+    return nuevo === item.text ? item : { ...item, text: nuevo }
   })
   return { ...r, content }
 }

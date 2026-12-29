@@ -32,7 +32,8 @@ import {
   interpretarBusquedaDeClientes,
   SEARCH_PREFILTER_CAP,
   sqlDeContactoCompleto,
-  sqlDeIdsDeClientes,
+  condicionSqlDeBusqueda,
+  sinPasarDelTope,
   sqlNombreSinContacto,
 } from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
@@ -331,13 +332,12 @@ async function busquedaSinContactoWhere(venueId: string, termino: string): Promi
     ...['recipientName', 'purchaserName'].map(
       c => Prisma.sql`${sqlNombreSinContacto(texto(c))} ILIKE ${`%${escaparLike(termino)}%`} ESCAPE '!'`,
     ),
-    Prisma.sql`"customerId" IN (SELECT "id" FROM (${sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true })}) c)`,
+    Prisma.sql`"customerId" IN (SELECT "id" FROM "Customer" WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)})`,
     ...(/^[0-9A-Za-z]{4}$/.test(termino) ? [Prisma.sql`"codeLast4" = ${termino.toUpperCase()}`] : []),
   ].filter(c => c !== null)
-  // ponytail: las 5000 más nuevas que coincidan, el mismo tope que Clientes; si un negocio lo pasa, paginar en SQL.
   const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"
-    WHERE "venueId" = ${venueId} AND ((${Prisma.join(condiciones, ') OR (')})) ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP}`
-  return { id: { in: filas.map(f => f.id) } }
+    WHERE "venueId" = ${venueId} AND ((${Prisma.join(condiciones, ') OR (')})) ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP + 1}`
+  return { id: { in: sinPasarDelTope(filas).map(f => f.id) } }
 }
 
 function busquedaWhere(termino: string): Prisma.GiftCardWhereInput {

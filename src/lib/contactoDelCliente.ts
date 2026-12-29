@@ -62,8 +62,10 @@ const esObjeto = (v: unknown): v is Record<string, unknown> => {
   return p === Object.prototype || p === null // Decimal y Date se quedan como están
 }
 
-const CORREO_ADENTRO = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[^\s@"'<>(),;:]+/g
-const TELEFONO_ADENTRO = /(?<![\w])[+(]?\d[\d\s().-]{8,}\d(?![\w])/g
+/** Un correo o algo con al menos 7 dígitos, dentro de un texto. */
+const CONTACTO_ADENTRO = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[^\s@"'<>(),;:]+|(?<![\w])[+(]?\d[\d\s().-]{5,}\d(?![\w])/g
+/** Cambia cada correo o teléfono que venga dentro de un texto; una sola pasada. */
+export const cambiarContactos = (texto: string, f: (contacto: string) => string): string => texto.replace(CONTACTO_ADENTRO, f)
 
 /**
  * La bitácora de un cliente trae su contacto suelto, como `{ old, new }`, o a media frase («Teléfono: 55… → 33…», las notas de una ficha
@@ -72,12 +74,15 @@ const TELEFONO_ADENTRO = /(?<![\w])[+(]?\d[\d\s().-]{8,}\d(?![\w])/g
 function taparBitacora(v: unknown, bajoContacto: boolean, hondo = 0): unknown {
   if (typeof v === 'string') {
     if (bajoContacto) return v === '' ? v : null
-    return v.replace(CORREO_ADENTRO, '•••').replace(TELEFONO_ADENTRO, t => (t.replace(/\D/g, '').length >= 10 ? '•••' : t))
+    return cambiarContactos(v, t => (t.includes('@') || t.replace(/\D/g, '').length >= 10 ? '•••' : t))
   }
-  if (hondo > HONDO) return v
-  if (Array.isArray(v)) return v.map(x => taparBitacora(x, bajoContacto, hondo + 1))
-  if (!esObjeto(v)) return v
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, taparBitacora(x, bajoContacto || k in DEL_CLIENTE, hondo + 1)]))
+  if (hondo > HONDO || (!Array.isArray(v) && !esObjeto(v))) return v
+  let copia: Record<string, unknown> | undefined
+  for (const [k, x] of Object.entries(v)) {
+    const tapado = taparBitacora(x, bajoContacto || k in DEL_CLIENTE, hondo + 1)
+    if (tapado !== x) (copia ??= (Array.isArray(v) ? [...v] : { ...v }) as Record<string, unknown>)[k] = tapado
+  }
+  return copia ?? v
 }
 
 function recorrer(v: unknown, esCliente: boolean, hondo: number): unknown {
