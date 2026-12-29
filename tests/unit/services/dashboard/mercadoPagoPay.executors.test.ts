@@ -178,6 +178,27 @@ for (const path of paths) {
   })
 }
 
+// hz:3e3883b6:D1
+it.each(['liga', 'venue'] as const)('%s con la comisión en 0: cobra y la venta queda sin comisión', async path => {
+  session.applicationFeeCents = 0
+  if (path === 'venue') {
+    session.paymentLink = null
+    session.metadata = { type: 'venue_checkout' }
+  }
+  providerStatus = 'approved'
+  await execute(path)
+  expect(jest.mocked(paymentService.createPayment).mock.calls[0][0].applicationFeeMxn).toBe(0)
+  const venta = prismaMock.payment.create.mock.calls[0][0].data as any
+  expect(Number(venta.feeAmount)).toBe(0)
+  expect(Number(venta.netAmount)).toBe(Number(venta.amount))
+})
+it('una sesión SIN comisión guardada (la del SDK del negocio) no es «comisión 0»: no se cobra', async () => {
+  session.applicationFeeCents = null
+  session.paymentLink = null
+  session.metadata = {}
+  await expect(execute('venue')).rejects.toThrow('Esta sesión no usa Mercado Pago')
+  expect(paymentService.createPayment).not.toHaveBeenCalled()
+})
 it('liga ajena y venue ajeno no crean pago en MP', async () => {
   await expect(executeMercadoPagoPaymentForPaymentLink('other-link', session.sessionId, input)).rejects.toThrow('La sesión no pertenece')
   session.ecommerceMerchant.venueId = 'other-venue'
