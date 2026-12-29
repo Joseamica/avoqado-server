@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42",
+  "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2",
   "version": "2.25.1",
   "pasos": [
     {
@@ -65,19 +65,19 @@
     {
       "afirmacion": "Registrar la entrada llama directo al servidor, sin cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt",
-      "linea": 49
+      "linea": 50
     },
     {
       "afirmacion": "Registrar la salida llama directo al servidor, sin cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt",
-      "linea": 93
+      "linea": 94
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: la tarjeta sale si el negocio pide la entrada o hay una abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 1111
+      "linea": 1112
     },
     {
       "ruta": "Problema: el botón ENTRADA",
@@ -135,29 +135,29 @@
       "linea": 559
     },
     {
-      "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
-      "linea": 662
+      "ruta": "Si los botones dicen «Cargando…»: está leyendo la asistencia",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 31
     },
     {
       "ruta": "Si aparece «Registra tu entrada» en los botones: el negocio pide la entrada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
-      "linea": 21
+      "linea": 32
     },
     {
       "ruta": "Problema: en descanso, los botones dicen «Estás en descanso»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
-      "linea": 19
+      "linea": 30
     },
     {
       "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
-      "linea": 662
+      "linea": 684
     },
     {
-      "ruta": "Si los botones dicen «Cargando…»: está leyendo la asistencia",
+      "ruta": "Problema: con el inicio a la vista, los botones se ponen al día solos cada 15 segundos",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
-      "linea": 20
+      "linea": 51
     }
   ],
   "aparato": {
