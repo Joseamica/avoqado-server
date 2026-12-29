@@ -137,7 +137,9 @@ function prepararCobro(canal: Canal, sesion: Record<string, unknown>) {
 
 async function reconciliar() {
   // La foto del beneficiario que lee el envoltorio de reembolsos: la venta no le ha dado nada a nadie.
-  prismaMock.$queryRaw.mockResolvedValue([{ staffId: fila?.loyaltyStaffId ?? null, primario: null, clientes: 0, sellos: [], puntos: [] }])
+  prismaMock.$queryRaw.mockResolvedValueOnce([
+    { staffId: fila?.loyaltyStaffId ?? null, primario: null, clientes: 0, sellos: [], puntos: [] },
+  ])
   const tabla = tablaDeUnaVenta(fila!)
   const job = new LoyaltyReconciliationJob({
     prisma: { order: tabla, payment: prismaMock.payment } as any,

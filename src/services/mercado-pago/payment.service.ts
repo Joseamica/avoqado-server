@@ -194,10 +194,21 @@ export async function createPayment(p: CreatePaymentParams): Promise<PaymentResu
     return data
   } catch (err) {
     if (err instanceof AxiosError && err.response) {
-      throw new Error(`MP createPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`)
+      throw Object.assign(new Error(`MP createPayment failed: ${err.response.status} ${JSON.stringify(err.response.data)}`), {
+        mpStatus: err.response.status,
+      })
     }
     throw err
   }
+}
+
+/**
+ * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408 y 409 (puede haber otro envío con la misma llave en camino). Sin
+ * respuesta, o con 5xx, no se sabe.
+ */
+export function mpDijoQueNo(error: unknown): boolean {
+  const status = (error as { mpStatus?: number } | null)?.mpStatus ?? 0
+  return status >= 400 && status < 500 && status !== 408 && status !== 409
 }
 
 /**
@@ -224,6 +235,31 @@ export async function getPayment(accessToken: string, paymentId: string): Promis
     }
     throw err
   }
+}
+
+/**
+ * El pago que MP tiene con esa referencia (`external_reference` = `CheckoutSession.sessionId`), o `null` si contestó que no hay ninguno.
+ * Sin esa lista en la respuesta lanza: «no lo sé» nunca es «no hay». Se busca en 12 meses (el default de MP son 3).
+ */
+export async function buscarPagoPorReferencia(accessToken: string, referencia: string): Promise<{ id: number; status: string } | null> {
+  const { data } = await axios.get<{ results?: Array<{ id: number; status: string; external_reference?: string }> }>(
+    `${API_BASE}/v1/payments/search`,
+    {
+      params: {
+        external_reference: referencia,
+        sort: 'date_created',
+        criteria: 'desc',
+        range: 'date_created',
+        begin_date: 'NOW-11MONTHS',
+        end_date: 'NOW',
+      },
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 15000,
+    },
+  )
+  if (!Array.isArray(data?.results)) throw new Error('MP search: respuesta sin lista de pagos')
+  const pagos = data.results.filter(p => p.external_reference === referencia)
+  return pagos.find(p => p.status === 'approved') ?? pagos[0] ?? null
 }
 
 /**

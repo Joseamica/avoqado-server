@@ -206,6 +206,8 @@ export async function procesarPagoDeMercadoPago(
  * FAILED: antes lo pisaba y la sesión cobrada se escondía de la recuperación
  * (Codex r2 H4). Una aprobación vieja tampoco pisa un FAILED (refunded /
  * charged_back, que MP reporta después de aprobar). completedAt sólo la primera vez.
+ * Un «pendiente» viejo tampoco revive un rechazo (CANCELLED) del MISMO pago: el barrido ya no lo revisa y dejaría apartada su liga de un
+ * solo uso (hz:57ef22f9:D4). Cancelada sólo aquí (sin número de pago), sí se escribe.
  * Devuelve si escribió.
  */
 export async function escribirDesenlaceDeMercadoPago(args: {
@@ -232,7 +234,13 @@ export async function escribirDesenlaceDeMercadoPago(args: {
   const where =
     args.status === 'FAILED'
       ? { id: args.sessionDbId }
-      : { id: args.sessionDbId, status: { notIn: ['COMPLETED' as const, 'FAILED' as const] } }
+      : {
+          id: args.sessionDbId,
+          status: { notIn: ['COMPLETED' as const, 'FAILED' as const] },
+          ...(args.status === 'PENDING' && {
+            OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
+          }),
+        }
   return (await prisma.checkoutSession.updateMany({ where, data })).count > 0
 }
 

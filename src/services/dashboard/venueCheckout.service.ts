@@ -363,6 +363,8 @@ export async function executeMercadoPagoPaymentForVenue(
   if (session.ecommerceMerchant.venueId !== venue.id) {
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
+  // Las sesiones de una liga van por su propio flujo, que revisa si la liga se puede cobrar (hz:57ef22f9:D4).
+  if (session.paymentLinkId) throw new BadRequestError('Este pago es de una liga de pago: se paga desde su página')
   // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
   await assertVenueTakesOnlinePayments(venue.id, session.ecommerceMerchant.id)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {

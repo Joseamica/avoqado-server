@@ -134,7 +134,8 @@ for (const path of paths) {
       expect(session.mpPaymentId).toBe('777')
       // The first operation of the real finalizer is findUnique; no extra read means no entry.
       expect(prismaMock.checkoutSession.findUnique).toHaveBeenCalledTimes(path === 'IPN' ? 0 : 1)
-      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      // La única transacción es la que aparta la liga antes de cobrar (hz:57ef22f9:D4); la del finalizador no corre.
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(path === 'liga' ? 1 : 0)
       expect(prismaMock.order.create).not.toHaveBeenCalled()
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
       expect(mockCreatePosting).not.toHaveBeenCalled()
@@ -247,7 +248,9 @@ describe('cierre perdido de MP: un cobro aprobado nunca se queda sin venta', () 
       eventos.filter(e => e.eventType === 'payment' && ['error', 'pending'].includes(e.processingStatus)).slice(0, 25),
     )
     // El SQL crudo de «sesiones sin venta», evaluado sobre la sesión en memoria con las mismas condiciones.
-    prismaMock.$queryRaw.mockImplementation(async () => {
+    prismaMock.checkoutSession.findMany.mockResolvedValue([]) // envíos sin respuesta de MP: ninguno (los prueba ligaUnSoloUso.integration)
+    prismaMock.$queryRaw.mockImplementation(async (sql: any) => {
+      if (sql.join('?').includes('FROM "PaymentLink"')) return [{ status: 'ACTIVE', isReusable: true, paymentCount: 0 }]
       const abierto = eventos.some(
         e => e.dataId === session.mpPaymentId && ['error', 'pending', 'abandonado', 'ignored'].includes(e.processingStatus),
       )

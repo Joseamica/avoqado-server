@@ -183,7 +183,7 @@ export async function executeMercadoPagoPayment(req: Request, res: Response) {
       success: false,
       error: error.message || 'Error al procesar pago con Mercado Pago',
       // hz:77a30fe8:D1: sólo este código nuestro: con él la página sabe que ESTE envío no cobró. Uno interno nunca se publica.
-      ...(error.code === 'VENUE_NOT_OPERATIONAL' ? { code: error.code } : {}),
+      ...(['VENUE_NOT_OPERATIONAL', 'PAYMENT_NOT_CHARGED'].includes(error.code) ? { code: error.code } : {}),
     })
   }
 }

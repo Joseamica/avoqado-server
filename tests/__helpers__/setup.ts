@@ -678,7 +678,17 @@ prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 const esLecturaDeVersiones = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v')
 // Sellos (hz:eb3cbbf7:D1, dirección C): el sello sube y baja por la cadena de Cambios con una consulta recursiva. Por default, ninguno.
 const esCadenaDelCambio = (sql: any) => Array.isArray(sql) && sql.join('?').includes('cadena-del-cambio')
-prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) || esCadenaDelCambio(sql) ? Promise.resolve([]) : undefined))
+// Ligas de pago (hz:57ef22f9:D4): abrir o cobrar un pago toma la fila de su liga. Por default, activa, reutilizable y sin cobros. Lo de
+// verdad (un solo uso, dos a la vez) lo prueba `ligaUnSoloUso.integration.test.ts` contra Postgres.
+const esLigaTomada = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PaymentLink" WHERE "id" = ? FOR UPDATE')
+prismaMock.$queryRaw = jest.fn((sql: any) =>
+  esLigaTomada(sql)
+    ? Promise.resolve([{ status: 'ACTIVE', isReusable: true, paymentCount: 0 }])
+    : esLecturaDeVersiones(sql) || esCadenaDelCambio(sql)
+      ? Promise.resolve([])
+      : undefined,
+)
+prismaMock.paymentLink.update.mockResolvedValue({})
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])

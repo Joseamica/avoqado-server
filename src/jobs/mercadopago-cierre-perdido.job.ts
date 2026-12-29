@@ -5,6 +5,7 @@ import { logAction } from '../services/dashboard/activity-log.service'
 import { conNegocio } from '../services/demo/candadoDemo'
 import { loadCredentials } from '../services/mercado-pago/connection.service'
 import { procesarPagoDeMercadoPago, type DesenlaceDePagoMp } from '../services/mercado-pago/payment-flow.service'
+import { buscarPagoPorReferencia } from '../services/mercado-pago/payment.service'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
@@ -15,6 +16,8 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  *
  * El aviso de MP (`handleIpn`) responde 200 aunque falle, y el mismo aviso repetido sale como `duplicate`, así que
  * nadie reintentaba. Este barrido retoma, cada 5 min:
+ *   0. envíos de una liga sin respuesta de MP (`CHARGING` sin número de pago, hz:57ef22f9:D4): se le pregunta por la referencia. Si hay
+ *      pago, se anota su número y sigue por el punto 2; si contesta que no hay, la sesión regresa a `PENDING` y la liga queda libre;
  *   1. eventos de pago en `error` (el cierre o la consulta a MP fallaron) o `pending` de más de 3 min (el proceso murió a
  *      la mitad);
  *   2. sesiones con número de pago de MP, sin `Payment`, no reembolsadas (`FAILED`) y sin evento abierto ni desenlace final
@@ -47,6 +50,7 @@ interface Dependencias {
   retryEntry: typeof retry
   procesar: typeof procesarPagoDeMercadoPago
   cargarCredenciales: typeof loadCredentials
+  buscarPago: typeof buscarPagoPorReferencia
   logAction: typeof logAction
 }
 
@@ -56,6 +60,7 @@ const defaults: Dependencias = {
   retryEntry: retry,
   procesar: procesarPagoDeMercadoPago,
   cargarCredenciales: loadCredentials,
+  buscarPago: buscarPagoPorReferencia,
   logAction,
 }
 
@@ -107,6 +112,8 @@ export class MercadoPagoCierrePerdidoJob {
       const now = this.d.now()
       const desde = new Date(now.getTime() - VENTANA_MS)
       const opciones = (context: string) => ({ retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context })
+
+      await this.preguntarPorLosSinRespuesta(desde, new Date(now.getTime() - ESPACIADO_SESION_MS), opciones)
 
       // 2 → 1: sesiones con número de pago de MP, sin venta y sin desenlace final, sin ningún evento abierto de ese pago
       // (si lo hay, ya lo retoma el punto 1). Cada una se revisa como mucho cada 15 min: se le toca `updatedAt`.
@@ -277,6 +284,48 @@ export class MercadoPagoCierrePerdidoJob {
       return r
     } finally {
       this.running = false
+    }
+  }
+
+  /** Punto 0. Si MP no contesta la pregunta, no se adivina: la sesión sigue `CHARGING` y se vuelve a preguntar en la próxima vuelta. */
+  private async preguntarPorLosSinRespuesta(
+    desde: Date,
+    limite: Date,
+    opciones: (context: string) => Parameters<typeof retry>[1],
+  ): Promise<void> {
+    const sinRespuesta = await this.d.retryEntry(
+      () =>
+        this.d.prisma.checkoutSession.findMany({
+          where: {
+            status: 'CHARGING',
+            mpPaymentId: null,
+            createdAt: { gte: desde },
+            updatedAt: { lt: limite },
+            ecommerceMerchant: { provider: { code: 'MERCADO_PAGO' } },
+          },
+          select: { id: true, sessionId: true, ecommerceMerchantId: true, updatedAt: true },
+          orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+          take: LOTE,
+        }),
+      opciones('mercadopago-cierre-perdido.sinRespuesta'),
+    )
+    for (const s of sinRespuesta) {
+      try {
+        const creds = await this.d.cargarCredenciales(s.ecommerceMerchantId)
+        if (!creds) throw new Error('sin credenciales de Mercado Pago')
+        const pago = await this.d.buscarPago(creds.accessToken, s.sessionId)
+        // Con la misma `updatedAt`: si el cliente reintentó su envío mientras se preguntaba, manda ese envío.
+        await this.d.prisma.checkoutSession.updateMany({
+          where: { id: s.id, status: 'CHARGING', mpPaymentId: null, updatedAt: s.updatedAt },
+          data: pago ? { mpPaymentId: String(pago.id), updatedAt: s.updatedAt } : { status: 'PENDING' },
+        })
+        logger.info('[MP barrido] Envío sin respuesta: MP ya contestó', { sessionId: s.sessionId, mpPaymentId: pago?.id ?? null })
+      } catch (error) {
+        logger.warn('[MP barrido] Envío sin respuesta y MP no contestó por él; se vuelve a preguntar', {
+          sessionId: s.sessionId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
     }
   }
 

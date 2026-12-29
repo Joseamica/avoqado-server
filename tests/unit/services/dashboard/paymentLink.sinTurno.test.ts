@@ -146,11 +146,12 @@ describe('[repetirNoDuplica:completeCharge] completeCharge (liga de pago) — S5
     prismaMock.order.create.mockResolvedValue({ id: 'order-123', orderNumber: 'PL-123' } as any)
     prismaMock.payment.create.mockResolvedValue({ id: 'payment-123' } as any)
     createSalePostingInTx.mockResolvedValueOnce({ id: 'posting-intento-abortado' }).mockResolvedValue({ id: 'posting-ganador' })
-    // El primer intento corre completo (ya creó su vale) y LUEGO Postgres lo aborta.
+    // La transacción 1 aparta la liga (hz:57ef22f9:D4). La 2, el primer intento del cobro, corre completa (ya creó su vale) y LUEGO
+    // Postgres la aborta.
     let llamada = 0
     prismaMock.$transaction.mockImplementation((async (cb: any) => {
       const r = await cb(prismaMock)
-      if (++llamada === 1) throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
+      if (++llamada === 2) throw Object.assign(new Error('deadlock detected'), { code: '40P01' })
       return r
     }) as any)
 

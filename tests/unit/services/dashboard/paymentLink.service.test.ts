@@ -1486,6 +1486,7 @@ describe('PaymentLink Service', () => {
       // creara en su propia transacción (o fuera de una), este objeto no sería
       // el primer argumento y la ventana de "cobrado sin deducir" seguiría viva.
       const txClient: any = { ...prismaMock, __tx: true }
+      prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(prismaMock)) // la primera aparta la liga (hz:57ef22f9:D4)
       prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(txClient))
 
       await completeCharge('abc12345', 'cs_pl_test123')
@@ -1510,6 +1511,7 @@ describe('PaymentLink Service', () => {
       armarCobro()
 
       let aplicadoDentroDeLaTx = false
+      prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(prismaMock)) // la primera aparta la liga (hz:57ef22f9:D4)
       prismaMock.$transaction.mockImplementationOnce(async (cb: any) => {
         const r = await cb(prismaMock)
         aplicadoDentroDeLaTx = mockApplySalePosting.mock.calls.length > 0
@@ -2080,6 +2082,7 @@ describe('PaymentLink Service', () => {
       prismaMock.customer.findFirst.mockResolvedValueOnce({ id: CUSTOMER_ID })
       armarCobro()
       const txClient: any = { ...prismaMock, __tx: true }
+      prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(prismaMock)) // la primera aparta la liga (hz:57ef22f9:D4)
       prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(txClient))
 
       await completeCharge('abc12345', 'cs_pl_test123')
@@ -2105,6 +2108,7 @@ describe('PaymentLink Service', () => {
       prismaMock.customer.findFirst.mockResolvedValue(null)
       armarCobro()
       const txClient: any = { ...prismaMock, __tx: true }
+      prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(prismaMock)) // la primera aparta la liga (hz:57ef22f9:D4)
       prismaMock.$transaction.mockImplementationOnce((cb: any) => cb(txClient))
 
       await completeCharge('abc12345', 'cs_pl_test123')
