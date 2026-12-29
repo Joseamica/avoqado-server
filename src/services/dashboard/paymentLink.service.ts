@@ -4780,7 +4780,6 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     { ...session, paymentLinkId: session.paymentLink.id },
     {
       cuenta: creds.mpUserId,
-      metadata: session.metadata,
       pudoCobrar,
     },
   )

@@ -18,7 +18,7 @@ it('🔴 si entre leer y escribir la sesión pasó a CHARGING, no la cancela', a
 
   await expect(cancelCheckoutSession('cs_1', 'm-1')).rejects.toThrow()
   expect(prismaMock.checkoutSession.updateMany).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { sessionId: 'cs_1', status: { in: ['PENDING', 'PROCESSING'] } } }),
+    expect.objectContaining({ where: expect.objectContaining({ sessionId: 'cs_1', status: { in: ['PENDING', 'PROCESSING'] } }) }),
   )
   expect(prismaMock.checkoutSession.update).not.toHaveBeenCalled()
 })

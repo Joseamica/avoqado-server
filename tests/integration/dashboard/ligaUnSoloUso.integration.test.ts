@@ -121,6 +121,7 @@ import { loadCredentials } from '@/services/mercado-pago/connection.service'
 import { escribirDesenlaceDeMercadoPago } from '@/services/mercado-pago/payment-flow.service'
 import { MercadoPagoCierrePerdidoJob } from '@/jobs/mercadopago-cierre-perdido.job'
 import * as posting from '@/services/inventory/inventoryPosting.service'
+import { cancelCheckoutSession } from '@/services/sdk/checkout-session.service'
 import { borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
 
 let m: MundoComisiones
@@ -781,6 +782,90 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       siCobro(a)
       await barrer(32)
       expect(await ventas()).toBe(1)
+    })
+
+    describe('el SERVIDOR se rinde de recuperar un cobro: siempre queda un caso abierto', () => {
+      const cerrarloYa = (resolvedBy: string) =>
+        prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { resolvedAt: new Date(), resolvedBy, resolution: 'x' } })
+      /** Como si ya llevara 71 vueltas fallando: la siguiente es la última. */
+      const ultimaVuelta = async (minutos: number) => {
+        const { count } = await prisma.mercadoPagoWebhookEvent.updateMany({
+          where: { mpUserId: `mp-${m.key}` },
+          data: { processingStatus: 'error', errorMessage: '[barrido 71/72] x' },
+        })
+        expect(count).toBe(1)
+        expect((await barrer(minutos)).abandonados).toBe(1)
+      }
+
+      it.each(['staff', 'SYSTEM'])(
+        '🔴 lo había cerrado %s y el cobro salió después: el mismo caso se vuelve a abrir, con plazo nuevo',
+        async quien => {
+          const { a } = await enDuda()
+          await barrer(16)
+          await cerrarloYa(quien)
+          await prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { dueAt: new Date(0), escalatedAt: new Date(0) } })
+          siCobro(a)
+          await sinPoderGuardarVentas(async () => {
+            await barrer(32)
+            expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: quien }])
+            await ultimaVuelta(37)
+          })
+          expect([await ventas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
+          const caso = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId: m.venueId } })
+          expect(caso).toMatchObject({ resolvedAt: null, resolution: null, resolutionKind: null, escalatedAt: null })
+          expect(caso.dueAt!.getTime()).toBeGreaterThan(Date.now())
+        },
+      )
+
+      it('🔴 «en revisión» llegó antes de los 15 min y después MP dejó de contestar: también nace', async () => {
+        const { a } = await enDuda()
+        await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(a)).id, mpPaymentId: '88', status: 'PENDING' })
+        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+        await barrer(16)
+        expect(await sinConfirmar()).toEqual([]) // una ficha de OXXO o SPEI puede esperar días: no es una duda
+        await ultimaVuelta(21)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+      })
+    })
+
+    it('🔴 «en revisión» y el negocio desconectó su cuenta: ya nadie puede preguntar, así que nace el caso', async () => {
+      const { a } = await enDuda()
+      const { id, ecommerceMerchantId } = await sesion(a)
+      await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING' })
+      await barrer(14)
+      await prisma.ecommerceMerchant.update({ where: { id: ecommerceMerchantId }, data: { providerMerchantId: null } })
+      await barrer(16)
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+
+    it('🔴 cada reintento vuelve a anotar la aprobación: el caso cuenta sus 15 min desde la primera', async () => {
+      const liga = await crearLiga('MERCADO_PAGO')
+      const a = await abrir(liga.shortCode)
+      await sinPoderGuardarVentas(() => pagar(liga.shortCode, a))
+      await prisma.checkoutSession.update({ where: { sessionId: a }, data: { completedAt: new Date(Date.now() - 16 * 60_000) } })
+      await barrer(0)
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+
+    it('🔴 el negocio no puede cancelar desde su sistema un pago que MP tiene en revisión: la liga sigue apartada', async () => {
+      const { liga, a, b } = await enDuda()
+      const { id, ecommerceMerchantId } = await sesion(a)
+      await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING' })
+      await expect(cancelCheckoutSession(a, ecommerceMerchantId)).rejects.toMatchObject({ statusCode: 400 })
+      expect((await sesion(a)).status).toBe('PENDING')
+      await expect(pagar(liga.shortCode, b)).rejects.toMatchObject({ message: PAGO_EN_PROCESO })
+      // Una que nunca se mandó sí se cancela.
+      const c = await abrir((await crearLiga('MERCADO_PAGO')).shortCode)
+      expect((await cancelCheckoutSession(c, (await sesion(c)).ecommerceMerchantId)).status).toBe('CANCELLED')
+    })
+
+    it('🔴 el barrido pasa por la sesión mientras el cliente reintenta: su envío sale igual', async () => {
+      const { liga, a } = await enDuda()
+      const { tarde, seguir } = await llegaTardeConLaCuenta('1', liga.shortCode, a)
+      await barrer(16)
+      seguir()
+      expect(await tarde).toBe('cobró')
+      expect([mockMpCrear.mock.calls.length, await ventas()]).toEqual([2, 1])
     })
 
     it('regresión: con el caso todavía abierto, el mismo cliente sí puede repetir su mismo envío', async () => {

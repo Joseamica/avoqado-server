@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
@@ -7,6 +8,7 @@ import { cuentaDeMp } from '../services/dashboard/ligaDeUnSoloUso.service'
 import {
   abrirCasosDeCobrosSinConfirmar,
   cerrarCobrosYaConfirmados,
+  dejarAbiertoElDeUnCobroAbandonado,
   SIN_VENTA_NI_DESENLACE,
 } from '../services/moneyCases/cobrosDeLigaSinConfirmar'
 import { loadCredentials } from '../services/mercado-pago/connection.service'
@@ -36,7 +38,8 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * `Payment.idempotencyKey = mpPaymentId`). Un cobro recuperado deja `ActivityLog` en la misma transacción que su venta.
  *
  * Tope VISIBLE sin migración: el contador vive en el propio evento (`errorMessage = "[barrido N/MAX] razón"`); al tope el
- * evento pasa a `abandonado` con `logger.error` y `ActivityLog`. Reabrirlo a mano = volver a ponerlo en `error`.
+ * evento pasa a `abandonado` con `logger.error` y `ActivityLog`, y si es de una liga su caso de dinero queda abierto. Reabrirlo a mano =
+ * volver a ponerlo en `error`.
  */
 
 const GRACIA_PENDIENTE_MS = 3 * 60_000
@@ -49,6 +52,18 @@ const LOTE = 25
 /** Preguntas a MP a la vez (hasta 15 s cada una): 25 sin respuesta tardan ~75 s, lejos de los 5 min de la siguiente vuelta. */
 const A_LA_VEZ = 5
 const CONTADOR = /^\[barrido (\d+)\//
+
+const SESION_DE_LIGA = {
+  id: true,
+  sessionId: true,
+  amount: true,
+  metadata: true,
+  updatedAt: true,
+  mpPaymentId: true,
+  ecommerceMerchantId: true,
+  ecommerceMerchant: { select: { providerMerchantId: true, provider: { select: { code: true } } } },
+  paymentLink: { select: { id: true, title: true, venueId: true } },
+} satisfies Prisma.CheckoutSessionSelect
 
 type CronHandle = Pick<CronJob, 'start' | 'stop'>
 
@@ -181,7 +196,7 @@ export class MercadoPagoCierrePerdidoJob {
                 { processingStatus: 'pending', createdAt: { lt: new Date(now.getTime() - GRACIA_PENDIENTE_MS) } },
               ],
             },
-            select: { id: true, mpUserId: true, dataId: true, errorMessage: true },
+            select: { id: true, mpUserId: true, dataId: true, requestId: true, errorMessage: true },
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             take: LOTE,
           }),
@@ -224,11 +239,12 @@ export class MercadoPagoCierrePerdidoJob {
         r.pagos += 1
         const { mpUserId, dataId } = grupo[0]
         const ids = grupo.map(e => e.id)
+        const deEsteCobro = { ids, mpUserId, dataId, sesiones: grupo.flatMap(e => /^barrido:(.+)/.exec(e.requestId)?.[1] ?? []) }
         const intentos = Math.max(...grupo.map(e => intentosDe(e.errorMessage))) + 1
         const comercio = comercioDe.get(mpUserId)
         try {
           if (!comercio) {
-            await this.fallo(r, { ids, mpUserId, dataId, venueId: null, intentos, razon: `no merchant matches mpUserId ${mpUserId}` })
+            await this.fallo(r, { ...deEsteCobro, venueId: null, intentos, razon: `no merchant matches mpUserId ${mpUserId}` })
             continue
           }
           // candado demo, capa 3: el cierre corre con el negocio de su cobro en el contexto.
@@ -237,15 +253,13 @@ export class MercadoPagoCierrePerdidoJob {
             this.d.procesar(comercio, dataId, { creds, auditoriaDeRecuperacion: { eventIds: ids, intentos } }),
           )
           if (desenlace.estado === 'error') {
-            await this.fallo(r, { ids, mpUserId, dataId, venueId: comercio.venueId, intentos, razon: desenlace.detalle ?? desenlace.razon })
+            await this.fallo(r, { ...deEsteCobro, venueId: comercio.venueId, intentos, razon: desenlace.detalle ?? desenlace.razon })
             continue
           }
           resueltos.push({ ids, dataId, venueId: comercio.venueId, intentos, desenlace, mpUserId })
         } catch (error) {
           await this.fallo(r, {
-            ids,
-            mpUserId,
-            dataId,
+            ...deEsteCobro,
             venueId: comercio?.venueId ?? null,
             intentos,
             razon: error instanceof Error ? error.message : String(error),
@@ -311,27 +325,27 @@ export class MercadoPagoCierrePerdidoJob {
 
   /** Punto 0. ponytail: se pregunta cada 15 min mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. */
   private async cobrosDeLigaSinVenta(now: Date, desde: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
+    const haceRato = new Date(now.getTime() - ESPACIADO_SESION_MS)
     const pendientes = await this.d.retryEntry(
       () =>
         this.d.prisma.checkoutSession.findMany({
           where: {
             paymentLinkId: { not: null },
             paymentId: null,
-            // Una aprobada sin venta de hace más de 30 días es de antes de esto: no se le abre caso.
-            OR: [{ status: 'CHARGING' }, { status: 'COMPLETED', mpPaymentId: { not: null }, updatedAt: { gte: desde } }],
-            AND: { updatedAt: { lt: new Date(now.getTime() - ESPACIADO_SESION_MS) } },
+            OR: [
+              { status: 'CHARGING', updatedAt: { lt: haceRato } },
+              // Desde que se supo: cada reintento de guardar su venta mueve `updatedAt`. De hace más de 30 días es de antes de esto.
+              { status: 'COMPLETED', mpPaymentId: { not: null }, completedAt: { gte: desde, lt: haceRato } },
+              // En revisión y el negocio desconectó su cuenta: ya nadie puede preguntar cómo terminó.
+              {
+                status: 'PENDING',
+                mpPaymentId: { not: null },
+                updatedAt: { gte: desde, lt: haceRato },
+                ecommerceMerchant: { providerMerchantId: null },
+              },
+            ],
           },
-          select: {
-            id: true,
-            sessionId: true,
-            amount: true,
-            metadata: true,
-            updatedAt: true,
-            mpPaymentId: true,
-            ecommerceMerchantId: true,
-            ecommerceMerchant: { select: { providerMerchantId: true, provider: { select: { code: true } } } },
-            paymentLink: { select: { id: true, title: true, venueId: true } },
-          },
+          select: SESION_DE_LIGA,
           orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
           take: LOTE,
         }),
@@ -354,17 +368,19 @@ export class MercadoPagoCierrePerdidoJob {
   ): Promise<void> {
     await cerrarCobrosYaConfirmados(this.d.prisma, now)
     if (pendientes.length === 0) return
+    const haceRato = new Date(now.getTime() - ESPACIADO_SESION_MS)
     const where = {
       id: { in: pendientes.map(s => s.id) },
       ...SIN_VENTA_NI_DESENLACE,
-      NOT: { status: 'CHARGING' as const, updatedAt: { gte: new Date(now.getTime() - ESPACIADO_SESION_MS) } },
+      NOT: { status: 'CHARGING' as const, updatedAt: { gte: haceRato } },
     }
     const siguen = new Set((await this.d.prisma.checkoutSession.findMany({ where, select: { id: true }, take: LOTE })).map(s => s.id))
     await abrirCasosDeCobrosSinConfirmar(
       this.d.prisma,
       pendientes.filter(s => siguen.has(s.id)),
     )
-    await this.d.prisma.checkoutSession.updateMany({ where, data: { updatedAt: now } })
+    // A la que se movió hace poco no se le toca: el punto 2 espera a que lleve 15 min quieta.
+    await this.d.prisma.checkoutSession.updateMany({ where: { ...where, updatedAt: { lt: haceRato } }, data: { updatedAt: now } })
   }
 
   /** Sólo «sí hay un pago» prueba algo. «No hay», sin respuesta u otra cuenta de Mercado Pago: no se sabe. */
@@ -398,10 +414,23 @@ export class MercadoPagoCierrePerdidoJob {
 
   private async fallo(
     r: ResultadoDelBarrido,
-    f: { ids: string[]; mpUserId: string; dataId: string; venueId: string | null; intentos: number; razon: string },
+    f: { ids: string[]; mpUserId: string; dataId: string; sesiones: string[]; venueId: string | null; intentos: number; razon: string },
   ): Promise<void> {
     r.errores += 1
     const abandonado = f.intentos >= MAX_INTENTOS
+    if (abandonado) {
+      // Antes de marcarlo: si la base falla aquí, la siguiente vuelta lo repite.
+      const deLiga = await this.d.prisma.checkoutSession.findMany({
+        where: {
+          ...SIN_VENTA_NI_DESENLACE,
+          paymentLinkId: { not: null },
+          OR: [{ mpPaymentId: f.dataId }, { sessionId: { in: f.sesiones } }],
+        },
+        select: SESION_DE_LIGA,
+        take: LOTE,
+      })
+      await dejarAbiertoElDeUnCobroAbandonado(this.d.prisma, deLiga, this.d.now())
+    }
     await this.d.prisma.mercadoPagoWebhookEvent.updateMany({
       where: { id: { in: f.ids } },
       data: {

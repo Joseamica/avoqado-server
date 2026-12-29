@@ -275,16 +275,25 @@ export async function cancelCheckoutSession(sessionId: string, ecommerceMerchant
   // Can only cancel PENDING or PROCESSING sessions
   const cancellableStatuses: CheckoutStatus[] = [CheckoutStatus.PENDING, CheckoutStatus.PROCESSING]
   if (!cancellableStatuses.includes(session.status)) {
-    throw new BadRequestError(`No se puede cancelar una sesión en estado ${session.status}. Sólo se cancelan las que están pendientes o en proceso.`)
+    throw new BadRequestError(
+      `No se puede cancelar una sesión en estado ${session.status}. Sólo se cancelan las que están pendientes o en proceso.`,
+    )
+  }
+
+  // hz:57ef22f9:D4: cancelarla sólo aquí soltaría su liga de un solo uso y Mercado Pago todavía puede cobrar ese pago.
+  if (session.paymentLinkId && session.mpPaymentId) {
+    throw new BadRequestError('Mercado Pago todavía puede cobrar este pago. Cancélalo en Mercado Pago y aquí se actualiza solo.')
   }
 
   // 🔴 Auditoría 2026-09-30: leer el estado y escribir después dejaba pisar un cobro en curso (CHARGING).
   const cancelled = await prisma.checkoutSession.updateMany({
-    where: { sessionId, status: { in: cancellableStatuses } },
+    where: { sessionId, status: { in: cancellableStatuses }, OR: [{ paymentLinkId: null }, { mpPaymentId: null }] },
     data: { status: CheckoutStatus.CANCELLED, cancelledAt: new Date() },
   })
   if (cancelled.count === 0) {
-    throw new BadRequestError('No se puede cancelar la sesión porque su estado cambió. Sólo se cancelan las que están pendientes o en proceso.')
+    throw new BadRequestError(
+      'No se puede cancelar la sesión porque su estado cambió. Sólo se cancelan las que están pendientes o en proceso.',
+    )
   }
 
   const updatedSession = await prisma.checkoutSession.findUniqueOrThrow({ where: { sessionId } })

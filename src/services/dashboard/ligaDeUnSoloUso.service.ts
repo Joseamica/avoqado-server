@@ -10,7 +10,7 @@
  * nadie más puede tener tomada), así que no se cruza con ellos.
  */
 import type Stripe from 'stripe'
-import type { CheckoutStatus, Prisma } from '@prisma/client'
+import { Prisma, type CheckoutSession } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
@@ -159,20 +159,25 @@ export async function abrirPagoDeStripe(
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
  */
 export async function reclamarCobro(
-  sesion: { id: string; sessionId: string; paymentLinkId: string; status: CheckoutStatus; updatedAt: Date },
-  mp?: { cuenta: string; metadata: Prisma.JsonValue; pudoCobrar: boolean },
+  sesion: Pick<CheckoutSession, 'id' | 'sessionId' | 'status' | 'mpPaymentId' | 'metadata'> & { paymentLinkId: string },
+  mp?: { cuenta: string; pudoCobrar: boolean },
 ): Promise<Date> {
-  const anotada = cuentaDeMp(mp?.metadata)
+  const anotada = cuentaDeMp(sesion.metadata)
   const { marca, motivo } = await withDeadlockRetry(
     async tx => {
       const marca = new Date()
       const { count } = await tx.checkoutSession.updateMany({
-        // Sólo si nadie la tocó desde que se leyó: `pudoCobrar`, la cuenta anotada y su número de pago salen de esa lectura.
-        where: { id: sesion.id, status: sesion.status, updatedAt: sesion.updatedAt },
+        // Sólo si sigue como se leyó: `pudoCobrar` y la cuenta anotada salen de esa lectura. `updatedAt` no sirve: el barrido lo mueve.
+        where: {
+          id: sesion.id,
+          status: sesion.status,
+          mpPaymentId: sesion.mpPaymentId,
+          metadata: { equals: sesion.metadata ?? Prisma.AnyNull },
+        },
         data: {
           status: 'CHARGING',
           updatedAt: marca,
-          ...(mp && !anotada && { metadata: { ...(mp.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
+          ...(mp && !anotada && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
         },
       })
       if (count === 0) throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')

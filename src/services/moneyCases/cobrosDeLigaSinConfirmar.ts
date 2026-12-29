@@ -6,7 +6,7 @@ import { abrirCasos } from './abrirCasos'
  * Bandeja de casos de dinero (hz:57ef22f9:D4): una liga de pago mandó un cobro y a los 15 min no hay venta, porque nadie sabe si entró o
  * porque sí entró y la venta no se pudo guardar. Un caso por sesión; lo abre y lo cierra el barrido (`mercadopago-cierre-perdido.job.ts`).
  * 🔴 Sólo se cierra solo si ya hay venta, o si el procesador dijo que no entró o que se devolvió: «en revisión» o «aprobado sin venta» no
- * bastan. El que cerró una persona no se reabre.
+ * bastan. El que cerró una persona no se reabre, salvo que el barrido se rinda (`dejarAbiertoElDeUnCobroAbandonado`).
  */
 export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
 const LLAVE = 'liga-sin-confirmar:'
@@ -52,6 +52,34 @@ export async function abrirCasosDeCobrosSinConfirmar(
       }
     }),
   )
+}
+
+/**
+ * El barrido se rindió con ese cobro: es la última vez que el sistema lo mira solo, así que su caso queda abierto con plazo nuevo aunque
+ * alguien lo hubiera cerrado (lo que revisó fue antes de esto). La nota anterior sigue en la bitácora (`MONEY_CASE_CLOSED`).
+ */
+export async function dejarAbiertoElDeUnCobroAbandonado(
+  db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>,
+  sesiones: Sesion[],
+  now: Date,
+): Promise<void> {
+  if (sesiones.length === 0) return
+  await abrirCasosDeCobrosSinConfirmar(db, sesiones)
+  await db.moneyAnomaly.updateMany({
+    where: {
+      stripeEventId: { in: sesiones.map(s => `${LLAVE}${s.sessionId}`) },
+      category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
+      resolvedAt: { not: null },
+    },
+    data: {
+      resolvedAt: null,
+      resolvedBy: null,
+      resolution: null,
+      resolutionKind: null,
+      escalatedAt: null,
+      dueAt: new Date(now.getTime() + 3 * 24 * 60 * 60_000),
+    },
+  })
 }
 
 /** Una persona ya revisó ese cobro y lo cerró: como el caso no se reabre, su formulario no debe mandar otro. */
