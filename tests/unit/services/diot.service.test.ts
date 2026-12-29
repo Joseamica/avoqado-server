@@ -95,6 +95,22 @@ it('tasa mixta 16% + 8% en un mismo CFDI: reparte ambas bases', async () => {
   expect(row.ivaAcreditableCents).toBe(24_00)
 })
 
+it('🔴 reporta la base guardada, no una calculada desde el IVA (hz:45f9fb9c:D1)', async () => {
+  p.expense.findMany.mockResolvedValue([
+    g({ ivaCents: 400_08, iva16Cents: 400_08, iva16BaseCents: 2500_48 }), // desde el IVA saldría $2,500.50
+    g({ ivaCents: 24_01, iva16Cents: 0, iva8Cents: 24_01, iva8BaseCents: 300_10 }), // y aquí $300.13
+  ])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.rows[0]).toMatchObject({ base16Cents: 2500_48, base8Cents: 300_10 })
+  expect(p.expense.findMany.mock.calls[0][0].select).toMatchObject({ iva16BaseCents: true, iva8BaseCents: true })
+})
+
+it('sin base guardada (panel de antes, CFDI 3.3) la calcula del IVA', async () => {
+  p.expense.findMany.mockResolvedValue([g({ ivaCents: 24_00, iva8Cents: 8_00, iva16BaseCents: 0, iva8BaseCents: 0 })])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.rows[0]).toMatchObject({ base16Cents: 100_00, base8Cents: 100_00 })
+})
+
 it('IVA sin desglose 16/8 → todo se asume 16%', async () => {
   p.expense.findMany.mockResolvedValue([g({ ivaCents: 16_00, iva16Cents: 0, iva8Cents: 0 })])
   const r = await getDiot('v1', '2026-06')

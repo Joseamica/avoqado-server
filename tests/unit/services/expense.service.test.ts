@@ -89,6 +89,87 @@ describe('createExpense', () => {
     expect(dto.paymentStatus).toBe('PAID')
   })
 
+  describe('cuánto se compró a cada tasa de IVA (hz:45f9fb9c:D1)', () => {
+    const guardado = async (gasto: Record<string, unknown>) => {
+      await createExpense('v1', { ...BASE, ...gasto } as typeof BASE, { staffId: 's' })
+      return p.expense.create.mock.calls[0][0].data
+    }
+
+    it('🔴 una compra al 8 % de frontera se guarda al 8 %, no como la mitad al 16 %', async () => {
+      const d = await guardado({ subtotalCents: 1000_00, ivaCents: 80_00, totalCents: 1080_00, iva8BaseCents: 1000_00 })
+      expect(d).toMatchObject({ iva8Cents: 80_00, iva8BaseCents: 1000_00, iva16Cents: 0, iva16BaseCents: 0 })
+    })
+
+    it('🔴 con varias tasas guarda lo que dice la factura, al centavo', async () => {
+      // Desde el IVA saldrían $86.19 y $50.02.
+      const d = await guardado({ subtotalCents: 136_21, ivaCents: 13_79, totalCents: 150_00, iva16BaseCents: 86_21, iva0BaseCents: 50_00 })
+      expect(d).toMatchObject({ iva16Cents: 13_79, iva16BaseCents: 86_21, iva8Cents: 0, iva0BaseCents: 50_00, exentoBaseCents: 0 })
+    })
+
+    it('16 % y 8 % en la misma compra: reparte el IVA y no pierde un centavo', async () => {
+      const d = await guardado({
+        subtotalCents: 200_10,
+        ivaCents: 24_02,
+        totalCents: 224_12,
+        iva16BaseCents: 100_00,
+        iva8BaseCents: 100_10,
+      })
+      expect(d).toMatchObject({ iva8Cents: 8_01, iva16Cents: 16_01 })
+    })
+
+    it('exento con descuento e IEPS: se reparte lo que de verdad se compró', async () => {
+      const d = await guardado({
+        subtotalCents: 100_00,
+        descuentoCents: 10_00,
+        iepsCents: 8_00,
+        ivaCents: 0,
+        totalCents: 98_00,
+        exentoBaseCents: 98_00,
+      })
+      expect(d).toMatchObject({ iva16Cents: 0, iva8Cents: 0, exentoBaseCents: 98_00 })
+    })
+
+    it('110 renglones que redondean su IVA uno por uno (53¢ de más) no son un error', async () => {
+      const d = await guardado({ subtotalCents: 11_216_70, ivaCents: 1_795_20, totalCents: 13_011_90, iva16BaseCents: 11_216_70 })
+      expect(d).toMatchObject({ iva16Cents: 1_795_20, iva16BaseCents: 11_216_70 })
+    })
+
+    it.each([
+      ['IVA del 8 % en una compra que dice ser toda al 16 %', { ivaCents: 80_00, totalCents: 1080_00, iva16BaseCents: 1000_00 }, '$160.00'],
+      ['50¢ de IVA en una compra toda al 0 %', { ivaCents: 50, totalCents: 1000_50, iva0BaseCents: 1000_00 }, '$0.00'],
+      ['dice que nada causa IVA, y trae IVA', { ivaCents: 160_00, totalCents: 1160_00, iva16BaseCents: 0, exentoBaseCents: 0 }, '$0.00'],
+      [
+        'reparte más de lo que compró',
+        { ivaCents: 160_00, totalCents: 1160_00, iva16BaseCents: 1000_00, iva0BaseCents: 5_00 },
+        '$1,005.00',
+      ],
+    ])('🔴 no lo guarda si no tiene sentido: %s', async (_caso, gasto, dice) => {
+      await expect(guardado({ subtotalCents: 1000_00, ...gasto })).rejects.toThrow(dice)
+      expect(p.expense.create).not.toHaveBeenCalled()
+    })
+
+    it('un panel de antes no dice la tasa: todo al 16 %, con su base sólo si el IVA es justo el 16 %', async () => {
+      expect(await guardado({})).toMatchObject({ iva16Cents: 16_00, iva16BaseCents: 100_00 })
+      p.expense.create.mockClear()
+      expect(await guardado({ ivaCents: 8_00, totalCents: 108_00 })).toMatchObject({ iva16Cents: 8_00, iva16BaseCents: 0 })
+    })
+
+    it('con el XML manda la factura: no se le discute nada', async () => {
+      const d = await guardado({
+        source: 'XML_UPLOAD',
+        ivaCents: 8_00,
+        totalCents: 108_00,
+        iva16Cents: 8_00,
+        iva16BaseCents: 50_00,
+        iva8Cents: 0,
+        iva8BaseCents: 0,
+        iva0BaseCents: 55_00, // la suma pasa de los $100.00 del subtotal
+        exentoBaseCents: 0,
+      })
+      expect(d).toMatchObject({ iva16BaseCents: 50_00, iva0BaseCents: 55_00 })
+    })
+  })
+
   it('PPD → UNPAID, sin paidPeriod ni paidCents', async () => {
     const data = (await createExpense('v1', { ...BASE, metodoPago: 'PPD' }, { staffId: 's' }), p.expense.create.mock.calls[0][0].data)
     expect(data.paymentStatus).toBe('UNPAID')

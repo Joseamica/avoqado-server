@@ -237,7 +237,9 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
 
   // Impuestos: traslados (IVA por tasa, IEPS) + retenciones (ISR, IVA).
   let iva16 = 0
+  let iva16Base = 0
   let iva8 = 0
+  let iva8Base = 0
   let iva0Base = 0
   let exentoBase = 0
   let ieps = 0
@@ -253,10 +255,15 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     const factor = String(tr['@_TipoFactor'] ?? '')
     if (code === IMP_IVA) {
       if (factor === 'Exento') exentoBase += base
-      else if (tasa >= 0.155 && tasa <= 0.165) iva16 += importe
-      else if (tasa >= 0.075 && tasa <= 0.085) iva8 += importe
       else if (tasa === 0) iva0Base += base
-      else iva16 += importe // tasa atípica → al 16% por defecto (el contador ajusta)
+      else if (tasa >= 0.075 && tasa <= 0.085) {
+        iva8 += importe
+        iva8Base += base
+      } else {
+        // 16 %; una tasa atípica también cae aquí (el contador ajusta)
+        iva16 += importe
+        iva16Base += base
+      }
     } else if (code === IMP_IEPS) {
       ieps += importe
     }
@@ -309,7 +316,9 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     descuentoCents,
     ivaCents,
     iva16Cents: iva16,
+    iva16BaseCents: iva16Base,
     iva8Cents: iva8,
+    iva8BaseCents: iva8Base,
     iva0BaseCents: iva0Base,
     exentoBaseCents: exentoBase,
     iepsCents: ieps,

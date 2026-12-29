@@ -64,6 +64,7 @@ jest.mock('@/services/fiscal/expense.service', () => ({
   importExpenseFromXml: (...a: unknown[]) => mockImportXml(...(a as [])),
   createExpense: (...a: unknown[]) => mockCreateExpense(...(a as [])),
   listExpenses: (...a: unknown[]) => mockListExpenses(...(a as [])),
+  todoAl16: jest.requireActual('@/services/fiscal/expense.service').todoAl16,
 }))
 jest.mock('@/services/fiscal/expensePosting.service', () => ({
   generateExpensePoliciesForVenue: (...a: unknown[]) => mockGenExpensePolicies(...(a as [])),
@@ -909,6 +910,49 @@ describe('register_expense (write) — gated CFDI + accounting:manage', () => {
     expect(out.gasto.total).toBeCloseTo(1160)
     expect(out.gasto.estatusPago).toBe('PAID')
     expect(mockCreateExpense).toHaveBeenCalled()
+  })
+})
+
+describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
+  const GASTO = {
+    venueId: 'v1',
+    proveedorRfc: 'AAA010101AAA',
+    proveedorNombre: 'Abarrotes',
+    fechaEmision: '2026-06-10',
+    subtotalCents: 100000,
+    ivaCents: 8000,
+    totalCents: 108000,
+    formaPago: '03',
+  }
+  beforeEach(() => {
+    mockPlanGate.mockResolvedValue(null)
+    mockCreateExpense.mockImplementation(async (_v: string, g: object) => ({
+      ...{ iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0 },
+      ...g,
+    }))
+  })
+
+  it.each([
+    ['el IVA no es el 16 % de todo: pudo ser 8 %, o la mitad al 0 %', {}],
+    ['sin IVA: pudo ser tasa 0 % o exento', { ivaCents: 0, totalCents: 100000 }],
+  ])('🔴 no lo supone, pregunta: %s', async (_caso, cambio) => {
+    const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
+    expect(out).toMatchObject({ ok: false, faltaTasaDeIva: true })
+    expect(mockCreateExpense).not.toHaveBeenCalled()
+  })
+
+  it('con lo que compró a cada tasa, lo guarda y contesta cómo quedó', async () => {
+    const out = parse(await call('register_expense', { ...GASTO, iva8BaseCents: 100000 }))
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva8BaseCents: 100000 })
+    expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0 })
+  })
+
+  it.each([
+    ['todo al 16 %', { ivaCents: 16000, totalCents: 116000 }],
+    ['nada causa IVA', { ivaCents: 0, totalCents: 100000, exentoBaseCents: 0 }],
+  ])('no pregunta de más: %s', async (_caso, cambio) => {
+    const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
+    expect(out.ok).toBe(true)
   })
 })
 

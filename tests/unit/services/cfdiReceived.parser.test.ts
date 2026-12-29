@@ -45,6 +45,24 @@ describe('parseCfdiXml', () => {
     expect(r.source).toBe('XML_UPLOAD')
   })
 
+  it('🔴 guarda cuánto se compró a cada tasa, tal como lo dice el XML (hz:45f9fb9c:D1)', () => {
+    const traslados = `<cfdi:Traslado Base="2500.48" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="400.08"/>
+      <cfdi:Traslado Base="300.10" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.080000" Importe="24.01"/>
+      <cfdi:Traslado Base="50.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.000000" Importe="0.00"/>
+      <cfdi:Traslado Base="20.00" Impuesto="002" TipoFactor="Exento"/>
+      <cfdi:Traslado Base="100.00" Impuesto="003" TipoFactor="Tasa" TasaOCuota="0.080000" Importe="8.00"/>`
+    const r = parseCfdiXml(cfdi().replace(/<cfdi:Traslado Base[^>]*>/, traslados), OUR_RFC)
+    expect(r).toMatchObject({
+      iva16BaseCents: 2500_48,
+      iva16Cents: 400_08,
+      iva8BaseCents: 300_10,
+      iva8Cents: 24_01,
+      iva0BaseCents: 50_00,
+      exentoBaseCents: 20_00,
+      iepsCents: 8_00, // su base no es base de IVA
+    })
+  })
+
   it('guard: si el RECEPTOR no es nuestro RFC → BadRequestError', () => {
     expect(() => parseCfdiXml(cfdi({ receptor: 'XAXX010101000' }), OUR_RFC)).toThrow(BadRequestError)
     expect(() => parseCfdiXml(cfdi({ receptor: 'XAXX010101000' }), OUR_RFC)).toThrow(/no es de tu RFC|a nombre de/i)
