@@ -246,13 +246,14 @@ describe('Shopify loader: only NEW SKUs unless told to update the existing ones'
     expect((await read('IQ-NEW')).price.toString()).toBe('800')
   })
 
-  it('with updateExisting overwrites it, resetting what merge always resets (cost, description, tags)', async () => {
+  it('with updateExisting overwrites it, keeping what the file does not send (cost, description, tags; hz:274c81db:D1)', async () => {
     await existing({ sku: 'IQ-OLD', name: 'Camisa a mano', cost: new Prisma.Decimal(200), description: 'Lino', tags: ['verano'] })
 
     await load(true)
 
     const after = await read('IQ-OLD')
-    expect(after).toMatchObject({ name: 'Camisa Shopify', cost: null, description: null, tags: [], type: 'REGULAR', trackInventory: true })
+    expect(after).toMatchObject({ name: 'Camisa Shopify', description: 'Lino', tags: ['verano'], type: 'REGULAR', trackInventory: true })
+    expect(after.cost?.toString()).toBe('200')
     expect(after.price.toString()).toBe('600')
   })
 })

@@ -299,9 +299,13 @@ describe('loadOrderForCfdiFromDb', () => {
     orderMock.mockResolvedValue(anOrder())
     cfgMock.mockResolvedValue(aConfig())
     await loadOrderForCfdiFromDb('o1')
-    // the query must filter payments by status COMPLETED and by eligible type (REGULAR/FAST/legacy null)
+    // the query must filter payments by status COMPLETED and by eligible type (REGULAR/FAST/legacy null); a refund only comes along when it
+    // reopened the balance (hz:57ef22f9:D6), and it never counts as a payment
     const arg = orderMock.mock.calls[0][0]
-    expect(arg.select.payments.where).toEqual({ status: 'COMPLETED', OR: [{ type: { in: ['REGULAR', 'FAST'] } }, { type: null }] })
+    expect(arg.select.payments.where).toEqual({
+      status: 'COMPLETED',
+      OR: [{ type: { in: ['REGULAR', 'FAST'] } }, { type: null }, { reopenedAmount: { gt: 0 } }],
+    })
   })
 
   // ── IVA-included (GROSS) orders — the live TPV reality (taxAmount=0, prices include IVA) ──────

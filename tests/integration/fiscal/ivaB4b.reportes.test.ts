@@ -405,11 +405,11 @@ describe('B4b · 502 órdenes a la misma hora en dos páginas, una con dos cobro
   })
   // Sabotaje: quitar el GROUP BY de la enumeración ⇒ la orden de dos cobros se suma dos veces. Las 501 de importe libre: 116 ⇒ IVA 16 cada una (8016);
   // la doble: 23200 ⇒ IVA 3200. Total 81316 de venta y 11216 de IVA.
-  it('las 503 ventas con su IVA exacto, y nada del otro negocio', async () => {
+  it('las 502 ventas (503 cobros) con su IVA exacto, y nada del otro negocio', async () => {
     const r = await getIncomeStatement(x.venueId, JUNIO)
-    expect(r.metrics.salesCount).toBe(503)
+    expect(r.metrics.salesCount).toBe(502)
     expect(r.revenue).toMatchObject({ grossSalesCents: 81316, ivaCents: 11216 })
-    expect((await getIncomeStatement(y.venueId, JUNIO)).metrics.salesCount).toBe(10)
+    expect((await getIncomeStatement(y.venueId, JUNIO)).metrics.salesCount).toBe(1) // diez cobros de una sola venta
   })
 })
 

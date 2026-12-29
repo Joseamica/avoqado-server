@@ -16,8 +16,8 @@
  *   venue already has, would abort the whole import transaction — those products are imported WITHOUT barcode, reported.
  * - What the product page would reject on its next save (it re-sends sku and gtin): a SKU outside `SKU_REGEX` is not
  *   imported; a barcode longer than `GTIN_MAX_LENGTH` is dropped. Both reported.
- * - A SKU the venue already has is NOT sent by default (YA_EXISTE): importMenu's merge resets its cost, description,
- *   tags… `updateExisting` sends it anyway, for an operator who asked for that.
+ * - A SKU the venue already has is NOT sent by default (YA_EXISTE): importMenu's merge overwrites its name, price,
+ *   category… `updateExisting` sends it anyway, for an operator who asked for that.
  *
  * Both the legacy export headers (`Handle`, `Variant SKU`, `Variant Price`, `Variant Barcode`, `Image Src`,
  * `Variant Image`) and the current ones (`URL handle`, `SKU`, `Price`, `Barcodes`, `Product image URL`,
@@ -79,7 +79,7 @@ export interface ShopifyContext {
   barcodeOwners?: ReadonlyMap<string, string>
   /** SKUs the venue already has (archived ones too: importMenu would restore them). */
   existingSkus?: ReadonlyMap<string, { archived: boolean }>
-  /** Send the existing SKUs too (importMenu merge updates them, resetting cost, description, tags…). Default false. */
+  /** Send the existing SKUs too (importMenu merge updates them; cost, description and tags, which this file does not send, stay). Default false. */
   updateExisting?: boolean
 }
 

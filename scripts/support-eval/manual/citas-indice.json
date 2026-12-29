@@ -12048,7 +12048,7 @@
       },
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/mensajes/leer-mensajes",
@@ -12088,7 +12088,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
@@ -12320,33 +12320,33 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/components/ActivationQrScannerScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt": [
@@ -12358,7 +12358,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
@@ -14667,6 +14667,10 @@
         "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
@@ -14677,6 +14681,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
         "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -15287,6 +15295,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/order.dashboard.service.ts": [
@@ -16653,6 +16665,10 @@
         "sourceRef": "4c2697fc2053fe9fb6b9782a4bf537a16f6d90ef"
       },
       {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
@@ -16671,6 +16687,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -16899,6 +16919,12 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/components/menu/MenuImportDialog.tsx": [
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      }
+    ],
     "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
       {
         "pagina": "dashboard/reservaciones/reclamo-al-banco",
@@ -16933,6 +16959,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
@@ -16951,6 +16981,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
@@ -17409,6 +17443,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
@@ -17429,6 +17467,10 @@
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       },
       {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
         "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       },
@@ -17439,6 +17481,12 @@
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/menuImport.json": [
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/notifications.json": [
@@ -18813,6 +18861,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Menus/Menus.tsx": [
@@ -18867,6 +18919,12 @@
         "sourceRef": "98deb90084736127c1162e44ec94735643ccf9c9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/components/ListaDeTextosField.tsx": [
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -18893,6 +18951,10 @@
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -20295,6 +20357,16 @@
       {
         "pagina": "dashboard/reservaciones/crear-cita",
         "sourceRef": "9b018c52b6c58a1fd94fd398b6d935bf48f42028"
+      }
+    ],
+    "avoqado-web-dashboard:src/services/menuImport.service.ts": [
+      {
+        "pagina": "dashboard/menu/alergenos-y-etiquetas",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
+      },
+      {
+        "pagina": "dashboard/menu/importar-menu",
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [

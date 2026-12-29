@@ -1,0 +1,229 @@
+{
+  "pagina": "dashboard/menu/importar-menu",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1208,
+      "cita": "title: term('menu'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 48,
+      "cita": "menu: 'Menú',"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 90,
+      "cita": "menu: 'Catálogo',"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 338,
+      "cita": "title: t('menu:menumaker.nav.overview')"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 33,
+      "cita": "\"overview\": \"Resumen\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 145,
+      "cita": "{t('overview.importMenu')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 14,
+      "cita": "\"importMenu\": \"Importar Menú\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 506,
+      "cita": "{t('export.basicButton')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 8,
+      "cita": "\"basicButton\": \"Exportar Básico\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 9,
+      "cita": "\"advancedButton\": \"Exportar Avanzado\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 438,
+      "cita": "{t('download.button')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 26,
+      "cita": "\"button\": \"Descargar Plantilla\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/components/menu/MenuImportDialog.tsx",
+      "linea": 540,
+      "cita": "accept=\".csv\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 38,
+      "cita": "\"title\": \"Asignar Columnas\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 321,
+      "cita": "export function adivinarMapeo("
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 134,
+      "cita": "\"next\": \"Siguiente\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 34,
+      "cita": "\"changeFile\": \"Cambiar archivo\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 391,
+      "cita": "export function validateCSV("
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 96,
+      "cita": "\"valid\": \"✓ El CSV es válido y está listo para importar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 130,
+      "cita": "\"import\": \"Importar Menú\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 338
+    },
+    {
+      "permiso": "menu:import",
+      "archivo": "src/pages/Menu/MenuOverview.tsx",
+      "linea": 142
+    },
+    {
+      "permiso": "menu:import",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 7396
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Lo que la fila no trae no se manda",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 549
+    },
+    {
+      "ruta": "Celda vacía de etiquetas o alérgenos: no se toca",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 486
+    },
+    {
+      "ruta": "El SERVIDOR deja lo que no llega",
+      "archivo": "avoqado-server/src/services/dashboard/menu.dashboard.service.ts",
+      "linea": 2424
+    },
+    {
+      "ruta": "Las existencias no se importan",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 90
+    },
+    {
+      "ruta": "Reemplazar Todo apagado",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 77
+    },
+    {
+      "ruta": "Reemplazar Todo encendido",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 79
+    },
+    {
+      "ruta": "Problema: número dudoso",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 256
+    },
+    {
+      "ruta": "Problema: su texto",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 106
+    },
+    {
+      "ruta": "Problema: columnas que no entran",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 41
+    },
+    {
+      "ruta": "Problema: SKU repetido",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 105
+    },
+    {
+      "ruta": "Problema: columnas de más o de menos",
+      "archivo": "src/locales/es/menuImport.json",
+      "linea": 102
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "El panel se usa en el navegador de la computadora."
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "local, base av-db-25-importar-d1",
+    "fecha": "2026-12-29",
+    "fotos": [
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/30-malo-columnas.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/30-malo-previa.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/31-bueno-columnas.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/32-ida-vuelta-previa.png"
+    ],
+    "filasCreadas": [],
+    "nota": "restaurante y spa; archivo exportado y vuelto a subir idéntico, números dudosos, columnas desconocidas"
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

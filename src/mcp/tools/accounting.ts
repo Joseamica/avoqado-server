@@ -2040,6 +2040,14 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       }
       const r = await closePeriod(venueId, period, { staffId: scope.staffId }, reason)
       if (r.needsFiscalSetup) return text({ ok: false, needsFiscalSetup: true })
+      if (r.sinCambios)
+        return text({
+          ok: true,
+          periodo: period,
+          estado: 'CERRADO',
+          sinCambios: true,
+          message: `El periodo ${period} ya estaba cerrado: no se cambió nada, conserva su motivo y su fecha de cierre.`,
+        })
       await auditMcpWrite(scope, {
         action: 'ACCOUNTING_PERIOD_CLOSED',
         entity: 'AccountingPeriodLock',
