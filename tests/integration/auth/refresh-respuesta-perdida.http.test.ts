@@ -58,7 +58,7 @@ afterAll(async () => {
     await prisma.staffVenue.deleteMany({ where: { staffId } })
     await prisma.staff.deleteMany({ where: { id: staffId } })
   }
-  await prisma.venue.deleteMany({ where: { id: venueId } })
+  await prisma.venue.deleteMany({ where: { organizationId: orgId } })
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await new Promise<void>(listo => server.close(() => listo()))
 })
@@ -69,7 +69,8 @@ async function entrar(): Promise<{ access: string; refresh: string }> {
   return { access: res.body.accessToken, refresh: res.body.refreshToken }
 }
 
-const renovar = (refreshToken: string) => request(server).post('/api/v1/mobile/auth/refresh').send({ refreshToken })
+const renovar = (refreshToken: string, venueId?: string, sucursalDeLaCaja?: string) =>
+  request(server).post('/api/v1/mobile/auth/refresh').send({ refreshToken, venueId, sucursalDeLaCaja })
 
 /** Una ruta autenticada cualquiera del POS (exige `sid` vivo). */
 const rutaAutenticada = (access: string) => request(server).get('/api/v1/mobile/auth/passkeys').set('Authorization', `Bearer ${access}`)
@@ -169,4 +170,80 @@ it('si la renovación espera el candado de su familia más de 5 s: 503 SESSION_R
   expect((await sesion(sessionId)).revokedAt).toBeNull()
   // …y el reintento del aparato, con el MISMO R0, entra.
   expect((await renovar(r0)).status).toBe(200)
+})
+
+// hz:4c6cc82a:D19 (Codex r2 #3 y r3 #1): el eco de 60 s devuelve la llave que ya se había emitido, aunque la caja pida ahora OTRA sucursal.
+it('la respuesta se perdió y la caja se cambió de sucursal: si le quitan la anterior, sigue en la nueva; si regresa y se la quitan, sale', async () => {
+  const norte = await prisma.venue.create({ data: { organizationId: orgId, name: `N ${SUF}`, slug: `n-${SUF}`, status: 'ACTIVE' } })
+  await prisma.staffVenue.create({ data: { staffId, venueId: norte.id, role: StaffRole.CASHIER, active: true } })
+  const acceso = (enVenue: string, active: boolean) =>
+    prisma.staffVenue.updateMany({ where: { staffId, venueId: enVenue }, data: { active } })
+  const cuentas = (access: string, enVenue: string) =>
+    request(server).get(`/api/v1/mobile/venues/${enVenue}/orders`).set('Authorization', `Bearer ${access}`)
+  const desdeLaCaja = (peticion: request.Test) => peticion.set('X-Device-Id', `caja-${SUF}`).set('X-Device-Platform', 'ANDROID')
+  const cambiarse = async (refresh: string, a: string) => {
+    const r = await desdeLaCaja(renovar(refresh, a))
+    expect({ status: r.status, cuentas: (await cuentas(r.body.accessToken, a)).status }).toEqual({ status: 200, cuentas: 200 })
+    return r.body.refreshToken as string
+  }
+  /** Se pierde la respuesta de la renovación automática y, antes de 60 s, se cambia: acceso de `a` con la llave de donde estaba. */
+  const cambiarseConLaLlaveAtrasada = async (refresh: string, a: string) => {
+    expect((await renovar(refresh)).status).toBe(200) // esta respuesta nunca llega
+    return cambiarse(refresh, a)
+  }
+  try {
+    const entrada = await desdeLaCaja(request(server).post('/api/v1/mobile/auth/login')).send({ email: CORREO, password: CONTRASENA })
+    const enNorte = await cambiarseConLaLlaveAtrasada(await cambiarse(entrada.body.refreshToken, venueId), norte.id)
+
+    await acceso(venueId, false)
+    const sigue = await renovar(enNorte)
+    expect({ status: sigue.status, message: sigue.body.message }).toEqual({ status: 200, message: undefined })
+    expect((await cuentas(sigue.body.accessToken, norte.id)).status).toBe(200)
+
+    // De regreso a la primera, también con la llave atrasada: ahora le quitan la otra y sigue; le quitan ésta y sale con el motivo.
+    await acceso(venueId, true)
+    const deRegreso = await cambiarseConLaLlaveAtrasada(sigue.body.refreshToken, venueId)
+    await acceso(norte.id, false)
+    const conLaSuya = await renovar(deRegreso)
+    expect((await cuentas(conLaSuya.body.accessToken, venueId)).status).toBe(200)
+
+    await acceso(norte.id, true)
+    await acceso(venueId, false)
+    const sale = await renovar(conLaSuya.body.refreshToken)
+    expect({ status: sale.status, code: sale.body.code }).toEqual({ status: 401, code: 'VENUE_NOT_OPERATIONAL' })
+  } finally {
+    await acceso(venueId, true)
+    await prisma.terminal.deleteMany({ where: { venueId: { in: [venueId, norte.id] } } })
+    await prisma.staffVenue.deleteMany({ where: { staffId, venueId: norte.id } })
+  }
+})
+
+// hz:4c6cc82a:D19 (Codex, ronda de dirección): llave de A, última entrada en A y acceso sólo en B. Sin que la caja lo diga son el mismo caso.
+it('la caja dice dónde está: si se cambió sin internet sigue, y si se quedó en la que perdió sale con el motivo', async () => {
+  const norte = await prisma.venue.create({ data: { organizationId: orgId, name: `D ${SUF}`, slug: `d-${SUF}`, status: 'ACTIVE' } })
+  await prisma.staffVenue.create({ data: { staffId, venueId: norte.id, role: StaffRole.CASHIER, active: true } })
+  try {
+    const entrada = await request(server)
+      .post('/api/v1/mobile/auth/login')
+      .set('X-Device-Id', `caja-d-${SUF}`)
+      .set('X-Device-Platform', 'ANDROID')
+      .send({ email: CORREO, password: CONTRASENA })
+    const enCentro = await renovar(entrada.body.refreshToken, venueId)
+    await prisma.staffVenue.updateMany({ where: { staffId, venueId }, data: { active: false } })
+
+    const seQuedo = await renovar(enCentro.body.refreshToken, undefined, venueId)
+    expect({ status: seQuedo.status, code: seQuedo.body.code }).toEqual({ status: 401, code: 'VENUE_ACCESS_REVOKED' })
+
+    // El rechazo no gastó la llave: la misma, dicha desde la otra, renueva y sirve ahí.
+    const seCambio = await renovar(enCentro.body.refreshToken, undefined, norte.id)
+    expect(seCambio.status).toBe(200)
+    const cuentas = await request(server)
+      .get(`/api/v1/mobile/venues/${norte.id}/orders`)
+      .set('Authorization', `Bearer ${seCambio.body.accessToken}`)
+    expect(cuentas.status).toBe(200)
+  } finally {
+    await prisma.staffVenue.updateMany({ where: { staffId, venueId }, data: { active: true } })
+    await prisma.terminal.deleteMany({ where: { venueId: { in: [venueId, norte.id] } } })
+    await prisma.staffVenue.deleteMany({ where: { staffId, venueId: norte.id } })
+  }
 })

@@ -19,8 +19,9 @@
  * `Discount` con la cuenta ya tomada (Order → Discount). La suma del Mostrador no vive dentro de la venta: su transacción sólo toma filas
  * `Discount`, en una pasada por id ascendente, así que no se cruza con el turno, el premio de sellos, la tarjeta de regalo ni la cuenta.
  *
- * Las filas de Mesas que sumaron quedan con `OrderDiscount.usoContado`; sólo ésas devuelven su uso (al quitarlas, al borrarse su cuenta
- * vacía o al convertirse en cortesía en un folio). El motor de la TPV y el canje del cupón cuentan por su lado.
+ * Las filas de Mesas que sumaron quedan con `OrderDiscount.usoContado`; sólo ésas devuelven su uso (al quitarlas, al anular o dar de
+ * cortesía su renglón, al borrarse su cuenta vacía o al convertirse en cortesía en un folio). El motor de la TPV y el canje del cupón
+ * cuentan por su lado.
  */
 import { Prisma } from '@prisma/client'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -173,6 +174,9 @@ export async function apartarUsoDeMesaEnTx(
  * La venta de Mostrador gasta UN uso de cada descuento de catálogo que lleva (uno por venta aunque se repita en varios renglones), y
  * NUNCA la rechaza (decisión «A»): si el contador queda arriba del tope, deja `DESCUENTO_SOBRE_TOPE` en la misma transacción. Corre
  * en su propia transacción después del commit de la venta. Un id que no es del negocio o que ya no existe no cuenta nada.
+ *
+ * `unoPorFila` (hz:3d4be3d8:D3): la ronda de Mesas con descuentos que la caja puso solos. Va DENTRO de su transacción, con la cuenta ya
+ * tomada, y suma uno por cada fila que lo lleva, porque cada una queda con su marca `usoContado` y devuelve el suyo al irse su renglón.
  */
 export async function sumarUsosDeVentaEnTx(
   tx: TxConReintento,
@@ -182,21 +186,23 @@ export async function sumarUsosDeVentaEnTx(
     discountIds: string[]
     enLaCola?: boolean
     quien?: string | null
+    unoPorFila?: boolean
   },
 ): Promise<string[]> {
   const ids = [...new Set(v.discountIds.filter(Boolean))].sort()
   const contados: string[] = []
   for (const d of await tomarFilas(tx, v.venueId, ids)) {
     contados.push(d.id)
-    await tx.discount.update({ where: { id: d.id }, data: { currentUses: { increment: 1 } } })
+    const usos = v.unoPorFila ? v.discountIds.filter(id => id === d.id).length : 1
+    await tx.discount.update({ where: { id: d.id }, data: { currentUses: { increment: usos } } })
     await avisarSiPasoDelTopeEnTx(tx, {
       venueId: v.venueId,
       orderId: v.orderId,
       discountId: d.id,
       nombre: d.name,
-      usos: d.currentUses + 1,
+      usos: d.currentUses + usos,
       tope: d.maxTotalUses,
-      camino: 'mostrador',
+      camino: v.unoPorFila ? 'mesa' : 'mostrador',
       sinRed: v.enLaCola === true,
       quien: v.quien,
     })

@@ -39,7 +39,7 @@ keywords:
 - Para salir sin hacer nada, toca *Listo*.
 - «Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.»: otro aparato la juntó mientras la tenías abierta. Regresa a *Mesas* y abre la mesa: ahí siguen sus productos.
 - «Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.»: abre la mesa que se va a liberar y toca *Quitar* en *Acciones* › *Descuentos* (o *Cobros por servicio*); junta las cuentas. Revisa el total: lo que pasó toma el % y el servicio de la cuenta que se queda; vuelve a poner sólo lo que falte. Si el aviso sale otra vez, quítalo también en la otra.
-- «Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.»: la cuenta origen es la de la mesa que se libera. Ábrela, quítalo en *Acciones* › *Descuentos*, junta las cuentas y vuelve a ponerlo.
+- «Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.»: la cuenta origen es la de la mesa que se libera. Ábrela, quítalo en *Acciones* › *Descuentos*, junta las cuentas y vuelve a ponerlo. El que la caja puso sola en un producto no estorba: pasa con él.
 - «Ese cambio todavía se está guardando. Espera un momento.»: el internet va lento y el primer toque sigue en camino. No lo repitas: aunque salgas de la mesa termina solo.
 - En el plano sale «Mesa 5: Se aplicará al sincronizar»: el internet falló cuando ya habías salido de la mesa. Quedó guardado y sube solo; no lo repitas. Si sale en rojo «Mesa 5: No se pudo mover la cuenta: …», no se hizo: el aviso trae el motivo.
 - «Mesa 5: No se pudo confirmar. Revisa la cuenta»: abre la mesa y mira si quedó. Si no, hazlo otra vez.

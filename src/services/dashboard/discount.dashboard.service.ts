@@ -13,12 +13,27 @@ import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { cambiosDeDescuento, valorDeDescuento } from './cambiosDeDescuento'
-import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
+import {
+  CAMBIO_CRUZADO,
+  dondeEscribir,
+  esCambioCruzado,
+  huellaDeLaRegla,
+  validarCambioDeDescuento,
+  valorAlEditar,
+} from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { CAMPOS_PARA_ENTRAR_SOLO } from '@/services/shared/descuentoSoloEnLaCaja'
+import {
+  comoQueda,
+  EN_LA_CAJA_SIN_CLIENTE,
+  exigirQueNoSePongaSolo,
+  exigirQuePuedaEntrarSolo,
+  exigirQueSigaEntrandoSolo,
+} from '@/services/shared/descuentoSoloEnLaCajaTx'
 import { anotarDescuentoBorradoEnTx } from '@/services/shared/descuentoBorrado'
 import { getContext } from '@/observability/executionContext'
 
@@ -40,6 +55,7 @@ interface DiscountListItem {
     color: string | null
   } | null
   isAutomatic: boolean
+  autoApplyInPos: boolean
   priority: number
   validFrom: Date | null
   validUntil: Date | null
@@ -84,6 +100,8 @@ interface CreateDiscountRequest {
   customerGroupId?: string
   // Automatic application
   isAutomatic?: boolean
+  /** La CAJA lo pone sola al agregar el producto; `isAutomatic` manda en la tienda en línea. */
+  autoApplyInPos?: boolean
   priority?: number
   // Rules
   minPurchaseAmount?: number
@@ -129,6 +147,8 @@ interface UpdateDiscountRequest {
   targetModifierGroupIds?: string[]
   customerGroupId?: string | null
   isAutomatic?: boolean
+  /** La CAJA lo pone sola al agregar el producto; `isAutomatic` manda en la tienda en línea. */
+  autoApplyInPos?: boolean
   priority?: number
   minPurchaseAmount?: number | null
   maxDiscountAmount?: number | null
@@ -152,6 +172,8 @@ interface UpdateDiscountRequest {
   isStackable?: boolean
   stackPriority?: number
   active?: boolean
+  /** La `fingerprint` del detalle que abrió: si la regla ya es otra, 409 y no se escribe nada. Sin ella, no se compara. */
+  expectedFingerprint?: string
 }
 
 interface DiscountStatsResponse {
@@ -334,8 +356,15 @@ export async function getDiscountById(venueId: string, discountId: string) {
     WHERE od."discountId" = ${discountId} AND o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA}`
   const { total, ligasPagadas } = uso
 
+  // Los mismos dos datos que frenan «Caja». `couponCodes` y `customerDiscounts` de arriba no sirven: traen 10 y también los apagados.
+  const { couponCodes, customerDiscounts } = CAMPOS_PARA_ENTRAR_SOLO
+  const activos = await prisma.discount.findUnique({ where: { id: discountId, venueId }, select: { couponCodes, customerDiscounts } })
+
   return {
     ...discount,
+    fingerprint: huellaDeLaRegla(discount),
+    hasActiveCoupon: !!activos?.couponCodes.length,
+    hasAssignedCustomers: !!activos?.customerDiscounts.length,
     usage: { total, pos: total - ligasPagadas, ligasPagadas },
     value: Number(discount.value),
     minPurchaseAmount: discount.minPurchaseAmount ? Number(discount.minPurchaseAmount) : null,
@@ -376,14 +405,6 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
     }
   }
 
-  // Validate time-based configuration
-  if (data.timeFrom && !data.timeUntil) {
-    throw new BadRequestError('Indica también la hora de fin del horario')
-  }
-  if (data.timeUntil && !data.timeFrom) {
-    throw new BadRequestError('Indica también la hora de inicio del horario')
-  }
-
   // Validate value based on type
   if (data.type === 'PERCENTAGE') {
     if (data.value < 0 || data.value > 100) {
@@ -399,6 +420,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
 
   const discount = await withDeadlockRetry(
     async tx => {
+      await exigirQuePuedaEntrarSolo(tx, { venueId, discountId: null, resultante: comoQueda(null, data) })
       const nuevo = await tx.discount.create({
         data: {
           venueId,
@@ -413,6 +435,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
           targetModifierGroupIds: data.targetModifierGroupIds || [],
           customerGroupId: data.customerGroupId,
           isAutomatic: data.isAutomatic ?? false,
+          autoApplyInPos: data.autoApplyInPos ?? false,
           priority: data.priority ?? 0,
           minPurchaseAmount: data.minPurchaseAmount,
           maxDiscountAmount: data.maxDiscountAmount,
@@ -462,7 +485,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
     entityId: discount.id,
-    data: { name: discount.name, value: valorDeDescuento(discount) },
+    data: { name: discount.name, value: valorDeDescuento(discount), ...(discount.autoApplyInPos && { autoApplyInPos: true }) },
   })
 
   return {
@@ -516,8 +539,9 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
   }
 
   const discount = await withDeadlockRetry(
-    tx =>
-      tx.discount.update({
+    async tx => {
+      await exigirQueSigaEntrandoSolo(tx, { venueId, discountId, cambio: { ...data, value: valor } })
+      return tx.discount.update({
         where: dondeEscribir(discountId, existing, data as unknown as Record<string, unknown>),
         data: {
           ...(data.name !== undefined && { name: data.name }),
@@ -531,6 +555,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
           ...(data.targetModifierGroupIds !== undefined && { targetModifierGroupIds: data.targetModifierGroupIds }),
           ...(data.customerGroupId !== undefined && { customerGroupId: data.customerGroupId }),
           ...(data.isAutomatic !== undefined && { isAutomatic: data.isAutomatic }),
+          ...(data.autoApplyInPos !== undefined && { autoApplyInPos: data.autoApplyInPos }),
           ...(data.priority !== undefined && { priority: data.priority }),
           ...(data.minPurchaseAmount !== undefined && { minPurchaseAmount: data.minPurchaseAmount }),
           ...(data.maxDiscountAmount !== undefined && { maxDiscountAmount: data.maxDiscountAmount }),
@@ -564,7 +589,8 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
             },
           },
         },
-      }),
+      })
+    },
     { etiqueta: 'updateDiscount' },
   ).catch(error => {
     throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
@@ -650,6 +676,7 @@ export async function cloneDiscount(venueId: string, discountId: string, created
           targetModifierGroupIds: original.targetModifierGroupIds,
           customerGroupId: original.customerGroupId,
           isAutomatic: original.isAutomatic,
+          autoApplyInPos: false, // «Caja» se marca a mano en cada uno
           priority: original.priority,
           minPurchaseAmount: original.minPurchaseAmount,
           maxDiscountAmount: original.maxDiscountAmount,
@@ -837,11 +864,28 @@ export async function assignDiscountToCustomer(
   const invalido = validarCambioDeDescuento(existing, cambio)
   if (invalido) throw new BadRequestError(invalido)
 
-  if (existing) {
-    // Update existing assignment. El límite sólo se escribe si se manda: reescribir el leído pisaba el de otra edición
-    // hecha en medio (Codex, diseño D14 v2 #2); si se manda, se escribe sólo si sigue como se leyó.
-    const updated = await prisma.customerDiscount
-      .update({
+  const include = {
+    discount: { select: { id: true, name: true, type: true, value: true } },
+    customer: { select: { id: true, firstName: true, lastName: true, email: true } },
+  }
+  const assignment = await withDeadlockRetry(
+    async tx => {
+      await exigirQueNoSePongaSolo(tx, venueId, discountId, EN_LA_CAJA_SIN_CLIENTE)
+      if (!existing)
+        return tx.customerDiscount.create({
+          data: {
+            customerId,
+            discountId,
+            assignedById,
+            validFrom: options?.validFrom,
+            validUntil: options?.validUntil,
+            maxUses: options?.maxUses,
+          },
+          include,
+        })
+      // Update existing assignment. El límite sólo se escribe si se manda: reescribir el leído pisaba el de otra edición
+      // hecha en medio (Codex, diseño D14 v2 #2); si se manda, se escribe sólo si sigue como se leyó.
+      return tx.customerDiscount.update({
         where: dondeEscribir(existing.id, { maxUses: existing.maxUses }, cambio),
         data: {
           active: true,
@@ -851,37 +895,16 @@ export async function assignDiscountToCustomer(
           // Quien reasigna se queda como autor; sin ficha, null (no la ficha de quien la asignó antes).
           assignedById: assignedById ?? null,
         },
-        include: {
-          discount: { select: { id: true, name: true, type: true, value: true } },
-          customer: { select: { id: true, firstName: true, lastName: true, email: true } },
-        },
+        include,
       })
-      .catch(error => {
-        throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
-      })
-    logger.info(`🎟️ Customer discount updated: ${discount.name} for customer ${customerId}`)
-    registrarAsignacion(updated.id, true)
-    return updated
-  }
-
-  // Create new assignment
-  const assignment = await prisma.customerDiscount.create({
-    data: {
-      customerId,
-      discountId,
-      assignedById,
-      validFrom: options?.validFrom,
-      validUntil: options?.validUntil,
-      maxUses: options?.maxUses,
     },
-    include: {
-      discount: { select: { id: true, name: true, type: true, value: true } },
-      customer: { select: { id: true, firstName: true, lastName: true, email: true } },
-    },
+    { etiqueta: 'assignDiscountToCustomer' },
+  ).catch(error => {
+    throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
   })
 
   logger.info(`🎟️ Discount assigned to customer: ${discount.name} -> ${customerId}`)
-  registrarAsignacion(assignment.id, false)
+  registrarAsignacion(assignment.id, !!existing)
 
   return assignment
 }

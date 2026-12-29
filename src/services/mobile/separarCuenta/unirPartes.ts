@@ -7,6 +7,7 @@ import { aCentavos, comoJson, esParteDePorcentaje, leerReparto, type RepartoDesc
 import { tomarFilas } from '@/services/shared/usoDelDescuento'
 import { estadoDeLaCuenta } from '@/services/tpv/tarjetaDeLaCuenta'
 import type { TxConReintento } from '@/utils/serializableRetry'
+import { renglonDelEspejo } from './espejoDeUnRenglon'
 import { huellaDeLaCuentaEnTx } from './huellaDeLaCuenta'
 import { TOPE_DE_FILAS_AL_SEPARAR } from './separacionCuadra'
 import { respuestaGuardada } from './separarEnLaCola'
@@ -161,14 +162,20 @@ export async function exigirQueNadaCambioEnTx(tx: TxConReintento, venueId: strin
 
 /**
  * «Deshacer», con los productos ya de regreso: cada descuento y cada cargo vuelve a su fila de antes (las de la original son las mismas:
- * separar sólo les cambia estas columnas), las partes de la nueva se van y la cabecera es la de antes. El canje que ESTA separación ligó
- * a la aplicación se suelta; el que ya la tenía se queda.
+ * separar sólo les cambia estas columnas), las partes de la nueva se van y la cabecera es la de antes. El de un solo producto se había ido
+ * entero con él: recupera su cuenta y no se borra nunca (hz:3d4be3d8:D3). El canje que ESTA separación ligó a la aplicación se suelta; el
+ * que ya la tenía se queda.
  */
 export async function reponerLoDeAntesEnTx(tx: TxConReintento, separacion: SeparacionDeCuenta) {
   const { sourceOrderId, newOrderId } = separacion
   const { cuenta, descuentos, cargos } = loDeAntes(separacion)
-  await tx.orderDiscount.deleteMany({ where: { orderId: newOrderId } }) // sus cargos ya se fueron con la unión
+  await tx.orderDiscount.updateMany({
+    where: { orderId: newOrderId, id: { in: descuentos.map(d => d.id) } },
+    data: { orderId: sourceOrderId },
+  })
+  await tx.orderDiscount.deleteMany({ where: { orderId: newOrderId } }) // sólo lo que nació al separar; sus cargos ya se fueron con la unión
   for (const d of descuentos) {
+    if (renglonDelEspejo(d) !== null) continue // separar no le cambió nada más
     await tx.orderDiscount.update({
       where: { id: d.id },
       data: {
@@ -251,8 +258,9 @@ export async function partesQueSeJuntanEnTx(tx: TxConReintento, venueId: string,
   if (Math.max(descuentos.length, cargos.length, yaTenia.length) >= TOPE_DE_FILAS_AL_SEPARAR) {
     throw new BadRequestError('Estas cuentas son demasiado grandes para juntarlas.', 'CUENTA_DEMASIADO_GRANDE')
   }
+  // Los de un solo producto no se comparan ni se funden: se van con él (`mergeOrdersInTransaction`).
   const de = (orderId: string) => ({
-    descuentos: descuentos.filter(f => f.orderId === orderId),
+    descuentos: descuentos.filter(f => f.orderId === orderId && renglonDelEspejo(f) === null),
     cargos: cargos.filter(f => f.orderId === orderId),
   })
   const enCero: Centavos = Object.fromEntries(yaTenia.map(i => [i.id, 0] as const))

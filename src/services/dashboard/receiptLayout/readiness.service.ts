@@ -11,7 +11,7 @@ import { RECEIPT_VENUE_SELECT } from './devicePayload.service'
  * intérprete. Contarlas daría un «no soporta» permanente que asusta al negocio sin informarle
  * de nada — y la lista de aparatos existe justamente para no mentirle.
  */
-const TIPOS_QUE_INTERPRETAN = ['TPV_ANDROID', 'TPV_IOS', 'POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'] as const
+export const TIPOS_QUE_INTERPRETAN = ['TPV_ANDROID', 'TPV_IOS', 'POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'] as const
 
 /**
  * Versión mínima que sabe interpretar una receta, para un aparato de este TIPO y esta MARCA.

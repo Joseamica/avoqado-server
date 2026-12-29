@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/asistencia/registrar-entrada-y-salida",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8",
+  "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42",
   "version": "2.25.1",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1622,
+      "linea": 1640,
       "cita": "navController.navigate(NavRoute.Timeclock.createRoute(vId, pin, fromHome = true, autoAction = \"clockIn\"))"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1633,
+      "linea": 1651,
       "cita": "navController.navigate(NavRoute.Timeclock.createRoute(vId, pin, fromHome = true, autoAction = \"clockOut\"))"
     },
     {
@@ -77,12 +77,7 @@
     {
       "ruta": "Antes: la tarjeta sale si el negocio pide la entrada o hay una abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 1112
-    },
-    {
-      "ruta": "Si aparece «Registra tu entrada» en los botones: el negocio pide la entrada",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 861
+      "linea": 1111
     },
     {
       "ruta": "Problema: el botón ENTRADA",
@@ -97,7 +92,7 @@
     {
       "ruta": "Problema: al regresar al inicio se vuelve a leer la asistencia",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1472
+      "linea": 1506
     },
     {
       "ruta": "Problema: si la terminal pide foto (requireClockInPhoto / requireClockOutPhoto)",
@@ -138,6 +133,31 @@
       "ruta": "Problema: la foto no sube",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt",
       "linea": 559
+    },
+    {
+      "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
+      "linea": 662
+    },
+    {
+      "ruta": "Si aparece «Registra tu entrada» en los botones: el negocio pide la entrada",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 21
+    },
+    {
+      "ruta": "Problema: en descanso, los botones dicen «Estás en descanso»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 19
+    },
+    {
+      "ruta": "Problema: deslizar hacia abajo el inicio vuelve a leer la asistencia",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt",
+      "linea": 662
+    },
+    {
+      "ruta": "Si los botones dicen «Cargando…»: está leyendo la asistencia",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 20
     }
   ],
   "aparato": {

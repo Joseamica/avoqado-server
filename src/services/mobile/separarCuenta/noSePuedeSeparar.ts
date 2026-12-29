@@ -11,6 +11,7 @@ import { rechazarSiEsImportada } from '@/services/shared/ordenImportada'
 import { clienteDelFiado } from '@/services/shared/porCobrar'
 import { aCentavos, leerReparto, reduccionesQueNoVuelven } from '@/services/shared/repartoDescuento'
 import { rechazarSiRestaronIvaConLaReglaAnterior } from '@/services/shared/repartoDescuentoTx'
+import { renglonDelEspejo } from './espejoDeUnRenglon'
 
 const QUITA_LOS_DESCUENTOS_PARA_SEPARAR =
   'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.'
@@ -64,8 +65,9 @@ export async function exigirQueSePuedaSeparar(
   }
   // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
   rechazarSiLaCuentaTieneVales(cuenta)
-  // Un descuento de CUENTA (cupón, %, fijo) se parte por producto; lo demás se sigue rechazando como antes (premio, cortesía de
-  // cuenta, canje de puntos, dirigido a productos, filas sin reparto). El IVA que restó con la regla anterior no se sabe repartir.
+  // Un descuento de CUENTA (cupón, %, fijo) se parte por producto y el de UN producto se va con él; lo demás se sigue rechazando como antes
+  // (premio, cortesía de cuenta, canje de puntos, dirigido a productos, filas sin reparto). El IVA que restó con la regla anterior no se
+  // sabe repartir.
   rechazarSiRestaronIvaConLaReglaAnterior(reduccionesQueNoVuelven(cuenta.contratoDePrecio, descuentos))
   const conPremio =
     descuentos.length > 0
@@ -102,9 +104,11 @@ export async function noSePuedeSeparar(...cuenta: Parameters<typeof exigirQueSeP
 
 /**
  * Un descuento que se parte por producto (T-S): de toda la cuenta (cupón, %, fijo) o ya partido antes, con su reparto que suma su
- * importe. Lo demás se sigue rechazando: premio, cortesía de cuenta, canje de puntos, vales, espejo de un producto o dirigido.
+ * importe. O el de UN producto, que viaja entero con él (hz:3d4be3d8:D3). Lo demás se sigue rechazando: premio, cortesía, canje de puntos,
+ * vales, espejo de varios productos o dirigido.
  */
 function sePuedePartir(f: Descuento) {
+  if (renglonDelEspejo(f) !== null) return true
   // La cortesía de cuenta del catálogo se guarda con `type: 'COMP'` y sin `isComp` (Mesas y el cupón de la terminal).
   if (f.isComp || f.type === 'COMP' || f.loyaltyTransactionId != null) return false
   const reparto = leerReparto(f.reparto)

@@ -7,6 +7,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { listProducts } from '@/controllers/mobile/product.mobile.controller'
+import { automaticosDeLaCaja } from '@/services/mobile/automaticosDeLaCaja.service'
 import { computeInventoryAvailability } from '@/services/dashboard/product.dashboard.service'
 import { toLegacyProductPayload } from '@/utils/legacyProductPayload'
 import { withVariantFields } from '@/services/product-variants/variantPayload'
@@ -19,7 +20,11 @@ import {
   VIDA_DEL_CATALOGO_MS,
 } from '@/services/mobile/catalogoMovil.cache'
 
+// La lista de los descuentos que se ponen solos tiene su propia prueba (`automaticosDeLaCaja`).
+jest.mock('@/services/mobile/automaticosDeLaCaja.service', () => ({ automaticosDeLaCaja: jest.fn() }))
+
 const prismaMock = prisma as any
+const automaticos = automaticosDeLaCaja as jest.Mock
 
 /** Un producto con lo que de verdad trae Prisma: Decimal, Date, categoría, modificadores, inventario y receta. */
 function producto(id: string, precio: string) {
@@ -51,13 +56,13 @@ function producto(id: string, precio: string) {
   }
 }
 
-/** Cómo armaba el cuerpo el servidor ANTES de D6 (res.json del sobre completo). */
-function cuerpoDeAntes(productos: any[], catalogAt: string) {
+/** Cómo armaría el cuerpo `res.json` con el sobre completo, como el servidor antes de D6. */
+function cuerpoDeAntes(productos: any[], catalogAt: string, automaticos: unknown[] = []) {
   const data = productos.map(p => {
     const l = withVariantFields(toLegacyProductPayload(p))
     return { ...l, ...computeInventoryAvailability(l) }
   })
-  return JSON.stringify({ success: true, data, catalogAt })
+  return JSON.stringify({ success: true, data, catalogAt, automaticos })
 }
 
 /** El cuerpo EXACTO que sale por la red: `res.json` lo convierte con JSON.stringify; `res.send` ya lo trae en texto. */
@@ -79,6 +84,7 @@ async function pedir(venueId = 'v1') {
 describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
   beforeEach(() => {
     vaciarCacheDelCatalogoMovil()
+    automaticos.mockResolvedValue([])
     jest.useFakeTimers()
     jest.setSystemTime(new Date('2026-11-04T18:39:51.000Z'))
   })
@@ -105,8 +111,36 @@ describe('D6 — catálogo del POS: no se vuelve a armar si no cambió', () => {
     const texto = await pedirTexto()
     expect(texto).toBe(cuerpoDeAntes(productos, '2026-11-04T18:44:51.000Z'))
     const segunda = JSON.parse(texto)
-    expect(Object.keys(segunda)).toEqual(['success', 'data', 'catalogAt'])
+    expect(Object.keys(segunda)).toEqual(['success', 'data', 'catalogAt', 'automaticos'])
     expect(segunda.data[0]).not.toHaveProperty('createdById')
+  })
+
+  it('hz:3d4be3d8:D3 · los descuentos que se ponen solos se leen en CADA bajada, también con el catálogo ya guardado', async () => {
+    const productos = [producto('p1', '45')]
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    prismaMock.product.findMany.mockResolvedValue(productos)
+    const regla = (value: number) => ({ id: 'd1', name: 'Café «de tarde» \\ "2x"', value })
+
+    automaticos.mockResolvedValue([regla(20)])
+    expect(await pedirTexto()).toBe(cuerpoDeAntes(productos, '2026-11-04T18:39:51.000Z', [regla(20)]))
+    automaticos.mockResolvedValue([regla(10)])
+    expect(await pedirTexto()).toBe(cuerpoDeAntes(productos, '2026-11-04T18:39:51.000Z', [regla(10)]))
+
+    expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1)
+    expect(automaticos).toHaveBeenLastCalledWith('v1', new Date('2026-11-04T18:39:51.000Z')) // la misma hora que `catalogAt`
+  })
+
+  it('🔴 hz:3d4be3d8:D3 · si esos descuentos no se pueden leer, la bajada falla: con una lista vacía la caja borraría los suyos', async () => {
+    prismaMock.$queryRaw.mockResolvedValue([{ version: 'ver-1' }])
+    prismaMock.product.findMany.mockResolvedValue([producto('p1', '45')])
+    automaticos.mockRejectedValue(new Error('sin base'))
+    const res: any = { json: jest.fn(), send: jest.fn(), type: jest.fn().mockReturnThis() }
+    const next = jest.fn()
+    await listProducts({ params: { venueId: 'v1' } } as any, res, next)
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'sin base' }))
+    expect(res.json).not.toHaveBeenCalled()
+    expect(res.send).not.toHaveBeenCalled()
   })
 
   it('si la versión cambió (un precio, el stock, un modificador), se vuelve a leer y sale lo nuevo', async () => {

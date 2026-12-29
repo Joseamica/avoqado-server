@@ -143,6 +143,7 @@ describe('H1A internal-field legacy boundaries', () => {
 
   it('sanitizes mobile Product list/create/update before availability fields are added', async () => {
     prismaMock.product.findMany.mockResolvedValue([internalProduct] as never)
+    prismaMock.discount.findMany.mockResolvedValue([] as never)
     prismaMock.product.create.mockResolvedValue(internalProduct as never)
     prismaMock.product.findFirst.mockResolvedValue({ id: productId } as never)
     prismaMock.product.update.mockResolvedValue(internalProduct as never)

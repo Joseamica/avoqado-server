@@ -123,6 +123,26 @@ describe.each(PUERTAS)('desde %s', (_puerta, puerta, origen) => {
   })
 })
 
+describe.each(PUERTAS)('hz:3d4be3d8:D3 · las dos horas o ninguna, desde %s', (_puerta, puerta) => {
+  /** El panel avisa con un error; la tableta, con su código. */
+  const codigo = (r: Promise<unknown>) => r.then(n => (typeof n === 'number' ? n : 200)).catch(e => e.statusCode)
+
+  it('🔴 no queda con una sola, ni al crear ni al cambiar; con las dos, sí', async () => {
+    const nuevo = { name: 'Martes', type: 'PERCENTAGE', value: 10 }
+    expect(await codigo(puerta.crearDescuento({ ...nuevo, timeFrom: '18:00' }))).toBe(400)
+    expect(await codigo(puerta.cambiarDescuento({ timeUntil: '22:00' }))).toBe(400)
+    expect(prismaMock.discount.create).not.toHaveBeenCalled()
+    expect(prismaMock.discount.update).not.toHaveBeenCalled()
+    expect(await codigo(puerta.cambiarDescuento({ timeFrom: '18:00', timeUntil: '22:00' }))).toBe(200)
+  })
+
+  it('🔴 si alguien las movió en ese instante, se escribe sólo sobre lo leído', async () => {
+    prismaMock.discount.findFirst.mockResolvedValue({ ...descuento, timeFrom: '18:00', timeUntil: '22:00' } as never)
+    await puerta.cambiarDescuento({ timeFrom: '17:00' })
+    expect(prismaMock.discount.update.mock.calls[0][0].where).toEqual({ id: 'd1', timeFrom: '18:00', timeUntil: '22:00' })
+  })
+})
+
 describe('desde la tableta', () => {
   it('🔴 cada asiento dice quién, qué hizo y sobre cuál', async () => {
     await enLaTableta.crearDescuento({ name: 'Martes', type: 'PERCENTAGE', value: 10 })

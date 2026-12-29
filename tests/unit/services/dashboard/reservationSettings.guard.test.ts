@@ -256,6 +256,16 @@ describe('reservation staff-aware settings', () => {
     expect(normalizeReservationSettingsUpdate({ depositPaymentWindow: null })).toMatchObject({ depositPaymentWindow: null })
   })
 
+  it('la duración de la mesa se guarda y se regresa a automática (`null`) por los dos caminos; sin fila es automática (hz:dfe25992:D22)', async () => {
+    for (const tableDurationMin of [90, null]) {
+      expect(normalizeReservationSettingsUpdate({ tableDurationMin })).toEqual({ tableDurationMin })
+      expect(normalizeReservationSettingsUpdate({ scheduling: { tableDurationMin } })).toEqual({ tableDurationMin })
+    }
+    expect(normalizeReservationSettingsUpdate({ scheduling: { slotIntervalMin: 30 } })).not.toHaveProperty('tableDurationMin')
+    prismaMock.reservationSettings.findUnique.mockResolvedValueOnce(null)
+    expect((await getReservationSettings(VENUE)).scheduling.tableDurationMin).toBeNull()
+  })
+
   it('persists flat opt-ins, including false, using explicit undefined checks', async () => {
     await updateReservationSettings(VENUE, {
       capacityMode: 'per_staff',
@@ -450,6 +460,7 @@ describe('updateReservationSettings — transactional staff-aware activation gat
       where: { venueId: VENUE },
       create: expect.objectContaining({ venueId: VENUE, capacityMode: 'pacing', showStaffPicker: false }),
       update: expect.objectContaining({ capacityMode: 'pacing', showStaffPicker: false }),
+      omit: { politicasAnteriores: true }, // hz:2790c379:D2: el historial no sale en la respuesta
     })
     expect(logAction).toHaveBeenCalledTimes(1)
   })

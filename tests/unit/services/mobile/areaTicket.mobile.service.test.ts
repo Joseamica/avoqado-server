@@ -1030,7 +1030,7 @@ describe('vales por área — los descuentos sobreviven (B2c, P5)', () => {
         discountId: 'd10',
         appliedToItemIds: ['oi-new'],
         appliedById: 'sv-1',
-        reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-new': 500 } },
+        reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, descuentoId: 'd10', renglones: { 'oi-new': 500 } },
       }),
     })
     expect(Number(escrito().discountAmount)).toBe(5)
@@ -1057,7 +1057,7 @@ describe('vales por área — los descuentos sobreviven (B2c, P5)', () => {
         orderId: 'order-1',
         discountId: 'd10',
         appliedToItemIds: ['oi-1'],
-        reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-1': 500 } },
+        reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, descuentoId: 'd10', renglones: { 'oi-1': 500 } },
       }),
     })
   })

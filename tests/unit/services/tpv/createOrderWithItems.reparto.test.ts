@@ -98,7 +98,14 @@ it('cortesía (espejo), artículo (espejo) y orden (CUENTA con base): repartos e
   } as any)
   const [comp, articulo, orden] = creadas
   expect(comp.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-2': 5000 } })
-  expect(articulo.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-1': 1000 } })
+  expect(articulo.reparto).toEqual({
+    v: 1,
+    alcance: 'DIRIGIDO',
+    conPromociones: null,
+    espejo: true,
+    descuentoId: 'art10',
+    renglones: { 'oi-1': 1000 },
+  })
   expect(orden.reparto).toEqual({
     v: 1,
     alcance: 'CUENTA',

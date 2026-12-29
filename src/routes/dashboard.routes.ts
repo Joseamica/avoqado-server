@@ -12582,7 +12582,7 @@ router.get(
  *       - { name: venueId, in: path, required: true, schema: { type: string } }
  *       - { name: from, in: query, schema: { type: string }, description: 'AAAA-MM-DD (día del negocio). Sin fechas, los últimos 30 días' }
  *       - { name: to, in: query, schema: { type: string } }
- *       - { name: reason, in: query, schema: { type: string }, description: 'Un motivo exacto, o __SIN_MOTIVO__' }
+ *       - { name: reason, in: query, schema: { type: string }, description: 'Un motivo exacto, __SIN_MOTIVO__ (alguien lo dio sin motivo) o __AUTOMATICO__ (se puso solo)' }
  *       - { name: page, in: query, schema: { type: integer } }
  *       - { name: pageSize, in: query, schema: { type: integer, maximum: 100 } }
  *     responses:
@@ -12634,6 +12634,31 @@ router.get(
   checkPermission('discounts:read'),
   validateRequest(z.object({ params: DiscountVenueParamsSchema })),
   discountController.getActiveAutomaticDiscounts,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/discounts/pos-devices:
+ *   get:
+ *     tags: [Discounts]
+ *     summary: Qué aparatos del negocio ya ponen solo un descuento marcado para la caja
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: 'supporting (cuántos ya lo hacen) y notSupporting (name, platform, brand, appVersion)' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ */
+// Antes de `/:discountId`: si no, «pos-devices» se lee como el id de un descuento.
+router.get(
+  '/venues/:venueId/discounts/pos-devices',
+  authenticateTokenMiddleware,
+  checkPermission('discounts:read'),
+  validateRequest(z.object({ params: DiscountVenueParamsSchema })),
+  discountController.getDiscountPosDevices,
 )
 
 /**

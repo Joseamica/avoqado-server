@@ -2,13 +2,13 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
-import { listarDescuentosAplicados, PAGINA_MAXIMA, SIN_MOTIVO } from '@/services/dashboard/descuentosAplicados.service'
+import { AUTOMATICO, listarDescuentosAplicados, PAGINA_MAXIMA, SIN_MOTIVO } from '@/services/dashboard/descuentosAplicados.service'
 
 const db = prismaMock as any
 
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): los totales y los motivos cuentan APLICACIONES, en la base. Dos
 // agregados: el del GROUP BY (motivos) y el de totales.
-const conAgregados = (grupos: Array<{ reason: string | null; cuantos: number; importe: Decimal }>) =>
+const conAgregados = (grupos: Array<{ reason: string | null; automatico: boolean; cuantos: number; importe: Decimal }>) =>
   db.$queryRaw
     .mockReset()
     .mockImplementation(async (sql: string[]) =>
@@ -19,8 +19,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   db.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
   conAgregados([
-    { reason: 'Queja del cliente', cuantos: 2, importe: new Decimal('30') },
-    { reason: null, cuantos: 1, importe: new Decimal('15.5') },
+    { reason: 'Queja del cliente', automatico: false, cuantos: 2, importe: new Decimal('30') },
+    { reason: null, automatico: false, cuantos: 1, importe: new Decimal('15.5') },
   ])
   db.orderDiscount.count = jest.fn().mockResolvedValue(3)
   db.orderDiscount.findMany = jest.fn().mockResolvedValue([
@@ -33,6 +33,7 @@ beforeEach(() => {
       amount: new Decimal('20'),
       reason: 'Queja del cliente',
       reasonComment: 'tardó',
+      isAutomatic: false,
       order: { orderNumber: 'A-12', createdAt: new Date('2026-11-16T17:40:00Z'), clientCreatedAt: null },
       appliedBy: { staff: { firstName: 'Ana', lastName: 'López' } },
       authorizedBy: { staff: { firstName: 'Beto', lastName: null } },
@@ -61,10 +62,33 @@ describe('listarDescuentosAplicados', () => {
     const r = await listarDescuentosAplicados('venue-1')
     expect(r.totales).toEqual({ count: 3, amount: 45.5 })
     expect(r.porMotivo).toEqual([
-      { reason: 'Queja del cliente', count: 2, amount: 30 },
-      { reason: null, count: 1, amount: 15.5 },
+      { reason: 'Queja del cliente', isAutomatic: false, count: 2, amount: 30 },
+      { reason: null, isAutomatic: false, count: 1, amount: 15.5 },
     ])
     expect(r.motivosRecortados).toBe(false)
+  })
+
+  it('lo que se puso solo (hz:3d4be3d8:D3) va en su propio grupo, marcado en su fila y con su filtro: no tapa a los que alguien dio sin motivo', async () => {
+    conAgregados([
+      { reason: null, automatico: true, cuantos: 40, importe: new Decimal('400') },
+      { reason: null, automatico: false, cuantos: 1, importe: new Decimal('15.5') },
+    ])
+    const [fila] = await db.orderDiscount.findMany()
+    db.orderDiscount.findMany.mockReset().mockResolvedValue([
+      { ...fila, reason: null, isAutomatic: true, appliedBy: null },
+      { ...fila, reason: null, isAutomatic: false, appliedBy: null },
+      { ...fila, reason: null, isAutomatic: true }, // automático en la tienda en línea, pero aquí lo escogió una persona
+    ])
+    const r = await listarDescuentosAplicados('venue-1', { reason: AUTOMATICO })
+    expect(r.porMotivo).toEqual([
+      { reason: null, isAutomatic: true, count: 40, amount: 400 },
+      { reason: null, isAutomatic: false, count: 1, amount: 15.5 },
+    ])
+    expect(r.rows.map(f => f.isAutomatic)).toEqual([true, false, false])
+    const nadie = { isAutomatic: true, appliedById: null }
+    expect(db.orderDiscount.findMany.mock.calls[0][0].where).toMatchObject({ reason: null, ...nadie })
+    await listarDescuentosAplicados('venue-1', { reason: SIN_MOTIVO })
+    expect(db.orderDiscount.findMany.mock.calls[1][0].where).toMatchObject({ reason: null, NOT: nadie })
   })
 
   it('la fila trae folio, motivo, comentario y los nombres de quien aplicó y aprobó', async () => {
@@ -103,7 +127,7 @@ describe('listarDescuentosAplicados', () => {
   })
 
   it('el agrupado tiene tope y avisa si se recortó', async () => {
-    conAgregados(Array.from({ length: 101 }, (_, i) => ({ reason: `m${i}`, cuantos: 1, importe: new Decimal(1) })))
+    conAgregados(Array.from({ length: 101 }, (_, i) => ({ reason: `m${i}`, automatico: false, cuantos: 1, importe: new Decimal(1) })))
     const r = await listarDescuentosAplicados('venue-1')
     expect(r.porMotivo).toHaveLength(100)
     expect(r.motivosRecortados).toBe(true)

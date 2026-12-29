@@ -8,7 +8,12 @@ import {
   shouldAutoAssign,
 } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
+import {
+  getReservationSettings,
+  isStaffAware,
+  type AjustesConHistorial,
+  type ReservationConfig,
+} from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
   applyBufferToEndsAt,
@@ -18,8 +23,18 @@ import {
   resolveBufferAfterMin,
 } from '@/services/reservation/resolveAppointmentWindow'
 import type { ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
+import {
+  esDeMesa,
+  duraSuMesa,
+  minutosAntesDeCerrar,
+  quedaLugar,
+  recibeMesas,
+  salonAlCambiar,
+  sinMesa,
+} from '@/services/reservation/salonDeMesas'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { nocheDelDia } from '@/services/reservation/ratoAbierto'
+import { politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
@@ -83,6 +98,8 @@ export interface LockedRescheduleReservation {
   classSessionId: string | null
   customerId: string | null
   status: string
+  createdAt: Date
+  politicaDesde: Date | null
   updatedAt: Date
 }
 
@@ -157,6 +174,10 @@ function targetFitsVenueGrid(startsAt: Date, endsAt: Date, settings: Reservation
   }
 }
 
+/** hz:dfe25992:D22: ¿el negocio recibe a esa hora a un grupo que tendría su mesa `dura` minutos? Lo mismo al guardar y al cambiar de horario. */
+export const recibeGrupoALas = (startsAt: Date, dura: number, settings: ReservationConfig, timezone: string): boolean =>
+  targetFitsVenueGrid(startsAt, new Date(startsAt.getTime() + minutosAntesDeCerrar(dura) * 60_000), settings, timezone)
+
 /**
  * hz:7adb287b:D1: el dueño pudo cambiar el horario con la página abierta. `endsAt` es el fin que se va a guardar, sin la limpieza, como en la
  * lista. Sólo para la clienta: recepción sí puede fuera de horario.
@@ -174,19 +195,20 @@ export async function exigirHorarioDelNegocio(
 
 export function assertReschedulePolicy(
   reservation: Pick<LockedRescheduleReservation, 'status' | 'startsAt'>,
-  settings: ReservationConfig,
+  // La de ESA cita (`politicaConQueReservo`), no la de hoy.
+  suya: Pick<ReservationConfig['cancellation'], 'allowCustomerReschedule' | 'minHoursBeforeStart'>,
   checkedAt: Date,
 ): void {
   if (!validDate(reservation.startsAt) || !validDate(checkedAt)) {
     throw new BadRequestError('La ventana de la cita es inválida')
   }
-  if (!settings.cancellation.allowCustomerReschedule) {
+  if (!suya.allowCustomerReschedule) {
     throw new BadRequestError('Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.')
   }
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
-  const minHours = settings.cancellation.minHoursBeforeStart
+  const minHours = suya.minHoursBeforeStart
   if (minHours !== null && (reservation.startsAt.getTime() - checkedAt.getTime()) / 3_600_000 < minHours) {
     throw new BadRequestError(`No puedes cambiar el horario con menos de ${minHours} horas de anticipación.`)
   }
@@ -198,7 +220,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", "customerId", status, "updatedAt"
+           "assignedStaffId", "partySize", "classSessionId", "customerId", status, "createdAt", "politicaDesde", "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -374,7 +396,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
   }
 
   return withSerializableRetry(async tx => {
-    const settings = await getReservationSettings(input.venueId, tx)
+    const settings = await getReservationSettings(input.venueId, tx, true)
     await lockAppointmentVenue(tx, input.venueId)
     const reservation = await lockReservationForReschedule(tx, {
       venueId: input.venueId,
@@ -386,7 +408,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     })
     const venue = await tx.venue.findUnique({
       where: { id: input.venueId },
-      select: { timezone: true },
+      select: { type: true, timezone: true },
     })
     if (!venue) throw new NotFoundError('Negocio no encontrado')
     const checkedAt = (input.clock ?? (() => new Date()))()
@@ -394,7 +416,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     if (reservation.classSessionId !== null) {
       throw new BadRequestError('Las clases se reagendan eligiendo otra sesión; no requieren reservar el horario.')
     }
-    assertReschedulePolicy(reservation, settings, checkedAt)
+    assertReschedulePolicy(reservation, politicaConQueReservo(settings, reservation), checkedAt)
     await rechazarCambioSiEmpezo(tx, { venueId: input.venueId, reservationId: reservation.id }, reservation.startsAt, checkedAt)
     const productIds = reservationBookedProductIds(reservation)
     const derivedEndsAt = fixedReservationEndsAt(reservation, input.requestedStartsAt)
@@ -404,7 +426,13 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     if (input.requestedStartsAt.getTime() < checkedAt.getTime()) {
       throw new ConflictError('Ese horario ya pasó, elige otro.')
     }
-    if (!targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)) {
+    const { scheduling } = settings
+    const deMesa = recibeMesas(venue.type) && (await esDeMesa(tx, input.venueId, productIds))
+    const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
+    const recibe = deMesa
+      ? recibeGrupoALas(input.requestedStartsAt, dura, settings, venue.timezone)
+      : targetFitsVenueGrid(input.requestedStartsAt, derivedEndsAt, settings, venue.timezone)
+    if (!recibe) {
       throw new ConflictError('Ese horario ya no está disponible, elige otro.')
     }
 
@@ -450,12 +478,19 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
       }
     }
 
+    // hz:dfe25992:D22: una reserva de MESA no se topa como una cita (una a la vez) sino con las mesas y con «Máximo por horario».
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue, fecha: input.requestedStartsAt, scheduling })
+    if (salon) {
+      const nueva = { inicio: input.requestedStartsAt.getTime(), fin: derivedEndsAt.getTime(), personas: reservation.partySize }
+      if (!quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+    }
+
     const globalLimit = isStaffAware(settings)
       ? (settings.scheduling.pacingMaxPerSlot ?? null)
       : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
     // hz:bea1acdf:D2: un evento solo no ocupa el lugar de una cita; su cupo se revisa al confirmar, igual que al reservarlo.
     const principal = await tx.product.findFirst({ where: { id: productIds[0], venueId: input.venueId }, select: { type: true } })
-    if (globalLimit !== null && principal?.type !== 'EVENT') {
+    if (!salon && globalLimit !== null && principal?.type !== 'EVENT') {
       const { reservations, holds } = await countAppointmentOccupancy(tx, {
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,
@@ -562,7 +597,7 @@ export async function lockAndValidateRescheduleAppointmentHold(
     holdId: string
     reservation: LockedRescheduleReservation
     requestedStartsAt: Date
-    settings: ReservationConfig
+    settings: AjustesConHistorial
     clock?: () => Date
   },
 ): Promise<{
@@ -583,7 +618,7 @@ export async function lockAndValidateRescheduleAppointmentHold(
   const hold = rows[0]
   // hz:dfe25992:D31: con apartado, éste es el único lugar que revisa las reglas del cambio: la clienta lee la razón, no «tu reserva temporal».
   await rechazarCambioSiEmpezo(tx, { venueId: args.venueId, reservationId: args.reservation.id }, args.reservation.startsAt, checkedAt)
-  assertReschedulePolicy(args.reservation, args.settings, checkedAt)
+  assertReschedulePolicy(args.reservation, politicaConQueReservo(args.settings, args.reservation), checkedAt)
   let productIds: string[]
   let endsAt: Date
   try {

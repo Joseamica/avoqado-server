@@ -45,6 +45,7 @@ import emailService from '../email.service'
 import { devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
+import { cuandoAcepto, politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import {
   buildSyncKey,
@@ -87,6 +88,7 @@ import {
   lockAndValidateRescheduleAppointmentHold,
   lockReservationForReschedule,
   lockTaggedRescheduleSiblings,
+  recibeGrupoALas,
 } from '@/services/reservation/appointmentSlotHold.service'
 import { choqueConApartadoDePago } from '@/services/reservation/apartadosDePago'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
@@ -94,6 +96,18 @@ import { resolveServicesMany, type ServiceResolvable } from '@/services/reservat
 import { assertCustomerCanCreateReservation } from '@/services/public/customerBookingAccess.service'
 import { fechaHoraDelNegocio, horaQueNoExiste } from '@/utils/fechaHoraDelNegocio'
 import { pasesDeLaReserva, redeemCreditsForReservation, revisarPase, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
+import {
+  esDeMesa,
+  duraSuMesa,
+  leerSalon,
+  mesaEnLinea,
+  mesaLibre,
+  minutosDeMesa,
+  quedaLugar,
+  recibeMesas,
+  salonAlCambiar,
+  sinMesa,
+} from '@/services/reservation/salonDeMesas'
 import { huellaDelCambio, lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -373,7 +387,7 @@ export interface RatoDeMesa {
 /**
  * hz:dfe25992:D27: las mesas que otra reserva necesita en ese rato, con la misma regla con la que crear y editar las rechazan, y las
  * reservas de mesa que todavía no la tienen puesta (las que entran en línea): también van a necesitar una. «De mesa» es la que no es de una
- * cita, clase o evento que el negocio ofrece hoy, como en el cupo en línea (hz:dfe25992:D22).
+ * cita o clase que el negocio ofrece hoy, como en el cupo en línea (hz:dfe25992:D22).
  */
 export async function mesasReservadas(
   venueId: string,
@@ -400,7 +414,7 @@ export async function mesasReservadas(
       AND ("tableId" IS NOT NULL
         OR ("classSessionId" IS NULL AND NOT EXISTS (
           SELECT 1 FROM "Product" p
-          WHERE p."venueId" = r."venueId" AND p.active AND p.type IN ('APPOINTMENTS_SERVICE', 'EVENT', 'CLASS')
+          WHERE p."venueId" = r."venueId" AND p.active AND p.type IN ('APPOINTMENTS_SERVICE', 'CLASS')
             AND (p.id = r."productId" OR p.id = ANY(r."productIds")))))
       AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
       AND ${reservationOverlapSql(startsAt, blockedEndsAt)}
@@ -466,7 +480,7 @@ export interface ReservationWriteContext {
   /** hz:cf6cbc51:D1: lo que la clienta aceptó (`cobroAceptadoDe`); sólo lo escribe el alta pública, en la misma escritura. */
   cobroAceptado?: Prisma.InputJsonValue
   /**
-   * Fase 1: salta el gate de aprobación de clientes. ÚNICO uso legítimo hoy: el Live Demo
+   * Fase 1: salta el gate de aprobación de clientes (y, desde hz:dfe25992:D22, el tope de mesas). ÚNICO uso legítimo hoy: el Live Demo
    * (`liveDemo.service.ts`), que etiqueta su reserva simulada como `PUBLIC` aunque no haya
    * ningún cliente detrás — sin esta excepción, un venue de demo con el switch prendido
    * rompería la demo con un 401 "inicia sesión". Es explícito y greppable a propósito:
@@ -492,6 +506,8 @@ export interface ReservationWriteContext {
     checkoutSessionId: string
     ecommerceMerchantId: string
     pagadaEn: Date
+    /** Cuándo aceptó, antes de pagar: con ésa conserva su política de cancelación (hz:2790c379:D2). */
+    aceptadaEn: Date
   }
   /**
    * hz:ea4f509b:D7: lo que el ensayo dejó (horario final, bloque con preparación, duración, profesionista y extras con su precio) se
@@ -693,6 +709,36 @@ export async function createReservation(
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
+
+      // hz:dfe25992:D22: una reserva de MESA en línea entra sólo si queda lugar. No se topan: el personal (panel, POS o MCP), que puede
+      // sentar de más; la cita que nace ya pagada, que tiene su lugar desde que la clienta aceptó aunque el DUEÑO haya apagado el servicio
+      // mientras pagaba; ni la reserva simulada del Live Demo.
+      const noSeTopa = nacePagada || context.skipCustomerApprovalGate
+      const negocio =
+        esDelCliente && !noSeTopa
+          ? await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, type: true, timezone: true } })
+          : null
+      if (negocio && recibeMesas(negocio.type) && (await esDeMesa(tx, venueId, bookedProductIds))) {
+        await lockAppointmentVenue(tx, venueId)
+        if (!(await mesaEnLinea(tx, negocio, settings))) {
+          throw new BadRequestError(
+            'Este negocio no recibe reservas de mesa en línea por ahora. Llámale para reservar.',
+            'SIN_RESERVA_DE_MESA',
+          )
+        }
+        // Cuánto tendrá su mesa lo dice el SERVIDOR, no la página que la pide; y a una hora en que no se recibe a nadie, o que pasó mientras
+        // llenaba sus datos, tampoco se guarda.
+        const limpieza = blockedEndsAt.getTime() - finalEndsAt.getTime()
+        const { pacingMaxPerSlot, tableDurationMin: minutos } = settings.scheduling
+        finalDuration = minutosDeMesa(minutos, requestedPartySize)
+        finalEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
+        blockedEndsAt = new Date(finalEndsAt.getTime() + limpieza)
+        const yaPaso = data.startsAt.getTime() < Date.now()
+        if (yaPaso || !recibeGrupoALas(data.startsAt, finalDuration, settings, negocio.timezone)) throw sinMesa()
+        const salon = await leerSalon(tx, { venueId, timezone: negocio.timezone, fecha: data.startsAt, enLinea: { minutos } })
+        const nueva = { inicio: data.startsAt.getTime(), fin: blockedEndsAt.getTime(), personas: requestedPartySize }
+        if (!quedaLugar(salon, pacingMaxPerSlot, nueva)) throw sinMesa()
+      }
 
       // hz:390a177e:D1: una cita ya pagada a la que el negocio le volvió producto un servicio ocupa su lugar igual: el mismo candado y el
       // mismo cupo, sobre el rato que se guarda.
@@ -987,6 +1033,7 @@ export async function createReservation(
               ? depositIdempotencyKey
               : undefined,
           ...(nacePagada && {
+            politicaDesde: nacePagada.aceptadaEn,
             depositPaidAt: nacePagada.pagadaEn,
             depositProcessorRef: nacePagada.paymentIntentId,
             checkoutSessionId: nacePagada.checkoutSessionId,
@@ -1420,6 +1467,9 @@ async function transitionReservation(
     updated: Pick<
       Prisma.ReservationGetPayload<object>,
       | 'id'
+      | 'venueId'
+      | 'createdAt'
+      | 'politicaDesde'
       | 'startsAt'
       | 'depositStatus'
       | 'depositProcessorRef'
@@ -1738,8 +1788,7 @@ export async function markNoShow(
 
   // Optional: refund credits on no-show if the venue policy says so.
   try {
-    const settings = await getReservationSettings(venueId)
-    if (settings.cancellation.creditNoShowRefund) {
+    if (politicaConQueReservo(await getReservationSettings(venueId, undefined, true), updated).creditNoShowRefund) {
       const creditPackService = await import('./creditPack.public.service')
       await creditPackService.refundCreditsForReservation({
         venueId,
@@ -1800,9 +1849,9 @@ export async function cancelReservation(
         cancellationReason: reason,
       },
       async (tx, cancelada) => {
-        const settings = await getReservationSettings(venueId, tx)
+        const suya = politicaConQueReservo(await getReservationSettings(venueId, tx, true), cancelada) // hz:2790c379:D2
         // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
-        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada, decididaEn)
+        const politica = politicaDeCancelacionDeLaReserva(suya, cancelada, decididaEn)
         refundResult = await creditPackService.refundCreditsForReservation(
           {
             venueId,
@@ -1943,11 +1992,19 @@ const politicaDeSusClases = (
 
 /** hz:39ee10e9:D9 · Las clases de su paquete que le regresarían si `quien` cancela esta reserva en `ahora`: la cuenta de `cancelReservation`. */
 export async function clasesAlCancelar(
-  reserva: Inscrita & { id: string; venueId: string; startsAt: Date; classTimeChangedAt: Date | null },
+  reserva: Inscrita & {
+    id: string
+    venueId: string
+    startsAt: Date
+    createdAt: Date
+    politicaDesde: Date | null
+    classTimeChangedAt: Date | null
+  },
   quien: string,
   ahora: Date,
 ) {
-  const politica = politicaDeCancelacionDeLaReserva((await getReservationSettings(reserva.venueId)).cancellation, reserva, ahora)
+  const suya = politicaConQueReservo(await getReservationSettings(reserva.venueId, undefined, true), reserva)
+  const politica = politicaDeCancelacionDeLaReserva(suya, reserva, ahora)
   const { clasesQueRegresan } = await import('./creditPack.public.service')
   return clasesQueRegresan({
     venueId: reserva.venueId,
@@ -2949,7 +3006,7 @@ async function rescheduleAppointmentWithHold(args: {
   }
 
   const result = await withSerializableRetry(async tx => {
-    const settings = await getReservationSettings(venueId, tx)
+    const settings = await getReservationSettings(venueId, tx, true)
     await lockAppointmentVenue(tx, venueId)
     const reservation = await lockReservationForReschedule(tx, { venueId, reservationId })
     const original = await tx.reservation.findUnique({
@@ -2957,7 +3014,7 @@ async function rescheduleAppointmentWithHold(args: {
       include: {
         customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
         product: { select: { name: true } },
-        venue: { select: { name: true, timezone: true } },
+        venue: { select: { name: true, type: true, timezone: true } },
       },
     })
     if (!original || original.venueId !== venueId) throw new NotFoundError('Reservación no encontrada')
@@ -3051,7 +3108,24 @@ async function rescheduleAppointmentWithHold(args: {
       throw new ConflictError('El profesionista no está disponible en ese horario')
     }
 
-    if (reservation.tableId) {
+    // hz:dfe25992:D22: al cambiar una reserva de MESA se vuelve a hacer la cuenta (desde que apartó pudieron ganarle el lugar, o el DUEÑO
+    // cambiar su horario). Conserva la mesa que le puso RECEPCIÓN si sigue libre a esa hora; si no, la suelta: hay lugar en otra y RECEPCIÓN
+    // la vuelve a sentar.
+    const { scheduling } = settings
+    const salon = await salonAlCambiar(tx, { reserva: reservation, venue: original.venue, fecha: newStartsAt, scheduling })
+    let mesaQuitada: string | null = null
+    const nueva = { inicio: newStartsAt.getTime(), fin: rescheduledBlockedEndsAt.getTime(), personas: reservation.partySize }
+    if (salon) {
+      const dura = duraSuMesa(reservation.duration, scheduling.tableDurationMin, reservation.partySize)
+      const recibe = recibeGrupoALas(newStartsAt, dura, settings, original.venue.timezone)
+      if (!recibe || !quedaLugar(salon, scheduling.pacingMaxPerSlot, nueva)) throw sinMesa()
+      if (reservation.tableId && !mesaLibre(salon, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
+    } else if (reservation.tableId && recibeMesas(original.venue.type)) {
+      // Una cita en un negocio con mesas: también la suelta si ya le toca a otro. Las horas que vio y la que apartó no dependían de esa mesa.
+      const { timezone } = original.venue
+      const alCambiar = await leerSalon(tx, { venueId, timezone, fecha: newStartsAt, sinContar: reservation.id })
+      if (!mesaLibre(alCambiar, reservation.tableId, nueva)) mesaQuitada = reservation.tableId
+    } else if (reservation.tableId) {
       const tableConflicts = await tx.$queryRaw<{ id: string; confirmationCode: string }[]>`
         SELECT id, "confirmationCode"
         FROM "Reservation"
@@ -3105,6 +3179,7 @@ async function rescheduleAppointmentWithHold(args: {
         endsAt: lockedHold.endsAt,
         blockedEndsAt: rescheduledBlockedEndsAt,
         duration: reservation.duration,
+        ...(mesaQuitada ? { tableId: null } : {}),
         changeRequestKey: holdId,
       },
       include: RESERVATION_INCLUDE,
@@ -3133,7 +3208,7 @@ async function rescheduleAppointmentWithHold(args: {
       },
     })
 
-    return { reservation, original, updated, pushRowIds }
+    return { reservation, original, updated, pushRowIds, mesaQuitada }
   })
 
   if (result.comoEsta) return result.comoEsta
@@ -3204,6 +3279,7 @@ async function rescheduleAppointmentWithHold(args: {
       confirmationCode: result.updated.confirmationCode,
       by: rescheduledBy,
       origin: writeOrigin,
+      ...(result.mesaQuitada ? { mesaQuitada: result.mesaQuitada } : {}),
     },
   })
 
@@ -3237,10 +3313,18 @@ export async function rescheduleAppointmentReservation(args: {
     include: {
       customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
       product: { select: { name: true } },
-      venue: { select: { name: true, timezone: true } },
+      venue: { select: { name: true, timezone: true, type: true } },
     },
   })
   if (!reservation) throw new NotFoundError('Reservación no encontrada')
+  // Una reserva de MESA se cambia desde su liga sólo con su apartado, que es donde se vuelven a contar las mesas (hz:dfe25992:D22).
+  if (
+    writeOrigin === 'PUBLIC' &&
+    recibeMesas(reservation.venue?.type) &&
+    (await esDeMesa(prisma, venueId, reservationBookedProductIds(reservation)))
+  ) {
+    throw new BadRequestError('Esta función es solo para citas. Las clases se reagendan por sesión.')
+  }
 
   let antes: Pick<Reservation, 'startsAt' | 'endsAt'> = reservation
 
@@ -3631,6 +3715,7 @@ export async function rescheduleClassReservation(args: {
           status: reservation.status,
           channel: reservation.channel,
           confirmedAt: reservation.confirmedAt,
+          politicaDesde: cuandoAcepto(reservation), // hz:2790c379:D2: en la otra clase conserva su política
           customerId: reservation.customerId,
           guestName: reservation.guestName,
           guestPhone: reservation.guestPhone,

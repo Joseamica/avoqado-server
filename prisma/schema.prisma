@@ -5114,6 +5114,15 @@ model Order {
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
 
+  /// hz:dfe25992:D22 (26-dic-2026): «Dividir por puesto»: de qué cuenta salió la de este puesto, que es la misma comida. Sólo la escribe
+  /// `splitOrderBySeatInTransaction`; la de «Separar cuenta» vive en `SeparacionDeCuenta`. Sin llave foránea a propósito.
+  divididaDeId String?
+
+  /// hz:dfe25992:D22 (28-dic-2026): cuántos hay sentados con esta comida, en su cuenta original (0 = nadie lo ha dicho). Se guarda al juntar
+  /// cuentas y cuando el personal dice cuántos son, porque `covers` puede quedar con el número de la otra cuenta, el del servicio por grupo.
+  /// Sólo lo escribe `cuantosSon.ts` y lo lee `salonDeMesas.ts`; nunca mueve dinero.
+  personasEnSuMesa Int?
+
   /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
   /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
   /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea
@@ -10805,8 +10814,10 @@ model Discount {
   customerGroup   CustomerGroup? @relation(fields: [customerGroupId], references: [id], onDelete: SetNull)
 
   // Automatic application
-  isAutomatic Boolean @default(false) // Apply automatically when conditions met
-  priority    Int     @default(0) // Higher priority = applied first
+  isAutomatic    Boolean @default(false) // Apply automatically when conditions met
+  // La CAJA lo pone sola al agregar el producto (hz:3d4be3d8:D3). Es independiente de `isAutomatic`, que manda en la tienda en línea.
+  autoApplyInPos Boolean @default(false)
+  priority       Int     @default(0) // Higher priority = applied first
 
   // Rules / Conditions
   minPurchaseAmount Decimal? @db.Decimal(10, 2) // Minimum order total required
@@ -16494,6 +16505,9 @@ model Reservation {
   /// hz:6ecaa6e1:D2: cuándo el ESTUDIO movió la hora de inicio de la clase de esta reserva (ya reservada). Mientras exista, cancelarla
   /// o cambiarla no le cuesta a la clienta hasta que empiece la clase: devuelve sus créditos y su depósito.
   classTimeChangedAt DateTime?
+  /// hz:2790c379:D2: cuándo aceptó la política de cancelación, si fue antes de que existiera esta fila (cambió de clase, o pagó y la cita
+  /// se creó después). Nulo = `createdAt`.
+  politicaDesde      DateTime?
 
   // Notes
   specialRequests String?  @db.Text
@@ -16915,6 +16929,9 @@ model ReservationSettings {
   // Scheduling
   slotIntervalMin    Int     @default(15)
   defaultDurationMin Int     @default(60)
+  /// Cuánto se queda cada grupo en su mesa, para las reservas de mesa en línea (hz:dfe25992:D22). null = automático, según cuántas
+  /// personas son (`minutosDeMesa`). Las citas y lo que apunta el personal siguen con `defaultDurationMin`.
+  tableDurationMin   Int?
   autoConfirm        Boolean @default(true)
   maxAdvanceDays     Int     @default(60)
   minNoticeMin       Int     @default(60)
@@ -16987,6 +17004,9 @@ model ReservationSettings {
   creditFreeRefundHoursBefore Int     @default(12)
   creditLateRefundPercent     Int     @default(0) // 0-100, applied when cancelled inside the late window
   creditNoShowRefund          Boolean @default(false) // refund credits if marked NO_SHOW
+  /// hz:2790c379:D2: cómo estaban estos ajustes de cancelar antes de cada cambio, con `hasta` cuándo valieron. Quien ya había reservado
+  /// conserva los suyos (`politicaConQueReservo`). Nulo = no han cambiado desde el 29-dic-2026.
+  politicasAnteriores         Json?
 
   // Reminders
   remindersEnabled  Boolean  @default(true)

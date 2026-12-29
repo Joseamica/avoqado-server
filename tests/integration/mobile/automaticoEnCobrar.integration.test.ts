@@ -1,0 +1,604 @@
+/**
+ * 🔴 DINERO (hz:3d4be3d8:D3) · contra PostgreSQL y la ruta real de la caja: la venta de Cobrar guarda el descuento que la caja puso sola
+ * tal como lo vio el cliente, aunque el dueño ya lo haya cambiado, apagado o borrado, y desde ahí todo lo demás (cobrar, dividir, pagar con
+ * saldo, reembolsar, «Cambio») sale con lo que de verdad se pagó.
+ *
+ * Sólo contra una base DESECHABLE (`avq-verify` la crea), nunca av-db-25.
+ */
+import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
+import express, { type ErrorRequestHandler } from 'express'
+import request from 'supertest'
+
+import { generateAccessToken } from '@/jwt.service'
+import mobileRoutes from '@/routes/mobile.routes'
+import { firmarReglaDeCaja, type ReglaDeCaja, StaffRole } from '@/security'
+import { deleteDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
+import { createExchange } from '@/services/exchanges/exchange.service'
+import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
+import { decryptGiftCardCode } from '@/services/giftCards/giftCardCode'
+import { payCashOrder, payGiftCardBalanceOnOrder } from '@/services/mobile/order.mobile.service'
+import * as automatico from '@/services/shared/decidirAutomatico'
+import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import prisma from '@/utils/prismaClient'
+import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { crearNegocioDePrueba, limpiarNegocioDePrueba, sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
+
+jest.mock('@/communication/sockets', () => ({
+  __esModule: true,
+  default: { getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() },
+}))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  ...jest.requireActual('@/services/wallet/notifyPassUpdated.service'),
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 0 }),
+}))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
+// El módulo real, con una espía para meter al dueño justo antes o después de que la venta toma sus descuentos.
+jest.mock('@/services/shared/decidirAutomatico', () => {
+  const real = jest.requireActual('@/services/shared/decidirAutomatico')
+  return { ...real, desligarBorradosEnTx: jest.fn(real.desligarBorradosEnTx) }
+})
+
+jest.setTimeout(120_000)
+
+const HACE_UNA_HORA = new Date(Date.now() - 3_600_000)
+const D = (n: number) => new Prisma.Decimal(n)
+let organizationId: string
+let venueId: string
+let staffId: string
+let bebidas: string
+let otraCategoria: string
+let descuento: { id: string }
+
+const caja = express()
+caja.use(express.json())
+caja.use('/m', mobileRoutes)
+const errores: ErrorRequestHandler = (e, _req, res, _next) => {
+  res.status(e.statusCode ?? 500).json({ code: e.code, message: e.message })
+}
+caja.use(errores)
+
+/** La regla de 20 % como bajó a la caja hace una hora, firmada. */
+const firmada = (cambio: Partial<ReglaDeCaja> = {}, negocio = venueId) => ({
+  firma: firmarReglaDeCaja(
+    negocio,
+    {
+      id: descuento.id,
+      name: 'Tardes',
+      value: 20,
+      validFrom: null,
+      validUntil: null,
+      daysOfWeek: [],
+      timeFrom: null,
+      timeUntil: null,
+      ...cambio,
+    },
+    HACE_UNA_HORA,
+  ),
+  addedAt: new Date().toISOString(),
+})
+const crearDescuento = (cambio: object = {}) =>
+  prisma.discount.create({
+    data: { venueId, name: 'Tardes', type: 'PERCENTAGE', value: D(20), scope: 'ITEM', autoApplyInPos: true, ...cambio },
+    select: { id: true },
+  })
+const producto = (precio = 50) =>
+  prisma.product.create({ data: { venueId, categoryId: bebidas, sku: randomUUID(), name: 'Café', price: D(precio) } })
+const renglon = (productId: string, autoDiscount: unknown = firmada(), extra: object = {}) => ({
+  productId,
+  quantity: 1,
+  externalId: randomUUID(),
+  autoDiscount,
+  ...extra,
+})
+
+const pedir = (items: object[], cuerpo: object = {}) =>
+  request(caja)
+    .post(`/m/venues/${venueId}/orders`)
+    .set('Authorization', `Bearer ${generateAccessToken(staffId, organizationId, venueId, StaffRole.CASHIER)}`)
+    .send({ staffId, source: 'AVOQADO_ANDROID', paymentMethod: 'CASH', externalId: randomUUID(), items, ...cuerpo })
+const DE_LA_COLA = () => ({ isOfflineReplay: true, createdAtLocal: Date.now() - 60_000 })
+/** Vende y regresa lo que quedó GUARDADO. */
+async function vender(items: object[], cuerpo: object = {}) {
+  const r = await pedir(items, cuerpo)
+  expect([r.status, r.body.message]).toEqual([201, undefined])
+  return guardada(r.body.order.id)
+}
+const guardada = (id: string) =>
+  prisma.order.findUniqueOrThrow({
+    where: { id },
+    include: { items: { orderBy: { sequence: 'asc' } }, orderDiscounts: { orderBy: { createdAt: 'asc' } } },
+  })
+type Venta = Awaited<ReturnType<typeof guardada>>
+const dinero = (o: Venta) => [o.subtotal, o.discountAmount, o.total].map(Number)
+const usos = async () => (await prisma.discount.findUnique({ where: { id: descuento.id } }))?.currentUses
+const rastros = (orderId: string) =>
+  prisma.activityLog.findMany({ where: { venueId, entityId: orderId, action: 'ORDER_AUTO_DISCOUNT_UNVERIFIED' }, take: 5 })
+const motivos = async (orderId: string) => (await rastros(orderId)).flatMap(r => (r.data as any).renglones.map((x: any) => x.motivo))
+const cobrar = (o: Venta, centavos = Math.round(Number(o.total) * 100)) =>
+  payCashOrder(venueId, o.id, { amount: centavos, tip: 0, staffId, idempotencyKey: randomUUID() })
+const elCobro = (orderId: string) => prisma.payment.findFirstOrThrow({ where: { orderId, status: 'COMPLETED', type: 'REGULAR' } })
+
+beforeAll(async () => {
+  ;({ organizationId, venueId, staffId } = await crearNegocioDePrueba('automatico'))
+  // Ropa: el giro que trae «Cambio» prendido.
+  await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: true, type: 'CLOTHING' } })
+  await prisma.giftCardSettings.create({ data: { venueId, enabled: true, suggestedAmounts: [500] } })
+  const categoria = (name: string) => prisma.menuCategory.create({ data: { venueId, name, slug: randomUUID() }, select: { id: true } })
+  bebidas = (await categoria('Bebidas')).id
+  otraCategoria = (await categoria('Otra')).id
+})
+beforeEach(async () => {
+  descuento = await crearDescuento()
+})
+afterAll(async () => {
+  if (!venueId) return // sin negocio, un deleteMany sin filtro borraría tablas enteras
+  await prisma.exchangeCreditLink.deleteMany({ where: { venueId } })
+  await prisma.exchange.deleteMany({ where: { venueId } })
+  await limpiarNegocioDePrueba(venueId)
+  await prisma.activityLog.deleteMany({ where: { venueId } })
+  await prisma.discount.deleteMany({ where: { venueId } })
+  await prisma.product.deleteMany({ where: { venueId } })
+  await prisma.menuCategory.deleteMany({ where: { venueId } })
+})
+
+describe('🔴 la misma venta, en línea y desde la cola, aunque el dueño haya movido el descuento', () => {
+  const SIN_CAMBIO = [descuentoIgual, null, true] as const
+  async function descuentoIgual() {}
+  const casos = [
+    ['sin tocarlo', ...SIN_CAMBIO],
+    ['apagado', () => updateDiscount(venueId, descuento.id, { active: false }), 'DESCUENTO_CAMBIO', true],
+    ['vencido', () => updateDiscount(venueId, descuento.id, { validUntil: new Date(Date.now() - 1000) }), 'DESCUENTO_CAMBIO', true],
+    ['cambiado a 10 % y otro nombre', () => updateDiscount(venueId, descuento.id, { value: 10, name: 'Otro' }), 'DESCUENTO_CAMBIO', true],
+    ['borrado', () => deleteDiscount(venueId, descuento.id), 'DESCUENTO_BORRADO', false],
+  ] as const
+
+  it.each(casos.flatMap(c => [[c[0], 'en línea', c, () => ({})] as const, [c[0], 'de la cola', c, DE_LA_COLA] as const]))(
+    '%s, %s: entra con lo que vio el cliente',
+    async (_n, _camino, [, mover, motivo, conLiga], cuerpo) => {
+      const p = await producto(33.33)
+      const linea = renglon(p.id, firmada(), { quantity: 3 })
+      await mover()
+      const venta = await vender([linea], cuerpo())
+
+      expect(dinero(venta)).toEqual([99.99, 20, 79.99])
+      const liga = conLiga ? descuento.id : null
+      expect(venta.items).toHaveLength(1)
+      expect(venta.items[0]).toMatchObject({ appliedDiscountId: liga })
+      expect([venta.items[0].total, venta.items[0].discountAmount].map(Number)).toEqual([99.99, 20])
+      expect(venta.orderDiscounts).toHaveLength(1)
+      expect(venta.orderDiscounts[0]).toMatchObject({
+        discountId: liga,
+        name: 'Tardes',
+        isAutomatic: true,
+        isManual: false,
+        appliedById: null,
+        authorizedById: null,
+        reason: null,
+        appliedToItemIds: [venta.items[0].id],
+        reparto: { espejo: true, renglones: { [venta.items[0].id]: 2000 } },
+      })
+      expect([venta.orderDiscounts[0].value, venta.orderDiscounts[0].amount].map(Number)).toEqual([20, 20])
+      if (conLiga) expect(await usos()).toBe(1)
+      expect(await motivos(venta.id)).toEqual(motivo ? [motivo] : [])
+    },
+  )
+
+  it('el producto cambia de categoría antes de que suba la venta: el total es el de la caja', async () => {
+    await prisma.discount.update({ where: { id: descuento.id }, data: { scope: 'CATEGORY', targetCategoryIds: [bebidas] } })
+    const p = await producto()
+    const linea = renglon(p.id)
+    await prisma.product.update({ where: { id: p.id }, data: { categoryId: otraCategoria } })
+    const venta = await vender([linea], DE_LA_COLA())
+    expect(dinero(venta)).toEqual([50, 10, 40])
+    expect(await motivos(venta.id)).toEqual(['PRODUCTO_NO_PARTICIPA'])
+  })
+
+  it('con un cupón de 10 % para toda la cuenta encima: el cupón pega sobre lo ya rebajado', async () => {
+    const cupon = await crearDescuento({ name: 'Cupón', value: D(10), scope: 'ORDER', autoApplyInPos: false })
+    const code = randomUUID().slice(0, 8).toUpperCase()
+    await prisma.couponCode.create({ data: { discountId: cupon.id, code } })
+    const p = await producto()
+    const venta = await vender([renglon(p.id), renglon(p.id, null)], { couponCode: code })
+    expect(dinero(venta)).toEqual([100, 19, 81]) // 10 del automático + 10 % de 90
+    expect(venta.orderDiscounts.map(f => [f.discountId, Number(f.amount)]).sort((x, y) => Number(y[1]) - Number(x[1]))).toEqual([
+      [descuento.id, 10],
+      [cupon.id, 9],
+    ])
+  })
+
+  // La primera ya deja rastro (el dueño le cambió el nombre): el reenvío no debe dejar otro, ni uno distinto.
+  const entreEnvios = [
+    ['sin tocarlo', async () => {}, true],
+    ['cambiado a 10 %', () => updateDiscount(venueId, descuento.id, { value: 10 }), true],
+    ['borrado', () => deleteDiscount(venueId, descuento.id), false],
+  ] as const
+  it.each(entreEnvios.flatMap(c => [[...c, 'en línea', () => ({})] as const, [...c, 'de la cola', DE_LA_COLA] as const]))(
+    'reenviada con la misma llave y el descuento %s en medio: una venta, una fila, un uso y un rastro',
+    async (_n, mover, sigue, _camino, cuerpo) => {
+      const p = await producto()
+      const externalId = randomUUID()
+      const lineas = [renglon(p.id)]
+      await updateDiscount(venueId, descuento.id, { name: 'Otro' })
+      const primera = await vender(lineas, { externalId, ...cuerpo() })
+      expect([await usos(), await motivos(primera.id)]).toEqual([1, ['DESCUENTO_CAMBIO']])
+      await mover()
+
+      const segunda = await vender(lineas, { externalId, ...cuerpo() })
+      expect(segunda.id).toBe(primera.id)
+      expect(dinero(segunda)).toEqual([50, 10, 40])
+      expect(segunda.orderDiscounts).toMatchObject([
+        { id: primera.orderDiscounts[0].id, discountId: sigue ? descuento.id : null, name: 'Tardes' },
+      ])
+      expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(1)
+      expect(await usos()).toBe(sigue ? 1 : undefined)
+      expect(await motivos(primera.id)).toEqual(['DESCUENTO_CAMBIO'])
+    },
+  )
+})
+
+describe('🔴 una firma que no es nuestra', () => {
+  const FOLIO = (o: { orderNumber: string }) => Number(o.orderNumber.replace('ORD-', ''))
+  const malas = [
+    ['alterada', () => ({ ...firmada(), firma: `${firmada().firma.slice(0, -4)}AAAA` })],
+    ['de otro negocio', () => firmada({}, 'otro-negocio')],
+    ['mal formada', () => 'x'],
+  ] as const
+
+  it.each(malas)('%s, en línea: 400 sin venta, sin folio y sin estorbar la misma llave ya corregida', async (_n, mala) => {
+    const p = await producto()
+    const antes = await vender([renglon(p.id, null)])
+    const externalId = randomUUID()
+    const linea = renglon(p.id, mala())
+    const r = await pedir([linea], { externalId })
+    expect([r.status, r.body]).toEqual([
+      400,
+      { code: 'AUTO_DISCOUNT_INVALIDO', message: 'Un descuento de esta venta no se pudo comprobar. Quítalo y vuelve a cobrar.' },
+    ])
+    expect(await prisma.order.count({ where: { venueId, externalId } })).toBe(0)
+
+    const corregida = await vender([{ ...linea, autoDiscount: undefined }], { externalId })
+    expect(dinero(corregida)).toEqual([50, 0, 50])
+    expect(FOLIO(corregida)).toBe(FOLIO(antes) + 1)
+  })
+
+  it.each(malas)('%s, de la cola: la venta entra completa, sin descuento y con rastro', async (_n, mala) => {
+    const p = await producto()
+    const venta = await vender([renglon(p.id, mala()), renglon(p.id)], DE_LA_COLA())
+    expect(dinero(venta)).toEqual([100, 10, 90])
+    expect(venta.orderDiscounts).toHaveLength(1)
+    expect(await motivos(venta.id)).toEqual(['FIRMA'])
+    expect((await rastros(venta.id))[0]).toMatchObject({ staffId, entity: 'Order', data: { enLaCola: true } })
+  })
+})
+
+describe('🔴 en la misma venta de la cola, uno automático y otro puesto a mano que el dueño ya quitó (hz:2eb4740a:D1)', () => {
+  const aMano = (cambio: object = {}) => crearDescuento({ name: 'Vecinos', value: D(10), autoApplyInPos: false, ...cambio })
+  /** El rastro del puesto a mano; el del automático es `rastros`. */
+  const quitados = async (orderId: string) =>
+    (await prisma.activityLog.findMany({ where: { venueId, entityId: orderId, action: 'DISCOUNT_APPLIED' }, take: 5 })).map(r => r.data)
+  const filas = (v: Venta) =>
+    v.orderDiscounts
+      .map(f => [f.name, f.discountId, f.isAutomatic, Number(f.amount), f.appliedToItemIds])
+      .sort((x, y) => Number(y[3]) - Number(x[3]))
+
+  it.each([
+    ['intacto', 'borrado'],
+    ['intacto', 'apagado'],
+    ['borrado', 'borrado'],
+    ['borrado', 'apagado'],
+  ] as const)('automático %s y a mano %s: entra una vez con lo que se cobró, cada uno con su fila y su rastro', async (solo, mano) => {
+    const p = await producto()
+    const vecinos = await aMano()
+    const lineas = [renglon(p.id), renglon(p.id, null, { discountId: vecinos.id })]
+    if (solo === 'borrado') await deleteDiscount(venueId, descuento.id)
+    if (mano === 'borrado') await deleteDiscount(venueId, vecinos.id)
+    else await updateDiscount(venueId, vecinos.id, { active: false })
+
+    // Lo que la caja calculó y cobró sin internet: 20 % de $50 y 10 % de $50.
+    const cuerpo = { ...DE_LA_COLA(), externalId: randomUUID(), subtotal: 10_000, total: 8_500 }
+    const primera = await vender(lineas, cuerpo)
+    await cobrar(primera, 8_500)
+    const comoQuedo = async (v: Venta) => {
+      const o = await guardada(v.id)
+      return {
+        dinero: dinero(o),
+        pagada: [o.paymentStatus, Number(o.remainingBalance)],
+        ligas: lineas.map(l => o.items.find(i => i.externalId === l.externalId)?.appliedDiscountId),
+        filas: filas(o),
+        delAutomatico: (await rastros(o.id)).flatMap(r => (r.data as any).renglones.map((x: any) => [x.motivo, x.discountId, x.itemId])),
+        delPuestoAMano: await quitados(o.id),
+        usos: [await usos(), (await prisma.discount.findUnique({ where: { id: vecinos.id } }))?.currentUses],
+      }
+    }
+    const [delSolo, delMano] = lineas.map(l => primera.items.find(i => i.externalId === l.externalId)?.id)
+    const ligaSolo = solo === 'borrado' ? null : descuento.id
+    const ligaMano = mano === 'borrado' ? null : vecinos.id
+    const esperado = {
+      dinero: [100, 15, 85],
+      pagada: ['PAID', 0],
+      ligas: [ligaSolo, ligaMano],
+      filas: [
+        ['Tardes', ligaSolo, true, 10, [delSolo]],
+        ['Vecinos', ligaMano, false, 5, [delMano]],
+      ],
+      delAutomatico: solo === 'borrado' ? [['DESCUENTO_BORRADO', descuento.id, delSolo]] : [],
+      delPuestoAMano: [{ discountId: vecinos.id, name: 'Vecinos', sinRed: true, estado: mano }],
+      usos: [ligaSolo ? 1 : undefined, ligaMano ? 1 : undefined],
+    }
+    expect(await comoQuedo(primera)).toEqual(esperado)
+
+    const reenviada = await vender(lineas, cuerpo)
+    expect(reenviada.id).toBe(primera.id)
+    expect(await prisma.order.count({ where: { venueId, externalId: cuerpo.externalId } })).toBe(1)
+    expect(await comoQuedo(reenviada)).toEqual(esperado)
+  })
+
+  it.each([
+    ['vivo', async () => {}, true],
+    ['borrado', () => deleteDiscount(venueId, descuento.id), false],
+  ] as const)('el MISMO descuento, solo en un renglón y a mano en otro, %s: dos filas y un solo uso', async (_n, mover, vive) => {
+    const p = await producto()
+    const lineas = [renglon(p.id), renglon(p.id, null, { discountId: descuento.id })]
+    await mover()
+    const venta = await vender(lineas, DE_LA_COLA())
+    expect(dinero(venta)).toEqual([100, 20, 80])
+    const liga = vive ? descuento.id : null
+    expect(venta.orderDiscounts.map(f => [f.name, f.discountId, f.isAutomatic]).sort((x, y) => Number(y[2]) - Number(x[2]))).toEqual([
+      ['Tardes', liga, true],
+      ['Tardes', liga, false],
+    ])
+    expect(await usos()).toBe(vive ? 1 : undefined)
+    expect(await motivos(venta.id)).toEqual(vive ? [] : ['DESCUENTO_BORRADO'])
+    expect(await quitados(venta.id)).toEqual(vive ? [] : [{ discountId: descuento.id, name: 'Tardes', sinRed: true, estado: 'borrado' }])
+  })
+
+  it('el puesto a mano era de toda la cuenta y ya no existe: pega sobre lo que dejó el automático', async () => {
+    const p = await producto()
+    const deLaCuenta = await aMano({ scope: 'ORDER' })
+    await deleteDiscount(venueId, deLaCuenta.id)
+    const venta = await vender([renglon(p.id), renglon(p.id, null)], { ...DE_LA_COLA(), orderDiscountId: deLaCuenta.id })
+    expect(dinero(venta)).toEqual([100, 19, 81]) // 10 del automático + 10 % de 90
+    expect(filas(venta).map(f => f.slice(0, 4))).toEqual([
+      ['Tardes', descuento.id, true, 10],
+      ['Vecinos', null, false, 9],
+    ])
+    expect(await motivos(venta.id)).toEqual([])
+    expect(await quitados(venta.id)).toMatchObject([{ discountId: deLaCuenta.id, sinRed: true, estado: 'borrado', amount: 9 }])
+  })
+
+  it('el dueño borra los dos justo mientras se guarda: el primer envío no deja nada (5xx, la caja lo repite) y el segundo entra una vez', async () => {
+    const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
+    const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
+    const p = await producto()
+    const vecinos = await aMano()
+    const lineas = [renglon(p.id), renglon(p.id, null, { discountId: vecinos.id })]
+    const cuerpo = { ...DE_LA_COLA(), externalId: randomUUID() }
+    espia.mockImplementationOnce(async (...a) => {
+      await deleteDiscount(venueId, descuento.id)
+      await deleteDiscount(venueId, vecinos.id)
+      return real(...a)
+    })
+    expect((await pedir(lineas, cuerpo)).status).toBe(500)
+    expect(await prisma.order.count({ where: { venueId, externalId: cuerpo.externalId } })).toBe(0)
+
+    const venta = await vender(lineas, cuerpo)
+    expect(dinero(venta)).toEqual([100, 15, 85])
+    expect(filas(venta).map(f => f.slice(0, 4))).toEqual([
+      ['Tardes', null, true, 10],
+      ['Vecinos', null, false, 5],
+    ])
+    expect(await motivos(venta.id)).toEqual(['DESCUENTO_BORRADO'])
+    expect(await quitados(venta.id)).toHaveLength(1)
+  })
+})
+
+describe('🔴 el dueño y otra caja, en el mismo segundo', () => {
+  const real = jest.requireActual<typeof automatico>('@/services/shared/decidirAutomatico').desligarBorradosEnTx
+  const espia = automatico.desligarBorradosEnTx as jest.MockedFunction<typeof real>
+
+  it('lo borra entre que se decide y se guarda: 201, fila sin liga y con el nombre de la firma', async () => {
+    const p = await producto()
+    espia.mockImplementationOnce(async (...a) => {
+      await prisma.discount.delete({ where: { id: descuento.id } })
+      return real(...a)
+    })
+    const venta = await vender([renglon(p.id)])
+    expect(dinero(venta)).toEqual([50, 10, 40])
+    expect(venta.items[0].appliedDiscountId).toBeNull()
+    expect(venta.orderDiscounts).toMatchObject([{ discountId: null, name: 'Tardes' }])
+    expect(await motivos(venta.id)).toEqual(['DESCUENTO_BORRADO'])
+  })
+
+  it('lo borra cuando la venta ya lo tomó: el borrado espera a la venta, y ninguno de los dos falla', async () => {
+    const p = await producto()
+    let borrado!: Promise<unknown>
+    let espero: unknown
+    espia.mockImplementationOnce(async (tx, ...a) => {
+      const listos = await real(tx, ...a)
+      const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+      // `.then`: Prisma no manda la consulta hasta que alguien la espera.
+      borrado = enEspera(prisma.discount.delete({ where: { id: descuento.id } }).then(d => d))
+      espero = await esperarBloqueado(prisma, { bloqueadoPor: [Number(pid)], consulta: /DELETE FROM .*"Discount"/, ms: 5_000 })
+      return listos
+    })
+    const venta = await vender([renglon(p.id)])
+    expect(espero).not.toBeNull()
+    await aTiempo(borrado, 10_000, 'el borrado del descuento')
+    const despues = await guardada(venta.id)
+    expect(dinero(despues)).toEqual([50, 10, 40])
+    expect(despues.items[0].appliedDiscountId).toBeNull()
+    expect(despues.orderDiscounts).toMatchObject([{ discountId: null, name: 'Tardes' }])
+  })
+
+  it('dos ventas a la vez con los mismos dos descuentos, en orden contrario: entran las dos y cada descuento suma dos usos', async () => {
+    const otro = await crearDescuento({ name: 'Diez', value: D(10) })
+    const delOtro = () => firmada({ id: otro.id, name: 'Diez', value: 10 })
+    const p = await producto()
+    // Las dos se esperan aquí: ya decidieron y ninguna ha tomado nada.
+    let llegaron = 0
+    let abrir!: () => void
+    const juntas = new Promise<void>(r => (abrir = r))
+    const alaVez: typeof real = async (...a) => {
+      if (++llegaron === 2) abrir()
+      await aTiempo(juntas, 10_000, 'la otra venta')
+      return real(...a)
+    }
+    espia.mockImplementationOnce(alaVez).mockImplementationOnce(alaVez)
+    const ventas = await aTiempo(
+      Promise.all([vender([renglon(p.id), renglon(p.id, delOtro())]), vender([renglon(p.id, delOtro()), renglon(p.id)])]),
+      60_000,
+      'las dos ventas',
+    )
+    expect(ventas.map(v => dinero(v))).toEqual([
+      [100, 15, 85],
+      [100, 15, 85],
+    ])
+    expect(await usos()).toBe(2)
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: otro.id } })).currentUses).toBe(2)
+  })
+})
+
+describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () => {
+  /** Dos cafés de $50, uno con el 20 %: $90. */
+  const deDos = async (cuerpo: object = {}) => {
+    const p = await producto()
+    const venta = await vender([renglon(p.id), renglon(p.id, null)], cuerpo)
+    expect(dinero(venta)).toEqual([100, 10, 90])
+    return venta
+  }
+  const conDescuento = (o: Venta) => o.items.find(i => i.appliedDiscountId)!
+  const pagada = async (orderId: string) => {
+    const o = await guardada(orderId)
+    expect([o.paymentStatus, Number(o.total), Number(o.remainingBalance)]).toEqual(['PAID', 90, 0])
+    expect(o.orderDiscounts).toHaveLength(1)
+  }
+
+  it('«Pagar después»: la cuenta queda por el mismo total y se salda con él', async () => {
+    const venta = await deDos({ paymentMethod: 'PAY_LATER' })
+    expect([venta.payLater, Number(venta.remainingBalance)]).toEqual([true, 90])
+    await cobrar(venta)
+    await pagada(venta.id)
+  })
+
+  it('dividida por producto: cada quien paga lo suyo ya rebajado y no queda ni sobra nada', async () => {
+    const venta = await deDos()
+    const pagar = (id: string, centavos: number) =>
+      recordOrderPayment(
+        venueId,
+        venta.id,
+        {
+          venueId,
+          amount: centavos,
+          tip: 0,
+          status: 'COMPLETED',
+          method: 'CASH',
+          source: 'TPV',
+          splitType: 'PERPRODUCT',
+          staffId,
+          paidProductsId: [id],
+          currency: 'MXN',
+          isInternational: false,
+          idempotencyKey: randomUUID(),
+        } as any,
+        staffId,
+      )
+    const rebajado = conDescuento(venta)
+    await pagar(rebajado.id, 4000)
+    expect(Number((await guardada(venta.id)).remainingBalance)).toBe(50)
+    await pagar(venta.items.find(i => i.id !== rebajado.id)!.id, 5000)
+    await pagada(venta.id)
+  })
+
+  it('pagada con saldo de una tarjeta de regalo: descuenta el mismo total', async () => {
+    const venta = await deDos()
+    const { giftCardIds } = await sembrarVentaDeTarjetas({ venueId, organizationId, staffId, montos: [500], metodo: 'CASH' })
+    const { codeEnc } = await prisma.giftCard.findUniqueOrThrow({ where: { id: giftCardIds[0] }, select: { codeEnc: true } })
+    await payGiftCardBalanceOnOrder(venueId, venta.id, {
+      idempotencyKey: randomUUID(),
+      proof: { kind: 'CODE', code: decryptGiftCardCode(codeEnc!) },
+      amount: venta.total,
+      tip: D(0),
+      staffId,
+      deviceId: null,
+    })
+    await pagada(venta.id)
+    expect(Number((await prisma.giftCard.findUniqueOrThrow({ where: { id: giftCardIds[0] } })).balance)).toBe(410)
+  })
+
+  it('el reembolso por artículos del renglón rebajado devuelve $40, no $50', async () => {
+    const venta = await deDos()
+    await cobrar(venta)
+    const r = await issueRefund({
+      venueId,
+      paymentId: (await elCobro(venta.id)).id,
+      items: [{ orderItemId: conDescuento(venta).id }],
+      reason: 'RETURNED_GOODS',
+      staffId,
+    })
+    expect([r.amount, r.remainingRefundable]).toEqual([40, 50])
+  })
+
+  it('«Cambio» del renglón rebajado reconoce los $40 que pagó', async () => {
+    const venta = await deDos()
+    await cobrar(venta)
+    const deCuarenta = await producto(40)
+    const { exchange } = await createExchange({
+      venueId,
+      actorStaffId: staffId,
+      body: {
+        idempotencyKey: randomUUID(),
+        originalPaymentId: (await elCobro(venta.id)).id,
+        returned: [{ orderItemId: conDescuento(venta).id, quantity: 1, restock: false, reason: 'SIZE' }],
+        taken: [{ productId: deCuarenta.id, quantity: 1 }],
+        settlement: { kind: 'EVEN', method: null, expectedDifferenceCents: 0 },
+        staffId,
+        deviceId: 'caja-prueba',
+        createdAtLocal: new Date().toISOString(),
+      },
+    })
+    expect(exchange).toMatchObject({ status: 'COMPLETED', returnedCents: 4000, takenCents: 4000, differenceCents: 0 })
+  })
+
+  it('el «Resumen de ventas», la factura y la comisión dicen lo mismo que con ese descuento escogido a mano', async () => {
+    const emisor = { rfc: 'AAA010101AAA', legalName: 'Fiscal de prueba', regimenFiscal: '601', lugarExpedicion: '01000' }
+    await prisma.fiscalEmisor.create({ data: { venueId, ...emisor } })
+    await prisma.commissionConfig.create({
+      data: {
+        ...{ venueId, name: 'Bebidas 10 %', createdById: staffId, recipient: 'PROCESSOR', defaultRate: D(0.1), includeTax: true },
+        ...{ filterByCategories: true, categoryIds: [bebidas], effectiveFrom: HACE_UNA_HORA },
+      },
+    })
+    const p = await producto(33.33)
+    /** Tres cafés con el 20 % y uno sin nada, cobrados; y lo que leen después el dueño, el SAT y el vendedor. */
+    const loQueSale = async (autoDiscount: unknown, extra: object = {}) => {
+      const startDate = new Date().toISOString()
+      const venta = await vender([renglon(p.id, autoDiscount, { quantity: 3, ...extra }), renglon(p.id, null)])
+      await cobrar(venta)
+      const { summary } = await getSalesSummary(venueId, { startDate, endDate: new Date().toISOString() })
+      const factura = await loadOrderForCfdiFromDb(venta.id, { permitirEfectivo: true })
+      // La comisión se congela al cobrar, en su efecto.
+      const comisiones = await prisma.paymentEffect.findMany({ where: { orderId: venta.id, kind: 'COMMISSION' }, take: 5 })
+      return {
+        resumen: summary,
+        factura: {
+          conceptos: factura!.order.items.map(i => [i.quantity, i.unitPrice, i.discountAmount].map(Number)).sort((a, b) => b[0] - a[0]),
+          importes: [factura!.subtotalCents, factura!.totalCents, factura!.paidCents],
+          no: factura!.unsupportedReasons,
+        },
+        comisiones: comisiones.map(({ payload }) => [(payload as any).baseAmount, (payload as any).netCommission].map(Number)),
+      }
+    }
+    const sola = await loQueSale(firmada())
+    expect(sola).toEqual(await loQueSale(null, { discountId: descuento.id }))
+    expect(sola.resumen).toMatchObject({ grossSales: 133.32, discounts: 20, netSales: 113.32, totalCollected: 113.32 })
+    expect(sola.factura.conceptos).toEqual([
+      [3, 33.33, 20],
+      [1, 33.33, 0],
+    ])
+    expect([sola.factura.importes[2], sola.factura.no]).toEqual([11332, undefined])
+    expect(sola.comisiones).toEqual([[113.32, 11.33]])
+  })
+})

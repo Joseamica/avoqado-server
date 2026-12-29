@@ -50,7 +50,7 @@ En *Mesas*, toca la mesa y luego *Ver cuenta*. Se separan productos que ya se en
 - En versiones anteriores, al separar sale «Cuenta separada — nueva cuenta …» con un número largo: es la misma mesa, con dos cuentas.
 - «Uno de los productos ya no está en esta cuenta. Ábrela otra vez y elige de nuevo.»: otra persona movió o quitó ese producto mientras lo elegías; no se separó nada.
 - «Esta cuenta ya tiene un cobro registrado: ya no se puede separar.»: cobra ahí mismo lo que falta; en *Cobrar* también se puede en partes. Devolver ese cobro no sirve para separarla.
-- «Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.»: trae una recompensa, una cortesía o un descuento de sólo algunos productos. En *Cobrar*, toca *Quitar* junto a él, separa la cuenta y vuelve a ponerlo donde toca (una recompensa, desde el POS).
+- «Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.»: trae una recompensa, una cortesía o un descuento de sólo algunos productos (el que la caja puso sola en un producto no estorba: se va con él). En *Cobrar*, toca *Quitar* junto a él, separa la cuenta y vuelve a ponerlo donde toca (una recompensa, desde el POS).
 - «Quita los cobros por servicio antes de separar la cuenta.»: trae uno puesto a mano. En *Cobrar*, toca *Quitar* junto a él, separa la cuenta y vuelve a ponerlo.
 - «Una promoción se mueve completa a la otra cuenta: selecciona todos sus productos o ninguno.»: marca todos los productos del combo.
 - «La otra cuenta ya se cobró: esta separación ya no se puede deshacer.» (o «… ya se cerró: …»): no se movió nada. Cobra aparte, con *Cobrar*, la que siga abierta.

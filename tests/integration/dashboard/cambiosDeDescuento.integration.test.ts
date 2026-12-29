@@ -3,6 +3,7 @@
  * fechas, horas, listas NULL de los descuentos viejos) y así queda guardado.
  */
 import { randomUUID } from 'crypto'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { createDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { createCouponCode, updateCouponCode } from '@/services/dashboard/coupon.dashboard.service'
@@ -53,6 +54,7 @@ it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y n
     validUntil: new Date('2027-01-01T05:59:59.999Z'),
     daysOfWeek: [1, 2],
     timeFrom: '18:00',
+    timeUntil: '22:00',
     requiresApproval: true,
     customerGroupId: grupo.id,
     getDiscountPercent: 50,
@@ -79,6 +81,7 @@ it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y n
         { endsAt: { antes: null, despues: '2027-01-01T05:59:59.999Z' } },
         { daysOfWeek: 'todos → lun, mar' },
         { timeFrom: '— → 18:00' },
+        { timeUntil: '— → 22:00' },
         { requiresApproval: true },
         { customerGroup: 'Frecuentes' },
         { getDiscountPercent: '— → 50 %' },
@@ -86,6 +89,41 @@ it('🔴 crear, cambiar todo y volver a guardar igual: el valor, los cambios y n
       ],
     },
     { name: 'Martes' },
+  ])
+})
+
+it('🔴 al prender «Caja» el asistente (MCP) manda completo lo que el dueño vio: eso se guarda, y en la Bitácora sólo sale lo que cambió', async () => {
+  const visto = {
+    type: 'PERCENTAGE' as const,
+    value: 10,
+    scope: 'ITEM' as const,
+    targetItemIds: ['p1'],
+    targetCategoryIds: [],
+    daysOfWeek: [2, 4],
+    timeFrom: '17:00',
+    timeUntil: '19:00',
+    validFrom: new Date('2026-01-01T06:00:00.000Z'),
+    validUntil: new Date('2099-01-01T05:59:59.999Z'),
+  }
+  const delAsistente = { ...visto, autoApplyInPos: true }
+  const igual = await nuevo(visto)
+  await updateDiscount(venueId, igual.id, delAsistente)
+  expect((await bitacora(igual.id))[1]).toEqual({ name: 'Martes', changes: [{ autoApplyInPos: true }] })
+
+  // Antes de su «sí», otra persona lo dejó sin productos (= todos) y sin horario.
+  const cambiado = await nuevo(visto)
+  await updateDiscount(venueId, cambiado.id, { targetItemIds: [], timeFrom: null, timeUntil: null })
+  await updateDiscount(venueId, cambiado.id, delAsistente)
+  expect(await prisma.discount.findUniqueOrThrow({ where: { id: cambiado.id } })).toMatchObject({
+    ...visto,
+    value: new Prisma.Decimal(10),
+    autoApplyInPos: true,
+  })
+  expect((await bitacora(cambiado.id))[2].changes).toEqual([
+    { productIds: '0 → 1 (+1)' },
+    { timeFrom: '— → 17:00' },
+    { timeUntil: '— → 19:00' },
+    { autoApplyInPos: true },
   ])
 })
 

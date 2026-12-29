@@ -221,13 +221,15 @@ describe('mobile money writers own the lock and transaction', () => {
       cobrosPorServicioQuitados: [],
     }
     prismaMock.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : { ...order, paidAmount: 1 }))
-    tx.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : order))
+    tx.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : { ...order, orderDiscounts: [] }))
     const topologyOrders = [order, source].map(row => ({ ...row, tableId: null, createdAt: new Date('2026-10-01T00:00:00Z') }))
     tx.order.findMany.mockImplementation(async ({ where }: { where: { id?: { in: string[] } } }) =>
       where.id ? topologyOrders.filter(row => where.id!.in.includes(row.id)) : [],
     )
     tx.$queryRaw.mockImplementation(async (query: TemplateStringsArray) => {
       const sql = query.join(' ')
+      // Cuántos hay sentados al juntar (hz:dfe25992:D22): lo prueba en Postgres reservations/cupo-de-mesas.
+      if (sql.includes('WITH RECURSIVE sube')) return []
       if (sql.includes('FROM "Venue"')) return [{ id: 'venue' }]
       if (sql.includes('FROM "Order"')) return [{ id: 'order' }, { id: 'source' }]
       // D25: unir toma el candado de comandas del origen y pasa sus comandas al destino; aquí no hay comandas.

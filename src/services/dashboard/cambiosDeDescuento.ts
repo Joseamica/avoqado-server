@@ -80,6 +80,7 @@ const ANOTADOS: [string, string, Compara][] = [
   ['timeUntil', 'timeUntil', flecha(f => texto(f.timeUntil))],
   ['requiresApproval', 'requiresApproval', soloElNuevo('requiresApproval', Boolean)],
   ['isAutomatic', 'isAutomatic', soloElNuevo('isAutomatic', Boolean)],
+  ['autoApplyInPos', 'autoApplyInPos', soloElNuevo('autoApplyInPos', Boolean)],
   // Sólo la fila que quedó trae el nombre del grupo: del anterior se sabría el id, y ése no se enseña.
   ['customerGroupId', 'customerGroup', (a, d) => (a.customerGroupId === d.customerGroupId ? null : texto((d.customerGroup as Fila)?.name))],
   ['buyQuantity', 'buyQuantity', flecha(f => texto(f.buyQuantity))],

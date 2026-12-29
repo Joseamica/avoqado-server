@@ -248,6 +248,8 @@ const TPV = 'tests/integration/payments/tpvMoney.atomic.integration.test.ts'
 const DISCOUNTS = 'tests/integration/payments/discountMoney.atomic.integration.test.ts'
 const MOBILE_T1 = 'tests/integration/mobile/mobileMoney.atomic.integration.test.ts'
 const MOBILE_T4 = 'tests/integration/mobile/mobileWriters.atomic.integration.test.ts'
+const PRODUCTO = 'tests/integration/mobile/separarConDescuentoDeProducto.int.test.ts'
+const EN_MESAS = 'tests/integration/mobile/automaticoEnMesas.integration.test.ts'
 const KDS = 'tests/integration/mobile/outOfStock.test.ts'
 const POS = 'tests/integration/pos-sync/posSyncWriters.atomic.integration.test.ts'
 const CAPTURE = 'tests/integration/fiscal/writerCapture.test.ts'
@@ -292,6 +294,16 @@ const PAYMENT_LANE = (mentions: string) =>
 
 /** Fiscal writers (detected by the scan). Keys are `file#owner`. */
 const WRITERS: Record<string, Writer> = {
+  'src/services/reservation/cuantosSon.ts#decirCuantosSonEnTx': {
+    class: 'METADATA',
+    reason:
+      'hz:dfe25992:D22: only personasEnSuMesa (how many people sit with this meal) on its original check; no money column, no version bump',
+  },
+  'src/services/reservation/cuantosSon.ts#juntarCuantosSonEnTx': {
+    class: 'METADATA',
+    reason:
+      'hz:dfe25992:D22: only personasEnSuMesa on the original check of the meal, compared and written in one UPDATE; no money column, no version bump',
+  },
   'src/services/shared/pagadaPeroAbierta.ts#cerrarPedidoDePlataformaSoloDeEstado': {
     class: 'METADATA',
     reason: 'platform order closed by status and dates only; the raw UPDATE rechecks decision B without writing money columns',
@@ -437,6 +449,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
       'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
+      // hz:3d4be3d8:D3: la primera fila de un descuento automático en la ronda.
+      'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
       'src/services/tpv/order.tpv.service.ts#applyDiscount',
       'src/services/tpv/order.tpv.service.ts#compItems',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
@@ -554,6 +568,31 @@ const WRITERS: Record<string, Writer> = {
       'juntar con IVA aparte vuelve a 3.85 y 34.65',
       'juntar conserva el servicio: 10.80 + 11.70 = 22.50 en una fila con 3 renglones',
     ),
+  },
+  // hz:3d4be3d8:D3: el descuento de un producto cambia de cuenta con él; las tres ya tienen tomada la cuenta de la que sale.
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#mudarDeCuentaEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
+      'src/services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction',
+      'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction',
+    ],
+    proof: [
+      ...proof(PRODUCTO, 'splitOrderItems', 'con IVA aparte, cada cuenta se lleva el IVA y el descuento de sus productos'),
+      ...proof(PRODUCTO, 'splitOrderBySeat', 'con IVA aparte, los puestos suman el total de antes'),
+      ...proof(PRODUCTO, 'mergeOrders', 'con IVA aparte, el total es la suma de los dos'),
+    ],
+  },
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
+      'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
+    ],
+    proof: [
+      ...proof(EN_MESAS, 'mergeOrders', 'al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces'),
+      ...proof(EN_MESAS, 'addItemsToOrder', 'la TERMINAL vuelve a mandar su carrito con otra cantidad: la de mano sigue sin cubrirlo'),
+    ],
   },
   'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
     class: 'CALLER_LOCKED',
