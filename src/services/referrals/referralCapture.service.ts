@@ -150,17 +150,17 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
     return rechazoDeValidacion('GIFT_CARD_SALE')
   }
 
-  // hz:f0195707:D2 (Codex r5 #1): «previa» = se empezó a pagar ANTES que ésta. Si ésta ya se pagó, las que pagó después no la vuelven
-  // recurrente: dos cajas a la vez se descartaban entre sí y nadie sumaba, y un registro tardío ya no podía corregirlo. Va por el pago y
-  // no por la fecha de la cuenta: un código puesto en una cuenta abierta antes daba por nueva a quien ya había comprado (r4 #2).
-  const primerPago = intendedOrderId
+  // hz:f0195707:D2 (Codex r5 #1): registrar una venta YA pagada da lo mismo que haberlo hecho cuando terminó de pagarse: sólo cuentan las
+  // compras que la clienta ya había pagado (o abonado) para entonces. Antes, dos cajas a la vez se descartaban entre sí y nadie sumaba, y
+  // un registro tardío no podía corregirlo. Si la venta aún debe, o no es de ella, cuenta cualquiera, como siempre (r6 #2 y #3).
+  const pagoFinal = intendedOrderId
     ? await db.payment.findFirst({
-        where: { orderId: intendedOrderId, ...DINERO_COBRADO },
-        orderBy: { createdAt: 'asc' },
+        where: { orderId: intendedOrderId, order: { paymentStatus: 'PAID', customerId: input.newCustomerId }, ...DINERO_COBRADO },
+        orderBy: { createdAt: 'desc' },
         select: { createdAt: true },
       })
     : null
-  const antes = { createdAt: { lt: primerPago?.createdAt } }
+  const antes = { createdAt: { lt: pagoFinal?.createdAt } }
   const priorPaidOrderCount = await db.order.count({
     where: {
       customerId: input.newCustomerId,
@@ -170,7 +170,7 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
       // `AND`, never a top-level key: it must not collide with the `OR` above.
       AND: [
         WHERE_ORDEN_SIN_TARJETAS,
-        ...(primerPago
+        ...(pagoFinal
           ? [{ OR: [{ payments: { some: { ...DINERO_COBRADO, ...antes } } }, { payments: { none: DINERO_COBRADO }, ...antes }] }]
           : []),
       ],
