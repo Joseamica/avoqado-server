@@ -39,8 +39,6 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 const GRACIA_PENDIENTE_MS = 3 * 60_000
 /** Una sesión se revisa como mucho cada 15 min (las de OXXO pueden seguir pendientes días); también da gracia al cierre en vuelo. */
 const ESPACIADO_SESION_MS = 15 * 60_000
-/** En revisión y sin noticias de MP en un día (no contesta, su aviso se dejó de seguir o el negocio desconectó su cuenta): ya es una duda. */
-const SIN_NOTICIAS_MS = 24 * 60 * 60_000
 const VENTANA_MS = 30 * 24 * 60 * 60_000
 /** ponytail: intervalo fijo (5 min × 72 ≈ 6 h); backoff si MP o un despliegue tardan más que eso. */
 export const MAX_INTENTOS = 72
@@ -308,26 +306,12 @@ export class MercadoPagoCierrePerdidoJob {
     }
   }
 
-  /**
-   * 🔴 Qué cobro de liga debe tener un caso abierto. Sale SÓLO de su sesión, nunca de sus avisos: un aviso se deja de seguir por muchas
-   * razones (72 intentos, 30 días, «ignorado») y cada una escondería el cobro. En una que MP sigue contestando, `updatedAt` es la última
-   * noticia; una aprobada cuenta desde que se supo, porque cada reintento de guardar su venta mueve `updatedAt`.
-   */
+  /** 🔴 Qué cobro de liga debe tener un caso abierto: se venció su plazo y sigue sin venta y sin un «no» firme. Nada más. */
   private debeTenerCaso(now: Date): Prisma.CheckoutSessionWhereInput {
-    const hace = (ms: number) => new Date(now.getTime() - ms)
-    return {
-      paymentLinkId: { not: null },
-      paymentId: null,
-      OR: [
-        { status: 'CHARGING', updatedAt: { lt: hace(ESPACIADO_SESION_MS) } },
-        // Lo de hace más de 30 días es de antes de esto.
-        { status: 'COMPLETED', mpPaymentId: { not: null }, completedAt: { gte: hace(VENTANA_MS), lt: hace(ESPACIADO_SESION_MS) } },
-        { status: 'PENDING', mpPaymentId: { not: null }, updatedAt: { gte: hace(VENTANA_MS), lt: hace(SIN_NOTICIAS_MS) } },
-      ],
-    }
+    return { paymentLinkId: { not: null }, paymentId: null, status: { notIn: ['CANCELLED', 'FAILED'] }, chargeReviewAt: { lt: now } }
   }
 
-  /** Punto 0. ponytail: se pregunta cada 15 min mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. */
+  /** Punto 0. ponytail: se pregunta en cada vuelta mientras siga la duda, sin fecha límite; si algún día son cientos, espaciarlo. */
   private async cobrosDeLigaSinVenta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]) {
     const pendientes = await this.d.retryEntry(
       () =>
@@ -338,7 +322,7 @@ export class MercadoPagoCierrePerdidoJob {
             sessionId: true,
             amount: true,
             metadata: true,
-            updatedAt: true,
+            createdAt: true,
             completedAt: true,
             mpPaymentId: true,
             ecommerceMerchantId: true,
@@ -359,7 +343,7 @@ export class MercadoPagoCierrePerdidoJob {
 
   /**
    * Al final de la vuelta: la que sigue sin venta ni un «no» firme, por lo que sea, abre su caso y se va al final de la fila, para no
-   * quitarles el turno a las demás. Si el cliente reintentó mientras tanto, manda ese envío.
+   * quitarles el turno a las demás.
    */
   private async casosDeLasQueSiguenSinVenta(
     pendientes: Awaited<ReturnType<MercadoPagoCierrePerdidoJob['cobrosDeLigaSinVenta']>>,

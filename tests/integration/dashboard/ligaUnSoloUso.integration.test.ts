@@ -198,12 +198,18 @@ const casos = () => prisma.moneyAnomaly.findMany({ where: { venueId: m.venueId, 
 const sesion = (sessionId: string) => prisma.checkoutSession.findUniqueOrThrow({ where: { sessionId } })
 const codigo = (r: PromiseSettledResult<unknown>) => (r.status === 'rejected' ? r.reason?.code : 'ok')
 
-/** El repaso de cada 5 min, como si ya hubieran pasado esos minutos. */
+/** Como si ya hubieran pasado esos minutos, para TODO el SERVIDOR (no sólo el repaso): sólo se cambia la fecha, no los temporizadores. */
+const alMinuto = async <T>(minutos: number, hacer: () => Promise<T>): Promise<T> => {
+  const doNotFake = ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate'] as const
+  jest.useFakeTimers({
+    now: Date.now() + minutos * 60_000,
+    doNotFake: [...doNotFake, 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+  })
+  return hacer().finally(() => jest.useRealTimers())
+}
+/** El repaso de cada 5 min. */
 const barrer = (minutos = 16) =>
-  new MercadoPagoCierrePerdidoJob({
-    cron: { start: jest.fn(), stop: jest.fn() },
-    now: () => new Date(Date.now() + minutos * 60_000),
-  }).runNow()
+  alMinuto(minutos, () => new MercadoPagoCierrePerdidoJob({ cron: { start: jest.fn(), stop: jest.fn() } }).runNow())
 /** El dinero entró y la transacción de la venta se cae a la mitad. */
 const sinPoderGuardarVentas = async (hacer: () => Promise<unknown>) => {
   const falla = jest.spyOn(posting, 'createSalePostingInTx').mockRejectedValue(new Error('la base no contestó'))
@@ -847,9 +853,9 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
         await barrer(16)
         await aviso({ errorMessage: '[barrido 71/72] x' })
         expect((await barrer(21)).abandonados).toBe(1)
-        await barrer(UN_DIA)
+        await barrer(UN_DIA - 5)
         expect(await sinConfirmar()).toEqual([])
-        await barrer(UN_DIA + 17)
+        await barrer(UN_DIA + 1)
         expect(await sinConfirmar()).toEqual([ABIERTO])
       })
 
@@ -861,7 +867,25 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
         mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
         await barrer(16)
         await aviso(data)
-        await barrer(UN_DIA + 17)
+        await barrer(UN_DIA + 1)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+      })
+
+      it('🔴 en revisión y el barrido toca la sesión sin que MP diga nada: eso no es una noticia', async () => {
+        const { s } = await enRevision()
+        await alMinuto(UN_DIA - 20, () => prisma.checkoutSession.update({ where: { id: s.id }, data: { updatedAt: new Date() } }))
+        await prisma.ecommerceMerchant.update({ where: { id: s.ecommerceMerchantId }, data: { providerMerchantId: null } })
+        await barrer(UN_DIA + 1)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+      })
+
+      it('🔴 en revisión, al otro día se aprueba y su venta no se guarda: el caso nace a los 15 min, no al día', async () => {
+        const { s } = await enRevision()
+        await alMinuto(60, () => escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'COMPLETED' }))
+        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+        await barrer(70)
+        expect(await sinConfirmar()).toEqual([])
+        await barrer(76)
         expect(await sinConfirmar()).toEqual([ABIERTO])
       })
 
@@ -906,8 +930,40 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       const liga = await crearLiga('MERCADO_PAGO')
       const a = await abrir(liga.shortCode)
       await sinPoderGuardarVentas(() => pagar(liga.shortCode, a))
-      await prisma.checkoutSession.update({ where: { sessionId: a }, data: { completedAt: new Date(Date.now() - 16 * 60_000) } })
-      await barrer(0)
+      const { id, mpPaymentId } = await sesion(a)
+      await alMinuto(10, () => escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: mpPaymentId!, status: 'COMPLETED' }))
+      await sinPoderGuardarVentas(() => barrer(16))
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+
+    it('🔴 sin respuesta, y al minuto 16 MP dice que sí cobró pero la venta no se guarda: el caso nace en ESA vuelta', async () => {
+      const { a } = await enDuda()
+      siCobro(a)
+      await sinPoderGuardarVentas(() => barrer(16))
+      expect((await sesion(a)).status).toBe('COMPLETED')
+      expect([await ventas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
+    })
+
+    it('🔴 el cliente repite su envío cada rato y ninguno contesta: los 15 min se cuentan desde el primero', async () => {
+      const { liga, a } = await enDuda()
+      mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
+      await alMinuto(14, () => expect(pagar(liga.shortCode, a)).rejects.toThrow('timeout'))
+      await barrer(16)
+      expect(await sinConfirmar()).toEqual([ABIERTO])
+    })
+
+    it('MP contestó que no a su primer envío y el segundo se pierde: los 15 min se cuentan desde el que sí se mandó', async () => {
+      const liga = await crearLiga('MERCADO_PAGO')
+      const a = await abrir(liga.shortCode)
+      mockMpCrear.mockRejectedValueOnce(Object.assign(new Error('MP createPayment failed: 429'), { mpStatus: 429 }))
+      mockMpCrear.mockRejectedValueOnce(new Error('timeout of 30000ms exceeded'))
+      await expect(pagar(liga.shortCode, a)).rejects.toBeDefined()
+      await barrer(20)
+      expect(await sinConfirmar()).toEqual([])
+      await alMinuto(20, () => expect(pagar(liga.shortCode, a)).rejects.toThrow('timeout'))
+      await barrer(30)
+      expect(await sinConfirmar()).toEqual([])
+      await barrer(36)
       expect(await sinConfirmar()).toEqual([ABIERTO])
     })
 
@@ -967,6 +1023,7 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
           sessionId: `cs_mp_${m.key}_${i}`,
           createdAt: hace(120 - i),
           updatedAt: hace(120 - i),
+          chargeReviewAt: hace(100 - i),
         })),
       })
       let aLaVez = 0

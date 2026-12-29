@@ -19,6 +19,7 @@
  */
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { plazoDeRevision, SIN_NOTICIAS_MS } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { getPayment, mpToCheckoutStatus } from './payment.service'
 import { loadCredentials, type DecryptedCredentials } from './connection.service'
 import type { MercadoPagoWebhookPayload } from './types'
@@ -221,12 +222,14 @@ export async function escribirDesenlaceDeMercadoPago(args: {
     status: args.status,
     ...(args.mpMerchantOrderId !== undefined && { mpMerchantOrderId: args.mpMerchantOrderId }),
   }
+  const ahora = new Date()
   if (args.status === 'COMPLETED') {
     // Una aprobación vieja no revive un reembolso ya escrito (FAILED): el cierre tampoco crea venta (lo reclama COMPLETED).
     const noReembolsada = { not: 'FAILED' as const }
+    const previa = await prisma.checkoutSession.findUnique({ where: { id: args.sessionDbId }, select: { chargeReviewAt: true } })
     const primera = await prisma.checkoutSession.updateMany({
       where: { id: args.sessionDbId, status: noReembolsada, completedAt: null },
-      data: { ...data, completedAt: new Date() },
+      data: { ...data, completedAt: ahora, chargeReviewAt: plazoDeRevision(previa?.chargeReviewAt, ahora) },
     })
     if (primera.count > 0) return true
     return (await prisma.checkoutSession.updateMany({ where: { id: args.sessionDbId, status: noReembolsada }, data })).count > 0
@@ -241,7 +244,9 @@ export async function escribirDesenlaceDeMercadoPago(args: {
             OR: [{ status: { not: 'CANCELLED' as const } }, { mpPaymentId: null }, { mpPaymentId: { not: args.mpPaymentId } }],
           }),
         }
-  return (await prisma.checkoutSession.updateMany({ where, data })).count > 0
+  // En revisión, o una ficha por pagar: MP sí sabe cómo va, y cada vez que lo dice corre otro día.
+  const plazo = args.status === 'PENDING' && { chargeReviewAt: new Date(ahora.getTime() + SIN_NOTICIAS_MS) }
+  return (await prisma.checkoutSession.updateMany({ where, data: { ...data, ...plazo } })).count > 0
 }
 
 /**

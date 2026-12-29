@@ -3801,7 +3801,7 @@ export async function completeCharge(shortCode: string, sessionId: string, _thre
     const outcomeUnknown = error instanceof PaymentOutcomeUnknownError
     if (!outcomeUnknown) {
       const suelta = await prisma.checkoutSession
-        .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING' } })
+        .updateMany({ where: { id: session.id, status: 'CHARGING' }, data: { status: 'PROCESSING', chargeReviewAt: null } })
         .catch(() => undefined)
       // hz:77a30fe8:D6: el cliente lee el motivo en español; lo que mandó el proveedor se queda en el log.
       if (error instanceof Error) {
@@ -4805,7 +4805,7 @@ export async function executeMercadoPagoPaymentForPaymentLink(
     if (!pudoCobrar && mpDijoQueNo(error)) {
       await prisma.checkoutSession.updateMany({
         where: { id: session.id, status: 'CHARGING', updatedAt: marca },
-        data: { status: 'PENDING' },
+        data: { status: 'PENDING', chargeReviewAt: null },
       })
     }
     throw error

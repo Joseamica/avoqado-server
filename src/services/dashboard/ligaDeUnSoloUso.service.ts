@@ -14,7 +14,7 @@ import { Prisma, type CheckoutSession } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { loCerroUnaPersona } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
+import { loCerroUnaPersona, plazoDeRevision } from '@/services/moneyCases/cobrosDeLigaSinConfirmar'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -159,7 +159,7 @@ export async function abrirPagoDeStripe(
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
  */
 export async function reclamarCobro(
-  sesion: Pick<CheckoutSession, 'id' | 'sessionId' | 'status' | 'mpPaymentId' | 'metadata'> & { paymentLinkId: string },
+  sesion: Pick<CheckoutSession, 'id' | 'sessionId' | 'status' | 'mpPaymentId' | 'metadata' | 'chargeReviewAt'> & { paymentLinkId: string },
   mp?: { cuenta: string; pudoCobrar: boolean },
 ): Promise<Date> {
   const anotada = cuentaDeMp(sesion.metadata)
@@ -177,6 +177,7 @@ export async function reclamarCobro(
         data: {
           status: 'CHARGING',
           updatedAt: marca,
+          chargeReviewAt: plazoDeRevision(sesion.chargeReviewAt, marca),
           ...(mp && !anotada && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
         },
       })
