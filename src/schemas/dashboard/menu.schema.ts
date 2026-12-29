@@ -825,6 +825,8 @@ export const ImportMenuSchema = z.object({
                     z.object({
                       name: z.string().min(1),
                       price: z.number().nonnegative(),
+                      // El precio que la vista previa enseñó como el de hoy (hz:2cf27d4c:D2): «combinar» sólo lo cambia si sigue igual.
+                      expectedPrice: z.number().nonnegative().optional(),
                     }),
                   ),
                 }),

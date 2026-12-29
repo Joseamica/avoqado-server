@@ -2394,6 +2394,8 @@ export interface ImportMenuData {
         modifiers: {
           name: string
           price: number
+          /** El precio que la vista previa enseñó como el de hoy; sin él, «combinar» no cambia el de un extra que ya existe. */
+          expectedPrice?: number
         }[]
       }[]
       // Variantes (bloque 5, V8): con PRODUCT_VARIANTS, la fila es una talla de esta familia (MANUAL). `key` = identidad entre
@@ -2859,6 +2861,27 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
   const sinExistencias = data.categories.flatMap(c => c.products).find(p => isNonInventoriable(p.type || 'FOOD', asksForQuantity(p)))
   if (sinExistencias)
     throw new AppError(`${NON_INVENTORIABLE_MESSAGE} (SKU ${boundedGovernanceDiagnosticSku(sinExistencias.sku).sku})`, 400)
+
+  // Un extra tiene UN precio en su grupo, y el grupo es el mismo en todos los productos que lo traen: con dos precios en el archivo se
+  // cobraría el de otro producto (hz:2cf27d4c:D2). El panel dice las filas; aquí se detiene al que no lo revisa.
+  const precioDelExtra = new Map<string, number>()
+  for (const grupo of data.categories.flatMap(c => c.products).flatMap(p => p.modifierGroups ?? []))
+    for (const extra of grupo.modifiers) {
+      const clave = JSON.stringify([grupo.name, extra.name])
+      const otro = precioDelExtra.get(clave)
+      if (otro !== undefined && otro !== extra.price)
+        throw new AppError(
+          `«${extra.name}» del grupo «${grupo.name}» trae dos precios en el archivo: $${otro} y $${extra.price}. ` +
+            'Deja uno solo o ponle otro nombre al grupo en uno de los productos. No se importó nada.',
+          400,
+          true,
+          'MENU_IMPORT_MODIFIER_TWO_PRICES',
+        )
+      precioDelExtra.set(clave, extra.price)
+    }
+  // Extras vivos a los que «combinar» les puso el precio del archivo, y los que se quedaron con el suyo (hz:2cf27d4c:D2).
+  const extrasCambiados = new Map<string, { extra: string; from: number; to: number }>()
+  const extrasConservados = new Map<string, { grupo: string; extra: string; precio: number; precioDelArchivo: number }>()
 
   const importacion = prisma.$transaction(
     async tx => {
@@ -3362,10 +3385,28 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                     where: { id: existingModifier.id },
                     data: { active: true, price: modifierData.price, ...(existingModifier.isDemo ? { isDemo: false } : {}) },
                   })
-                } else if (existingModifier.isDemo) {
-                  // Merge keeps today's behaviour (a live extra is not overwritten); (Codex C5-2) a demo one the file adopts stops
-                  // being demo.
-                  await tx.modifier.update({ where: { id: existingModifier.id }, data: { isDemo: false } })
+                } else {
+                  // (Codex C5-2) A demo one the file adopts stops being demo.
+                  if (existingModifier.isDemo) await tx.modifier.update({ where: { id: existingModifier.id }, data: { isDemo: false } })
+                  // hz:2cf27d4c:D2: el precio del archivo entra sólo si el de hoy sigue siendo el que la persona vio en la vista previa. Si
+                  // no lo vio (panel viejo) o alguien lo cambió en medio, no se pisa y el resultado lo dice.
+                  const precio = Number(existingModifier.price)
+                  const { price, expectedPrice } = modifierData
+                  if (precio !== price) {
+                    const cambio =
+                      expectedPrice === undefined
+                        ? 0
+                        : (await tx.modifier.updateMany({ where: { id: existingModifier.id, price: expectedPrice }, data: { price } }))
+                            .count
+                    if (cambio) extrasCambiados.set(existingModifier.id, { extra: existingModifier.name, from: precio, to: price })
+                    else
+                      extrasConservados.set(existingModifier.id, {
+                        grupo: modifierGroup.name,
+                        extra: existingModifier.name,
+                        precio,
+                        precioDelArchivo: price,
+                      })
+                  }
                 }
               }
             }
@@ -3470,6 +3511,18 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
     })
   }
 
+  // Cada extra al que el archivo le cambió el precio, con el de antes y el nuevo.
+  for (const [entityId, { extra, from, to }] of extrasCambiados) {
+    void logAction({
+      venueId,
+      staffId: staffIdDelActor,
+      action: 'MODIFIER_UPDATED',
+      entity: 'Modifier',
+      entityId,
+      data: { name: extra, price: { from, to }, reason: 'MENU_IMPORT', mode: data.mode },
+    })
+  }
+
   logAction({
     venueId,
     action: 'MENU_IMPORTED',
@@ -3491,6 +3544,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       sueltosQueYaExistian,
       variantesDeFamiliaReemplazada,
       filasDeFamiliaRechazadas: rechazadas.length,
+      preciosDeExtrasCambiados: extrasCambiados.size,
+      extrasConOtroPrecio: extrasConservados.size,
     },
   })
 
@@ -3524,6 +3579,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
       variantesDeFamiliaReemplazada,
       // TODAS aquí; el controlador HTTP recorta `ejemplos` a 50.
       filasDeFamiliaRechazadas: { total: rechazadas.length, ejemplos: rechazadas },
+      // hz:2cf27d4c:D2: extras vivos con el precio del archivo, y los que se quedaron con el suyo (con hasta 50 ejemplos).
+      preciosDeExtrasCambiados: extrasCambiados.size,
+      extrasConOtroPrecio: { total: extrasConservados.size, ejemplos: [...extrasConservados.values()].slice(0, 50) },
     },
   }
 }
