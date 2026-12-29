@@ -12,10 +12,12 @@ import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
 import { separadaDe } from '../mobile/separarCuenta/unirPartes'
 import { juntadaCon } from '../shared/cuentaUnida'
 import {
+  CODIGO_PRECIO_CAMBIADO,
   cambiosDeOrdenExistente,
   decidirPrecios,
   rastroDePreciosRespetados,
   renglonesPorLlave,
+  seVendioPorPeso,
   type CambioDePrecio,
   type PrecioDecidido,
 } from '../mobile/precioQueVioElCliente'
@@ -1105,6 +1107,10 @@ type TpvCreateOrderWithItemsInput = {
     isCortesia?: boolean
     cortesiaReason?: string | null
     itemDiscountId?: string | null
+    /** hz:2790c379:D3: lo que mostró la terminal (centavos) y la hora de su menú. Una TPV vieja no lo manda: se compara el total, como antes. */
+    displayedUnitPrice?: number | null
+    displayedModifierPrices?: Record<string, number> | null
+    catalogAt?: string | null
   }>
   staffId: string
   /** Server-owned: permiso y actor de la sesión, nunca del body ni del vendedor elegido. */
@@ -1150,6 +1156,8 @@ type TpvCreateOrderWithItemsInput = {
 type PreparedCheckoutLine = {
   input: TpvCreateOrderWithItemsInput['items'][number]
   product: any | null
+  /** Los del catálogo de hoy o los que vio el cliente (`decidirPrecios`). */
+  unitPricePesos: number
   modifierRows: any[]
   modifierGrossPesos: number
   lineGrossPesos: number
@@ -1531,21 +1539,24 @@ export async function createOrderWithItems(
     modifiers,
   )
   const rechazaExtras = (input.appVersionCode ?? 0) >= TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS
+  // Codex r1 #7 y r2 #4: un reintento con la MISMA llave no recibe un rechazo por el menú si su venta ya existe (el dueño pudo cambiarlo
+  // entre los dos). Espera el candado de la llave, que el alta toma al empezar su transacción: si el primer intento sigue en vuelo, éste
+  // espera a que confirme y devuelve esa orden, como el reintento de arriba.
+  const laQueYaSeCreo = async () => {
+    if (!externalId) return null
+    // Codex r3 #1: con más tiempo que el alta (que tiene 15 s, `ORDER_LOCK_WAIT_BUDGET`): si no, este reintento moría con P2028.
+    const yaCreada = await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+        return tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })
+      },
+      { timeout: 20_000, maxWait: 5_000 },
+    )
+    return yaCreada && recuperarPorSuLlave(venueId, yaCreada.id, input)
+  }
   if (faltasDeExtras.length > 0 && rechazaExtras) {
-    // Codex r1 #7 y r2 #4: un reintento con la MISMA llave no recibe un 400 si su venta ya existe (el dueño pudo cambiar el menú entre
-    // los dos). Espera el candado de la llave, que el alta toma al empezar su transacción: si el primer intento sigue en vuelo, éste
-    // espera a que confirme y devuelve esa orden, como el reintento de arriba.
-    if (externalId) {
-      // Codex r3 #1: con más tiempo que el alta (que tiene 15 s, `ORDER_LOCK_WAIT_BUDGET`): si no, este reintento moría con P2028.
-      const yaCreada = await prisma.$transaction(
-        async tx => {
-          await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
-          return tx.order.findUnique({ where: { venueId_externalId: { venueId, externalId } }, select: { id: true } })
-        },
-        { timeout: 20_000, maxWait: 5_000 },
-      )
-      if (yaCreada) return recuperarPorSuLlave(venueId, yaCreada.id, input)
-    }
+    const yaCreada = await laQueYaSeCreo()
+    if (yaCreada) return yaCreada
     throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
   }
 
@@ -1576,26 +1587,44 @@ export async function createOrderWithItems(
   // (arriba); un % o fijo que la pide no tiene aprobador todavía y se rechaza, como en `/discounts/apply` y `/discounts/coupon`.
   if (discounts.some(pideAprobacionSinAprobador)) throw new BadRequestError(MENSAJE_PIDE_APROBACION)
 
+  // Venta por peso: this PAX/TPV checkout flow has no weight capture yet (the client asserts its own totals via assertClosePesos), so
+  // weighted products are rejected loudly instead of silently charging price × 1. Antes que el precio: por pieza y por kilo no se comparan.
+  const porKilo = products.find(product => product.soldByWeight)
+  if (porKilo) {
+    throw new BadRequestError(`El producto "${porKilo.name}" se vende por peso; véndelo desde un punto de venta con captura de peso.`)
+  }
+
+  // 🔴 «Se cobra el precio que vio el cliente» (hz:2790c379:D3), como el Cobrar del POS: si el dueño lo subió con el producto ya en la cuenta,
+  // se cobra el que vio. Si lo bajó, o lo que mostró nunca fue real, 409 con el precio de hoy y sin crear nada: la terminal lo pone en la
+  // cuenta y la cajera ve el total nuevo antes de cobrar.
+  const deCatalogo = input.items.filter((item): item is typeof item & { productId: string } => !!item.productId)
+  const horaDeLaVenta = new Date()
+  const { decididas, cambios } = await decidirPrecios(venueId, deCatalogo, { products, modifiers }, { horaDeLaVenta })
+  if (cambios.length > 0) {
+    const yaCreada = await laQueYaSeCreo()
+    if (yaCreada) return yaCreada
+    throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
+      priceChanges: cambios,
+    })
+  }
+  const decididoDe = new Map(deCatalogo.map((item, k): [(typeof input.items)[number], PrecioDecidido] => [item, decididas[k]]))
+  const preciosRespetados = rastroDePreciosRespetados(deCatalogo, decididas, { products, modifiers })
+
   const preparedLines: PreparedCheckoutLine[] = input.items.map(item => {
     if (item.isCortesia && item.itemDiscountId) {
       throw new BadRequestError('An item cannot be both cortesía and discounted')
     }
 
     const product = item.productId ? products.find(p => p.id === item.productId)! : null
-    // Venta por peso: this PAX/TPV checkout flow has no weight capture yet
-    // (the client asserts its own totals via assertClosePesos), so weighted
-    // products are rejected loudly instead of silently charging price × 1.
-    if (product?.soldByWeight) {
-      throw new BadRequestError(`El producto "${product.name}" se vende por peso; véndelo desde un punto de venta con captura de peso.`)
-    }
     const itemModifiers = item.modifierIds || []
-    const modifierRows = itemModifiers.map(modifierId => modifiers.find(m => m.id === modifierId)!)
-    const modifierGrossPesos = itemModifiers.reduce((sum, modifierId) => {
+    const decidido = decididoDe.get(item)
+    const modifierRows = itemModifiers.map(modifierId => {
       const modifier = modifiers.find(m => m.id === modifierId)!
-      return sum + Number(modifier.price)
-    }, 0)
+      return { ...modifier, price: decidido?.extras.get(modifierId) ?? modifier.price }
+    })
+    const modifierGrossPesos = modifierRows.reduce((sum, modifier) => sum + Number(modifier.price), 0)
 
-    const unitPricePesos = product ? Number(product.price) : Number(item.unitPrice || 0)
+    const unitPricePesos = product ? Number(decidido?.producto ?? product.price) : Number(item.unitPrice || 0)
     const lineGrossPesos = roundPesos((unitPricePesos + modifierGrossPesos) * item.quantity)
     const appliedDiscount = item.itemDiscountId ? discounts.find(discount => discount.id === item.itemDiscountId)! : null
     if (appliedDiscount) {
@@ -1610,6 +1639,7 @@ export async function createOrderWithItems(
     return {
       input: item,
       product,
+      unitPricePesos,
       modifierRows,
       modifierGrossPesos,
       lineGrossPesos,
@@ -1846,6 +1876,21 @@ export async function createOrderWithItems(
             quien: input.performedBy ?? input.staffId ?? null,
             appVersionCode: input.appVersionCode ?? null,
           })
+        if (preciosRespetados.length > 0)
+          await writeLegacyActivityAuditTx(tx, {
+            staffId: input.performedBy ?? input.staffId ?? null,
+            venueId,
+            action: 'ORDER_PREVIOUS_PRICE_HONORED',
+            entity: 'Order',
+            entityId: order.id,
+            data: {
+              orderNumber: order.orderNumber,
+              source: order.source,
+              enLaCola: false,
+              horaDeLaVenta: horaDeLaVenta.toISOString(),
+              lineas: preciosRespetados,
+            },
+          })
 
         const createdItems: Array<{ id: string; line: PreparedCheckoutLine }> = []
 
@@ -1858,7 +1903,7 @@ export async function createOrderWithItems(
               productSku: line.product?.sku || null,
               categoryName: line.product?.category?.name || null,
               quantity: line.input.quantity,
-              unitPrice: line.product ? line.product.price : decimalFromPesos(Number(line.input.unitPrice || 0)),
+              unitPrice: decimalFromPesos(line.unitPricePesos),
               discountAmount: decimalFromPesos(line.lineDiscountPesos),
               taxAmount: 0,
               total: decimalFromPesos(line.lineGrossPesos),
@@ -2515,7 +2560,7 @@ export async function addItemsToOrder(
         const product = item.productId ? products.find(p => p.id === item.productId) : undefined
         if (!product || esReplica(item)) continue
         const rawWeightKg = item.weightQuantity != null ? Number(item.weightQuantity) : null
-        if (product.soldByWeight) {
+        if (seVendioPorPeso(product.soldByWeight, item.weightQuantity, precioMostrado?.llegada !== undefined)) {
           if (rawWeightKg == null || !Number.isFinite(rawWeightKg) || rawWeightKg <= 0) {
             throw new BadRequestError(`El producto "${product.name}" se vende por peso: captura los kilos.`)
           }
