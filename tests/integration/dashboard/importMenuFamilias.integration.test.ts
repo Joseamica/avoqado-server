@@ -267,6 +267,36 @@ describe('importMenu arma familias (V8)', () => {
     ])
   })
 
+  it('🔴 hz:2cf27d4c:D2: al preguntar por el precio de un modificador, cuenta también la talla que nace en este archivo (Codex r3 #3)', async () => {
+    const n = await negocio()
+    const empaque = (price: number): Partial<Fila> => ({
+      modifierGroups: [
+        {
+          name: 'Empaque',
+          required: false,
+          allowMultiple: false,
+          minSelections: 0,
+          maxSelections: 1,
+          modifiers: [{ name: 'Caja', price }],
+        },
+      ],
+    })
+    await importMenu(n.venueId, archivo(n, [talla('PS', 'S'), suelto('B', empaque(10))]), n.actor)
+    const [familia] = await familias(n)
+    const { id: modifierGroupId } = await prisma.modifierGroup.findFirstOrThrow({ where: { venueId: n.venueId } })
+    await prisma.productGroupModifierGroup.create({ data: { groupId: familia.id, modifierGroupId } })
+
+    const nuevo = archivo(n, [talla('PS', 'S'), talla('PM', 'M'), suelto('B', empaque(12))])
+    const e = await importMenu(n.venueId, { ...nuevo, modifierPrices: [] }, n.actor).catch(error => error)
+    expect(e).toMatchObject({ statusCode: 409, details: { precios: [{ extra: 'Caja', precio: 10, precioDelArchivo: 12, productos: 3 }] } })
+    expect((await familias(n))[0].products.map(p => p.sku)).toEqual(['PS'])
+
+    const [{ id, precio: from, precioDelArchivo: to, productos: products }] = e.details.precios
+    await importMenu(n.venueId, { ...nuevo, modifierPrices: [{ id, from, to, products }] }, n.actor)
+    expect(Number((await prisma.modifier.findUniqueOrThrow({ where: { id } })).price)).toBe(12)
+    expect((await familias(n))[0].products.map(p => p.sku)).toEqual(['PM', 'PS'])
+  })
+
   it('SKU que ya era suelto ⇒ se actualiza y cuenta', async () => {
     const n = await negocio()
     await prisma.product.create({ data: { venueId: n.venueId, categoryId: n.categoryId, name: 'Vieja', sku: 'SU-M', price: 10 } })

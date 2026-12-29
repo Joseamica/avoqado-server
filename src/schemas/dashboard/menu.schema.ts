@@ -770,7 +770,14 @@ export const ImportMenuSchema = z.object({
     mode: z.enum(['merge', 'replace']).default('merge'),
     // Los cambios de precio de modificadores que la persona ya vio y aceptó (hz:2cf27d4c:D2). Un panel que no lo manda sigue como siempre.
     modifierPrices: z
-      .array(z.object({ id: z.string().min(1).max(64), from: z.number().nonnegative(), to: z.number().nonnegative() }))
+      .array(
+        z.object({
+          id: z.string().min(1).max(64),
+          from: z.number().nonnegative(),
+          to: z.number().nonnegative(),
+          products: z.number().int().nonnegative(),
+        }),
+      )
       .optional(),
     categories: z.array(
       z.object({
