@@ -8557,7 +8557,7 @@
       "tipo": "accion",
       "nombre": "Pagar en línea (con «No, entran solos»)",
       "origen": "src/pages/OnlineOrdering/components/SettingsTab.tsx:770",
-      "quienLaVe": "Pestaña «Configuración» de *Ventas* › *Pedidos en línea* con «No, entran solos» elegido: plan ONLINE_ORDERING y permiso online-orders:manage (src/pages/OnlineOrdering/OnlineOrderingPage.tsx:77; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:30); por omisión MANAGER, ADMIN y OWNER. Es otro interruptor que el «Tarjeta en línea» de «Mi equipo» (SettingsTab.tsx:769-789). Las líneas son del commit a86bc1684 (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
+      "quienLaVe": "Pestaña «Configuración» de *Ventas* › *Pedidos en línea* con «No, entran solos» elegido: plan ONLINE_ORDERING y permiso online-orders:manage (src/pages/OnlineOrdering/OnlineOrderingPage.tsx:77; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:30); por omisión MANAGER, ADMIN y OWNER. Es otro interruptor que el «Tarjeta en línea» de «Mi equipo» (SettingsTab.tsx:769-789). Las líneas son del commit f4e3180b42107eeb9e66a62174fa76fa21ffe9ad (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
       "paginas": ["dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos"]
     },
     {
@@ -8565,7 +8565,7 @@
       "tipo": "accion",
       "nombre": "Cancelar y devolver / Devolver (pedido de «No, entran solos» pagado con tarjeta)",
       "origen": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx:168",
-      "quienLaVe": "Permiso payments:refund (CardRefundSheet.tsx:194; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:70); por omisión CASHIER, MANAGER, ADMIN y OWNER. Sale en «Por entregar» de la Bandeja (src/pages/OnlineOrdering/components/FolioSections.tsx:317), en «Últimas 24 horas» (InboxTab.tsx:450) y en el pedido de *Ventas* › *Pedidos* (src/pages/Order/OrderDrawerContent.tsx:179). *Efectivo de la caja* pide además payments:refund-to-cash (CardRefundSheet.tsx:569). Las líneas son del commit a86bc1684 (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
+      "quienLaVe": "Permiso payments:refund (CardRefundSheet.tsx:194; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:70); por omisión CASHIER, MANAGER, ADMIN y OWNER. Sale en «Por entregar» de la Bandeja (src/pages/OnlineOrdering/components/FolioSections.tsx:317), en «Últimas 24 horas» (InboxTab.tsx:450) y en el pedido de *Ventas* › *Pedidos* (src/pages/Order/OrderDrawerContent.tsx:179). *Efectivo de la caja* pide además payments:refund-to-cash (CardRefundSheet.tsx:569). Las líneas son del commit f4e3180b42107eeb9e66a62174fa76fa21ffe9ad (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
       "paginas": ["dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea"]
     },
     {
@@ -8573,7 +8573,7 @@
       "tipo": "accion",
       "nombre": "Ya se entregó / Reembolsar (pagado en línea sin llegada registrada)",
       "origen": "src/pages/OnlineOrdering/components/InboxTab.tsx:544",
-      "quienLaVe": "Bandeja de *Ventas* › *Pedidos en línea*, sección «Pagados en espera»; sólo hay pedidos ahí si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja». *Ya se entregó* pide orders:update (avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:65-68) y *Reembolsar*, payments:refund (InboxTab.tsx:547). Las líneas son del commit a86bc1684 (hz:be9ff982:D1), posterior a la ref de este inventario.",
+      "quienLaVe": "Bandeja de *Ventas* › *Pedidos en línea*, sección «Pagados en espera»; sólo hay pedidos ahí si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja». *Ya se entregó* pide orders:update (avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:65-68) y *Reembolsar*, payments:refund (InboxTab.tsx:547). Las líneas son del commit 430c92545ce1ef99b1fef42c98b5b78c23c17e04 (hz:be9ff982:D1), posterior a la ref de este inventario.",
       "paginas": ["dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada"]
     },
     {
