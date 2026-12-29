@@ -25,6 +25,7 @@ import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../u
 import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { DESDE_LOS_COMPONENTES, sqlSinCorte } from '../shared/efectivoSinCorte'
+import { NO_ES_PAGAR_DESPUES } from '../shared/porCobrar'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
 
 export interface EndOfDaySummary {
@@ -36,6 +37,7 @@ export interface EndOfDaySummary {
     totalCents: number
     tipsCents: number
     transactionCount: number
+    /** `totalCents` entre las ventas: una pagada en varios cobros es una y una devolución no es otra (hz:57ef22f9:D5). */
     averageTicketCents: number
     /** Per-tender totals (amount + tip), major-unit-free: cents. */
     tenders: Array<{ method: string; totalCents: number }>
@@ -275,15 +277,16 @@ export async function getEndOfDaySummary(
       where: dia
         ? dondeHoraRealEntre({ venueId, status: 'COMPLETED' as const }, from, to)
         : { venueId, status: 'COMPLETED' as const, createdAt: { gte: from, lte: to } },
-      select: { method: true, amount: true, tipAmount: true, cashRoundingAmount: true },
+      select: { orderId: true, type: true, method: true, amount: true, tipAmount: true, cashRoundingAmount: true },
     }),
-    // Open checks = orders neither completed nor cancelled/deleted.
+    // Open checks = orders neither completed nor cancelled/deleted. Sin los de «Pagar después»: se deben a propósito (hz:57ef22f9:D7).
     prisma.order.findMany({
       where: {
         venueId,
         status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] },
         // La que espera a que ella llegue (hz:be9ff982:D1) no es cuenta abierta, tampoco mientras el banco confirma: nadie la puede cerrar.
         ...NO_ESPERA_LLEGADA,
+        ...NO_ES_PAGAR_DESPUES,
       },
       select: { total: true },
     }),
@@ -337,6 +340,7 @@ export async function getEndOfDaySummary(
     .sort((a, b) => b.totalCents - a.totalCents)
 
   const transactionCount = payments.length
+  const salesCount = new Set(payments.filter(p => p.type !== 'REFUND').map(p => p.orderId)).size
   const openChecksTotal = openOrders.reduce((sum, o) => sum + toCents(o.total), 0)
 
   return {
@@ -346,7 +350,7 @@ export async function getEndOfDaySummary(
       totalCents,
       tipsCents,
       transactionCount,
-      averageTicketCents: transactionCount > 0 ? Math.round(totalCents / transactionCount) : 0,
+      averageTicketCents: salesCount > 0 ? Math.round(totalCents / salesCount) : 0,
       tenders,
     },
     openChecks: { count: openOrders.length, totalCents: openChecksTotal },

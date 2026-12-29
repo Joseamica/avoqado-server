@@ -53,6 +53,8 @@ describe('D6 · con el depósito prendido, ¿a quién se le pide?', () => {
     jest.spyOn(calendarOutboxService, 'resolveReservationPushTargets').mockResolvedValue([])
     prismaMock.$transaction.mockImplementation(async (fn: any) => (typeof fn === 'function' ? fn(prismaMock) : fn))
     prismaMock.$queryRaw.mockResolvedValue([])
+    // Otro giro: estas pruebas no son de la mesa en línea (hz:dfe25992:D22), que tiene las suyas.
+    prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ type: 'OTHER', timezone: 'UTC' } as any)
     prismaMock.reservation.findUnique.mockResolvedValue(null)
     prismaMock.reservation.create.mockImplementation(async ({ data }: any) => ({ id: 'cita', ...data }))
   })

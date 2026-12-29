@@ -61,6 +61,8 @@ const serverOnlyOmit = {
   terminal: { deviceDiagnostics: true, activationCode: true, commandTokenHash: true },
   // El PIN del personal (hz:d4e88578:D2): sólo sale para quien lo pide por su nombre (`select: { pin: true }` u `omit: { pin: false }`).
   staffVenue: { pin: true },
+  // La contraseña cifrada de la cuenta del cliente (hz:60d1595d:D1): sólo la pide por su nombre quien entra con ella y «juntar fichas».
+  customer: { password: true },
   // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
   plantillaDactilar: { plantillasCifradas: true },
   stockBatch: { remainingValue: true, priceMissing: true },

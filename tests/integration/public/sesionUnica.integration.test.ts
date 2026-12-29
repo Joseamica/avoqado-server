@@ -71,6 +71,7 @@ beforeAll(async () => {
     data: {
       name: 'ITEST Sesión',
       slug,
+      type: 'FITNESS_STUDIO', // da servicios: sin giro nace restaurante, y sin mesas no recibe reservas (hz:dfe25992:D22)
       organizationId: org.id,
       timezone: 'America/Mexico_City',
       status: 'ACTIVE',

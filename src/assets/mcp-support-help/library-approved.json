@@ -1454,7 +1454,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "af4d4d032c90e8f0fd189e4202777448e65b84ae9140b564c5c7380fb2420521",
+      "sha256": "cb0ddc2abc26064cc90cdd7a0d2e809556b8e50f16033bdf77e22cbf89520059",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1567,7 +1567,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "9b3d1f75103aed4416672f2b1780d779c4f1fd19a06e64f05f992c66ab72f508",
+      "sha256": "9f3ed389b1b46c07202fb6edad4c17a69eca2cf5ce9eac6ff3685145683fd810",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1592,7 +1592,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino": {
-      "sha256": "466a0638c03624b7e1c385e2f993670d1d0b080918b2d019ae0448999c793048",
+      "sha256": "e6772de3cb1ae489bd56f4cd9f8bbc294c97f946f1f84b78d337c5d1b18b12b0",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1633,7 +1633,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "2ba57f3205869f9ed1f606dca608138c25416bb7374800f63b9dbb261838b6f7",
+      "sha256": "1b5f2232d88349eae3a268e30014fcbc0eb3466c7bff383279fa9677729206db",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1810,7 +1810,7 @@
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
-      "sha256": "eaa1c3df0e857111b506590cdd83da4741e3c0c296c7b4ce2b6043a9fa471aac",
+      "sha256": "3f987e544425785412de2b487900fbb4e052b56e1015eceb9bec8ae773f72933",
       "requiredPermissions": []
     },
     "tpv/ayuda/actualizar-la-app-pax": {
@@ -1921,7 +1921,7 @@
       ]
     },
     "tpv/configuracion/activar-la-terminal": {
-      "sha256": "826a004bc5a62d76427ce3171608aedb4c352569a4979fd718926357c404e641",
+      "sha256": "f2f74fd98f5350eb6d0177ff08ce5d45b8bd5ca22e4dbfd1c615c8797613e824",
       "requiredPermissions": []
     },
     "tpv/configuracion/actualizar-configuracion": {
@@ -1931,7 +1931,7 @@
       ]
     },
     "tpv/configuracion/terminal-retirada": {
-      "sha256": "a1a9bf47f954f6deb8212ba78bd23f7de6a84ed89c185ebf95c256dddb2527c8",
+      "sha256": "4484da002c5dfbfe07bd03ed7b1e4b4f03258d8277b6bca0c3fb0dced71ee0f8",
       "requiredPermissions": []
     },
     "tpv/mensajes/leer-mensajes": {
@@ -2078,7 +2078,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "523afc4339125ae8b8d79c1dc2b51c0328b68ccc0d9b0bc2028ab4cb7859405f",
+      "sha256": "26acac6190ce97a699dd158c9172d161d5152510a2b0ceef8316bc54db31a8ad",
       "requiredPermissions": [
         "payments:create"
       ]

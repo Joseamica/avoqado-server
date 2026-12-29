@@ -98,6 +98,7 @@ interface VenueSalesSummaryData {
     totalCollected: number
     platformFees: number
     transactionCount: number
+    orderCount?: number | null
   }
   // Customer metrics (if available)
   customers?: {
@@ -328,6 +329,7 @@ export class NightlySalesSummaryJob {
             metrics: {
               ...todaySummary.summary,
               grossSales: todaySummary.summary.grossSales ?? 0,
+              orderCount: todaySummary.summary.orderCount ?? undefined,
               items: todaySummary.summary.items ?? 0,
               serviceCosts: todaySummary.summary.serviceCosts ?? 0,
               discounts: todaySummary.summary.discounts ?? 0,
@@ -340,10 +342,9 @@ export class NightlySalesSummaryJob {
             },
             previousPeriod: {
               netSales: yesterdaySummary.summary.netSales ?? 0,
-              avgOrder:
-                yesterdaySummary.summary.transactionCount > 0
-                  ? (yesterdaySummary.summary.netSales ?? 0) / yesterdaySummary.summary.transactionCount
-                  : 0,
+              avgOrder: yesterdaySummary.summary.orderCount
+                ? (yesterdaySummary.summary.netSales ?? 0) / yesterdaySummary.summary.orderCount
+                : 0,
               transactionCount: yesterdaySummary.summary.transactionCount,
             },
             lastWeekMetrics: {
@@ -358,6 +359,7 @@ export class NightlySalesSummaryJob {
               totalCollected: lwSummary.totalCollected,
               platformFees: lwSummary.platformFees,
               transactionCount: lwSummary.transactionCount,
+              orderCount: lwSummary.orderCount,
             },
             categoryBreakdown,
             orderSources,

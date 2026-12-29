@@ -144,27 +144,14 @@ export async function deductInventoryForProduct(
   // Fase 2 (posting durable): liga los movimientos QUANTITY a su línea de
   // posting. Opcional y aditivo — los callers legacy no cambian.
   // `fence` (bloque 0): la cerca del vale; cada transacción que descuenta la revisa adentro (`postingFence.ts`).
-  options?: { postingLineId?: string; fence?: PostingFence },
+  options?: { postingLineId?: string; fence?: PostingFence; porPeso?: boolean },
 ) {
   const inventoryMethod = await getProductInventoryMethod(productId)
 
-  // Venta por peso (fase 3, 2026-08-13): en una línea pesada los callers pasan
-  // `quantity` = KILOS pesados (effectiveQuantity), y esas líneas siempre
-  // llevan quantity=1. Los modificadores ADDITION son POR LÍNEA (una selección
-  // por renglón): escalar "extra salsa" por los kilos deducía 0.435× o 2.5× lo
-  // configurado. La receta/el stock del producto SÍ escalan por kilos — solo
-  // la escala del modificador se corrige. Se resuelve AQUÍ para cubrir a todos
-  // los callers (TPV, pagos, payment links, dashboard) sin tocarlos.
-  let modifierScaleQuantity = quantity
-  if (orderModifiers?.length) {
-    const productScale = await prisma.product.findUnique({
-      where: { id: productId },
-      select: { soldByWeight: true },
-    })
-    if (productScale?.soldByWeight) {
-      modifierScaleQuantity = 1
-    }
-  }
+  // Venta por peso (fase 3, 2026-08-13): en una línea pesada `quantity` son los KILOS, y esas líneas siempre son una pesada. Los extras son POR
+  // LÍNEA: escalar «extra salsa» por los kilos deducía 0.435× o 2.5× lo configurado. La receta y el stock del producto SÍ escalan por kilos.
+  // Lo dice la línea vendida (`porPeso`), no el producto de hoy: el dueño pudo cambiarle la forma de venta después (hz:2790c379:D3).
+  const modifierScaleQuantity = options?.porPeso ? 1 : quantity
 
   // No inventory tracking for product
   if (!inventoryMethod) {

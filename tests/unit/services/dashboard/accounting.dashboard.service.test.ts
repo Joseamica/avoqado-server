@@ -547,7 +547,19 @@ describe('B4b · getIncomeStatement suma lo que da el libro de cada orden', () =
     const r = await getIncomeStatement(VENUE, FILTERS)
     // Partes del libro: p0 533 / 3333 · p1 534 / 3334 · p2 533 / 3333.
     expect(r.revenue).toMatchObject({ grossSalesCents: 14400, ivaCents: 1067, tasa0BaseCents: 6667 })
-    expect(r.metrics.salesCount).toBe(2)
+    expect(r.metrics.salesCount).toBe(1) // dos cobros de junio, una venta
+  })
+
+  it('🔴 hz:b4f78163:D2 · una venta de $1,000 pagada en dos cobros es UNA venta con ticket de $1,000, en los dos reportes', async () => {
+    orden('o1', [
+      { id: 'p1', amount: 300, type: 'REGULAR', method: PaymentMethod.CASH },
+      { id: 'p2', amount: 700, type: 'REGULAR' },
+      { id: 'r1', amount: -100, type: 'REFUND' },
+    ])
+    orden('o2', [{ id: 'p3', amount: 500, type: 'REGULAR' }])
+    const metrics = { salesCount: 2, refundCount: 1, averageTicketCents: 75000 } // (1,000 + 500) / 2 ventas; contando cobros daba 500
+    expect((await getIncomeStatement(VENUE, FILTERS)).metrics).toEqual(metrics)
+    expect((await getBusinessSummary(VENUE, FILTERS)).metrics).toEqual(metrics)
   })
 
   it('🔴 H20 · devolver por artículos sólo el grano no baja el IVA del 16 %', async () => {
@@ -626,7 +638,7 @@ describe('B4b · getIncomeStatement suma lo que da el libro de cada orden', () =
     })
     const r = await getIncomeStatement(VENUE, FILTERS)
     expect(r.revenue.grossSalesCents).toBe(23200 + 501 * 116)
-    expect(r.metrics.salesCount).toBe(503)
+    expect(r.metrics.salesCount).toBe(502) // o0000, con dos cobros, es una venta
     const leidas = (recorrerLibros as jest.Mock).mock.calls.flatMap(c => c[1].orderIds)
     expect(new Set(leidas).size).toBe(leidas.length) // ninguna orden dos veces
     expect(leidas).toHaveLength(502)
@@ -855,7 +867,7 @@ describe('B4b · getIncomeStatement suma lo que da el libro de cada orden', () =
       { discountAmount: 30, orderDiscounts: [{ amount: 30, reparto: null }] },
     )
     const r = await getIncomeStatement(VENUE, FILTERS)
-    expect(r.metrics.salesCount).toBe(2)
+    expect(r.metrics.salesCount).toBe(1)
     expect(r.revenue.movimientosConIvaAproximado).toBe(1)
     expect(r.fiscalRevenue.movimientosConIvaAproximado).toBe(1)
   })

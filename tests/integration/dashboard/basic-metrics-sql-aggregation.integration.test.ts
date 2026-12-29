@@ -114,6 +114,7 @@ describe('basic-metrics — Postgres suma lo que antes sumaba el navegador', () 
     expect(res.summary).toEqual({
       totalAmount: 350,
       totalTransactions: 3,
+      salesCount: 3,
       totalTips: 15,
       avgTipPercentage: expect.closeTo((10 + 0 + 10) / 3, 6),
     })
@@ -172,7 +173,7 @@ describe('basic-metrics — Postgres suma lo que antes sumaba el navegador', () 
   it('un rango sin pagos devuelve ceros, no null', async () => {
     const res = await getBasicMetricsData(venueId, { fromDate: '2020-01-01T00:00:00.000Z', toDate: '2020-01-02T00:00:00.000Z' })
 
-    expect(res.summary).toEqual({ totalAmount: 0, totalTransactions: 0, totalTips: 0, avgTipPercentage: 0 })
+    expect(res.summary).toEqual({ totalAmount: 0, totalTransactions: 0, salesCount: 0, totalTips: 0, avgTipPercentage: 0 })
     expect(res.paymentMethodsData).toEqual([])
     expect(res.reviewStats).toEqual({ total: 0, fiveStar: 0 })
   })

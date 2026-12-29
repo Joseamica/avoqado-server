@@ -1,55 +1,55 @@
 {
   "pagina": "tpv/configuracion/activar-la-terminal",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365",
+  "version": "2.25.4",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 212,
+      "linea": 236,
       "cita": "label = { Text(\"Código de Activación\") },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 224,
+      "linea": 248,
       "cita": "Text(\"6 caracteres alfanuméricos\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 208,
+      "linea": 232,
       "cita": "if (newValue.length <= 6 && newValue.all { it.isLetterOrDigit() }) {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 271,
+      "linea": 143,
       "cita": "text = \"Activar Terminal\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 258,
+      "linea": 282,
       "cita": "enabled = activationCode.length == 6 && !isLoading,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1046,
-      "cita": "is ActivationState.AlreadyActivated -> {"
+      "linea": 1392,
+      "cita": "is ActivationState.AlreadyActivated -> if (viewModel.hayQueReabrir) {"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt",
-      "linea": 115,
+      "linea": 116,
       "cita": "text = \"Ingresa tu PIN\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 157,
+      "linea": 181,
       "cita": "contentDescription = \"Escanear código QR\","
     },
     {
@@ -61,26 +61,26 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 229,
+      "linea": 276,
       "cita": "activate(activationCode)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 79,
+      "linea": 83,
       "cita": "text = \"⚠️ Configuración Pendiente\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 94,
+      "linea": 98,
       "cita": "Text(\"Reintentar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 138,
-      "cita": "\"Verifique su conexión a internet e intente nuevamente.\""
+      "linea": 163,
+      "cita": "\"Verifica tu conexión a internet e intenta nuevamente.\""
     }
   ],
   "permisos": [],
@@ -90,42 +90,47 @@
     {
       "ruta": "Antes: el título *Activar Terminal*",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 119
+      "linea": 143
     },
     {
       "ruta": "Antes: el código se pide desde el panel",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 282
+      "linea": 306
     },
     {
       "ruta": "Antes: *Número de Serie*",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 183
+      "linea": 207
     },
     {
       "ruta": "Si aparece «Código de activación expirado…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 407
+      "linea": 481
     },
     {
       "ruta": "Si aparece «Código de activación incorrecto…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 424
+      "linea": 498
     },
     {
       "ruta": "Si aparece «Este código QR es para otro terminal.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 219
+      "linea": 266
     },
     {
-      "ruta": "Si aparece «Terminal no registrado…»",
+      "ruta": "Si aparece «Terminal no registrada…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 428
+      "linea": 502
     },
     {
-      "ruta": "Si aparece «Terminal bloqueado…»",
+      "ruta": "Si aparece «Terminal bloqueada…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 419
+      "linea": 493
+    },
+    {
+      "ruta": "Si sale «Hay algo pendiente de la sucursal anterior»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
+      "linea": 108
     }
   ],
   "aparato": {

@@ -60,6 +60,7 @@ describe('Fase 0.B — identidad del cliente (integration, real DB)', () => {
         data: {
           name: `ITEST F0B ${suffix}`,
           slug: `itest-f0b-${suffix}-${RUN}`,
+          type: 'FITNESS_STUDIO', // da clases: sin giro nace restaurante, y sin mesas no recibe reservas (hz:dfe25992:D22)
           organizationId: org.id,
           address: 'X',
           city: 'X',

@@ -2502,12 +2502,11 @@ async function updateOrderTotalsForStandalonePayment(
           orderId,
           staffId, // staffId for tracking who processed the order
           orderModifiers,
-          tpvLineId
-            ? {
-                postingLineId: tpvLineId,
-                ...(tpvPostingId && tpvClaimStamp ? { fence: { postingId: tpvPostingId, claimStamp: tpvClaimStamp } } : {}),
-              }
-            : undefined,
+          {
+            porPeso: item.weightQuantity != null,
+            ...(tpvLineId ? { postingLineId: tpvLineId } : {}),
+            ...(tpvLineId && tpvPostingId && tpvClaimStamp ? { fence: { postingId: tpvPostingId, claimStamp: tpvClaimStamp } } : {}),
+          },
         )
 
         // Línea aplicada: el sweeper ya no la reintenta. Fire-and-forget — el

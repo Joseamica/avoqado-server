@@ -123,6 +123,7 @@ const pagada = {
   checkoutSessionId: 'cs_d7',
   ecommerceMerchantId: 'comercio-d7',
   pagadaEn: new Date('2026-12-07T18:00:00.000Z'),
+  aceptadaEn: new Date('2026-12-07T17:50:00.000Z'),
 }
 
 const identidad = { id: 'cita-d7', confirmationCode: 'RES-PAGAD7', cancelSecret: 'secreto-d7' }
@@ -210,6 +211,7 @@ describe('D7 · createReservation: la cita nace pagada', () => {
       depositAmount: new Prisma.Decimal('250.00'),
       depositStatus: 'PAID',
       depositPaidAt: pagada.pagadaEn,
+      politicaDesde: pagada.aceptadaEn, // hz:2790c379:D2
       depositProcessorRef: 'pi_d7',
       checkoutSessionId: 'cs_d7',
       ecommerceMerchantId: 'comercio-d7',

@@ -9,6 +9,8 @@ import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
@@ -514,6 +516,156 @@ describe('la lista de una clase', () => {
     }
     expect(await enCero(false)).toEqual({ kind: 'FREE' })
     expect(await enCero(true)).toEqual({ kind: 'NONE' })
+  })
+
+  it('🔴 quien la apartó cuando era gratis no sale «Sin pago» porque hoy cueste; quien la apartó después, sí (hz:2790c379:D3)', async () => {
+    const respiro = () => new Promise(r => setTimeout(r, 15)) // el historial de precios se fecha en milisegundos
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Clase muestra', type: 'CLASS', price: 0, categoryId },
+    })
+    await respiro()
+    const clases = await Promise.all(
+      [0, 1].map(() =>
+        prisma.classSession.create({
+          data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+        }),
+      ),
+    )
+    const aparta = (nombre: string, extra: Parameters<typeof persona>[1] = {}, cual = 0) =>
+      persona(nombre, { classSessionId: clases[cual].id, productId: p.id, ...extra })
+    const gratis = await aparta('La apartó gratis')
+    await prisma.reservation.update({ where: { id: gratis }, data: { status: 'NO_SHOW' } })
+    await aparta('Otra que la apartó gratis')
+    // La apartó gratis en otro horario y se cambió a éste cuando ya costaba: sigue siendo la misma clase gratis.
+    const deAntes = await aparta('La vieja', {}, 1)
+    await respiro()
+    await prisma.product.update({ where: { id: p.id }, data: { price: 250 } })
+    await respiro()
+    const cambiada = await aparta('Se cambió de horario')
+    await prisma.reservation.update({ where: { id: deAntes }, data: { status: 'CANCELLED', changedToReservationId: cambiada } })
+    const pagando = await aparta('La apartó cuando ya costaba')
+    await prisma.reservation.update({ where: { id: pagando }, data: { status: 'NO_SHOW' } })
+
+    const { reservations, noShows } = await getClassSession(venueId, clases[0].id)
+    expect(Object.fromEntries([...reservations, ...noShows].map(r => [r.guestName, r.access.kind]))).toEqual({
+      'La apartó gratis': 'FREE',
+      'Otra que la apartó gratis': 'FREE',
+      'Se cambió de horario': 'FREE',
+      'La apartó cuando ya costaba': 'NONE',
+    })
+    // «Sí llegó» tampoco pide cobrársela.
+    expect((await previewUndoNoShow(prisma, venueId, gratis, new Date())).pending).toEqual([])
+    expect((await previewUndoNoShow(prisma, venueId, pagando, new Date())).pending).toEqual(['CLASS_UNPAID'])
+    const actor = { type: 'HUMAN' as const, staffId }
+    const alGuardar = await prisma.$transaction(tx =>
+      undoNoShow(tx, { reservationId: gratis, venueId, actor, source: 'DASHBOARD', now: new Date() }),
+    )
+    expect(alGuardar.plan.pending).toEqual([])
+  })
+
+  it.each([
+    ['era gratis y pasa a $300 «sólo con paquete»', false, { price: 300, requireCreditForBooking: true }, 'FREE'],
+    ['era gratis y sólo la hacen «sólo con paquete»', false, { requireCreditForBooking: true }, 'FREE'],
+    ['era «sólo con paquete» en $0 y ahora se compra suelta en $300', true, { price: 300, requireCreditForBooking: false }, 'NONE'],
+  ] as const)('🔴 vale lo que la clase pedía al apartarla: %s', async (_caso, soloConPaquete, cambio, esperado) => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Cambia', type: 'CLASS', price: 0, requireCreditForBooking: soloConPaquete, categoryId },
+    })
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    await respiro()
+    const deAntes = await persona('Entró antes', { classSessionId: c.id, productId: p.id })
+    await respiro()
+    // La bitácora de verdad (aquí viene simulada): de ella sale qué pedía la clase.
+    jest.mocked(logAction).mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+    await updateProduct(venueId, p.id, cambio, { type: 'HUMAN', staffId, impersonating: false })
+    const enLaBitacora = { entity: 'Product', entityId: p.id, action: 'PRODUCT_UPDATED' }
+    for (let i = 0; i < 40 && !(await prisma.activityLog.count({ where: enLaBitacora })); i++) await respiro() // no espera a la bitácora
+    await respiro()
+    await persona('Entró después', { classSessionId: c.id, productId: p.id })
+
+    const { reservations } = await getClassSession(venueId, c.id)
+    expect(Object.fromEntries(reservations.map(r => [r.guestName, r.access.kind]))).toEqual({
+      'Entró antes': esperado,
+      'Entró después': 'NONE',
+    })
+    await prisma.reservation.update({ where: { id: deAntes }, data: { status: 'NO_SHOW' } })
+    expect((await previewUndoNoShow(prisma, venueId, deAntes, new Date())).pending).toEqual(esperado === 'FREE' ? [] : ['CLASS_UNPAID'])
+  })
+
+  it('🔴 quien se inscribe justo entre el cambio y su renglón en la bitácora entra con lo que ya vale (Codex D3 r4 #1)', async () => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Ya no lo pide', type: 'CLASS', price: 0, requireCreditForBooking: true, categoryId },
+    })
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    const deVerdad = jest.requireActual('@/services/dashboard/activity-log.service').logAction
+    let escrita: Promise<void> = Promise.resolve()
+    jest.mocked(logAction).mockImplementationOnce(datos => {
+      escrita = respiro()
+        .then(() => persona('Entró en medio', { classSessionId: c.id, productId: p.id }))
+        .then(respiro)
+        .then(() => deVerdad(datos))
+      return escrita
+    })
+    await updateProduct(venueId, p.id, { requireCreditForBooking: false }, { type: 'HUMAN', staffId, impersonating: false })
+    await escrita
+    await respiro()
+    await prisma.product.update({ where: { id: p.id }, data: { price: 300 } })
+
+    const { reservations } = await getClassSession(venueId, c.id)
+    expect(reservations.map(r => r.access.kind)).toEqual(['FREE'])
+  })
+
+  it('🔴 un cambio de antes de esta versión no dice de qué a qué: no se salta para creerle al siguiente (Codex D3 r4 #2)', async () => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Cambio viejo', type: 'CLASS', price: 0, categoryId },
+    })
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    await respiro()
+    await persona('La apartó gratis', { classSessionId: c.id, productId: p.id })
+    await respiro()
+    const renglon = { venueId, entity: 'Product', entityId: p.id, action: 'PRODUCT_UPDATED' }
+    await prisma.product.update({ where: { id: p.id }, data: { requireCreditForBooking: true } })
+    await prisma.activityLog.create({ data: { ...renglon, data: { changes: ['price', 'requireCreditForBooking'] } } })
+    await respiro()
+    jest.mocked(logAction).mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+    await updateProduct(venueId, p.id, { price: 300, requireCreditForBooking: false }, { type: 'HUMAN', staffId, impersonating: false })
+    for (let i = 0; i < 40 && (await prisma.activityLog.count({ where: renglon })) < 2; i++) await respiro()
+
+    const { reservations } = await getClassSession(venueId, c.id)
+    expect(reservations.map(r => r.access.kind)).toEqual(['FREE'])
+  })
+
+  it('🔴 una clase de $0 «sólo con paquete» no era gratis: si después cuesta, a quien entró sin paquete «Sí llegó» se lo sigue diciendo', async () => {
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Sólo con paquete', type: 'CLASS', price: 0, requireCreditForBooking: true, categoryId },
+    })
+    await respiro()
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const sinPaquete = await persona('Entró sin paquete', { classSessionId: c.id, productId: p.id })
+    await prisma.reservation.update({ where: { id: sinPaquete }, data: { status: 'NO_SHOW' } })
+    await respiro()
+    await prisma.product.update({ where: { id: p.id }, data: { price: 300 } })
+
+    const { noShows } = await getClassSession(venueId, c.id)
+    expect(noShows.map(r => r.access.kind)).toEqual(['NONE'])
+    expect((await previewUndoNoShow(prisma, venueId, sinPaquete, new Date())).pending).toEqual(['CLASS_UNPAID'])
   })
 
   it('quien ya pagó y se cambia de clase sigue pagada en la nueva', async () => {

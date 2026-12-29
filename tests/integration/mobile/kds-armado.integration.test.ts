@@ -219,6 +219,19 @@ describe('authorKitchenTickets', () => {
     expect(b.fallbackPrintedAt).toBeNull()
   })
 
+  // hz:2eb4740a:D9 (Codex código r1 #1): la nota de quien sólo ve cuentas.
+  it('«salió en papel» como sola nota: la cocina la sigue viendo, el historial lo sabe, y sin comanda no deja una vacía', async () => {
+    const v = await nuevaVenta()
+    await authorKitchenTickets({ venueId, orderId: v.id, trigger: 'PAID' })
+    const enCocina = `sale:${v.externalId}:${cocina}`
+    const papel = { venueId, stationId: cocina, action: 'FALLBACK_PRINTED' as const, label: null, at: new Date(), soloNota: true }
+    await markKitchenTicket({ ...papel, sourceKey: enCocina })
+    await markKitchenTicket({ ...papel, sourceKey: `sale:no-existe-${SUF}:${cocina}` })
+    const k = await prisma.kdsOrder.findUniqueOrThrow({ where: { venueId_sourceKey: { venueId, sourceKey: enCocina } } })
+    expect(k).toMatchObject({ status: 'NEW', fallbackPrintedAt: null, paperAt: papel.at })
+    expect(await prisma.kdsOrder.count({ where: { venueId, sourceKey: { contains: 'no-existe' } } })).toBe(0)
+  })
+
   it.each<[string, Partial<Prisma.OrderUncheckedCreateInput>]>([
     ['con vínculo de canal', { deliveryChannelLinkId: `link-${SUF}` }],
     ['inyectado por la plataforma', { originSystem: 'DELIVERY_PLATFORM' }],

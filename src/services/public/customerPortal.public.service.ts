@@ -76,6 +76,7 @@ export function registerCustomer(): never {
 export async function loginCustomer(venueId: string, email: string, password: string) {
   const customer = await prisma.customer.findUnique({
     where: { venueId_email: { venueId, email } },
+    omit: { password: false }, // el omit global la esconde (hz:60d1595d:D1)
   })
 
   if (!customer || !customer.password) {

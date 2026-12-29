@@ -11972,7 +11972,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TipInputBottomSheet.kt": [
@@ -11984,7 +11984,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       },
       {
         "pagina": "tpv/ayuda/actualizar-la-app-pax",
@@ -12020,7 +12020,7 @@
       },
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/mensajes/leer-mensajes",
@@ -12060,10 +12060,14 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
+      {
+        "pagina": "tpv/asistencia/registrar-entrada-y-salida",
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
+      },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
@@ -12084,7 +12088,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       },
       {
         "pagina": "tpv/ayuda/reiniciar-la-app",
@@ -12216,7 +12220,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
@@ -12227,6 +12231,12 @@
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
         "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt": [
+      {
+        "pagina": "tpv/asistencia/registrar-entrada-y-salida",
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt": [
@@ -12282,33 +12292,33 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/components/ActivationQrScannerScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt": [
@@ -12320,7 +12330,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
@@ -12382,7 +12392,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
@@ -12396,7 +12406,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
@@ -12406,19 +12416,19 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/NumericKeypadView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ProductDetailSheet.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
@@ -12446,13 +12456,13 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
@@ -12464,7 +12474,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
@@ -12580,7 +12590,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -12592,7 +12602,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/ledger/BlumonAttemptResolver.kt": [
@@ -13279,6 +13289,10 @@
       {
         "pagina": "tpv/mesas/abrir-mesa-y-enviar-ronda",
         "sourceRef": "66d51017b94826619a2ab75f32d11153e80c789d"
+      },
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/AvailableDiscount.kt": [
@@ -13558,19 +13572,19 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "c92dea057d4af1baa5adb695e9396b782dae2cb2"
       }
     ],
     "avoqado-tpv:app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt": [
@@ -13652,7 +13666,7 @@
     "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
@@ -13742,7 +13756,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
@@ -13950,7 +13964,7 @@
     "avoqado-tpv:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "f269092ab29927f459e803c03d0330497146b160"
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
@@ -14007,6 +14021,12 @@
       {
         "pagina": "tpv/cobro/cobro-sin-confirmar-nexgo",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+      }
+    ],
+    "avoqado-tpv:avoqado-server/src/services/tpv/order.tpv.service.ts": [
+      {
+        "pagina": "tpv/ventas/vender-con-cobrar",
+        "sourceRef": "6b511f169153049f78aa9c9c02eb0ade7eb7a3d4"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/shift.tpv.service.ts": [
@@ -14346,7 +14366,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
@@ -14736,7 +14756,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -14926,7 +14946,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -15341,6 +15361,10 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       },
       {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
+      },
+      {
         "pagina": "dashboard/reservaciones/reagendar-cita",
         "sourceRef": "8bb859a6fb2c7a5e5e1ba39ad0bae2cbe69dc1cc"
       },
@@ -15352,7 +15376,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationSettings.service.ts": [
@@ -16128,7 +16152,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/salonDeMesas.ts": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/tipoFijo.ts": [
@@ -16756,7 +16786,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17281,6 +17311,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/floorPlan.json": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/giftCards.json": [
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -17650,7 +17686,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17753,6 +17789,10 @@
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
@@ -18044,7 +18084,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -18982,7 +19022,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/hours.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/marcaDelPedido.ts": [
@@ -19269,6 +19309,10 @@
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+      },
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -19278,7 +19322,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -19314,7 +19358,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Reservations.tsx": [
@@ -19380,7 +19424,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
@@ -19406,7 +19450,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
@@ -19418,7 +19462,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/destinoDelDeposito.ts": [
@@ -19685,6 +19729,10 @@
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
         "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+      },
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/TenderTypes.tsx": [
@@ -20208,7 +20256,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",

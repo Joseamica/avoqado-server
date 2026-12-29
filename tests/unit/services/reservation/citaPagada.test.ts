@@ -90,6 +90,7 @@ const fila = (o: Record<string, unknown> = {}) => ({
   depositAmount: new Prisma.Decimal('250.00'),
   ecommerceMerchantId: 'comercio-d7',
   checkoutSessionId: 'cs_d7',
+  createdAt: new Date('2026-12-07T17:50:00.000Z'),
   ...o,
 })
 
@@ -168,6 +169,7 @@ describe('D7 · crearCitaPagada: nace viva', () => {
         checkoutSessionId: 'cs_d7',
         ecommerceMerchantId: 'comercio-d7',
         pagadaEn: new Date('2026-12-07T18:00:00.000Z'),
+        aceptadaEn: new Date('2026-12-07T17:50:00.000Z'), // hz:2790c379:D2: cuándo aceptó, no cuándo se creó la cita
       },
       bloqueAceptado: bloque,
       apartadoDePago: { checkoutId: CITA_POR_PAGAR },

@@ -255,7 +255,9 @@ export async function apartarReto(
     where: { venueId: args.venueId, destination: args.destination, channel: args.channel, purpose: proposito, consumedAt: null },
     orderBy: { createdAt: 'desc' },
   })
-  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) throw new BadRequestError('El código expiró. Pide uno nuevo.')
+  // hz:ac771187:D3: sin reto vivo no se sabe si venció o si YA se usó: si se corta la conexión, el navegador reenvía solo la petición y la
+  // segunda llega con el código gastado por la primera. El aviso no afirma que expiró; el código sigue siendo de un solo uso.
+  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) throw new BadRequestError('Ese código ya no sirve. Pide uno nuevo.')
   // 🔴 El intento se aparta en la base ANTES de comparar (auditoría 2026-10-01): escribir `attempts + 1` sobre lo leído aquí
   // dejaba que varias verificaciones simultáneas probaran más de `maxAttempts` códigos. Este CAS y el de consumo de abajo tienen
   // una COPIA en `giftCardPhone.service.ts` (`verificarCodigoDeTelefono`, la caja): si cambias uno, revisa el otro.
