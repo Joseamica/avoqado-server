@@ -754,9 +754,13 @@ describe('C2 · T5 ronda 1 (M1) · getCfdiStatus no devuelve `xmlConceptos`', ()
 // T-I2 · A7-R10 (founder, 10-oct): una venta con CUALQUIER devolución completada (total o parcial) no se autofactura. La comprobación que
 // decide va DENTRO de la transacción de admisión, después del `FOR UPDATE` de la orden (el mismo candado que toman las devoluciones).
 describe('T-I2 · A7-R10 — la autofactura no se ofrece en una venta con devolución', () => {
-  /** Tabla `Payment` de mentira que SÍ aplica el `where` (igualdad): mide QUÉ cuenta como devolución, no la forma de la consulta. */
-  const tablaPagos = (filas: Record<string, any>[]) =>
-    jest.fn(async ({ where = {} }: any) => filas.find(f => Object.entries(where).every(([k, v]) => f[k] === v)) ?? null)
+  /** Tabla `Payment` de mentira que SÍ aplica el `where` (igualdad, `lte` y `OR`): mide QUÉ cuenta como devolución, no la forma de la consulta. */
+  const cumple = (f: Record<string, any>, where: Record<string, any>): boolean =>
+    Object.entries(where).every(([k, v]) => {
+      if (k === 'OR') return v.some((w: Record<string, any>) => cumple(f, w))
+      return v && typeof v === 'object' ? f[k] !== null && f[k] <= v.lte : f[k] === v
+    })
+  const tablaPagos = (filas: Record<string, any>[]) => jest.fn(async ({ where = {} }: any) => filas.find(f => cumple(f, where)) ?? null)
   /** Mete la tabla en la transacción del motor y guarda esa transacción para mirar el orden candado → consulta. */
   function conPagos(deps: IssueCfdiDeps, findFirst: jest.Mock) {
     const vistas: any[] = []
@@ -776,6 +780,7 @@ describe('T-I2 · A7-R10 — la autofactura no se ofrece en una venta con devolu
   it.each([
     ['total', devolucionTotal],
     ['parcial', devolucionParcial],
+    ['sólo de la propina de un abono (no reabrió venta)', { ...devolucionParcial, amount: 0, reopenedAmount: 0 }],
   ])(
     '🔴 (1/2) devolución %s ⇒ ConflictError con el motivo (el controlador lo vuelve 409 neutro), sin reservar ni tocar el PAC',
     async (_n, dev) => {
@@ -793,7 +798,7 @@ describe('T-I2 · A7-R10 — la autofactura no se ofrece en una venta con devolu
     const { deps, vistas } = conPagos(makeDeps(), findFirst)
     await issueCfdiForOrder(autofactura, deps).catch(() => undefined)
     expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { orderId: 'o1', type: 'REFUND', status: 'COMPLETED', reopenedAmount: null } }),
+      expect.objectContaining({ where: expect.objectContaining({ orderId: 'o1', type: 'REFUND', status: 'COMPLETED' }) }),
     )
     const candado = vistas[0].$queryRaw.mock
     const iCandado = candado.calls.findIndex((c: any[]) => /FOR UPDATE/.test(Array.from(c[0] as string[]).join('?')))
