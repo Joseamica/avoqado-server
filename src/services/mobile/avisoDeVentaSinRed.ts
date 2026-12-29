@@ -129,8 +129,9 @@ const TEXTOS_DE_PAGAR_DESPUES: Partial<Record<AvisoVentaSinRed, (d: DatosDelAvis
     priority: NotificationPriority.HIGH,
   }),
   REINTENTANDO: d => ({
-    title: 'Una cuenta de «Pagar después» todavía no se puede subir',
-    message: `${deLaTerminal(d)} guardó una cuenta de «Pagar después» y el sistema todavía no la acepta${d.motivo ? ` («${d.motivo}»)` : ''}. La terminal la sigue reintentando sola. No la captures aparte, quedaría dos veces. Revisa que quien usa la terminal siga activo y con permiso para crear ventas en este negocio; en cuanto se corrija, sube sola.`,
+    // Un 403 llega antes de buscar la llave: el primer envío pudo guardarla (Codex código r4 #2).
+    title: 'Falta confirmar una cuenta de «Pagar después»',
+    message: `${deLaTerminal(d)} guardó una cuenta de «Pagar después» y no ha podido confirmar que llegó${d.motivo ? ` («${d.motivo}»)` : ''}. Puede que ya esté guardada. No la captures aparte, quedaría dos veces: la terminal lo sigue revisando sola. Revisa que quien usa la terminal siga activo y con permiso para crear ventas en este negocio.`,
     priority: NotificationPriority.HIGH,
   }),
   PRECIO_CAMBIADO: d => ({

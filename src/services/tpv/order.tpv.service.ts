@@ -1310,31 +1310,25 @@ const pideAprobacionSinAprobador = (discount: { requiresApproval?: boolean | nul
   discount.requiresApproval === true && discount.type !== 'COMP'
 
 /**
- * D36: el reintento con la misma llave que ahora pide «Pagar después» deja la venta como fiado, sólo si sigue abierta y sin ningún
- * cobro (ni pago ni asignación). Si no quedó como fiado abierto (ya se cobró, se anuló, o la tocó un cobro), NUNCA contesta éxito:
- * la terminal diría «guardada como Pagar después» de una venta que no lo es (Codex D36 r2 #2).
+ * La venta que ya existía con esta llave, con lo último que eligió la cajera (el tipo y si es «Pagar después»).
+ *
+ * D36: si ahora pide «Pagar después», queda como fiado sólo si sigue abierta y sin ningún cobro (ni pago ni asignación). Si no quedó como
+ * fiado abierto (ya se cobró, se anuló, o la tocó un cobro), NUNCA contesta éxito: la terminal diría «guardada como Pagar después» de una
+ * venta que no lo es (Codex D36 r2 #2). Se juzga la misma lectura que se contesta, no una anterior (hz:ec8ddb18:D3).
  */
-async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: string): Promise<void> {
-  if (await dejarComoPagarDespues(prisma, venueId, orderId))
+async function recuperarPorSuLlave(venueId: string, orderId: string, input: Pick<TpvCreateOrderWithItemsInput, 'orderType' | 'payLater'>) {
+  if (input.orderType) await corregirElTipoDeCobrar(venueId, orderId, input.orderType)
+  if (input.payLater === true && (await dejarComoPagarDespues(prisma, venueId, orderId)))
     logger.info('🧾 [WITH ITEMS] la venta recuperada por su llave queda como «Pagar después» (D36)', { venueId, orderId })
-  const ahora = await prisma.order.findFirst({
-    where: { id: orderId, venueId },
-    select: { payLater: true, status: true, paymentStatus: true },
-  })
-  const esFiadoAbierto = ahora?.payLater === true && ahora.status === 'PENDING' && ahora.paymentStatus === 'PENDING'
-  if (!esFiadoAbierto) {
+  const orden = await buildCreateOrderResponse(orderId)
+  const esFiadoAbierto = orden.payLater === true && orden.status === 'PENDING' && orden.paymentStatus === 'PENDING'
+  if (input.payLater === true && !esFiadoAbierto) {
     throw new ConflictError(
       'Esta venta ya se había mandado a cobrar y no se puede dejar para pagar después. Revisa la venta antes de volver a intentarlo.',
       'VENTA_NO_ES_PAGAR_DESPUES',
     )
   }
-}
-
-/** La venta que ya existía con esta llave, con lo último que eligió la cajera (el tipo y si es «Pagar después»). */
-async function recuperarPorSuLlave(venueId: string, orderId: string, input: Pick<TpvCreateOrderWithItemsInput, 'orderType' | 'payLater'>) {
-  if (input.orderType) await corregirElTipoDeCobrar(venueId, orderId, input.orderType)
-  if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, orderId)
-  return buildCreateOrderResponse(orderId)
+  return orden
 }
 
 /** El mismo código que el descuento de cuenta del POS: la TPV lee el texto tal cual. */
