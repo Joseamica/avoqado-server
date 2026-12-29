@@ -23,8 +23,7 @@ export async function aparatosQuePonenSoloElDescuento(
   // Sólo `x.y.z`: el comparador lee `2,26,0` como 2.0.0, así que un dedazo en la variable lo prendería en todas las cajas.
   const escrita = env.AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION ?? AUTOMATICO_MIN_POS_ANDROID_VERSION
   const minima = escrita.trim().match(/^\d+\.\d+\.\d+$/)?.[0] ?? null
-  if (!minima)
-    logger.warn(`[descuento en la caja] versión mínima mal escrita (${JSON.stringify(escrita)}): ninguna caja cuenta`)
+  if (!minima) logger.warn(`[descuento en la caja] versión mínima mal escrita (${JSON.stringify(escrita)}): ninguna caja cuenta`)
   // Las cajas «activas» de la tarjeta de sellos (sin retiradas y vistas en 30 días), más las terminales: el panel las nombra aparte.
   // ponytail: tope de 200 por negocio, el de la lista del ticket; si alguno se acerca, contar con `groupBy` como el combo de sellos.
   const aparatos = await prisma.terminal.findMany({
