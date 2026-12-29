@@ -1,6 +1,6 @@
 ---
 title: Revisar por qué no salen horarios para reservar en línea en el panel
-description: Qué revisar en el panel cuando tus clientes no ven horarios para reservar en línea: la reserva en línea, el horario del día, el aviso mínimo y el personal.
+description: Qué revisar si tus clientes no ven horarios para reservar en línea: reserva en línea, horario del día, aviso mínimo, personal y, en un restaurante, las mesas.
 product: dashboard
 category: reservaciones
 task: por-que-no-salen-horarios-en-linea
@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: b44520502da35463ed44f0f044ef7cfe5cbf82c7
+sourceRef: f575f3cbecc0947f9796628b161e5b7a809cf8d3
 keywords:
   - no salen horarios
   - no pueden agendar en línea
@@ -18,6 +18,13 @@ keywords:
   - disponibilidad
   - cierro a las 2 de la mañana
   - horario después de medianoche
+  - este negocio no recibe reservas en línea por ahora
+  - no hay servicios disponibles
+  - no pueden reservar mesa en línea
+  - una hora no sale en mi página
+  - llegaron más reservas de las que caben
+  - cuánto dura una mesa reservada
+  - este horario ya no está disponible
   - algunos servicios o complementos cambiaron
   - la duración cambió
   - no me sale ajustes de reservaciones
@@ -32,16 +39,23 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 
 1. En *Reservaciones* › *Ajustes* › *General*, revisa que *Habilitar reservaciones online* esté prendido. Si cambias algo, toca *Guardar Cambios*.
 2. En *Reservaciones* › *Calendario*, toca el botón del reloj (*Editar disponibilidad*): el día tiene que estar marcado y con horario. Toca *Listo* para guardarlo.
-3. En *Ajustes* › *General*, el *Aviso mínimo* quita los horarios de cita que empiezan antes de ese tiempo a partir de ahora.
-4. Un horario de cita sale sólo si el servicio completo cabe antes de que cierre ese horario del día.
-5. En *Ajustes* › *General*, pestaña *Citas*: con *Personal disponible* en *Capacidad para citas*, o con *Permitir que el cliente elija profesionista* prendido, una cita sale sólo si alguien del personal está libre.
+3. El *Aviso mínimo*, en *Ajustes* › *General*, quita los horarios de cita que empiezan antes de ese tiempo. Y un horario de cita sale sólo si el servicio completo cabe antes de que cierre ese horario del día.
+4. En la pestaña *Citas*: con *Personal disponible* en *Capacidad para citas*, o con *Permitir que el cliente elija profesionista*, un horario de cita sale sólo si alguien del personal está libre para ese servicio.
+5. En un restaurante, bar o café, una hora sale sólo si queda libre una mesa donde quepa el grupo. En *Configuración* › *Mesas y plano*, cada mesa debe decir para cuántas *Personas* es: con *Sin dato* no cuenta.
 6. Para clases, los horarios en línea son los de las clases que ya están creadas y salen en el *Calendario*.
 
 ## Problemas frecuentes
 
-- El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas* de *Reservaciones* › *Ajustes* › *General*. Para verlos se necesita permiso para ver el menú y el equipo.
+- «Este negocio no recibe reservas en línea por ahora.» o «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios o clases activos, tu página ofrece eso y no mesas.
+- Quedan mesas y la hora no sale: *Máximo por horario*, en *Ajustes* › *General*, es cuántas reservaciones aceptas a la misma hora. Al llegar a ese número, esa hora deja de salir en línea.
+- Cada mesa queda ocupada 2 horas hasta 4 personas, 2 horas y media hasta 6 y 3 horas de 7 en adelante. Se cambia en *Duración de la mesa*, en *Ajustes* › *General* (si no la ves, todavía no llega a tu panel). Se puede llegar hasta una hora antes de que cierres.
+- Tu página ofreció una mesa con gente sentada: abre la cuenta de quien llega sin reservar en cuanto se siente, o sube *Aviso mínimo* a 2 horas.
+- Un grupo grande no ve ninguna hora: en línea sólo caben grupos hasta tu mesa más grande. Para juntar mesas, apúntalo tú.
+- Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación, aunque sea de un evento, también ocupa lugar en línea.
+- Al cliente que cambia su horario desde su liga sólo le salen las horas donde cabe su grupo. Si la mesa que le pusiste está ocupada a la hora nueva, su reservación queda sin mesa: asígnale otra.
+- El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas*. Para verlos se necesita permiso para ver el menú y el equipo.
 - Si cierras después de la medianoche, escríbelo tal cual en *Editar disponibilidad*: viernes de 18:00 a 02:00. Debajo sale «Viernes: cierra a las 2:00 del sábado». En tu página, quien elige el viernes ve también esas horas de la madrugada, aunque el sábado esté cerrado. En el *Calendario* del panel salen el sábado, que es su fecha.
 - Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora, o a un día le falta una hora («Jueves: falta una hora»). Pon la hora que falta o quita ese horario.
-- Si una clienta elige una hora y su página dice «Este horario ya no está disponible», otra persona la tomó o cambiaste tu horario mientras ella reservaba. Que elija otra hora de la lista, que ya sale corregida.
+- «Este horario ya no está disponible»: otra persona ganó esa hora o la última mesa, o cambiaste tu horario mientras ella reservaba. Que elija otra de la lista, que ya sale corregida.
 - Si su página dice «Algunos servicios o complementos cambiaron. Revisa tu cita.» o «La duración cambió», cambiaste cuánto dura ese servicio mientras ella reservaba. Que elija otra vez la hora: la lista ya sale con la duración nueva y sus servicios siguen puestos.
 - El horario de *Editar disponibilidad* se repite todas las semanas. *Cambio único*, para una sola fecha, todavía no se puede usar: dice «Muy pronto».

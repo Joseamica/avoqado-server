@@ -78,6 +78,7 @@ function makeReservationSettings(
       maxAdvanceDays: 365,
       minNoticeMin: overrides.minNoticeMin ?? 0,
       noShowGraceMin: 15,
+      tableDurationMin: null,
       nightlyOutreachEnabled: false, // Prisma: @default(false) — el aviso nocturno nace apagado
       pacingMaxPerSlot: overrides.pacingMaxPerSlot ?? null,
       onlineCapacityPercent: overrides.onlineCapacityPercent ?? 100,
@@ -178,6 +179,8 @@ describe('Reservation Dashboard Service', () => {
     jest.restoreAllMocks()
     jest.resetAllMocks()
     jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue(makeReservationSettings())
+    // Otro giro: estas pruebas no son de la mesa en línea (hz:dfe25992:D22), que tiene las suyas.
+    prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ type: 'OTHER', timezone: 'UTC' } as any)
     // El horario del negocio tiene sus pruebas en horario-con-la-pagina-abierta (hz:7adb287b:D1).
     jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
     // resetAllMocks borra el default del setup: sin conexiones de pases, el gancho de sincronización no escribe nada.
@@ -2644,6 +2647,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: reservation.classSessionId,
         customerId: reservation.customerId ?? null,
         status: reservation.status,
+        createdAt: reservation.createdAt,
+        politicaDesde: null,
         updatedAt: reservation.updatedAt,
       }
     }
@@ -3687,6 +3692,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: null,
         customerId: existing.customerId ?? null,
         status: existing.status,
+        createdAt: existing.createdAt,
+        politicaDesde: null,
         updatedAt: existing.updatedAt,
       })
 
@@ -3753,6 +3760,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: existing.classSessionId,
         customerId: existing.customerId ?? null,
         status: existing.status,
+        createdAt: existing.createdAt,
+        politicaDesde: null,
         updatedAt: existing.updatedAt,
       })
       jest.spyOn(appointmentStaffAssignmentService, 'assertStaffEligibleForPersistedProducts').mockResolvedValue()
@@ -3809,6 +3818,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: null,
         customerId: existing.customerId ?? null,
         status: existing.status,
+        createdAt: existing.createdAt,
+        politicaDesde: null,
         updatedAt: existing.updatedAt,
       })
       prismaMock.reservation.findFirst.mockResolvedValue(existing)
@@ -5167,6 +5178,8 @@ describe('rescheduleAppointmentReservation', () => {
       classSessionId: reservation.classSessionId,
       customerId: reservation.customerId ?? null,
       status: reservation.status,
+      createdAt: reservation.startsAt,
+      politicaDesde: null,
       updatedAt: reservation.startsAt,
     }
   }
@@ -6140,7 +6153,7 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         expiresAt: true,
         productIds: true,
         heldForReservationId: true,
-        heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+        heldForReservation: { select: { status: true, product: { select: { type: true } }, venue: { select: { type: true } } } },
         reservationCheckout: { select: { id: true } },
       },
     })

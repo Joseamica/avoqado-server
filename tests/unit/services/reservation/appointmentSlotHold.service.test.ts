@@ -14,7 +14,7 @@ import * as assignmentService from '@/services/dashboard/appointmentStaffAssignm
 import * as availabilityService from '@/services/dashboard/reservationAvailability.service'
 import * as windowService from '@/services/reservation/resolveAppointmentWindow'
 import * as modifierService from '@/services/reservation/resolveModifierSelections'
-import type { ReservationConfig } from '@/services/dashboard/reservationSettings.service'
+import type { AjustesConHistorial } from '@/services/dashboard/reservationSettings.service'
 
 const venueId = 'venue-1'
 const productId = 'product-1'
@@ -22,9 +22,10 @@ const startsAt = new Date('2026-09-01T15:00:00.000Z')
 const rawEndsAt = new Date('2026-09-01T16:00:00.000Z')
 const finalEndsAt = new Date('2026-09-01T16:15:00.000Z')
 
-function settings(overrides: { staffAware?: boolean; picker?: boolean; pacing?: number | null } = {}): ReservationConfig {
+function settings(overrides: { staffAware?: boolean; picker?: boolean; pacing?: number | null } = {}): AjustesConHistorial {
   const staffAware = overrides.staffAware ?? true
   return {
+    politicasAnteriores: null,
     scheduling: {
       slotIntervalMin: 15,
       defaultDurationMin: 60,
@@ -32,6 +33,7 @@ function settings(overrides: { staffAware?: boolean; picker?: boolean; pacing?: 
       maxAdvanceDays: 365,
       minNoticeMin: 0,
       noShowGraceMin: 15,
+      tableDurationMin: null,
       nightlyOutreachEnabled: false, // Prisma: @default(false) — el aviso nocturno nace apagado
       pacingMaxPerSlot: overrides.pacing ?? 2,
       onlineCapacityPercent: 100,
@@ -660,6 +662,8 @@ describe('reschedule policy and locked hold identity', () => {
     classSessionId: null,
     customerId: null,
     status: 'CONFIRMED',
+    createdAt: startsAt,
+    politicaDesde: null,
     updatedAt: startsAt,
   }
   const taggedHold = {
@@ -682,21 +686,14 @@ describe('reschedule policy and locked hold identity', () => {
   })
 
   it('uses the supplied post-lock clock for status, toggle, and minimum-hours policy', () => {
-    expect(() => assertReschedulePolicy(reservation, settings(), checkedAt)).not.toThrow()
-    expect(() =>
-      assertReschedulePolicy(
-        reservation,
-        {
-          ...settings(),
-          cancellation: { ...settings().cancellation, allowCustomerReschedule: false },
-        },
-        checkedAt,
-      ),
-    ).toThrow(/no permite/i)
+    expect(() => assertReschedulePolicy(reservation, settings().cancellation, checkedAt)).not.toThrow()
+    expect(() => assertReschedulePolicy(reservation, { ...settings().cancellation, allowCustomerReschedule: false }, checkedAt)).toThrow(
+      /no permite/i,
+    )
     expect(() =>
       assertReschedulePolicy(
         { ...reservation, startsAt: new Date(checkedAt.getTime() + 30 * 60_000) },
-        { ...settings(), cancellation: { ...settings().cancellation, minHoursBeforeStart: 1 } },
+        { ...settings().cancellation, minHoursBeforeStart: 1 },
         checkedAt,
       ),
     ).toThrow(/menos de 1 horas/i)

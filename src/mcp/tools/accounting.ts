@@ -11,6 +11,7 @@ import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { getAccountLedger } from '@/services/fiscal/accountLedger.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { createExpense, importExpenseFromXml, listExpenses } from '@/services/fiscal/expense.service'
+import { FORMAS_DE_PAGO_SAT } from '@/services/fiscal/satCatalog'
 import { generateExpensePoliciesForVenue, markExpensePaid } from '@/services/fiscal/expensePosting.service'
 import { getDiot } from '@/services/fiscal/diot.service'
 import { getAccountsPayableAging } from '@/services/fiscal/accountsPayable.service'
@@ -116,6 +117,16 @@ async function porQueNoEntraLaPoliza({ organizationId, rfc, fechaPago }: NominaP
   return (await isPeriodLocked(organizationId, rfc, mes))
     ? `La contabilidad de ${mesLargo(mes)} está cerrada: primero hay que abrirla.`
     : null
+}
+
+const FORMA_PAGO_SAT =
+  'Con qué se pagó, clave SAT de 2 dígitos: 01 efectivo, 02 cheque, 03 transferencia, 04 tarjeta de crédito, 28 tarjeta de débito, 05 monedero electrónico'
+const formaPagoSat = z.string().refine(f => FORMAS_DE_PAGO_SAT.has(f), 'Usa la clave SAT de 2 dígitos con que se pagó: "01" es efectivo.')
+const FALTA_FORMA_DE_PAGO = {
+  ok: false,
+  faltaFormaDePago: true,
+  error:
+    'No se guardó nada: falta con qué se pagó (formaPago). Pregúntaselo al usuario, no lo supongas: el efectivo sale de la caja y lo demás, del banco. En efectivo, si pasa de $2,000 o es combustible, dile antes de guardarlo que no es deducible y que su IVA no se acredita.',
 }
 
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
@@ -752,7 +763,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'register_expense',
-    'Registra un GASTO / CFDI recibido de un proveedor en el Buzón (Capa B fiscal, PREMIUM, escritura). Habilita tu IVA acreditable (cuando lo pagas), la DIOT y tus costos/gastos reales. Valida que el comprobante cuadre (subtotal − descuento + IVA + IEPS − retenciones = total) y deduplica por folio fiscal (UUID). Montos en CENTAVOS enteros. Por defecto un PUE se marca pagado (IVA acreditable este periodo); pasa paid=false si aún no lo desembolsas, o metodoPago=PPD (se acredita al pagarlo). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, proveedorRfc, proveedorNombre, fechaEmision (AAAA-MM-DD), subtotalCents, ivaCents y totalCents; opcional el resto.',
+    'Registra un GASTO / CFDI recibido de un proveedor en el Buzón (Capa B fiscal, PREMIUM, escritura). Habilita tu IVA acreditable (cuando lo pagas), la DIOT y tus costos/gastos reales. En efectivo, si pasa de $2,000 o es combustible, no es deducible y su IVA no se acredita (LISR 27-III): díselo al usuario ANTES de registrarlo. Valida que el comprobante cuadre (subtotal − descuento + IVA + IEPS − retenciones = total) y deduplica por folio fiscal (UUID). Montos en CENTAVOS de PESOS mexicanos, enteros. Por defecto un PUE se marca pagado y entonces formaPago es obligatoria (con qué se pagó); pasa paid=false si aún no lo desembolsas, o metodoPago=PPD (se acredita al pagarlo). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, proveedorRfc, proveedorNombre, fechaEmision (AAAA-MM-DD), subtotalCents, ivaCents y totalCents; opcional el resto.',
     {
       venueId: z.string().describe('Local que registra el gasto (debe estar en tu alcance)'),
       proveedorRfc: z.string().describe('RFC del proveedor (emisor del CFDI)'),
@@ -769,6 +780,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       ivaRetenidoCents: z.number().int().min(0).optional().describe('IVA retenido al proveedor en centavos'),
       isrRetenidoCents: z.number().int().min(0).optional().describe('ISR retenido al proveedor en centavos'),
       metodoPago: z.enum(['PUE', 'PPD']).optional().describe('PUE (pago en una exhibición) o PPD (parcialidades/diferido)'),
+      formaPago: formaPagoSat
+        .optional()
+        .describe(`${FORMA_PAGO_SAT}. Obligatoria si ya se pagó; si el usuario no dijo con qué, pregúntaselo.`),
       categoria: z
         .enum(['COSTO_MERCANCIA', 'GASTO_GENERAL', 'ARRENDAMIENTO', 'COMBUSTIBLE', 'HONORARIOS', 'SERVICIOS', 'OTRO'])
         .optional()
@@ -779,8 +793,13 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe('Fecha de pago AAAA-MM-DD (opcional; default = emisión para PUE)'),
       paid: z.boolean().optional().describe('¿Ya lo pagaste? default: PUE=sí, PPD=no'),
-      deducible: z.boolean().optional().describe('¿Es deducible? (default sí)'),
-      ivaAcreditable: z.boolean().optional().describe('¿El IVA es acreditable? (default sí; si no, va al costo)'),
+      deducible: z
+        .boolean()
+        .optional()
+        .describe(
+          '¿Es deducible? Omítelo salvo que el usuario lo pida expresamente: por default sí, menos en efectivo de más de $2,000 o combustible en efectivo (LISR 27-III)',
+        ),
+      ivaAcreditable: z.boolean().optional().describe('¿El IVA es acreditable? (default: igual que deducible; si no, va al costo)'),
       uuid: z.string().optional().describe('Folio fiscal (UUID) del CFDI, para deduplicar'),
       folio: z.string().optional().describe('Folio interno del comprobante'),
     },
@@ -790,6 +809,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('accounting:manage', venueId) // write gate
       const gate = await planGateMessage(venueId, 'CFDI', 'El registro de gastos (Buzón de CFDIs)')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
+
+      if ((args.paid ?? args.metodoPago !== 'PPD') && !args.formaPago) return text(FALTA_FORMA_DE_PAGO)
 
       const e = await createExpense(venueId, args, { staffId: scope.staffId })
       return text({
@@ -802,6 +823,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           iva: pesos(e.ivaCents),
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
+          formaPago: e.formaPago,
           estatusPago: e.paymentStatus,
           periodoPago: e.paidPeriod,
           deducible: e.deducible,
@@ -813,14 +835,18 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
                 'Por su importe, este gasto parece una INVERSIÓN (bien duradero). Si es equipo/mobiliario/vehículo, regístralo también con register_fixed_asset para depreciarlo "a plazos" (deducción de inversiones). Tú decides — nada se deprecia solo.',
             }
           : {}),
-        nota: 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis). Corre generate_expense_policies para postear su póliza.',
+        nota: `${
+          e.deducible && e.ivaAcreditable
+            ? 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis).'
+            : 'El IVA de este gasto no se acredita.'
+        } Corre generate_expense_policies para postear su póliza.`,
       })
     },
   )
 
   server.tool(
     'import_expense_xml',
-    'Importa un GASTO desde el XML de un CFDI 4.0 recibido de un proveedor (Buzón, Capa B fiscal, PREMIUM, escritura). Parsea el XML timbrado, valida que el RECEPTOR seas tú, y crea el gasto con su desglose de impuestos y folio fiscal — sin captura manual. Escritura: requiere accounting:manage + feature CFDI. Pasa venueId y el contenido del XML como texto.',
+    'Importa un GASTO desde el XML de un CFDI 4.0 recibido de un proveedor (Buzón, Capa B fiscal, PREMIUM, escritura). Parsea el XML timbrado, valida que el RECEPTOR seas tú, y crea el gasto con su desglose de impuestos y folio fiscal — sin captura manual. Sólo acepta facturas en pesos: si está en otra moneda no la guarda y dice su total en pesos. Escritura: requiere accounting:manage + feature CFDI. Pasa venueId y el contenido del XML como texto.',
     {
       venueId: z.string().describe('Local que registra el gasto (debe estar en tu alcance)'),
       xml: z.string().describe('Contenido completo del XML del CFDI recibido'),
@@ -842,10 +868,23 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           iva: pesos(e.ivaCents),
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
+          formaPago: e.formaPago,
           estatusPago: e.paymentStatus,
+          deducible: e.deducible,
+          ivaAcreditable: e.ivaAcreditable,
           uuid: e.uuid,
         },
-        nota: 'Importado del CFDI. Corre generate_expense_policies para postear su póliza.',
+        nota: [
+          'Importado del CFDI.',
+          !e.deducible &&
+            'Díselo al usuario: por pagarse en efectivo no es deducible (LISR 27-III), no baja el ISR y su IVA no se acredita.',
+          e.metodoPago === 'PUE' &&
+            e.paymentStatus !== 'PAID' &&
+            'La factura no dice con qué se pagó, así que quedó pendiente: pregúntaselo al usuario y márcalo con mark_expense_paid.',
+          'Corre generate_expense_policies para postear su póliza.',
+        ]
+          .filter(Boolean)
+          .join(' '),
       })
     },
   )
@@ -887,6 +926,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           total: pesos(e.totalCents),
           iva: pesos(e.ivaCents),
           metodoPago: e.metodoPago,
+          formaPago: e.formaPago,
+          categoria: e.categoria,
+          deducible: e.deducible,
           estatusPago: e.paymentStatus,
           posteado: e.posted,
         })),
@@ -928,7 +970,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_expense_paid',
-    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco, IVA pendiente→acreditable). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId y fechaPago (AAAA-MM-DD); opcional formaPago (catálogo SAT, "01"=efectivo).',
+    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco o caja, IVA pendiente→acreditable). En efectivo de más de $2,000, o combustible, deja de ser deducible y su IVA no se acredita (LISR 27-III). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId, fechaPago (AAAA-MM-DD) y formaPago; si el usuario no dijo con qué pagó, pregúntaselo, y si no será deducible avísale antes de guardarlo.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       expenseId: z.string().describe('Id del gasto a marcar pagado'),
@@ -936,7 +978,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .describe('Fecha de pago AAAA-MM-DD'),
-      formaPago: z.string().optional().describe('Forma de pago SAT (opcional; "01"=efectivo → caja, si no → banco)'),
+      formaPago: formaPagoSat.optional().describe(`${FORMA_PAGO_SAT}. Efectivo sale de la caja; lo demás, del banco.`),
     },
     async ({ venueId, expenseId, fechaPago, formaPago }) => {
       guard.venueFilter(venueId)
@@ -944,16 +986,26 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'CFDI', 'El registro de pago de gastos')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
 
+      if (!formaPago) return text(FALTA_FORMA_DE_PAGO)
+
       const r = await markExpensePaid(venueId, expenseId, { fechaPago, formaPago }, { staffId: scope.staffId })
       if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
       if (r.notFound) return text({ ok: false, notFound: true, error: 'No se encontró el gasto (o ya está cancelado).' })
       if (r.alreadyPaid) return text({ ok: true, alreadyPaid: true, nota: 'El gasto ya estaba marcado como pagado.' })
       return text({
-        ok: true,
+        ok: r.marked,
         marcadoPagado: r.marked,
         polizaDePagoGenerada: r.paymentPosted,
+        deducible: r.deducible,
+        ivaAcreditable: r.ivaAcreditable,
         faltanMapeos: r.missingMappings.length > 0 ? r.missingMappings : undefined,
-        nota: 'El IVA de este gasto ya es acreditable en el mes del pago y entra a la DIOT.',
+        nota: !r.marked
+          ? 'NO se marcó como pagado: le falta una cuenta en Configuración contable.'
+          : r.ivaAcreditable
+            ? 'El IVA de este gasto ya es acreditable en el mes del pago y entra a la DIOT.'
+            : r.deducible
+              ? 'Quedó pagado y es deducible, pero su IVA no se acredita.'
+              : 'Quedó pagado, pero no es deducible: no baja el ISR y su IVA no se acredita.',
       })
     },
   )
