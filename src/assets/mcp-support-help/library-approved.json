@@ -1892,6 +1892,10 @@
         "tpv-terminal:settings"
       ]
     },
+    "tpv/configuracion/terminal-retirada": {
+      "sha256": "a1a9bf47f954f6deb8212ba78bd23f7de6a84ed89c185ebf95c256dddb2527c8",
+      "requiredPermissions": []
+    },
     "tpv/mensajes/leer-mensajes": {
       "sha256": "7fac6b84a97fdb43e93cab9bcb4942fee6070fbeea986acd7f245e6a039a6e24",
       "requiredPermissions": []
