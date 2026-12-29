@@ -145,6 +145,14 @@ describe('createExpense', () => {
       expect(d).toMatchObject(bases)
     })
 
+    it.each([
+      ['$1.20 de IVA, pero nada comprado al 16 %', { iva8BaseCents: 390_00, iva0BaseCents: 500_00, ivaCents: 31_20, iva8Cents: 30_00 }],
+      ['$30.00 de IVA, pero nada comprado al 8 %', { iva16BaseCents: 390_00, iva0BaseCents: 500_00, ivaCents: 62_40, iva8Cents: 30_00 }],
+    ])('🔴 cada IVA necesita su compra, ni confirmado se guarda: %s', async (dice, gasto) => {
+      const factura = { subtotalCents: 890_00, totalCents: 890_00 + gasto.ivaCents, ...gasto, ivaComoEnLaFactura: true }
+      await expect(guardado(factura)).rejects.toThrow(dice)
+    })
+
     it('🔴 si falta un peso o más, ni confirmado se guarda', async () => {
       const gasto = { subtotalCents: 1000_00, ivaCents: 0, totalCents: 1000_00, iva16BaseCents: 0, iva0BaseCents: 999_00 }
       await expect(guardado({ ...gasto, ivaComoEnLaFactura: true })).rejects.toThrow('sumar lo mismo')
