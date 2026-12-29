@@ -525,6 +525,17 @@ describe('accounting_iva_cashflow (read) — gated CFDI + accounting:read', () =
     expect(out.movimientosConIvaAproximado).toBe(3)
   })
 
+  it.each([
+    ['lo capturó', 2500, 25],
+    ['no lo capturó: null, no 0', null, null],
+  ])('🔴 dice el IVA que le retuvieron sus clientes, que ya restó (hz:45f9fb9c:D2): %s', async (_caso, retencionesCents, esperado) => {
+    mockPlanGate.mockResolvedValue(null)
+    mockIva.mockResolvedValue({ needsFiscalSetup: false, venueIds: ['v1'], retencionesCents, ivaTrasladadoPorTasaCents: {} })
+    const out = parse(await call('accounting_iva_cashflow', { venueId: 'v1', period: '2026-06' }))
+    expect(out.ivaRetenidoPorClientes).toBe(esperado)
+    expect(out.nota).not.toContain('no incluye IVA que clientes')
+  })
+
   it('sin period usa el mes actual (currentPeriod)', async () => {
     mockPlanGate.mockResolvedValue(null)
     mockIva.mockResolvedValue({ needsFiscalSetup: true })
