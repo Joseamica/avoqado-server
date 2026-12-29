@@ -6,6 +6,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as estimateService from '../../services/mobile/estimate.mobile.service'
+import { veElContacto } from '@/middlewares/veElContacto'
 
 /**
  * List estimates
@@ -17,7 +18,7 @@ export const listEstimates = async (req: Request, res: Response, next: NextFunct
     const page = parseInt(req.query.page as string) || 1
     const pageSize = Math.min(parseInt(req.query.pageSize as string) || 20, 50)
 
-    const filters: estimateService.ListEstimateFilters = {}
+    const filters: estimateService.ListEstimateFilters = { sinContacto: !(await veElContacto(req)) }
     if (req.query.status) filters.status = req.query.status as string
     if (req.query.dateFrom) filters.dateFrom = req.query.dateFrom as string
     if (req.query.dateTo) filters.dateTo = req.query.dateTo as string

@@ -54,6 +54,7 @@ import {
   sqlDeSaldosPendientesDeClientes,
   type FiltrosDeClientes,
 } from '@/services/shared/customerSearch'
+import { conNombreRepetido } from '@/services/customers/nombreRepetido'
 import { getContext } from '@/observability/executionContext'
 
 /**
@@ -97,6 +98,8 @@ interface CustomerListItem {
   createdAt: Date
   pendingOrderCount: number // Count of pay-later orders
   pendingBalance: number // Total balance pending
+  /** Otro cliente activo del negocio se ve igual; sólo para quien no ve el contacto (hz:e255fb63:D1). */
+  nombreRepetido?: true
   /** S8c: saldo a favor del cliente en esta sucursal (`null` = sin sobre). Opcional para quien no lo conozca. */
   storeCredit?: StoreCreditDeCliente | null
 }
@@ -189,8 +192,11 @@ export async function getCustomers(
   sortBy: 'createdAt' | 'totalSpent' | 'visitCount' | 'lastVisit' | 'name' = 'createdAt',
   sortOrder: 'asc' | 'desc' = 'desc',
   hasPendingBalance?: boolean,
-  /** SÓLO pruebas: el tope del prefiltro de la búsqueda (el real es SEARCH_PREFILTER_CAP). */
-  opciones: { topeDeBusqueda?: number } = {},
+  /**
+   * `sinContacto` (hz:e255fb63:D1): quien pregunta no ve teléfonos ni correos: la búsqueda es exacta y se marca el nombre repetido.
+   * `topeDeBusqueda`, SÓLO pruebas: el tope del prefiltro (el real es SEARCH_PREFILTER_CAP).
+   */
+  opciones: { sinContacto?: boolean; topeDeBusqueda?: number } = {},
 ): Promise<PaginatedCustomersResponse> {
   // 🔴 El SERVIDOR pone el tope (regla de consultas acotadas): la ruta móvil no valida y un `pageSize` hostil pedía todo.
   const tamano = Math.min(Math.max(Math.trunc(Number(pageSize)) || CUSTOMER_PAGE_SIZE_DEFAULT, 1), CUSTOMER_PAGE_SIZE_MAX)
@@ -243,7 +249,7 @@ export async function getCustomers(
   let busquedaTopada = false
   let totalExacto = 0
   const tope = opciones.topeDeBusqueda ?? SEARCH_PREFILTER_CAP
-  const busqueda = interpretarBusquedaDeClientes(search)
+  const busqueda = interpretarBusquedaDeClientes(search, opciones)
   if (busqueda) {
     const filtros: FiltrosDeClientes = {
       customerGroupId: customerGroupId || undefined,
@@ -331,8 +337,10 @@ export async function getCustomers(
   const totalCount = conteoDePrisma
   const totalPages = Math.ceil(totalCount / tamano)
 
+  const filasDeLaPagina = opciones.sinContacto ? await conNombreRepetido(venueId, customers) : customers
+
   return {
-    data: customers.map(customer => ({
+    data: filasDeLaPagina.map(customer => ({
       ...customer,
       totalSpent: customer.totalSpent.toNumber(),
       averageOrderValue: customer.averageOrderValue.toNumber(),

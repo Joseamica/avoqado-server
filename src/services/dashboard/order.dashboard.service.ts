@@ -1,4 +1,5 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
+import { interpretarBusquedaDeClientes, sqlDeIdsDeClientes } from '@/services/shared/customerSearch'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
@@ -136,6 +137,11 @@ export interface OrderFilters {
   endDate?: string
   /** «Con productos anulados» (hz:e9a77248:A): sólo las cuentas con al menos una acción VOID. Espejado en `ordersSqlScope`. */
   withVoids?: boolean
+  /**
+   * Los clientes que cumplen `search` para quien no ve el contacto (`conClientesHallados`, hz:e255fb63:D1): reemplazan la comparación por
+   * pedazos de nombre y teléfono. Espejado en `ordersSqlScope`.
+   */
+  clientesHallados?: string[]
   /** Importe y propina (hz:0dc01bdd:D7). El resumen NO los recibe aquí sino aparte, en `OrderClientFilters`: sus `groups` van sin ellos. */
   total?: AmountFilter
   tip?: AmountFilter
@@ -319,17 +325,21 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
       ...(isNaN(searchNumber) ? [] : [{ total: { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) } }]),
-      ...porCliente({
-        OR: [
-          { firstName: { contains: searchTerm, mode: 'insensitive' } },
-          { lastName: { contains: searchTerm, mode: 'insensitive' } },
-          { phone: { contains: searchTerm, mode: 'insensitive' } },
-        ],
-      }),
+      ...porCliente(
+        filters.clientesHallados
+          ? { id: { in: filters.clientesHallados } }
+          : {
+              OR: [
+                { firstName: { contains: searchTerm, mode: 'insensitive' } },
+                { lastName: { contains: searchTerm, mode: 'insensitive' } },
+                { phone: { contains: searchTerm, mode: 'insensitive' } },
+              ],
+            },
+      ),
     ]
     // «Ana López» no cabe entero ni en el nombre ni en el apellido: con dos o más palabras, cada una debe estar en el nombre o en
     // el apellido del MISMO cliente (D2). Espejado en `ordersSqlScope` (orderSummary.dashboard.service.ts).
-    if (palabras.length > 1) {
+    if (palabras.length > 1 && !filters.clientesHallados) {
       whereClause.OR.push(
         ...porCliente({
           AND: palabras.map(p => ({
@@ -340,6 +350,17 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     }
   }
   return whereClause
+}
+
+/**
+ * Los filtros de quien no ve teléfonos ni correos (hz:e255fb63:D1): sus clientes se buscan antes, con la regla exacta de la lista de
+ * Clientes (aquí también cuentan las fichas dadas de baja, como en la búsqueda de siempre).
+ */
+export async function conClientesHallados(venueId: string, filters: OrderFilters): Promise<OrderFilters> {
+  if (!filters.search?.trim()) return filters
+  const busqueda = interpretarBusquedaDeClientes(filters.search, { sinContacto: true })
+  const filas = busqueda ? await prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true })) : []
+  return { ...filters, clientesHallados: filas.map(f => f.id) }
 }
 
 /**

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { SQL_NO_ES_COBRO_DEL_MOMENTO } from './porCobrar'
 
 /**
@@ -26,7 +27,13 @@ export const SEARCH_PREFILTER_CAP = 5000
 const SEARCH_MAX_CHARS = 100
 const SEARCH_MAX_WORDS = 6
 
-export type CustomerSearch = { kind: 'PHONE'; digits: string } | { kind: 'WORDS'; words: string[] }
+export type CustomerSearch =
+  | { kind: 'PHONE'; digits: string }
+  | { kind: 'WORDS'; words: string[]; sinContacto?: true }
+  | { kind: 'TELEFONO_COMPLETO'; digits: string }
+  | { kind: 'TERMINACION'; digits: string }
+  | { kind: 'CORREO_COMPLETO'; correo: string }
+  | { kind: 'NADIE' }
 
 /** Minúsculas y sin acentos (el texto que escribe el cajero; la columna se pliega igual en SQL con `translate`). */
 export function plegarTexto(texto: string): string {
@@ -68,10 +75,12 @@ const ACENTOS_A = TABLA_DE_PLEGADO_SQL.a
  * 🔴 BAJO-1 (full-testing, 15-oct-2026): el byte nulo se quita ANTES de todo. Postgres no lo acepta en un texto (22021) y
  * `?search=jo%00se` respondía 500; sin él, «jose» se busca normal.
  */
-export function interpretarBusquedaDeClientes(raw: unknown): CustomerSearch | null {
+export function interpretarBusquedaDeClientes(raw: unknown, opciones: { sinContacto?: boolean } = {}): CustomerSearch | null {
   if (typeof raw !== 'string') return null
-  const texto = raw.split('\u0000').join('').trim().slice(0, SEARCH_MAX_CHARS)
+  const entero = raw.split('\u0000').join('').trim()
+  const texto = entero.slice(0, SEARCH_MAX_CHARS)
   if (!texto) return null
+  if (opciones.sinContacto) return interpretarSinContacto(entero)
   let digitos = texto.replace(/\D/g, '')
   if (/^[0-9 +\-()]+$/.test(texto) && digitos.length >= 4) {
     // «0052…», «044…» y «045…» (marcación vieja): `phonesMatch` también los da por el mismo número (hz:95925cb6:D9).
@@ -84,20 +93,73 @@ export function interpretarBusquedaDeClientes(raw: unknown): CustomerSearch | nu
   return words.length ? { kind: 'WORDS', words } : null
 }
 
+/** Lo que va antes de los 10 dígitos de un número mexicano y `phonesMatch` no cuenta: 52, 521, 044, 045 y el 00 de larga distancia. */
+const PREFIJO_MEXICANO = '^(00)?(521?|04[45])(?=[0-9]{10}$)'
+
+/**
+ * Quien no ve el contacto (hz:e255fb63:D1) lo encuentra si se lo dicen completo o por su terminación, nunca pedazo por pedazo: teléfono
+ * de 10 a 15 dígitos, exactamente 4, o un correo entero (visto ANTES del recorte: uno de 120 letras cortado ya sería un pedazo).
+ * Otro número no encuentra a nadie. El nombre, como siempre, pero sin mirar el correo.
+ */
+function interpretarSinContacto(entero: string): CustomerSearch | null {
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entero)) return { kind: 'CORREO_COMPLETO', correo: entero.toLowerCase() }
+  const digits = entero.replace(/\D/g, '')
+  if (/^[0-9 +\-()]+$/.test(entero) && digits.length >= 4) {
+    if (digits.length === 4) return { kind: 'TERMINACION', digits }
+    if (digits.length < 10 || digits.length > 15) return { kind: 'NADIE' }
+    return { kind: 'TELEFONO_COMPLETO', digits: digits.replace(new RegExp(PREFIJO_MEXICANO), '') }
+  }
+  const words = plegarTexto(entero.slice(0, SEARCH_MAX_CHARS)).split(/\s+/).filter(Boolean).slice(0, SEARCH_MAX_WORDS)
+  return words.length ? { kind: 'WORDS', words, sinContacto: true } : null
+}
+
 /** Para un `LIKE … ESCAPE '!'`: `%`, `_` y `!` del texto dejan de ser comodín. La usan todas las búsquedas con `%texto%`. */
 export const escaparLike = (s: string) => s.replace(/[!%_]/g, m => `!${m}`)
 
-const columnaPlegada = (columna: 'firstName' | 'lastName' | 'email') =>
-  Prisma.sql`translate(lower(coalesce(${Prisma.raw(`"${columna}"`)}, '')), ${ACENTOS_DE}, ${ACENTOS_A})`
+const plegada = (columna: Prisma.Sql) => Prisma.sql`translate(lower(coalesce(${columna}, '')), ${ACENTOS_DE}, ${ACENTOS_A})`
+const columnaPlegada = (columna: 'firstName' | 'lastName' | 'email') => plegada(Prisma.raw(`"${columna}"`))
+
+/**
+ * El nombre como lo ve quien no ve el contacto: si ES un teléfono o un correo, «Cliente». La misma regla que `esContacto`, en SQL. Sin
+ * esto, buscar «551», «5512»… en el nombre lo descubriría dígito por dígito.
+ */
+export const sqlNombreSinContacto = (columna: Prisma.Sql) =>
+  Prisma.sql`CASE WHEN ${columna} ~ '^[[:space:]]*[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+[[:space:]]*$'
+    OR (${columna} ~ '^[0-9[:space:]+().-]+$' AND length(regexp_replace(${columna}, '[^0-9]', '', 'g')) >= 10)
+    THEN ${NOMBRE_DE_QUIEN_NO_TIENE} ELSE ${columna} END`
+
+/** La búsqueda exacta de `interpretarSinContacto` contra una columna de teléfono o de correo. `null` = esta búsqueda no la mira. */
+export function sqlDeContactoCompleto(
+  busqueda: CustomerSearch,
+  columna: { telefono: Prisma.Sql } | { correo: Prisma.Sql },
+): Prisma.Sql | null {
+  if ('correo' in columna)
+    return busqueda.kind === 'CORREO_COMPLETO' ? Prisma.sql`lower(btrim(${columna.correo})) = ${busqueda.correo}` : null
+  const digitos = Prisma.sql`regexp_replace(${columna.telefono}, '[^0-9]', '', 'g')`
+  if (busqueda.kind === 'TERMINACION') return Prisma.sql`right(${digitos}, 4) = ${busqueda.digits}`
+  if (busqueda.kind !== 'TELEFONO_COMPLETO') return null
+  return Prisma.sql`regexp_replace(${digitos}, ${PREFIJO_MEXICANO}, '') = ${busqueda.digits}`
+}
 
 /** La regla, en SQL. Sólo condiciones sobre columnas de "Customer"; los valores van SIEMPRE como parámetros. */
 export function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
   if (busqueda.kind === 'PHONE') {
     return Prisma.sql`"phone" IS NOT NULL AND regexp_replace("phone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`
   }
+  if (busqueda.kind !== 'WORDS') {
+    return (
+      sqlDeContactoCompleto(busqueda, { telefono: Prisma.raw('"phone"') }) ??
+      sqlDeContactoCompleto(busqueda, { correo: Prisma.raw('"email"') }) ??
+      Prisma.sql`FALSE`
+    )
+  }
   return Prisma.join(
     busqueda.words.map(palabra => {
       const patron = `%${escaparLike(palabra)}%`
+      if (busqueda.sinContacto) {
+        const campos = ['"firstName"', '"lastName"'].map(c => plegada(sqlNombreSinContacto(Prisma.raw(c))))
+        return Prisma.sql`(${campos[0]} LIKE ${patron} ESCAPE '!' OR ${campos[1]} LIKE ${patron} ESCAPE '!')`
+      }
       return Prisma.sql`(${columnaPlegada('firstName')} LIKE ${patron} ESCAPE '!' OR ${columnaPlegada('lastName')} LIKE ${patron} ESCAPE '!' OR ${columnaPlegada('email')} LIKE ${patron} ESCAPE '!')`
     }),
     ' AND ',
@@ -137,11 +199,11 @@ export function sqlDeFiltrosDeClientes(f: FiltrosDeClientes): Prisma.Sql {
 export function sqlDeIdsDeClientes(
   venueId: string,
   busqueda: CustomerSearch,
-  opciones: { tope?: number; filtros?: FiltrosDeClientes } = {},
+  opciones: { tope?: number; filtros?: FiltrosDeClientes; tambienDeBaja?: boolean } = {},
 ): Prisma.Sql {
   const tope = opciones.tope ?? SEARCH_PREFILTER_CAP
   return Prisma.sql`SELECT "id" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
+    WHERE "venueId" = ${venueId} ${opciones.tambienDeBaja ? Prisma.empty : Prisma.sql`AND "active"`} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${tope + 1}`
 }
 
@@ -165,4 +227,21 @@ export function sqlDeSaldosPendientesDeClientes(venueId: string, customerIds: re
     JOIN "Customer" c ON c."id" = oc."customerId" AND c."venueId" = ${venueId}
     WHERE oc."customerId" IN (${Prisma.join([...customerIds])}) AND o."paymentStatus" IN ('PENDING', 'PARTIAL') AND o."remainingBalance" > 0 AND o."status" NOT IN ('CANCELLED', 'DELETED') AND ${SQL_NO_ES_COBRO_DEL_MOMENTO}
     GROUP BY oc."customerId"`
+}
+
+/**
+ * De los clientes de UNA página, los que se ven igual que otro cliente activo del negocio para quien no ve el contacto
+ * (hz:e255fb63:D1): la app pide su teléfono completo antes de elegir. Una sola consulta, sobre todo el negocio.
+ */
+export function sqlDeNombresRepetidos(venueId: string, customerIds: readonly string[]): Prisma.Sql {
+  const nombre = Prisma.join(
+    ['"firstName"', '"lastName"'].map(c => sqlNombreSinContacto(Prisma.raw(c))),
+    ', ',
+  )
+  return Prisma.sql`WITH visto AS (
+      SELECT "id", btrim(regexp_replace(${plegada(Prisma.sql`concat_ws(' ', ${nombre})`)}, '[[:space:]]+', ' ', 'g')) AS nombre
+      FROM "Customer" WHERE "venueId" = ${venueId} AND "active"
+    )
+    SELECT "id" FROM visto WHERE "id" IN (${Prisma.join([...customerIds])})
+      AND nombre IN (SELECT nombre FROM visto GROUP BY nombre HAVING count(*) > 1)`
 }

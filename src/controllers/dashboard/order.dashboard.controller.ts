@@ -7,6 +7,7 @@ import { ORDENES_COLUMNAS } from '../../services/exports/exportadores/ordenes.ex
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import logger from '../../config/logger'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
+import { veElContacto } from '@/middlewares/veElContacto'
 import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '../../services/access/basePlan.service'
 import { esSuperadminReal } from '../../services/access/rolVigente'
 import { ForbiddenError } from '../../errors/AppError'
@@ -64,6 +65,10 @@ const filtrosDeLaLista = (q: Record<string, unknown>): orderDashboardService.Ord
   tip: amountFilterFromQuery(q, 'tip'),
 })
 
+/** Quien no ve el contacto busca al cliente con la regla exacta (hz:e255fb63:D1). */
+const segunVeaElContacto = async (req: Request, venueId: string, filtros: orderDashboardService.OrderFilters) =>
+  (await veElContacto(req)) ? filtros : orderDashboardService.conClientesHallados(venueId, filtros)
+
 export async function getOrdersData(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
@@ -78,10 +83,16 @@ export async function getOrdersData(req: Request<{ venueId: string }>, res: Resp
     // `<fecha ISO>_<id>`: el `nextCursor` de la página anterior (la ruta ya comprobó su forma).
     const [, createdAt, id] = str(q.despuesDe)?.match(/^([^_]+)_(.+)$/) ?? []
     const despuesDe = id ? construirWhereKeyset({ createdAt, id }) : undefined
-    const ordersData = await orderDashboardService.getOrders(venueId, page, pageSize, filtrosDeLaLista(q), {
-      conFactura,
-      ...((q.orden === 'creacion' || despuesDe) && { porCreacion: true, despuesDe }),
-    })
+    const ordersData = await orderDashboardService.getOrders(
+      venueId,
+      page,
+      pageSize,
+      await segunVeaElContacto(req, venueId, filtrosDeLaLista(q)),
+      {
+        conFactura,
+        ...((q.orden === 'creacion' || despuesDe) && { porCreacion: true, despuesDe }),
+      },
+    )
 
     res.status(200).json({
       ...ordersData,
@@ -97,7 +108,7 @@ export async function getOrdersSummary(req: Request<{ venueId: string }>, res: R
   try {
     const { venueId } = req.params
     const q = req.query as Record<string, unknown>
-    const summary = await orderSummaryService.getOrdersSummary(venueId, orderFiltersFromQuery(q), {
+    const summary = await orderSummaryService.getOrdersSummary(venueId, await segunVeaElContacto(req, venueId, orderFiltersFromQuery(q)), {
       total: amountFilterFromQuery(q, 'total'),
       tip: amountFilterFromQuery(q, 'tip'),
     })
@@ -259,7 +270,7 @@ export async function exportOrdersData(
     const requestedColumnIds = parseColumnsParam(req.query.columns)
     const cap = getRowCapForFormat(format)
 
-    const filters = filtrosDeLaLista(req.query)
+    const filters = await segunVeaElContacto(req as unknown as Request, venueId, filtrosDeLaLista(req.query))
 
     const total = await orderDashboardService.countOrdersForExport(venueId, filters)
     // Lo grande ya no se arma en esta petición (se pide en segundo plano). El PDF no cambia.

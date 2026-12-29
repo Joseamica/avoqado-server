@@ -6,7 +6,9 @@ import {
   escaparLike,
   interpretarBusquedaDeClientes,
   plegarTexto,
+  sqlDeContactoCompleto,
   sqlDeIdsDeClientes,
+  sqlNombreSinContacto,
   TABLA_DE_PLEGADO_SQL,
 } from '@/services/shared/customerSearch'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
@@ -39,17 +41,20 @@ const nombreCompleto = (c?: { firstName: string | null; lastName: string | null 
  * Folio, nombre o teléfono escritos en la cuenta (quien reservó como invitada no tiene ficha), o el cliente por nombre, correo o teléfono.
  * Sin importar mayúsculas ni acentos.
  */
-async function filtroDeBusqueda(venueId: string, q: string): Promise<Prisma.OrderWhereInput> {
-  const busqueda = interpretarBusquedaDeClientes(q)
+async function filtroDeBusqueda(venueId: string, q: string, sinContacto = false): Promise<Prisma.OrderWhereInput> {
+  const busqueda = interpretarBusquedaDeClientes(q, { sinContacto })
   if (!busqueda) return {}
   const palabras = plegarTexto(q).split(/\s+/).filter(Boolean)
-  const nombre = Prisma.sql`translate(lower("customerName"), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
+  const enLaVenta = Prisma.raw('"customerName"')
+  const nombre = Prisma.sql`translate(lower(${sinContacto ? sqlNombreSinContacto(enLaVenta) : enLaVenta}), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
+  const telefonoCompleto = sqlDeContactoCompleto(busqueda, { telefono: Prisma.raw('"customerPhone"') })
   const enLaCuenta = [
     Prisma.join(
       palabras.map(p => Prisma.sql`${nombre} LIKE ${`%${escaparLike(p)}%`} ESCAPE '!'`),
       ' AND ',
     ),
     ...(busqueda.kind === 'PHONE' ? [Prisma.sql`regexp_replace("customerPhone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`] : []),
+    ...(telefonoCompleto ? [telefonoCompleto] : []),
   ]
   const [clientes, escritas] = await Promise.all([
     prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)),
@@ -76,7 +81,7 @@ async function filtroDeBusqueda(venueId: string, q: string): Promise<Prisma.Orde
  */
 export async function cuentasPorCobrar(
   venueId: string,
-  filtro: { q?: string; orderId?: string },
+  filtro: { q?: string; orderId?: string; sinContacto?: boolean },
 ): Promise<{ cuentas: CuentaPorCobrar[]; total: number }> {
   const where: Prisma.OrderWhereInput = {
     venueId,
@@ -96,7 +101,7 @@ export async function cuentasPorCobrar(
     AND: [
       WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO,
       { OR: [{ reservationId: { not: null } }, { orderCustomers: { some: {} }, ...NO_ES_COBRO_DEL_MOMENTO }] },
-      ...(filtro.q ? [await filtroDeBusqueda(venueId, filtro.q)] : []),
+      ...(filtro.q ? [await filtroDeBusqueda(venueId, filtro.q, filtro.sinContacto)] : []),
     ],
   }
   const cliente = { select: { firstName: true, lastName: true } }

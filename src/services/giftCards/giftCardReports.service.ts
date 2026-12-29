@@ -26,6 +26,14 @@ import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { utcTs } from '@/utils/sqlDates'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { clampPage } from '@/services/dashboard/listSummary.shared'
+import {
+  escaparLike,
+  interpretarBusquedaDeClientes,
+  SEARCH_PREFILTER_CAP,
+  sqlDeContactoCompleto,
+  sqlDeIdsDeClientes,
+  sqlNombreSinContacto,
+} from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
 import { WHERE_PAGO_CONTABILIZABLE_SIN_ESTADO_DE_ORDEN } from '@/services/fiscal/autoPosting.service'
 import { esDevolucionASaldoAFavor } from '@/services/fiscal/fiscalScope'
@@ -67,6 +75,8 @@ export interface ListGiftCardsQuery {
   /** Folio de la venta (`Order.orderNumber`) exacto, sin importar mayúsculas: el MCP escoge así la tarjeta (tarea 4). */
   folio?: string
   status?: EstadoDeListaDeTarjetas[]
+  /** Quien busca no ve teléfonos ni correos (hz:e255fb63:D1). */
+  sinContacto?: boolean
 }
 
 /** Decisión 1 del coordinador: el filtro acepta además `EXPIRED` = ACTIVE con `expiresAt` ya pasado (comparación en UTC). */
@@ -307,6 +317,28 @@ async function nombresDeClientes(venueId: string, ids: Array<string | null>): Pr
  * filtra con `customer: { is: … }` dentro del mismo `OR`, nunca con una lista intermedia de ids topada (se perdían las
  * tarjetas del cliente 51 de la página Y del total). `total` y `totalBalance` usan este mismo WHERE.
  */
+/** Quien no ve el contacto (hz:e255fb63:D1): lo escrito en la tarjeta sólo por teléfono, terminación o correo completos; el cliente, con la regla de Clientes. */
+async function busquedaSinContactoWhere(venueId: string, termino: string): Promise<Prisma.GiftCardWhereInput> {
+  const busqueda = interpretarBusquedaDeClientes(termino, { sinContacto: true })
+  if (!busqueda) return { id: { in: [] } }
+  const texto = (columna: string) => Prisma.raw(`"${columna}"`)
+  const condiciones = [
+    sqlDeContactoCompleto(busqueda, { telefono: texto('recipientPhone') }),
+    sqlDeContactoCompleto(busqueda, { correo: texto('recipientEmail') }),
+    sqlDeContactoCompleto(busqueda, { telefono: texto('purchaserContact') }),
+    sqlDeContactoCompleto(busqueda, { correo: texto('purchaserContact') }),
+    ...['recipientName', 'purchaserName'].map(
+      c => Prisma.sql`${sqlNombreSinContacto(texto(c))} ILIKE ${`%${escaparLike(termino)}%`} ESCAPE '!'`,
+    ),
+    Prisma.sql`"customerId" IN (SELECT "id" FROM (${sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true })}) c)`,
+    ...(/^[0-9A-Za-z]{4}$/.test(termino) ? [Prisma.sql`"codeLast4" = ${termino.toUpperCase()}`] : []),
+  ].filter(c => c !== null)
+  // ponytail: las 5000 más nuevas que coincidan, el mismo tope que Clientes; si un negocio lo pasa, paginar en SQL.
+  const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"
+    WHERE "venueId" = ${venueId} AND ((${Prisma.join(condiciones, ') OR (')})) ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP}`
+  return { id: { in: filas.map(f => f.id) } }
+}
+
 function busquedaWhere(termino: string): Prisma.GiftCardWhereInput {
   const palabras = termino.split(/\s+/).filter(Boolean)
   const or: Prisma.GiftCardWhereInput[] = [
@@ -368,7 +400,7 @@ export async function listGiftCards(venueId: string, q: ListGiftCardsQuery, ahor
     ...(q.status?.length ? filtroDeEstados(q.status, ahora) : {}),
     ...(q.last4 ? { codeLast4: q.last4.toUpperCase() } : {}),
     ...(folio ? { orderItem: { is: { order: { orderNumber: { equals: folio, mode: 'insensitive' as const } } } } } : {}),
-    ...(termino ? busquedaWhere(termino) : {}),
+    ...(termino ? (q.sinContacto ? await busquedaSinContactoWhere(venueId, termino) : busquedaWhere(termino)) : {}),
   }
   // Total y saldo del filtro en UN agregado con el MISMO where (decisión 1): nunca la suma de la página.
   const [agregado, filas] = await Promise.all([

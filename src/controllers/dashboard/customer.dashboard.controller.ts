@@ -10,6 +10,7 @@
  */
 
 import { NextFunction, Request, Response } from 'express'
+import { veElContacto } from '@/middlewares/veElContacto'
 import * as customerService from '@/services/dashboard/customer.dashboard.service'
 import { previewEliminacion } from '@/services/customers/eliminarCliente'
 import { importarClientas, previsualizar } from '@/services/customers/importar/importarClientas'
@@ -37,6 +38,7 @@ export async function getCustomers(req: Request, res: Response, next: NextFuncti
       sortBy as 'createdAt' | 'totalSpent' | 'visitCount' | 'lastVisit' | undefined,
       sortOrder as 'asc' | 'desc' | undefined,
       hasPendingBalance as boolean | undefined,
+      { sinContacto: !(await veElContacto(req)) },
     )
 
     res.status(200).json(result)
