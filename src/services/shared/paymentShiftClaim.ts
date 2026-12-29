@@ -442,7 +442,8 @@ export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shif
  *  · si no, o si la terminal no manda su reloj ⇒ como siempre: el de la orden (Codex servidor r1 #2: la terminal la creó EN LÍNEA y la respuesta
  *    se perdió) o, si no tiene, el de la terminal.
  * 🔴 No busca «qué turno estaba abierto a esa hora»: las aperturas traen la hora de otros aparatos, y con una mal elegía la caja de alguien más
- * (Codex r5 a r7).
+ * (Codex r5 a r7). Si la terminal no supo del cambio de caja y cobró ya en la siguiente, queda como siempre, a propósito (founder, 28-dic):
+ * docs/audit/2026-12-28-turno-de-mesa-sin-red/direccion.md.
  */
 async function turnoDeLaVentaQueSeRespeta(
   tx: PaymentShiftTransaction,
