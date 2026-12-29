@@ -51,7 +51,9 @@ beforeAll(async () => {
       openedByStaffId: staffId,
       openedByName: 'Caja D3',
       startingAmount: new Prisma.Decimal(0),
-      openedAt: new Date(Date.now() - 60_000),
+      // Abrió antes que todos los cobros de abajo (el más viejo, hace 90 min). Con la caja recién abierta sólo entran los del mismo día de
+      // negocio (corte 4:00 a. m.), y de 4:00 a 5:30 a. m. la prueba fallaba.
+      openedAt: new Date(Date.now() - 2 * 60 * 60_000),
     },
   })
 })
