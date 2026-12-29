@@ -13,6 +13,7 @@ import { computePeriodCogsCentsRange } from './cogs.service'
 import { getYearDepreciationCents } from './fixedAssetDepreciation.service'
 import { getPendingLossCents } from './fiscalLoss.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
+import { costoSinIvaCents } from './expense.service'
 import { tarjetasDeRegaloEnFoto, type TarjetasEnElIsr } from './tarjetasDeRegaloEnElIsr'
 
 /**
@@ -392,9 +393,9 @@ async function deduccionesAcum(rfc: string, year: number, period: string): Promi
       paymentStatus: 'PAID',
       paidPeriod: { in: months },
     },
-    _sum: { subtotalCents: true, descuentoCents: true, iepsCents: true },
+    _sum: { subtotalCents: true, descuentoCents: true, iepsCents: true, impuestosLocalesCents: true },
   })
-  return (agg._sum.subtotalCents ?? 0) - (agg._sum.descuentoCents ?? 0) + (agg._sum.iepsCents ?? 0)
+  return costoSinIvaCents(agg._sum)
 }
 
 /** Costo de lo vendido del ejercicio (todas las venues del RFC) hasta `to`. */

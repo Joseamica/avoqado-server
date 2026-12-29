@@ -20787,7 +20787,7 @@ model Expense {
   fechaEmision DateTime
   fechaPago    DateTime?
 
-  // Money (centavos enteros, MXN). Invariante: subtotal−descuento+iva+ieps−ivaRet−isrRet == total
+  // Money (centavos enteros, MXN). Invariante: subtotal−descuento+iva+ieps+impuestosLocales−ivaRet−isrRet−retencionesLocales == total
   subtotalCents    Int
   descuentoCents   Int   @default(0)
   ivaCents         Int   @default(0)
@@ -20801,6 +20801,11 @@ model Expense {
   isrRetenidoCents Int   @default(0)
   ivaRetenidoCents Int   @default(0)
   totalCents       Int
+
+  // Impuestos del estado (hospedaje): van al gasto, no son base de IVA ni entran a la DIOT. Lo retenido, al proveedor para el estado.
+  impuestosLocalesCents   Int @default(0)
+  retencionesLocalesCents Int @default(0)
+
   taxBreakdown     Json? // [{impuesto,tipoFactor,tasa,base,importe}]; nadie lo llena: la DIOT sale de las columnas de arriba
 
   // Deducibilidad (criterio fiscal; default permisivo)

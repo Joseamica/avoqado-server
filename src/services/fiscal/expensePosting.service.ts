@@ -7,7 +7,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { MOVEMENT_TYPES } from './accountMapping.catalog'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
-import { efectivoNoDeducible, isCashForma } from './expense.service'
+import { costoSinIvaCents, efectivoNoDeducible, isCashForma } from './expense.service'
 import { fechaFiscal } from './fechaFiscal'
 import { escribirPoliza, postJournalEntry, type PostEntryInput } from './journalEntry.service'
 
@@ -34,6 +34,8 @@ type ExpenseForPlan = Pick<
   | 'iepsCents'
   | 'isrRetenidoCents'
   | 'ivaRetenidoCents'
+  | 'impuestosLocalesCents'
+  | 'retencionesLocalesCents'
   | 'totalCents'
   | 'deducible'
   | 'ivaAcreditable'
@@ -93,7 +95,7 @@ export function planExpenseEntry(e: ExpenseForPlan): ExpensePlan {
   }
 
   const acreditable = e.deducible && e.ivaAcreditable
-  const gastoBase = e.subtotalCents - e.descuentoCents + e.iepsCents
+  const gastoBase = costoSinIvaCents(e)
   // IVA no acreditable ⇒ se va al COSTO del gasto, NO a 118.01/119.01 (MUST-FIX).
   const gastoDebit = gastoBase + (acreditable ? 0 : e.ivaCents)
   const ivaDebit = acreditable ? e.ivaCents : 0

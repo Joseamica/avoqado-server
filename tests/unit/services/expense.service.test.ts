@@ -305,6 +305,19 @@ describe('createExpense', () => {
     await expect(createExpense('v1', input, { staffId: 's' })).resolves.toBeDefined()
   })
 
+  it('🔴 impuestos locales (hz:f2a864fc:D1): suman al total lo que cobra el hotel y restan lo que se le retiene', async () => {
+    const hotel = { ...BASE, subtotalCents: 1000_00, ivaCents: 160_00, impuestosLocalesCents: 30_00, totalCents: 1190_00 }
+    await expect(createExpense('v1', hotel, { staffId: 's' })).resolves.toMatchObject({
+      impuestosLocalesCents: 30_00,
+      retencionesLocalesCents: 0,
+    })
+    expect(p.expense.create.mock.calls[0][0].data).toMatchObject({ impuestosLocalesCents: 30_00, retencionesLocalesCents: 0 })
+    const conRetencion = { ...hotel, retencionesLocalesCents: 20_00, totalCents: 1170_00 }
+    await expect(createExpense('v1', conRetencion, { staffId: 's' })).resolves.toMatchObject({ retencionesLocalesCents: 20_00 })
+    await expect(createExpense('v1', { ...hotel, totalCents: 1160_00 }, { staffId: 's' })).rejects.toThrow(/impuestos locales/)
+    await expect(createExpense('v1', { ...hotel, impuestosLocalesCents: -1 }, { staffId: 's' })).rejects.toThrow(/negativ/i)
+  })
+
   it('subtotal <= 0 y montos negativos → BadRequestError', async () => {
     await expect(createExpense('v1', { ...BASE, subtotalCents: 0 }, { staffId: 's' })).rejects.toThrow(BadRequestError)
     await expect(createExpense('v1', { ...BASE, descuentoCents: -1 }, { staffId: 's' })).rejects.toThrow(/negativ/i)

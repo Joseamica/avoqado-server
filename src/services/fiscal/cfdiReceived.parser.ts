@@ -10,7 +10,7 @@ import type { TrasladoDelXml, XmlConceptos } from './saldoFiscal'
  *
  * Lee el XML timbrado, valida que el RECEPTOR sea nuestro contribuyente (guard anti-error: no importar
  * un CFDI ajeno), y extrae emisor, fechas, importes y el desglose de impuestos por tasa (IVA 16/8/0,
- * IEPS, retenciones de ISR/IVA) + el folio fiscal (UUID). Money en pesos del CFDI → centavos enteros.
+ * IEPS, retenciones de ISR/IVA), los impuestos locales (hospedaje) + el folio fiscal (UUID). Money en pesos del CFDI → centavos enteros.
  */
 
 const IMP_IVA = '002'
@@ -295,6 +295,14 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     else if (code === IMP_ISR) isrRetenido += importe
   }
 
+  // Impuestos del estado (el de hospedaje de un hotel): no vienen en `Impuestos`, sino en su complemento, y el Total ya los cuenta.
+  let impuestosLocalesCents = 0
+  let retencionesLocalesCents = 0
+  for (const locales of toArray<any>(c.Complemento).flatMap(x => toArray<any>(x?.ImpuestosLocales))) {
+    impuestosLocalesCents += pesos(locales['@_TotaldeTraslados'])
+    retencionesLocalesCents += pesos(locales['@_TotaldeRetenciones'])
+  }
+
   // Complemento → TimbreFiscalDigital → UUID (folio fiscal).
   const tfd = c.Complemento?.TimbreFiscalDigital
   const uuid = tfd ? String((Array.isArray(tfd) ? tfd[0] : tfd)['@_UUID'] ?? '').trim() || null : null
@@ -341,6 +349,8 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     iepsCents: ieps,
     ivaRetenidoCents: ivaRetenido,
     isrRetenidoCents: isrRetenido,
+    impuestosLocalesCents,
+    retencionesLocalesCents,
     totalCents,
     uuid,
     serie: c['@_Serie'] ? String(c['@_Serie']) : null,
