@@ -73,6 +73,15 @@ describe('closePeriod', () => {
       expect(mLog).not.toHaveBeenCalled()
     },
   )
+  it('🔴 pregunta si ya estaba cerrado DENTRO de su transacción, no por fuera', async () => {
+    const leeEnTx = jest.fn().mockResolvedValue({ status: 'CLOSED' })
+    p.$transaction.mockImplementation(async (cb: any) =>
+      cb({ ...prisma, accountingPeriodLock: { ...p.accountingPeriodLock, findUnique: leeEnTx } }),
+    )
+    expect(await closePeriod('v1', '2026-05', { staffId: 's' })).toHaveProperty('sinCambios', true)
+    expect(leeEnTx).toHaveBeenCalledTimes(1)
+    expect(p.accountingPeriodLock.upsert).not.toHaveBeenCalled()
+  })
   it('estaba reabierto → se vuelve a cerrar con su motivo nuevo + bitácora', async () => {
     p.accountingPeriodLock.findUnique.mockResolvedValue({ status: 'OPEN' })
     const r = await closePeriod('v1', '2026-05', { staffId: 's' }, 'corregido')

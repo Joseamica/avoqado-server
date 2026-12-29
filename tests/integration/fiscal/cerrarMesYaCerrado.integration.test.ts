@@ -36,7 +36,7 @@ describe('cerrar un mes ya cerrado', () => {
     expect(antes.reason).toBe('Declarado')
   })
 
-  it('dos personas lo cierran a la vez: queda un cierre entero, no una mezcla, y sólo una lo cerró', async () => {
+  it('dos personas lo cierran a la vez: queda un solo cierre, el de quien ganó', async () => {
     const x = await nuevoNegocio({ contabilidad: false })
     const r = await Promise.all(['Ana', 'Beto'].map(m => closePeriod(x.venueId, MES, nadie, m)))
 
