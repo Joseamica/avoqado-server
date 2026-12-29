@@ -1,3 +1,4 @@
+import { ConflictError } from '@/errors/AppError'
 import { createHash } from 'node:crypto'
 import { createCatalogPublicationConfirmationService } from '@/services/master-catalog/catalogPublicationConfirmation.service'
 import { hashCanonicalJsonV1 } from '@/services/master-catalog/catalogHash.service'
@@ -577,6 +578,23 @@ describe('R12 · IVA por producto: la aplicación reintenta el choque y la barre
       },
       data: terminal,
     })
+  })
+
+  it('hz:3b3000c9:D4: un servicio con citas próximas también termina el intento en FAILED, sin esperar al watchdog', async () => {
+    const h = harness()
+    const cierre = cierreTx(1)
+    h.prisma.$transaction.mockReset().mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(h.reserveTx))
+    h.prisma.$transaction.mockRejectedValueOnce(new ConflictError('«Facial» tiene 1 cita próxima', 'SERVICIO_CON_RESERVAS'))
+    h.prisma.$transaction.mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(cierre))
+
+    await expect(h.service.confirm(context, confirmInput)).rejects.toMatchObject({ statusCode: 409, code: 'SERVICIO_CON_RESERVAS' })
+    expect(cierre.catalogPublicationBatch.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          ...{ state: 'FAILED', failureCode: 'SERVICIO_CON_RESERVAS', failureMessage: '«Facial» tiene 1 cita próxima' },
+        }),
+      }),
+    )
   })
 
   it.each([

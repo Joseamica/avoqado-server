@@ -10,6 +10,8 @@ import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { updateProduct as updateProductMovil } from '@/controllers/mobile/product.mobile.controller'
 import { importMenu } from '@/services/dashboard/menu.dashboard.service'
 import { persistCatalogPublicationTx } from '@/services/master-catalog/catalogPublicationPersistence.service'
+import { createClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { createReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
 import { lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { crearNegocio, type NegocioDePrueba } from '../product-variants/fixtures'
@@ -82,7 +84,7 @@ const sesion = (productId: string, mas: Record<string, unknown> = {}) =>
   prisma.classSession.create({
     data: { venueId: n.venueId, productId, startsAt: enHoras(24), endsAt: enHoras(25), duration: 60, capacity: 5, ...mas } as any,
   })
-const apartado = (productId: string, minutos: number) =>
+const apartado = (productId: string, minutos: number, mas: Record<string, unknown> = {}) =>
   prisma.slotHold.create({
     data: {
       venueId: n.venueId,
@@ -90,8 +92,20 @@ const apartado = (productId: string, minutos: number) =>
       startsAt: enHoras(24),
       endsAt: enHoras(25),
       expiresAt: enHoras(minutos / 60),
+      ...mas,
     } as any,
   })
+const claseManana = (productId: string, mas = 0) => ({
+  ...{ productId, capacity: 5, assignedStaffId: n.staffId },
+  ...{ startsAt: enHoras(24 + mas).toISOString(), endsAt: enHoras(25 + mas).toISOString() },
+})
+const agendar = (productIds: string[]) =>
+  createReservation(
+    n.venueId,
+    { startsAt: enHoras(24), endsAt: enHoras(26), duration: 120, productIds, guestName: 'Ana' },
+    { writeOrigin: 'DASHBOARD' },
+    n.staffId,
+  )
 const tipo = async (id: string) => (await prisma.product.findUniqueOrThrow({ where: { id } })).type
 const ocupadas = async () =>
   (await countAppointmentOccupancy(prisma, { venueId: n.venueId, startsAt: enHoras(24), endsAt: enHoras(25) })).reservations
@@ -170,6 +184,18 @@ describe('🔴 qué cuenta como próximo', () => {
     await apartado(id, 10)
     await expect(panel(id, 'EVENT')).rejects.toMatchObject(NO_SE_PUEDE)
   })
+  it('🔴 dice cuántos lugares se están apartando', async () => {
+    const { id, name } = await producto('APPOINTMENTS_SERVICE')
+    await apartado(id, 10)
+    await expect(panel(id, 'REGULAR')).rejects.toThrow(`Alguien está reservando «${name}» en este momento (1 horario apartado)`)
+    await apartado(id, 10)
+    await expect(panel(id, 'REGULAR')).rejects.toThrow('(2 horarios apartados)')
+  })
+  it('🔴 el servicio de tipo viejo que el POS todavía agenda', async () => {
+    const { id } = await producto('SERVICE')
+    await cita(id)
+    await expect(panel(id, 'REGULAR')).rejects.toMatchObject(NO_SE_PUEDE)
+  })
   it('un evento con reservas', async () => {
     const { id } = await producto('EVENT')
     await cita(id)
@@ -206,6 +232,19 @@ describe('lo que sigue igual', () => {
     await updateProduct(n.venueId, id, { type: 'APPOINTMENTS_SERVICE', price: 150 }, n.actor)
     expect(Number((await prisma.product.findUniqueOrThrow({ where: { id } })).price)).toBe(150)
   })
+  it('el servicio de tipo viejo sí pasa a cita, aunque tenga reservas: desde ahí ya ocupan su hora', async () => {
+    const { id } = await producto('SERVICE')
+    await cita(id)
+    await panel(id, 'APPOINTMENTS_SERVICE')
+    expect(await ocupadas()).toBe(1)
+  })
+  it('🔴 la hora que apartó quien reagendaba una cita que ya se canceló no frena', async () => {
+    const { id } = await producto('APPOINTMENTS_SERVICE')
+    const { id: cancelada } = await cita(id, { status: 'CANCELLED' })
+    await apartado(id, 10, { heldForReservationId: cancelada })
+    await panel(id, 'REGULAR')
+    expect(await tipo(id)).toBe('REGULAR')
+  })
   it('un producto normal se convierte en servicio aunque alguna reserva ya lo traiga', async () => {
     const { id } = await producto('REGULAR')
     await cita(id)
@@ -214,22 +253,62 @@ describe('lo que sigue igual', () => {
   })
 })
 
-it('🔴 una cita que se está guardando en ese instante termina antes, y el cambio ya la ve', async () => {
-  const { id } = await producto('APPOINTMENTS_SERVICE')
-  let cambio: Promise<unknown> | undefined
-  await prisma.$transaction(async tx => {
-    await lockAppointmentVenue(tx, n.venueId)
-    cambio = panel(id, 'REGULAR').catch(e => e)
-    await new Promise(r => setTimeout(r, 500))
-    await tx.reservation.create({
-      data: {
-        ...{ venueId: n.venueId, productId: id, confirmationCode: `C-${Date.now()}`, cancelSecret: `c-${Date.now()}`, status: 'CONFIRMED' },
-        ...{ startsAt: enHoras(24), endsAt: enHoras(25), blockedEndsAt: enHoras(25), duration: 60, guestName: 'Ana' },
-      } as any,
+/**
+ * Codex r1 #2 y #3: quien agenda ya leyó el producto y todavía no guarda; el dueño cambia el tipo justo ahí. Con las funciones de verdad: la
+ * agenda se queda esperando un candado que tiene la prueba, el cambio entra y sale, y al soltarlo la base repite lo que se agendaba.
+ */
+describe('🔴 a la vez: nunca quedan los dos', () => {
+  const mientrasEspera = async (
+    candado: (tx: any) => Promise<unknown>,
+    agendar: () => Promise<unknown>,
+    cambiar: () => Promise<unknown>,
+  ) => {
+    let agendado: Promise<unknown> | undefined
+    await prisma.$transaction(async tx => {
+      await candado(tx)
+      agendado = agendar().then(
+        () => 'quedó',
+        e => e,
+      )
+      await new Promise(r => setTimeout(r, 500))
+      await cambiar()
     })
+    return agendado
+  }
+
+  it('la primera sesión de una clase', async () => {
+    const { id } = await producto('CLASS')
+    const desenlace = await mientrasEspera(
+      tx => tx.$queryRaw`SELECT id FROM "Staff" WHERE id = ${n.staffId} FOR UPDATE`,
+      () => createClassSession(n.venueId, claseManana(id) as any, n.staffId),
+      () => panel(id, 'REGULAR'),
+    )
+    expect(desenlace).toMatchObject({ message: 'El producto debe ser de tipo Clase' })
+    expect(await prisma.classSession.count({ where: { productId: id } })).toBe(0)
   })
-  expect(await cambio).toMatchObject(NO_SE_PUEDE)
-  expect(await tipo(id)).toBe('APPOINTMENTS_SERVICE')
+
+  it('una cita de dos servicios, y el segundo se vuelve clase', async () => {
+    const [a, b] = [await producto('APPOINTMENTS_SERVICE'), await producto('APPOINTMENTS_SERVICE')]
+    const desenlace = await mientrasEspera(
+      tx => lockAppointmentVenue(tx, n.venueId),
+      () => agendar([a.id, b.id]),
+      () => panel(b.id, 'CLASS'),
+    )
+    expect(desenlace).toMatchObject({ message: 'Los productos de tipo clase usan classSessionId, no productIds' })
+    expect(await prisma.reservation.count({ where: { productId: a.id } })).toBe(0)
+  })
+
+  it.each([
+    ['el panel', panel],
+    ['la app del POS', movil],
+  ])('lanzados juntos varias veces desde %s: gana uno', async (_puerta, cambiar) => {
+    for (let i = 0; i < 8; i++) {
+      const { id } = await producto('CLASS')
+      await Promise.allSettled([createClassSession(n.venueId, claseManana(id, i * 2) as any, n.staffId), cambiar(id, 'REGULAR')])
+      const sesiones = await prisma.classSession.count({ where: { productId: id } })
+      expect([sesiones, await tipo(id)]).toEqual(sesiones ? [1, 'CLASS'] : [0, 'REGULAR'])
+    }
+  })
 })
 
 describe('importar el menú', () => {
@@ -251,6 +330,13 @@ describe('importar el menú', () => {
     const { id, sku } = await producto('APPOINTMENTS_SERVICE')
     await expect(importar(sku, { type: 'FOOD', trackInventory: true, currentStock: 5 })).rejects.toMatchObject({ statusCode: 400 })
     expect(await prisma.inventory.count({ where: { productId: id } })).toBe(0)
+  })
+  it('🔴 el servicio de tipo viejo que vuelve sin tipo (o como comida) lo conserva; con otro tipo escrito, lo toma', async () => {
+    const { id, sku } = await producto('SERVICE')
+    await importar(sku)
+    expect(await tipo(id)).toBe('SERVICE')
+    await importar(sku, { type: 'RETAIL' })
+    expect(await tipo(id)).toBe('RETAIL')
   })
   it('lo que no se reserva toma el tipo del archivo, como siempre', async () => {
     const { id, sku } = await producto('REGULAR')

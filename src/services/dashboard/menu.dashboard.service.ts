@@ -3114,7 +3114,10 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           })
           // Una cita, una clase o un evento conserva su tipo: el archivo del panel no los conoce y los mandaba como comida, así que
           // exportar y volver a importar sacaba de la agenda todos los servicios (hz:3b3000c9:D4).
-          const tipoQueConserva = existingProduct && SE_RESERVA.includes(existingProduct.type) ? existingProduct.type : null
+          // El tipo viejo `SERVICE` sí cabe en el archivo: sólo se conserva si vuelve como comida, que es lo que se pone cuando no trae tipo.
+          const seAgenda = (tipo: ProductType) =>
+            SE_RESERVA.includes(tipo) || (tipo === 'SERVICE' && (productData.type || 'FOOD') === 'FOOD')
+          const tipoQueConserva = existingProduct && seAgenda(existingProduct.type) ? existingProduct.type : null
           if (tipoQueConserva && isNonInventoriable(tipoQueConserva, asksForQuantity(productData)))
             throw new AppError(`${NON_INVENTORIABLE_MESSAGE} (SKU ${boundedGovernanceDiagnosticSku(productData.sku).sku})`, 400)
           // `trackInventory` (or the Shopify loader's `inventoryByQuantity`) ⇒ el producto se cuenta «por cantidad». Antes sólo
