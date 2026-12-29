@@ -5,7 +5,9 @@
  *  - retenciones (ISR/IVA), tipo de comprobante, namespaces con prefijo cfdi:.
  */
 import { BadRequestError } from '../../../src/errors/AppError'
-import { avisoSiNoEstaEnPesos } from '../../../src/services/fiscal/cfdiReceived.parser'
+import { avisoSiNoEstaEnPesos, trasladosDesdeXml } from '../../../src/services/fiscal/cfdiReceived.parser'
+import type { CfdiItemInput } from '../../../src/services/fiscal/providers/fiscal-provider.interface'
+import { xmlDelPac } from '../../__helpers__/xml-del-pac'
 
 const OUR_RFC = 'EKU9003173C9'
 const parseCfdiXml = (xml: string, ourRfc: string) => parseCfdiReceived(xml, ourRfc).expense
@@ -157,6 +159,32 @@ describe('parseCfdiXml', () => {
       const r = leer('1000.00', renglones, resumen)
       expect([r.iva16BaseCents, r.iva8BaseCents, r.iva0BaseCents, r.exentoBaseCents]).toEqual([undefined, undefined, undefined, undefined])
       expect(r.subtotalCents).toBe(1000_00)
+    })
+
+    it('🔴 con la forma medida de una factura timbrada, lo de cada tasa es lo que dice su resumen', () => {
+      const item = (unitPriceCents: number, tasa: string | null, mas: Partial<CfdiItemInput> = {}): CfdiItemInput => ({
+        ...{ satProductKey: '01010101', satUnitKey: 'H87', description: 'Algo', quantity: 3, unitPriceCents, discountCents: 0 },
+        ...{ objetoImp: tasa === null ? '01' : '02', taxIncluded: true },
+        taxes:
+          tasa === null
+            ? []
+            : [{ type: 'IVA', rate: Number(tasa) || 0, factor: tasa === 'Exento' ? 'Exento' : 'Tasa', withholding: false }],
+        ...mas,
+      })
+      const items = [
+        ...[item(33_33, '0.16', { discountCents: 7_77 }), item(9_99, '0.16'), item(12_35, '0.08'), item(50_01, '0')],
+        ...[item(20_00, 'Exento'), item(10_00, null)],
+      ]
+      const partes = `<cfdi:Emisor Rfc="CACO850101AB1"/><cfdi:Receptor Rfc="${OUR_RFC}"/><cfdi:Conceptos>`
+      const xml = xmlDelPac(items).replace('Version=', 'Fecha="2026-06-10T10:00:00" Version=').replace('<cfdi:Conceptos>', partes)
+      const base = Object.fromEntries(
+        trasladosDesdeXml(xml).map(t => [t['@_TasaOCuota'] ?? 'Exento', Math.round(Number(t['@_Base']) * 100)]),
+      )
+      expect(Object.keys(base).sort()).toEqual(['0.000000', '0.080000', '0.160000', 'Exento'])
+      expect(parseCfdiXml(xml, OUR_RFC)).toMatchObject({
+        ...{ iva16BaseCents: base['0.160000'], iva8BaseCents: base['0.080000'] },
+        ...{ iva0BaseCents: base['0.000000'], exentoBaseCents: base.Exento },
+      })
     })
 
     it('un centavo por renglón cabe: la factura redondea cada uno', () => {
