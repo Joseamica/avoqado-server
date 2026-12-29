@@ -410,7 +410,7 @@ async function fotoDeOrden(id: string): Promise<OrdenFoto> {
 }
 async function fotoDeCobro(id: string): Promise<CobroFoto> {
   const p = await prisma.payment.findUniqueOrThrow({ where: { id }, include: { tenderType: { select: { systemKind: true } } } })
-  return { ...p, orderId: p.orderId!, tenderSystemKind: p.tenderType?.systemKind ?? null }
+  return { ...p, orderId: p.orderId!, tenderSystemKind: p.tenderType?.systemKind ?? null, esDeUnCambio: false }
 }
 /** Las MISMAS dependencias que `scripts/reasignar-cobro-a-su-orden.ts` (candado, cierre con `settleStandalonePaymentInTx`, bitácora). */
 const depsDelScript = (): DepsAplicar => ({

@@ -791,8 +791,6 @@ describe('Multi-Venue Invitation Flow', () => {
         organizationId: org1Id,
       })
 
-      // PIN does NOT exist in Venue B (should pass)
-      mockPrismaClient.staffVenue.findFirst.mockResolvedValue(null)
       mockPrismaClient.staffVenue.findUnique.mockResolvedValue(null)
       mockPrismaClient.staffVenue.create.mockResolvedValue({
         id: uuidv4(),
@@ -842,14 +840,10 @@ describe('Multi-Venue Invitation Flow', () => {
 
       mockPrismaClient.staff.findUnique.mockResolvedValue(null)
 
-      // PIN already exists in Venue A
-      mockPrismaClient.staffVenue.findFirst.mockResolvedValue({
-        id: uuidv4(),
-        staffId: existingUserId,
-        venueId: venueAId,
-        pin: duplicatePin,
-        active: true,
-      })
+      mockPrismaClient.staff.create.mockResolvedValue({ id: newUserId, email: newUserEmail.toLowerCase() })
+
+      // PIN already exists in Venue A: the database rejects the row (@@unique([venueId, pin]))
+      mockPrismaClient.staffVenue.create.mockRejectedValueOnce({ code: 'P2002', meta: { target: ['venueId', 'pin'] } })
 
       await expect(
         invitationService.acceptInvitation(invitationToken, {

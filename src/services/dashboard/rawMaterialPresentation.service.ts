@@ -1,4 +1,4 @@
-import { type Prisma, type RawMaterialPresentation, UnitType } from '@prisma/client'
+import { type Prisma, type RawMaterialPresentation, type Unit, UnitType } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -84,27 +84,12 @@ const foto = (lista: Comparable[]) => {
     .join()
 }
 
-/**
- * Reemplaza el conjunto completo de presentaciones de un insumo (patrón
- * replace-all, como el editor de horarios de staff): valida TODO antes de
- * borrar, así un input inválido nunca deja al insumo sin configuración.
- *
- * `lasQueVio`: las que tenía a la vista quien guarda (el panel). Sin eso (pestaña vieja o MCP) no se compara.
- */
-export async function setPresentations(
-  venueId: string,
-  rawMaterialId: string,
-  presentations: PresentationInput[],
-  staffId?: string,
-  lasQueVio?: PresentationInput[],
-): Promise<RawMaterialPresentation[]> {
-  const rawMaterial = await assertRawMaterialInVenue(venueId, rawMaterialId)
-
+export function exigirPresentacionesValidas(unidad: Unit, presentations: PresentationInput[]): void {
   // Validar ANTES de tocar la base (nombres únicos, sin chocar con la unidad
   // base, factores finitos > 0). Los mensajes salen en español al usuario.
   try {
     assertValidPresentations({
-      baseUnit: rawMaterial.unit,
+      baseUnit: unidad,
       presentations: presentations.map(p => ({ name: p.name.trim(), factorToBase: p.factorToBase })),
     })
   } catch (error) {
@@ -112,7 +97,7 @@ export async function setPresentations(
   }
 
   const conEmpaque = presentations.filter(p => p.tareWeight != null)
-  if (conEmpaque.length > 0 && getUnitType(rawMaterial.unit) !== UnitType.WEIGHT) {
+  if (conEmpaque.length > 0 && getUnitType(unidad) !== UnitType.WEIGHT) {
     throw new AppError('El empaque vacío sólo aplica a insumos que se miden por peso (kilos, gramos…)', 400)
   }
   for (const p of conEmpaque) {
@@ -129,6 +114,25 @@ export async function setPresentations(
   if (onePurchase > 1) throw new AppError('Sólo una presentación puede ser la unidad de compra', 400)
   const oneDefaultOut = presentations.filter(p => p.isDefaultOut).length
   if (oneDefaultOut > 1) throw new AppError('Sólo una presentación puede ser la unidad de salida por defecto', 400)
+}
+
+/**
+ * Reemplaza el conjunto completo de presentaciones de un insumo (patrón
+ * replace-all, como el editor de horarios de staff): valida TODO antes de
+ * borrar, así un input inválido nunca deja al insumo sin configuración.
+ *
+ * `lasQueVio`: las que tenía a la vista quien guarda (el panel). Sin eso (pestaña vieja o MCP) no se compara.
+ */
+export async function setPresentations(
+  venueId: string,
+  rawMaterialId: string,
+  presentations: PresentationInput[],
+  staffId?: string,
+  lasQueVio?: PresentationInput[],
+): Promise<RawMaterialPresentation[]> {
+  const rawMaterial = await assertRawMaterialInVenue(venueId, rawMaterialId)
+
+  exigirPresentacionesValidas(rawMaterial.unit, presentations)
 
   const saved = await prisma.$transaction(async tx => {
     // Candado de fila sobre el insumo padre ANTES de borrar. Sin esto, dos

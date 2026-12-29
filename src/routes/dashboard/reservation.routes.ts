@@ -77,7 +77,7 @@ router.get(
 router.get('/settings', checkPermission('reservations:read'), controller.getSettings)
 router.put(
   '/settings',
-  checkPermission('reservations:update'),
+  checkPermission('reservations:configure'),
   validateRequest(z.object({ body: updateReservationSettingsBodySchema })),
   controller.updateSettings,
 )
@@ -87,7 +87,7 @@ router.put(
 router.get('/branding/config', checkPermission('reservations:read'), controller.getReservationBranding)
 router.put(
   '/branding/config',
-  checkPermission('reservations:update'),
+  checkPermission('reservations:configure'),
   validateRequest(updateReservationBrandingSchema),
   controller.updateReservationBranding,
 )

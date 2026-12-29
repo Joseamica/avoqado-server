@@ -7,7 +7,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { CapacityRuleInput, resolvePassCap } from './core/capacityRules'
 import { loadPassSuggestions } from './core/capacitySuggestions'
 import { enqueuePassSessionSync } from './core/sessionSync.service'
-import { enqueueHorizonSessionsSync } from './passSessionSync'
+import { enqueueHorizonSessionsSync, PASS_HORIZON_DAYS } from './passSessionSync'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 
 /**
  * Lugares para pases (spec §6): regla general del venue, excepciones por día+hora y cupo de UNA sesión. Un solo tope
@@ -39,6 +40,11 @@ export type PassCapacityView = {
   }>
 }
 export type SessionPasses = { taken: number; cap: number; sessionCap: number | null }
+
+/** hz:39ee10e9:D9: quien confirma autorizó `visto` → lo nuevo; si alguien lo movió entretanto no se guarda. Sin él (el panel), igual que siempre. */
+function exigirLoVisto(hoy: number | undefined, visto: number | null | undefined): void {
+  if (visto !== undefined && (hoy ?? null) !== visto) throw loVistoCambio()
+}
 
 function assertSpots(maxSpots: number): void {
   if (!Number.isInteger(maxSpots) || maxSpots < 0 || maxSpots > MAX_PASS_SPOTS) {
@@ -116,10 +122,15 @@ export async function setDefaultPassCap(
   maxSpots: number | null,
   staffId: string | null,
   now: Date = new Date(),
+  visto?: number | null,
 ): Promise<void> {
   if (maxSpots !== null) assertSpots(maxSpots)
   const changed = await withSerializableRetry(async tx => {
-    const existing = await tx.aggregatorCapacityRule.findFirst({ where: { venueId, scope: 'DEFAULT' }, select: { id: true } })
+    const existing = await tx.aggregatorCapacityRule.findFirst({
+      where: { venueId, scope: 'DEFAULT' },
+      select: { id: true, maxSpots: true },
+    })
+    exigirLoVisto(existing?.maxSpots, visto)
     if (maxSpots === null) {
       if (!existing) return false
       await tx.aggregatorCapacityRule.delete({ where: { id: existing.id } })
@@ -140,6 +151,7 @@ export async function upsertWeeklyPassCap(
   input: { weekday: number; startMinute: number | null; maxSpots: number },
   staffId: string | null,
   now: Date = new Date(),
+  visto?: number | null,
 ): Promise<WeeklyRuleView> {
   const { weekday, startMinute, maxSpots } = input
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new BadRequestError('El día va de domingo (0) a sábado (6).')
@@ -151,8 +163,9 @@ export async function upsertWeeklyPassCap(
   const saved = await withSerializableRetry(async tx => {
     const existing = await tx.aggregatorCapacityRule.findFirst({
       where: { venueId, scope: 'WEEKLY', weekday, startMinute },
-      select: { id: true },
+      select: { id: true, maxSpots: true },
     })
+    exigirLoVisto(existing?.maxSpots, visto)
     if (!existing && (await tx.aggregatorCapacityRule.count({ where: { venueId, scope: 'WEEKLY' } })) >= MAX_WEEKLY_PASS_RULES) {
       throw new BadRequestError(
         `Ya tienes ${MAX_WEEKLY_PASS_RULES} excepciones de lugares. Borra alguna antes de agregar otra.`,
@@ -170,13 +183,20 @@ export async function upsertWeeklyPassCap(
 }
 
 /** Sólo reglas DEFAULT/WEEKLY del propio venue; el cupo de una sesión se quita con `setSessionPassCap(…, null)`. */
-export async function deletePassCapRule(venueId: string, ruleId: string, staffId: string | null, now: Date = new Date()): Promise<void> {
+export async function deletePassCapRule(
+  venueId: string,
+  ruleId: string,
+  staffId: string | null,
+  now: Date = new Date(),
+  visto?: number,
+): Promise<void> {
   const rule = await withSerializableRetry(async tx => {
     const found = await tx.aggregatorCapacityRule.findFirst({
       where: { id: ruleId, venueId, scope: { in: ['DEFAULT', 'WEEKLY'] } },
       select: { id: true, scope: true, weekday: true, startMinute: true, maxSpots: true },
     })
     if (!found) throw new NotFoundError('Esa regla ya no existe.')
+    exigirLoVisto(found.maxSpots, visto)
     await tx.aggregatorCapacityRule.delete({ where: { id: found.id } })
     await enqueueLinkedSessions(tx, venueId, now)
     return found
@@ -196,6 +216,7 @@ export async function setSessionPassCap(
   classSessionId: string,
   maxSpots: number | null,
   staffId: string | null,
+  visto?: number | null,
 ): Promise<void> {
   if (maxSpots !== null) assertSpots(maxSpots)
   const changed = await withSerializableRetry(async tx => {
@@ -203,8 +224,9 @@ export async function setSessionPassCap(
     if (!session) throw new NotFoundError('Sesión no encontrada')
     const existing = await tx.aggregatorCapacityRule.findFirst({
       where: { venueId, scope: 'SESSION', classSessionId },
-      select: { id: true },
+      select: { id: true, maxSpots: true },
     })
+    exigirLoVisto(existing?.maxSpots, visto)
     if (maxSpots === null) {
       if (!existing) return false
       await tx.aggregatorCapacityRule.delete({ where: { id: existing.id } })
@@ -217,6 +239,68 @@ export async function setSessionPassCap(
     return true
   })
   if (changed) trail(venueId, staffId, 'PASS_CAPACITY_SESSION_SET', { classSessionId, maxSpots })
+}
+
+/**
+ * hz:39ee10e9:D9: a cuántas clases les cambiaría HOY el tope esa regla, y qué proveedores las reciben. Con la misma prioridad y el mismo
+ * horizonte con que se publican; de una sola clase, también si es más adelante. `maxSpots` null = quitar la regla.
+ */
+export async function clasesQueCambian(
+  venueId: string,
+  cambio: CapacityRuleInput | (Omit<CapacityRuleInput, 'maxSpots'> & { maxSpots: null }),
+  now: Date = new Date(),
+): Promise<{ clases: number; baja: boolean; proveedores: Array<'TOTALPASS' | 'WELLHUB'> }> {
+  const links = await prisma.aggregatorProductLink.findMany({
+    where: { venueId, active: true, connection: { status: 'ACTIVE' } },
+    select: { productId: true, connection: { select: { provider: true } } },
+    orderBy: { productId: 'asc' },
+    take: LINKED_PRODUCTS_TAKE * LINKS_PER_PRODUCT_TAKE,
+  })
+  const una = cambio.classSessionId
+  const sessions = await prisma.classSession.findMany({
+    where: {
+      venueId,
+      status: 'SCHEDULED',
+      productId: { in: [...new Set(links.map(l => l.productId))] },
+      startsAt: { gt: now, ...(una ? {} : { lt: new Date(now.getTime() + PASS_HORIZON_DAYS * 24 * 3600e3) }) },
+      ...(una ? { id: una } : {}),
+    },
+    select: { id: true, productId: true, capacity: true, startsAt: true, venue: { select: { timezone: true } } },
+    orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    take: RULES_TAKE,
+  })
+  const hoy = (await prisma.aggregatorCapacityRule.findMany({
+    where: { venueId, OR: [{ scope: { in: ['DEFAULT', 'WEEKLY'] } }, { classSessionId: { in: sessions.map(s => s.id) } }] },
+    select: { scope: true, weekday: true, startMinute: true, classSessionId: true, maxSpots: true },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    take: RULES_TAKE + sessions.length,
+  })) as CapacityRuleInput[]
+  const laMisma = (r: CapacityRuleInput) =>
+    r.scope === cambio.scope && r.weekday === cambio.weekday && r.startMinute === cambio.startMinute && r.classSessionId === una
+  const quedarian = hoy.filter(r => !laMisma(r))
+  if (cambio.maxSpots !== null) quedarian.push(cambio)
+  const cambian = sessions.flatMap(s => {
+    const forma = formaLocal(s, s.venue.timezone)
+    const van = resolvePassCap(quedarian, forma) - resolvePassCap(hoy, forma)
+    return van === 0 ? [] : [{ productId: s.productId, van }]
+  })
+  const productos = new Set(cambian.map(s => s.productId))
+  return {
+    clases: cambian.length,
+    baja: cambian.some(s => s.van < 0),
+    proveedores: [...new Set(links.filter(l => productos.has(l.productId)).map(l => l.connection.provider))].sort(),
+  }
+}
+
+/** Una clase con su día y su hora del negocio, como la comparan las reglas. */
+function formaLocal(s: { id: string; capacity: number; startsAt: Date }, tz: string) {
+  const [hh, mm] = formatInTimeZone(s.startsAt, tz, 'HH:mm').split(':').map(Number)
+  return {
+    id: s.id,
+    capacity: s.capacity,
+    localWeekday: Number(formatInTimeZone(s.startsAt, tz, 'i')) % 7, // ISO 1=lunes … 7=domingo ⇒ 0=domingo
+    localStartMinute: hh * 60 + mm,
+  }
 }
 
 /** Reservas de pase que ocupan (o ya ocuparon) un lugar: las vivas y las ya completadas (el historial no las pierde). */
@@ -267,13 +351,7 @@ export async function passesForSessions(
   const rules = rawRules as CapacityRuleInput[]
   const takenOf = new Map(takenRows.map(r => [r.classSessionId, r._sum.partySize ?? 0]))
   for (const s of visible) {
-    const [hh, mm] = formatInTimeZone(s.startsAt, tz, 'HH:mm').split(':').map(Number)
-    const cap = resolvePassCap(rules, {
-      id: s.id,
-      capacity: s.capacity,
-      localWeekday: Number(formatInTimeZone(s.startsAt, tz, 'i')) % 7, // ISO 1=lunes … 7=domingo ⇒ 0=domingo
-      localStartMinute: hh * 60 + mm,
-    })
+    const cap = resolvePassCap(rules, formaLocal(s, tz))
     const taken = takenOf.get(s.id) ?? 0
     const sessionCap = rules.find(r => r.scope === 'SESSION' && r.classSessionId === s.id)?.maxSpots ?? null
     out.set(s.id, { taken, cap, sessionCap })

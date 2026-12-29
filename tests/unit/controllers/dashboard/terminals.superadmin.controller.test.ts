@@ -23,10 +23,13 @@ const next = jest.fn()
 beforeEach(() => jest.clearAllMocks())
 
 it.each(['generateActivationCode', 'sendRemoteActivation'] as const)('%s registra al administrador autenticado', async action => {
+  jest.mocked(terminals.sendRemoteActivation).mockResolvedValue({ message: 'Terminal activada.' } as never)
   await controller[action](req, res, next)
   const service = action === 'generateActivationCode' ? terminals.generateActivationCodeForTerminal : terminals.sendRemoteActivation
   expect(service).toHaveBeenCalledWith('t1', 'actual-admin')
   expect(next).not.toHaveBeenCalled()
+  // hz:4c6cc82a:D6: contesta lo que dice el servicio, no un «enviado» fijo.
+  if (action === 'sendRemoteActivation') expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'Terminal activada.' }))
 })
 it('responde con el identificador real de la cola y registra el actor', async () => {
   jest.mocked(terminals.getTerminalById).mockResolvedValue({ id: 't1', venueId: 'v1' } as never)

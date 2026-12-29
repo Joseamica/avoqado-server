@@ -177,7 +177,13 @@ lado de las apps: §4.2 de la misma regla en avoqado-android / avoqado-ios.
 ## 5. Qué es online-only A PROPÓSITO
 
 No "se nos olvidó": quitar descuento/cargo ya aplicado, cortesía de UN item ya enviado, canje de lealtad, pago con TARJETA (Blumon necesita
-red), turnos, login/logout.
+red), turnos, entrar con correo y cerrar sesión.
+
+**Cambiar de persona con PIN SÍ funciona sin red** (hz:45c542ef:D4) para quien ya entró con su PIN en ese aparato. Cada persona conserva su
+propia sesión: con `conservar`, `switch-user` y `screen-unlock` ya no cierran la de quien sale. Al volver la red, la caja cambia la
+`credencialDeRelevo` (`src/security.ts`: persona, sucursal, aparato y versión del PIN; 60 días) por una sesión, con `credencial` en lugar de
+`pin`. No es un token de acceso: ninguna ruta la acepta para entrar. En la caja viaja también como `firmaDelAutor` y sólo dice de quién es lo
+que se hizo. No hagas que `conservar` cierre otras sesiones de esa persona: su caja puede estar subiendo algo con una de ellas.
 
 **El reloj checador SÍ funciona sin red** (hz:45c542ef:D4). No es un `SyncIntentType`: la caja sube cada checada a `POST
 /mobile/venues/:venueId/time-clock/registrar` (`checadorDelPos.service.ts`) con su llave, la hora del toque y la firma que recibió en

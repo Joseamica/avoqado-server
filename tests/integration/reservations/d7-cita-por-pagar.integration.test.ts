@@ -225,6 +225,21 @@ describe('D7 · abrirCitaPorPagar con Postgres real', () => {
     expect(await prisma.reservation.count({ where: { venueId } })).toBe(0)
   })
 
+  it('hz:390a177e:D1: si el negocio alargó el servicio, 409 «cambió la duración» y no hay liga, ni con lo que ya había apartado', async () => {
+    const inicio = a(7, 11)
+    const apartado = await apartar(inicio)
+    await prisma.product.update({ where: { id: servicioId }, data: { duration: 90 } })
+    try {
+      for (const holdId of [apartado.id, null]) {
+        await expect(abrirCitaPorPagar(entrada(inicio, holdId))).rejects.toMatchObject({ code: 'APPOINTMENT_WINDOW_CHANGED' })
+      }
+    } finally {
+      await prisma.product.update({ where: { id: servicioId }, data: { duration: 60 } })
+    }
+    expect(await prisma.reservationCheckout.count({ where: { venueId } })).toBe(0)
+    expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+  })
+
   it('A8: cupo global de uno y otra cita empieza en la preparación → 409 de horario no disponible, sin liga', async () => {
     const inicio = a(6, 11)
     const apartado = await apartar(inicio)

@@ -12,6 +12,7 @@ import type { McpScope } from '../../../src/mcp/scope'
 const mockFindFirst = jest.fn()
 const mockCuenta = jest.fn()
 const mockDeshacer = jest.fn()
+const mockEnsayar = jest.fn()
 const mockCuentaAjena = jest.fn()
 const mockTienePermiso = jest.fn()
 const mockAudit = jest.fn()
@@ -35,6 +36,7 @@ jest.mock('@/mcp/guard', () => ({
 jest.mock('@/services/reservation/checkIn.service', () => ({
   ...jest.requireActual('@/services/reservation/checkIn.service'),
   deshacerLlegada: (...a: unknown[]) => mockDeshacer(...(a as [])),
+  ensayarDeshacerLlegada: (...a: unknown[]) => mockEnsayar(...(a as [])),
   deshacerCancelaCuentaAjena: (...a: unknown[]) => mockCuentaAjena(...(a as [])),
 }))
 
@@ -56,6 +58,13 @@ const LLEGO = {
   venueId: 'v1',
   status: 'CHECKED_IN',
   checkedInAt: new Date('2026-12-22T16:05:00.000Z'),
+  confirmationCode: 'RES-1',
+  startsAt: new Date('2026-12-22T16:30:00.000Z'),
+  partySize: 1,
+  guestName: 'Ana Prueba',
+  customer: null,
+  product: { name: 'Corte' },
+  productIds: [],
   venue: { timezone: 'America/Mexico_City' },
 }
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
@@ -80,6 +89,13 @@ beforeEach(() => {
   mockCuenta.mockResolvedValue({ id: 'o1', orderNumber: 'RES-1', paymentStatus: 'PENDING', total: 200 })
   mockTienePermiso.mockReturnValue(true)
   mockCuentaAjena.mockResolvedValue(false)
+  mockEnsayar.mockImplementation(async () => loDeshecho(await mockCuenta()))
+})
+/** Lo que contesta el ensayo: aquí sólo su cuenta (con todo lo demás, contra la base: `ensena/citas.integration.test.ts`). */
+const loDeshecho = (cuenta: { orderNumber: string; total: number } | null) => ({
+  queda: 'CONFIRMED',
+  cuenta: cuenta && { orderNumber: cuenta.orderNumber, total: cuenta.total, seCancela: true, conPagoEnLinea: false, existencias: [] },
+  ...{ sellos: 0, puntosQueRegresan: 0, premiosQueRegresan: [], premiosQueSeVan: [] },
 })
 
 describe('S8 · las descripciones dicen qué pasa con el sello de la llegada', () => {
@@ -115,7 +131,7 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
       preview: { confirmationCode: 'RES-1', checkedInAtLocal: '2026-12-22 10:05', order: { orderNumber: 'RES-1', total: 200 } },
       confirmationToken: expect.any(String),
     })
-    expect(out.message).toContain('Su cuenta RES-1 de $200, sin cobrar, también se cancela.')
+    expect(out.message).toContain('Su cuenta RES-1 de $200 se cancela.')
     expect(mockDeshacer).not.toHaveBeenCalled()
     expect(mockAudit).not.toHaveBeenCalled()
   })
@@ -141,7 +157,7 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
 
   it('🔴 confirmada sin cuenta: así se le dice al servicio, por si nace mientras espera', async () => {
     mockCuenta.mockResolvedValue(null)
-    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: null })
+    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: null, deshecho: loDeshecho(null) })
     await confirmar()
     expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ cuentaVista: null }))
   })
@@ -160,6 +176,14 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
     expect(await llamar({ confirmationToken })).toMatchObject({ ok: true, outcome: 'ALREADY_UNDONE' })
     // Leyó «sin llegada»: si alguien la marca en ese instante, el servicio se niega en vez de deshacer la nueva.
     expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ llegadaVista: new Date(0) }))
+  })
+
+  it('🔴 lo que se va a rechazar se dice desde la vista previa, sin pedir un «sí»', async () => {
+    mockEnsayar.mockRejectedValue(
+      new ConflictError('Quita el premio de la cuenta antes de deshacer la llegada.', 'CHECK_IN_UNDO_NOT_APPLICABLE'),
+    )
+    expect(await llamar()).toEqual({ ok: false, error: 'Quita el premio de la cuenta antes de deshacer la llegada.' })
+    expect(mockDeshacer).not.toHaveBeenCalled()
   })
 
   it('con el premio en una cuenta abierta devuelve ok:false con el texto del freno y no audita nada', async () => {
@@ -185,13 +209,18 @@ describe('S8 · undo_check_in del MCP pasa por el mismo «Deshacer llegada» que
 
   it('🔴 sin ese permiso y sin cuenta ajena por ahora, el servicio lo sabe: la cuenta pudo abrirse después de preguntar', async () => {
     mockTienePermiso.mockReturnValue(false)
-    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: null })
+    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: null, deshecho: loDeshecho(null) })
     await confirmar()
     expect(mockDeshacer).toHaveBeenCalledWith(expect.objectContaining({ sinPermisoDeCancelar: true }))
   })
 
   it('sin premio de por medio deshace, dice qué cuenta se canceló y audita como hoy', async () => {
-    mockDeshacer.mockResolvedValue({ outcome: 'UNDONE', reservation: { id: 'r1' }, cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
+    mockDeshacer.mockResolvedValue({
+      outcome: 'UNDONE',
+      reservation: { id: 'r1' },
+      cancelledOrder: { id: 'o1', orderNumber: 'RES-1' },
+      deshecho: loDeshecho(await mockCuenta()),
+    })
     expect(await confirmar()).toMatchObject({ ok: true, outcome: 'UNDONE', cancelledOrder: { id: 'o1', orderNumber: 'RES-1' } })
     expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'RESERVATION_CHECK_IN_UNDONE', entityId: 'r1' }))
   })

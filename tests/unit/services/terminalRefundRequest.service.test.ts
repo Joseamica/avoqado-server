@@ -13,7 +13,7 @@ import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { BadRequestError, TerminalBusyError } from '@/errors/AppError'
-import { hayDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
+import { hayDevolucionEnTerminal, olvidarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => ({
   __esModule: true,
@@ -298,6 +298,197 @@ describe('requestRefundOnTerminal — la marca «la terminal está devolviendo e
 
     expect(emit).toHaveBeenCalledTimes(1)
     expect(hayDevolucionEnTerminal('pay-marca')).toBe(true)
+  })
+
+  // hz:801a9cf9:D2 (Codex r5 #2): la caja esperaba 3 minutos por una devolución que la terminal dijo que no abrió.
+  it('🔴 si la terminal contesta que NO la abrió, ese cobro queda libre en el momento', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-rechaza' })
+    ackWith('rejected', 'La app está en otra pantalla')
+
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-rechaza' }))
+
+    expect(hayDevolucionEnTerminal('pay-rechaza')).toBe(false)
+  })
+
+  it('🔴 si la rechaza porque ya la tenía abierta de antes, la marca de la primera sigue', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-ya-abierta' })
+    ackWith('opened')
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-ya-abierta' }))
+    ackWith('rejected', 'Ya hay una devolución abierta')
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-ya-abierta' }))
+
+    expect(hayDevolucionEnTerminal('pay-ya-abierta')).toBe(true)
+  })
+
+  // hz:801a9cf9:D2 (Codex r6 #4): al rechazar la segunda volvía la marca de la primera, que también se había rechazado.
+  it('🔴 dos cajas la piden a la vez y la terminal rechaza las dos: no queda ninguna marca', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-dos-cajas' })
+    const pedidas = [1, 2].map(n =>
+      terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-dos-cajas', requestId: `caja-${n}` })),
+    )
+    while (emit.mock.calls.length < 2) await new Promise(setImmediate)
+    expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(true)
+
+    terminalPaymentService.handleRefundRequestResult({ requestId: 'caja-1', status: 'rejected' })
+    expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(true) // la otra todavía puede abrirse
+    terminalPaymentService.handleRefundRequestResult({ requestId: 'caja-2', status: 'rejected' })
+    await Promise.all(pedidas)
+
+    expect(hayDevolucionEnTerminal('pay-dos-cajas')).toBe(false)
+  })
+
+  // hz:801a9cf9:D2 (Codex r7 #10): OkHttp repite solo la misma petición si se corta la conexión. Salían dos aperturas con el mismo número:
+  // el «ya la tengo abierta» de la segunda se le contestaba a la caja, soltaba la marca de la primera y se podía devolver dos veces.
+  it('🔴 el mismo pedido repetido no manda otra apertura: los dos reciben la respuesta de la primera', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-repetida' })
+    const mismo = baseRequest({ paymentId: 'pay-repetida', requestId: 'la-misma' })
+    const pedidas = [1, 2].map(() => terminalPaymentService.requestRefundOnTerminal({ ...mismo }))
+    while (emit.mock.calls.length === 0) await new Promise(setImmediate)
+    await new Promise(setImmediate)
+    terminalPaymentService.handleRefundRequestResult({ requestId: 'la-misma', status: 'opened' })
+
+    expect((await Promise.all(pedidas)).map(r => r.status)).toEqual(['opened', 'opened'])
+    expect((await terminalPaymentService.requestRefundOnTerminal({ ...mismo })).status).toBe('opened') // y ya contestada, también
+    expect(emit).toHaveBeenCalledTimes(1)
+    expect(hayDevolucionEnTerminal('pay-repetida')).toBe(true)
+  })
+
+  it('🔴 lo que falló antes de salir a la terminal no se recuerda: el mismo pedido se puede repetir', async () => {
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-ocupada' })
+    prismaMock.terminalPaymentRequest.findFirst.mockResolvedValueOnce({ requestId: 'r', amountCents: 1, createdAt: new Date() })
+    const pedido = baseRequest({ paymentId: 'pay-ocupada', requestId: 'otra-vez' })
+    await expect(terminalPaymentService.requestRefundOnTerminal(pedido)).rejects.toBeInstanceOf(TerminalBusyError)
+    ackWith('opened')
+    expect((await terminalPaymentService.requestRefundOnTerminal(pedido)).status).toBe('opened')
+  })
+
+  // Codex r8 #9: la terminal contesta sólo con el número; el «no» del segundo soltaba también la marca del primero.
+  it('el mismo número para OTRO cobro no sale a la terminal, y lo del primero sigue protegido', async () => {
+    ackWith('opened')
+    prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-uno' })
+    await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-uno', requestId: 'repite-numero' }))
+    await expect(
+      terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-otro', requestId: 'repite-numero' })),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'REFUND_REQUEST_ID_REUSED' })
+    expect(emit).toHaveBeenCalledTimes(1)
+    expect(hayDevolucionEnTerminal('pay-uno')).toBe(true)
+  })
+
+  it('🔴 si el «no» llega después de los 20 s de espera, también la suelta', async () => {
+    jest.useFakeTimers()
+    try {
+      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-tarde' })
+      const peticion = terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-tarde', requestId: 'tarde' }))
+      while (emit.mock.calls.length === 0) await Promise.resolve()
+      jest.advanceTimersByTime(21_000)
+      expect((await peticion).status).toBe('timeout')
+
+      terminalPaymentService.handleRefundRequestResult({ requestId: 'tarde', status: 'rejected' })
+
+      expect(hayDevolucionEnTerminal('pay-tarde')).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('si no contesta, la marca sigue: pudo haberla abierto', async () => {
+    jest.useFakeTimers()
+    try {
+      prismaMock.payment.findUnique.mockResolvedValue({ ...cardPayment, id: 'pay-muda' })
+      const peticion = terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-muda' }))
+      while (emit.mock.calls.length === 0) await Promise.resolve()
+      jest.advanceTimersByTime(60_000)
+
+      expect((await peticion).status).toBe('timeout')
+      expect(hayDevolucionEnTerminal('pay-muda')).toBe(true)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  // Codex r27: otra caja pasaba ese mismo cobro a saldo a favor y todavía no guardaba cuando la terminal leyó cuánto quedaba.
+  describe('mientras otra caja lo pasa a saldo a favor', () => {
+    const conVenta = { ...cardPayment, id: 'pay-cruce', orderId: 'orden-cruce' }
+    const alBloquear = (devuelto: number) =>
+      prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+        if (!/FOR UPDATE/.test(q.join('?'))) return []
+        // La otra revisa la marca con la venta bloqueada: ya tiene que estar puesta. Al soltarla, su devolución ya se lee.
+        marcadaAlEsperar = hayDevolucionEnTerminal('pay-cruce')
+        prismaMock.payment.findUnique.mockResolvedValue({ ...conVenta, processorData: { refundedAmount: devuelto } })
+        return [{ id: 'orden-cruce', scopeTooLarge: false }]
+      })
+    let marcadaAlEsperar = false
+    beforeEach(() => {
+      marcadaAlEsperar = false
+      prismaMock.payment.findUnique.mockResolvedValue(conVenta)
+    })
+    afterEach(() => {
+      prismaMock.$queryRaw.mockReset()
+      olvidarDevolucionEnTerminal('pay-cruce')
+    })
+
+    it('🔴 si la otra devolvió todo, la terminal no abre nada y no queda marca', async () => {
+      alBloquear(120)
+      await expect(terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))).rejects.toBeInstanceOf(
+        BadRequestError,
+      )
+      expect(marcadaAlEsperar).toBe(true)
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+    })
+
+    it('🔴 si devolvió una parte, la terminal abre sólo con lo que queda', async () => {
+      alBloquear(50)
+      ackWith('opened')
+      const r = await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))
+      expect(r.maxRefundableCents).toBe(7000)
+      expect(emit.mock.calls[0][1].maxRefundableCents).toBe(7000)
+    })
+
+    // Codex r28: la terminal acaba de registrar la devolución ANTERIOR de ese cobro; no puede soltar la que todavía no se le manda.
+    it.each([['AVQD-T1'], [undefined]])(
+      '🔴 si mientras tanto se registra una devolución anterior (terminal %s), ésta sigue protegida',
+      async serie => {
+        alBloquear(50)
+        const bloquear = prismaMock.$queryRaw.getMockImplementation()
+        prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+          const filas = await bloquear(q)
+          olvidarDevolucionEnTerminal('pay-cruce', serie)
+          return filas
+        })
+        ackWith('opened')
+        await terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))
+        expect(hayDevolucionEnTerminal('pay-cruce')).toBe(true)
+        // Ya mandada, lo que registre la terminal sí la suelta.
+        olvidarDevolucionEnTerminal('pay-cruce', serie)
+        expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+      },
+    )
+
+    it('si soporte movió el cobro a otra cuenta mientras tanto, no sale nada y no queda marca', async () => {
+      alBloquear(0)
+      const bloquear = prismaMock.$queryRaw.getMockImplementation()
+      prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+        const filas = await bloquear(q)
+        prismaMock.payment.findUnique.mockResolvedValue({ ...conVenta, orderId: 'otra-cuenta' })
+        return filas
+      })
+      await expect(terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))).rejects.toMatchObject({
+        statusCode: 400,
+      })
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+    })
+
+    it('si no se pudo mirar (la venta sigue ocupada), no sale nada y no queda marca', async () => {
+      prismaMock.$queryRaw.mockImplementation(async (q: string[]) => {
+        if (/FOR UPDATE/.test(q.join('?'))) throw new Error('timeout')
+        return []
+      })
+      await expect(terminalPaymentService.requestRefundOnTerminal(baseRequest({ paymentId: 'pay-cruce' }))).rejects.toThrow('timeout')
+      expect(emit).not.toHaveBeenCalled()
+      expect(hayDevolucionEnTerminal('pay-cruce')).toBe(false)
+    })
   })
 
   it('si «sólo saldo» la rechaza antes de emitir, no deja marca', async () => {

@@ -1653,8 +1653,9 @@ const PRODUCT_TYPE_CONFIGS: ProductTypeConfig[] = [
     code: 'EVENT' as ProductType,
     label: 'Event Ticket',
     labelEs: 'Boleto de evento',
-    description: 'Tickets for events, shows, or workshops',
-    descriptionEs: 'Boletos para eventos, shows o talleres',
+    // hz:bea1acdf:D4: el boleto no se reserva en línea; un taller dado de alta aquí no salía en su fecha.
+    description: 'Tickets for concerts or shows. A workshop with a date and limited spots goes in Services, as “Class / Workshop”',
+    descriptionEs: 'Boletos para conciertos o shows. Un taller con fecha y lugares va en Servicios, como «Clase / Taller»',
     fields: ['eventDate', 'eventTime', 'eventEndTime', 'eventCapacity', 'eventLocation'],
     canTrackInventory: false,
     icon: 'Ticket',

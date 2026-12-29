@@ -3,7 +3,7 @@
  * expose the whole reservation-engine config so an operator can tell their AI "configura
  * mis reservaciones así" — Claude reads the current settings, asks, then writes only the
  * changed fields. PRO feature (RESERVATIONS), same gate as every other reservation tool;
- * write also needs reservations:update + is confirm-gated + audited.
+ * write also needs reservations:configure + is confirm-gated + audited.
  *
  * Tests: the PRO gate fires, the read returns the config, the write only forwards the
  * fields the operator set (undefined omitted, null kept), confirm-gating, and the audit.
@@ -23,10 +23,12 @@ jest.mock('@/services/dashboard/reservationSettings.service', () => ({
   // Y «¿queda un depósito que no cobra nada?» también (hz:0ce0cab8:D14).
   dejaDepositoSinMonto: jest.requireActual('@/services/dashboard/reservationSettings.service').dejaDepositoSinMonto,
   MENSAJE_DEPOSITO_SIN_MONTO: jest.requireActual('@/services/dashboard/reservationSettings.service').MENSAJE_DEPOSITO_SIN_MONTO,
+  exigirCuentaParaAprobar: jest.requireActual('@/services/dashboard/reservationSettings.service').exigirCuentaParaAprobar,
   getReservationSettings: (...a: unknown[]) => mockGet(...(a as [])),
   updateReservationSettings: (...a: unknown[]) => mockUpdate(...(a as [])),
 }))
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
+  exigirQueCambieDeClase: jest.fn(),
   createReservation: jest.fn(),
   rescheduleAppointmentReservation: jest.fn(),
   cancelReservation: jest.fn(),
@@ -49,7 +51,7 @@ jest.mock('@/mcp/guard', () => ({
       return { venueId: { in: ['v1'] } }
     },
     requirePermission: (perm: string) => {
-      if (perm === 'reservations:update' && !global.__canUpdate) throw new Error('Forbidden: missing reservations:update')
+      if (perm === 'reservations:configure' && !global.__canUpdate) throw new Error('Forbidden: missing reservations:configure')
     },
   }),
 }))
@@ -191,7 +193,7 @@ describe('configure_reservations (write)', () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
-  it('requires reservations:update (write permission)', async () => {
+  it('requires reservations:configure: editar citas no alcanza (hz:0e9fdf20:D25)', async () => {
     global.__canUpdate = false
     await expect(call('configure_reservations', { venueId: 'v1', slotIntervalMin: 15, confirm: true })).rejects.toThrow('Forbidden')
     expect(mockUpdate).not.toHaveBeenCalled()

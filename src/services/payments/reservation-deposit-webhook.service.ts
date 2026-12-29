@@ -359,7 +359,8 @@ async function processCheckoutCompleted(event: VerifiedWebhookEvent) {
   if (justConfirmedReservationId) {
     // hz:dfe25992:D34: su mesa con depósito ya existe para el negocio. Antes del correo de ella y sin esperarlo.
     void avisarMesaEnLinea(justConfirmedReservationId, { tipo: 'NUEVA' })
-    await avisarCitaConfirmada(justConfirmedReservationId)
+    // Tampoco se espera: este mismo registro lo pide la clienta que vuelve a tocar, y su página se rinde a los 20 s (hz:0f02ba7c:D5).
+    void avisarCitaConfirmada(justConfirmedReservationId) // nunca lanza
   }
 }
 

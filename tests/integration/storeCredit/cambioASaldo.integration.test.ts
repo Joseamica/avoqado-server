@@ -17,7 +17,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { createExchange, type CreateExchangeBody } from '@/services/exchanges/exchange.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
-import { seedClothingSale } from '../exchanges/seedExchange'
+import { pasarLosTresMinutos, seedClothingSale } from '../exchanges/seedExchange'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
@@ -206,6 +206,12 @@ describe('el Cambio con saldo a favor · Postgres real', () => {
       where: { id: s.customer.id },
       data: { phone: `55${String(Date.now() % 100_000_000).padStart(8, '1')}` },
     })
+    // hz:801a9cf9:D2: el Cambio no dice qué devoluciones vio; recién devuelto algo de esa compra, a saldo espera.
+    await expect(createExchange(s.input(cambioMasBarato(s, {})))).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'STORE_CREDIT_RECENT_REFUND',
+    })
+    await pasarLosTresMinutos(s.venueId)
     const segundo = await createExchange(s.input(cambioMasBarato(s, {})))
     expect(segundo.exchange.settlement.storeCredit).toMatchObject({ amountCents: 20000, newBalanceCents: 40000, phoneMismatch: true })
     const sobres = await prisma.giftCard.findMany({ where: { venueId: s.venueId, customerId: s.customer.id }, take: 5 })
@@ -242,6 +248,7 @@ describe('el Cambio con saldo a favor · Postgres real', () => {
       )
       expect(conDefecto.exchange.settlement).toMatchObject({ method: 'CASH', amountCents: 20000 })
 
+      await pasarLosTresMinutos(s.venueId)
       const aSaldo = await createExchange(s.input(cambioMasBarato(s, {}, linea('SIZE'))))
       expect(aSaldo.exchange.settlement.storeCredit).toMatchObject({ amountCents: 20000, newBalanceCents: 20000 })
     })
@@ -303,6 +310,7 @@ describe('el Cambio con saldo a favor · Postgres real', () => {
       const s = await seed({ card: true })
       const c = await cadena(s)
       await devolucionDeLaTerminal(s, 50000)
+      await pasarLosTresMinutos(s.venueId)
       const antes = await escrito(s)
       await expect(createExchange(s.input(c.body({})))).rejects.toMatchObject({
         statusCode: 422,

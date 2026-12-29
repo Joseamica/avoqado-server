@@ -40,3 +40,24 @@ export function buildScopeWhere(args: ScopeArgs): Prisma.PaymentWhereInput {
   }
   return where
 }
+
+/**
+ * Cuántas correcciones de esta sucursal se han aplicado y deshecho. Apply calcula los importes ANTES de tener los candados: si esto
+ * cambió cuando ya los tiene, otra corrección se metió en medio y lo calculado (también el «antes» que guarda) ya no vale.
+ */
+export const correccionesHechas = async (db: Pick<Prisma.TransactionClient, 'rateCorrectionBatch'>, venueId: string) =>
+  JSON.stringify(
+    await db.rateCorrectionBatch.groupBy({
+      by: ['status'],
+      where: { venueId, status: { in: ['APPLIED', 'REVERSED'] } },
+      _count: true,
+      orderBy: { status: 'asc' },
+    }),
+  )
+
+/**
+ * Lo primero de la transacción de aplicar y de deshacer: una corrección a la vez por sucursal. Sin esto, la segunda podía apartar un
+ * reembolso porque la primera tenía tomado su original y corregir sólo lo demás, sin que `correccionesHechas` viera a la primera.
+ */
+export const unaCorreccionALaVez = (tx: Pick<Prisma.TransactionClient, '$executeRaw'>, venueId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`correccion-de-tarifas:${venueId}`}, 0))`

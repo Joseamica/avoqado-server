@@ -347,10 +347,11 @@ describe('na526456 · el montaje REAL de los limitadores (Codex r5 #3)', () => {
   const fs = require('fs') as typeof import('fs')
   const path = require('path') as typeof import('path')
   const leer = (archivo: string) => fs.readFileSync(path.join(__dirname, '../../../src/routes', archivo), 'utf8')
+  /** El montaje completo de la ruta, quepa o no en un renglón. */
   const lineaDe = (fuente: string, ruta: string) => {
-    const lineas = fuente.split('\n').filter(l => l.includes(`router.post('${ruta}'`))
-    expect(lineas).toHaveLength(1)
-    return lineas[0]
+    const montajes = [...fuente.matchAll(/router\.post\(\s*'([^']+)',([^;]*?)\)\n/g)].filter(m => m[1] === ruta)
+    expect(montajes).toHaveLength(1)
+    return montajes[0][2]
   }
 
   it('el código maestro de la TPV usa SU cubeta, no la del checador', () => {
@@ -366,6 +367,18 @@ describe('na526456 · el montaje REAL de los limitadores (Codex r5 #3)', () => {
       const linea = lineaDe(movil, `/venues/:venueId/time-clock/${ruta}`)
       expect(linea).toContain('pinLoginRateLimiter')
       expect(linea).not.toContain('pinMasterRateLimiter')
+    }
+  })
+
+  it('hz:4c6cc82a:D2 · el aparato se revisa ANTES del tope: quien no viene de uno suyo no gasta los intentos del negocio', () => {
+    const antes = (linea: string, revision: string) => {
+      expect(linea).toContain(revision)
+      expect(linea.indexOf(revision)).toBeLessThan(linea.indexOf('pinLoginRateLimiter'))
+    }
+    antes(lineaDe(leer('tpv.routes.ts'), '/venues/:venueId/auth'), 'exigirTerminalQuePuedeEntrar')
+    const movil = leer('mobile.routes.ts')
+    for (const ruta of ['identify', 'clock-in', 'clock-out', 'break/start', 'break/end']) {
+      antes(lineaDe(movil, `/venues/:venueId/time-clock/${ruta}`), 'exigirAparatoDeLaSucursal')
     }
   })
 })

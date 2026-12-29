@@ -1,6 +1,7 @@
 import { Prisma, WorkRelation } from '@prisma/client'
 import prisma from '../../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../../errors/AppError'
+import type { Revisar } from '../../../utils/ensayar'
 import { withSerializableRetry } from '../../../utils/serializableRetry'
 import { writeLegacyActivityAuditTx } from '../../activityAudit.service'
 import { fechaComoDbDate, dbDateComoFecha, sumarDias } from '../staffPay/periodos'
@@ -82,6 +83,27 @@ async function contextoDeFecha(
   return f
 }
 
+/** El día desde el que vale un cambio (sin `fecha`, hoy). La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function desdeCuandoCambia(tx: Tx, venueId: string, fecha: Fecha | undefined, inicio: Date): Promise<Fecha> {
+  const desde = await contextoDeFecha(tx, venueId, fecha)
+  exigirDespuesDelInicio(desde, inicio)
+  return desde
+}
+
+function exigirDespuesDelInicio(desde: Fecha, inicio: Date): void {
+  if (desde < dbDateComoFecha(inicio)) throw new BadRequestError('La fecha del cambio debe ser posterior al inicio de la asignación.')
+}
+
+/**
+ * El último día con el puesto (sin `fecha`, hoy): lo que cambia empieza al día siguiente (con septiembre cerrado, terminar el 30-sep
+ * sí se puede).
+ */
+export async function hastaCuandoTermina(tx: Tx, venueId: string, fecha: Fecha | undefined, inicio: Date): Promise<Fecha> {
+  const hasta = await contextoDeFecha(tx, venueId, fecha, f => sumarDias(f, 1))
+  if (hasta < dbDateComoFecha(inicio)) throw new BadRequestError('No puede terminar antes de que empezara.')
+  return hasta
+}
+
 async function validarPersonaYPuesto(tx: Tx, venueId: string, staffId: string, positionId: string) {
   const sv = await tx.staffVenue.findUnique({ where: { staffId_venueId: { staffId, venueId } }, select: { active: true } })
   if (!sv || !sv.active) throw new BadRequestError('Esa persona no está activa en este negocio.')
@@ -120,6 +142,9 @@ async function asignacionConCandado(tx: Tx, venueId: string, assignmentId: strin
   return actual
 }
 
+/** hz:39ee10e9:D9 · `porOtroPuesto`: aunque en éste no cheque, ya sale en Turnos, Puntualidad y Nómina por otro que tiene hoy (`checaAsistencia`). */
+export type AsignacionHecha = AsignacionDto & { porOtroPuesto: boolean }
+
 export async function asignarPuesto(input: {
   venueId: string
   staffId: string
@@ -128,6 +153,7 @@ export async function asignarPuesto(input: {
   fecha?: Fecha
   tracksAttendance?: boolean
   actorId: string
+  revisar?: Revisar<AsignacionHecha>
 }): Promise<AsignacionDto> {
   await asegurarSedeNoMarcaBlanca(input.venueId)
   return withSerializableRetry(async tx => {
@@ -155,6 +181,18 @@ export async function asignarPuesto(input: {
       entityId: a.id,
       data: { staffId: input.staffId, positionId: input.positionId, relation: input.relation ?? null, desde },
     })
+    if (input.revisar) {
+      const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: input.venueId }, select: { timezone: true } })
+      const hoy = fechaComoDbDate(hoyDeLaSede(timezone))
+      const otro = await tx.staffAssignment.findFirst({
+        where: {
+          ...{ venueId: input.venueId, staffId: input.staffId, id: { not: a.id }, tracksAttendance: true },
+          ...{ effectiveFrom: { lte: hoy }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: hoy } }] },
+        },
+        select: { id: true },
+      })
+      input.revisar({ ...aDto(a), porOtroPuesto: !!otro })
+    }
     return aDto(a)
   })
 }
@@ -207,9 +245,7 @@ export async function cambiarAsignacion(input: {
       })
       return aDto(a)
     }
-    if (desde < dbDateComoFecha(actual.effectiveFrom)) {
-      throw new BadRequestError('La fecha del cambio debe ser posterior al inicio de la asignación.')
-    }
+    exigirDespuesDelInicio(desde, actual.effectiveFrom)
     await tx.staffAssignment.update({ where: { id: actual.id }, data: { effectiveTo: fechaComoDbDate(diaAnterior(desde)) } })
     if (cambiaPuesto) await sinTraslape(tx, input.venueId, actual.staffId, positionId, desde)
     const a = await tx.staffAssignment.create({
@@ -247,10 +283,7 @@ export async function terminarAsignacion(input: {
   return withSerializableRetry(async tx => {
     const actual = await asignacionConCandado(tx, input.venueId, input.assignmentId)
     if (actual.effectiveTo) throw new BadRequestError('Esa asignación ya terminó.')
-    // `hasta` es el último día con el puesto: lo que cambia empieza al día siguiente (con septiembre cerrado, terminar el
-    // 30-sep sí se puede).
-    const hasta = await contextoDeFecha(tx, input.venueId, input.fecha, f => sumarDias(f, 1))
-    if (hasta < dbDateComoFecha(actual.effectiveFrom)) throw new BadRequestError('No puede terminar antes de que empezara.')
+    const hasta = await hastaCuandoTermina(tx, input.venueId, input.fecha, actual.effectiveFrom)
     const a = await tx.staffAssignment.update({
       where: { id: actual.id },
       data: { effectiveTo: fechaComoDbDate(hasta) },

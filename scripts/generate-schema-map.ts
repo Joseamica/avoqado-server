@@ -385,6 +385,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   CashDeposit: 'Orders, KDS & Cash',
   CashDrawerSession: 'Orders, KDS & Cash',
   CashDrawerEvent: 'Orders, KDS & Cash',
+  CashDrawerNoSaleOpen: 'Orders, KDS & Cash',
   CashRegister: 'Orders, KDS & Cash',
   CashRegisterStateVersion: 'Orders, KDS & Cash',
   CashMachineClose: 'Orders, KDS & Cash',

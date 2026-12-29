@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { configureToolCatalog } from '../../src/mcp/catalog'
 import type { McpProfile } from '../../src/mcp/directory/catalog'
 import type { McpScope } from '../../src/mcp/scope'
+import type { z } from 'zod'
 
 export async function conectarPorElCatalogo(registrar: (server: McpServer) => void, scope: McpScope, perfil?: McpProfile) {
   const server = new McpServer({ name: 'por-el-catalogo', version: '1' })
@@ -18,6 +19,8 @@ export async function conectarPorElCatalogo(registrar: (server: McpServer) => vo
   const [a, b] = InMemoryTransport.createLinkedPair()
   await Promise.all([server.connect(a), client.connect(b)])
   return {
+    /** Lo que esta herramienta acepta, como quedó anunciado. */
+    esquema: (name: string) => ((server as any)._registeredTools[name].inputSchema as z.ZodObject<z.ZodRawShape>).shape,
     call: async (name: string, args: Record<string, unknown>) =>
       JSON.parse(((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0].text),
     close: async () => {

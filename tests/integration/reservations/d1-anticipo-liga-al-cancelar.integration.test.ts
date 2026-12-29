@@ -313,15 +313,14 @@ describe('D1 · anticipo de clases y mesas (integration, real DB)', () => {
       expect(otra.cuerpo).toMatchObject({ checkoutUrl: 'https://checkout.stripe.test/d3' })
     })
 
-    it('si recepción ya la movió mientras Stripe fallaba, no se toca y sale el error de Stripe (la página revisa si quedó)', async () => {
+    it('si recepción ya la movió mientras Stripe fallaba, no se toca y sale un 503 (la página revisa si quedó)', async () => {
       const clase = await mkClase(200, 1)
-      const deStripe = new Error('Stripe no contestó')
       provider.createCheckoutSession.mockImplementationOnce(async () => {
         await prisma.reservation.updateMany({ where: { classSessionId: clase.id }, data: { status: 'CONFIRMED' } })
-        throw deStripe
+        throw new Error('Stripe no contestó')
       })
 
-      expect((await reservar(clase.id)).error).toBe(deStripe)
+      expect((await reservar(clase.id)).error).toMatchObject({ statusCode: 503, code: 'DEPOSIT_LINK_UNAVAILABLE' })
       expect(await prisma.reservation.findFirstOrThrow({ where: { classSessionId: clase.id } })).toMatchObject({
         status: 'CONFIRMED',
         depositStatus: 'PENDING',

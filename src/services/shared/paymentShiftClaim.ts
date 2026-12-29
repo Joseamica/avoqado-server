@@ -3,6 +3,7 @@ import { Prisma, ShiftStatus } from '@prisma/client'
 
 import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
+import { getContext } from '../../observability/executionContext'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
 import { cajaDelCobroDeLaPeticion, cajaDelPagoGuardado } from './cajaDelCobro'
 import { type Caja, sesionAbiertaWhere } from './cajaDelAparato'
@@ -38,7 +39,7 @@ export type PendingPaymentShiftReason =
 
 type PaymentShiftTransaction = Pick<
   Prisma.TransactionClient,
-  'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession' | 'terminal' | 'cashRegister' | 'payment'
+  'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession' | 'terminal' | 'cashRegister' | 'payment' | 'tpvShiftOperation'
 >
 type PaymentShiftSettingsReader = Pick<PrismaClient, 'venueSettings'> | Pick<Prisma.TransactionClient, 'venueSettings'>
 type ExistingOrderLockTransaction = Pick<Prisma.TransactionClient, '$queryRaw'>
@@ -69,7 +70,7 @@ interface ClaimCapturedPaymentShiftInput {
   /**
    * El turno en que se VENDIÓ (`shiftIdDeLaVenta`), sólo de la cola de la terminal. Nunca se estampa: si no es el turno vivo
    * OPEN, el cobro queda sin turno (`SALE_SHIFT_CLOSED`) sin tocar totales; si lo es, todo como hoy. Ausente/vacío, o un id que no
-   * es turno de este negocio = como hoy. Si la orden ya tiene turno del servidor, manda el de la orden (`turnoDeLaVentaQueSeRespeta`).
+   * es turno de este negocio = como hoy. Si la orden ya tiene turno del servidor, puede mandar el de la orden (`turnoDeLaVentaQueSeRespeta`).
    */
   /**
    * Varias cajas: el pago ya existe y guarda su caja (el aviso de B4Bit confirma un pago pendiente). El turno se busca en ESA caja, no en
@@ -404,6 +405,29 @@ export const COBRO_SIN_MARCA_DE_TURNO_CERRADO: Prisma.PaymentWhereInput = {
   ],
 }
 
+/** Lo mismo, de un cobro ya leído. */
+export function sinMarcaDeTurnoCerrado(posRawData: unknown): boolean {
+  const marcas = posRawData as Record<string, unknown> | null
+  return marcas?.[MARCA_VENTA_DE_TURNO_CERRADO] == null && marcas?.[MARCA_CAJA_DE_LA_VENTA_CERRADA] == null
+}
+
+/**
+ * Lo que el corte parcial de una caja enseña de su ventana: el efectivo apartado por la marca de OTRO turno u otra caja está en el cajón de
+ * ésos, no en éste (hz:4c6cc82a:D11). Lo que no es efectivo sale como siempre. El efectivo es el de `SQL_ES_EFECTIVO`.
+ */
+export function sinEfectivoDeOtroCorte(sesion: { id: string; shiftId: string | null }): Prisma.PaymentWhereInput {
+  const sinMarcaO = (marca: string, id: string | null): Prisma.PaymentWhereInput => ({
+    OR: [{ posRawData: { path: [marca], equals: Prisma.AnyNull } }, ...(id ? [{ posRawData: { path: [marca], equals: id } }] : [])],
+  })
+  return {
+    OR: [
+      { fundsFlow: { not: 'CASH_DRAWER' } },
+      { fundsFlow: null, method: { not: 'CASH' }, OR: [{ tenderCountsAsCash: null }, { tenderCountsAsCash: false }] },
+      { AND: [sinMarcaO(MARCA_VENTA_DE_TURNO_CERRADO, sesion.shiftId), sinMarcaO(MARCA_CAJA_DE_LA_VENTA_CERRADA, sesion.id)] },
+    ],
+  }
+}
+
 /** 🔴 Codex servidor r1 #1: ¿es un turno REAL de ESTE negocio? Un id inventado o ajeno no puede sacar una venta del turno vivo. */
 export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shift'>, venueId: string, shiftId: string): Promise<boolean> {
   return (await db.shift.findFirst({ where: { id: shiftId, venueId }, select: { id: true } })) !== null
@@ -413,8 +437,13 @@ export async function esTurnoDelNegocio(db: Pick<Prisma.TransactionClient, 'shif
  * El turno en que se vendió, el que el cobro respeta (D4), o `null` = como si no viniera (el vivo, como hoy):
  *  · el que mandó la terminal es el vivo OPEN ⇒ ése (aunque la orden sea de un turno anterior: una cuenta abierta que se cobra hoy);
  *  · no es un turno de este negocio ⇒ `null` (Codex servidor r1 #1: un id inventado sacaba el efectivo del arqueo);
- *  · la orden ya tiene turno del servidor ⇒ el de la orden (Codex servidor r1 #2: la terminal la creó EN LÍNEA, el servidor la puso
- *    en su turno vivo y la respuesta se perdió; el turno que la terminal tenía guardado estaba viejo). Sin turno en la orden, el suyo.
+ *  · se cobró antes de que cerrara el que mandó la terminal ⇒ ése. La cuenta que nace al subir la cola toma el turno de la LLEGADA, no el del
+ *    cobro (hz:4c6cc82a:D11);
+ *  · si no, o si la terminal no manda su reloj ⇒ como siempre: el de la orden (Codex servidor r1 #2: la terminal la creó EN LÍNEA y la respuesta
+ *    se perdió) o, si no tiene, el de la terminal.
+ * 🔴 No busca «qué turno estaba abierto a esa hora»: las aperturas traen la hora de otros aparatos, y con una mal elegía la caja de alguien más
+ * (Codex r5 a r7). Si la terminal no supo del cambio de caja y cobró ya en la siguiente, queda como siempre, a propósito (founder, 28-dic):
+ * docs/audit/2026-12-28-turno-de-mesa-sin-red/direccion.md.
  */
 async function turnoDeLaVentaQueSeRespeta(
   tx: PaymentShiftTransaction,
@@ -429,8 +458,28 @@ async function turnoDeLaVentaQueSeRespeta(
   // suelta la liga de la caja). Se respeta igual ⇒ la venta queda aparte por ese turno; nunca vuelve al vivo.
   // Máquina de efectivo (Codex r1 #11): lo mismo con el turno que validó el servidor contra la hora del comprobante.
   if (input.cajaCapturada || input.turnoDelServidor) return pedido
-  if (!(await esTurnoDelNegocio(tx, input.venueId, pedido))) return null
+  const declarado = await tx.shift.findFirst({
+    where: { id: pedido, venueId: input.venueId },
+    select: { endTime: true },
+  })
+  if (!declarado) return null
   if (!input.orderId) return pedido
+  const ctx = getContext()
+  const cobrado = ctx?.relojDelAparato ? ctx.toque?.hora : null // corregida por el reloj del aparato
+  if (cobrado && (!declarado.endTime || cobrado <= declarado.endTime)) {
+    // Un cierre sin internet se fecha al llegar, pero trae a qué hora se hizo: sólo sirve para NO moverlo.
+    const cerradoAntes = await tx.tpvShiftOperation.findFirst({
+      where: {
+        venueId: input.venueId,
+        shiftId: pedido,
+        kind: 'CLOSE',
+        state: 'APPLIED',
+        requestJson: { path: ['closedAtLocal'], lt: cobrado.toISOString() },
+      },
+      select: { id: true },
+    })
+    if (!cerradoAntes) return pedido
+  }
   const orden = await tx.order.findFirst({ where: { id: input.orderId, venueId: input.venueId }, select: { shiftId: true } })
   return orden?.shiftId ?? pedido
 }

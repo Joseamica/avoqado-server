@@ -7,7 +7,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { cayoEnOtro } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
 import {
@@ -16,6 +16,7 @@ import {
   createCustomer,
   decideCustomerApprovalFromDashboard,
   updateCustomer,
+  exigirContactoLibre,
 } from '@/services/dashboard/customer.dashboard.service'
 import { venueRequiresApproval } from '@/services/public/customerBookingAccess.service'
 import { MobileUpdateCustomerSchema } from '@/schemas/dashboard/customer.schema'
@@ -453,6 +454,8 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       if (!forma.success) return text({ ok: false, error: forma.error.errors.map(e => e.message).join(', ') })
 
       if (!confirm) {
+        const no = await noSePuede(() => exigirContactoLibre(venueId, c, cambios))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

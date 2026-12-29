@@ -42,6 +42,7 @@ jest.setTimeout(60000)
 const venueId = `itest-d4-${randomUUID()}`
 const corePermissions = [
   'inventory:adjust',
+  'reservations:configure',
   'menu:update',
   'loyalty:adjust',
   'loyalty:update',
@@ -1353,11 +1354,11 @@ describe('perdió la respuesta y pide otra vista previa', () => {
     })
     const pedido = { venueId, batchId, accion: 'retener', motivo: 'olor raro' }
     const vista = await asistente('quarantine_batch', pedido)
-    expect(vista.message).toContain('5 KILOGRAM')
+    expect(vista.message).toContain('Salen 5 kg de existencias')
     await prisma.stockBatch.update({ where: { id: batchId }, data: { status: 'EXPIRED' } })
     expect(await confirmar(asistente, 'quarantine_batch', vista)).toMatchObject({ ok: false, stale: true })
     const otra = await asistente('quarantine_batch', pedido)
-    expect(otra.message).toContain('no cambia el disponible')
+    expect(otra.message).toContain('No cambia las existencias: ese lote ya estaba caducado.')
     expect(await confirmar(asistente, 'quarantine_batch', otra)).toMatchObject({ ok: true })
     expect(Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: insumo.id } })).currentStock)).toBe(5)
   })

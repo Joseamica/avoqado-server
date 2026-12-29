@@ -963,10 +963,10 @@
     {
       "id": "accion:nav:\"table-order\"/abrir-cajon",
       "tipo": "accion",
-      "nombre": "Caja abierta",
+      "nombre": "Abrir cajón",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2586",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); abre el cajón de dinero; en gris sin impresora de recibos con cajón (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2587-2588).",
-      "paginas": []
+      "paginas": ["android/caja/abrir-el-cajon-sin-una-venta"]
     },
     {
       "id": "accion:nav:\"table-order\"/enviar-urgente",
@@ -1924,6 +1924,14 @@
       "paginas": ["android/caja/registrar-ingreso-de-efectivo"]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/contar-billetes-y-monedas",
+      "tipo": "accion",
+      "nombre": "Contar billetes y monedas",
+      "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt:101",
+      "quienLaVe": "Quien abre o cierra la caja (cash-drawer:pos-section, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:434): sale debajo del monto en «Abrir caja» y «Cerrar caja», también cuando la pide un cobro. Funciona sin red.",
+      "paginas": ["android/caja/contar-billetes-y-monedas"]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/retirar-efectivo",
       "tipo": "accion",
       "nombre": "Egreso",
@@ -2161,7 +2169,7 @@
       "nombre": "Abrir cajón de dinero",
       "origen": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt:531",
       "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:781-787) y «Impresoras y cajón» tampoco (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:1964-1966). «Impresoras y cajón».",
-      "paginas": []
+      "paginas": ["android/caja/abrir-el-cajon-sin-una-venta"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/eliminar-impresora",
@@ -2297,7 +2305,7 @@
       "nombre": "Abrir cajón",
       "origen": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt:566",
       "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:781-787) y «Impresoras y cajón» tampoco (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:1964-1966). En «Impresoras y cajón», con una impresora de recibos con cajón en esta caja (app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt:507).",
-      "paginas": ["android/impresoras/agregar-y-probar-impresora"]
+      "paginas": ["android/impresoras/agregar-y-probar-impresora", "android/caja/abrir-el-cajon-sin-una-venta"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/mandar-comanda-de-vales-a-cocina",
@@ -2571,6 +2579,14 @@
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt:213",
       "quienLaVe": "permiso `reservations:update` (o `reservations:*`; sin respaldo por rol, app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20), si el estado lo permite.",
       "paginas": ["android/reservas/atender-una-cita"]
+    },
+    {
+      "id": "accion:nav:\"reservations/{reservationId}\"/pedir-anticipo",
+      "tipo": "accion",
+      "nombre": "Pedir anticipo, Volver a mandar, Copiar liga y Quitar anticipo",
+      "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt:111",
+      "quienLaVe": "permiso `reservations:update` (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20), cuando Avoqado lo encienda en el SERVIDOR (avoqado-server/src/services/reservation/seOfrecePedirAnticipo.ts:7) y la reserva no sea una mesa sin servicio (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt:308); un anticipo ya pedido se maneja aunque esté apagado. Con red, salvo «Copiar liga».",
+      "paginas": ["android/reservas/pedir-anticipo-de-una-cita"]
     },
     {
       "id": "accion:nav:\"reservations/{reservationId}\"/anticipo-sin-usar",

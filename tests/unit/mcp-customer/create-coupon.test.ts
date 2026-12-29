@@ -20,6 +20,7 @@ jest.mock('@/mcp/guard', () => ({
 }))
 jest.mock('@/services/dashboard/discount.dashboard.service', () => ({ createDiscount: jest.fn() }))
 jest.mock('@/services/dashboard/coupon.dashboard.service', () => ({
+  exigirCodigoLibre: jest.fn(),
   createCouponCode: (...a: unknown[]) => mockCreateCoupon(...(a as [])),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))

@@ -26,7 +26,7 @@ const mockConnect = {
   saveConnectChoices: jest.fn(),
 }
 jest.mock('@/services/commerce-channels/shopify/shopify.connect.service', () => mockConnect)
-const mockPanel = { getShopifyReviewPreview: jest.fn(), requestShopifyResync: jest.fn() }
+const mockPanel = { getShopifyReviewPreview: jest.fn(), requestShopifyResync: jest.fn(), exigirConexionActiva: jest.fn() }
 jest.mock('@/services/commerce-channels/shopify/shopify.dashboard.service', () => mockPanel)
 
 import { configureToolCatalog } from '@/mcp/catalog'
@@ -81,8 +81,15 @@ async function conectar(staffId = 'dueno', scopes = ['mcp:read', 'mcp:write'], a
   return { client, call }
 }
 /** Primera llamada (vista previa) y segunda con los argumentos y el token que firmó el catálogo. */
-async function enDosPasos(call: Awaited<ReturnType<typeof conectar>>['call'], name: string, args: Record<string, unknown>) {
+async function enDosPasos(
+  call: Awaited<ReturnType<typeof conectar>>['call'],
+  name: string,
+  args: Record<string, unknown>,
+  /** Lo que pasa entre la vista previa y el «sí». */
+  entretanto: () => unknown = () => {},
+) {
   const p = await call(name, args)
+  entretanto()
   return { p, r: await call(name, { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken }) }
 }
 
@@ -98,8 +105,47 @@ const CASOS: Array<[string, string, Record<string, unknown>]> = [
   ['shopify_disconnect', 'settings:manage', { venueId: 'centro' }],
 ]
 
-const VISTA = { reviewId: 'r1', producto: 'Camisa · M', sku: 'CAM-M', avoqadoQty: '5', shopifyQty: 4, suggestion: 'SHOPIFY' }
-const RESUMEN = { emparejados: 30, cambian: 4, nuevos: 2, sinPareja: 1 }
+const VISTA = {
+  ...{ reviewId: 'r1', producto: 'Camisa · M', sku: 'CAM-M', avoqadoQty: '5', shopifyQty: 4, suggestion: 'SHOPIFY' },
+  ...{ atorados: 0, enPausa: false },
+}
+const RESUMEN = { emparejados: 30, cambian: 4, nuevos: 2, sinPareja: 1, porDecidir: 0 }
+/**
+ * El servicio, ya con todo escrito, enseña qué quedó elegido; si ahí se detiene (el ensayo, en la vista previa y al confirmar), no se guardó
+ * nada. `mockGuardo` y `mockPidio` cuentan sólo lo que sí se guardó.
+ */
+const mockGuardo = jest.fn()
+const mockPidio = jest.fn()
+const REVISAR = { revisar: expect.any(Function) }
+/** Los productos de la vista (`conFilas`), como los devuelve el servicio ya elegidos: los de este guardado van con `nueva`. */
+let mockFilas: any[] = []
+const queda = (elegidas: number, i: any = {}) => {
+  const filas = mockFilas.flatMap(({ variantLinkId, name, sku, avoqadoQty, shopifyQty, quedara, eleccion }) => {
+    const elige = i.elecciones?.find((e: any) => e.variantLinkId === variantLinkId)?.choice ?? (eleccion ? undefined : i.todos)
+    const choice = elige === 'AVOQADO' && !Number.isInteger(Number(avoqadoQty)) ? undefined : (elige ?? eleccion)
+    return choice ? [{ variantLinkId, name, sku, choice, avoqadoQty, shopifyQty, quedara, nueva: !!elige }] : []
+  })
+  const deAvoqado = (de: any[]) => de.filter(f => f.choice === 'AVOQADO').length
+  const nuevas = filas.filter(f => f.nueva)
+  return {
+    ...{ elegidas, deAvoqado: deAvoqado(filas), nuevas: nuevas.length, nuevasDeAvoqado: deAvoqado(nuevas), porDecidir: 0 },
+    ...{ huella: `huella-${elegidas}`, filas },
+  }
+}
+const alGuardar = (guardadas: number, porDecidir: number, elegidas = guardadas) => {
+  mockConnect.saveConnectChoices.mockImplementation(async (i: any) => {
+    i.revisar({ ...queda(elegidas, i), guardadas, porDecidir, nuevas: guardadas })
+    mockGuardo(i)
+    return { guardadas, porDecidir }
+  })
+  alAplicar(elegidas)
+}
+const alAplicar = (elegidas = 0) =>
+  mockConnect.requestApplyShopifyConnect.mockImplementation(async (i: any) => {
+    i.revisar(queda(elegidas))
+    mockPidio(i)
+    return { applyRequestedAt: new Date('2026-10-08T12:00:00.000Z') }
+  })
 const CONEXION = {
   linkId: 'link1',
   generation: 1,
@@ -124,7 +170,7 @@ beforeEach(() => {
   mockOverview.listShopifyReviews.mockResolvedValue({ items: [], total: 0, nextOffset: null })
   mockOverview.listShopifyIssues.mockResolvedValue({ items: [], total: 0, nextOffset: null })
   mockConnect.getConnectReview.mockResolvedValue({ items: [], total: 30, nextOffset: 20, resumen: RESUMEN })
-  mockConnect.requestApplyShopifyConnect.mockResolvedValue({ applyRequestedAt: new Date('2026-10-08T12:00:00.000Z') })
+  alAplicar()
   mockConnect.disconnectShopify.mockResolvedValue({ desconectada: true })
 })
 afterEach(async () => {
@@ -225,7 +271,7 @@ describe('herramientas MCP de Shopify', () => {
         expect(mockPanel.getShopifyReviewPreview).not.toHaveBeenCalled()
         expect(mockPanel.requestShopifyResync).not.toHaveBeenCalled()
         expect(mockResolve).not.toHaveBeenCalled()
-        expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+        expect(mockPidio).not.toHaveBeenCalled()
         expect(mockConnect.disconnectShopify).not.toHaveBeenCalled()
         expect(mockAccess).not.toHaveBeenCalled()
         expect(mockAudit).not.toHaveBeenCalled()
@@ -351,11 +397,41 @@ describe('herramientas MCP de Shopify', () => {
       expectedAvoqadoQty: '5',
       expectedShopifyQty: 4,
       staffId: 'dueno',
+      ...REVISAR,
     })
     expect(mockAudit).toHaveBeenCalledWith(
       expect.objectContaining({ staffId: 'dueno' }),
       expect.objectContaining({ action: 'MCP_SHOPIFY_REVIEW_RESOLVED', entityId: 'r1', venueId: 'centro' }),
     )
+  })
+
+  it('dice los envíos atorados que se descartan, la pausa que se quita y el aviso por quedar en negativo (hz:39ee10e9:D9)', async () => {
+    mockPanel.getShopifyReviewPreview.mockResolvedValue({ ...VISTA, shopifyQty: -1, atorados: 2, enPausa: true })
+    const { call } = await conectar()
+    const { p, r } = await enDosPasos(call, 'shopify_review_resolve', { venueId: 'centro', reviewId: 'r1', choice: 'SHOPIFY' })
+    expect(p.message).toBe(
+      'Las existencias de «Camisa · M» en Avoqado pasan de 5 a -1, como dice Shopify. Se descartan 2 envíos a Shopify que estaban atorados. Su sincronización con Shopify, que estaba en pausa, se reanuda. Quedan existencias en negativo: después se les avisa a dueños y administradores que se vendió dos veces la misma pieza, una vez al día.',
+    )
+    expect(p).toMatchObject({ enviosAtorados: 2, sincronizacionEnPausa: true, explicacion: p.message })
+    expect(r.mensaje).toBe(
+      'Las existencias de «Camisa · M» en Avoqado pasaron de 5 a -1, como dice Shopify. Se descartaron 2 envíos que estaban atorados. Su sincronización con Shopify, que estaba en pausa, se reanudó. El aviso de existencias en negativo para dueños y administradores sale aparte, y aquí no se confirma que haya llegado.',
+    )
+  })
+
+  it('si ya coinciden, dice que sólo se cierra la diferencia', async () => {
+    mockPanel.getShopifyReviewPreview.mockResolvedValue({ ...VISTA, shopifyQty: 5 })
+    const { call } = await conectar()
+    const p = await call('shopify_review_resolve', { venueId: 'centro', reviewId: 'r1', choice: 'AVOQADO' })
+    expect(p.message).toBe('Avoqado y Shopify ya coinciden en 5 «Camisa · M»: sólo se cierra la diferencia.')
+  })
+
+  it('🔴 si se atora otro envío entre la vista previa y el «sí», no resuelve: pide otra vista previa', async () => {
+    const { call } = await conectar()
+    const p = await call('shopify_review_resolve', { venueId: 'centro', reviewId: 'r1', choice: 'SHOPIFY' })
+    mockPanel.getShopifyReviewPreview.mockResolvedValue({ ...VISTA, atorados: 1 })
+    const r = await call('shopify_review_resolve', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+    expect(r).toMatchObject({ ok: false, stale: true })
+    expect(mockResolve).not.toHaveBeenCalled()
   })
 
   it('🔴 L18 · si las cantidades cambiaron (409), no es un error pelón: pide la vista previa otra vez y no audita', async () => {
@@ -442,7 +518,7 @@ describe('herramientas MCP de Shopify', () => {
     for (const r of await Promise.all(sinToken)) expect(r).toMatchObject({ needsInput: true, field: 'confirmationToken' })
     expect(mockResolve).not.toHaveBeenCalled()
     expect(mockPanel.requestShopifyResync).not.toHaveBeenCalled()
-    expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+    expect(mockPidio).not.toHaveBeenCalled()
     expect(mockConnect.disconnectShopify).not.toHaveBeenCalled()
   })
 
@@ -467,11 +543,12 @@ describe('herramientas MCP de Shopify', () => {
   })
 
   it('un error de negocio de Shopify (código SHOPIFY_*) vuelve como ok:false con su texto; uno ajeno sigue lanzando', async () => {
-    mockConnect.requestApplyShopifyConnect.mockRejectedValue(
-      new ConflictError('La vista previa todavía no está lista, o ya se aplicó', 'SHOPIFY_NO_EN_REVISION'),
-    )
     const { call } = await conectar()
-    const { r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' })
+    const { r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' }, () =>
+      mockConnect.requestApplyShopifyConnect.mockRejectedValue(
+        new ConflictError('La vista previa todavía no está lista, o ya se aplicó', 'SHOPIFY_NO_EN_REVISION'),
+      ),
+    )
     expect(r).toMatchObject({
       ok: false,
       codigo: 'SHOPIFY_NO_EN_REVISION',
@@ -480,8 +557,10 @@ describe('herramientas MCP de Shopify', () => {
     expect(r.texto).toBeUndefined()
     expect(mockAudit).not.toHaveBeenCalled()
 
-    mockConnect.requestApplyShopifyConnect.mockRejectedValue(new Error('boom interno'))
-    const { r: ajeno } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' })
+    alAplicar()
+    const { r: ajeno } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' }, () =>
+      mockConnect.requestApplyShopifyConnect.mockRejectedValue(new Error('boom interno')),
+    )
     // Lanzado: aquí no hay instrumento, así que el SDK entrega el mensaje crudo (en producción `instrumentTools` lo sanea).
     expect(ajeno).toMatchObject({ isError: true, texto: expect.stringContaining('boom interno') })
     expect(mockAudit).not.toHaveBeenCalled()
@@ -501,11 +580,11 @@ describe('herramientas MCP de Shopify', () => {
     const { call } = await conectar()
     const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' })
     expect(p).toMatchObject({ ok: false, requiresConfirmation: true, resumen: RESUMEN })
-    expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 1, filtro: 'CAMBIAN' })
+    expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 1, filtro: 'TODOS' })
     expect(r).toMatchObject({ ok: true, solicitado: true })
-    expect(mockConnect.requestApplyShopifyConnect).toHaveBeenCalledTimes(1)
+    expect(mockPidio).toHaveBeenCalledTimes(1)
     expect(p.confirmationArguments).toEqual({ venueId: 'centro', expectedSourceFingerprint: HUELLA })
-    expect(mockConnect.requestApplyShopifyConnect).toHaveBeenCalledWith({ venueId: 'centro', staffId: 'dueno', expected: ESPERADA })
+    expect(mockPidio).toHaveBeenCalledWith({ venueId: 'centro', staffId: 'dueno', expected: ESPERADA, ...REVISAR })
     expect(mockAudit).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ action: 'MCP_SHOPIFY_CONNECT_APPLIED', venueId: 'centro' }),
@@ -522,7 +601,7 @@ describe('herramientas MCP de Shopify', () => {
       expect(p.requiresConfirmation).toBeUndefined()
       expect(p.confirmationToken).toBeUndefined()
       expect(mockConnect.getConnectReview).not.toHaveBeenCalled()
-      expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+      expect(mockPidio).not.toHaveBeenCalled()
     },
   )
 
@@ -540,7 +619,7 @@ describe('herramientas MCP de Shopify', () => {
     const p = await call('shopify_connect_apply', { venueId: 'centro' })
     const r = await call('shopify_connect_apply', { venueId: 'norte', confirm: true, confirmationToken: p.confirmationToken })
     expect(r).toMatchObject({ needsInput: true })
-    expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+    expect(mockPidio).not.toHaveBeenCalled()
   })
 
   it('desconectar en dos pasos y SIN candado de plan: quien lo perdió siempre puede salir', async () => {
@@ -595,7 +674,7 @@ describe('herramientas MCP de Shopify', () => {
       const r = await call(herramienta, { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
       expect(r).toMatchObject({ ok: false, needsInput: true })
       expect(r.question).toContain('otra vez')
-      expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+      expect(mockPidio).not.toHaveBeenCalled()
       expect(mockConnect.disconnectShopify).not.toHaveBeenCalled()
       expect(mockAudit).not.toHaveBeenCalled()
     },
@@ -605,10 +684,11 @@ describe('herramientas MCP de Shopify', () => {
     '🔴 P2-4 · %s: si la conexión cambia entre leerla y escribir, el 409 del servicio pide otra vista previa y no audita',
     async herramienta => {
       const cambio = new ConflictError('La conexión con Shopify cambió desde la vista previa', 'SHOPIFY_CONEXION_CAMBIO')
-      mockConnect.requestApplyShopifyConnect.mockRejectedValue(cambio)
-      mockConnect.disconnectShopify.mockRejectedValue(cambio)
       const { call } = await conectar()
-      const { r } = await enDosPasos(call, herramienta, { venueId: 'centro' })
+      const { r } = await enDosPasos(call, herramienta, { venueId: 'centro' }, () => {
+        mockConnect.requestApplyShopifyConnect.mockRejectedValue(cambio)
+        mockConnect.disconnectShopify.mockRejectedValue(cambio)
+      })
       expect(r).toMatchObject({ ok: false, needsInput: true })
       expect(r.question).toContain('otra vez')
       expect(mockAudit).not.toHaveBeenCalled()
@@ -697,10 +777,13 @@ describe('herramientas MCP de Shopify', () => {
       const deServicio = (m: string) => new ForbiddenError(m, 'SHOPIFY_SIN_PLAN')
       // El texto de hoy del servicio (M2) y uno cualquiera: manda el código, nunca el mensaje.
       mockResolve.mockRejectedValue(deServicio('El conector con Shopify no está activo en esta sucursal (piloto por invitación).'))
-      mockConnect.requestApplyShopifyConnect.mockRejectedValue(deServicio('texto que el MCP no debe repetir'))
       const { call } = await conectar()
       const resolver = (await enDosPasos(call, 'shopify_review_resolve', { venueId: 'centro', reviewId: 'r1', choice: 'SHOPIFY' })).r
-      const aplicar = (await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' })).r
+      const aplicar = (
+        await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro' }, () =>
+          mockConnect.requestApplyShopifyConnect.mockRejectedValue(deServicio('texto que el MCP no debe repetir')),
+        )
+      ).r
       for (const r of [resolver, aplicar]) {
         expect(r).toMatchObject({ ok: false, planRequired: true, error: PILOTO })
         expect(r.codigo).toBeUndefined()
@@ -741,7 +824,11 @@ describe('herramientas MCP de Shopify', () => {
     const { call } = await conectar()
     const { p, r } = await enDosPasos(call, 'shopify_review_resolve', { venueId: 'centro', reviewId: 'r1', choice: 'AVOQADO' })
     expect(p.quedara).toBe('5')
-    expect(r).toMatchObject({ ok: true, estado: 'ENVIO_PENDIENTE', mensaje: 'Elección guardada; se enviará a Shopify en unos segundos.' })
+    expect(r).toMatchObject({
+      ok: true,
+      estado: 'ENVIO_PENDIENTE',
+      mensaje: 'Quedó por mandarse a Shopify sumar 1 «Camisa · M», para que pase de 4 a 5 como dice Avoqado. Tarda unos segundos.',
+    })
   })
 
   describe('D1: elegir por producto al aplicar', () => {
@@ -760,20 +847,28 @@ describe('herramientas MCP de Shopify', () => {
     }
     const ELECCION = { variantLinkId: 'vl1', choice: 'AVOQADO' }
     const VISTA_ELECCION = { variantLinkId: 'vl1', choice: 'AVOQADO', expectedAvoqadoQty: '5', expectedShopifyQty: 6 }
-    const conFilas = (filas: unknown[], porDecidir: number) =>
-      mockConnect.getConnectReview.mockResolvedValue({
+    const conFilas = (filas: unknown[], porDecidir: number) => {
+      mockFilas = filas
+      return mockConnect.getConnectReview.mockResolvedValue({
         items: filas,
         total: filas.length,
         nextOffset: null,
         resumen: { ...RESUMEN, porDecidir },
         conexion: VISTA_CONEXION,
       })
+    }
 
     it('la vista previa enseña «actual → nuevo» por producto y ata elecciones y cantidades vistas; al confirmar guarda (con la conexión vista) y aplica', async () => {
       conFilas([FILA], 1)
-      mockConnect.saveConnectChoices.mockResolvedValue({ guardadas: 1, porDecidir: 0 })
+      alGuardar(1, 0)
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
+      expect(p.message).toBe(
+        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión se aplica en los próximos minutos, producto por producto: los nuevos toman el número que tenga Shopify en ese momento, con lo que haya entrado y salido en Avoqado mientras se conectaba. En los que ya tenías, si antes de llegar a uno cambian sus números y hace falta elegir otra vez, ahí se detiene: lo ya aplicado se queda así. Desde ahí, cada venta o devolución se refleja en los dos lados.',
+      )
+      expect(r.mensaje).toBe(
+        'Se guardó 1 elección y ya se está aplicando la conexión: las existencias se ponen por partes en los próximos minutos.',
+      )
       expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 50, filtro: 'TODOS', ids: ['vl1'] })
       expect(p).toMatchObject({
         ok: false,
@@ -790,26 +885,31 @@ describe('herramientas MCP de Shopify', () => {
         expectedSourceFingerprint: HUELLA,
       })
       expect(r).toMatchObject({ ok: true, solicitado: true })
-      expect(mockConnect.saveConnectChoices).toHaveBeenCalledWith({
+      expect(mockGuardo).toHaveBeenCalledWith({
         venueId: 'centro',
         staffId: 'dueno',
         vista: VISTA_CONEXION,
         elecciones: [VISTA_ELECCION],
+        ...REVISAR,
       })
-      expect(mockConnect.requestApplyShopifyConnect).toHaveBeenCalledWith({ venueId: 'centro', staffId: 'dueno', expected: ESPERADA })
+      expect(mockPidio).toHaveBeenCalledWith({ venueId: 'centro', staffId: 'dueno', expected: ESPERADA, ...REVISAR })
       expect(mockAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'MCP_SHOPIFY_CONNECT_CHOICES_SAVED' }))
     })
 
     it('«Shopify» enseña cómo queda Avoqado', async () => {
       conFilas([{ ...FILA, avoqadoQty: '4', quedara: '5' }], 1)
+      alGuardar(1, 0)
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro', elecciones: [{ variantLinkId: 'vl1', choice: 'SHOPIFY' }] })
       expect(p.cambios[0].cambio).toBe('Avoqado 4 → 5')
+      expect(p.message).toContain(
+        '«Camisa · M»: Avoqado pasa de 4 a 5, lo de Shopify con lo que entró y salió en Avoqado mientras se conectaba.',
+      )
     })
 
-    it('«en todos»: lo explica con ejemplos y, al confirmar, guarda para todos los que faltan y aplica', async () => {
+    it('«en todos»: dice cuántos son, enseña hasta 50 y, al confirmar, guarda para todos los que faltan y aplica', async () => {
       conFilas([FILA], 30)
-      mockConnect.saveConnectChoices.mockResolvedValue({ guardadas: 30, porDecidir: 0 })
+      alGuardar(30, 0)
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', todos: 'SHOPIFY' })
       expect(p).toMatchObject({
@@ -818,43 +918,101 @@ describe('herramientas MCP de Shopify', () => {
         faltanPorDecidir: 30,
         cambios: [{ cambio: 'Avoqado 5 → 6' }],
       })
-      expect(p.explicacion).toMatch(/los 30 productos que faltan/)
+      expect(mockConnect.getConnectReview).toHaveBeenCalledWith({ venueId: 'centro', offset: 0, limit: 1, filtro: 'TODOS' })
+      expect(p.message).toContain(
+        'En los 30 productos que faltan por elegir se queda el número de Shopify. Aquí van 1 uno por uno: antes de decir que sí, pide ver los otros 29.',
+      )
       expect(r).toMatchObject({ ok: true, solicitado: true })
-      expect(mockConnect.saveConnectChoices).toHaveBeenCalledWith({
+      expect(mockGuardo).toHaveBeenCalledWith({
         venueId: 'centro',
         staffId: 'dueno',
         vista: VISTA_CONEXION,
         todos: 'SHOPIFY',
+        ...REVISAR,
       })
     })
 
-    it('«en todos» que al confirmar ya no encontró a nadie (otra persona eligió antes): aplica y no audita un guardado que no ocurrió', async () => {
-      conFilas([FILA], 1)
-      mockConnect.saveConnectChoices.mockResolvedValue({ guardadas: 0, porDecidir: 0 })
+    it('🔴 «en todos»: si el conjunto cambia entre la vista previa y el «sí» (otro producto, otro número), no guarda ni aplica', async () => {
+      conFilas([FILA], 30)
+      alGuardar(30, 0)
       const { call } = await conectar()
-      const { r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', todos: 'AVOQADO' })
-      expect(r).toMatchObject({ ok: true, solicitado: true })
-      expect(mockAudit.mock.calls.map(c => c[1].action)).toEqual(['MCP_SHOPIFY_CONNECT_APPLIED'])
+      const p = await call('shopify_connect_apply', { venueId: 'centro', todos: 'SHOPIFY' })
+      alGuardar(30, 0, 31)
+      const r = await call('shopify_connect_apply', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+      expect(r).toMatchObject({ ok: false, stale: true })
+      expect(mockGuardo).not.toHaveBeenCalled()
+      expect(mockPidio).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('🔴 si cambia justo al guardar, el servicio se detiene: no guarda, y lo dice', async () => {
+      conFilas([FILA], 1)
+      alGuardar(1, 0)
+      const { call } = await conectar()
+      const p = await call('shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
+      // El ensayo al confirmar todavía ve lo mismo; al guardar ya es otra cosa.
+      mockConnect.saveConnectChoices.mockImplementationOnce(async (i: any) => i.revisar({ ...queda(1), guardadas: 1, nuevas: 1 }))
+      mockConnect.saveConnectChoices.mockImplementationOnce(async (i: any) => i.revisar({ ...queda(2), guardadas: 1, nuevas: 1 }))
+      const r = await call('shopify_connect_apply', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+      expect(r).toMatchObject({ ok: false, stale: true })
+      expect(mockPidio).not.toHaveBeenCalled()
+      expect(mockAudit).not.toHaveBeenCalled()
+    })
+
+    it('«en todos» con «Avoqado»: los que tienen decimales se quedan por elegir, y dice que por eso no se aplica', async () => {
+      conFilas([FILA, { ...FILA, variantLinkId: 'vl2', name: 'Queso', avoqadoQty: '2.5' }], 2)
+      alGuardar(1, 1)
+      const { call } = await conectar()
+      const p = await call('shopify_connect_apply', { venueId: 'centro', todos: 'AVOQADO' })
+      expect(p.cambios).toHaveLength(1)
+      expect(p.message).toBe(
+        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. 1 producto se queda por elegir, porque en Avoqado tiene decimales y Shopify sólo cuenta piezas enteras: por ahora sólo se guarda y no se aplica nada.',
+      )
+    })
+
+    it('«en todos» con «Avoqado» y puros decimales: no hay nada que confirmar, y dice por qué', async () => {
+      conFilas([{ ...FILA, avoqadoQty: '2.5' }], 1)
+      alGuardar(0, 1)
+      const { call } = await conectar()
+      const p = await call('shopify_connect_apply', { venueId: 'centro', todos: 'AVOQADO' })
+      expect(p).toMatchObject({ ok: false, codigo: 'SHOPIFY_DIFERENCIA_NO_ENTERA', error: expect.stringContaining('decimales') })
+      expect(p.confirmationToken).toBeUndefined()
+    })
+
+    it('🔴 si las elecciones se guardan pero aplicar ya no se puede, dice las dos cosas', async () => {
+      conFilas([FILA], 1)
+      alGuardar(1, 0)
+      const { call } = await conectar()
+      const p = await call('shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
+      mockConnect.requestApplyShopifyConnect.mockRejectedValue(new ConflictError('Falta elegir en 1 producto', 'SHOPIFY_FALTAN_DECISIONES'))
+      const r = await call('shopify_connect_apply', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
+      expect(r).toMatchObject({
+        ...{ ok: true, guardadas: 1, aplicado: false },
+        mensaje: 'Se guardó 1 elección, pero la conexión no se aplicó: Falta elegir en 1 producto',
+      })
     })
 
     it('si todavía faltan decisiones: guarda las que vienen, NO aplica, y lo dice', async () => {
       conFilas([FILA], 4)
-      mockConnect.saveConnectChoices.mockResolvedValue({ guardadas: 1, porDecidir: 3 })
+      alGuardar(1, 3)
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
       expect(p).toMatchObject({ faltanPorDecidir: 3 })
-      expect(p.explicacion).toMatch(/NO se aplicará/)
+      expect(p.message).toBe(
+        '«Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. Todavía faltan 3 productos por elegir: por ahora sólo se guarda y no se aplica nada.',
+      )
+      expect(r.mensaje).toBe('Se guardó 1 elección. Todavía faltan 3 productos por elegir, así que no se aplicó nada.')
       expect(r).toMatchObject({ ok: true, aplicado: false, faltanPorDecidir: 3, guardadas: 1 })
-      expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+      expect(mockPidio).not.toHaveBeenCalled()
     })
 
     it('«todos» sin nada por elegir: la vista previa lo dice con todas sus letras y, al confirmar, aplica como siempre', async () => {
       conFilas([], 0)
-      mockConnect.saveConnectChoices.mockResolvedValue({ guardadas: 0, porDecidir: 0 })
+      alGuardar(0, 0)
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', todos: 'AVOQADO' })
       expect(p).toMatchObject({ ok: false, requiresConfirmation: true })
-      expect(p.explicacion).toContain('No falta ningún producto por elegir; «todos» no cambia nada.')
+      expect(p.explicacion).toContain('No falta ningún producto por elegir.')
       expect(p.faltanPorDecidir).toBeUndefined()
       // Lo demás no cambia: se firma igual y aplica; un guardado que no encontró a nadie no se audita.
       expect(r).toMatchObject({ ok: true, solicitado: true })
@@ -866,57 +1024,45 @@ describe('herramientas MCP de Shopify', () => {
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro' })
       expect(p).toMatchObject({ ok: false, requiresConfirmation: true })
-      expect(p.explicacion).not.toContain('todos')
-      expect(p.explicacion).toContain('Se respetan las elecciones ya guardadas')
-      expect(p.explicacion).toContain('se aplica el número que tenga Shopify')
+      expect(p.message).toBe(
+        'La conexión se aplica en los próximos minutos, producto por producto: los nuevos toman el número que tenga Shopify en ese momento, con lo que haya entrado y salido en Avoqado mientras se conectaba. En los que ya tenías, si antes de llegar a uno cambian sus números y hace falta elegir otra vez, ahí se detiene: lo ya aplicado se queda así. Desde ahí, cada venta o devolución se refleja en los dos lados.',
+      )
     })
 
     it('🔴 P2-b · sin «todos», sin faltantes y con una elección «Avoqado» vigente: NO dice que cada producto tomará Shopify', async () => {
       conFilas([{ ...FILA, eleccion: 'AVOQADO' }], 0)
+      alAplicar(1)
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro' })
-      expect(p).toMatchObject({ ok: false, requiresConfirmation: true })
-      expect(p.explicacion).not.toContain('Cada producto emparejado tomará')
-      expect(p.explicacion).not.toContain('todos')
-      expect(p.explicacion).toContain('Se respetan las elecciones ya guardadas')
-      expect(p.explicacion).toContain('nuevos o que ya coinciden con Shopify')
+      expect(p).toMatchObject({ ok: false, requiresConfirmation: true, cambios: [{ producto: 'Camisa · M', eleccion: 'AVOQADO' }] })
+      expect(p.message).toContain(
+        'Se aplica lo que ya estaba elegido en 1 producto: «Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado. La conexión',
+      )
     })
 
     it('🔴 P2-b · con «todos», nada por elegir y una elección «Avoqado» vigente: conserva el prefijo y dice que se respeta lo guardado', async () => {
       conFilas([{ ...FILA, eleccion: 'AVOQADO' }], 0)
-      mockConnect.saveConnectChoices.mockResolvedValue({ guardadas: 0, porDecidir: 0 })
+      alGuardar(0, 0, 1)
       const { call } = await conectar()
       const { p, r } = await enDosPasos(call, 'shopify_connect_apply', { venueId: 'centro', todos: 'SHOPIFY' })
-      expect(p.explicacion).toContain('No falta ningún producto por elegir; «todos» no cambia nada. ')
-      expect(p.explicacion).toContain('Se respetan las elecciones ya guardadas')
-      expect(p.explicacion).not.toContain('Cada producto emparejado tomará')
+      expect(p.explicacion).toContain('No falta ningún producto por elegir. ')
+      expect(p.explicacion).toContain(
+        'También se aplica lo que ya estaba elegido en 1 producto: «Camisa · M»: Shopify pasa de 6 a 5, como dice Avoqado.',
+      )
       expect(r).toMatchObject({ ok: true, solicitado: true })
     })
 
-    it('🔴 «faltan» no baja de lo que de verdad falta: un producto con una elección vigente ya guardada no cuenta como decidido ahora', async () => {
-      // 5 por decidir en total. Se mandan vl1 (sin elección: ésa sí se decide ahora) y vl2 (YA elegida y vigente: no estaba entre las 5).
+    it('lo que falta después lo dice el servicio, que cuenta lo ya elegido: con un producto ya elegido entre los que se mandan, no baja de más', async () => {
       const YA_ELEGIDA = { ...FILA, variantLinkId: 'vl2', name: 'Camisa · L', sku: 'CAM-L', eleccion: 'SHOPIFY' }
       conFilas([FILA, YA_ELEGIDA], 5)
+      alGuardar(2, 4)
       const { call } = await conectar()
-      const p = await call('shopify_connect_apply', {
-        venueId: 'centro',
-        elecciones: [ELECCION, { variantLinkId: 'vl2', choice: 'AVOQADO' }],
-      })
-      expect(p.faltanPorDecidir).toBe(4) // 5 − 1, no 5 − 2
-      expect(p.explicacion).toMatch(/todavía faltarán 4 productos/)
-      expect(p.explicacion).toMatch(/NO se aplicará/)
-    })
-
-    it('«faltan» llega a cero cuando lo que se manda cubre todo lo pendiente, aunque una venga ya elegida: entonces sí se aplicará', async () => {
-      const YA_ELEGIDA = { ...FILA, variantLinkId: 'vl2', name: 'Camisa · L', sku: 'CAM-L', eleccion: 'SHOPIFY' }
-      conFilas([FILA, YA_ELEGIDA], 1)
-      const { call } = await conectar()
-      const p = await call('shopify_connect_apply', {
-        venueId: 'centro',
-        elecciones: [ELECCION, { variantLinkId: 'vl2', choice: 'AVOQADO' }],
-      })
-      expect(p.faltanPorDecidir).toBe(0)
-      expect(p.explicacion).not.toMatch(/NO se aplicará/)
+      const args = { venueId: 'centro', elecciones: [ELECCION, { variantLinkId: 'vl2', choice: 'AVOQADO' }] }
+      const p = await call('shopify_connect_apply', args)
+      expect(p.faltanPorDecidir).toBe(4)
+      expect(p.message).toContain('Todavía faltan 4 productos por elegir: por ahora sólo se guarda y no se aplica nada.')
+      alGuardar(2, 0)
+      expect((await call('shopify_connect_apply', args)).message).toContain('La conexión se aplica en los próximos minutos')
     })
 
     it('sin elecciones y con productos por decidir: no ofrece confirmar, pide elegir', async () => {
@@ -949,6 +1095,7 @@ describe('herramientas MCP de Shopify', () => {
     it('🔴 P2-a · «Avoqado» con 4.5 y 0.5 pendientes (la diferencia sale entera, −1): lo dice de entrada, con el porqué, y no firma nada', async () => {
       // A 4.5, S 6, pendiente −0.5 ⇒ quedará 5.5 y A − quedará = −1 (entera), pero el mensajero rechaza el pendiente decimal.
       conFilas([{ ...FILA, avoqadoQty: '4.5', quedara: '5.5' }], 1)
+      alGuardar(1, 0)
       const { call } = await conectar()
       const p = await call('shopify_connect_apply', { venueId: 'centro', elecciones: [ELECCION] })
       expect(p).toMatchObject({ ok: false, codigo: 'SHOPIFY_DIFERENCIA_NO_ENTERA' })
@@ -976,7 +1123,7 @@ describe('herramientas MCP de Shopify', () => {
       const alterados = { ...p.confirmationArguments, expectedElecciones: [{ ...VISTA_ELECCION, expectedAvoqadoQty: '4' }] }
       const r = await call('shopify_connect_apply', { ...alterados, confirm: true, confirmationToken: p.confirmationToken })
       expect(r).toMatchObject({ ok: false, needsInput: true, field: 'confirmationToken' })
-      expect(mockConnect.saveConnectChoices).not.toHaveBeenCalled()
+      expect(mockGuardo).not.toHaveBeenCalled()
     })
 
     it('🔴 P1-2: reautorizar entre la vista previa y el confirm cambia la huella: no se guarda ni se aplica', async () => {
@@ -986,8 +1133,8 @@ describe('herramientas MCP de Shopify', () => {
       mockOverview.getShopifyOverview.mockResolvedValue({ planActive: true, connection: { ...CONEXION, tokenVersion: 2 } })
       const r = await call('shopify_connect_apply', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })
       expect(r).toMatchObject({ ok: false, needsInput: true })
-      expect(mockConnect.saveConnectChoices).not.toHaveBeenCalled()
-      expect(mockConnect.requestApplyShopifyConnect).not.toHaveBeenCalled()
+      expect(mockGuardo).not.toHaveBeenCalled()
+      expect(mockPidio).not.toHaveBeenCalled()
     })
 
     it('las descripciones hablan de elegir, sin comillas invertidas ni nombres internos', async () => {
@@ -997,6 +1144,10 @@ describe('herramientas MCP de Shopify', () => {
       expect(d.get('shopify_connect_preview')).toContain('porDecidir')
       expect(d.get('shopify_connect_apply')).toContain('sin preselección')
       expect(d.get('shopify_connect_apply')).toContain('todos')
+      // Un producto que ya coincide no «toma» el número de Shopify: si deja de coincidir, se detiene (Codex dinero r3 #4).
+      expect(d.get('shopify_connect_apply')).toContain('los que ya coinciden se quedan como están')
+      expect(d.get('shopify_connect_apply')).toContain('ahí se detiene')
+      expect(d.get('shopify_connect_apply')).toContain('con lo que haya entrado y salido en Avoqado mientras se conectaba, y los que ya')
       for (const n of ['shopify_connect_preview', 'shopify_connect_apply']) expect(d.get(n)).not.toContain('`')
     })
 
@@ -1019,7 +1170,7 @@ describe('herramientas MCP de Shopify', () => {
         'Máximo 50 productos por vez',
       )
       expect(mockConnect.getConnectReview).not.toHaveBeenCalled()
-      expect(mockConnect.saveConnectChoices).not.toHaveBeenCalled()
+      expect(mockGuardo).not.toHaveBeenCalled()
     })
   })
 })

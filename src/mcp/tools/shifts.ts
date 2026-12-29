@@ -12,6 +12,7 @@ import { describeDifference, normalizeCorrectionInput } from '@/services/dashboa
 import { getExpectedCashAmount, getCloseoutHistory } from '@/services/dashboard/cashCloseout.dashboard.service'
 import { getDrawerStatus, getDrawerSessions } from '@/services/dashboard/cashDrawer.dashboard.service'
 import { porCajaDeHoy } from '@/services/mobile/end-of-day.mobile.service'
+import { listarCajonSinVenta } from '@/services/shared/cajonSinVenta.service'
 import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
 import logger from '@/config/logger'
 import { ventasSinTarjetasPorTurno } from '@/services/shared/ventasDelTurno'
@@ -136,6 +137,21 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
         ...(llegoDespuesCursor ? { llegoDespuesCursor } : {}),
       }
       return text({ venueId, ...(await getDrawerSessions(venueId, pagina, puedeVerEsperado)) })
+    },
+  )
+
+  server.tool(
+    'list_cash_drawer_no_sale_opens',
+    'Times someone tapped «Abrir cajón» on the POS WITHOUT a sale (to open the PHYSICAL cash drawer) for a venue you can access, newest first: who did it, when, on which device, and who authorized it with their PIN if one was asked (anyone with the permission, not necessarily a manager: never state their role). It records the TAP, not what the printer answered: never state that the drawer opened, and two taps in a row may be a retry after the printer did not answer. `uploadedByName` = someone else was signed in when it reached the server. `receivedAt` = when it reached us (a device without internet uploads later, so an EMPTY list never proves nobody opened the drawer); `openedAtIsArrival` true = the device clock was not credible and `openedAt` is the arrival time. It does NOT include drawers opened by a cash payment or with the physical key, and it moves no money. Requires `cash-drawer:view-expected`.',
+    {
+      venueId: z.string().describe('Venue whose drawer openings to read (must be in your scope)'),
+      page: z.number().int().positive().optional().describe('Page (default 1)'),
+      pageSize: z.number().int().positive().max(50).optional().describe('Openings per page (default 20, max 50)'),
+    },
+    async ({ venueId, page, pageSize }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('cash-drawer:view-expected', venueId)
+      return text({ venueId, ...(await listarCajonSinVenta(venueId, { page: page ?? 1, pageSize: pageSize ?? 20 })) })
     },
   )
 

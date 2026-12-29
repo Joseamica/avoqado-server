@@ -12,6 +12,7 @@ import rateLimit from 'express-rate-limit'
 import * as activationController from '../controllers/tpv/activation.controller'
 import { acceptSims, listMySims, rejectSim } from '../controllers/tpv/simCustody.tpv.controller'
 import { simCustodyIdempotency } from '../middlewares/simCustodyIdempotency.middleware'
+import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import * as appUpdateController from '../controllers/tpv/appUpdate.tpv.controller'
 import * as authController from '../controllers/tpv/auth.tpv.controller'
 import * as cryptoController from '../controllers/tpv/crypto.tpv.controller'
@@ -56,7 +57,13 @@ import { checkPermission, resolveUserRoleForVenue } from '../middlewares/checkPe
 import { permisoOAutorizacionDelCierre } from '../middlewares/permisoOAutorizacionDelCierre.middleware'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '../lib/authPrincipals'
 import { CHECKED_UNCHARGED_PERMISSION, NO_INSTRUMENT_PERMISSION } from '../services/tpv/no-instrument-resolution.service'
-import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter } from '../middlewares/pin-login-rate-limit.middleware'
+import {
+  noInstrumentPinRateLimiter,
+  pinChecadorTpvRateLimiter,
+  pinLoginRateLimiter,
+  pinMasterRateLimiter,
+} from '../middlewares/pin-login-rate-limit.middleware'
+import { exigirTerminalQuePuedeEntrar } from '../middlewares/pinSoloDesdeSusAparatos.middleware'
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
@@ -2700,7 +2707,13 @@ router.get('/get-version', appUpdateController.getSpecificVersion) // Public (no
  */
 router.put('/terminals/:serialNumber/settings', authenticateTokenMiddleware, terminalController.updateTpvSettings)
 
-router.post('/venues/:venueId/auth', pinLoginRateLimiter, validateRequest(pinLoginSchema), authController.staffSignIn)
+router.post(
+  '/venues/:venueId/auth',
+  validateRequest(pinLoginSchema),
+  exigirTerminalQuePuedeEntrar,
+  pinLoginRateLimiter,
+  authController.staffSignIn,
+)
 
 /**
  * @openapi
@@ -4177,12 +4190,24 @@ router.post(
  * token from venue A could clock in/out on venue B (IDOR). Same guard as the
  * table/floor-element routes.
  */
-router.post('/venues/:venueId/time-entries/clock-in', authenticateTokenMiddleware, validateVenueAccess, timeEntryController.clockIn)
+router.post(
+  '/venues/:venueId/time-entries/clock-in',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  pinChecadorTpvRateLimiter,
+  timeEntryController.clockIn,
+)
 
 /**
  * Clock out
  */
-router.post('/venues/:venueId/time-entries/clock-out', authenticateTokenMiddleware, validateVenueAccess, timeEntryController.clockOut)
+router.post(
+  '/venues/:venueId/time-entries/clock-out',
+  authenticateTokenMiddleware,
+  validateVenueAccess,
+  pinChecadorTpvRateLimiter,
+  timeEntryController.clockOut,
+)
 
 /**
  * Start / end break.
@@ -7227,91 +7252,101 @@ router.get('/sales-goals', authenticateTokenMiddleware, async (req: Request, res
  * GET /tpv/v1/serialized-inventory/categories
  * Get all item categories with stock counts.
  */
-router.get('/serialized-inventory/categories', authenticateTokenMiddleware, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { venueId } = (req as any).authContext
+router.get(
+  '/serialized-inventory/categories',
+  authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { venueId } = (req as any).authContext
 
-    logger.info(`📦 [SERIALIZED INV] Getting categories`, {
-      venueId,
-      correlationId: req.correlationId,
-    })
+      logger.info(`📦 [SERIALIZED INV] Getting categories`, {
+        venueId,
+        correlationId: req.correlationId,
+      })
 
-    const categoriesWithStock = await serializedInventoryService.getStockByCategory(venueId)
+      const categoriesWithStock = await serializedInventoryService.getStockByCategory(venueId)
 
-    // Transform to format expected by TPV Android
-    const data = categoriesWithStock.map(item => ({
-      id: item.category.id,
-      name: item.category.name,
-      description: item.category.description,
-      suggestedPrice: item.category.suggestedPrice?.toString() ?? null,
-      availableCount: item.available,
-    }))
+      // Transform to format expected by TPV Android
+      const data = categoriesWithStock.map(item => ({
+        id: item.category.id,
+        name: item.category.name,
+        description: item.category.description,
+        suggestedPrice: item.category.suggestedPrice?.toString() ?? null,
+        availableCount: item.available,
+      }))
 
-    logger.info(`📦 [SERIALIZED INV] Found ${data.length} categories`, {
-      venueId,
-      correlationId: req.correlationId,
-    })
+      logger.info(`📦 [SERIALIZED INV] Found ${data.length} categories`, {
+        venueId,
+        correlationId: req.correlationId,
+      })
 
-    return res.status(200).json({ success: true, data })
-  } catch (error) {
-    logger.error(`❌ [SERIALIZED INV] Error getting categories`, {
-      correlationId: req.correlationId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
-    next(error)
-  }
-})
+      return res.status(200).json({ success: true, data })
+    } catch (error) {
+      logger.error(`❌ [SERIALIZED INV] Error getting categories`, {
+        correlationId: req.correlationId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      })
+      next(error)
+    }
+  },
+)
 
 /**
  * POST /tpv/serialized-inventory/categories
  * Create a new category from TPV.
  */
-router.post('/serialized-inventory/categories', authenticateTokenMiddleware, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { venueId } = (req as any).authContext
-    const { name, description, suggestedPrice } = req.body
+router.post(
+  '/serialized-inventory/categories',
+  authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { venueId } = (req as any).authContext
+      const { name, description, suggestedPrice } = req.body
 
-    if (!name || typeof name !== 'string' || name.trim().length === 0) {
-      throw new AppError('name is required', 400)
-    }
+      if (!name || typeof name !== 'string' || name.trim().length === 0) {
+        throw new AppError('name is required', 400)
+      }
 
-    logger.info(`📦 [SERIALIZED INV] Creating category`, {
-      venueId,
-      name,
-      correlationId: req.correlationId,
-    })
+      logger.info(`📦 [SERIALIZED INV] Creating category`, {
+        venueId,
+        name,
+        correlationId: req.correlationId,
+      })
 
-    const category = await serializedInventoryService.createCategory({
-      venueId,
-      name: name.trim(),
-      description: description?.trim(),
-      suggestedPrice: suggestedPrice ? parseFloat(suggestedPrice) : undefined,
-    })
+      const category = await serializedInventoryService.createCategory({
+        venueId,
+        name: name.trim(),
+        description: description?.trim(),
+        suggestedPrice: suggestedPrice ? parseFloat(suggestedPrice) : undefined,
+      })
 
-    logger.info(`✅ [SERIALIZED INV] Category created`, {
-      venueId,
-      categoryId: category.id,
-      name: category.name,
-      correlationId: req.correlationId,
-    })
-
-    return res.status(201).json({
-      success: true,
-      data: {
-        id: category.id,
+      logger.info(`✅ [SERIALIZED INV] Category created`, {
+        venueId,
+        categoryId: category.id,
         name: category.name,
-        description: category.description,
-        suggestedPrice: category.suggestedPrice?.toString() ?? null,
-      },
-    })
-  } catch (error) {
-    logger.error(`❌ [SERIALIZED INV] Error creating category`, {
-      correlationId: req.correlationId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
-    next(error)
-  }
-})
+        correlationId: req.correlationId,
+      })
+
+      return res.status(201).json({
+        success: true,
+        data: {
+          id: category.id,
+          name: category.name,
+          description: category.description,
+          suggestedPrice: category.suggestedPrice?.toString() ?? null,
+        },
+      })
+    } catch (error) {
+      logger.error(`❌ [SERIALIZED INV] Error creating category`, {
+        correlationId: req.correlationId,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      })
+      next(error)
+    }
+  },
+)
 
 /**
  * POST /tpv/v1/serialized-inventory/scan
@@ -7381,6 +7416,7 @@ router.post('/serialized-inventory/scan', authenticateTokenMiddleware, async (re
 router.post(
   '/serialized-inventory/register-batch',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('serialized-inventory:create'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -7535,6 +7571,7 @@ router.post(
 router.get(
   '/serialized-inventory/my-sales',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('serialized-inventory:sell'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -7693,6 +7730,7 @@ router.get(
 router.get(
   '/serialized-inventory/sales-to-review',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('serialized-inventory:sell'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -8615,11 +8653,12 @@ const simCustodySingleLimiter = rateLimit({
 // currentStaffId`, so a staff with no SIMs just sees an empty list — no 403.
 // Gating by role was too strict because PlayTelecom creates promoters with
 // heterogeneous roles (WAITER or MANAGER depending on venue setup).
-router.get('/sim-custody/my-sims', authenticateTokenMiddleware, simCustodySingleLimiter, listMySims)
+router.get('/sim-custody/my-sims', authenticateTokenMiddleware, requireSerializedInventoryVenue, simCustodySingleLimiter, listMySims)
 
 router.post(
   '/sim-custody/accept',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   simCustodyBulkLimiter,
   simCustodyIdempotency({ required: true }),
   checkPermission('tpv-sim-custody:accept'),
@@ -8629,6 +8668,7 @@ router.post(
 router.post(
   '/sim-custody/reject',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   simCustodySingleLimiter,
   simCustodyIdempotency({ required: false }),
   checkPermission('tpv-sim-custody:reject'),

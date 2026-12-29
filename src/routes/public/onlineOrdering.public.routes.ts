@@ -42,6 +42,8 @@ const limiter = (max: number) =>
 const readLimit = limiter(60)
 const createLimit = limiter(5)
 const cancelLimit = limiter(10)
+// La tienda repite sola, cada vez más espaciado (≤ 8 en el primer minuto), y en el WiFi de un local varias comparten la IP.
+const resolveLimit = limiter(60)
 
 const requireOrdering = requirePublicVenueFeatureStrict('ONLINE_ORDERING', ORDERING_UNAVAILABLE_MESSAGE)
 
@@ -93,6 +95,10 @@ router.post(
   validateRequest(createOrderSchema),
   ctrl.postOrder,
 )
+
+// hz:16b4e757:D4: la respuesta de un pedido se perdió. SIN candado de plan ni de negocio operativo ni sesión (como el reenvío, que también
+// recibe SU pedido): si no se pudiera preguntar, la clienta se quedaría sin saber. Su propio limitador: no gasta el de pedir.
+router.post('/orders/resolve', resolveLimit, resolveVenueBySlugIncludingInactive, ctrl.postResolve)
 
 // Superficie de lo YA pedido: SIN candado de plan (un cliente con un pedido siempre puede verlo o cancelarlo). El token se
 // valida ANTES de buscar el negocio: uno mal formado no cuesta una consulta.

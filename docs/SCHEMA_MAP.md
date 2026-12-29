@@ -282,6 +282,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `CashCloseout`
 - `CashDeposit`
 - `CashDrawerEvent`
+- `CashDrawerNoSaleOpen`
 - `CashDrawerSession`
 - `CashMachineBinding`
 - `CashMachineClose`

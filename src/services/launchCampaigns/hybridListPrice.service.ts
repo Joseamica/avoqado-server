@@ -342,6 +342,12 @@ export async function saveListPrice(
   input: { productKey: string; price: number; expectedRevision: number | null },
   staffId: string,
 ): Promise<ListPriceRow> {
+  const { product, definition } = juzgarPrecioDeLista(input)
+  return saveList(product, definition, input.expectedRevision, staffId)
+}
+
+/** El producto y su definición con ese precio, si se puede guardar. */
+export function juzgarPrecioDeLista(input: { productKey: string; price: number }) {
   const product = PRODUCTS.find(p => p.productKey === input.productKey)
   if (!product?.featureCode || product.notEditableReason)
     throw new BadRequestError('Este producto no admite precio de lista en esta pantalla.', 'HYBRID_LIST_NOT_EDITABLE')
@@ -359,7 +365,7 @@ export async function saveListPrice(
     },
   })
   if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('. '), 'HYBRID_LIST_INVALID')
-  return saveList(product, parsed.data, input.expectedRevision, staffId)
+  return { product, definition: parsed.data }
 }
 
 /**

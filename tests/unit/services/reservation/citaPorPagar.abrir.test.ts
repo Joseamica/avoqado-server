@@ -126,7 +126,7 @@ beforeEach(() => {
   prismaMock.$executeRaw.mockResolvedValue(0)
   prismaMock.$queryRaw.mockReset().mockResolvedValue(apartadoBloqueado())
   prismaMock.reservation.findFirst.mockReset().mockResolvedValue(null)
-  prismaMock.reservation.count.mockReset().mockResolvedValue(0)
+  prismaMock.reservation.groupBy.mockReset().mockResolvedValue([])
   prismaMock.slotHold.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.slotHold.findMany.mockReset().mockResolvedValue([])
   prismaMock.slotHold.update.mockReset().mockResolvedValue({})
@@ -217,7 +217,7 @@ describe('D7 · abrirCitaPorPagar', () => {
         status: 'ESPERANDO_PAGO',
         OR: [{ checkoutSessionId: null }, { checkoutSessionId: 'cs_d7' }],
       },
-      data: { checkoutSessionId: 'cs_d7' },
+      data: { checkoutSessionId: 'cs_d7', ecommerceMerchantId: comercio.id },
     })
     expect(abierta).toMatchObject({
       checkout: { id: 'cita-por-pagar-d7' },
@@ -404,9 +404,12 @@ describe('D7 · abrirCitaPorPagar', () => {
       sinCambios()
     })
 
+    /** Tantas citas de otras profesionistas, justo en la preparación de ésta. */
+    const deOtra = (_count: number) => ({ startsAt: FIN, endsAt: FIN_DEL_BLOQUE, blockedEndsAt: FIN_DEL_BLOQUE, _count })
+
     it('A8: dos profesionistas con cupo global de uno → la preparación llena el cupo aunque la suya esté libre', async () => {
       getReservationSettings.mockResolvedValue(ajustes({ pacingMaxPerSlot: 1 }))
-      prismaMock.reservation.count.mockResolvedValue(1) // la cita de la otra profesionista empieza en esta preparación
+      prismaMock.reservation.groupBy.mockResolvedValue([deOtra(1)]) // la cita de la otra profesionista empieza en esta preparación
 
       await expect(abrirCitaPorPagar(entrada())).rejects.toMatchObject(horarioNoDisponible)
       expect(prismaMock.slotHold.findMany).toHaveBeenCalledWith(
@@ -427,17 +430,17 @@ describe('D7 · abrirCitaPorPagar', () => {
         scheduling: { capacityMode: 'pacing', pacingMaxPerSlot: null },
         publicBooking: { showStaffPicker: false },
       })
-      prismaMock.reservation.count.mockResolvedValue(3)
+      prismaMock.reservation.groupBy.mockResolvedValue([deOtra(3)])
 
       await abrirCitaPorPagar(entrada())
 
-      expect(prismaMock.reservation.count).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.groupBy).not.toHaveBeenCalled()
       expect(createCheckoutSession).toHaveBeenCalledTimes(1)
     })
 
     it('regresión: con el cupo global libre y la profesionista libre, se aparta y se cobra', async () => {
       getReservationSettings.mockResolvedValue(ajustes({ pacingMaxPerSlot: 2 }))
-      prismaMock.reservation.count.mockResolvedValue(1)
+      prismaMock.reservation.groupBy.mockResolvedValue([deOtra(1)])
 
       await abrirCitaPorPagar(entrada())
 

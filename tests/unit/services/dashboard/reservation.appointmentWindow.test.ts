@@ -1,4 +1,5 @@
 import { createReservation } from '@/services/dashboard/reservation.dashboard.service'
+import * as appointmentSlotHoldService from '@/services/reservation/appointmentSlotHold.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { Prisma } from '@prisma/client'
 
@@ -71,7 +72,7 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
   /** Lo que realmente quedó guardado en la fila. */
   const persisted = () => (prismaMock.reservation.create as jest.Mock).mock.calls[0][0].data
 
-  const book = (overrides: Record<string, unknown>) =>
+  const book = (overrides: Record<string, unknown>, writeOrigin: 'PUBLIC' | 'DASHBOARD' = 'PUBLIC') =>
     createReservation(
       venueId,
       {
@@ -81,7 +82,7 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
         partySize: 1,
         ...overrides,
       } as any,
-      { writeOrigin: 'PUBLIC' },
+      { writeOrigin },
     )
 
   beforeEach(() => {
@@ -92,12 +93,14 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
     ;(prismaMock as any).$executeRaw = jest.fn().mockResolvedValue(0)
     prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.reservationSettings.findUnique.mockResolvedValue(null) // defaults: defaultDurationMin 60
+    // El horario del negocio tiene sus pruebas en horario-con-la-pagina-abierta (hz:7adb287b:D1).
+    jest.spyOn(appointmentSlotHoldService, 'exigirHorarioDelNegocio').mockResolvedValue()
     prismaMock.product.findFirst.mockResolvedValue(service(manicureId, 90) as any)
     prismaMock.product.findMany.mockResolvedValue([service(manicureId, 90), service(retiroId, 35)] as any)
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
     prismaMock.table.findFirst.mockResolvedValue(null)
     prismaMock.reservation.findUnique.mockResolvedValue(null)
-    prismaMock.reservation.count.mockResolvedValue(0)
+    prismaMock.reservation.groupBy.mockResolvedValue([])
     prismaMock.slotHold.findMany.mockResolvedValue([] as any)
     prismaMock.reservation.create.mockResolvedValue(createdReservation as any)
     prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
@@ -110,16 +113,35 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
   })
 
   // ── EL BUG ────────────────────────────────────────────────────────────────
-  it('estira el bloque a los 125 min guardados aunque el cliente mandara una ventana de 35', async () => {
-    // La forma exacta que llegaba del widget: el controller público ya había
-    // corregido `duration` sumando el catálogo (90 + 35), pero `endsAt` seguía
-    // siendo el del único servicio que el navegador supo sumar.
-    await book({
-      endsAt: new Date(startsAt.getTime() + 35 * 60_000),
-      duration: 125,
-      productId: manicureId,
-      productIds: [manicureId, retiroId],
-    })
+  it.each([
+    [35, 125],
+    [35, 35],
+    [125, 35],
+  ])(
+    'la página manda un rato de %i y dice %i, y hoy son 125: no se guarda nada y se le dice que cambió (hz:390a177e:D1)',
+    async (rato, dice) => {
+      await expect(
+        book({
+          endsAt: new Date(startsAt.getTime() + rato * 60_000),
+          duration: dice,
+          productId: manicureId,
+          productIds: [manicureId, retiroId],
+        }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'APPOINTMENT_WINDOW_CHANGED', details: { expectedBaseDurationMin: 125 } })
+      expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+    },
+  )
+
+  it('estira el bloque a los 125 min guardados aunque recepción mandara una ventana de 35', async () => {
+    await book(
+      {
+        endsAt: new Date(startsAt.getTime() + 35 * 60_000),
+        duration: 125,
+        productId: manicureId,
+        productIds: [manicureId, retiroId],
+      },
+      'DASHBOARD',
+    )
 
     const row = persisted()
     expect(row.duration).toBe(125)
@@ -127,12 +149,15 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
   })
 
   it('nunca guarda un bloque más corto que la `duration` de la cita', async () => {
-    await book({
-      endsAt: new Date(startsAt.getTime() + 35 * 60_000),
-      duration: 125,
-      productId: manicureId,
-      productIds: [manicureId, retiroId],
-    })
+    await book(
+      {
+        endsAt: new Date(startsAt.getTime() + 35 * 60_000),
+        duration: 125,
+        productId: manicureId,
+        productIds: [manicureId, retiroId],
+      },
+      'DASHBOARD',
+    )
 
     const row = persisted()
     const intervaloMin = (row.endsAt.getTime() - row.startsAt.getTime()) / 60_000
@@ -146,16 +171,26 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
       totalDurationDelta: 15,
     })
 
-    await book({
-      endsAt: new Date(startsAt.getTime() + 35 * 60_000),
-      duration: 125,
-      productId: manicureId,
-      productIds: [manicureId, retiroId],
-    })
+    // La página manda el total (140); recepción, sólo los servicios (125).
+    for (const [minutos, origen] of [
+      [140, 'PUBLIC'],
+      [125, 'DASHBOARD'],
+    ] as const) {
+      await book(
+        {
+          endsAt: new Date(startsAt.getTime() + minutos * 60_000),
+          duration: minutos,
+          productId: manicureId,
+          productIds: [manicureId, retiroId],
+        },
+        origen,
+      )
 
-    const row = persisted()
-    expect(row.duration).toBe(140) // 90 + 35 + 15
-    expect(row.endsAt).toEqual(new Date(startsAt.getTime() + 140 * 60_000))
+      const row = persisted()
+      expect(row.duration).toBe(140) // 90 + 35 + 15
+      expect(row.endsAt).toEqual(new Date(startsAt.getTime() + 140 * 60_000))
+      ;(prismaMock.reservation.create as jest.Mock).mockClear()
+    }
   })
 
   // ── REGRESIÓN: lo que ya funcionaba no se toca ────────────────────────────
@@ -178,12 +213,15 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
     prismaMock.product.findMany.mockResolvedValue([service(manicureId, 90)] as any)
 
     // Recepción aparta 2 h para un servicio de 90 min (cliente lenta, limpieza…).
-    await book({
-      endsAt: new Date(startsAt.getTime() + 120 * 60_000),
-      duration: 120,
-      productId: manicureId,
-      productIds: [manicureId],
-    })
+    await book(
+      {
+        endsAt: new Date(startsAt.getTime() + 120 * 60_000),
+        duration: 120,
+        productId: manicureId,
+        productIds: [manicureId],
+      },
+      'DASHBOARD',
+    )
 
     const row = persisted()
     expect(row.duration).toBe(120)
@@ -195,12 +233,15 @@ describe('createReservation — la ventana de la cita la manda el catálogo', ()
 
     // Recepción aparta 75 min de calendario para un servicio de 60: el bloque
     // largo se respeta y `duration` sigue siendo la del servicio.
-    await book({
-      endsAt: new Date(startsAt.getTime() + 75 * 60_000),
-      duration: 60,
-      productId: manicureId,
-      productIds: [manicureId],
-    })
+    await book(
+      {
+        endsAt: new Date(startsAt.getTime() + 75 * 60_000),
+        duration: 60,
+        productId: manicureId,
+        productIds: [manicureId],
+      },
+      'DASHBOARD',
+    )
 
     const row = persisted()
     expect(row.duration).toBe(60)

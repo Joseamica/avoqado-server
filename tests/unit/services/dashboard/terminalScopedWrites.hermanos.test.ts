@@ -36,7 +36,7 @@ describe('deleteTpv — borrar una terminal borra dentro del negocio', () => {
 
     await deleteTpv(venueId, terminalId)
 
-    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: terminalId, venueId } })
+    expect(prismaMock.terminal.delete).toHaveBeenCalledWith({ where: { id: terminalId, venueId, activatedAt: null } })
     expect(auditActions()).toContain('TPV_DELETED')
   })
 
@@ -64,7 +64,9 @@ describe('generateActivationCode — el código se escribe dentro del ámbito de
     const result = await generateActivationCode(terminalId, 'staff-1', { venueId })
 
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId, venueId } }))
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId, venueId } }))
+    expect(prismaMock.terminal.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: terminalId, venueId, activatedAt: null } }),
+    )
     expect(result.activationCode).toHaveLength(6)
   })
 
@@ -73,14 +75,14 @@ describe('generateActivationCode — el código se escribe dentro del ámbito de
 
     const scoped = { id: terminalId, venue: { organizationId: 'org-1' } }
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: scoped }))
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: scoped }))
+    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { ...scoped, activatedAt: null } }))
   })
 
   it('sin ámbito (superadmin y alta interna) sigue filtrando sólo por id', async () => {
     await generateActivationCode(terminalId, 'staff-1')
 
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId } }))
-    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId } }))
+    expect(prismaMock.terminal.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: terminalId, activatedAt: null } }))
   })
 
   it('si la terminal se mudó entre la lectura y la escritura, responde 404 y no entrega un código', async () => {

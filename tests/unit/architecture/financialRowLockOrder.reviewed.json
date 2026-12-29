@@ -442,6 +442,11 @@
       "loops": 0,
       "reason": "La Order y ascendencia están poseídas antes de Payments; una Payment o unión por id ASC. En bucle no introduce Orders nuevas (R5/R6). R8 sólo admite la fecha contable interna fijada por Cambio; no cambia el conjunto, orden ni duración de los candados."
     },
+    "src/services/exchanges/exchangeMarks.ts#cuentasDeLaCompraBloqueadaEnTx#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:801a9cf9:D2: reentrada del MISMO conjunto, salvo que un Cambio haya confirmado su crédito mientras se esperaba el candado: entonces suma la venta de origen, siempre más vieja que la poseída (createdAt DESC: hija → origen, el orden canónico entre Orders). Va tras el Payment de la hija; quien posee el origen no espera ese Payment sin antes poseer a la hija, y un 40P01 lo repite withDeadlockRetry. Cruce probado en PostgreSQL (recorrido/carrera.py de la auditoría)."
+    },
     "src/services/dashboard/refund.dashboard.service.ts#devolverUnCobroEnTx#bloquearCobroParaReembolso": {
       "count": 1,
       "loops": 0,
@@ -832,6 +837,11 @@
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas."
     },
+    "src/services/referrals/referralCapture.service.ts#calificarSiYaSePago#onOrderPaid": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:f0195707:D1: corre DESPUÉS del commit de captureReferral, sin transacción ni filas retenidas; onOrderPaid abre la suya y aparta sólo la Order de esa venta. Cruces en PostgreSQL: con el cobro, referidoTrasElCobro.integration; con la devolución, paymentEffectsReview.integration."
+    },
     "src/services/referrals/referralRefund.service.ts#revertReferralRewardForOrder#revertQualifiedReferral": {
       "count": 1,
       "loops": 0,
@@ -871,6 +881,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Varias Orders: pasa el conjunto COMPLETO una sola vez al helper canónico, nunca por grupos; sesiones/vales previos cuando aplican."
+    },
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.abrirDevolucionEnTerminal#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Una venta y su ascendencia en una transacción propia que sólo relee el Payment, sin apartarlo; no espera después ningún otro candado. Cruce real con el saldo a favor en repeticionBajoCandado.integration.test.ts."
     },
     "src/services/terminal-payment.service.ts#TerminalPaymentService.closeRow#closeRowFromPaymentTx": {
       "count": 1,

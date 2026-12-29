@@ -193,6 +193,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   get_activity_log: 'read',
   get_announcement: 'read',
   get_cash_drawer_status: 'read',
+  get_catalog_import_changes: 'read',
   get_catalog_item: 'read',
   get_crypto_operation: 'read',
   get_device_performance: 'read',
@@ -232,6 +233,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_applied_discounts: 'read',
   list_areas: 'read',
   list_asset_types: 'read',
+  list_cash_drawer_no_sale_opens: 'read',
   list_cash_drawer_sessions: 'read',
   list_cash_without_drawer: 'read',
   list_catalog_items: 'read',
@@ -847,6 +849,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'parts',
             // Cancelar una cita (`cancel_reservation`, hz:9bf53679:D3): la que se VIO a esa hora; si la reagendaron, no se cancela.
             'expectedStartsAt',
+            // Cancelar una función sin cobrar (`cancel_hybrid_contract`, hz:3d4be3d8:D1): con las que se cobran junto, que la vista previa nombró.
+            'alsoCancelContractIds',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

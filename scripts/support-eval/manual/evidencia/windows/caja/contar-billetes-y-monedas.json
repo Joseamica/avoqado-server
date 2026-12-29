@@ -1,0 +1,219 @@
+{
+  "pagina": "windows/caja/contar-billetes-y-monedas",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "0cdb6f88e085e2f7d8de13f19a1504c7444fad6b",
+  "version": "sin publicar; sale en 2.25.88 o después",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 787,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 95,
+      "cita": "CURRENT(\"Caja actual\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 927,
+      "cita": "text = if (abriendo) \"Abriendo…\" else \"Abrir caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1172,
+      "cita": "text = \"Cerrar caja\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 101,
+      "cita": "internal const val CONTAR_BILLETES = \"Contar billetes y monedas\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 270,
+      "cita": "LlamadaAContar(conteo, contadoCents(), enabled = !cerrando) { contando = true }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 166,
+      "cita": "LlamadaAContar(conteo, fondoCents(), enabled = !abriendo) { contando = true }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 539,
+      "cita": ".semantics { contentDescription = when (tecla) { BORRAR -> \"Borrar\"; '.' -> \"Punto\"; else -> \"Tecla $tecla\" } },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 425,
+      "cita": "BotonDePieza(Icons.Filled.Add, \"Agregar uno: $nombre\", visible = true) { cambiar(1) }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 103,
+      "cita": "internal const val OTRO_IMPORTE = \"Otro importe\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 576,
+      "cita": "Text(\"Total contado\", style = MaterialTheme.typography.bodySmall, color = tinta.copy(alpha = 0.8f))"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 102,
+      "cita": "internal const val USAR_ESTE_TOTAL = \"Usar este total\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 152,
+      "cita": "amountText = conteo.textoDelCampo"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 132,
+      "cita": "TextButton(onClick = onContar, enabled = enabled) { Text(\"Editar\", fontWeight = FontWeight.SemiBold) }"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 100,
+      "cita": "amountText = conteo.textoDelCampo"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3768
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3828
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 434
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 434
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 434
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La suma se hace en el aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoDeEfectivo.kt",
+      "linea": 61
+    },
+    {
+      "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1749
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: es opcional, el monto se sigue escribiendo a mano",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 264
+    },
+    {
+      "ruta": "Antes: sólo suma; al guardar viaja el total",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoDeEfectivo.kt",
+      "linea": 66
+    },
+    {
+      "ruta": "Qué contar al abrir: sólo el fondo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 96
+    },
+    {
+      "ruta": "Qué contar al cerrar: lo que hay dentro del cajón, con el fondo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 148
+    },
+    {
+      "ruta": "Problema: con algo contado, tocar fuera no cierra la ventana",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 130
+    },
+    {
+      "ruta": "Problema: se sale con «Cancelar» (en WINDOWS, con la X)",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 325
+    },
+    {
+      "ruta": "Problema: otro total a mano quita el detalle",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt",
+      "linea": 124
+    },
+    {
+      "ruta": "Problema: hasta 9999 piezas",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoDeEfectivo.kt",
+      "linea": 82
+    },
+    {
+      "ruta": "Problema: se cuenta sin ver lo esperado",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 245
+    },
+    {
+      "ruta": "Problema: nota al cerrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
+      "linea": 278
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el Alienware del laboratorio (Windows 11, 1920x1080, mouse y teclado; sin pantalla táctil)",
+    "version": "2.25.87-escritorio: paquete de prueba armado de 0cdb6f88e (rama feat/contar-billetes-y-monedas, junto con develop), contra un SERVIDOR local propio en el 3096 con Toxiproxy delante",
+    "apkSha256": "deea2615bd81fcca6e3f4f4b2ba51e3fe3bc6740362be944c609f659c3a8986e",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-26-conteo-por-billetes/aparato/fijo/r15-win-contar.jpg",
+      "docs/audit/2026-12-26-conteo-por-billetes/aparato/fijo/r15-win-titulo.jpg",
+      "docs/audit/2026-12-26-conteo-por-billetes/aparato/fijo/r15-win-aviso.jpg",
+      "docs/audit/2026-12-26-conteo-por-billetes/aparato/fijo/r15-win-corte.jpg",
+      "docs/audit/2026-12-26-conteo-por-billetes/aparato/fijo/r13-win-01-flechas.png"
+    ],
+    "filasCreadas": [
+      "CashDrawerSession cmy7at3qw00l9gtd224i4pkfc: abierta contando 1 billete de $1,000 y $2.50 en «Otro importe» ($1,002.50), retiro de $500 y cerrada contando 1 billete de $500 con «Cerrar con este conteo» ($500.00)"
+    ],
+    "nota": "Avoqado Wellness, Main Owner (seed). *Más* → *Caja* → *Abrir caja* → *Contar billetes y monedas*: se teclea 1 en $1,000, clic en el título «Otro importe» y 2.50 → *Usar este total* → *Abrir caja*. Al cerrar, el conteo igual al retiro saca el aviso con sus dos salidas. Flechas, Enter y Tab con el teclado físico: vuelta anterior (r13, 04ae052c4)."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

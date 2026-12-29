@@ -18,6 +18,7 @@ jest.mock('@/config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 jest.mock('@/services/shared/turnoDeCaja', () => ({
+  acotarOpenedAt: jest.requireActual('@/services/shared/turnoDeCaja').acotarOpenedAt,
   abrirTurnoDeCaja: jest.fn().mockResolvedValue({ cashDrawerSessionId: 'session-1', shiftId: null, cajaCreada: true, shiftCreado: false }),
   cerrarTurnoDeCaja: jest.fn().mockResolvedValue({ shiftCerradoId: null }),
   turnoAbiertoDeLaCaja: jest.fn().mockResolvedValue(null),
@@ -246,6 +247,69 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
     const [hoy, ayer] = h.sessions
     expect(porId(hoy.events as any[])['srv-ev-d3'].paymentIdempotencyKey).toBe('K-d3')
     expect(porId(ayer.events as any[])['srv-ev-ayer'].paymentIdempotencyKey).toBe('K-ayer')
+  })
+})
+
+// hz:ddb06eb6:D2: la venta en efectivo cobrada sin internet decía en «Movimientos» la hora en que SUBIÓ. `createdAt` sigue siendo la
+// llegada (la usan las reglas de dinero; founder, 16-nov) y la hora real viaja aparte, en la misma lectura de pagos.
+describe('hora del cobro · cada venta del servidor dice a qué hora se cobró', () => {
+  const LLEGADA = '2026-11-12T22:00:00.000Z'
+  const evento = (id: string, over: Record<string, any> = {}) =>
+    row({ id: `ev-${id}`, type: 'CASH_SALE', amount: 40, localId: `srv-cash-sale:${id}`, createdAt: new Date(LLEGADA), ...over })
+  const conEventos = (events: any[]) => ({ ...sesion(), events })
+
+  it('🔴 varias que subieron juntas: cada una con SU hora, y `createdAt` sigue siendo la de llegada', async () => {
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(conEventos([evento('a'), evento('b')])) }
+    sembrarPagos(
+      jest.fn().mockResolvedValue([
+        { id: 'b', idempotencyKey: 'K-b', horaDelCobro: new Date('2026-11-12T20:47:10.000Z') },
+        { id: 'a', idempotencyKey: 'K-a', horaDelCobro: new Date('2026-11-12T20:30:05.000Z') },
+      ]),
+    )
+
+    const ev = porId((await getCurrentSession(VENUE, true))!.events as any[])
+
+    expect(ev['ev-a']).toMatchObject({ horaDelCobro: '2026-11-12T20:30:05.000Z', createdAt: LLEGADA, paymentIdempotencyKey: 'K-a' })
+    expect(ev['ev-b']).toMatchObject({ horaDelCobro: '2026-11-12T20:47:10.000Z', createdAt: LLEGADA, paymentIdempotencyKey: 'K-b' })
+  })
+
+  it('hora desconocida (app vieja, panel, reloj descartado) ⇒ null; pago que no se encontró ⇒ sin el campo', async () => {
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(conEventos([evento('sin-hora'), evento('movido')])) }
+    sembrarPagos(jest.fn().mockResolvedValue([{ id: 'sin-hora', idempotencyKey: null, horaDelCobro: null }]))
+
+    const ev = porId((await getCurrentSession(VENUE, true))!.events as any[])
+
+    expect(ev['ev-sin-hora']).toMatchObject({ horaDelCobro: null, createdAt: LLEGADA })
+    expect(ev['ev-movido']).not.toHaveProperty('horaDelCobro')
+  })
+
+  it('reembolsos, entradas, retiros y apertura salen sin el campo', async () => {
+    const otros = [
+      row({ id: 'ev-open', type: 'OPEN', amount: 1000 }),
+      row({ id: 'ev-in', type: 'PAY_IN', amount: 100, localId: 'local-in' }),
+      row({ id: 'ev-out', type: 'PAY_OUT', amount: 20, localId: 'local-out' }),
+      row({ id: 'ev-refund', type: 'PAY_OUT', amount: 40, localId: 'srv-refund:reemb' }),
+    ]
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(conEventos([...otros, evento('a')])) }
+    sembrarPagos(jest.fn().mockResolvedValue([{ id: 'a', idempotencyKey: 'K-a', horaDelCobro: new Date('2026-11-12T20:30:05.000Z') }]))
+
+    const ev = porId((await getCurrentSession(VENUE, true))!.events as any[])
+
+    for (const { id } of otros) expect(ev[id]).not.toHaveProperty('horaDelCobro')
+  })
+
+  it('60 ventas o 1: la misma única lectura de pagos', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `p${i}`)
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(conEventos(ids.map(id => evento(id)))) }
+    const findMany = sembrarPagos(
+      jest.fn().mockResolvedValue(ids.map(id => ({ id, idempotencyKey: id, horaDelCobro: new Date('2026-11-12T20:30:05.000Z') }))),
+    )
+
+    const s = await getCurrentSession(VENUE, true)
+
+    expect(findMany).toHaveBeenCalledTimes(1)
+    expect(findMany.mock.calls[0][0].select).toEqual({ id: true, idempotencyKey: true, horaDelCobro: true })
+    expect((s!.events as any[]).every(e => e.horaDelCobro === '2026-11-12T20:30:05.000Z')).toBe(true)
   })
 })
 

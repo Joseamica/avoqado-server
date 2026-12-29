@@ -31,6 +31,7 @@ import {
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
+import { loVistoCambio } from '@/services/shared/loVistoCambio'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { fichaVigenteEnTx } from '@/services/customer/fichaVigente'
 import prisma from '../../utils/prismaClient'
@@ -38,7 +39,7 @@ import { conPlazo } from '@/utils/conPlazo'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
 import { getReservationSettings, isStaffAware, type ReservationConfig } from './reservationSettings.service'
-import { countAppointmentOccupancy, effectiveAppointmentPacing } from './reservationAvailability.service'
+import { countAppointmentOccupancy, effectiveAppointmentPacing, maximoALaVez } from './reservationAvailability.service'
 import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import emailService from '../email.service'
 import { devolverDepositoPedido } from '../payments/devolucionDelDeposito'
@@ -60,12 +61,14 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
   assertLegacyAppointmentDurationFloor,
-  resolveAppointmentBaseDurationIfAllAppointments,
+  appointmentWindowChanged,
   resolveBufferAfterMin,
+  MAX_BOOKED_PRODUCTS,
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
 } from '@/services/reservation/resolveAppointmentWindow'
+import { EVENTO_NO_SE_RESERVA_EN_LINEA, rechazarMoverUnEvento } from '@/services/reservation/publicReservationCapabilities'
 import {
   assertLegacyStaffEligible,
   assertOrganizationStaffAvailability,
@@ -78,6 +81,7 @@ import {
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { utcTs } from '@/utils/sqlDates'
 import {
+  exigirHorarioDelNegocio,
   llaveDelApartado,
   lockAndValidateNormalAppointmentHold,
   lockAndValidateRescheduleAppointmentHold,
@@ -312,6 +316,51 @@ async function validateLegacyStaffMembership(
 export const reservationOverlapSql = (startsAt: Date, blockedEndsAt: Date): Prisma.Sql =>
   Prisma.sql`"startsAt" < ${utcTs(blockedEndsAt)} AND "blockedEndsAt" > ${utcTs(startsAt)}`
 
+type ProductoConCupo = { id: string; type?: string; eventCapacity: number | null }
+
+const productosConCupo = (tx: Prisma.TransactionClient, venueId: string, ids: string[]): Promise<ProductoConCupo[]> =>
+  tx.product.findMany({
+    where: { id: { in: ids }, venueId, eventCapacity: { gt: 0 } },
+    select: { id: true, type: true, eventCapacity: true },
+    take: MAX_BOOKED_PRODUCTS,
+  })
+
+/**
+ * Las personas de la reserva caben en el cupo en línea de cada uno de sus eventos, contando también las que lo traen junto a una cita.
+ * Cuentan las que coinciden a la vez: dos que van una después de la otra ocupan un solo lugar.
+ */
+async function exigirCupoDeEventos(
+  tx: Prisma.TransactionClient,
+  a: {
+    venueId: string
+    productos: ProductoConCupo[]
+    startsAt: Date
+    blockedEndsAt: Date
+    personas: number
+    settings: ReservationConfig
+    excludeReservationId?: string
+  },
+): Promise<void> {
+  for (const { id, type, eventCapacity } of a.productos) {
+    if (!eventCapacity || type === 'APPOINTMENTS_SERVICE') continue
+    const cupo = Math.floor((eventCapacity * a.settings.scheduling.onlineCapacityPercent) / 100)
+    const otras = await tx.$queryRaw<{ partySize: number; startsAt: Date; blockedEndsAt: Date }[]>`
+      SELECT "partySize", "startsAt", "blockedEndsAt"
+      FROM "Reservation"
+      WHERE "venueId" = ${a.venueId}
+        AND ("productId" = ${id} OR ${id} = ANY("productIds"))
+        AND id <> ${a.excludeReservationId ?? ''}
+        AND ${reservationOverlapSql(a.startsAt, a.blockedEndsAt)}
+        AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
+      FOR UPDATE
+    `
+    const ocupados = maximoALaVez(otras.map(r => ({ desde: r.startsAt, hasta: r.blockedEndsAt, lugares: r.partySize ?? 1 })))
+    if (ocupados + a.personas > cupo) {
+      throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
+    }
+  }
+}
+
 export interface RatoDeMesa {
   /** Al editar: el rato es el de esa reserva, y ella misma no cuenta. Lo demás se ignora. */
   reservationId?: string
@@ -536,6 +585,9 @@ export async function createReservation(
         leadProductId,
         productIdsWasProvided,
       })
+      if (esDelCliente && products.some(selected => selected.type === 'EVENT')) {
+        throw new BadRequestError(EVENTO_NO_SE_RESERVA_EN_LINEA)
+      }
       const isAppointment =
         bookedProductIds.length > 0 &&
         products.length === bookedProductIds.length &&
@@ -543,6 +595,8 @@ export async function createReservation(
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
+      // hz:390a177e:D1: lo que la página vende por rato: una cita.
+      const deLaPagina = context.writeOrigin === 'PUBLIC' && products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
@@ -575,23 +629,34 @@ export async function createReservation(
         finalEndsAt = new Date(bloque.finalEndsAt)
         finalDuration = bloque.duration
         blockedEndsAt = new Date(bloque.blockedEndsAt)
-      } else if (context.windowSemantics === 'base') {
+      } else if (context.windowSemantics === 'base' || deLaPagina) {
+        // hz:390a177e:D1: dura lo que hoy dice el catálogo, con sus extras una vez. Si el negocio lo cambió con la página abierta, no se
+        // guarda otra cosa que la que ella vio: 409, y la página trae el catálogo nuevo (founder, 26-dic).
+        const sinBase = context.windowSemantics !== 'base'
         const resolvedWindow = await resolveAppointmentWindow(tx, {
           venueId,
           productIds: bookedProductIds,
           startsAt: data.startsAt,
           baseEndsAt: data.endsAt,
+          traeExtras: sinBase,
           modifierSelections: data.modifierSelections ?? [],
           settings,
         })
+        if (sinBase && data.duration !== resolvedWindow.finalDurationMin) {
+          throw appointmentWindowChanged(resolvedWindow.canonicalBaseDurationMin, data.startsAt)
+        }
         modifierRows = resolvedWindow.modifierRows
         modifierDelta = resolvedWindow.modifierPriceDelta
         finalEndsAt = resolvedWindow.finalEndsAt
         finalDuration = resolvedWindow.finalDurationMin
         blockedEndsAt = resolvedWindow.blockedEndsAt
       } else {
+        const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
+        // Con un producto, el esquema público lo deja para aquí: lo que no es cita ni evento sigue comparándose así.
+        if (context.writeOrigin === 'PUBLIC' && Math.abs(Math.round(rawIntervalDurationMin) - data.duration) > 1) {
+          throw new BadRequestError('La duración no coincide con el rango de fechas')
+        }
         if (isAppointment && isStaffAware(settings)) {
-          const rawIntervalDurationMin = (data.endsAt.getTime() - data.startsAt.getTime()) / 60_000
           await assertLegacyAppointmentDurationFloor(tx, {
             venueId,
             productIds: bookedProductIds,
@@ -604,42 +669,48 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        // hz:fa9494ad:D6: la página de reservas (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que
-        // YA trae los minutos de los extras. Para ella la cita dura lo del catálogo + los extras, una vez, y su ventana es ésa;
-        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40). La app de la clienta (legacy)
-        // sigue como estaba: con su propia duración por omisión, la ventana y la duración se separarían (Codex r1 #4).
-        const baseDelCatalogo =
-          isAppointment && context.writeOrigin === 'PUBLIC' && modifiers.totalDurationDelta !== 0
-            ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
-            : null
-
-        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
+        finalDuration = data.duration + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
 
-        // INVARIANTE: el bloque guardado NUNCA puede ser más corto que la
-        // `duration` que se guarda junto a él.
-        //
-        // El widget suma las duraciones en el navegador y un servicio sin
-        // duración le suma cero, así que mandaba la ventana de un solo servicio;
-        // el servidor ya corregía `duration` sumando el catálogo (con relleno),
-        // pero se quedaba con el `endsAt` corto del cliente. Resultado: la
-        // descripción decía "Duración: 2 h 5 min" y Google Calendar apartaba
-        // 12:45–13:20 — 35 min (Amaena, 2026-08-05; misma familia que
-        // RES-PY45XU). La ventana sólo se ESTIRA: si recepción apartó a
-        // propósito más calendario del que dura el servicio, se respeta.
+        // INVARIANTE: el bloque guardado NUNCA puede ser más corto que la `duration` que se guarda junto a él (Amaena, 2026-08-05; misma
+        // familia que RES-PY45XU). La ventana sólo se ESTIRA: si recepción apartó a propósito más calendario del que dura el servicio, se
+        // respeta.
         const rawEndsAtWithModifiers =
           modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
-        finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
+        finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
+      }
+
+      // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta.
+      if (deLaPagina && !nacePagada && !context.appointmentHoldId) {
+        await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }
 
       let effectiveAssignedStaffId = bloque ? bloque.assignedStaffId : (data.assignedStaffId ?? null)
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
+
+      // hz:390a177e:D1: una cita ya pagada a la que el negocio le volvió producto un servicio ocupa su lugar igual: el mismo candado y el
+      // mismo cupo, sobre el rato que se guarda.
+      if (!isAppointment && deLaPagina) {
+        await lockAppointmentVenue(tx, venueId)
+        const limite = isStaffAware(settings)
+          ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
+          : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
+        const { reservations, holds } = await countAppointmentOccupancy(tx, {
+          venueId,
+          startsAt: data.startsAt,
+          endsAt: finalEndsAt,
+          blockedEndsAt,
+        })
+        if (reservations + holds >= limite) {
+          throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+        }
+      }
 
       if (isAppointment) {
         // The final appointment window is read-only-resolved above. From this
@@ -654,7 +725,7 @@ export async function createReservation(
               venueId,
               holdId: context.appointmentHoldId,
               startsAt: data.startsAt,
-              rawEndsAt: data.endsAt,
+              rawEndsAt: deLaPagina ? finalEndsAt : data.endsAt,
               finalEndsAt,
               productIds: bookedProductIds,
               requestedStaffId: bloque ? (bloque.assignedStaffId ?? undefined) : data.assignedStaffId,
@@ -726,7 +797,7 @@ export async function createReservation(
             checkedAt,
             settings,
             requestedStaffId: effectiveAssignedStaffId ?? undefined,
-            excludeHoldId: undefined,
+            excludeHoldId: context.numeroDeApartado,
           })
         } else if (!lockedHold && effectiveAssignedStaffId) {
           const membership = await validateLegacyStaffMembership(tx, venueId, effectiveAssignedStaffId)
@@ -736,7 +807,7 @@ export async function createReservation(
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
             checkedAt,
-            excludeHoldId: undefined,
+            excludeHoldId: context.numeroDeApartado,
           })
         }
 
@@ -751,6 +822,9 @@ export async function createReservation(
             venueId,
             startsAt: data.startsAt,
             endsAt: finalEndsAt,
+            ...(esDelCliente && { blockedEndsAt }),
+            // hz:bea1acdf:D1: el suyo pudo guardarse justo antes que esta cita (`numeroDeApartado`): no le quita el lugar a ella misma.
+            excludeHoldId: context.numeroDeApartado,
             checkedAt,
           })
           const occupancy = reservations + holds
@@ -859,25 +933,16 @@ export async function createReservation(
         }
       }
 
-      // Layer 3: Product capacity gate
-      if (!isAppointment && leadProductId && product?.eventCapacity) {
-        const onlinePercent = settings.scheduling.onlineCapacityPercent
-        const effectiveCapacity = Math.floor((product.eventCapacity * onlinePercent) / 100)
-
-        const overlappingProductReservations = await tx.$queryRaw<{ partySize: number }[]>`
-          SELECT "partySize"
-          FROM "Reservation"
-          WHERE "venueId" = ${venueId}
-            AND "productId" = ${leadProductId}
-            AND ${reservationOverlapSql(data.startsAt, blockedEndsAt)}
-            AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-          FOR UPDATE
-        `
-
-        const occupiedSeats = overlappingProductReservations.reduce((sum, r) => sum + (r.partySize ?? 1), 0)
-        if (occupiedSeats + requestedPartySize > effectiveCapacity) {
-          throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
-        }
+      // Layer 3: cupo del evento.
+      if (!isAppointment) {
+        await exigirCupoDeEventos(tx, {
+          venueId,
+          productos: products.filter(selected => selected.id === leadProductId),
+          startsAt: data.startsAt,
+          blockedEndsAt,
+          personas: requestedPartySize,
+          settings,
+        })
       }
 
       // Ensure confirmation code is unique within venue
@@ -915,12 +980,12 @@ export async function createReservation(
           depositAmount,
           depositStatus: depositStatus as any,
           depositExpiresAt,
-          idempotencyKey:
-            depositAmount && !nacePagada
+          // hz:0f02ba7c:D5: el número de la página gana, también con anticipo: con él la reconoce su segundo envío.
+          idempotencyKey: context.numeroDeApartado
+            ? llaveDelApartado(venueId, context.numeroDeApartado)
+            : depositAmount && !nacePagada
               ? depositIdempotencyKey
-              : context.numeroDeApartado
-                ? llaveDelApartado(venueId, context.numeroDeApartado)
-                : undefined,
+              : undefined,
           ...(nacePagada && {
             depositPaidAt: nacePagada.pagadaEn,
             depositProcessorRef: nacePagada.paymentIntentId,
@@ -1703,7 +1768,14 @@ export async function cancelReservation(
   // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
   // `deposit` (hz:0e9fdf20:D4): lo que contestó quien canceló sobre el dinero que el CLIENTE ya pagó. `startsAtVisto`: la hora que veía al
   // cancelar; si la cita ya es a otra, 409 y no cambia nada. `procedencia`: para su bitácora.
-  opciones: { decididaEn?: Date; deposit?: DecisionDelDeposito; startsAtVisto?: Date; procedencia?: Record<string, string> } = {},
+  // `clasesVistas` (hz:39ee10e9:D9): cuántas clases del paquete se dijo que regresan; si ya son otras, no se cancela.
+  opciones: {
+    decididaEn?: Date
+    deposit?: DecisionDelDeposito
+    startsAtVisto?: Date
+    procedencia?: Record<string, string>
+    clasesVistas?: number
+  } = {},
 ) {
   const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
@@ -1739,15 +1811,12 @@ export async function cancelReservation(
             // Codex r4 #1: el plazo se mide con el MISMO instante con que la liga admitió la cancelación, no con el reloj de la
             // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
             ahora: decididaEn,
-            policy: {
-              creditRefundMode: recienInscrita(cancelada, cancelledBy, decididaEn) ? 'ALWAYS' : politica.creditRefundMode,
-              creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
-              creditLateRefundPercent: politica.creditLateRefundPercent,
-            },
+            policy: politicaDeSusClases(politica, cancelada, cancelledBy, decididaEn),
             reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
           tx,
         )
+        if (opciones.clasesVistas !== undefined && opciones.clasesVistas !== refundResult.creditsRefunded) throw loVistoCambio()
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación. Si se devuelve, la
         // devolución la hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         // hz:0e9fdf20:D4: si hay algo que preguntar y nadie lo contestó, se cancela igual y su dinero queda sin decidir.
@@ -1853,6 +1922,35 @@ function recienInscrita(reserva: Inscrita, quien: string, ahora: Date): boolean 
   return !!reserva.confirmedAt && ahora.getTime() - reserva.confirmedAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
 }
 
+/** La política de las clases de su paquete para ESTA cancelación. La usan quien cancela y quien lo dice antes. */
+const politicaDeSusClases = (
+  { creditRefundMode, creditFreeRefundHoursBefore, creditLateRefundPercent }: ReservationConfig['cancellation'],
+  reserva: Inscrita,
+  quien: string,
+  ahora: Date,
+) => ({
+  creditRefundMode: recienInscrita(reserva, quien, ahora) ? ('ALWAYS' as const) : creditRefundMode,
+  creditFreeRefundHoursBefore,
+  creditLateRefundPercent,
+})
+
+/** hz:39ee10e9:D9 · Las clases de su paquete que le regresarían si `quien` cancela esta reserva en `ahora`: la cuenta de `cancelReservation`. */
+export async function clasesAlCancelar(
+  reserva: Inscrita & { id: string; venueId: string; startsAt: Date; classTimeChangedAt: Date | null },
+  quien: string,
+  ahora: Date,
+) {
+  const politica = politicaDeCancelacionDeLaReserva((await getReservationSettings(reserva.venueId)).cancellation, reserva, ahora)
+  const { clasesQueRegresan } = await import('./creditPack.public.service')
+  return clasesQueRegresan({
+    venueId: reserva.venueId,
+    reservationId: reserva.id,
+    startsAt: reserva.startsAt,
+    policy: politicaDeSusClases(politica, reserva, quien, ahora),
+    ahora,
+  })
+}
+
 /** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */
 const LECTURA_DEL_DEPOSITO = {
   depositStatus: true,
@@ -1865,6 +1963,8 @@ const LECTURA_DEL_DEPOSITO = {
 // ---- Update ----
 
 export interface UpdateReservationInput {
+  /** Sólo para comprobar que sigue siendo el mismo: no se escribe (hz:01434b10:D5). */
+  customerId?: string | null
   startsAt?: Date
   endsAt?: Date
   duration?: number
@@ -1887,6 +1987,8 @@ interface UpdateReservationOptions {
   horarioVisto?: HorarioVisto
   /** El horario que tenía al tomarla: el que de verdad cambió. Leído antes, otra persona pudo moverla en medio (hz:4088e050:D6). */
   alTomarla?: (antes: Pick<Reservation, 'startsAt' | 'endsAt'>) => void
+  /** El formulario «Editar» de las apps (hz:01434b10:D5): un nombre sin cliente es pasarla a invitado, no corregirlo. */
+  desdeLaApp?: boolean
 }
 
 /** hz:4088e050:D6: el horario que tenía enfrente quien reagenda. Sin él (apps ya instaladas) no se compara nada. */
@@ -2009,6 +2111,26 @@ const cambiaElContacto = (
   actual: { guestPhone?: string | null; guestEmail?: string | null } | null | undefined,
 ): boolean => (data.guestEmail !== undefined && !igualContacto(data.guestEmail, actual?.guestEmail)) || cambiaElTelefono(data, actual)
 
+/**
+ * hz:01434b10:D5: ¿la edición quiere pasar la reserva a otra persona? No se puede, como en Square: de su cliente son el paquete, el
+ * anticipo, la cuenta y la liga que ya le llegó. Antes se tiraba el id y la app decía «actualizada». La ficha juntada con la suya es la
+ * misma persona. «Continuar como invitado» en las apps ya instaladas también lo intenta (`desdeLaApp`): al conservar al cliente mandan su
+ * id y ningún nombre; al pasarla a invitado, el nombre y ningún id. La reserva seguía a nombre del cliente y su recordatorio podía irse
+ * al otro. Fuera de la app (MCP), un nombre es corregir los datos de esa cita y se puede.
+ */
+async function cambiaDePersona(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { customerId: string | null },
+  data: Pick<UpdateReservationInput, 'customerId' | 'guestName'>,
+  desdeLaApp = false,
+): Promise<boolean> {
+  if (!data.customerId) return desdeLaApp && !!reservation.customerId && data.guestName != null
+  if (data.customerId === reservation.customerId) return false
+  const ficha = await tx.customer.findFirst({ where: { id: data.customerId, venueId }, select: { juntadaConId: true } })
+  return !ficha?.juntadaConId || ficha.juntadaConId !== reservation.customerId
+}
+
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
 
@@ -2039,7 +2161,9 @@ export async function updateReservation(
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
+    const otraPersona = await cambiaDePersona(tx, venueId, reservation, data, options.desdeLaApp)
     if (
+      otraPersona ||
       (data.partySize !== undefined && data.partySize !== reservation.partySize) ||
       (data.productId !== undefined && data.productId !== reservation.productId)
     ) {
@@ -2051,9 +2175,18 @@ export async function updateReservation(
             select: { orderNumber: true },
           })
       if (unida || cuenta) {
+        const suCuenta = `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}`
         throw new BadRequestError(
-          `Esta reserva ya tiene su cuenta${cuenta ? ` ${cuenta.orderNumber}` : ''}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
+          otraPersona
+            ? `${suCuenta}, a nombre de su cliente: no puede cambiar de cliente. Revisa esa cuenta antes de cancelarla.`
+            : `${suCuenta}, que no cambiaría sola: ya no se le pueden cambiar las personas ni el servicio. Para sumar a alguien, agenda otra reserva.`,
           'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+        )
+      }
+      if (otraPersona) {
+        throw new BadRequestError(
+          'Esta reserva no puede cambiar de cliente. Cancélala y agenda otra a nombre de la persona correcta.',
+          'RESERVATION_CUSTOMER_LOCKED',
         )
       }
       // hz:nube0000:na59c6c6 (Codex código r1 #1): sólo le quedan canceladas, y el efectivo cobrado sin red puede revivir una ahora mismo. Se
@@ -2315,6 +2448,11 @@ export async function updateReservation(
       })
     }
 
+    // hz:7adb287b:D1: la clienta que cambia su cita sin apartado (con él, se revisó al apartar).
+    if (context.writeOrigin === 'PUBLIC' && isAppointmentReservation && windowChanged) {
+      await exigirHorarioDelNegocio(tx, { venueId, startsAt: newStartsAt, endsAt: newEndsAt, settings })
+    }
+
     const pacingLimit = staffAware
       ? settings.scheduling.pacingMaxPerSlot
       : options.enforceLegacyAppointmentPacing
@@ -2326,6 +2464,7 @@ export async function updateReservation(
         venueId,
         startsAt: newStartsAt,
         endsAt: newEndsAt,
+        ...(context.writeOrigin === 'PUBLIC' && { blockedEndsAt: effectiveBlockedEndsAt }),
         checkedAt,
         excludeReservationId: reservation.id,
       })
@@ -2401,25 +2540,18 @@ export async function updateReservation(
       }
     }
 
-    if (!isAppointmentReservation && newProductId && product?.eventCapacity) {
-      const onlinePercent = settings.scheduling.onlineCapacityPercent
-      const effectiveCapacity = Math.floor((product.eventCapacity * onlinePercent) / 100)
-
-      const overlappingProductReservations = await tx.$queryRaw<{ partySize: number }[]>`
-        SELECT "partySize"
-        FROM "Reservation"
-        WHERE "venueId" = ${venueId}
-          AND "productId" = ${newProductId}
-          AND id <> ${reservationId}
-          AND ${reservationOverlapSql(newStartsAt, effectiveBlockedEndsAt)}
-          AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-        FOR UPDATE
-      `
-      const occupiedSeats = overlappingProductReservations.reduce((sum, r) => sum + (r.partySize ?? 1), 0)
-
-      if (occupiedSeats + newPartySize > effectiveCapacity) {
-        throw new ConflictError('No hay espacio disponible para este servicio en el horario seleccionado')
-      }
+    // Sólo si pide un lugar que no tenía: una nota, o acortarla, se guarda aunque el evento ya esté lleno.
+    const pideOtroRato = newStartsAt < reservation.startsAt || effectiveBlockedEndsAt > (reservation.blockedEndsAt ?? reservation.endsAt)
+    if (pideOtroRato || productIdentity.changed || newPartySize > reservation.partySize) {
+      await exigirCupoDeEventos(tx, {
+        venueId,
+        productos: newProductIds.length > 1 ? await productosConCupo(tx, venueId, newProductIds) : product ? [product] : [],
+        startsAt: newStartsAt,
+        blockedEndsAt: effectiveBlockedEndsAt,
+        personas: newPartySize,
+        settings,
+        excludeReservationId: reservationId,
+      })
     }
 
     if (identityChanged) {
@@ -2846,6 +2978,17 @@ async function rescheduleAppointmentWithHold(args: {
       return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
     }
 
+    // Con apartado, las reglas se revisan aquí: el negocio pudo volverlo evento después de que ella apartó la hora.
+    await rechazarMoverUnEvento(tx, reservation)
+
+    // La reserva que se mueve también aporta su buffer a la comparación.
+    // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
+    // exactamente el mismo resultado.
+    const rescheduledBlockedEndsAt = applyBufferToEndsAt(
+      lockedHold.endsAt,
+      await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
+    )
+
     if (isStaffAware(settings)) {
       if (!lockedHold.staffId) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
@@ -2856,6 +2999,7 @@ async function rescheduleAppointmentWithHold(args: {
         productIds: lockedHold.productIds,
         startsAt: newStartsAt,
         endsAt: lockedHold.endsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
         checkedAt: lockedHold.checkedAt,
         settings,
         excludeReservationId: reservation.id,
@@ -2867,6 +3011,7 @@ async function rescheduleAppointmentWithHold(args: {
         staffId: lockedHold.staffId,
         startsAt: newStartsAt,
         endsAt: lockedHold.endsAt,
+        blockedEndsAt: rescheduledBlockedEndsAt,
         checkedAt: lockedHold.checkedAt,
         excludeReservationId: reservation.id,
         excludeHoldId: lockedHold.id,
@@ -2883,17 +3028,9 @@ async function rescheduleAppointmentWithHold(args: {
       }
     }
 
-    // La reserva que se mueve también aporta su buffer a la comparación.
-    // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
-    // exactamente el mismo resultado.
-    const rescheduledBlockedEndsAt = applyBufferToEndsAt(
-      lockedHold.endsAt,
-      await resolveBufferAfterMin(tx, { venueId, productIds: reservationBookedProductIds(reservation) }),
-    )
-
-    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. Las revisiones de
-    // arriba sólo llegan al fin del servicio: la preparación invadía la cita que otra clienta está pagando. El apartado propio es
-    // de reagendar, no de pago: no se excluye nada.
+    // hz:ea4f509b:D7 F5: el bloque COMPLETO (con preparación) contra los apartados de pago de su profesionista. La revisión de
+    // arriba mide los apartados sólo hasta el fin del servicio: la preparación invadía la cita que otra clienta está pagando. El
+    // apartado propio es de reagendar, no de pago: no se excluye nada.
     if (
       reservation.assignedStaffId &&
       (await choqueConApartadoDePago(tx, {
@@ -2922,6 +3059,17 @@ async function rescheduleAppointmentWithHold(args: {
         throw new ConflictError(`Mesa tiene conflicto con reservación ${tableConflicts[0].confirmationCode}`)
       }
     }
+
+    // hz:390a177e:D1: un evento, solo o con su cita, tampoco se mueve encima de uno lleno.
+    await exigirCupoDeEventos(tx, {
+      venueId,
+      productos: await productosConCupo(tx, venueId, reservationBookedProductIds(reservation)),
+      startsAt: newStartsAt,
+      blockedEndsAt: rescheduledBlockedEndsAt,
+      personas: reservation.partySize,
+      settings,
+      excludeReservationId: reservation.id,
+    })
 
     // D679 (C5): cada pase Ilimitado con el que se pagó la cita tiene que seguir vigente a la hora nueva.
     const pases = await pasesDeLaReserva(tx, venueId, reservation.id)
@@ -3191,6 +3339,22 @@ const CAMPOS_DEL_DEPOSITO = [
   'ecommerceMerchantId',
 ] as const
 
+/** Lo que impide cambiar esa reserva a esa clase por cómo está hoy. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function exigirQueCambieDeClase(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  reservation: { id: string; status: ReservationStatus; classSessionId: string | null },
+  newClassSessionId: string,
+): Promise<void> {
+  if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservation.id, db)
+  if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
+    throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
+  }
+  if (reservation.classSessionId === newClassSessionId) {
+    throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
+  }
+}
+
 /**
  * Cambia una reserva de clase a otra clase del MISMO servicio: la cancela y reserva de nuevo en UN solo paso (dirección del founder,
  * 6-dic-2026, hz:ea4f509b:D2; como Mindbody). Una reserva vive en una sola clase para siempre.
@@ -3274,13 +3438,7 @@ export async function rescheduleClassReservation(args: {
       if (args.startsAtEsperado && newSession.startsAt.getTime() !== args.startsAtEsperado.getTime()) {
         throw new ConflictError('La clase cambió de hora: revisa el horario y vuelve a intentarlo.', 'CLASS_TIME_CHANGED')
       }
-      if (reservation.status === 'CANCELLED') throw await reservaCambiada(venueId, reservationId, tx)
-      if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
-        throw new BadRequestError(`No puedes cambiar de clase una reserva ${reservation.status}`)
-      }
-      if (reservation.classSessionId === newClassSessionId) {
-        throw new BadRequestError('La reserva ya está en esa clase.', 'ALREADY_IN_CLASS')
-      }
+      await exigirQueCambieDeClase(tx, venueId, reservation, newClassSessionId)
       // Un socio de pase (TotalPass, Wellhub) tiene su lugar en la app del agregador: cambiarlo aquí dejaría allá la clase vieja
       // (dos horarios distintos). Como en el resto del mercado, la cambia él desde esa app.
       const passBooking = await tx.aggregatorBooking.findFirst({ where: { reservationId, venueId }, select: { provider: true } })

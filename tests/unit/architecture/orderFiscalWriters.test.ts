@@ -300,6 +300,11 @@ const WRITERS: Record<string, Writer> = {
     class: 'METADATA',
     reason: 'hz:e313e873:D1: only bumps Order.version (UPDATE … SET version = version + 1); its caller already holds the Order lock',
   },
+  'src/services/shared/versionDeLaCuenta.ts#marcarLaCuenta': {
+    class: 'METADATA',
+    reason:
+      'hz:39ee10e9:D9: marks the Order row (UPDATE … SET updatedAt = updatedAt, no value changes) under its own lock, so a payment holding an older snapshot conflicts and rereads who the sale belongs to',
+  },
   // ── TPV line and inline-discount writers (T2) ─────────────────────────────────────────────────
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder': {
     class: 'LOCKED',
@@ -1242,6 +1247,11 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'D36: an open, unpaid TPV order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
     markers: ['data: { payLater: true }'],
   },
+  'src/services/shared/ventaDeCobrar.ts#corregirElTipoDeCobrar': {
+    class: 'METADATA',
+    why: 'hz:0dc01bdd:D3: an open, unpaid TPV order recovered by its key takes the newest order type (type only, conditional updateMany)',
+    markers: ['data: { type }'],
+  },
   'src/services/online-ordering/order.service.ts#crearCuentaDelPedidoEnTx': {
     class: 'PRIVATE_CREATION',
     why: 'online order (S10: split out of writeOnlineOrderInTx): new Order, lines and modifiers in the admission transaction or the quote simulation',
@@ -1563,6 +1573,7 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder': 1,
   'src/services/dashboard/discountEngine.service.ts#applyAutomaticDiscounts': 1,
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': 1,
+  'src/services/terminal-payment.service.ts#TerminalPaymentService.abrirDevolucionEnTerminal': 1,
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': 1,
   'src/services/mobile/comp-item.mobile.service.ts#compOrderItem': 1,
   'src/services/mobile/comp-item.mobile.service.ts#compWholeOrder': 1,
@@ -1827,6 +1838,13 @@ function hasVenueFenceBeforeOrderedOrderClaim(body: string): boolean {
   return fences.length === 1 && claims.length > 0 && claims.every(position => fences[0] < position)
 }
 
+/**
+ * hz:0f02ba7c:D5: an HTTP handler, never called with a transaction, that only shares its name with the service `createReservation`.
+ * It reads how the link of a repeated booking is doing (`estadoDeLaLiga`, which records a payment in its OWN transaction); matched by
+ * name it would turn every caller of the service into a lock holder. The service itself is still classified by its own code.
+ */
+const HANDLER_HOMONYMS = new Set(['src/controllers/public/reservation.public.controller.ts#createReservation'])
+
 function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string> {
   const calleesByOwner = new Map<string, Set<string>>()
   for (const c of calls) calleesByOwner.set(c.owner, (calleesByOwner.get(c.owner) ?? new Set()).add(c.callee))
@@ -1839,7 +1857,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]
-      if (helpers.has(name) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
+      if (helpers.has(name) || HANDLER_HOMONYMS.has(key) || /\$transaction\(|withDeliveryOrderLock\(/.test(body)) continue
       if ([...(calleesByOwner.get(key) ?? [])].some(callee => helpers.has(callee))) {
         helpers.add(name)
         grew = true

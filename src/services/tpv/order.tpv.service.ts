@@ -1,5 +1,6 @@
+import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
-import { declararVersionPropia } from '../shared/versionDeLaCuenta'
+import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -1311,6 +1312,13 @@ async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: st
   }
 }
 
+/** La venta que ya existía con esta llave, con lo último que eligió la cajera (el tipo y si es «Pagar después»). */
+async function recuperarPorSuLlave(venueId: string, orderId: string, input: Pick<TpvCreateOrderWithItemsInput, 'orderType' | 'payLater'>) {
+  if (input.orderType) await corregirElTipoDeCobrar(venueId, orderId, input.orderType)
+  if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, orderId)
+  return buildCreateOrderResponse(orderId)
+}
+
 /** El mismo código que el descuento de cuenta del POS: la TPV lee el texto tal cual. */
 const DESCUENTO_SIN_AUTORIZACION = 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'
 
@@ -1396,11 +1404,10 @@ export async function createOrderWithItems(
       // carrito a «Pagar después» con la misma llave: se recupera esa venta y la intención más nueva, explícita, gana — si sigue
       // abierta y sin cobrar. Una sola sentencia condicional: nada se cruza con un cobro o una anulación. Al revés (un fiado que
       // después se cobra) no se toca: se cobra y deja de deber.
-      if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, existingOrder.id)
       // 🔴 MISMA forma que el camino normal (items/modifiers/pagos aplanados):
       // devolver solo los escalares de Order rompía a la TPV que lee los items
       // de la respuesta — un retry tras perder la respuesta cambiaba el shape.
-      return buildCreateOrderResponse(existingOrder.id)
+      return recuperarPorSuLlave(venueId, existingOrder.id, input)
     }
   }
 
@@ -1509,10 +1516,7 @@ export async function createOrderWithItems(
         },
         { timeout: 20_000, maxWait: 5_000 },
       )
-      if (yaCreada) {
-        if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, yaCreada.id)
-        return buildCreateOrderResponse(yaCreada.id)
-      }
+      if (yaCreada) return recuperarPorSuLlave(venueId, yaCreada.id, input)
     }
     throw new BadRequestError(mensajeDeExtrasFueraDeRegla(faltasDeExtras), CODIGO_EXTRAS_FUERA_DE_REGLA, { faltas: faltasDeExtras })
   }
@@ -1589,7 +1593,9 @@ export async function createOrderWithItems(
   const grossSubtotalPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineGrossPesos, 0))
   const itemDiscountPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineDiscountPesos, 0))
   const baseDeLaCuentaPesos = roundPesos(grossSubtotalPesos - itemDiscountPesos)
-  const cupon = input.couponCode ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId) : null
+  const cupon = input.couponCode
+    ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId, { yaPuesto: true })
+    : null
   if (cupon?.discount.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
     throw new ForbiddenError('No tienes permiso para dar cortesías')
   }
@@ -1688,8 +1694,7 @@ export async function createOrderWithItems(
       if (winner) {
         logger.warn(`🔄 [WITH ITEMS] Carrera idempotente (P2002, externalId=${externalId}) — devuelvo la orden ganadora ${winner.id}`)
         // D36 (Codex r2 #2): la ganadora pudo ser la de «Cobrar» (`payLater=false`); un «Pagar después» perdedor la marca o falla.
-        if (input.payLater === true) await marcarComoPagarDespuesSiSigueAbierta(venueId, winner.id)
-        return buildCreateOrderResponse(winner.id)
+        return recuperarPorSuLlave(venueId, winner.id, input)
       }
     }
     throw err
@@ -3948,6 +3953,28 @@ export const VOID_ITEM_LAST_ITEM = 'ORDER_ITEM_VOID_LAST_ITEM'
 const MENSAJE_ANULAR_CON_PAGOS =
   'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
 
+/** Lo que impide anular esos renglones por cómo está la cuenta. También la corre la vista previa del asistente (hz:3d4be3d8:D1). */
+export function exigirRenglonesAnulables(
+  order: { paymentStatus: string; items: { id: string }[] },
+  input: Pick<VoidItemsInput, 'itemIds' | 'soloSinCobros' | 'sinCancelarLaCuenta'>,
+): void {
+  if (order.paymentStatus === 'PAID') {
+    throw new BadRequestError(
+      'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+    )
+  }
+  if (input.soloSinCobros && order.paymentStatus === 'PARTIAL') {
+    throw new BadRequestError(MENSAJE_ANULAR_CON_PAGOS, VOID_ITEM_HAS_PAYMENTS)
+  }
+  // Antes de devolver canjes (abajo, al anular TODO): aquí no se cancela nada.
+  if (input.sinCancelarLaCuenta && order.items.every(item => input.itemIds.includes(item.id))) {
+    throw new BadRequestError(
+      'Es el único producto de la cuenta. Para quitarlo usa «Cancelar cuenta», o manda primero lo que lo reemplaza y luego cancélalo.',
+      VOID_ITEM_LAST_ITEM,
+    )
+  }
+}
+
 /**
  * Void (cancel) items from an order
  * Completely removes items that were entered by mistake (before kitchen preparation)
@@ -4017,22 +4044,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
         )
       }
 
-      // Validate order is not paid
-      if (order.paymentStatus === 'PAID') {
-        throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
-        )
-      }
-      if (input.soloSinCobros && order.paymentStatus === 'PARTIAL') {
-        throw new BadRequestError(MENSAJE_ANULAR_CON_PAGOS, VOID_ITEM_HAS_PAYMENTS)
-      }
-      // Antes de devolver canjes (abajo, al anular TODO): aquí no se cancela nada.
-      if (input.sinCancelarLaCuenta && order.items.every(item => input.itemIds.includes(item.id))) {
-        throw new BadRequestError(
-          'Es el único producto de la cuenta. Para quitarlo usa «Cancelar cuenta», o manda primero lo que lo reemplaza y luego cancélalo.',
-          VOID_ITEM_LAST_ITEM,
-        )
-      }
+      exigirRenglonesAnulables(order, input)
 
       // Validate staff exists
       const staff = await tx.staff.findUnique({
@@ -4914,6 +4926,8 @@ async function ligarClienteBajoCandado(
   } else {
     esPrimario = existente.isPrimary
   }
+  // Cambió de quién es la venta sin escribirla: que un cobro que la esperaba se entere. Ligar otra vez a la misma no la marca.
+  if (ligaNueva) await marcarLaCuenta(tx, { venueId, orderId })
 
   // 🔴 Auditoría A #1: misma transacción que la liga, y ÚLTIMA escritura (deja la MARCA de fila que detiene a un cierre «sin
   // cliente» que espere el candado). Sólo el primario, sólo sobre una venta YA pagada (F1: una cuenta abierta no tiene nada
@@ -5139,6 +5153,7 @@ export async function removeCustomerFromOrder(venueId: string, orderId: string, 
       await tx.orderCustomer.delete({
         where: { orderId_customerId: { orderId, customerId } },
       })
+      await marcarLaCuenta(tx, { venueId, orderId })
 
       // If removed customer was primary, promote the next oldest customer — en una venta cobrada, sólo con permiso.
       if (association.isPrimary) {

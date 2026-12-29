@@ -237,7 +237,7 @@ router.post('/:terminalId/generate-activation-code', validateRequest(terminalIdS
 
 /**
  * @route   POST /api/v1/dashboard/superadmin/terminals/:terminalId/remote-activate
- * @desc    Send remote activation command to pre-registered terminal
+ * @desc    Activate a pre-registered terminal remotely, without a code
  * @access  Superadmin only
  */
 router.post('/:terminalId/remote-activate', validateRequest(terminalIdSchema), terminalController.sendRemoteActivation)

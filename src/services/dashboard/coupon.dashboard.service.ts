@@ -11,6 +11,7 @@
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { cambiosDeDescuento, valorDeDescuento } from './cambiosDeDescuento'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, Prisma } from '@prisma/client'
@@ -19,6 +20,7 @@ import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { ahorroDeAplicaciones, ahorroDelCanje } from '../shared/aplicacionDelDescuento'
 import { getContext } from '@/observability/executionContext'
+import { horarioEnPalabras, isWithinVenueSchedule } from '@/utils/datetime'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -110,7 +112,9 @@ export interface CouponValidationResult {
     }
   }
   error?: string
-  errorCode?: 'NOT_FOUND' | 'INACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'USAGE_LIMIT' | 'MIN_PURCHASE' | 'CUSTOMER_LIMIT'
+  errorCode?: 'NOT_FOUND' | 'INACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'OUT_OF_SCHEDULE' | 'USAGE_LIMIT' | 'MIN_PURCHASE' | 'CUSTOMER_LIMIT'
+  /** OUT_OF_SCHEDULE: cuándo sí vale, en palabras («lun a vie, de 5:00 pm a 7:00 pm»). */
+  horario?: string
   /** MIN_PURCHASE: la compra mínima; CUSTOMER_LIMIT: los usos por cliente. Para que quien muestre el rechazo arme su texto. */
   limite?: number
   /** Válido: la compra mínima que rige (la del código o la del descuento). Para revisarla otra vez cuando la base se conoce después. */
@@ -331,6 +335,24 @@ export function esPremioDeReferidos(discount: { source: string | null }): boolea
   return discount.source === 'REFERRAL_TIER'
 }
 
+/** El código como se guarda: con su forma y sin repetir (es único en toda la plataforma). */
+export async function exigirCodigoLibre(code: string): Promise<string> {
+  const normalizedCode = code.toUpperCase().trim()
+  const existingCode = await prisma.couponCode.findUnique({
+    where: { code: normalizedCode },
+  })
+  if (existingCode) {
+    throw codigoRepetido(normalizedCode)
+  }
+  if (!/^[A-Z0-9-_]+$/.test(normalizedCode)) {
+    throw new BadRequestError('El código sólo puede tener letras, números, guiones y guiones bajos')
+  }
+  if (normalizedCode.length < 3 || normalizedCode.length > 30) {
+    throw new BadRequestError('El código debe tener entre 3 y 30 caracteres')
+  }
+  return normalizedCode
+}
+
 export async function createCouponCode(venueId: string, data: CreateCouponCodeRequest) {
   // Verify discount exists and belongs to venue
   const discount = await prisma.discount.findFirst({
@@ -348,25 +370,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   })
   if (invalido) throw new BadRequestError(invalido)
 
-  // Normalize code to uppercase
-  const normalizedCode = data.code.toUpperCase().trim()
-
-  // Check if code already exists (globally unique)
-  const existingCode = await prisma.couponCode.findUnique({
-    where: { code: normalizedCode },
-  })
-  if (existingCode) {
-    throw codigoRepetido(normalizedCode)
-  }
-
-  // Validate code format
-  if (!/^[A-Z0-9-_]+$/.test(normalizedCode)) {
-    throw new BadRequestError('El código sólo puede tener letras, números, guiones y guiones bajos')
-  }
-
-  if (normalizedCode.length < 3 || normalizedCode.length > 30) {
-    throw new BadRequestError('El código debe tener entre 3 y 30 caracteres')
-  }
+  const normalizedCode = await exigirCodigoLibre(data.code)
 
   const coupon = await withDeadlockRetry(
     tx =>
@@ -405,7 +409,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
     action: 'COUPON_CREATED',
     entity: 'Coupon',
     entityId: coupon.id,
-    data: { code: coupon.code },
+    data: { code: coupon.code, value: valorDeDescuento(coupon.discount) },
   })
 
   return {
@@ -506,7 +510,7 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
     action: 'COUPON_UPDATED',
     entity: 'Coupon',
     entityId: coupon.id,
-    data: { code: coupon.code },
+    data: { code: coupon.code, ...cambiosDeDescuento(existing, coupon, data) },
   })
 
   return {
@@ -676,6 +680,7 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
  * @param orderTotal - Order total (for min purchase check)
  * @param customerId - Customer ID (for per-customer limit check)
  * @param db - Previews use the global client; the TPV apply passes its Order-locked transaction
+ * @param opciones.yaPuesto - The coupon was accepted earlier and this is the charge: its days and hours no longer reject it
  */
 export async function validateCouponCode(
   venueId: string,
@@ -683,6 +688,7 @@ export async function validateCouponCode(
   orderTotal?: number,
   customerId?: string,
   db: Prisma.TransactionClient = prisma,
+  opciones: { yaPuesto?: boolean } = {},
 ): Promise<CouponValidationResult> {
   const normalizedCode = code.toUpperCase().trim()
 
@@ -707,6 +713,10 @@ export async function validateCouponCode(
           // D5: lo que el cupón hereda del descuento si no trae lo suyo (el esquema: sus campos «override»).
           validFrom: true,
           validUntil: true,
+          daysOfWeek: true,
+          timeFrom: true,
+          timeUntil: true,
+          venue: { select: { timezone: true } },
           maxTotalUses: true,
           currentUses: true,
           minPurchaseAmount: true,
@@ -766,6 +776,13 @@ export async function validateCouponCode(
       error: 'Coupon has expired',
       errorCode: 'EXPIRED',
     }
+  }
+
+  // hz:2eb4740a:D4: los días y horas de su descuento, en la hora del negocio. Sólo al PONERLO: lo puesto a las 6:59 y cobrado a las 7:10
+  // se respeta (en la caja la venta se crea después de recibir el efectivo).
+  if (!opciones.yaPuesto && !isWithinVenueSchedule(coupon.discount, now, coupon.discount.venue?.timezone)) {
+    const horario = horarioEnPalabras(coupon.discount)
+    return { valid: false, error: `Coupon is out of schedule. Valid: ${horario}`, errorCode: 'OUT_OF_SCHEDULE', horario }
   }
 
   // Check usage limit (el del código y el total del descuento)

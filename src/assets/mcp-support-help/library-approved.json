@@ -24,8 +24,20 @@
       "sha256": "cda28976e1b71e351a93785398cc0b0a52e8533a86838ccd0bcba55f7dbb4924",
       "requiredPermissions": []
     },
+    "android/caja/abrir-el-cajon-sin-una-venta": {
+      "sha256": "c8bbe592ba47f0f94a1227a1d37a6a45e612d9de64fdade519877fe852d686c0",
+      "requiredPermissions": []
+    },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "a74a1eb663a9e3c86cfa27111ad8afe58ed75334ad7bea0710c0749ffc5e8585",
+      "sha256": "2fe86329feaa48bd173eadc35ba72eb14e0ec5a9db363d5c5b3ae08bbb037d2a",
+      "requiredPermissions": [
+        "payments:create",
+        "cash-drawer:pos-section",
+        "payments:read"
+      ]
+    },
+    "android/caja/contar-billetes-y-monedas": {
+      "sha256": "071e30c226cdc1a6539a551c8eae459e893f467b9815ab6f18f7855d0c2f0e03",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -126,7 +138,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "a10169ab7f84970b6aa6fce2b501bb0b4fd6b263a59a9ae43631190ba02220ab",
+      "sha256": "78258645331764ae71c2c32bf39c92a97ba00bb94836b1acf0056919412baec6",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -145,7 +157,7 @@
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "df2793804b4d374a082280f20c7059f9c32cfc9fc34ab5d4d7498d1b889d4e30",
+      "sha256": "a66916ef955b5357c2ad7c0a52f7c3d551b994abec915c697ebea872a77d5246",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -163,7 +175,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "0a2fca718e877ecf12564e09d6c457f1209d454aadffcc6a32ac126393435f55",
+      "sha256": "69a0feaaea29f56899db9933c3790d6bc4ee3877342f27953e2fee11efef770b",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -185,7 +197,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "27f1f289ef9ad1d327f211f82d16a3fb0a8da2a6b0c64039d9d356b8304eebd4",
+      "sha256": "0f994fa99f2f756a19f6f8ffeb12e0976af9d9251fb5c71fb66866582abd67b6",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -308,7 +320,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "bc173ee8ea85a8bea5453e31f7d9520c9af8200f489ecf2766209157258c1ce3",
+      "sha256": "8abc504971261dfefe915ba69868787269a9c71c21bbb98604a60da5f20882b4",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -469,11 +481,11 @@
       ]
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "4e45f4b933e630289301c296159d6ad6585c0c1bf52062439ba248c25244e5f7",
+      "sha256": "bdb0bcd3411bef12b66a60a6dd06a04072b173a82ec7b6284c930a011acbbb2c",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "8e2f0091694b8cf005bac91ccb94ad84b8b953cb77e4aa7047f37f806b4bb485",
+      "sha256": "2fba30e8a62e447bbb78bc1dc098dbc5e255c7743ac70b61bacce303ed78837e",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -481,11 +493,11 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "fb75b8f5c2741881226e0d9c3d1bf96c74854bdfb9c9ddf996677c4add59a337",
+      "sha256": "de67caf64517cf07225176125475fe69f4491a8c405f00afe2a82cf11cd588a0",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "e3a145cae03b1d07b7b1e031b091975a8c3427ebd9ed9659fc6d12a26977093e",
+      "sha256": "2a89b9ace3e18f99fd3a9d7fd6f26fc1731e719e127e4d3925cd335d9ccf8dd3",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -499,14 +511,14 @@
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
-      "sha256": "34f4538908076898ae4d5621ea2155941f1849d09aa587098bc8857c50d59f57",
+      "sha256": "bbc4d1f8ec730c9228a9378277f2fb0a0a541a4a7cbbe0b4cdbe9498eaf983a3",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "53ce5ab25724290689ca748e5a3511c19bdc24024a2277fa1b4500dcc1588449",
+      "sha256": "5900a0103fb5e2b72a79382f5d35f134500b0932163d6b5fdaeaae001bd7ab4e",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -519,7 +531,7 @@
       ]
     },
     "android/reservas/anticipo-sin-usar": {
-      "sha256": "b4e6ed9da091c7cf5eba5a1aec0a4ce6d03a85d61c05b3b07b23a555945f07e2",
+      "sha256": "28de9084930c6740bca79859cff287f19581a3c6a74c428362307c1f497a5bb6",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -528,7 +540,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "42a6742eb1b9ff5871bd43527dd19e69e13f3767fca98c89b8a7199990662650",
+      "sha256": "3c2be2482b0f2e6be9c02f57f94a7ab415ee2d3726f975b3a9fcf168d38c2349",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -537,7 +549,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "f6142f48f35fe5e12467e129167c4a6293100ea62ee8ff4602b44bdef989265f",
+      "sha256": "9efcd69e4a3b06b68dbb3c57f7e1a10d121e2dfa21406aa2134d96380739c47f",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -545,7 +557,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "b4f80c2ce71d955b06c0e1ae8443627c7ec497d9e9ea2b03fd5d5967ef39e898",
+      "sha256": "9a35523d2a3f8a9234e2e8ab0316b4f06746180685a1b2e232a3cb7af2f37a9f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -573,6 +585,15 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "android/reservas/pedir-anticipo-de-una-cita": {
+      "sha256": "a2184a281b7c6bb8be8fafd38b801d97c284f0d2735bfad10ff42a2cd0454d4a",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "android/reservas/ver-quien-llego-a-una-clase": {
       "sha256": "d779f8105f4e1238dd927e53e3bef98e7f86792c86beff7f69454a9c0eb132e3",
       "requiredPermissions": [
@@ -596,7 +617,7 @@
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "e8535c5d69d5fff9b2f6b6376c6d0558f7345233b580d6159e3bc747a5da2b18",
+      "sha256": "9ac48592d4a111287590c64ba09ffd751ac24d2665782534df904d2e16b42c55",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
@@ -669,6 +690,13 @@
         "shifts:read"
       ]
     },
+    "dashboard/caja/quien-abrio-el-cajon-sin-una-venta": {
+      "sha256": "783c019d5d224aeea49270b53ba83cd29488a1cce5d45ac17e9732648dbb2234",
+      "requiredPermissions": [
+        "shifts:read",
+        "cash-drawer:view-expected"
+      ]
+    },
     "dashboard/caja/redondeo-de-efectivo": {
       "sha256": "e545370cbac348fab00de05488f7e893b1ac334ff03abf7eea433c61ece3261e",
       "requiredPermissions": [
@@ -728,7 +756,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "0eaa2cfce3409ed3521772b6ebf9d30789bba9af5cd06d793fa2e20679147af6",
+      "sha256": "1aa2e565ae37a7f6bb6807d59d1a2f114af77d293d5d856ad1de8492477c793c",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -867,7 +895,7 @@
       ]
     },
     "dashboard/configuracion/conectar-avoqado-con-claude-o-chatgpt": {
-      "sha256": "54f921d13850fb71ec279271952b60cdb32a385b28ce0ca2de2b12964dfd7d5b",
+      "sha256": "87cf521dae335f9faf4d45558b65bcdca6dbeb70f60fea01daa1adde3ff03e3c",
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
@@ -1214,7 +1242,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "3a0bde0d865943f7da383172da3c2ce531bf66b63e23badc2c77c25a2f9756c2",
+      "sha256": "352a5433a67fd43353b0a3f53ae709418404341b9ab746a2c97fd7924f059c34",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1267,7 +1295,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "960ecc5cfd5ee22a388297e13923ea07cd4eac2d3792e5bfd4390536f8b7d920",
+      "sha256": "9ee8415fb68eaeb462233c62729c9137fe395150c9cf9439ac2222d31422b622",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1346,7 +1374,7 @@
       ]
     },
     "dashboard/promociones/crear-o-editar-cupon": {
-      "sha256": "4031b42f42bc6fda6df2a9ce4eae03acf68aee3f8ae3c2b9e6aa2d881aefdb0a",
+      "sha256": "9f16116b8e668d301b2c166a7b76668f5ecd13d6af81e67a800ac3b88dcfef52",
       "requiredPermissions": [
         "coupons:read"
       ],
@@ -1354,7 +1382,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-liga-de-pago-a-la-tarjeta": {
-      "sha256": "a3b7571a2090ff9c1ffd7edae57942a66a9ebe36d7876e26376cf07fde565869",
+      "sha256": "4e34238e88a55f3fd149b74fb1e45a397c38c081d1c6015fc9faa3eed1e2a3ec",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1368,7 +1396,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "7a9bec66866c58a3a28c4d1067967d8170d9ff91cfd23d5f6361c9caa515ee95",
+      "sha256": "07f967cfab22c1a19532cddc1a746f25d7e4357b842e218987ed8b7273a0ad2f",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1490,7 +1518,7 @@
       ]
     },
     "dashboard/reservaciones/agregar-a-lista-de-espera": {
-      "sha256": "781c0d8b207dd9277fa5b66702c7f3c9424d71a64d45a013f263d117135d7d59",
+      "sha256": "6380cf3b079ffa7b9be8fabb736ac86edbbe1e23ad52c2dad8bae1a2b8299567",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1532,7 +1560,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "b5baad2acf4264d100eb871789bfd503dfb4d77ca3bda458d0c483110ab6a8ad",
+      "sha256": "962ae49acf815999b2a38f8230f1b74c3628b338a3a169d37c39d06fb774dd7c",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
@@ -1582,7 +1610,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "4f065ca400e3030efa495d18bf8220adeba90a3a59bbc147010ac199ff41d3d4",
+      "sha256": "2ba57f3205869f9ed1f606dca608138c25416bb7374800f63b9dbb261838b6f7",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1649,7 +1677,7 @@
       "requiredPermissions": []
     },
     "dashboard/terminales/gestionar-terminales": {
-      "sha256": "7f5e66858e1c6a4eaa65867f24cec29fbf71144df4c4da2c9bff15bb2989508f",
+      "sha256": "6f204544e30899df4277b13d694d79c69751507f624c8ca28cb806a0094d5983",
       "requiredPermissions": [
         "tpv:read"
       ]
@@ -1799,7 +1827,7 @@
       ]
     },
     "tpv/clientes/capturar-codigo-de-referido": {
-      "sha256": "60de521918f5c2d79139b535ee49bdf7b8a8a825bdae439ee207cadf4c4b422e",
+      "sha256": "362363820fe39bf3c677a334c82957cbdfaf90971447adc10e4e8e6698a6895f",
       "requiredPermissions": [
         "referral:read"
       ],
@@ -1813,7 +1841,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "bcd0118c5613563f8b74c5461782d4f3e36500df4d5b48eac4b2b048cab9f2a8",
+      "sha256": "7523d6a743c5275230f60fdcce88ea9c0a97a17bea49e7f29cfba8cd28590ca7",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1855,6 +1883,10 @@
         "tpv-terminal:settings"
       ]
     },
+    "tpv/cobro/para-llevar-entrega-o-recoger": {
+      "sha256": "d261f1bb7ea982b58f6b89226e83dc14e4789f1126e1d5c26627a5e42e2c6955",
+      "requiredPermissions": []
+    },
     "tpv/cobro/sin-permiso-de-cobrar": {
       "sha256": "234b145cdaf45dd8e59c34690c36511fcb989781e00f77f51e07c46cc1a7d2f9",
       "requiredPermissions": []
@@ -1866,7 +1898,7 @@
       ]
     },
     "tpv/configuracion/activar-la-terminal": {
-      "sha256": "4aaa4e494226b4fe63da3f3d76f7c32a1b40d3011a43e649d96b348f771cc061",
+      "sha256": "826a004bc5a62d76427ce3171608aedb4c352569a4979fd718926357c404e641",
       "requiredPermissions": []
     },
     "tpv/configuracion/actualizar-configuracion": {
@@ -1874,6 +1906,10 @@
       "requiredPermissions": [
         "tpv-terminal:settings"
       ]
+    },
+    "tpv/configuracion/terminal-retirada": {
+      "sha256": "a1a9bf47f954f6deb8212ba78bd23f7de6a84ed89c185ebf95c256dddb2527c8",
+      "requiredPermissions": []
     },
     "tpv/mensajes/leer-mensajes": {
       "sha256": "7fac6b84a97fdb43e93cab9bcb4942fee6070fbeea986acd7f245e6a039a6e24",
@@ -2015,7 +2051,7 @@
       "requiredPermissions": []
     },
     "tpv/sesion/pin-incorrecto": {
-      "sha256": "b4f03de0f2e61ac2100842dccfa71e3ba4fd28afb5e8011bda95609e957a878f",
+      "sha256": "8ac0b351af9df43a828bb4c29674ef96f4d493515889b26badc560ee7c0b76eb",
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
@@ -2050,8 +2086,20 @@
       "sha256": "29a64e65a1740cc3f3059d7f6ab85987e3b830959b3766dd414179b91755f14c",
       "requiredPermissions": []
     },
+    "windows/caja/abrir-el-cajon-sin-una-venta": {
+      "sha256": "7c3173bb50e3dc0e330f59f4534a7487b8e0009f53eedc21773bd79680292292",
+      "requiredPermissions": []
+    },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "0a756a4d7e7dc997038b7e7477b6c89e3cf04170f4f9fa4c643f4d0f62cfc44f",
+      "sha256": "3b775cb930928548b24df9d59679e30b2014256f146d09fb15b83b51414e4961",
+      "requiredPermissions": [
+        "payments:create",
+        "cash-drawer:pos-section",
+        "payments:read"
+      ]
+    },
+    "windows/caja/contar-billetes-y-monedas": {
+      "sha256": "edb1f15f2ec5ded64487c3d1ca69c14248160f491c1c48fb57f8a024016a483d",
       "requiredPermissions": [
         "payments:create",
         "cash-drawer:pos-section",
@@ -2144,7 +2192,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "6ce85f2b3c94c2e2027846690df6d2352c206d1593e33fdc547aeb259fda5aaa",
+      "sha256": "29e454d80daa96e0bb18d7b2b0e73bd4508276d90341b5ff6268817b3ed9aae1",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -2169,7 +2217,7 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "d65b82a17ed66150b3a0bd44959bfff5edcbbe1c3b46e119797d97901cd3f581",
+      "sha256": "135f86abc6f934807978533946248316ffab37f16208a6677b9cef7901fdd0d1",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2181,7 +2229,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9a10db30a1cb8edc6c6078d090693eaba0673313f3024441338b413fdb4d15e4",
+      "sha256": "7a5519c5fe1cefd5b1ab2f555284624273ef3a012fbb248b4e43b9f6038ee16f",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2203,7 +2251,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "eddb4bc05c1426a20da18b931415837d8673eb8ecb88e298623120da1416eb77",
+      "sha256": "2c339f468a2f887f1af7afda5b7e36fc029485de34d50dd47452a75c40fda85b",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
@@ -2477,11 +2525,11 @@
       ]
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "b79bd32d40b1ede01a19e7ba3fc983eafa2990e9ae145e3024e086d6658d222a",
+      "sha256": "3c4459396b7f017f7405228edeaabab6da0c39687bc70f5212c928e7dbf39965",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "59754b79639e781635f43ef3219399f1a696c744ec655a92e023f93209c53074",
+      "sha256": "6d5e3c1ecf1e6407a414c258dfce043ead826886ebdbb93c4e649c4bb3ff5dd1",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -2489,15 +2537,15 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
-      "sha256": "30ec51b62639e7e06c9e58b6193509b6a9463d9db0b64fb43b1222751d06a536",
+      "sha256": "27abfed60e3c6797d47d84dc4f2ed9b4d26eff47d7e721404bfd13088217557d",
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {
-      "sha256": "2e7e243511d9b47087ca9874b725d2fb41534066cdeace4b7f5d2d64b8134853",
+      "sha256": "75ec1e120a72cf158794b25fe0b73dca79cadedd349a590264d2a56637b90246",
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "f4f597e47026b27d0df55bf339933f4568f875d53cc067376e5a003f04359cf3",
+      "sha256": "81a143d3abeb1623f91e0535243357b086ea142dc017ef16622740ef3cac9851",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
@@ -2517,14 +2565,14 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "62dfabd92545b9ff25330d936b36fc16496734b4eaea57a960159a8488b55642",
+      "sha256": "92cecb5e2e972daa8bf3eb0751203558ae32b7ca5429f85cb263c92b57173b82",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "2793774b2fe59d8bf87e3fc5d5b7af8119f8cb254473673d766399df3ec2f90f",
+      "sha256": "29ee8c3a46677d65ad8028c04bb252ff7c43f3befb253afc01d68498443d61a7",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2537,7 +2585,7 @@
       ]
     },
     "windows/reservas/anticipo-sin-usar": {
-      "sha256": "d1e1456a4370a1f51b4ad9861cd3f8b678830bf42cb01443328a9165ffd58143",
+      "sha256": "57698fb05a23bd1d8f035e8fcaa59e93cd35ef9ccbf6c286283ba14a41afe2e5",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -2546,7 +2594,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "d42762e72f7676c41505dbb795649ac127f8f4abd932cff28bd5521a73ca842e",
+      "sha256": "07809d3f733d418e8011b2892a59a1a786b811f358b490e932e58bf553ef3eb0",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2554,7 +2602,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "2017c79440eb53fec8daa3f4268c0016300fbcb75463a9e0c10b8c8ac764cbc7",
+      "sha256": "5bb96bdf38c6b939cbcd585d2a4a66328a0f58be01eee6686e5cfb1ba23c8254",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2562,7 +2610,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "0216c6d1965ac4dff2000c3fb47348c4ae1a2cb63688a79eab90d237fcaf93e5",
+      "sha256": "4eac11d7dc57c65f95fcdd01d3a665317e38d4415f0a5e3eb4b13087b114839b",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",
@@ -2585,6 +2633,15 @@
       "sha256": "0eb32157947bb4d4d79557ed6d41fddbaf33ab0a54ac2b7f1c99001d60109a0c",
       "requiredPermissions": [
         "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "windows/reservas/pedir-anticipo-de-una-cita": {
+      "sha256": "764bf38636db1545cf38b51c54938f646631542aae1a539f3f2cdd19ce5caf68",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:update"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
@@ -2612,7 +2669,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "79082289a1c6dcde55d32b2e5012bad1953902eaa67f09da498435c2b97e7c13",
+      "sha256": "dcf905d55dd74f59fa95d3c0256785470d121f216aa819c4c1a83abca9fd81a9",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"

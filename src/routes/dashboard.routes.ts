@@ -19,6 +19,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { requireSerializedInventoryVenue } from '../middlewares/requireSerializedInventory.middleware'
 import {
   MENSAJE_SIN_PERMISO_DEL_PORTAL,
   permisoDelGuardadoDeLaSucursal,
@@ -1002,6 +1003,8 @@ router.post(
  *         description: Validation error or incorrect current password
  *       401:
  *         description: Unauthorized
+ *       429:
+ *         description: The person changed their own PIN too many times in 24 hours; nothing was saved
  */
 router.patch(
   '/:venueId/account',
@@ -9323,6 +9326,10 @@ router.post(
  *       - in: query
  *         name: endTime
  *         schema: { type: string, format: date-time }
+ *       - in: query
+ *         name: search
+ *         description: Person's name (accent-insensitive), subtotal or shift ID, across every page
+ *         schema: { type: string, maxLength: 100 }
  *     responses:
  *       200:
  *         description: A paginated list of shifts
@@ -9443,6 +9450,13 @@ router.get(
   checkPermission('shifts:read'),
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
+)
+// hz:e255fb63:D1: quién abrió el cajón sin una venta. Es control de la caja, como el esperado: lo ve quien ve el esperado.
+router.get(
+  '/venues/:venueId/cash-drawer/no-sale-opens',
+  authenticateTokenMiddleware,
+  checkPermission(PERMISO_VER_ESPERADO),
+  cashDrawerController.getNoSaleOpens,
 )
 // hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
 router.get(
@@ -13850,6 +13864,7 @@ router.post(
 router.get(
   '/venues/:venueId/sale-verifications',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.listSaleVerifications,
 )
@@ -13880,6 +13895,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/summary',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getSaleVerificationsSummary,
 )
@@ -13910,6 +13926,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/daily',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getDailySalesData,
 )
@@ -13934,6 +13951,7 @@ router.get(
 router.get(
   '/venues/:venueId/sale-verifications/staff',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('payments:read'),
   saleVerificationController.getStaffWithVerifications,
 )
@@ -13985,6 +14003,7 @@ router.get(
 router.patch(
   '/venues/:venueId/sale-verifications/:id/review',
   authenticateTokenMiddleware,
+  requireSerializedInventoryVenue,
   checkPermission('sale-verifications:review'),
   saleVerificationController.reviewSaleVerification,
 )

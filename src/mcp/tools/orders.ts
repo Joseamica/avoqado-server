@@ -10,7 +10,7 @@ import { createGuard } from '../guard'
 import { getRecentIntents } from '@/services/mobile/sync.mobile.service'
 import { lookupSyncRecovery } from '@/services/mobile/sync-recovery.mobile.service'
 import { cayoEnOtro } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { hasPermission } from '@/services/access/access.service'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
@@ -19,7 +19,7 @@ import { sinReversoDelAnticipo } from '@/services/reservation/reservationPrepaym
 import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
 import { FUERA_LA_CUENTA_UNIDA } from '@/services/shared/cuentaUnida'
 import AppError from '@/errors/AppError'
-import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
+import { exigirAbiertaYSinPagos, revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
 import {
   courtesyReviewPublicInputSchema,
   courtesyReviewVenueIdSchema,
@@ -92,7 +92,13 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
         guard.requirePermission(input.confirm ? 'orders:comp' : 'orders:read', venueId)
         const reply = await revisarCortesiaPendiente(venueId, { actorId: scope.staffId, isImpersonating: false }, input)
         const result = toCourtesyReviewPublicReply(reply)
-        if (!input.confirm)
+        if (!input.confirm) {
+          const { orderId, paidAmountCents } = reply.snapshot
+          const cuenta = await prisma.order.findUniqueOrThrow({
+            where: { id: orderId, venueId },
+            select: { id: true, status: true, paymentStatus: true, originSystem: true },
+          })
+          await exigirAbiertaYSinPagos(prisma, venueId, cuenta, paidAmountCents)
           return text({
             requiresConfirmation: true,
             ...result,
@@ -100,6 +106,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
             message:
               'Revisa la cuenta completa y pide autorización antes de aplicar la cortesía. El intento de pago original permanece guardado.',
           })
+        }
         avisarBeneficiosCortesiaPendiente(venueId, reply)
         if (reply.outcome === 'APPLIED')
           await auditMcpWrite(scope, {
@@ -140,6 +147,9 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
       const otro = cayoEnOtro([orderId, String(order.total)])
       if (otro) return otro
       if (!confirm) {
+        const { exigirCuentaCancelable } = await import('@/services/dashboard/order.dashboard.service')
+        const no = await noSePuede(() => exigirCuentaCancelable(venueId, orderId))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

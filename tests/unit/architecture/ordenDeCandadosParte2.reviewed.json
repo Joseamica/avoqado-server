@@ -513,6 +513,10 @@
       "clase": "EN_TX",
       "etiqueta": "vencerPuntosDelCliente"
     },
+    "src/services/reservation/anticipoDelPersonal.service.ts#enviarLiga": {
+      "clase": "EN_TX",
+      "etiqueta": "anticipo-liga-enviada"
+    },
     "src/services/reservation/kioskCheckInCode.service.ts#bloquearParaElCodigo": {
       "clase": "EN_TX",
       "etiqueta": "bloquearParaElCodigo"
@@ -739,6 +743,11 @@
       "cantidad": 1,
       "nota": "hz:0e9fdf20:D1: la fila de la reserva, la cuenta que sólo trae el anticipo (se anula como en «Deshacer llegada») y la devolución pedida, en una sola transacción. Stripe y el aviso a las cajas, después del commit."
     },
+    "src/services/reservation/anticipoDelPersonal.service.ts#enviarLiga": {
+      "etiqueta": "anticipo-liga-enviada",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D23: después de mandar la liga. Toma Customer FOR SHARE y luego la reserva, el mismo orden que updateCustomer; relee el teléfono y sólo anota si es el que recibió la liga. El envío queda fuera: repetirla no manda otro."
+    },
     "src/services/reservation/anticipoDelPersonal.service.ts#quedarseConElDeposito": {
       "etiqueta": "quedarseConElDeposito",
       "cantidad": 1,
@@ -913,6 +922,10 @@
     },
     "src/services/dashboard/order.dashboard.service.ts#cancelarCuentaSinCobrar": {
       "etiqueta": "cancelarCuentaSinCobrar",
+      "cantidad": 1
+    },
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.abrirDevolucionEnTerminal": {
+      "etiqueta": "abrirDevolucionEnTerminal",
       "cantidad": 1
     },
     "src/services/tpv/ventaDeCobrarSinCobro.tpv.service.ts#anularVentaDeCobrarSinCobro": {

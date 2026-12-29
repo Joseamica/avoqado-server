@@ -26,6 +26,7 @@ jest.mock('@/services/dashboard/customer.dashboard.service', () => {
   return {
     createCustomer: jest.fn(),
     decideCustomerApprovalFromDashboard: jest.fn(),
+    exigirContactoLibre: jest.fn(),
     updateCustomer: (...a: unknown[]) => mockUpdate(...(a as [])),
     CUSTOMER_PHONE_TAKEN: 'CUSTOMER_PHONE_TAKEN',
     CUSTOMER_EMAIL_TAKEN: 'CUSTOMER_EMAIL_TAKEN',

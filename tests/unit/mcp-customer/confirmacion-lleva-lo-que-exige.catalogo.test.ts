@@ -1,17 +1,15 @@
 /**
  * hz:39ee10e9:D7 · Lo que una herramienta exige al confirmar tiene que viajar en `confirmationArguments`. `rappi_disconnect` exige el
  * `conexionId` de su vista previa y `refund_order_items` sus `parts`; el catálogo no los copiaba y, con la confirmación tal cual, volvían a
- * pedir la vista previa, sin fin. Se prueba por el catálogo real, porque llamando directo a la herramienta no se ve.
+ * pedir la vista previa, sin fin. Se prueba por el catálogo real, porque llamando directo a la herramienta no se ve. `refund_order_items` se
+ * prueba igual, pero contra la base: `tests/integration/mcp/ensena/devolucion.integration.test.ts`.
  */
 import { registerDeliveryChannelTools } from '../../../src/mcp/tools/deliveryChannels'
-import { registerPaymentTools } from '../../../src/mcp/tools/payments'
 import type { McpScope } from '../../../src/mcp/scope'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 
 const mockDesconectar = jest.fn()
 const mockLink = jest.fn()
-const mockPreview = jest.fn()
-const mockRefund = jest.fn()
 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: async () => true }))
 jest.mock('@/mcp/guard', () => ({
@@ -22,20 +20,10 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     deliveryChannelLink: { findFirst: (...a: unknown[]) => mockLink(...a) },
-    payment: {
-      findFirst: async () => ({ id: 'p1', orderId: 'o1', method: 'CASH', cashMachineRef: null }),
-      findUnique: async () => null,
-      findMany: async () => [{ id: 'r9' }],
-    },
-    exchangeCreditLink: { findFirst: async () => null },
-    venueSettings: { findUnique: async () => null },
   },
 }))
-jest.mock('@/services/dashboard/reembolsoEnVariosCobros.service', () => ({
-  previewRefund: (...a: unknown[]) => mockPreview(...a),
-  refundPayment: (...a: unknown[]) => mockRefund(...a),
-}))
 jest.mock('@/services/delivery-channels/providers/rappi/rappi.desconectar', () => ({
+  exigirDesconectable: jest.fn(),
   conexionIdDe: (l: { externalLocationId: string }) => `i1:${l.externalLocationId}`,
   contarPedidosEnCurso: async () => new Map([['l1', 0]]),
   desconectarTiendaRappi: (...a: unknown[]) => mockDesconectar(...a),
@@ -83,86 +71,5 @@ describe('rappi_disconnect por el catálogo real', () => {
     })
     expect(r).toMatchObject({ ok: false, needsInput: true })
     expect(mockDesconectar).not.toHaveBeenCalled()
-  })
-})
-
-describe('refund_order_items por el catálogo real', () => {
-  const pedido = {
-    venueId: 'v1',
-    paymentId: 'p1',
-    idempotencyKey: 'llave-mcp-0001',
-    items: [{ orderItemId: 'i1', quantity: 1 }],
-    reason: 'returned_goods',
-  }
-  const TERMINAL = { refundPaymentId: 'r9', state: 'RETURNED', covered: true, fits: true, saleCents: 10000, tipCents: 0 }
-  let c: Awaited<ReturnType<typeof conectarPorElCatalogo>>
-  beforeEach(async () => {
-    jest.clearAllMocks()
-    mockRefund.mockResolvedValue({ refundId: 'r1', originalPaymentId: 'p1', amount: 800, status: 'COMPLETED', refunds: [] })
-    c = await conectarPorElCatalogo(s => registerPaymentTools(s, scope), scope)
-  })
-  afterEach(() => c.close())
-
-  it.each([
-    ['sin propina', {}, 0, []],
-    ['con propina', { includeTip: true }, 1500, []],
-    ['con lo ya devuelto en la terminal', { covers: ['r9'] }, 0, [TERMINAL]],
-  ])('🔴 %s: confirmar tal cual devuelve exactamente las partes que se vieron, una vez', async (_n, extra, tipCents, terminalCards) => {
-    const parts = [
-      { paymentId: 'p1', saleCents: 30000, tipCents },
-      { paymentId: 'p2', saleCents: 50000, tipCents: 0 },
-    ]
-    mockPreview.mockResolvedValue({
-      totalCents: 80000 + tipCents,
-      tipAvailableCents: tipCents,
-      coveredCents: terminalCards.length ? 10000 : 0,
-      terminalCards,
-      parts: parts.map(p => ({ ...p, method: 'CASH', label: null, refundToGiftCardBalance: false })),
-    })
-    const vista = await c.call('refund_order_items', { ...pedido, ...extra })
-    expect(vista.requiresConfirmation).toBe(true)
-    expect(vista.preview.parts).toEqual(parts)
-    expect(vista.confirmationArguments).toEqual({
-      ...pedido,
-      ...extra,
-      parts,
-      devolucionesVistas: ['r9'],
-    })
-    expect(mockRefund).not.toHaveBeenCalled()
-
-    const r = await c.call('refund_order_items', {
-      ...vista.confirmationArguments,
-      confirm: true,
-      confirmationToken: vista.confirmationToken,
-    })
-
-    expect(r.ok).toBe(true)
-    expect(mockRefund).toHaveBeenCalledTimes(1)
-    expect(mockRefund).toHaveBeenCalledWith(
-      expect.objectContaining({
-        parts,
-        covers: (extra as { covers?: string[] }).covers,
-        idempotencyKey: pedido.idempotencyKey,
-      }),
-    )
-  })
-
-  it('con partes distintas de las que se vieron no devuelve nada', async () => {
-    mockPreview.mockResolvedValue({
-      totalCents: 30000,
-      tipAvailableCents: 0,
-      coveredCents: 0,
-      terminalCards: [],
-      parts: [{ paymentId: 'p1', saleCents: 30000, tipCents: 0, method: 'CASH', label: null, refundToGiftCardBalance: false }],
-    })
-    const vista = await c.call('refund_order_items', pedido)
-    const r = await c.call('refund_order_items', {
-      ...vista.confirmationArguments,
-      parts: [{ paymentId: 'p1', saleCents: 90000, tipCents: 0 }],
-      confirm: true,
-      confirmationToken: vista.confirmationToken,
-    })
-    expect(r).toMatchObject({ ok: false, needsInput: true })
-    expect(mockRefund).not.toHaveBeenCalled()
   })
 })

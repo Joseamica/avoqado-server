@@ -38,6 +38,8 @@ const copy = {
   bullets: z.array(z.string().trim().min(1).max(120)).max(6).default([]),
 }
 
+export const VIGENCIA_AL_REVES = 'La vigencia debe terminar después de empezar'
+
 export const createLaunchCampaignBody = offerFields
   .extend({
     code,
@@ -52,7 +54,7 @@ export const createLaunchCampaignBody = offerFields
     featuredForVertical: z.boolean({ invalid_type_error: 'La vitrina debe ser sí o no (true o false)' }).default(false),
     ...copy,
   })
-  .refine(b => b.validFrom < b.validUntil, { message: 'La vigencia debe terminar después de empezar', path: ['validUntil'] })
+  .refine(b => b.validFrom < b.validUntil, { message: VIGENCIA_AL_REVES, path: ['validUntil'] })
 
 /**
  * 🔴 `expectedUpdatedAt` es OBLIGATORIO: toda edición pasa por revisión optimista (CAS). Sin él,

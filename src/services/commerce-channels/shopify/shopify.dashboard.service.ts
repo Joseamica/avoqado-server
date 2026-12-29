@@ -6,6 +6,18 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
+const conexionActiva = (venueId: string) => ({ venueId, status: 'ACTIVE' as const, store: { status: 'ACTIVE' as const } })
+
+const sinConexionActiva = () =>
+  new ConflictError(
+    'La conexión con Shopify no está activa: el cuadre corre solo cuando termine de conectarse o vuelva el permiso.',
+    'SHOPIFY_NO_ACTIVA',
+  )
+
+export async function exigirConexionActiva(venueId: string): Promise<void> {
+  if (!(await prisma.shopifyLocationLink.findFirst({ where: conexionActiva(venueId), select: { id: true } }))) throw sinConexionActiva()
+}
+
 /**
  * «Cuadrar ahora»: el worker corre el cuadre de esta sucursal en su siguiente vuelta. Sólo ACTIVE y con la tienda vigente.
  * No usa `pedirCuadre` de B (store.service): ése no mira la tienda ni dice si hubo algo que pedir (el 409). Pide igual que él y
@@ -13,14 +25,11 @@ import { logAction } from '@/services/dashboard/activity-log.service'
  */
 export async function requestShopifyResync(i: { venueId: string; staffId: string }): Promise<{ programado: true }> {
   const r = await prisma.shopifyLocationLink.updateMany({
-    where: { venueId: i.venueId, status: 'ACTIVE', store: { status: 'ACTIVE' } },
+    where: conexionActiva(i.venueId),
     data: { needsReconcile: true, reconcileVersion: { increment: 1 } },
   })
   if (r.count === 0) {
-    throw new ConflictError(
-      'La conexión con Shopify no está activa: el cuadre corre solo cuando termine de conectarse o vuelva el permiso.',
-      'SHOPIFY_NO_ACTIVA',
-    )
+    throw sinConexionActiva()
   }
   // L17: el rastro cuelga de la conexión real; sin ella (desaparecida entre las dos lecturas) cuelga de la sucursal.
   const link = await prisma.shopifyLocationLink.findUnique({
@@ -60,6 +69,10 @@ export type ShopifyReviewPreview = {
   avoqadoQty: string
   shopifyQty: number
   suggestion: 'AVOQADO' | 'SHOPIFY'
+  /** Envíos a Shopify que se quedaron atorados: resolver los descarta. */
+  atorados: number
+  /** Su sincronización está en pausa: resolver la reanuda. */
+  enPausa: boolean
 }
 
 /** Vista previa de una diferencia para el MCP: las cantidades que se le muestran al usuario son las que luego se fijan. */
@@ -72,11 +85,27 @@ export async function getShopifyReviewPreview(venueId: string, reviewId: string)
       avoqadoQty: true,
       shopifyQty: true,
       suggestion: true,
+      productId: true,
       product: { select: { name: true, sku: true } },
     },
   })
   if (!r) throw new NotFoundError('No encontré esa diferencia en este negocio.', 'SHOPIFY_REVISION_NO_EXISTE')
   if (r.status !== 'OPEN') throw new ConflictError('Esa diferencia ya se resolvió.', 'SHOPIFY_REVISION_RESUELTA')
+  const pareja = await prisma.shopifyVariantLink.findUnique({
+    where: { productId: r.productId },
+    select: { suspendedReason: true, locationLinkId: true, locationLink: { select: { generation: true } } },
+  })
+  // La generación vigente, como `resolveShopifyReview`: lo de una conexión anterior no se toca.
+  const atorados = pareja
+    ? await prisma.shopifyStockOutbox.count({
+        where: {
+          productId: r.productId,
+          locationLinkId: pareja.locationLinkId,
+          generation: pareja.locationLink.generation,
+          status: 'DEAD_LETTER',
+        },
+      })
+    : 0
   return {
     reviewId: r.id,
     producto: r.product.name,
@@ -84,5 +113,7 @@ export async function getShopifyReviewPreview(venueId: string, reviewId: string)
     avoqadoQty: r.avoqadoQty.toString(),
     shopifyQty: r.shopifyQty,
     suggestion: r.suggestion,
+    atorados,
+    enPausa: !!pareja?.suspendedReason,
   }
 }

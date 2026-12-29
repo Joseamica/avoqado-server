@@ -17,8 +17,8 @@ const mockFindFirst = jest.fn()
 
 jest.mock('@/services/terminal-payment.service', () => ({
   terminalPaymentService: { releaseUnknownRequest: (...a: unknown[]) => mockRelease(...(a as [])) },
-  desenlaceCanonico: () => ({ outcome: 'UNRESOLVED', outcomeEvidence: null }),
-  // La función REAL (revisión A4b, menor 4): una copia de `RELEASE_FAILURE_CODES` aquí se desviaría en silencio si la lista crece.
+  // Las funciones REALES (revisión A4b, menor 4): una copia de `RELEASE_FAILURE_CODES` aquí se desviaría en silencio si la lista crece.
+  desenlaceCanonico: (...a: unknown[]) => jest.requireActual('@/services/terminal-payment.service').desenlaceCanonico(...a),
   fueSoltadaPorPolitica: (...a: unknown[]) => jest.requireActual('@/services/terminal-payment.service').fueSoltadaPorPolitica(...a),
 }))
 jest.mock('@/mcp/guard', () => ({
@@ -35,7 +35,8 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     terminalPaymentRequest: { findFirst: (...a: unknown[]) => mockFindFirst(...(a as [])) },
-    terminal: { findMany: jest.fn(), findFirst: jest.fn() },
+    terminal: { findMany: jest.fn(), findFirst: jest.fn(async () => ({ name: 'Caja 1' })) },
+    order: { findFirst: jest.fn(async () => ({ orderNumber: 'A-1023' })) },
   },
 }))
 
@@ -99,8 +100,8 @@ describe('release_terminal_payment — variante declarada', () => {
   it('🔴 sin verifiedUncharged, una fila TIMED_OUT sigue rebotando EXACTAMENTE igual que antes', async () => {
     mockFindFirst.mockResolvedValue(fila({ status: 'TIMED_OUT' }))
     const out = parse(await call({ venueId: 'v1', requestId: 'req-1', confirm: true }))
-    expect(out.ok).toBe(false)
-    expect(out.error).toMatch(/UNKNOWN/)
+    expect(out).toMatchObject({ ok: false, status: 'TIMED_OUT', outcome: 'UNRESOLVED' })
+    expect(out.error).toMatch(/no tiene resultado/)
     expect(mockRelease).not.toHaveBeenCalled()
   })
 
@@ -110,6 +111,17 @@ describe('release_terminal_payment — variante declarada', () => {
     expect(out).toMatchObject({ ok: false, status: 'TIMED_OUT', outcome: 'UNRESOLVED', slotHeld: false })
     expect(out.error).toMatch(/terminal ya está libre.*venta sigue pendiente de confirmar/)
     expect(out.error).not.toMatch(/no se cobró|no está atorado/)
+    expect(mockRelease).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' }, 'NOT_CHARGED', /no se cobró\. La venta se puede volver a cobrar/],
+    [{ status: 'COMPLETED', paymentId: 'pay-1' }, 'CHARGED', /sí se cobró\. No vuelvas a pasar la tarjeta/],
+  ])('el sistema lo resolvió mientras la persona leía (%o): lo dice en llano y no toca nada', async (over, outcome, dice) => {
+    mockFindFirst.mockResolvedValue(fila(over))
+    const out = parse(await call({ venueId: 'v1', requestId: 'req-1', confirm: true }))
+    expect(out).toMatchObject({ ok: false, outcome })
+    expect(out.error).toMatch(dice)
     expect(mockRelease).not.toHaveBeenCalled()
   })
 
@@ -221,12 +233,14 @@ describe('release_terminal_payment — slotOnly de soporte (A6 · S6)', () => {
     mockRelease.mockResolvedValue({ requestId: 'req-1', released: true, status: 'TIMED_OUT' })
   })
 
-  it('P1 sin confirm: vista previa que dice que se suelta la TERMINAL y no la venta; no llama al servicio', async () => {
+  // Cobro simple (22-nov): un cobro en duda ya no aparta la terminal; decir que se suelta sería anunciar algo que no cambia.
+  it('P1 sin confirm: vista previa que dice que se deja de esperar a la terminal, no que se libera la venta; no llama al servicio', async () => {
     const out = parse(await callSa({ venueId: 'v1', requestId: 'req-1', slotOnly: true, reason: MOTIVO }))
     expect(out.requiresConfirmation).toBe(true)
     expect(out.amount).toBe(74.75)
-    expect(out.message).toMatch(/TERMINAL/)
-    expect(out.message).toMatch(/venta sigue/i)
+    expect(out.message).toContain('Se deja de esperar a la terminal «Caja 1»')
+    expect(out.message).toContain('La terminal no estaba apartada')
+    expect(out.message).toContain('hasta entonces la cuenta A-1023 no se puede volver a cobrar')
     expect(mockRelease).not.toHaveBeenCalled()
   })
 

@@ -6,10 +6,11 @@ import {
   updateVenuePricingStructure,
   createVenuePricingStructure,
 } from '@/services/superadmin/venuePricing.service'
+import { findActiveProviderCostStructure } from '@/services/payments/transactionCost.service'
 import { previewRateCorrection, recomputePaymentEconomics, partirPorProtocolo, PreviewArgs } from './rateCorrectionPreview'
 import { MOTIVO_EXCLUSION_DEL_PROTOCOLO, cobrosDelProtocolo } from '../../shared/cobroDelProtocolo'
 import { MOTIVO_EXCLUSION_ORIGINAL_OCUPADO, bloquearLoteConOriginales } from '../../shared/candadosDelLote'
-import { buildScopeWhere } from './rateCorrectionScope'
+import { buildScopeWhere, correccionesHechas, unaCorreccionALaVez } from './rateCorrectionScope'
 import { RateStructureLike } from './rateRecompute'
 
 /**
@@ -25,28 +26,35 @@ export interface ApplyContext {
 }
 
 export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
+  const hechasAntes = await correccionesHechas(prisma, args.venueId)
+
   // 1. Preview first — gives us counts, the resolved merchant account, and the
   //    availability flags the guards below depend on.
   const preview = await previewRateCorrection(args)
 
-  // 2. Guards.
+  // 2. Scope guard.
   if (preview.inScopeCount > 500) {
     throw new BadRequestError(`Rate correction scope has ${preview.inScopeCount} payments (limit is 500). Please narrow the date range.`)
   }
-  if (args.missingCostMode === 'CREATE_COST' && !preview.costStructureAvailable) {
-    throw new BadRequestError('Cannot CREATE_COST: no provider cost structure available for this merchant account.')
-  }
-  if (!preview.venuePricingAvailable) {
-    throw new BadRequestError('Cannot apply rate correction: no effective venue pricing structure available.')
-  }
-
   // 3. Resolve the merchant account + read the current active structures (snapshots).
   const merchantAccountId = preview.merchantAccountId
   const activeVenue = await getActivePricingStructure(args.venueId, args.accountType)
-  const activeProvider = await prisma.providerCostStructure.findFirst({
-    where: { merchantAccountId, active: true },
-    orderBy: { effectiveFrom: 'desc' },
-  })
+  const activeProvider = await findActiveProviderCostStructure(merchantAccountId)
+  // Effective rates used to recompute the in-scope (historical) payments.
+  const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)
+  const effProvider: RateStructureLike | null = args.newProviderRates ?? (activeProvider as RateStructureLike | null)
+  // Se comprueba lo que se va a usar, no lo que leyó la vista previa: entre las dos lecturas pudo terminar un costo.
+  if (args.missingCostMode === 'CREATE_COST' && !effProvider) {
+    throw new BadRequestError('Cannot CREATE_COST: no provider cost structure available for this merchant account.')
+  }
+  if (preview.withCostCount > 0 && !effProvider) {
+    throw new BadRequestError(
+      'Esta cuenta no tiene un costo de proveedor vigente hoy, y los cobros que ya tenían el suyo quedarían en $0. Guarda primero un costo que rija desde hoy.',
+    )
+  }
+  if (!effVenue) {
+    throw new BadRequestError('Cannot apply rate correction: no effective venue pricing structure available.')
+  }
 
   // 4. Build before/after snapshots stored as plain JSON on the batch.
   const oldRates = { venue: activeVenue ?? null, provider: activeProvider ?? null }
@@ -54,6 +62,10 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     venue: args.newVenueRates ?? activeVenue ?? null,
     provider: args.newProviderRates ?? activeProvider ?? null,
   }
+
+  // De dónde sale cada costo que se cree abajo: si el paso 5 da de alta otra tarifa u otro costo, de ésos (hz:19df0a5a:D2).
+  let venuePricingStructureId = activeVenue?.id
+  let providerCostStructureId = activeProvider?.id
 
   // 5. Update the live structures so future payments compute with the new rates.
   if (args.newVenueRates) {
@@ -74,7 +86,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       // Alba Outlet de Muebles, 2026-07-06). Without this branch the historical
       // payments get corrected below but future payments keep hitting "no active
       // venue pricing structure found" forever, since nothing ever gets CREATEd.
-      await createVenuePricingStructure({
+      const nueva = await createVenuePricingStructure({
         venueId: args.venueId,
         accountType: args.accountType,
         effectiveFrom: new Date(),
@@ -87,6 +99,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
         fixedFeePerTransaction:
           args.newVenueRates.fixedFeePerTransaction != null ? Number(args.newVenueRates.fixedFeePerTransaction) : undefined,
       })
+      venuePricingStructureId = nueva.id
     }
   }
 
@@ -96,33 +109,34 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       where: { id: merchantAccountId },
       select: { providerId: true },
     })
-    await prisma.providerCostStructure.updateMany({
-      where: { merchantAccountId, active: true },
-      data: { active: false, effectiveTo: new Date() },
-    })
-    await prisma.providerCostStructure.create({
-      data: {
-        merchantAccountId,
-        providerId,
-        debitRate: Number(args.newProviderRates.debitRate),
-        creditRate: Number(args.newProviderRates.creditRate),
-        amexRate: Number(args.newProviderRates.amexRate),
-        internationalRate: Number(args.newProviderRates.internationalRate),
-        includesTax: args.newProviderRates.includesTax ?? null,
-        taxRate: args.newProviderRates.taxRate != null ? Number(args.newProviderRates.taxRate) : 0.16,
-        fixedCostPerTransaction:
-          args.newProviderRates.fixedCostPerTransaction != null ? Number(args.newProviderRates.fixedCostPerTransaction) : null,
-        effectiveFrom: new Date(),
-        active: true,
-      },
-    })
+    const ahora = new Date()
+    const [, nuevo] = await prisma.$transaction([
+      // Un costo programado para después sigue en pie y entra en su fecha (hz:a2645786:D2).
+      prisma.providerCostStructure.updateMany({
+        where: { merchantAccountId, active: true, effectiveFrom: { lte: ahora } },
+        data: { active: false, effectiveTo: ahora },
+      }),
+      prisma.providerCostStructure.create({
+        data: {
+          merchantAccountId,
+          providerId,
+          debitRate: Number(args.newProviderRates.debitRate),
+          creditRate: Number(args.newProviderRates.creditRate),
+          amexRate: Number(args.newProviderRates.amexRate),
+          internationalRate: Number(args.newProviderRates.internationalRate),
+          includesTax: args.newProviderRates.includesTax ?? null,
+          taxRate: args.newProviderRates.taxRate != null ? Number(args.newProviderRates.taxRate) : 0.16,
+          fixedCostPerTransaction:
+            args.newProviderRates.fixedCostPerTransaction != null ? Number(args.newProviderRates.fixedCostPerTransaction) : null,
+          effectiveFrom: ahora,
+          active: true,
+        },
+      }),
+    ])
+    providerCostStructureId = nuevo.id
   }
 
-  // 6. Effective rates used to recompute the in-scope (historical) payments.
-  const effVenue: RateStructureLike | null = args.newVenueRates ?? (activeVenue as RateStructureLike | null)
-  const effProvider: RateStructureLike | null = args.newProviderRates ?? (activeProvider as RateStructureLike | null)
-
-  // 7. Create the batch in PENDING — the per-payment work below references its id.
+  // 6-7. Create the batch in PENDING — the per-payment work below references its id.
   const batch = await prisma.rateCorrectionBatch.create({
     data: {
       venueId: args.venueId,
@@ -179,7 +193,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     const costCreates: Array<Record<string, unknown>> = []
 
     for (const p of payments) {
-      const { transactionType, after } = recomputePaymentEconomics(p, effVenue!, effProvider)
+      const { transactionType, after } = recomputePaymentEconomics(p, effVenue, effProvider)
       const beforeFee = parseFloat(p.feeAmount.toString())
       estimatedImpact += after.feeAmount - beforeFee
 
@@ -243,8 +257,8 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
           providerFixedFee: after.providerFixedFee,
           grossProfit: after.grossProfit,
           profitMargin: after.profitMargin,
-          providerCostStructureId: activeProvider?.id,
-          venuePricingStructureId: activeVenue?.id,
+          providerCostStructureId,
+          venuePricingStructureId,
         })
         costCreatedCount++
       }
@@ -263,8 +277,15 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
     // con TODOS esos candados puestos: la pertenencia de un reembolso (por su original) no puede cambiar entre las dos cosas.
     const excluidosTarde: string[] = []
     const ocupados: string[] = []
-    await prisma.$transaction(
+    const applied = await prisma.$transaction(
       async tx => {
+        await unaCorreccionALaVez(tx, args.venueId)
+        if ((await correccionesHechas(tx, args.venueId)) !== hechasAntes) {
+          throw new ConflictError(
+            'Otra corrección de esta sucursal terminó mientras se calculaba ésta. Revísala y vuelve a aplicarla.',
+            'RATE_CORRECTION_LOCK_UNSTABLE',
+          )
+        }
         const candados = await bloquearLoteConOriginales(tx, { venueId: args.venueId, paymentIds })
         ocupados.push(...candados.ocupados)
         const protocoloAhora = await cobrosDelProtocolo(tx, candados.bloqueados)
@@ -293,33 +314,32 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
           if (apartado(u.paymentId)) continue
           await tx.transactionCost.update({ where: { paymentId: u.paymentId }, data: u.data })
         }
+        // 10. Finalize the batch, en la MISMA transacción: sin eso, un corte deja cobros corregidos que ya nadie puede deshacer.
+        //     Lo apartado bajo el mutex (protocolo u original ocupado) no cuenta ni en pagos ni en costos creados ni en impacto.
+        const apartadoTarde = new Set([...excluidosTarde, ...ocupados])
+        const corregidos = payments.length - apartadoTarde.size
+        if (apartadoTarde.size > 0) {
+          costCreatedCount = costCreates.filter(c => !apartadoTarde.has(c.paymentId as string)).length
+          estimatedImpact = entryRows
+            .filter(e => !apartadoTarde.has(e.paymentId as string))
+            .reduce((acc, e) => acc + (Number(e.afterFeeAmount) - Number(e.beforeFeeAmount)), 0)
+        }
+        return tx.rateCorrectionBatch.update({
+          where: { id: batch.id },
+          data: {
+            status: 'APPLIED',
+            paymentCount: corregidos,
+            costCreatedCount,
+            estimatedImpact,
+            appliedById: ctx.staffId,
+            appliedAt: new Date(),
+          },
+        })
       },
       // Even shorter now, but keep a generous budget: remote DB × per-row updates.
       { timeout: 120_000, maxWait: 10_000 },
     )
-
-    // 10. Finalize the batch. Lo apartado bajo el mutex (protocolo u original ocupado) no cuenta ni en pagos ni en costos
-    //     creados ni en impacto.
-    const apartadoTarde = new Set([...excluidosTarde, ...ocupados])
     const excludedProtocolPaymentIds = [...excluidosPrevios, ...excluidosTarde]
-    const corregidos = payments.filter(p => !apartadoTarde.has(p.id))
-    if (apartadoTarde.size > 0) {
-      costCreatedCount = costCreates.filter(c => !apartadoTarde.has(c.paymentId as string)).length
-      estimatedImpact = entryRows
-        .filter(e => !apartadoTarde.has(e.paymentId as string))
-        .reduce((acc, e) => acc + (Number(e.afterFeeAmount) - Number(e.beforeFeeAmount)), 0)
-    }
-    const applied = await prisma.rateCorrectionBatch.update({
-      where: { id: batch.id },
-      data: {
-        status: 'APPLIED',
-        paymentCount: corregidos.length,
-        costCreatedCount,
-        estimatedImpact,
-        appliedById: ctx.staffId,
-        appliedAt: new Date(),
-      },
-    })
 
     // 11. Audit trail (best-effort).
     await logAction({
@@ -334,7 +354,7 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
         // Json input types: snapshots are plain JSON built above.
         oldRates: oldRates as any,
         newRates: newRates as any,
-        paymentCount: corregidos.length,
+        paymentCount: applied.paymentCount,
         costCreatedCount,
         estimatedImpact,
         // Codex R12-4: lo que la corrección NO tocó, y por qué.
@@ -359,8 +379,9 @@ export async function applyRateCorrection(args: ApplyArgs, ctx: ApplyContext) {
       excludedBusyReason: MOTIVO_EXCLUSION_ORIGINAL_OCUPADO,
     }
   } catch (err) {
-    await prisma.rateCorrectionBatch.update({
-      where: { id: batch.id },
+    // Sólo si no quedó aplicado: un COMMIT que sí entró pero perdió su respuesta no se vuelve FAILED.
+    await prisma.rateCorrectionBatch.updateMany({
+      where: { id: batch.id, status: 'PENDING' },
       data: { status: 'FAILED', failureReason: err instanceof Error ? err.message : 'Unknown error' },
     })
     // Codex R15-2: el 409 de candados inestables llega DESPUÉS del paso 5 (la estructura vigente ya se actualizó): «ningún cobro

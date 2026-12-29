@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 6d9161460a9065c1c582a5908b5c96c2620db4c3
+sourceRef: 192301b969be517772e2cafb2c9a43024051f5b6
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -35,6 +35,8 @@ keywords:
   - no veo mi venta en efectivo en caja
   - sólo sale el reembolso en caja
   - se revela al cerrar la caja
+  - cargando la caja
+  - dice que no hay caja abierta
 ---
 
 ## Antes de empezar
@@ -50,9 +52,17 @@ keywords:
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
 
+## Si dice «Cargando la caja…»
+
+Está revisando si otro aparato ya abrió la caja; con internet lento tarda unos segundos. Espera: si ya está abierta, sale sola. Si en unos 5 segundos no hay respuesta, o no hay internet, sale «No hay caja abierta» y puedes tocar *Abrir caja*. Si otro aparato ya la había abierto, al volver la conexión te quedas en esa misma caja, con su monto inicial: no se abren dos.
+
+Antes de la versión 2.25.88, con internet lento podía decir «No hay caja abierta» aunque otro aparato ya la hubiera abierto: espera unos segundos antes de abrirla.
+
 ## Si tu cobro en efectivo no sale en «Movimientos», o sale sin importe
 
 Pasa si tu puesto no puede ver el efectivo esperado: se cuenta a ciegas. No quiere decir que el cobro se perdió. Desde la versión 2.25.88, cada *Venta en efectivo* sale con su hora y el nombre de quien cobró (o del vendedor elegido), y en lugar del importe dice «Se revela al cerrar la caja». Antes no salía ninguna venta: si se reembolsó una y se volvió a cobrar, sólo se veía el reembolso. No la cobres otra vez: si tu puesto tiene «Ventas», búscala en *Ventas*; si no, pídele a tu gerente que la revise.
+
+Desde la versión 2.25.88, la venta cobrada sin internet conserva la hora en que se cobró (y el día, si subió otro: «27 dic, 23:54»); antes, al volver la red, cambiaba a la hora en que subió.
 
 ## Si dice «Guardando el cierre…»
 

@@ -11,7 +11,9 @@ import { registerProcurementTools } from '@/mcp/tools/procurement'
 
 const mockCreate = jest.fn()
 const tarifa = jest.fn()
+const guardo = jest.fn()
 jest.mock('@/services/dashboard/supplier.service', () => ({
+  ...jest.requireActual('@/services/dashboard/supplier.service'),
   createSupplierPricing: (...a: unknown[]) => mockCreate(...a),
   tarifaVigente: () => ({ active: true }),
   createSupplier: jest.fn(),
@@ -25,6 +27,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     supplier: { findFirst: jest.fn().mockResolvedValue({ name: 'Proveedor B' }) },
     rawMaterial: { findFirst: jest.fn().mockResolvedValue({ name: 'Harina', unit: 'KILOGRAM' }) },
+    venue: { findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Mexico_City' }) },
     supplierPricing: { findFirst: (...a: unknown[]) => tarifa(...a) },
   },
 }))
@@ -50,8 +53,12 @@ const call = async (a: Record<string, unknown>) => {
 
 beforeEach(async () => {
   jest.clearAllMocks()
-  tarifa.mockResolvedValue({ id: 'tB', pricePerUnit: 25.5, unit: 'KILOGRAM' })
-  mockCreate.mockResolvedValue({ id: 'tB2', pricePerUnit: 28, unit: 'KILOGRAM' })
+  const antes = { ...{ id: 'tB', pricePerUnit: 25.5, unit: 'KILOGRAM' }, ...{ minimumQuantity: 1, bulkDiscount: null, effectiveTo: null } }
+  tarifa.mockResolvedValue(antes)
+  mockCreate.mockImplementation(async (...a: any[]) => {
+    a[3].revisar({ antes, queda: { ...antes, id: 'tB2', pricePerUnit: 28 }, siguiente: null })
+    guardo(...a)
+  })
   server = new McpServer({ name: 'compras', version: '1' })
   configureToolCatalog(server, scope)
   registerProcurementTools(server, scope)
@@ -73,9 +80,10 @@ describe('set_supplier_price con el catálogo real', () => {
     const out = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
 
     expect(out.ok).toBe(true)
-    expect(mockCreate).toHaveBeenCalledWith(venueId, 'sup1', expect.objectContaining({ replacesPricingId: 'tB', pricePerUnit: 28 }), {
+    expect(guardo).toHaveBeenCalledWith(venueId, 'sup1', expect.objectContaining({ replacesPricingId: 'tB', pricePerUnit: 28 }), {
       staffId: scope.staffId,
       source: 'customer-mcp',
+      revisar: expect.any(Function),
     })
   })
 
@@ -88,6 +96,6 @@ describe('set_supplier_price con el catálogo real', () => {
       confirmationToken: preview.confirmationToken,
     })
     expect(out.needsInput).toBe(true)
-    expect(mockCreate).not.toHaveBeenCalled()
+    expect(guardo).not.toHaveBeenCalled()
   })
 })

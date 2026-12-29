@@ -28,6 +28,7 @@ jest.mock('@/middlewares/authenticateToken.middleware', () => ({
 }))
 
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
+  checkAnyPermission: () => (_req: Request, res: Response) => res.status(403).end(),
   checkPermission: () => (req: Request, res: Response, next: NextFunction) => {
     const auth = (req as any).authContext
     const effectiveVenueId = req.params.venueId || auth?.venueId

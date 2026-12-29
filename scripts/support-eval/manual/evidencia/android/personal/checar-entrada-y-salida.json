@@ -1,8 +1,8 @@
 {
   "pagina": "android/personal/checar-entrada-y-salida",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea",
+  "version": "2.25.88 (en develop, sale en esa versión)",
   "pasos": [
     {
       "paso": 1,
@@ -19,115 +19,115 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 723,
+      "linea": 815,
       "cita": "label = \"Reloj checador\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 724,
+      "linea": 816,
       "cita": "onClick = { showTimeClock = true },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 203,
+      "linea": 295,
       "cita": "text = \"Reloj checador\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 212,
+      "linea": 325,
       "cita": "maxLength = 10,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 213,
+      "linea": 326,
       "cita": "minLength = 4,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 244,
+      "linea": 361,
       "cita": "text = \"Identificar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 259,
+      "linea": 363,
       "cita": "enabled = pin.length in 4..10,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 369,
+      "linea": 480,
       "cita": "if (!staff.clockedIn) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 371,
+      "linea": 482,
       "cita": "text = \"Entrada\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 389,
+      "linea": 490,
       "cita": "text = \"Iniciar descanso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 391,
-      "cita": "currentScreen = TimeClockScreen.BREAK_SELECTION"
+      "linea": 491,
+      "cita": "onClick = ::elegirDescanso,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 456,
+      "linea": 590,
       "cita": "text = \"Tipo de descanso\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 468,
+      "linea": 602,
       "cita": "text = \"${breakType.duration} ${breakType.name}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 397,
+      "linea": 497,
       "cita": "text = \"Terminar descanso\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 414,
+      "linea": 504,
       "cita": "text = \"Salida\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 158,
+      "linea": 251,
       "cita": "text = \"Listo, ${staffData?.name ?: \"compañero\"}\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 377,
-      "cita": "onSuccess = { acuse = \"Entrada registrada a las ${horaActual()}.\" },"
+      "linea": 173,
+      "cita": "checar(TipoDeChecada.ENTRADA) { hora, r -> acuseDeLaChecada(\"Entrada\", \" registrada\", hora, r) }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 425,
-      "cita": "acuse = \"Salida registrada a las ${horaActual()}.$trabajado\""
+      "linea": 661,
+      "cita": "return acuseDeLaChecada(\"Salida\", \" registrada\", hora, r) + r.horas?.let { \" Trabajaste ${horasEnPalabras(it)}.\" }.orEmpty()"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 172,
+      "linea": 265,
       "cita": "text = \"Entendido\","
     }
   ],
@@ -135,31 +135,76 @@
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Si aparece «Sin conexión. El reloj necesita internet…»: un error de red en cualquier acción del reloj",
+      "afirmacion": "Sin respuesta se busca el PIN en la memoria de esta caja: sólo quien ya se identificó aquí con internet",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 140
+      "linea": 102
     },
     {
-      "afirmacion": "Si aparece el aviso: sale para UnknownHost/Connect/SocketTimeout/IOException (la petición pudo llegar o no)",
+      "afirmacion": "Con su firma, la checada se guarda en la caja antes de salir, con la hora del toque",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 137
+      "linea": 183
     },
     {
-      "afirmacion": "Si aparece el aviso: identificarse otra vez lee del servidor si la entrada quedó",
+      "afirmacion": "El aviso: «Sin conexión: se guardó en este aparato y sube sola»",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 249
+      "linea": 654
+    },
+    {
+      "afirmacion": "«Sin conexión: para iniciar tu descanso se necesita internet.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
+      "linea": 338
+    },
+    {
+      "afirmacion": "«Sin conexión: es lo último que supo este aparato. ¿No es así?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 517
+    },
+    {
+      "afirmacion": "Debajo salen «Marcar entrada» o «Marcar salida»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 523
+    },
+    {
+      "afirmacion": "Y «Terminar descanso» si la caja no sabe que está en descanso",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
+      "linea": 527
+    },
+    {
+      "afirmacion": "«Este aparato todavía no conoce tu PIN: la primera vez necesita internet.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
+      "linea": 337
+    },
+    {
+      "afirmacion": "«1 operación necesita revisión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
+      "linea": 661
+    },
+    {
+      "afirmacion": "La sección «Checadas» de Operaciones por revisar",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
+      "linea": 322
+    },
+    {
+      "afirmacion": "Sólo quien puede resolver ve «Reintentar» y «Descartar» en una checada",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
+      "linea": 329
+    },
+    {
+      "afirmacion": "En una versión anterior, y en lo que aún pide internet: «Sin conexión. El reloj necesita internet…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
+      "linea": 330
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Reloj checador» se puede esconder en «Personalizar menú» de este aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 720
+      "linea": 812
     },
     {
       "ruta": "Antes: la entrada «Personalizar menú» de Más",
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1989
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 217
     },
     {
       "ruta": "El servidor identifica por PIN, sin permiso: identify",
@@ -189,17 +234,27 @@
     {
       "ruta": "Problema: otra persona identificada → Cambiar usuario",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 448
+      "linea": 536
     },
     {
       "ruta": "Problema: el estado dice si ya hay entrada («Trabajando» / «Entrada: hh:mm»)",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 294
+      "linea": 401
     },
     {
       "ruta": "Problema: hora de la entrada abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 319
+      "linea": 426
+    },
+    {
+      "ruta": "«Este aparato todavía no está dado de alta…»: el servidor revisa el PIN sólo desde un aparato de la sucursal",
+      "archivo": "avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts",
+      "linea": 15
+    },
+    {
+      "ruta": "«Este aparato está retirado…»: volver a entrar no lo regresa",
+      "archivo": "avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts",
+      "linea": 17
     }
   ],
   "aparato": {
