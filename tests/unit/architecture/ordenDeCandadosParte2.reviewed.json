@@ -738,10 +738,10 @@
       "cantidad": 1,
       "nota": "hz:0e9fdf20:D1: la llegada (o la corrección de «No asistió») y la respuesta «le cobramos sólo lo que faltaba», en una sola transacción. No abre ni toca cuentas. Los avisos de la corrección, después del commit."
     },
-    "src/services/reservation/anticipoDelPersonal.service.ts#devolverAnticipo": {
+    "src/services/reservation/anticipoDelPersonal.service.ts#devolverYDecir": {
       "etiqueta": "devolverAnticipo",
       "cantidad": 1,
-      "nota": "hz:0e9fdf20:D1: la fila de la reserva, la cuenta que sólo trae el anticipo (se anula como en «Deshacer llegada») y la devolución pedida, en una sola transacción. Stripe y el aviso a las cajas, después del commit."
+      "nota": "hz:0e9fdf20:D1: la fila de la reserva, la cuenta que sólo trae el anticipo (se anula como en «Deshacer llegada») y la devolución pedida, en una sola transacción. hz:0e9fdf20:D24: si se dejó en la caja, también su salida de efectivo y la bitácora que dice quién lo devolvió. Stripe y el aviso a las cajas, después del commit."
     },
     "src/services/reservation/anticipoDelPersonal.service.ts#enviarLiga": {
       "etiqueta": "anticipo-liga-enviada",
@@ -752,6 +752,16 @@
       "etiqueta": "quedarseConElDeposito",
       "cantidad": 1,
       "nota": "hz:0e9fdf20:D4: sólo toma y escribe la fila de la reserva (el negocio se queda con el depósito). La bitácora, después del commit."
+    },
+    "src/services/reservation/anticipoEnLaCaja.ts#comoQuedoEsteToque": {
+      "etiqueta": "comoQuedoEsteToque",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D24: «Revisar» toma sólo la fila de la reserva y lee la bitácora de ese toque; si no quedó, lo descarta ahí mismo. No toca cuentas, puntos ni la caja, y no avisa a nadie."
+    },
+    "src/services/reservation/recibirAnticipo.service.ts#recibirAnticipo": {
+      "etiqueta": "recibirAnticipo",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D24: la fila de la reserva, la caja abierta con su entrada de efectivo y la bitácora de quién lo recibió, en una sola transacción. No toca cuentas ni puntos. Vencer la liga en Stripe va antes, y los avisos después del commit."
     },
     "src/services/reservation/vistaPreviaDelAnticipo.ts#sinGuardar": {
       "etiqueta": "vistaPreviaDelAnticipo",

@@ -113,7 +113,7 @@ describe('resolveCanonicalAppointmentDuration', () => {
 
     expect(db.product.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['a', 'b', 'c'] }, venueId: 'venue-1', type: 'APPOINTMENTS_SERVICE' },
-      select: { id: true, type: true, duration: true, durationMinutes: true, bufferAfterMin: true },
+      select: { id: true, duration: true, durationMinutes: true, bufferAfterMin: true },
     })
   })
 

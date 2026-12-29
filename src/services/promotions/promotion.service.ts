@@ -6,6 +6,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { DEFAULT_TIMEZONE, isWithinVenueSchedule } from '@/utils/datetime'
 import { resolvePromotionLines, type PromotionOptionSnapshot } from './resolvePromotionLines'
+import { versionConQueSeVendio } from './versionesDeLaPromocion'
 import { leerModifierIds, revisarExtrasDeLaPieza, type ExtraCobrado, type ExtraDelVenue, type GrupoDeLaPieza } from './extrasDeLaPieza'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '@/services/online-ordering/card/guards'
@@ -40,6 +41,8 @@ export interface ApplyPromotionParams {
   selections: PromotionSelection[]
   /** Cuándo se vendió de verdad (ya acotado por el llamador). */
   soldAt: Date
+  /** La venta ya ocurrió sin internet: entra con las condiciones con que se vendió, aunque la hayan editado o archivado (hz:2790c379:D1). */
+  deLaCola?: boolean
 }
 
 /**
@@ -51,11 +54,12 @@ export interface ApplyPromotionParams {
  * cobrarse).
  *
  * 🔴 La venta nunca se rechaza por vigencia. Si la promoción no estaba viva en
- * `soldAt` —típico de una venta offline que sincroniza tarde—, o ya estaba
- * ARCHIVADA al sincronizar, las líneas entran a precio de lista y la instancia
- * queda marcada para revisión. Rechazar mercancía ya entregada es peor que
- * revisar un ticket. (Una promo en DRAFT sí se rechaza: nunca fue visible para
- * un POS legítimo.)
+ * `soldAt`, o ya estaba ARCHIVADA en una venta con internet, las líneas entran
+ * a precio de lista y la instancia queda marcada para revisión. Rechazar
+ * mercancía ya entregada es peor que revisar un ticket. (Una promo en DRAFT sí
+ * se rechaza: nunca fue visible para un POS legítimo.) La venta de la cola
+ * (`deLaCola`) entra con las condiciones con que se vendió, aunque ya la hayan
+ * editado o archivado: `versionesDeLaPromocion.ts`.
  *
  * 🔴 Candado de la orden (Plan3b): ANTES de la guarda de idempotencia y de cualquier lectura, y todo —instancia,
  * líneas y totales— con la foto leída bajo ese candado. Con `tx` (la venta de `createOrderWithItems`) el servicio no
@@ -105,12 +109,46 @@ export function rechazarSiLaCuentaNoAceptaCombos(order: { paymentStatus: string;
   }
 }
 
+const PRODUCTO_DE_LA_PIEZA = {
+  price: true,
+  venueId: true,
+  name: true,
+  sku: true,
+  category: { select: { name: true } },
+} satisfies Prisma.ProductSelect
+
+/** La promoción como estaba cuando la caja la vendió sin internet, o `null` si es la de hoy. El precio de lista del producto es el de hoy. */
+async function condicionesDeLaVenta(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  deHoy: Parameters<typeof versionConQueSeVendio>[0],
+  selections: PromotionSelection[],
+  soldAt: Date,
+) {
+  const version = versionConQueSeVendio(deHoy, selections, soldAt)
+  if (!version) return null
+  const ids = [...new Set(version.groups.flatMap(g => g.options.map(o => o.productId)))]
+  const productos = await tx.product.findMany({
+    where: { id: { in: ids }, venueId },
+    select: { id: true, ...PRODUCTO_DE_LA_PIEZA },
+    take: ids.length,
+  })
+  const porId = new Map(productos.map(p => [p.id, p]))
+  // Un producto borrado desde entonces: la venta entra como hoy (se rechaza con su mensaje), nunca con una pieza inventada.
+  if (porId.size < ids.length) return null
+  return {
+    ...version,
+    status: 'PUBLISHED' as const,
+    groups: version.groups.map(g => ({ ...g, options: g.options.map(o => ({ ...o, product: porId.get(o.productId)! })) })),
+  }
+}
+
 async function applyPromotionInTransaction(
   tx: Prisma.TransactionClient,
   params: ApplyPromotionParams,
   options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; sentAt?: Date | null; componentExternalIdPrefix?: string },
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
-  const { venueId, orderId, promotionId, instanceId, selections, soldAt } = params
+  const { venueId, orderId, promotionId, instanceId, selections, soldAt, deLaCola } = params
 
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) {
     throw new NotFoundError('No encontramos esa cuenta en esta sucursal.')
@@ -142,21 +180,17 @@ async function applyPromotionInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'promociones')
   rechazarSiLaCuentaNoAceptaCombos(order)
 
-  const promotion = await tx.promotion.findFirst({
+  // Prisma lee la promoción y sus grupos en consultas aparte: si el dueño está guardando, se le espera para no mezclar dos versiones.
+  if (deLaCola) await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${promotionId} AND "venueId" = ${venueId} FOR SHARE`
+  const deHoy = await tx.promotion.findFirst({
     where: { id: promotionId, venueId },
-    include: {
-      groups: {
-        include: {
-          options: {
-            include: { product: { select: { price: true, venueId: true, name: true, sku: true, category: { select: { name: true } } } } },
-          },
-        },
-      },
-    },
+    include: { groups: { include: { options: { include: { product: { select: PRODUCTO_DE_LA_PIEZA } } } } } },
   })
-  if (!promotion) {
+  if (!deHoy) {
     throw new NotFoundError('No encontramos esa promoción en esta sucursal.')
   }
+  const comoSeVendio = deLaCola ? await condicionesDeLaVenta(tx, venueId, deHoy, selections, soldAt) : null
+  const promotion = comoSeVendio ?? deHoy
   const archivada = promotion.status === 'ARCHIVED'
   if (promotion.status !== 'PUBLISHED' && !archivada) {
     throw new BadRequestError('Esa promoción no está publicada.')
@@ -212,14 +246,16 @@ async function applyPromotionInTransaction(
   const withinDates = (!promotion.validFrom || soldAt >= promotion.validFrom) && (!promotion.validUntil || soldAt <= promotion.validUntil)
   const vigente = !archivada && withinDates && isWithinVenueSchedule(promotion, soldAt, venue?.timezone || DEFAULT_TIMEZONE)
 
-  // Fuera de vigencia: los productos entran igual, a precio de lista.
-  const resolved = vigente
-    ? resolvePromotionLines({ pricingMode: promotion.pricingMode, priceCents: promotion.priceCents, selections: chosen })
-    : resolvePromotionLines({
-        pricingMode: 'PER_UNIT',
-        priceCents: 0,
-        selections: chosen.map(c => ({ ...c, chargedQuantity: c.quantity })),
-      })
+  // Fuera de vigencia: los productos entran igual, a precio de lista. 🔴 Menos lo que viene de la cola (hz:2790c379:D1): la caja sin
+  // internet no sabe que terminó y YA cobró el precio de la promoción, así que ése se respeta y la hora sólo decide si queda por revisar.
+  const resolved =
+    vigente || deLaCola
+      ? resolvePromotionLines({ pricingMode: promotion.pricingMode, priceCents: promotion.priceCents, selections: chosen })
+      : resolvePromotionLines({
+          pricingMode: 'PER_UNIT',
+          priceCents: 0,
+          selections: chosen.map(c => ({ ...c, chargedQuantity: c.quantity })),
+        })
 
   // Extras de cada pieza (modificadores del combo). SIEMPRE después de resolver los precios: si entraran al bruto, FIXED_TOTAL los
   // volvería descuento. Sólo se consulta si alguna selección trae la llave `modifierIds`; nunca lanza (marca revisión).
@@ -283,14 +319,17 @@ async function applyPromotionInTransaction(
       problemasDeExtras.push(...revision.problemas)
     })
   }
+  const porQueRevisar = comoSeVendio?.tarde
+    ? 'La promoción ya había cambiado cuando se vendió'
+    : archivada
+      ? 'La promoción ya estaba archivada al sincronizar la venta'
+      : vigente
+        ? null
+        : 'La promoción no estaba en vigencia al momento de la venta'
   const razones = [
-    ...(vigente
-      ? []
-      : [
-          archivada
-            ? 'La promoción ya estaba archivada al sincronizar la venta.'
-            : 'La promoción no estaba en vigencia al momento de la venta.',
-        ]),
+    ...(porQueRevisar
+      ? [`${porQueRevisar}${deLaCola ? ': se respetó el precio que tenía en la caja' : ': entró a precio de lista'}.`]
+      : []),
     ...problemasDeExtras,
   ]
 

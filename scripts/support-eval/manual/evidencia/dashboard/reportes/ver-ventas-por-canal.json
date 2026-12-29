@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/ver-ventas-por-canal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "19a6f8c6686d3e674d7c2d664d18280525afd520",
+  "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944",
   "version": "develop (rama fix/resumen-ventas-canales, sin publicar)",
   "pasos": [
     {
@@ -140,7 +140,7 @@
       "paso": 5,
       "archivo": "src/locales/es/reports.json",
       "linea": 631,
-      "cita": "\"reservationDeposits\": \"Depósitos de reservas\""
+      "cita": "\"reservationDeposits\": \"Depósitos de reservas\","
     }
   ],
   "permisos": [
@@ -182,6 +182,11 @@
       "ruta": "Problema (D14): Depósitos de reservas cuenta el depósito el día en que se pagó",
       "archivo": "avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts",
       "linea": 64
+    },
+    {
+      "ruta": "hz:0e9fdf20:D24: *Depósitos de reservas* cuenta también los de la caja",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 662
     }
   ],
   "aparato": {
@@ -194,10 +199,12 @@
     "fotos": [
       "docs/audit/2026-11-21-resumen-de-ventas/canales/capturas/G1b-ventas-por-canal.png",
       "docs/audit/2026-11-21-resumen-de-ventas/canales/capturas/G1c-por-tipo-de-pedido.png",
-      "docs/audit/2026-11-21-resumen-de-ventas/canales/capturas/G7-paquetes-y-depositos.png"
+      "docs/audit/2026-11-21-resumen-de-ventas/canales/capturas/G7-paquetes-y-depositos.png",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/p-resumen.jpg"
     ],
     "filasCreadas": [],
-    "nota": "Pasada con Playwright y datos SIMULADOS (sin servidor real), el 22-nov, ANTES de quitar el candado: la pantalla, celular y los renglones de anticipos. No acredita las tablas en un negocio Gratis (desde la decisión del founder del 22-nov van en todos los planes). Falta la pasada contra el servidor local, también con un negocio Gratis."
+    "nota": "Pasada con Playwright y datos SIMULADOS (sin servidor real), el 22-nov, ANTES de quitar el candado: la pantalla, celular y los renglones de anticipos. No acredita las tablas en un negocio Gratis (desde la decisión del founder del 22-nov van en todos los planes). Falta la pasada contra el servidor local, también con un negocio Gratis. 28-dic (hz:0e9fdf20:D24), panel 4a6d07e13 sobre una base desechable: lo que se dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace).",
+    "fecha": "2026-12-28"
   },
   "codex": {
     "lote": 3,

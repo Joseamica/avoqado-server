@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "50b767468c24cd1bda1ab0923d0a580a10c21a41",
+  "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944",
   "version": "main",
   "pasos": [
     {
@@ -37,43 +37,43 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 929,
+      "linea": 952,
       "cita": "\"items\": \"Reembolsar productos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 930,
+      "linea": 953,
       "cita": "\"amount\": \"Reembolsos por importe\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 954,
+      "linea": 955,
       "cita": "const rawQty = refundQty[i.id] ?? remainingQty"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1024,
+      "linea": 1025,
       "cita": "aria-label=\"-\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1036,
+      "linea": 1037,
       "cita": "aria-label=\"+\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1362,
+      "linea": 1363,
       "cita": "inputMode=\"decimal\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 875,
+      "linea": 876,
       "cita": "{t('refund.tabs.items', { defaultValue: 'Reembolsar productos' })}"
     },
     {
@@ -97,25 +97,25 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 922,
+      "linea": 945,
       "cita": "\"confirm\": \"Reabastecer existencias\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 921,
+      "linea": 944,
       "cita": "\"skip\": \"Omitir\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 996,
+      "linea": 1019,
       "cita": "\"reason\": \"Motivo del reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 962,
+      "linea": 985,
       "cita": "\"includeTip\": \"Incluir propina en el reembolso\","
     },
     {
@@ -133,43 +133,43 @@
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1405,
+      "linea": 1406,
       "cita": "{paymentTipAmount > 0 && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1244,
+      "linea": 1245,
       "cita": "{tipAmount > 0 && ("
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 933,
+      "linea": 956,
       "cita": "\"confirm\": \"Reembolsar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 894,
+      "linea": 917,
       "cita": "\"success\": \"Reembolso emitido\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
       "linea": 441,
-      "cita": "t('refund.success', { defaultValue: 'Reembolso emitido' })"
+      "cita": ": t('refund.success', { defaultValue: 'Reembolso emitido' }),"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 946,
+      "linea": 969,
       "cita": "\"confirm\": \"Anotar reembolso\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 948,
+      "linea": 971,
       "cita": "\"success\": \"Reembolso anotado\","
     }
   ],
@@ -177,7 +177,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4195
+      "linea": 4228
     }
   ],
   "plan": [],
@@ -186,22 +186,22 @@
     {
       "ruta": "Antes: el pago se abre con payments:read; el reembolso lo autoriza el SERVIDOR con payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4101
+      "linea": 4134
     },
     {
       "ruta": "Antes: el reembolso del panel no pasa por la terminal ni por el procesador",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4195
+      "linea": 4228
     },
     {
       "ruta": "Antes: la fila REFUND nace COMPLETED del procesador «dashboard», sin llamar a nadie",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1195
+      "linea": 1185
     },
     {
       "ruta": "Antes: issueRefund del panel escribe con writeRefundInTx",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1838
+      "linea": 1828
     },
     {
       "ruta": "Problema: Emitir reembolso apagado sin saldo por reembolsar",
@@ -216,17 +216,17 @@
     {
       "ruta": "Problema: aviso de importe de más",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1441
+      "linea": 1442
     },
     {
       "ruta": "Problema: texto de importe de más",
       "archivo": "src/locales/es/payment.json",
-      "linea": 955
+      "linea": 978
     },
     {
       "ruta": "Problema: tope «como máximo» junto al importe",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
-      "linea": 1373
+      "linea": 1374
     },
     {
       "ruta": "Problema: 403 sin permiso",
@@ -236,7 +236,7 @@
     {
       "ruta": "Problema: texto del 403",
       "archivo": "src/locales/es/payment.json",
-      "linea": 814
+      "linea": 819
     },
     {
       "ruta": "Problema: sin respuesta o 5xx = sin confirmar",
@@ -246,12 +246,12 @@
     {
       "ruta": "Problema: título «Reembolso sin confirmar»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 810
+      "linea": 815
     },
     {
       "ruta": "Problema: texto de sin confirmar",
       "archivo": "src/locales/es/payment.json",
-      "linea": 813
+      "linea": 918
     },
     {
       "ruta": "Problema: el panel manda una llave por ventana abierta: repetir en la misma no duplica; cerrarla y repetir, o que lo haga otra persona, sí puede",
@@ -266,7 +266,7 @@
     {
       "ruta": "Problema: el SERVIDOR revisa ese caso en el reembolso del panel",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 2395
+      "linea": 2385
     },
     {
       "ruta": "Problema: el texto del SERVIDOR con código se muestra tal cual",
@@ -351,7 +351,7 @@
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 41
+      "linea": 46
     },
     {
       "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
@@ -366,17 +366,17 @@
     {
       "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 795
+      "linea": 831
     },
     {
       "ruta": "Problema (hz:433063d4:D18): en el pago de una venta con paquete, el aviso «Lo del paquete se devuelve en la venta, con «Devolver paquete»»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 922
+      "linea": 945
     },
     {
       "ruta": "Problema (hz:433063d4:D18): su liga «Ir a la venta»",
       "archivo": "src/locales/es/payment.json",
-      "linea": 923
+      "linea": 946
     },
     {
       "ruta": "Problema (hz:433063d4:D18): «Reembolsos por importe» topa en lo que no es del paquete",
@@ -386,12 +386,12 @@
     {
       "ruta": "Problema (hz:433063d4:D18): el SERVIDOR rechaza lo que tocaría el dinero del paquete (PACK_MONEY_RESERVED)",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1013
+      "linea": 1003
     },
     {
       "ruta": "Problema (hz:433063d4:D18): «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 481
+      "linea": 485
     },
     {
       "ruta": "Problema (hz:433063d4:D18): sin orders:read, «Historial de ventas» no sale en el menú",
@@ -401,7 +401,7 @@
     {
       "ruta": "Problema (hz:433063d4:D18): lo da quien puede cambiar los permisos de un puesto (settings:manage)",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 10401
+      "linea": 10434
     },
     {
       "ruta": "Problema (hz:433063d4:D18): de fábrica, settings:manage lo traen administrador y dueño",
@@ -421,22 +421,22 @@
     {
       "ruta": "Problema (hz:4e5813dd:D4): pedido de una app de reparto que la app ya ajustó, rechazo del SERVIDOR por importe",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 750
+      "linea": 743
     },
     {
       "ruta": "Problema (hz:4e5813dd:D4): producto que la app ya retiró, rechazo del SERVIDOR por productos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 1712
+      "linea": 1702
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el anticipo que pidió el equipo se devuelve desde la cita",
       "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
-      "linea": 28
+      "linea": 39
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): «Devolver depósito» en la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 209
+      "linea": 212
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): pide el permiso de cancelar",
@@ -446,7 +446,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D4, panel 8f05d3668): su cuenta se cancela",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 255
+      "linea": 268
     },
     {
       "ruta": "Antes (hz:866db0a4:D2): cuándo avisa que sólo se anota; el efectivo y lo que lleva Avoqado no avisan",
@@ -456,27 +456,27 @@
     {
       "ruta": "Antes (D2): aviso, cobro en línea por Stripe",
       "archivo": "src/locales/es/payment.json",
-      "linea": 937
+      "linea": 960
     },
     {
       "ruta": "Antes (D2): aviso, cobro en línea por Mercado Pago",
       "archivo": "src/locales/es/payment.json",
-      "linea": 938
+      "linea": 961
     },
     {
       "ruta": "Antes (D2): aviso, tarjeta cobrada en la terminal de Avoqado",
       "archivo": "src/locales/es/payment.json",
-      "linea": 940
+      "linea": 963
     },
     {
       "ruta": "Antes (D2): aviso, cualquier otra forma de pago",
       "archivo": "src/locales/es/payment.json",
-      "linea": 943
+      "linea": 966
     },
     {
       "ruta": "Problema (hz:866db0a4:D3): importe que no se puede leer",
       "archivo": "src/locales/es/payment.json",
-      "linea": 1005
+      "linea": 1028
     },
     {
       "ruta": "Problema (hz:866db0a4:D7): sin «Realizar reembolsos», Emitir reembolso no sale en el menú",
@@ -486,7 +486,7 @@
     {
       "ruta": "Problema (hz:866db0a4:D7): «Realizar reembolsos» es el nombre de payments:refund en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 489
+      "linea": 493
     },
     {
       "ruta": "Problema (hz:866db0a4:D7): la venta de la máquina de efectivo pide «Reembolsar en efectivo un cobro que no fue en efectivo» (payments:refund-to-cash)",
@@ -501,7 +501,7 @@
     {
       "ruta": "Problema: el reembolso del panel llama a esa salida de caja",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 2119
+      "linea": 2125
     },
     {
       "ruta": "Problema: sin caja abierta, el reembolso no entra a ningún corte",
@@ -516,7 +516,7 @@
     {
       "ruta": "Problema (hz:801a9cf9:D2): el producto pagado en varios cobros se elige una vez y dice cuánto sale de cada uno",
       "archivo": "src/locales/es/payment.json",
-      "linea": 977
+      "linea": 1000
     },
     {
       "ruta": "Problema (hz:801a9cf9:D2): cuándo le pregunta al SERVIDOR de qué cobros sale",
@@ -526,7 +526,7 @@
     {
       "ruta": "Problema (hz:801a9cf9:D2): una parte con tarjeta de la terminal no sale del panel",
       "archivo": "src/locales/es/payment.json",
-      "linea": 975
+      "linea": 998
     },
     {
       "ruta": "Problema (hz:801a9cf9:D2): el SERVIDOR no hace el reembolso si hubo otro mientras se capturaba",
@@ -537,6 +537,11 @@
       "ruta": "Problema (hz:801a9cf9:D2): con ese aviso el panel ofrece «Ver la cuenta» y relee el pago",
       "archivo": "src/pages/Payment/IssueRefundSheet.tsx",
       "linea": 527
+    },
+    {
+      "ruta": "hz:0e9fdf20:D24: «Este anticipo se dejó en efectivo…»",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 37
     }
   ],
   "aparato": {

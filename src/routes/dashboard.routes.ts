@@ -732,6 +732,32 @@ router.use('/impersonation', impersonationRoutes)
 // --- Authentication Routes ---
 /**
  * @openapi
+ * /api/v1/dashboard/envios/cerrar:
+ *   post:
+ *     tags: [Authentication]
+ *     summary: Ask whether a dashboard save arrived, and close it if it did not
+ *     description: |
+ *       For a save whose response was lost. The save's number travels in `Idempotency-Key` (`envio_<uuid>`). It never runs anything: if the save
+ *       arrived it returns its original response (`X-Envio-Estado: hecho`); otherwise the number is closed and can never run (`cerrado`).
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - name: Idempotency-Key
+ *         in: header
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       409:
+ *         description: "`X-Envio-Estado` says which: cerrado, en-curso, sin-saber or ajeno"
+ */
+// Con número contesta `envioUnico`, al final de `authenticateTokenMiddleware`; aquí sólo llega quien no lo trae.
+router.post('/envios/cerrar', authenticateTokenMiddleware, (_req, res) => {
+  res.status(400).json({ message: 'Falta el número del guardado (Idempotency-Key).' })
+})
+
+/**
+ * @openapi
  * /api/v1/dashboard/auth/status:
  *   get:
  *     tags: [Authentication]
@@ -9424,6 +9450,13 @@ router.get(
   checkPermission('shifts:read'),
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
+)
+// hz:e255fb63:D1: quién abrió el cajón sin una venta. Es control de la caja, como el esperado: lo ve quien ve el esperado.
+router.get(
+  '/venues/:venueId/cash-drawer/no-sale-opens',
+  authenticateTokenMiddleware,
+  checkPermission(PERMISO_VER_ESPERADO),
+  cashDrawerController.getNoSaleOpens,
 )
 // hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
 router.get(

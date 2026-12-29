@@ -12,6 +12,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as cashDrawerService from '../../services/dashboard/cashDrawer.dashboard.service'
+import { listarCajonSinVenta } from '../../services/shared/cajonSinVenta.service'
 
 export async function getDrawerStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -39,6 +40,21 @@ export async function getDrawerSessions(req: Request, res: Response, next: NextF
         (req as any).puedeVerEsperado === true,
       ),
     )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** hz:e255fb63:D1: las veces que se abrió el cajón sin una venta. Mismos topes que el historial de la caja. */
+export async function getNoSaleOpens(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const page = Number(req.query.page || '1')
+    const pageSize = Number(req.query.pageSize || '20')
+    if (!Number.isInteger(page) || !Number.isInteger(pageSize) || page <= 0 || pageSize <= 0 || pageSize > 100) {
+      res.status(400).json({ error: 'page y pageSize deben ser enteros positivos (pageSize máximo 100)' })
+      return
+    }
+    res.status(200).json(await listarCajonSinVenta(req.params.venueId, { page, pageSize }))
   } catch (error) {
     next(error)
   }

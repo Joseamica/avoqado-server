@@ -12,6 +12,13 @@ declare global {
       authContext?: AuthContext
       correlationId?: string
       authenticated?: boolean
+      /**
+       * El número de un guardado del panel, ya fuera del encabezado (`envioUnico.middleware`). `persona`: quién lo pidió. `cerrar`: sólo
+       * pregunta si llegó.
+       */
+      envio?: { numero: string; persona?: string; cerrar: boolean }
+      /** Esta respuesta le dice al panel que aquí puede preguntar por un guardado (`X-Envio-Unico`); `false`: apagado. Sin valor: no es del panel. */
+      avisaEnvioUnico?: boolean
       sdkContext?: SDKContext
       /**
        * Memo POR PETICIÓN de `resolveUserRoleForVenue`. Vive aquí y no en un caché global

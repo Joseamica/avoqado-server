@@ -73,6 +73,7 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'reservations:create': ['reservations:read'],
   'reservations:update': ['reservations:read'],
   'reservations:cancel': ['reservations:read'],
+  'reservations:configure': ['reservations:read'],
   'reservations:manage-passes': ['reservations:read'],
 
   // Equipo y pago al personal

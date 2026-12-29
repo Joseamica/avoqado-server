@@ -1,0 +1,121 @@
+{
+  "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865",
+  "version": "sin publicar; sale en 2.25.88 o después",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 636,
+      "cita": "label = \"Impresoras y cajón\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt",
+      "linea": 663,
+      "cita": ") { Text(\"Abrir cajón\") }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2741,
+      "cita": "internal enum class PanelTab(val label: String) { CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\") }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3160,
+      "cita": "label = \"Abrir cajón\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 98,
+      "cita": "title: String = \"Se necesita autorización\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 199,
+      "cita": "text = \"Autorizar\","
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "El registro se guarda antes de mandar la orden y sube solo al volver la red",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt",
+      "linea": 140
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Quién puede: la casilla; con una lista vieja, el puesto",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 439
+    },
+    {
+      "ruta": "Problema: sin PIN de gerente",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt",
+      "linea": 207
+    },
+    {
+      "ruta": "Problema: el PIN necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt",
+      "linea": 208
+    },
+    {
+      "ruta": "Problema: la impresora no contestó",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt",
+      "linea": 210
+    },
+    {
+      "ruta": "Problema: la impresora dio error",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt",
+      "linea": 160
+    },
+    {
+      "ruta": "Texto «Orden enviada al cajón»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt",
+      "linea": 155
+    },
+    {
+      "ruta": "Problema: probar con «Abrir cajón de dinero»",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
+      "linea": 595
+    },
+    {
+      "ruta": "Problema: en la mesa sale apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3162
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alien",
+    "version": "f0d08b2c2 (rama feat/cajon-sin-venta), contra el SERVIDOR 2f018ed923 con base propia",
+    "apkSha256": "6b61787c6604471c38a72b6e82212c707f363407ce755646b7396de93eadc352",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/20-windows-no-se-pudo.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/21-windows-aviso-a-la-vista.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/22-windows-servidor-colgado.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/23-windows-mesero-pin.png"
+    ],
+    "filasCreadas": ["Registros de «Abrir cajón» de la cajera y del mesero en la base de prueba"],
+    "nota": "Impresora simulada por red, sin cajón físico. Después de esta prueba cambiaron dos líneas compartidas con ANDROID: la espera del PIN se mide con cronómetro y el aviso se quita al tocar otra vez; se cubren con pruebas automáticas y la SAMSUNG."
+  },
+  "codex": {
+    "lote": 21,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

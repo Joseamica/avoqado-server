@@ -328,6 +328,8 @@ export interface AbrirTurnoDeCajaParams {
   openedAt?: Date | null
   /** Sólo TPV: identidad autenticada y correspondencia durable, incluidas aperturas adoptadas. */
   tpvOperation?: TpvOpeningOperation
+  /** hz:45c542ef:D4: quién tocó «Abrir caja» en el POS cuando la entrega otra persona, y si se pudo comprobar. Ver «QUIÉN ABRIÓ». */
+  declarado?: { staffId: string; comprobado: boolean }
   /**
    * Varias cajas (hz:de3ca3e4:D1, Task 6): la caja que se abre. Su turno y su gaveta se buscan, se relevan y se crean SÓLO en esa
    * caja: abrir «Barra» nunca se liga a la principal ni hereda su fondo. «Ninguna» no tiene caja que abrir (400).
@@ -634,16 +636,20 @@ async function fichasALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: 
  * después del candado del turno, sin candado de fila propio (decisión del founder, 3-dic, «A»): si a esa persona la dan de baja en
  * el mismo instante, la apertura queda a su nombre igual, porque sí la abrió. Es la misma ventana que el cierre (D2) y que cada
  * `checkPermission`; un candado de fila aquí podía trabarse con la edición del dueño desde el SUPERADMIN (Codex r2).
+ *
+ * hz:45c542ef:D4: con [yaComprobado] (la firma de lo que hizo sin internet, `autorDelMovimiento`) sólo se leen sus datos: si la dieron de
+ * baja antes de que la apertura subiera, sigue siendo quien abrió, igual que en el cierre.
  */
 async function miembroActivo(
   tx: Prisma.TransactionClient,
   venueId: string,
   staffId: string,
+  yaComprobado: boolean,
 ): Promise<{ id: string; firstName: string | null; lastName: string | null; posStaffId: string | null } | null> {
   const filas = await tx.$queryRaw<Array<{ id: string; firstName: string | null; lastName: string | null; posStaffId: string | null }>>(
     Prisma.sql`SELECT s.id, s."firstName", s."lastName", sv."posStaffId"
-                 FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId"
-                WHERE sv."staffId" = ${staffId} AND sv."venueId" = ${venueId} AND sv.active AND s.active`,
+                 FROM "Staff" s LEFT JOIN "StaffVenue" sv ON sv."staffId" = s.id AND sv."venueId" = ${venueId}
+                WHERE s.id = ${staffId} AND (${yaComprobado} OR (sv.active AND s.active))`,
   )
   return filas?.[0] ?? null
 }
@@ -699,7 +705,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   // tocó si es del equipo activo de este negocio; si no, de quien entrega, con nota. Misma regla que el cierre
   // (`resolverQuienCerro`, D2) y que las ventas de la cola («C», 21-nov). Quien entrega ya pasó su propia sesión y permiso.
   // Se decide DENTRO de la transacción (`miembroActivo`); hasta entonces, la sesión.
-  const declarado = tpvOperation?.declaredStaffId
+  const declarado = tpvOperation?.declaredStaffId ?? parametros.declarado?.staffId
   let quienAbrio = staffId
   let declaradoComprobado: boolean | null = null
   let posStaffId = staffVenue.posStaffId || staffId
@@ -753,7 +759,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
 
     // Quién abrió (ver «QUIÉN ABRIÓ» arriba), leído ya dentro de la transacción.
     if (declarado && declarado !== staffId) {
-      const quienToco = await miembroActivo(tx, venueId, declarado)
+      const comprobado = parametros.declarado?.comprobado
+      const quienToco = comprobado === false ? null : await miembroActivo(tx, venueId, declarado, comprobado === true)
       declaradoComprobado = quienToco !== null
       if (quienToco) {
         quienAbrio = quienToco.id

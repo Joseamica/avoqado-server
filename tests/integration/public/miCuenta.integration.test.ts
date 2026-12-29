@@ -256,6 +256,39 @@ describe('«Mi cuenta» se relee después de pagar en caja', () => {
   })
 })
 
+describe('hz:3b3000c9:D5 · sus citas dicen todos los servicios que reservó', () => {
+  it('🔴 próximas y pasadas: los dos, en el orden en que los eligió; una de antes, el suyo; sin servicio, ninguno', async () => {
+    const ella = await clienta('Dos servicios')
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Citas', slug: `citas-${cuid()}` } })).id
+    const servicio = async (name: string) =>
+      (await prisma.product.create({ data: { venueId, categoryId, name, sku: cuid(), price: D(100), type: 'APPOINTMENTS_SERVICE' } })).id
+    const [corte, barba] = [await servicio('Corte'), await servicio('Barba')]
+    const cita = (dias: number, ids: string[], productIds = ids) => {
+      const startsAt = new Date(Date.now() + dias * DIA)
+      const endsAt = new Date(startsAt.getTime() + 3_600_000)
+      return prisma.reservation.create({
+        data: {
+          ...{ venueId, customerId: ella.id, productId: ids[0], productIds, confirmationCode: cuid(), cancelSecret: cuid() },
+          ...{ status: 'CONFIRMED', startsAt, endsAt, blockedEndsAt: endsAt, duration: 60 },
+        },
+      })
+    }
+    await cita(1, [barba, corte])
+    await cita(2, [corte], [])
+    await cita(3, [])
+    await cita(-1, [corte, barba])
+
+    const { reservations } = await getCustomerPortal(venueId, ella.id)
+    const nombres = (rs: Array<{ services: Array<{ name: string }> }>) => rs.map(r => r.services.map(s => s.name))
+    expect(nombres(reservations.upcoming)).toEqual([['Barba', 'Corte'], ['Corte'], []])
+    expect(nombres(reservations.past)).toEqual([['Corte', 'Barba']])
+    // Lo que ya leía la página sigue igual, y los ids internos no salen de más.
+    expect(reservations.upcoming[0]).toMatchObject({ product: { id: barba, name: 'Barba' }, cancelSecret: expect.any(String) })
+    expect(reservations.past[0]).not.toHaveProperty('cancelSecret')
+    expect(reservations.past[0]).not.toHaveProperty('productIds')
+  })
+})
+
 describe('R3 · descuentos con la vigencia de la asignación Y del catálogo', () => {
   it('asignados y de su grupo, vigentes hoy, una vez cada uno, con la fecha que de verdad vence', async () => {
     const grupo = await prisma.customerGroup.create({ data: { venueId, name: `VIP-${run}` } })

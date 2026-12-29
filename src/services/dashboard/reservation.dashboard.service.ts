@@ -68,6 +68,7 @@ import {
   reservationBookedProductIds,
   resolveAppointmentWindow,
 } from '@/services/reservation/resolveAppointmentWindow'
+import { EVENTO_NO_SE_RESERVA_EN_LINEA, rechazarMoverUnEvento } from '@/services/reservation/publicReservationCapabilities'
 import {
   assertLegacyStaffEligible,
   assertOrganizationStaffAvailability,
@@ -584,6 +585,9 @@ export async function createReservation(
         leadProductId,
         productIdsWasProvided,
       })
+      if (esDelCliente && products.some(selected => selected.type === 'EVENT')) {
+        throw new BadRequestError(EVENTO_NO_SE_RESERVA_EN_LINEA)
+      }
       const isAppointment =
         bookedProductIds.length > 0 &&
         products.length === bookedProductIds.length &&
@@ -591,10 +595,8 @@ export async function createReservation(
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
-      // hz:390a177e:D1: lo que la página vende por rato: una cita, sola o con eventos, o sólo eventos.
-      const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
-      const deLaPagina =
-        context.writeOrigin === 'PUBLIC' && (conCita || (products.length > 0 && products.every(selected => selected.type === 'EVENT')))
+      // hz:390a177e:D1: lo que la página vende por rato: una cita.
+      const deLaPagina = context.writeOrigin === 'PUBLIC' && products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
@@ -637,7 +639,6 @@ export async function createReservation(
           startsAt: data.startsAt,
           baseEndsAt: data.endsAt,
           traeExtras: sinBase,
-          conEventos: sinBase,
           modifierSelections: data.modifierSelections ?? [],
           settings,
         })
@@ -684,7 +685,7 @@ export async function createReservation(
       }
 
       // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta.
-      if (deLaPagina && conCita && !nacePagada && !context.appointmentHoldId) {
+      if (deLaPagina && !nacePagada && !context.appointmentHoldId) {
         await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }
 
@@ -693,8 +694,9 @@ export async function createReservation(
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
 
-      // hz:390a177e:D1: con un evento, la cita ocupa su lugar igual: el mismo candado y el mismo cupo, sobre el rato que se guarda.
-      if (!isAppointment && deLaPagina && conCita) {
+      // hz:390a177e:D1: una cita ya pagada a la que el negocio le volvió producto un servicio ocupa su lugar igual: el mismo candado y el
+      // mismo cupo, sobre el rato que se guarda.
+      if (!isAppointment && deLaPagina) {
         await lockAppointmentVenue(tx, venueId)
         const limite = isStaffAware(settings)
           ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
@@ -931,11 +933,11 @@ export async function createReservation(
         }
       }
 
-      // Layer 3: cupo de los eventos. hz:390a177e:D1: junto a una cita el evento no es el primer producto: se busca en toda la reserva.
+      // Layer 3: cupo del evento.
       if (!isAppointment) {
         await exigirCupoDeEventos(tx, {
           venueId,
-          productos: products.filter(selected => selected.id === leadProductId || deLaPagina),
+          productos: products.filter(selected => selected.id === leadProductId),
           startsAt: data.startsAt,
           blockedEndsAt,
           personas: requestedPartySize,
@@ -1490,7 +1492,7 @@ async function transitionReservation(
       }
       // hz:0e9fdf20:D1: lo pudo pagar después de la lista del cierre automático.
       if (await depositoSinDecidir(tx, { venueId, reservationId }))
-        throw new ConflictError('Trae dinero pagado en línea: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
+        throw new ConflictError('Trae un pago por adelantado: primero di qué pasó en la caja', DEPOSIT_NEEDS_ANSWER)
     }
     // Lo del cierre automático ya se revisó arriba.
     const horaDeQuienDecide = by === 'SYSTEM' ? undefined : startsAtVisto
@@ -1848,10 +1850,17 @@ export async function cancelReservation(
         if (opciones.deposit || cita.startsAt > decididaEn || !(await depositoSinDecidir(tx, llave))) return
         const suya = await tx.reservation.findFirstOrThrow({
           where: { id: reservationId, venueId },
-          select: { guestName: true, customer: { select: { firstName: true } }, depositAmount: true, depositRequestedAt: true },
+          select: {
+            guestName: true,
+            customer: { select: { firstName: true } },
+            depositAmount: true,
+            depositRequestedAt: true,
+            depositPaidWith: true,
+          },
         })
         // hz:0e9fdf20:D4: lo que pagó al reservar no detiene al personal: una app sin D4 nunca recibe un 409 que no conocía.
-        if (loPidioElPersonal(suya)) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
+        // D24: tampoco lo que dejó en la caja: cancelar no devuelve nada solo, y queda por decidir.
+        if (loPidioElPersonal(suya) && !suya.depositPaidWith) throw new ConflictError(textoPrimeroDi(suya), DEPOSIT_NEEDS_ANSWER)
       },
       !!opciones.deposit,
     )
@@ -2975,6 +2984,9 @@ async function rescheduleAppointmentWithHold(args: {
       await tx.reservation.update({ where: { id: reservation.id }, data: { changeRequestKey: holdId } })
       return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
     }
+
+    // Con apartado, las reglas se revisan aquí: el negocio pudo volverlo evento después de que ella apartó la hora.
+    await rechazarMoverUnEvento(tx, reservation)
 
     // La reserva que se mueve también aporta su buffer a la comparación.
     // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé

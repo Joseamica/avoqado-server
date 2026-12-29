@@ -167,7 +167,8 @@ export const getCorsConfig = (env: Environment): CorsOptions => {
       'Access-Control-Request-Headers',
     ],
     // X-Cfdi-Faltantes: el «ZIP del mes» del SUPERADMIN dice cuántas facturas no entregó Facturapi.
-    exposedHeaders: ['X-Client-Id', 'X-Total-Labels', 'x-customer-session', 'X-Cfdi-Faltantes'],
+    // X-Envio-*: el panel sabe por ellos que puede repetir un guardado y cómo acabó (hz:dffff673:D9).
+    exposedHeaders: ['X-Client-Id', 'X-Total-Labels', 'x-customer-session', 'X-Cfdi-Faltantes', 'X-Envio-Unico', 'X-Envio-Estado'],
     credentials: true,
     optionsSuccessStatus: 200,
     maxAge: 86400, // Cache preflight results for 24 hours

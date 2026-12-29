@@ -14,6 +14,7 @@ export const SOLICITUD_PARA_REGISTRAR = {
   processedByStaffId: true,
   requestedById: true,
   customerId: true,
+  referralCode: true,
   rating: true,
 } satisfies Prisma.TerminalPaymentRequestSelect
 
@@ -55,6 +56,7 @@ export async function datosDelCobroDeLaSolicitud(
     // Codex R1 (P1-4): el webhook NO sabe si la tarjeta es internacional; se deja DESCONOCIDO (sin llave) para que el REST
     // lo acredite después (el JSON existente gana sobre el entrante, así que un `false` inventado habría tapado el `true`).
     customerId: request.customerId ?? undefined,
+    referralCode: request.referralCode ?? undefined,
     reviewRating: request.rating != null ? String(request.rating) : undefined,
     deviceSerialNumber: serial,
     authenticatedTerminalSerial: serial,

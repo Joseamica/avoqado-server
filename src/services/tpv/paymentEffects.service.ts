@@ -13,6 +13,7 @@ import {
   esVentaDeTurnoCerrado,
   lockExistingOrderForPayment,
 } from '@/services/shared/paymentShiftClaim'
+import type { ReferidoDelCobro } from '@/services/referrals/referidoDeLaVenta'
 import { aCentavos } from '@/services/shared/repartoDescuento'
 import { TENDER_SEMANTICS_SELECT, paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 
@@ -395,6 +396,12 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
         select: { id: true },
       })
       if (!paid) throw new Error('REFERRAL_AWAITS_SETTLEMENT')
+      // hz:f0195707:D2: el código de un cobro sin orden previa viaja aquí; registrarlo dos veces no cuenta dos veces.
+      const { referido } = external.payload as { referido?: ReferidoDelCobro }
+      if (referido) {
+        const { registrarReferidoDelCobro } = await import('../referrals/referidoDeLaVenta')
+        await registrarReferidoDelCobro(external.venueId, paid.id, referido)
+      }
       const { onOrderPaid } = await import('../referrals/referralQualification.service')
       await onOrderPaid({ orderId: paid.id, venueId: external.venueId })
     }

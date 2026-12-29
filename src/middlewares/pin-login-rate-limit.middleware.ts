@@ -447,6 +447,15 @@ function llaveDeRelevo(req: Request): string {
   return `pin-switch:ip:${req.ip || req.socket.remoteAddress || 'unknown'}`
 }
 
+/**
+ * hz:45c542ef:D4: abrir la sesión de quien entró sin internet, con su credencial y SIN PIN: no hay nada que adivinar (va firmada), y al volver la
+ * red varias cajas abren varias seguidas. Con un `pin` en el cuerpo cuenta siempre, traiga lo que traiga además.
+ */
+const conCredencialSinPin = (req: Request) => {
+  const cuerpo = req.body as { pin?: unknown; credencial?: unknown } | undefined
+  return typeof cuerpo?.credencial === 'string' && cuerpo.pin == null
+}
+
 const llaveRelevoPorNegocio = (req: Request) => `pin-switch:venue:${req.params.venueId || 'unknown'}`
 const almacenRelevoPorSesion = new AlmacenPorVentana()
 const almacenRelevoPorNegocio = new AlmacenPorVentana()
@@ -460,6 +469,7 @@ const switchUserDeviceRateLimiter: RateLimitRequestHandler = rateLimit({
   store: almacenRelevoPorSesion,
   requestPropertyName: 'topeRelevoPorSesion',
   keyGenerator: llaveDeRelevo,
+  skip: conCredencialSinPin,
   handler: (req: Request, res: Response) => {
     logger.warn('🚨 Rate limit de cambio de usuario excedido (por aparato)', {
       deviceId: req.get('x-device-id') || 'sin-header',
@@ -484,7 +494,7 @@ const switchUserVenueRateLimiter: RateLimitRequestHandler = rateLimit({
   store: almacenRelevoPorNegocio,
   requestPropertyName: 'topeRelevoPorNegocio',
   keyGenerator: llaveRelevoPorNegocio,
-  skip: (req: Request) => !req.params.venueId,
+  skip: (req: Request) => !req.params.venueId || conCredencialSinPin(req),
   handler: (req: Request, res: Response) => {
     logger.warn('🚨 Rate limit de cambio de usuario excedido (por venue)', {
       venueId: req.params.venueId || 'unknown',

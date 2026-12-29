@@ -490,6 +490,9 @@ export const recordMobileFastPaymentBodySchema = z.object({
         .max(49, { message: 'El redondeo no puede pasar de 49 centavos.' })
         .optional(),
       cashRoundingMode: z.enum(['OFF', 'DOWN', 'NEAREST', 'UP'], { message: 'Modo de redondeo inválido.' }).optional(),
+      // hz:f0195707:D2. ADITIVO: el código del referido de una venta de puro importe. Lo que no cuadre se ignora
+      // (`referidoDeLaVenta.ts`): un cobro nunca se rechaza por su referido.
+      referralCode: z.unknown().optional(),
       // Las reglas sólo leen los campos compartidos; el tipo del objeto extendido no es asignable por la invariancia de ZodObject.
     }) as unknown as typeof recordPaymentBodyFields,
   ),
