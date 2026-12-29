@@ -68,6 +68,7 @@ import {
   reservationBookedProductIds,
   resolveAppointmentWindow,
 } from '@/services/reservation/resolveAppointmentWindow'
+import { EVENTO_NO_SE_RESERVA_EN_LINEA } from '@/services/reservation/publicReservationCapabilities'
 import {
   assertLegacyStaffEligible,
   assertOrganizationStaffAvailability,
@@ -584,6 +585,9 @@ export async function createReservation(
         leadProductId,
         productIdsWasProvided,
       })
+      if (esDelCliente && products.some(selected => selected.type === 'EVENT')) {
+        throw new BadRequestError(EVENTO_NO_SE_RESERVA_EN_LINEA)
+      }
       const isAppointment =
         bookedProductIds.length > 0 &&
         products.length === bookedProductIds.length &&
@@ -591,10 +595,8 @@ export async function createReservation(
       if (context.appointmentHoldId && !isAppointment) {
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
-      // hz:390a177e:D1: lo que la página vende por rato: una cita, sola o con eventos, o sólo eventos.
-      const conCita = products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
-      const deLaPagina =
-        context.writeOrigin === 'PUBLIC' && (conCita || (products.length > 0 && products.every(selected => selected.type === 'EVENT')))
+      // hz:390a177e:D1: lo que la página vende por rato: una cita.
+      const deLaPagina = context.writeOrigin === 'PUBLIC' && products.some(selected => selected.type === 'APPOINTMENTS_SERVICE')
 
       // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
       // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
@@ -637,7 +639,6 @@ export async function createReservation(
           startsAt: data.startsAt,
           baseEndsAt: data.endsAt,
           traeExtras: sinBase,
-          conEventos: sinBase,
           modifierSelections: data.modifierSelections ?? [],
           settings,
         })
@@ -684,7 +685,7 @@ export async function createReservation(
       }
 
       // hz:7adb287b:D1: el fin que se guarda, con sus extras, cabe en el horario de hoy. Lo apartado ya se revisó y se le respeta.
-      if (deLaPagina && conCita && !nacePagada && !context.appointmentHoldId) {
+      if (deLaPagina && !nacePagada && !context.appointmentHoldId) {
         await exigirHorarioDelNegocio(tx, { venueId, startsAt: data.startsAt, endsAt: finalEndsAt, settings })
       }
 
@@ -692,23 +693,6 @@ export async function createReservation(
       let overCapacity = false
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
-
-      // hz:390a177e:D1: con un evento, la cita ocupa su lugar igual: el mismo candado y el mismo cupo, sobre el rato que se guarda.
-      if (!isAppointment && deLaPagina && conCita) {
-        await lockAppointmentVenue(tx, venueId)
-        const limite = isStaffAware(settings)
-          ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
-          : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-        const { reservations, holds } = await countAppointmentOccupancy(tx, {
-          venueId,
-          startsAt: data.startsAt,
-          endsAt: finalEndsAt,
-          blockedEndsAt,
-        })
-        if (reservations + holds >= limite) {
-          throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
-        }
-      }
 
       if (isAppointment) {
         // The final appointment window is read-only-resolved above. From this
@@ -931,11 +915,11 @@ export async function createReservation(
         }
       }
 
-      // Layer 3: cupo de los eventos. hz:390a177e:D1: junto a una cita el evento no es el primer producto: se busca en toda la reserva.
+      // Layer 3: cupo del evento.
       if (!isAppointment) {
         await exigirCupoDeEventos(tx, {
           venueId,
-          productos: products.filter(selected => selected.id === leadProductId || deLaPagina),
+          productos: products.filter(selected => selected.id === leadProductId),
           startsAt: data.startsAt,
           blockedEndsAt,
           personas: requestedPartySize,

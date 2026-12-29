@@ -1,4 +1,12 @@
+import type { ProductType } from '@prisma/client'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
+
+/**
+ * Lo que la clienta reserva en línea. Un «Boleto de evento» no: su fecha no la lee nadie y la página lo vendía a cualquier hora de cualquier
+ * día; el taller con fecha va como «Clase / Taller». RECEPCIÓN sí lo apunta (founder, 28-dic, hz:bea1acdf:D4: precedentes.md).
+ */
+export const SE_RESERVA_EN_LINEA: ProductType[] = ['APPOINTMENTS_SERVICE', 'CLASS']
+export const EVENTO_NO_SE_RESERVA_EN_LINEA = 'Los eventos no se reservan en línea. Contacta al negocio directamente.'
 
 interface PublicStaffSource {
   staffVenue: {
