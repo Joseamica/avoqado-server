@@ -143,6 +143,21 @@ describe('Importar clientas con su paquete (integración, base real)', () => {
       orderBy: { createdAt: 'asc' },
     })
 
+  it('quien no ve el contacto (hz:e255fb63:D1) no lo lee en los avisos, y la huella es la misma', async () => {
+    await prisma.customer.createMany({
+      data: [
+        { venueId, firstName: 'Ana', lastName: 'López', phone: '+525599998888' },
+        { venueId, phone: '+525512345678', email: 'otro@ejemplo.mx' },
+      ],
+    })
+    const [todo] = await previsualizar(venueId, [ana()])
+    const [tapado] = await previsualizar(venueId, [ana()], { sinContacto: true })
+    expect(JSON.stringify(todo)).toContain('otro@ejemplo.mx')
+    expect(JSON.stringify(todo)).toContain('+525599998888')
+    expect(JSON.stringify(tapado)).not.toMatch(/otro@ejemplo\.mx|5599998888/)
+    expect(tapado).toMatchObject({ huella: todo.huella, estado: todo.estado, persona: todo.persona })
+  })
+
   it('nueva con dos paquetes: una ficha, dos compras, 5 de 8 en un solo movimiento y ni un peso', async () => {
     const r = await importar(ana({ nota: 'Le debemos una' }), ana({ paquete: 'Ilimitado', quedan: undefined }))
     expect(estados(r)).toEqual(['IMPORTADA', 'IMPORTADA'])

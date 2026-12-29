@@ -94,7 +94,8 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
 /** hz:c222f6db:D1 · Importar clientas con su paquete: qué pasaría con cada renglón del Excel. No escribe. */
 export async function previewCustomerImport(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    res.status(200).json({ rows: await previsualizar(req.params.venueId, req.body.rows) })
+    const sinContacto = !(await veElContacto(req))
+    res.status(200).json({ rows: await previsualizar(req.params.venueId, req.body.rows, { sinContacto }) })
   } catch (error) {
     next(error)
   }
@@ -104,7 +105,9 @@ export async function previewCustomerImport(req: Request, res: Response, next: N
 export async function importCustomers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { userId } = (req as any).authContext
-    res.status(200).json({ rows: await importarClientas(req.params.venueId, req.body.rows, { staffId: userId, origen: 'PANEL' }) })
+    const sinContacto = !(await veElContacto(req))
+    const rows = await importarClientas(req.params.venueId, req.body.rows, { staffId: userId, origen: 'PANEL' }, { sinContacto })
+    res.status(200).json({ rows })
   } catch (error) {
     next(error)
   }

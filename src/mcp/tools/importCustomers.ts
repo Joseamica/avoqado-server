@@ -5,6 +5,7 @@ import type { RenglonRevisado } from '@/services/customers/importar/revisarRengl
 import { palabrasDelPaquete } from '@/services/credits/palabrasDelPaquete'
 import { operationHash } from '@/utils/operationHash'
 import { createGuard } from '../guard'
+import { veContacto } from '../contactoOculto'
 import { text } from '../respond'
 import type { McpScope } from '../scope'
 
@@ -68,7 +69,8 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
         vence: r.expiresOn,
         nota: r.note,
       }))
-      const revisados = await previsualizar(venueId, renglones)
+      const sinContacto = !veContacto(guard, venueId)
+      const revisados = await previsualizar(venueId, renglones, { sinContacto })
       const aceptados = new Set(acceptWarningsForRows)
       const entran = revisados.filter(r => r.estado === 'LISTA' || (r.estado === 'POR_REVISAR' && aceptados.has(r.fila)))
       const porRevisar = revisados.filter(r => r.estado === 'POR_REVISAR' && !aceptados.has(r.fila))
@@ -147,6 +149,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           return v ? [{ ...r, huella: v.huella, aceptados: v.avisos.map(a => a.codigo) }] : []
         }),
         { staffId: scope.staffId, origen: 'MCP' },
+        { sinContacto },
       )
       const importadas = resultados.filter(r => r.resultado === 'IMPORTADA').length
       const fallaron = resultados.filter(r => r.resultado === 'ERROR' || r.resultado === 'CAMBIO')
