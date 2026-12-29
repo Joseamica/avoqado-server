@@ -2533,8 +2533,8 @@ export async function addItemsToOrder(
         : []
       const decididoDe = new Map(nuevosDeCatalogo.map((item, k): [NormalizedAddOrderItemInput, PrecioDecidido] => [item, decididas[k]]))
 
-      // 🔴 DINERO (hz:3d4be3d8:D3): el descuento que la caja puso sola, sólo en un producto NUEVO de la ronda y sin otra rebaja. Este filtro
-      // es el ÚNICO lugar que lo decide: con un abono también entra (el total sólo sube); si el founder dice que no, la condición va aquí.
+      // 🔴 DINERO (hz:3d4be3d8:D3): el descuento que la caja puso sola, sólo en un producto NUEVO de la ronda y sin otra rebaja.
+      // Con un abono también entra (founder, 28-dic): docs/decisiones-de-producto/precedentes.md
       const enLaCola = precioMostrado?.llegada !== undefined
       const conAutomatico = normalizedItems.flatMap((item, k) => {
         const { autoDiscount } = item

@@ -45,7 +45,8 @@ export function motivoNoEntraSolo(d: Prisma.DiscountGetPayload<{ select: typeof 
   if (d.couponCodes.length > 0) return 'CUPON'
   if (d.customerDiscounts.length > 0) return 'CLIENTES'
   if (d.type !== 'PERCENTAGE') return 'TIPO'
-  if (d.value.lte(0) || d.value.gte(100)) return 'PORCENTAJE'
+  const firmado = d.value.toDecimalPlaces(2) // como viaja a la caja (`loQueSeFirma`): un 99.996 llegaría como 100
+  if (firmado.lte(0) || firmado.gte(100)) return 'PORCENTAJE'
   if (d.scope !== 'ITEM' && d.scope !== 'CATEGORY') return 'ALCANCE'
   if (d.minPurchaseAmount?.gt(0)) return 'COMPRA_MINIMA'
   // En los topes el 0 sí cuenta, como en el motor: rebaja $0 o ya no le quedan usos.

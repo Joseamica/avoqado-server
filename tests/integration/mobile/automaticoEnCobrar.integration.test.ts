@@ -15,7 +15,9 @@ import mobileRoutes from '@/routes/mobile.routes'
 import { firmarReglaDeCaja, type ReglaDeCaja, StaffRole } from '@/security'
 import { deleteDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { createExchange } from '@/services/exchanges/exchange.service'
+import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { decryptGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { payCashOrder, payGiftCardBalanceOnOrder } from '@/services/mobile/order.mobile.service'
 import * as automatico from '@/services/shared/decidirAutomatico'
@@ -437,5 +439,45 @@ describe('🔴 lo que sigue después de la venta sale con lo que se pagó', () =
       },
     })
     expect(exchange).toMatchObject({ status: 'COMPLETED', returnedCents: 4000, takenCents: 4000, differenceCents: 0 })
+  })
+
+  it('el «Resumen de ventas», la factura y la comisión dicen lo mismo que con ese descuento escogido a mano', async () => {
+    const emisor = { rfc: 'AAA010101AAA', legalName: 'Fiscal de prueba', regimenFiscal: '601', lugarExpedicion: '01000' }
+    await prisma.fiscalEmisor.create({ data: { venueId, ...emisor } })
+    await prisma.commissionConfig.create({
+      data: {
+        ...{ venueId, name: 'Bebidas 10 %', createdById: staffId, recipient: 'PROCESSOR', defaultRate: D(0.1), includeTax: true },
+        ...{ filterByCategories: true, categoryIds: [bebidas], effectiveFrom: HACE_UNA_HORA },
+      },
+    })
+    const p = await producto(33.33)
+    /** Tres cafés con el 20 % y uno sin nada, cobrados; y lo que leen después el dueño, el SAT y el vendedor. */
+    const loQueSale = async (autoDiscount: unknown, extra: object = {}) => {
+      const startDate = new Date().toISOString()
+      const venta = await vender([renglon(p.id, autoDiscount, { quantity: 3, ...extra }), renglon(p.id, null)])
+      await cobrar(venta)
+      const { summary } = await getSalesSummary(venueId, { startDate, endDate: new Date().toISOString() })
+      const factura = await loadOrderForCfdiFromDb(venta.id, { permitirEfectivo: true })
+      // La comisión se congela al cobrar, en su efecto.
+      const comisiones = await prisma.paymentEffect.findMany({ where: { orderId: venta.id, kind: 'COMMISSION' }, take: 5 })
+      return {
+        resumen: summary,
+        factura: {
+          conceptos: factura!.order.items.map(i => [i.quantity, i.unitPrice, i.discountAmount].map(Number)).sort((a, b) => b[0] - a[0]),
+          importes: [factura!.subtotalCents, factura!.totalCents, factura!.paidCents],
+          no: factura!.unsupportedReasons,
+        },
+        comisiones: comisiones.map(({ payload }) => [(payload as any).baseAmount, (payload as any).netCommission].map(Number)),
+      }
+    }
+    const sola = await loQueSale(firmada())
+    expect(sola).toEqual(await loQueSale(null, { discountId: descuento.id }))
+    expect(sola.resumen).toMatchObject({ grossSales: 133.32, discounts: 20, netSales: 113.32, totalCollected: 113.32 })
+    expect(sola.factura.conceptos).toEqual([
+      [3, 33.33, 20],
+      [1, 33.33, 0],
+    ])
+    expect([sola.factura.importes[2], sola.factura.no]).toEqual([11332, undefined])
+    expect(sola.comisiones).toEqual([[113.32, 11.33]])
   })
 })

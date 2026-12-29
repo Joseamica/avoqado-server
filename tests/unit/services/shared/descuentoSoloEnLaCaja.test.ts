@@ -38,6 +38,9 @@ describe('motivoNoEntraSolo', () => {
     [{ type: 'COMP' }, 'TIPO'],
     [{ value: D(0) }, 'PORCENTAJE'],
     [{ value: D(100) }, 'PORCENTAJE'],
+    // La caja lo recibe firmado a 2 decimales: éstos llegarían como 100 % y 0 %.
+    [{ value: D(99.996) }, 'PORCENTAJE'],
+    [{ value: D(0.004) }, 'PORCENTAJE'],
     [{ scope: 'ORDER' }, 'ALCANCE'],
     [{ scope: 'QUANTITY' }, 'ALCANCE'],
     [{ minPurchaseAmount: D(100) }, 'COMPRA_MINIMA'],
@@ -61,7 +64,7 @@ describe('motivoNoEntraSolo', () => {
     expect(motivoNoEntraSolo({ ...valida, minPurchaseAmount: D(0), minQuantity: 1 })).toBeNull()
   })
 
-  it.each([0.01, 99.99])('un %s % entra solo', porcentaje => {
+  it.each([0.01, 99.99, 99.994, 0.005])('un %s % entra solo', porcentaje => {
     expect(motivoNoEntraSolo({ ...valida, value: D(porcentaje) })).toBeNull()
   })
 

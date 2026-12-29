@@ -77,6 +77,7 @@ const hay = (...filas: any[]) => {
 const TODAS = 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.'
 const CAJAS = 'Tus 2 cajas ya tienen la versión que lo pone sola.'
 const NINGUNA = 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
+const EN_OTROS = 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
 const DONDE_YA_ESTA = 'Desde ese momento se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión.'
 const vieja = (platform: string) => ({ name: platform, platform, brand: null, appVersion: '2.0.0' })
 
@@ -122,8 +123,17 @@ describe('antes del «sí»', () => {
 
   it.each([
     [1, [], `${TODAS} Tu caja ya tiene la versión que lo pone sola.`],
-    // Terminales y iPad todavía no tienen una versión que lo haga: no cuentan como cajas que actualizar.
-    [2, [vieja('TPV_ANDROID'), vieja('POS_IOS')], `${TODAS} ${CAJAS}`],
+    // Terminales y iPad todavía no tienen una versión que lo haga: no cuentan como cajas que actualizar, pero ahí no se pone solo.
+    [
+      2,
+      [vieja('TPV_ANDROID'), vieja('POS_IOS')],
+      `Desde ese momento la caja lo pone sola en las ventas de los productos que participan. ${CAJAS} ${EN_OTROS}`,
+    ],
+    [
+      1,
+      [vieja('POS_ANDROID'), vieja('TPV_ANDROID')],
+      `${DONDE_YA_ESTA} 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar. ${EN_OTROS}`,
+    ],
     // Con unas cajas sí y otras no, no es «en todas las ventas».
     [
       1,
@@ -135,7 +145,7 @@ describe('antes del «sí»', () => {
       [vieja('POS_ANDROID')],
       `${DONDE_YA_ESTA} 2 de tus 3 cajas ya tienen la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
     ],
-    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'],
+    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], EN_OTROS],
     [0, [], 'Todavía no vemos ninguna caja de este negocio.'],
   ])('dice dónde entra y cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
     hay(fila())
@@ -192,6 +202,15 @@ describe('antes del «sí»', () => {
       message: `«Martes» ya está marcado para ponerse solo en la caja. ${dice}`,
     })
     expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['apagado', { active: false }, 'Está apagado: la caja no lo pondrá hasta que lo actives.'],
+    ['vencido', { validUntil: new Date(0) }, 'Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.'],
+    ['que todavía no empieza', { validFrom: new Date(Date.now() + 86_400_000) }, 'Su vigencia todavía no empieza.'],
+  ])('si ya estaba marcado pero está %s, también lo dice', async (_c, tiene, dice) => {
+    hay(fila({ autoApplyInPos: true, ...tiene }))
+    expect((await prender()).message).toBe(`«Martes» ya está marcado para ponerse solo en la caja. ${dice} ${CAJAS}`)
   })
 
   it('si ya estaba apagado, lo dice y no pregunta por las cajas', async () => {
