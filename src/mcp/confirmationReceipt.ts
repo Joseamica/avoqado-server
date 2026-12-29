@@ -13,9 +13,10 @@
  *
  * Las herramientas que reconocen solas la repetición no pasan por aquí (ver `reconoceLaRepeticion` en catalog.ts).
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
+import { createHash } from 'crypto'
 import cuid from 'cuid'
 import logger from '@/config/logger'
+import { cifrarCon, descifrarCon } from '@/utils/cifradoConSecreto'
 import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
 import { conRecibo } from '@/utils/quedaHecho'
@@ -43,26 +44,17 @@ type Resultado = {
 const huellaDe = (token: string) => createHash('sha256').update(token).digest('hex')
 
 /**
- * La respuesta se guarda cifrada con una llave que sale de la propia confirmación, de la que la base sólo tiene la huella: la lee quien la
- * presente otra vez y nadie más (algunas traen datos de clientes o ligas de acceso).
+ * La respuesta se guarda cifrada con la propia confirmación, de la que la base sólo tiene la huella: la lee quien la presente otra vez y nadie
+ * más (algunas traen datos de clientes o ligas de acceso).
  */
-const llaveDe = (token: string) => createHash('sha256').update(`respuesta:${token}`).digest()
-
 function cifrar(token: string, resultado: Resultado): Buffer | null {
   const claro = Buffer.from(JSON.stringify({ content: resultado.content, isError: resultado.isError }))
-  if (claro.length > TOPE_DE_RESPUESTA) return null
-  const iv = randomBytes(12)
-  const c = createCipheriv('aes-256-gcm', llaveDe(token), iv)
-  const cifrado = Buffer.concat([c.update(claro), c.final()])
-  return Buffer.concat([iv, c.getAuthTag(), cifrado])
+  return claro.length > TOPE_DE_RESPUESTA ? null : cifrarCon(token, claro)
 }
 
 function descifrar(token: string, guardado: Uint8Array): Resultado | null {
   try {
-    const b = Buffer.from(guardado)
-    const d = createDecipheriv('aes-256-gcm', llaveDe(token), b.subarray(0, 12))
-    d.setAuthTag(b.subarray(12, 28))
-    return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString())
+    return JSON.parse(descifrarCon(token, guardado).toString())
   } catch {
     return null
   }

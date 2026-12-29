@@ -122,6 +122,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `McpToolCall`
 - `OAuthState`
 - `OvertimeApproval`
+- `PanelEnvio`
 - `PermissionOverride`
 - `PermissionSet`
 - `PlantillaDactilar`

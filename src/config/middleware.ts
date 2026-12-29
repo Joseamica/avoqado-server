@@ -9,6 +9,7 @@ import logger from './logger'
 import { NODE_ENV, COOKIE_SECRET, BODY_JSON_LIMIT, BODY_URLENCODED_LIMIT } from './env'
 import sessionMiddleware from './session'
 import { usarCuerposJson } from './cuerpoJson'
+import { recibirEnvio } from '../middlewares/envioUnico.middleware'
 import { fichaJuntadaEnCuerpo } from '../middlewares/fichaJuntada.middleware'
 
 export const configureCoreMiddlewares = (app: Express) => {
@@ -25,6 +26,9 @@ export const configureCoreMiddlewares = (app: Express) => {
 
   // CORS configuration
   app.use(cors(getCorsConfig(NODE_ENV as Environment)))
+
+  // hz:dffff673:D9: el número de cada guardado del panel, antes que quien mira `Idempotency-Key`; tras CORS, que contesta solo el preflight.
+  app.use('/api/v1/dashboard', recibirEnvio)
 
   // Body parsers with size limits
   logger.info(`Configuring body-parser: JSON limit ${BODY_JSON_LIMIT}, URL-encoded limit ${BODY_URLENCODED_LIMIT}`)
