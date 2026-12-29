@@ -243,6 +243,6 @@ describe('El referido de la venta · cobro rápido (mobile/fast)', () => {
         ...extra,
       },
     })
-    expect(body.referralCode).toEqual((extra as { referralCode?: unknown }).referralCode)
+    expect((body as { referralCode?: unknown }).referralCode).toEqual((extra as { referralCode?: unknown }).referralCode)
   })
 })
