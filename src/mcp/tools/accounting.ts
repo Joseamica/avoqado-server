@@ -1272,7 +1272,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
       // La primera vez del mes van los dos: el que falte quedaría en $0, como si no hubiera, y dejaría de salir «Sin capturar».
       const falta = [isrRetenido === undefined && 'el ISR', ivaRetenido === undefined && 'el IVA'].filter(Boolean)
-      if (falta.length === 2 || (falta.length === 1 && !(await getSalesRetention(venueId, period)).hasEntry))
+      const antes = falta.length === 1 && (await getSalesRetention(venueId, period))
+      if (falta.length === 2 || (antes && !antes.hasEntry && !antes.needsFiscalSetup))
         return text({
           ok: false,
           error: `No se guardó: falta cuánto le retuvieron en ese mes; pregunta ${falta.join(' y ')} (0 si ninguno).`,

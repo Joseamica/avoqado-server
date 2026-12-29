@@ -31,6 +31,7 @@ const mockRegisterFixedAsset = jest.fn()
 const mockDisposeFixedAsset = jest.fn()
 const mockSetRetention = jest.fn()
 let mockYaCapturada = true
+let mockSinRfc = false
 const mockSetLoss = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
@@ -74,7 +75,7 @@ jest.mock('@/services/fiscal/expensePosting.service', () => ({
   markExpensePaid: (...a: unknown[]) => mockMarkExpensePaid(...(a as [])),
 }))
 jest.mock('@/services/fiscal/salesRetention.service', () => ({
-  getSalesRetention: async () => ({ hasEntry: mockYaCapturada }),
+  getSalesRetention: async () => ({ hasEntry: mockYaCapturada, needsFiscalSetup: mockSinRfc }),
   setSalesRetention: (...a: unknown[]) => mockSetRetention(...(a as [])),
 }))
 jest.mock('@/services/fiscal/fiscalLoss.service', () => ({ setFiscalLoss: (...a: unknown[]) => mockSetLoss(...(a as [])) }))
@@ -1433,6 +1434,13 @@ describe('set_sales_retention y set_fiscal_loss: lo que el usuario no dijo no se
     const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', ...args }))
     expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/pregunta/) })
     expect(mockSetRetention).not.toHaveBeenCalled()
+  })
+  it('sin RFC configurado no pregunta el otro impuesto: dice lo que falta', async () => {
+    mockYaCapturada = false
+    mockSinRfc = true
+    mockSetRetention.mockRejectedValue(new BadRequestError('La sucursal no tiene RFC/emisor configurado.'))
+    await expect(call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 })).rejects.toThrow(/RFC/)
+    mockSinRfc = false
   })
   it('la primera vez del mes con los dos importes sí guarda', async () => {
     mockYaCapturada = false
