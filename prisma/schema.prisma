@@ -20797,6 +20797,7 @@ model Expense {
   iva8BaseCents    Int   @default(0)
   iva0BaseCents    Int   @default(0)
   exentoBaseCents  Int   @default(0)
+  noObjetoBaseCents Int  @default(0) // lo que no causa IVA; con las otras cuatro suma la compra, si se dijo
   iepsCents        Int   @default(0)
   isrRetenidoCents Int   @default(0)
   ivaRetenidoCents Int   @default(0)

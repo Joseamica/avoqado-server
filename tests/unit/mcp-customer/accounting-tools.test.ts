@@ -927,7 +927,7 @@ describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
   beforeEach(() => {
     mockPlanGate.mockResolvedValue(null)
     mockCreateExpense.mockImplementation(async (_v: string, g: object) => ({
-      ...{ iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0 },
+      ...{ iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0, noObjetoBaseCents: 0 },
       ...g,
     }))
   })
@@ -944,7 +944,7 @@ describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
   it('con lo que compró a cada tasa, lo guarda y contesta cómo quedó', async () => {
     const out = parse(await call('register_expense', { ...GASTO, iva8BaseCents: 100000 }))
     expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva8BaseCents: 100000, iva16BaseCents: 0 })
-    expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0 })
+    expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0, 'no causa IVA': 0 })
   })
 
   it.each([

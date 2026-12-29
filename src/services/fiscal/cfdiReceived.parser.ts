@@ -17,16 +17,6 @@ const IMP_IVA = '002'
 const IMP_ISR = '001'
 const IMP_IEPS = '003'
 
-/** El subtotal y cada parte de una factura se redondean al centavo por separado. */
-export const REDONDEO_CENTS = 5
-
-/**
- * ¿Ese IVA puede salir de esa compra? Tomar una tasa por otra lo mueve 50 % o más; redondear renglón por renglón, hasta 25 % en renglones
- * de 25¢ (14 % en los de 44¢). El corte va a la mitad. `tocariaCents` es la compra por su tasa. Lo de en medio lo avisa la pantalla.
- */
-export const ivaVaConLaCompra = (ivaCents: number, tocariaCents: number) =>
-  tocariaCents === 0 ? ivaCents === 0 : Math.abs(ivaCents - tocariaCents) <= Math.max(REDONDEO_CENTS, tocariaCents * 0.25)
-
 const TIPO_COMPROBANTE: Record<string, CreateExpenseInput['comprobanteTipo']> = {
   I: 'INGRESO',
   E: 'EGRESO',
@@ -326,10 +316,9 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     descuentoCents,
     ivaCents,
     iva16Cents: iva16,
-    // Una base que no va con su IVA (un XML editado, una tasa vieja) no se usa: la DIOT la saca del IVA.
-    iva16BaseCents: ivaVaConLaCompra(iva16, iva16Base * 0.16) ? iva16Base : 0,
+    iva16BaseCents: iva16Base,
     iva8Cents: iva8,
-    iva8BaseCents: ivaVaConLaCompra(iva8, iva8Base * 0.08) ? iva8Base : 0,
+    iva8BaseCents: iva8Base,
     iva0BaseCents: iva0Base,
     exentoBaseCents: exentoBase,
     iepsCents: ieps,

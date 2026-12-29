@@ -3,6 +3,7 @@ import { type DiotTipoTercero } from '@prisma/client'
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
+import { diceSusTasas } from './expense.service'
 
 /**
  * DIOT (Declaración Informativa de Operaciones con Terceros) — read-model sobre los GASTOS.
@@ -72,7 +73,7 @@ export interface DiotResult {
     iva16NoAcreditableCents: number
     iva8NoAcreditableCents: number
     ivaNoAcreditableCents: number
-    /** Comprobantes con IVA que no dicen cuánto se compró a esa tasa: su base sale del IVA, al 16 % si tampoco dicen la tasa. */
+    /** Comprobantes que no dicen cuánto se compró a cada tasa: su base sale del IVA (al 16 % si tampoco dicen la tasa); sin IVA, no sale. */
     comprobantesSinTasa: number
   }
   /** El IVA por tasa cubre todo el IVA pagado: el acreditable cuadra con el IVA-flujo y al no acreditable no le falta nada. */
@@ -135,12 +136,16 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       proveedorRfc: true,
       proveedorNombre: true,
       tipoTercero: true,
+      subtotalCents: true,
+      descuentoCents: true,
+      iepsCents: true,
       ivaCents: true,
       iva8Cents: true,
       iva16BaseCents: true,
       iva8BaseCents: true,
       iva0BaseCents: true,
       exentoBaseCents: true,
+      noObjetoBaseCents: true,
       ivaRetenidoCents: true,
       deducible: true,
       ivaAcreditable: true,
@@ -186,7 +191,7 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       row.iva8NoAcreditableCents += iva8
       row.ivaNoAcreditableCents += iva16 + iva8
     }
-    if ((iva16 && !e.iva16BaseCents) || (iva8 && !e.iva8BaseCents)) comprobantesSinTasa += 1
+    if (!diceSusTasas(e)) comprobantesSinTasa += 1
     row.base16Cents += e.iva16BaseCents || baseFromIva(iva16, 0.16)
     row.base8Cents += e.iva8BaseCents || baseFromIva(iva8, 0.08)
     row.base0Cents += e.iva0BaseCents

@@ -63,19 +63,6 @@ describe('parseCfdiXml', () => {
     })
   })
 
-  it('🔴 100 renglones de 44¢ al 8 % redondean 48¢ de más: su base sí se usa', () => {
-    const traslado = '<cfdi:Traslado Base="44.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.080000" Importe="4.00"/>'
-    expect(parseCfdiXml(cfdi().replace(/<cfdi:Traslado Base[^>]*>/, traslado), OUR_RFC)).toMatchObject({
-      iva8Cents: 4_00,
-      iva8BaseCents: 44_00,
-    })
-  })
-
-  it('si la base del XML no va con su IVA, no se usa (la DIOT la saca del IVA, como antes)', () => {
-    const r = parseCfdiXml(cfdi().replace('Base="1000.00"', 'Base="10000.00"'), OUR_RFC)
-    expect(r).toMatchObject({ iva16Cents: 160_00, iva16BaseCents: 0 })
-  })
-
   it('guard: si el RECEPTOR no es nuestro RFC → BadRequestError', () => {
     expect(() => parseCfdiXml(cfdi({ receptor: 'XAXX010101000' }), OUR_RFC)).toThrow(BadRequestError)
     expect(() => parseCfdiXml(cfdi({ receptor: 'XAXX010101000' }), OUR_RFC)).toThrow(/no es de tu RFC|a nombre de/i)
