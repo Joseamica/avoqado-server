@@ -3162,10 +3162,13 @@ export async function crearVentaDeMostradorEnTx(
   const discountedItems = createdOrder.items.filter(
     (item: any) => (item.appliedDiscountId || borradosPorRenglon.has(item.id)) && !rebajadosSolos.has(item.id),
   )
+  // hz:20d9a92c:D1: «Lo aplicó» es la SESIÓN que cobra (también de la cola: la caja sube cada venta con la de quien cobró), no el
+  // vendedor elegido, que sigue siendo el de la venta. Sin membresía aquí (dueño de la organización), sin autor; como en la TPV (D5).
+  const quienRebaja = input.sesionStaffId ?? input.performedBy ?? validatedStaffId
   const appliedByStaffVenue =
-    validatedStaffId && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
+    quienRebaja && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
       ? await tx.staffVenue.findFirst({
-          where: { staffId: validatedStaffId, venueId },
+          where: { staffId: quienRebaja, venueId },
           select: { id: true },
         })
       : null
