@@ -45,7 +45,7 @@ const semana = Object.fromEntries(
 )
 const BASE = `/api/v1/public/venues/${slug}`
 const LLENO = [409, 'Este horario ya no está disponible. Por favor elige otro horario.']
-const SIN_LUGAR = [409, 'No hay espacio disponible para este servicio en el horario seleccionado']
+const SIN_LUGAR = { statusCode: 409, message: 'No hay espacio disponible para este servicio en el horario seleccionado' }
 let orgId: string | undefined
 let venueId: string | undefined
 let categoryId: string
@@ -130,6 +130,7 @@ const CUARTOS = Array.from(
   (_, i) => `${String(9 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
 )
 const de = (desde: string, hasta: string) => CUARTOS.filter(h => h >= desde && h <= hasta)
+const MENOS_LAS_10 = [...de('09:00', '09:00'), ...de('11:00', '13:00')]
 /** De 9:00 a 13:00, cada cuarto de hora: lo que la lista ofrece es justo lo que el guardado acepta. */
 const comoAlGuardar = async (ofrece: string[], cabe: (hora: string) => Promise<boolean>) => {
   const acepta: string[] = []
@@ -144,6 +145,11 @@ const cabeReservando =
     if (r.status === 201) await prisma.reservation.deleteMany({ where: { venueId, cancelSecret: r.body.cancelSecret } })
     return r.status === 201
   }
+const cabeSinBorrar = (ids: string[], hora: string) =>
+  delPersonal(ids, hora).then(
+    () => 201,
+    e => e.statusCode,
+  )
 const cabeParaRecepcion =
   (ids: string[], minutos = 60, mas: object = {}) =>
   async (hora: string) => {
@@ -187,7 +193,8 @@ afterAll(async () => {
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
 })
 
-describe('un evento con cupo', () => {
+// hz:bea1acdf:D4: en línea no se reserva un evento (taller-con-fecha); RECEPCIÓN sí lo apunta, con su cupo.
+describe('un evento con cupo, en RECEPCIÓN', () => {
   it.each([
     ['sin límite por horario', null],
     ['con límite de dos por horario', 2],
@@ -196,44 +203,29 @@ describe('un evento con cupo', () => {
     await ajustar({ pacingMaxPerSlot: limite })
     await delPersonal([id], '10:00', 30)
     await delPersonal([id], '10:30', 30)
-    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual(CUARTOS)
     expect(await comoAlGuardar(enHoras(await deRecepcion([id])), cabeParaRecepcion([id]))).toEqual(CUARTOS)
     // La tercera a la vez, no.
-    expect((await reservar([id], '10:00')).status).toBe(201)
-    expect(dijo(await reservar([id], '10:00'))).toEqual(SIN_LUGAR)
-    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual([...de('09:00', '09:00'), ...de('11:00', '13:00')])
+    await delPersonal([id], '10:00')
+    await expect(delPersonal([id], '10:00')).rejects.toMatchObject(SIN_LUGAR)
+    expect(await comoAlGuardar(enHoras(await deRecepcion([id])), cabeParaRecepcion([id]))).toEqual(MENOS_LAS_10)
   })
 
   it('cuenta personas, no reservas: con un grupo de 2, para una persona más no hay', async () => {
     const id = await evento(2)
-    expect((await reservar([id], '10:00', 60, { partySize: 2 })).status).toBe(201)
-    expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual([...de('09:00', '09:00'), ...de('11:00', '13:00')])
+    await delPersonal([id], '10:00', 60, { partySize: 2 })
+    expect(await comoAlGuardar(enHoras(await deRecepcion([id])), cabeParaRecepcion([id]))).toEqual(MENOS_LAS_10)
   })
 
-  it('dos lugares y tres personas en el mismo segundo: entran dos', async () => {
+  it('queda un lugar y lo apuntan tres a la vez: entra una', async () => {
     const id = await evento(2)
     await delPersonal([id], '10:00', 30)
     await delPersonal([id], '10:30', 30)
-    const tres = await Promise.all([1, 2, 3].map(() => reservar([id], '10:00')))
-    expect(tres.map(r => r.status).sort()).toEqual([201, 409, 409])
+    const tres = await Promise.all([1, 2, 3].map(() => cabeSinBorrar([id], '10:00')))
+    expect(tres.sort()).toEqual([201, 409, 409])
   })
 })
 
-describe('cambiar un evento de hora desde su liga', () => {
-  it('🔴 un grupo de 2 no ve la hora donde queda un lugar, y sí la que tiene dos', async () => {
-    const id = await evento(2)
-    expect((await reservar([id], '10:00')).status).toBe(201)
-    const { body: mia } = await reservar([id], '16:00', 60, { partySize: 2 })
-    const ofrece = await horasDeLaLiga(mia.cancelSecret)
-    expect(ofrece.filter(h => h <= '13:00')).toEqual([...de('09:00', '09:00'), ...de('11:00', '13:00')])
-    // La suya no se quita el lugar a ella misma.
-    expect(ofrece).toContain('16:30')
-    // Como la página: aparta la hora y luego confirma.
-    const cambiarla = async (hora: string) => mover(mia.cancelSecret, hora, (await apartarCambio(mia.cancelSecret, hora)).body.holdId)
-    expect(dijo(await cambiarla('10:00'))).toEqual(SIN_LUGAR)
-    expect((await cambiarla('11:00')).status).toBe(200)
-  })
-
+describe('un evento y una cita', () => {
   it('🔴 RECEPCIÓN mueve al grupo de 2: su lista tampoco le ofrece la hora donde queda un lugar', async () => {
     const id = await evento(2)
     await delPersonal([id], '10:00', 30)
@@ -261,24 +253,18 @@ describe('cambiar un evento de hora desde su liga', () => {
           return false
         },
       )
-    expect(await comoAlGuardar(await pide(), mueve)).toEqual([...de('09:00', '09:00'), ...de('11:00', '13:00')])
+    expect(await comoAlGuardar(await pide(), mueve)).toEqual(MENOS_LAS_10)
     // Si en la misma edición baja a una persona, sí cabe.
     expect(await pide({ partySize: '1' })).toEqual(CUARTOS)
   })
 
-  it('🔴 un evento no le quita su lugar a una cita, ni al revés: tampoco mientras se aparta el cambio', async () => {
+  it('🔴 un evento no le quita su lugar a una cita, ni al revés', async () => {
     await ajustar({ pacingMaxPerSlot: null })
     const [servicio, taller] = [await cita(), await evento(5)]
     expect((await reservar([servicio], '10:00')).status).toBe(201)
-    const { body: mia } = await reservar([taller], '16:00')
-    expect(await horasDeLaLiga(mia.cancelSecret)).toContain('10:00')
-    expect((await apartarCambio(mia.cancelSecret, '10:00')).status).toBe(201)
-    // Aparta las 12:00 para su taller: la cita de otra a las 12:00 sigue libre, en la lista y al reservar.
-    expect((await apartarCambio(mia.cancelSecret, '12:00')).status).toBe(201)
-    expect(await comoAlGuardar(await horas([servicio]), cabeReservando([servicio]))).toEqual([
-      ...de('09:00', '09:00'),
-      ...de('11:00', '13:00'),
-    ])
+    await delPersonal([taller], '10:00')
+    await delPersonal([taller], '12:00')
+    expect(await comoAlGuardar(await horas([servicio]), cabeReservando([servicio]))).toEqual(MENOS_LAS_10)
   })
 
   it('las mesas que ve una cita normal no cambian: un grupo de 3 en un negocio con mesa de 2', async () => {
@@ -291,43 +277,9 @@ describe('cambiar un evento de hora desde su liga', () => {
 })
 
 describe('un servicio junto con un evento', () => {
-  const lleno = async () => {
-    const [servicio, taller] = [await cita(30), await evento(1, 30)]
-    expect((await reservar([taller], '10:30', 30)).status).toBe(201)
-    return [servicio, taller]
-  }
-
-  it.each([
-    ['el servicio primero', false],
-    ['el evento primero', true],
-  ])('🔴 con el evento lleno no se ofrece la hora que se iba a rechazar: %s', async (_caso, alReves) => {
-    const ids = await lleno()
-    if (alReves) ids.reverse()
-    // De 10:30 a 11:00 está lleno; servicio + evento dura una hora.
-    expect(await comoAlGuardar(await horas(ids), cabeReservando(ids))).toEqual([...de('09:00', '09:30'), ...de('11:00', '13:00')])
-  })
-
-  it.each([
-    ['el servicio primero', false],
-    ['el evento primero', true],
-  ])('🔴 con otra cita en el único lugar, tampoco: %s', async (_caso, alReves) => {
-    await ajustar({ pacingMaxPerSlot: null })
-    const ids = [await cita(30), await evento(5, 30)]
-    expect((await reservar([ids[0]], '10:30', 30)).status).toBe(201)
-    if (alReves) ids.reverse()
-    expect(await comoAlGuardar(await horas(ids), cabeReservando(ids))).toEqual([...de('09:00', '09:30'), ...de('11:00', '13:00')])
-  })
-
-  it('🔴 al cambiar de hora por su liga, tampoco', async () => {
-    const ids = await lleno()
-    const { body: mia } = await reservar(ids, '16:00')
-    expect((await horasDeLaLiga(mia.cancelSecret)).filter(h => h <= '13:00')).toEqual([...de('09:00', '09:30'), ...de('11:00', '13:00')])
-    expect((await mover(mia.cancelSecret, '10:00')).status).toBe(409)
-    expect((await mover(mia.cancelSecret, '11:00')).status).toBe(200)
-  })
-
   it('RECEPCIÓN sigue igual: al crear, su lista y su guardado sólo revisan el primero', async () => {
-    const [servicio, taller] = await lleno()
+    const [servicio, taller] = [await cita(30), await evento(1, 30)]
+    await delPersonal([taller], '10:30', 30)
     const [antes, alReves] = [
       [servicio, taller],
       [taller, servicio],
@@ -362,10 +314,9 @@ describe('citas con dos lugares', () => {
     await delPersonal([id], '11:00')
     expect(await comoAlGuardar(await horas([id]), cabeReservando([id]))).toEqual(CON_TRES)
     expect((await horasDeLaLiga(mia.cancelSecret)).filter(h => h <= '13:00')).toEqual(CON_TRES)
-    const conTaller = [id, await evento(5, 15)]
     for (const hora of ['10:00', '11:00', '12:00']) {
       expect(dijo(await apartar([id], hora))).toEqual(LLENO)
-      expect(dijo(await reservar(conTaller, hora, 75))).toEqual(LLENO)
+      expect(dijo(await reservar([id], hora))).toEqual(LLENO)
       expect(dijo(await apartarCambio(mia.cancelSecret, hora))).toEqual(LLENO)
       expect(dijo(await mover(mia.cancelSecret, hora))).toEqual(LLENO)
     }

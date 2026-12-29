@@ -195,6 +195,7 @@ describe('ingestBookingRequested', () => {
       connectionId: conn.id,
       productId: 'p1',
       active: true,
+      product: { type: 'CLASS' },
     })
     expect(prismaMock.reservation.create).not.toHaveBeenCalled()
     expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({

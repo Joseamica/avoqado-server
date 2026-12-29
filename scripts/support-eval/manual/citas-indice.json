@@ -15713,6 +15713,12 @@
         "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/publicReservationCapabilities.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
