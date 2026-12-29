@@ -18,11 +18,12 @@ import { ipDelCliente } from '@/utils/clientIp'
  */
 export async function getProviderCostStructures(req: Request, res: Response, next: NextFunction) {
   try {
-    const { merchantAccountId, includeInactive } = req.query
+    const { merchantAccountId, includeInactive, includeScheduled } = req.query
 
     const costStructures = await providerCostStructureService.getProviderCostStructures(
       merchantAccountId as string | undefined,
       includeInactive === 'true',
+      includeScheduled === 'true',
     )
 
     res.json({

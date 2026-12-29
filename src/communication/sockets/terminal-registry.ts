@@ -167,6 +167,11 @@ class TerminalRegistry {
     return Array.from(this.terminals.values()).filter(t => t.venueId === venueId && t.socketId !== null)
   }
 
+  /** Todas las que tienen un socket en ESTE proceso, de cualquier negocio. */
+  getAllWithSocket(): (TerminalEntry & { socketId: string })[] {
+    return Array.from(this.terminals.values()).filter((t): t is TerminalEntry & { socketId: string } => t.socketId !== null)
+  }
+
   /**
    * Check if a terminal is online.
    */

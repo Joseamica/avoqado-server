@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 8121e3dd714bbb5ffaa12bc7dc9ec61fb0a0ff9f
+sourceRef: 50b767468c24cd1bda1ab0923d0a580a10c21a41
 browserTested: 2026-11-12
 keywords:
   - reembolso
@@ -30,6 +30,7 @@ keywords:
   - pagado en línea
   - la app ya ajustó este pedido
   - el producto se pagó en dos partes
+  - mientras capturabas se registró otra devolución
   - reembolsar un producto de una cuenta dividida
 ---
 
@@ -48,13 +49,14 @@ Necesitas permiso para reembolsar. Una liga de pago cobrada con tu Stripe sí re
 ## Problemas frecuentes
 
 - *Si pagó en efectivo*, el panel sólo lo anota: dale tú el dinero de la caja. Si está abierta, la salida se anota sola en *Retiros* (no la repitas); si no, en *Efectivo sin corte*.
-- El importe del producto ya trae su parte del cobro por servicio en porcentaje. El de monto fijo va por importe; y si ya regresaste servicio por importe, lo demás también.
+- El importe del producto ya trae su parte del cobro por servicio en porcentaje. El de monto fijo va por importe; si ya regresaste servicio por importe, lo demás también.
 - Si se pagó en varios cobros, dice cuánto sale de cada uno; si uno fue con tarjeta en la terminal, usa el POS.
 - Si no ves *Emitir reembolso*, pídele al dueño el permiso «Realizar reembolsos» (de la máquina de efectivo, el de reembolsar en efectivo). Sale apagado si ya se reembolsó todo o sale «No pudimos cargar esta información…».
-- El botón se prende hasta elegir el motivo. Por importe, no puede pasar del máximo que dice junto a él.
-- Si después de tocar el botón sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
+- El botón se prende al elegir el motivo. Por importe, el máximo sale junto a él.
+- Si sale «Mientras capturabas se registró otra devolución…», el tuyo no se hizo: toca *Ver la cuenta* y, si aún falta, repítelo.
+- Si después de tocar el botón sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni se lo pidas a otra persona: pudo quedar en un primer intento. Pide que lo revise el equipo de Avoqado.
 - Si la venta trae un paquete de la tienda, sale «Lo del paquete se devuelve en la venta, con «Devolver paquete»». Toca *Ir a la venta* y *Devolver paquete*; pide «Realizar reembolsos», «Ver pedidos» y «Eliminar paquetes y reembolsar compras». Si se pagó con tarjeta en la terminal, devuélvelo ahí y luego toca *Retirar el paquete* (no devuelve dinero).
 - Si sale «La app ya ajustó este pedido…» o «…ya lo retiró la app…», espera un día: entra solo. Si no, repítelo.
-- Si sale «Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.», no se reembolsa aquí.
-- Si sale «Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.», es su depósito. En la reservación, toca *Devolver depósito* (con permiso de cancelarlas): se le regresa y su cuenta se cancela. Si el depósito era más que la cuenta, no devuelvas la diferencia por tu cuenta.
+- Si sale «Devuelve este pago desde Pedidos en línea…», hazlo ahí.
+- Si sale «Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.», en la reservación, toca *Devolver depósito* (con permiso de cancelarlas): se le regresa y su cuenta se cancela. Si el depósito era más que la cuenta, no devuelvas la diferencia por tu cuenta.
 - Si sale el mismo aviso con «Este anticipo se pagó en línea» y «Devolver anticipo», hazlo en la cita.

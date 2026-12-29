@@ -5,14 +5,14 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { getCreditPacks, getCustomerPurchases, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
-import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
+import { cambiarVencimiento, juzgarVencimiento } from '@/services/credits/cambiarVencimiento'
 import {
   type Banderas,
   CLASE_CON_BANDERAS,
@@ -865,6 +865,8 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       const compra = compras[0]
 
       if (!confirm) {
+        const no = await noSePuede(() => juzgarVencimiento(compra, expiresOn, tz))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

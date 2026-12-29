@@ -29,6 +29,8 @@ jest.mock('@/services/online-ordering/folios.service', () => ({
 }))
 jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({ __esModule: true, estadoDeCajas: jest.fn() }))
 jest.mock('@/services/online-ordering/orderNumber', () => ({ __esModule: true, generateOrderNumber: jest.fn() }))
+// El cupón de estos pedidos sirve; uno que no sirve se rechaza al pedir (hz:2eb4740a:D4, `alLlegar.public.integration.test.ts`).
+jest.mock('@/services/dashboard/coupon.dashboard.service', () => ({ __esModule: true, validateCouponCode: async () => ({ valid: true }) }))
 
 import { getAcceptingStatus } from '@/services/online-ordering/presence.service'
 import { quoteCart } from '@/services/online-ordering/quote.service'

@@ -184,6 +184,14 @@
       "paginas": ["windows/reservas/atender-una-cita"]
     },
     {
+      "id": "accion:nav:\"reservations/{reservationId}\"/pedir-anticipo",
+      "tipo": "accion",
+      "nombre": "Pedir anticipo, Volver a mandar, Copiar liga y Quitar anticipo",
+      "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt:111",
+      "quienLaVe": "permiso `reservations:update` (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20), cuando Avoqado lo encienda en el SERVIDOR (avoqado-server/src/services/reservation/seOfrecePedirAnticipo.ts:7) y la reserva no sea una mesa sin servicio (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt:308); un anticipo ya pedido se maneja aunque esté apagado. Con red, salvo «Copiar liga».",
+      "paginas": ["windows/reservas/pedir-anticipo-de-una-cita"]
+    },
+    {
       "id": "accion:nav:\"reservations/{reservationId}\"/anticipo-sin-usar",
       "tipo": "accion",
       "nombre": "Anticipo sin usar: ¿Qué pasó en la caja?",
@@ -1778,6 +1786,14 @@
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1007",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto; confirma con «Confirmar» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt:126).",
       "paginas": ["windows/caja/registrar-ingreso-de-efectivo"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/contar-billetes-y-monedas",
+      "tipo": "accion",
+      "nombre": "Contar billetes y monedas",
+      "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/ContarEfectivo.kt:101",
+      "quienLaVe": "Quien abre o cierra la caja (cash-drawer:pos-section, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:434): sale debajo del monto en «Abrir caja» y «Cerrar caja», también cuando la pide un cobro. Funciona sin red.",
+      "paginas": ["windows/caja/contar-billetes-y-monedas"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/retirar-efectivo",

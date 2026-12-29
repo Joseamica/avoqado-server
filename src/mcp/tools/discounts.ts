@@ -4,7 +4,7 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { hastaDecimales, sinRuido } from '../decimales'
 import { createGuard } from '../guard'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { createDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
@@ -20,7 +20,7 @@ import { DIAS } from './loyaltyPromotions'
 const limiteDeUsos = z
   .number({ invalid_type_error: 'El límite de usos debe ser un número' })
   .int('El límite de usos debe ser un número entero')
-import { createCouponCode } from '@/services/dashboard/coupon.dashboard.service'
+import { createCouponCode, exigirCodigoLibre } from '@/services/dashboard/coupon.dashboard.service'
 import { planGateMessage } from '../planGate'
 import { DiscountType } from '@prisma/client'
 import { fromZonedTime } from 'date-fns-tz'
@@ -478,6 +478,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       const otro = cayoEnOtro(matches[0].id)
       if (otro) return otro
       if (!confirm) {
+        const no = await noSePuede(() => exigirCodigoLibre(code))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

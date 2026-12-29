@@ -8,9 +8,10 @@ import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import * as refundService from '../../services/mobile/refund.mobile.service'
-import type { RefundReason } from '../../services/dashboard/refund.dashboard.service'
+import { exigirDevolucionesVistasEnTx, type RefundReason } from '../../services/dashboard/refund.dashboard.service'
 import { cubiertasDeLaPeticion, partesDeLaPeticion } from '../../services/shared/repartirDevolucion'
 import { issuePosRefund } from '../../services/storeCredit/storeCreditRefund.service'
+import { rechazarSiLaTerminalEstaDevolviendo } from '../../services/storeCredit/terminalRefundMarker'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
 import { esPosSinSoloSaldo } from '../../services/storeCredit/posSinSoloSaldo'
 import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos, vieneAusente } from '../../services/shared/devueltoDeUnCobro'
@@ -68,7 +69,8 @@ export const createRefund = async (req: Request, res: Response, next: NextFuncti
  *         tipRefundCents?: number (cents), refundMethod?: 'CASH' | 'BANK_TRANSFER' | 'STORE_CREDIT',
  *         customerId?: string, idempotencyKey?: string, defective?: boolean,
  *         parts?: [{ paymentId, saleCents, tipCents }] (las de `refund/preview`; exige `items` y `idempotencyKey`),
- *         covers?: [ids de lo que la terminal ya devolvió por estos productos; exige `parts`] }
+ *         covers?: [ids de lo que la terminal ya devolvió por estos productos; exige `parts`],
+ *         devolucionesDelFolioVistas?: [las `devolucionesDelFolio` del detalle; si la cuenta ya tiene otra, 409 `PACK_NEW_REFUND`] }
  *
  * Saldo a favor (spec 2026-10-30-saldo-a-favor §5.5, campos nuevos y opcionales): `STORE_CREDIT` abona lo devuelto al sobre de
  * `customerId`, con `idempotencyKey` obligatoria; la respuesta trae `storeCredit`. `defective` sólo cuenta con «Sólo saldo a favor».
@@ -89,6 +91,7 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
       defective,
       parts,
       covers,
+      devolucionesDelFolioVistas: vistas,
     } = req.body ?? {}
 
     const hasItems = Array.isArray(items) && items.length > 0
@@ -121,6 +124,10 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
         return res.status(400).json({ success: false, message: `${campo} debe ser texto` })
       }
     }
+    if (!vieneAusente(vistas) && !(Array.isArray(vistas) && vistas.every(d => typeof d === 'string'))) {
+      return res.status(400).json({ success: false, message: 'devolucionesDelFolioVistas debe ser una lista de ids' })
+    }
+    const partes = partesDeLaPeticion(parts)
 
     const result = await issuePosRefund({
       // Codex r2 #2: el permiso que concedió la ruta para ESTE destino (también la cadena de un Cambio de la máquina).
@@ -138,9 +145,19 @@ export const issueAssociatedRefund = async (req: Request, res: Response, next: N
       customerId: vieneAusente(customerId) ? undefined : customerId,
       idempotencyKey: vieneAusente(idempotencyKey) ? undefined : idempotencyKey,
       defective: defective === true,
-      parts: partesDeLaPeticion(parts),
+      parts: partes,
       covers: cubiertasDeLaPeticion(covers),
       posSinSoloSaldo: esPosSinSoloSaldo(req.headers),
+      vioLasDevoluciones: !vieneAusente(vistas),
+      // hz:801a9cf9:D2: si el pedido se perdió y alguien ya lo rehízo (desde cualquier cobro de la cuenta), confirmarlo después no hace
+      // otro; y con una tarjeta de la cuenta abierta en la terminal, lo demás espera. Repartida entra una vez por cobro: se mira en el
+      // primero, antes de escribir ninguno.
+      reglasBajoCandado: async (tx, cobro) => {
+        if (!vistas || cobro.original.id !== (partes?.[0]?.paymentId ?? paymentId)) return
+        const { orderId } = cobro.original
+        await exigirDevolucionesVistasEnTx(tx, { venueId, orderId, compra: true, devolucionesDelFolioVistas: vistas })
+        await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId }, tx)
+      },
     })
 
     return res.status(201).json({ success: true, data: result })

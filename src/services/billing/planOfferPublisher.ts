@@ -267,16 +267,21 @@ async function guardarUltimoError(versionId: string, error: UltimoError): Promis
 
 const hayUltimoError = (preparacion: Prisma.JsonValue) => ((preparacion as { ultimoError?: unknown } | null)?.ultimoError ?? null) !== null
 
+/** El número de ESTA versión si ya se publicó y es la vigente: reintentarla es un éxito. La lee también la vista previa del asistente. */
+export async function numeroSiEsLaVigente(versionId: string): Promise<number | null> {
+  const version = await prisma.planOfferVersion.findUnique({ where: { id: versionId }, select: { status: true, number: true } })
+  const puntero = await prisma.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { currentVersionId: true } })
+  return version?.status === 'PUBLISHED' && puntero?.currentVersionId === versionId ? version.number : null
+}
+
 /**
  * Un doble clic: si la otra petición ya publicó ESTA versión y es la vigente, el `PLAN_OFFER_STALE` de ésta es un éxito (como el
  * doble clic de `finalizeListPublication`). Cualquier otro error, o la versión sin publicar, → `null` y el error sigue su curso.
  */
 async function yaPublicada(versionId: string, error: unknown): Promise<{ number: number; versionId: string } | null> {
   if (!(error instanceof AppError && error.code === 'PLAN_OFFER_STALE')) return null
-  const version = await prisma.planOfferVersion.findUnique({ where: { id: versionId }, select: { status: true, number: true } })
-  const puntero = await prisma.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { currentVersionId: true } })
-  const number = version && version.status === 'PUBLISHED' ? version.number : null
-  if (number === null || puntero?.currentVersionId !== versionId) return null
+  const number = await numeroSiEsLaVigente(versionId)
+  if (number === null) return null
   logger.info('[PlanOffer] la versión ya la publicó otra petición: se responde como éxito', { versionId, number })
   // La respuesta de esa otra petición pudo perderse antes de pedir el renombre: se pide aquí también (el job no corre dos a la vez).
   renombrarSinEsperar(versionId)
@@ -388,14 +393,19 @@ export async function publicarVersion(
   return prepararVersion(versionId, staffId)
 }
 
+/** Sólo se retoma o se descarta la publicación que está pendiente. */
+export async function exigirPendiente(db: Pick<Prisma.TransactionClient, 'planOfferPointer'>, versionId: string): Promise<void> {
+  const puntero = await db.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
+  if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
+}
+
 /** Retoma una versión pendiente. Antes de cualquier llamada a Stripe: el interruptor y que siga siendo la pendiente. */
 export async function reintentarPublicacion(versionId: string, staffId: string): Promise<{ number: number; versionId: string }> {
   try {
     await priceTransaction(async tx => {
       await tomarCandadoDeLaOferta(tx)
       if (!(await planesEditablesPrendidos({ sinCache: true, db: tx }))) throw apagado()
-      const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
-      if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
+      await exigirPendiente(tx, versionId)
       const { definition } = await leerPendiente(tx, versionId)
       const vigente = await ofertaVigente(tx)
       exigirPlanesLibres(definition.schemaVersion === 2, vigente.definition)
@@ -752,8 +762,7 @@ export async function descartarPublicacion(versionId: string, staffId: string): 
       listas.map(l => l.llave),
     )
     // Después de los candados: lo que una preparación alcanzó a ligar ya está aquí.
-    const puntero = await tx.planOfferPointer.findUnique({ where: { id: PUNTERO_ID }, select: { pendingVersionId: true } })
-    if (puntero?.pendingVersionId !== versionId) throw desfasada({ versionId })
+    await exigirPendiente(tx, versionId)
     const fila = await tx.planOfferVersion.findUnique({ where: { id: versionId }, select: { hybridPublicationIds: true } })
     const descartada = await tx.planOfferVersion.updateMany({
       where: { id: versionId, status: 'PREPARING' },

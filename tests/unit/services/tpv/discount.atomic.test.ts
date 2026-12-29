@@ -670,6 +670,34 @@ describe('fresh discount mutations', () => {
     })
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
   })
+  describe('hz:2eb4740a:D4 · el cupón de una cuenta abierta, fuera de sus días u horas', () => {
+    beforeEach(async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-29T03:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] }) // lunes 9:00 pm en CDMX
+      const base: any = await tx.couponCode.findFirst()
+      const horario = { daysOfWeek: [1, 2, 3, 4, 5], timeFrom: '17:00', timeUntil: '19:00', venue: { timezone: 'America/Mexico_City' } }
+      tx.couponCode.findFirst.mockResolvedValue({ ...base, discount: { ...discount, ...horario } })
+    })
+    afterEach(() => jest.useRealTimers())
+
+    it('no entra y dice su horario', async () => {
+      expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
+        success: false,
+        error: 'Fuera de horario. Este cupón vale lun a vie, de 5:00 pm a 7:00 pm.',
+      })
+      expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+    })
+
+    it('si la cuenta ya lo trae (se perdió la respuesta), dice que ya está, no que está fuera de horario', async () => {
+      tx.order.findUnique.mockResolvedValue({
+        ...order(),
+        orderDiscounts: [{ id: 'od', couponCodeId: 'coupon', discountId: 'discount', amount: 10 }],
+      })
+      expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
+        success: false,
+        error: tpv.CUPON_YA_EN_LA_CUENTA,
+      })
+    })
+  })
   it('🔴 D1: los automáticos no ponen nada mientras la terminal cobra la cuenta', async () => {
     tx.terminalPaymentRequest.findFirst.mockResolvedValue({ requestId: 'req-1' })
     expect(await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')).toMatchObject({ applied: 0, totalSavings: 0 })

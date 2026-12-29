@@ -392,6 +392,18 @@ export async function createRawMaterial(
 export const MENSAJE_UNIDAD_FIJA =
   'La unidad de un ingrediente se elige al crearlo y ya no se puede cambiar, porque no se convertiría lo que ya se registró. Si quedó mal, crea un ingrediente nuevo con la unidad correcta y cámbialo en sus recetas.'
 
+/** Costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd1d0:D4), decidido con lo guardado. Sólo si la petición toca el costo o la casilla: un insumo viejo que ya estaba en $0 se sigue pudiendo renombrar. */
+export function exigirCostoSiSeCompra(
+  existing: { costPerUnit: Prisma.Decimal; producedInHouse: boolean },
+  data: { costPerUnit?: number; producedInHouse?: boolean },
+): void {
+  if (data.costPerUnit === undefined && data.producedInHouse === undefined) return
+  const costoFinal = new Decimal(data.costPerUnit ?? existing.costPerUnit)
+  if (costoFinal.lessThanOrEqualTo(0) && !(data.producedInHouse ?? existing.producedInHouse)) {
+    throw new AppError(COSTO_MAYOR_A_CERO, 400, true, 'COST_REQUIRED')
+  }
+}
+
 /**
  * Update an existing raw material
  */
@@ -443,14 +455,7 @@ export async function updateRawMaterial(
       if (data.unit !== undefined && data.unit !== existing.unit) {
         throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
       }
-      // Costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd1d0:D4), decidido con lo guardado. Sólo si la petición toca el costo o la
-      // casilla: un insumo viejo que ya estaba en $0 se sigue pudiendo renombrar.
-      if (data.costPerUnit !== undefined || data.producedInHouse !== undefined) {
-        const costoFinal = data.costPerUnit !== undefined ? new Decimal(data.costPerUnit) : new Decimal(existing.costPerUnit)
-        if (costoFinal.lessThanOrEqualTo(0) && !(data.producedInHouse ?? existing.producedInHouse)) {
-          throw new AppError(COSTO_MAYOR_A_CERO, 400, true, 'COST_REQUIRED')
-        }
-      }
+      exigirCostoSiSeCompra(existing, data)
       // Con los decimales que se guardan: 0.123456789 queda 0.12345679 y, si eso ya tiene, el costo no cambia.
       const costChanging =
         data.costPerUnit !== undefined &&

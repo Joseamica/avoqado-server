@@ -228,12 +228,13 @@ export async function updateVenuePaymentConfig(req: Request, res: Response, next
  */
 export async function getVenuePricingStructures(req: Request, res: Response, next: NextFunction) {
   try {
-    const { venueId, accountType, includeInactive } = req.query
+    const { venueId, accountType, includeInactive, includeScheduled } = req.query
 
     const pricingStructures = await venuePricingService.getVenuePricingStructures(
       venueId as string | undefined,
       accountType as AccountType | undefined,
       includeInactive === 'true',
+      includeScheduled === 'true',
     )
 
     res.json({

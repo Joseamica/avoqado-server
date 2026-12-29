@@ -19,6 +19,7 @@ import prisma from '@/utils/prismaClient'
 import { VerificationStatus, VenueType, AccountType } from '@prisma/client'
 import logger from '@/config/logger'
 import { getEffectivePaymentConfig, getEffectivePricing } from '@/services/organization-payment-config.service'
+import { findActiveProviderCostStructure } from '../payments/transactionCost.service'
 
 // Status types for checklist items
 type CheckStatus = 'ok' | 'pending' | 'missing' | 'default' | 'inherited'
@@ -271,10 +272,7 @@ export async function getPaymentReadiness(venueId: string): Promise<PaymentReadi
   const merchantAccountId = primaryAccount?.id
   let providerCostExists = false
   if (merchantAccountId) {
-    const providerCost = await prisma.providerCostStructure.findFirst({
-      where: { merchantAccountId, active: true },
-    })
-    providerCostExists = !!providerCost
+    providerCostExists = !!(await findActiveProviderCostStructure(merchantAccountId))
   }
   const providerCostStructureSet: ChecklistItem = {
     status: providerCostExists ? 'ok' : 'missing',

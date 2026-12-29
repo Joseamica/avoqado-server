@@ -84,6 +84,7 @@ import { AvoqadoJwtPayload } from './security' // Assuming this is where the typ
 import { CONTAINER_CPU_LIMIT, CONTAINER_MEMORY_LIMIT_MB } from './utils/containerLimits'
 import { MARCA_DE_SALUD } from './lib/permisosDelRol'
 import { crearHuellaDeLaBase } from './lib/huellaDeLaBase'
+import { INSTANCIA } from './utils/instancia'
 import { interruptorDeLotes } from './services/inventory/importeDelLote'
 import { INTERRUPTORES_QUE_CONOCE } from './services/inventory/cargaDelEncendido'
 
@@ -332,6 +333,11 @@ app.get('/v1/venues/:venueId/bill/generate', (req: ExpressRequest, res: ExpressR
 // --- Montaje de Rutas de la API ---
 const API_PREFIX = process.env.API_PREFIX || '/api/v1' // Define un prefijo base para tu API
 app.use(API_PREFIX, mainApiRouter)
+
+// Qué proceso atiende la dirección pública: al publicar, así se entera el viejo de que ya contesta el nuevo (`relevoDeServidor.ts`).
+app.get('/health/instancia', (_req: ExpressRequest, res: ExpressResponse) => {
+  res.set('Cache-Control', 'no-store').json(INSTANCIA)
+})
 
 // Health check endpoints
 // Lightweight check for load balancers (a lo más una consulta ligera por minuto, para `bd`)

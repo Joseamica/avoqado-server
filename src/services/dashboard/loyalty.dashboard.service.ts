@@ -480,6 +480,28 @@ async function exigirCajasAlDiaParaElCombo(venueId: string, db: Prisma.Transacti
   })
 }
 
+/** Los números de la configuración, para guardarla y para la vista previa del asistente. El tope es lo que cabe en la columna (`Decimal(5, 2)`). */
+export function exigirNumerosDelPrograma(data: LoyaltyConfigUpdate): void {
+  if (data.pointsPerDollar !== undefined && data.pointsPerDollar < 0) {
+    throw new BadRequestError('Los puntos por peso no pueden ser negativos')
+  }
+  if (data.pointsPerDollar !== undefined && data.pointsPerDollar >= 1000) {
+    throw new BadRequestError('Los puntos por peso no pueden pasar de 999.99')
+  }
+  if (data.pointsPerVisit !== undefined && data.pointsPerVisit < 0) {
+    throw new BadRequestError('Los puntos por visita no pueden ser negativos')
+  }
+  if (data.redemptionRate !== undefined && data.redemptionRate < 0) {
+    throw new BadRequestError('El valor de canje no puede ser negativo')
+  }
+  if (data.minPointsRedeem !== undefined && data.minPointsRedeem < 0) {
+    throw new BadRequestError('El mínimo de puntos para canjear no puede ser negativo')
+  }
+  if (data.pointsExpireDays !== undefined && data.pointsExpireDays !== null && data.pointsExpireDays < 0) {
+    throw new BadRequestError('Los días para que venzan los puntos no pueden ser negativos')
+  }
+}
+
 /**
  * Update loyalty configuration for a venue
  */
@@ -496,22 +518,7 @@ export async function updateLoyaltyConfig(
     ...(datos.stampRewardCategoryId === '' ? { stampRewardCategoryId: null } : {}),
   }
 
-  // Validate inputs
-  if (data.pointsPerDollar !== undefined && data.pointsPerDollar < 0) {
-    throw new BadRequestError('Los puntos por peso no pueden ser negativos')
-  }
-  if (data.pointsPerVisit !== undefined && data.pointsPerVisit < 0) {
-    throw new BadRequestError('Los puntos por visita no pueden ser negativos')
-  }
-  if (data.redemptionRate !== undefined && data.redemptionRate < 0) {
-    throw new BadRequestError('El valor de canje no puede ser negativo')
-  }
-  if (data.minPointsRedeem !== undefined && data.minPointsRedeem < 0) {
-    throw new BadRequestError('El mínimo de puntos para canjear no puede ser negativo')
-  }
-  if (data.pointsExpireDays !== undefined && data.pointsExpireDays !== null && data.pointsExpireDays < 0) {
-    throw new BadRequestError('Los días para que venzan los puntos no pueden ser negativos')
-  }
+  exigirNumerosDelPrograma(data)
 
   // ── Programa de sellos ───────────────────────────────────────────────────
   // Ronda 3 · R2 (Codex código r2): TODO se valida con la fila leída BAJO el candado (`FOR UPDATE`) y con el mismo validador que la vista

@@ -32,6 +32,14 @@ import prisma from '@/utils/prismaClient'
 import { redeemCreditsForReservation } from '@/controllers/public/reservation.public.controller'
 import { createReservationForConsumer } from '@/services/consumer/reservation.consumer.service'
 
+// Abierto siempre: el horario de fábrica cierra el domingo y de noche, y aquí la hora sale de la fecha de la corrida.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
 
@@ -72,7 +80,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
       },
       select: { id: true, slug: true },
     })
-    await prisma.reservationSettings.create({ data: { venueId: venue.id, publicBookingEnabled: true } })
+    await prisma.reservationSettings.create({ data: { venueId: venue.id, publicBookingEnabled: true, operatingHours: todoElDia } })
     const category = await prisma.menuCategory.create({ data: { venueId: venue.id, name: 'Clases', slug: `clases-canje-${RUN}` } })
     const producto = (name: string, type: 'CLASS' | 'APPOINTMENTS_SERVICE') =>
       prisma.product.create({
@@ -269,7 +277,7 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
     it('se pierde la respuesta y vuelve a tocar con el mismo apartado (hz:a71fa74a:D7): la misma cita y UN canje', async () => {
       const { balanceId } = await nuevoSaldo(1, { productId: masaje })
       const startsAt = new Date(Date.now() + 96 * H)
-      startsAt.setUTCMinutes(0, 0, 0)
+      startsAt.setUTCHours(18, 0, 0, 0) // a mediodía: de noche la cita cruzaría la medianoche y no cabe en el horario
       const pedido = {
         productId: masaje,
         startsAt: startsAt.toISOString(),

@@ -18,6 +18,7 @@ import {
   assertRefundableLines,
   assertPromotionLineFullQuantity,
   bloquearCobroParaReembolso,
+  rechazarSiAcabaDeDevolverseEnTx,
   reembolsoEnCaminoALaTarjeta,
 } from '../dashboard/refund.dashboard.service'
 import type { AbonarSaldoAFavor, RefundMoneySemantics } from '../dashboard/refund.dashboard.service'
@@ -188,8 +189,6 @@ async function puertasTrasLaLlaveEnTx(
   await validateStaffVenue(p.actorStaffId, p.venueId, undefined, tx)
   if (!aSaldo) return
   if (!storeCreditAvailable()) throw new AppError('Pide a Avoqado que active el saldo a favor.', 422, true, 'STORE_CREDIT_UNAVAILABLE')
-  // S7: la terminal está devolviendo un cobro de esta venta (o la raíz de uno pagado con crédito) al banco → 409 sin escribir.
-  await rechazarSiLaTerminalEstaDevolviendo(p.venueId, { orderId: p.originalOrderId }, tx)
 }
 
 /** La llave decide antes que el estado vigente de la venta: repetir algo ya hecho nunca devuelve dos piezas. */
@@ -212,6 +211,12 @@ export async function prepareExchangeInTx(
   }
   await puertasTrasLaLlaveEnTx(tx, { venueId, actorStaffId, originalOrderId }, body)
   if (!(await lockExistingOrderForPayment(tx, { venueId, orderId: originalOrderId }))) throw new NotFoundError('No se encontró la venta.')
+  // hz:801a9cf9:D2: ya con la venta bloqueada (mientras se esperaba pudo terminar otro Cambio y sumar su venta nueva): ni si la terminal está
+  // devolviendo algo de esta compra al banco (S7), ni si acaba de registrarse otra devolución. El Cambio no dice qué devoluciones vio.
+  if (aSaldo) {
+    await rechazarSiLaTerminalEstaDevolviendo(venueId, { orderId: originalOrderId }, tx)
+    await rechazarSiAcabaDeDevolverseEnTx(tx, venueId, originalOrderId)
+  }
   const accountingAt = await exchangeAccountingAt(tx, venueId, [originalOrderId])
   const sale = await loadSaleForExchange(tx, venueId, originalOrderId)
   if (!sale.payments.some(p => p.id === body.originalPaymentId)) notReturnable('NOT_PAID')

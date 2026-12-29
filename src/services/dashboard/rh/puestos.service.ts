@@ -115,16 +115,21 @@ export async function listarPuestos(venueId: string, opts: { incluirArchivados?:
   return { data: rows.map(aDto), total, hasMore: skip + rows.length < total }
 }
 
+/** Un puesto que se puede crear: nombre libre y lugar en el tope de puestos ACTIVOS de la sucursal. */
+export async function exigirPuestoNuevo(tx: Prisma.TransactionClient | typeof prisma, venueId: string, crudo: string): Promise<void> {
+  await nombreLibre(tx, venueId, nombreValido(crudo))
+  if ((await tx.staffPosition.count({ where: { venueId, archivedAt: null } })) >= TOPE) {
+    throw new BadRequestError('Esta sucursal ya tiene 100 puestos activos. Archiva alguno antes de crear otro.')
+  }
+}
+
 export async function crearPuesto(input: CrearPuestoInput): Promise<PuestoDto> {
   await asegurarSedeNoMarcaBlanca(input.venueId)
   const name = nombreValido(input.name)
   const hoy = await hoyDeLaSedeDb(input.venueId)
   return withSerializableRetry(async tx => {
-    await nombreLibre(tx, input.venueId, name)
-    // Tope de puestos ACTIVOS por sucursal, dentro de la misma transacción serializable (dos altas a la vez no lo rebasan).
-    if ((await tx.staffPosition.count({ where: { venueId: input.venueId, archivedAt: null } })) >= TOPE) {
-      throw new BadRequestError('Esta sucursal ya tiene 100 puestos activos. Archiva alguno antes de crear otro.')
-    }
+    // Dentro de la misma transacción serializable: dos altas a la vez no rebasan el tope.
+    await exigirPuestoNuevo(tx, input.venueId, name)
     const p = await tx.staffPosition.create({
       data: {
         venueId: input.venueId,

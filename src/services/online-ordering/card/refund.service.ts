@@ -63,7 +63,8 @@ import type {
   RefundState,
   VerifiedWebhookEvent,
 } from '@/services/payments/providers/provider.interface'
-import { cajaAbiertaBloqueadaEnTx, postPayOutInTx } from '@/services/shared/cashDrawerPosting'
+import { cajaAbiertaBloqueadaEnTx, postPayOutInTx, sinCajaParaDevolver } from '@/services/shared/cashDrawerPosting'
+import { sesionAbiertaDeLaCaja } from '@/services/shared/cajaDelAparato'
 import { cajaDelCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { ajustarRepartoAComponentesRestantes, centavosDevueltosDeclarados } from '@/services/shared/devueltoDeUnCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
@@ -1628,6 +1629,12 @@ export async function revisarStripeAntesDeOtroMedio(i: RebotePorCerrar): Promise
       `Este cobro ya tiene $${porFuera} devueltos directo en Stripe, por fuera de Avoqado: no le des los $${pesos(fila.amountCents)} otra vez. Revisa en Stripe si al cliente ya le llegó. Aquí no se pagó ni se registró nada.`,
   )
   return { estado: null }
+}
+
+/** En efectivo sale de la caja abierta: el asistente lo revisa antes de pedir el «sí»; al registrarlo decide `postPayOutInTx`, con la caja tomada. */
+export async function exigirCajaParaDevolver(venueId: string): Promise<void> {
+  const caja = await cajaDelCobroDeLaPeticion(prisma, venueId)
+  if (!(await sesionAbiertaDeLaCaja(prisma, venueId, caja))) throw sinCajaParaDevolver()
 }
 
 /**

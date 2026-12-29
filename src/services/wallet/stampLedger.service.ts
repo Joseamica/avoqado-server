@@ -1366,6 +1366,12 @@ export interface AdjustStampsResult {
   stampsRequired: number
 }
 
+/** El total nuevo cabe en la tarjeta y sí cambia algo. */
+export function exigirTotalPosible(from: number, to: number, stampsRequired: number): void {
+  if (to < 0 || to > stampsRequired) throw new BadRequestError('No puede pasar de la meta de la tarjeta', 'ABOVE_GOAL')
+  if (to === from) throw new BadRequestError('No hay cambio', 'NO_CHANGE')
+}
+
 /**
  * Ajuste a mano de los sellos de un cliente: migrar su cartón de papel o corregir un error.
  *
@@ -1430,8 +1436,7 @@ export async function adjustStamps(venueId: string, customerId: string, input: A
 
       const from = card.stampsEarned
       const to = input.stampsEarned
-      if (to < 0 || to > card.stampsRequired) throw new BadRequestError('No puede pasar de la meta de la tarjeta', 'ABOVE_GOAL')
-      if (to === from) throw new BadRequestError('No hay cambio', 'NO_CHANGE')
+      exigirTotalPosible(from, to, card.stampsRequired)
       const delta = to - from
 
       await tx.stampEvent.create({

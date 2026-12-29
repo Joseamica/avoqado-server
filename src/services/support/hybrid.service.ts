@@ -921,8 +921,11 @@ export function savedGuidesNeed(
  * app más grande a 242 (291 con el 20 %), así que sube a 300 (250 entre 1.2). Ninguna app pasa de 290, así que con 290 y con 300 la
  * petición de hoy es la misma; la guía de más agrega ~230 tokens (~US$0.000026 por mensaje sin caché), lejos del tope de la barra 7.
  * Con «Corregir o quitar el descanso…» (26-dic, hz:47a60776:D8) sigue cabiendo en 300.
+ * Pedir el anticipo desde la caja (28-dic, hz:0e9fdf20:D23): «Pedir o quitar el anticipo de una cita», con lo que ya traía develop, lleva la
+ * app más grande (WINDOWS) a 251 (302 con el 20 %), así que sube a 310 (258 entre 1.2). Ninguna app pasa de 300, así que con 300 y con 310
+ * la petición de hoy es la misma; la guía de más agrega ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 300
+export const UNDERSTAND_INDEX_CAP = 310
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 2b22a7d39cb75aa8797126ae2ec552acffde83ae
+sourceRef: 64a799cecbf817c56e723e9096bdeffb7ab31776
 deviceTested: 2026-12-26
 keywords:
   - cancelar cita
@@ -45,6 +45,9 @@ keywords:
   - el profesionista no está disponible en ese horario
   - no puedo reagendar una clase
   - muévela a otra clase
+  - cambiar de cliente una cita
+  - la cita quedó a nombre de otra persona
+  - no me deja cambiar el cliente
 ---
 
 ## Antes de empezar
@@ -69,10 +72,11 @@ keywords:
 - La reserva de una clase no se reagenda aquí: desde la versión 2.25.88, *Reagendar* ya no sale y la ficha dice «Es de una clase: se cambia a otra desde el panel, con «Reagendar» en esta reserva.». En *Editar*, su servicio y su hora tampoco se cambian. En una versión anterior sí sale, pero no se guarda nada: hay que moverla a otra clase en el panel.
 - *Editar* también sale sólo antes de marcar la llegada (desde la versión 2.25.88). En una versión anterior sí sale después, pero al tocar *Guardar* dice «No se puede cambiar: la cita ya está marcada como «Llegó».» y no se guarda nada. Si la llegada se marcó en otro aparato mientras tenías la cita abierta, al tocar *Editar* sale «Esta cita ya está como «Llegó» y no se puede editar.» («Esta reserva…» en restaurantes, bares y cafeterías). Si hay que corregir algo, toca *Deshacer llegada* (si sale), edítala y vuelve a marcar la llegada.
 - Una cita cancelada no se puede volver a abrir.
+- La cita quedó a nombre de otra persona: su cliente no se cambia. Cancélala y crea otra con el cliente correcto. En *Editar*, *Cliente* sale fijo y dice «Para cambiar de cliente, cancela esta cita y agenda otra.» (desde la versión 2.25.88). En una versión anterior deja elegir a otro, pero no lo cambia: puede decir que se actualizó, o «Esta reserva no puede cambiar de cliente…». Si es un invitado, ahí sí corriges su nombre, teléfono y correo.
 - *Si pagó un depósito al reservar* (desde la versión 2.25.88): a tiempo dice «Se le devuelven $… a su tarjeta.» y no hay nada que elegir. Si es tarde según tus reglas, o la cita ya empezó, pregunta «¿Qué hacemos con sus $…?»: elige *Se le devuelven* o *El negocio se los queda*. Si ya empezó, también sale *Sí vino: ya se los descontamos*. *Confirmar cancelación* se prende al elegir. En una versión anterior no pregunta: ese dinero queda sin decidir y un gerente lo contesta en el panel, en esa reservación.
 - Si dice «Ya habían contestado: …», otra persona decidió antes: vale lo que dice el aviso, no lo que elegiste. Para cambiarlo, un gerente lo ve en el panel.
 - Si sale «La cita cambió de hora. Revísala antes de cancelarla.» (o «La reserva…»), no se canceló: otra persona la movió. Mira la hora nueva y, si todavía hay que cancelarla, toca *Cancelar* otra vez.
-- Los botones que devuelven o retienen dinero esperan un segundo antes de aceptar el toque: si no responde, tócalo otra vez.
+- Los botones que devuelven o retienen dinero se prenden un segundo después de tu último toque, también al elegir otra opción o escribir el motivo: espera sin tocar nada y tócalo una vez.
 - Si dice «… de anticipo y su cita ya empezó. Primero di qué pasó en la caja», no se canceló: contesta esa pregunta arriba de la cita, o cancélala en el panel.
 - Para avisar por WhatsApp necesitas su teléfono. Para avisar por correo necesitas su correo. Si faltan ambos, guarda con «Sin notificación» y avísale por tu cuenta.
 - Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).

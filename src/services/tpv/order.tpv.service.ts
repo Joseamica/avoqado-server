@@ -1616,7 +1616,9 @@ export async function createOrderWithItems(
   const grossSubtotalPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineGrossPesos, 0))
   const itemDiscountPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineDiscountPesos, 0))
   const baseDeLaCuentaPesos = roundPesos(grossSubtotalPesos - itemDiscountPesos)
-  const cupon = input.couponCode ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId) : null
+  const cupon = input.couponCode
+    ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId, { yaPuesto: true })
+    : null
   if (cupon?.discount.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
     throw new ForbiddenError('No tienes permiso para dar cortesías')
   }
@@ -4058,6 +4060,28 @@ export const VOID_ITEM_LAST_ITEM = 'ORDER_ITEM_VOID_LAST_ITEM'
 const MENSAJE_ANULAR_CON_PAGOS =
   'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
 
+/** Lo que impide anular esos renglones por cómo está la cuenta. También la corre la vista previa del asistente (hz:3d4be3d8:D1). */
+export function exigirRenglonesAnulables(
+  order: { paymentStatus: string; items: { id: string }[] },
+  input: Pick<VoidItemsInput, 'itemIds' | 'soloSinCobros' | 'sinCancelarLaCuenta'>,
+): void {
+  if (order.paymentStatus === 'PAID') {
+    throw new BadRequestError(
+      'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+    )
+  }
+  if (input.soloSinCobros && order.paymentStatus === 'PARTIAL') {
+    throw new BadRequestError(MENSAJE_ANULAR_CON_PAGOS, VOID_ITEM_HAS_PAYMENTS)
+  }
+  // Antes de devolver canjes (abajo, al anular TODO): aquí no se cancela nada.
+  if (input.sinCancelarLaCuenta && order.items.every(item => input.itemIds.includes(item.id))) {
+    throw new BadRequestError(
+      'Es el único producto de la cuenta. Para quitarlo usa «Cancelar cuenta», o manda primero lo que lo reemplaza y luego cancélalo.',
+      VOID_ITEM_LAST_ITEM,
+    )
+  }
+}
+
 /**
  * Void (cancel) items from an order
  * Completely removes items that were entered by mistake (before kitchen preparation)
@@ -4127,22 +4151,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
         )
       }
 
-      // Validate order is not paid
-      if (order.paymentStatus === 'PAID') {
-        throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
-        )
-      }
-      if (input.soloSinCobros && order.paymentStatus === 'PARTIAL') {
-        throw new BadRequestError(MENSAJE_ANULAR_CON_PAGOS, VOID_ITEM_HAS_PAYMENTS)
-      }
-      // Antes de devolver canjes (abajo, al anular TODO): aquí no se cancela nada.
-      if (input.sinCancelarLaCuenta && order.items.every(item => input.itemIds.includes(item.id))) {
-        throw new BadRequestError(
-          'Es el único producto de la cuenta. Para quitarlo usa «Cancelar cuenta», o manda primero lo que lo reemplaza y luego cancélalo.',
-          VOID_ITEM_LAST_ITEM,
-        )
-      }
+      exigirRenglonesAnulables(order, input)
 
       // Validate staff exists
       const staff = await tx.staff.findUnique({

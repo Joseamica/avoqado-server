@@ -26,10 +26,19 @@ let staffA: string
 let staffB: string
 let sequence = 0
 
+// Abierto siempre: las fechas salen de hoy y el horario de fábrica cierra el domingo.
+const todoElDia = Object.fromEntries(
+  ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(dia => [
+    dia,
+    { enabled: true, ranges: [{ open: '00:00', close: '23:59' }] },
+  ]),
+)
+
+/** Una hora en punto distinta cada vez (a las 15:00; las de `staffWindow` son a las 12:00). */
 function nextWindow(durationMin: number) {
   sequence += 1
-  const startsAt = new Date(Date.now() + (48 * 60 + sequence * 180) * 60_000)
-  startsAt.setUTCSeconds(0, 0)
+  const startsAt = new Date(Date.now() + (2 + sequence) * 86_400_000)
+  startsAt.setUTCHours(15, 0, 0, 0)
   return { startsAt, endsAt: new Date(startsAt.getTime() + durationMin * 60_000) }
 }
 
@@ -64,6 +73,7 @@ async function createVenue(suffix: string) {
       maxAdvanceDays: 365,
       capacityMode: 'pacing',
       googleCalendarPushEnabled: false,
+      operatingHours: todoElDia,
     },
   })
   return { venue, category }
@@ -237,14 +247,13 @@ describe('createReservation PostgreSQL contract', () => {
   // los minutos del extra; el SERVIDOR no los vuelve a sumar (antes: servicio de 60 + extra de 15 quedaba de 90).
   it('D6: la cita de la página publicada dura servicio + extra, sin sumar el extra dos veces', async () => {
     const extra = [{ productId: productA, modifierId, quantity: 1 }]
-    // Con lista de servicios, el controlador ya puso `duration` = el catálogo (60).
+    // Con lista o sin ella, `duration` es lo que sumó la página: servicio + extra (75).
     const conLista = nextWindow(75)
     const a = await createReservation(
       venueId,
-      { ...conLista, duration: 60, productId: productA, productIds: [productA], modifierSelections: extra, guestName: 'D6' },
+      { ...conLista, duration: 75, productId: productA, productIds: [productA], modifierSelections: extra, guestName: 'D6' },
       { writeOrigin: 'PUBLIC' },
     )
-    // Sin lista (página vieja), `duration` es lo que sumó la página: servicio + extra (75).
     const sinLista = nextWindow(75)
     const b = await createReservation(
       venueId,
@@ -307,7 +316,7 @@ describe('createReservation PostgreSQL contract', () => {
     expect(await inspector.calendarSyncOutbox.count({ where: { venueId } })).toBe(0)
   })
 
-  it('mints a base modifier hold with the final interval and keeps legacy raw compatibility', async () => {
+  it('mints a modifier hold with the final interval, whether or not the received end already carries the extras', async () => {
     const baseWindow = nextWindow(60)
     const base = await mintNormalAppointmentHold({
       venueId,
@@ -316,7 +325,8 @@ describe('createReservation PostgreSQL contract', () => {
       modifierSelections: [{ productId: productA, modifierId }],
       windowSemantics: 'base',
     })
-    const legacyWindow = nextWindow(60)
+    // Sin `base`, la página manda servicio + extra (hz:390a177e:D1).
+    const legacyWindow = nextWindow(75)
     const legacy = await mintNormalAppointmentHold({
       venueId,
       ...legacyWindow,

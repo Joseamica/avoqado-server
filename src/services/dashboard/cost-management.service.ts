@@ -7,6 +7,8 @@ import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { logAction } from './activity-log.service'
 import { getEffectivePricingForSlot } from '../organization-payment-config.service'
 import { findActiveProviderCostStructure } from '../payments/transactionCost.service'
+import { inicioDeVigencia } from '../../utils/datetime'
+import { sinTerminar } from '../superadmin/versionesPorFecha'
 
 // ===== INTERFACES =====
 
@@ -234,13 +236,14 @@ export async function getMonthlyProfits(params: MonthlyProfitParams) {
 export async function getCostStructureAnalysis(): Promise<CostStructureAnalysis[]> {
   logger.info('Getting cost structure analysis')
 
+  const ahora = new Date()
   const providers = await prisma.paymentProvider.findMany({
     where: { active: true },
     include: {
       merchants: {
         include: {
           costStructures: {
-            where: { active: true },
+            where: { active: true, effectiveFrom: { lte: ahora }, ...sinTerminar(ahora) }, // el que rige, no uno programado
             orderBy: { effectiveFrom: 'desc' },
             take: 1,
           },
@@ -641,7 +644,7 @@ function inicioDeHoyEnMexico(ahora: Date): Date {
  * - fecha futura ⇒ 400 y no se apaga nada (para programar está la pantalla de tarifas; Codex r1 #5 y #8: sin dos vigentes);
  * - la misma fecha que una versión de HOY ⇒ se corrige esa versión; de un día que ya pasó ⇒ 409: no se reescribe lo que ya
  *   rigió (Codex r1 #7);
- * - si no ⇒ se apagan las demás vigentes (como siempre) y se crea la nueva.
+ * - si no ⇒ se apagan las demás que ya empezaron y se crea la nueva. Lo programado para después se queda (hz:a2645786:D3).
  * 'YYYY-MM-DD' se sigue leyendo como medianoche UTC (como siempre): «hoy en México» siempre rige al instante. «Futura» se
  * mide por CALENDARIO de México (Codex r2 #2: a las 20:00 del 17 la fecha 18 ya empezó en UTC, pero es mañana).
  * El IVA (`includesTax`/`taxRate`) que no venga se hereda de la tarifa (o costo) que el COBRO usa hoy, con el mismo lector
@@ -661,7 +664,7 @@ async function guardarVersionDelPanel(
     datos: Record<string, any>
     include: Record<string, unknown>
     /** La versión que el COBRO usa a esa hora (para heredar su IVA). */
-    leerVigente: (ahora: Date) => Promise<{ includesTax: boolean | null; taxRate: unknown } | null>
+    leerVigente: (ahora: Date) => Promise<{ id: string; includesTax: boolean | null; taxRate: unknown } | null>
   },
   ahoraFijo?: Date,
 ) {
@@ -687,17 +690,22 @@ async function guardarVersionDelPanel(
   // Se corrige en su lugar sólo la versión que empieza hoy, se guardó hoy en México y SIGUE vigente: la de medianoche UTC
   // guardada ayer en la noche ya rigió desde las 18:00 de ayer (Codex r6), y una que otro guardado ya apagó rigió un rato y no
   // se reactiva reescrita (Codex r7).
+  // La pantalla de tarifas guarda ese mismo día a las 0:00 de México (`inicioDeVigencia`): es la misma versión (hz:a2645786:D3).
   const misma = await delegado.findFirst({
-    where: { ...v.alcance, effectiveFrom: desde },
-    select: { id: true, createdAt: true, active: true },
+    where: { ...v.alcance, effectiveFrom: { in: [inicioDeVigencia(desde), desde] } },
+    orderBy: { effectiveFrom: 'desc' },
+    select: { id: true, createdAt: true },
   })
+  const vigente = await v.leerVigente(ahora)
   const esLaDeHoy =
-    misma && misma.active && desde.getTime() === hoyDelPanel(ahora).getTime() && misma.createdAt >= inicioDeHoyEnMexico(ahora)
+    misma &&
+    misma.id === vigente?.id && // sigue abierta debajo de una que ya la reemplazó (hz:a2645786:D1): ésa ya no se corrige
+    desde.getTime() === hoyDelPanel(ahora).getTime() &&
+    misma.createdAt >= inicioDeHoyEnMexico(ahora)
   if (misma && !esLaDeHoy) throw new ConflictError(TEXTO_VERSION_QUE_YA_RIGIO, 'VERSION_QUE_YA_RIGIO')
 
-  const vigente = await v.leerVigente(ahora)
   await delegado.updateMany({
-    where: { ...v.alcance, active: true, ...(misma ? { id: { not: misma.id } } : {}) },
+    where: { ...v.alcance, active: true, effectiveFrom: { lte: ahora }, ...(misma ? { id: { not: misma.id } } : {}) },
     data: { active: false, effectiveTo: ahora },
   })
   const fila = {

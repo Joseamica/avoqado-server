@@ -63,6 +63,30 @@ function confirmadaHaceMenosDe(config: unknown, ms: number): boolean {
   return Number.isFinite(t) && Date.now() - t < ms
 }
 
+/** Lo que hoy impide desconectar una tienda conectada, sin avisarle a Rappi. También la corre la vista previa del asistente. */
+export async function exigirDesconectable(
+  link: Pick<DeliveryChannelLinkSafe, 'id' | 'status' | 'config'> & Parameters<typeof conexionIdDe>[0],
+  conexionId: string,
+): Promise<void> {
+  if (link.status === DeliveryChannelStatus.PENDING) {
+    throw conflicto('RAPPI_CONEXION_EN_CURSO', 'Rappi todavía está confirmando esta tienda; espera a que quede conectada.')
+  }
+  if (conexionIdDe(link) !== conexionId) {
+    throw conflicto('RAPPI_CAMBIO_LA_CONEXION', 'La conexión cambió mientras tanto; revisa el estado y vuelve a intentarlo.')
+  }
+  if (confirmadaHaceMenosDe(link.config, VENTANA_TRAS_CONECTAR_MS)) {
+    throw conflicto('RAPPI_OPERACION_EN_CURSO', 'Rappi está terminando de conectar esta tienda; intenta en un minuto.')
+  }
+  const pedidosEnCurso = (await contarPedidosEnCurso(prisma, [link.id])).get(link.id) ?? 0
+  if (pedidosEnCurso > 0) {
+    throw conflicto(
+      'RAPPI_PEDIDOS_EN_CURSO',
+      `Tienes ${pedidosEnCurso} pedido${pedidosEnCurso === 1 ? '' : 's'} de Rappi en curso; termínalo${pedidosEnCurso === 1 ? '' : 's'} antes de desconectar.`,
+      { pedidosEnCurso },
+    )
+  }
+}
+
 export async function desconectarTiendaRappi(p: {
   venueId: string
   linkId: string
@@ -81,23 +105,7 @@ export async function desconectarTiendaRappi(p: {
     throw new AppError('Sólo las tiendas de Rappi se desconectan desde aquí.', 400, true, 'SOLO_RAPPI')
   }
   if (link.status === DeliveryChannelStatus.DISABLED) return { link, yaEstaba: true, forzada: false }
-  if (link.status === DeliveryChannelStatus.PENDING) {
-    throw conflicto('RAPPI_CONEXION_EN_CURSO', 'Rappi todavía está confirmando esta tienda; espera a que quede conectada.')
-  }
-  if (conexionIdDe(link) !== p.conexionId) {
-    throw conflicto('RAPPI_CAMBIO_LA_CONEXION', 'La conexión cambió mientras tanto; revisa el estado y vuelve a intentarlo.')
-  }
-  if (confirmadaHaceMenosDe(link.config, VENTANA_TRAS_CONECTAR_MS)) {
-    throw conflicto('RAPPI_OPERACION_EN_CURSO', 'Rappi está terminando de conectar esta tienda; intenta en un minuto.')
-  }
-  const pedidosEnCurso = (await contarPedidosEnCurso(prisma, [link.id])).get(link.id) ?? 0
-  if (pedidosEnCurso > 0) {
-    throw conflicto(
-      'RAPPI_PEDIDOS_EN_CURSO',
-      `Tienes ${pedidosEnCurso} pedido${pedidosEnCurso === 1 ? '' : 's'} de Rappi en curso; termínalo${pedidosEnCurso === 1 ? '' : 's'} antes de desconectar.`,
-      { pedidosEnCurso },
-    )
-  }
+  await exigirDesconectable(link, p.conexionId)
 
   // ── 2. Avisar a Rappi (sin transacción) ─────────────────────────────────────────────────
   const storeId = link.externalLocationId
