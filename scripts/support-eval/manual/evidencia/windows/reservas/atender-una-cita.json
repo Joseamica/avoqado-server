@@ -587,12 +587,22 @@
     {
       "ruta": "hz:2eb4740a:D15: la cuenta de la cita trae el descuento de la hora de la cita",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 265
+      "linea": 243
     },
     {
       "ruta": "hz:2eb4740a:D15: con un anticipo pagado, la rebaja no baja la cuenta de lo que pagó",
       "archivo": "avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts",
-      "linea": 261
+      "linea": 265
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: *Quitar descuento* en la cuenta de la cita",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
+      "linea": 156
+    },
+    {
+      "ruta": "hz:2eb4740a:D15: «¿Quitar «…»?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
+      "linea": 184
     }
   ],
   "aparato": {
@@ -601,9 +611,7 @@
     "version": "2.25.87-escritorio, copia de PRUEBA compilada en el Alien de 7d6ae5220 (el commit de esta guía), contra un SERVIDOR local de la misma rama, base desechable y Stripe simulado",
     "apkSha256": "133153837e4af66601dab4c530c1f831cb5d5df67c2d1047bf1b67ab71d2b664",
     "fecha": "2026-12-28",
-    "fotos": [
-      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-22-llego-con-cuenta.jpg"
-    ],
+    "fotos": ["docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/caja/w-22-llego-con-cuenta.jpg"],
     "filasCreadas": [],
     "nota": "apkSha256 es el de pos.jar (ZIP: 5121f5c6578fd512182d195f8306e47a4b5ff6b70bd54637be1e25d06c84fc50). La página completa no está probada. SÍ se vio el 25-dic-2026: abrir la cita, «Llegó» (marcada al contestar *Todavía no le cobramos*) y «Falta cobrar $… de su cuenta RES-…» con *Cobrar $…*. NO PROBADO: cobrarla ahí con este paquete, *Confirmar*, *Marcar llegada* con su botón, *Completar*, *No se presentó*, *Deshacer llegada*, *Agregar productos*, *Cancelar producto* y el resto de los avisos. Lo de «¿Qué pasó en la caja?» se probó en su guía, windows/reservas/anticipo-sin-usar. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja.md (workspace), «WINDOWS, segunda vuelta con huella». 28-dic (hz:0e9fdf20:D24), POS de WINDOWS, copia de PRUEBA de 7ed6875b2 (pos.jar 904ac64bff73f90dd184d263017b2b6c976f0102d9f9f8c308f41c8805b82fbb), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace)."
   },

@@ -5351,6 +5351,16 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt": [
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
