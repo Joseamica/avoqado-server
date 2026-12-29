@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a86bc1684a4391f40d1712d1bfc94168868202be",
+  "sourceRef": "c120d1fc3db96d4942a8c98b18daa357929004f0",
   "version": "sin publicar; sale con el PR de hz:dffff673:D9 a develop",
   "pasos": [
     {
@@ -14,13 +14,19 @@
       "paso": 1,
       "archivo": "src/locales/es/common.json",
       "linea": 269,
-      "cita": "\"tardaPorque\": \"Está tardando más de lo normal. Si se cortó el internet, lo guardamos en cuanto vuelva, o te decimos si no se pudo.\""
+      "cita": "\"tardaPorque\": \"Está tardando más de lo normal. Si se cortó el internet, en cuanto vuelva te decimos si se guardó.\""
     },
     {
       "paso": 1,
       "archivo": "src/lib/avisosDeGuardado.tsx",
-      "linea": 29,
+      "linea": 28,
       "cita": "if (guardados.estado().tarda) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 264,
+      "cita": "\"NO_LLEGO\": \"No se guardó porque se cortó la conexión. Vuelve a intentarlo.\""
     },
     {
       "paso": 2,
@@ -37,13 +43,13 @@
     {
       "paso": 3,
       "archivo": "src/lib/guardadoSeguro.ts",
-      "linea": 487,
+      "linea": 520,
       "cita": "JSON.parse(sessionStorage.getItem(ANOTADOS)"
     },
     {
       "paso": 3,
       "archivo": "src/lib/guardadoSeguro.ts",
-      "linea": 154,
+      "linea": 190,
       "cita": "sessionStorage.setItem("
     },
     {
@@ -61,17 +67,17 @@
     {
       "paso": 4,
       "archivo": "src/lib/avisosDeGuardado.tsx",
-      "linea": 71,
-      "cita": "guardados.alSaberse(d => {"
+      "linea": 75,
+      "cita": "guardados.alSaberse(sabido => {"
     }
   ],
   "permisos": [],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Sin internet desde antes no sale nada; si ya hay algo esperando, también espera",
+      "afirmacion": "Sin internet desde antes no sale nada y la pantalla lo dice al momento",
       "archivo": "src/lib/guardadoSeguro.ts",
-      "linea": 394
+      "linea": 408
     }
   ],
   "rutas": [],
@@ -92,7 +98,7 @@
       "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/recargo-si-llego.png"
     ],
     "filasCreadas": [],
-    "nota": "38 casos con la red cortada, lenta y colgada: recorrido/d9.mjs, completo.mjs, precios.mjs y turno.mjs"
+    "nota": "casos con la red cortada, lenta y colgada: recorrido/d9.mjs, completo.mjs, solo-pregunta.mjs, precios.mjs y turno.mjs"
   },
   "codex": {
     "lote": 1,
