@@ -52,9 +52,10 @@ describe('aparatosQuePonenSoloElDescuento', () => {
     expect(r.notSupporting[0].brand).toBe('NEXGO')
   })
 
-  it('🔴 sin variable y sin versión publicada todavía, nadie lo hace', async () => {
-    hay(aparato('Barra', 'POS_ANDROID', '99.0.0'))
-    expect((await aparatosQuePonenSoloElDescuento('v1', {})).supporting).toBe(0)
+  it('🔴 sin variable: desde la 2.25.88, la primera que lo trae; la 2.25.87, que ya está en la calle, no', async () => {
+    hay(aparato('Al día', 'POS_ANDROID', '2.25.88'), aparato('De hoy', 'POS_ANDROID', '2.25.87'))
+    const r = await aparatosQuePonenSoloElDescuento('v1', {})
+    expect([r.supporting, r.notSupporting.map(a => a.name)]).toEqual([1, ['De hoy']])
     expect(logger.warn).not.toHaveBeenCalled()
   })
 

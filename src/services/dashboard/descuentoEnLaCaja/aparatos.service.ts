@@ -1,6 +1,6 @@
 /**
  * hz:3d4be3d8:D3 · Qué aparatos del negocio ya ponen SOLOS un descuento marcado para la caja. Misma forma que `ReceiptDevices`.
- * Versión desconocida o sin mínimo = no lo hace: decirle al dueño que ya entra cuando no lo sabemos es peor que pedirle actualizar.
+ * Versión desconocida = no lo hace: decirle al dueño que ya entra cuando no lo sabemos es peor que pedirle actualizar.
  */
 import logger from '@/config/logger'
 import { normalizeTerminalBrand } from '@/lib/providerDeviceCompatibility'
@@ -9,10 +9,11 @@ import { cajasActivas } from '@/services/loyalty/cajasDeLaTarjetaDeSellos'
 import prisma from '@/utils/prismaClient'
 
 /**
- * Primera versión PUBLICADA de ANDROID que lo pone sola (WINDOWS también: se registra como `POS_ANDROID`). `null` = todavía ninguna;
- * se pone al publicarla. La variable `AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION` manda. Terminales, iPad y `POS_DESKTOP`: no en la fase 1.
+ * Primera versión de ANDROID que lo pone sola (WINDOWS también: se registra como `POS_ANDROID`). 🔴 Al publicar la 2.25.88 se comprueba que lo
+ * traiga (una urgente podría salir sola con ese número); si no, se corrige aquí o con la variable `AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION`,
+ * que manda. Terminales, iPad y `POS_DESKTOP`: no en la fase 1.
  */
-export const AUTOMATICO_MIN_POS_ANDROID_VERSION: string | null = null
+export const AUTOMATICO_MIN_POS_ANDROID_VERSION = '2.25.88'
 
 export async function aparatosQuePonenSoloElDescuento(
   venueId: string,
@@ -21,8 +22,8 @@ export async function aparatosQuePonenSoloElDescuento(
 ): Promise<ReceiptDevices> {
   // Sólo `x.y.z`: el comparador lee `2,26,0` como 2.0.0, así que un dedazo en la variable lo prendería en todas las cajas.
   const escrita = env.AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION ?? AUTOMATICO_MIN_POS_ANDROID_VERSION
-  const minima = escrita?.trim().match(/^\d+\.\d+\.\d+$/)?.[0] ?? null
-  if (escrita !== null && !minima)
+  const minima = escrita.trim().match(/^\d+\.\d+\.\d+$/)?.[0] ?? null
+  if (!minima)
     logger.warn(`[descuento en la caja] versión mínima mal escrita (${JSON.stringify(escrita)}): ninguna caja cuenta`)
   // Las cajas «activas» de la tarjeta de sellos (sin retiradas y vistas en 30 días), más las terminales: el panel las nombra aparte.
   // ponytail: tope de 200 por negocio, el de la lista del ticket; si alguno se acerca, contar con `groupBy` como el combo de sellos.
