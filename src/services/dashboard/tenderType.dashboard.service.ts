@@ -40,31 +40,7 @@ import {
   isReservationPrepaymentTenderKind,
 } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
-
-/** SAT c_FormaPago codes accepted for a tender type. '99 Por definir' is excluded on purpose. */
-const VALID_SAT_FORMA_PAGO = new Set([
-  '01', // Efectivo
-  '02', // Cheque nominativo
-  '03', // Transferencia electrónica de fondos
-  '04', // Tarjeta de crédito
-  '05', // Monedero electrónico (vale en tarjeta)
-  '06', // Dinero electrónico
-  '08', // Vales de despensa (papel)
-  '12', // Dación en pago
-  '13', // Pago por subrogación
-  '14', // Pago por consignación
-  '15', // Condonación
-  '17', // Compensación
-  '23', // Novación
-  '24', // Confusión
-  '25', // Remisión de deuda
-  '26', // Prescripción o caducidad
-  '27', // A satisfacción del acreedor
-  '28', // Tarjeta de débito
-  '29', // Tarjeta de servicios
-  '30', // Aplicación de anticipos
-  '31', // Intermediario pagos
-])
+import { FORMAS_DE_PAGO_SAT } from '../fiscal/satCatalog'
 
 /** Fields whose edit changes how money/fiscal history must be interpreted → revision bump. */
 const MONEY_SEMANTIC_FIELDS = ['name', 'countsAsPhysicalCash', 'captureTip', 'commissionPercent', 'satFormaPago'] as const
@@ -138,7 +114,7 @@ function validateSatFormaPago(code: string | null | undefined): void {
       "La forma SAT '99 (Por definir)' no se puede asignar a un tipo de pago: el SAT exige la forma real en facturas PUE. Déjala vacía si este tipo no se factura individualmente.",
     )
   }
-  if (!VALID_SAT_FORMA_PAGO.has(code)) {
+  if (!FORMAS_DE_PAGO_SAT.has(code)) {
     throw new BadRequestError(`'${code}' no es una forma de pago válida del catálogo del SAT.`)
   }
 }

@@ -131,7 +131,8 @@ describe('TPV updateGuestInfo — atribución histórica del cliente', () => {
 
   it('🔴 la decisión se toma bajo el candado de la venta: PRIMERA sentencia (FOR NO KEY UPDATE), con su presupuesto', async () => {
     await updateGuestInfo(VENUE, ORDER, { covers: 2 }, { otorgarLealtad: false })
-    expect(candadosDentro).toEqual([true])
+    // La segunda es cuántos hay en la mesa (hz:dfe25992:D22), en la misma transacción
+    expect(candadosDentro).toEqual([true, true])
     const [sql] = prismaMock.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray]
     expect(sql.join('?')).toMatch(/FROM "Order"[\s\S]*FOR NO KEY UPDATE/)
     expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.order.findUnique.mock.invocationCallOrder[0])
