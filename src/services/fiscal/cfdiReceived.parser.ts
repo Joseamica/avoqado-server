@@ -323,13 +323,12 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   }
 
   // Complemento → TimbreFiscalDigital → UUID (folio fiscal). Con varios nodos Complemento también: sin él, la misma factura entra dos veces.
-  const uuids = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital)).map(t => String(t?.['@_UUID'] ?? '').trim())
-  if (uuids.length > 1 || uuids[0] === '') {
-    throw new BadRequestError(
-      'El timbre de esta factura no trae un solo folio fiscal. Descarga su XML del portal del SAT y súbelo otra vez.',
-    )
+  const folios = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital)).map(t => String(t?.['@_UUID'] ?? '').trim())
+  const uuids = new Set(folios.filter(Boolean))
+  if (uuids.size > 1) {
+    throw new BadRequestError('Esta factura trae más de un folio fiscal. Descarga su XML del portal del SAT y súbelo otra vez.')
   }
-  const uuid = uuids[0] ?? null
+  const uuid = [...uuids][0] ?? null
 
   const ivaCents = iva16 + iva8
   const subtotalCents = pesos(c['@_SubTotal'])

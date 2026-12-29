@@ -81,11 +81,12 @@ describe('parseCfdiXml', () => {
       expect(() => parseCfdiXml(conLocales(nodo, '1190.00'), OUR_RFC)).toThrow(BadRequestError)
     })
 
-    it('🔴 con dos timbres, o uno vacío, no entra: sin folio fiscal la misma factura cabría dos veces (Codex código r1 #3)', () => {
-      const vacio = '<tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1"/>'
-      const dos = conLocales(HOTEL + vacio, '1190.00')
-      expect(() => parseCfdiXml(dos, OUR_RFC)).toThrow(/folio fiscal/)
-      expect(() => parseCfdiXml(dos.replace(/ UUID="[^"]*"/, '').replace(vacio, ''), OUR_RFC)).toThrow(/folio fiscal/)
+    it('🔴 un timbre vacío antes del bueno no le quita su folio fiscal, y con dos folios distintos no entra (Codex código r1 #3)', () => {
+      const timbre = (uuid: string) =>
+        `<tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1"${uuid}/>`
+      expect(parseCfdiXml(conLocales(HOTEL + timbre(''), '1190.00'), OUR_RFC).uuid).toBe('A1B2C3D4-0001-0002-0003-ABCDEF123456')
+      const dos = conLocales(HOTEL + timbre(' UUID="B1B2C3D4-0001-0002-0003-ABCDEF123456"'), '1190.00')
+      expect(() => parseCfdiXml(dos, OUR_RFC)).toThrow(/más de un folio fiscal/)
     })
 
     it('🔴 con el timbre en otro nodo Complemento, el folio fiscal se lee igual: no se registra dos veces (Codex plan r1 #2)', () => {
