@@ -1880,7 +1880,7 @@
       ]
     },
     "tpv/cobro/cuentas-por-cobrar": {
-      "sha256": "a997c7e4f98e65d39658aa0925616a17f308314226dcf88b89574356fe86178a",
+      "sha256": "5cb4550dd831687e7a5c87bf8d9d0f01aec9b592b084871427d2dfd4666e53fa",
       "requiredPermissions": [
         "orders:read",
         "payments:create"
