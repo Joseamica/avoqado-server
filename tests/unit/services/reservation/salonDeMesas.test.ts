@@ -110,7 +110,7 @@ describe('leerSalon', () => {
     expect((await leer()).mesas).toEqual([{ id: 'm0', capacity: 4 }])
   })
 
-  it('ocupan mesa las que ya la tienen puesta y todas las que no son de una cita, clase o evento', async () => {
+  it('ocupan mesa las que ya la tienen puesta y todas las que no son de una cita o clase', async () => {
     conMesas(4)
     const a20 = rato('2027-01-15T20:00:00Z', 2)
     const cabeCon = async (extra: object, ofrece = false, ...porServicio: string[]) => {
@@ -119,7 +119,7 @@ describe('leerSalon', () => {
       return quedaLugar(await leer(), null, a20)
     }
     expect(await cabeCon({})).toBe(false)
-    expect(await cabeCon({ productId: 'evento' }, true, 'evento')).toBe(true)
+    expect(await cabeCon({ productId: 'masaje' }, true, 'masaje')).toBe(true)
     expect(await cabeCon({ productIds: ['cita'] }, true, 'cita')).toBe(true)
     expect(await cabeCon({ classSessionId: 'sesion', productId: 'clase' })).toBe(true)
     expect(await cabeCon({ productId: 'cita', tableId: 'm0' }, true, 'cita')).toBe(false)
@@ -141,7 +141,7 @@ describe('leerSalon', () => {
     )
     await leer()
     expect(prismaMock.product.findMany.mock.calls.map((c: any[]) => c[0].where)).toEqual([
-      { venueId: VENUE, id: { in: ['p1', 'p2'] }, type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } },
+      { venueId: VENUE, id: { in: ['p1', 'p2'] }, type: { in: ['APPOINTMENTS_SERVICE', 'CLASS'] } },
     ])
   })
 
@@ -647,14 +647,14 @@ describe('mesaEnLinea', () => {
     expect(await pregunta('RESTAURANT', ajustes({ capacityMode: 'per_staff' }))).toBeNull()
     expect(await pregunta('RESTAURANT', ajustes({ showStaffPicker: true }))).toBeNull()
   })
-  it('con un servicio, clase o evento activo, no', async () => {
+  it('con un servicio o una clase activos, no', async () => {
     conMesas(4)
     prismaMock.product.count.mockResolvedValue(1)
     expect(await pregunta('RESTAURANT')).toBeNull()
     expect((prismaMock.product.count.mock.calls[0][0] as any).where).toEqual({
       venueId: VENUE,
       active: true,
-      type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] },
+      type: { in: ['APPOINTMENTS_SERVICE', 'CLASS'] },
     })
   })
 })

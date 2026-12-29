@@ -7,6 +7,7 @@ import { isJtiRevoked } from '../utils/tokenRevocation'
 import { esTokenDeLaApi } from '../utils/tokenDeLaApi'
 import { loFirmoLaAnterior } from '../utils/llavesParaLeer'
 import { mensajeDeCorte, motivoDeSesionInvalidada } from '../utils/passwordChangeGuard'
+import { envioUnico } from './envioUnico.middleware'
 import { enforceImpersonationRules } from './impersonationGuard.middleware'
 import { revisarCandadoDemo } from '../services/demo/candadoDemo'
 import { enrichContext } from '../observability/executionContext'
@@ -277,7 +278,8 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
       })
     }
 
-    next()
+    // hz:dffff673:D9: un guardado del panel con su número se hace una vez; sin número, sigue como siempre.
+    await envioUnico(req, res, next)
   } catch (error) {
     // hz:1122f93f:D4: la caja renovó con la instancia que se apaga y repite la petición con ésta, que ya firma con otra llave. Ese acceso no
     // vale, pero un segundo 401 le borra la sesión (ANDROID/WINDOWS); con 503 la conserva y renueva en la siguiente petición.

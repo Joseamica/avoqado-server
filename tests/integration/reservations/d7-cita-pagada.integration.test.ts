@@ -69,7 +69,7 @@ const a = (dias: number, hora: number, minuto = 0) => {
 const mas = (d: Date, min: number) => new Date(d.getTime() + min * 60_000)
 
 /** Una cita por pagar de 60 min con 30 de preparación, con su apartado (como la deja la apertura). */
-async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; conApartado?: boolean; customerId?: string }) {
+async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; conApartado?: boolean; customerId?: string; otro?: string }) {
   consecutivo += 1
   const staffId = args.staffId === undefined ? profesionistaId : args.staffId
   const hold =
@@ -103,7 +103,7 @@ async function citaPorPagar(args: { startsAt: Date; staffId?: string | null; con
           duration: 60,
           channel: 'WEB',
           productId: servicioId,
-          productIds: [servicioId],
+          productIds: [servicioId, ...(args.otro ? [args.otro] : [])],
           guestName: 'Clienta en línea',
           guestEmail: `${clave}-clienta@example.test`,
           ...(args.customerId ? { customerId: args.customerId } : {}),
@@ -519,6 +519,52 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: ocupante.id } })).toMatchObject({ status: 'CONFIRMED' })
     expect(await prisma.slotHold.findUnique({ where: { id: fila.holdId! } })).toBeNull()
   })
+
+  it.each([
+    ['tomó', 'CANCELADA_CON_SU_PAGO', ['CONFIRMED']],
+    ['no tomó', 'CREADA', ['CONFIRMED']],
+  ])(
+    'hz:bea1acdf:D4 · Codex r1 #1: pagó dos servicios, el negocio volvió producto el segundo y otra %s el lugar → %s: nunca dos citas en uno',
+    async (caso, desenlace, vivas) => {
+      const dia = caso === 'tomó' ? 8 : 9
+      const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: servicioId }, select: { categoryId: true } })
+      const otro = await prisma.product.create({
+        data: {
+          venueId,
+          categoryId,
+          sku: `${clave}-otro-${dia}`,
+          name: 'Mascarilla',
+          type: 'APPOINTMENTS_SERVICE',
+          duration: 30,
+          price: 100,
+        },
+      })
+      const fila = await citaPorPagar({ startsAt: a(dia, 11), staffId: null, conApartado: false, otro: otro.id })
+      await prisma.product.update({ where: { id: otro.id }, data: { type: 'REGULAR' } })
+      if (caso === 'tomó') {
+        await prisma.reservation.create({
+          data: {
+            venueId,
+            confirmationCode: `RES-OT${String(consecutivo).padStart(4, '0')}`,
+            status: 'CONFIRMED',
+            channel: 'WEB',
+            startsAt: a(dia, 11),
+            endsAt: a(dia, 12),
+            blockedEndsAt: a(dia, 12, 30),
+            duration: 60,
+            productId: servicioId,
+            productIds: [servicioId],
+            partySize: 1,
+          },
+        })
+      }
+
+      await expect(crearCitaPagada(fila.id, lecturaDe(fila))).resolves.toMatchObject({ desenlace })
+
+      const delDia = await prisma.reservation.findMany({ where: { venueId, status: 'CONFIRMED', startsAt: a(dia, 11) }, take: 10 })
+      expect(delDia.map(r => r.status)).toEqual(vivas)
+    },
+  )
 
   it('A6: profesionista que ya no existe → cancelada sin esa liga', async () => {
     const fila = await citaPorPagar({ startsAt: a(7, 11), staffId: cuid(), conApartado: false })

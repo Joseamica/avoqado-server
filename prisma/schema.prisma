@@ -646,6 +646,9 @@ model Venue {
   /// Las cajas EXTRA de la sucursal (varias cajas, hz:de3ca3e4:D1). La «Caja principal» no tiene fila: es `cashRegisterId = null`.
   cashRegisters      CashRegister[]
 
+  /// hz:e255fb63:D1: las veces que se abrió el cajón sin una venta.
+  cashDrawerNoSaleOpens CashDrawerNoSaleOpen[]
+
   // Máquina de efectivo (QuickPay Mini)
   cashMachineCloses       CashMachineClose[]
   cashMachineIncidents    CashMachineIncident[]
@@ -7129,6 +7132,8 @@ model TerminalPaymentRequest {
   // integridad referencial. Es lo que permite que la venta con TARJETA nazca con
   // cliente sin que la TPV (que registra ese cobro) tenga que conocerlo.
   customerId              String?
+  /// hz:f0195707:D2: el código de quien recomendó, en un cobro SIN orden (puro importe). Como `customerId`: la terminal no lo conoce.
+  referralCode            String?
   // Snapshot del contrato que el POS ya resolvió antes de delegar el cobro. Se
   // conserva en servidor para que una TPV vieja o con otra sesión no pueda perder
   // vendedor/calificación al registrar el dinero.
@@ -16350,6 +16355,12 @@ enum DepositStatus {
   DISPUTED // Chargeback/dispute in flight
 }
 
+/// Con qué dejó el CLIENTE su anticipo en la caja del negocio (hz:0e9fdf20:D24).
+enum DepositPaidWith {
+  CASH // Entró a la caja abierta de ese aparato
+  TRANSFER // Se lo transfirió al negocio: lo dice quien lo registra
+}
+
 enum RefundStatus {
   PENDING // Refund requested, Stripe call in flight or queued
   SUCCEEDED // Stripe acknowledged refund
@@ -16445,6 +16456,8 @@ model Reservation {
   /// Cuándo dijo el personal que lo pagado en línea ya se descontó en la caja, lo haya pedido el personal o se haya pagado al reservar
   /// (hz:0e9fdf20:D4). Nulo = no se ha dicho.
   depositSettledAt    DateTime?
+  /// Con qué lo dejó en la caja (hz:0e9fdf20:D24): ese dinero entra y sale por la caja, nunca por Stripe. Nulo = se pagó en línea.
+  depositPaidWith     DepositPaidWith?
   idempotencyKey      String?        @unique
   /// Lo que el cliente aceptó al reservar en línea una cita o una clase pagada: { v, total, hoy, enLaCita, precioVariable } en
   /// pesos (texto exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
@@ -18224,6 +18237,33 @@ model CashDrawerEvent {
 
   @@unique([venueId, localId])
   @@index([sessionId])
+}
+
+/// Una vez que alguien tocó «Abrir cajón» en el POS sin una venta (hz:e255fb63:D1). Aparte de `CashDrawerEvent` a propósito: no lleva dinero, no
+/// entra en ningún corte y las apps de antes no conocen el tipo. El cajón que se abre solo al cobrar en efectivo no deja fila aquí.
+/// No guarda si la impresora contestó (founder, 28-dic: «A», sólo quién y cuándo): docs/decisiones-de-producto/precedentes.md.
+model CashDrawerNoSaleOpen {
+  id                       String                 @id @default(cuid())
+  venueId                  String
+  venue                    Venue                  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  /// UUID que le puso el aparato ANTES de mandar la orden: la misma apertura subida dos veces es una fila.
+  localId                  String
+  staffId                  String
+  staffName                String
+  /// Quien puso su PIN, si se pidió. Sale de `PermissionOverride`, nunca de lo que diga el aparato.
+  authorizedByStaffVenueId String?
+  authorizedByName         String?
+  /// Quien tenía la sesión cuando subió, si ya no era quien la abrió.
+  uploadedByStaffId        String?
+  uploadedByName           String?
+  deviceUid                String?
+  /// La hora del toque; si el reloj del aparato no es creíble, la de llegada, y entonces lo dice [openedAtIsArrival].
+  openedAt                 DateTime
+  openedAtIsArrival        Boolean                @default(false)
+  createdAt                DateTime               @default(now())
+
+  @@unique([venueId, localId])
+  @@index([venueId, openedAt])
 }
 
 /// Una caja EXTRA de la sucursal (varias cajas por sucursal, spec 2026-12-03, D-M1). La «Caja principal» NO tiene fila: en
@@ -20075,6 +20115,22 @@ model McpConfirmationReceipt {
   @@map("mcp_confirmation_receipts")
 }
 
+/// Un guardado del panel se hace una sola vez (hz:dffff673:D9): cada toque de «Guardar» trae su número, la fila lo aparta antes de hacerlo y
+/// luego guarda lo que se contestó, para contestar lo mismo si vuelve a llegar. `cuerpo` va cifrado con el número, que aquí no se guarda.
+/// Se borra a las 24 h.
+model PanelEnvio {
+  id        String   @id // sha256 del número, nunca el número
+  staffId   String // la persona de verdad, también en «Ver como»
+  arranque  String // qué proceso lo tomó
+  status    Int? // null = se tomó y no se sabe que haya terminado
+  tipo      String? // content-type de lo contestado
+  cuerpo    Bytes?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("panel_envios")
+}
+
 // Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
 model McpFeedback {
   id        String   @id @default(cuid())
@@ -21610,6 +21666,10 @@ model Promotion {
 
   status       PromotionStatus @default(DRAFT)
   displayOrder Int             @default(0)
+
+  /// Cómo estaba publicada antes de cada edición o de archivarse (las últimas 20): la venta cobrada sin internet que sube después entra
+  /// con lo que se cobró. Sólo la escribe y la lee `services/promotions/versionesDeLaPromocion.ts`.
+  versionesAnteriores Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

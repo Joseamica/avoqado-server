@@ -18,6 +18,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
       if (puede(permiso) || (otroPermiso && puede(otroPermiso.permiso) && (await otroPermiso.basta(req, req.params.venueId)))) return next()
       res.status(403).json({ error: 'Forbidden', required: permiso })
     },
+  checkAnyPermission: () => (_req: any, _res: any, next: any) => next(),
 }))
 jest.mock('@/services/reservation/checkIn.service', () => ({
   deriveCheckInSource: () => 'COUNTER',

@@ -20,6 +20,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     mockPerms.push(p)
     next()
   },
+  checkAnyPermission: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }))
 jest.mock('@/services/reservation/undoNoShow.service', () => ({
   ...jest.requireActual('@/services/reservation/undoNoShow.service'),

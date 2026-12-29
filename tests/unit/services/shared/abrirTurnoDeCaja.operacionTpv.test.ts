@@ -239,8 +239,8 @@ describe('TPV opening operation: durable correspondence', () => {
         ),
       )
       m.$queryRaw.mockImplementation((q: any) => {
-        if (!/FROM "StaffVenue" sv JOIN "Staff"/.test(sqlDe(q))) return Promise.resolve([])
-        const id = q.values[0]
+        if (!/FROM "Staff" s LEFT JOIN "StaffVenue" sv/.test(sqlDe(q))) return Promise.resolve([])
+        const id = q.values[1] // [venueId, staffId, yaComprobado]
         return Promise.resolve(ids.includes(id) ? [{ id, firstName: nombre(id), lastName: 'Caja', posStaffId: `pos-${id}` }] : [])
       })
     }
@@ -266,7 +266,7 @@ describe('TPV opening operation: durable correspondence', () => {
       // Quien tocó se comprueba DENTRO de la transacción, después del candado del turno, sin candado de fila propio (founder, «A»).
       const lecturas = lecturasEnLaTransaccion()
       const candado = lecturas.findIndex((t: string) => t.includes('pg_advisory_xact_lock'))
-      const miembro = lecturas.findIndex((t: string) => /FROM "StaffVenue" sv JOIN "Staff"/.test(t))
+      const miembro = lecturas.findIndex((t: string) => /FROM "Staff" s LEFT JOIN "StaffVenue" sv/.test(t))
       expect(lecturas.some((t: string) => /FOR SHARE/.test(t))).toBe(false)
       expect(candado).toBeGreaterThanOrEqual(0)
       expect(miembro).toBeGreaterThan(candado)

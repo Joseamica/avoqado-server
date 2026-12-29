@@ -9,6 +9,7 @@ const PAGE_SIZE = 100
 const MAX_PAGES = 50
 /** Los recibos de las confirmaciones (hz:39ee10e9:D4) sólo sirven para contestar una repetición: la firma dura 10 min y el aviso, 12 h. */
 const RECEIPT_RETENTION_DAYS = 7
+const PANEL_ENVIO_RETENTION_HOURS = 24
 
 /** Technical MCP metadata only; business records and ActivityLog have separate retention. */
 export class McpRetentionJob {
@@ -28,6 +29,11 @@ export class McpRetentionJob {
       } catch (error) {
         logger.error('MCP confirmation receipts cleanup failed', { mcpRetention: true, error: (error as Error).message })
       }
+      try {
+        await this.purgePanelEnvios()
+      } catch (error) {
+        logger.error('Panel saves cleanup failed', { mcpRetention: true, error: (error as Error).message })
+      }
     })
     this.job.start()
   }
@@ -45,6 +51,18 @@ export class McpRetentionJob {
       initialDelay: 1500,
       shouldRetry: shouldRetryDbConnectionError,
       context: 'mcp-retention.receipts',
+    })
+    return count
+  }
+
+  /** Los guardados del panel (hz:dffff673:D9): el panel olvida su número antes de las 24 h. */
+  async purgePanelEnvios(now = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - PANEL_ENVIO_RETENTION_HOURS * 3_600_000)
+    const { count } = await retry(() => prisma.panelEnvio.deleteMany({ where: { createdAt: { lt: cutoff } } }), {
+      retries: 2,
+      initialDelay: 1500,
+      shouldRetry: shouldRetryDbConnectionError,
+      context: 'mcp-retention.panel-envios',
     })
     return count
   }

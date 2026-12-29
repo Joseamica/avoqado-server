@@ -13,6 +13,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     mockPermisos.push(permiso)
     next()
   },
+  checkAnyPermission: () => (_req: any, _res: any, next: any) => next(),
 }))
 jest.mock('@/middlewares/validation', () => ({
   validateRequest: () => (_req: any, _res: any, next: any) => next(),

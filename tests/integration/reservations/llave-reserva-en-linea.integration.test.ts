@@ -87,7 +87,6 @@ let orgId: string | undefined
 let venueId: string | undefined
 let citaId: string
 let masajeId: string
-let eventoId: string
 let claseId: string
 let n = 0
 
@@ -165,7 +164,7 @@ beforeAll(async () => {
       capacityMode: 'pacing',
       pacingMaxPerSlot: 5,
       operatingHours: todoElDia,
-      // La mesa y el evento piden $200 de anticipo; la cita y la clase se pagan completas.
+      // La mesa pide $200 de anticipo; la cita y la clase se pagan completas.
       depositMode: 'deposit',
       depositFixedAmount: 200,
     },
@@ -189,7 +188,7 @@ beforeAll(async () => {
     },
   })
   const cat = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `servicios-${RUN}` } })
-  const producto = async (sku: string, type: 'APPOINTMENTS_SERVICE' | 'EVENT' | 'CLASS', upfrontPolicy: string) =>
+  const producto = async (sku: string, type: 'APPOINTMENTS_SERVICE' | 'CLASS', upfrontPolicy: string) =>
     (
       await prisma.product.create({
         data: {
@@ -207,7 +206,6 @@ beforeAll(async () => {
     ).id
   citaId = await producto('FACIAL', 'APPOINTMENTS_SERVICE', 'required')
   masajeId = await producto('MASAJE', 'APPOINTMENTS_SERVICE', 'at_venue')
-  eventoId = await producto('CATA', 'EVENT', 'inherit')
   claseId = await producto('YOGA', 'CLASS', 'required')
 })
 afterEach(async () => {
@@ -266,7 +264,6 @@ const PEDIDOS: Record<string, (numero: string) => Promise<object>> = {
       await prisma.table.create({ data: { venueId: venueId!, number: '1', capacity: 4, qrCode: `llave-${RUN}` } })
     return { ...hora(15), duration: 60, holdIdSinConfirmar: numero }
   },
-  evento: async numero => ({ ...hora(15), duration: 60, productId: eventoId, holdIdSinConfirmar: numero }),
   // La página publicada no manda número en una clase; lo mandará la siguiente.
   clase: async numero => ({ ...(await unaClase()), holdIdSinConfirmar: numero }),
 }
@@ -279,7 +276,7 @@ const unaClase = async () => {
 }
 const TIPOS = Object.keys(PEDIDOS)
 /** Las que se guardan como reserva antes de pagar; la cita nace al pagarse. */
-const DE_RESERVA = ['mesa', 'evento', 'clase']
+const DE_RESERVA = ['mesa', 'clase']
 /** Llega el aviso de Stripe de que se pagó. */
 const avisoDePago = ({ id, metadata }: Liga) =>
   processStripeConnectWebhookEvent({
@@ -672,14 +669,11 @@ describe('lo que pudo pasar entre los dos envíos', () => {
     expect((await laReserva()).depositStatus).toBe('PENDING')
   })
 
-  it('evento · otro producto, un extra o una profesionista que no pidió: 409', async () => {
-    const { pedido, primera } = await primerEnvio('evento')
-    const abierta = [primera.body.checkoutUrl]
-    const otra = { ...pedido, productId: undefined, productIds: [eventoId, citaId] }
-    await rechazada(await reservar(otra), [409, OCUPADO], abierta)
-    const conExtra = { ...pedido, modifierSelections: [{ productId: eventoId, modifierId: miNumero(), quantity: 1 }] }
-    await rechazada(await reservar(conExtra), [409, OCUPADO], abierta)
-    await rechazada(await reservar({ ...pedido, staffId: miNumero() }), [409, OCUPADO], abierta)
+  it('mesa · un servicio, un extra o una profesionista que no pidió: 409', async () => {
+    const { pedido, primera } = await primerEnvio('mesa')
+    const extra = { productId: masajeId, modifierId: miNumero(), quantity: 1 }
+    for (const otra of [{ productId: masajeId }, { modifierSelections: [extra] }, { staffId: miNumero() }])
+      await rechazada(await reservar({ ...pedido, ...otra }), [409, OCUPADO], [primera.body.checkoutUrl])
   })
 })
 
@@ -775,7 +769,7 @@ describe('una cita: lo que pudo pasar entre los dos envíos', () => {
   it('pidió otra cosa u otra hora: 409', async () => {
     const { pedido, abierta } = await primerEnvio()
     const extra = { productId: citaId, modifierId: miNumero(), quantity: 1 }
-    for (const otra of [{ partySize: 2 }, { productId: eventoId }, { staffId: miNumero() }, { modifierSelections: [extra] }, hora(18)])
+    for (const otra of [{ partySize: 2 }, { productId: masajeId }, { staffId: miNumero() }, { modifierSelections: [extra] }, hora(18)])
       await rechazada(await reservar({ ...pedido, ...otra }), [409, OCUPADO], abierta)
   })
 

@@ -20,6 +20,7 @@ import AppError, {
 import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { normalizeRequestedCustomerId } from '../../services/tpv/fastPaymentCustomer'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../../services/shared/inputCaps'
+import { codigoDeReferido } from '../../services/referrals/referidoDeLaVenta'
 import { GiftCardError } from '../../services/giftCards/giftCardErrors'
 import { esPosSinSoloSaldo } from '../../services/storeCredit/posSinSoloSaldo'
 import { reciboCanonicoDelPago } from '../../services/shared/reciboCanonico'
@@ -83,6 +84,7 @@ export async function sendTerminalPayment(req: Request, res: Response) {
       requestId,
       processedByStaffId,
       customerId,
+      referralCode,
       expectedBalanceBeforeCents,
       expectedRemainingCents,
     } = req.body
@@ -174,6 +176,8 @@ export async function sendTerminalPayment(req: Request, res: Response) {
       requestId, // Client-generated for cancel tracking
       // Se guarda en la fila; NUNCA se emite a la terminal (ver terminal-payment.service.ts).
       customerId: relayCustomerId,
+      // hz:f0195707:D2: mal formado se ignora; un referido nunca impide cobrar.
+      referralCode: codigoDeReferido(referralCode) ?? undefined,
       expectedBalanceBeforeCents: saldoEsperado,
       expectedRemainingCents: faltabaEnPantalla,
     })

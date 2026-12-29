@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1885287e6661ab962d42723d30a92e87a16e4641
+sourceRef: f575f3cbecc0947f9796628b161e5b7a809cf8d3
 keywords:
   - no salen horarios
   - no pueden agendar en línea
@@ -27,11 +27,13 @@ keywords:
   - este horario ya no está disponible
   - algunos servicios o complementos cambiaron
   - la duración cambió
+  - no me sale ajustes de reservaciones
+  - no veo el botón del reloj
 ---
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. *Reservaciones* › *Ajustes* › *General* lo abre un administrador o el dueño. Para guardar cambios ahí o en *Editar disponibilidad* necesitas permiso para editar reservaciones.
+Reservaciones es para los negocios que tienen incluida esa función. *Reservaciones* › *Ajustes* › *General* y el botón *Editar disponibilidad* le salen a quien tiene el permiso *Configurar reservaciones*: de fábrica, gerente, administrador y dueño. Si no los ves, pídeselo a uno de ellos.
 
 ## Pasos
 
@@ -44,12 +46,12 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 
 ## Problemas frecuentes
 
-- «Este negocio no recibe reservas en línea por ahora.» o «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios, clases o eventos activos, tu página ofrece eso y no mesas.
+- «Este negocio no recibe reservas en línea por ahora.» o «No hay servicios disponibles» en tu página de reservas: tu restaurante no tiene mesas dadas de alta ni un *Máximo por horario*, o agenda por personal y no tiene servicios. Si tienes servicios o clases activos, tu página ofrece eso y no mesas.
 - Quedan mesas y la hora no sale: *Máximo por horario*, en *Ajustes* › *General*, es cuántas reservaciones aceptas a la misma hora. Al llegar a ese número, esa hora deja de salir en línea.
 - Cada mesa queda ocupada 2 horas hasta 4 personas, 2 horas y media hasta 6 y 3 horas de 7 en adelante. Se cambia en *Duración de la mesa*, en *Ajustes* › *General* (si no la ves, todavía no llega a tu panel). Se puede llegar hasta una hora antes de que cierres.
 - Tu página ofreció una mesa con gente sentada: abre la cuenta de quien llega sin reservar en cuanto se siente, o sube *Aviso mínimo* a 2 horas.
 - Un grupo grande no ve ninguna hora: en línea sólo caben grupos hasta tu mesa más grande. Para juntar mesas, apúntalo tú.
-- Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación también ocupa lugar en línea.
+- Recepción sí puede apuntar de más: al crear la reservación, escribe la hora aunque no salga en *Horarios disponibles* y toca *Guardar así*. Esa reservación, aunque sea de un evento, también ocupa lugar en línea.
 - Al cliente que cambia su horario desde su liga sólo le salen las horas donde cabe su grupo. Si la mesa que le pusiste está ocupada a la hora nueva, su reservación queda sin mesa: asígnale otra.
 - El personal de cada servicio y su horario se revisan en *Profesionistas por servicio* y *Horario del profesionista*, en la pestaña *Citas*. Para verlos se necesita permiso para ver el menú y el equipo.
 - Si cierras después de la medianoche, escríbelo tal cual en *Editar disponibilidad*: viernes de 18:00 a 02:00. Debajo sale «Viernes: cierra a las 2:00 del sábado». En tu página, quien elige el viernes ve también esas horas de la madrugada, aunque el sábado esté cerrado. En el *Calendario* del panel salen el sábado, que es su fecha.

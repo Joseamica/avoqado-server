@@ -632,6 +632,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       ? {
           productos: discount.scope === 'ITEM' ? [...discount.targetItemIds] : [],
           categorias: discount.scope === 'CATEGORY' ? [...discount.targetCategoryIds] : [],
+          ...(sinProductosElegidos(discount) ? { todos: true as const } : {}),
         }
       : null
   // B2 (spec §4.1, D7): a qué renglones aplicó, para que el reparto use la MISMA base que el importe.
@@ -765,6 +766,12 @@ function reduccionPrevia(
 }
 
 /**
+ * hz:2eb4740a:D6: por producto y sin productos elegidos = TODOS, como lo dice el panel («Deja vacío para aplicar a todos los productos») y
+ * lo lee la caja (`validateDiscountScopeForItem`). Una categoría vacía no: el panel exige al menos una.
+ */
+const sinProductosElegidos = (d: DiscountCandidate['discount']): boolean => d.scope === 'ITEM' && d.targetItemIds.length === 0
+
+/**
  * Get the base amount that a discount applies to based on scope.
  * `pesos` (B2): la base de cada renglón, en pesos — vacía en los alcances de cuenta y en el 2×1 (que guarda lo regalado).
  */
@@ -783,10 +790,9 @@ function getApplicableBase(
 
     case 'ITEM':
       // Applies to specific items
-      if (discount.targetItemIds.length === 0) {
-        return { amount: 0, itemIds: [], pesos: {} }
-      }
-      const targetItems = context.items.filter(i => discount.targetItemIds.includes(i.productId))
+      const targetItems = sinProductosElegidos(discount)
+        ? context.items
+        : context.items.filter(i => discount.targetItemIds.includes(i.productId))
       return {
         amount: targetItems.reduce((sum, i) => sum + i.total, 0),
         itemIds: targetItems.map(i => i.id),

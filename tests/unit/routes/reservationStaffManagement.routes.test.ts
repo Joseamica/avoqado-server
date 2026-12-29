@@ -8,6 +8,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     if (req.headers['x-test-permission'] === permission) return next()
     return res.status(403).json({ permission })
   },
+  checkAnyPermission: () => (_req: any, _res: any, next: any) => next(),
 }))
 
 jest.mock(

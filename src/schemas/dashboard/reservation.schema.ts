@@ -523,6 +523,22 @@ export const requestDepositBodySchema = z.object({
   sendWhatsApp: z.boolean({ invalid_type_error: 'Indica si quieres mandarlo por WhatsApp' }).optional(),
 })
 
+// hz:0e9fdf20:D24 · lo que se deja o se devuelve en la caja. Con efectivo hace falta decir en cuál (lo revisa el servicio).
+const enLaCaja = {
+  paidWith: z.enum(['CASH', 'TRANSFER'], { errorMap: () => ({ message: 'Indica si es en efectivo o por transferencia' }) }),
+  cashSessionId: z.string().trim().min(1).max(64).optional(),
+}
+export const receiveDepositBodySchema = z.object({
+  ...enLaCaja,
+  amount: pesosPositivos('el importe'),
+  expectedRequestedAt: z.string().datetime('La fecha del anticipo no es válida').nullable(),
+})
+export const payBackDepositBodySchema = z.object({ ...enLaCaja, answersDepositQuestion: z.boolean().optional() })
+export const depositAttemptOutcomeBodySchema = z.object({
+  movement: z.enum(['RECEIVED', 'PAID_BACK'], { errorMap: () => ({ message: 'Indica si se recibió o se devolvió' }) }),
+  attemptKey: z.string({ required_error: 'Falta decir cuál intento' }).trim().min(1, 'Falta decir cuál intento').max(200),
+})
+
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.
 const textoCorto = (campo: string) => z.string().trim().max(280, `${campo} no puede pasar de 280 caracteres`).nullish()
 export const undoNoShowBodySchema = z.object({ reason: textoCorto('El motivo') })

@@ -116,8 +116,11 @@ export type RepartoDescuento = {
  */
 export type ExtrasPorRenglon = Record<string, Record<string, { costo: number; parte?: number }>>
 
-/** El ámbito de un % dirigido del motor: sus productos o categorías. */
-export type Ambito = { productos: string[]; categorias: string[] }
+/**
+ * El ámbito de un % dirigido del motor: sus productos o categorías. `todos` (hz:2eb4740a:D6): por producto, sin productos elegidos. Va
+ * escrito porque las dos listas vacías solas no abarcan nada (así las arma `REPARTO_FISCAL`).
+ */
+export type Ambito = { productos: string[]; categorias: string[]; todos?: true }
 
 export type RenglonParaReparto = {
   id: string
@@ -332,7 +335,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     if (r.conPromociones !== null || base != null) return null
   } else return null
   const listaDeTextos = (x: unknown) => Array.isArray(x) && x.every(y => typeof y === 'string')
-  const ambito = r.ambito as { productos?: unknown; categorias?: unknown } | null | undefined
+  const ambito = r.ambito as { productos?: unknown; categorias?: unknown; todos?: unknown } | null | undefined
   if (
     ambito != null &&
     (r.alcance !== 'DIRIGIDO' || typeof ambito !== 'object' || !listaDeTextos(ambito.productos) || !listaDeTextos(ambito.categorias))
@@ -391,7 +394,15 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(conBase ? { base: base as string[] } : {}),
     espejo: r.espejo,
     renglones,
-    ...(ambito ? { ambito: { productos: ambito.productos as string[], categorias: ambito.categorias as string[] } } : {}),
+    ...(ambito
+      ? {
+          ambito: {
+            productos: ambito.productos as string[],
+            categorias: ambito.categorias as string[],
+            ...(ambito.todos === true ? { todos: true as const } : {}),
+          },
+        }
+      : {}),
     ...(typeof r.tope === 'number' ? { tope: r.tope } : {}),
     ...(typeof r.reduceImpuesto === 'boolean' ? { reduceImpuesto: r.reduceImpuesto } : {}),
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
@@ -429,6 +440,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     !!a.naceDePorcentaje === !!b.naceDePorcentaje &&
     !!a.guardaLoQueCabe === !!b.guardaLoQueCabe &&
     !a.ambito === !b.ambito &&
+    !!a.ambito?.todos === !!b.ambito?.todos &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
     mismoMapa(a.ambitoPorRenglon, b.ambitoPorRenglon) &&
@@ -486,7 +498,7 @@ export const loAgregado = ({ renglones, guardadoPorRenglon }: RepartoDescuento):
 
 /** ¿El producto o la categoría del renglón están en la lista, HOY? (sin mirar promoción: eso se decide en cada pasada). */
 const coincide = (productId: string | null | undefined, categoria: string | null | undefined, ambito: Ambito): boolean =>
-  !!productId && (ambito.productos.includes(productId) || (!!categoria && ambito.categorias.includes(categoria)))
+  !!productId && (!!ambito.todos || ambito.productos.includes(productId) || (!!categoria && ambito.categorias.includes(categoria)))
 const coincideHoy = (r: RenglonParaReparto, ambito: Ambito): boolean => coincide(r.productId, r.product?.categoryId, ambito)
 
 /**

@@ -7,6 +7,7 @@ import { ConflictError } from '@/errors/AppError'
 import { isStaffAware, type StaffAwareReservationSettings } from '@/services/reservation/reservationStaffMode'
 import { CUENTA_VIVA_SIN_PAGAR_SQL } from '@/services/shared/cuentaEnLaMesa'
 import { utcTs } from '@/utils/sqlDates'
+import { SE_RESERVA_EN_LINEA } from './publicReservationCapabilities'
 import { CUANTOS_SON, DE_DONDE_SALIO } from './cuantosSon'
 
 type Cliente = Prisma.TransactionClient | typeof prisma
@@ -19,8 +20,11 @@ export function recibeMesas(tipo: VenueType | null | undefined): boolean {
   return !!tipo && (categoryOfVenueType(tipo) === 'FOOD_SERVICE' || tipo === 'HOTEL_RESTAURANT' || tipo === 'NIGHTCLUB')
 }
 
-/** Citas, clases y eventos: lo que se reserva por servicio y no por mesa. */
-const POR_SERVICIO = { type: { in: ['APPOINTMENTS_SERVICE', 'EVENT', 'CLASS'] } } satisfies Prisma.ProductWhereInput
+/**
+ * Citas y clases: lo que se reserva por servicio y no por mesa. Un evento no se reserva en línea (hz:bea1acdf:D4): no le quita a la página las
+ * mesas, y el grupo que apunta RECEPCIÓN ocupa la que le pongan o, sin mesa, una del salón, como cualquier otro.
+ */
+const POR_SERVICIO = { type: { in: SE_RESERVA_EN_LINEA } } satisfies Prisma.ProductWhereInput
 
 /** Con uno activo (los que enseña `getVenueInfo`), su página de reservas ofrece eso y no mesas. */
 async function ofreceServicios(client: Cliente, venueId: string): Promise<boolean> {
@@ -44,7 +48,7 @@ async function porServicio(client: Cliente, venueId: string, productos: string[]
 /**
  * ¿Una reserva con estos productos es de MESA, o es una cita? Quien llama ya sabe que el giro recibe mesas. Ofrecer, apartar y guardar una
  * hora preguntan aquí, para que las tres sigan la misma regla.
- * - Si el negocio no ofrece citas, clases ni eventos, de mesa. No basta con «sin productos»: el POS obliga a RECEPCIÓN a elegir un servicio,
+ * - Si el negocio no ofrece citas ni clases, de mesa. No basta con «sin productos»: el POS obliga a RECEPCIÓN a elegir un servicio,
  *   y ahí sólo puede ser uno de los de antes (`SERVICE`) o una cita que el DUEÑO apagó para ofrecer mesas.
  * - Si ofrece alguno (un hotel con restaurante), las de esos tipos son citas, también la del que está en pausa. Ésa además ocupa una mesa en
  *   `leerSalon`: pudo ser la «Reservación» con que se apuntaban mesas.
@@ -381,7 +385,7 @@ export async function leerSalon(
   const hasta: Salon['hasta'] = r =>
     enLinea ? r.inicio + duraSuMesa((r.fin - r.inicio) / 60_000, enLinea.minutos, r.personas) * 60_000 : r.fin
   const activas = reservas.map(r => {
-    // Una sesión de clase, o una cita, clase o evento que hoy se ofrece, sólo ocupa mesa si alguien se la puso; lo demás, siempre.
+    // Una sesión de clase, o una cita o clase que hoy se ofrece, sólo ocupa mesa si alguien se la puso; lo demás, siempre.
     const deMesa = !r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))
     // Los que dijo el MESERO en su cuenta, como si hubieran reservado ese número: de ahí sale cuánto se quedan
     const personas = (r.orders[0]?.personasEnSuMesa ?? r.orders[0]?.covers) || r.partySize

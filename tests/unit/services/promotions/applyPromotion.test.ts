@@ -214,8 +214,8 @@ describe('applyPromotionToOrder', () => {
   })
 
   it('🔴 ARCHIVADA: la venta ENTRA a precio de lista y marcada — no se rechaza mercancía entregada', async () => {
-    // Un 2x1 vendido offline a las 19:59 y archivado a las 20:05 sincroniza a
-    // las 20:10: rechazar el intent lo mandaba a cuarentena para siempre.
+    // Con internet. La vendida sin internet entra con las condiciones con que se cobró (hz:2790c379:D1,
+    // tests/integration/mobile/ventaSinRedDescuentoQuitado.integration.test.ts).
     prismaMock.promotion.findFirst.mockResolvedValue({ ...promocionEnBase(), status: 'ARCHIVED' })
 
     const result = await applyPromotionToOrder(params())

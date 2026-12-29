@@ -6757,7 +6757,7 @@
       "tipo": "pantalla",
       "nombre": "Reservaciones",
       "origen": "src/pages/Reservations/Reservations.tsx:46",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reservations/Reservations.tsx:266). En marca blanca, canWL('AVOQADO_RESERVATIONS') (src/components/Sidebar/app-sidebar.tsx:1252).",
+      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reservations/Reservations.tsx:266). En marca blanca, canWL('AVOQADO_RESERVATIONS') (src/components/Sidebar/app-sidebar.tsx:1252).",
       "paginas": ["dashboard/reservaciones/gestionar-reservaciones", "dashboard/reservaciones/crear-cita"]
     },
     {
@@ -6765,7 +6765,7 @@
       "tipo": "accion",
       "nombre": "Crear › Cita / Clase",
       "origen": "src/pages/Reservations/Reservations.tsx:279",
-      "quienLaVe": "Permiso reservations:create (src/pages/Reservations/Reservations.tsx:274) y plan RESERVATIONS; por omisión HOST, MANAGER, ADMIN y OWNER. Se guarda con «Guardar» (src/pages/Reservations/Reservations.tsx:434).",
+      "quienLaVe": "Permiso reservations:create (src/pages/Reservations/Reservations.tsx:274) y plan RESERVATIONS; por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER. Se guarda con «Guardar» (src/pages/Reservations/Reservations.tsx:434).",
       "paginas": []
     },
     {
@@ -6774,7 +6774,7 @@
       "tipo": "pantalla",
       "nombre": "Reservaciones › (detalle de la reservación)",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:38",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, MANAGER, ADMIN y OWNER.",
+      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER.",
       "paginas": ["dashboard/reservaciones/gestionar-reservaciones", "dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
     },
     {
@@ -6886,7 +6886,7 @@
       "tipo": "accion",
       "nombre": "Sí llegó",
       "origen": "src/pages/Reservations/components/UndoNoShow.tsx:92",
-      "quienLaVe": "Permiso reservations:update y una reservación en «No se presentó» (src/pages/Reservations/ReservationDetail.tsx:210); por omisión HOST, MANAGER, ADMIN y OWNER.",
+      "quienLaVe": "Permiso reservations:update y una reservación en «No se presentó» (src/pages/Reservations/ReservationDetail.tsx:210); por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER.",
       "paginas": []
     },
     {
@@ -6895,7 +6895,7 @@
       "tipo": "pantalla",
       "nombre": "Marca",
       "origen": "src/pages/Reservations/ReservationBranding.tsx:48",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, MANAGER, ADMIN y OWNER (sin candado de rol, src/routes/venueRoutes.tsx:643).",
+      "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
       "paginas": []
     },
     {
@@ -6903,7 +6903,7 @@
       "tipo": "accion",
       "nombre": "Guardar cambios",
       "origen": "src/pages/Reservations/ReservationBranding.tsx:183",
-      "quienLaVe": "Todos los que abren la pantalla (reservations:read): sin candado propio (src/pages/Reservations/ReservationBranding.tsx:107).",
+      "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
       "paginas": []
     },
     {
@@ -6912,7 +6912,7 @@
       "tipo": "pantalla",
       "nombre": "Calendario",
       "origen": "src/pages/Reservations/ReservationCalendar.tsx:140",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reservations/ReservationCalendar.tsx:1118).",
+      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reservations/ReservationCalendar.tsx:1118).",
       "paginas": ["dashboard/reservaciones/gestionar-reservaciones"]
     },
     {
@@ -6936,7 +6936,7 @@
       "tipo": "accion",
       "nombre": "Editar disponibilidad",
       "origen": "src/pages/Reservations/ReservationCalendar.tsx:1278",
-      "quienLaVe": "Todos los que ven el calendario con plan RESERVATIONS: sin candado propio. Junto está «Atributos de la cita» (src/pages/Reservations/ReservationCalendar.tsx:1267).",
+      "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
       "paginas": ["dashboard/reservaciones/por-que-no-salen-horarios-en-linea"]
     },
     {
@@ -6953,7 +6953,7 @@
       "tipo": "pantalla",
       "nombre": "Canales de reserva online",
       "origen": "src/pages/Reservations/OnlineBookingPage.tsx:136",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626) y rol ADMIN, OWNER o SUPERADMIN (src/routes/venueRoutes.tsx:640).",
+      "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
       "paginas": ["dashboard/reservaciones/gestionar-reservaciones"]
     },
     {
@@ -6970,7 +6970,7 @@
       "tipo": "pantalla",
       "nombre": "Check-ins de pases",
       "origen": "src/pages/Reservations/PassVisits.tsx:34",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"AGGREGATOR_PASSES\"> (src/pages/Reservations/PassVisits.tsx:177). Sólo lectura.",
+      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"AGGREGATOR_PASSES\"> (src/pages/Reservations/PassVisits.tsx:177). Sólo lectura.",
       "paginas": []
     },
     {
@@ -6979,7 +6979,7 @@
       "tipo": "pantalla",
       "nombre": "Configuración de Reservaciones",
       "origen": "src/pages/Reservations/ReservationSettings.tsx:509",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626) y rol ADMIN, OWNER o SUPERADMIN (src/routes/venueRoutes.tsx:635, src/routes/AdminProtectedRoute.tsx:36).",
+      "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
       "paginas": [
         "dashboard/reservaciones/configurar-reservaciones-avanzadas",
         "dashboard/reservaciones/por-que-no-salen-horarios-en-linea"
@@ -6998,7 +6998,7 @@
       "tipo": "accion",
       "nombre": "Guardar Cambios",
       "origen": "src/pages/Reservations/ReservationSettings.tsx:807",
-      "quienLaVe": "Los que entran (ADMIN o más): sin candado propio (src/pages/Reservations/ReservationSettings.tsx:669). Incluye «Habilitar reservaciones online», recordatorios y aprobación de clientes (src/pages/Reservations/ReservationSettings.tsx:1129-1411).",
+      "quienLaVe": "Permiso reservations:configure; por omisión MANAGER, ADMIN y OWNER (hz:0e9fdf20:D25).",
       "paginas": []
     },
     {
@@ -7007,7 +7007,7 @@
       "tipo": "pantalla",
       "nombre": "Lista de Espera",
       "origen": "src/pages/Reservations/Waitlist.tsx:55",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reservations/Waitlist.tsx:241).",
+      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:626); por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reservations/Waitlist.tsx:241).",
       "paginas": ["dashboard/reservaciones/gestionar-reservaciones", "dashboard/reservaciones/agregar-a-lista-de-espera"]
     },
     {
@@ -7544,7 +7544,7 @@
       "tipo": "pantalla",
       "nombre": "Pases (TotalPass · Wellhub)",
       "origen": "src/pages/Settings/PassIntegrations.tsx:34",
-      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:861), por omisión HOST, MANAGER, ADMIN y OWNER: sin reservations:manage-passes se ve en sólo lectura (src/pages/Settings/PassIntegrations.tsx:38, src/pages/Settings/PassIntegrations.tsx:53). Plan: <FeatureGate feature=\"AGGREGATOR_PASSES\"> (src/pages/Settings/PassIntegrations.tsx:126).",
+      "quienLaVe": "Permiso reservations:read (src/routes/venueRoutes.tsx:861), por omisión HOST, CASHIER, MANAGER, ADMIN y OWNER: sin reservations:manage-passes se ve en sólo lectura (src/pages/Settings/PassIntegrations.tsx:38, src/pages/Settings/PassIntegrations.tsx:53). Plan: <FeatureGate feature=\"AGGREGATOR_PASSES\"> (src/pages/Settings/PassIntegrations.tsx:126).",
       "paginas": []
     },
     {
@@ -8078,7 +8078,7 @@
       "nombre": "Turnos de caja",
       "origen": "src/pages/Shift/Shifts.tsx:490",
       "quienLaVe": "Permiso shifts:read (src/routes/venueRoutes.tsx:237); por omisión VIEWER, WAITER, CASHIER, MANAGER, ADMIN y OWNER. En el menú sólo aparece si el negocio tiene prendido enableShifts (src/components/Sidebar/app-sidebar.tsx:498) y, en marca blanca, canWL('AVOQADO_SHIFTS') (src/components/Sidebar/app-sidebar.tsx:599).",
-      "paginas": ["dashboard/turnos/ver-turnos-de-caja", "dashboard/caja/llego-despues-de-cerrar", "dashboard/caja/efectivo-sin-corte"]
+      "paginas": ["dashboard/turnos/ver-turnos-de-caja", "dashboard/caja/llego-despues-de-cerrar", "dashboard/caja/efectivo-sin-corte", "dashboard/caja/quien-abrio-el-cajon-sin-una-venta"]
     },
     {
       "id": "accion:ruta:venue/shifts/editar-turno",
@@ -8618,6 +8618,14 @@
         "dashboard/reservaciones/pedir-anticipo-de-una-cita",
         "dashboard/reservaciones/crear-cita"
       ]
+    },
+    {
+      "id": "accion:todo-el-panel/sigue-guardando",
+      "tipo": "accion",
+      "nombre": "Aviso «Seguimos guardando tu cambio» — en cualquier pantalla, si un guardado tarda más de 8 segundos",
+      "origen": "src/lib/avisosDeGuardado.tsx:28",
+      "quienLaVe": "Cualquiera que guarde algo en el panel y espere la respuesta más de 8 segundos (src/lib/guardadoSeguro.ts). Las líneas son del commit c120d1fc3, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/ayuda/se-corto-el-internet-al-guardar"]
     }
   ]
 }

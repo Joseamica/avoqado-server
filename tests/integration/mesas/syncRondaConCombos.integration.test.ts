@@ -8,7 +8,9 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
+import { updatePromotion } from '@/services/dashboard/promotion.dashboard.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { listPromotionsForPos } from '@/services/promotions/promotionCatalog.service'
 import { BadRequestError } from '@/errors/AppError'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 
@@ -79,6 +81,18 @@ async function cuentaDeMesa(): Promise<{ orderId: string; localOrderId: string }
   )
   expect(ack.status).toBe('ACKED')
   return { orderId: String(ack.result!.orderId), localOrderId }
+}
+
+/** Espera a que alguien esté formado por el candado de esa tabla: así la carrera se prueba con el instante exacto, sin relojes. */
+async function esperandoCandado(tabla: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const [{ n }] = await prisma.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*) AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+      WHERE c.relname = ${tabla} AND NOT l.granted AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+    if (n > 0n) return
+    await new Promise(r => setTimeout(r, 50))
+  }
+  throw new Error(`nadie esperó el candado de ${tabla}`)
 }
 
 const combo = (instanceId = randomUUID()) => ({ promotionRef: { promotionId, promotionInstanceId: instanceId, selections } })
@@ -406,5 +420,120 @@ describe('ronda de combos sin red: entera o nada', () => {
     expect(filas[0]).toMatchObject({ modifierId: queso.id, name: 'Queso extra', quantity: 1 })
     expect(Number(filas[0].price)).toBe(15)
     expect(await prisma.orderItem.count({ where: { orderId, orderPromotion: { instanceId: a } } })).toBe(2)
+  })
+
+  // La hora para la cocina lleva un piso de 24 h (`clampSoldAt`); la de la promoción no, o la marca saldría de una hora inventada (Codex r2 #6).
+  it.each([
+    ['terminó DESPUÉS de venderlo: sin marca', 50, false],
+    ['ya había terminado al venderlo: por revisar', 60, true],
+  ])('(11) hz:2790c379:D1 · dos días sin internet y el combo %s; la mesa no queda debiendo', async (_caso, terminoHace, porRevisar) => {
+    const { orderId, localOrderId } = await cuentaDeMesa()
+    const instancia = randomUUID()
+    const HORA = 3_600_000
+    await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: new Date(Date.now() - terminoHace * HORA) } })
+    try {
+      const [ack] = await processIntents(params([{ ...ronda(localOrderId, [combo(instancia)]), createdAtLocal: Date.now() - 55 * HORA }]))
+      expect(ack).toMatchObject({ status: 'ACKED' })
+      expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).total)).toBe(90)
+      expect(await prisma.orderPromotion.findFirstOrThrow({ where: { orderId, instanceId: instancia } })).toMatchObject({
+        needsReview: porRevisar,
+      })
+    } finally {
+      await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: null } })
+    }
+  })
+
+  // La fecha también puede venir como texto ISO dentro del payload (contrato de `clampSoldAt`; Codex r3 #3).
+  it('(12) hz:2790c379:D1 · la hora de la ronda en texto ISO decide igual que en milisegundos: vendida antes de terminar, sin marca', async () => {
+    const { orderId, localOrderId } = await cuentaDeMesa()
+    const instancia = randomUUID()
+    const MIN = 60_000
+    await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: new Date(Date.now() - 20 * MIN) } })
+    try {
+      const r = ronda(localOrderId, [combo(instancia)])
+      const payload = { ...r.payload, createdAtLocal: new Date(Date.now() - 25 * MIN).toISOString() }
+      const [ack] = await processIntents(params([{ ...r, payload }]))
+      expect(ack).toMatchObject({ status: 'ACKED' })
+      expect(await prisma.orderPromotion.findFirstOrThrow({ where: { orderId, instanceId: instancia } })).toMatchObject({
+        netCents: 9000,
+        needsReview: false,
+      })
+    } finally {
+      await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: null } })
+    }
+  })
+
+  // Precio viejo con opciones nuevas: la caja vendería a $90 algo que el servidor reconoce como la promoción de $120 (Codex r2 #2, r3 #1).
+  it('(13) hz:2790c379:D1 · el dueño guarda mientras la caja baja la lista: precio y opciones salen de la misma versión', async () => {
+    const antes = await prisma.promotion.findUniqueOrThrow({
+      where: { id: promotionId },
+      include: { groups: { include: { options: true } } },
+    })
+    const opcion = antes.groups[0].options[0]
+    let lista!: ReturnType<typeof listPromotionsForPos>
+    try {
+      await prisma.$transaction(
+        async tx => {
+          await tx.$executeRaw`LOCK TABLE "PromotionOption" IN ACCESS EXCLUSIVE MODE`
+          lista = listPromotionsForPos(venueId) // ya leyó el precio; se queda esperando las opciones
+          await esperandoCandado('PromotionOption')
+          await tx.promotion.update({ where: { id: promotionId }, data: { priceCents: 12_000 } })
+          await tx.promotionOption.update({ where: { id: opcion.id }, data: { quantity: 3 } })
+        },
+        { timeout: 20_000 },
+      )
+      const tarjeta = (await lista).active.find(p => p.id === promotionId)!
+      const leida = tarjeta.groups.flatMap(g => g.options).find(o => o.id === opcion.id)!
+      expect([tarjeta.priceCents, leida.quantity]).toEqual([9000, 1])
+    } finally {
+      await prisma.promotion.update({ where: { id: promotionId }, data: { priceCents: 9000 } })
+      await prisma.promotionOption.update({ where: { id: opcion.id }, data: { quantity: 1 } })
+    }
+  })
+
+  // Una consulta suelta esperaba conexión 10 s; una transacción de Prisma, 2 s si no se le dice (Codex r4 #1).
+  it('(14) hz:2790c379:D1 · con todas las conexiones ocupadas 3 s, la caja recibe su lista igual', async () => {
+    const cupo = Number(
+      new URL(process.env.DATABASE_URL!).searchParams.get('connection_limit') ?? process.env.DATABASE_CONNECTION_LIMIT ?? 18,
+    )
+    // `.then()`: Prisma no manda la consulta hasta que alguien la espera.
+    const ocupar = (segundos: number) =>
+      Array.from({ length: cupo }, () => prisma.$queryRaw`SELECT 1 AS uno FROM pg_sleep(${segundos})`.then(() => null))
+    const pausa = () => new Promise(r => setTimeout(r, 200))
+    // La fila es por turno: 1) todo ocupado 1 s; 2) la lista pide la zona del negocio; 3) todo ocupado 3 s más, justo antes de su transacción.
+    const antes = ocupar(1)
+    await pausa()
+    const inicio = Date.now()
+    let tardo = 0
+    const pedida = listPromotionsForPos(venueId).finally(() => (tardo = Date.now() - inicio))
+    await pausa()
+    const despues = ocupar(3)
+    const lista = await pedida.finally(() => Promise.all([...antes, ...despues]))
+    expect(lista.active.map(p => p.id)).toContain(promotionId)
+    expect(tardo).toBeGreaterThan(3_000) // de verdad esperó: sin esto la prueba no probaría nada
+  })
+
+  // La última: le cambia los grupos al combo de la suite.
+  it('(10) hz:2790c379:D1 · el dueño editó el combo antes de que la ronda subiera: entra con lo que vio el cliente', async () => {
+    const { orderId, localOrderId } = await cuentaDeMesa()
+    const instancia = randomUUID()
+    const pedidaAntes = { ...ronda(localOrderId, [combo(instancia)]), createdAtLocal: Date.now() - 60_000 }
+    const productos = await prisma.promotionOption.findMany({ where: { group: { promotionId } }, select: { productId: true } })
+    await updatePromotion(venueId, promotionId, {
+      price: 120,
+      groups: productos.map((o, i) => ({
+        name: `Grupo ${i}`,
+        options: [{ productId: o.productId, quantity: 1, chargedQuantity: 1, priceDelta: 0 }],
+      })),
+    })
+
+    const [ack] = await processIntents(params([pedidaAntes]))
+
+    expect(ack).toMatchObject({ status: 'ACKED' })
+    expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).total)).toBe(90)
+    expect(await prisma.orderPromotion.findFirstOrThrow({ where: { orderId, instanceId: instancia } })).toMatchObject({
+      netCents: 9000,
+      needsReview: false,
+    })
   })
 })

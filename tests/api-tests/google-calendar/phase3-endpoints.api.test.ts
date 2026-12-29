@@ -55,6 +55,12 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   resolveRequestVenueId: jest.requireActual('@/middlewares/checkPermission.middleware').resolveRequestVenueId,
 }))
 
+// Lo que cambia el contenido sin negar la petición mira la misma lista de permisos negados.
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({
+  ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
+  tienePermisoEnVenue: async (_req: any, perm: string) => permissionGate.shouldAllow && !permissionGate.deniedFor.has(perm),
+}))
+
 // Access service used by the connection-detail handler in google-calendar.controller.ts.
 const mockUserAccessFixture: any = {
   userId: USER_ID,
@@ -160,10 +166,30 @@ describe('GET /api/v1/dashboard/venues/:venueId/google-calendar/busy-blocks', ()
     expect(res.body.message).toMatch(/90 días/)
   })
 
-  it('returns 403 when caller lacks calendar:view_status', async () => {
-    permissionGate.deniedFor.add('calendar:view_status')
+  it('returns 403 when caller can see neither the agenda nor the connection', async () => {
+    permissionGate.deniedFor.add('calendar:view_status').add('reservations:read')
     const res = await authedGet(`/api/v1/dashboard/venues/${VENUE_ID}/google-calendar/busy-blocks?from=${FROM}&to=${TO}`)
     expect(res.status).toBe(403)
+  })
+
+  it('🔴 quien sólo ve la agenda sabe a qué hora está ocupado, sin el título ni la cuenta (hz:0e9fdf20:D25)', async () => {
+    permissionGate.deniedFor.add('calendar:view_status')
+    ;(prismaMock.externalBusyBlock.findMany as jest.Mock).mockResolvedValueOnce([
+      {
+        id: 'blk-1',
+        startsAt: new Date('2026-05-16T15:00:00.000Z'),
+        endsAt: new Date('2026-05-16T16:00:00.000Z'),
+        allDay: false,
+        title: 'Cita médica de la dueña',
+        isPrivate: false,
+        externalSource: 'GOOGLE',
+        connection: { id: 'conn-v', googleAccountEmail: 'venue@example.com', scope: 'VENUE' },
+      },
+    ])
+    const res = await authedGet(`/api/v1/dashboard/venues/${VENUE_ID}/google-calendar/busy-blocks?from=${FROM}&to=${TO}`)
+    expect(res.status).toBe(200)
+    expect(res.body.blocks[0]).toMatchObject({ startsAt: '2026-05-16T15:00:00.000Z', endsAt: '2026-05-16T16:00:00.000Z', title: null })
+    expect(JSON.stringify(res.body)).not.toMatch(/médica|venue@example/)
   })
 
   it('queries venue-master blocks by range overlap and returns them', async () => {
@@ -211,7 +237,9 @@ describe('GET /api/v1/dashboard/venues/:venueId/google-calendar/busy-blocks', ()
 
   it('404 for the personal blocks of someone who does not work at this venue (19-oct)', async () => {
     ;(prismaMock.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(null)
-    const res = await authedGet(`/api/v1/dashboard/venues/${VENUE_ID}/google-calendar/busy-blocks?from=${FROM}&to=${TO}&staffId=de-otro-negocio`)
+    const res = await authedGet(
+      `/api/v1/dashboard/venues/${VENUE_ID}/google-calendar/busy-blocks?from=${FROM}&to=${TO}&staffId=de-otro-negocio`,
+    )
     expect(res.status).toBe(404)
     expect(prismaMock.externalBusyBlock.findMany).not.toHaveBeenCalled()
   })

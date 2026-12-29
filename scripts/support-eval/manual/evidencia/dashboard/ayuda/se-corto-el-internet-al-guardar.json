@@ -1,0 +1,108 @@
+{
+  "pagina": "dashboard/ayuda/se-corto-el-internet-al-guardar",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "c120d1fc3db96d4942a8c98b18daa357929004f0",
+  "version": "sin publicar; sale con el PR de hz:dffff673:D9 a develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/common.json",
+      "linea": 268,
+      "cita": "\"tarda\": \"Seguimos guardando tu cambio\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/common.json",
+      "linea": 269,
+      "cita": "\"tardaPorque\": \"Está tardando más de lo normal. Si se cortó el internet, en cuanto vuelva te decimos si se guardó.\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/lib/avisosDeGuardado.tsx",
+      "linea": 28,
+      "cita": "if (guardados.estado().tarda) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 264,
+      "cita": "\"NO_LLEGO\": \"No se guardó porque se cortó la conexión. Vuelve a intentarlo.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 283,
+      "cita": "\"noLlego_one\": \"Tu cambio no llegó ({{hora}})\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/common.json",
+      "linea": 285,
+      "cita": "\"noLlegoDescripcion_one\":"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/lib/guardadoSeguro.ts",
+      "linea": 520,
+      "cita": "JSON.parse(sessionStorage.getItem(ANOTADOS)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/lib/guardadoSeguro.ts",
+      "linea": 190,
+      "cita": "sessionStorage.setItem("
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/common.json",
+      "linea": 275,
+      "cita": "\"llego_one\": \"Tu cambio sí llegó ({{hora}})\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/common.json",
+      "linea": 277,
+      "cita": "\"llegoDescripcion_one\": \"Revisa que haya quedado completo antes de repetirlo. Si no lo ves, termina lo que estés escribiendo y recarga.\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/lib/avisosDeGuardado.tsx",
+      "linea": 75,
+      "cita": "guardados.alSaberse(sabido => {"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin internet desde antes no sale nada y la pantalla lo dice al momento",
+      "archivo": "src/lib/guardadoSeguro.ts",
+      "linea": 408
+    }
+  ],
+  "rutas": [],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "El panel se usa en el navegador de la computadora."
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "local, base av-db-25-guardado",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/guardando-computadora.png",
+      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/guardando-celular.png",
+      "docs/audit/2026-12-27-guardado-seguro-panel/recorrido/fotos/recargo-si-llego.png"
+    ],
+    "filasCreadas": [],
+    "nota": "casos con la red cortada, lenta y colgada: recorrido/d9.mjs, completo.mjs, solo-pregunta.mjs, precios.mjs y turno.mjs"
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -251,7 +251,7 @@ describe('la CLIENTA reserva mesa en la página', () => {
   it.each([
     ['«Personal disponible»', () => ajustes({ capacityMode: 'per_staff' })],
     ['«Permitir que el cliente elija profesionista»', () => ajustes({ showStaffPicker: true })],
-    ['un evento activo', () => producto('EVENT')],
+    ['una clase activa', () => producto('CLASS')],
     ['un servicio activo', () => producto('APPOINTMENTS_SERVICE')],
   ])('con %s no recibe reservas de mesa en línea', async (_nombre, prender) => {
     await mesas([4])
@@ -2081,13 +2081,13 @@ describe('una reserva de mesa guardada con un servicio sigue siendo de mesa', ()
     expect((await fila(suya)).startsAt).toEqual(h(12))
   })
 
-  it('… y si el DUEÑO empieza a vender un evento, vuelve a ser cita: lo que su liga ofrece se aparta y se guarda (r4 D)', async () => {
+  it('… y si el DUEÑO empieza a vender una clase, vuelve a ser cita: lo que su liga ofrece se aparta y se guarda (r4 D)', async () => {
     await mesas([4])
     const cita = await producto('APPOINTMENTS_SERVICE')
     const corta = { productId: cita.id, endsAt: h(12, 30), duration: 30 }
     const suya = await recepcion(4, h(12), corta)
     await prisma.product.update({ where: { id: cita.id }, data: { active: false } })
-    await producto('EVENT')
+    await producto('CLASS')
     const liga = await laLiga(suya.body.id)
     const ultima = (await liga.horas()).at(-1)!
     expect(ultima).toBe(iso(22, 30)) // termina a la hora de cerrar, como cualquier cita
@@ -2137,13 +2137,13 @@ describe('una reserva de mesa guardada con un servicio sigue siendo de mesa', ()
     expect(await aLas(iso(20))).toBeNull()
   })
 
-  it('… y sigue ocupando su mesa si después el DUEÑO empieza a vender un evento (ronda de dirección)', async () => {
+  it('… y sigue ocupando su mesa si después el DUEÑO empieza a vender una clase (ronda de dirección)', async () => {
     await mesas([4])
     const cita = await producto('APPOINTMENTS_SERVICE')
     await recepcion(4, h(20), { productId: cita.id }) // «Sin mesa», la única del salón
     await prisma.product.update({ where: { id: cita.id }, data: { active: false } })
     const suya = await reservar(4, h(12))
-    await producto('EVENT')
+    await producto('CLASS')
     const liga = cambiar(suya)
     const salen = await liga.horas()
     expect([salen.includes(iso(18)), salen.includes(iso(20))]).toEqual([true, false])
@@ -2263,10 +2263,10 @@ describe('la CLIENTA cambia su horario desde la liga', () => {
     expect([tableId, startsAt]).toEqual([a.id, h(12)])
   })
 
-  it('un negocio que dejó de recibir reservas de mesa en línea (ya vende un evento): la liga sigue funcionando', async () => {
+  it('un negocio que dejó de recibir reservas de mesa en línea (ya vende una clase): la liga sigue funcionando', async () => {
     await mesas([4])
     const suya = await reservar(4, h(12))
-    await producto('EVENT')
+    await producto('CLASS')
     const liga = cambiar(suya)
     expect(await liga.horas()).toContain(iso(18))
     const ap = await liga.apartar(iso(18))
@@ -2309,12 +2309,30 @@ describe('lo que no es de mesa sigue igual', () => {
     const r = await liga.mover(iso(18), ap.body.holdId)
     expect([r.status, r.body.message]).toEqual([409, `Mesa tiene conflicto con reservación ${otra.body.confirmationCode}`])
   })
+})
 
-  it('en un restaurante que vende un evento, reservarlo no pide mesa', async () => {
+describe('un evento activo («Cena maridaje»), que ya no se reserva en línea (hz:bea1acdf:D4)', () => {
+  it('no le quita a la página las mesas, y RECEPCIÓN lo apunta sin tope', async () => {
     await mesas([2])
     const evento = await producto('EVENT')
-    expect((await reservar(8, h(20), { productId: evento.id })).status).toBe(201)
-    expect((await reservar(8, h(20), { productId: evento.id })).status).toBe(201)
+    expect((await ficha()).tableBooking).toEqual({ maxPartySize: 2 })
+    expect(await horas(2)).toContain(iso(20))
+    const deOcho = () => recepcion(8, h(20), { productId: evento.id })
+    expect([(await deOcho()).status, (await deOcho()).status]).toEqual([201, 201])
+  })
+
+  it('el grupo que apuntó RECEPCIÓN ocupa una mesa, como cualquier otro; en «Salón privado», sólo ésa', async () => {
+    const [, privado] = await mesas([4, 4])
+    const evento = await producto('EVENT')
+    const suyo = await recepcion(4, h(20), { productId: evento.id })
+    expect((await reservar(4)).status).toBe(201)
+    expect(await horas(4)).not.toContain(iso(20))
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
+    // Lo que ve RECEPCIÓN de las que faltan de poner cuenta lo mismo
+    const { sinMesa } = await reservas.mesasReservadas(venueId, { startsAt: h(20), duration: 60 })
+    expect(sinMesa.reservas).toBe(2)
+    await prisma.reservation.update({ where: { id: suyo.body.id }, data: { tableId: privado.id } })
+    expect(motivo(await reservar(4))).toEqual(NO_CABE)
   })
 })
 
@@ -2345,7 +2363,7 @@ describe('los datos de los Ajustes del panel', () => {
     await mesas([8], { active: false })
     await mesas([8], { isTabSlot: true })
     expect(await enLinea()).toEqual({ mesas: 3, lugares: 12, sinPersonas: 1, ofreceServicios: false })
-    await producto('EVENT')
+    await producto('CLASS')
     expect((await enLinea()).ofreceServicios).toBe(true)
   })
 

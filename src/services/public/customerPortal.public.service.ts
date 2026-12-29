@@ -28,6 +28,7 @@ import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
 import { premiosParaLaTienda } from '@/services/loyalty/loGanado.service'
 import { paraElla } from '@/services/online-ordering/salida/enEspera'
+import { resolveServicesMany, type ServiceResolvable } from '@/services/reservation/reservation-services.resolver'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
 import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
 import {
@@ -243,6 +244,8 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
         partySize: true,
         guestName: true,
         spotIds: true,
+        productId: true,
+        productIds: true,
         product: { select: { id: true, name: true, price: true } },
       },
       orderBy: { startsAt: 'asc' },
@@ -263,6 +266,8 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
         duration: true,
         partySize: true,
         guestName: true,
+        productId: true,
+        productIds: true,
         product: { select: { id: true, name: true, price: true } },
       },
       orderBy: { startsAt: 'desc' },
@@ -342,8 +347,8 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
     customer,
     credits: { purchases: purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => comoSeOfrece(b, aceptaPaquetes)) })) },
     reservations: {
-      upcoming: upcomingReservations,
-      past: pastReservations,
+      upcoming: await conSusServicios(upcomingReservations),
+      past: await conSusServicios(pastReservations),
     },
     stampCard,
     invitadaRequiereEntrar,
@@ -358,6 +363,14 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
     // R7': el aviso firmado que S7 puso en la sesión al entrar; los tokens anteriores no lo traen.
     otraFicha: auth?.otraFicha ?? null,
   }
+}
+
+/** hz:3b3000c9:D5: los nombres de TODOS los servicios de cada cita, en su orden; `product` sigue siendo sólo el primero (páginas viejas). */
+async function conSusServicios<T extends ServiceResolvable>(reservas: T[]) {
+  return (await resolveServicesMany(reservas)).map(({ productId: _uno, productIds: _todos, services, ...reserva }) => ({
+    ...reserva,
+    services: services.map(({ id, name }) => ({ id, name })),
+  }))
 }
 
 /**

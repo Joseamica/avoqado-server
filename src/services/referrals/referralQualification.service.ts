@@ -480,6 +480,10 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
         // Vive aquí, y no sólo en el efecto, porque la terminal, el cobro en efectivo del POS y la liga tardía llaman directo.
         if (await esVentaNuevaDeCambio(tx, input.orderId)) return null
 
+        // hz:f0195707:D2 (Codex r6 #1): si al empezar no había referido, no se tomó el candado de la clienta. Uno que se guardó en estos
+        // milisegundos no se cuenta aquí: lo cuenta su propia captura, que al terminar llama a este mismo hook (`calificarSiYaSePago`).
+        if (!pendiente) return null
+
         // Step 1: CAS claim by order. `count === 0` → someone else already
         // claimed this order (concurrent execution or duplicate webhook), or
         // there is no PENDING referral for it. Either way, no-op.

@@ -306,7 +306,7 @@ export async function getAvailableSlots(
     })
     defaultDuration = canonicalBaseMin === null ? requested : Math.max(requested, canonicalBaseMin)
   }
-  // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita, clase o evento suyo pregunta por una MESA. A la CLIENTA, cuánto la
+  // hz:dfe25992:D22: en un giro que recibe mesas, lo que no es una cita o clase suya pregunta por una MESA. A la CLIENTA, cuánto la
   // tendrá se lo dice el SERVIDOR y no su página, y la última hora que ve es una antes de cerrar. RECEPCIÓN ve también esas horas, aunque la
   // reserva que apunta acabe después del cierre.
   const tipo = (await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type

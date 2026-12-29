@@ -580,6 +580,31 @@ describe('Discount Engine Service', () => {
       expect(result.applicableItems).toEqual(['item-1'])
     })
 
+    // hz:2eb4740a:D6: el panel dice «Deja vacío para aplicar a todos los productos» y la caja ya lo lee así.
+    it('🔴 por producto sin productos elegidos: aplica a TODOS (la tienda y la terminal daban $0)', () => {
+      const vacio = { scope: 'ITEM', targetItemIds: [] }
+      expect(calculateDiscountAmount(createMockEngineDiscount({ ...vacio, value: 20 }), createMockOrderContext())).toMatchObject({
+        amount: 20,
+        applicableItems: ['item-1', 'item-2'],
+        alcance: 'DIRIGIDO',
+        pesosPorRenglon: { 'item-1': 50, 'item-2': 50 },
+        ambito: { productos: [], categorias: [], todos: true },
+      })
+      expect(
+        calculateDiscountAmount(createMockEngineDiscount({ ...vacio, type: 'FIXED_AMOUNT', value: 15 }), createMockOrderContext()).amount,
+      ).toBe(15)
+    })
+
+    it('control — sin productos elegidos no toca un combo, y una categoría vacía sigue sin aplicar', () => {
+      const context = createMockOrderContext()
+      const conCombo = { ...context, items: [{ ...context.items[0], orderPromotionId: 'combo' }, context.items[1]] }
+      expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'ITEM', value: 20 }), conCombo)).toMatchObject({
+        amount: 10,
+        applicableItems: ['item-2'],
+      })
+      expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'CATEGORY', value: 20 }), context).amount).toBe(0)
+    })
+
     it('should calculate discount for CATEGORY scope', () => {
       const discount = createMockEngineDiscount({
         type: 'PERCENTAGE',
