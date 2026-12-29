@@ -39,12 +39,13 @@ const mJunto = escribirPoliza as jest.Mock
 const mMappings = getMappings as jest.Mock
 const mScope = resolveScopeOrNull as jest.Mock
 
-/** Como la de verdad: guarda lo que va junto con la póliza nueva y la devuelve. */
-const creaPoliza =
-  (id: string) => async (_v: string, _p: unknown, _a: unknown, _c: unknown, alCrear?: (tx: unknown, entryId: string) => Promise<void>) => {
-    await alCrear?.(p, id)
-    return { id }
-  }
+type AlCrear = (tx: unknown, entryId: string) => Promise<void | (() => Promise<void>)>
+/** Como la de verdad: guarda lo que va junto con la póliza nueva, lo deja en la bitácora y la devuelve. */
+const creaPoliza = (id: string) => async (_v: string, _p: unknown, _a: unknown, _c: unknown, alCrear?: AlCrear) => {
+  const anotar = await alCrear?.(p, id)
+  await anotar?.()
+  return { id }
+}
 
 const sum = (lines: { debitCents: number; creditCents: number }[]) => ({
   debe: lines.reduce((n, l) => n + l.debitCents, 0),
@@ -282,17 +283,10 @@ describe('generateExpensePoliciesForVenue', () => {
     expect(p.expense.updateMany.mock.calls.map(c => c[0].data)).toEqual([{ posted: true, journalEntryId: 'je1' }])
   })
 
-  it('el pago queda en la bitácora sólo si de verdad se guardó', async () => {
+  it('el pago también queda en la bitácora', async () => {
     const enBitacora = jest.fn().mockResolvedValue(undefined)
     mJunto.mockResolvedValue(enBitacora)
     p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
-    await generateExpensePoliciesForVenue('v1')
-    expect(enBitacora).toHaveBeenCalledTimes(1)
-    // La base deshace el intento y, al repetirlo, la compra ya la había escrito otra persona.
-    mPost.mockImplementationOnce(async (_v, _i, _a, _c, alCrear) => {
-      await alCrear(p, 'deshecha')
-      return { id: 'de-otra' }
-    })
     await generateExpensePoliciesForVenue('v1')
     expect(enBitacora).toHaveBeenCalledTimes(1)
   })

@@ -169,17 +169,18 @@ async function postearYGuardar(
   junto?: PostEntryInput | null,
 ): Promise<string> {
   let creada: string | null = null
-  let registrarJunto: (() => Promise<void>) | undefined
   const contribuyente = { organizationId: leido.organizationId, rfc: leido.rfc }
   const { id } = await postJournalEntry(venueId, poliza, { staffId }, contribuyente, async (tx, entryId) => {
-    if (junto) registrarJunto = await escribirPoliza(tx, contribuyente, venueId, junto, { staffId })
+    const registrarJunto = junto ? await escribirPoliza(tx, contribuyente, venueId, junto, { staffId }) : undefined
     await guardarSiSigueIgual(tx, leido, data(entryId))
     creada = entryId
+    return registrarJunto
   })
   // Ya existía: o la acaba de escribir otra persona (el gasto ya no está como se leyó ⇒ 409) o el gasto se quedó sin marcar.
-  if (id === creada) await registrarJunto?.()
-  else if (junto) await postearYGuardar(leido, venueId, junto, staffId, () => data(id))
-  else await guardarSiSigueIgual(prisma, leido, data(id))
+  if (id !== creada) {
+    if (junto) await postearYGuardar(leido, venueId, junto, staffId, () => data(id))
+    else await guardarSiSigueIgual(prisma, leido, data(id))
+  }
   return id
 }
 
@@ -203,7 +204,7 @@ interface PostedOutcome {
   journalEntryId?: string
 }
 
-/** Unos gastos se quedaron sin póliza: dice todos los motivos, no sólo el primero, y que los demás sí salieron. */
+/** Unos gastos se quedaron sin póliza: dice el motivo de cada uno (el primero que lo detuvo) y que los demás sí salieron. */
 function quedaronSinPoliza(cuantos: number, motivos: string[], sinCuenta: string[], generadas: number): BadRequestError {
   const cuentas = sinCuenta.map(m => MOVEMENT_TYPES.find(t => t.movementType === m)?.label ?? m).join(', ')
   return new BadRequestError(

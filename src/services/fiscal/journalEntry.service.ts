@@ -117,9 +117,6 @@ function validateAndTotal(lines: JournalLineInput[]): { totalDebitCents: number;
   if (totalDebit === 0) {
     throw new BadRequestError('La póliza no puede ser por cero.')
   }
-  if (totalDebit > MAX_CENTAVOS) {
-    throw new BadRequestError('La póliza pasa de $21,474,836.47, lo más que cabe en una. Regístrala a mano en varias.')
-  }
   return { totalDebitCents: totalDebit, totalCreditCents: totalCredit }
 }
 
@@ -166,12 +163,14 @@ async function exigirCuentasAfectables(db: Prisma.TransactionClient, scope: Cata
     select: { id: true, code: true, name: true, isPostable: true, isActive: true },
   })
   const byId = new Map(accounts.map(a => [a.id, a]))
+  const inactivas: string[] = []
   for (const id of ids) {
     const a = byId.get(id)
     if (!a) throw new BadRequestError('Una de las cuentas no pertenece al catálogo de este contribuyente.')
     if (!a.isPostable) throw new BadRequestError('Solo puedes postear a cuentas afectables (hojas), no a cuentas acumulativas.')
-    if (!a.isActive) throw new BadRequestError(`No puedes postear a una cuenta inactiva: ${a.code} ${a.name}.`)
+    if (!a.isActive) inactivas.push(`${a.code} ${a.name}`)
   }
+  if (inactivas.length > 0) throw new BadRequestError(`No puedes postear a una cuenta inactiva: ${inactivas.join(', ')}.`)
 }
 
 /** Escribe la póliza dentro de la transacción Serializable de quien llama. */
@@ -188,6 +187,10 @@ async function crear(
   // conflicto read-write de SSI aborta esta tx → reintenta → re-lee CLOSED y rechaza (cierra el TOCTOU).
   if (await isPeriodLocked(scope.organizationId, scope.rfc, period, tx)) {
     throw new BadRequestError(`El periodo ${period} está cerrado. Reábrelo para poder postear o corregir pólizas en él.`)
+  }
+  // Sólo al escribir una NUEVA: con una llave ya usada se devuelve la que hay, y quien llama registra la diferencia (costo de ventas).
+  if (totalDebitCents > MAX_CENTAVOS) {
+    throw new BadRequestError('La póliza pasa de $21,474,836.47, lo más que cabe en una. Regístrala a mano en varias.')
   }
   // Folio consecutivo por (org, rfc); si colisiona (carrera), el @@unique lanza P2002 y quien llama reintenta.
   const max = await tx.journalEntry.aggregate({
@@ -243,7 +246,7 @@ const registrar = (
 
 /**
  * Otra póliza que va JUNTO con la que se está posteando (se llama desde su `alCrear`): se guardan las dos o ninguna. Devuelve cómo dejar
- * su registro en la bitácora, para llamarlo cuando la transacción ya quedó.
+ * su registro en la bitácora, que `alCrear` le regresa a `postJournalEntry`.
  */
 export async function escribirPoliza(
   tx: Prisma.TransactionClient,
@@ -267,8 +270,11 @@ export async function postJournalEntry(
   actor: { staffId?: string | null },
   /** El contribuyente con el que quien llama calculó la póliza: si el RFC de la sucursal ya es otro, no se escribe. */
   contribuyenteEsperado?: { organizationId: string; rfc: string },
-  /** Lo que debe quedar guardado JUNTO con la póliza nueva, en su misma transacción (si lanza, no hay póliza). Con una que ya existía no corre. */
-  alCrear?: (tx: Prisma.TransactionClient, entryId: string) => Promise<void>,
+  /**
+   * Lo que debe quedar guardado JUNTO con la póliza nueva, en su misma transacción (si lanza, no hay póliza). Con una que ya existía no
+   * corre. Lo que devuelva se llama cuando ese intento ya quedó guardado: ahí va su bitácora.
+   */
+  alCrear?: (tx: Prisma.TransactionClient, entryId: string) => Promise<void | (() => Promise<void>)>,
 ): Promise<JournalEntryDTO> {
   const scope = await requireScope(venueId)
   if (contribuyenteEsperado && (contribuyenteEsperado.organizationId !== scope.organizationId || contribuyenteEsperado.rfc !== scope.rfc)) {
@@ -305,6 +311,7 @@ export async function postJournalEntry(
   const MAX_RETRIES = 5
   let entryId: string | null = null
   let isNew = false
+  let alQuedar: void | (() => Promise<void>)
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await prisma.$transaction(
@@ -322,19 +329,20 @@ export async function postJournalEntry(
               },
               select: { id: true },
             })
-            if (ex) return { id: ex.id, isNew: false }
+            if (ex) return { id: ex.id, isNew: false, despues: undefined }
           }
           // Plan 4: con IVA mixto la contabilidad está pausada. Organización y negocio bajo candado DENTRO de la foto.
           await exigirContabilidadDisponible(tx, { venueId, organizationId: scope.organizationId })
           const creada = await crear(tx, scope, venueId, input, actor)
-          await alCrear?.(tx, creada)
+          const despues = await alCrear?.(tx, creada)
           await quedaHecho(tx, 'add_journal_entry')
-          return { id: creada, isNew: true }
+          return { id: creada, isNew: true, despues }
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },
       )
       entryId = r.id
       isNew = r.isNew
+      alQuedar = r.despues
       break
     } catch (e) {
       const target = uniqueViolationTarget(e)
@@ -370,6 +378,7 @@ export async function postJournalEntry(
   }
 
   if (isNew) await registrar(scope, venueId, input, actor, entryId!, totalDebitCents)
+  await alQuedar?.()
 
   return loadEntryDTO(entryId!)
 }

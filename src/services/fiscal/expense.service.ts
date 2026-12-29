@@ -294,6 +294,7 @@ export async function createExpense(
   }
   if (subtotalCents <= 0) throw new BadRequestError('El subtotal del gasto debe ser mayor a cero.')
   if (totalCents <= 0) throw new BadRequestError('El total del gasto debe ser mayor a cero.')
+  if (descuentoCents > subtotalCents) throw new BadRequestError('El descuento no puede ser mayor que el subtotal.')
 
   // Si no se desglosó el IVA por tasa, asume 16% (la tasa abrumadoramente común). La carga por
   // XML (slice 5) llena el desglose real por tasa; aquí es un default razonable para la DIOT.

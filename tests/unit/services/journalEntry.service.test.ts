@@ -159,6 +159,71 @@ describe('postJournalEntry — validación de cuentas', () => {
     p.ledgerAccount.findMany.mockResolvedValue([{ id: 'ventas', isPostable: true, isActive: true }]) // falta 'caja'
     await expect(createManualEntry('v1', balanced, { staffId: 's' })).rejects.toThrow(/no pertenece/i)
   })
+
+  it('dos cuentas inactivas: las dice las dos (hz:5c5a6715:D3, Codex r2 #3)', async () => {
+    p.ledgerAccount.findMany.mockResolvedValue([
+      { id: 'caja', code: '101.01', name: 'Caja', isPostable: true, isActive: false },
+      { id: 'ventas', code: '401.01', name: 'Ventas', isPostable: true, isActive: false },
+    ])
+    await expect(createManualEntry('v1', balanced, { staffId: 's' })).rejects.toThrow(
+      'No puedes postear a una cuenta inactiva: 101.01 Caja, 401.01 Ventas.',
+    )
+  })
+})
+
+// hz:5c5a6715:D3, Codex r2 #1
+describe('postJournalEntry — lo más que cabe en una póliza', () => {
+  const enorme = { ...balanced, lines: [L('caja', 2_147_483_648, 0), L('ventas', 0, 2_147_483_648)] }
+
+  it('una nueva que no cabe se rechaza en llano', async () => {
+    p.$transaction.mockImplementation(async (cb: any) => cb(txMock().tx))
+    await expect(createManualEntry('v1', enorme, { staffId: 's' })).rejects.toThrow('La póliza pasa de $21,474,836.47')
+  })
+
+  it('una llave ya usada devuelve la póliza que hay, aunque lo de ahora ya no quepa: el costo de ventas registra sólo el ajuste', async () => {
+    p.journalEntry.findUnique.mockResolvedValue({ id: 'je-existing' })
+    const e = await postJournalEntry('v1', { ...enorme, source: JournalEntrySource.COGS, idempotencyKey: 'k1' }, { staffId: 's' })
+    expect(e.id).toBe('je-1')
+  })
+
+  it('con el mes cerrado, primero lo dice', async () => {
+    ;(isPeriodLocked as jest.Mock).mockResolvedValue(true)
+    await expect(createManualEntry('v1', enorme, { staffId: 's' })).rejects.toThrow(/está cerrado/)
+  })
+})
+
+// hz:5c5a6715:D3, Codex r2 #2
+describe('postJournalEntry — la bitácora de lo que va junto', () => {
+  const conJunto = (junto: () => Promise<void>) =>
+    postJournalEntry('v1', { ...balanced, source: JournalEntrySource.EXPENSE }, { staffId: 's' }, undefined, async () => junto)
+
+  it('se anota en cuanto quedó guardado, aunque después falle leer la póliza', async () => {
+    p.$transaction.mockImplementation(async (cb: any) => cb(txMock().tx))
+    p.journalEntry.findUniqueOrThrow.mockRejectedValue(new Error('sin conexión'))
+    const junto = jest.fn().mockResolvedValue(undefined)
+    await expect(conJunto(junto)).rejects.toThrow('sin conexión')
+    expect(junto).toHaveBeenCalledTimes(1)
+  })
+
+  it('un intento que la base deshizo no se anota', async () => {
+    const choque = new Prisma.PrismaClientKnownRequestError('x', { code: 'P2002', clientVersion: 'x', meta: { target: ['folio'] } } as any)
+    const [deshecho, bueno] = [jest.fn(), jest.fn()]
+    p.$transaction
+      .mockImplementationOnce(async (cb: any) => {
+        await cb(txMock().tx)
+        throw choque
+      })
+      .mockImplementation(async (cb: any) => cb(txMock().tx))
+    const juntos = [deshecho, bueno]
+    await postJournalEntry(
+      'v1',
+      { ...balanced, source: JournalEntrySource.EXPENSE },
+      { staffId: 's' },
+      undefined,
+      async () => juntos.shift()!,
+    )
+    expect([deshecho.mock.calls.length, bueno.mock.calls.length]).toEqual([0, 1])
+  })
 })
 
 describe('postJournalEntry — idempotencia + happy', () => {
