@@ -835,7 +835,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
             }
           : {}),
         nota: `${
-          e.ivaAcreditable
+          e.deducible && e.ivaAcreditable
             ? 'El IVA se vuelve acreditable cuando el gasto está PAGADO (cash-basis).'
             : 'El IVA de este gasto no se acredita.'
         } Corre generate_expense_policies para postear su póliza.`,
@@ -867,10 +867,23 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           iva: pesos(e.ivaCents),
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
+          formaPago: e.formaPago,
           estatusPago: e.paymentStatus,
+          deducible: e.deducible,
+          ivaAcreditable: e.ivaAcreditable,
           uuid: e.uuid,
         },
-        nota: 'Importado del CFDI. Corre generate_expense_policies para postear su póliza.',
+        nota: [
+          'Importado del CFDI.',
+          !e.deducible &&
+            'Díselo al usuario: por pagarse en efectivo no es deducible (LISR 27-III), no baja el ISR y su IVA no se acredita.',
+          e.metodoPago === 'PUE' &&
+            e.paymentStatus !== 'PAID' &&
+            'La factura no dice con qué se pagó, así que quedó pendiente: pregúntaselo al usuario y márcalo con mark_expense_paid.',
+          'Corre generate_expense_policies para postear su póliza.',
+        ]
+          .filter(Boolean)
+          .join(' '),
       })
     },
   )

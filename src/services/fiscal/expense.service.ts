@@ -317,7 +317,7 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
 
   // Deducibilidad por DEFAULT (LISR 27-III, ver `efectivoNoDeducible`). Siempre se puede forzar con `deducible`/`ivaAcreditable`
   // explícitos. El IVA acreditable sigue a la deducibilidad.
-  const defaultDeducible = !(paid && efectivoNoDeducible({ formaPago: input.formaPago, categoria, totalCents }))
+  const deducible = input.deducible ?? !(paid && efectivoNoDeducible({ formaPago: input.formaPago, categoria, totalCents }))
 
   let paymentStatus: ExpensePaymentStatus = 'UNPAID'
   let fechaPagoStr: string | null = null
@@ -365,8 +365,8 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
         ivaRetenidoCents,
         totalCents,
         taxBreakdown: input.taxBreakdown ?? Prisma.JsonNull,
-        deducible: input.deducible ?? defaultDeducible,
-        ivaAcreditable: input.ivaAcreditable ?? defaultDeducible,
+        deducible,
+        ivaAcreditable: input.ivaAcreditable ?? deducible,
         paymentStatus,
         paidCents,
         paidPeriod,
@@ -484,7 +484,9 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   }
   const { expense, conceptos } = parseCfdiReceived(xml, scope.rfc)
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
-  return createExpense(venueId, { ...expense, categoria, venueId }, actor)
+  // De contado pero sin decir con qué (falta FormaPago, o 99): queda pendiente y al marcarlo pagado se pregunta; pagado saldría del banco.
+  const sinForma = !expense.formaPago || expense.formaPago === '99'
+  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor)
 }
 
 export interface AcreditableResult {
@@ -514,30 +516,23 @@ export async function getAcreditablePagado(venueId: string, period: string): Pro
 
   // Filtra por RFC (no por org): la declaración cubre TODOS los locales del contribuyente, aun en
   // otra organización Avoqado. El rfc se guarda normalizado (mayúsculas) al crear, igual que el scope.
-  const pagados = {
-    rfc: scope.rfc,
-    status: 'REGISTERED',
-    comprobanteTipo: 'INGRESO',
-    paymentStatus: 'PAID',
-    paidPeriod: period,
-  } satisfies Prisma.ExpenseWhereInput
-  const [agg, retenido] = await Promise.all([
-    prisma.expense.aggregate({
-      where: { ...pagados, deducible: true, ivaAcreditable: true },
-      _sum: { ivaCents: true },
-      _count: { _all: true },
-    }),
-    // Lo que se le retuvo al proveedor se entera al SAT aunque el gasto no sea deducible (honorarios pagados en efectivo).
-    prisma.expense.aggregate({ where: pagados, _sum: { ivaRetenidoCents: true, isrRetenidoCents: true } }),
-  ])
+  // Una sola lectura: dos podían mezclar el antes y el después de un pago.
+  const pagados = await prisma.expense.groupBy({
+    by: ['deducible', 'ivaAcreditable'],
+    where: { rfc: scope.rfc, status: 'REGISTERED', comprobanteTipo: 'INGRESO', paymentStatus: 'PAID', paidPeriod: period },
+    _sum: { ivaCents: true, ivaRetenidoCents: true, isrRetenidoCents: true },
+    _count: { _all: true },
+  })
+  const acreditable = pagados.find(g => g.deducible && g.ivaAcreditable)
 
   return {
     organizationId: scope.organizationId,
     rfc: scope.rfc,
     period,
-    acreditablePagadoCents: agg._sum.ivaCents ?? 0,
-    ivaRetenidoTercerosCents: retenido._sum.ivaRetenidoCents ?? 0,
-    isrRetenidoTercerosCents: retenido._sum.isrRetenidoCents ?? 0,
-    expenseCount: agg._count._all,
+    acreditablePagadoCents: acreditable?._sum.ivaCents ?? 0,
+    // Lo que se le retuvo al proveedor se entera al SAT aunque el gasto no sea deducible (honorarios pagados en efectivo).
+    ivaRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.ivaRetenidoCents ?? 0), 0),
+    isrRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.isrRetenidoCents ?? 0), 0),
+    expenseCount: acreditable?._count._all ?? 0,
   }
 }

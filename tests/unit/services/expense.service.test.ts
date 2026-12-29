@@ -14,7 +14,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
-    expense: { create: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+    expense: { create: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
   },
 }))
 
@@ -24,7 +24,7 @@ import { createExpense, listExpenses, deriveTipoTercero, getAcreditablePagado } 
 const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
-  expense: { create: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock }
+  expense: { create: jest.Mock; findMany: jest.Mock; groupBy: jest.Mock }
 }
 
 // Echo del create que rellena los defaults que pone la DB (status/posted) y un id/createdAt.
@@ -128,6 +128,11 @@ describe('createExpense', () => {
       await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', paid: false }, { staffId: 's' })
       expect(deduc().deducible).toBe(true)
       expect(deduc().ivaAcreditable).toBe(true)
+    })
+
+    it('deducible a mano → su IVA lo sigue si no se dice otra cosa', async () => {
+      await createExpense('v1', { ...BASE, formaPago: '03', deducible: false }, { staffId: 's' })
+      expect(deduc()).toMatchObject({ deducible: false, ivaAcreditable: false })
     })
 
     it('override explícito gana sobre el default (efectivo > $2,000 marcado deducible)', async () => {
@@ -253,23 +258,30 @@ describe('getAcreditablePagado', () => {
     expect(await getAcreditablePagado('v1', '2026-06')).toBeNull()
   })
 
-  it('suma ivaCents + retenciones de gastos PAGADOS/acreditables del periodo (filtro por RFC)', async () => {
-    p.expense.aggregate.mockResolvedValue({
-      _sum: { ivaCents: 32_00, ivaRetenidoCents: 5_00, isrRetenidoCents: 10_00 },
-      _count: { _all: 3 },
+  it('IVA sólo de los deducibles y acreditables; retenciones de todos los pagados; en UNA lectura', async () => {
+    const grupo = (deducible: boolean, ivaAcreditable: boolean, iva: number, ivaRet: number, isrRet: number, n: number) => ({
+      deducible,
+      ivaAcreditable,
+      _sum: { ivaCents: iva, ivaRetenidoCents: ivaRet, isrRetenidoCents: isrRet },
+      _count: { _all: n },
     })
+    p.expense.groupBy.mockResolvedValue([
+      grupo(true, true, 32_00, 5_00, 10_00, 3),
+      grupo(true, false, 8_00, 0, 0, 1),
+      grupo(false, false, 480_00, 320_00, 300_00, 1),
+    ])
     const r = await getAcreditablePagado('v1', '2026-06')
-    expect(r!.acreditablePagadoCents).toBe(32_00)
-    expect(r!.ivaRetenidoTercerosCents).toBe(5_00)
-    expect(r!.isrRetenidoTercerosCents).toBe(10_00)
-    expect(r!.expenseCount).toBe(3)
-    // el filtro: PAID + acreditable + deducible + INGRESO + paidPeriod + no cancelado
-    const where = p.expense.aggregate.mock.calls[0][0].where
-    expect(where).toMatchObject({
+    expect(r).toMatchObject({
+      acreditablePagadoCents: 32_00,
+      expenseCount: 3,
+      ivaRetenidoTercerosCents: 325_00,
+      isrRetenidoTercerosCents: 310_00,
+    })
+    // Dos lecturas podían mezclar el antes y el después de un pago (Codex código r1 #6).
+    expect(p.expense.groupBy).toHaveBeenCalledTimes(1)
+    expect(p.expense.groupBy.mock.calls[0][0].where).toEqual({
       rfc: 'EKU9003173C9',
       paymentStatus: 'PAID',
-      deducible: true,
-      ivaAcreditable: true,
       comprobanteTipo: 'INGRESO',
       paidPeriod: '2026-06',
       status: 'REGISTERED',
@@ -277,10 +289,12 @@ describe('getAcreditablePagado', () => {
   })
 
   it('sin gastos → 0 (no null) cuando hay RFC', async () => {
-    p.expense.aggregate.mockResolvedValue({ _sum: { ivaCents: null, ivaRetenidoCents: null, isrRetenidoCents: null }, _count: { _all: 0 } })
-    const r = await getAcreditablePagado('v1', '2026-06')
-    expect(r!.acreditablePagadoCents).toBe(0)
-    expect(r!.expenseCount).toBe(0)
+    p.expense.groupBy.mockResolvedValue([])
+    expect(await getAcreditablePagado('v1', '2026-06')).toMatchObject({
+      acreditablePagadoCents: 0,
+      ivaRetenidoTercerosCents: 0,
+      expenseCount: 0,
+    })
   })
 
   it('periodo inválido → BadRequestError', async () => {

@@ -22,6 +22,7 @@ const mockReports = jest.fn()
 const mockIva = jest.fn()
 const mockGenerate = jest.fn()
 const mockCreateExpense = jest.fn()
+const mockImportXml = jest.fn()
 const mockMarkExpensePaid = jest.fn()
 const mockListExpenses = jest.fn()
 const mockGenExpensePolicies = jest.fn()
@@ -60,6 +61,7 @@ jest.mock('@/services/fiscal/autoPosting.service', () => ({
   generatePoliciesForVenue: (...a: unknown[]) => mockGenerate(...(a as [])),
 }))
 jest.mock('@/services/fiscal/expense.service', () => ({
+  importExpenseFromXml: (...a: unknown[]) => mockImportXml(...(a as [])),
   createExpense: (...a: unknown[]) => mockCreateExpense(...(a as [])),
   listExpenses: (...a: unknown[]) => mockListExpenses(...(a as [])),
 }))
@@ -928,6 +930,39 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     const { nota } = parse(await call('register_expense', { ...GASTO, formaPago: '01' }))
     expect(nota).toMatch(/no se acredita/)
     expect(nota).not.toMatch(/se vuelve acreditable/)
+  })
+
+  it('register_expense no deducible a petición → tampoco promete IVA, aunque el dato venga suelto', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: '03', deducible: false, ivaAcreditable: true })
+    expect(parse(await call('register_expense', { ...GASTO, formaPago: '03', deducible: false })).nota).toMatch(/no se acredita/)
+  })
+
+  it('import_expense_xml dice con qué se pagó y si no es deducible', async () => {
+    mockImportXml.mockResolvedValue({
+      ...GASTO,
+      metodoPago: 'PUE',
+      paymentStatus: 'PAID',
+      formaPago: '01',
+      deducible: false,
+      ivaAcreditable: false,
+    })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.gasto).toMatchObject({ formaPago: '01', deducible: false, ivaAcreditable: false })
+    expect(out.nota).toMatch(/no es deducible/)
+  })
+
+  it('import_expense_xml de contado que no dice con qué se pagó → avisa que quedó pendiente', async () => {
+    mockImportXml.mockResolvedValue({
+      ...GASTO,
+      metodoPago: 'PUE',
+      paymentStatus: 'UNPAID',
+      formaPago: null,
+      deducible: true,
+      ivaAcreditable: true,
+    })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.nota).toMatch(/no dice con qué se pagó/)
+    expect(out.nota).toMatch(/mark_expense_paid/)
   })
 
   it('register_expense que todavía no se paga → no pide con qué', async () => {

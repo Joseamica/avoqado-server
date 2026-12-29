@@ -71,10 +71,12 @@ describe('gasto, póliza y pago a la vez', () => {
   it('generar pólizas mientras otro lo marca pagado: no queda pagado con la deuda viva', async () => {
     for (let i = 0; i < 12; i++) {
       const id = await aCredito(`G-${i}`)
-      await Promise.allSettled([
+      const [generar] = await Promise.allSettled([
         generateExpensePoliciesForVenue(x.venueId),
         new Promise(r => setTimeout(r, i * 4)).then(() => markExpensePaid(x.venueId, id, pagoCon('01'), nadie)),
       ])
+      // Quien generaba no tiene que volver a hacerlo: si el pago ganó, se vuelve a leer y sale ya pagado.
+      expect(generar).toMatchObject({ status: 'fulfilled', value: { posted: 1, skipped: 0 } })
       await comprobar(id)
     }
   })
@@ -105,8 +107,8 @@ describe('gasto, póliza y pago a la vez', () => {
     })
   })
 
-  const xmlDe = (clave: string, uuid: string) => `<?xml version="1.0" encoding="UTF-8"?>
-<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-04-10T10:00:00" TipoDeComprobante="I" MetodoPago="PUE" FormaPago="01" Moneda="MXN" SubTotal="1000.00" Total="1160.00">
+  const xmlDe = (clave: string, uuid: string, forma = 'FormaPago="01"') => `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-04-10T10:00:00" TipoDeComprobante="I" MetodoPago="PUE" ${forma} Moneda="MXN" SubTotal="1000.00" Total="1160.00">
   <cfdi:Emisor Rfc="GAS010101AB1" Nombre="GASOLINERA" RegimenFiscal="601"/>
   <cfdi:Receptor Rfc="${x.rfc}" UsoCFDI="G03"/>
   <cfdi:Conceptos><cfdi:Concepto ClaveProdServ="${clave}" Cantidad="1" ValorUnitario="1000.00" Importe="1000.00" Descripcion="Concepto"/></cfdi:Conceptos>
@@ -120,6 +122,17 @@ describe('gasto, póliza y pago a la vez', () => {
     // El gas LP de la cocina no mueve un vehículo: la regla de combustible no es para él.
     const gasLp = await importExpenseFromXml(x.venueId, xmlDe('15111510', '6F9619FF-8B86-4D01-B42D-00CF4FC964F2'), nadie)
     expect(gasLp).toMatchObject({ categoria: 'GASTO_GENERAL', deducible: true, ivaAcreditable: true })
+  })
+
+  it('factura de contado que no dice con qué se pagó (sin FormaPago, o 99): entra pendiente, no como pagada desde el banco', async () => {
+    const casos = [
+      ['', '6F9619FF-8B86-4D01-B42D-00CF4FC964F3'],
+      ['FormaPago="99"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F4'],
+    ]
+    for (const [forma, uuid] of casos) {
+      const e = await importExpenseFromXml(x.venueId, xmlDe('15101514', uuid, forma), nadie)
+      expect(e).toMatchObject({ metodoPago: 'PUE', paymentStatus: 'UNPAID', categoria: 'COMBUSTIBLE' })
+    }
   })
 
   it('dos lo pagan a la vez, uno en efectivo y otro por transferencia: el gasto y la póliza dicen lo mismo', async () => {

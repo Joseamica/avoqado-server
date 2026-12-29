@@ -164,7 +164,8 @@ async function postearYGuardar(
   data: (entryId: string) => Prisma.ExpenseUpdateManyMutationInput,
 ): Promise<string> {
   let creada: string | null = null
-  const { id } = await postJournalEntry(venueId, poliza, { staffId }, undefined, async (tx, entryId) => {
+  const contribuyente = { organizationId: leido.organizationId, rfc: leido.rfc }
+  const { id } = await postJournalEntry(venueId, poliza, { staffId }, contribuyente, async (tx, entryId) => {
     await guardarSiSigueIgual(tx, leido, data(entryId))
     creada = entryId
   })
@@ -198,6 +199,7 @@ async function postOneExpense(
   acct: (m: string) => string | undefined,
   tz: string,
   actorStaffId: string | null,
+  releer = true,
 ): Promise<PostedOutcome> {
   if (expense.posted) return { status: 'alreadyPosted' }
 
@@ -235,9 +237,10 @@ async function postOneExpense(
     )
     return { status: 'posted', journalEntryId }
   } catch (e) {
-    // Cambió a media generación: sigue «Sin póliza» a la vista y la siguiente lo toma como quedó. Los demás gastos no se detienen.
-    if (e instanceof GastoCambio) return { status: 'skipped' }
-    throw e
+    if (!(e instanceof GastoCambio)) throw e
+    // Lo pagaron, cancelaron o le hicieron su póliza a media generación: se toma como quedó. Los demás gastos no se detienen.
+    const comoQuedo = releer && (await prisma.expense.findFirst({ where: { id: expense.id, status: 'REGISTERED' } }))
+    return comoQuedo ? postOneExpense(venueId, comoQuedo, acct, tz, actorStaffId, false) : { status: 'skipped' }
   }
 }
 
@@ -416,7 +419,8 @@ export async function markExpensePaid(
   if (expense.paymentStatus === 'PAID') return { ...base, alreadyPaid: true }
 
   const paidPeriod = opts.fechaPago.slice(0, 7)
-  const formaPago = opts.formaPago ?? expense.formaPago
+  // Sólo lo que dice quien paga: la del gasto era una previsión, o el 99 de una factura a crédito.
+  const formaPago = opts.formaPago ?? null
   const yaNoDeducible = efectivoNoDeducible({ ...expense, formaPago })
   const pagado = {
     paymentStatus: 'PAID',

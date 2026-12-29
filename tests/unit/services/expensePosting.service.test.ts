@@ -221,11 +221,26 @@ describe('generateExpensePoliciesForVenue', () => {
     expect(sum(lines).debe).toBe(sum(lines).haber)
   })
 
-  it('uno cambia a media generación → se salta ése y los demás sí se generan', async () => {
-    p.expense.findMany.mockResolvedValue([dbExpense({}), dbExpense({ id: 'e2' })])
+  it('uno lo pagan a media generación → se vuelve a leer y sale con su pago; los demás también salen', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense({ paymentStatus: 'UNPAID' }), dbExpense({ id: 'e2' })])
     p.expense.updateMany.mockResolvedValueOnce({ count: 0 })
+    p.expense.findFirst.mockResolvedValue(dbExpense({ formaPago: '01' }))
     const r = await generateExpensePoliciesForVenue('v1')
-    expect(r).toMatchObject({ posted: 1, skipped: 1, missingMappings: [] })
+    expect(r).toMatchObject({ posted: 2, skipped: 0, missingMappings: [] })
+    expect(mPost.mock.calls[1][1].lines).toContainEqual({ ledgerAccountId: 'acc-CASH_RECEIPT', debitCents: 0, creditCents: 116_00 })
+  })
+
+  it('lo cancelan a media generación → se salta', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense({})])
+    p.expense.updateMany.mockResolvedValue({ count: 0 })
+    p.expense.findFirst.mockResolvedValue(null)
+    expect(await generateExpensePoliciesForVenue('v1')).toMatchObject({ posted: 0, skipped: 1 })
+  })
+
+  it('la póliza se pide para el RFC del gasto: si la sucursal cambió de RFC, no se guarda en el otro', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense({ organizationId: 'org1', rfc: 'EKU9003173C9' })])
+    await generateExpensePoliciesForVenue('v1')
+    expect(mPost.mock.calls[0][3]).toEqual({ organizationId: 'org1', rfc: 'EKU9003173C9' })
   })
 
   it('gasto ya posteado → alreadyPosted, no re-postea', async () => {
@@ -432,6 +447,13 @@ describe('markExpensePaid', () => {
       expect(lines).toContainEqual({ ledgerAccountId: 'acc-CASH_RECEIPT', debitCents: 0, creditCents: 2900_00 })
       expect(sum(lines).debe).toBe(sum(lines).haber)
     })
+  })
+
+  it('un panel viejo no dice con qué: no se toma la forma que sólo se había previsto', async () => {
+    p.expense.findFirst.mockResolvedValue(dbExpense({ paymentStatus: 'UNPAID', formaPago: '01', totalCents: 2900_00 }))
+    const r = await markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05' }, { staffId: 's' })
+    expect(r).toMatchObject({ marked: true, deducible: true })
+    expect(p.expense.updateMany.mock.calls[0][0].data).toMatchObject({ paymentStatus: 'PAID', formaPago: null })
   })
 
   it('alguien lo cambió mientras tanto → 409 y no dice que quedó pagado', async () => {
