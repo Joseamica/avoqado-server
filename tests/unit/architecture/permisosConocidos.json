@@ -185,6 +185,7 @@
   "reports:export",
   "reports:read",
   "reservations:cancel",
+  "reservations:configure",
   "reservations:create",
   "reservations:manage-passes",
   "reservations:read",

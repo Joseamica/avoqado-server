@@ -1503,7 +1503,7 @@
       ]
     },
     "dashboard/reservaciones/agregar-a-lista-de-espera": {
-      "sha256": "781c0d8b207dd9277fa5b66702c7f3c9424d71a64d45a013f263d117135d7d59",
+      "sha256": "6380cf3b079ffa7b9be8fabb736ac86edbbe1e23ad52c2dad8bae1a2b8299567",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1595,7 +1595,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
-      "sha256": "cd3dd1ab231cd9552ee882b28069dab7dedac086b8309a75b0a17586ce7c8300",
+      "sha256": "2ba57f3205869f9ed1f606dca608138c25416bb7374800f63b9dbb261838b6f7",
       "requiredPermissions": [
         "reservations:read"
       ],
