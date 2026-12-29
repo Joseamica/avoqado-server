@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Preparado y apagado: «Ver teléfono y correo del cliente» (hz:e255fb63:D1, etapa A). Existe el permiso `customers:view-contact`, sin casilla todavía, y
+  nadie deja de ver nada. Cuando se prenda, a quien no lo tenga las respuestas del personal le llegan con el contacto en `null` y `contactoOculto`, busca
+  al cliente por su nombre, su número completo, sus 4 últimos o su correo completo, y no puede reemplazar un contacto que no ve (403 `CONTACTO_OCULTO`).
+  Desde ya, los envíos de recibo aceptan `recipientCustomerId`, opcional. Las apps instaladas siguen igual.
 - Un puro importe del POS también le cuenta a quien recomendó (hz:f0195707:D2): `referralCode` (opcional) en `POST /mobile/venues/:venueId/fast`
   y en `POST /mobile/venues/:venueId/terminal-payment`, que lo guarda en `TerminalPaymentRequest.referralCode` (columna nueva, opcional). El cobro
   con saldo de tarjeta de regalo ya lo registra. «Cliente recurrente» mira lo que se pagó ANTES de esa venta, no después, y repetir

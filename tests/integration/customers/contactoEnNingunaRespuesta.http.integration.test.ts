@@ -375,3 +375,41 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   // Con el permiso se ven donde siempre: la siembra llegó y la prueba mira de verdad.
   expect(con.ensenan.length).toBeGreaterThan(15)
 })
+
+describe('el recorrido de una cajera sin la casilla', () => {
+  beforeAll(() => ponerPermisos(false))
+  const comoElla = (r: request.Test) => r.set({ Authorization: `Bearer ${token}` })
+  const enLaBase = () =>
+    prisma.customer.findUniqueOrThrow({ where: { id: ids.customerId }, select: { phone: true, email: true, lastName: true } })
+
+  it.each(['dashboard', 'mobile'])(
+    '🔴 %s: corrige el apellido con el contacto vacío y no lo borra; cambiarlo se lo niega con su aviso',
+    async app => {
+      const ficha = `/api/v1/${app}/venues/${venueId}/customers/${ids.customerId}`
+      const guardada = await comoElla(request(server).put(ficha)).send({
+        firstName: 'Dany',
+        lastName: `Ruiz ${app}`,
+        phone: '',
+        email: null,
+      })
+      expect([guardada.status, guardada.text.includes(TEL)]).toEqual([200, false])
+      expect(await enLaBase()).toEqual({ phone: TEL, email: CORREO, lastName: `Ruiz ${app}` })
+
+      const cambio = await comoElla(request(server).put(ficha)).send({ phone: '3312345678' })
+      expect(cambio.status).toBe(403)
+      expect(cambio.body).toMatchObject({ code: 'CONTACTO_OCULTO' })
+      expect(cambio.body.message).toBe('Este cliente ya tiene un teléfono guardado. Pídele a un gerente que lo cambie.')
+      expect((await enLaBase()).phone).toBe(TEL)
+    },
+  )
+
+  it('la encuentra por su terminación o su número completo, nunca por un pedazo, y no lee ninguno', async () => {
+    const buscar = async (q: string) =>
+      (await comoElla(request(server).get(`/api/v1/dashboard/venues/${venueId}/customers`)).query({ search: q })).body.data.map(
+        (c: any) => c.id,
+      )
+    expect(await buscar(TEL.slice(-4))).toContain(ids.customerId)
+    expect(await buscar(`+52 1 ${TEL}`)).toContain(ids.customerId)
+    for (const pedazo of [TEL.slice(0, 6), TEL.slice(-5), CORREO.slice(0, 8)]) expect(await buscar(pedazo)).toEqual([])
+  })
+})
