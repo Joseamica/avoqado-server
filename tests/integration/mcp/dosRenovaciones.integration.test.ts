@@ -3,7 +3,7 @@ import { InvalidGrantError, InvalidScopeError } from '@modelcontextprotocol/sdk/
 import prisma from '@/utils/prismaClient'
 import { provider } from '@/mcp/oauth/provider'
 import { MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from '@/mcp/oauth/config'
-import { createRefreshToken, siguientePermiso } from '@/mcp/oauth/tokenStore'
+import { createRefreshToken, renovarPermiso, siguientePermiso } from '@/mcp/oauth/tokenStore'
 
 // hz:81730e9b:D1: el asistente manda dos consultas con el pase vencido y renueva dos veces con el mismo permiso.
 describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real', () => {
@@ -39,13 +39,28 @@ describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real',
     },
   )
 
-  it('🔴 se perdió la respuesta: repetir a los 59 s da el mismo permiso; a los 60 s ya no', async () => {
+  it('🔴 se perdió la respuesta: repetir a los 50 s da el mismo permiso; a los 61 s ya no', async () => {
     const { token, tokenHash } = await nuevo()
     const primera = await renovar(token)
-    await consumidoHace(tokenHash, 59)
+    await consumidoHace(tokenHash, 50)
     expect((await renovar(token)).refresh_token).toBe(primera.refresh_token)
-    await consumidoHace(tokenHash, 60)
+    await consumidoHace(tokenHash, 61)
     await expect(renovar(token)).rejects.toBeInstanceOf(InvalidGrantError)
+  })
+
+  it('🔴 los plazos, al milisegundo y contados desde que llegó: 59.999 s sí, 60 s no; y uno que vence mientras la base tarda, sí', async () => {
+    const datos = { clientId, staffId: 'x', activeOrg: 'demo', scopes }
+    const { token, tokenHash } = await nuevo()
+    const primera = await renovarPermiso(token, datos, new Date())
+    const { revokedAt } = await prisma.mcpRefreshToken.findUniqueOrThrow({ where: { tokenHash } })
+    const alos = (ms: number) => renovarPermiso(token, datos, new Date(revokedAt!.getTime() + ms))
+    expect(await alos(59_999)).toEqual({ ...primera, repetida: true })
+    expect(await alos(60_000)).toBeNull()
+
+    const otro = await nuevo()
+    const llego = new Date(Date.now() - 300)
+    await prisma.mcpRefreshToken.update({ where: { tokenHash: otro.tokenHash }, data: { expiresAt: new Date(llego.getTime() + 1) } })
+    expect(await renovarPermiso(otro.token, datos, llego)).toMatchObject({ repetida: false })
   })
 
   it('si el permiso nuevo ya se usó, el viejo no sirve aunque no hayan pasado 60 s', async () => {
@@ -95,7 +110,7 @@ describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real',
       { clientId, staffId: 'x', activeOrg: 'demo', scopes },
       siguientePermiso(token), // su lugar ya está ocupado: guardar el siguiente truena
     )
-    await expect(renovar(token)).rejects.toThrow()
+    await expect(renovar(token)).rejects.toMatchObject({ code: 'P2002' })
     await prisma.mcpRefreshToken.delete({ where: { tokenHash } })
     await expect(renovar(token)).resolves.toMatchObject({ token_type: 'Bearer' })
   })

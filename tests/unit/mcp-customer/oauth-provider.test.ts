@@ -341,6 +341,15 @@ describe('hz:81730e9b:D1 — la renovación repetida recibe el permiso que ya se
     expect(store.renovarPermiso).not.toHaveBeenCalled()
   })
 
+  it('🔴 los plazos cuentan desde que llegó la petición, aunque la base tarde en contestar', async () => {
+    const antes = Date.now()
+    ;(store.leerPermiso as jest.Mock).mockImplementation(() => new Promise(listo => setTimeout(() => listo(datos), 120)))
+    await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
+    const llego = jest.mocked(store.renovarPermiso).mock.calls[0][2]
+    expect(llego.getTime() - antes).toBeLessThan(100)
+    expect(jest.mocked(store.leerPermiso).mock.calls[0][1]).toBe(llego)
+  })
+
   it('🔴 una base que no contesta al renovar no se vuelve «permiso inválido»: el programa no borra su conexión', async () => {
     const vencida = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
     jest.mocked(store.renovarPermiso).mockRejectedValue(vencida)

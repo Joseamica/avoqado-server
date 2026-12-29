@@ -134,10 +134,10 @@ export async function permisoGuardado(d: { tokenHash: string; staffId: string; c
  * both rotated, replaying one token into two live sessions. Flipping revokedAt in ONE updateMany and
  * checking count makes exactly one caller win.
  */
-export async function consumeRefreshToken(token: string, db: Db = prisma): Promise<RefreshData | null> {
+export async function consumeRefreshToken(token: string, db: Db = prisma, llego = new Date()): Promise<RefreshData | null> {
   const tokenHash = sha256(token)
   const claimed = await db.mcpRefreshToken.updateMany({
-    where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
+    where: { tokenHash, revokedAt: null, expiresAt: { gt: llego } },
     data: { revokedAt: new Date() },
   })
   if (claimed.count !== 1) return null // missing, expired, or already consumed by a concurrent refresh
@@ -166,31 +166,31 @@ export function siguientePermiso(token: string): string {
 }
 
 /** Lo que autorizó este permiso, SIN gastarlo: para revisarlo antes de renovar. null si no existe o venció. */
-export async function leerPermiso(token: string): Promise<RefreshData | null> {
+export async function leerPermiso(token: string, llego: Date): Promise<RefreshData | null> {
   const row = await prisma.mcpRefreshToken.findUnique({ where: { tokenHash: sha256(token) } })
-  return row && row.expiresAt > new Date() ? datosDelPermiso(row) : null
+  return row && row.expiresAt > llego ? datosDelPermiso(row) : null
 }
 
 /**
  * hz:81730e9b:D1 · gasta `token` y guarda el siguiente, las dos cosas o ninguna. Quien renueva a la vez espera en el UPDATE de
  * `consumeRefreshToken` y encuentra el siguiente ya guardado. Si `token` ya se había gastado, es la misma renovación repetida sólo si se gastó
  * menos de {@link REPETICION_MS} antes de que ésta llegara y el siguiente existe, sigue vigente y nadie lo ha usado ni apagado: recibe ése.
- * Uno que se apagó sin renovar no tiene siguiente. `scopes` son los del permiso entregado; null = no renueva.
+ * Uno que se apagó sin renovar no tiene siguiente. Los plazos se miden con `llego`, no con lo que haya tardado la base. `scopes` son los del permiso entregado; null = no renueva.
  */
 export async function renovarPermiso(
   token: string,
   siguiente: RefreshData,
+  llego: Date,
 ): Promise<{ token: string; tokenHash: string; scopes: string[]; repetida: boolean } | null> {
-  const llego = Date.now()
   const nuevo = siguientePermiso(token)
   return prisma.$transaction(async tx => {
-    if (await consumeRefreshToken(token, tx)) {
+    if (await consumeRefreshToken(token, tx, llego)) {
       return { ...(await createRefreshToken(siguiente, nuevo, tx)), scopes: siguiente.scopes, repetida: false }
     }
     const gastado = await tx.mcpRefreshToken.findUnique({ where: { tokenHash: sha256(token) }, select: { revokedAt: true } })
-    if (!gastado?.revokedAt || gastado.revokedAt.getTime() <= llego - REPETICION_MS) return null
+    if (!gastado?.revokedAt || gastado.revokedAt.getTime() <= llego.getTime() - REPETICION_MS) return null
     const row = await tx.mcpRefreshToken.findUnique({ where: { tokenHash: sha256(nuevo) } })
-    if (!row || row.revokedAt || row.expiresAt.getTime() <= llego) return null
+    if (!row || row.revokedAt || row.expiresAt <= llego) return null
     return { token: nuevo, tokenHash: row.tokenHash, scopes: row.scopes, repetida: true }
   })
 }

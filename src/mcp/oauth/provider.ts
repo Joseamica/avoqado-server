@@ -124,7 +124,8 @@ export const provider: OAuthServerProvider = {
     requestedResource?: URL,
   ): Promise<OAuthTokens> {
     // Todo se revisa ANTES de gastar: una renovación rechazada no gasta el permiso, y una base lenta no se lee como «sesión cerrada».
-    const data = await leerPermiso(refreshToken)
+    const llego = new Date()
+    const data = await leerPermiso(refreshToken, llego)
     if (!data) throw new InvalidGrantError('invalid or expired refresh token')
     if (data.clientId !== client.client_id) throw new InvalidGrantError('refresh token was issued to a different client')
     const grant = grantResource(data.resource, requestedResource)
@@ -135,21 +136,22 @@ export const provider: OAuthServerProvider = {
     }
     // 🔴 El reemplazo HEREDA la fecha original (Codex ronda 8): validar y emitir no son atómicos, y un
     // cambio de contraseña en medio no puede dejar viva una cadena que ya se autorizó antes del corte.
-    const renovado = await renovarPermiso(refreshToken, {
+    const siguiente = {
       clientId: client.client_id,
       staffId: data.staffId,
       activeOrg: data.activeOrg,
       scopes: scopes ?? data.scopes,
       resource: grant.resource,
       grantedAt: data.issuedAt,
-    })
+    }
+    const renovado = await renovarPermiso(refreshToken, siguiente, llego)
     if (!renovado) throw new InvalidGrantError('invalid or expired refresh token')
     // Para medir cuántas veces pasa. Nunca el permiso ni su huella.
     if (renovado.repetida) {
       logger.info('[MCP OAuth] renovación repetida: mismo permiso', { mcpOAuth: true, staffId: data.staffId, clientId: data.clientId })
     }
     // En una repetida, el pase nunca lleva más alcance que el permiso que se le entrega.
-    const grantedScopes = (scopes ?? data.scopes).filter(s => renovado.scopes.includes(s))
+    const grantedScopes = siguiente.scopes.filter(s => renovado.scopes.includes(s))
     const access_token = issueMcpToken(
       data.staffId,
       data.activeOrg,
