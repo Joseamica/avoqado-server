@@ -1225,6 +1225,13 @@
         "payment-link:update"
       ]
     },
+    "dashboard/menu/alergenos-y-etiquetas": {
+      "sha256": "0ba79365b64258c917a82573338a7513643a870b059b8203fed638a528a6028f",
+      "requiredPermissions": [
+        "menu:read",
+        "menu:update"
+      ]
+    },
     "dashboard/menu/configurar-menu-avanzado": {
       "sha256": "0ce9ceaf79119f4196fe617c197fcacb00e687165d0546d3a4f8a0c49e1948d2",
       "requiredPermissions": [
@@ -1268,6 +1275,13 @@
       "sha256": "d31a6fb49f22ca4263158c7f7a9a375d9f53e45a79e84a3e7d1f5e0c5fc0d430",
       "requiredPermissions": [
         "menu:create"
+      ]
+    },
+    "dashboard/menu/importar-menu": {
+      "sha256": "101eafc99eff900d39d10fe1aa3e5935715565f25403be56e0556fa62e782041",
+      "requiredPermissions": [
+        "menu:read",
+        "menu:import"
       ]
     },
     "dashboard/menu/poner-foto-a-un-producto": {

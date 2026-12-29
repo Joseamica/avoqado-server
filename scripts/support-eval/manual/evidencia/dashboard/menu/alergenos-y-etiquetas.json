@@ -1,0 +1,142 @@
+{
+  "pagina": "dashboard/menu/alergenos-y-etiquetas",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1208,
+      "cita": "title: term('menu'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 48,
+      "cita": "menu: 'Menú',"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/config/sector-terminology.ts",
+      "linea": 90,
+      "cita": "menu: 'Catálogo',"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 347,
+      "cita": "title: t('menu:menumaker.nav.products'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 22,
+      "cita": "\"products\": \"Productos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 777,
+      "cita": "label={t(`products.${lista}.label`)}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 711,
+      "cita": "\"label\": \"Alérgenos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 716,
+      "cita": "\"label\": \"Etiquetas\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/components/ListaDeTextosField.tsx",
+      "linea": 72,
+      "cita": "if (e.key !== 'Enter') return"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Menu/Products/components/ListaDeTextosField.tsx",
+      "linea": 38,
+      "cita": "split(/[,|]/)"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Products/components/ListaDeTextosField.tsx",
+      "linea": 54,
+      "cita": "aria-label={t('products.listas.quitar', { valor: v })}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 622,
+      "cita": "t('modifiers.forms.save')"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 164,
+      "cita": "\"save\": \"Guardar\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "menu:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 338
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 8241
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Dónde se ven hoy: el texto de ayuda",
+      "archivo": "src/locales/es/menu.json",
+      "linea": 712
+    },
+    {
+      "ruta": "Problema: cuándo sale Alérgenos",
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 134
+    },
+    {
+      "ruta": "Problema: celda vacía del archivo no borra",
+      "archivo": "src/services/menuImport.service.ts",
+      "linea": 486
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "El panel se usa en el navegador de la computadora."
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "local, base av-db-25-importar-d1",
+    "fecha": "2026-12-29",
+    "fotos": [
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/20-ficha-restaurante.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/21-ficha-guardada.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/35-ficha-error.png",
+      "docs/audit/2026-12-29-importar-menu-no-borra/full-testing/capturas/36-ficha-375.png"
+    ],
+    "filasCreadas": [],
+    "nota": "restaurante, spa y una talla; agregar, quitar, error al guardar y dos personas a la vez"
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
