@@ -89,13 +89,28 @@ function loTapado(antes: unknown, ahora: unknown, visto = new Map<string, string
 
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
 
-/** Lo que rodea al contacto en una frase puede venir pegado: «5512345678 (120 → 150)», «ana@correo.mx. Se anota…». */
+/**
+ * Lo que rodea al contacto en una frase puede venir pegado: «5512345678 (120 → 150)», «ana@correo.mx. Se anota…». Se prueban sus tramos de hasta
+ * seis palabras contra el mapa, del más largo al más corto: no se recorren todos los clientes por cada texto.
+ */
 const sinRepetir = (repetidos: Map<string, string>, visto: string): string => {
   const exacto = repetidos.get(visto)
-  if (exacto !== undefined || !/[\s()@]/.test(visto)) return exacto ?? visto
-  let limpio = visto
-  for (const [dato, por] of repetidos) if (limpio.includes(dato)) limpio = limpio.split(dato).join(por)
-  return limpio
+  if (exacto !== undefined) return exacto
+  const palabras = visto.split(/(\s+)/) // con sus espacios en los lugares impares
+  for (let i = 0; i < palabras.length; i += 2) {
+    for (let j = Math.min(i + 10, palabras.length - 1); j >= i; j -= 2) {
+      const tramo = palabras.slice(i, j + 1).join('')
+      const dato = [tramo, tramo.replace(/^[(«]+|[).»-]+$/g, '')].find(t => repetidos.has(t))
+      if (dato)
+        palabras.splice(
+          i,
+          j - i + 1,
+          tramo.replace(dato, () => repetidos.get(dato)!),
+        )
+      if (dato) break
+    }
+  }
+  return palabras.join('')
 }
 
 /** La respuesta de una herramienta sin contacto de clientes, para quien no lo ve en el negocio de ese dato. Sin nada que tapar, la misma. */
