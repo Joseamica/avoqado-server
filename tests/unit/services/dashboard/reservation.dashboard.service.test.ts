@@ -2283,7 +2283,7 @@ describe('Reservation Dashboard Service', () => {
     })
 
     describe('markNoShow', () => {
-      it('devuelve la clase sólo si la reserva sigue en NO_SHOW (onlyIfReservationStatus)', async () => {
+      it('devuelve la clase en la misma transacción que la marca (hz:2790c379:D5)', async () => {
         jest.spyOn(reservationSettingsService, 'getReservationSettings').mockResolvedValue({
           ...makeReservationSettings(),
           cancellation: { ...makeReservationSettings().cancellation, creditNoShowRefund: true },
@@ -2297,7 +2297,8 @@ describe('Reservation Dashboard Service', () => {
         await markNoShow(VENUE_ID, 'res-1', STAFF_ID)
 
         expect(refund).toHaveBeenCalledWith(
-          expect.objectContaining({ venueId: VENUE_ID, reservationId: 'res-1', onlyIfReservationStatus: 'NO_SHOW' }),
+          expect.objectContaining({ venueId: VENUE_ID, reservationId: 'res-1' }),
+          prismaMock, // la conexión de la transacción: sin ella, la devolución correría aparte
         )
         // D4: «Sí llegó» re-descuenta lo que se devolvió con ESTE prefijo; renombrarlo en un solo lado lo rompería en silencio.
         expect(NO_SHOW_REFUND_REASON_PREFIX).toBe('No-show refund')
