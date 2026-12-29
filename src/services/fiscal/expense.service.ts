@@ -649,6 +649,10 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
       }))
     throw new BadRequestError(yaEsta ? YA_REGISTRADO : aviso)
   }
+  // Sin folio fiscal no es deducible (CFF 29-A), y al llegar la factura timbrada entraría otra vez, con otra llave.
+  if (!expense.uuid) {
+    throw new BadRequestError('Este XML no está timbrado por el SAT: no trae folio fiscal. Pídele al proveedor la factura timbrada.')
+  }
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
   // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
   const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMAS_DE_PAGO_SAT.has(expense.formaPago ?? '')
@@ -671,7 +675,7 @@ export interface AcreditableResult {
   isrRetenidoTercerosCents: number
   /** Gastos PAGADOS y acreditables contados en el periodo. */
   expenseCount: number
-  /** Todos los gastos PAGADOS en el periodo, también los que no se acreditan: la DIOT los pide. */
+  /** Todo lo PAGADO en el periodo, también lo que no se acredita y las notas de crédito: dice si el mes tuvo movimientos (hz:f2a864fc:D3). */
   gastosPagados: number
 }
 
@@ -694,19 +698,19 @@ export async function getAcreditablePagado(venueId: string, period: string): Pro
   // Una sola lectura: dos podían mezclar el antes y el después de un pago.
   const anterior = mesAnterior(period)
   const grupos = await prisma.expense.groupBy({
-    by: ['paidPeriod', 'deducible', 'ivaAcreditable'],
+    by: ['paidPeriod', 'comprobanteTipo', 'deducible', 'ivaAcreditable'],
     where: {
       rfc: scope.rfc,
       status: 'REGISTERED',
-      comprobanteTipo: 'INGRESO',
       paymentStatus: 'PAID',
       paidPeriod: { in: [anterior, period] },
     },
     _sum: { ivaCents: true, ivaRetenidoCents: true, isrRetenidoCents: true },
     _count: { _all: true },
   })
-  const pagados = grupos.filter(g => g.paidPeriod === period)
-  const acreditableDe = (mes: string) => grupos.find(g => g.paidPeriod === mes && g.deducible && g.ivaAcreditable)
+  const compras = grupos.filter(g => g.comprobanteTipo === 'INGRESO')
+  const pagados = compras.filter(g => g.paidPeriod === period)
+  const acreditableDe = (mes: string) => compras.find(g => g.paidPeriod === mes && g.deducible && g.ivaAcreditable)
   const acreditable = acreditableDe(period)
   const retenidoMesAnteriorCents = acreditableDe(anterior)?._sum.ivaRetenidoCents ?? 0
   const retenidoPorAcreditarCents = acreditable?._sum.ivaRetenidoCents ?? 0
@@ -722,6 +726,6 @@ export async function getAcreditablePagado(venueId: string, period: string): Pro
     ivaRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.ivaRetenidoCents ?? 0), 0),
     isrRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.isrRetenidoCents ?? 0), 0),
     expenseCount: acreditable?._count._all ?? 0,
-    gastosPagados: pagados.reduce((n, g) => n + g._count._all, 0),
+    gastosPagados: grupos.filter(g => g.paidPeriod === period).reduce((n, g) => n + g._count._all, 0),
   }
 }

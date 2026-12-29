@@ -203,6 +203,10 @@ it('RFC que abarca >1 organización → flag rfcSpansMultipleOrgs (igual se suma
   const r = await getIvaCashflow('v1', '2026-06')
   expect(r.rfcSpansMultipleOrgs).toBe(true)
   expect(r.venueIds).toHaveLength(2)
+
+  // Las retenciones que capturó el otro negocio no se ven desde éste: no se afirma «en ceros» (hz:f2a864fc:D3, Codex código r2 #2).
+  mockIncome.mockResolvedValue(income(0, 0))
+  expect((await getIvaCashflow('v1', '2026-06')).zeroActivity).toBe(false)
 })
 
 it('CFDI contraste: Σ Cfdi.taxCents se reporta como ivaAmparadoPorCfdi (NO como base)', async () => {

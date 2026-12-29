@@ -461,6 +461,7 @@ describe('getAcreditablePagado', () => {
   })
 
   const grupo = (paidPeriod: string, acreditable: boolean, iva: number, ivaRet: number, isrRet: number, n: number) => ({
+    comprobanteTipo: 'INGRESO',
     paidPeriod,
     deducible: acreditable,
     ivaAcreditable: acreditable,
@@ -476,13 +477,14 @@ describe('getAcreditablePagado', () => {
       grupo('2026-06', true, 32_00, 5_00, 10_00, 3),
       { ...grupo('2026-06', true, 8_00, 0, 0, 1), ivaAcreditable: false },
       grupo('2026-06', false, 480_00, 320_00, 300_00, 1),
+      { ...grupo('2026-06', true, 16_00, 1_00, 0, 1), comprobanteTipo: 'EGRESO' }, // nota de crédito: hubo movimiento, pero no suma IVA
     ])
     expect(await getAcreditablePagado('v1', '2026-06')).toMatchObject({
       acreditablePagadoCents: 32_00 - 5_00 + 106_67,
       retenidoMesAnteriorCents: 106_67,
       retenidoPorAcreditarCents: 5_00,
       expenseCount: 3,
-      gastosPagados: 5, // también los que no se acreditan
+      gastosPagados: 6, // también los que no se acreditan
       ivaRetenidoTercerosCents: 325_00,
       isrRetenidoTercerosCents: 310_00,
     })
@@ -491,7 +493,6 @@ describe('getAcreditablePagado', () => {
     expect(p.expense.groupBy.mock.calls[0][0].where).toEqual({
       rfc: 'EKU9003173C9',
       paymentStatus: 'PAID',
-      comprobanteTipo: 'INGRESO',
       paidPeriod: { in: ['2026-05', '2026-06'] },
       status: 'REGISTERED',
     })
@@ -586,5 +587,12 @@ describe('importExpenseFromXml: sólo guarda lo que está en pesos (hz:57ef22f9:
     p.expense.findFirst.mockResolvedValue({ id: 'exp1' })
     const sinUuid = enDolares.replace(/ UUID="[^"]*"/, '')
     await expect(importExpenseFromXml('v1', sinUuid, {})).rejects.toThrow(/^Esta factura está en USD/)
+  })
+
+  it('🔴 sin timbrar todavía (sin folio fiscal) no entra: al llegar la timbrada se registraría dos veces (hz:f2a864fc:D1, Codex código r2 #1)', async () => {
+    const enPesos = xml('Moneda="MXN"')
+    const sinTimbre = [enPesos.replace(/ UUID="[^"]*"/, ''), enPesos.replace(/<cfdi:Complemento>.*<\/cfdi:Complemento>/, '')]
+    for (const x of sinTimbre) await expect(importExpenseFromXml('v1', x, {})).rejects.toThrow(/no está timbrado/)
+    expect(p.expense.create).not.toHaveBeenCalled()
   })
 })

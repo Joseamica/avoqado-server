@@ -1018,6 +1018,13 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     expect(out.nota).toMatch(/no es deducible/)
   })
 
+  it('🔴 import_expense_xml de una nota de crédito no manda generar una póliza que no existe (hz:f2a864fc, Codex código r2 #3)', async () => {
+    mockImportXml.mockResolvedValue({ ...GASTO, comprobanteTipo: 'EGRESO', metodoPago: 'PUE', paymentStatus: 'PAID', deducible: true })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.nota).toMatch(/nota de crédito/)
+    expect(out.nota).not.toMatch(/generate_expense_policies/)
+  })
+
   it('import_expense_xml de contado que no dice con qué se pagó → avisa que quedó pendiente', async () => {
     mockImportXml.mockResolvedValue({
       ...GASTO,

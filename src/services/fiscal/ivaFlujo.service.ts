@@ -275,7 +275,8 @@ export async function getIvaCashflow(venueId: string, period: string): Promise<I
       !acreditable?.gastosPagados &&
       !acreditablePagadoCents &&
       !retencionesCents &&
-      !salesRet?.isrRetenidoCents, // si le retuvieron ISR, hubo un ingreso que no está aquí
+      !salesRet?.isrRetenidoCents && // si le retuvieron ISR, hubo un ingreso que no está aquí
+      !rfcSpansMultipleOrgs, // las retenciones que capturó el otro negocio del RFC no se ven desde éste
     refundCount: totalRefundCount,
     diot: { disponible: true, motivo: DIOT_DISPONIBLE_MOTIVO },
   }
