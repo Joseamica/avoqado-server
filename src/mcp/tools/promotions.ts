@@ -169,7 +169,7 @@ export function registerPromotionTools(server: McpServer, scope: McpScope) {
         byPeriod: report.byPeriod,
         note:
           report.totals.needsReview > 0
-            ? `${report.totals.needsReview} venta(s) de promoción quedaron marcadas para revisión (la promo estaba archivada o fuera de vigencia al sincronizar).`
+            ? `${report.totals.needsReview} venta(s) de promoción quedaron marcadas para revisión (el detalle de cada venta dice por qué y con qué precio entró).`
             : undefined,
       })
     },

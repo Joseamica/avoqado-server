@@ -21639,6 +21639,10 @@ model Promotion {
   status       PromotionStatus @default(DRAFT)
   displayOrder Int             @default(0)
 
+  /// Cómo estaba publicada antes de cada edición o de archivarse (las últimas 20): la venta cobrada sin internet que sube después entra
+  /// con lo que se cobró. Sólo la escribe y la lee `services/promotions/versionesDeLaPromocion.ts`.
+  versionesAnteriores Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
