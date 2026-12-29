@@ -687,6 +687,17 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       expect(await ventas()).toBe(1)
     })
 
+    it('🔴 MP dice que sí hay un pago pero la venta no se puede guardar: también nace el caso, y se cierra en cuanto se guarda', async () => {
+      const { a } = await enDuda()
+      const pago = siCobro(a)
+      mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+      await barrer(16)
+      expect([await ventas(), await sinConfirmar()]).toEqual([0, [{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: null }]])
+      mockMpConsultar.mockResolvedValue(pago)
+      await barrer(21)
+      expect([await ventas(), await sinConfirmar()]).toEqual([1, [{ category: 'PAYMENT_LINK_CHARGE_UNCONFIRMED', resolvedBy: 'SYSTEM' }]])
+    })
+
     it('🔴 un caso que alguien ya cerró no se vuelve a abrir', async () => {
       await enDuda()
       mockMpBuscar.mockResolvedValue(null)
