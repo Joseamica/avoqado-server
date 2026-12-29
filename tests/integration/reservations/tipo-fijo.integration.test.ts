@@ -218,6 +218,17 @@ describe('importar el menú', () => {
     const quedo = await prisma.product.findUniqueOrThrow({ where: { id } })
     expect([quedo.type, Number(quedo.price)]).toEqual(['SERVICE', 180])
   })
+  it.each([
+    ['🔴 como clase no le pone la duración de la clase', { type: 'CLASS', duration: 60 }, 30],
+    ['como cita sí se la cambia', { type: 'APPOINTMENTS_SERVICE', duration: 60 }, 60],
+    ['sin tipo sí se la cambia', { duration: 60 }, 60],
+  ] as const)('una cita de 30 min que el archivo trae %s', async (_caso, extra, minutos) => {
+    const { id, sku } = await producto('APPOINTMENTS_SERVICE')
+    await prisma.product.update({ where: { id }, data: { duration: 30 } })
+    await importar(sku, extra)
+    const quedo = await prisma.product.findUniqueOrThrow({ where: { id } })
+    expect([quedo.type, quedo.duration]).toEqual(['APPOINTMENTS_SERVICE', minutos])
+  })
   it('lo que no se reserva toma el tipo del archivo, como siempre', async () => {
     const { id, sku } = await producto('REGULAR')
     await importar(sku, { type: 'BEVERAGE' })

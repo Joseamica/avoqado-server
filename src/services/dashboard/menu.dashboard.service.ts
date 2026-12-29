@@ -3196,6 +3196,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                       ...(productData.imageUrl ? { imageUrl: productData.imageUrl } : {}),
                     }),
                 ...camposDeTalla(productData, { porCantidad, displayOrder: prodIndex }),
+                // El archivo lo creía otra cosa: la duración de una clase no es la de la cita que se conserva.
+                ...(productData.type && tipo !== tipoDelArchivo ? { duration: undefined } : {}),
                 ...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),
               },
             })
