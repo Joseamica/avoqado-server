@@ -14,6 +14,7 @@ import {
   CREDIT_NOTE_USO_CFDI,
   descripcionDeExtraccion,
 } from './cfdiPayloadBuilder'
+import { abonosFueraDeLaGlobal } from './abonosDevueltos'
 import { assembleSaleInput } from './assembleSaleInput'
 import { preserveUnknownStaffId } from '../../lib/activityAuditActor'
 import { validateBeforeStamp } from './cfdiValidation'
@@ -695,7 +696,8 @@ async function devolucionesSinNotaTimbrada(
   orderId: string,
 ): Promise<string | null> {
   const f6 = await import('./facturaConDevolucion')
-  const devoluciones = await f6.devolucionesFiscales(db, venueId, orderId)
+  // hz:57ef22f9:D6: el abono que volvió a deberse no pide nota si esta global lo dejó fuera; si lo trae adentro (una de antes), sí.
+  const devoluciones = await f6.devolucionesFiscales(db, venueId, orderId, await abonosFueraDeLaGlobal(db, globalId, orderId))
   if (devoluciones === null) return f6.MOTIVO_DEMASIADAS_DEVOLUCIONES
   if (!devoluciones.length) return null
   const timbradas = await db.cfdi.findMany({
@@ -758,7 +760,10 @@ export async function prepararPorExtraccion(
   const reasons = bundle.emisor.id === global.fiscalEmisorId ? [] : [MOTIVO_EMISOR_DISTINTO_DE_LA_GLOBAL]
   const b = base ?? (await extraccionDeHoy(db, params, global.id, bundle.venueId))
   if ('motivo' in b) return { entrada: null, reasons: [...reasons, b.motivo] }
-  return facturaDeRemanentes(params, bundle, b, reasons)
+  const f = facturaDeRemanentes(params, bundle, b, reasons)
+  const abonosDevueltos = await abonosFueraDeLaGlobal(db, global.id, params.orderId)
+  if (f.entrada && abonosDevueltos.length) f.entrada.abonosDevueltos = abonosDevueltos
+  return f
 }
 
 /**

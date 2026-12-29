@@ -7,6 +7,7 @@ import { createHash } from 'crypto'
 import logger from '../../config/logger'
 import type { IvaTratamiento } from './ivaTratamiento'
 import type { LoadedOrderBundle, IssueReceptor, RenglonParaCfdi } from './cfdi.service'
+import { abonosDevueltosValidos } from './abonosDevueltos'
 import { assembleSaleInput } from './assembleSaleInput'
 import { buildCreateInvoiceParams } from './cfdiPayloadBuilder'
 import type { CfdiItemInput, CreateInvoiceParams } from './providers/fiscal-provider.interface'
@@ -65,6 +66,8 @@ export interface EntradaDocumentalV1 {
    * cada uno lleva su nota de crédito, emitida sola al timbrar (y por el job, si faltó). Opcional; `leerEntrada` la valida.
    */
   devoluciones?: DevolucionesDeLaFactura
+  /** hz:57ef22f9:D6: los reembolsos de abonos que volvieron a deberse y esta factura dejó fuera (`abonosDevueltos.ts`): no llevan nota. */
+  abonosDevueltos?: string[]
 }
 
 /**
@@ -299,6 +302,7 @@ export function leerEntrada(json: unknown): EntradaDocumentalV1 | null {
   // C2 ronda 1 (M1): `montosPorRenglon` NO se valida aquí (se queda tal como se guardó, por la huella); lo valida `leerMontosPorRenglon`.
   if (json.extraccion !== undefined && !extraccionValida(json.extraccion)) return null
   if (json.devoluciones !== undefined && !devolucionesValidas(json.devoluciones)) return null
+  if (!abonosDevueltosValidos(json.abonosDevueltos)) return null
 
   return json as unknown as EntradaDocumentalV1
 }
