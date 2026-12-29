@@ -4,7 +4,7 @@ import logger from '@/config/logger'
 import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { conPlazo } from '@/utils/conPlazo'
-import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
+import { captureReferral, quitarReferidoPendiente, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
 
 /** Lo más que la venta, que ya existe, espera a su referido. */
 const TOPE_DE_ESPERA_MS = 2_000
@@ -96,8 +96,7 @@ async function guardarReferido(
       intendedOrderId: orderId,
     })
   } catch (error: any) {
-    // Reintento con la misma llave: esta venta ya tiene su referido. Si se guardó y no se alcanzó a calificar, aquí termina.
-    if (error?.code === 'P2002') return calificarSiYaSePago(venueId, orderId)
+    if (error?.code === 'P2002') return // reintento con la misma llave: esta venta ya tiene su referido (y `captureReferral` lo contó)
     if (!(error?.message in VALIDATION_REASON_MESSAGE_ES)) throw error
     logger.warn('[referral] la venta traía un referido que no procede', { venueId, orderId, reason: error.message })
   }

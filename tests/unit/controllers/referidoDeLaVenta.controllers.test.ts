@@ -11,13 +11,12 @@ import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permis
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
 import { recordMobileFastPaymentBodySchema } from '@/schemas/tpv.schema'
-import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente } from '@/services/referrals/referralCapture.service'
+import { captureReferral, quitarReferidoPendiente } from '@/services/referrals/referralCapture.service'
 import * as orderTpvService from '@/services/tpv/order.tpv.service'
 
 jest.mock('@/services/referrals/referralCapture.service', () => ({
   ...jest.requireActual('@/services/referrals/referralCapture.service'),
   captureReferral: jest.fn(),
-  calificarSiYaSePago: jest.fn(),
   quitarReferidoPendiente: jest.fn(),
 }))
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({
@@ -120,12 +119,6 @@ describe.each([
     await vender(CON_REFERIDO)
     expect(capturar).toHaveBeenCalledTimes(1)
     expect(permisoDeQuienVendio).toHaveBeenCalledWith({ authContext: { userId: 'vendedora' } }, 'v1', 'referral:read')
-  })
-
-  it('un reintento termina de calificar el que se quedó a medias', async () => {
-    capturar.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
-    await vender(CON_REFERIDO)
-    expect(calificarSiYaSePago).toHaveBeenCalledWith('v1', 'orden-1')
   })
 
   it.each([

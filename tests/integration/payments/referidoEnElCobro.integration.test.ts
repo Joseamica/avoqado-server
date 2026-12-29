@@ -164,6 +164,71 @@ describe('el código de quien recomendó viaja en el cobro de un puro importe', 
     expect((await referidos()).map(r => r.referredCustomerId)).toEqual(conOtra ? [] : [clienta])
   })
 
+  // Codex r3 #5 y r5 #1: «cliente nuevo» = no tenía una compra pagada cuando pagó ÉSTA. Las que pagó después no le quitan su primera.
+  it('dos cajas cobran a la vez a la misma clienta y las dos ventas ya están pagadas al registrar: cuenta la primera, una vez', async () => {
+    const primera = await efectivoSinRegistrar()
+    const segunda = await efectivoSinRegistrar()
+
+    await Promise.all([correrElEfecto(segunda.id), correrElEfecto(primera.id)])
+    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', qualifyingOrderId: primera.orderId }])
+    expect(await sumados()).toBe(1)
+  })
+
+  it('soporte registra tarde la primera compra aunque ya haya vuelto a comprar; con la segunda no se puede (Codex r5 #2)', async () => {
+    const primera = await efectivoSinRegistrar()
+    const segunda = await efectivo({ referralCode: undefined })
+    const aMano = (intendedOrderId: string) =>
+      captura.captureReferral({
+        venueId: f.venueId,
+        referralCode: CODIGO,
+        newCustomerId: clienta,
+        capturedByStaffVenueId: f.staffId,
+        intendedOrderId,
+      })
+
+    await expect(aMano(segunda.orderId!)).rejects.toThrow('EXISTING_CUSTOMER')
+    await aMano(primera.orderId!)
+    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', qualifyingOrderId: primera.orderId }])
+
+    // Si se guardó y faltó contarlo, repetirlo a mano lo cuenta, aunque conteste que esa venta ya lo tiene.
+    await prisma.referral.updateMany({ where: { venueId: f.venueId }, data: { status: 'PENDING', qualifiedAt: null } })
+    await prisma.customer.update({ where: { id: recomienda }, data: { referralCount: 0 } })
+    await expect(aMano(primera.orderId!)).rejects.toMatchObject({ code: 'P2002' })
+    expect(await sumados()).toBe(1)
+  })
+
+  // Codex r4 #2: contar por la fecha en que se CREÓ la cuenta daba por nueva a quien ya había comprado.
+  it('un código puesto en una cuenta abierta antes, cuando ya pagó otra, no cuenta: ni sin pagar ni ya pagada', async () => {
+    const abierta = await prisma.order.create({
+      data: { venueId: f.venueId, orderNumber: `ABIERTA-${randomUUID()}`, customerId: clienta, subtotal: 50, taxAmount: 0, total: 50 },
+    })
+    await efectivo({ referralCode: undefined })
+    const registrar = () =>
+      captura.captureReferral({
+        venueId: f.venueId,
+        referralCode: CODIGO,
+        newCustomerId: clienta,
+        capturedByStaffVenueId: f.staffId,
+        intendedOrderId: abierta.id,
+      })
+
+    await expect(registrar()).rejects.toThrow('EXISTING_CUSTOMER')
+    await prisma.payment.create({
+      data: {
+        venueId: f.venueId,
+        orderId: abierta.id,
+        amount: 50,
+        method: 'CASH',
+        status: 'COMPLETED',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 50,
+      },
+    })
+    await prisma.order.update({ where: { id: abierta.id }, data: { paymentStatus: 'PAID' } })
+    await expect(registrar()).rejects.toThrow('EXISTING_CUSTOMER')
+  })
+
   it('una clienta que ya había comprado sigue sin contar como nueva', async () => {
     await efectivo({ referralCode: undefined })
     const segunda = await efectivo()

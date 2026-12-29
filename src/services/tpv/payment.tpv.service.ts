@@ -5689,10 +5689,13 @@ export async function recordFastPayment(
         },
       })
     } catch (err) {
-      logger.error('⚠️ [FastPayment] No se pudo leer la solicitud de arbitraje — se sigue como venta rápida', {
-        requestId: paymentData.terminalPaymentRequestId,
-        error: err instanceof Error ? err.message : String(err),
-      })
+      logger.error(
+        '🚨 [FastPayment] No se pudo leer la solicitud de arbitraje — se sigue como venta rápida, sin su cliente ni su referido',
+        {
+          requestId: paymentData.terminalPaymentRequestId,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      )
     }
 
     const target = resolveFastPaymentTarget(arbitrationRow, venueId)

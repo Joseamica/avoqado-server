@@ -40,6 +40,7 @@ jest.mock('@/utils/prismaClient', () => ({
     referral: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn(), count: jest.fn().mockResolvedValue(0) },
     staffVenue: { findFirst: jest.fn() },
     order: { count: jest.fn(), findFirst: jest.fn() },
+    payment: { findFirst: jest.fn() },
     // La marca de cuenta de tarjetas (`leerSiEsCuentaDeTarjetas`): sin respuesta ⇒ cuenta normal, así las pruebas viejas no cambian.
     orderItem: { findFirst: jest.fn() },
     activityLog: { create: jest.fn() },
@@ -194,6 +195,7 @@ describe('referralCapture.service', () => {
       referralProgramConfig: { findUnique: jest.fn().mockResolvedValue({ active: true, newCustomerDiscountPercent: 10 }) },
       customer: { findFirst: jest.fn().mockResolvedValue({ id: 'cust_ref', firstName: 'Jose', lastName: 'P' }) },
       order: { findFirst: jest.fn().mockResolvedValue({ id: 'order_1' }), count: jest.fn().mockResolvedValue(0) },
+      payment: { findFirst: jest.fn().mockResolvedValue(null) },
       orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
       referral: { count: jest.fn().mockResolvedValue(0) },
     }
@@ -203,7 +205,8 @@ describe('referralCapture.service', () => {
     )
     expect(r.valid).toBe(true)
     expect(tx.order.findFirst).toHaveBeenCalled()
-    for (const m of [mockedPrisma.referralProgramConfig.findUnique, mockedPrisma.customer.findFirst, mockedPrisma.order.findFirst])
+    const { referralProgramConfig, customer, order, payment } = mockedPrisma
+    for (const m of [referralProgramConfig.findUnique, customer.findFirst, order.findFirst, payment.findFirst])
       expect(m).not.toHaveBeenCalled()
   })
 
