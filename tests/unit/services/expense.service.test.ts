@@ -114,7 +114,8 @@ describe('createExpense', () => {
         iva8BaseCents: 980_49,
         noObjetoBaseCents: 19_51,
       })
-      expect(d).toMatchObject({ iva8Cents: 78_44, iva8BaseCents: 980_49, iva16Cents: 0, iva16BaseCents: 0, noObjetoBaseCents: 19_51 })
+      expect(d).toMatchObject({ iva8Cents: 78_44, iva8BaseCents: 980_49, iva16Cents: 0, iva16BaseCents: 0 })
+      expect(d).not.toHaveProperty('noObjetoBaseCents') // sólo cuadra la suma: no tiene columna
     })
 
     describe('16 % y 8 % en la misma factura', () => {
@@ -127,7 +128,7 @@ describe('createExpense', () => {
 
       it.each([
         ['no dice cuánto IVA fue al 8 %', undefined, 'cuánto IVA fue al 8 %'],
-        ['ese IVA no va con lo que se compró', 10_00, '$62.40'],
+        ['ese IVA es más que el de toda la factura', 61_21, 'no puede exceder'],
       ])('🔴 no lo supone si %s', async (_caso, iva8Cents, dice) => {
         await expect(guardado({ ...LAS_DOS, iva8Cents })).rejects.toThrow(dice)
       })
@@ -151,7 +152,12 @@ describe('createExpense', () => {
       ['220 renglones de $1.03, $1.06 de menos', { subtotalCents: 226_60, ivaCents: 35_20, totalCents: 261_80, iva16BaseCents: 226_60 }],
       ['100 renglones de 44¢ al 8 %, 48¢ de más', { subtotalCents: 44_00, ivaCents: 4_00, totalCents: 48_00, iva8BaseCents: 44_00 }],
       ['100 renglones de 19¢ al 8 %, 48¢ de más', { subtotalCents: 19_00, ivaCents: 2_00, totalCents: 21_00, iva8BaseCents: 19_00 }],
-    ])('redondear el IVA renglón por renglón no es un error: %s', async (_caso, gasto) => {
+      ['7¢ de dólar al 8 %, a $20 por dólar', { subtotalCents: 1_40, ivaCents: 20, totalCents: 1_60, iva8BaseCents: 1_40 }],
+      [
+        'un IVA que no va con su tasa: la pantalla ya lo avisó',
+        { subtotalCents: 1000_00, ivaCents: 80_00, totalCents: 1080_00, iva16BaseCents: 1000_00 },
+      ],
+    ])('🔴 manda el IVA de la factura: %s', async (_caso, gasto) => {
       const { iva16BaseCents = 0, iva8BaseCents = 0 } = gasto as { iva16BaseCents?: number; iva8BaseCents?: number }
       const d = await guardado(gasto)
       expect(d).toMatchObject({ iva16BaseCents, iva8BaseCents, [iva8BaseCents ? 'iva8Cents' : 'iva16Cents']: gasto.ivaCents })
@@ -163,12 +169,11 @@ describe('createExpense', () => {
     })
 
     it.each([
-      ['IVA del 8 % en una compra que dice ser toda al 16 %', { ivaCents: 80_00, totalCents: 1080_00, iva16BaseCents: 1000_00 }, '$160.00'],
-      ['3¢ de IVA en una compra toda al 0 %', { ivaCents: 3, totalCents: 1000_03, iva16BaseCents: 0, iva0BaseCents: 1000_00 }, '$0.00'],
+      ['3¢ de IVA en una compra toda al 0 %', { ivaCents: 3, totalCents: 1000_03, iva16BaseCents: 0, iva0BaseCents: 1000_00 }, '$0.03'],
       [
         'dice que nada causa IVA, y trae IVA',
         { ivaCents: 160_00, totalCents: 1160_00, iva16BaseCents: 0, noObjetoBaseCents: 1000_00 },
-        '$0.00',
+        '$160.00',
       ],
       [
         'reparte $1 de más',
@@ -182,16 +187,12 @@ describe('createExpense', () => {
       expect(p.expense.create).not.toHaveBeenCalled()
     })
 
-    it('si el IVA no va con la compra, dice la salida: importar el XML', async () => {
-      const gasto = { subtotalCents: 1000_00, ivaCents: 80_00, totalCents: 1080_00, iva16BaseCents: 1000_00 }
-      await expect(guardado(gasto)).rejects.toThrow('Si así viene en tu factura, importa su XML.')
-    })
-
-    it('quien no manda la compra al 16 % ni al 8 % (un panel de antes) guarda igual que antes', async () => {
-      expect(await guardado({ ivaCents: 8_00, totalCents: 108_00 })).toMatchObject({ iva16Cents: 8_00, iva16BaseCents: 0 })
+    it('🔴 quien no manda la compra al 16 % ni al 8 % (un panel de antes) guarda igual, y queda escrito que no lo dijo', async () => {
+      const noDijo = { iva16BaseCents: null, iva8BaseCents: null }
+      expect(await guardado({ ivaCents: 8_00, totalCents: 108_00 })).toMatchObject({ iva16Cents: 8_00, ...noDijo })
       p.expense.create.mockClear()
       const conSusTasas = { subtotalCents: 150_00, ivaCents: 8_00, totalCents: 158_00, iva8Cents: 8_00, iva0BaseCents: 50_00 }
-      expect(await guardado(conSusTasas)).toMatchObject({ iva8Cents: 8_00, iva8BaseCents: 0, iva16Cents: 0, iva0BaseCents: 50_00 })
+      expect(await guardado(conSusTasas)).toMatchObject({ iva8Cents: 8_00, iva16Cents: 0, iva0BaseCents: 50_00, ...noDijo })
     })
 
     it('🔴 decir «viene de un XML» en el alta no se salta nada: eso lo sabe quien lo leyó', async () => {
@@ -199,30 +200,13 @@ describe('createExpense', () => {
       expect(await guardado(gasto)).toMatchObject({ iva16Cents: 0, iva8Cents: 80_00, iva8BaseCents: 1000_00 })
     })
 
-    describe('del XML', () => {
-      const xml = (gasto: Record<string, unknown>) =>
-        guardado({ iva16Cents: 0, iva16BaseCents: 0, iva8Cents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0, ...gasto }, true)
-
-      it('🔴 manda la factura, sin discutirle el redondeo; lo que no trae tasa no causa IVA', async () => {
-        // 100 renglones de 5¢ al 8 % (0.4¢ de IVA cada uno: $0.00) y $20.00 que no causan IVA.
-        const d = await xml({ subtotalCents: 25_00, ivaCents: 0, totalCents: 25_00, iva8BaseCents: 5_00 })
-        expect(d).toMatchObject({ iva8Cents: 0, iva8BaseCents: 5_00, noObjetoBaseCents: 20_00 })
-      })
-
-      it('centavos de más al redondear cada renglón caben', async () => {
-        const d = await xml({ subtotalCents: 100_00, ivaCents: 16_08, totalCents: 116_08, iva16Cents: 16_08, iva16BaseCents: 100_50 })
-        expect(d).toMatchObject({ iva16BaseCents: 100_50, noObjetoBaseCents: 0 })
-      })
-
-      it.each([
-        ['pasan de lo que se compró', { iva16BaseCents: 1250_00 }],
-        ['pasan entre todas', { iva16BaseCents: 1000_00, iva0BaseCents: 500_00 }],
-        ['faltan (CFDI 3.3)', {}],
-      ])('🔴 sus bases no se usan si %s, y queda como «no dice»', async (_caso, bases) => {
-        const d = await xml({ subtotalCents: 1000_00, ivaCents: 160_00, totalCents: 1160_00, iva16Cents: 160_00, ...bases })
-        const ceros = { iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0, noObjetoBaseCents: 0 }
-        expect(d).toMatchObject({ iva16Cents: 160_00, ...ceros })
-      })
+    it('del XML manda la factura, sin discutirle nada; si el lector no supo sus tasas, queda escrito', async () => {
+      // 100 renglones de 5¢ al 8 % (0.4¢ de IVA cada uno: $0.00) y $20.00 que no causan IVA.
+      const bases = { iva16BaseCents: 0, iva8BaseCents: 5_00, iva0BaseCents: 0, exentoBaseCents: 0 }
+      const factura = { subtotalCents: 25_00, ivaCents: 0, totalCents: 25_00, iva16Cents: 0, iva8Cents: 0 }
+      expect(await guardado({ ...factura, ...bases }, true)).toMatchObject(bases)
+      p.expense.create.mockClear()
+      expect(await guardado(factura, true)).toMatchObject({ iva16BaseCents: null, iva8BaseCents: null })
     })
   })
 

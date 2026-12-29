@@ -927,7 +927,7 @@ describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
   beforeEach(() => {
     mockPlanGate.mockResolvedValue(null)
     mockCreateExpense.mockImplementation(async (_v: string, g: object) => ({
-      ...{ iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0, noObjetoBaseCents: 0 },
+      ...{ iva16BaseCents: 0, iva8BaseCents: 0, iva0BaseCents: 0, exentoBaseCents: 0 },
       ...g,
     }))
   })
@@ -944,7 +944,22 @@ describe('register_expense · a qué tasa se compró (hz:45f9fb9c:D1)', () => {
   it('con lo que compró a cada tasa, lo guarda y contesta cómo quedó', async () => {
     const out = parse(await call('register_expense', { ...GASTO, iva8BaseCents: 100000 }))
     expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ iva8BaseCents: 100000, iva16BaseCents: 0 })
-    expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0, 'no causa IVA': 0 })
+    expect(out.gasto.compradoPorTasa).toEqual({ '16%': 0, '8%': 1000, '0%': 0, exento: 0 })
+  })
+
+  it.each([
+    ['toda a una tasa', { iva16BaseCents: 100000 }, '$160.00'],
+    ['repartida entre dos', { iva16BaseCents: 50000, iva8BaseCents: 50000, iva8Cents: 0 }, '$80.00 al 16 % y $40.00 al 8 %'],
+    [
+      'con el total bien y mal repartido',
+      { iva16BaseCents: 50000, iva8BaseCents: 50000, ivaCents: 12000, iva8Cents: 3998 },
+      '$40.00 al 8 %',
+    ],
+  ])('🔴 si el IVA no va con lo que compró, pregunta antes de guardar: %s', async (_caso, cambio, dice) => {
+    const out = parse(await call('register_expense', { ...GASTO, ...cambio }))
+    expect(out).toMatchObject({ ok: false, ivaNoVa: true, error: expect.stringContaining(dice) })
+    expect(mockCreateExpense).not.toHaveBeenCalled()
+    expect(parse(await call('register_expense', { ...GASTO, ...cambio, ivaComoEnLaFactura: true })).ok).toBe(true)
   })
 
   it.each([

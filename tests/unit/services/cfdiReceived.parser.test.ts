@@ -45,21 +45,65 @@ describe('parseCfdiXml', () => {
     expect(r.source).toBe('XML_UPLOAD')
   })
 
-  it('🔴 guarda cuánto se compró a cada tasa, tal como lo dice el XML (hz:45f9fb9c:D1)', () => {
-    const traslados = `<cfdi:Traslado Base="2500.48" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="400.08"/>
-      <cfdi:Traslado Base="300.10" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.080000" Importe="24.01"/>
-      <cfdi:Traslado Base="50.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.000000" Importe="0.00"/>
-      <cfdi:Traslado Base="20.00" Impuesto="002" TipoFactor="Exento"/>
-      <cfdi:Traslado Base="100.00" Impuesto="003" TipoFactor="Tasa" TasaOCuota="0.080000" Importe="8.00"/>`
-    const r = parseCfdiXml(cfdi().replace(/<cfdi:Traslado Base[^>]*>/, traslados), OUR_RFC)
-    expect(r).toMatchObject({
-      iva16BaseCents: 2500_48,
-      iva16Cents: 400_08,
-      iva8BaseCents: 300_10,
-      iva8Cents: 24_01,
-      iva0BaseCents: 50_00,
-      exentoBaseCents: 20_00,
-      iepsCents: 8_00, // su base no es base de IVA
+  describe('cuánto se compró a cada tasa, sumando los renglones de la factura (hz:45f9fb9c:D1)', () => {
+    const iva = (tasa: string, base?: string, importe = '0.00') =>
+      `<cfdi:Traslado ${base ? `Base="${base}" ` : ''}Impuesto="002" TipoFactor="${tasa === 'Exento' ? tasa : `Tasa" TasaOCuota="${tasa}" Importe="${importe}`}"/>`
+    const renglon = (importe: string, traslados = '') =>
+      `<cfdi:Concepto Cantidad="1" Descripcion="Algo" Importe="${importe}"><cfdi:Impuestos><cfdi:Traslados>${traslados}</cfdi:Traslados></cfdi:Impuestos></cfdi:Concepto>`
+    const leer = (subtotal: string, renglones: string[], resumen: string) =>
+      parseCfdiXml(
+        cfdi()
+          .replace('SubTotal="1000.00"', `SubTotal="${subtotal}"`)
+          .replace(/<cfdi:Traslado Base="1000.00"[^>]*>/, resumen)
+          .replace(/<cfdi:Concepto .*?\/>/, renglones.join('')),
+        OUR_RFC,
+      )
+    const [DIECISEIS, OCHO, CERO] = ['0.160000', '0.080000', '0.000000']
+    const IEPS = '<cfdi:Traslado Base="100.00" Impuesto="003" TipoFactor="Cuota" TasaOCuota="1.270000" Importe="8.00"/>'
+
+    it('🔴 suma cada tasa, también las bases de 6 decimales; lo que no trae tasa no causa IVA', () => {
+      const r = leer(
+        '2890.58',
+        [
+          renglon('1250.24', iva(DIECISEIS, '1250.244000', '200.039040')),
+          renglon('1250.24', iva(DIECISEIS, '1250.236000', '200.037760') + IEPS), // la base del IEPS no es base de IVA
+          renglon('300.10', iva(OCHO, '300.10', '24.01')),
+          renglon('50.00', iva(CERO, '50.00')),
+          renglon('20.00', iva('Exento', '20.00')),
+          renglon('20.00'),
+        ],
+        iva(DIECISEIS, '2500.48', '400.08') + iva(OCHO, '300.10', '24.01') + iva(CERO, '50.00') + iva('Exento', '20.00') + IEPS,
+      )
+      expect(r).toMatchObject({
+        ...{ iva16Cents: 400_08, iva8Cents: 24_01, iepsCents: 8_00 },
+        ...{ iva16BaseCents: 2500_48, iva8BaseCents: 300_10, iva0BaseCents: 50_00, exentoBaseCents: 20_00 },
+      })
+    })
+
+    it.each([
+      ['el resumen no trae la base (CFDI 3.3)', iva(CERO)],
+      ['el resumen dice otra base', iva(CERO, '100.00')],
+    ])('🔴 mandan los renglones si %s', (_caso, resumen) => {
+      expect(leer('1000.00', [renglon('1000.00', iva(CERO, '1000.00'))], resumen)).toMatchObject({
+        iva16BaseCents: 0,
+        iva0BaseCents: 1000_00,
+      })
+    })
+
+    it.each([
+      ['los renglones no traen sus impuestos', [renglon('1000.00')], iva(DIECISEIS, '1000.00', '160.00')],
+      ['a un renglón le falta su base', [renglon('1000.00', iva(CERO))], iva(CERO, '1000.00')],
+      ['el resumen no trae la tasa de un renglón', [renglon('1000.00', iva(CERO, '1000.00'))], ''],
+      ['suman más que la compra', [renglon('1000.00', iva(DIECISEIS, '1009.00', '161.44'))], iva(DIECISEIS, '1009.00', '161.44')],
+    ])('🔴 no adivina, y se importa igual, si %s', (_caso, renglones, resumen) => {
+      const r = leer('1000.00', renglones, resumen)
+      expect([r.iva16BaseCents, r.iva8BaseCents, r.iva0BaseCents, r.exentoBaseCents]).toEqual([undefined, undefined, undefined, undefined])
+      expect(r.subtotalCents).toBe(1000_00)
+    })
+
+    it('un centavo por renglón cabe: la factura redondea cada uno', () => {
+      const renglones = Array.from({ length: 100 }, () => renglon('1.004', iva(DIECISEIS, '1.01', '0.16')))
+      expect(leer('100.40', renglones, iva(DIECISEIS, '101.00', '16.00')).iva16BaseCents).toBe(101_00)
     })
   })
 

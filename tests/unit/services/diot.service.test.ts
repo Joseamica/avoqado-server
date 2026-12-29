@@ -26,17 +26,13 @@ const g = (over: Record<string, unknown> = {}) => ({
   proveedorRfc: 'AAA010101AAA',
   proveedorNombre: 'Proveedor SA',
   tipoTercero: 'NACIONAL',
-  subtotalCents: 100_00,
-  descuentoCents: 0,
-  iepsCents: 0,
   ivaCents: 16_00,
   iva16Cents: 16_00,
-  iva16BaseCents: 0,
+  iva16BaseCents: null,
   iva8Cents: 0,
-  iva8BaseCents: 0,
+  iva8BaseCents: null,
   iva0BaseCents: 0,
   exentoBaseCents: 0,
-  noObjetoBaseCents: 0,
   ivaRetenidoCents: 0,
   deducible: true,
   ivaAcreditable: true,
@@ -112,21 +108,26 @@ it('🔴 reporta la base guardada, no una calculada desde el IVA (hz:45f9fb9c:D1
 })
 
 it('sin base guardada (panel de antes, CFDI 3.3) la calcula del IVA', async () => {
-  p.expense.findMany.mockResolvedValue([g({ ivaCents: 24_00, iva8Cents: 8_00, iva16BaseCents: 0, iva8BaseCents: 0 })])
+  p.expense.findMany.mockResolvedValue([g({ ivaCents: 24_00, iva8Cents: 8_00 })])
   const r = await getDiot('v1', '2026-06')
   expect(r.rows[0]).toMatchObject({ base16Cents: 100_00, base8Cents: 100_00 })
 })
 
-it('🔴 cuenta los comprobantes que no dicen cuánto se compró a cada tasa', async () => {
+it('🔴 cuenta los comprobantes que no dijeron cuánto se compró a cada tasa, y no adivina los que sí', async () => {
   const sinIva = { ivaCents: 0, iva16Cents: 0 }
   p.expense.findMany.mockResolvedValue([
-    g({ iva16BaseCents: 100_00 }),
-    g({ ...sinIva, noObjetoBaseCents: 100_00 }), // lo dijo: no causa IVA
-    g({ ...sinIva, subtotalCents: 110_00, descuentoCents: 20_00, iepsCents: 8_00, exentoBaseCents: 98_00 }),
+    g({ iva16BaseCents: 100_00, iva8BaseCents: 0 }),
+    g({ ...sinIva, iva16BaseCents: 0, iva8BaseCents: 0 }), // lo dijo: no causa IVA
+    g({ iva16BaseCents: 0, iva8BaseCents: 0 }), // dijo $0 al 16 %: es $0, no se calcula del IVA
     g(), // un panel de antes: con IVA, su compra se calcula
-    g(sinIva), // y sin IVA, no sale en ninguna tasa
+    g({ ...sinIva, iva0BaseCents: 60_00 }), // y sin IVA, sólo sale lo que dijo
   ])
-  expect((await getDiot('v1', '2026-06')).totals).toMatchObject({ comprobantes: 5, comprobantesSinTasa: 2 })
+  expect((await getDiot('v1', '2026-06')).totals).toMatchObject({
+    comprobantes: 5,
+    comprobantesSinTasa: 2,
+    base16Cents: 200_00,
+    base0Cents: 60_00,
+  })
 })
 
 it('IVA sin desglose 16/8 → todo se asume 16%', async () => {

@@ -11,6 +11,7 @@ import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
 import { getAccountLedger } from '@/services/fiscal/accountLedger.service'
 import { generatePoliciesForVenue } from '@/services/fiscal/autoPosting.service'
 import { createExpense, importExpenseFromXml, listExpenses, compradoCents } from '@/services/fiscal/expense.service'
+import { formatMoney } from '@/services/shared/receiptLayout/format'
 import { FORMAS_DE_PAGO_SAT } from '@/services/fiscal/satCatalog'
 import { generateExpensePoliciesForVenue, markExpensePaid } from '@/services/fiscal/expensePosting.service'
 import { getDiot } from '@/services/fiscal/diot.service'
@@ -136,6 +137,18 @@ const FALTA_TASA_DE_IVA = {
   error:
     'No se guardó nada: el IVA no es el 16 % de toda la compra. Pregúntale al usuario cuánto compró a cada tasa, no lo supongas, y mándalo sin IVA en iva16BaseCents, iva8BaseCents (frontera), iva0BaseCents (alimentos, medicinas), exentoBaseCents y noObjetoBaseCents (no causa IVA). Entre todas suman la compra: subtotal − descuento + IEPS. En gasolina, la base del IVA que trae la factura va en iva16BaseCents (o en iva8BaseCents si es de frontera) y el resto en noObjetoBaseCents, porque parte del IEPS no causa IVA.',
 }
+
+/** El IVA se guarda como viene en la factura. Si no va con lo comprado a cada tasa, se dice antes: un gasto guardado no se corrige. */
+function ivaQueNoVa({ ivaCents, iva8Cents, iva16BaseCents: a16, iva8BaseCents: a8 = 0 }: IvaCapturado): string | null {
+  const [toca16, toca8] = [Math.round(a16 * 0.16), Math.round(a8 * 0.08)]
+  const porTasa = a16 && a8 && iva8Cents !== undefined ? [iva8Cents - toca8, ivaCents - iva8Cents - toca16] : []
+  if ((!a16 && !a8) || [ivaCents - toca16 - toca8, ...porTasa].every(d => Math.abs(d) <= 1)) return null
+  const serian = [a16 && `${formatMoney(toca16)} al 16 %`, a8 && `${formatMoney(toca8)} al 8 %`].filter(Boolean).join(' y ')
+  return `No se guardó nada: con lo que compró, el IVA serían ${serian}, y mandaste ${formatMoney(ivaCents)}${
+    porTasa.length ? ` (${formatMoney(iva8Cents ?? 0)} al 8 %)` : ''
+  }. Pregúntale al usuario: si se equivocó, corrígelo; si así viene en su factura, mándalo igual con ivaComoEnLaFactura=true.`
+}
+type IvaCapturado = { ivaCents: number; iva8Cents?: number; iva16BaseCents: number; iva8BaseCents?: number }
 
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -801,6 +814,10 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .min(0)
         .optional()
         .describe('Sólo si la misma factura trae compras al 16 % y al 8 %: cuánto del IVA fue al 8 %, en centavos'),
+      ivaComoEnLaFactura: z
+        .boolean()
+        .optional()
+        .describe('true sólo si ya se avisó que el IVA no va con lo comprado y el usuario confirmó que así viene en su factura'),
       ivaRetenidoCents: z.number().int().min(0).optional().describe('IVA retenido al proveedor en centavos'),
       isrRetenidoCents: z.number().int().min(0).optional().describe('ISR retenido al proveedor en centavos'),
       metodoPago: z.enum(['PUE', 'PPD']).optional().describe('PUE (pago en una exhibición) o PPD (parcialidades/diferido)'),
@@ -842,6 +859,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       if (!dijoLaTasa && Math.abs(args.ivaCents - Math.round(comprado * 0.16)) > 1) return text(FALTA_TASA_DE_IVA)
       const iva16BaseCents = dijoLaTasa ? (args.iva16BaseCents ?? 0) : comprado
 
+      const noVa = args.ivaComoEnLaFactura ? null : ivaQueNoVa({ ...args, iva16BaseCents })
+      if (noVa) return text({ ok: false, ivaNoVa: true, error: noVa })
+
       const e = await createExpense(venueId, { ...args, iva16BaseCents }, { staffId: scope.staffId })
       return text({
         ok: true,
@@ -852,11 +872,10 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           subtotal: pesos(e.subtotalCents),
           iva: pesos(e.ivaCents),
           compradoPorTasa: {
-            '16%': pesos(e.iva16BaseCents),
-            '8%': pesos(e.iva8BaseCents),
+            '16%': pesos(e.iva16BaseCents ?? 0),
+            '8%': pesos(e.iva8BaseCents ?? 0),
             '0%': pesos(e.iva0BaseCents),
             exento: pesos(e.exentoBaseCents),
-            'no causa IVA': pesos(e.noObjetoBaseCents),
           },
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
@@ -1054,7 +1073,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'diot',
-    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. comprobantesSinTasa cuenta los que no dicen cuánto se compró a cada tasa: si traen IVA, su compra se calcula de ahí (al 16 % si tampoco dicen la tasa); si no traen, no sale en ninguna. Si hay alguno, dilo. cuadraConIvaFlujo compara sólo el IVA, no las bases. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
+    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. comprobantesSinTasa cuenta los que no dicen cuánto se compró a cada tasa: si traen IVA, su compra se calcula de ahí (al 16 % si tampoco dicen la tasa); si no traen, su compra puede faltar. Si hay alguno, dilo. cuadraConIvaFlujo compara sólo el IVA, no las bases. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
