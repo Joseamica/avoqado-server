@@ -4,7 +4,9 @@ import { resolverMarca } from '../menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma, Unit } from '@prisma/client'
 import AppError from '../../errors/AppError'
-import { createRecipe } from './recipe.service'
+import { createRecipe, createRecipeEnTx, findAndLockRecipeGraphByProductV1, updateRecipeEnTx } from './recipe.service'
+import { acquireRecipeCostGraphVenueLockV1 } from './recipe-cost-graph-lock'
+import type { CreateRecipeDto, EditProductWithInventoryDto, UpdateRecipeDto } from '@/schemas/dashboard/inventory.schema'
 import { setProductInventoryMethod, InventoryMethod } from './productInventoryIntegration.service'
 import { ensureQuantityInventoryRow, isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from './quantityInventoryRow'
 import { productoLlevaInventario } from './productoLlevaInventario'
@@ -20,8 +22,9 @@ import { normalizarIvaDeProducto, traducirErrorDeIva } from '../fiscal/normaliza
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../fiscal/encendidoIva.service'
 import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../commerce-channels/shopify/shopify.store.service'
-import { productoCambioError } from './product.dashboard.service'
+import { productoCambioError, updateProduct } from './product.dashboard.service'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
+import { reintentarSiHayBloqueoMutuo } from './commission/commission-utils'
 
 /**
  * Product Creation Wizard Service
@@ -72,12 +75,10 @@ export interface WizardStep2Data {
 }
 
 export interface WizardStep3SimpleStockData {
-  // Lo que no viaja queda como esté: el saldo, el mínimo o el costo.
+  // Sin `initialStock`, el saldo queda como esté y sólo se guardan mínimo y costo.
   initialStock?: number
-  reorderPoint?: number
-  costPerUnit?: number
-  // Ya iba por cantidad: la receta guardada aparte se queda. Sin esto se quita, porque el paso 3 también es «pasar de receta a cantidad».
-  keepRecipe?: boolean
+  reorderPoint: number
+  costPerUnit: number
   // Versión del producto que vio el panel en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
   expectedUpdatedAt?: string
 }
@@ -305,39 +306,14 @@ export async function configureInventoryStep2(venueId: string, productId: string
 }
 
 /**
- * Lo que guarda el paso 3 por piezas, dentro de una transacción que le pasan (el paso 3 suelto y el alta por piezas de un solo
- * paso, na1d52b5). Devuelve el saldo con el que queda.
+ * Existencias y mínimo de un producto por cantidad, con su movimiento. Lo que no viaja queda como esté. Devuelve el saldo con el que queda.
  */
-async function guardarPiezasEnTx(
+async function escribirExistenciasEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   productId: string,
-  data: WizardStep3SimpleStockData,
+  data: { initialStock?: number; reorderPoint?: number },
 ): Promise<Decimal> {
-  const esperado = data.expectedUpdatedAt ? new Date(data.expectedUpdatedAt) : undefined
-  const mismaVersion = (v: Date) => !esperado || v.getTime() === esperado.getTime()
-  // 🔴 Por negocio: sin esto se creaba un Inventory de ESTE negocio para el producto de otro.
-  const product = await tx.product.findUnique({
-    where: { id: productId, venueId },
-    select: { externalData: true, updatedAt: true, recipe: { select: { id: true } } },
-  })
-  if (!product) throw new AppError('Producto no encontrado', 404)
-  if (!mismaVersion(product.updatedAt)) throw productoCambioError()
-  // La versión se vuelve a exigir al escribir el producto (abajo), salvo si este paso ya lo escribió y tiene su candado.
-  let versionAlEscribir = esperado
-
-  // ✅ Auto-switch de RECETA a CANTIDAD en vez de un 409.
-  if (product.recipe && !data.keepRecipe) {
-    // Este camino escribe el producto PRIMERO (switchInventoryMethod toma su candado): la versión se compara bajo ese mismo candado.
-    if (esperado) {
-      const [fila] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM "Product" WHERE id = ${productId} FOR UPDATE`
-      if (!fila || !mismaVersion(fila.updatedAt)) throw productoCambioError()
-    }
-    logger.info('🔄 Auto-switching from RECIPE to QUANTITY - cleaning up existing recipe')
-    await switchInventoryMethod(venueId, productId, 'QUANTITY', tx)
-    versionAlEscribir = undefined
-  }
-
   // La fila tiene que existir para poder tomar su candado; una existente no se toca.
   await tx.inventory.createMany({ data: [{ productId, venueId, currentStock: 0, minimumStock: 0 }], skipDuplicates: true })
   const [fila] = await tx.$queryRaw<Array<{ id: string; currentStock: Prisma.Decimal }>>`
@@ -372,6 +348,44 @@ async function guardarPiezasEnTx(
       },
     })
   }
+  return nuevoSaldo
+}
+
+/**
+ * Lo que guarda el paso 3 por piezas, dentro de una transacción que le pasan (el paso 3 suelto y el alta por piezas de un solo
+ * paso, na1d52b5). Devuelve el saldo con el que queda.
+ */
+async function guardarPiezasEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  productId: string,
+  data: WizardStep3SimpleStockData,
+): Promise<Decimal> {
+  const esperado = data.expectedUpdatedAt ? new Date(data.expectedUpdatedAt) : undefined
+  const mismaVersion = (v: Date) => !esperado || v.getTime() === esperado.getTime()
+  // 🔴 Por negocio: sin esto se creaba un Inventory de ESTE negocio para el producto de otro.
+  const product = await tx.product.findUnique({
+    where: { id: productId, venueId },
+    select: { externalData: true, updatedAt: true, recipe: { select: { id: true } } },
+  })
+  if (!product) throw new AppError('Producto no encontrado', 404)
+  if (!mismaVersion(product.updatedAt)) throw productoCambioError()
+  // La versión se vuelve a exigir al escribir el producto (abajo), salvo si este paso ya lo escribió y tiene su candado.
+  let versionAlEscribir = esperado
+
+  // ✅ Auto-switch de RECETA a CANTIDAD en vez de un 409.
+  if (product.recipe) {
+    // Este camino escribe el producto PRIMERO (switchInventoryMethod toma su candado): la versión se compara bajo ese mismo candado.
+    if (esperado) {
+      const [fila] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM "Product" WHERE id = ${productId} FOR UPDATE`
+      if (!fila || !mismaVersion(fila.updatedAt)) throw productoCambioError()
+    }
+    logger.info('🔄 Auto-switching from RECIPE to QUANTITY - cleaning up existing recipe')
+    await switchInventoryMethod(venueId, productId, 'QUANTITY', tx)
+    versionAlEscribir = undefined
+  }
+
+  const nuevoSaldo = await escribirExistenciasEnTx(tx, venueId, productId, data)
 
   // El producto AL FINAL, como la entrada de mercancía (inventario → costo): con el orden al revés, una
   // entrada del mismo producto a la vez se trababa con este paso (Postgres abortaba una de las dos).
@@ -385,7 +399,7 @@ async function guardarPiezasEnTx(
       data: {
         trackInventory: true,
         inventoryMethod: 'QUANTITY',
-        cost: data.costPerUnit === undefined ? undefined : new Decimal(data.costPerUnit), // `undefined` = se queda el que tenga
+        cost: new Decimal(data.costPerUnit), // ✅ Save cost per unit
         externalData: {
           ...(product.externalData as any),
           wizardCompleted: true,
@@ -515,6 +529,101 @@ export async function setupRecipeStep3(venueId: string, productId: string, data:
     nextStep: 'complete',
     message: `Recipe configured with ${data.ingredients.length} ingredient(s)`,
   }
+}
+
+type RenglonVisto = NonNullable<EditProductWithInventoryDto['expectedRecipe']>['lines'][number]
+/** Los ingredientes para compararlos: sin orden, sin costos calculados, y con el decimal y el `null` de la base iguales a los del panel. */
+const firmaDeRenglones = (lines: Array<Omit<RenglonVisto, 'quantity'> & { quantity: number | Prisma.Decimal }>) =>
+  JSON.stringify(
+    lines
+      .map(l => [
+        l.rawMaterialId,
+        Number(l.quantity),
+        l.unit,
+        l.isOptional,
+        l.substituteNotes || null,
+        l.isVariable,
+        l.linkedModifierGroupId,
+      ])
+      .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+  )
+
+/**
+ * La ventana del producto guarda TODO en una petición y una transacción (hz:2cf27d4c:D3): el producto, y sus existencias o su receta. O queda
+ * todo o nada. Antes eran tres peticiones, y según cuál fallara quedaba medio producto o se regresaban los ingredientes que otro corrigió.
+ * Lo que otra persona cambió de lo que aquí se reemplaza ⇒ 409 PRODUCT_CHANGED.
+ */
+export async function editProductWithInventory(
+  venueId: string,
+  productId: string,
+  { product, inventory, expectedRecipe }: EditProductWithInventoryDto,
+  actor: CatalogActor,
+) {
+  let receta: { accion: 'RECIPE_CREATED' | 'RECIPE_UPDATED' | 'RECIPE_DELETED'; id: string } | undefined
+  // «Ajustar existencias» con una compra toma las filas al revés (Inventory → Product): la que Postgres aborte se repite completa.
+  const guardado = await reintentarSiHayBloqueoMutuo('editProductWithInventory', () =>
+    updateProduct(
+      venueId,
+      productId,
+      { ...product, trackInventory: true, inventoryMethod: inventory.method } as Parameters<typeof updateProduct>[2],
+      actor,
+      undefined,
+      {
+        enTx: {
+          // El candado de recetas va antes que el negocio y el producto en todos sus escritores (`catalogPublicationAuthorityLock`).
+          antes: tx => acquireRecipeCostGraphVenueLockV1(tx, venueId),
+          despues: async tx => {
+            receta = undefined // un intento abortado no deja bitácora
+            if (inventory.method === 'QUANTITY') {
+              // Pasar de receta a cantidad quita la receta que se vio. Una guardada en un producto que no se llevaba así se queda: la
+              // ventana no la enseñó.
+              const hoy =
+                product.expectedInventoryMethod === 'RECIPE' ? await findAndLockRecipeGraphByProductV1(tx, venueId, productId) : null
+              if (hoy) {
+                const datos = ({ id, portionYield, prepTime, cookTime, notes, lines }: NonNullable<typeof expectedRecipe> | typeof hoy) =>
+                  JSON.stringify([id, portionYield, prepTime, cookTime, notes, firmaDeRenglones(lines)])
+                if (!expectedRecipe || datos(hoy) !== datos(expectedRecipe)) throw productoCambioError()
+                await tx.recipe.delete({ where: { id: hoy.id } })
+                receta = { accion: 'RECIPE_DELETED', id: hoy.id }
+              }
+              await escribirExistenciasEnTx(tx, venueId, productId, inventory)
+            } else {
+              const { recipe } = inventory
+              const hoy = await findAndLockRecipeGraphByProductV1(tx, venueId, productId)
+              if (hoy?.id !== expectedRecipe?.id) throw productoCambioError()
+              if (!hoy) {
+                if (!recipe.lines) throw new AppError('Agrega al menos un ingrediente', 400)
+                const nueva = await createRecipeEnTx(tx, venueId, productId, {
+                  ...recipe,
+                  portionYield: recipe.portionYield ?? 1,
+                } as CreateRecipeDto)
+                receta = { accion: 'RECIPE_CREATED', id: nueva.id }
+              } else {
+                // Reemplazar los ingredientes exige que sigan siendo los que se vieron. Sin reemplazarlos, que siga habiendo: con una
+                // receta vacía la venta no descuenta nada.
+                if (recipe.lines ? firmaDeRenglones(hoy.lines) !== firmaDeRenglones(expectedRecipe!.lines) : hoy.lines.length === 0)
+                  throw productoCambioError()
+                if (Object.keys(recipe).length > 0) {
+                  await updateRecipeEnTx(tx, venueId, productId, recipe as UpdateRecipeDto)
+                  receta = { accion: 'RECIPE_UPDATED', id: hoy.id }
+                }
+              }
+            }
+          },
+        },
+      },
+    ),
+  )
+  if (receta)
+    logAction({
+      venueId,
+      staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
+      action: receta.accion,
+      entity: 'Recipe',
+      entityId: receta.id,
+      data: { productId, productName: guardado.name, source: 'PRODUCT_EDIT' },
+    })
+  return { productId, inventoryMethod: inventory.method }
 }
 
 /**

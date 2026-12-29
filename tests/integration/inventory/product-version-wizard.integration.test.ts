@@ -72,33 +72,6 @@ describe('paso 3 sin existencias', () => {
     expect(await movimientos()).toBe(antes)
     expect(r.initialStock).toBe(5)
   })
-
-  // hz:2cf27d4c:D3 (Codex r1 #2): el panel manda sólo el dato que la persona tocó; el otro es el que haya puesto quien lo cambió en medio.
-  it('🔴 sólo el costo deja el mínimo de otra persona, y sólo el mínimo deja su costo (también si lo quitó)', async () => {
-    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 8 })
-    await setupSimpleStockStep3(ids.venue, ids.product, { costPerUnit: 30 })
-    expect([(await inventario()).minimumStock.toString(), (await producto()).cost?.toString()]).toEqual(['8', '30'])
-
-    await updateProduct(ids.venue, ids.product, { cost: null }, actor)
-    const r = await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 4 })
-    expect([(await inventario()).minimumStock.toString(), (await producto()).cost]).toEqual(['4', null])
-    expect([r.initialStock, r.minimumStock]).toEqual([7, 4])
-  })
-
-  // Codex r3 #1: «Agregar Receta» guarda una receta sin cambiar cómo se lleva el producto. Quien ya lo llevaba por cantidad y cambia el
-  // mínimo no la borra; pasar de receta a cantidad (sin `keepRecipe`, como mandan los paneles de hoy) sí, como siempre.
-  it('🔴 con keepRecipe la receta guardada se queda; sin él se quita, como siempre', async () => {
-    await prisma.recipe.create({ data: { productId: ids.product, portionYield: 1, totalCost: 0 } })
-    const recetas = () => prisma.recipe.count({ where: { productId: ids.product } })
-    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 5, keepRecipe: true })
-    expect([await recetas(), (await inventario()).minimumStock.toString(), (await producto()).inventoryMethod]).toEqual([
-      1,
-      '5',
-      'QUANTITY',
-    ])
-    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 6 })
-    expect(await recetas()).toBe(0)
-  })
 })
 
 describe('versión esperada (Codex r4 #1)', () => {

@@ -22,17 +22,15 @@ import {
 } from '@/services/dashboard/recipe.service'
 import prisma from '@/utils/prismaClient'
 import { Prisma } from '@prisma/client'
-import { conProducto, limpiarNegocios, nuevoNegocio, type Negocio } from '../fiscal/exclusionContable.fixtures'
+import { conProducto, limpiarNegocios, nuevoNegocio } from '../fiscal/exclusionContable.fixtures'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(120_000)
 
-const usados: Negocio[] = []
-afterAll(() => limpiarNegocios(usados))
+afterAll(limpiarNegocios)
 
 async function caso() {
   const x = await nuevoNegocio({ contabilidad: false })
-  usados.push(x)
   const { productId, categoryId } = await conProducto(x)
   const insumo = async (name: string) =>
     (

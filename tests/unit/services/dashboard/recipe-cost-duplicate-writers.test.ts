@@ -1,6 +1,7 @@
 import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { addRecipeLine, createRecipe, updateRecipe } from '@/services/dashboard/recipe.service'
+import { acquireRecipeCostGraphVenueLockV1 } from '@/services/dashboard/recipe-cost-graph-lock'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -35,12 +36,12 @@ describe('recipe graph writers — duplicate ingredient boundary', () => {
   it.each([
     ['create', () => createRecipe('venue-1', 'product-1', { portionYield: 1, lines: duplicateLines } as any)],
     ['full update', () => updateRecipe('venue-1', 'product-1', { lines: duplicateLines } as any)],
-  ])('rejects duplicate RMs before any %s transaction or write', async (_label, mutate) => {
+  ])('rejects duplicate RMs before any %s lock or write', async (_label, mutate) => {
     await expect(mutate()).rejects.toMatchObject({ statusCode: 400, code: 'RECIPE_DUPLICATE_INGREDIENT' })
 
     // WHY: The service boundary owns this validation so Prisma P2002 never
     // becomes a 500 and an update never deletes the old graph first.
-    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(acquireRecipeCostGraphVenueLockV1).not.toHaveBeenCalled()
     expect(prisma.recipe.update).not.toHaveBeenCalled()
     expect(prisma.recipeLine.create).not.toHaveBeenCalled()
   })

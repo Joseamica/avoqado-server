@@ -26,7 +26,14 @@ import {
 } from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
-import { CANTIDAD_NO_CABE, ClassLayoutConfigSchema, ProductBodyBase, cantidadCabeEnLaColumna, noSeGuardaComoCero } from './menu.schema'
+import {
+  CANTIDAD_NO_CABE,
+  ClassLayoutConfigSchema,
+  ProductBodyBase,
+  UpdateProductSchema,
+  cantidadCabeEnLaColumna,
+  noSeGuardaComoCero,
+} from './menu.schema'
 
 // D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
 const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
@@ -1150,18 +1157,13 @@ export const ProductWizardStep3SimpleStockSchema = z.object({
     productId: cuidLikeId(),
   }),
   body: z.object({
-    // Los tres son opcionales: lo que no viaja queda como esté. El panel manda sólo lo que la persona tocó (hz:2cf27d4c:D3).
+    // Opcional: sin existencias se guardan mínimo y costo y el saldo queda como esté (el panel ya no relee y reenvía el saldo).
     initialStock: z
       .number({ invalid_type_error: 'Escribe las existencias (puede ser 0)' })
       .min(0, 'Las existencias no pueden ser negativas')
       .optional(),
-    reorderPoint: z.number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' }).min(0, 'El mínimo no puede ser negativo').optional(),
-    costPerUnit: z
-      .number({ invalid_type_error: 'Escribe el costo por unidad' })
-      .positive('El costo por unidad debe ser mayor que 0')
-      .optional(),
-    // El producto ya iba por cantidad: no es un cambio de método, así que una receta guardada aparte no se quita (hz:2cf27d4c:D3).
-    keepRecipe: z.boolean().optional(),
+    reorderPoint: z.number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' }).min(0, 'El mínimo no puede ser negativo'),
+    costPerUnit: z.number({ invalid_type_error: 'Escribe el costo por unidad' }).positive('El costo por unidad debe ser mayor que 0'),
     // Versión del producto que el panel vio en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
     expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
   }),
@@ -1190,6 +1192,73 @@ export const ProductWizardStep3RecipeSchema = z.object({
       )
       .min(1, 'Agrega al menos un ingrediente'),
   }),
+})
+
+// La ventana del producto guarda en UNA petición (hz:2cf27d4c:D3): lo que cambió del producto, sus existencias o su receta, y lo que se vio
+// al abrir. Lo que no viaja se queda como esté.
+const renglonDeReceta = z.object({
+  rawMaterialId: cuidLikeId(),
+  quantity: recipeLineQuantity(),
+  unit: z.nativeEnum(Unit),
+  isOptional: z.boolean().default(false),
+  substituteNotes: z.string().nullish(),
+  ...ingredienteVariable,
+})
+export const EditProductWithInventorySchema = z.object({
+  params: z.object({ venueId: z.string().cuid(), productId: cuidLikeId() }),
+  body: z
+    .object({
+      product: UpdateProductSchema.shape.body,
+      inventory: z.discriminatedUnion('method', [
+        z.object({
+          method: z.literal('QUANTITY'),
+          initialStock: z
+            .number({ invalid_type_error: 'Escribe las existencias (puede ser 0)' })
+            .min(0, 'Las existencias no pueden ser negativas')
+            .optional(),
+          reorderPoint: z
+            .number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' })
+            .min(0, 'El mínimo no puede ser negativo')
+            .optional(),
+        }),
+        z.object({
+          method: z.literal('RECIPE'),
+          recipe: z.object({
+            portionYield: z.number().int().positive('Las porciones por receta deben ser mayores a cero').optional(),
+            prepTime: z.number().int().positive().nullish(),
+            cookTime: z.number().int().positive().nullish(),
+            notes: z.string().nullish(),
+            lines: z.array(renglonDeReceta).min(1, 'Agrega al menos un ingrediente').optional(),
+          }),
+        }),
+      ]),
+      // La receta que se leyó al abrir, completa; `null` = no había. Una sin ingredientes también es una receta.
+      expectedRecipe: z
+        .object({
+          id: cuidLikeId(),
+          portionYield: z.number(),
+          prepTime: z.number().nullable(),
+          cookTime: z.number().nullable(),
+          notes: z.string().nullable(),
+          // Se compara, no se guarda: un renglón viejo puede no cumplir las reglas de hoy.
+          lines: z.array(
+            z.object({
+              rawMaterialId: z.string(),
+              quantity: z.number(),
+              unit: z.string(),
+              isOptional: z.boolean(),
+              substituteNotes: z.string().nullable(),
+              isVariable: z.boolean(),
+              linkedModifierGroupId: z.string().nullable(),
+            }),
+          ),
+        })
+        .nullable(),
+    })
+    .refine(body => body.product.expectedInventoryMethod !== undefined, {
+      message: 'Falta cómo se llevaba el inventario al abrir. Vuelve a abrir el producto.',
+      path: ['product', 'expectedInventoryMethod'],
+    }),
 })
 
 export const CreateProductWithInventorySchema = z.object({
@@ -1514,6 +1583,7 @@ export type ProductWizardStep1Dto = z.infer<typeof ProductWizardStep1Schema>['bo
 export type ProductWizardStep2Dto = z.infer<typeof ProductWizardStep2Schema>['body']
 export type ProductWizardStep3SimpleStockDto = z.infer<typeof ProductWizardStep3SimpleStockSchema>['body']
 export type ProductWizardStep3RecipeDto = z.infer<typeof ProductWizardStep3RecipeSchema>['body']
+export type EditProductWithInventoryDto = z.infer<typeof EditProductWithInventorySchema>['body']
 export type CreateProductWithInventoryDto = z.infer<typeof CreateProductWithInventorySchema>['body']
 
 // ==========================================

@@ -1509,25 +1509,28 @@ export async function deductStockForRecipe(
   const deductionTrace = await withSerializableRetry(
     async tx => {
       const trace: Array<{ rawMaterialId: string; ingredient: string; quantity: number; unit: string }> = []
-      // Un extra que sustituye a dos renglones descuenta UNA vez, como los vales de área (hz:e8fc64b1:D5).
-      const yaSustituyo = new Set<OrderModifierForInventory>()
+      // Un extra que sustituye a dos renglones descuenta UNA vez, como los vales de área (hz:e8fc64b1:D5). Por posición: «2 de Cochinita»
+      // pueden ser dos veces el mismo extra.
+      const yaSustituyo = new Set<number>()
 
       for (const line of applicableLines) {
         // ✅ Check if this is a variable ingredient that can be substituted
         if (line.isVariable && line.linkedModifierGroupId && orderModifiers?.length) {
           // Cada SUSTITUCIÓN elegida del grupo ligado descuenta lo suyo (encargo a508f4): «2 de Cochinita + 1 de Papa» son tres
           // renglones y descuentan tres veces, igual que las ADICIONES. Antes sólo contaba la primera (`find`).
-          const substitutionModifiers = orderModifiers.filter(
-            om =>
-              om.modifier.groupId === line.linkedModifierGroupId &&
-              om.modifier.inventoryMode === 'SUBSTITUTION' &&
-              om.modifier.rawMaterialId &&
-              om.modifier.quantityPerUnit,
+          const elegidas = orderModifiers.flatMap((om, posicion) =>
+            om.modifier.groupId === line.linkedModifierGroupId &&
+            om.modifier.inventoryMode === 'SUBSTITUTION' &&
+            om.modifier.rawMaterialId &&
+            om.modifier.quantityPerUnit
+              ? [posicion]
+              : [],
           )
 
-          for (const substitutionModifier of substitutionModifiers) {
-            if (yaSustituyo.has(substitutionModifier)) continue
-            yaSustituyo.add(substitutionModifier)
+          for (const posicion of elegidas) {
+            if (yaSustituyo.has(posicion)) continue
+            yaSustituyo.add(posicion)
+            const substitutionModifier = orderModifiers[posicion]
             // Use modifier's ingredient instead of recipe default. Convert from
             // modifier.unit → rawMaterial.unit (modifier may declare grams while
             // the raw material is stored in kilograms or vice-versa).
@@ -1555,7 +1558,7 @@ export async function deductStockForRecipe(
               unit: subRawMaterial.unit,
             })
           }
-          if (substitutionModifiers.length > 0) continue // Skip default ingredient - it was substituted
+          if (elegidas.length > 0) continue // Skip default ingredient - it was substituted
         }
 
         // Use default recipe ingredient (no substitution or not a variable ingredient).

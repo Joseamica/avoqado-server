@@ -934,10 +934,18 @@ export async function updateProduct(
   actor: CatalogActor,
   // Codex 6b r1 P2-5: con `ivaTratamiento`, una vista previa vieja del IVA también responde «El producto cambió desde la vista previa».
   expectedState?: Pick<Product, 'name' | 'price' | 'active'> & { ivaTratamiento?: IvaTratamiento },
-  opts: { origen?: OrigenIva } = {},
+  opts: {
+    origen?: OrigenIva
+    // Lo que se guarda JUNTO con el producto (existencias y receta: `editProductWithInventory`). `antes`: candados que van antes que el
+    // negocio y el producto. `despues`: con el producto ya escrito y su fila tomada; si algo falla, tampoco queda el producto.
+    enTx?: {
+      antes: (tx: Prisma.TransactionClient) => Promise<void>
+      despues: (tx: Prisma.TransactionClient) => Promise<void>
+    }
+  } = {},
 ): Promise<Product> {
   // ✅ Validate product data based on type (Square-aligned)
-  // Lo esperado no es un campo del producto: se quita aquí, antes de que el spread la copie a la escritura.
+  // Lo esperado no es un campo del producto: se quita aquí, antes de que el spread lo copie a la escritura.
   const { expectedUpdatedAt, expectedSoldByWeight, expectedInventoryMethod, ...datosDelProducto } = productData
   productData = datosDelProducto
   validateProductByType(productData, true)
@@ -1029,7 +1037,7 @@ export async function updateProduct(
   // condenado por lo que no depende del candado (fecha, contabilidad, POS, aparatos, ajuste de Uber) sale aquí con su 409 (I-1).
   const plan = traeIva ? await prepararEncendido(venueId, productFields.ivaTratamiento, existingProduct, staffId) : null
   // El encendido lee aparatos y documentos y sella las facturas viejas: 5 s no alcanzan con muchas.
-  const opcionesTx = plan ? { timeout: 30_000, maxWait: 5_000 } : undefined
+  const opcionesTx = plan ? { timeout: 30_000, maxWait: 5_000 } : opts.enTx ? { timeout: 15_000 } : undefined
 
   // El precio vigente BAJO el candado del catálogo (Codex 15-oct): `existingProduct` se leyó antes y otra edición pudo
   // cambiarlo en medio; la bitácora no debe atribuirle a esta persona un cambio de precio ajeno.
@@ -1038,6 +1046,7 @@ export async function updateProduct(
   let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
   let pediaPaquete = false // hz:2790c379:D3: ídem, lo lee `laApartaronGratis`
   const product = await prisma.$transaction(async tx => {
+    await opts.enTx?.antes(tx)
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
     else if (traeIva) await bloquearParaCambiarIva(tx, { venueId })
@@ -1168,6 +1177,7 @@ export async function updateProduct(
       staffId,
       origen,
     })
+    await opts.enTx?.despues(tx)
     return updated
   }, opcionesTx)
 
