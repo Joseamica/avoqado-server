@@ -37,8 +37,7 @@ import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../pr
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
-import { cambiaLoQueSeAgenda, exigirTipoSinReservas } from '../reservation/tipoConReservas'
-import { withSerializableRetry } from '../../utils/serializableRetry'
+import { exigirTipoSinReservas } from '../reservation/tipoConReservas'
 
 export interface CreateProductDto {
   name: string
@@ -1028,7 +1027,7 @@ export async function updateProduct(
   let precioBajoCandado: Prisma.Decimal | undefined
   let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
   let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
-  const guardar = async (tx: Prisma.TransactionClient) => {
+  const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
     else if (traeIva) await bloquearParaCambiarIva(tx, { venueId })
@@ -1146,11 +1145,7 @@ export async function updateProduct(
       origen,
     })
     return updated
-  }
-  // hz:3b3000c9:D4: sacar de la agenda un servicio se compara con lo que se agenda en ese instante (`exigirTipoSinReservas`).
-  const product = cambiaLoQueSeAgenda(existingProduct.type, productData.type)
-    ? await withSerializableRetry(guardar, { timeoutMs: opcionesTx?.timeout, maxWaitMs: opcionesTx?.maxWait, etiqueta: 'updateProduct' })
-    : await prisma.$transaction(guardar, opcionesTx)
+  }, opcionesTx)
 
   // 🔌 REAL-TIME: Broadcast product update via Socket.IO
   const broadcastingService = socketManager.getBroadcastingService()

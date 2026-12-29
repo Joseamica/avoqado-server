@@ -80,6 +80,7 @@ import {
 import type { CatalogActor } from '../../types/master-catalog'
 import { formasGuardadas, limpiarMarca, marcasDeLaImportacion } from '../menus/marcaDelProducto'
 import { SE_RESERVA } from '../credits/palabrasDelPaquete'
+import { exigirTipoSinReservas } from '../reservation/tipoConReservas'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -3118,6 +3119,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           const seAgenda = (tipo: ProductType) =>
             SE_RESERVA.includes(tipo) || (tipo === 'SERVICE' && (productData.type || 'FOOD') === 'FOOD')
           const tipoQueConserva = existingProduct && seAgenda(existingProduct.type) ? existingProduct.type : null
+          if (existingProduct && !tipoQueConserva)
+            await exigirTipoSinReservas(tx, venueId, existingProduct, (productData.type || 'FOOD') as ProductType)
           if (tipoQueConserva && isNonInventoriable(tipoQueConserva, asksForQuantity(productData)))
             throw new AppError(`${NON_INVENTORIABLE_MESSAGE} (SKU ${boundedGovernanceDiagnosticSku(productData.sku).sku})`, 400)
           // `trackInventory` (or the Shopify loader's `inventoryByQuantity`) ⇒ el producto se cuenta «por cantidad». Antes sólo

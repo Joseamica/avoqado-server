@@ -294,8 +294,13 @@ async function loadActiveClassStaffMembership(tx: Prisma.TransactionClient, venu
   })
 }
 
+/** hz:3b3000c9:D4: mientras se programa la clase nadie le cambia el tipo; si lo acaban de cambiar, la transacción se repite y ya lo ve. */
+const tomarElProducto = (tx: Prisma.TransactionClient, venueId: string, productId: string) =>
+  tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} AND "venueId" = ${venueId} FOR SHARE`
+
 export async function createClassSession(venueId: string, data: CreateClassSessionDto, createdById: string) {
   const { session, pushRowIds } = await withSerializableRetry(async tx => {
+    await tomarElProducto(tx, venueId, data.productId)
     const product = await tx.product.findFirst({
       where: { id: data.productId, venueId },
       select: { id: true, type: true, maxParticipants: true },
@@ -458,6 +463,7 @@ export async function createClassSessionsBulk(
   venueTimezone: string,
 ) {
   const { created, pushRowIds, skipped } = await withSerializableRetry(async tx => {
+    await tomarElProducto(tx, venueId, data.productId)
     const product = await tx.product.findFirst({
       where: { id: data.productId, venueId },
       select: { id: true, type: true },

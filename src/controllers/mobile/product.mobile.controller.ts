@@ -38,8 +38,7 @@ import {
 import type { CatalogActor } from '../../types/master-catalog'
 import { normalizarIvaDeProducto, traducirErrorDeIva } from '../../services/fiscal/normalizarIvaDeProducto'
 import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
-import { cambiaLoQueSeAgenda, exigirTipoSinReservas } from '../../services/reservation/tipoConReservas'
-import { withSerializableRetry } from '../../utils/serializableRetry'
+import { exigirTipoSinReservas } from '../../services/reservation/tipoConReservas'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
@@ -479,7 +478,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
-    const guardar = async (tx: Prisma.TransactionClient) => {
+    const edicion = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco negocio → producto.
       if ([req.body?.ivaTratamiento, req.body?.taxRate].some(v => v !== undefined && v !== null)) {
         await bloquearParaCambiarIva(tx, { venueId })
@@ -555,11 +554,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
         updated.inventory = await tx.inventory.findUnique({ where: { productId } })
       }
       return updated
-    }
-    // hz:3b3000c9:D4: igual que el panel (`exigirTipoSinReservas`).
-    const edicion = cambiaLoQueSeAgenda(existing.type, data.type as ProductType | undefined)
-      ? withSerializableRetry(guardar, { etiqueta: 'updateProduct (POS)' })
-      : prisma.$transaction(guardar)
+    })
     const product = await edicion.catch((e: unknown) =>
       explicarCodigoRepetido(e, venueId, data.sku as string, data.gtin as string | undefined, 'Usa otro.'),
     )
