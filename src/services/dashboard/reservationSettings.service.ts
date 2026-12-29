@@ -232,7 +232,7 @@ export async function getReservationSettings(
 
   if (!settings) {
     // Return defaults (same as DB defaults in the model)
-    return getDefaultConfig()
+    return { ...(conHistorial && { politicasAnteriores: null }), ...getDefaultConfig() }
   }
 
   return {

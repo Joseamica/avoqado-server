@@ -48,7 +48,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir sob
 
 ## Problemas frecuentes
 
-- *No me sale quedármelo*. Al cancelar, sólo sale si la cita ya empezó, o si faltan menos horas que tus *Horas mínimas antes* y *Perder depósito al cancelar* está prendido (en *Ajustes* › *General*). Si cambiaste esas reglas después de que reservó, valen las de ese día, o las nuevas si le convienen más. Si no, se devuelve. En *No se presentó* siempre puedes elegir.
+- *No me sale quedármelo*. Al cancelar, sólo sale si la cita ya empezó, o si faltan menos horas que tus *Horas mínimas antes* y *Perder depósito al cancelar* está prendido (en *Ajustes* › *General*). Si cambias tu política de cancelación (desde enero de 2027), a quien ya había reservado le vale la de ese día; la nueva, sólo si le conviene igual o más en todo. Si no, se devuelve. En *No se presentó* puedes elegir, salvo que ya haya pagado todo.
 - Si dice «Dejó $… en efectivo en la caja…» (o «por transferencia»), cancela normal: devolvérselo se hace en el punto de venta, desde su cita.
 - Si dice «Pide a un gerente que conteste», te falta el permiso para cancelar o el de editar reservaciones.
 - *No llegó y no me preguntó nada*: ya había pagado todo al reservar. Sigue «Pagado»; para regresárselo, toca *Devolver depósito*.

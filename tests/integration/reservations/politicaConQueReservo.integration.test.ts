@@ -311,12 +311,14 @@ describe('hz:2790c379:D2 · quien ya reservó conserva su política de cancelaci
 
     let liga = cancelSecret
     for (const horas of [26, 28]) {
-      const { id: classSessionId } = await nuevaClase(new Date(Date.now() + horas * H))
+      const startsAt = new Date(Date.now() + horas * H)
+      const { id: classSessionId } = await nuevaClase(startsAt)
       const { ficha, error } = await pide(cambiarDesdeLiga, liga, { classSessionId })
       expect(error).toBeUndefined()
+      expect(ficha).toMatchObject({ status: 'CONFIRMED', startsAt })
+      expect(ficha.cancelSecret).not.toBe(liga)
       liga = ficha.cancelSecret
     }
-    expect(liga).not.toBe(cancelSecret)
 
     const { ficha: cancelada, error } = await pide(cancelarDesdeLiga, liga, { expectedCreditsRefunded: 1 })
     expect(error).toBeUndefined()

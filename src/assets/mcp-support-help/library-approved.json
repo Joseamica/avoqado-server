@@ -1578,7 +1578,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino": {
-      "sha256": "e62e9b83230d0824e4c520b8d5b4247ac991fcddd0b6d46a6c3a6a6818a35bbf",
+      "sha256": "ab34a2e3242571c08105f12d3307cfead3d5b91f88c26b25de976acb0144d725",
       "requiredPermissions": [
         "reservations:read"
       ],
