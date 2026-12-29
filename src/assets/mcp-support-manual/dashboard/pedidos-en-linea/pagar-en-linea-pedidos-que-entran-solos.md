@@ -33,6 +33,10 @@ keywords:
   - sin caja conectada
   - falta una caja que pueda recibir pedidos pagados
   - confirmando el pago
+  - falta tu pago
+  - se salió antes de pagar
+  - comprobando tu pedido
+  - no sabe si su pedido llegó
   - bebidas por salida
   - pedir al reservar la clase
   - las clientas no ven pedir para su salida
@@ -111,6 +115,8 @@ Si tu negocio da clases, la clienta puede pedir algo de la barra al reservar y e
 - Si dice «Ahora no se ofrece: ninguna caja está avisando los pedidos pagados en línea. Vuelve sola en cuanto una caja actualizada (terminal o POS) esté abierta en la lista de pedidos.» (y «Una caja avisó por última vez: …»), abre una terminal o un POS actualizados con internet y la sesión de alguien que pueda abrir y cobrar pedidos, y déjalos al frente; un POS Windows minimizado o tapado por otro programa no cuenta.
 - Si dice «Ahora tus clientes no ven «Pagar ahora»: la tienda está apagada.», «… está cerrada por horario.» o «… está en pausa.», se vuelve a ofrecer en cuanto la tienda reciba pedidos.
 - Si la clienta dice «no me deja pagar en línea»: con la tienda en pausa o con Stripe sin poder cobrar, la tienda sólo ofrece pagar en caja. Sin una caja que avise ahora o con la tienda cerrada también, salvo que hayas prendido *Cobrar con tarjeta aunque no haya nadie en caja*. Si le sale «Pagar en línea no está disponible ahora. Puedes pagar en caja.», la caja dejó de avisar mientras pedía. «Ahora hay muchos pagos en línea. Puedes pagar en caja o intentar en unos minutos.» y «Ya tienes pagos con tarjeta sin terminar en este negocio. Paga en caja o espera unos minutos.» son topes de pagos en espera; «Este monto no se puede pagar con tarjeta en línea. Paga en caja.» es por el monto. En caja siempre puede pagar.
+- Si la clienta dejó el pago a medias, ve «Falta tu pago»: todavía no se le cobró. Ahí toca *Continuar al pago* (sale en el mismo navegador donde pidió) o *Cancelar el pago* para pedir otra vez.
+- Si se le fue el internet al pedir, ve «Comprobando tu pedido…»: que espere en esa pantalla, sin pedir de nuevo. La tienda averigua sola y le enseña su pedido o le dice «Tu pedido no llegó; confírmalo otra vez.»: ése nunca se hizo ni se cobró, y ya puede pedir otra vez.
 - Si la clienta dice «me salió pendiente en el banco» y su pedido no sale en «Pagados en espera»: es el dinero apartado. Si una caja abrió su pedido, ya se cobró. Si nadie lo abrió a tiempo o el cobro falló, se liberó y no se le cobró: quitar el pendiente depende de su banco y el negocio no lo puede acelerar. En *Ventas* › *Pedidos en línea* › *Bandeja*, en «Últimas 24 horas», el pedido dice «Venció sin respuesta» y «No se cobró la tarjeta» (no se cobró) o «Liberando la tarjeta…» (se está soltando).
 - Mientras espera a que una caja lo abra (hasta 10 minutos), el pedido pagado no sale en la *Bandeja* del panel: se abre y se cobra en la terminal o el POS, nunca en el panel. Sale en el panel al abrirse (en «Por entregar») o, si vence, en «Últimas 24 horas».
 - Si la clienta pagó y ya no había nadie en caja, ve si su pedido sale en la *Bandeja*, en «Pagados en espera». Si sale ahí, ya está cobrado: se cobró al pedir (sólo pasa con *Cobrar con tarjeta aunque no haya nadie en caja* prendida), no vence a los 10 minutos y espera a que ella llegue. Si no sale ahí, revisa «Últimas 24 horas»: «No se cobró la tarjeta» quiere decir que no se le cobró.

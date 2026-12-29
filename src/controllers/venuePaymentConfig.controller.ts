@@ -1,9 +1,9 @@
 import { Request, Response } from 'express'
 import * as venuePaymentConfigService from '../services/venuePaymentConfig.service'
 import { afiliacionPublica, configConAfiliacionesPublicas } from '../utils/afiliacionPublica'
-import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
+import { plazosDeHoy } from '@/services/payments/settlementCalculation.service'
 import { CONFIRMAR_POSICION, POSICION_DESACTUALIZADA, leerConfirmaciones } from '@/services/shared/candadoDePosiciones'
 
 /** El candado de posiciones necesita su código y su detalle para que la pantalla pregunte (los demás errores, como antes). */
@@ -216,19 +216,7 @@ export async function getVenueSettlementInfo(req: Request, res: Response) {
       return res.json({ success: true, data: [] })
     }
 
-    const settlements = await prisma.settlementConfiguration.findMany({
-      where: {
-        merchantAccountId: { in: merchantAccountIds },
-        effectiveTo: null,
-      },
-      select: {
-        merchantAccountId: true,
-        cardType: true,
-        settlementDays: true,
-        settlementDayType: true,
-      },
-      orderBy: { cardType: 'asc' },
-    })
+    const settlements = await plazosDeHoy(merchantAccountIds)
 
     res.json({ success: true, data: settlements })
   } catch (error: any) {

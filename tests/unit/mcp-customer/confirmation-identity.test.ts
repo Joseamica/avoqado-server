@@ -16,10 +16,15 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     product: { findMany: (...a: unknown[]) => mockProducts(...a) },
     staffVenue: { findMany: (...a: unknown[]) => mockMembers(...a) },
+    giftCardActivity: { count: async () => 0 },
   },
 }))
 jest.mock('@/services/dashboard/product.dashboard.service', () => ({ updateProduct: (...a: unknown[]) => mockProductWrite(...a) }))
-jest.mock('@/services/dashboard/team.dashboard.service', () => ({ updateTeamMember: (...a: unknown[]) => mockMemberWrite(...a) }))
+jest.mock('@/services/dashboard/team.dashboard.service', () => ({
+  exigirCorreoParaInvitar: jest.fn(),
+  exigirCambioDePuestoOEstado: jest.fn(),
+  updateTeamMember: (...a: unknown[]) => mockMemberWrite(...a),
+}))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
 const mockGiftCards = jest.fn()
 const mockGiftCardDetail = jest.fn()
@@ -30,6 +35,10 @@ jest.mock('@/services/giftCards/giftCardReports.service', () => ({
   getGiftCardDetail: (...a: unknown[]) => mockGiftCardDetail(...a),
   getGiftCardSummary: jest.fn(),
   getGiftCardLiabilityAging: jest.fn(),
+}))
+jest.mock('@/services/giftCards/giftCardLedger', () => ({
+  ...jest.requireActual('@/services/giftCards/giftCardLedger'),
+  exigirAjusteDentroDelTope: jest.fn(),
 }))
 jest.mock('@/services/giftCards/giftCardSurface.service', () => ({ operarSobreDeGerente: (...a: unknown[]) => mockGiftCardWrite(...a) }))
 jest.mock('@/services/giftCards/giftCardCancel.service', () => ({

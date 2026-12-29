@@ -213,9 +213,16 @@ describe('D1: el horario cambió con la página abierta', () => {
 
   it('🔴 sin apartado se revisa la hora que se va a guardar: un minuto de más o un evento junto al servicio', async () => {
     await ponerHorario('18:00')
-    expect((await reservar('17:00', { duration: 61 })).status).toBe(409)
     await prisma.product.update({ where: { id: productId }, data: { duration: 61 } })
     expect((await reservar('17:00', { productIds: [productId], windowSemantics: 'base' })).status).toBe(409)
+    const de61 = {
+      duration: 61,
+      endsAt: new Date(new Date(a('17:00').startsAt).getTime() + 61 * 60_000).toISOString(),
+      cobroPorServicio: true,
+    }
+    const noCabe = await reservar('17:00', de61)
+    expect([noCabe.status, noCabe.body.code]).not.toEqual([409, 'APPOINTMENT_WINDOW_CHANGED'])
+    expect(noCabe.status).toBe(409)
     await prisma.product.update({ where: { id: productId }, data: { duration: 60 } })
     const [servicio, evento] = await nuevos(cita30, { type: 'EVENT', duration: 30 })
     const juntos = { productId: undefined, productIds: [servicio.id, evento.id] }

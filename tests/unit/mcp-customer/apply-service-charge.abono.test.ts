@@ -17,6 +17,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     order: { findFirst: (...a: unknown[]) => mockOrder(...(a as [])) },
     payment: { groupBy: (...a: unknown[]) => mockCobros(...(a as [])) },
+    orderServiceCharge: { findFirst: jest.fn().mockResolvedValue(null) },
     serviceCharge: { findFirst: jest.fn().mockResolvedValue({ id: 'c1', name: 'Descorche', type: 'FIXED_AMOUNT', value: 20 }) },
   },
 }))

@@ -29,6 +29,7 @@ jest.mock('@/mcp/guard', () => ({
     tienePermiso: () => true,
   }),
 }))
+jest.mock('@/services/master-catalog/catalogGovernance.service', () => ({ revisarGobiernoDelCatalogo: jest.fn() }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLogAction(...(a as [])) }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/services/access/basePlan.service', () => ({

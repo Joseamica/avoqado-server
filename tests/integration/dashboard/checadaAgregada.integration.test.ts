@@ -93,6 +93,13 @@ describe('agregar', () => {
     expect(r.totalHours).toBe(8)
   })
 
+  it('lo que se sabe sin mirar la base se rechaza sin abrir la transacción (hz:3d4be3d8:D1)', async () => {
+    const transaccion = jest.spyOn(prisma, '$transaction')
+    await expect(agregar({ clockOutTime: cdmx('2026-12-15T08:00') })).rejects.toMatchObject({ code: 'SALIDA_ANTES_DE_ENTRADA' })
+    expect(transaccion).not.toHaveBeenCalled()
+    transaccion.mockRestore()
+  })
+
   it('nadie agrega la suya', async () => {
     await expect(agregar({ staffId: m.owner })).rejects.toMatchObject({ statusCode: 403, code: 'SELF_VALIDATION_FORBIDDEN' })
   })

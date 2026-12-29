@@ -90,16 +90,15 @@ function ajustes(o: { minNoticeMin?: number; capacityMode?: 'pacing' | 'per_staf
   } as unknown as ReservationConfig
 }
 
-// Una cita a dos días: 60 min de servicio, 15 de un extra y 30 de preparación.
+// Una cita a dos días: 60 min de servicio, 15 de un extra y 30 de preparación. La página manda los 75 (hz:390a177e:D1).
 const inicio = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 2 * 86_400_000)
-const finDelServicio = new Date(inicio.getTime() + 60 * 60_000)
 const finAceptado = new Date(inicio.getTime() + 75 * 60_000)
 const finDelBloque = new Date(inicio.getTime() + 105 * 60_000)
 
 const solicitud = (o: Partial<CreateReservationInput> = {}): CreateReservationInput => ({
   startsAt: inicio,
-  endsAt: finDelServicio,
-  duration: 60,
+  endsAt: finAceptado,
+  duration: 75,
   channel: 'WEB',
   productId: SERVICIO,
   productIds: [SERVICIO],
@@ -179,7 +178,14 @@ describe('D7 · createReservation: la cita nace pagada', () => {
     prismaMock.$transaction.mockImplementation(async (fn: any) => (typeof fn === 'function' ? fn(prismaMock) : fn))
     prismaMock.$queryRaw.mockResolvedValue([])
     prismaMock.product.findMany.mockResolvedValue([
-      { id: SERVICIO, price: new Prisma.Decimal('500.00'), eventCapacity: null, type: 'APPOINTMENTS_SERVICE', bufferAfterMin: 30 },
+      {
+        id: SERVICIO,
+        price: new Prisma.Decimal('500.00'),
+        eventCapacity: null,
+        type: 'APPOINTMENTS_SERVICE',
+        duration: 60,
+        bufferAfterMin: 30,
+      },
     ] as any)
     prismaMock.staffVenue.findFirst.mockResolvedValue({ venue: { organizationId: 'org-d7' } } as any)
     prismaMock.reservation.findUnique.mockResolvedValue(null)
@@ -318,7 +324,7 @@ describe('D7 · createReservation: la cita nace pagada', () => {
 
   it('una segunda alta (créditos o pago en el local) con el apartado de una cita por pagar → invalidHold y el apartado sigue', async () => {
     // El apartado con la ventana exacta de esta alta: lo único que lo invalida es que es de la cita por pagar.
-    prismaMock.$queryRaw.mockResolvedValueOnce([filaDelApartado({ endsAt: finDelServicio })] as any).mockResolvedValue([])
+    prismaMock.$queryRaw.mockResolvedValueOnce([filaDelApartado({ endsAt: finAceptado })] as any).mockResolvedValue([])
 
     await expect(alta({ appointmentHoldId: APARTADO })).rejects.toMatchObject(ESPERA_APARTADO_INVALIDO)
     expect(prismaMock.reservation.create).not.toHaveBeenCalled()
@@ -569,6 +575,7 @@ describe('D7 · updateReservation: mover una cita no cruza un apartado de pago',
     prismaMock.reservation.update.mockImplementation(async ({ data }: any) => ({ ...original, ...data, confirmationCode: 'RES-RECEP1' }))
   })
 
+  const finDelServicio = new Date(inicio.getTime() + 60 * 60_000)
   const mover = () =>
     updateReservation(NEGOCIO, original.id, { startsAt: inicio, endsAt: finDelServicio }, { writeOrigin: 'DASHBOARD' }, 'recepcion')
 

@@ -684,6 +684,35 @@ const acceptanceBody = z
   .strict('Campo no admitido')
 export type HybridQuoteSnapshot = Awaited<ReturnType<typeof observeHybridQuote>>['quote']
 
+/** Si la cotización todavía se puede aceptar, antes de volver a mirar Stripe. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function juzgarCotizacion(
+  venueId: string,
+  quoteId: string,
+  input: unknown,
+  opciones: { cobroAlVencerId?: string; cobroSinLaDuena?: boolean } = {},
+) {
+  const parsed = acceptanceBody.safeParse(input)
+  if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('. '))
+  const { quoteHash, clientKey } = parsed.data
+  const purchase = await prisma.hybridPurchase.findUnique({ where: { id: quoteId, venueId } })
+  if (!purchase) throw new NotFoundError('Cotización no encontrada.')
+  if (quoteHash !== purchase.quoteHash) throw new ConflictError('La cotización no coincide con la que revisaste.', 'HYBRID_QUOTE_STALE')
+  if (purchase.status !== 'QUOTED') {
+    if (purchase.status === 'EXPIRED' || purchase.status === 'CANCELLED')
+      throw new ConflictError('Este intento terminó. Solicita una cotización nueva.')
+    return { purchase, quoteHash, clientKey, apunte: null }
+  }
+  const apunte = purchase.cobroAlVencerId ?? null
+  if ((opciones.cobroAlVencerId ?? null) !== apunte) throw apunteCambio()
+  if (opciones.cobroSinLaDuena && !apunte) throw new Error('acceptHybridQuote: el cobro sin la dueña sólo es de un apunte')
+  if (!apunte) assertHybridSalesOpen()
+  if (purchase.quoteExpiresAt <= new Date())
+    throw new ConflictError('La cotización venció. Revisa una nueva antes de aceptar.', 'HYBRID_QUOTE_EXPIRED')
+  const existingKey = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
+  if (existingKey && existingKey.id !== quoteId) throw new ConflictError('Esta llave ya corresponde a otro intento.', 'HYBRID_KEY_REUSED')
+  return { purchase, quoteHash, clientKey, apunte }
+}
+
 /**
  * Commits the reservation and accepted terms BEFORE any subscription can be created.
  *
@@ -703,25 +732,8 @@ export async function acceptHybridQuote(
     alAceptar?: (tx: Prisma.TransactionClient, purchase: Prisma.HybridPurchaseGetPayload<Record<string, never>>) => Promise<void>
   } = {},
 ) {
-  const parsed = acceptanceBody.safeParse(input)
-  if (!parsed.success) throw new BadRequestError(parsed.error.issues.map(issue => issue.message).join('. '))
-  const { quoteHash, clientKey } = parsed.data
-  const purchase = await prisma.hybridPurchase.findUnique({ where: { id: quoteId, venueId } })
-  if (!purchase) throw new NotFoundError('Cotización no encontrada.')
-  if (quoteHash !== purchase.quoteHash) throw new ConflictError('La cotización no coincide con la que revisaste.', 'HYBRID_QUOTE_STALE')
-  if (purchase.status !== 'QUOTED') {
-    if (purchase.status === 'EXPIRED' || purchase.status === 'CANCELLED')
-      throw new ConflictError('Este intento terminó. Solicita una cotización nueva.')
-    return purchase
-  }
-  const apunte = purchase.cobroAlVencerId ?? null
-  if ((opciones.cobroAlVencerId ?? null) !== apunte) throw apunteCambio()
-  if (opciones.cobroSinLaDuena && !apunte) throw new Error('acceptHybridQuote: el cobro sin la dueña sólo es de un apunte')
-  if (!apunte) assertHybridSalesOpen()
-  if (purchase.quoteExpiresAt <= new Date())
-    throw new ConflictError('La cotización venció. Revisa una nueva antes de aceptar.', 'HYBRID_QUOTE_EXPIRED')
-  const existingKey = await prisma.hybridPurchase.findUnique({ where: { venueId_clientKey: { venueId, clientKey } } })
-  if (existingKey && existingKey.id !== quoteId) throw new ConflictError('Esta llave ya corresponde a otro intento.', 'HYBRID_KEY_REUSED')
+  const { purchase, quoteHash, clientKey, apunte } = await juzgarCotizacion(venueId, quoteId, input, opciones)
+  if (purchase.status !== 'QUOTED') return purchase
   const saved = purchase.quote as unknown as HybridQuoteSnapshot
   if (saved.schemaVersion !== 1) throw new ConflictError('La cotización requiere una versión compatible.')
   const observed = await observeHybridQuote(venueId, hybridQuoteBody.parse(saved.input), saved.effectiveAt, {

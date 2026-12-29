@@ -14,6 +14,8 @@ keywords:
   - terminal nueva
   - número de serie
   - terminal desactivada
+  - activar la terminal sin código
+  - activar la terminal a distancia
 ---
 
 ## Antes de empezar
@@ -29,6 +31,8 @@ La terminal pide *Activar Terminal* mientras no está activada. El código se pi
 
 ## Problemas frecuentes
 
+- Si no tienes el código, un dueño con varias sucursales puede activarla desde el panel, sin escribir nada: toca el nombre de la sucursal, elige *Todas mis sucursales* o su negocio, abre *Dispositivos*, toca la terminal y luego *Activación Remota*. La terminal pasa sola a *Ingresa tu PIN*; si está apagada, entra así al encenderla.
+- Si *Activación Remota* sale apagado, ahí mismo dice por qué. Si le falta su *Número de Serie*, agrégalo o usa un código.
 - Si aparece «Código de activación expirado. Solicite uno nuevo desde el dashboard.», pide un código nuevo.
 - Si aparece «Código de activación incorrecto. Verifique e intente nuevamente.», revisa el código y escríbelo otra vez.
 - Si aparece «Este código QR es para otro terminal.», usa el código QR de esta terminal: debe traer su mismo *Número de Serie*.

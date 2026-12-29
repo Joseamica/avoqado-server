@@ -14,6 +14,8 @@ keywords:
   - entrar con Google
   - me registré con Google en el panel y el POS me pide contraseña
   - no me deja entrar
+  - ya no tienes acceso a esta sucursal
+  - no access to this venue
   - olvidé mi contraseña
   - no se pudo guardar tu sesión
   - entré a la sucursal equivocada
@@ -52,6 +54,7 @@ En Windows no hay huella ni rostro. Si pasan 3 minutos sin respuesta sale «No r
 - No te preguntó a qué sucursal entrar: sólo pregunta la primera vez en ese aparato, y desde la versión 2.25.85 de la app. En una anterior, cámbiala en *Más* › *Sucursal*.
 - «Tu sesión venció. Vuelve a iniciar sesión.» al tocar la sucursal: pasó mucho tiempo en esa pantalla. Escribe otra vez tu contraseña.
 - «No se pudo guardar tu sesión. Vuelve a intentarlo. Si sigue igual, avisa a tu encargado: puede faltar espacio en este aparato.»: la computadora no pudo guardar tu entrada y por eso nadie quedó adentro. Da clic en *Entendido* en el aviso «No se pudo guardar», libera espacio en el disco y vuelve a dar clic en *Iniciar sesión*. Es lo mismo si al usar *Cambiar usuario* regresas a la portada con ese aviso. Si con espacio libre sigue igual, avisa a soporte.
+- «Sin acceso: Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.» (en una versión anterior sale en inglés, «No access to this venue»): te desactivaron en esa sucursal. El dueño o un gerente te activa otra vez en el panel, en *Equipo*, con el interruptor *Activo* de tu ficha.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
 ## Sin internet

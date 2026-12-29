@@ -6,6 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { prismaMock } from '@tests/__helpers__/setup'
 import { configureToolCatalog, TOOL_EFFECTS } from '@/mcp/catalog'
 import { registerOrderTools } from '@/mcp/tools/orders'
 import { DIRECTORY_TOOLS } from '@/mcp/directory/catalog'
@@ -64,6 +65,9 @@ beforeEach(() => {
   permissions = ['orders:read', 'orders:comp']
   mockReview.mockImplementation(async (_venue, _actor, body) => (body.confirm ? appliedReply() : previewReply()))
   mockAudit.mockResolvedValue(undefined)
+  // La cuenta sigue abierta y sin pagos: la vista previa lo revisa antes de pedir el «sí».
+  prismaMock.order.findUniqueOrThrow.mockResolvedValue({ id: ids.order, status: 'PENDING', paymentStatus: 'PENDING' } as never)
+  prismaMock.payment.count.mockResolvedValue(0)
 })
 afterEach(async () => {
   await client?.close()

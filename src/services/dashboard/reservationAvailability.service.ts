@@ -11,6 +11,9 @@ import {
 } from './appointmentStaffAssignment.service'
 import {
   applyBufferToEndsAt,
+  conSuPreparacion,
+  MAX_BOOKED_PRODUCTS,
+  MAX_BUFFER_AFTER_MIN,
   resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
   resolveCanonicalAppointmentDuration,
@@ -39,9 +42,84 @@ export function effectiveAppointmentPacing(pacingMaxFromSettings: number | null 
 }
 
 /**
+ * hz:bea1acdf:D2: cuántos lugares se ocupan A LA VEZ, como máximo, entre lo que toca un rato. Dos que van una después de la otra ocupan uno
+ * solo, también si una acaba a las 11:00 y la otra empieza a las 11:00. Recibe sólo lo que toca el rato: lo que ya estaba al empezar sigue
+ * ahí, así que el máximo siempre cae adentro.
+ */
+export function maximoALaVez(ocupan: { desde: Date; hasta: Date; lugares: number }[]): number {
+  const cambios = ocupan
+    .flatMap(o => [
+      { hora: o.desde.getTime(), lugares: o.lugares },
+      { hora: o.hasta.getTime(), lugares: -o.lugares },
+    ])
+    // A la misma hora, primero sale quien acaba.
+    .sort((a, b) => a.hora - b.hora || a.lugares - b.lugares)
+  let ahora = 0
+  let maximo = 0
+  for (const cambio of cambios) {
+    ahora += cambio.lugares
+    maximo = Math.max(maximo, ahora)
+  }
+  return maximo
+}
+
+/** Lo que una cita, un evento o un apartado de la lista le quita a la agenda: hasta el fin de su preparación, si la trae. */
+const ocupa = (fila: { startsAt: Date; endsAt: Date; blockedEndsAt?: Date | null }, lugares = 1) => ({
+  desde: fila.startsAt,
+  hasta: fila.blockedEndsAt ?? fila.endsAt,
+  lugares,
+})
+
+/**
+ * Los apartados vivos que tocan [desde, hasta), para la lista de horas y para el cupo. `conPreparacion` (hz:bea1acdf:D1): cada uno ocupa
+ * también la preparación de sus servicios, como la cita que va a ser.
+ */
+async function apartadosVivos(
+  client: Prisma.TransactionClient | typeof prisma,
+  args: {
+    venueId: string
+    desde: Date
+    hasta: Date
+    checkedAt: Date
+    conPreparacion: boolean
+    excludeHoldId?: string
+    excludeReservationId?: string
+  },
+): Promise<{ startsAt: Date; endsAt: Date }[]> {
+  const filas = await client.slotHold.findMany({
+    where: {
+      venueId: args.venueId,
+      classSessionId: null,
+      expiresAt: { gt: args.checkedAt },
+      startsAt: { lt: args.hasta },
+      endsAt: { gt: args.conPreparacion ? new Date(args.desde.getTime() - MAX_BUFFER_AFTER_MIN * 60_000) : args.desde },
+      ...(args.excludeHoldId ? { id: { not: args.excludeHoldId } } : {}),
+    },
+    select: {
+      startsAt: true,
+      endsAt: true,
+      expiresAt: true,
+      productIds: true,
+      heldForReservationId: true,
+      heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+      reservationCheckout: { select: { id: true } },
+    },
+  })
+  // hz:bea1acdf:D2: quien cambia de hora sólo su evento no ocupa el lugar de una cita.
+  const vivos = filas.filter(
+    hold => hold.heldForReservation?.product?.type !== 'EVENT' && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
+  )
+  if (!args.conPreparacion) return vivos
+  return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
+}
+
+/**
  * Counts active reservations + active slot-holds overlapping the given
  * [startsAt, endsAt) window for the appointment product space (i.e. excludes
  * class sessions; those have their own per-session capacity check).
+ *
+ * hz:bea1acdf:D2: cuenta los que coinciden A LA VEZ, no todos los que tocan el rato. `reservations + holds` es el máximo de citas y apartados
+ * JUNTOS (`holds` es lo que los apartados le agregan al de las citas): sumar dos máximos hechos por separado contaría de más.
  *
  * Used by `createHold` and `createReservation` to enforce per-slot pacing
  * without duplicating the where-clause across files. Pass a transaction
@@ -54,43 +132,39 @@ export async function countAppointmentOccupancy(
     venueId: string
     startsAt: Date
     endsAt: Date
+    /**
+     * hz:bea1acdf:D1: el fin con la preparación de esta cita. Lo pasa quien reserva en línea, y entonces también cuenta la preparación de las
+     * demás. Sin él cuenta hasta el fin que ve la clienta: así siguen RECEPCIÓN y la IA, que deciden ellas si la encima.
+     */
+    blockedEndsAt?: Date
     excludeHoldId?: string
     excludeReservationId?: string
     checkedAt?: Date
   },
 ): Promise<{ reservations: number; holds: number }> {
   const checkedAt = args.checkedAt ?? new Date()
-  const [reservations, holdRows] = await Promise.all([
-    client.reservation.count({
+  const hasta = args.blockedEndsAt ?? args.endsAt
+  const [filas, holds] = await Promise.all([
+    client.reservation.groupBy({
+      by: ['startsAt', 'endsAt', 'blockedEndsAt'],
+      _count: true,
       where: {
         venueId: args.venueId,
         status: { in: ACTIVE_RESERVATION_STATUSES },
         classSessionId: null,
         product: { is: { type: 'APPOINTMENTS_SERVICE' } },
-        startsAt: { lt: args.endsAt },
-        endsAt: { gt: args.startsAt },
+        startsAt: { lt: hasta },
+        ...(args.blockedEndsAt ? { blockedEndsAt: { gt: args.startsAt } } : { endsAt: { gt: args.startsAt } }),
         // Reschedule: don't count the reservation being moved against its own
         // target slot (otherwise a pacing=1 venue blocks itself on an adjacent move).
         ...(args.excludeReservationId ? { id: { not: args.excludeReservationId } } : {}),
       },
     }),
-    client.slotHold.findMany({
-      where: {
-        venueId: args.venueId,
-        classSessionId: null,
-        expiresAt: { gt: checkedAt },
-        startsAt: { lt: args.endsAt },
-        endsAt: { gt: args.startsAt },
-        ...(args.excludeHoldId ? { id: { not: args.excludeHoldId } } : {}),
-      },
-      select: {
-        expiresAt: true,
-        heldForReservationId: true,
-        heldForReservation: { select: { status: true } },
-      },
-    }),
+    apartadosVivos(client, { ...args, desde: args.startsAt, hasta, checkedAt, conPreparacion: args.blockedEndsAt !== undefined }),
   ])
-  return { reservations, holds: holdRows.filter(hold => isLiveSlotHold(hold, checkedAt, args.excludeReservationId)).length }
+  const citas = filas.map(fila => ocupa({ ...fila, blockedEndsAt: args.blockedEndsAt && fila.blockedEndsAt }, fila._count))
+  const reservations = maximoALaVez(citas)
+  return { reservations, holds: maximoALaVez([...citas, ...holds.map(hold => ocupa(hold))]) - reservations }
 }
 
 export interface SlotOptions {
@@ -127,6 +201,11 @@ export interface SlotOptions {
    * fecha elegida, y con la noche completa guardarían la 1:00 a. m. un día antes.
    */
   serviceDay?: boolean
+  /**
+   * hz:bea1acdf:D2: las personas de la reserva que se cambia de hora (desde la liga o en el panel), para el cupo de sus eventos. No es
+   * `partySize`, que además filtra las mesas de una cita normal. Lo pone el controlador, nunca una consulta pública.
+   */
+  personasDeLaClienta?: number
 }
 
 export interface AvailableSlot {
@@ -281,6 +360,7 @@ export async function getAvailableSlots(
       tableId: true,
       assignedStaffId: true,
       productId: true,
+      productIds: true,
       product: { select: { type: true } },
       partySize: true,
       status: true,
@@ -311,8 +391,8 @@ export async function getAvailableSlots(
         }),
   ])
 
-  // Get product capacity if productId specified
-  let productCapacity: number | null = null
+  // hz:bea1acdf:D2: el cupo de cada evento que se pide, los mismos que revisa el guardado: todos, y si RECEPCIÓN crea, sólo el primero.
+  const pedidos: { id: string; type: string; eventCapacity: number | null }[] = []
   let productType: string | null = null
   const leadProductId = options.productId ?? canonicalProductIds[0]
   if (leadProductId) {
@@ -321,10 +401,22 @@ export async function getAvailableSlots(
       select: { eventCapacity: true, type: true },
     })
     productType = product?.type ?? null
-    if (product?.eventCapacity && productType !== 'APPOINTMENTS_SERVICE') {
-      productCapacity = Math.floor((product.eventCapacity * onlineCapacityPercent) / 100)
+    if (product) pedidos.push({ ...product, id: leadProductId })
+    if (canonicalProductIds.length > 1 && !(options.ignoreMinNotice && options.fixedDurationMin === undefined)) {
+      const otros = await prisma.product.findMany({
+        where: { id: { in: canonicalProductIds.filter(id => id !== leadProductId) }, venueId },
+        select: { id: true, eventCapacity: true, type: true },
+        take: MAX_BOOKED_PRODUCTS,
+      })
+      pedidos.push(...otros)
     }
+    // En línea, la cita ocupa su lugar aunque la clienta haya elegido antes el evento.
+    if (!options.ignoreMinNotice && pedidos.some(p => p.type === 'APPOINTMENTS_SERVICE')) productType = 'APPOINTMENTS_SERVICE'
   }
+  const cupos = pedidos.flatMap(({ id, type, eventCapacity }) =>
+    eventCapacity && type !== 'APPOINTMENTS_SERVICE' ? [{ id, cupo: Math.floor((eventCapacity * onlineCapacityPercent) / 100) }] : [],
+  )
+  const personas = options.personasDeLaClienta ?? options.partySize ?? 1
 
   // Active slot holds for APPOINTMENTS_SERVICE — counted as soft-reservations
   // so a customer holding a slot via the Square countdown doesn't have it
@@ -335,21 +427,14 @@ export async function getAvailableSlots(
   const isAppointment = productType === 'APPOINTMENTS_SERVICE'
   const activeHolds =
     isAppointment || staffAware
-      ? await prisma.slotHold.findMany({
-          where: {
-            venueId,
-            classSessionId: null,
-            expiresAt: { gt: checkedAt },
-            startsAt: { lt: dayBlockedEnd },
-            endsAt: { gt: dayStart },
-          },
-          select: {
-            startsAt: true,
-            endsAt: true,
-            expiresAt: true,
-            heldForReservationId: true,
-            heldForReservation: { select: { status: true } },
-          },
+      ? await apartadosVivos(prisma, {
+          venueId,
+          desde: dayStart,
+          hasta: dayBlockedEnd,
+          checkedAt,
+          excludeReservationId: options.excludeReservationId,
+          // hz:bea1acdf:D1: al personal (panel y POS) le siguen saliendo las horas de antes: a él el cupo no le cuenta la preparación.
+          conPreparacion: !options.ignoreMinNotice,
         })
       : []
 
@@ -425,9 +510,7 @@ export async function getAvailableSlots(
     // su horario de servicio. Desaparecer del cálculo sería peor que no tener
     // buffer — dejaría vendible un horario realmente ocupado.
     const overlapping = existingReservations.filter(r => r.startsAt < slotBlockedEnd && (r.blockedEndsAt ?? r.endsAt) > slotStart)
-    const overlappingHolds = activeHolds.filter(
-      hold => isLiveSlotHold(hold, checkedAt, options.excludeReservationId) && hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart,
-    )
+    const overlappingHolds = activeHolds.filter(hold => hold.startsAt < slotBlockedEnd && hold.endsAt > slotStart)
     const overlappingAppointments = overlapping.filter(reservation => reservation.product?.type === 'APPOINTMENTS_SERVICE')
 
     // External calendar busy-block check — a single overlap fully blocks the
@@ -440,21 +523,25 @@ export async function getAvailableSlots(
       continue
     }
 
-    // Pacing check: total bookings + active holds in this slot
-    const pacingOccupancy = isAppointment || staffAware ? overlappingAppointments.length + overlappingHolds.length : overlapping.length
-    const pacingFull = effectivePacing !== null && pacingOccupancy >= effectivePacing
+    // Pacing check: bookings + active holds that coincide in this slot (hz:bea1acdf:D2), not every one that touches it. El máximo nunca pasa
+    // de la suma: sólo se calcula si la suma ya llenaría la hora.
+    const tocan = isAppointment || staffAware ? [...overlappingAppointments, ...overlappingHolds] : overlapping
+    const cuentaALaVez = isAppointment || staffAware || productType === 'EVENT'
+    const pacingFull =
+      effectivePacing !== null &&
+      tocan.length >= effectivePacing &&
+      (!cuentaALaVez || maximoALaVez(tocan.map(r => ocupa(r))) >= effectivePacing)
     if (!staffAware && pacingFull) {
       continue
     }
 
-    // Product capacity check (sum partySize, not count reservations)
-    if (leadProductId && productCapacity !== null) {
-      const productOverlap = overlapping.filter(r => r.productId === leadProductId)
-      const occupiedSlots = productOverlap.reduce((sum, r) => sum + r.partySize, 0)
-      if (occupiedSlots + (options.partySize ?? 1) > productCapacity) {
-        continue
-      }
-    }
+    // Cupo de cada evento: personas, no reservas, y las que coinciden a la vez, como al guardar (`exigirCupoDeEventos`).
+    const eventoLleno = cupos.some(({ id, cupo }) => {
+      const delEvento = overlapping.filter(r => r.productId === id || r.productIds.includes(id))
+      const llena = (lugares: number) => lugares + personas > cupo
+      return llena(delEvento.reduce((n, r) => n + r.partySize, 0)) && llena(maximoALaVez(delEvento.map(r => ocupa(r, r.partySize))))
+    })
+    if (eventoLleno) continue
 
     // Table availability
     let slotAvailableTables = tables

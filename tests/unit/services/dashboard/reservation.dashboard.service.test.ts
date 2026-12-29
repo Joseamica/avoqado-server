@@ -39,6 +39,7 @@ import logger from '@/config/logger'
 import * as devolucionDelDeposito from '@/services/payments/devolucionDelDeposito'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { updateReservationBodySchema } from '@/schemas/dashboard/reservation.schema'
 
 // hz:79185340:D6: la vigencia desde la primera clase se prueba contra la base real; aquí sólo importa quién la recalcula.
 jest.mock('@/services/customers/clienteVivo', () => ({ exigirClienteVivo: jest.fn().mockResolvedValue(undefined) }))
@@ -1155,12 +1156,9 @@ describe('Reservation Dashboard Service', () => {
         jest
           .spyOn(reservationSettingsService, 'getReservationSettings')
           .mockResolvedValue(makeReservationSettings({ capacityMode: 'pacing', pacingMaxPerSlot: null }))
-        prismaMock.product.findFirst.mockResolvedValue({
-          id: 'prod-1',
-          price: new Prisma.Decimal(100),
-          eventCapacity: null,
-          type: 'APPOINTMENTS_SERVICE',
-        } as any)
+        const servicio = { id: 'prod-1', price: new Prisma.Decimal(100), eventCapacity: null, type: 'APPOINTMENTS_SERVICE', duration: 60 }
+        prismaMock.product.findFirst.mockResolvedValue(servicio as any)
+        prismaMock.product.findMany.mockResolvedValue([servicio] as any)
         prismaMock.reservation.findUnique.mockResolvedValue(null)
         prismaMock.reservation.create.mockImplementation(async ({ data }: any) => createMockReservation(data))
         const occupancy = jest
@@ -1574,7 +1572,9 @@ describe('Reservation Dashboard Service', () => {
         price: new Prisma.Decimal(100),
         eventCapacity: 2,
       })
-      prismaMock.$queryRaw.mockResolvedValueOnce([{ partySize: 2 }]) // Already full
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        { partySize: 2, startsAt: new Date('2026-03-01T14:00:00Z'), blockedEndsAt: new Date('2026-03-01T15:00:00Z') },
+      ]) // Already full
 
       await expect(
         createReservation(
@@ -2642,6 +2642,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: reservation.assignedStaffId,
         partySize: reservation.partySize,
         classSessionId: reservation.classSessionId,
+        customerId: reservation.customerId ?? null,
         status: reservation.status,
         updatedAt: reservation.updatedAt,
       }
@@ -2697,6 +2698,93 @@ describe('Reservation Dashboard Service', () => {
         select: { venue: { select: { organizationId: true } } },
       })
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+    })
+
+    // hz:01434b10:D5: la app elegía a otro cliente, el SERVIDOR tiraba su id y contestaba bien: «¡Reserva actualizada!» con el de antes.
+    describe('el cliente de una reserva no se cambia al editarla', () => {
+      const deCliente = (customerId: string | null) => {
+        const existing = createMockReservation({ tableId: null, productIds: [], productId: null, customerId })
+        ;(appointmentSlotHoldService.lockReservationForReschedule as jest.Mock).mockResolvedValue(lockedReservation(existing))
+        return existing
+      }
+      const editar = (id: string, customerId: string | null | undefined) =>
+        updateReservation(VENUE_ID, id, { customerId, internalNotes: 'Trae a su hija' }, DASHBOARD_WRITE, STAFF_ID)
+
+      it.each([
+        ['de un cliente a otro', 'cust-ana'],
+        ['de un invitado a un cliente', null],
+      ])('%s ⇒ 400 con qué hacer, y no se guarda nada de ese envío', async (_caso, actual) => {
+        const existing = deCliente(actual)
+        prismaMock.customer.findFirst.mockResolvedValue({ juntadaConId: null } as any)
+
+        await expect(editar(existing.id, 'cust-rosa')).rejects.toMatchObject({
+          statusCode: 400,
+          code: 'RESERVATION_CUSTOMER_LOCKED',
+          message: expect.stringMatching(/cancélala y agenda otra/i),
+        })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['el mismo cliente (las apps instaladas lo mandan siempre)', 'cust-ana'],
+        ['sin cliente', undefined],
+        ['cliente nulo', null],
+      ])('%s ⇒ guarda lo demás y nunca escribe el cliente', async (_caso, mandado) => {
+        const existing = deCliente('cust-ana')
+
+        await editar(existing.id, mandado)
+
+        const { data } = prismaMock.reservation.update.mock.calls[0][0] as any
+        expect(data.internalNotes).toBe('Trae a su hija')
+        expect(data).not.toHaveProperty('customerId')
+      })
+
+      it('el id viejo de una ficha que se juntó con la de la reserva ⇒ es la misma persona: guarda', async () => {
+        const existing = deCliente('cust-ana')
+        prismaMock.customer.findFirst.mockResolvedValue({ juntadaConId: 'cust-ana' } as any)
+
+        await editar(existing.id, 'cust-ana-repetida')
+
+        expect(prismaMock.customer.findFirst).toHaveBeenCalledWith({
+          where: { id: 'cust-ana-repetida', venueId: VENUE_ID },
+          select: { juntadaConId: true },
+        })
+        expect(prismaMock.reservation.update).toHaveBeenCalled()
+      })
+
+      // «Continuar como invitado» en las apps ya instaladas: el nombre y ningún cliente (su JSON omite los nulos, Codex r4).
+      it.each([
+        ['la app la pasa a invitado ⇒ 400', { guestName: 'Beto', partySize: 2 }, true, true],
+        ['la app la pasa a quien se llama igual ⇒ 400', { guestName: 'Ana G', guestEmail: 'otra@example.com' }, true, true],
+        ['la app manda el cliente nulo y un nombre ⇒ 400', { customerId: null, guestName: 'Beto' }, true, true],
+        ['la app conserva al cliente ⇒ guarda', { customerId: 'cust-ana', partySize: 2 }, true, false],
+        [
+          'la app la pasa a un nombre invisible, que para Kotlin no es vacío (Codex r5) ⇒ 400',
+          { guestName: '\uFEFF', guestEmail: 'b@example.com' },
+          true,
+          true,
+        ],
+        ['la app manda el nombre nulo ⇒ guarda', { guestName: null, partySize: 2 }, true, false],
+        ['corregir sólo su contacto ⇒ guarda', { guestPhone: '5599990000' }, true, false],
+        ['fuera de la app, corregir su nombre ⇒ guarda', { guestName: 'Otra' }, undefined, false],
+      ] as const)('con cliente, %s', async (_caso, datos, desdeLaApp, seNiega) => {
+        const existing = deCliente('cust-ana')
+        const intento = updateReservation(VENUE_ID, existing.id, datos as any, DASHBOARD_WRITE, STAFF_ID, { desdeLaApp })
+        if (seNiega) await expect(intento).rejects.toMatchObject({ statusCode: 400, code: 'RESERVATION_CUSTOMER_LOCKED' })
+        else await intento
+        expect(prismaMock.reservation.update).toHaveBeenCalledTimes(seNiega ? 0 : 1)
+      })
+
+      it('la de un invitado sí cambia de nombre', async () => {
+        const existing = deCliente(null)
+        await updateReservation(VENUE_ID, existing.id, { guestName: 'Rosa' }, DASHBOARD_WRITE, STAFF_ID, { desdeLaApp: true })
+        expect((prismaMock.reservation.update.mock.calls[0][0] as any).data.guestName).toBe('Rosa')
+      })
+
+      it('el esquema deja pasar el cliente: si lo tira, el SERVIDOR no puede avisar', () => {
+        expect(updateReservationBodySchema.parse({ customerId: 'cust-rosa' })).toEqual({ customerId: 'cust-rosa' })
+        expect(updateReservationBodySchema.parse({ customerId: null })).toEqual({ customerId: null })
+      })
     })
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola. El «Reagendar» de citas (panel, POS y MCP) le cambiaba la hora
@@ -3597,6 +3685,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: existing.assignedStaffId,
         partySize: existing.partySize,
         classSessionId: null,
+        customerId: existing.customerId ?? null,
         status: existing.status,
         updatedAt: existing.updatedAt,
       })
@@ -3662,6 +3751,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: existing.assignedStaffId,
         partySize: existing.partySize,
         classSessionId: existing.classSessionId,
+        customerId: existing.customerId ?? null,
         status: existing.status,
         updatedAt: existing.updatedAt,
       })
@@ -3717,6 +3807,7 @@ describe('Reservation Dashboard Service', () => {
         assignedStaffId: existing.assignedStaffId,
         partySize: existing.partySize,
         classSessionId: null,
+        customerId: existing.customerId ?? null,
         status: existing.status,
         updatedAt: existing.updatedAt,
       })
@@ -5038,6 +5129,7 @@ describe('rescheduleAppointmentReservation', () => {
       venueId: VENUE,
       confirmationCode: 'RES-APPT1',
       status: 'CONFIRMED',
+      customerId: null as string | null,
       classSessionId: null,
       productId: 'product-1',
       productIds: ['product-1', 'product-2'],
@@ -5073,6 +5165,7 @@ describe('rescheduleAppointmentReservation', () => {
       assignedStaffId: reservation.assignedStaffId,
       partySize: reservation.partySize,
       classSessionId: reservation.classSessionId,
+      customerId: reservation.customerId ?? null,
       status: reservation.status,
       updatedAt: reservation.startsAt,
     }
@@ -5452,6 +5545,7 @@ describe('rescheduleAppointmentReservation', () => {
       staffId: 'staff-1',
       startsAt: newStart,
       endsAt: newEnd,
+      blockedEndsAt: newEnd, // sin preparación, ocupa hasta que termina (hz:bea1acdf:D1)
       checkedAt: new Date('2026-08-01T10:00:00.000Z'),
       excludeReservationId: 'res-appt-1',
       excludeHoldId: 'h1',
@@ -5800,6 +5894,20 @@ describe('rescheduleAppointmentReservation', () => {
       expect(prismaMock.reservation.update).not.toHaveBeenCalled()
     })
 
+    // hz:01434b10:D5, Codex r1 #2: «cancélala y agenda otra» también dejaría la cuenta suelta.
+    it.each([{ customerId: 'cust-otra' }, { customerId: 'cust-otra', partySize: 2 }])(
+      'con cuenta y otro cliente (%j): manda el aviso de la cuenta',
+      async cambio => {
+        conCuenta()
+        await expect(updateReservation(VENUE, 'res-appt-1', cambio, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject({
+          code: 'RESERVATION_HAS_ORDER_EDIT_LOCKED',
+          message:
+            'Esta reserva ya tiene su cuenta RES-14508324, a nombre de su cliente: no puede cambiar de cliente. Revisa esa cuenta antes de cancelarla.',
+        })
+        expect(prismaMock.reservation.update).not.toHaveBeenCalled()
+      },
+    )
+
     // Codex r1 #5: el freno del paquete manda a cancelar la reserva, y su cuenta se quedaría suelta.
     it('pagada con paquete y con cuenta: manda el aviso de la cuenta', async () => {
       conCuenta()
@@ -5907,7 +6015,7 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
   beforeEach(() => {
     jest.restoreAllMocks()
     jest.resetAllMocks()
-    prismaMock.reservation.count.mockResolvedValue(0)
+    prismaMock.reservation.groupBy.mockResolvedValue([])
     prismaMock.slotHold.findMany.mockResolvedValue([])
   })
 
@@ -5918,7 +6026,7 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
       endsAt: new Date(Date.now() + 60_000),
       excludeReservationId: 'res-self',
     })
-    expect(prismaMock.reservation.count).toHaveBeenCalledWith(
+    expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: { not: 'res-self' } }) }),
     )
   })
@@ -5929,12 +6037,16 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
       startsAt: new Date(),
       endsAt: new Date(Date.now() + 60_000),
     })
-    const where = prismaMock.reservation.count.mock.calls[0][0].where
+    const where = prismaMock.reservation.groupBy.mock.calls[0][0].where
     expect(where.id).toBeUndefined()
   })
 
-  it('counts only active appointment-service reservations with conservative overlap predicates', async () => {
-    prismaMock.reservation.count.mockResolvedValue(2)
+  it('counts only active appointment-service reservations, the ones that coincide and not one after the other (hz:bea1acdf:D2)', async () => {
+    const hora = (hhmm: string) => new Date(`2026-07-21T${hhmm}:00.000Z`)
+    prismaMock.reservation.groupBy.mockResolvedValue([
+      { startsAt: hora('14:30'), endsAt: hora('15:30'), blockedEndsAt: hora('15:45'), _count: 1 },
+      { startsAt: hora('15:30'), endsAt: hora('16:30'), blockedEndsAt: hora('16:30'), _count: 2 },
+    ])
     const startsAt = new Date('2026-07-21T15:00:00.000Z')
     const endsAt = new Date('2026-07-21T16:00:00.000Z')
 
@@ -5943,7 +6055,9 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
       holds: 0,
     })
 
-    expect(prismaMock.reservation.count).toHaveBeenCalledWith({
+    expect(prismaMock.reservation.groupBy).toHaveBeenCalledWith({
+      by: ['startsAt', 'endsAt', 'blockedEndsAt'],
+      _count: true,
       where: {
         venueId: 'v1',
         status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
@@ -5957,7 +6071,8 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
 
   it('classifies normal and reschedule holds with one captured checkedAt', async () => {
     const checkedAt = new Date('2026-07-21T14:00:00.000Z')
-    prismaMock.slotHold.findMany.mockResolvedValue([
+    const rato = { startsAt: new Date('2026-07-21T15:00:00.000Z'), endsAt: new Date('2026-07-21T16:00:00.000Z') }
+    const apartados = [
       {
         id: 'normal-live',
         expiresAt: new Date('2026-07-21T14:10:00.000Z'),
@@ -5988,16 +6103,13 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         heldForReservationId: null,
         heldForReservation: null,
       },
-    ])
+    ]
+    prismaMock.slotHold.findMany.mockResolvedValue(apartados.map(apartado => ({ ...apartado, ...rato })))
 
-    await expect(
-      countAppointmentOccupancy(prismaMock, {
-        venueId: 'v1',
-        startsAt: new Date('2026-07-21T15:00:00.000Z'),
-        endsAt: new Date('2026-07-21T16:00:00.000Z'),
-        checkedAt,
-      }),
-    ).resolves.toEqual({ reservations: 0, holds: 3 })
+    await expect(countAppointmentOccupancy(prismaMock, { venueId: 'v1', ...rato, checkedAt })).resolves.toEqual({
+      reservations: 0,
+      holds: 3,
+    })
   })
 
   it('retains hold exclusion and requests only the parent fields needed for liveness', async () => {
@@ -6023,9 +6135,13 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         id: { not: 'hold-self' },
       },
       select: {
+        startsAt: true,
+        endsAt: true,
         expiresAt: true,
+        productIds: true,
         heldForReservationId: true,
-        heldForReservation: { select: { status: true } },
+        heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+        reservationCheckout: { select: { id: true } },
       },
     })
   })

@@ -117,6 +117,11 @@ export async function rechazarCargoSiYaHayDinero(
   if (cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
 }
 
+export async function exigirCargoSinAplicar(db: Prisma.TransactionClient, orderId: string, serviceChargeId: string): Promise<void> {
+  const already = await db.orderServiceCharge.findFirst({ where: { orderId, serviceChargeId } })
+  if (already) throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+}
+
 /** Monto de un cargo sobre la base (subtotal − descuentos) de la cuenta. */
 /** La fórmula compartida (`importeDeCargo`): el mismo número que después escribe el recálculo (Codex r4 #2). */
 function computeAmount(type: 'PERCENTAGE' | 'FIXED_AMOUNT', value: number, base: Prisma.Decimal | number): number {
@@ -206,8 +211,7 @@ export async function applyServiceChargeInTransaction(
   })
   if (!charge) throw new NotFoundError('Cobro por servicio no encontrado')
 
-  const already = await tx.orderServiceCharge.findFirst({ where: { orderId, serviceChargeId } })
-  if (already) throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+  await exigirCargoSinAplicar(tx, orderId, serviceChargeId)
 
   const base = baseDeCargos(order.subtotal, order.discountAmount)
   const amount = computeAmount(charge.type, Number(charge.value), base)

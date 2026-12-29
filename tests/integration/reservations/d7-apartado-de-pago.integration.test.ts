@@ -224,10 +224,10 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
       data: { allowCustomerReschedule: true, minHoursBeforeCancel: null },
     })
     // Otra clienta paga la cita de las 11:00 (apartado hasta las 12:30). Esta cita se quiere pasar a las 10:00: su servicio
-    // termina a las 11:00 (el apartado para reagendar sí se da), pero su preparación llega a las 11:30.
-    await apartado({ startsAt: a(10, 11), endsAt: a(10, 12, 30), conCitaPorPagar: true })
+    // termina a las 11:00, pero su preparación llega a las 11:30. Aquí apartó antes, para llegar al choque final.
     const existente = await citaExistente(a(10, 7))
     const paraReagendar = await mintRescheduleAppointmentHold({ venueId, reservationId: existente.id, requestedStartsAt: a(10, 10) })
+    await apartado({ startsAt: a(10, 11), endsAt: a(10, 12, 30), conCitaPorPagar: true })
 
     await expect(
       rescheduleAppointmentReservation({
@@ -241,6 +241,11 @@ describe('D7 · el apartado de una cita por pagar en el choque final de profesio
     ).rejects.toMatchObject({ statusCode: 409, message: 'El profesionista no está disponible en ese horario' })
 
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: existente.id } })).startsAt).toEqual(a(10, 7))
+
+    // Y con el de pago ya puesto, ni siquiera aparta (hz:bea1acdf:D1).
+    await expect(
+      mintRescheduleAppointmentHold({ venueId, reservationId: existente.id, requestedStartsAt: a(10, 10) }),
+    ).rejects.toMatchObject({ statusCode: 409, message: 'Este horario ya no está disponible. Por favor elige otro horario.' })
 
     // Sin el apartado de pago (ya venció), el mismo cambio sí pasa con su bloque completo.
     await prisma.slotHold.updateMany({

@@ -10,6 +10,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
+import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
@@ -21,7 +22,7 @@ import { quoteCart } from '@/services/online-ordering/quote.service'
 import { cancelOnlineOrderByStaff, markOnlineOrderDelivered, markOnlineOrderReady } from '@/services/online-ordering/transitions.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
 import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
-import { OTRO_DIA, PESOS, SIN_HORARIO, hastaQue, mundoYaLlego, planPerdido } from './alLlegar.mundo'
+import { OTRO_DIA, PESOS, SIN_HORARIO, TZ, hastaQue, mundoYaLlego, planPerdido } from './alLlegar.mundo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
@@ -231,6 +232,17 @@ describe('pedir sin caja prendida · «Ya llegó» convierte el guardado en el f
       await prisma.product.update({ where: { id: m.productoP }, data: { price: 100 } })
     }
     await sinEscribir(g)
+  })
+
+  it('hz:2eb4740a:D4 · pidió con su cupón y llega fuera de sus días, o el dueño los cambió mientras: se respeta, sin «cambió el total»', async () => {
+    const c = await clienta({})
+    const cc = await cupon()
+    const g = await guardado({ customerId: c.id, telefono: c.phone, beneficios: { cupon: cc.codigo }, total: '180.00' })
+    const manana = Number(formatInTimeZone(new Date(Date.now() + 86_400_000), TZ, 'i')) % 7
+    await prisma.discount.update({ where: { id: cc.discountId }, data: { daysOfWeek: [manana] } })
+    const r = await convertir(g.id)
+    expect(r).toMatchObject({ outcome: 'OK' })
+    expect(await totalDe(r.orderId!)).toBe('180.00')
   })
 
   it('confirmó quitar el cupón y antes del segundo toque se gastan los puntos: quita los dos y nunca vuelve a meter el cupón', async () => {

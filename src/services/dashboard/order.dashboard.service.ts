@@ -40,6 +40,7 @@ import {
   assertOrderCancellableUnderLock,
   avisarOrdenCancelada,
   devolverCanjesDeVentaAnuladaEnTx,
+  rechazarSiNoSePuedeCancelar,
 } from '../shared/orderCancelGuard'
 // La ÚNICA definición de "qué cuenta como pagado y cuánto se devolvió" — la
 // misma que usan los cuatro canales de cobro, para que la pantalla no pueda
@@ -49,6 +50,7 @@ import { sinReversoDelAnticipo } from '../reservation/reservationPrepaymentPredi
 import { ORDEN_RECIBO_CANONICO } from '../shared/reciboCanonico'
 import {
   bloquearCuentaParaEditar,
+  MENSAJE_CUENTA_JUNTADA,
   notarDineroEnFolioCerradoEnTx,
   rechazarSiCuentaAnuladaEnTx,
   rechazarCobroNuevoSobreCancelada,
@@ -1068,6 +1070,35 @@ export async function deleteOrder(venueId: string, orderId: string, performedBy?
   return cancelledOrder
 }
 
+const CANCELAR_SIN_COBRAR = {
+  contarPagosRegistrados: true,
+  rechazarYaCancelada: true,
+  rechazarCuentaDeMesa: true,
+  mensajeConDinero:
+    'Esta cuenta tiene pagos registrados y no se puede cancelar. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+}
+
+async function exigirQueNoSeaDeMesaNiEnLinea(db: Prisma.TransactionClient, venueId: string, orderId: string) {
+  const order = await db.order.findFirst({
+    where: { id: orderId, venueId },
+    select: {
+      ...{ id: true, tableId: true, onlineOrder: { select: { id: true } } },
+      ...{ mergedIntoOrderId: true, source: true, posRawData: true, status: true, paymentStatus: true },
+    },
+  })
+  if (!order) throw new NotFoundError('Esta cuenta no existe en este negocio.')
+  if (order.tableId) throw new BadRequestError(MENSAJE_CUENTA_DE_MESA, 'ORDER_IS_TABLE')
+  if (order.onlineOrder) throw new BadRequestError('Es un pedido en línea: cancélalo desde «Pedidos en línea».', 'ORDER_IS_ONLINE')
+  return order
+}
+
+/** Las reglas de `cancelarCuentaSinCobrar` sin candados ni escrituras: el asistente las corre antes de pedir el «sí» (hz:3d4be3d8:D1). */
+export async function exigirCuentaCancelable(venueId: string, orderId: string): Promise<void> {
+  const order = await exigirQueNoSeaDeMesaNiEnLinea(prisma, venueId, orderId)
+  if (order.mergedIntoOrderId) throw new BadRequestError(MENSAJE_CUENTA_JUNTADA, 'ORDER_CANCELLED_NO_EDIT')
+  await rechazarSiNoSePuedeCancelar(prisma, order, { venueId, orderId }, CANCELAR_SIN_COBRAR)
+}
+
 /**
  * «Cancelar orden» del panel (Amaena, 30-oct): el negocio quita una cuenta que nunca se va a cobrar, con motivo. Es la MISMA
  * cancelación del POS (`cancelOrderInTransaction`: candados, vales, sobres, comandas y aviso), más lo que el panel exige:
@@ -1088,23 +1119,11 @@ export async function cancelarCuentaSinCobrar(
   const result = await withDeadlockRetry(
     async tx => {
       // La mesa y el pedido en línea no cambian bajo una cancelación: se leen sin candado, antes del orden de candados del POS.
-      const order = await tx.order.findFirst({
-        where: { id: orderId, venueId },
-        select: { id: true, tableId: true, onlineOrder: { select: { id: true } } },
-      })
-      if (!order) throw new NotFoundError('Esta cuenta no existe en este negocio.')
       // La mesa se vuelve a revisar bajo el candado (`rechazarCuentaDeMesa`): ésta sólo evita tomar candados de más.
-      if (order.tableId) throw new BadRequestError(MENSAJE_CUENTA_DE_MESA, 'ORDER_IS_TABLE')
-      if (order.onlineOrder) {
-        throw new BadRequestError('Es un pedido en línea: cancélalo desde «Pedidos en línea».', 'ORDER_IS_ONLINE')
-      }
+      await exigirQueNoSeaDeMesaNiEnLinea(tx, venueId, orderId)
       return cancelOrderInTransaction(tx, venueId, orderId, undefined, staffId, undefined, {
-        contarPagosRegistrados: true,
+        ...CANCELAR_SIN_COBRAR,
         rechazarJuntada: true,
-        rechazarYaCancelada: true,
-        rechazarCuentaDeMesa: true,
-        mensajeConDinero:
-          'Esta cuenta tiene pagos registrados y no se puede cancelar. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
       })
     },
     { etiqueta: 'cancelarCuentaSinCobrar', ...ORDER_LOCK_WAIT_BUDGET },

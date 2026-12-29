@@ -18,6 +18,8 @@ keywords:
   - disponibilidad
   - cierro a las 2 de la mañana
   - horario después de medianoche
+  - algunos servicios o complementos cambiaron
+  - la duración cambió
 ---
 
 ## Antes de empezar
@@ -39,4 +41,5 @@ Reservaciones es para los negocios que tienen incluida esa función. *Reservacio
 - Si cierras después de la medianoche, escríbelo tal cual en *Editar disponibilidad*: viernes de 18:00 a 02:00. Debajo sale «Viernes: cierra a las 2:00 del sábado». En tu página, quien elige el viernes ve también esas horas de la madrugada, aunque el sábado esté cerrado. En el *Calendario* del panel salen el sábado, que es su fecha.
 - Si *Listo* está apagado, lee el aviso rojo: un horario se encima con otro, o abre y cierra a la misma hora, o a un día le falta una hora («Jueves: falta una hora»). Pon la hora que falta o quita ese horario.
 - Si una clienta elige una hora y su página dice «Este horario ya no está disponible», otra persona la tomó o cambiaste tu horario mientras ella reservaba. Que elija otra hora de la lista, que ya sale corregida.
+- Si su página dice «Algunos servicios o complementos cambiaron. Revisa tu cita.» o «La duración cambió», cambiaste cuánto dura ese servicio mientras ella reservaba. Que elija otra vez la hora: la lista ya sale con la duración nueva y sus servicios siguen puestos.
 - El horario de *Editar disponibilidad* se repite todas las semanas. *Cambio único*, para una sola fecha, todavía no se puede usar: dice «Muy pronto».

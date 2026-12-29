@@ -224,29 +224,32 @@ describe('mintNormalAppointmentHold', () => {
     })
   })
 
-  it('keeps a legacy raw interval and null marker after validating its duration floor and modifiers', async () => {
-    const floor = jest.spyOn(windowService, 'assertLegacyAppointmentDurationFloor')
-    const modifiers = jest.spyOn(modifierService, 'resolveModifierSelections')
+  it('sin `base`, el fin que manda la página ya trae los extras: se aparta y se cuenta el rato de hoy (hz:390a177e:D1)', async () => {
+    const window = jest.spyOn(windowService, 'resolveAppointmentWindow')
+    const capacity = jest.spyOn(availabilityService, 'countAppointmentOccupancy')
 
     await mintNormalAppointmentHold({
       venueId,
       startsAt,
-      endsAt: rawEndsAt,
+      endsAt: finalEndsAt,
       productIds: [productId],
       modifierSelections: [{ productId, modifierId: 'modifier-1' }],
     })
 
-    expect(floor).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ venueId, productIds: [productId], rawDurationMin: 60 }))
-    expect(modifiers).toHaveBeenCalledTimes(1)
+    expect(window).toHaveBeenCalledWith(
+      prismaMock,
+      expect.objectContaining({ venueId, productIds: [productId], baseEndsAt: finalEndsAt, traeExtras: true }),
+    )
+    expect(capacity).toHaveBeenCalledWith(prismaMock, expect.objectContaining({ startsAt, endsAt: finalEndsAt }))
     expect(prismaMock.slotHold.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ endsAt: rawEndsAt, windowSemantics: null }),
+      data: expect.objectContaining({ endsAt: finalEndsAt, windowSemantics: null }),
       select: { id: true, expiresAt: true, staffId: true },
     })
   })
 
-  it('does not lock or write when the legacy staff-aware duration floor fails', async () => {
+  it('si la duración cambió, ni candado ni apartado', async () => {
     jest
-      .spyOn(windowService, 'assertLegacyAppointmentDurationFloor')
+      .spyOn(windowService, 'resolveAppointmentWindow')
       .mockRejectedValue(Object.assign(new Error('changed'), { statusCode: 409, code: 'APPOINTMENT_WINDOW_CHANGED' }))
     const lock = jest.spyOn(assignmentService, 'lockAppointmentVenue')
 
@@ -331,6 +334,7 @@ describe('mintRescheduleAppointmentHold', () => {
     jest.spyOn(windowService, 'resolveAppointmentWindow').mockRejectedValue(new Error('reschedule must not resolve a canonical window'))
     jest.spyOn(modifierService, 'resolveModifierSelections').mockRejectedValue(new Error('reschedule must not re-sum modifiers'))
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'UTC' } as any)
+    prismaMock.product.findMany.mockResolvedValue([{ bufferAfterMin: 15 }] as any)
     prismaMock.externalBusyBlock.findFirst.mockResolvedValue(null)
     prismaMock.slotHold.deleteMany.mockResolvedValue({ count: 1 } as any)
     prismaMock.slotHold.create.mockImplementation(async ({ data }: any) => ({
@@ -456,6 +460,7 @@ describe('mintRescheduleAppointmentHold', () => {
         venueId,
         startsAt: requestedStartsAt,
         endsAt: new Date(requestedStartsAt.getTime() + 60 * 60_000),
+        blockedEndsAt: new Date(requestedStartsAt.getTime() + 75 * 60_000),
         checkedAt: new Date('2026-08-01T10:00:04.000Z'),
         excludeReservationId: 'reservation-1',
       })
@@ -653,6 +658,7 @@ describe('reschedule policy and locked hold identity', () => {
     assignedStaffId: 'staff-1',
     partySize: 2,
     classSessionId: null,
+    customerId: null,
     status: 'CONFIRMED',
     updatedAt: startsAt,
   }

@@ -19,6 +19,8 @@ jest.mock('@/mcp/guard', () => ({
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/dashboard/team.dashboard.service', () => ({
+  exigirCorreoParaInvitar: jest.fn(),
+  exigirCambioDePuestoOEstado: jest.fn(),
   inviteTeamMember: jest.fn(),
   updateTeamMember: (...a: unknown[]) => mockUpdate(...(a as [])),
 }))

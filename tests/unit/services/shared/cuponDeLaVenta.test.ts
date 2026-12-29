@@ -83,6 +83,10 @@ describe('textoDeRechazoDeCupon', () => {
     [{ errorCode: 'MIN_PURCHASE', limite: 150 }, 'Este cupón pide una compra mínima de $150.00.'],
     [{ errorCode: 'CUSTOMER_LIMIT', limite: 1 }, 'Este cliente ya usó este cupón 1 vez.'],
     [{ errorCode: 'CUSTOMER_LIMIT', limite: 3 }, 'Este cliente ya usó este cupón 3 veces.'],
+    [
+      { errorCode: 'OUT_OF_SCHEDULE', horario: 'lun a vie, de 5:00 pm a 7:00 pm' },
+      'Fuera de horario. Este cupón vale lun a vie, de 5:00 pm a 7:00 pm.',
+    ],
     [{}, 'Este cupón no es válido.'],
   ])('%j', (r, texto) => {
     expect(textoDeRechazoDeCupon(r as any)).toBe(texto)
@@ -132,6 +136,28 @@ describe('cuponDeLaVenta', () => {
     const c = await cuponDeLaVenta(prismaMock as any, 'v-1', ' desc10 ', 100, null)
     expect(prismaMock.couponCode.findFirst.mock.calls[0][0]?.where).toMatchObject({ code: 'DESC10', discount: { venueId: 'v-1' } })
     expect(c).toMatchObject({ id: 'cup-1', code: 'DESC10', discount: { id: 'd-1', venueId: 'v-1' } })
+  })
+
+  describe('hz:2eb4740a:D4 · fuera de sus días u horas', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-29T03:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] }) // lunes 9:00 pm en CDMX
+      const horario = { daysOfWeek: [1, 2, 3, 4, 5], timeFrom: '17:00', timeUntil: '19:00', venue: { timezone: 'America/Mexico_City' } }
+      prismaMock.couponCode.findFirst.mockResolvedValue(cuponDb({}, horario) as any)
+    })
+    afterEach(() => jest.useRealTimers())
+
+    it('ponerlo (la tienda en línea) se rechaza con su horario', async () => {
+      await expect(cuponDeLaVenta(prismaMock as any, 'v-1', 'DESC10', 100, null)).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Fuera de horario. Este cupón vale lun a vie, de 5:00 pm a 7:00 pm.',
+      })
+    })
+
+    it('cobrar lo que ya estaba puesto no se rechaza: el dinero ya se recibió', async () => {
+      await expect(cuponDeLaVenta(prismaMock as any, 'v-1', 'DESC10', 100, null, { yaPuesto: true })).resolves.toMatchObject({
+        id: 'cup-1',
+      })
+    })
   })
 
   it('un cupón por producto o categoría se rechaza: no se reparte a toda la cuenta', async () => {

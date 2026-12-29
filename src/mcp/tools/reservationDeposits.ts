@@ -288,6 +288,8 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
       }
       return enDosPasos('request_reservation_deposit', 'reservations:update', de, pedido, yaHecho, async ({ cita }) => {
         const a = { venueId: cita.venueId, reservationId: cita.id, staffId }
+        /** El anticipo del que habla el «sí»: si al hacerlo ya es otro, no se toca. */
+        const ese = { ...a, pedidoEl: cita.depositRequestedAt ?? undefined }
         const { phone } = contactoDeLaReserva(cita)
 
         if (action === 'remove') {
@@ -296,7 +298,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
           return {
             queSeHace: [`Se quita el anticipo de ${cuanto} que se le pidió y su liga deja de servir.`],
             hacer: async () => {
-              await quitarAnticipo({ ...a, procedencia: await mcpProvenance(scope) })
+              await quitarAnticipo({ ...ese, procedencia: await mcpProvenance(scope) })
               return () => ({ message: `Listo: se quitó el anticipo de ${cuanto} y su liga ya no sirve.` })
             },
           }
@@ -312,7 +314,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
               ...(cita.depositLinkSentAt ? [`La última vez salió el ${enSuHora(cita.depositLinkSentAt, cita)}.`] : []),
             ],
             hacer: async () => {
-              const whatsapp = await reenviarLigaDelAnticipo({ ...a, procedencia: await mcpProvenance(scope) })
+              const whatsapp = await reenviarLigaDelAnticipo({ ...ese, procedencia: await mcpProvenance(scope) })
               return () => ({
                 whatsapp,
                 ...(whatsapp === 'SENT'
