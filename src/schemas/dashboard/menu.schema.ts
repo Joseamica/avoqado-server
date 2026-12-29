@@ -375,7 +375,11 @@ export type CreateProductDto = z.infer<typeof CreateProductSchema>['body']
 export const UpdateProductSchema = z.object({
   body: ProductBodyBase.partial()
     // Versión que el panel obtuvo en su paso anterior (asistente de producto): si cambió en medio, 409 PRODUCT_CHANGED. Opcional.
-    .extend({ expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional() })
+    .extend({
+      expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
+      // Con qué forma de venta se vio el precio que viaja (por kilo o por pieza): si ya es otra, el mismo 409. Opcional.
+      expectedSoldByWeight: z.boolean({ invalid_type_error: 'La forma de venta esperada no es válida' }).optional(),
+    })
     .refine(nonInventoriableRefine, nonInventoriableMessage),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),

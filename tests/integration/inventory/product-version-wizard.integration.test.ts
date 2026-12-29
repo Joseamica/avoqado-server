@@ -160,3 +160,33 @@ describe('versión esperada (Codex r4 #1)', () => {
     expect((await producto()).trackInventory).toBe(true)
   })
 })
+
+// hz:2cf27d4c:D3: el panel manda sólo lo que cambió la persona. Un precio escrito «por pieza» no puede caer en un producto que otro ya
+// pasó a «por kilo»: el panel dice con qué forma de venta lo vio y el SERVIDOR lo comprueba en la misma escritura.
+describe('forma de venta con la que la persona vio el precio (expectedSoldByWeight)', () => {
+  it('🔴 $25 por pieza no queda como $25 por kilo: 409 y no se escribe nada', async () => {
+    await updateProduct(ids.venue, ids.product, { soldByWeight: true, price: 400, cost: 90 }, actor) // el gerente lo pasó a kilo
+
+    await expect(updateProduct(ids.venue, ids.product, { price: 25, expectedSoldByWeight: false }, actor)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCT_CHANGED',
+    })
+    const p = await producto()
+    expect([p.price.toString(), p.cost?.toString(), p.soldByWeight]).toEqual(['400', '90', true])
+  })
+
+  it('si sigue igual, guarda el precio y no toca lo demás que otro cambió', async () => {
+    await updateProduct(ids.venue, ids.product, { name: 'Libreta A5', cost: 22 }, actor)
+    await updateProduct(ids.venue, ids.product, { price: 25, expectedSoldByWeight: false }, actor)
+    const p = await producto()
+    expect([p.price.toString(), p.cost?.toString(), p.name]).toEqual(['25', '22', 'Libreta A5'])
+  })
+
+  it('un servicio viejo (SERVICE) no se puede poner con existencias aunque no viaje el tipo', async () => {
+    await prisma.product.update({ where: { id: ids.product }, data: { type: 'SERVICE', trackInventory: false, inventoryMethod: null } })
+    await expect(updateProduct(ids.venue, ids.product, { trackInventory: true, inventoryMethod: 'QUANTITY' }, actor)).rejects.toMatchObject(
+      { statusCode: 400 },
+    )
+    expect((await producto()).trackInventory).toBe(false)
+  })
+})
