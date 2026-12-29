@@ -156,7 +156,32 @@ export function mpToCheckoutStatus(mpStatus: string): 'PENDING' | 'COMPLETED' | 
   }
 }
 
+/** Pausas antes de repetir un envío del que no se supo nada. Con el cliente esperando: en el peor caso (MP mudo) agregan 23 s. */
+const PAUSAS_MS = [1_000, 2_000]
+
+/**
+ * Cobra. Si se pierde la respuesta, repite el MISMO envío con la MISMA llave, como pide MP: si ya había cobrado, devuelve ese cobro y no
+ * hace otro (medido en su ambiente de prueba: 423 mientras el primero va en camino y luego 200 con el mismo número, hz:57ef22f9:D4).
+ * Si tampoco así se sabe, sube el PRIMER error: un «no» a la repetición no prueba que el primero no cobró.
+ */
 export async function createPayment(p: CreatePaymentParams): Promise<PaymentResult> {
+  try {
+    return await enviarPago(p, 30_000)
+  } catch (primero) {
+    if (mpDijoQueNo(primero)) throw primero
+    for (const pausa of PAUSAS_MS) {
+      await new Promise(listo => setTimeout(listo, pausa))
+      try {
+        return await enviarPago(p, 10_000)
+      } catch (error) {
+        if (mpDijoQueNo(error)) break
+      }
+    }
+    throw primero
+  }
+}
+
+async function enviarPago(p: CreatePaymentParams, timeout: number): Promise<PaymentResult> {
   try {
     const { data } = await axios.post<PaymentResult>(
       `${API_BASE}/v1/payments`,
@@ -188,7 +213,7 @@ export async function createPayment(p: CreatePaymentParams): Promise<PaymentResu
           'Content-Type': 'application/json',
           'X-Idempotency-Key': p.idempotencyKey,
         },
-        timeout: 30000,
+        timeout,
       },
     )
     return data
@@ -203,12 +228,12 @@ export async function createPayment(p: CreatePaymentParams): Promise<PaymentResu
 }
 
 /**
- * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408 y 409 (puede haber otro envío con la misma llave en camino). Sin
+ * ¿MP contestó que este envío NO se cobró? Un 4xx lo asegura, menos 408, 409 y 423 (hay otro envío con la misma llave en camino). Sin
  * respuesta, o con 5xx, no se sabe.
  */
 export function mpDijoQueNo(error: unknown): boolean {
   const status = (error as { mpStatus?: number } | null)?.mpStatus ?? 0
-  return status >= 400 && status < 500 && status !== 408 && status !== 409
+  return status >= 400 && status < 500 && ![408, 409, 423].includes(status)
 }
 
 /**

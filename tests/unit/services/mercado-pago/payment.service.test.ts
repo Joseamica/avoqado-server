@@ -368,9 +368,67 @@ describe('¿se cobró? cuando se perdió la respuesta', () => {
     [429, true],
     [408, false],
     [409, false],
+    [423, false], // «Already posted the same request in the last minute»: hay otro envío igual en camino
     [500, false],
     [undefined, false],
   ])('mpDijoQueNo(%s) = %s', (mpStatus, esperado) => expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus }))).toBe(esperado))
+
+  // Medido el 29-dic en el ambiente de prueba de MP: con la respuesta cortada, el mismo envío contesta 423 mientras el primero sigue en
+  // camino y, un segundo después, 200 con el MISMO cobro.
+  describe('repite el mismo envío con la misma llave', () => {
+    const envio = {
+      accessToken: SELLER_TOKEN,
+      token: 'tok',
+      paymentMethodId: 'visa',
+      installments: 1,
+      orderId: 'cs_mp_1',
+      amountMxn: 500,
+      applicationFeeMxn: 5,
+      description: 'Cena para dos',
+      payerEmail: 'buyer@example.com',
+      idempotencyKey: 'cs_mp_1',
+    }
+    const cuerpos: unknown[] = []
+    const crear = () =>
+      nock('https://api.mercadopago.com', { reqheaders: { 'x-idempotency-key': 'cs_mp_1' } }).post('/v1/payments', cuerpo => {
+        cuerpos.push(cuerpo)
+        return true
+      })
+    beforeEach(() => cuerpos.splice(0))
+
+    it('🔴 se perdió la respuesta: la segunda vez MP devuelve el cobro que ya hizo', async () => {
+      crear().replyWithError('socket hang up')
+      crear().reply(423, { message: 'Already posted the same request in the last minute' })
+      crear().reply(200, { id: 77, status: 'approved', status_detail: 'accredited' })
+      await expect(createPayment(envio)).resolves.toMatchObject({ id: 77, status: 'approved' })
+      expect(nock.isDone()).toBe(true)
+      expect(cuerpos[2]).toEqual(cuerpos[0])
+    }, 10_000)
+
+    it('un «no» firme al primer envío no se repite', async () => {
+      crear().reply(400, { message: 'Card Token not found' })
+      crear().reply(200, { id: 78, status: 'approved' })
+      const error = await createPayment(envio).catch(e => e)
+      expect(mpDijoQueNo(error)).toBe(true)
+      expect(nock.pendingMocks()).toHaveLength(1)
+    })
+
+    it('🔴 sin respuesta y luego un «no»: el primero pudo cobrar, así que sigue sin saberse', async () => {
+      crear().replyWithError('socket hang up')
+      crear().reply(400, { message: 'Card Token not found' })
+      const error = await createPayment(envio).catch(e => e)
+      expect(String(error)).toContain('socket hang up')
+      expect(mpDijoQueNo(error)).toBe(false)
+    }, 10_000)
+
+    it('MP caído: tres envíos y se rinde sin saber', async () => {
+      crear().times(3).reply(500, {})
+      crear().reply(200, { id: 79, status: 'approved' })
+      const error = await createPayment(envio).catch(e => e)
+      expect(mpDijoQueNo(error)).toBe(false)
+      expect(cuerpos).toHaveLength(3)
+    }, 10_000)
+  })
 
   it('prefiere el pago aprobado, aunque haya un rechazo más nuevo, e ignora otra referencia', async () => {
     buscar().reply(200, {
