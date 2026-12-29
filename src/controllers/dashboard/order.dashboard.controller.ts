@@ -68,7 +68,7 @@ const filtrosDeLaLista = (q: Record<string, unknown>): orderDashboardService.Ord
 
 /** Quien no ve el contacto busca al cliente con la regla exacta (hz:e255fb63:D1). */
 const segunVeaElContacto = async (req: Request, venueId: string, filtros: orderDashboardService.OrderFilters) =>
-  (await veElContacto(req)) ? filtros : orderDashboardService.conClientesHallados(venueId, filtros)
+  (await veElContacto(req)) ? filtros : orderDashboardService.buscandoSinContacto(venueId, filtros)
 
 export async function getOrdersData(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {

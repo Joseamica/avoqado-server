@@ -7,8 +7,7 @@ import {
   PERMISO_VER_CONTACTO,
   taparContacto,
 } from '@/lib/contactoDelCliente'
-import { interpretarBusquedaDeClientes, sinPasarDelTope, sqlDeIdsDeClientes } from '@/services/shared/customerSearch'
-import prisma from '@/utils/prismaClient'
+import { clientesConEseContacto } from '@/services/shared/customerSearch'
 import { createGuard } from './guard'
 import { personSearchWhere } from './personSearch'
 import type { McpScope } from './scope'
@@ -30,9 +29,8 @@ export const nombreVisible = <T extends string | null | undefined>(guard: Guard,
 /** A quién nombra la persona. Sin el permiso, el contacto sólo encuentra completo: la misma regla que el panel y la caja. */
 export async function clientesQueCoinciden(guard: Guard, venueId: string, texto: string): Promise<Prisma.CustomerWhereInput> {
   if (veContacto(guard, venueId)) return personSearchWhere(texto, { contact: true })
-  const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto: true })
-  const filas = busqueda ? await prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)) : []
-  return { id: { in: sinPasarDelTope(filas).map(f => f.id) } }
+  const ids = await clientesConEseContacto(venueId, texto)
+  return ids ? { id: { in: ids } } : personSearchWhere(texto, { sinContacto: true })
 }
 
 /** Reservas, clases y pedidos en línea: hay que poder llamarle a quien reservó o pidió. Las mismas exentas del panel. */
@@ -91,6 +89,15 @@ function loTapado(antes: unknown, ahora: unknown, visto = new Map<string, string
 
 type Resultado = { content?: Array<{ type?: string; text?: string }>; [k: string]: unknown }
 
+/** Lo que rodea al contacto en una frase puede venir pegado: «5512345678 (120 → 150)», «ana@correo.mx. Se anota…». */
+const sinRepetir = (repetidos: Map<string, string>, visto: string): string => {
+  const exacto = repetidos.get(visto)
+  if (exacto !== undefined || !/[\s()@]/.test(visto)) return exacto ?? visto
+  let limpio = visto
+  for (const [dato, por] of repetidos) if (limpio.includes(dato)) limpio = limpio.split(dato).join(por)
+  return limpio
+}
+
 /** La respuesta de una herramienta sin contacto de clientes, para quien no lo ve en el negocio de ese dato. Sin nada que tapar, la misma. */
 export function sinContactoDeClientes<T extends Resultado>(scope: McpScope, tool: string, args: unknown, r: T): T {
   if (!contactoSePuedeOcultar() || HAY_QUE_PODER_LLAMAR.has(tool) || !r?.content) return r
@@ -117,7 +124,7 @@ export function sinContactoDeClientes<T extends Resultado>(scope: McpScope, tool
     const tapado = taparContacto(sinNombres)
     // Una pasada por texto y una consulta al mapa: con 500 clientes, probar cada dato en cada texto tardaba 120 ms.
     const repetidos = loTapado(datos, tapado)
-    const limpio = repetidos.size ? conTextos(tapado, texto => cambiarContactos(texto, c => repetidos.get(c) ?? c)) : tapado
+    const limpio = repetidos.size ? conTextos(tapado, texto => cambiarContactos(texto, c => sinRepetir(repetidos, c))) : tapado
     const nuevo = JSON.stringify(limpio, null, 2)
     return nuevo === item.text ? item : { ...item, text: nuevo }
   })

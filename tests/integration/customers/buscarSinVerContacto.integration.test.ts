@@ -12,7 +12,7 @@ import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { getCustomerPurchases, getTransactionHistory } from '@/services/dashboard/creditPack.dashboard.service'
 import { listEstimates } from '@/services/mobile/estimate.mobile.service'
 import { getReviewsPage } from '@/services/dashboard/review.dashboard.service'
-import { conClientesHallados, getOrders } from '@/services/dashboard/order.dashboard.service'
+import { buscandoSinContacto, getOrders } from '@/services/dashboard/order.dashboard.service'
 import { getOrdersSummary } from '@/services/dashboard/orderSummary.dashboard.service'
 import { listGiftCards } from '@/services/giftCards/giftCardReports.service'
 import { conNombreRepetido } from '@/services/customers/nombreRepetido'
@@ -122,7 +122,7 @@ describe.each(Object.keys(PANTALLAS))('%s', pantalla => {
 
 describe('ventas (lista y resumen)', () => {
   const lista = async (search: string, sinContacto: boolean) => {
-    const f = sinContacto ? await conClientesHallados(venueId, { search }) : { search }
+    const f = sinContacto ? await buscandoSinContacto(venueId, { search }) : { search }
     const [{ data }, resumen] = await Promise.all([getOrders(venueId, 1, 50, f), getOrdersSummary(venueId, f)])
     expect(resumen.total).toBe(data.length) // el espejo en SQL dice lo mismo
     return data.some((o: any) => o.id === id.venta)
@@ -132,7 +132,7 @@ describe('ventas (lista y resumen)', () => {
     expect(await lista(q, true)).toBe(false)
   })
   it('quien sí ve el contacto, como siempre', async () => expect(await lista('4345 3965', false)).toBe(true))
-  it('sin texto no se busca nada', async () => expect(await conClientesHallados(venueId, { search: '  ' })).toEqual({ search: '  ' }))
+  it('sin texto no se busca nada', async () => expect(await buscandoSinContacto(venueId, { search: '  ' })).toEqual({ search: '  ' }))
 })
 
 it('la terminal: «por teléfono» no sirve para buscar nombres ni «por correo» para pedazos', async () => {
@@ -239,15 +239,47 @@ describe('el contacto de la ficha elegida', () => {
   })
 })
 
-it('🔴 con más de 5,000 clientes que se llaman igual, la venta de esos días no desaparece de la búsqueda', async () => {
-  const muchos = Array.from({ length: 5002 }, (_, i) => ({ venueId, firstName: 'Danya', createdAt: new Date(Date.now() + 60_000 + i) }))
-  await prisma.customer.createMany({ data: muchos })
+it('🔴 con más de 5,000 clientes y tarjetas que coinciden, ni la venta ni la tarjeta de siempre desaparecen (Codex código r1 #4, r2 #5)', async () => {
+  const nuevos = Array.from({ length: 5002 }, (_, i) => ({ venueId, firstName: 'Danya', createdAt: new Date(Date.now() + 60_000 + i) }))
+  await prisma.customer.createMany({ data: nuevos })
+  const tarjeta = (n: number, data: object) => ({
+    ...{ venueId, organizationId: orgId!, codeHash: `h-${RUN}-${n}`, pageToken: `p-${RUN}-${n}`, codeEnc: 'x', codeLast4: 'ZZ99' },
+    ...{ initialAmount: 1, balance: 1, termsVersion: '1', deliveryChannel: 'PRINTED', recipientName: 'Danya' },
+    ...data,
+  })
   try {
-    // Dany compró; las 5,002 fichas más nuevas no.
-    const filtros = await conClientesHallados(venueId, { search: 'dany' })
-    expect(filtros.clientesHallados).toContain(id.dany)
-    expect((await conClientesHallados(venueId, { search: 'dany', endDate: '2020-01-01' })).clientesHallados).toEqual([])
+    const f = await buscandoSinContacto(venueId, { search: 'dany' })
+    expect((await getOrders(venueId, 1, 50, f)).data.map((o: any) => o.id)).toContain(id.venta)
+    await prisma.giftCard.createMany({
+      data: [
+        tarjeta(0, { status: 'ACTIVE', createdAt: new Date('2026-01-01') }),
+        ...Array.from({ length: 5001 }, (_, i) => tarjeta(i + 1, { status: 'DEACTIVATED' })),
+      ] as any,
+    })
+    expect((await listGiftCards(venueId, { search: 'dany', status: ['ACTIVE'], sinContacto: true } as any)).items).toHaveLength(1)
   } finally {
+    await prisma.giftCard.deleteMany({ where: { venueId } })
     await prisma.customer.deleteMany({ where: { venueId, firstName: 'Danya' } })
   }
 }, 60_000)
+
+it('ventas: un cliente que se llama como su teléfono o su correo no se descubre por pedazos', async () => {
+  const extra = await prisma.customer.create({ data: { venueId, firstName: 'maria.luz@correo.mx', lastName: '5588887777' } })
+  const venta = await prisma.order.create({
+    data: { venueId, orderNumber: `V-${RUN}-pedazos`, subtotal: 31, taxAmount: 0, total: 31, status: 'COMPLETED', customerId: extra.id },
+  })
+  const trae = async (search: string, sin: boolean) => {
+    const f = sin ? await buscandoSinContacto(venueId, { search }) : { search }
+    const [{ data }, resumen] = await Promise.all([getOrders(venueId, 1, 50, f), getOrdersSummary(venueId, f)])
+    expect(resumen.total).toBe(data.length)
+    return data.some((o: any) => o.id === venta.id)
+  }
+  for (const q of ['maria', '558', 'maria 558', 'luz@correo']) expect([q, await trae(q, true)]).toEqual([q, false])
+  expect(await trae('maria', false)).toBe(true)
+})
+
+it('🔴 `nombreRepetido` también si el otro nombre trae una tabulación o dos espacios en medio (Codex código r2 #4)', async () => {
+  const [una] = await Promise.all(['Rosa  Inés', 'Rosa\tInés'].map(firstName => prisma.customer.create({ data: { venueId, firstName } })))
+  const [fila] = await conNombreRepetido(venueId, [{ id: una.id }])
+  expect(fila).toMatchObject({ nombreRepetido: true })
+})

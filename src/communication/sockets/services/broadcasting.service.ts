@@ -484,7 +484,12 @@ export class BroadcastingService {
     this.broadcastToUser(recipientId, SocketEventType.NOTIFICATION_READ, payload, options)
 
     // Also broadcast count update to venue
-    this.broadcastToVenue(venueId, SocketEventType.NOTIFICATION_COUNT_UPDATED, this.countPayload('decrement', venueId, payload), options)
+    this.broadcastToVenue(
+      venueId,
+      SocketEventType.NOTIFICATION_COUNT_UPDATED,
+      this.countPayload('decrement', venueId, payload),
+      options,
+    )
 
     logger.info('Notification read status broadcasted', {
       correlationId: payload.correlationId,
@@ -514,7 +519,12 @@ export class BroadcastingService {
 
     // Also broadcast count update to venue if was unread
     if (wasUnread) {
-      this.broadcastToVenue(venueId, SocketEventType.NOTIFICATION_COUNT_UPDATED, this.countPayload('decrement', venueId, payload), options)
+      this.broadcastToVenue(
+        venueId,
+        SocketEventType.NOTIFICATION_COUNT_UPDATED,
+        this.countPayload('decrement', venueId, payload),
+        options,
+      )
     }
 
     logger.info('Notification deleted status broadcasted', {

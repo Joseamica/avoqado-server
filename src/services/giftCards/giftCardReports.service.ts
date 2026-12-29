@@ -28,13 +28,11 @@ import { utcTs } from '@/utils/sqlDates'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
 import { clampPage } from '@/services/dashboard/listSummary.shared'
 import {
-  escaparLike,
   interpretarBusquedaDeClientes,
   SEARCH_PREFILTER_CAP,
   sqlDeContactoCompleto,
-  condicionSqlDeBusqueda,
-  sinPasarDelTope,
-  sqlNombreSinContacto,
+  clientesConEseContacto,
+  nombreSinContacto,
 } from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
 import { WHERE_PAGO_CONTABILIZABLE_SIN_ESTADO_DE_ORDEN } from '@/services/fiscal/autoPosting.service'
@@ -319,25 +317,34 @@ async function nombresDeClientes(venueId: string, ids: Array<string | null>): Pr
  * filtra con `customer: { is: … }` dentro del mismo `OR`, nunca con una lista intermedia de ids topada (se perdían las
  * tarjetas del cliente 51 de la página Y del total). `total` y `totalBalance` usan este mismo WHERE.
  */
-/** Quien no ve el contacto (hz:e255fb63:D1): lo escrito en la tarjeta sólo por teléfono, terminación o correo completos; el cliente, con la regla de Clientes. */
+/**
+ * Quien no ve el contacto (hz:e255fb63:D1): el nombre, como siempre; el teléfono, su terminación o el correo, sólo completos. Los demás filtros los
+ * pone `listGiftCards` encima.
+ */
 async function busquedaSinContactoWhere(venueId: string, termino: string): Promise<Prisma.GiftCardWhereInput> {
-  const busqueda = interpretarBusquedaDeClientes(termino, { sinContacto: true })
-  if (!busqueda) return { id: { in: [] } }
+  const porCodigo = /^[0-9A-Za-z]{4}$/.test(termino) ? [{ codeLast4: termino.toUpperCase() }] : []
+  const clientes = await clientesConEseContacto(venueId, termino)
+  if (!clientes) {
+    const palabras = termino.split(/\s+/).filter(Boolean)
+    const customer = { is: { AND: palabras.map(p => ({ OR: [{ firstName: nombreSinContacto(p) }, { lastName: nombreSinContacto(p) }] })) } }
+    return {
+      OR: [{ recipientName: nombreSinContacto(termino) }, { purchaserName: nombreSinContacto(termino) }, { customer }, ...porCodigo],
+    }
+  }
+  const busqueda = interpretarBusquedaDeClientes(termino, { sinContacto: true })!
   const texto = (columna: string) => Prisma.raw(`"${columna}"`)
-  const condiciones = [
+  const escrito = [
     sqlDeContactoCompleto(busqueda, { telefono: texto('recipientPhone') }),
     sqlDeContactoCompleto(busqueda, { correo: texto('recipientEmail') }),
     sqlDeContactoCompleto(busqueda, { telefono: texto('purchaserContact') }),
     sqlDeContactoCompleto(busqueda, { correo: texto('purchaserContact') }),
-    ...['recipientName', 'purchaserName'].map(
-      c => Prisma.sql`${sqlNombreSinContacto(texto(c))} ILIKE ${`%${escaparLike(termino)}%`} ESCAPE '!'`,
-    ),
-    Prisma.sql`"customerId" IN (SELECT "id" FROM "Customer" WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)})`,
-    ...(/^[0-9A-Za-z]{4}$/.test(termino) ? [Prisma.sql`"codeLast4" = ${termino.toUpperCase()}`] : []),
   ].filter(c => c !== null)
-  const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"
-    WHERE "venueId" = ${venueId} AND ((${Prisma.join(condiciones, ') OR (')})) ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP + 1}`
-  return { id: { in: sinPasarDelTope(filas).map(f => f.id) } }
+  // ponytail: las 5000 más nuevas con ESE teléfono o correo completo; nadie tiene tantas.
+  const filas = escrito.length
+    ? await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"
+        WHERE "venueId" = ${venueId} AND ((${Prisma.join(escrito, ') OR (')})) ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP}`
+    : []
+  return { OR: [{ id: { in: filas.map(f => f.id) } }, { customerId: { in: clientes } }, ...porCodigo] }
 }
 
 function busquedaWhere(termino: string): Prisma.GiftCardWhereInput {

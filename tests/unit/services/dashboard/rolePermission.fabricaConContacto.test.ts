@@ -74,6 +74,19 @@ describe('el permiso en la etapa A: ni conocido, ni casilla, ni de fábrica', ()
     const r = await guardarConjunto(VENUE_ID, 'ps-1', { permissions: [...lista, 'menu:read'], basePermissions: lista }, ADMIN)
     expect(r.permissions).toEqual(expect.arrayContaining([PERMISO_VER_CONTACTO, 'menu:read']))
   })
+
+  it('🔴 un GERENTE cambia otra casilla de un conjunto que ya lo trae; ponérselo a uno que no lo traía, no (Codex código r2 #3)', async () => {
+    const conjunto = (permissions: string[]) => ({ id: 'ps-1', venueId: VENUE_ID, name: 'Barra', permissions })
+    prismaMock.permissionSet.update.mockImplementation(async (a: any) => ({ ...conjunto([]), ...a.data }) as any)
+    prismaMock.staffVenue.findMany.mockResolvedValue([] as any)
+    const guardarDesde = (lista: string[], nueva: string[]) => {
+      prismaMock.permissionSet.findFirst.mockResolvedValue(conjunto(lista) as any)
+      return guardarConjunto(VENUE_ID, 'ps-1', { permissions: nueva, basePermissions: lista }, StaffRole.MANAGER)
+    }
+    const conEl = ['customers:read', PERMISO_VER_CONTACTO]
+    expect((await guardarDesde(conEl, [...conEl, 'menu:read'])).permissions).toContain(PERMISO_VER_CONTACTO)
+    await expect(guardarDesde(['customers:read'], conEl)).rejects.toMatchObject({ code: 'TECHO_DE_PERMISOS' })
+  })
 })
 
 describe('la fila `fabricaConContacto`', () => {

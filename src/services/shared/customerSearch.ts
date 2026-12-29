@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
-import { BadRequestError } from '@/errors/AppError'
+import prisma from '@/utils/prismaClient'
+import { ilikeContains } from '@/services/dashboard/listSummary.shared'
 import { NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { SQL_NO_ES_COBRO_DEL_MOMENTO } from './porCobrar'
 
@@ -94,6 +95,8 @@ export function interpretarBusquedaDeClientes(raw: unknown, opciones: { sinConta
   return words.length ? { kind: 'WORDS', words } : null
 }
 
+/** Números y lo que los separa: así se escribe un teléfono. */
+const SOLO_NUMERO = /^[\d\s+().-]+$/
 /** Lo que va antes de los 10 dígitos de un número mexicano y `phonesMatch` no cuenta: 52, 521, 044, 045 y el 00 de larga distancia. */
 const PREFIJO_MEXICANO = '^(00)?(521?|04[45])(?=[0-9]{10}$)'
 
@@ -106,7 +109,7 @@ function interpretarSinContacto(entero: string): CustomerSearch | null {
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entero)) return { kind: 'CORREO_COMPLETO', correo: entero.toLowerCase() }
   const digits = entero.replace(/\D/g, '')
   // Los separadores que acepta el alta (`sinSeparadores`): también «55.1234.5678» y el espacio que pegan otros programas.
-  if (/^[\d\s+().-]+$/.test(entero) && digits.length >= 4) {
+  if (SOLO_NUMERO.test(entero) && digits.length >= 4) {
     if (digits.length === 4) return { kind: 'TERMINACION', digits }
     if (digits.length < 10 || digits.length > 15) return { kind: 'NADIE' }
     return { kind: 'TELEFONO_COMPLETO', digits: digits.replace(new RegExp(PREFIJO_MEXICANO), '') }
@@ -116,13 +119,23 @@ function interpretarSinContacto(entero: string): CustomerSearch | null {
 }
 
 /**
- * Para lo que se cuenta, se suma o se exporta (hz:e255fb63:D1): con más coincidencias que el tope se dice, nunca se calla lo que falta. Se
- * usa con las búsquedas que piden UNO más que `SEARCH_PREFILTER_CAP`.
+ * Un nombre de cliente donde el filtro lo arma Prisma, para quien no ve el contacto (hz:e255fb63:D1): como siempre, sin que se descubra por
+ * pedazos el que ES un correo o un teléfono. Por eso un número sólo encuentra el nombre que es exactamente ése.
  */
-export function sinPasarDelTope<T>(filas: T[]): T[] {
-  if (filas.length > SEARCH_PREFILTER_CAP)
-    throw new BadRequestError('Demasiados clientes coinciden con esa búsqueda. Escribe el nombre completo o elige menos días.')
-  return filas
+export const nombreSinContacto = (texto: string) =>
+  SOLO_NUMERO.test(texto) ? { equals: texto } : { contains: texto, mode: 'insensitive' as const, not: { contains: '@' } }
+/** Lo mismo que `nombreSinContacto`, en SQL. */
+export const sqlNombreQueContiene = (columna: Prisma.Sql, texto: string) =>
+  SOLO_NUMERO.test(texto) ? Prisma.sql`${columna} = ${texto}` : Prisma.sql`(${ilikeContains(columna, texto)} AND ${columna} NOT LIKE '%@%')`
+
+/**
+ * Los clientes a los que lleva un contacto COMPLETO (teléfono, terminación o correo): son un puñado, porque ninguno se repite en un negocio. `null`
+ * si no se buscó un contacto: ahí se busca por nombre, dentro de la consulta de cada pantalla y sin tope (Codex código r2).
+ */
+export async function clientesConEseContacto(venueId: string, texto: string): Promise<string[] | null> {
+  const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto: true })
+  if (!busqueda || busqueda.kind === 'WORDS') return null
+  return (await prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true }))).map(c => c.id)
 }
 
 /** Para un `LIKE … ESCAPE '!'`: `%`, `_` y `!` del texto dejan de ser comodín. La usan todas las búsquedas con `%texto%`. */
@@ -211,11 +224,11 @@ export function sqlDeFiltrosDeClientes(f: FiltrosDeClientes): Prisma.Sql {
 export function sqlDeIdsDeClientes(
   venueId: string,
   busqueda: CustomerSearch,
-  opciones: { tope?: number; filtros?: FiltrosDeClientes; tambienDeBaja?: boolean; y?: Prisma.Sql } = {},
+  opciones: { tope?: number; filtros?: FiltrosDeClientes; tambienDeBaja?: boolean } = {},
 ): Prisma.Sql {
   const tope = opciones.tope ?? SEARCH_PREFILTER_CAP
   return Prisma.sql`SELECT "id" FROM "Customer"
-    WHERE "venueId" = ${venueId} ${opciones.tambienDeBaja ? Prisma.empty : Prisma.sql`AND "active"`} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}${opciones.y ?? Prisma.empty}
+    WHERE "venueId" = ${venueId} ${opciones.tambienDeBaja ? Prisma.empty : Prisma.sql`AND "active"`} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${tope + 1}`
 }
 
@@ -256,7 +269,7 @@ export function sqlDeNombresRepetidos(venueId: string, customerIds: readonly str
     ', ',
   )
   const comoSeVe = Prisma.sql`btrim(regexp_replace(${plegada(Prisma.sql`concat_ws(' ', ${nombre})`)}, '[[:space:]]+', ' ', 'g'))`
-  const pegado = Prisma.raw(`replace(concat("firstName", "lastName"), ' ', '')`)
+  const pegado = Prisma.raw(`regexp_replace(concat("firstName", "lastName"), '[[:space:]]+', '', 'g')`)
   const letras = plegada(pegado)
   return Prisma.sql`WITH pagina AS MATERIALIZED (
       SELECT "id", ${letras} AS letras, ${comoSeVe} AS nombre FROM "Customer"

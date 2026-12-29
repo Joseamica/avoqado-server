@@ -226,3 +226,16 @@ describe('la edición', () => {
     })
   })
 })
+
+it.each([
+  ['5512345678', 'Esto AGREGARÁ 30 puntos a 5512345678 (120 → 150). Vuelve a llamar.'],
+  ['+52 55 1234 5678', 'Faltan 20 +52 55 1234 5678 - 3 usos'],
+  ['ana@ejemplo.mx', 'Se registra 1 uso de «Yoga» del paquete de ana@ejemplo.mx. Se anota hoy.'],
+])(
+  '🔴 el nombre que ES un contacto (%s) tampoco sale pegado a lo que lo rodea en la frase (Codex código r2 #2)',
+  async (nombre, message) => {
+    const r = await contesta('adjust_loyalty_points', { preview: { customer: nombre }, message }, { venueId: NO_VE })
+    expect(JSON.stringify(r)).not.toContain(nombre)
+    expect(JSON.stringify(r)).toContain('Cliente')
+  },
+)

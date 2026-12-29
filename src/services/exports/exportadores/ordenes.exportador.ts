@@ -3,7 +3,7 @@ import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
 import { taparContacto } from '@/lib/contactoDelCliente'
 import { aBooleanoWithVoids, amountFilterFromQuery } from '@/services/dashboard/listSummary.shared'
 import {
-  conClientesHallados,
+  buscandoSinContacto,
   countOrdersForExportHasta,
   fetchOrdersExportPage,
   type OrderFilters,
@@ -87,7 +87,7 @@ export const ORDENES_COLUMNAS: ExportColumnDef<FilaOrden>[] = [
  * se arma después sin volver a preguntar, y al bajarlo se revisa otra vez a la persona (`autorizar`), como los demás candados.
  */
 type FiltrosDelExporte = OrderFilters & { sinContacto?: true }
-const buscados = async (venueId: string, f: FiltrosDelExporte) => (f.sinContacto ? conClientesHallados(venueId, f) : f)
+const buscados = async (venueId: string, f: FiltrosDelExporte) => (f.sinContacto ? buscandoSinContacto(venueId, f) : f)
 
 export const ordenes: Exportador<FiltrosDelExporte, FilaOrden> = {
   kind: 'ordenes',

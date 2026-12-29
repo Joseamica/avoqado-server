@@ -1,5 +1,5 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
-import { interpretarBusquedaDeClientes, sqlDeIdsDeClientes, sinPasarDelTope } from '@/services/shared/customerSearch'
+import { clientesConEseContacto, nombreSinContacto } from '@/services/shared/customerSearch'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
@@ -138,10 +138,10 @@ export interface OrderFilters {
   /** «Con productos anulados» (hz:e9a77248:A): sólo las cuentas con al menos una acción VOID. Espejado en `ordersSqlScope`. */
   withVoids?: boolean
   /**
-   * Los clientes que cumplen `search` para quien no ve el contacto (`conClientesHallados`, hz:e255fb63:D1): reemplazan la comparación por
-   * pedazos de nombre y teléfono. Espejado en `ordersSqlScope`.
+   * Quien busca no ve teléfonos ni correos (`buscandoSinContacto`, hz:e255fb63:D1). `clientes`: a quiénes lleva el contacto completo que
+   * escribió; `null`, busca por nombre. Espejado en `ordersSqlScope`.
    */
-  clientesHallados?: string[]
+  sinVerContacto?: { clientes: string[] | null }
   /** Importe y propina (hz:0dc01bdd:D7). El resumen NO los recibe aquí sino aparte, en `OrderClientFilters`: sus `groups` van sin ellos. */
   total?: AmountFilter
   tip?: AmountFilter
@@ -321,55 +321,37 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const searchTerm = filters.search.trim()
     const searchNumber = parseFloat(searchTerm)
     const palabras = palabrasDeBusqueda(searchTerm)
+    const delContacto = filters.sinVerContacto?.clientes
+    const nombre = (texto: string) => (filters.sinVerContacto ? nombreSinContacto(texto) : { contains: texto, mode: 'insensitive' })
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
       ...(isNaN(searchNumber) ? [] : [{ total: { gte: new Prisma.Decimal(searchNumber), lt: new Prisma.Decimal(searchNumber).plus(1) } }]),
       ...porCliente(
-        filters.clientesHallados
-          ? { id: { in: filters.clientesHallados } }
+        delContacto
+          ? { id: { in: delContacto } }
           : {
               OR: [
-                { firstName: { contains: searchTerm, mode: 'insensitive' } },
-                { lastName: { contains: searchTerm, mode: 'insensitive' } },
-                { phone: { contains: searchTerm, mode: 'insensitive' } },
+                { firstName: nombre(searchTerm) },
+                { lastName: nombre(searchTerm) },
+                ...(filters.sinVerContacto ? [] : [{ phone: { contains: searchTerm, mode: 'insensitive' } }]),
               ],
             },
       ),
     ]
     // «Ana López» no cabe entero ni en el nombre ni en el apellido: con dos o más palabras, cada una debe estar en el nombre o en
     // el apellido del MISMO cliente (D2). Espejado en `ordersSqlScope` (orderSummary.dashboard.service.ts).
-    if (palabras.length > 1 && !filters.clientesHallados) {
-      whereClause.OR.push(
-        ...porCliente({
-          AND: palabras.map(p => ({
-            OR: [{ firstName: { contains: p, mode: 'insensitive' } }, { lastName: { contains: p, mode: 'insensitive' } }],
-          })),
-        }),
-      )
+    if (palabras.length > 1 && !delContacto) {
+      whereClause.OR.push(...porCliente({ AND: palabras.map(p => ({ OR: [{ firstName: nombre(p) }, { lastName: nombre(p) }] })) }))
     }
   }
   return whereClause
 }
 
-/**
- * Los filtros de quien no ve teléfonos ni correos (hz:e255fb63:D1): sus clientes se buscan antes, con la regla exacta de la lista de
- * Clientes (aquí también cuentan las fichas dadas de baja, como en la búsqueda de siempre).
- */
-export async function conClientesHallados(venueId: string, filters: OrderFilters): Promise<OrderFilters> {
+/** Los filtros de quien no ve teléfonos ni correos (hz:e255fb63:D1): su búsqueda sólo reconoce un contacto completo. */
+export async function buscandoSinContacto(venueId: string, filters: OrderFilters): Promise<OrderFilters> {
   if (!filters.search?.trim()) return filters
-  const busqueda = interpretarBusquedaDeClientes(filters.search, { sinContacto: true })
-  if (!busqueda) return { ...filters, clientesHallados: [] }
-  // Sólo quienes compraron en esos días: si no, en un negocio grande las fichas nuevas sacarían de la lista a quien sí compró.
-  const enEsosDias = Prisma.sql`o."venueId" = ${venueId}${filters.startDate ? Prisma.sql` AND o."createdAt" >= ${new Date(filters.startDate)}` : Prisma.empty}${filters.endDate ? Prisma.sql` AND o."createdAt" <= ${new Date(filters.endDate)}` : Prisma.empty}`
-  const filas = await prisma.$queryRaw<{ id: string }[]>(
-    sqlDeIdsDeClientes(venueId, busqueda, {
-      tambienDeBaja: true,
-      y: Prisma.sql` AND ("id" IN (SELECT o."customerId" FROM "Order" o WHERE ${enEsosDias})
-        OR "id" IN (SELECT oc."customerId" FROM "OrderCustomer" oc JOIN "Order" o ON o."id" = oc."orderId" WHERE ${enEsosDias}))`,
-    }),
-  )
-  return { ...filters, clientesHallados: sinPasarDelTope(filas).map(f => f.id) }
+  return { ...filters, sinVerContacto: { clientes: await clientesConEseContacto(venueId, filters.search) } }
 }
 
 /**
