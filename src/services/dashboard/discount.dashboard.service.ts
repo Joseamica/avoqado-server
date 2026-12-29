@@ -18,6 +18,7 @@ import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { anotarDescuentoBorradoEnTx } from '@/services/shared/descuentoBorrado'
 import { getContext } from '@/observability/executionContext'
 
 // ==========================================
@@ -601,23 +602,16 @@ export async function deleteDiscount(venueId: string, discountId: string): Promi
   }
 
   await withDeadlockRetry(
-    tx =>
-      tx.discount.delete({
+    async tx => {
+      const borrado = await tx.discount.delete({
         where: { id: discountId },
-      }),
+      })
+      await anotarDescuentoBorradoEnTx(tx, borrado, getContext()?.userId)
+    },
     { etiqueta: 'deleteDiscount' },
   )
 
   logger.info(`🗑️ Discount deleted: ${existing.name} (${discountId})`)
-
-  logAction({
-    staffId: getContext()?.userId,
-    venueId,
-    action: 'DISCOUNT_DELETED',
-    entity: 'Discount',
-    entityId: discountId,
-    data: { name: existing.name },
-  })
 }
 
 /**
