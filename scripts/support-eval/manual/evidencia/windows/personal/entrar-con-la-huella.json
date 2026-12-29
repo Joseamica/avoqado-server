@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/entrar-con-la-huella",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea",
-  "version": "2.25.88 (en develop, sale en esa versión)",
+  "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27",
+  "version": "2.25.88 (rama formada, PR #880 de avoqado-android; sale en esa versión)",
   "pasos": [
     {
       "paso": 1,
@@ -25,13 +25,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 211,
+      "linea": 220,
       "cita": "TecladoConHuella("
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 457,
+      "linea": 481,
       "cita": "title = \"Autorizar retiro\","
     },
     {
@@ -88,17 +88,17 @@
     {
       "afirmacion": "En la pantalla bloqueada, sin internet, quien tiene la sesión entra con el PIN que su dedo guardó",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 312
+      "linea": 325
     },
     {
-      "afirmacion": "«Cambiar usuario» sigue necesitando internet",
+      "afirmacion": "«Cambiar usuario» y la pantalla bloqueada funcionan sin internet si esa persona ya había entrado aquí",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 351
+      "linea": 392
     },
     {
       "afirmacion": "El «Reloj checador» funciona sin internet si esa persona ya se identificó en esta caja",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 102
+      "linea": 97
     }
   ],
   "rutas": [
@@ -155,7 +155,7 @@
     {
       "ruta": "Problema: «Ese PIN no autoriza «…»» con la acción que se quería autorizar (antes «Ese código tampoco tiene este permiso»)",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 128
+      "linea": 137
     },
     {
       "ruta": "Problema: «Tu PIN cambió: escríbelo una vez» tras un PIN viejo (pinCambio)",
@@ -165,7 +165,7 @@
     {
       "ruta": "Problema: «Ese PIN no autoriza «retirar efectivo de la caja»» es un ejemplo: el texto lleva la acción de cada permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
-      "linea": 26
+      "linea": 27
     }
   ],
   "aparato": {

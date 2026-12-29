@@ -7,7 +7,7 @@ task: entrar-con-la-huella
 requiredPermissions: []
 versionMin: 2.25.75
 sourceRepo: avoqado-android
-sourceRef: a06a2ea423006c9d3c1f010c750807adac5be9ea
+sourceRef: 76abed4a13263bba5b9baad0bcb0ef46e64fba27
 keywords:
   - entrar con la huella
   - entrar con el dedo
@@ -49,5 +49,5 @@ Ahí, donde la caja pide tu PIN, arriba del teclado dice «Pon tu dedo o escribe
 
 ## Sin internet
 
-- El dedo se reconoce sin internet, con la lista de huellas guardada en la caja. Lo demás sigue igual que con el PIN: en la pantalla bloqueada entra sin internet quien tiene la sesión, también con su dedo.
-- *Cambiar usuario* y las autorizaciones siguen necesitando internet, con el dedo o con el PIN. El *Reloj checador*, desde la versión 2.25.88, funciona sin internet si ya lo habías usado en esta computadora.
+- El dedo se reconoce sin internet, con la lista de huellas guardada en la caja. En la pantalla bloqueada entra sin internet quien tiene la sesión y, desde la versión 2.25.88, también quien ya había entrado en esta computadora.
+- Desde la versión 2.25.88, *Cambiar usuario* también funciona sin internet, con el dedo o con el PIN, si esa persona ya había entrado en esta computadora. Las autorizaciones siguen necesitando internet. El *Reloj checador*, desde la versión 2.25.88, funciona sin internet si ya lo habías usado en esta computadora.

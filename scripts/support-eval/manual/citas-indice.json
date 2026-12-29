@@ -119,8 +119,12 @@
         "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/iniciar-sesion",
@@ -139,12 +143,16 @@
         "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      },
+      {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
@@ -172,7 +180,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -196,7 +204,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt": [
@@ -222,15 +230,15 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt": [
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt": [
@@ -240,7 +248,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -248,37 +256,37 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt": [
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/TecladoDePantalla.kt": [
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/UsoDeLaCaja.kt": [
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
@@ -494,7 +502,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt": [
@@ -774,7 +782,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -993,6 +1001,16 @@
         "sourceRef": "8933f3e8857a66c8e16dcfd542217742c1cbe5b3"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/TokenRefreshAuthenticator.kt": [
+      {
+        "pagina": "android/personal/cambiar-de-usuario",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      },
+      {
+        "pagina": "windows/personal/cambiar-de-usuario",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt": [
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -1012,7 +1030,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -1044,7 +1062,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/LlavesDeCuenta.kt": [
@@ -1124,7 +1142,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -1240,7 +1258,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -1384,7 +1402,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -1820,17 +1838,17 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1838,17 +1856,17 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1856,13 +1874,13 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ParametrosDactilares.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -1872,7 +1890,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/SincronizadorDeHuellas.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -1882,11 +1900,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -1894,7 +1912,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt": [
@@ -1906,7 +1924,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -2062,7 +2080,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -2110,15 +2128,15 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/theme/Color.kt": [
@@ -3378,11 +3396,11 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -3438,11 +3456,11 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -3452,11 +3470,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/BarraDeAbajo.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTab.kt": [
@@ -3566,11 +3584,11 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -3738,11 +3756,11 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -4546,7 +4564,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -4566,7 +4584,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt": [
@@ -5714,11 +5732,11 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -5758,11 +5776,11 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5862,7 +5880,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -5946,7 +5964,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -7276,11 +7294,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/CambiarUsuario.kt": [
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
@@ -7378,11 +7396,11 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -7526,11 +7544,11 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -7584,7 +7602,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -7596,7 +7614,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -7636,7 +7654,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
@@ -7652,7 +7670,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -7690,7 +7708,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -7726,7 +7744,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -7954,7 +7972,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
@@ -7966,7 +7984,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -7984,7 +8002,7 @@
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -8008,7 +8026,7 @@
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -8649,8 +8667,24 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt": [
       {
+        "pagina": "android/personal/bloqueo-de-pantalla",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      },
+      {
+        "pagina": "android/personal/cambiar-de-usuario",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      },
+      {
         "pagina": "android/personal/checar-entrada-y-salida",
         "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+      },
+      {
+        "pagina": "windows/personal/bloqueo-de-pantalla",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
+      },
+      {
+        "pagina": "windows/personal/cambiar-de-usuario",
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -8658,7 +8692,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/presentation/EstadoDelChecador.kt": [
@@ -8678,7 +8712,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt": [
@@ -8688,7 +8722,7 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -8696,7 +8730,7 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt": [
@@ -9508,11 +9542,11 @@
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "android/personal/checar-en-el-kiosco",
@@ -9740,11 +9774,11 @@
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-en-el-kiosco",
@@ -10148,11 +10182,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -10160,7 +10194,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -11048,7 +11082,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/androidx/security/crypto/EncryptedSharedPreferences.java": [
       {
         "pagina": "windows/personal/cambiar-de-usuario",
-        "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -11156,7 +11190,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
@@ -11382,7 +11416,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/teclado/LectorDePistola.kt": [
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
-        "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
+        "sourceRef": "76abed4a13263bba5b9baad0bcb0ef46e64fba27"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
