@@ -220,6 +220,26 @@ describe('detalle del turno · cobros sin turno de una orden del turno (turnos s
     expect(r.totalOrders).toBe(0)
   })
 
+  // hz:4c6cc82a:D11: el horario y la marca se miran en el MISMO cobro; otro de la misma cuenta, sin marca, no la regresa.
+  it.each(['ventaDeTurnoCerrado', 'cajaDeLaVentaCerrada'])('NO la cuenta si ese cobro llegó con su turno ya cerrado (%s)', async marca => {
+    const apartado = sinTurno('p1', { posRawData: { [marca]: 'otro' } })
+    const devolucion = sinTurno('r1', { type: 'REFUND' })
+    const deOtroDia = sinTurno('p2', { createdAt: new Date('2026-10-18T22:00:01Z') })
+    prismaMock.shift.findFirst.mockResolvedValue(
+      turno(
+        [],
+        [
+          orden('apartada', { payments: [apartado, devolucion, deOtroDia] }),
+          orden('normal', { payments: [sinTurno('p3', { posRawData: { nota: 1 } })] }),
+        ],
+      ) as any,
+    )
+
+    const r = await getShiftById('venue-1', 'shift-1')
+
+    expect(r.orders.map((o: any) => o.id)).toEqual(['normal'])
+  })
+
   it('suma las dos vías sin duplicar la orden que aparece en las dos, y sólo pide a la base la que falta', async () => {
     const mixta = orden('mixta', { payments: [sinTurno('p-sin')] })
     prismaMock.shift.findFirst.mockResolvedValue(
