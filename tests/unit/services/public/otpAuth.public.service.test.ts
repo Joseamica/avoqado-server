@@ -212,7 +212,9 @@ describe('OTP Auth Public Service', () => {
     it('verifyOtp en venue B busca sólo retos de venue B (el de A no verifica en B)', async () => {
       prismaMock.otpChallenge.findFirst.mockResolvedValue(null)
 
-      await expect(verifyOtp({ venueId: 'venue-B', channel: 'whatsapp', destination: PHONE_RAW, code: '123456' })).rejects.toThrow(/expir/i)
+      await expect(verifyOtp({ venueId: 'venue-B', channel: 'whatsapp', destination: PHONE_RAW, code: '123456' })).rejects.toThrow(
+        /ya no sirve/,
+      )
 
       expect(prismaMock.otpChallenge.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -255,6 +257,14 @@ describe('OTP Auth Public Service', () => {
   })
 
   describe('verifyOtp', () => {
+    it('hz:ac771187:D3: un código ya usado (el navegador reenvió solo la petición) no dice que expiró', async () => {
+      prismaMock.otpChallenge.findFirst.mockResolvedValue(null)
+      await expect(verifyOtp({ venueId: VENUE_ID, channel: 'whatsapp', destination: PHONE_RAW, code: '123456' })).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'Ese código ya no sirve. Pide uno nuevo.',
+      })
+    })
+
     it('throws when the challenge is expired', async () => {
       prismaMock.otpChallenge.findFirst.mockResolvedValue({
         id: 'otp-1',
@@ -266,7 +276,9 @@ describe('OTP Auth Public Service', () => {
         expiresAt: new Date(Date.now() - 1000), // already expired
       })
 
-      await expect(verifyOtp({ venueId: VENUE_ID, channel: 'whatsapp', destination: PHONE_RAW, code: '123456' })).rejects.toThrow(/expir/i)
+      await expect(verifyOtp({ venueId: VENUE_ID, channel: 'whatsapp', destination: PHONE_RAW, code: '123456' })).rejects.toThrow(
+        /ya no sirve/,
+      )
     })
 
     // 🔴 Auditoría 2026-10-01: el intento se aparta en la base ANTES de comparar. Antes se escribía `attempts + 1` sobre un valor
