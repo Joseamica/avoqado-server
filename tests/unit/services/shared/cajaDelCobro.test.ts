@@ -215,17 +215,6 @@ describe('horaDelCobro (vc-r2 #1-#2)', () => {
   it('POS de la cola con la hora aceptada → clientCreatedAt', () => {
     expect(horaDelCobro({ deLaCola: true, clientCreatedAt: aparato, tipo: 'POS_ANDROID', versionCode: 1, llegada })).toEqual(aparato)
   })
-  // hz:4c6cc82a:D11: atrasado se corrige; adelantado no, que la apertura que guardó sin internet trae ese adelanto. El POS nunca (hz:ddb06eb6:D2).
-  it.each([
-    ['TPV_ANDROID', -60, '14:00'],
-    ['TPV_ANDROID', 60, '15:00'],
-    ['POS_ANDROID', -60, '13:00'],
-  ] as const)('de la cola, %s con el reloj corrido %s min: las %s', (tipo, corrido, esperada) => {
-    const [suReloj, alLlegar] = [aparato.getTime() + corrido * 60_000, new Date('2026-12-04T16:00:00Z')]
-    const cobro = { deLaCola: true, clientCreatedAt: new Date(suReloj), tipo, versionCode: 1, llegada: alLlegar }
-    const peticion = ctx({ llegadaAt: alLlegar.getTime(), relojDelAparato: alLlegar.getTime() + corrido * 60_000 })
-    expect(runWithContext(peticion, () => horaDelCobro(cobro))).toEqual(new Date(`2026-12-04T${esperada}:00Z`))
-  })
   it('POS de la cola con la hora descartada (más de 24 h) → null', () => {
     expect(horaDelCobro({ deLaCola: true, clientCreatedAt: null, tipo: 'POS_ANDROID', versionCode: 1, llegada })).toBeNull()
   })

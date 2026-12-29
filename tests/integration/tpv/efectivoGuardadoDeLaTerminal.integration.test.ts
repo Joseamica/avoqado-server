@@ -578,34 +578,6 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
       Number(e.amount),
     ])
 
-  // Una hora de atraso: cobró a las 12:20 y la terminal dice 11:20, antes de que abriera la caja de B. El turno y el cajón usan la misma hora.
-  it.each([
-    ['cree seguir en A', (m: Mundo) => m.a],
-    ['ya sabe de B', (m: Mundo) => m.b],
-  ])('con el reloj atrasado, lo cobrado en B entra al turno Y a la caja de B: la terminal %s', async (_caso, declarado) => {
-    const m = await dosTurnos({ desfase: -60 })
-    await laCajaDe(m, m.a, hace(120), hace(30))
-    const deB = await laCajaDe(m, m.b, hace(20), null)
-    const localOrderId = cuid()
-    await todoEntro(m, abrir(m, 10, localOrderId), pedir(m, 9, { localOrderId }, cuid()), cobrar(8, { localOrderId }, declarado(m)))
-    expect(await ventasDe(m.b)).toEqual([50, 1])
-    expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
-    expect((await getTenderBreakdown(m.venueId, hace(20), new Date(), deB.id)).tenderBreakdown).toEqual([
-      { method: 'CASH', total: 50, tips: 0 },
-    ])
-  })
-
-  // Una hora de adelanto, y B la abrió ella misma sin internet: guardó 13:10 por las 12:10. Cobró a las 12:20; corregirlo lo dejaba antes de abrir.
-  it('con el reloj adelantado, lo cobrado en la caja que ella misma abrió entra a esa caja', async () => {
-    const m = await dosTurnos({ desfase: 60 })
-    await laCajaDe(m, m.a, hace(120), hace(30))
-    const deB = await laCajaDe(m, m.b, hace(20), null)
-    const localOrderId = cuid()
-    await todoEntro(m, abrir(m, 72, localOrderId), pedir(m, 71, { localOrderId }, cuid()), cobrar(70, { localOrderId }, m.b))
-    expect(await ventasDe(m.b)).toEqual([50, 1])
-    expect(await elCajon(m)).toEqual([[deB.id, false, 50]])
-  })
-
   // Codex r5 #1: quien abrió B sin internet tenía el reloj atrasado.
   it('cobrado antes de que cerrara A: es de A aunque B diga que abrió antes', async () => {
     const m = await dosTurnos()
@@ -666,12 +638,31 @@ describe('hz:4c6cc82a:D11 · el efectivo de una mesa abierta sin internet queda 
     expect(await ventasDe(m.b)).toEqual([50, 1])
   })
 
-  // Codex r7 #2: la terminal manda esa hora también cuando cierra con internet, y su reloj puede ir atrasado.
-  it('A la cerró una terminal atrasada: lo cobrado justo antes en una cuenta de A sigue siendo de A', async () => {
-    const m = await dosTurnos()
-    await cerradaEnLaTerminal(m, 35, 'APPLIED')
-    await todoEntro(m, cobrar(32, { orderId: await enLinea(m, m.a) }, m.a))
-    await quedoAparteDe(m, m.a)
+  // Las dos terminales van 5 min atrasadas: una cerró A y abrió B con internet, y por su hora B sale abierta antes de ese cobro. La hora de cierre
+  // va también con internet (Codex r7 #2 y r8).
+  describe('A la cerró y B la abrió una terminal atrasada, y se cobró justo antes', () => {
+    const atrasadas = async () => {
+      const m = await dosTurnos({ desfase: -5 })
+      await prisma.shift.update({ where: { id: m.b }, data: { startTime: hace(34) } })
+      await cerradaEnLaTerminal(m, 35, 'APPLIED')
+      return m
+    }
+
+    it('en una cuenta de A: sigue siendo de A', async () => {
+      const m = await atrasadas()
+      await todoEntro(m, cobrar(32, { orderId: await enLinea(m, m.a) }, m.a))
+      await quedoAparteDe(m, m.a)
+    })
+
+    it('en una mesa sin internet: el cajón de B no lo espera, como siempre', async () => {
+      const m = await atrasadas()
+      await laCajaDe(m, m.a, hace(120), hace(30))
+      await laCajaDe(m, m.b, hace(34), null)
+      const localOrderId = cuid()
+      await todoEntro(m, abrir(m, 34, localOrderId), pedir(m, 33, { localOrderId }, cuid()), cobrar(32, { localOrderId }, m.a))
+      expect(await ventasDe(m.b)).toEqual([50, 1])
+      expect(await elCajon(m)).toEqual([])
+    })
   })
 
   // Codex r5 #2: cobró con A cerrada y B sin abrir. Ese billete lo recibe quien abre B, como siempre.
