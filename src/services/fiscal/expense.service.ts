@@ -392,6 +392,13 @@ export async function createExpense(
     throw new BadRequestError('La suma del IVA por tasa (16% + 8%) no puede exceder el IVA total.')
   }
 
+  // Lo retenido se acredita después (`getAcreditablePagado`): de más, el IVA acreditable del mes saldría negativo.
+  if (ivaRetenidoCents > ivaCents) {
+    throw new BadRequestError(
+      `El IVA retenido (${formatMoney(ivaRetenidoCents)}) no puede ser mayor que el IVA de la factura (${formatMoney(ivaCents)}).`,
+    )
+  }
+
   // --- Invariante de cuadre del comprobante (tolerancia 1¢) ---
   const retenido = ivaRetenidoCents + isrRetenidoCents + retencionesLocalesCents
   const computedTotal = subtotalCents - descuentoCents + ivaCents + iepsCents + impuestosLocalesCents - retenido
@@ -640,21 +647,30 @@ export interface AcreditableResult {
   organizationId: string
   rfc: string
   period: string
-  /** IVA acreditable PAGADO en el periodo (LIVA art 5-I + 1-B, cash-basis). Reduce el IVA a cargo. */
+  /** IVA que se acredita en el periodo: el pagado al proveedor (LIVA 5-I y 1-B) más `retenidoMesAnteriorCents`. Reduce el IVA a cargo. */
   acreditablePagadoCents: number
+  /** De lo anterior, el IVA retenido a proveedores el mes anterior: se enteró en este mes y se acredita en su declaración (LIVA 5-IV). */
+  retenidoMesAnteriorCents: number
+  /** IVA de los gastos de este mes que se le retuvo al proveedor: se acreditará el mes siguiente. */
+  retenidoPorAcreditarCents: number
   /** IVA que NOSOTROS retuvimos a proveedores en el periodo — obligación SEPARADA a enterar (no resta al IVA a cargo). */
   ivaRetenidoTercerosCents: number
   /** ISR que NOSOTROS retuvimos a proveedores en el periodo — obligación separada (informativo). */
   isrRetenidoTercerosCents: number
   /** Gastos PAGADOS y acreditables contados en el periodo. */
   expenseCount: number
+  /** Todos los gastos PAGADOS en el periodo, también los que no se acreditan: la DIOT los pide. */
+  gastosPagados: number
 }
 
+/** 'AAAA-MM' del mes anterior. */
+const mesAnterior = (period: string) => new Date(Date.UTC(+period.slice(0, 4), +period.slice(5) - 2, 1)).toISOString().slice(0, 7)
+
 /**
- * IVA acreditable pagado del contribuyente en el periodo (cash-basis). Suma `ivaCents` sobre los
- * gastos de TODOS los locales del RFC que son INGRESO, deducibles, con IVA acreditable, PAGADOS y
- * cuyo `paidPeriod` (mes de PAGO, no de emisión) == period, no cancelados. Llena el placeholder del
- * IVA-flujo. Devuelve null si el local aún no tiene RFC fiscal.
+ * IVA acreditable del contribuyente en el periodo (cash-basis), sobre los gastos de TODOS los locales del RFC que son INGRESO,
+ * deducibles, con IVA acreditable, PAGADOS (`paidPeriod` = mes de PAGO, no de emisión) y no cancelados. Lo que se le retuvo al
+ * proveedor en mayo se entera el 17 de junio y se acredita en la declaración de junio, no en la de mayo (LIVA 5-IV; hz:f2a864fc:D2):
+ * supone que se enteró a tiempo, porque Avoqado no registra ese pago. Devuelve null si el local aún no tiene RFC fiscal.
  */
 export async function getAcreditablePagado(venueId: string, period: string): Promise<AcreditableResult | null> {
   if (!/^\d{4}-\d{2}$/.test(period)) throw new BadRequestError("El periodo debe tener formato 'AAAA-MM'.")
@@ -664,22 +680,36 @@ export async function getAcreditablePagado(venueId: string, period: string): Pro
   // Filtra por RFC (no por org): la declaración cubre TODOS los locales del contribuyente, aun en
   // otra organización Avoqado. El rfc se guarda normalizado (mayúsculas) al crear, igual que el scope.
   // Una sola lectura: dos podían mezclar el antes y el después de un pago.
-  const pagados = await prisma.expense.groupBy({
-    by: ['deducible', 'ivaAcreditable'],
-    where: { rfc: scope.rfc, status: 'REGISTERED', comprobanteTipo: 'INGRESO', paymentStatus: 'PAID', paidPeriod: period },
+  const anterior = mesAnterior(period)
+  const grupos = await prisma.expense.groupBy({
+    by: ['paidPeriod', 'deducible', 'ivaAcreditable'],
+    where: {
+      rfc: scope.rfc,
+      status: 'REGISTERED',
+      comprobanteTipo: 'INGRESO',
+      paymentStatus: 'PAID',
+      paidPeriod: { in: [anterior, period] },
+    },
     _sum: { ivaCents: true, ivaRetenidoCents: true, isrRetenidoCents: true },
     _count: { _all: true },
   })
-  const acreditable = pagados.find(g => g.deducible && g.ivaAcreditable)
+  const pagados = grupos.filter(g => g.paidPeriod === period)
+  const acreditableDe = (mes: string) => grupos.find(g => g.paidPeriod === mes && g.deducible && g.ivaAcreditable)
+  const acreditable = acreditableDe(period)
+  const retenidoMesAnteriorCents = acreditableDe(anterior)?._sum.ivaRetenidoCents ?? 0
+  const retenidoPorAcreditarCents = acreditable?._sum.ivaRetenidoCents ?? 0
 
   return {
     organizationId: scope.organizationId,
     rfc: scope.rfc,
     period,
-    acreditablePagadoCents: acreditable?._sum.ivaCents ?? 0,
+    acreditablePagadoCents: (acreditable?._sum.ivaCents ?? 0) - retenidoPorAcreditarCents + retenidoMesAnteriorCents,
+    retenidoMesAnteriorCents,
+    retenidoPorAcreditarCents,
     // Lo que se le retuvo al proveedor se entera al SAT aunque el gasto no sea deducible (honorarios pagados en efectivo).
     ivaRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.ivaRetenidoCents ?? 0), 0),
     isrRetenidoTercerosCents: pagados.reduce((n, g) => n + (g._sum.isrRetenidoCents ?? 0), 0),
     expenseCount: acreditable?._count._all ?? 0,
+    gastosPagados: pagados.reduce((n, g) => n + g._count._all, 0),
   }
 }

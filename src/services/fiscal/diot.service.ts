@@ -11,8 +11,9 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
  * separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa. Se alimenta
  * de TODOS los CFDIs recibidos (Expense) PAGADOS del periodo, también los no deducibles: LIVA 32-VIII
  * pide informar el pago y la retención, no sólo lo acreditable, y el formato del SAT trae aparte el IVA
- * no acreditable. El IVA ACREDITABLE sale de la misma población que `getAcreditablePagado`, así que DEBE
- * cuadrar con el del IVA-flujo (se expone `cuadraConIvaFlujo` para verificarlo). Gated PREMIUM (CFDI).
+ * no acreditable. El IVA ACREDITABLE sale de la misma población que `getAcreditablePagado`, pero va completo en el mes del pago, con
+ * lo retenido aparte; el IVA-flujo acredita lo retenido un mes después (LIVA 5-IV). `cuadraConIvaFlujo` revisa que las tasas cubran
+ * todo el IVA. Gated PREMIUM (CFDI).
  */
 
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -75,7 +76,7 @@ export interface DiotResult {
     /** Comprobantes que no dicen cuánto se compró a cada tasa: su base sale del IVA (al 16 % si tampoco dicen la tasa); sin IVA, puede faltar. */
     comprobantesSinTasa: number
   }
-  /** El IVA por tasa cubre todo el IVA pagado: el acreditable cuadra con el IVA-flujo y al no acreditable no le falta nada. */
+  /** El IVA por tasa cubre todo el IVA pagado: ni al acreditable ni al que no se acredita les falta nada. */
   cuadraConIvaFlujo: boolean
 }
 
@@ -234,7 +235,7 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
   )
 
   // Cross-check: el IVA repartido por tasa debe igualar el Σ ivaCents. Si cuadra, cuadran las dos partes: la acreditable (lo que
-  // reporta el IVA-flujo) y la que no se acredita.
+  // acredita el IVA-flujo, con lo retenido un mes después) y la que no se acredita.
   const ivaCentsTotal = expenses.reduce((s, e) => s + e.ivaCents, 0)
   const cuadraConIvaFlujo = totals.ivaAcreditableCents + totals.ivaNoAcreditableCents === ivaCentsTotal
 

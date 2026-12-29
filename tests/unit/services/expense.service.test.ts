@@ -318,6 +318,17 @@ describe('createExpense', () => {
     await expect(createExpense('v1', { ...hotel, impuestosLocalesCents: -1 }, { staffId: 's' })).rejects.toThrow(/negativ/i)
   })
 
+  it('🔴 no se le puede retener al proveedor más IVA del que cobró (hz:f2a864fc:D2)', async () => {
+    const mal = { ...BASE, subtotalCents: 1000_00, ivaCents: 160_00, ivaRetenidoCents: 1066_70, totalCents: 93_30 }
+    await expect(createExpense('v1', mal, { staffId: 's' })).rejects.toThrow(/IVA retenido/)
+    // Ni un centavo: el IVA acreditable de ese mes saldría en −$0.01 (Codex plan r1 #3).
+    await expect(createExpense('v1', { ...mal, ivaRetenidoCents: 160_01, totalCents: 999_99 }, { staffId: 's' })).rejects.toThrow(
+      /IVA retenido/,
+    )
+    const todo = { ...mal, ivaRetenidoCents: 160_00, totalCents: 1000_00 }
+    await expect(createExpense('v1', todo, { staffId: 's' })).resolves.toBeDefined()
+  })
+
   it('subtotal <= 0 y montos negativos → BadRequestError', async () => {
     await expect(createExpense('v1', { ...BASE, subtotalCents: 0 }, { staffId: 's' })).rejects.toThrow(BadRequestError)
     await expect(createExpense('v1', { ...BASE, descuentoCents: -1 }, { staffId: 's' })).rejects.toThrow(/negativ/i)
@@ -439,22 +450,29 @@ describe('getAcreditablePagado', () => {
     expect(await getAcreditablePagado('v1', '2026-06')).toBeNull()
   })
 
-  it('IVA sólo de los deducibles y acreditables; retenciones de todos los pagados; en UNA lectura', async () => {
-    const grupo = (deducible: boolean, ivaAcreditable: boolean, iva: number, ivaRet: number, isrRet: number, n: number) => ({
-      deducible,
-      ivaAcreditable,
-      _sum: { ivaCents: iva, ivaRetenidoCents: ivaRet, isrRetenidoCents: isrRet },
-      _count: { _all: n },
-    })
+  const grupo = (paidPeriod: string, acreditable: boolean, iva: number, ivaRet: number, isrRet: number, n: number) => ({
+    paidPeriod,
+    deducible: acreditable,
+    ivaAcreditable: acreditable,
+    _sum: { ivaCents: iva, ivaRetenidoCents: ivaRet, isrRetenidoCents: isrRet },
+    _count: { _all: n },
+  })
+
+  // hz:f2a864fc:D2 · LIVA 5-IV: lo que se le retuvo al proveedor se acredita en la declaración que sigue a la del mes en que se enteró.
+  it('🔴 lo retenido a proveedores se resta el mes siguiente; retenciones de todos los pagados; en UNA lectura', async () => {
     p.expense.groupBy.mockResolvedValue([
-      grupo(true, true, 32_00, 5_00, 10_00, 3),
-      grupo(true, false, 8_00, 0, 0, 1),
-      grupo(false, false, 480_00, 320_00, 300_00, 1),
+      grupo('2026-05', true, 160_00, 106_67, 100_00, 1),
+      grupo('2026-05', false, 480_00, 320_00, 300_00, 1), // no deducible: ni entonces ni después
+      grupo('2026-06', true, 32_00, 5_00, 10_00, 3),
+      { ...grupo('2026-06', true, 8_00, 0, 0, 1), ivaAcreditable: false },
+      grupo('2026-06', false, 480_00, 320_00, 300_00, 1),
     ])
-    const r = await getAcreditablePagado('v1', '2026-06')
-    expect(r).toMatchObject({
-      acreditablePagadoCents: 32_00,
+    expect(await getAcreditablePagado('v1', '2026-06')).toMatchObject({
+      acreditablePagadoCents: 32_00 - 5_00 + 106_67,
+      retenidoMesAnteriorCents: 106_67,
+      retenidoPorAcreditarCents: 5_00,
       expenseCount: 3,
+      gastosPagados: 5, // también los que no se acreditan
       ivaRetenidoTercerosCents: 325_00,
       isrRetenidoTercerosCents: 310_00,
     })
@@ -464,9 +482,15 @@ describe('getAcreditablePagado', () => {
       rfc: 'EKU9003173C9',
       paymentStatus: 'PAID',
       comprobanteTipo: 'INGRESO',
-      paidPeriod: '2026-06',
+      paidPeriod: { in: ['2026-05', '2026-06'] },
       status: 'REGISTERED',
     })
+  })
+
+  it('en enero, el mes anterior es diciembre del año pasado', async () => {
+    p.expense.groupBy.mockResolvedValue([grupo('2025-12', true, 160_00, 106_67, 0, 1)])
+    expect(await getAcreditablePagado('v1', '2026-01')).toMatchObject({ acreditablePagadoCents: 106_67, ivaRetenidoTercerosCents: 0 })
+    expect(p.expense.groupBy.mock.calls[0][0].where.paidPeriod).toEqual({ in: ['2025-12', '2026-01'] })
   })
 
   it('sin gastos → 0 (no null) cuando hay RFC', async () => {
