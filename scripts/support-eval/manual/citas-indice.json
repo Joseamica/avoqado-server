@@ -12020,7 +12020,7 @@
       },
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/mensajes/leer-mensajes",
@@ -12060,7 +12060,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
@@ -12292,33 +12292,33 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt": [
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/configuracion/terminal-retirada",
-        "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/components/ActivationQrScannerScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/data/repository/AuthRepository.kt": [
@@ -12330,7 +12330,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/authentication/presentation/LoginScreen.kt": [
       {
         "pagina": "tpv/configuracion/activar-la-terminal",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365"
       },
       {
         "pagina": "tpv/sesion/entrar-y-cambiar-usuario",
