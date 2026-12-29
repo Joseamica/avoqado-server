@@ -11,8 +11,17 @@ import {
 } from '@/schemas/dashboard/inventory.schema'
 import { deleteModifierGroup } from '@/services/dashboard/menu.dashboard.service'
 import { createProductWithInventory, setupRecipeStep3 } from '@/services/dashboard/productWizard.service'
-import { addRecipeLine, createRecipe, getRecipe, updateRecipe } from '@/services/dashboard/recipe.service'
+import { deductStockForRecipe } from '@/services/dashboard/rawMaterial.service'
+import {
+  addRecipeLine,
+  configureVariableIngredient,
+  createRecipe,
+  getRecipe,
+  updateRecipe,
+  updateRecipeLine,
+} from '@/services/dashboard/recipe.service'
 import prisma from '@/utils/prismaClient'
+import { Prisma } from '@prisma/client'
 import { conProducto, limpiarNegocios, nuevoNegocio, type Negocio } from '../fiscal/exclusionContable.fixtures'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -57,7 +66,7 @@ async function caso() {
     Object.fromEntries(
       (await getRecipe(x.venueId, id))!.lines.map(l => [l.rawMaterial.name, l.isVariable ? (l.linkedModifierGroup?.name ?? '?') : 'fijo']),
     )
-  return { x, productId, categoryId, params, leche, cafe, grupoId, grupo, variable, fijo, crear, editar, agregar, quedo }
+  return { x, insumo, productId, categoryId, params, leche, cafe, grupoId, grupo, variable, fijo, crear, editar, agregar, quedo }
 }
 
 describe('Ingrediente variable de una receta', () => {
@@ -139,5 +148,56 @@ describe('Ingrediente variable de una receta', () => {
     expect(await c.quedo()).toEqual({ Leche: 'Tipo de leche' })
     await c.editar({ lines: [c.fijo] })
     await expect(c.agregar(c.variable)).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  // Codex r1 #1: los vales de área ya lo hacían así (`areaTicketV7`, `sustituidas`); la venta normal lo descontaba una vez por renglón.
+  it('🔴 un extra que sustituye a dos ingredientes se descuenta una sola vez, y ninguno de los dos', async () => {
+    const c = await caso()
+    const almendra = await c.insumo('Almendra')
+    await prisma.stockBatch.createMany({
+      data: [c.leche, c.cafe, almendra].map((rawMaterialId, i) => ({
+        venueId: c.x.venueId,
+        rawMaterialId,
+        batchNumber: `L${i}-${c.x.rfc}`,
+        initialQuantity: 5,
+        remainingQuantity: 5,
+        unit: 'LITER' as const,
+        costPerUnit: 20,
+        receivedDate: new Date(),
+      })),
+    })
+    await c.crear([c.variable, { ...c.fijo, isVariable: true, linkedModifierGroupId: c.grupoId }])
+    const extra = {
+      quantity: 1,
+      modifier: {
+        id: 'x',
+        name: 'De almendra',
+        groupId: c.grupoId,
+        inventoryMode: 'SUBSTITUTION',
+        rawMaterialId: almendra,
+        quantityPerUnit: new Prisma.Decimal(0.25),
+        unit: 'LITER',
+      },
+    }
+    await deductStockForRecipe(c.x.venueId, c.productId, 2, 'orden-1', undefined, [extra] as any)
+    const saldo = async (id: string) => Number((await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).currentStock)
+    expect([await saldo(almendra), await saldo(c.leche), await saldo(c.cafe)]).toEqual([4.5, 5, 5])
+  })
+
+  // Codex r1 #2: lo opcional no se descuenta al vender; con los dos prendidos no se descontaba ni la base ni el sustituto.
+  it('🔴 un ingrediente no puede ser opcional y variable a la vez, por ningún camino', async () => {
+    const c = await caso()
+    const mensaje = '«Leche» no puede ser opcional y variable a la vez: lo opcional no se descuenta al vender.'
+    const losDos = { ...c.variable, isOptional: true }
+    await expect(c.crear([losDos])).rejects.toMatchObject({ statusCode: 400, message: mensaje })
+    await c.crear([c.variable])
+    await expect(c.editar({ lines: [losDos] })).rejects.toMatchObject({ statusCode: 400, message: mensaje })
+    const { id } = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: c.leche } })
+    await expect(updateRecipeLine(c.x.venueId, c.productId, id, { isOptional: true })).rejects.toMatchObject({ message: mensaje })
+    await c.editar({ lines: [{ ...c.variable, isVariable: false, isOptional: true }] })
+    const { id: opcional } = await prisma.recipeLine.findFirstOrThrow({ where: { rawMaterialId: c.leche } })
+    await expect(
+      configureVariableIngredient(c.x.venueId, c.productId, opcional, { isVariable: true, linkedModifierGroupId: c.grupoId }),
+    ).rejects.toMatchObject({ statusCode: 400, message: mensaje })
   })
 })

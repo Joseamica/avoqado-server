@@ -144,6 +144,12 @@ function assertRecipeLinesUnitsAreValid(
   }
 }
 
+/** Lo opcional no se descuenta al vender: junto con «variable» no se descontaba ni la base ni el sustituto (hz:e8fc64b1:D5). */
+function exigirNoOpcionalYVariable(line: { isOptional?: boolean | null; isVariable: boolean }, nombre: string): void {
+  if (line.isOptional && line.isVariable)
+    throw new AppError(`«${nombre}» no puede ser opcional y variable a la vez: lo opcional no se descuenta al vender.`, 400)
+}
+
 /**
  * «Ingrediente variable» de cada renglón, en el mismo orden (hz:e8fc64b1:D5). Quien no manda el dato (panel viejo, asistente, MCP) no se lo
  * quita al renglón que ya lo tenía. Encendido lleva su grupo: sin él nada lo puede sustituir, y el reembolso ya no regresaría el insumo.
@@ -151,11 +157,12 @@ function assertRecipeLinesUnitsAreValid(
 async function resolverVariables(
   tx: Prisma.TransactionClient,
   venueId: string,
-  lines: Array<{ rawMaterialId: string; isVariable?: boolean; linkedModifierGroupId?: string | null }>,
+  lines: Array<{ rawMaterialId: string; isOptional?: boolean; isVariable?: boolean; linkedModifierGroupId?: string | null }>,
   rawMaterials: Array<{ id: string; name: string }>,
   antes: Array<{ rawMaterialId: string; isVariable: boolean; linkedModifierGroupId: string | null }> = [],
 ): Promise<Array<{ isVariable: boolean; linkedModifierGroupId: string | null }>> {
   const porLigar = new Set<string>()
+  const nombreDe = (id: string) => rawMaterials.find(rm => rm.id === id)?.name ?? 'este ingrediente'
   const renglones = lines.map(line => {
     const previo = antes.find(l => l.rawMaterialId === line.rawMaterialId)
     if (line.isVariable === undefined) {
@@ -165,10 +172,7 @@ async function resolverVariables(
     const grupo = line.linkedModifierGroupId ?? null
     // El que ya estaba así se puede volver a guardar igual (D16: su grupo pudo archivarse).
     if (previo?.isVariable && previo.linkedModifierGroupId === grupo) return { isVariable: true, linkedModifierGroupId: grupo }
-    if (!grupo) {
-      const nombre = rawMaterials.find(rm => rm.id === line.rawMaterialId)?.name ?? 'este ingrediente'
-      throw new AppError(`Elige el grupo de modificadores que puede sustituir a «${nombre}».`, 400)
-    }
+    if (!grupo) throw new AppError(`Elige el grupo de modificadores que puede sustituir a «${nombreDe(line.rawMaterialId)}».`, 400)
     porLigar.add(grupo)
     return { isVariable: true, linkedModifierGroupId: grupo }
   })
@@ -178,6 +182,7 @@ async function resolverVariables(
   ) {
     throw new AppError('El grupo de modificadores que elegiste ya no está disponible. Elige otro.', 404)
   }
+  lines.forEach((line, i) => exigirNoOpcionalYVariable({ ...line, ...renglones[i] }, nombreDe(line.rawMaterialId)))
   return renglones
 }
 
@@ -617,6 +622,7 @@ export async function updateRecipeLine(
     const nextQuantity = data.quantity ?? line.quantity.toNumber()
     assertRecipeLinesUnitsAreValid([{ rawMaterialId: line.rawMaterialId, unit: nextUnit }], [line.rawMaterial])
     assertRecipeLineQuantitiesAreStorable([{ quantity: nextQuantity, ingredientName: line.rawMaterial.name }])
+    if (data.isOptional) exigirNoOpcionalYVariable({ isOptional: true, isVariable: line.isVariable }, line.rawMaterial.name)
 
     // WHY: The modified input and every untouched line share one post-lock
     // calculation, so aggregate and derived rows commit from the same snapshot.
@@ -814,64 +820,34 @@ export async function configureVariableIngredient(
     linkedModifierGroupId?: string | null
   },
 ) {
-  const recipe = await prisma.recipe.findUnique({
-    where: { productId },
-    include: {
-      product: {
-        select: { venueId: true },
-      },
-      lines: true,
-    },
-  })
+  // Con los mismos candados que quien reescribe los renglones: suelto, un guardado de la receta podía borrar esta activación ya contestada.
+  return prisma.$transaction(async tx => {
+    await acquireRecipeCostGraphVenueLockV1(tx, venueId)
+    const recipe = await findAndLockRecipeGraphByProductV1(tx, venueId, productId)
+    if (!recipe) throw new AppError(`Recipe not found for product ${productId}`, 404)
+    const line = recipe.lines.find(l => l.id === recipeLineId)
+    if (!line) throw new AppError(`Recipe line not found`, 404)
+    const [variable] = await resolverVariables(tx, venueId, [{ ...line, ...data }], [line.rawMaterial], [line])
 
-  if (!recipe || recipe.product.venueId !== venueId) {
-    throw new AppError(`Recipe not found for product ${productId}`, 404)
-  }
-
-  const line = recipe.lines.find(l => l.id === recipeLineId)
-  if (!line) {
-    throw new AppError(`Recipe line not found`, 404)
-  }
-
-  // If linking to a modifier group, validate it exists in the venue
-  if (data.linkedModifierGroupId) {
-    const modifierGroup = await prisma.modifierGroup.findFirst({
-      where: {
-        id: data.linkedModifierGroupId,
-        venueId,
-        // D16: un grupo archivado no se liga de nuevo; la línea que ya lo traía se puede volver a guardar sin cambiarlo.
-        ...(data.linkedModifierGroupId === line.linkedModifierGroupId ? {} : { active: true }),
-      },
-    })
-
-    if (!modifierGroup) {
-      throw new AppError(`Modifier group with ID ${data.linkedModifierGroupId} not found in venue`, 404)
-    }
-  }
-
-  const updatedLine = await prisma.recipeLine.update({
-    where: { id: recipeLineId },
-    data: {
-      isVariable: data.isVariable,
-      linkedModifierGroupId: data.linkedModifierGroupId ?? null,
-    },
-    include: {
-      rawMaterial: true,
-      linkedModifierGroup: {
-        include: {
-          modifiers: {
-            include: {
-              rawMaterial: {
-                select: { id: true, name: true, unit: true, currentStock: true },
+    return tx.recipeLine.update({
+      where: { id: recipeLineId },
+      data: variable,
+      include: {
+        rawMaterial: true,
+        linkedModifierGroup: {
+          include: {
+            modifiers: {
+              include: {
+                rawMaterial: {
+                  select: { id: true, name: true, unit: true, currentStock: true },
+                },
               },
             },
           },
         },
       },
-    },
+    })
   })
-
-  return updatedLine
 }
 
 /**

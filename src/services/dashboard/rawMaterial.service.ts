@@ -1509,6 +1509,8 @@ export async function deductStockForRecipe(
   const deductionTrace = await withSerializableRetry(
     async tx => {
       const trace: Array<{ rawMaterialId: string; ingredient: string; quantity: number; unit: string }> = []
+      // Un extra que sustituye a dos renglones descuenta UNA vez, como los vales de área (hz:e8fc64b1:D5).
+      const yaSustituyo = new Set<OrderModifierForInventory>()
 
       for (const line of applicableLines) {
         // ✅ Check if this is a variable ingredient that can be substituted
@@ -1524,6 +1526,8 @@ export async function deductStockForRecipe(
           )
 
           for (const substitutionModifier of substitutionModifiers) {
+            if (yaSustituyo.has(substitutionModifier)) continue
+            yaSustituyo.add(substitutionModifier)
             // Use modifier's ingredient instead of recipe default. Convert from
             // modifier.unit → rawMaterial.unit (modifier may declare grams while
             // the raw material is stored in kilograms or vice-versa).
