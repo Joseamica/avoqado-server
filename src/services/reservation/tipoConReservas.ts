@@ -1,10 +1,8 @@
 import type { Prisma, ProductType } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
-import { LIVE_RESCHEDULE_PARENT_STATUSES, lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
+import { LIVE_RESCHEDULE_PARENT_STATUSES } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { ACTIVE_RESERVATION_STATUSES } from '@/services/dashboard/reservationAvailability.service'
-import { PresupuestoDeEspera, tomarCandado } from '@/utils/esperaDeCandados'
 
-const ESPERA_MS = 1_500
 export const SERVICIO_CON_RESERVAS = 'SERVICIO_CON_RESERVAS'
 
 /** Lo que se agenda. `SERVICE` es el tipo viejo, que el POS todavía ofrece. */
@@ -20,34 +18,33 @@ const COMO_SE_LLAMAN: Partial<Record<ProductType, [una: string, varias: string]>
  * otra encima. Lo llama toda puerta que escribe `Product.type` de un producto que ya existe, dentro de su transacción y con el producto
  * recién leído bajo su candado de fila. Como Fresha, AgendaPro y Odoo: lo agendado se respeta y para otro tipo se crea otro producto.
  *
- * A la vez: las citas y los apartados se guardan con el candado de citas, y la sesión de una clase toma el producto (`FOR SHARE`), así que uno
- * espera al otro. ponytail: queda una cita que ya leyó el producto y espera ese candado mientras se cambia el tipo; se guarda con el tipo
- * nuevo y el dueño lo regresa cuando quiera. Si pasa, `FOR SHARE` del producto también al agendar la cita.
+ * A la vez: guardar una cita o una sesión toma su producto por la llave foránea (`FOR KEY SHARE`), y `FOR UPDATE` es el único candado que la
+ * espera; las ventas y los cambios de precio no se cruzan. `transaccionLarga` (importar, publicar el catálogo) no lo toma: detendría las
+ * ventas de ese producto hasta terminar. ponytail: queda el servicio ADICIONAL de una cita que se guarda en ese instante (`productIds` no
+ * tiene llave foránea); se corrige regresando el tipo.
  */
 export async function exigirTipoSinReservas(
   tx: Prisma.TransactionClient,
   venueId: string,
   producto: { id: string; name: string; type: ProductType },
   tipoNuevo: ProductType | null | undefined,
+  { transaccionLarga = false } = {},
 ): Promise<void> {
   const seLlaman = COMO_SE_LLAMAN[producto.type]
-  // Del tipo viejo a cita sí se puede: desde ahí sus citas ya ocupan su hora.
-  if (!tipoNuevo || tipoNuevo === producto.type || !seLlaman || (producto.type === 'SERVICE' && tipoNuevo === 'APPOINTMENTS_SERVICE'))
-    return
-  await tomarCandado(tx, () => lockAppointmentVenue(tx, venueId), {
-    presupuesto: new PresupuestoDeEspera(ESPERA_MS),
-    codigo: 'AGENDA_OCUPADA',
-    mensaje: 'Se está guardando una reserva en este momento. Intenta de nuevo en unos segundos.',
+  if (!tipoNuevo || tipoNuevo === producto.type || !seLlaman) return
+  if (!transaccionLarga) await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${producto.id} AND "venueId" = ${venueId} FOR UPDATE`
+  // La hora en que empezó la transacción: un apartado que se alargó para pagar mientras tanto cuenta aunque aquí se lea su hora vieja.
+  const [{ ahora }] = await tx.$queryRaw<[{ ahora: Date }]>`SELECT now() AS ahora`
+  const sesiones = await tx.classSession.count({
+    where: { venueId, productId: producto.id, status: 'SCHEDULED', endsAt: { gt: ahora } },
   })
-  const ahora = new Date()
+  // Volverlo cita no saca de la agenda a sus citas: desde ahí ocupan su hora. Un evento sí se frena, porque caben varios a la misma hora.
+  if (tipoNuevo === 'APPOINTMENTS_SERVICE' && producto.type !== 'EVENT' && sesiones === 0) return
   const citas = await tx.reservation.count({
     where: {
       ...{ venueId, classSessionId: null, status: { in: ACTIVE_RESERVATION_STATUSES }, blockedEndsAt: { gt: ahora } },
       OR: [{ productId: producto.id }, { productIds: { has: producto.id } }],
     },
-  })
-  const sesiones = await tx.classSession.count({
-    where: { venueId, productId: producto.id, status: 'SCHEDULED', endsAt: { gt: ahora } },
   })
   // Los vivos, como los cuenta la agenda (`isLiveSlotHold`): el de quien reagendaba una cita ya cancelada no aparta nada.
   const deQuienReagenda = { heldForReservation: { status: { in: LIVE_RESCHEDULE_PARENT_STATUSES } } }

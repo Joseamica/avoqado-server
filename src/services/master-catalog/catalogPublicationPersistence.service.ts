@@ -51,7 +51,8 @@ async function writeProducts(tx: Prisma.TransactionClient, lines: CatalogPublica
       orderBy: { venueId: 'asc' },
       take: ids.length,
     })
-    for (const producto of productos) await exigirTipoSinReservas(tx, producto.venueId, producto, conTipo.get(producto.id))
+    for (const producto of productos)
+      await exigirTipoSinReservas(tx, producto.venueId, producto, conTipo.get(producto.id), { transaccionLarga: true })
   }
   for (const chunk of chunks(changed)) {
     const values = chunk.map(({ line, patch }) => Prisma.sql`(${line.productId}, ${line.venueId}, ${json(patch)}::jsonb)`)

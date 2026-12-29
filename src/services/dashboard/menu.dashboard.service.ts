@@ -3120,7 +3120,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             SE_RESERVA.includes(tipo) || (tipo === 'SERVICE' && (productData.type || 'FOOD') === 'FOOD')
           const tipoQueConserva = existingProduct && seAgenda(existingProduct.type) ? existingProduct.type : null
           if (existingProduct && !tipoQueConserva)
-            await exigirTipoSinReservas(tx, venueId, existingProduct, (productData.type || 'FOOD') as ProductType)
+            await exigirTipoSinReservas(tx, venueId, existingProduct, (productData.type || 'FOOD') as ProductType, {
+              transaccionLarga: true,
+            })
           if (tipoQueConserva && isNonInventoriable(tipoQueConserva, asksForQuantity(productData)))
             throw new AppError(`${NON_INVENTORIABLE_MESSAGE} (SKU ${boundedGovernanceDiagnosticSku(productData.sku).sku})`, 400)
           // `trackInventory` (or the Shopify loader's `inventoryByQuantity`) ⇒ el producto se cuenta «por cantidad». Antes sólo

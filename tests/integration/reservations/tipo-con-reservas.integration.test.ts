@@ -12,7 +12,8 @@ import { importMenu } from '@/services/dashboard/menu.dashboard.service'
 import { persistCatalogPublicationTx } from '@/services/master-catalog/catalogPublicationPersistence.service'
 import { createClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
-import { lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
+import { createReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { exigirTipoSinReservas } from '@/services/reservation/tipoConReservas'
 import { crearNegocio, type NegocioDePrueba } from '../product-variants/fixtures'
 
 jest.mock('@/communication/sockets', () => ({
@@ -98,6 +99,13 @@ const claseManana = (productId: string, mas = 0) => ({
   ...{ productId, capacity: 5, assignedStaffId: n.staffId },
   ...{ startsAt: enHoras(24 + mas).toISOString(), endsAt: enHoras(25 + mas).toISOString() },
 })
+const agendar = (productIds: string[]) =>
+  createReservation(
+    n.venueId,
+    { startsAt: enHoras(24), endsAt: enHoras(26), duration: 120, productIds, guestName: 'Ana' },
+    { writeOrigin: 'DASHBOARD' },
+    n.staffId,
+  )
 const tipo = async (id: string) => (await prisma.product.findUniqueOrThrow({ where: { id } })).type
 const ocupadas = async () =>
   (await countAppointmentOccupancy(prisma, { venueId: n.venueId, startsAt: enHoras(24), endsAt: enHoras(25) })).reservations
@@ -235,6 +243,12 @@ describe('lo que sigue igual', () => {
     await panel(id, 'APPOINTMENTS_SERVICE')
     expect(await ocupadas()).toBe(1)
   })
+  it('🔴 una clase sin sesiones que trae una cita se puede volver cita: así se corrige un cambio que se cruzó', async () => {
+    const { id } = await producto('CLASS')
+    await cita(id)
+    await panel(id, 'APPOINTMENTS_SERVICE')
+    expect([await tipo(id), await ocupadas()]).toEqual(['APPOINTMENTS_SERVICE', 1])
+  })
   it('🔴 la hora que apartó quien reagendaba una cita que ya se canceló no frena', async () => {
     const { id } = await producto('APPOINTMENTS_SERVICE')
     const { id: cancelada } = await cita(id, { status: 'CANCELLED' })
@@ -251,65 +265,61 @@ describe('lo que sigue igual', () => {
 })
 
 describe('🔴 a la vez: nunca quedan los dos', () => {
-  /** Corre `cambiar` mientras lo que se agenda sigue a medias, y contesta en qué acabó el cambio. */
-  const aMedias = async (
-    empezar: (tx: any) => Promise<unknown>,
-    terminar: (tx: any) => Promise<unknown>,
-    cambiar: () => Promise<unknown>,
-  ) => {
-    let cambio: Promise<unknown> | undefined
-    await prisma.$transaction(async tx => {
-      await empezar(tx)
-      cambio = cambiar().catch(e => e)
-      await new Promise(r => setTimeout(r, 500))
-      await terminar(tx)
-    })
-    return cambio
-  }
-
-  it('una cita que se está guardando termina antes, y el cambio ya la ve', async () => {
-    const { id } = await producto('APPOINTMENTS_SERVICE')
-    const datos = {
-      ...{ venueId: n.venueId, productId: id, confirmationCode: `C-${Date.now()}`, cancelSecret: `c-${Date.now()}`, status: 'CONFIRMED' },
-      ...{ startsAt: enHoras(24), endsAt: enHoras(25), blockedEndsAt: enHoras(25), duration: 60, guestName: 'Ana' },
-    } as any
-    const cambio = await aMedias(
-      tx => lockAppointmentVenue(tx, n.venueId),
-      tx => tx.reservation.create({ data: datos }),
-      () => panel(id, 'REGULAR'),
-    )
-    expect(cambio).toMatchObject(NO_SE_PUEDE)
-    expect(await tipo(id)).toBe('APPOINTMENTS_SERVICE')
-  })
-
-  it('la primera sesión de una clase, con la función de verdad', async () => {
-    const { id } = await producto('CLASS')
-    let programar: Promise<unknown> | undefined
-    // La sesión se queda a medio guardar: ya tomó el producto y espera la fila de su maestra.
-    const cambio = await aMedias(
-      async tx => {
-        await tx.$queryRaw`SELECT id FROM "Staff" WHERE id = ${n.staffId} FOR UPDATE`
-        programar = createClassSession(n.venueId, claseManana(id) as any, n.staffId)
-        await new Promise(r => setTimeout(r, 300))
-      },
-      async () => undefined,
-      () => panel(id, 'REGULAR'),
-    )
-    await programar
-    expect(cambio).toMatchObject(NO_SE_PUEDE)
-    expect([await prisma.classSession.count({ where: { productId: id } }), await tipo(id)]).toEqual([1, 'CLASS'])
-  })
+  it.each(['APPOINTMENTS_SERVICE', 'CLASS'] as const)(
+    'lo que se está guardando de un %s termina antes, y el cambio ya lo ve',
+    async type => {
+      const { id } = await producto(type)
+      const horas = { startsAt: enHoras(24), endsAt: enHoras(25) }
+      let cambio: Promise<unknown> | undefined
+      await prisma.$transaction(async tx => {
+        if (type === 'CLASS') {
+          await tx.classSession.create({ data: { venueId: n.venueId, productId: id, ...horas, duration: 60, capacity: 5 } })
+        } else {
+          const codigos = { confirmationCode: `C-${Date.now()}`, cancelSecret: `c-${Date.now()}`, status: 'CONFIRMED' as const }
+          await tx.reservation.create({
+            data: { venueId: n.venueId, productId: id, ...horas, blockedEndsAt: horas.endsAt, ...codigos, duration: 60, guestName: 'Ana' },
+          })
+        }
+        cambio = panel(id, 'REGULAR').catch(e => e)
+        await new Promise(r => setTimeout(r, 500))
+      })
+      expect(await cambio).toMatchObject(NO_SE_PUEDE)
+      expect(await tipo(id)).toBe(type)
+    },
+  )
 
   it.each([
     ['el panel', panel],
     ['la app del POS', movil],
-  ])('lanzados juntos varias veces desde %s: gana uno', async (_puerta, cambiar) => {
-    for (let i = 0; i < 8; i++) {
-      const { id } = await producto('CLASS')
-      await Promise.allSettled([createClassSession(n.venueId, claseManana(id, i * 2) as any, n.staffId), cambiar(id, 'REGULAR')])
-      const sesiones = await prisma.classSession.count({ where: { productId: id } })
-      expect([sesiones, await tipo(id)]).toEqual(sesiones ? [1, 'CLASS'] : [0, 'REGULAR'])
+  ])('con las funciones de verdad, varias veces desde %s: gana uno', async (_puerta, cambiar) => {
+    for (let i = 0; i < 6; i++) {
+      const clase = (await producto('CLASS')).id
+      await Promise.allSettled([createClassSession(n.venueId, claseManana(clase, i * 2) as any, n.staffId), cambiar(clase, 'REGULAR')])
+      const sesiones = await prisma.classSession.count({ where: { productId: clase } })
+      expect([sesiones, await tipo(clase)]).toEqual(sesiones ? [1, 'CLASS'] : [0, 'REGULAR'])
+      // Una cita sí se puede guardar DESPUÉS del cambio (el personal agenda cualquier producto), pero nunca quedar escondida del control.
+      const servicio = (await producto('APPOINTMENTS_SERVICE')).id
+      const [cita_, cambio] = await Promise.allSettled([agendar([servicio]), cambiar(servicio, 'REGULAR')])
+      if (cambio.status === 'rejected') expect(cambio.reason).toMatchObject(NO_SE_PUEDE)
+      expect(await tipo(servicio)).toBe(cambio.status === 'rejected' ? 'APPOINTMENTS_SERVICE' : 'REGULAR')
+      if (cita_.status === 'rejected') expect(cambio.status).toBe('fulfilled')
+      await prisma.reservation.deleteMany({ where: { productId: servicio } })
     }
+  })
+
+  it('el apartado que se alarga para pagar cuenta, aunque la publicación del catálogo todavía lea su hora vieja', async () => {
+    const { id, name } = await producto('APPOINTMENTS_SERVICE')
+    const { id: apartadoId } = await apartado(id, 1 / 60)
+    const publicar = prisma.$transaction(
+      async tx => {
+        await tx.slotHold.count({ where: { venueId: n.venueId } })
+        await prisma.slotHold.update({ where: { id: apartadoId }, data: { expiresAt: enHoras(1) } })
+        await new Promise(r => setTimeout(r, 1_500))
+        await exigirTipoSinReservas(tx, n.venueId, { id, name, type: 'APPOINTMENTS_SERVICE' }, 'REGULAR', { transaccionLarga: true })
+      },
+      { isolationLevel: 'Serializable' },
+    )
+    await expect(publicar).rejects.toMatchObject(NO_SE_PUEDE)
   })
 })
 
