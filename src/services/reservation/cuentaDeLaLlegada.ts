@@ -42,24 +42,40 @@ interface ReservaParaSuCuenta {
  */
 async function preciosAlReservar(
   tx: Prisma.TransactionClient,
-  { venueId, reservationId, productIds }: { venueId: string; reservationId: string; productIds: string[] },
-): Promise<Map<string, Prisma.Decimal>> {
-  const filas = await tx.$queryRaw<{ productId: string; price: Prisma.Decimal }[]>`
+  { venueId, reservationIds, productIds }: { venueId: string; reservationIds: string[]; productIds: string[] },
+): Promise<{ reservationId: string; productId: string; price: Prisma.Decimal }[]> {
+  return tx.$queryRaw`
     WITH RECURSIVE cadena AS (
-      SELECT r."id", r."createdAt", r."servicesChangedAt" FROM "Reservation" r WHERE r."id" = ${reservationId} AND r."venueId" = ${venueId}
+      SELECT r."id" AS "de", r."id", r."createdAt", r."servicesChangedAt" FROM "Reservation" r
+      WHERE r."id" IN (${Prisma.join(reservationIds)}) AND r."venueId" = ${venueId}
       UNION
-      SELECT previa."id", previa."createdAt", previa."servicesChangedAt" FROM "Reservation" previa JOIN cadena c ON previa."changedToReservationId" = c."id"
+      SELECT c."de", previa."id", previa."createdAt", previa."servicesChangedAt" FROM "Reservation" previa JOIN cadena c ON previa."changedToReservationId" = c."id"
     ), acepto AS (
-      SELECT COALESCE(
-        (SELECT max(c."servicesChangedAt") FROM cadena c),
-        (SELECT k."createdAt" FROM "ReservationCheckout" k WHERE k."reservationId" = ${reservationId}),
-        (SELECT min(c."createdAt") FROM cadena c)
+      SELECT c."de", COALESCE(
+        max(c."servicesChangedAt"),
+        (SELECT k."createdAt" FROM "ReservationCheckout" k WHERE k."reservationId" = c."de"),
+        min(c."createdAt")
       ) AS "el"
+      FROM cadena c GROUP BY c."de"
     )
-    SELECT h."productId", h."price" FROM "ProductPriceHistory" h CROSS JOIN acepto a
+    SELECT a."de" AS "reservationId", h."productId", h."price" FROM "ProductPriceHistory" h CROSS JOIN acepto a
     WHERE h."venueId" = ${venueId} AND h."productId" IN (${Prisma.join(productIds)})
       AND h."validFrom" <= a."el" AND (h."validTo" IS NULL OR h."validTo" > a."el")`
-  return new Map(filas.map(f => [f.productId, f.price]))
+}
+
+/**
+ * hz:2790c379:D3 · De estas reservas de una clase, las que la apartaron cuando no costaba. Aunque hoy cueste, no deben nada: su llegada les cobra
+ * el precio más bajo. Una clase que hoy no cuesta no pregunta: ya es gratis para todas.
+ */
+export async function laApartaronGratis(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  clase: { id: string; price: unknown },
+  reservationIds: string[],
+): Promise<Set<string>> {
+  if (reservationIds.length === 0 || Number(clase.price) <= 0) return new Set()
+  const precios = await preciosAlReservar(tx, { venueId, reservationIds, productIds: [clase.id] })
+  return new Set(precios.filter(p => p.price.lte(0)).map(p => p.reservationId))
 }
 
 /** `null`: la llegada no abre cuenta (sin servicio, o sus servicios ya no existen). */
@@ -196,7 +212,9 @@ export async function cuentaDeLaLlegada(
   // hz:0e9fdf20:D8 · Se cobra el más bajo entre el precio de cuando reservó y el de hoy (founder, 17-oct: docs/proyectos/
   // precio-que-vio-el-cliente.md del workspace). Si ya pagó en línea justo la cuenta a los precios de cuando reservó, sale a ésos:
   // con uno que bajó después, la diferencia que pagó no quedaría en ninguna cuenta.
-  const alReservar = await preciosAlReservar(tx, { venueId, reservationId, productIds })
+  const alReservar = new Map(
+    (await preciosAlReservar(tx, { venueId, reservationIds: [reservationId], productIds })).map(p => [p.productId, p.price]),
+  )
   const aceptado = (p: Servicio) => alReservar.get(p.id) ?? p.price
   const aceptada = cuentaCon(aceptado)
   if (reservaTraeAnticipoPorAplicar(reservation) && reservation.depositAmount?.equals(aceptada.total)) return aceptada

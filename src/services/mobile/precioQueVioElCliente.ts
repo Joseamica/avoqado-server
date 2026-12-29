@@ -73,16 +73,27 @@ export function horaDeLaVenta(input: { isOfflineReplay?: boolean; createdAtLocal
   return capturada < llegada ? capturada : llegada
 }
 
-/** `llegada` sólo de la cola: con ella, la hora de la línea es la de `horaDeLaLinea` y un catálogo posterior no se reconoce. */
+/**
+ * ¿Este renglón va por kilo? En línea lo dice el producto, y la caja corrige antes de cobrar. De la cola lo dice el renglón: esa venta ya se
+ * cobró así, y que el dueño le haya cambiado la forma de venta mientras tanto no la rechaza (hz:2790c379:D3).
+ */
+export const seVendioPorPeso = (soldByWeight: boolean, weightQuantity: unknown, deLaCola: boolean): boolean =>
+  deLaCola ? weightQuantity != null : soldByWeight
+
+/**
+ * `llegada` sólo de la cola: con ella, la hora de la línea es la de `horaDeLaLinea` y un catálogo posterior no se reconoce. `otraUnidad`:
+ * se vendió por kilo y hoy va por pieza, o al revés; un precio por kilo y uno por pieza no se comparan, así que no hay «más bajo».
+ */
 export function clasificarLinea(a: {
   actualCents: number
   mostradoCents: number | null
   catalogAt: Date | null
   horaDeLaVenta: Date
   llegada?: Date
+  otraUnidad?: boolean
 }): VeredictoDeLinea {
   if (a.mostradoCents === null || a.mostradoCents === a.actualCents) return 'COMO_HOY'
-  if (a.mostradoCents > a.actualCents) return 'BAJO'
+  if (a.mostradoCents > a.actualCents && !a.otraUnidad) return 'BAJO'
   // Una fecha inválida compararía `false` contra todo y caería en BUSCAR: se descarta antes (`NaN < piso` es `false`).
   if (a.catalogAt === null || Number.isNaN(a.catalogAt.getTime()) || a.catalogAt.getTime() < CATALOGO_MAS_VIEJO_POSIBLE)
     return 'NO_RECONOCIDO'
@@ -241,7 +252,9 @@ export async function decidirPrecios(
     const catalogAt = typeof item.catalogAt === 'string' ? new Date(item.catalogAt) : null
     const precio = (modifierId: string | null, actual: Prisma.Decimal, mostradoCents: number | null) => {
       const actualCents = Math.round(Number(actual) * 100)
-      const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada })
+      const { soldByWeight } = productoDe(item)
+      const otraUnidad = modifierId === null && seVendioPorPeso(soldByWeight, item.weightQuantity, llegada !== undefined) !== soldByWeight
+      const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada, otraUnidad })
       return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto }
     }
     const extras = catalogAt
@@ -323,7 +336,7 @@ export function rastroDePreciosRespetados(
             {
               ...comun,
               cantidad: item.quantity,
-              pesoKg: product.soldByWeight ? Math.round(Number(item.weightQuantity) * 1000) / 1000 : null,
+              pesoKg: item.weightQuantity != null ? Math.round(Number(item.weightQuantity) * 1000) / 1000 : null,
               precioRespetado: Number(producto),
               precioActual: Number(product.price),
               horaDelCatalogo,

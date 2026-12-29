@@ -516,6 +516,52 @@ describe('la lista de una clase', () => {
     expect(await enCero(true)).toEqual({ kind: 'NONE' })
   })
 
+  it('🔴 quien la apartó cuando era gratis no sale «Sin pago» porque hoy cueste; quien la apartó después, sí (hz:2790c379:D3)', async () => {
+    const respiro = () => new Promise(r => setTimeout(r, 15)) // el historial de precios se fecha en milisegundos
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Clase muestra', type: 'CLASS', price: 0, categoryId },
+    })
+    await respiro()
+    const clases = await Promise.all(
+      [0, 1].map(() =>
+        prisma.classSession.create({
+          data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+        }),
+      ),
+    )
+    const aparta = (nombre: string, extra: Parameters<typeof persona>[1] = {}, cual = 0) =>
+      persona(nombre, { classSessionId: clases[cual].id, productId: p.id, ...extra })
+    const gratis = await aparta('La apartó gratis')
+    await prisma.reservation.update({ where: { id: gratis }, data: { status: 'NO_SHOW' } })
+    await aparta('Otra que la apartó gratis')
+    // La apartó gratis en otro horario y se cambió a éste cuando ya costaba: sigue siendo la misma clase gratis.
+    const deAntes = await aparta('La vieja', {}, 1)
+    await respiro()
+    await prisma.product.update({ where: { id: p.id }, data: { price: 250 } })
+    await respiro()
+    const cambiada = await aparta('Se cambió de horario')
+    await prisma.reservation.update({ where: { id: deAntes }, data: { status: 'CANCELLED', changedToReservationId: cambiada } })
+    const pagando = await aparta('La apartó cuando ya costaba')
+    await prisma.reservation.update({ where: { id: pagando }, data: { status: 'NO_SHOW' } })
+
+    const { reservations, noShows } = await getClassSession(venueId, clases[0].id)
+    expect(Object.fromEntries([...reservations, ...noShows].map(r => [r.guestName, r.access.kind]))).toEqual({
+      'La apartó gratis': 'FREE',
+      'Otra que la apartó gratis': 'FREE',
+      'Se cambió de horario': 'FREE',
+      'La apartó cuando ya costaba': 'NONE',
+    })
+    // «Sí llegó» tampoco pide cobrársela.
+    expect((await previewUndoNoShow(prisma, venueId, gratis, new Date())).pending).toEqual([])
+    expect((await previewUndoNoShow(prisma, venueId, pagando, new Date())).pending).toEqual(['CLASS_UNPAID'])
+    const actor = { type: 'HUMAN' as const, staffId }
+    const alGuardar = await prisma.$transaction(tx =>
+      undoNoShow(tx, { reservationId: gratis, venueId, actor, source: 'DASHBOARD', now: new Date() }),
+    )
+    expect(alGuardar.plan.pending).toEqual([])
+  })
+
   it('quien ya pagó y se cambia de clase sigue pagada en la nueva', async () => {
     const otraClase = async (dias: number) => {
       const startsAt = new Date(Date.now() + dias * 86_400_000)

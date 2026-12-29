@@ -13,6 +13,7 @@ import prisma from '@/utils/prismaClient'
 import { refundedItemsOfOrder } from '@/services/dashboard/refund.dashboard.service'
 import { leerCobradoDeLasOrdenes } from '@/services/fiscal/cobradoDeLaOrden'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
+import { laApartaronGratis } from './cuentaDeLaLlegada'
 import {
   etiquetaDeSuLlegadaDeshecha,
   isReservationPrepaymentTenderKind,
@@ -180,15 +181,17 @@ export async function conQueEntraron(
   }
   const pago = new Map(await Promise.all(ids.map(async id => [id, await loQueDice(id)] as const)))
 
+  const sinMonto = clase.requireCreditForBooking ? [] : personas.filter(p => p.depositAmount == null).map(p => p.id)
+  const eraGratis = await laApartaronGratis(client, venueId, clase, sinMonto)
+
   const deEsta = (p: Persona): ConQueEntro => {
     if (p.aggregatorBooking) return { kind: 'PASS', provider: p.aggregatorBooking.provider }
     const paquete = paquetes.get(p.id)
     if (paquete && paquete.lugares > 0) {
       return { kind: 'CREDIT_PACK', packName: [...paquete.nombres].join(' + '), coveredSeats: Math.min(paquete.lugares, p.partySize) }
     }
-    // ponytail: sin monto guardado, el precio de HOY es la única señal (misma nota que «Sí llegó»).
     // Una clase en $0 «sólo con paquete» no es gratis: quien entra sin paquete no trae nada.
-    const gratis = !clase.requireCreditForBooking && Number(p.depositAmount ?? clase.price) <= 0
+    const gratis = !clase.requireCreditForBooking && (Number(p.depositAmount ?? clase.price) <= 0 || eraGratis.has(p.id))
     const cuenta = pago.get(p.id)
     // hz:0e9fdf20:D1: ya dijeron que en la caja se cobró, aunque ese cobro no haya quedado ligado: nunca «sin pago» ni a medias.
     if (p.depositSettledAt && cuenta?.kind !== 'REFUNDED') return { kind: 'PAID_ORDER' }
