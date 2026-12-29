@@ -1,5 +1,5 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
-import { clientesConEseContacto, nombreSinContacto } from '@/services/shared/customerSearch'
+import { clientesSegunElNumero, nombreSinContacto } from '@/services/shared/customerSearch'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
@@ -138,8 +138,8 @@ export interface OrderFilters {
   /** «Con productos anulados» (hz:e9a77248:A): sólo las cuentas con al menos una acción VOID. Espejado en `ordersSqlScope`. */
   withVoids?: boolean
   /**
-   * Quien busca no ve teléfonos ni correos (`buscandoSinContacto`, hz:e255fb63:D1). `clientes`: a quiénes lleva el contacto completo que
-   * escribió; `null`, busca por nombre. Espejado en `ordersSqlScope`.
+   * Quien busca no ve teléfonos ni correos (`buscandoSinContacto`, hz:e255fb63:D1). `clientes`: a quiénes lleva lo que escribió si
+   * trae un contacto completo o un número; `null`, busca por nombre. Espejado en `ordersSqlScope`.
    */
   sinVerContacto?: { clientes: string[] | null }
   /** Importe y propina (hz:0dc01bdd:D7). El resumen NO los recibe aquí sino aparte, en `OrderClientFilters`: sus `groups` van sin ellos. */
@@ -351,7 +351,7 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
 /** Los filtros de quien no ve teléfonos ni correos (hz:e255fb63:D1): su búsqueda sólo reconoce un contacto completo. */
 export async function buscandoSinContacto(venueId: string, filters: OrderFilters): Promise<OrderFilters> {
   if (!filters.search?.trim()) return filters
-  return { ...filters, sinVerContacto: { clientes: await clientesConEseContacto(venueId, filters.search) } }
+  return { ...filters, sinVerContacto: { clientes: await clientesSegunElNumero(venueId, filters.search) } }
 }
 
 /**

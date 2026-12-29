@@ -26,13 +26,15 @@ import { formatInVenueTimezone, parseDbDateRange } from '@/utils/datetime'
 import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { utcTs } from '@/utils/sqlDates'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
-import { clampPage } from '@/services/dashboard/listSummary.shared'
+import { clampPage, ilikeContains } from '@/services/dashboard/listSummary.shared'
 import {
   interpretarBusquedaDeClientes,
-  SEARCH_PREFILTER_CAP,
   sqlDeContactoCompleto,
-  clientesConEseContacto,
+  clientesSegunElNumero,
+  LIMITE_DE_COINCIDENCIAS,
   nombreSinContacto,
+  sinCallarLoQueFalta,
+  sqlNombreSinContacto,
 } from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
 import { WHERE_PAGO_CONTABILIZABLE_SIN_ESTADO_DE_ORDEN } from '@/services/fiscal/autoPosting.service'
@@ -323,7 +325,7 @@ async function nombresDeClientes(venueId: string, ids: Array<string | null>): Pr
  */
 async function busquedaSinContactoWhere(venueId: string, termino: string): Promise<Prisma.GiftCardWhereInput> {
   const porCodigo = /^[0-9A-Za-z]{4}$/.test(termino) ? [{ codeLast4: termino.toUpperCase() }] : []
-  const clientes = await clientesConEseContacto(venueId, termino)
+  const clientes = await clientesSegunElNumero(venueId, termino)
   if (!clientes) {
     const palabras = termino.split(/\s+/).filter(Boolean)
     const customer = { is: { AND: palabras.map(p => ({ OR: [{ firstName: nombreSinContacto(p) }, { lastName: nombreSinContacto(p) }] })) } }
@@ -338,13 +340,15 @@ async function busquedaSinContactoWhere(venueId: string, termino: string): Promi
     sqlDeContactoCompleto(busqueda, { correo: texto('recipientEmail') }),
     sqlDeContactoCompleto(busqueda, { telefono: texto('purchaserContact') }),
     sqlDeContactoCompleto(busqueda, { correo: texto('purchaserContact') }),
+    ...(busqueda.kind === 'WORDS'
+      ? ['recipientName', 'purchaserName'].map(c => Prisma.sql`${ilikeContains(sqlNombreSinContacto(texto(c)), termino)}`)
+      : []),
   ].filter(c => c !== null)
-  // ponytail: las 5000 más nuevas con ESE teléfono o correo completo; nadie tiene tantas.
   const filas = escrito.length
     ? await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"
-        WHERE "venueId" = ${venueId} AND ((${Prisma.join(escrito, ') OR (')})) ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP}`
+        WHERE "venueId" = ${venueId} AND ((${Prisma.join(escrito, ') OR (')})) LIMIT ${LIMITE_DE_COINCIDENCIAS}`
     : []
-  return { OR: [{ id: { in: filas.map(f => f.id) } }, { customerId: { in: clientes } }, ...porCodigo] }
+  return { OR: [{ id: { in: sinCallarLoQueFalta(filas).map(f => f.id) } }, { customerId: { in: clientes } }, ...porCodigo] }
 }
 
 function busquedaWhere(termino: string): Prisma.GiftCardWhereInput {

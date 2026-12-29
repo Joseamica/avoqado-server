@@ -15,6 +15,7 @@ import { getReviewsPage } from '@/services/dashboard/review.dashboard.service'
 import { buscandoSinContacto, getOrders } from '@/services/dashboard/order.dashboard.service'
 import { getOrdersSummary } from '@/services/dashboard/orderSummary.dashboard.service'
 import { listGiftCards } from '@/services/giftCards/giftCardReports.service'
+import { clientesSegunElNumero, LIMITE_DE_COINCIDENCIAS, sinCallarLoQueFalta } from '@/services/shared/customerSearch'
 import { conNombreRepetido } from '@/services/customers/nombreRepetido'
 import { conContactoDeLaFicha, contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 
@@ -256,7 +257,9 @@ it('🔴 con más de 5,000 clientes y tarjetas que coinciden, ni la venta ni la 
         ...Array.from({ length: 5001 }, (_, i) => tarjeta(i + 1, { status: 'DEACTIVATED' })),
       ] as any,
     })
-    expect((await listGiftCards(venueId, { search: 'dany', status: ['ACTIVE'], sinContacto: true } as any)).items).toHaveLength(1)
+    await prisma.giftCard.updateMany({ where: { venueId }, data: { purchaserContact: 'compras@empresa.mx' } })
+    for (const search of ['dany', 'compras@empresa.mx'])
+      expect((await listGiftCards(venueId, { search, status: ['ACTIVE'], sinContacto: true } as any)).items).toHaveLength(1)
   } finally {
     await prisma.giftCard.deleteMany({ where: { venueId } })
     await prisma.customer.deleteMany({ where: { venueId, firstName: 'Danya' } })
@@ -276,6 +279,33 @@ it('ventas: un cliente que se llama como su teléfono o su correo no se descubre
   }
   for (const q of ['maria', '558', 'maria 558', 'luz@correo']) expect([q, await trae(q, true)]).toEqual([q, false])
   expect(await trae('maria', false)).toBe(true)
+})
+
+it('🔴 un nombre con números («Estudio 54») se encuentra igual esté en el nombre o en el apellido, en ventas y en tarjetas (Codex código r3 #1)', async () => {
+  const fichas = [{ firstName: 'Estudio 54' }, { firstName: 'Estudio', lastName: '54' }, { firstName: '55 5400 1122' }]
+  const ids = await Promise.all(fichas.map(async f => (await prisma.customer.create({ data: { venueId, ...f } })).id))
+  for (const customerId of ids)
+    await prisma.order.create({
+      data: { venueId, orderNumber: `V-${RUN}-${customerId}`, subtotal: 33, taxAmount: 0, total: 33, status: 'COMPLETED', customerId },
+    })
+  expect((await clientesSegunElNumero(venueId, 'estudio 54'))?.sort()).toEqual(ids.slice(0, 2).sort())
+  for (const search of ['Estudio 54', '54']) {
+    const f = await buscandoSinContacto(venueId, { search })
+    const { data } = await getOrders(venueId, 1, 50, f)
+    expect(data.map((o: any) => o.total.toString())).toEqual(['33', '33']) // la que se llama como su teléfono, no
+    expect((await getOrdersSummary(venueId, f)).total).toBe(2)
+  }
+  const tarjeta = { venueId, organizationId: orgId!, codeEnc: 'x', codeLast4: 'ZZ99', initialAmount: 1, balance: 1, termsVersion: '1' }
+  await prisma.giftCard.create({
+    data: { ...tarjeta, codeHash: `e-${RUN}`, pageToken: `e-${RUN}`, deliveryChannel: 'PRINTED', recipientName: 'Estudio 54' },
+  })
+  for (const search of ['Estudio 54', '54']) expect((await listGiftCards(venueId, { search, sinContacto: true })).items).toHaveLength(1)
+  await prisma.giftCard.deleteMany({ where: { venueId } })
+})
+
+it('pasarse del límite se dice, no se calla (Codex código r3 #2 y #3)', () => {
+  expect(sinCallarLoQueFalta(Array(LIMITE_DE_COINCIDENCIAS - 1))).toHaveLength(LIMITE_DE_COINCIDENCIAS - 1)
+  expect(() => sinCallarLoQueFalta(Array(LIMITE_DE_COINCIDENCIAS))).toThrow('Hay demasiadas coincidencias')
 })
 
 it('🔴 `nombreRepetido` también si el otro nombre trae una tabulación o dos espacios en medio (Codex código r2 #4)', async () => {

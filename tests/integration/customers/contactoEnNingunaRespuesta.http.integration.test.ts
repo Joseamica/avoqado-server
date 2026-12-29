@@ -364,21 +364,24 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   expect(rutas.length).toBeGreaterThan(500)
 
   await ponerPermisos(true)
-  // Con el permiso basta una parte: sólo prueba que la siembra llega a las pantallas.
-  const con = await lasQueLoEnsenan(
-    rutas.filter(r => /customers|orders|payment|gift-cards|referrals|activity-log|reviews|estimates/.test(r)),
-  )
+  process.env.CONTACTO_SE_PUEDE_OCULTAR = '0'
+  const apagado = await lasQueLoEnsenan(rutas)
+  process.env.CONTACTO_SE_PUEDE_OCULTAR = '1'
+  const con = await lasQueLoEnsenan(rutas)
   await ponerPermisos(false)
   const sin = await lasQueLoEnsenan(rutas)
-  if (process.env.VER_RUTAS) console.log(JSON.stringify({ total: rutas.length, con, sin }, null, 1))
+  if (process.env.VER_RUTAS) console.log(JSON.stringify({ total: rutas.length, apagado, con, sin }, null, 1))
 
-  const distintas = Object.keys(con.estados).filter(p => con.estados[p] !== sin.estados[p])
-  expect(distintas).toEqual([])
+  // Prenderlo no cambia el resultado de ninguna, con o sin la casilla, y todas contestan.
+  const distintas = (otro: typeof con) => Object.keys(apagado.estados).filter(p => apagado.estados[p] !== otro.estados[p])
+  expect(distintas(con)).toEqual([])
+  expect(distintas(sin)).toEqual([])
   expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 0)).toEqual([])
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
-  // Con el permiso se ven donde siempre: la siembra llegó y la prueba mira de verdad.
-  expect(con.ensenan.length).toBeGreaterThan(15)
-})
+  // Con la casilla se ve exactamente donde se ve hoy, una por una; y son bastantes: la siembra llegó.
+  expect(con.ensenan).toEqual(apagado.ensenan)
+  expect(con.ensenan.length).toBeGreaterThan(30)
+}, 300_000)
 
 describe('el recorrido de una cajera sin la casilla', () => {
   beforeAll(() => ponerPermisos(false))

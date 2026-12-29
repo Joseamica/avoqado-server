@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { ilikeContains } from '@/services/dashboard/listSummary.shared'
 import { NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
@@ -120,22 +121,30 @@ function interpretarSinContacto(entero: string): CustomerSearch | null {
 
 /**
  * Un nombre de cliente donde el filtro lo arma Prisma, para quien no ve el contacto (hz:e255fb63:D1): como siempre, sin que se descubra por
- * pedazos el que ES un correo o un teléfono. Por eso un número sólo encuentra el nombre que es exactamente ése.
+ * pedazos el que ES un correo. Los números no llegan aquí (`clientesSegunElNumero`).
  */
-export const nombreSinContacto = (texto: string) =>
-  SOLO_NUMERO.test(texto) ? { equals: texto } : { contains: texto, mode: 'insensitive' as const, not: { contains: '@' } }
+export const nombreSinContacto = (texto: string) => ({ contains: texto, mode: 'insensitive' as const, not: { contains: '@' } })
 /** Lo mismo que `nombreSinContacto`, en SQL. */
 export const sqlNombreQueContiene = (columna: Prisma.Sql, texto: string) =>
-  SOLO_NUMERO.test(texto) ? Prisma.sql`${columna} = ${texto}` : Prisma.sql`(${ilikeContains(columna, texto)} AND ${columna} NOT LIKE '%@%')`
+  Prisma.sql`(${ilikeContains(columna, texto)} AND ${columna} NOT LIKE '%@%')`
+
+/** Cabe en un `IN` de Postgres (32,767 valores). Pasarse se dice; nunca se calla lo que falta. */
+const TOPE_DE_COINCIDENCIAS = 30_000
+export function sinCallarLoQueFalta<T>(filas: T[]): T[] {
+  if (filas.length > TOPE_DE_COINCIDENCIAS) throw new BadRequestError('Hay demasiadas coincidencias con ese número. Busca por el nombre.')
+  return filas
+}
+export const LIMITE_DE_COINCIDENCIAS = TOPE_DE_COINCIDENCIAS + 1
 
 /**
- * Los clientes a los que lleva un contacto COMPLETO (teléfono, terminación o correo): son un puñado, porque ninguno se repite en un negocio. `null`
- * si no se buscó un contacto: ahí se busca por nombre, dentro de la consulta de cada pantalla y sin tope (Codex código r2).
+ * Los clientes de una búsqueda que Prisma no sabe decir: un contacto COMPLETO, o un nombre con números («Estudio 54»), donde hay que apartar los
+ * nombres que SON un teléfono. `null`: sólo letras; ahí se busca por nombre dentro de la consulta de cada pantalla (Codex código r2 y r3).
  */
-export async function clientesConEseContacto(venueId: string, texto: string): Promise<string[] | null> {
+export async function clientesSegunElNumero(venueId: string, texto: string): Promise<string[] | null> {
   const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto: true })
-  if (!busqueda || busqueda.kind === 'WORDS') return null
-  return (await prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true }))).map(c => c.id)
+  if (!busqueda || (busqueda.kind === 'WORDS' && !busqueda.words.some(p => SOLO_NUMERO.test(p)))) return null
+  const sql = sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true, tope: TOPE_DE_COINCIDENCIAS })
+  return sinCallarLoQueFalta(await prisma.$queryRaw<{ id: string }[]>(sql)).map(c => c.id)
 }
 
 /** Para un `LIKE … ESCAPE '!'`: `%`, `_` y `!` del texto dejan de ser comodín. La usan todas las búsquedas con `%texto%`. */
@@ -258,7 +267,7 @@ export function sqlDeSaldosPendientesDeClientes(venueId: string, customerIds: re
  * De los clientes de UNA página, los que se ven igual que otro cliente activo del negocio para quien no ve el contacto
  * (hz:e255fb63:D1): la app pide su teléfono completo antes de elegir. Una sola consulta, sobre todo el negocio.
  *
- * El nombre tal como se ve cuesta varias expresiones regulares por ficha (800 ms con 50 mil). Por eso primero se apartan, sin ninguna, las que
+ * El nombre tal como se ve cuesta varias expresiones regulares por ficha (800 ms con 50 mil). Por eso primero se apartan, por su largo y sus letras, las que
  * podrían ser: las que miden lo mismo y tienen las mismas letras y, si en la página hay un «Cliente», las que traen un número o una arroba en el nombre.
  * ponytail: quitar acentos a cada ficha es lo que cuesta: 57 ms con 5 mil clientes, 0.5 s con 50 mil; si un negocio llega, guardar el nombre
  * sin acentos en su propia columna con índice.
