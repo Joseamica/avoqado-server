@@ -469,6 +469,80 @@ describe('D4 · Mostrador: la venta nueva con un descuento que pide aprobación'
 
 // D4 r5 (Codex, apps viejas antes de publicar): la venta de la cola YA se cobró (efectivo en la caja). Rechazarla la dejaba sin
 // registrar. Se registra como antes de #423, sin aprobador, con la sesión como quien lo aplicó y un rastro en la bitácora.
+/** hz:20d9a92c:D1: «Lo aplicó» es quien tenía la sesión en la caja, no el vendedor elegido (`staffId`), como en la TPV (hz:f34960c5:D5). */
+describe('D1 · Mostrador: «Lo aplicó» es la sesión, no el vendedor elegido', () => {
+  const filaDe = async (extra: Fila) => {
+    const db = baseEnMemoria()
+    const creada = await createOrderWithItems(VENUE, venta({ descuentoConPermisoPropio: true, ...extra }))
+    // El vendedor de la venta no cambia: de él salen la comisión y «Vendiendo».
+    expect(db.ordenes()[0]).toMatchObject({ servedById: 'staff-1', createdById: 'staff-1' })
+    return db.descuentos.find(d => d.orderId === creada.id)
+  }
+
+  it.each([
+    ['el libre', { discount: 1000 }],
+    ['el del catálogo', { orderDiscountId: LIBRE }],
+  ])('%s: la fila dice la sesión', async (_c, extra) => {
+    expect(await filaDe({ ...extra, sesionStaffId: 'sesion-1', performedBy: 'sesion-1' })).toMatchObject({
+      amount: 10,
+      appliedById: 'sv-sesion-1',
+    })
+  })
+
+  it('la sesión sin membresía en el negocio (dueño de la organización): sin nombre, nunca el del vendedor', async () => {
+    const membresia = async ({ where }: any) =>
+      where.staffId === 'staff-1' ? { id: 'sv-staff-1', staffId: 'staff-1', venueId: VENUE, active: true, staff: {} } : null
+    const db = baseEnMemoria()
+    prismaMock.staffVenue.findFirst.mockImplementation(membresia as any)
+    await createOrderWithItems(VENUE, venta({ descuentoConPermisoPropio: true, discount: 1000, sesionStaffId: 'dueno-1' }))
+    expect(db.descuentos).toEqual([expect.objectContaining({ amount: 10, appliedById: null })])
+  })
+
+  // Codex r1: la cola la puede subir otra persona (entró después del corte); quien cobró lo dice la caja.
+  const deLaCola = (extra: Fila) =>
+    filaDe({ discount: 1000, isOfflineReplay: true, externalId: 'cola-d1', sesionStaffId: 'sube-1', performedBy: 'sube-1', ...extra })
+
+  it('de la cola: quien cobró según la caja, no quien la sube ni el vendedor elegido', async () => {
+    expect(await deLaCola({ operadorId: 'sesion-1' })).toMatchObject({ amount: 10, appliedById: 'sv-sesion-1' })
+  })
+
+  // Codex r2: el dueño prende «Requiere aprobación» mientras la venta espera. Quien la sube puede quedar como quien aprobó, no como autor.
+  it.each([
+    ['con permiso de quien la sube', { aprobacionDelDescuento: {} }, 'sv-sube-1'],
+    ['sin permiso', { descuentoConPermisoPropio: false }, null],
+  ])('de la cola, un descuento que ahora pide aprobación (%s): lo aplicó quien cobró', async (_c, extra, aprobo) => {
+    const cuenta = { discount: undefined, orderDiscountId: APROBACION, operadorId: 'sesion-1' }
+    expect(await deLaCola({ ...cuenta, ...extra })).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: aprobo })
+  })
+
+  it('de la cola, la cortesía y el renglón de la bitácora también dicen quién cobró', async () => {
+    ;(prismaMock as any).orderAction ??= { create: jest.fn() }
+    const items = [{ name: 'Café', quantity: 1, unitPrice: 10000, isCortesia: true, cortesiaReason: 'Cliente frecuente' }]
+    expect(await deLaCola({ discount: undefined, items, canCompItems: true, operadorId: 'sesion-1' })).toMatchObject({
+      appliedById: 'sv-sesion-1',
+    })
+    await deLaCola({ externalId: 'cola-d1-b', operadorId: 'sesion-1' })
+    const datos = (prismaMock.activityLog.create as jest.Mock).mock.calls.map(c => c[0].data)
+    expect(datos.find((d: Fila) => d.action === 'DISCOUNT_APPLIED')).toMatchObject({
+      staffId: 'sube-1',
+      data: expect.objectContaining({ aplicadoPor: 'sv-sesion-1' }),
+    })
+  })
+
+  it('de la cola de una caja vieja (sin ese dato): el vendedor, como siempre; nunca quien la sube', async () => {
+    expect(await deLaCola({})).toMatchObject({ appliedById: 'sv-staff-1' })
+  })
+
+  it('en línea, lo que diga el aparato no cuenta: la sesión', async () => {
+    expect(await filaDe({ discount: 1000, sesionStaffId: 'sesion-1', operadorId: 'otra-1' })).toMatchObject({ appliedById: 'sv-sesion-1' })
+  })
+
+  it('regresión: sin sesión distinta, la fila sigue siendo de quien vende', async () => {
+    expect(await filaDe({ discount: 1000, sesionStaffId: 'staff-1', performedBy: 'staff-1' })).toMatchObject({ appliedById: 'sv-staff-1' })
+    expect(await filaDe({ discount: 1000 })).toMatchObject({ appliedById: 'sv-staff-1' })
+  })
+})
+
 describe('D4 · venta de la cola (isOfflineReplay) sin acreditación: entra, nunca 403', () => {
   const deLaCola = (extra: Fila = {}) => venta({ isOfflineReplay: true, createdAtLocal: Date.now(), performedBy: 'sesion-1', ...extra })
 
@@ -958,13 +1032,13 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
     expect(db.ordenes()).toHaveLength(1)
   })
 
-  it('con el permiso propio: no se gasta ningún token; la fila es la de siempre (el vendedor); DISCOUNT_APPLIED dice quién lo hizo (Codex r4 #8)', async () => {
+  it('con el permiso propio: no se gasta ningún token; la fila y DISCOUNT_APPLIED dicen la sesión, no el vendedor elegido (hz:20d9a92c:D1)', async () => {
     const db = baseEnMemoria()
     const [ficha] = tablaDePines([pin('pin-1', 'manual')])
     const creada = await createOrderWithItems(VENUE, conDescuento({ descuentoConPermisoPropio: true, autorizacionDelDescuento: 'pin-1' }))
     expect(ficha.consumedAt).toBeNull()
     const [fila] = db.descuentos.filter(d => d.orderId === creada.id)
-    expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-staff-1' })
+    expect(fila).toMatchObject({ amount: 10, appliedById: 'sv-sesion-1' })
     expect(fila.authorizedById ?? null).toBeNull()
     expect(bitacora('DISCOUNT_APPLIED')).toEqual([
       expect.objectContaining({ data: expect.objectContaining({ amount: 10, aplicadoPor: 'sv-sesion-1', autorizadoPor: null }) }),

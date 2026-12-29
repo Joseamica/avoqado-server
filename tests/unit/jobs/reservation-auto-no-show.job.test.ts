@@ -43,6 +43,14 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
     expect(where.aggregatorVisits).toEqual({ none: { status: 'PENDING', deadlineAt: { gt: expect.any(Date) } } })
   })
 
+  it('🔴 D5 · las más viejas primero: la que falló en una vuelta vuelve a entrar en la siguiente aunque haya más de 500', async () => {
+    prismaMock.reservation.findMany.mockClear().mockResolvedValueOnce([])
+
+    await reservationAutoNoShowJob.runNow()
+
+    expect((prismaMock.reservation.findMany.mock.calls[0][0] as any).orderBy).toEqual([{ startsAt: 'asc' }, { id: 'asc' }])
+  })
+
   it('ni una con dinero pagado y sin decidir, lo haya pedido quien lo haya pedido: ocuparía su lugar en cada vuelta (hz:0e9fdf20:D1 y D4)', async () => {
     prismaMock.reservation.findMany.mockClear().mockResolvedValueOnce([])
 

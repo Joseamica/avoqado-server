@@ -32,6 +32,8 @@ export interface FilaDeVentas {
   /** «Sin cobrar»: lo que deben las cuentas abiertas, sin propina. */
   unpaid: number
   transactions: number
+  /** Ventas: una pagada en varios cobros cuenta una vez, en la cubeta del primero. */
+  salesCount: number
   /** Lo cobrado, sin propina. */
   charged: number
 }
@@ -40,7 +42,7 @@ type Totales = Omit<FilaDeVentas, 'venueId' | 'cubeta'>
 type Suma = Prisma.Decimal | null
 type Llave = { venueId: string; cubeta: string }
 
-const EN_CERO: Totales = { grossSales: 0, discounts: 0, refunds: 0, netSales: 0, unpaid: 0, transactions: 0, charged: 0 }
+const EN_CERO: Totales = { grossSales: 0, discounts: 0, refunds: 0, netSales: 0, unpaid: 0, transactions: 0, salesCount: 0, charged: 0 }
 const IMPORTES = ['grossSales', 'discounts', 'refunds', 'netSales', 'unpaid', 'charged'] as const
 
 const centavos = (pesos: Suma | number): number => Math.round(Number(pesos ?? 0) * 100)
@@ -117,9 +119,13 @@ export async function ventasPorSucursal(
     ),
     // Copia de `paymentAggregateRows` de `getBasicMetricsData`; los compara `ventasPorSucursal.integration.test.ts`. `<> 'REFUND'`
     // deja fuera los cobros viejos sin tipo, igual que allá.
-    prisma.$queryRawUnsafe<Array<Llave & { cobrado: Suma; cobros: number }>>(
+    prisma.$queryRawUnsafe<Array<Llave & { cobrado: Suma; cobros: number; num_ventas: number }>>(
       `
-      SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta, SUM(p.amount) AS cobrado, COUNT(*)::int AS cobros
+      SELECT c."venueId", c.cubeta, SUM(c.amount) AS cobrado, COUNT(*)::int AS cobros,
+             (COUNT(*) FILTER (WHERE c.primero_de_su_venta))::int AS num_ventas
+      FROM (
+      SELECT p."venueId", ${sqlCubeta(cubeta, tz, 'p')} AS cubeta, p.amount,
+             ROW_NUMBER() OVER (PARTITION BY p."orderId" ORDER BY ${sqlHoraReal('p')}, p.id) = 1 AS primero_de_su_venta
       FROM "Payment" p
       JOIN "Order" o ON o.id = p."orderId"
       WHERE p."venueId" = ANY($1::text[])
@@ -130,6 +136,7 @@ export async function ventasPorSucursal(
         AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
         AND ${sqlPaymentIsNotExchangeCredit('p').sql}
         AND ${sqlPaymentIsNotReservationPrepayment('p').sql}
+      ) c
       GROUP BY 1, 2
     `,
       venueIds,
@@ -156,7 +163,7 @@ export async function ventasPorSucursal(
     f.unpaid = centavos(r.sin_cobrar) / 100
   }
   for (const r of reembolsos) fila(r).refunds = centavos(r.reembolsos) / 100
-  for (const r of cobros) Object.assign(fila(r), { charged: centavos(r.cobrado) / 100, transactions: r.cobros })
+  for (const r of cobros) Object.assign(fila(r), { charged: centavos(r.cobrado) / 100, transactions: r.cobros, salesCount: r.num_ventas })
   for (const f of filas.values()) f.netSales = (centavos(f.grossSales) - centavos(f.discounts) - centavos(f.refunds)) / 100
   return [...filas.values()]
 }
@@ -166,6 +173,7 @@ export function sumarFilas(filas: FilaDeVentas[]): Totales {
   const total = { ...EN_CERO }
   for (const f of filas) {
     total.transactions += f.transactions
+    total.salesCount += f.salesCount
     for (const k of IMPORTES) total[k] += centavos(f[k])
   }
   for (const k of IMPORTES) total[k] /= 100

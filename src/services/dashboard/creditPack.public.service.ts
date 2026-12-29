@@ -11,7 +11,7 @@
 
 import Stripe from 'stripe'
 import { nanoid } from 'nanoid'
-import { Prisma, CreditPurchaseStatus, ReservationStatus } from '@prisma/client'
+import { Prisma, CreditPurchaseStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
@@ -1302,11 +1302,6 @@ export async function clasesQueRegresan({
  * Returns `{ creditsRefunded: N, policyApplied: '...' }` for the caller to surface to the
  * customer. Does nothing if the reservation never used credits.
  *
- * `onlyIfReservationStatus` (D4): the refund is a side effect of a status change that already
- * committed (e.g. NO_SHOW). Inside the refund transaction the reservation row is locked
- * (`FOR UPDATE`) and, if it is no longer in that status (someone corrected it meanwhile), nothing
- * is written and `skipped: 'STATUS_CHANGED'` is returned. Omitted ⇒ no status check (cancellation).
- *
  * Safe to call outside a transaction — all writes run in one transaction. With `db`, everything runs in the caller's
  * transaction instead: if it fails, the caller's change rolls back too and can be retried (D13). It sums the REDEEMs without
  * subtracting earlier refunds, so a caller must make sure it runs once: the status change it shares the transaction with does.
@@ -1322,13 +1317,12 @@ export async function refundCreditsForReservation(
       creditLateRefundPercent: number
     }
     reasonPrefix?: string
-    onlyIfReservationStatus?: ReservationStatus
     /** Instante con que se mide el plazo (el de la decisión de cancelar); sin él, ahora. */
     ahora?: Date
   },
   db?: Prisma.TransactionClient,
-): Promise<{ creditsRefunded: number; policyApplied: string; skipped?: 'STATUS_CHANGED' }> {
-  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus, ahora } = args
+): Promise<{ creditsRefunded: number; policyApplied: string }> {
+  const { venueId, reservationId, startsAt, policy, reasonPrefix, ahora } = args
 
   // Find the original REDEEM transaction(s) for this reservation.
   // We sum their negative quantities to know how many credits were spent on it.
@@ -1358,12 +1352,6 @@ export async function refundCreditsForReservation(
   // For a single REDEEM with quantity=-3 and refundPercent=50 → refund 1 (floor of 1.5).
   let totalRefunded = 0
   const aplicar = async (conexion: Prisma.TransactionClient) => {
-    if (onlyIfReservationStatus) {
-      // Same row lock any status change takes: a correction either committed before (we see it) or waits for us.
-      const rows = await conexion.$queryRaw<{ status: ReservationStatus }[]>`
-        SELECT status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-      if (rows[0]?.status !== onlyIfReservationStatus) return true
-    }
     // hz:433063d4:D18: las compras se releen bajo candado: si el paquete se devolvió mientras esta cancelación esperaba, su clase ya no
     // regresa. Una compra agotada sí la recibe y se reactiva, como siempre.
     const compras = await bloquearSaldosYComprasPorId(
@@ -1423,16 +1411,8 @@ export async function refundCreditsForReservation(
     }
     // hz:79185340:D6: con la clase ya regresada, la vigencia desde la primera clase vuelve a contar sus usos (las devueltas se saltan).
     await recalcularVigencia(conexion, [...new Set(redeems.map(t => t.creditPackPurchaseId))])
-    return false
   }
-  const statusChanged = db ? await aplicar(db) : await prisma.$transaction(aplicar)
-
-  if (statusChanged) {
-    logger.info(
-      `💸 [CREDIT REFUND] Skipped — reservation=${reservationId} is no longer ${onlyIfReservationStatus} (corrected before the refund ran)`,
-    )
-    return { creditsRefunded: 0, policyApplied, skipped: 'STATUS_CHANGED' }
-  }
+  await (db ? aplicar(db) : prisma.$transaction(aplicar))
 
   logger.info(`💸 [CREDIT REFUND] reservation=${reservationId} refunded=${totalRefunded}/${totalSpent} policy=${policyApplied}`)
   return { creditsRefunded: totalRefunded, policyApplied }

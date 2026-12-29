@@ -891,7 +891,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'expenses',
-    'Lista los GASTOS / CFDIs recibidos del contribuyente (Buzón, Capa B fiscal, PREMIUM) de TODOS los locales del mismo RFC. Devuelve cada gasto (proveedor, fechas, montos, estatus de pago) y un resumen (conteo, total, IVA, base deducible). Responde "¿qué gastos registré este mes?". Pasa venueId y opcionalmente period (YYYY-MM, por fecha de emisión), paymentStatus o proveedorRfc.',
+    'Lista los GASTOS / CFDIs recibidos del contribuyente (Buzón, Capa B fiscal, PREMIUM) de TODOS los locales del mismo RFC. Devuelve cada gasto (proveedor, fechas, montos, estatus de pago) y un resumen (conteo, total, IVA, base deducible) de TODOS los que cumplen el filtro. La lista va por páginas de 200: si viene nextCursor hay más; pásalo como cursor. Si al terminar juntaste menos que resumen.gastos, entró algo mientras leías: empieza otra vez. Responde "¿qué gastos registré este mes?". Pasa venueId y opcionalmente period (YYYY-MM, por fecha de emisión), paymentStatus o proveedorRfc.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -901,14 +901,15 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .describe('Periodo YYYY-MM por fecha de emisión (opcional)'),
       paymentStatus: z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID']).optional().describe('Filtra por estatus de pago'),
       proveedorRfc: z.string().optional().describe('Filtra por RFC de proveedor'),
+      cursor: z.string().max(200).optional().describe('El nextCursor de la página anterior, con los mismos filtros'),
     },
-    async ({ venueId, period, paymentStatus, proveedorRfc }) => {
+    async ({ venueId, period, paymentStatus, proveedorRfc, cursor }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('accounting:read', venueId)
       const gate = await planGateMessage(venueId, 'CFDI', 'El Buzón de gastos')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
 
-      const r = await listExpenses(venueId, { period, paymentStatus, proveedorRfc })
+      const r = await listExpenses(venueId, { period, paymentStatus, proveedorRfc, cursor })
       if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
       return text({
         ok: true,
@@ -932,13 +933,17 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           estatusPago: e.paymentStatus,
           posteado: e.posted,
         })),
+        nextCursor: r.nextCursor,
+        ...(r.nextCursor && {
+          nota: 'El resumen ya incluye todos los gastos, pero esta lista no: faltan más. Pide la siguiente página con cursor = nextCursor.',
+        }),
       })
     },
   )
 
   server.tool(
     'generate_expense_policies',
-    'Posteo AUTOMÁTICO de las pólizas de GASTOS del periodo (Capa B, PREMIUM, escritura): genera el asiento de doble partida de cada CFDI recibido sin postear (gasto/costo + IVA acreditable o pendiente + retenciones + banco/caja o Proveedores). Idempotente: re-correr no duplica. Sólo procesa comprobantes tipo INGRESO. Responde "postea mis gastos del mes". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual). Requiere catálogo + configuración contable sembrados.',
+    'Posteo AUTOMÁTICO de las pólizas de GASTOS del periodo (Capa B, PREMIUM, escritura): genera el asiento de doble partida de cada CFDI recibido sin postear (gasto/costo + IVA acreditable o pendiente + retenciones + banco/caja o Proveedores). Si se pagó otro día que el de la factura son dos: la compra con la fecha de la factura y el pago con la suya. Idempotente: re-correr no duplica. Sólo procesa comprobantes tipo INGRESO. Responde "postea mis gastos del mes". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual). Requiere catálogo + configuración contable sembrados.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       period: z
@@ -1012,7 +1017,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'diot',
-    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
+    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. A un gasto capturado sin desglose por tasa se le supone 16%. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1037,6 +1042,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           proveedores: r.totals.proveedores,
           comprobantes: r.totals.comprobantes,
           ivaAcreditable: pesos(r.totals.ivaAcreditableCents),
+          ivaNoAcreditable: pesos(r.totals.ivaNoAcreditableCents),
           ivaRetenido: pesos(r.totals.ivaRetenidoCents),
         },
         cuadraConIvaFlujo: r.cuadraConIvaFlujo,
@@ -1051,6 +1057,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           exento: pesos(row.exentoCents),
           ivaRetenido: pesos(row.ivaRetenidoCents),
           ivaAcreditable: pesos(row.ivaAcreditableCents),
+          iva16NoAcreditable: pesos(row.iva16NoAcreditableCents),
+          iva8NoAcreditable: pesos(row.iva8NoAcreditableCents),
+          ivaNoAcreditable: pesos(row.ivaNoAcreditableCents),
           comprobantes: row.comprobantes,
         })),
       })
