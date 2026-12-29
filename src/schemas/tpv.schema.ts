@@ -573,6 +573,8 @@ export const addOrderItemsSchema = z.object({
           displayedUnitPrice: z.unknown().optional(),
           displayedModifierPrices: z.unknown().optional(),
           catalogAt: z.unknown().optional(),
+          // El descuento que la terminal puso sola (hz:2eb4740a:D13): `{ firma, addedAt }`. Su forma y su firma las revisa el servicio.
+          autoDiscount: z.unknown().optional(),
         }),
       )
       .min(1, { message: 'Debe proporcionar al menos un producto.' }),

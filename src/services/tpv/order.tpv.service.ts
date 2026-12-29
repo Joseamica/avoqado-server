@@ -837,7 +837,10 @@ interface AddOrderItemInput {
   displayedUnitPrice?: number | null
   displayedModifierPrices?: Record<string, number> | null
   catalogAt?: string | null
-  /** El descuento que la caja puso sola en este producto (hz:3d4be3d8:D3). Sólo cuenta en una ronda; su forma la revisa `decidirAutomaticos`. */
+  /**
+   * El descuento que la caja puso sola en este producto (hz:3d4be3d8:D3). Cuenta en una ronda y, en el carrito de la terminal, sólo en el
+   * renglón con llave que todavía no está en la cuenta (hz:2eb4740a:D13). Su forma la revisa `decidirAutomaticos`.
+   */
   autoDiscount?: AutoDiscountDelRenglon | null
 }
 
@@ -2222,8 +2225,14 @@ export async function addItemsToOrder(
     items = items.filter(item => !item.promotionRef)
   }
 
-  // El carrito completo de la terminal no lleva descuentos automáticos por aquí: se ignoran antes de juntar, y todo queda como siempre.
-  const normalizedItems = normalizeAddItems(asNewRound ? items : items.map(item => ({ ...item, autoDiscount: null })))
+  // En el carrito de la terminal, un renglón sin llave no lleva descuento automático: se quita ANTES de juntar. Dos iguales con distinta regla
+  // quedarían aparte, y sobre el que ya está en la cuenta cada uno reemplaza la cantidad del otro: se cobraría de menos.
+  const normalizedItems = normalizeAddItems(
+    asNewRound ? items : items.map(item => (normalizeExternalId(item.externalId) ? item : { ...item, autoDiscount: null })),
+  )
+  // Qué terminal mandó la ronda, para el rastro de un descuento que no cuadra: `source` es de la CUENTA, y una mesa de la tableta dice «TPV».
+  const serie = normalizedItems.some(item => item.autoDiscount != null) ? getContext()?.terminalSerial : undefined
+  const terminal = serie ? await prisma.terminal.findFirst({ where: { serialNumber: serie, venueId }, select: { id: true } }) : null
   const precioMostrado = opciones?.precioMostrado
   if (normalizedItems.length !== items.length) {
     logger.warn(
@@ -2539,13 +2548,16 @@ export async function addItemsToOrder(
         : []
       const decididoDe = new Map(nuevosDeCatalogo.map((item, k): [NormalizedAddOrderItemInput, PrecioDecidido] => [item, decididas[k]]))
 
-      // 🔴 DINERO (hz:3d4be3d8:D3): el descuento que la caja puso sola, sólo en un producto NUEVO de la ronda y sin otra rebaja.
+      // 🔴 DINERO (hz:3d4be3d8:D3): el descuento que la caja puso sola, sólo en un producto NUEVO de la ronda y sin otra rebaja. El que la
+      // terminal vuelve a mandar (ya está en la cuenta) conserva la suya.
       // Con un abono también entra (founder, 28-dic): docs/decisiones-de-producto/precedentes.md
       const enLaCola = precioMostrado?.llegada !== undefined
       const conAutomatico = normalizedItems.flatMap((item, k) => {
         const { autoDiscount } = item
         const producto = autoDiscount != null && item.isCortesia !== true ? products.find(p => p.id === item.productId) : undefined
-        return autoDiscount != null && producto && !esReplica(item) ? [{ llave: String(k), item, autoDiscount, producto }] : []
+        return autoDiscount != null && producto && !esReplica(item) && esNuevo(item)
+          ? [{ llave: String(k), item, autoDiscount, producto }]
+          : []
       })
       const automaticoDe = new Map<NormalizedAddOrderItemInput, DecisionAutomatica>()
       if (conAutomatico.length > 0) {
@@ -3058,7 +3070,7 @@ export async function addItemsToOrder(
         orderId,
         staffId: quien,
         automaticos,
-        data: { orderNumber: order.orderNumber, source: order.source, enLaCola },
+        data: { orderNumber: order.orderNumber, source: order.source, enLaCola, ...(terminal ? { terminalId: terminal.id } : {}) },
       })
       if (createdPromotionIds.length > 0) {
         // The selected component count is bounded by this request's packages;
