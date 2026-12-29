@@ -316,6 +316,12 @@ it('el rastro: UN renglón de bitácora por venta con los que no cuadran, y ning
   await anotarAutomaticosSinComprobarEnTx(tx, { ...venta, automaticos: [{ itemId: 'a', decision: bueno, pesos: 10 }] })
   expect(create).not.toHaveBeenCalled()
 
+  // El dueño lee de qué producto fue; un importe libre no trae nombre de producto.
+  ;(prismaMock.orderItem.findMany as jest.Mock).mockResolvedValueOnce([
+    { id: 'b', productName: 'Cerveza' },
+    { id: 'c', productName: null },
+  ])
+
   await anotarAutomaticosSinComprobarEnTx(tx, {
     ...venta,
     automaticos: [
@@ -334,8 +340,8 @@ it('el rastro: UN renglón de bitácora por venta con los que no cuadran, y ning
     data: {
       enLaCola: true,
       renglones: [
-        { itemId: 'b', pesos: 5, motivo: 'DESCUENTO_BORRADO', discountId: 'd1' },
-        { itemId: 'c', pesos: 0, motivo: 'FIRMA' },
+        { itemId: 'b', producto: 'Cerveza', pesos: 5, motivo: 'DESCUENTO_BORRADO', discountId: 'd1' },
+        { itemId: 'c', producto: null, pesos: 0, motivo: 'FIRMA' },
       ],
     },
   })

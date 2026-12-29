@@ -184,6 +184,11 @@ export async function anotarAutomaticosSinComprobarEnTx(
 ): Promise<void> {
   const renglones = v.automaticos.filter(a => !a.decision.entra || a.decision.sinComprobar !== null)
   if (renglones.length === 0) return
+  const guardados = await tx.orderItem.findMany({
+    where: { id: { in: renglones.map(a => a.itemId) } },
+    select: { id: true, productName: true },
+  })
+  const producto = new Map(guardados.map(i => [i.id, i.productName]))
   await writeLegacyActivityAuditTx(tx, {
     staffId: v.staffId,
     venueId: v.venueId,
@@ -192,7 +197,7 @@ export async function anotarAutomaticosSinComprobarEnTx(
     entityId: v.orderId,
     data: {
       ...v.data,
-      renglones: renglones.map(a => ({ itemId: a.itemId, pesos: a.pesos, ...a.decision.rastro })),
+      renglones: renglones.map(a => ({ itemId: a.itemId, producto: producto.get(a.itemId) ?? null, pesos: a.pesos, ...a.decision.rastro })),
     } as Prisma.InputJsonValue,
   })
 }
