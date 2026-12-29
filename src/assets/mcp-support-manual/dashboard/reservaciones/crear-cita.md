@@ -36,7 +36,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Necesitas p
 ## Problemas frecuentes
 
 - Si sale «El nombre es requerido», elige al cliente en *Cliente* o escribe el *Nombre del invitado*. Ese aviso sale antes de mandar la cita.
-- Si sale «Este servicio no tiene profesionistas configurados…», asígnale personal al servicio en la configuración de reservaciones. Ese aviso también sale antes de mandar la cita.
+- Si sale «Este servicio no tiene profesionistas configurados…», falta decir quién da ese servicio. Lo asigna quien puede editar el menú (de fábrica, gerente, administrador o dueño) en *Ajustes* › *General*, pestaña *Citas*, *Profesionistas por servicio*. Si no te aparece, pídeselo. Ese aviso también sale antes de mandar la cita.
 - Mientras se guarda, el botón dice «Guardando…» y no se puede tocar otra vez. Espera: con internet lento puede tardar unos segundos.
 - Si sale «No sabemos si la reserva se guardó», se cortó la conexión. Vuelve a tocar *Guardar* sin cambiar nada: si ya se había guardado, no se crea otra.
 - Si sale «Tu reserva anterior quizá ya se guardó», cambiaste algo después de un corte. Búscala en *Reservaciones* › *Resumen*; si no está, cierra la ventana y créala de nuevo.

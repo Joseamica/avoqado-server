@@ -39,12 +39,13 @@ describe('ajustes de reservas: su propio permiso', () => {
     expect(r.body.required).toBe(CONFIGURAR)
   })
 
-  it.each(['/settings', '/branding/config'])('PUT %s: con la casilla sí pasa el permiso', async ruta => {
+  it.each(['/settings', '/branding/config'])('PUT %s: con la casilla sí llega a guardar', async ruta => {
     const r = await request(app)
       .put(BASE + ruta)
       .set('x-permisos', CONFIGURAR)
-      .send({})
-    expect(r.status).not.toBe(403)
+      .send(ruta === '/settings' ? { autoConfirm: true } : {})
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual({ ok: true })
   })
 
   it.each(['/settings', '/branding/config'])(
