@@ -1993,6 +1993,13 @@ export async function buildOrderItemsData(
       : Number(precio) * item.quantity
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
+    // La compra mínima del descuento se juzga con los precios de HOY, no con los respetados: cobrar el más bajo que vio el cliente no
+    // puede quitarle un descuento que sí le tocaba, ni negar un vale que antes salía (hz:2790c379:D8).
+    const extrasDeHoy = itemModifierIds.reduce((sum, id) => sum + Number(modifiers.find(m => m.id === id)?.price ?? 0), 0)
+    const baseDeHoy = product.soldByWeight
+      ? importePorPesoDeLaPeticionCents(Number(product.price), weightKg!) / 100
+      : Number(product.price) * item.quantity
+    const totalDeHoy = baseDeHoy + extrasDeHoy * item.quantity
 
     const appliedDiscount = item.discountId ? discounts.find(discount => discount.id === item.discountId)! : null
     if (appliedDiscount) {
@@ -2025,14 +2032,14 @@ export async function buildOrderItemsData(
     if (appliedDiscount && lineaAjustadaCents !== null) {
       // El mínimo de compra se juzga contra la línea SIN ajuste (como hoy: una venta sin red no puede quedar sin crearse por un
       // 400); el monto pega sobre la línea ajustada, armada desde centavos enteros (100 − 19.71 daría 80.2899…, un centavo menos).
-      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, totalDeHoy)) // sólo para que lance si no llega al mínimo
       // El monto, en centavos enteros y redondeando como las apps (`calculateDiscountCents`): en pesos flotantes difiere un centavo.
       const baseAjustadaCents = lineaAjustadaCents + Math.round(modifierTotal * 100) * item.quantity
       lineDiscount = calculateDiscountCents(appliedDiscount, baseAjustadaCents) / 100
     } else if (appliedDiscount) {
       // «El centavo» (30-oct): también sin ajuste, el monto en centavos enteros como las apps ($21.35 al 10 %: 2.14, no 2.13);
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
-      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, totalDeHoy)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
     } else if (automatico?.entra) {
       const { name, value } = automatico

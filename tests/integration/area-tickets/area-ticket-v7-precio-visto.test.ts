@@ -66,7 +66,7 @@ const linea = (productId: string, extra: object = {}) => ({ clientLineId: random
 const emitir = (lines: object[], llave = randomUUID(), aparato = AREA) => enviar(aparato, 'area-tickets', { lines }, llave)
 async function vale(lines: object[], llave = randomUUID(), aparato = AREA) {
   const r = await emitir(lines, llave, aparato)
-  expect([r.status, r.body.message]).toEqual([r.status === 200 ? 200 : 201, undefined])
+  expect([r.status, r.body.error?.message]).toEqual([r.status === 200 ? 200 : 201, undefined])
   return r.body.data.ticket
 }
 async function cajaCon(codigo: string): Promise<string> {
@@ -193,6 +193,27 @@ describe('🔴 el vale sale con el precio que enseñaba la tablet del área', ()
     expect([segundo.id, segundo.total]).toEqual([primero.id, '50.00'])
     expect(await prisma.areaTicket.count({ where: { venueId, idempotencyKey: llave } })).toBe(1)
     expect(await rastros(primero.id)).toHaveLength(1)
+  })
+
+  it('el descuento con compra mínima no se pierde por respetar el precio más bajo: ni lo visto ni lo de hoy bajan del mínimo', async () => {
+    const queso = await producto(50)
+    const grupo = await prisma.modifierGroup.create({ data: { venueId, name: 'Extras' } })
+    const extra = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Charola', price: D(15) } })
+    const descuento = await prisma.discount.create({
+      data: { venueId, name: 'Diez', type: 'PERCENTAGE', value: D(10), scope: 'ITEM', targetItemIds: [queso], minPurchaseAmount: D(60) },
+    })
+    const catalogAt = await listaDeAhora()
+    // La tablet enseñó $50 + $15 = $65; hoy es $60 + $5 = $65; lo que se cobra es $50 + $5 = $55, menos 10 %.
+    await ponerPrecio(queso, 60)
+    await prisma.modifier.update({ where: { id: extra.id }, data: { price: D(5) } })
+    const visto = { displayedUnitPrice: 5000, catalogAt, displayedModifierPrices: { [extra.id]: 1500 } }
+    const t = await vale([linea(queso, { ...visto, modifierIds: [extra.id], discountId: descuento.id })])
+    expect(t.total).toBe('49.50')
+    // Si hoy no llega al mínimo, se rechaza como siempre.
+    const solo = [linea(queso, { displayedUnitPrice: 5000, catalogAt, discountId: descuento.id })]
+    expect((await emitir(solo)).status).toBe(201)
+    await ponerPrecio(queso, 55)
+    expect((await emitir(solo)).status).toBe(400)
   })
 
   it('la caja externa se queda como hoy: el papel es una referencia y cobra el otro sistema', async () => {
