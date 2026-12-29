@@ -1186,8 +1186,9 @@ export async function emitirConEntrada(
       } else {
         entrada = capturarEntrada(bundle, params.receptor, params.orderId, { replacesCfdiId: sustitucion?.id })
         if (sustitucion) entrada.params.relation = { tipoRelacion: '04', relatedUuids: [sustitucion.uuid] }
-        const heredadas = dev?.caso === 'CON_NOTA' ? dev.pagos : notasDeLaOriginal
-        if (heredadas) entrada.devoluciones = { modo: 'CON_NOTA', pagos: heredadas } // decisión 3, en orden fiscal (R1), o heredada
+        // hz:57ef22f9:D6: la sustituta ya no trae el abono que volvió a deberse; tampoco hereda su nota (nadie podría emitirla).
+        const heredadas = dev?.caso === 'CON_NOTA' ? dev.pagos : notasDeLaOriginal?.filter(id => !bundle.abonosDevueltos?.includes(id))
+        if (heredadas?.length) entrada.devoluciones = { modo: 'CON_NOTA', pagos: heredadas } // decisión 3, en orden fiscal (R1), o heredada
         reasons = motivosParaMostrar(validar(entrada), bundle.unsupportedReasons ?? [])
         if (dev?.caso === 'DETENIDA') reasons.push(dev.motivo) // R2, 8 %, tope: antes de timbrar
         if (dev?.caso === 'TOTAL') reasons.push(MOTIVO_VENTA_DEVUELTA_COMPLETA) // M1: sólo llega aquí en la recaptura

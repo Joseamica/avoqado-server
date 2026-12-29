@@ -58,6 +58,8 @@ export async function sinAbonosDevueltos<T extends { id: string; payments: Array
 /**
  * Los cobros de las ventas del periodo que se devolvieron COMPLETOS y volvieron a deberse: no dicen de qué RFC es la venta ni si tiene
  * efectivo (`dondePertenece`). Uno devuelto en parte sí cuenta: el resto pagó la venta.
+ * ponytail: la lista viaja como parámetros, ~6 por cobro; con más de ~5,400 en UN periodo de UNA sucursal, Postgres rechaza la consulta y la
+ * global no sale (falla sin timbrar nada). Si una sucursal se acerca, excluirlos dentro del SQL.
  */
 export async function cobrosVueltosADeber(
   db: Db,

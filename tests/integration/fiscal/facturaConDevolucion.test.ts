@@ -1989,6 +1989,25 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       expect(await nota(despues)).toMatchObject({ eligible: true })
     })
 
+    it('🔴 Codex r2 #1: «Corregir importe» de una factura de antes, con el abono adentro, no hereda la nota del abono que la nueva ya no trae', async () => {
+      const t = await conAbono([], 100, 258)
+      const abono = await devolverAbono(t, 100)
+      await cobrar(t.id, 258)
+      await pagada(t.id)
+      const otra = await refundAmount(t, 30) // una devolución de verdad, también con su nota pendiente
+      // Como la dejaba el código anterior: por los $358, con las dos notas pendientes.
+      await prisma.payment.update({ where: { id: abono }, data: { reopenedAmount: null } })
+      const r = await facturar(t.id, sinNotas())
+      expect(r.cfdi).toMatchObject({ status: 'STAMPED', totalCents: 35800 })
+      expect((r.cfdi.entrada as any).devoluciones).toEqual({ modo: 'CON_NOTA', pagos: [abono, otra.id] })
+      await prisma.payment.update({ where: { id: abono }, data: { reopenedAmount: 100 } })
+
+      provider.cancelInvoice.mockResolvedValue({ status: 'canceled', cancelledAt: new Date() })
+      const s = await replaceCfdi({ cfdiId: r.cfdi.id, sandbox: true, expectedVenueId: venueId })
+      expect(s).toMatchObject({ status: 'REPLACED', sustituta: { totalCents: 25800 } })
+      expect(s.sustituta.entrada).toMatchObject({ abonosDevueltos: [abono], devoluciones: { modo: 'CON_NOTA', pagos: [otra.id] } })
+    })
+
     it('🔴 Codex r1 #1: la factura que sale de la global tampoco lleva el abono, y su reembolso lo sigue diciendo', async () => {
       const t = await abonadaDevueltaYPagada()
       await laGlobal()
