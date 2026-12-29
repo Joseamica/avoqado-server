@@ -481,11 +481,11 @@
       ]
     },
     "android/personal/bloqueo-de-pantalla": {
-      "sha256": "4e45f4b933e630289301c296159d6ad6585c0c1bf52062439ba248c25244e5f7",
+      "sha256": "bdb0bcd3411bef12b66a60a6dd06a04072b173a82ec7b6284c930a011acbbb2c",
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "8e2f0091694b8cf005bac91ccb94ad84b8b953cb77e4aa7047f37f806b4bb485",
+      "sha256": "2fba30e8a62e447bbb78bc1dc098dbc5e255c7743ac70b61bacce303ed78837e",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -493,7 +493,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "9451cb1530c9a74d2a742b3bd67a7843da8680b951c67eea611aba2ce6e2ac4b",
+      "sha256": "de67caf64517cf07225176125475fe69f4491a8c405f00afe2a82cf11cd588a0",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -2521,11 +2521,11 @@
       ]
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "b79bd32d40b1ede01a19e7ba3fc983eafa2990e9ae145e3024e086d6658d222a",
+      "sha256": "3c4459396b7f017f7405228edeaabab6da0c39687bc70f5212c928e7dbf39965",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "59754b79639e781635f43ef3219399f1a696c744ec655a92e023f93209c53074",
+      "sha256": "6d5e3c1ecf1e6407a414c258dfce043ead826886ebdbb93c4e649c4bb3ff5dd1",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -2533,11 +2533,11 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
-      "sha256": "28565eb14511ff75c3ce0ce0241037d90d6ae5b2122e7b3970d7016f4ea6c52f",
+      "sha256": "27abfed60e3c6797d47d84dc4f2ed9b4d26eff47d7e721404bfd13088217557d",
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {
-      "sha256": "8e9b36945f8d5e3ce1428875648747f1951aa9fd6cd36c12b9793f767150604c",
+      "sha256": "75ec1e120a72cf158794b25fe0b73dca79cadedd349a590264d2a56637b90246",
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
