@@ -84,6 +84,14 @@ describe('importMenu — lo que el archivo no trae no se toca', () => {
     expect(datosDelUpdate().description).toBeNull()
   })
 
+  it('una lista con puros valores vacíos (pestaña vieja, celda con espacios) tampoco borra; una lista vacía sí', async () => {
+    wirePrisma(EXISTENTE)
+    await menuService.importMenu(VENUE, importPayload({ tags: ['', ' '], allergens: [] }) as any, ACTOR as any)
+
+    expect(datosDelUpdate().tags).toBeUndefined()
+    expect(datosDelUpdate().allergens).toEqual([])
+  })
+
   it('un producto nuevo sin esos datos nace vacío, como siempre', async () => {
     wirePrisma(null)
     await menuService.importMenu(VENUE, importPayload({}) as any, ACTOR as any)
