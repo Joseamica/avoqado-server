@@ -116,7 +116,8 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
     freno(g.quedaId, 'el grupo debe traer una ficha que queda y otras distintas que se van')
     return { frenos, seVan: [] }
   }
-  const fichas = await tx.customer.findMany({ where: { id: { in: ids } }, take: ids.length })
+  // La contraseña se pide por su nombre (el omit global la esconde, hz:60d1595d:D1): sin ella se perdería al juntar.
+  const fichas = await tx.customer.findMany({ where: { id: { in: ids } }, take: ids.length, omit: { password: false } })
   const porId = new Map(fichas.map(f => [f.id, f]))
   for (const id of ids) {
     const f = porId.get(id)
