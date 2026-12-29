@@ -38,6 +38,7 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
     }
     next()
   },
+  checkAnyPermission: () => (_req: Request, _res: Response, next: NextFunction) => next(),
   resolveUserRoleForVenue: jest.fn(),
 }))
 
