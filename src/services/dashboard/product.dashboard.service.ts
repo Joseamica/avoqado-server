@@ -113,6 +113,9 @@ export interface UpdateProductDto {
   // hz:2cf27d4c:D3 · ¿El precio y el costo que se escriben son por pieza (false) o por kilo (true)? Si el producto ya no se vende así, 409
   // PRODUCT_CHANGED: $25 por pieza no puede quedar como $25 por kilo. Tampoco es un campo del producto.
   expectedSoldByWeight?: boolean
+  // Lo mismo para el inventario (null = no llevaba): cambiar el mínimo no regresa «por cantidad», borrando la receta, lo que otro ya
+  // convirtió. Tampoco es un campo del producto.
+  expectedInventoryMethod?: 'QUANTITY' | 'RECIPE' | null
   name?: string
   description?: string
   /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
@@ -935,7 +938,7 @@ export async function updateProduct(
 ): Promise<Product> {
   // ✅ Validate product data based on type (Square-aligned)
   // Lo esperado no es un campo del producto: se quita aquí, antes de que el spread la copie a la escritura.
-  const { expectedUpdatedAt, expectedSoldByWeight, ...datosDelProducto } = productData
+  const { expectedUpdatedAt, expectedSoldByWeight, expectedInventoryMethod, ...datosDelProducto } = productData
   productData = datosDelProducto
   validateProductByType(productData, true)
 
@@ -1126,6 +1129,7 @@ export async function updateProduct(
           // Bajo el candado de fila que ya tomó la guardia de gobierno: comparar aquí es atómico.
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
           ...(expectedSoldByWeight !== undefined ? { soldByWeight: expectedSoldByWeight } : {}),
+          ...(expectedInventoryMethod !== undefined ? { inventoryMethod: expectedInventoryMethod } : {}),
         },
         data: updateData,
         include: incluir,
@@ -1133,8 +1137,8 @@ export async function updateProduct(
     } catch (e) {
       if (expectedState && (e as { code?: string }).code === 'P2025')
         throw new ConflictError('El producto cambió desde la vista previa. Revisa y confirma de nuevo.')
-      if ((expectedUpdatedAt || expectedSoldByWeight !== undefined) && (e as { code?: string }).code === 'P2025')
-        throw productoCambioError()
+      const traiaLoVisto = expectedUpdatedAt || expectedSoldByWeight !== undefined || expectedInventoryMethod !== undefined
+      if (traiaLoVisto && (e as { code?: string }).code === 'P2025') throw productoCambioError()
       // El trigger del escritor único ganó una carrera (lo agruparon mientras se editaba): 409, nunca 500.
       if (isGroupWriterViolation(e)) throw groupOwnedFieldError('con variantes')
       traducirErrorDeIva(e)

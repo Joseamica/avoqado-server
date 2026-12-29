@@ -1144,13 +1144,16 @@ export const ProductWizardStep3SimpleStockSchema = z.object({
     productId: cuidLikeId(),
   }),
   body: z.object({
-    // Opcional: sin existencias se guardan mínimo y costo y el saldo queda como esté (el panel ya no relee y reenvía el saldo).
+    // Los tres son opcionales: lo que no viaja queda como esté. El panel manda sólo lo que la persona tocó (hz:2cf27d4c:D3).
     initialStock: z
       .number({ invalid_type_error: 'Escribe las existencias (puede ser 0)' })
       .min(0, 'Las existencias no pueden ser negativas')
       .optional(),
-    reorderPoint: z.number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' }).min(0, 'El mínimo no puede ser negativo'),
-    costPerUnit: z.number({ invalid_type_error: 'Escribe el costo por unidad' }).positive('El costo por unidad debe ser mayor que 0'),
+    reorderPoint: z.number({ invalid_type_error: 'Escribe el mínimo (puede ser 0)' }).min(0, 'El mínimo no puede ser negativo').optional(),
+    costPerUnit: z
+      .number({ invalid_type_error: 'Escribe el costo por unidad' })
+      .positive('El costo por unidad debe ser mayor que 0')
+      .optional(),
     // Versión del producto que el panel vio en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
     expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
   }),

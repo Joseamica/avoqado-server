@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
-import { MenuType, ProductType } from '@prisma/client'
+import { InventoryMethod, MenuType, ProductType } from '@prisma/client'
 import {
   aceptaPrecioCero,
   isNonInventoriable,
@@ -379,6 +379,10 @@ export const UpdateProductSchema = z.object({
       expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
       // Con qué forma de venta se vio el precio que viaja (por kilo o por pieza): si ya es otra, el mismo 409. Opcional.
       expectedSoldByWeight: z.boolean({ invalid_type_error: 'La forma de venta esperada no es válida' }).optional(),
+      // Con qué método de inventario se vio (null = sin inventario): si ya es otro, el mismo 409. Opcional.
+      expectedInventoryMethod: z
+        .nativeEnum(InventoryMethod, { errorMap: () => ({ message: 'El inventario esperado no es válido' }) })
+        .nullish(),
     })
     .refine(nonInventoriableRefine, nonInventoriableMessage),
   params: z.object({

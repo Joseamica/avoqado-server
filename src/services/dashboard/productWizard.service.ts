@@ -72,10 +72,10 @@ export interface WizardStep2Data {
 }
 
 export interface WizardStep3SimpleStockData {
-  // Sin `initialStock`, el saldo queda como esté y sólo se guardan mínimo y costo.
+  // Lo que no viaja queda como esté: el saldo, el mínimo o el costo.
   initialStock?: number
-  reorderPoint: number
-  costPerUnit: number
+  reorderPoint?: number
+  costPerUnit?: number
   // Versión del producto que vio el panel en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
   expectedUpdatedAt?: string
 }
@@ -350,7 +350,7 @@ async function guardarPiezasEnTx(
     where: { id: fila.id },
     data: {
       ...(data.initialStock === undefined ? {} : { currentStock: nuevoSaldo }),
-      minimumStock: new Decimal(data.reorderPoint),
+      ...(data.reorderPoint === undefined ? {} : { minimumStock: new Decimal(data.reorderPoint) }),
     },
   })
 
@@ -381,7 +381,7 @@ async function guardarPiezasEnTx(
       data: {
         trackInventory: true,
         inventoryMethod: 'QUANTITY',
-        cost: new Decimal(data.costPerUnit), // ✅ Save cost per unit
+        ...(data.costPerUnit === undefined ? {} : { cost: new Decimal(data.costPerUnit) }),
         externalData: {
           ...(product.externalData as any),
           wizardCompleted: true,

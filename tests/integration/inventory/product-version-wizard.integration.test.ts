@@ -72,6 +72,18 @@ describe('paso 3 sin existencias', () => {
     expect(await movimientos()).toBe(antes)
     expect(r.initialStock).toBe(5)
   })
+
+  // hz:2cf27d4c:D3 (Codex r1 #2): el panel manda sólo el dato que la persona tocó; el otro es el que haya puesto quien lo cambió en medio.
+  it('🔴 sólo el costo deja el mínimo de otra persona, y sólo el mínimo deja su costo (también si lo quitó)', async () => {
+    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 8 })
+    await setupSimpleStockStep3(ids.venue, ids.product, { costPerUnit: 30 })
+    expect([(await inventario()).minimumStock.toString(), (await producto()).cost?.toString()]).toEqual(['8', '30'])
+
+    await updateProduct(ids.venue, ids.product, { cost: null }, actor)
+    const r = await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 4 })
+    expect([(await inventario()).minimumStock.toString(), (await producto()).cost]).toEqual(['4', null])
+    expect([r.initialStock, r.minimumStock]).toEqual([7, 4])
+  })
 })
 
 describe('versión esperada (Codex r4 #1)', () => {
@@ -173,6 +185,19 @@ describe('forma de venta con la que la persona vio el precio (expectedSoldByWeig
     })
     const p = await producto()
     expect([p.price.toString(), p.cost?.toString(), p.soldByWeight]).toEqual(['400', '90', true])
+  })
+
+  it('🔴 si otro ya lo pasó a receta (o le prendió inventario), quien lo vio de otra forma no lo regresa (expectedInventoryMethod)', async () => {
+    await updateProduct(ids.venue, ids.product, { inventoryMethod: 'RECIPE' }, actor) // la gerente lo convirtió
+    const conMinimo = { name: 'Libreta B', expectedInventoryMethod: 'QUANTITY' as const }
+    await expect(updateProduct(ids.venue, ids.product, conMinimo, actor)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCT_CHANGED',
+    })
+    await expect(updateProduct(ids.venue, ids.product, { expectedInventoryMethod: null }, actor)).rejects.toMatchObject({ statusCode: 409 })
+    expect([(await producto()).inventoryMethod, (await producto()).name]).toEqual(['RECIPE', 'Libreta'])
+    await updateProduct(ids.venue, ids.product, { ...conMinimo, expectedInventoryMethod: 'RECIPE' }, actor)
+    expect((await producto()).name).toBe('Libreta B')
   })
 
   it('si sigue igual, guarda el precio y no toca lo demás que otro cambió', async () => {
