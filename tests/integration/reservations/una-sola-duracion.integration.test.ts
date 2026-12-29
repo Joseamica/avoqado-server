@@ -75,7 +75,7 @@ const reservar = (cuerpo: object) => publico('post', '/reservations').send(cuerp
 const apartar = (ids: string[], hora: string, minutos: number, mas: object = {}) =>
   publico('post', '/reservations/hold').send({ productIds: ids, partySize: 1, ...rato(hora, minutos), ...mas })
 const dijo = (r: { status: number; body: any }) => [r.status, r.body.code]
-const apuntar = (productId: string, hora: string, duration: number) =>
+const apuntar = (productId: string, hora: string, duration: number, otro?: string) =>
   createReservation(
     venueId!,
     {
@@ -83,6 +83,7 @@ const apuntar = (productId: string, hora: string, duration: number) =>
       endsAt: new Date(rato(hora, duration).endsAt),
       duration,
       productId,
+      ...(otro && { productIds: [productId, otro] }),
       guestName: 'Ana',
     },
     { writeOrigin: 'DASHBOARD' },
@@ -221,20 +222,26 @@ describe('B: dos servicios y un extra, sin que nadie cambie nada', () => {
     expect(await guardadas()).toEqual([['10:00', '11:30', 90]])
   })
 
-  it('🔴 RECEPCIÓN no mueve un evento encima de otro lleno; y con el cupo ya bajado sí escribe una nota o quita personas', async () => {
-    const evento = await producto(60, 'EVENT')
-    await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 1 } })
-    await apuntar(evento, '10:00', 60)
-    const { id } = await apuntar(evento, '15:00', 60)
-    const editar = (data: object) => updateReservation(venueId!, id, data as never, { writeOrigin: 'DASHBOARD' } as never, 'staff-qa')
-    const a = (hora: string) => ({ startsAt: new Date(rato(hora, 60).startsAt), endsAt: new Date(rato(hora, 60).endsAt) })
-    await expect(editar(a('10:00'))).rejects.toMatchObject({ statusCode: 409 })
-    await expect(editar(a('17:00'))).resolves.toMatchObject({ id })
-    await prisma.reservation.update({ where: { id }, data: { partySize: 3 } })
-    await expect(editar({ internalNotes: 'Trae a su hermana' })).resolves.toMatchObject({ internalNotes: 'Trae a su hermana' })
-    await expect(editar({ partySize: 2 })).resolves.toMatchObject({ partySize: 2 })
-    await expect(editar({ partySize: 3 })).rejects.toMatchObject({ statusCode: 409 })
-  })
+  it.each([
+    ['solo', false],
+    ['junto a una cita', true],
+  ])(
+    '🔴 RECEPCIÓN no mueve un evento (%s) encima de otro lleno; con el cupo ya bajado sí escribe una nota o quita personas',
+    async (_caso, mixta) => {
+      const evento = await producto(60, 'EVENT')
+      await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 1 } })
+      await apuntar(evento, '10:00', 60)
+      const { id } = await apuntar(evento, '15:00', 60, mixta ? await producto(30) : undefined)
+      const editar = (data: object) => updateReservation(venueId!, id, data as never, { writeOrigin: 'DASHBOARD' } as never, 'staff-qa')
+      const a = (hora: string) => ({ startsAt: new Date(rato(hora, 60).startsAt), endsAt: new Date(rato(hora, 60).endsAt) })
+      await expect(editar(a('10:00'))).rejects.toMatchObject({ statusCode: 409 })
+      await expect(editar(a('17:00'))).resolves.toMatchObject({ id })
+      await prisma.reservation.update({ where: { id }, data: { partySize: 3 } })
+      await expect(editar({ internalNotes: 'Trae a su hermana' })).resolves.toMatchObject({ internalNotes: 'Trae a su hermana' })
+      await expect(editar({ partySize: 2 })).resolves.toMatchObject({ partySize: 2 })
+      await expect(editar({ partySize: 3 })).rejects.toMatchObject({ statusCode: 409 })
+    },
+  )
 
   it('RECEPCIÓN sigue pudiendo dejar un evento más corto: su lista no se estira', async () => {
     const productId = await producto(60, 'EVENT')

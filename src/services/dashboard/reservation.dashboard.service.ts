@@ -694,6 +694,24 @@ export async function createReservation(
       const selfServiceStaffSelection = context.writeOrigin === 'PUBLIC' || context.writeOrigin === 'CONSUMER'
       let consumedAppointmentHoldId: string | null = null
 
+      // hz:390a177e:D1: una cita ya pagada a la que el negocio le volvió producto un servicio ocupa su lugar igual: el mismo candado y el
+      // mismo cupo, sobre el rato que se guarda.
+      if (!isAppointment && deLaPagina) {
+        await lockAppointmentVenue(tx, venueId)
+        const limite = isStaffAware(settings)
+          ? (settings.scheduling.pacingMaxPerSlot ?? Infinity)
+          : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
+        const { reservations, holds } = await countAppointmentOccupancy(tx, {
+          venueId,
+          startsAt: data.startsAt,
+          endsAt: finalEndsAt,
+          blockedEndsAt,
+        })
+        if (reservations + holds >= limite) {
+          throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+        }
+      }
+
       if (isAppointment) {
         // The final appointment window is read-only-resolved above. From this
         // point onward every authorizing conflict/count/write is serialized by
