@@ -5,6 +5,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { isModelLockTimeoutError, isRetryableDbError } from '../../utils/serializableRetry'
 import { codigoDeBarreraIva } from '../fiscal/normalizarIvaDeProducto'
+import { TIPO_FIJO } from '../reservation/tipoFijo'
 import type {
   CatalogCommandContext,
   CatalogPublicationConfirmInput,
@@ -505,9 +506,12 @@ export function createCatalogPublicationConfirmationService(overrides: Partial<C
       try {
         return await conReintentoDeChoque(apply, vigente)
       } catch (error) {
-        const barrera = codigoDeBarreraIva(error)
+        // hz:3b3000c9:D4: el tipo que no se puede cambiar termina el intento igual que la barrera de IVA.
+        const barrera =
+          codigoDeBarreraIva(error) ??
+          (error instanceof ConflictError && error.code === TIPO_FIJO ? { code: error.code, message: error.message } : null)
         if (!barrera) throw error
-        // El trigger de Product la rechazó por IVA: el intento termina AQUÍ, con su motivo, y se CONFIRMA antes de responder,
+        // El trigger de Product la rechazó por IVA, o el tipo no se puede cambiar: el intento termina AQUÍ, con su motivo, y se CONFIRMA antes de responder,
         // para que la reserva no quede APPLYING hasta el watchdog. Si el watchdog ya lo terminó, cambian 0/0 filas: benigno.
         // El reintento cubre el 40001 de ese caso: su FAILED confirmado después de la foto de esta transacción.
         try {
@@ -530,7 +534,7 @@ export function createCatalogPublicationConfirmationService(overrides: Partial<C
           )
         } catch (cierre) {
           // Su error sustituye al 409 y el lote queda APPLYING al watchdog: que quede rastro de la barrera que lo causó.
-          logger.warn('[catálogo] La barrera de IVA rechazó la publicación y no se pudo cerrar el intento', {
+          logger.warn('[catálogo] Una barrera (IVA o tipo fijo) rechazó la publicación y no se pudo cerrar el intento', {
             organizationId: context.organizationId,
             batchId: reservation.batch.id,
             attemptId: reservation.attemptId,

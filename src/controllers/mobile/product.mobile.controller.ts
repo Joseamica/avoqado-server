@@ -13,7 +13,7 @@ import {
   computeInventoryAvailability,
   negarSiVieneEnCompraAbierta,
 } from '../../services/dashboard/product.dashboard.service'
-import { Prisma, Unit } from '@prisma/client'
+import { Prisma, Unit, type ProductType } from '@prisma/client'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
@@ -38,6 +38,7 @@ import {
 import type { CatalogActor } from '../../types/master-catalog'
 import { normalizarIvaDeProducto, traducirErrorDeIva } from '../../services/fiscal/normalizarIvaDeProducto'
 import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
+import { exigirTipoFijo } from '../../services/reservation/tipoFijo'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
@@ -470,10 +471,12 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     // Android maps every type it doesn't know to REGULAR and sends `type` on every save (ArticlesModels.kt `productType`,
     // ArticlesViewModel.updateProduct). On a type Android can't show (CLASS, EVENT, RETAIL, FOOD…) that echo is not a change:
     // drop it, with or without a variant family — otherwise editing a class from the POS turned it «Regular» and it left the
-    // schedule (hz:nube0000:na75cfd0). Changing such a type is done from the dashboard. iOS DOES know CLASS and lets
+    // schedule (hz:nube0000:na75cfd0). iOS DOES know CLASS and lets
     // the user pick «Producto» on purpose, so its REGULAR is a real change (it identifies itself with x-device-platform: IOS).
     const esIos = String(req.headers?.['x-device-platform'] ?? '').toUpperCase() === 'IOS'
     if (!esIos && data.type === 'REGULAR' && !ANDROID_KNOWN_PRODUCT_TYPES.includes(existing.type)) delete data.type
+    // iOS no conoce el tipo viejo `SERVICE`: lo pinta y lo manda como alimentos en cada guardado (ProductDetailView.swift). Tampoco es un cambio.
+    if (esIos && data.type === 'FOOD_AND_BEV' && existing.type === 'SERVICE') delete data.type
 
     // Variantes (spec §6): nombre, categoría, foto, tipo e IVA son del padre; la app manda el formulario entero y sólo un
     // cambio REAL responde 409. Una carrera con el agrupado la cierra el trigger (mapeado abajo).
@@ -500,8 +503,12 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
+        select: {
+          ...{ name: true, type: true },
+          ...{ ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
+        },
       })
+      exigirTipoFijo(actual, data.type as ProductType | undefined)
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
         data,
