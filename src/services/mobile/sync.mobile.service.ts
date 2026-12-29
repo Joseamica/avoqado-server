@@ -2225,7 +2225,10 @@ async function applyAddItems(
   const conPromocion = items.filter(it => it.promotionRef)
   const normales = items.filter(it => !it.promotionRef)
 
-  const createdAtLocal = intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined)
+  const horaDelAparato = intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined)
+  // En milisegundos para las dos reglas de abajo: `horaDeLaVenta` no lee el texto ISO que `clampSoldAt` sí acepta (Codex r3 #3).
+  const enMs = typeof horaDelAparato === 'string' ? Date.parse(horaDelAparato) : NaN
+  const createdAtLocal = Number.isNaN(enMs) ? horaDelAparato : enMs
   const soldAt = clampSoldAt(createdAtLocal, new Date())
   // «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): con la hora en que se tomó la ronda, no la de su llegada.
   const llegada = llegadaDeLaPeticion()
