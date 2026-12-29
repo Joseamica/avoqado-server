@@ -8,6 +8,7 @@
 import type { Prisma } from '@prisma/client'
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { cuentaSinCobrarDeLaReserva } from '@/services/reservation/createOrderFromReservation'
+import { laApartaronGratis } from '@/services/reservation/cuentaDeLaLlegada'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { enPesos } from '@/services/reservation/preguntaDelAnticipo'
 import { clasePagada, hasPaidOrder } from '@/services/reservation/undoNoShow.service'
@@ -57,7 +58,7 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
       depositRequestedAt: true,
       depositSettledAt: true,
       refundStatus: true,
-      product: { select: { price: true } },
+      product: { select: { id: true, price: true, requireCreditForBooking: true } },
       aggregatorBooking: { select: { id: true } },
       creditTransactions: {
         where: { type: 'REDEEM' },
@@ -82,7 +83,8 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
       const donde = cuenta.isTableOrder ? '«Mesas»' : '«Más», «Cuentas»'
       throw yaEsta(`Ya tiene lugar en esta clase y su cuenta ${cuenta.orderNumber} sigue sin cobrar: cóbrala en ${donde}.`)
     }
-    const pagada = clasePagada(vivo, vivo.creditTransactions, await hasPaidOrder(tx, venueId, vivo.id, clase.id))
+    const eraGratis = !!vivo.product && (await laApartaronGratis(tx, venueId, vivo.product, [vivo.id])).size > 0
+    const pagada = clasePagada(vivo, vivo.creditTransactions, await hasPaidOrder(tx, venueId, vivo.id, clase.id), eraGratis)
     if (!pagada && vivo.depositRequestedAt && vivo.depositStatus === 'PENDING' && vivo.depositAmount)
       throw yaEsta(
         `Ya tiene lugar en esta clase, con un anticipo de ${enPesos(vivo.depositAmount)} que todavía no paga. Si le cobras aquí, primero quítale el anticipo.`,

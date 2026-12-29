@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: f269092ab29927f459e803c03d0330497146b160
+sourceRef: 6b511f169153049f78aa9c9c02eb0ade7eb7a3d4
 keywords:
   - vender productos
   - carrito
@@ -22,6 +22,8 @@ keywords:
   - descartar y salir
   - la terminal dice no le cobres completo
   - el cliente trae anticipo
+  - bajó de precio
+  - la cuenta no cuadra con la terminal
 ---
 
 ## Antes de empezar
@@ -40,6 +42,7 @@ keywords:
 
 - Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Caja* (en versiones anteriores, *Turnos de caja*).
 - *Salí de Cobrar y se borró la venta*. Con productos en el carrito, la flecha y el botón de atrás del aparato preguntan antes de salir: toca *Volver al carrito* para seguir o *Descartar y salir* para borrar esa venta. En versiones anteriores, el botón de atrás del aparato salía sin preguntar y la venta se perdía: vuelve a agregar los productos y actualiza la app.
+- *La terminal dice «… bajó de precio: ahora cuesta …»*. Lo cambiaron en el panel con el producto ya en la cuenta: el total ya trae el precio de hoy; revísalo y toca *Cobrar* otra vez. Si subió no avisa: se cobra el precio que ya veías. En versiones anteriores sale «La cuenta no cuadra con la terminal»: vuelve a armarla y actualiza la app.
 - *La terminal dice «No le cobres completo»*. El cliente que elegiste ya pagó en línea un anticipo de su cita de hoy (o su depósito al reservar: en ese caso dice «depósito», y se hace lo mismo), y en *Cobrar* no se descuenta. Toca el carrito: dice de cuánto es, la hora de su cita y qué hacer.
 - Con el anticipo, pide que marquen su llegada y cobra su cuenta en *Cuentas por cobrar*, en el inicio de la terminal, ya con el anticipo descontado. Si tu terminal no la tiene, actualiza la app o cóbrala en la tablet o en Windows.
 - *La terminal dice «No cobres aquí la cita de …»*. Ya marcaron su llegada y su cuenta está abierta, con el anticipo descontado: cóbrala en *Cuentas por cobrar* (o en *Mesas*, si es de una mesa).
