@@ -3,7 +3,6 @@ import type { CronJob } from 'cron'
 import Stripe from 'stripe'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
-import { terminarDeCerrarPagos } from '../services/dashboard/ligaDeUnSoloUso.service'
 import { cancelarSesionDelIntento } from '../services/dashboard/paymentLinkStockHold.service'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
@@ -20,8 +19,6 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * CANCELLED y la ficha a `intento_cancelado`; `succeeded` con su sesión ya COMPLETED → `intento_cobrado`; `processing`, error, un
  * proceso que murió a la mitad o cobrado sin cerrar (nunca se cancela: su cierre normal lo vende) → se queda `vencida` y la retoma
  * la siguiente pasada, o el siguiente POST del mismo navegador (`cerrarIntentoPrevio`), que a quien ya pagó le contesta `alreadyPaid`.
- *
- * En el mismo minuto, `terminarDeCerrarPagos` cierra lo que quedó abierto de una liga normal pausada o archivada (hz:57ef22f9:D4).
  */
 
 const BATCH_LIMIT = 100
@@ -62,7 +59,6 @@ export class PaymentLinkHoldSweeperJob {
         DATABASE_JOB_SCHEDULES.paymentLinkHoldSweeper,
         () => {
           void this.runNow().catch(error => logger.error('Payment link hold sweep failed', { error }))
-          void terminarDeCerrarPagos().catch(error => logger.error('No se terminaron de cerrar los pagos de ligas cerradas', { error }))
         },
         null,
         false,

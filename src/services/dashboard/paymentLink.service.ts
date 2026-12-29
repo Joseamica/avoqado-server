@@ -40,6 +40,7 @@ import {
   LIGA_YA_USADA,
   PAGO_EN_PROCESO,
   reclamarCobro,
+  vencerLiga,
 } from '@/services/dashboard/ligaDeUnSoloUso.service'
 import { calculateApplicationFeeWithVAT, getStripeChargeBoundsCents, toStripeAmount } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
@@ -1737,10 +1738,7 @@ export async function getPaymentLinkByShortCode(shortCode: string, browserToken?
   // Check if link has expired
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
     // Auto-expire the link
-    await prisma.paymentLink.update({
-      where: { id: paymentLink.id },
-      data: { status: 'EXPIRED' },
-    })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
 
@@ -2275,7 +2273,7 @@ export async function createStripePaymentIntentForPaymentLink(
   await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
@@ -3370,7 +3368,7 @@ export async function createStripeCheckoutForPaymentLink(
   await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
@@ -3566,10 +3564,7 @@ export async function createCheckoutSession(
 
   // Check expiration
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({
-      where: { id: paymentLink.id },
-      data: { status: 'EXPIRED' },
-    })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
 
@@ -4602,7 +4597,7 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
   await assertVenueTakesOnlinePayments(paymentLink.venueId, paymentLink.ecommerceMerchant.id, LIGA_NO_DISPONIBLE)
   if (paymentLink.status !== 'ACTIVE') throw new BadRequestError(LIGA_NO_DISPONIBLE)
   if (paymentLink.expiresAt && new Date() > paymentLink.expiresAt) {
-    await prisma.paymentLink.update({ where: { id: paymentLink.id }, data: { status: 'EXPIRED' } })
+    await vencerLiga(paymentLink)
     throw new BadRequestError('Esta liga de pago ha expirado')
   }
   if (!paymentLink.isReusable && paymentLink.paymentCount > 0) {
@@ -4680,7 +4675,6 @@ export async function createMercadoPagoPaymentIntentForPaymentLink(
         vatRateBps,
         provider: 'MERCADO_PAGO',
         flow: 'mp_bricks',
-        mpUserId: creds.mpUserId, // la cuenta que recibe este pago (`enOtraCuentaDeMp`)
         ...(tipAmount > 0 && { tipAmount }),
         ...(cobro.fotoParaSesion && { descuento: cobro.fotoParaSesion }),
         ...(input.customFieldResponses && { customFieldResponses: input.customFieldResponses }),
@@ -4775,18 +4769,15 @@ export async function executeMercadoPagoPaymentForPaymentLink(
   const applicationFeeMxn = (session.applicationFeeCents ?? 0) / 100
 
   const { id: sesionId, paymentLink: liga } = session
-  const primerEnvio = session.status === 'PENDING'
-  const reclamar = async () => {
-    if (enOtraCuentaDeMp(session.metadata, creds.mpUserId)) {
-      throw primerEnvio
-        ? new ConflictError('El negocio cambió su cuenta de cobro. Vuelve a abrir la liga para pagar.', 'PAYMENT_NOT_CHARGED')
-        : new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
-    }
-    return reclamarCobro({ id: sesionId, paymentLinkId: liga.id }, session.status)
-  }
-  const marca = await reclamar().catch(async error => {
+  // CHARGING, o ya con número de pago: hubo un envío que pudo cobrar.
+  const primerEnvio = session.status === 'PENDING' && !session.mpPaymentId
+  if (!primerEnvio && enOtraCuentaDeMp(session.metadata, creds.mpUserId)) throw new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT')
+  const marca = await reclamarCobro({ id: sesionId, paymentLinkId: liga.id, metadata: session.metadata }, session.status, {
+    cuenta: creds.mpUserId,
+    esReintento: !primerEnvio,
+  }).catch(async error => {
     // Se frenó antes de cobrar: la sesión se cancela, para que quien pierda esta respuesta no lea «Pago pendiente» al consultarla.
-    if (primerEnvio && error?.code === 'PAYMENT_NOT_CHARGED') {
+    if (error?.code === 'PAYMENT_NOT_CHARGED') {
       await prisma.checkoutSession.updateMany({
         where: { id: sesionId, status: 'PENDING', mpPaymentId: null },
         data: { status: 'CANCELLED', cancelledAt: new Date() },

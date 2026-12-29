@@ -19,8 +19,8 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * El aviso de MP (`handleIpn`) responde 200 aunque falle, y el mismo aviso repetido sale como `duplicate`, así que
  * nadie reintentaba. Este barrido retoma, cada 5 min:
  *   0. envíos de una liga sin respuesta de MP (`CHARGING` sin número de pago, hz:57ef22f9:D4): se le pregunta por la referencia. Si hay
- *      pago, se anota su número y sigue por el punto 2; si contesta que no hay, la sesión regresa a `PENDING` y la liga queda libre. Aquí
- *      no hay límite de días: mientras MP no conteste, esa liga sigue apartada;
+ *      pago, se anota su número y sigue por el punto 2; si contesta que no hay, la sesión regresa a `PENDING` y la liga queda libre.
+ *      Mientras MP no conteste, o si en 30 días no contestó, esa liga sigue apartada: antes trabada que cobrada dos veces;
  *   1. eventos de pago en `error` (el cierre o la consulta a MP fallaron) o `pending` de más de 3 min (el proceso murió a
  *      la mitad);
  *   2. sesiones con número de pago de MP, sin `Payment`, no reembolsadas (`FAILED`) y sin evento abierto ni desenlace final
@@ -118,7 +118,7 @@ export class MercadoPagoCierrePerdidoJob {
       const desde = new Date(now.getTime() - VENTANA_MS)
       const opciones = (context: string) => ({ retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context })
 
-      await this.preguntarPorLosSinRespuesta(now, opciones)
+      await this.preguntarPorLosSinRespuesta(now, desde, opciones)
 
       // 2 → 1: sesiones con número de pago de MP, sin venta y sin desenlace final, sin ningún evento abierto de ese pago
       // (si lo hay, ya lo retoma el punto 1). Cada una se revisa como mucho cada 15 min: se le toca `updatedAt`.
@@ -296,13 +296,18 @@ export class MercadoPagoCierrePerdidoJob {
    * Punto 0. Si MP no contesta la pregunta, no se adivina: la sesión sigue `CHARGING` y se va al final de la fila (se le toca `updatedAt`),
    * para que un vendedor con la cuenta desconectada no les quite el turno a los demás.
    */
-  private async preguntarPorLosSinRespuesta(now: Date, opciones: (context: string) => Parameters<typeof retry>[1]): Promise<void> {
+  private async preguntarPorLosSinRespuesta(
+    now: Date,
+    desde: Date,
+    opciones: (context: string) => Parameters<typeof retry>[1],
+  ): Promise<void> {
     const sinRespuesta = await this.d.retryEntry(
       () =>
         this.d.prisma.checkoutSession.findMany({
           where: {
             status: 'CHARGING',
             mpPaymentId: null,
+            createdAt: { gte: desde },
             updatedAt: { lt: new Date(now.getTime() - ESPACIADO_SESION_MS) },
             ecommerceMerchant: { provider: { code: 'MERCADO_PAGO' } },
           },

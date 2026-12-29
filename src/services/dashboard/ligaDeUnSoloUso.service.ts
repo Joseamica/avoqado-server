@@ -16,7 +16,6 @@ import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { errorPermanenteDelIntento } from '@/services/payments/errorPermanenteDeStripe'
 import prisma from '@/utils/prismaClient'
-import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 
 export const LIGA_NO_DISPONIBLE = 'Esta liga de pago no está disponible'
@@ -154,15 +153,27 @@ export async function abrirPagoDeStripe(
  * liga EXPIRED sí pasa: el pago se abrió a tiempo. Un CHARGING sin respuesta estorba hasta que haya evidencia: su aviso, o el barrido
  * de Mercado Pago que pregunta por la referencia (`mercadopago-cierre-perdido.job.ts`).
  * Devuelve la marca de ESTE envío (`updatedAt`): su rechazo sólo suelta la liga si ningún reintento la tomó después.
+ * `mp`: la cuenta de Mercado Pago que recibe el envío queda anotada en la sesión, y un reintento frenado no dice «no se cobró»: el envío
+ * anterior pudo cobrar.
  */
-export async function reclamarCobro(sesion: { id: string; paymentLinkId: string }, desde: CheckoutStatus): Promise<Date> {
-  const noSeCobro = (mensaje: string) => new ConflictError(mensaje, 'PAYMENT_NOT_CHARGED')
+export async function reclamarCobro(
+  sesion: { id: string; paymentLinkId: string; metadata?: Prisma.JsonValue },
+  desde: CheckoutStatus,
+  mp?: { cuenta: string; esReintento: boolean },
+): Promise<Date> {
+  const noSeCobro = (mensaje: string) =>
+    mp?.esReintento ? new ConflictError(PAGO_EN_PROCESO, 'PAYMENT_IN_FLIGHT') : new ConflictError(mensaje, 'PAYMENT_NOT_CHARGED')
   return withDeadlockRetry(
     async tx => {
       const marca = new Date()
       const { count } = await tx.checkoutSession.updateMany({
-        where: { id: sesion.id, status: desde },
-        data: { status: 'CHARGING', updatedAt: marca },
+        // Un primer envío que entre tanto ya tiene número de pago dejó de ser el primero.
+        where: { id: sesion.id, status: desde, ...(mp && !mp.esReintento && { mpPaymentId: null }) },
+        data: {
+          status: 'CHARGING',
+          updatedAt: marca,
+          ...(mp && { metadata: { ...(sesion.metadata as Prisma.JsonObject | null), mpUserId: mp.cuenta } }),
+        },
       })
       if (count === 0) throw new BadRequestError('Este cobro ya se está procesando. Espera el resultado; no lo intentes de nuevo.')
       const liga = await tomarLiga(tx, sesion.paymentLinkId)
@@ -185,13 +196,11 @@ export async function reclamarCobro(sesion: { id: string; paymentLinkId: string 
 }
 
 /**
- * El negocio conectó OTRA cuenta de Mercado Pago después de abrir este pago. La cuenta nueva no sabe de él: su «no hay ningún pago» no
- * prueba que no se cobró, y repetirle el envío sería un cobro nuevo.
+ * El negocio conectó OTRA cuenta de Mercado Pago después de este envío (la anota `reclamarCobro`; sin anotar tampoco se sabe). La cuenta
+ * nueva no sabe de él: su «no hay ningún pago» no prueba que no se cobró, y repetirle el envío sería un cobro nuevo.
  */
-export const enOtraCuentaDeMp = (metadata: unknown, mpUserId: string): boolean => {
-  const deLaSesion = (metadata as { mpUserId?: string } | null)?.mpUserId
-  return !!deLaSesion && deLaSesion !== mpUserId
-}
+export const enOtraCuentaDeMp = (metadata: unknown, mpUserId: string): boolean =>
+  (metadata as { mpUserId?: string } | null)?.mpUserId !== mpUserId
 
 /** El dinero ya entró: la venta se registra igual y queda un caso para que alguien lo devuelva o lo explique. */
 export async function abrirCasoSiYaEstabaUsada(
@@ -217,16 +226,18 @@ export async function abrirCasoSiYaEstabaUsada(
   ])
 }
 
-const CERRADAS = { in: ['PAUSED', 'ARCHIVED'] } satisfies Prisma.EnumPaymentLinkStatusFilter
 const POR_PAGINA = 20
+/** ponytail: tope de 200 pagos abiertos por cambio (~7 s). De ahí en adelante son los más viejos; si alguien aún paga uno, se registra. */
+const PAGINAS = 10
 
 /**
  * La liga se pausó, se archivó o se volvió de un solo uso: se cierran en Stripe los pagos que alguien había abierto ANTES de ese cambio
  * (`antesDe`; Mercado Pago y Blumon se niegan al cobrar). Una pausa que se atrasa no toca el pago de quien abrió la liga ya reactivada.
- * Nunca lanza. En la petición va una página, los más nuevos; lo que falte o Stripe no confirme lo cierra `terminarDeCerrarPagos`.
- * Las ligas por prenda no entran: su barrido cierra cada apartado a los 15 min.
+ * Nunca lanza, y a propósito no hay reintento: si Stripe no contesta y alguien paga después, queda lo mismo que si hubiera pagado un
+ * segundo antes del cambio (una venta normal), y dos pagos de una liga de un solo uso abren su caso. Las ligas por prenda no entran: su
+ * barrido cierra cada apartado a los 15 min.
  */
-export async function cerrarPagosAbiertos(linkId: string, antesDe: Date, paginas = 1): Promise<void> {
+export async function cerrarPagosAbiertos(linkId: string, antesDe: Date): Promise<void> {
   try {
     const liga = await prisma.paymentLink.findUnique({
       where: { id: linkId },
@@ -238,49 +249,20 @@ export async function cerrarPagosAbiertos(linkId: string, antesDe: Date, paginas
     const StripeSdk = (await import('stripe')).default
     const stripe = new StripeSdk(process.env.STRIPE_SECRET_KEY || '', { apiVersion: '2026-02-25.clover' as any })
     const vistas: string[] = []
-    for (let pagina = 0; pagina < paginas; pagina++) {
+    for (let pagina = 0; pagina < PAGINAS; pagina++) {
       const abiertas = await abiertasEnStripe(prisma, linkId, POR_PAGINA, { createdAt: { lt: antesDe }, id: { notIn: vistas } })
       const cierres = await Promise.allSettled(abiertas.map(s => cerrarEnStripe(stripe, s.sessionId, cuenta)))
       const sinCerrar = cierres.flatMap((c, i) => (c.status === 'rejected' ? [abiertas[i].sessionId] : []))
-      if (sinCerrar.length) logger.warn('Stripe no confirmó cerrar estos pagos de la liga; se vuelve a intentar', { linkId, sinCerrar })
-      if (abiertas.length < POR_PAGINA) return
+      if (sinCerrar.length) logger.warn('Stripe no confirmó cerrar estos pagos de la liga', { linkId, sinCerrar })
+      // Página completa sin respuesta: Stripe está caído; el dueño no espera nueve más.
+      if (abiertas.length < POR_PAGINA || sinCerrar.length === abiertas.length) return
       vistas.push(...abiertas.map(s => s.id))
     }
   } catch (error) {
-    logger.error('No se pudieron cerrar los pagos abiertos de una liga pausada o archivada', { linkId, error: String(error) })
+    logger.error('No se pudieron cerrar los pagos abiertos de una liga', { linkId, error: String(error) })
   }
 }
 
-/** ponytail: 1 h de reintentos, uno por minuto. Con Stripe caído más de eso, un pago que siga abierto se cobra y se registra, como antes. */
-const REINTENTAR_MS = 60 * 60_000
-let cerrando = false
-
-/**
- * Cada minuto (`payment-link-hold-sweeper`): termina de cerrar los pagos de las ligas pausadas o archivadas en la última hora. Lo
- * pendiente es la propia fila (liga cerrada con sesiones sin cerrar), así que sobrevive a un reinicio entre archivar y hablar con Stripe.
- */
-export async function terminarDeCerrarPagos(ahora = new Date()): Promise<void> {
-  if (cerrando) return
-  cerrando = true
-  try {
-    const ligas = await retry(
-      () =>
-        prisma.paymentLink.findMany({
-          where: {
-            status: CERRADAS,
-            updatedAt: { gt: new Date(ahora.getTime() - REINTENTAR_MS) },
-            productGroupId: null,
-            ecommerceMerchant: { provider: { code: 'STRIPE_CONNECT' } },
-            checkoutSessions: { some: SIN_CERRAR },
-          },
-          select: { id: true, updatedAt: true },
-          orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
-          take: 20,
-        }),
-      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'ligas.terminarDeCerrarPagos' },
-    )
-    for (const liga of ligas) await cerrarPagosAbiertos(liga.id, liga.updatedAt, 10)
-  } finally {
-    cerrando = false
-  }
-}
+/** Venció: sólo si sigue activa y con el vencimiento que se leyó. Una visita atrasada no pisa lo que el dueño acaba de archivar o ampliar. */
+export const vencerLiga = (liga: { id: string; expiresAt: Date | null }) =>
+  prisma.paymentLink.updateMany({ where: { id: liga.id, status: 'ACTIVE', expiresAt: liga.expiresAt }, data: { status: 'EXPIRED' } })
