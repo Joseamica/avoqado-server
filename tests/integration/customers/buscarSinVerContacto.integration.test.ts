@@ -16,6 +16,7 @@ import { conClientesHallados, getOrders } from '@/services/dashboard/order.dashb
 import { getOrdersSummary } from '@/services/dashboard/orderSummary.dashboard.service'
 import { listGiftCards } from '@/services/giftCards/giftCardReports.service'
 import { conNombreRepetido } from '@/services/customers/nombreRepetido'
+import { conContactoDeLaFicha, contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 
 const RUN = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 let orgId: string | undefined
@@ -217,5 +218,23 @@ describe('editar sin ver el contacto', () => {
     await ficha('sol', { phone: '5510005000' })
     await editar('sol', { phone: '5510006000' }, false)
     expect((await guardado('sol')).phone).toBe('5510006000')
+  })
+})
+
+describe('el contacto de la ficha elegida', () => {
+  it('recibo: al de esa ficha; sin contacto, de baja, de otro negocio o con un filtro en lugar del id, error claro', async () => {
+    expect(await contactoParaElRecibo(venueId, id.dany, 'phone')).toBe(TEL)
+    expect(await contactoParaElRecibo(venueId, id.dany, 'email')).toBe(CORREO)
+    await expect(contactoParaElRecibo(venueId, id.cliente, 'phone')).rejects.toThrow('Este cliente no tiene teléfono guardado.')
+    await expect(contactoParaElRecibo(venueId, id.ana, 'email')).rejects.toThrow('Este cliente no tiene correo guardado.')
+    for (const ajeno of [id.deBaja, id.deOtro, { not: '' }])
+      await expect(contactoParaElRecibo(venueId, ajeno, 'phone')).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('reserva: completa lo que no viene y no toca lo que sí', async () => {
+    const con = (r: object) => conContactoDeLaFicha(venueId, r as any)
+    expect(await con({ customerId: id.dany })).toEqual({ customerId: id.dany, guestPhone: TEL, guestEmail: CORREO })
+    expect(await con({ customerId: id.dany, guestPhone: '33' })).toEqual({ customerId: id.dany, guestPhone: '33', guestEmail: CORREO })
+    for (const r of [{ guestName: 'X' }, { customerId: id.deBaja }, { customerId: id.deOtro }]) expect(await con(r)).toEqual(r)
   })
 })

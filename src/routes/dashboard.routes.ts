@@ -4236,11 +4236,13 @@ router.put(
  *         application/json:
  *           schema:
  *             type: object
- *             required: [recipientEmail]
  *             properties:
  *               recipientEmail:
  *                 type: string
  *                 format: email
+ *               recipientCustomerId:
+ *                 type: string
+ *                 description: Ficha a la que se le manda, en lugar de recipientEmail (hz:e255fb63:D1). Hace falta uno de los dos.
  *     responses:
  *       201:
  *         description: Receipt created and email accepted for delivery
