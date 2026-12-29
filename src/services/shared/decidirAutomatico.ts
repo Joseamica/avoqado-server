@@ -187,6 +187,7 @@ export async function anotarAutomaticosSinComprobarEnTx(
   const guardados = await tx.orderItem.findMany({
     where: { id: { in: renglones.map(a => a.itemId) } },
     select: { id: true, productName: true },
+    take: renglones.length,
   })
   const producto = new Map(guardados.map(i => [i.id, i.productName]))
   await writeLegacyActivityAuditTx(tx, {
