@@ -9,8 +9,9 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
  *
  * La DIOT lista, por proveedor, el IVA que el contribuyente PAGÓ (cash-basis) en el periodo,
  * separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa. Se alimenta
- * de los CFDIs recibidos (Expense) PAGADOS, deducibles y con IVA acreditable del periodo — la
- * MISMA población que `getAcreditablePagado`, así que el IVA acreditable total de la DIOT DEBE
+ * de TODOS los CFDIs recibidos (Expense) PAGADOS del periodo, también los no deducibles: LIVA 32-VIII
+ * pide informar el pago y la retención, no sólo lo acreditable, y el formato del SAT trae aparte el IVA
+ * no acreditable. El IVA ACREDITABLE sale de la misma población que `getAcreditablePagado`, así que DEBE
  * cuadrar con el del IVA-flujo (se expone `cuadraConIvaFlujo` para verificarlo). Gated PREMIUM (CFDI).
  */
 
@@ -29,7 +30,7 @@ export interface DiotRow {
   tipoTercero: DiotTipoTercero
   /** Código de tercero DIOT (04/05/15). */
   tipoTerceroCodigo: string
-  /** Valor de los actos gravados a 16% (base, sin IVA). */
+  /** Valor de los actos gravados a 16% (base, sin IVA). Las bases cuentan todo lo pagado, se acredite o no su IVA. */
   base16Cents: number
   /** IVA acreditable pagado a 16%. */
   iva16Cents: number
@@ -43,6 +44,10 @@ export interface DiotRow {
   ivaRetenidoCents: number
   /** IVA acreditable total del proveedor en el periodo (= iva16 + iva8). */
   ivaAcreditableCents: number
+  /** IVA pagado que NO se acredita (gasto no deducible, o marcado así), por tasa y en total. */
+  iva16NoAcreditableCents: number
+  iva8NoAcreditableCents: number
+  ivaNoAcreditableCents: number
   /** CFDIs del proveedor incluidos. */
   comprobantes: number
 }
@@ -64,8 +69,11 @@ export interface DiotResult {
     exentoCents: number
     ivaRetenidoCents: number
     ivaAcreditableCents: number
+    iva16NoAcreditableCents: number
+    iva8NoAcreditableCents: number
+    ivaNoAcreditableCents: number
   }
-  /** El IVA acreditable total de la DIOT cuadra con el IVA-flujo (mismo cálculo, sanity check). */
+  /** El IVA por tasa cubre todo el IVA pagado: el acreditable cuadra con el IVA-flujo y al no acreditable no le falta nada. */
   cuadraConIvaFlujo: boolean
 }
 
@@ -79,8 +87,8 @@ function baseFromIva(ivaCents: number, rate: number): number {
 
 /**
  * DIOT del periodo para el contribuyente (org, RFC) del local. Agrupa por proveedor los gastos
- * PAGADOS, INGRESO, deducibles y con IVA acreditable cuyo `paidPeriod` == period (no cancelados),
- * de TODOS los locales del RFC. Devuelve `needsFiscalSetup` si el local no tiene RFC fiscal.
+ * PAGADOS, INGRESO, cuyo `paidPeriod` == period (no cancelados), de TODOS los locales del RFC.
+ * Devuelve `needsFiscalSetup` si el local no tiene RFC fiscal.
  */
 export async function getDiot(venueId: string, period: string): Promise<DiotResult> {
   if (!PERIOD_RE.test(period)) throw new BadRequestError('El periodo debe tener formato AAAA-MM (mes 01-12).')
@@ -104,6 +112,9 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
         exentoCents: 0,
         ivaRetenidoCents: 0,
         ivaAcreditableCents: 0,
+        iva16NoAcreditableCents: 0,
+        iva8NoAcreditableCents: 0,
+        ivaNoAcreditableCents: 0,
       },
       cuadraConIvaFlujo: true,
     }
@@ -114,8 +125,6 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       rfc: scope.rfc,
       status: 'REGISTERED',
       comprobanteTipo: 'INGRESO',
-      deducible: true,
-      ivaAcreditable: true,
       paymentStatus: 'PAID',
       paidPeriod: period,
     },
@@ -124,11 +133,12 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       proveedorNombre: true,
       tipoTercero: true,
       ivaCents: true,
-      iva16Cents: true,
       iva8Cents: true,
       iva0BaseCents: true,
       exentoBaseCents: true,
       ivaRetenidoCents: true,
+      deducible: true,
+      ivaAcreditable: true,
     },
   })
 
@@ -151,25 +161,36 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
         exentoCents: 0,
         ivaRetenidoCents: 0,
         ivaAcreditableCents: 0,
+        iva16NoAcreditableCents: 0,
+        iva8NoAcreditableCents: 0,
+        ivaNoAcreditableCents: 0,
         comprobantes: 0,
       }
       groups.set(key, row)
     }
     // Reparte el IVA por tasa. Si el desglose 16/8 no cubre todo el IVA, el remanente se asume 16%.
-    const iva16 = e.iva16Cents > 0 ? e.iva16Cents : Math.max(0, e.ivaCents - e.iva8Cents)
+    const iva16 = Math.max(0, e.ivaCents - e.iva8Cents)
     const iva8 = e.iva8Cents
-    row.iva16Cents += iva16
+    if (e.deducible && e.ivaAcreditable) {
+      row.iva16Cents += iva16
+      row.iva8Cents += iva8
+      row.ivaAcreditableCents += iva16 + iva8
+    } else {
+      row.iva16NoAcreditableCents += iva16
+      row.iva8NoAcreditableCents += iva8
+      row.ivaNoAcreditableCents += iva16 + iva8
+    }
     row.base16Cents += baseFromIva(iva16, 0.16)
-    row.iva8Cents += iva8
     row.base8Cents += baseFromIva(iva8, 0.08)
     row.base0Cents += e.iva0BaseCents
     row.exentoCents += e.exentoBaseCents
     row.ivaRetenidoCents += e.ivaRetenidoCents
-    row.ivaAcreditableCents += iva16 + iva8
     row.comprobantes += 1
   }
 
-  const rows = [...groups.values()].sort((a, b) => b.ivaAcreditableCents - a.ivaAcreditableCents)
+  const rows = [...groups.values()].sort(
+    (a, b) => b.ivaAcreditableCents - a.ivaAcreditableCents || b.ivaNoAcreditableCents - a.ivaNoAcreditableCents,
+  )
   const totals = rows.reduce(
     (t, r) => {
       t.proveedores += 1
@@ -182,6 +203,9 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       t.exentoCents += r.exentoCents
       t.ivaRetenidoCents += r.ivaRetenidoCents
       t.ivaAcreditableCents += r.ivaAcreditableCents
+      t.iva16NoAcreditableCents += r.iva16NoAcreditableCents
+      t.iva8NoAcreditableCents += r.iva8NoAcreditableCents
+      t.ivaNoAcreditableCents += r.ivaNoAcreditableCents
       return t
     },
     {
@@ -195,13 +219,16 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       exentoCents: 0,
       ivaRetenidoCents: 0,
       ivaAcreditableCents: 0,
+      iva16NoAcreditableCents: 0,
+      iva8NoAcreditableCents: 0,
+      ivaNoAcreditableCents: 0,
     },
   )
 
-  // Cross-check: la suma del IVA acreditable de la DIOT debe igualar el Σ ivaCents de la misma
-  // población (lo que reporta el IVA-flujo). Pequeño desfase posible por el reparto 16/8 derivado.
+  // Cross-check: el IVA repartido por tasa debe igualar el Σ ivaCents. Si cuadra, cuadran las dos partes: la acreditable (lo que
+  // reporta el IVA-flujo) y la que no se acredita.
   const ivaCentsTotal = expenses.reduce((s, e) => s + e.ivaCents, 0)
-  const cuadraConIvaFlujo = totals.ivaAcreditableCents === ivaCentsTotal
+  const cuadraConIvaFlujo = totals.ivaAcreditableCents + totals.ivaNoAcreditableCents === ivaCentsTotal
 
   return { needsFiscalSetup: false, organizationId: scope.organizationId, rfc: scope.rfc, period, rows, totals, cuadraConIvaFlujo }
 }

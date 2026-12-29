@@ -2,7 +2,8 @@
  * Unit tests (mock-first) para la DIOT (Declaración Informativa de Operaciones con Terceros).
  *  - agrupa los gastos PAGADOS/acreditables del periodo por proveedor + tipo de tercero;
  *  - mapea tipoTercero → código DIOT (04/05/15) y deriva la base por tasa;
- *  - cuadraConIvaFlujo: Σ IVA acreditable de la DIOT == Σ ivaCents de la misma población.
+ *  - lo pagado que no se acredita también sale, aparte (LIVA 32-VIII);
+ *  - cuadraConIvaFlujo: Σ IVA acreditable de la DIOT == Σ ivaCents de los gastos acreditables.
  */
 import { BadRequestError } from '../../../src/errors/AppError'
 
@@ -31,6 +32,8 @@ const g = (over: Record<string, unknown> = {}) => ({
   iva0BaseCents: 0,
   exentoBaseCents: 0,
   ivaRetenidoCents: 0,
+  deducible: true,
+  ivaAcreditable: true,
   ...over,
 })
 
@@ -106,15 +109,70 @@ it('retenciones, tasa 0 y exento se acumulan', async () => {
   expect(r.rows[0].exentoCents).toBe(50_00)
 })
 
-it('el filtro es PAID + acreditable + deducible + INGRESO + paidPeriod (por RFC)', async () => {
+it('un gasto pagado que no se acredita sale aparte: su base cuenta, su IVA no se suma al acreditable', async () => {
+  p.expense.findMany.mockResolvedValue([
+    g({ ivaCents: 16_00, iva16Cents: 16_00 }),
+    // $2,900 en efectivo al mismo proveedor: no deducible (LISR 27-III).
+    g({ ivaCents: 400_00, iva16Cents: 400_00, deducible: false, ivaAcreditable: false }),
+  ])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.rows).toHaveLength(1)
+  expect(r.rows[0]).toMatchObject({
+    base16Cents: 2600_00, // 100 + 2,500: el valor de lo pagado, se acredite o no
+    iva16Cents: 16_00,
+    iva16NoAcreditableCents: 400_00,
+    iva8NoAcreditableCents: 0,
+    ivaAcreditableCents: 16_00,
+    ivaNoAcreditableCents: 400_00,
+    comprobantes: 2,
+  })
+  expect(r.totals).toMatchObject({ ivaAcreditableCents: 16_00, iva16NoAcreditableCents: 400_00, ivaNoAcreditableCents: 400_00 })
+  expect(r.cuadraConIvaFlujo).toBe(true)
+})
+
+it.each([
+  { deducible: true, ivaAcreditable: false },
+  { deducible: false, ivaAcreditable: true },
+])('basta uno en falso para no acreditar: %o', async campos => {
+  p.expense.findMany.mockResolvedValue([g({ ivaCents: 24_00, iva16Cents: 16_00, iva8Cents: 8_00, ...campos })])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.rows[0]).toMatchObject({
+    base16Cents: 100_00,
+    base8Cents: 100_00,
+    iva16Cents: 0,
+    iva8Cents: 0,
+    ivaAcreditableCents: 0,
+    iva16NoAcreditableCents: 16_00,
+    iva8NoAcreditableCents: 8_00,
+    ivaNoAcreditableCents: 24_00,
+  })
+  expect(r.cuadraConIvaFlujo).toBe(true)
+})
+
+it.each([true, false])('IVA por tasa incompleto (acreditable: %s): no se pierde nada, lo que falta cuenta al 16 %', async acreditable => {
+  // $240 de IVA y sólo $160 con tasa (se puede por la API).
+  p.expense.findMany.mockResolvedValue([g({ ivaCents: 240_00, iva16Cents: 160_00, deducible: acreditable, ivaAcreditable: acreditable })])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.totals).toMatchObject({
+    base16Cents: 1500_00,
+    ivaAcreditableCents: acreditable ? 240_00 : 0,
+    ivaNoAcreditableCents: acreditable ? 0 : 240_00,
+  })
+  expect(r.cuadraConIvaFlujo).toBe(true)
+})
+
+it('honorarios en efectivo: el IVA retenido sale aunque el gasto no se deduzca', async () => {
+  p.expense.findMany.mockResolvedValue([g({ ivaRetenidoCents: 10_67, deducible: false, ivaAcreditable: false })])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.totals.ivaRetenidoCents).toBe(10_67)
+})
+
+it('el filtro es PAID + INGRESO + paidPeriod (por RFC), sin pedir que sea deducible ni acreditable', async () => {
   await getDiot('v1', '2026-06')
-  const where = p.expense.findMany.mock.calls[0][0].where
-  expect(where).toMatchObject({
+  expect(p.expense.findMany.mock.calls[0][0].where).toEqual({
     rfc: 'EKU9003173C9',
     status: 'REGISTERED',
     comprobanteTipo: 'INGRESO',
-    deducible: true,
-    ivaAcreditable: true,
     paymentStatus: 'PAID',
     paidPeriod: '2026-06',
   })

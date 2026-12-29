@@ -27,6 +27,9 @@ keywords:
   - mi taller no sale en la página de reservas
   - evento con fecha y lugares
   - boleto de evento no se puede reservar
+  - no me deja cambiar el tipo
+  - el tipo sale en gris
+  - clase dada de alta como cita
 ---
 
 ## Antes de empezar
@@ -45,6 +48,7 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 
 - Si te agendan citas pegadas y necesitas un rato para limpiar o preparar, abre ⋯ › *Editar* en ese servicio con cita y escríbelo en *Tiempo de limpieza después (minutos)*, de 0 a 240. Ese rato queda apartado después de cada cita; al cliente se le muestra la hora en que termina su servicio.
 - Un taller, curso o evento con fecha y lugares va como *Clase / Taller*, y tus clientes lo reservan en su día y a su hora. Lo que diste de alta en *Productos* como *Boleto de evento* no sale en tu página de reservas.
+- A un servicio, una clase o un evento ya creado no se le puede cambiar el tipo: sus reservas dependen de él. En su ficha de *Productos*, *Tipo* sale en gris. Si te equivocaste, crea otro con el tipo correcto y apaga el anterior cuando ya no tenga reservas pendientes.
 - Si creaste un servicio y no sale en «Crear cita», revisa en *Servicios* que su interruptor esté prendido. Uno creado con *Disponible* apagado no queda elegido en la cita.
 - Debajo del campo sale lo que falta: «El nombre es requerido.», «El precio es requerido.» o «Selecciona una categoría.»
 - Una clase o cita gratis se reserva sin tarjeta y, al marcar la llegada, no abre cuenta: no hay nada que cobrar. Si la reserva lleva un extra con costo, sí se abre, sólo por el extra. Si la clienta quiere dar una cooperación, cóbrala aparte en la caja.
