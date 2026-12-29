@@ -3,7 +3,7 @@ import { InvalidGrantError, InvalidScopeError } from '@modelcontextprotocol/sdk/
 import prisma from '@/utils/prismaClient'
 import { provider } from '@/mcp/oauth/provider'
 import { MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from '@/mcp/oauth/config'
-import { createRefreshToken } from '@/mcp/oauth/tokenStore'
+import { createRefreshToken, siguientePermiso } from '@/mcp/oauth/tokenStore'
 
 // hz:81730e9b:D1: el asistente manda dos consultas con el pase vencido y renueva dos veces con el mismo permiso.
 describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real', () => {
@@ -39,12 +39,12 @@ describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real',
     },
   )
 
-  it('🔴 se perdió la respuesta: repetir a los 50 s da el mismo permiso; a los 61 s ya no', async () => {
+  it('🔴 se perdió la respuesta: repetir a los 59 s da el mismo permiso; a los 60 s ya no', async () => {
     const { token, tokenHash } = await nuevo()
     const primera = await renovar(token)
-    await consumidoHace(tokenHash, 50)
+    await consumidoHace(tokenHash, 59)
     expect((await renovar(token)).refresh_token).toBe(primera.refresh_token)
-    await consumidoHace(tokenHash, 61)
+    await consumidoHace(tokenHash, 60)
     await expect(renovar(token)).rejects.toBeInstanceOf(InvalidGrantError)
   })
 
@@ -78,6 +78,25 @@ describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real',
   it('una renovación rechazada no gasta el permiso: la siguiente, bien pedida, renueva', async () => {
     const { token } = await nuevo()
     await expect(renovar(token, ['mcp:admin'])).rejects.toBeInstanceOf(InvalidScopeError)
+    await expect(renovar(token)).resolves.toMatchObject({ token_type: 'Bearer' })
+  })
+
+  it('la repetida no gana alcance: si la primera pidió sólo leer, la segunda recibe sólo leer', async () => {
+    const { token } = await nuevo()
+    await renovar(token, ['mcp:read'])
+    const segunda = await renovar(token)
+    expect(segunda.scope).toBe('mcp:read')
+    expect((await provider.verifyAccessToken(segunda.access_token)).scopes).toEqual(['mcp:read'])
+  })
+
+  it('si no se puede guardar el siguiente, el permiso no se gasta', async () => {
+    const { token } = await nuevo()
+    const { tokenHash } = await createRefreshToken(
+      { clientId, staffId: 'x', activeOrg: 'demo', scopes },
+      siguientePermiso(token), // su lugar ya está ocupado: guardar el siguiente truena
+    )
+    await expect(renovar(token)).rejects.toThrow()
+    await prisma.mcpRefreshToken.delete({ where: { tokenHash } })
     await expect(renovar(token)).resolves.toMatchObject({ token_type: 'Bearer' })
   })
 

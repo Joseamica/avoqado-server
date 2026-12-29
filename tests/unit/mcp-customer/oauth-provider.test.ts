@@ -3,11 +3,10 @@ jest.mock('../../../src/mcp/oauth/tokenStore', () => ({
   consumeAuthCode: jest.fn(),
   peekAuthCodeChallenge: jest.fn(),
   createRefreshToken: jest.fn(),
-  consumeRefreshToken: jest.fn(),
+  leerPermiso: jest.fn(),
+  renovarPermiso: jest.fn(),
   revokeRefreshToken: jest.fn(),
   permisoGuardado: jest.fn(),
-  renovacionRepetida: jest.fn(async () => null),
-  siguientePermiso: jest.fn((token: string) => `sigue-a-${token}`),
 }))
 jest.mock('../../../src/services/access/sesionDeSuperadmin', () => ({
   esPersonaSuperadmin: jest.fn(async () => false),
@@ -29,6 +28,12 @@ let corteSpy: jest.SpyInstance
 let accesoSpy: jest.SpyInstance
 beforeEach(() => {
   jest.clearAllMocks()
+  // Como la base: guarda el siguiente permiso y lo entrega con su alcance. Cada prueba cambia lo que necesita.
+  jest.mocked(store.renovarPermiso).mockImplementation(async (_t, d) => ({
+    ...(await store.createRefreshToken(d)),
+    scopes: d.scopes,
+    repetida: false,
+  }))
   // Sin corte por default: estas pruebas no tocan la base (Codex S4 abajo cambia el valor).
   corteSpy = jest.spyOn(guard, 'motivoDeConcesionInvalidada').mockResolvedValue(null)
   accesoSpy = jest.spyOn(guard, 'motivoDeSesionInvalidada').mockResolvedValue(null)
@@ -114,7 +119,7 @@ describe('Codex S4 — corte de sesión', () => {
   })
 
   it('🔴 un refresh emitido antes del corte ya no rota', async () => {
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue({
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue({
       clientId: 'c1',
       staffId: 's1',
       activeOrg: 'o1',
@@ -123,7 +128,7 @@ describe('Codex S4 — corte de sesión', () => {
     })
     corteSpy.mockResolvedValue('SESSIONS_REVOKED')
     await expect(provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')).rejects.toThrow(/sesión|session/i)
-    expect(corteSpy).toHaveBeenCalledWith('s1', emitida, expect.anything())
+    expect(corteSpy).toHaveBeenCalledWith('s1', emitida)
     expect(store.createRefreshToken).not.toHaveBeenCalled()
   })
 
@@ -134,7 +139,7 @@ describe('Codex S4 — corte de sesión', () => {
   })
 
   it('sin corte, los tres siguen funcionando (regresión)', async () => {
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue({
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue({
       clientId: 'c1',
       staffId: 's1',
       activeOrg: 'o1',
@@ -156,7 +161,7 @@ describe('Codex ronda 8 — la cadena de renovación hereda la fecha original', 
   const datos = (issuedAt: Date) => ({ clientId: 'c1', staffId: 's1', activeOrg: 'o1', scopes: [], issuedAt })
 
   it('el refresh que reemplaza al consumido lleva la fecha ORIGINAL, no la de hoy', async () => {
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(datos(autorizada))
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue(datos(autorizada))
     ;(store.createRefreshToken as jest.Mock).mockResolvedValue({ token: 'nuevo' })
     await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
     expect((store.createRefreshToken as jest.Mock).mock.calls[0][0].grantedAt).toEqual(autorizada)
@@ -176,7 +181,7 @@ describe('Codex ronda 8 — la cadena de renovación hereda la fecha original', 
     )
     // El almacén modelado como la base: el reemplazo guarda la fecha que le pasen, o la de HOY.
     let guardada: Date = autorizada
-    ;(store.consumeRefreshToken as jest.Mock).mockImplementation(async () => datos(guardada))
+    ;(store.leerPermiso as jest.Mock).mockImplementation(async () => datos(guardada))
     ;(store.createRefreshToken as jest.Mock).mockImplementation(async (d: { grantedAt?: Date }) => {
       guardada = d.grantedAt ?? new Date(Date.now() + 1000)
       return { token: 'siguiente' }
@@ -188,7 +193,7 @@ describe('Codex ronda 8 — la cadena de renovación hereda la fecha original', 
   })
 
   it('🔴 el acceso de 1 h emitido en esa carrera también muere: se juzga con la fecha original', async () => {
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(datos(autorizada))
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue(datos(autorizada))
     ;(store.createRefreshToken as jest.Mock).mockResolvedValue({ token: 'nuevo' })
     const { access_token } = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
     await provider.verifyAccessToken(access_token)
@@ -205,7 +210,7 @@ describe('Codex ronda 8 — la cadena de renovación hereda la fecha original', 
 
 describe('regresión: un refresh nunca amplía el consentimiento', () => {
   beforeEach(() => {
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue({
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue({
       clientId: 'c1',
       staffId: 's1',
       activeOrg: 'o1',
@@ -246,7 +251,7 @@ describe.each([
   beforeEach(() => {
     const data = { clientId: 'c1', staffId: 's1', activeOrg: 'o1', scopes: ['mcp:read'], resource: resource.href }
     ;(store.consumeAuthCode as jest.Mock).mockResolvedValue({ ...data, redirectUri: 'http://cb' })
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(data)
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue(data)
     ;(store.createRefreshToken as jest.Mock).mockResolvedValue({ token: 'rotated' })
   })
   it('conserva el recurso del código en acceso y refresh', async () => {
@@ -257,11 +262,7 @@ describe.each([
   it('renueva sólo para el recurso original incluso cuando el cliente lo omite', async () => {
     const result = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'refresh', ['mcp:read'])
     expect((await provider.verifyAccessToken(result.access_token)).resource?.href).toBe(resource.href)
-    expect(store.createRefreshToken).toHaveBeenCalledWith(
-      expect.objectContaining({ resource: resource.href }),
-      'sigue-a-refresh',
-      expect.anything(),
-    )
+    expect(store.createRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resource: resource.href }))
   })
   it('rechaza cambiar el recurso en código o refresh', async () => {
     await expect(provider.exchangeAuthorizationCode({ client_id: 'c1' } as never, 'code', undefined, undefined, other)).rejects.toThrow()
@@ -292,7 +293,7 @@ describe('hz:4c6cc82a:D1 — el pase de un SUPERADMIN vale sólo si el SERVIDOR 
 
   it('el pase que nace del código o de una renovación lleva la huella de su permiso y pasa', async () => {
     ;(store.consumeAuthCode as jest.Mock).mockResolvedValue({ ...permiso, codeChallenge: 'cc', redirectUri: 'http://cb' })
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(permiso)
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue(permiso)
     const delCodigo = await provider.exchangeAuthorizationCode({ client_id: 'c1' } as never, 'x')
     const renovado = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
     await expect(provider.verifyAccessToken(delCodigo.access_token)).resolves.toMatchObject({ clientId: 'c1' })
@@ -316,22 +317,33 @@ describe('hz:4c6cc82a:D1 — el pase de un SUPERADMIN vale sólo si el SERVIDOR 
 })
 
 describe('hz:81730e9b:D1 — la renovación repetida recibe el permiso que ya se guardó', () => {
-  const datos = { clientId: 'c1', staffId: 's1', activeOrg: 'o1', scopes: ['mcp:read'], issuedAt: new Date('2026-12-01T10:00:00Z') }
+  const datos = {
+    clientId: 'c1',
+    staffId: 's1',
+    activeOrg: 'o1',
+    scopes: ['mcp:read', 'mcp:write'],
+    issuedAt: new Date('2026-12-01T10:00:00Z'),
+  }
   beforeEach(() => {
-    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(null)
-    ;(store.renovacionRepetida as jest.Mock).mockResolvedValue({ datos, token: 'el-mismo', tokenHash: 'huella-del-mismo' })
+    ;(store.leerPermiso as jest.Mock).mockResolvedValue(datos)
+    jest.mocked(store.renovarPermiso).mockResolvedValue({ token: 'el-mismo', tokenHash: 'huella', scopes: ['mcp:read'], repetida: true })
   })
-  afterEach(() => (store.renovacionRepetida as jest.Mock).mockResolvedValue(null))
 
-  it('entrega el mismo permiso, sin guardar otro, y su pase lleva la huella de ese permiso', async () => {
+  it('entrega ese permiso; su pase lleva la huella de ese permiso y nunca más alcance que él', async () => {
     const salida = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
-    expect(salida.refresh_token).toBe('el-mismo')
-    expect(verifyMcpToken(salida.access_token, 'either').gid).toBe('huella-del-mismo')
-    expect(store.createRefreshToken).not.toHaveBeenCalled()
+    expect(salida).toMatchObject({ refresh_token: 'el-mismo', scope: 'mcp:read' })
+    expect(verifyMcpToken(salida.access_token, 'either')).toMatchObject({ gid: 'huella', scp: ['mcp:read'] })
   })
 
-  it('🔴 si la contraseña cambió entre las dos, la repetida tampoco pasa', async () => {
+  it('🔴 si la contraseña cambió entre las dos, la repetida ni se intenta', async () => {
     corteSpy.mockResolvedValue('PASSWORD_CHANGED')
     await expect(provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')).rejects.toThrow(/sesión|session/i)
+    expect(store.renovarPermiso).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una base que no contesta al renovar no se vuelve «permiso inválido»: el programa no borra su conexión', async () => {
+    const vencida = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    jest.mocked(store.renovarPermiso).mockRejectedValue(vencida)
+    await expect(provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')).rejects.toBe(vencida)
   })
 })
