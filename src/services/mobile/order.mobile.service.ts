@@ -1327,6 +1327,7 @@ function avisarPrecioNoReconocido(venueId: string, input: CreateOrderInput, orde
     externalId: normalizeExternalId(input.externalId) ?? orden.id,
     orderId: orden.id,
     motivo: `${cambios.length === 1 ? 'un precio' : `${cambios.length} precios`} que vio el cliente no se reconoció y la orden quedó con el precio de hoy`,
+    pagarDespues: input.payLater === true,
   })
 }
 

@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
 
 /**
  * «Cobrar sin red» (S7): una venta que la terminal hizo sin red y que, al subir, llegó con problema. El dinero ya se cobró, así que
@@ -47,6 +48,8 @@ export interface DatosDelAviso {
   /** Redondeo de efectivo: el ajuste y el efectivo que se quedó en el cajón por la venta (centavos). Sólo cuenta si el ajuste no es 0. */
   cashRoundingCents?: number
   cashRetainedCents?: number
+  /** hz:ec8ddb18:D3: es un «Pagar después»: nadie ha cobrado nada, así que el aviso nunca dice «el dinero ya se cobró, regístrala a mano». */
+  pagarDespues?: boolean
   /**
    * hz:de3ca3e4:D1 (Codex a-plan r3 #5 y r4 #5): lo que consta cerrado AL MANDAR el aviso de una venta apartada. Sin el campo (avisos
    * de antes) el texto queda como siempre.
@@ -116,10 +119,28 @@ export const conRedondeo = (d: Pick<DatosDelAviso, 'cashRoundingCents' | 'cashRe
 const aLas = (iso: string, zona: string) =>
   new Date(iso).toLocaleString('es-MX', { timeZone: zona, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-const TEXTOS: Record<
-  AvisoVentaSinRed,
-  (d: DatosDelAviso, zona: string) => { title: string; message: string; priority: NotificationPriority }
-> = {
+type Texto = { title: string; message: string; priority: NotificationPriority }
+
+/** hz:ec8ddb18:D3: los mismos avisos cuando la venta es un «Pagar después» de la terminal (sus textos, en «Cuentas por cobrar» de la TPV). */
+const TEXTOS_DE_PAGAR_DESPUES: Partial<Record<AvisoVentaSinRed, (d: DatosDelAviso) => Texto>> = {
+  RECHAZADA: d => ({
+    title: 'Una cuenta de «Pagar después» no se pudo guardar',
+    message: `${deLaTerminal(d)} guardó una cuenta de «Pagar después» y, al subirla, el sistema no la aceptó${d.motivo ? ` («${d.motivo}»)` : ''}. Todavía no aparece como deuda de tu cliente. No la captures aparte: en esa terminal, en «Cuentas por cobrar», toca «Regresar a Cobrar».`,
+    priority: NotificationPriority.HIGH,
+  }),
+  REINTENTANDO: d => ({
+    title: 'Una cuenta de «Pagar después» todavía no se puede subir',
+    message: `${deLaTerminal(d)} guardó una cuenta de «Pagar después» y el sistema todavía no la acepta${d.motivo ? ` («${d.motivo}»)` : ''}. La terminal la sigue reintentando sola. No la captures aparte, quedaría dos veces. Revisa que quien usa la terminal siga activo y con permiso para crear ventas en este negocio; en cuanto se corrija, sube sola.`,
+    priority: NotificationPriority.HIGH,
+  }),
+  PRECIO_CAMBIADO: d => ({
+    title: 'Una cuenta de «Pagar después» quedó con otro precio',
+    message: `${deLaTerminal(d)} subió una cuenta de «Pagar después» que guardó sin conexión${d.motivo ? `: ${d.motivo}` : ''}. Revisa la cuenta antes de cobrarla.`,
+    priority: NotificationPriority.NORMAL,
+  }),
+}
+
+const TEXTOS: Record<AvisoVentaSinRed, (d: DatosDelAviso, zona: string) => Texto> = {
   RECHAZADA: d => ({
     title: 'Una venta sin conexión no se pudo registrar',
     message: `${deLaTerminal(d)} cobró una venta${porMonto(d)} sin conexión y, al subirla, el sistema no la registró${d.motivo ? ` («${d.motivo}»)` : ''}. El dinero ya se cobró: la venta sigue guardada en la terminal como «con problema». Revísala con quien cobró y, si hace falta, regístrala a mano.`,
@@ -248,7 +269,8 @@ async function avisarContandoFallas(venueId: string, aviso: AvisoVentaSinRed, da
   // El envío carga correo, push y WhatsApp: se importa aquí para que los servicios de cobro no los arrastren al cargar.
   const { getNotificationPreferences, sendNotification } = await import('@/services/dashboard/notification.service')
   const llave = `${aviso}:${data.externalId}`
-  const texto = TEXTOS[aviso](data, venue.timezone || 'America/Mexico_City')
+  const deEsteAviso = (data.pagarDespues && TEXTOS_DE_PAGAR_DESPUES[aviso]) || TEXTOS[aviso]
+  const texto = deEsteAviso(data, venue.timezone || 'America/Mexico_City')
   let cursor: string | undefined
   for (;;) {
     const tanda = await paginaDeAvisados(prisma, venueId, cursor)
@@ -366,6 +388,7 @@ export function avisarSiLaVentaDeLaColaFalla(req: Request, res: Response, next: 
       motivo: mensaje ? `${mensaje} (${status})` : `respuesta ${status}`,
       orderId,
       staffId: req.authContext?.userId,
+      pagarDespues: payLaterDesdeMetodoDePago(cuerpo.paymentMethod) === true,
     })
   })
   next()

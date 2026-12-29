@@ -149,7 +149,7 @@ import {
   assertNotCardOnlineOrderInTx,
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
-import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
+import { candadoDeLaLlave, rechazarLlaveDePagarDespues, rechazarSiLaLlaveSeCerroEnTx } from '../mobile/pagarDespuesLlave'
 import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
@@ -1769,7 +1769,11 @@ export async function createOrderWithItems(
       async tx => {
         let anotacion: AutorizadoConPin | null = null
         // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
-        if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+        if (externalId) {
+          await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+          // hz:ec8ddb18:D3: la terminal ya regresó esta venta a «Cobrar» (cerró su llave): el envío que llega tarde no crea la cuenta.
+          await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
+        }
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
         // D5 (Codex r1 #1): bajo el candado del cupón, contra los canjes y las ventas sin cobrar que ya lo traen.
         if (cupon) await apartarCupon(tx, venueId, cupon, input.customerId)
