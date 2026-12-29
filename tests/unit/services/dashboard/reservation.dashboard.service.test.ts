@@ -6143,7 +6143,7 @@ describe('countAppointmentOccupancy — reschedule self-exclusion', () => {
         expiresAt: true,
         productIds: true,
         heldForReservationId: true,
-        heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+        heldForReservation: { select: { status: true, product: { select: { type: true } }, venue: { select: { type: true } } } },
         reservationCheckout: { select: { id: true } },
       },
     })

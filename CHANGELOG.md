@@ -122,6 +122,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Un hotel con restaurante que también da citas (hz:dfe25992:D41): `GET /reservations/availability` con `partySize` ya no quita la hora de una
+  cita porque las mesas estén ocupadas; sale con `availableTables` vacío. Y quien aparta otra hora para su mesa ya no le quita esa hora a una
+  cita. Los giros donde la mesa es la estación de la cita, y pedir una mesa exacta, siguen igual.
 - Los extras de un grupo salen siempre en el orden en que se capturaron, el mismo de la tienda en línea (hz:e6676f0f:D1): al editar el precio
   de uno, las listas de productos, el menú y los grupos lo mandaban al final. Sólo cambia el orden de `modifiers`, no sus datos.
 - Historial de la terminal (hz:3f3a16d1:D6): en `GET /tpv/venues/:venueId/reports/historical`, el periodo en curso (en la zona del negocio) va con

@@ -114,13 +114,29 @@ async function apartadosVivos(
       expiresAt: true,
       productIds: true,
       heldForReservationId: true,
-      heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+      heldForReservation: { select: { status: true, product: { select: { type: true } }, venue: { select: { type: true } } } },
       reservationCheckout: { select: { id: true } },
     },
   })
-  // hz:bea1acdf:D2: quien cambia de hora sólo su evento no ocupa el lugar de una cita.
+  // hz:bea1acdf:D2 y hz:dfe25992:D41: quien cambia de hora sólo su evento o su mesa no ocupa el lugar de una cita. Es de mesa si el giro
+  // recibe mesas y ninguno de sus servicios es una cita, no sólo el primero.
+  const sinCitaAlFrente = filas.filter(
+    ({ heldForReservation: suya }) => recibeMesas(suya?.venue?.type) && suya?.product?.type !== 'APPOINTMENTS_SERVICE',
+  )
+  const servicios = [...new Set(sinCitaAlFrente.flatMap(hold => hold.productIds))]
+  const citas = servicios.length
+    ? await client.product.findMany({
+        where: { venueId: args.venueId, id: { in: servicios }, type: 'APPOINTMENTS_SERVICE' },
+        select: { id: true },
+        take: servicios.length,
+      })
+    : []
+  const deMesa = new Set(sinCitaAlFrente.filter(hold => !citas.some(cita => hold.productIds.includes(cita.id))))
   const vivos = filas.filter(
-    hold => hold.heldForReservation?.product?.type !== 'EVENT' && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
+    hold =>
+      hold.heldForReservation?.product?.type !== 'EVENT' &&
+      !deMesa.has(hold) &&
+      isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
   )
   if (!args.conPreparacion) return vivos
   return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
@@ -617,8 +633,10 @@ export async function getAvailableSlots(
     } else if (options.partySize) {
       // Find tables with sufficient capacity that aren't booked
       slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
-      // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
-      if (tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
+      // Tableless businesses (e.g. studios) should still be able to reserve by product capacity. Y hz:dfe25992:D41: el masaje de un
+      // hotel tampoco depende de las mesas de su restaurante.
+      const pideMesa = deMesa || !conMesas
+      if (pideMesa && tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
     } else {
       // No specific table or party size — still filter out booked tables
       slotAvailableTables = tables.filter(t => estaLibre(t.id))
