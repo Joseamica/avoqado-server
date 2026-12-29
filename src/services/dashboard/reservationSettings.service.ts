@@ -1,4 +1,4 @@
-import { Prisma, StaffRole } from '@prisma/client'
+import { Prisma, StaffRole, type ReservationSettings } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { logAction } from './activity-log.service'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
@@ -6,6 +6,7 @@ import { canVenueChargeOnline } from '../payments/ecommerceCapability'
 import { isLiveSlotHold, lockAppointmentVenue } from './appointmentStaffAssignment.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { getContext } from '@/observability/executionContext'
+import { agregarPoliticaAnterior } from '@/services/reservation/politicaConQueReservo'
 
 export { isStaffAware } from '@/services/reservation/reservationStaffMode'
 
@@ -140,6 +141,12 @@ export interface ReservationConfig {
   mesasEnLinea?: { mesas: number; lugares: number; sinPersonas: number; ofreceServicios: boolean }
 }
 
+/**
+ * hz:2790c379:D2: con cómo estaba la política de cancelación antes de cada cambio. Sólo para decidir sobre una reserva que ya existe
+ * (`politicaConQueReservo`); nunca sale por la API.
+ */
+export type AjustesConHistorial = ReservationConfig & { politicasAnteriores: unknown }
+
 type ReservationSettingsUpdateInput = Partial<{
   slotIntervalMin: number
   defaultDurationMin: number
@@ -201,24 +208,44 @@ type ReservationSettingsUpdateInput = Partial<{
   googleCalendar: Partial<ReservationConfig['googleCalendar']>
 }>
 
+const cancelacionDe = (settings: ReservationSettings): ReservationConfig['cancellation'] => ({
+  allowCustomerCancel: settings.allowCustomerCancel,
+  minHoursBeforeStart: settings.minHoursBeforeCancel,
+  forfeitDeposit: settings.forfeitDeposit,
+  noShowFeePercent: settings.noShowFeePercent,
+  creditRefundMode: (settings.creditRefundMode as 'NEVER' | 'ALWAYS' | 'TIME_BASED') ?? 'TIME_BASED',
+  creditFreeRefundHoursBefore: settings.creditFreeRefundHoursBefore,
+  creditLateRefundPercent: settings.creditLateRefundPercent,
+  creditNoShowRefund: settings.creditNoShowRefund,
+  allowCustomerReschedule: settings.allowCustomerReschedule,
+})
+
 /**
  * Get reservation settings for a venue, creating defaults if not found.
  * Returns a config object compatible with the previous moduleConfig shape.
  */
 export async function getReservationSettings(
   venueId: string,
+  client: Prisma.TransactionClient | typeof prisma | undefined,
+  conHistorial: true,
+): Promise<AjustesConHistorial>
+export async function getReservationSettings(venueId: string, client?: Prisma.TransactionClient | typeof prisma): Promise<ReservationConfig>
+export async function getReservationSettings(
+  venueId: string,
   client: Prisma.TransactionClient | typeof prisma = prisma,
-): Promise<ReservationConfig> {
+  conHistorial = false,
+): Promise<ReservationConfig & { politicasAnteriores?: unknown }> {
   const settings = await client.reservationSettings.findUnique({
     where: { venueId },
   })
 
   if (!settings) {
     // Return defaults (same as DB defaults in the model)
-    return getDefaultConfig()
+    return { ...(conHistorial && { politicasAnteriores: null }), ...getDefaultConfig() }
   }
 
   return {
+    ...(conHistorial && { politicasAnteriores: settings.politicasAnteriores }),
     scheduling: {
       slotIntervalMin: settings.slotIntervalMin,
       defaultDurationMin: settings.defaultDurationMin,
@@ -245,17 +272,7 @@ export async function getReservationSettings(
         (settings.appointmentUpfrontDefault as ReservationConfig['payments']['appointmentUpfrontDefault']) ?? 'at_venue',
       classUpfrontDefault: (settings.classUpfrontDefault as ReservationConfig['payments']['classUpfrontDefault']) ?? 'required',
     },
-    cancellation: {
-      allowCustomerCancel: settings.allowCustomerCancel,
-      minHoursBeforeStart: settings.minHoursBeforeCancel,
-      forfeitDeposit: settings.forfeitDeposit,
-      noShowFeePercent: settings.noShowFeePercent,
-      creditRefundMode: (settings.creditRefundMode as 'NEVER' | 'ALWAYS' | 'TIME_BASED') ?? 'TIME_BASED',
-      creditFreeRefundHoursBefore: settings.creditFreeRefundHoursBefore,
-      creditLateRefundPercent: settings.creditLateRefundPercent,
-      creditNoShowRefund: settings.creditNoShowRefund,
-      allowCustomerReschedule: settings.allowCustomerReschedule,
-    },
+    cancellation: cancelacionDe(settings),
     waitlist: {
       enabled: settings.waitlistEnabled,
       maxSize: settings.waitlistMaxSize,
@@ -471,10 +488,26 @@ export async function updateReservationSettings(venueId: string, data: Reservati
       }
     }
 
+    // hz:2790c379:D2: quien ya reservó conserva la política de cancelación que regía hasta ahora (sin fila, la de fábrica).
+    const regia = current ? cancelacionDe(current) : getDefaultConfig().cancellation
+    const { minHoursBeforeCancel = regia.minHoursBeforeStart } = normalized
+    const politicasAnteriores = agregarPoliticaAnterior(
+      current?.politicasAnteriores,
+      regia,
+      { ...regia, ...normalized, minHoursBeforeStart: minHoursBeforeCancel } as ReservationConfig['cancellation'],
+      new Date(),
+    )
+    // En una copia: `normalized` vive fuera del reintento.
+    const datos = {
+      ...normalized,
+      ...(politicasAnteriores && { politicasAnteriores: politicasAnteriores as unknown as Prisma.InputJsonValue }),
+    }
+
     return tx.reservationSettings.upsert({
       where: { venueId },
-      create: { venueId, ...(normalized as Omit<Prisma.ReservationSettingsUncheckedCreateInput, 'venueId'>) },
-      update: normalized,
+      create: { venueId, ...(datos as Omit<Prisma.ReservationSettingsUncheckedCreateInput, 'venueId'>) },
+      update: datos,
+      omit: { politicasAnteriores: true },
     })
   })
 

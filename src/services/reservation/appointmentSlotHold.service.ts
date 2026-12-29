@@ -8,7 +8,12 @@ import {
   shouldAutoAssign,
 } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/services/dashboard/reservationAvailability.service'
-import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
+import {
+  getReservationSettings,
+  isStaffAware,
+  type AjustesConHistorial,
+  type ReservationConfig,
+} from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
   applyBufferToEndsAt,
@@ -29,6 +34,7 @@ import {
 } from '@/services/reservation/salonDeMesas'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { nocheDelDia } from '@/services/reservation/ratoAbierto'
+import { politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import prisma from '@/utils/prismaClient'
@@ -92,6 +98,8 @@ export interface LockedRescheduleReservation {
   classSessionId: string | null
   customerId: string | null
   status: string
+  createdAt: Date
+  politicaDesde: Date | null
   updatedAt: Date
 }
 
@@ -187,19 +195,20 @@ export async function exigirHorarioDelNegocio(
 
 export function assertReschedulePolicy(
   reservation: Pick<LockedRescheduleReservation, 'status' | 'startsAt'>,
-  settings: ReservationConfig,
+  // La de ESA cita (`politicaConQueReservo`), no la de hoy.
+  suya: Pick<ReservationConfig['cancellation'], 'allowCustomerReschedule' | 'minHoursBeforeStart'>,
   checkedAt: Date,
 ): void {
   if (!validDate(reservation.startsAt) || !validDate(checkedAt)) {
     throw new BadRequestError('La ventana de la cita es inválida')
   }
-  if (!settings.cancellation.allowCustomerReschedule) {
+  if (!suya.allowCustomerReschedule) {
     throw new BadRequestError('Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.')
   }
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
-  const minHours = settings.cancellation.minHoursBeforeStart
+  const minHours = suya.minHoursBeforeStart
   if (minHours !== null && (reservation.startsAt.getTime() - checkedAt.getTime()) / 3_600_000 < minHours) {
     throw new BadRequestError(`No puedes cambiar el horario con menos de ${minHours} horas de anticipación.`)
   }
@@ -211,7 +220,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", "customerId", status, "updatedAt"
+           "assignedStaffId", "partySize", "classSessionId", "customerId", status, "createdAt", "politicaDesde", "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -387,7 +396,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
   }
 
   return withSerializableRetry(async tx => {
-    const settings = await getReservationSettings(input.venueId, tx)
+    const settings = await getReservationSettings(input.venueId, tx, true)
     await lockAppointmentVenue(tx, input.venueId)
     const reservation = await lockReservationForReschedule(tx, {
       venueId: input.venueId,
@@ -407,7 +416,7 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     if (reservation.classSessionId !== null) {
       throw new BadRequestError('Las clases se reagendan eligiendo otra sesión; no requieren reservar el horario.')
     }
-    assertReschedulePolicy(reservation, settings, checkedAt)
+    assertReschedulePolicy(reservation, politicaConQueReservo(settings, reservation), checkedAt)
     await rechazarCambioSiEmpezo(tx, { venueId: input.venueId, reservationId: reservation.id }, reservation.startsAt, checkedAt)
     const productIds = reservationBookedProductIds(reservation)
     const derivedEndsAt = fixedReservationEndsAt(reservation, input.requestedStartsAt)
@@ -588,7 +597,7 @@ export async function lockAndValidateRescheduleAppointmentHold(
     holdId: string
     reservation: LockedRescheduleReservation
     requestedStartsAt: Date
-    settings: ReservationConfig
+    settings: AjustesConHistorial
     clock?: () => Date
   },
 ): Promise<{
@@ -609,7 +618,7 @@ export async function lockAndValidateRescheduleAppointmentHold(
   const hold = rows[0]
   // hz:dfe25992:D31: con apartado, éste es el único lugar que revisa las reglas del cambio: la clienta lee la razón, no «tu reserva temporal».
   await rechazarCambioSiEmpezo(tx, { venueId: args.venueId, reservationId: args.reservation.id }, args.reservation.startsAt, checkedAt)
-  assertReschedulePolicy(args.reservation, args.settings, checkedAt)
+  assertReschedulePolicy(args.reservation, politicaConQueReservo(args.settings, args.reservation), checkedAt)
   let productIds: string[]
   let endsAt: Date
   try {

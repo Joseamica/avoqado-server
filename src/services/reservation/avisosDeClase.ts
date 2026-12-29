@@ -21,10 +21,13 @@ import logger from '../../config/logger'
 import emailService from '../email.service'
 import { sendReservationCancelledWhatsApp, sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import { getReservationSettings } from '../dashboard/reservationSettings.service'
+import { politicaConQueReservo } from './politicaConQueReservo'
 
 const SELECT_DEL_AVISO = {
   id: true,
   status: true,
+  createdAt: true,
+  politicaDesde: true,
   startsAt: true,
   confirmationCode: true,
   cancelSecret: true,
@@ -130,9 +133,11 @@ export async function avisarClaseMovida(args: {
   const { venueId, reservationIds, antes, nueva, marca } = args
   if (reservationIds.length === 0) return
   try {
-    const [{ venue, reservas }, ajustes] = await Promise.all([leer(venueId, reservationIds), getReservationSettings(venueId)])
+    const [{ venue, reservas }, ajustes] = await Promise.all([
+      leer(venueId, reservationIds),
+      getReservationSettings(venueId, undefined, true),
+    ])
     if (!venue) return
-    const puede = queSePuedeHacer(ajustes.cancellation, venue.name)
     const tz = venue.timezone || 'America/Mexico_City'
     const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
     const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
@@ -162,7 +167,7 @@ export async function avisarClaseMovida(args: {
             newDateTime: largo(nueva),
             confirmationCode: r.confirmationCode,
             manageUrl,
-            customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${puede.correo}.`,
+            customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${queSePuedeHacer(politicaConQueReservo(ajustes, r), venue.name).correo}.`,
           }),
           `[CLASE MOVIDA] El correo de ${r.confirmationCode}`,
         )
@@ -184,7 +189,7 @@ export async function avisarClaseMovida(args: {
             venueName: venue.name,
             date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
             time: formatInTimeZone(nueva, tz, 'HH:mm'),
-            message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${puede.whats}: ${manageUrl}`,
+            message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${queSePuedeHacer(politicaConQueReservo(ajustes, r), venue.name).whats}: ${manageUrl}`,
           }),
           `[CLASE MOVIDA] El WhatsApp de ${r.confirmationCode}`,
         )
@@ -207,11 +212,11 @@ export async function avisarClaseMovida(args: {
   }
 }
 
-/** Con cuántas horas se cancela a tiempo. Si no se puede leer, el aviso sale sin ese motivo. */
+/** Con cuántas horas cancelaba a tiempo cada una (hz:2790c379:D2). Si no se puede leer, el aviso sale sin ese motivo. */
 const horasParaCancelar = (venueId: string) =>
-  getReservationSettings(venueId).then(
-    s => s.cancellation.minHoursBeforeStart,
-    () => null,
+  getReservationSettings(venueId, undefined, true).then(
+    ajustes => (r: Pick<Reservation, 'createdAt' | 'politicaDesde'>) => politicaConQueReservo(ajustes, r).minHoursBeforeStart,
+    () => () => null,
   )
 
 /** Cómo le dice el CLIENTE a lo que reservó. Una mesa, que se reserva sin servicio, no es una «cita» (hz:0e9fdf20:D4). */
@@ -300,7 +305,7 @@ export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { v
             asunto: `Tu ${palabraDelDeposito(r)}`,
             mensaje: seRegresa
               ? `${teRegresan(r)} los ${enPesos(r.depositAmount)} de ${deQue}${r.depositPaidWith ? ` ${porDondeRegresa(r)}` : ''}.`
-              : `El negocio se queda con el ${palabraDelDeposito(r)} que pagaste por ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
+              : `El negocio se queda con el ${palabraDelDeposito(r)} que pagaste por ${deQue}${porQueSeLoQueda(r, minHoras(r))}.`,
           }),
           `[DEPÓSITO] El correo de ${r.confirmationCode}`,
         )
@@ -344,7 +349,7 @@ export async function avisarClaseCancelada(args: {
     )
     const canceladas = reservas
       .filter(r => r.status === 'CANCELLED')
-      .map(r => ({ ...r, aviso: loQuePasoConSuDeposito(r, { venueName: venue.name, tipo, minHoras }) }))
+      .map(r => ({ ...r, aviso: loQuePasoConSuDeposito(r, { venueName: venue.name, tipo, minHoras: minHoras(r) }) }))
     const quePaso = tipo === 'CLASE' ? `${venue.name} canceló la clase.` : `${venue.name} canceló tu reservación.`
     const correoA = async (r: (typeof canceladas)[number]) => {
       const email = r.customer?.email || r.guestEmail

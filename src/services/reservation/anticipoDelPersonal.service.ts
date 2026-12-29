@@ -48,6 +48,7 @@ import {
 import { laCitaEsta } from './estadoDeCita'
 import { noSePudoAbrir, pedirLiga } from './ligaDePago'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
+import { politicaConQueReservo } from './politicaConQueReservo'
 import { politicaDeCancelacionDeLaReserva } from './politicaTrasCambioDelEstudio'
 import {
   depositoSinDecidir,
@@ -324,9 +325,8 @@ async function loQueSePregunta(cita: Reservation) {
 
   // hz:0e9fdf20:D24: lo que se dejó en la caja no se decide al cancelar ni al marcarla: queda por decidir y se devuelve ahí.
   const seDecideAntes = viva && !cita.depositPaidWith
-  const cancelOptions = seDecideAntes
-    ? opcionesAlCancelar(cita, politicaDeCancelacionDeLaReserva((await getReservationSettings(venueId)).cancellation, cita, ahora), ahora)
-    : []
+  const suya = seDecideAntes ? politicaConQueReservo(await getReservationSettings(venueId, undefined, true), cita) : null
+  const cancelOptions = suya ? opcionesAlCancelar(cita, politicaDeCancelacionDeLaReserva(suya, cita, ahora), ahora) : []
   const depositDecision: DepositDecision = {
     amount,
     options,
