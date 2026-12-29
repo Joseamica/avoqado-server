@@ -588,8 +588,8 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
       for (let i = 0; i < 20; i++) resto.push(await pedido(await clase(new Date(a('08:00').getTime() + (20 - i) * 60_000))))
       await mover(movida, a('16:00'))
       expect((await donde()).apuntados).toEqual(resto.reverse().map(g => g.trackingToken))
-      // Con 21, sólo una más que sin nada: la de sus clases.
-      expect(await lecturas()).toEqual([...sinNada, '$queryRaw'].sort())
+      // Con 21, sólo dos más que sin nada: la de sus clases y la de los nombres de sus servicios (hz:3b3000c9:D5), juntos.
+      expect(await lecturas()).toEqual([...sinNada, '$queryRaw', 'Product.findMany'].sort())
       await prisma.onlineOrderGuardado.delete({ where: { id: resto[0].id } })
       expect((await donde()).apuntados[19]).toBe(primero.trackingToken)
     })
