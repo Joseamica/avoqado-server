@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Quién abrió el cajón sin una venta (hz:e255fb63:D1): casilla `cash-drawer:open-no-sale` (cajero, gerente, administrador y dueño; el mesero, con el
+  PIN de alguien que la tenga). Las apps nuevas suben cada toque una sola vez, también lo de antes de quedarse sin internet, y el panel lo lista en
+  `GET /venues/:venueId/cash-drawer/no-sale-opens`. Las apps ya instaladas siguen igual. La migración agrega la casilla a las listas de permisos guardadas.
 - La caja del POS dice a qué hora se cobró cada venta en efectivo (hz:ddb06eb6:D2): en `GET /cash-drawer/current` y `/history` (y al abrir y
   cerrar), cada venta que escribió el servidor trae `horaDelCobro`, opcional (`null` si no se sabe). `createdAt` sigue siendo la llegada.
 - Reagendar una cita (hz:4088e050:D3 y D6): `POST /reservations/:id/reschedule` acepta `duration` (minutos), que alarga o acorta esa cita también
