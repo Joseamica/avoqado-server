@@ -4,7 +4,7 @@ import { toPublicCancellationPolicy } from '@/services/public/publicCancellation
 import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
-import { getReservationSettings, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
+import { getReservationSettings, type AjustesConHistorial, type OperatingHours } from '../../services/dashboard/reservationSettings.service'
 import { mergeReservationBranding } from '../../services/dashboard/reservationBranding.service'
 import { checkExternalBusyBlock } from '../../services/reservation/external-busy-block.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -1887,7 +1887,7 @@ async function clasesDevueltas(reservation: { id: string; venueId: string }, mom
 async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Compute the cancellation/refund preview so the widget can show
   // "if you cancel now, you'll get N credits back" before confirming.
-  const suya = await politicaConQueReservo((await getReservationSettings(reservation.venueId)).cancellation, reservation) // hz:2790c379:D2
+  const suya = politicaConQueReservo(await getReservationSettings(reservation.venueId, undefined, true), reservation) // hz:2790c379:D2
   // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar o cambiarla no le cuesta hasta que empiece.
   // Una reserva ya cancelada enseña lo que se le devolvió: se calcula al momento en que se canceló, no hoy (Codex r2 #5).
   const momento = reservation.status === 'CANCELLED' && reservation.cancelledAt ? reservation.cancelledAt : new Date()
@@ -2203,9 +2203,9 @@ async function assertCanReschedule(
     ReservaDeLaLiga,
     'id' | 'venueId' | 'status' | 'startsAt' | 'classTimeChangedAt' | 'productId' | 'productIds' | 'createdAt' | 'politicaDesde'
   >,
-  settings: Awaited<ReturnType<typeof getReservationSettings>>,
+  settings: AjustesConHistorial,
 ) {
-  const suya = await politicaConQueReservo(settings.cancellation, reservation) // hz:2790c379:D2
+  const suya = politicaConQueReservo(settings, reservation) // hz:2790c379:D2
   if (!suya.allowCustomerReschedule) {
     throw new BadRequestError('Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.')
   }
@@ -2237,7 +2237,7 @@ export async function getRescheduleAvailability(req: Request, res: Response, nex
     if (!date) throw new BadRequestError('date es requerido (YYYY-MM-DD)')
 
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
-    const settings = await getReservationSettings(reservation.venueId)
+    const settings = await getReservationSettings(reservation.venueId, undefined, true)
     await assertCanReschedule(reservation, settings)
     if ((reservation as any).classSessionId) {
       throw new BadRequestError('Para clases, usa la disponibilidad de sesiones.')
@@ -2277,7 +2277,7 @@ export async function createRescheduleHold(req: Request, res: Response, next: Ne
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
-    const settings = await getReservationSettings(reservation.venueId)
+    const settings = await getReservationSettings(reservation.venueId, undefined, true)
     await assertCanReschedule(reservation, settings)
     if ((reservation as any).classSessionId) {
       throw new BadRequestError('Las clases se reagendan eligiendo otra sesión; no requieren reservar el horario.')
@@ -2326,7 +2326,7 @@ export async function rescheduleReservation(req: Request, res: Response, next: N
   try {
     const { venueSlug, cancelSecret } = req.params
     const reservation = await reservaParaCambiarHorario(venueSlug, cancelSecret)
-    const settings = await getReservationSettings(reservation.venueId)
+    const settings = await getReservationSettings(reservation.venueId, undefined, true)
 
     // ── Clase: cancelar y reservar en otra clase del mismo servicio (hz:ea4f509b:D2) ──
     if (reservation.classSessionId) {
@@ -2504,7 +2504,7 @@ async function cancelarDesdeLaLiga(
   if (reservation.status !== 'CANCELLED') {
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).
-    const suya = await politicaConQueReservo((await getReservationSettings(reservation.venueId)).cancellation, reservation) // hz:2790c379:D2
+    const suya = politicaConQueReservo(await getReservationSettings(reservation.venueId, undefined, true), reservation) // hz:2790c379:D2
     const politica = politicaDeCancelacionDeLaReserva(suya, reservation, decididaEn) // hz:6ecaa6e1:D2
     const decision = computeCancelDecision({
       status: reservation.status,

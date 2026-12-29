@@ -8,6 +8,7 @@ import {
   agregarPoliticaAnterior,
   laVigenteAlReservar,
   leConvieneLaDeHoy,
+  politicaConQueReservo,
   type AjustesDeCancelacion,
 } from '@/services/reservation/politicaConQueReservo'
 
@@ -81,6 +82,7 @@ describe('leConvieneLaDeHoy', () => {
     const da = variantes.map(p =>
       HORAS.map(h => ({
         regresa: porcentajeDeDevolucion(p, cita(h).startsAt, ahora).percent,
+        seAnotaTarde: porcentajeDeDevolucion(p, cita(h).startsAt, ahora).tardia,
         sePregunta: opcionesAlCancelar(cita(h), p, ahora).length > 0,
         cambia: p.allowCustomerReschedule && h >= (p.minHoursBeforeStart ?? 0),
       })),
@@ -92,7 +94,11 @@ describe('leConvieneLaDeHoy', () => {
         deHoy += 1
         const pierde = HORAS.some(
           (_, h) =>
-            da[j][h].regresa < da[i][h].regresa || (da[j][h].sePregunta && !da[i][h].sePregunta) || (da[i][h].cambia && !da[j][h].cambia),
+            da[j][h].regresa < da[i][h].regresa ||
+            // Con un Ilimitado sólo se anota. De «nunca» a «por horas» puede salir la nota: no le quita nada y gana todo lo demás.
+            (da[j][h].seAnotaTarde && !da[i][h].seAnotaTarde && suya.creditRefundMode !== 'NEVER') ||
+            (da[j][h].sePregunta && !da[i][h].sePregunta) ||
+            (da[i][h].cambia && !da[j][h].cambia),
         )
         if (pierde) throw new Error(JSON.stringify({ suya, hoy }))
       }),
@@ -122,6 +128,26 @@ describe('leConvieneLaDeHoy', () => {
   })
 })
 
+describe('politicaConQueReservo', () => {
+  const reserva = { createdAt: t('2026-12-01T00:00:00Z'), politicaDesde: null }
+  const conHoy = (deHoy: AjustesDeCancelacion) =>
+    politicaConQueReservo(
+      {
+        cancellation: { ...deHoy, noShowFeePercent: 50 },
+        politicasAnteriores: [{ ...DE_FABRICA, hasta: '2026-12-10T18:00:00.000Z' }],
+      } as any,
+      reserva,
+    )
+
+  it('la suya completa, con lo que no es de cancelar tal como está hoy', () => {
+    expect(conHoy(NUNCA)).toEqual({ ...DE_FABRICA, noShowFeePercent: 50 })
+  })
+
+  it('si la de hoy le conviene igual o más, la de hoy', () => {
+    expect(conHoy(SIEMPRE)).toEqual({ ...SIEMPRE, noShowFeePercent: 50 })
+  })
+})
+
 describe('agregarPoliticaAnterior', () => {
   const ahora = t('2026-12-10T18:00:00Z')
 
@@ -135,10 +161,11 @@ describe('agregarPoliticaAnterior', () => {
     ])
   })
 
-  it('olvida las que ya no puede usar ninguna reserva viva (más de 400 días)', () => {
-    const vieja = { ...DE_FABRICA, hasta: '2025-11-01T00:00:00.000Z' }
-    const deHaceUnAño = { ...SIEMPRE, hasta: '2025-12-15T00:00:00.000Z' }
-    const queda = agregarPoliticaAnterior([vieja, deHaceUnAño], DE_FABRICA, NUNCA, ahora)!
-    expect(queda.map(v => v.hasta)).toEqual([deHaceUnAño.hasta, ahora.toISOString()])
+  it('🔴 no olvida ninguna: la que agendó recepción con dos años de anticipación conserva la suya, no la de en medio (Codex r1 del código, #1)', () => {
+    const reserva = { createdAt: t('2025-01-10T00:00:00Z'), politicaDesde: null }
+    const uno = agregarPoliticaAnterior(null, DE_FABRICA, NUNCA, t('2025-02-01T00:00:00Z'))!
+    const dos = agregarPoliticaAnterior(uno, NUNCA, { ...DE_FABRICA, forfeitDeposit: true }, ahora)!
+    expect(dos).toHaveLength(2)
+    expect(laVigenteAlReservar(dos, reserva)).toMatchObject(DE_FABRICA)
   })
 })

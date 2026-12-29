@@ -133,6 +133,12 @@ export interface ReservationConfig {
   canChargeOnline?: boolean
 }
 
+/**
+ * hz:2790c379:D2: con cómo estaba la política de cancelación antes de cada cambio. Sólo para decidir sobre una reserva que ya existe
+ * (`politicaConQueReservo`); nunca sale por la API.
+ */
+export type AjustesConHistorial = ReservationConfig & { politicasAnteriores: unknown }
+
 type ReservationSettingsUpdateInput = Partial<{
   slotIntervalMin: number
   defaultDurationMin: number
@@ -211,8 +217,15 @@ const cancelacionDe = (settings: ReservationSettings): ReservationConfig['cancel
  */
 export async function getReservationSettings(
   venueId: string,
+  client: Prisma.TransactionClient | typeof prisma | undefined,
+  conHistorial: true,
+): Promise<AjustesConHistorial>
+export async function getReservationSettings(venueId: string, client?: Prisma.TransactionClient | typeof prisma): Promise<ReservationConfig>
+export async function getReservationSettings(
+  venueId: string,
   client: Prisma.TransactionClient | typeof prisma = prisma,
-): Promise<ReservationConfig> {
+  conHistorial = false,
+): Promise<ReservationConfig & { politicasAnteriores?: unknown }> {
   const settings = await client.reservationSettings.findUnique({
     where: { venueId },
   })
@@ -223,6 +236,7 @@ export async function getReservationSettings(
   }
 
   return {
+    ...(conHistorial && { politicasAnteriores: settings.politicasAnteriores }),
     scheduling: {
       slotIntervalMin: settings.slotIntervalMin,
       defaultDurationMin: settings.defaultDurationMin,

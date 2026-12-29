@@ -516,7 +516,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         // hz:0e9fdf20:D1: la ruta también se niega, pero con el nombre interno del estado.
         if (yaLlego(cita) || cita.status === 'CANCELLED')
           throw new BadRequestError(`No se puede poner que no vino: ${laCitaEsta(cita.status)}.`, 'RESERVATION_INVALID_TRANSITION')
-        const suya = await politicaConQueReservo((await getReservationSettings(cita.venueId)).cancellation, cita) // hz:2790c379:D2
+        const suya = politicaConQueReservo(await getReservationSettings(cita.venueId, undefined, true), cita) // hz:2790c379:D2
         const regresaPaquete = suya.creditNoShowRefund && (await creditosDeLaReserva(prisma, a)).size > 0
         return {
           queSeHace: [

@@ -1745,8 +1745,7 @@ export async function markNoShow(
 
   // Optional: refund credits on no-show if the venue policy says so.
   try {
-    const { cancellation } = await getReservationSettings(venueId)
-    if ((await politicaConQueReservo(cancellation, updated)).creditNoShowRefund) {
+    if (politicaConQueReservo(await getReservationSettings(venueId, undefined, true), updated).creditNoShowRefund) {
       const creditPackService = await import('./creditPack.public.service')
       await creditPackService.refundCreditsForReservation({
         venueId,
@@ -1807,8 +1806,7 @@ export async function cancelReservation(
         cancellationReason: reason,
       },
       async (tx, cancelada) => {
-        const { cancellation } = await getReservationSettings(venueId, tx)
-        const suya = await politicaConQueReservo(cancellation, cancelada, tx) // hz:2790c379:D2
+        const suya = politicaConQueReservo(await getReservationSettings(venueId, tx, true), cancelada) // hz:2790c379:D2
         // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
         const politica = politicaDeCancelacionDeLaReserva(suya, cancelada, decididaEn)
         refundResult = await creditPackService.refundCreditsForReservation(
@@ -1962,7 +1960,7 @@ export async function clasesAlCancelar(
   quien: string,
   ahora: Date,
 ) {
-  const suya = await politicaConQueReservo((await getReservationSettings(reserva.venueId)).cancellation, reserva)
+  const suya = politicaConQueReservo(await getReservationSettings(reserva.venueId, undefined, true), reserva)
   const politica = politicaDeCancelacionDeLaReserva(suya, reserva, ahora)
   const { clasesQueRegresan } = await import('./creditPack.public.service')
   return clasesQueRegresan({
@@ -2965,7 +2963,7 @@ async function rescheduleAppointmentWithHold(args: {
   }
 
   const result = await withSerializableRetry(async tx => {
-    const settings = await getReservationSettings(venueId, tx)
+    const settings = await getReservationSettings(venueId, tx, true)
     await lockAppointmentVenue(tx, venueId)
     const reservation = await lockReservationForReschedule(tx, { venueId, reservationId })
     const original = await tx.reservation.findUnique({

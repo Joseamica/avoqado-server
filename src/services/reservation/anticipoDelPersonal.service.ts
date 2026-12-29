@@ -325,7 +325,7 @@ async function loQueSePregunta(cita: Reservation) {
 
   // hz:0e9fdf20:D24: lo que se dejó en la caja no se decide al cancelar ni al marcarla: queda por decidir y se devuelve ahí.
   const seDecideAntes = viva && !cita.depositPaidWith
-  const suya = seDecideAntes ? await politicaConQueReservo((await getReservationSettings(venueId)).cancellation, cita) : null
+  const suya = seDecideAntes ? politicaConQueReservo(await getReservationSettings(venueId, undefined, true), cita) : null
   const cancelOptions = suya ? opcionesAlCancelar(cita, politicaDeCancelacionDeLaReserva(suya, cita, ahora), ahora) : []
   const depositDecision: DepositDecision = {
     amount,

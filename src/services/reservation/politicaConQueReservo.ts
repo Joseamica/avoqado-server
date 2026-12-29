@@ -9,9 +9,8 @@
  * La reserva no copia su política: el negocio guarda cómo estaba antes de cada cambio (`ReservationSettings.politicasAnteriores`) y aquí se
  * busca la que regía cuando reservó. Todo lo que decide sobre una reserva que YA existe pasa por aquí.
  */
-import type { Prisma, Reservation } from '@prisma/client'
-import type { ReservationConfig } from '@/services/dashboard/reservationSettings.service'
-import prisma from '@/utils/prismaClient'
+import type { Reservation } from '@prisma/client'
+import type { AjustesConHistorial, ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 
 /** Lo que se le prometió a quien reservó. La multa por no llegar no está: sólo se anota, nadie la cobra. */
 const AJUSTES = [
@@ -27,12 +26,12 @@ const AJUSTES = [
 export type AjustesDeCancelacion = Pick<ReservationConfig['cancellation'], (typeof AJUSTES)[number]>
 type Anterior = AjustesDeCancelacion & { hasta: string }
 
-/** Se reserva hasta con 365 días (`maxAdvanceDays`): pasado eso, ninguna reserva viva usa esa versión. */
-const DIAS_QUE_SE_GUARDAN = 400
-
 const leer = (json: unknown) => (Array.isArray(json) ? (json as Anterior[]) : [])
 
-/** Las versiones con la de antes agregada; `undefined` si ningún ajuste cambió de valor (el panel reenvía todos cada vez que guarda). */
+/**
+ * Las versiones con la de antes agregada; `undefined` si ningún ajuste cambió de valor (el panel reenvía todos cada vez que guarda).
+ * Ninguna se olvida: el personal agenda sin tope de anticipación, y sin la suya esa reserva tomaría la siguiente (Codex r1 del código, #1).
+ */
 export function agregarPoliticaAnterior(
   json: unknown,
   antes: AjustesDeCancelacion,
@@ -41,8 +40,7 @@ export function agregarPoliticaAnterior(
 ): Anterior[] | undefined {
   if (AJUSTES.every(a => antes[a] === despues[a])) return undefined
   const suyos = Object.fromEntries(AJUSTES.map(a => [a, antes[a]])) as unknown as AjustesDeCancelacion
-  const desde = ahora.getTime() - DIAS_QUE_SE_GUARDAN * 86_400_000
-  return [...leer(json).filter(v => Date.parse(v.hasta) >= desde), { ...suyos, hasta: ahora.toISOString() }]
+  return [...leer(json), { ...suyos, hasta: ahora.toISOString() }]
 }
 
 /** `politicaDesde`: cuándo aceptó, si fue antes de que existiera esta fila (cambió de clase, o pagó y la cita se creó después). */
@@ -75,25 +73,14 @@ export function leConvieneLaDeHoy(suya: AjustesDeCancelacion, deHoy: AjustesDeCa
 }
 
 /**
- * Con la política de hoy ya leída, la de cada reserva del negocio que ya existe. `deHoy` se lee ANTES: si el dueño guarda en medio, la
- * anterior ya viene aquí.
+ * La política de una reserva que ya existe. `ajustes` se piden con su historial (`getReservationSettings(venueId, client, true)`): una sola
+ * lectura, y el tipo lo exige.
  */
-export async function politicasConQueReservaron<T extends AjustesDeCancelacion>(
-  deHoy: T,
-  venueId: string,
-  client: Prisma.TransactionClient | typeof prisma = prisma,
-): Promise<(reserva: Reservada) => T> {
-  const fila = await client.reservationSettings.findUnique({ where: { venueId }, select: { politicasAnteriores: true } })
-  return reserva => {
-    const suya = laVigenteAlReservar(fila?.politicasAnteriores, reserva)
-    if (!suya || leConvieneLaDeHoy(suya, deHoy)) return deHoy
-    return { ...deHoy, ...Object.fromEntries(AJUSTES.map(a => [a, suya[a]])) }
-  }
+export function politicaConQueReservo(
+  { cancellation: deHoy, politicasAnteriores }: Pick<AjustesConHistorial, 'cancellation' | 'politicasAnteriores'>,
+  reserva: Reservada,
+): ReservationConfig['cancellation'] {
+  const suya = laVigenteAlReservar(politicasAnteriores, reserva)
+  if (!suya || leConvieneLaDeHoy(suya, deHoy)) return deHoy
+  return { ...deHoy, ...Object.fromEntries(AJUSTES.map(a => [a, suya[a]])) }
 }
-
-/** La de una sola. */
-export const politicaConQueReservo = async <T extends AjustesDeCancelacion>(
-  deHoy: T,
-  reserva: Reservada & Pick<Reservation, 'venueId'>,
-  client?: Prisma.TransactionClient | typeof prisma,
-): Promise<T> => (await politicasConQueReservaron(deHoy, reserva.venueId, client))(reserva)

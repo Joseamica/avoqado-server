@@ -21,7 +21,7 @@ import logger from '../../config/logger'
 import emailService from '../email.service'
 import { sendReservationCancelledWhatsApp, sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import { getReservationSettings } from '../dashboard/reservationSettings.service'
-import { politicasConQueReservaron } from './politicaConQueReservo'
+import { politicaConQueReservo } from './politicaConQueReservo'
 
 const SELECT_DEL_AVISO = {
   id: true,
@@ -133,9 +133,11 @@ export async function avisarClaseMovida(args: {
   const { venueId, reservationIds, antes, nueva, marca } = args
   if (reservationIds.length === 0) return
   try {
-    const [{ venue, reservas }, ajustes] = await Promise.all([leer(venueId, reservationIds), getReservationSettings(venueId)])
+    const [{ venue, reservas }, ajustes] = await Promise.all([
+      leer(venueId, reservationIds),
+      getReservationSettings(venueId, undefined, true),
+    ])
     if (!venue) return
-    const suPolitica = await politicasConQueReservaron(ajustes.cancellation, venueId) // hz:2790c379:D2
     const tz = venue.timezone || 'America/Mexico_City'
     const largo = (d: Date) => formatInTimeZone(d, tz, "EEEE d 'de' MMMM 'de' yyyy, HH:mm", { locale: esLocale })
     const corto = (d: Date) => formatInTimeZone(d, tz, "EEE d 'de' MMM, HH:mm", { locale: esLocale })
@@ -165,7 +167,7 @@ export async function avisarClaseMovida(args: {
             newDateTime: largo(nueva),
             confirmationCode: r.confirmationCode,
             manageUrl,
-            customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${queSePuedeHacer(suPolitica(r), venue.name).correo}.`,
+            customMessage: `${venue.name} cambió la hora de tu clase. Si ya no puedes asistir, ${queSePuedeHacer(politicaConQueReservo(ajustes, r), venue.name).correo}.`,
           }),
           `[CLASE MOVIDA] El correo de ${r.confirmationCode}`,
         )
@@ -187,7 +189,7 @@ export async function avisarClaseMovida(args: {
             venueName: venue.name,
             date: fecha.charAt(0).toUpperCase() + fecha.slice(1),
             time: formatInTimeZone(nueva, tz, 'HH:mm'),
-            message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${queSePuedeHacer(suPolitica(r), venue.name).whats}: ${manageUrl}`,
+            message: `Antes: ${clase} ${corto(antes)}. Si ya no puedes, ${queSePuedeHacer(politicaConQueReservo(ajustes, r), venue.name).whats}: ${manageUrl}`,
           }),
           `[CLASE MOVIDA] El WhatsApp de ${r.confirmationCode}`,
         )
@@ -212,12 +214,10 @@ export async function avisarClaseMovida(args: {
 
 /** Con cuántas horas cancelaba a tiempo cada una (hz:2790c379:D2). Si no se puede leer, el aviso sale sin ese motivo. */
 const horasParaCancelar = (venueId: string) =>
-  getReservationSettings(venueId)
-    .then(s => politicasConQueReservaron(s.cancellation, venueId))
-    .then(
-      suPolitica => (r: Pick<Reservation, 'createdAt' | 'politicaDesde'>) => suPolitica(r).minHoursBeforeStart,
-      () => () => null,
-    )
+  getReservationSettings(venueId, undefined, true).then(
+    ajustes => (r: Pick<Reservation, 'createdAt' | 'politicaDesde'>) => politicaConQueReservo(ajustes, r).minHoursBeforeStart,
+    () => () => null,
+  )
 
 /** Cómo le dice el CLIENTE a lo que reservó. Una mesa, que se reserva sin servicio, no es una «cita» (hz:0e9fdf20:D4). */
 function loQueReservo(r: Pick<Reservation, 'classSessionId' | 'productId' | 'productIds'>) {

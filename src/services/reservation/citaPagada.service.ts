@@ -308,6 +308,7 @@ async function citaCanceladaConSuPago(
             cancelSecret: fila.cancelSecret,
             venueId,
             confirmationCode,
+            politicaDesde: fila.createdAt, // hz:2790c379:D2: su liga enseña la política que aceptó
             status: 'CANCELLED',
             cancelledAt: new Date(),
             cancelledBy: 'SYSTEM',

@@ -449,6 +449,7 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
       cancelSecret: fila.cancelSecret,
       confirmationCode: fila.confirmationCode,
       status: 'CANCELLED',
+      politicaDesde: fila.createdAt, // hz:2790c379:D2: su liga enseña la política que aceptó al pagar
       cancelledBy: 'SYSTEM',
       cancellationReason: MOTIVO_PAGO_SIN_HORARIO,
       depositStatus: 'REFUNDED',

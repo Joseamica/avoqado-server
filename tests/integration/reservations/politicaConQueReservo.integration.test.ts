@@ -15,7 +15,11 @@ jest.mock('@/services/reservation/avisosDeClase', () => ({
 
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { cancelReservation as cancelarDesdeLiga, getReservation } from '@/controllers/public/reservation.public.controller'
+import {
+  cancelReservation as cancelarDesdeLiga,
+  getReservation,
+  rescheduleReservation as cambiarDesdeLiga,
+} from '@/controllers/public/reservation.public.controller'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import {
   cancelReservation,
@@ -212,16 +216,24 @@ describe('hz:2790c379:D2 · quien ya reservó conserva su política de cancelaci
     expect(await saldo(balanceId)).toBe(5)
   })
 
-  it('con dos cambios seguidos vale la de cuando reservó, no la de en medio', async () => {
-    await cambia({ creditRefundMode: 'NEVER' })
-    const { reserva } = await inscrita(24)
-    await cambia({ creditRefundMode: 'ALWAYS' })
-    await cambia({ creditRefundMode: 'NEVER' })
+  it('🔴 con tres políticas distintas vale la de cuando reservó: ni la de en medio ni la de hoy', async () => {
+    const { cancelSecret } = await inscrita(24)
+    await cambia({ minHoursBeforeStart: 48 })
+    await cambia({ minHoursBeforeStart: 72 })
 
-    expect((await cancelReservation(venueId, reserva.id, 'CUSTOMER')).creditsRefunded).toBe(0)
+    expect((await pide(getReservation, cancelSecret)).ficha.cancellation).toMatchObject({ allowed: true, minHoursBeforeStart: 2 })
   })
 
-  it('🔴 el plazo: la liga la deja cancelar con sus 2 h aunque hoy pidan 48, y dice SUS horas; cambiar de clase también', async () => {
+  it('🔴 y si la de en medio le convenía más, tampoco es la suya', async () => {
+    await cambia({ minHoursBeforeStart: 48 })
+    const { cancelSecret } = await inscrita(24)
+    await cambia({ minHoursBeforeStart: 2 })
+    await cambia({ minHoursBeforeStart: 72 })
+
+    expect((await pide(getReservation, cancelSecret)).ficha.cancellation).toMatchObject({ allowed: false, minHoursBeforeStart: 48 })
+  })
+
+  it('🔴 el plazo: la liga la deja cancelar con sus 2 h aunque hoy pidan 48, y dice SUS horas', async () => {
     const { cancelSecret, balanceId } = await inscrita(24)
     await cambia({ minHoursBeforeStart: 48, creditFreeRefundHoursBefore: 48 })
 
@@ -293,6 +305,25 @@ describe('hz:2790c379:D2 · quien ya reservó conserva su política de cancelaci
     expect(await saldo(balanceId)).toBe(5)
   })
 
+  it('🔴 desde su liga cambia de clase dos veces con SU plazo, y la última reserva todavía conserva la suya', async () => {
+    const { cancelSecret, balanceId } = await inscrita(24)
+    await cambia({ minHoursBeforeStart: 48, creditRefundMode: 'NEVER' })
+
+    let liga = cancelSecret
+    for (const horas of [26, 28]) {
+      const { id: classSessionId } = await nuevaClase(new Date(Date.now() + horas * H))
+      const { ficha, error } = await pide(cambiarDesdeLiga, liga, { classSessionId })
+      expect(error).toBeUndefined()
+      liga = ficha.cancelSecret
+    }
+    expect(liga).not.toBe(cancelSecret)
+
+    const { ficha: cancelada, error } = await pide(cancelarDesdeLiga, liga, { expectedCreditsRefunded: 1 })
+    expect(error).toBeUndefined()
+    expect(cancelada).toMatchObject({ status: 'CANCELLED', creditsRefunded: 1 })
+    expect(await saldo(balanceId)).toBe(5)
+  })
+
   it('🔴 si la de hoy mejora una cosa y empeora otra, conserva la suya completa: no puede cambiar de clase fuera de SU plazo', async () => {
     await cambia({ minHoursBeforeStart: 24 })
     const { cancelSecret } = await inscrita(3)
@@ -304,11 +335,13 @@ describe('hz:2790c379:D2 · quien ya reservó conserva su política de cancelaci
   })
 
   it('lo que se dice antes de cancelar es lo que después pasa', async () => {
-    const { reserva } = await inscrita(24)
+    const { reserva, balanceId } = await inscrita(24)
     await cambia({ creditRefundMode: 'NEVER' })
 
-    const dicho = await clasesAlCancelar(await leida(reserva.id), 'staff-de-prueba', new Date())
-    expect(dicho.reduce((suma, p) => suma + p.regresan, 0)).toBe(1)
+    const dicho = (await clasesAlCancelar(await leida(reserva.id), 'staff-de-prueba', new Date())).reduce((suma, p) => suma + p.regresan, 0)
+    expect(dicho).toBe(1)
+    expect((await cancelReservation(venueId, reserva.id, 'staff-de-prueba')).creditsRefunded).toBe(dicho)
+    expect(await saldo(balanceId)).toBe(4 + dicho)
   })
 
   it('volver a guardar lo mismo (el panel reenvía todo) no agrega versiones; cambiar otra cosa, tampoco', async () => {
