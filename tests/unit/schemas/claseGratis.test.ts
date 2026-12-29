@@ -90,7 +90,8 @@ describe('updateProduct decide con el tipo que queda guardado', () => {
 
   it('una clase gratis no se vuelve producto normal en $0', async () => {
     conProducto({ type: 'CLASS', price: 0 }, { type: 'FOOD', price: 0 })
-    await expect(updateProduct('venue-1', 'p1', { type: 'FOOD' } as never, HUMAN)).rejects.toThrow('El precio debe ser mayor a cero')
+    // hz:3b3000c9:D4: lo que se agenda ya no cambia de tipo, así que se niega antes de mirar el precio.
+    await expect(updateProduct('venue-1', 'p1', { type: 'FOOD' } as never, HUMAN)).rejects.toThrow('no se le puede cambiar el tipo')
   })
 
   it('un producto viejo en $0 deja cambiar lo demás', async () => {
