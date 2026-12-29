@@ -133,7 +133,6 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       proveedorNombre: true,
       tipoTercero: true,
       ivaCents: true,
-      iva16Cents: true,
       iva8Cents: true,
       iva0BaseCents: true,
       exentoBaseCents: true,
@@ -170,7 +169,7 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
       groups.set(key, row)
     }
     // Reparte el IVA por tasa. Si el desglose 16/8 no cubre todo el IVA, el remanente se asume 16%.
-    const iva16 = e.iva16Cents > 0 ? e.iva16Cents : Math.max(0, e.ivaCents - e.iva8Cents)
+    const iva16 = Math.max(0, e.ivaCents - e.iva8Cents)
     const iva8 = e.iva8Cents
     if (e.deducible && e.ivaAcreditable) {
       row.iva16Cents += iva16
@@ -226,8 +225,8 @@ export async function getDiot(venueId: string, period: string): Promise<DiotResu
     },
   )
 
-  // Cross-check: el IVA repartido por tasa debe igualar el Σ ivaCents. El desglose de un gasto nunca pasa de su IVA (createExpense),
-  // así que si la suma cuadra, cuadran las dos partes: la acreditable (lo que reporta el IVA-flujo) y la que no se acredita.
+  // Cross-check: el IVA repartido por tasa debe igualar el Σ ivaCents. Si cuadra, cuadran las dos partes: la acreditable (lo que
+  // reporta el IVA-flujo) y la que no se acredita.
   const ivaCentsTotal = expenses.reduce((s, e) => s + e.ivaCents, 0)
   const cuadraConIvaFlujo = totals.ivaAcreditableCents + totals.ivaNoAcreditableCents === ivaCentsTotal
 

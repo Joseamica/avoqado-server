@@ -149,14 +149,17 @@ it.each([
   expect(r.cuadraConIvaFlujo).toBe(true)
 })
 
-it.each([true, false])(
-  'desglose por tasa incompleto (acreditable: %s): avisa que no cuadra en vez de perder IVA en silencio',
-  async acreditable => {
-    // $240 de IVA y sólo $160 con tasa (se puede por la API): faltan $80 por clasificar.
-    p.expense.findMany.mockResolvedValue([g({ ivaCents: 240_00, iva16Cents: 160_00, deducible: acreditable, ivaAcreditable: acreditable })])
-    expect((await getDiot('v1', '2026-06')).cuadraConIvaFlujo).toBe(false)
-  },
-)
+it.each([true, false])('IVA por tasa incompleto (acreditable: %s): no se pierde nada, lo que falta cuenta al 16 %', async acreditable => {
+  // $240 de IVA y sólo $160 con tasa (se puede por la API).
+  p.expense.findMany.mockResolvedValue([g({ ivaCents: 240_00, iva16Cents: 160_00, deducible: acreditable, ivaAcreditable: acreditable })])
+  const r = await getDiot('v1', '2026-06')
+  expect(r.totals).toMatchObject({
+    base16Cents: 1500_00,
+    ivaAcreditableCents: acreditable ? 240_00 : 0,
+    ivaNoAcreditableCents: acreditable ? 0 : 240_00,
+  })
+  expect(r.cuadraConIvaFlujo).toBe(true)
+})
 
 it('honorarios en efectivo: el IVA retenido sale aunque el gasto no se deduzca', async () => {
   p.expense.findMany.mockResolvedValue([g({ ivaRetenidoCents: 10_67, deducible: false, ivaAcreditable: false })])
