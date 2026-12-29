@@ -92,6 +92,8 @@ export interface WizardStep3RecipeData {
     unit: string
     isOptional?: boolean
     substituteNotes?: string
+    isVariable?: boolean
+    linkedModifierGroupId?: string | null
   }>
 }
 
@@ -484,6 +486,8 @@ export async function setupRecipeStep3(venueId: string, productId: string, data:
       unit: ing.unit as Unit,
       isOptional: ing.isOptional || false,
       substituteNotes: ing.substituteNotes,
+      isVariable: ing.isVariable,
+      linkedModifierGroupId: ing.linkedModifierGroupId,
     })),
   })
 

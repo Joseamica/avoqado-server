@@ -321,6 +321,9 @@ export const GetRawMaterialsQuerySchema = z.object({
 // RECIPE SCHEMAS
 // ==========================================
 
+// Ingrediente que un extra de ese grupo puede sustituir al vender (hz:e8fc64b1:D5). Opcionales: si no viajan, el renglón conserva lo que tenía.
+const ingredienteVariable = { isVariable: z.boolean().optional(), linkedModifierGroupId: cuidLikeId().nullish() }
+
 export const CreateRecipeSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
@@ -338,6 +341,7 @@ export const CreateRecipeSchema = z.object({
         unit: z.nativeEnum(Unit),
         isOptional: z.boolean().default(false),
         substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+        ...ingredienteVariable,
       }),
     ),
   }),
@@ -364,6 +368,7 @@ export const UpdateRecipeSchema = z.object({
           unit: z.nativeEnum(Unit),
           isOptional: z.boolean().default(false),
           substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+          ...ingredienteVariable,
         }),
       )
       .optional(),
@@ -381,6 +386,7 @@ export const AddRecipeLineSchema = z.object({
     unit: z.nativeEnum(Unit),
     isOptional: z.boolean().default(false),
     substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+    ...ingredienteVariable,
   }),
 })
 
@@ -1174,6 +1180,7 @@ export const ProductWizardStep3RecipeSchema = z.object({
           unit: z.nativeEnum(Unit),
           isOptional: z.boolean().default(false),
           substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+          ...ingredienteVariable,
         }),
       )
       .min(1, 'Agrega al menos un ingrediente'),
@@ -1260,6 +1267,7 @@ export const CreateProductWithInventorySchema = z.object({
             unit: z.nativeEnum(Unit),
             isOptional: z.boolean().default(false),
             substituteNotes: z.string().nullish(), // Accept null, undefined, or string
+            ...ingredienteVariable,
           }),
         ),
       })

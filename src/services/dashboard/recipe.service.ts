@@ -145,6 +145,43 @@ function assertRecipeLinesUnitsAreValid(
 }
 
 /**
+ * «Ingrediente variable» de cada renglón, en el mismo orden (hz:e8fc64b1:D5). Quien no manda el dato (panel viejo, asistente, MCP) no se lo
+ * quita al renglón que ya lo tenía. Encendido lleva su grupo: sin él nada lo puede sustituir, y el reembolso ya no regresaría el insumo.
+ */
+async function resolverVariables(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  lines: Array<{ rawMaterialId: string; isVariable?: boolean; linkedModifierGroupId?: string | null }>,
+  rawMaterials: Array<{ id: string; name: string }>,
+  antes: Array<{ rawMaterialId: string; isVariable: boolean; linkedModifierGroupId: string | null }> = [],
+): Promise<Array<{ isVariable: boolean; linkedModifierGroupId: string | null }>> {
+  const porLigar = new Set<string>()
+  const renglones = lines.map(line => {
+    const previo = antes.find(l => l.rawMaterialId === line.rawMaterialId)
+    if (line.isVariable === undefined) {
+      return { isVariable: previo?.isVariable ?? false, linkedModifierGroupId: previo?.linkedModifierGroupId ?? null }
+    }
+    if (!line.isVariable) return { isVariable: false, linkedModifierGroupId: null }
+    const grupo = line.linkedModifierGroupId ?? null
+    // El que ya estaba así se puede volver a guardar igual (D16: su grupo pudo archivarse).
+    if (previo?.isVariable && previo.linkedModifierGroupId === grupo) return { isVariable: true, linkedModifierGroupId: grupo }
+    if (!grupo) {
+      const nombre = rawMaterials.find(rm => rm.id === line.rawMaterialId)?.name ?? 'este ingrediente'
+      throw new AppError(`Elige el grupo de modificadores que puede sustituir a «${nombre}».`, 400)
+    }
+    porLigar.add(grupo)
+    return { isVariable: true, linkedModifierGroupId: grupo }
+  })
+  if (
+    porLigar.size > 0 &&
+    (await tx.modifierGroup.count({ where: { id: { in: [...porLigar] }, venueId, active: true } })) !== porLigar.size
+  ) {
+    throw new AppError('El grupo de modificadores que elegiste ya no está disponible. Elige otro.', 404)
+  }
+  return renglones
+}
+
+/**
  * Get recipe for a product
  */
 export async function getRecipe(venueId: string, productId: string) {
@@ -164,6 +201,7 @@ export async function getRecipe(venueId: string, productId: string) {
       lines: {
         include: {
           rawMaterial: true,
+          linkedModifierGroup: { select: { id: true, name: true } },
         },
         orderBy: {
           displayOrder: 'asc',
@@ -253,6 +291,7 @@ export async function createRecipe(venueId: string, productId: string, data: Cre
       })),
     )
     const costsByIndex = new Map(calculated.lines.map(line => [Number(line.id.slice(4)), line.costPerServing]))
+    const variables = await resolverVariables(tx, venueId, data.lines, rawMaterials)
 
     const created = await tx.recipe.create({
       data: {
@@ -271,6 +310,7 @@ export async function createRecipe(venueId: string, productId: string, data: Cre
             displayOrder: index,
             isOptional: line.isOptional,
             substituteNotes: line.substituteNotes,
+            ...variables[index],
           })),
         },
       },
@@ -353,6 +393,7 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
             })),
           )
           const costsByIndex = new Map(calculated.lines.map(line => [Number(line.id.slice(4)), line.costPerServing]))
+          const variables = await resolverVariables(tx, venueId, data.lines, rawMaterials, existingRecipe.lines)
 
           await tx.recipeLine.deleteMany({ where: { recipeId: existingRecipe.id } })
           return tx.recipe.update({
@@ -372,6 +413,7 @@ export async function updateRecipe(venueId: string, productId: string, data: Upd
                   displayOrder: index,
                   isOptional: line.isOptional,
                   substituteNotes: line.substituteNotes,
+                  ...variables[index],
                 })),
               },
             },
@@ -464,6 +506,8 @@ export async function addRecipeLine(
     unit: string
     isOptional?: boolean
     substituteNotes?: string
+    isVariable?: boolean
+    linkedModifierGroupId?: string | null
   },
 ) {
   const { recipeLine, rawMaterialName, costPerServing } = await prisma.$transaction(async tx => {
@@ -507,6 +551,7 @@ export async function addRecipeLine(
       await tx.recipeLine.update({ where: { id: lineCost.id }, data: { costPerServing: lineCost.costPerServing } })
     }
     const nextLineCost = calculated.lines.find(line => line.id === 'new-line')!.costPerServing
+    const [variable] = await resolverVariables(tx, venueId, [data], [rawMaterial])
     const created = await tx.recipeLine.create({
       data: {
         recipeId: recipe.id,
@@ -517,6 +562,7 @@ export async function addRecipeLine(
         displayOrder: Math.max(...recipe.lines.map(line => line.displayOrder), -1) + 1,
         isOptional: data.isOptional || false,
         substituteNotes: data.substituteNotes,
+        ...variable,
       },
       include: { rawMaterial: true },
     })
