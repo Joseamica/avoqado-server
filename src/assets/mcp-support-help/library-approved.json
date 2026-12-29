@@ -1823,7 +1823,7 @@
       ]
     },
     "tpv/clientes/capturar-codigo-de-referido": {
-      "sha256": "60de521918f5c2d79139b535ee49bdf7b8a8a825bdae439ee207cadf4c4b422e",
+      "sha256": "362363820fe39bf3c677a334c82957cbdfaf90971447adc10e4e8e6698a6895f",
       "requiredPermissions": [
         "referral:read"
       ],
@@ -1837,7 +1837,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "808f19232814c6bbfb3b18973aac4084ef4001155bc93b1b1c534d3f65a319fe",
+      "sha256": "7523d6a743c5275230f60fdcce88ea9c0a97a17bea49e7f29cfba8cd28590ca7",
       "requiredPermissions": [
         "discounts:apply"
       ]

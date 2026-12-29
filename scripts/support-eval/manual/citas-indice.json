@@ -12006,11 +12006,11 @@
       },
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
@@ -12020,7 +12020,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
@@ -12034,7 +12034,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
@@ -12056,7 +12056,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt": [
@@ -12066,11 +12066,11 @@
       },
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/cobro/para-llevar-entrega-o-recoger",
@@ -12102,13 +12102,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt": [
       {
         "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
-        "sourceRef": "880a5627708343a91ed4dab1c57c006b9b1c5a30"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/cuentas/presentation/CuentasPorCobrarScreen.kt": [
@@ -12654,13 +12654,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/referrals/data/api/ReferralsApiService.kt": [
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt": [
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt": [
@@ -13298,7 +13298,7 @@
       },
       {
         "pagina": "tpv/clientes/capturar-codigo-de-referido",
-        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
+        "sourceRef": "ee0ba6b004c9d926781b30cb182df0977abf44f0"
       },
       {
         "pagina": "tpv/cobro/agregar-propina",
