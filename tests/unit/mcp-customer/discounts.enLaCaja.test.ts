@@ -51,6 +51,9 @@ const fila = (o: Record<string, unknown> = {}) =>
     type: 'PERCENTAGE',
     value: new Prisma.Decimal(20),
     scope: 'ITEM',
+    targetItemIds: [],
+    targetCategoryIds: [],
+    venue: { timezone: 'America/Mexico_City' },
     active: true,
     autoApplyInPos: false,
     daysOfWeek: [],
@@ -74,6 +77,8 @@ const hay = (...filas: any[]) => {
   prismaMock.discount.findMany.mockResolvedValue(filas)
   prismaMock.discount.findUnique.mockResolvedValue(filas[0])
 }
+const EN_ENERO = { validFrom: new Date('2099-01-01T06:00:00.000Z') } // la medianoche del negocio
+const ENTRA = 'Entra en todos tus productos.' // sin lista
 const TODAS = 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.'
 const CAJAS = 'Tus 2 cajas ya tienen la versión que lo pone sola.'
 const NINGUNA = 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
@@ -95,7 +100,7 @@ describe('antes del «sí»', () => {
       ok: false,
       requiresConfirmation: true,
       change: { discount: 'Martes', label: 'Se pone solo en la caja', from: 'no', to: 'sí' },
-      message: `«Martes» (20 %): se pone solo en la caja: no → sí. ${TODAS} ${CAJAS}`,
+      message: `«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} ${TODAS} ${CAJAS}`,
     })
     expect(mockAparatos).toHaveBeenCalledWith('v1')
     expect(mockUpdate).not.toHaveBeenCalled()
@@ -104,7 +109,7 @@ describe('antes del «sí»', () => {
   it('dice sus días y sus horas', async () => {
     hay(fila({ daysOfWeek: [2, 4], timeFrom: '09:00', timeUntil: '17:00' }))
     expect((await prender()).message).toBe(
-      `«Martes» (20 %): se pone solo en la caja: no → sí. Sólo martes, jueves, de 09:00 a 17:00. ${TODAS} ${CAJAS}`,
+      `«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} Sólo martes, jueves, de 09:00 a 17:00. ${TODAS} ${CAJAS}`,
     )
   })
 
@@ -113,12 +118,12 @@ describe('antes del «sí»', () => {
     ['vencido', { validUntil: new Date(0) }, 'Su vigencia ya terminó: la caja no lo pondrá hasta que le cambies las fechas.'],
     [
       'que todavía no empieza',
-      { validFrom: new Date(Date.now() + 86_400_000) },
-      'Su vigencia todavía no empieza: desde ese día la caja lo pone sola en todas las ventas de los productos que participan.',
+      EN_ENERO,
+      'Su vigencia empieza el 1 de enero de 2099: desde ese día la caja lo pone sola en todas las ventas de los productos que participan.',
     ],
   ])('de uno %s no promete que entra desde ese momento', async (_c, tiene, dice) => {
     hay(fila(tiene))
-    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${dice} ${CAJAS}`)
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} ${dice} ${CAJAS}`)
   })
 
   it.each([
@@ -150,25 +155,25 @@ describe('antes del «sí»', () => {
   ])('dice dónde entra y cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
     hay(fila())
     mockAparatos.mockResolvedValue({ supporting, notSupporting })
-    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${dice}`)
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} ${dice}`)
   })
 
   it('de uno que todavía no empieza, con unas cajas sí y otras no, tampoco dice «en todas»', async () => {
-    hay(fila({ validFrom: new Date(Date.now() + 86_400_000) }))
+    hay(fila(EN_ENERO))
     mockAparatos.mockResolvedValue({ supporting: 1, notSupporting: [vieja('POS_ANDROID')] })
     expect((await prender()).message).toBe(
-      '«Martes» (20 %): se pone solo en la caja: no → sí. Su vigencia todavía no empieza: desde ese día se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión. 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.',
+      `«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} Su vigencia empieza el 1 de enero de 2099: desde ese día se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión. 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
     )
   })
 
   it.each([
     ['prendido', {}, ''],
-    ['que todavía no empieza', { validFrom: new Date(Date.now() + 86_400_000) }, 'Su vigencia todavía no empieza. '],
+    ['que todavía no empieza', EN_ENERO, 'Su vigencia empieza el 1 de enero de 2099. '],
     ['apagado', { active: false }, 'Está apagado: la caja no lo pondrá hasta que lo actives. '],
   ])('🔴 sin ninguna caja con la versión, no promete que entra (%s)', async (_c, tiene, antes) => {
     hay(fila(tiene))
     mockAparatos.mockResolvedValue({ supporting: 0, notSupporting: [vieja('POS_ANDROID')] })
-    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${antes}${NINGUNA}`)
+    expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} ${antes}${NINGUNA}`)
   })
 
   it('al apagarlo no habla de cajas', async () => {
@@ -250,10 +255,22 @@ describe('de cuál habla', () => {
 
 describe('con el «sí»', () => {
   it.each([true, false])('enabled %s → lo guarda por el servicio del panel y queda en la bitácora', async enabled => {
-    hay(fila({ autoApplyInPos: !enabled }))
+    const visto = {
+      type: 'PERCENTAGE',
+      scope: 'ITEM',
+      targetItemIds: ['p1'],
+      targetCategoryIds: [],
+      daysOfWeek: [2],
+      timeFrom: '17:00',
+      timeUntil: '19:00',
+      validFrom: null,
+      validUntil: new Date('2099-01-01T05:59:59.999Z'),
+    }
+    hay(fila({ autoApplyInPos: !enabled, ...visto }))
     mockUpdate.mockResolvedValue({ id: 'd1', name: 'Martes', autoApplyInPos: enabled })
     expect(await prender({ enabled, confirm: true })).toEqual({ ok: true, discount: { id: 'd1', name: 'Martes', enabled } })
-    expect(mockUpdate).toHaveBeenCalledWith('v1', 'd1', { autoApplyInPos: enabled })
+    // 🔴 Al prenderlo manda todo lo que se vio, como el panel: si alguien lo cambia después de compararlo, no se prende otra cosa.
+    expect(mockUpdate).toHaveBeenCalledWith('v1', 'd1', { autoApplyInPos: enabled, ...(enabled && { ...visto, value: 20 }) })
     expect(mockAudit).toHaveBeenCalledWith(
       scope,
       expect.objectContaining({
@@ -289,10 +306,12 @@ describe('quién puede y dónde está', () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
-  it('sólo sale en el catálogo libre, y `create_discount` dice dónde se prende', () => {
+  it('sólo sale en el catálogo libre, y `create_discount` manda al panel en vez de crear uno que no se puede prender', () => {
     expect(TOOL_EFFECTS[TOOL]).toBe('write')
     expect(directoryToolsForTier(DIRECTORY_TIERS.length).has(TOOL)).toBe(false)
-    expect(tools.get('create_discount')!.descripcion).toContain(TOOL)
+    const { descripcion } = tools.get('create_discount')!
+    expect(descripcion).not.toContain(TOOL)
+    expect(descripcion).toContain('the owner creates it in the dashboard (Promociones › Descuentos) by product or category')
   })
 
   it('`list_discounts` dice las dos marcas: tienda en línea y caja', async () => {

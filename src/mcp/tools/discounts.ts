@@ -22,8 +22,9 @@ const limiteDeUsos = z
   .int('El límite de usos debe ser un número entero')
 import { createCouponCode, exigirCodigoLibre } from '@/services/dashboard/coupon.dashboard.service'
 import { planGateMessage } from '../planGate'
-import { DiscountType } from '@prisma/client'
-import { fromZonedTime } from 'date-fns-tz'
+import { type Discount, DiscountType } from '@prisma/client'
+import { es } from 'date-fns/locale'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { cayoEnOtro, siSeRepite } from '../loQueSeVio'
 
 const DISCOUNT_TYPE_MAP: Record<string, DiscountType> = {
@@ -69,6 +70,21 @@ function lasCajas({ supporting, notSupporting }: ReceiptDevices): { cuantas: str
     cuantas: `${total === 1 ? 'Tu caja ya tiene' : `Tus ${total} cajas ya tienen`} la versión que lo pone sola.${yOtros}`,
     donde: `la caja lo pone sola en ${conOtros ? 'las' : 'todas las'} ventas de los productos que participan.`,
   }
+}
+
+/** En qué entra, por su nombre. Sin lista entra en TODO: es lo más caro de prender sin querer, así que se dice antes del «sí». */
+async function enQueEntra(venueId: string, d: Pick<Discount, 'scope' | 'targetItemIds' | 'targetCategoryIds'>): Promise<string> {
+  const porCategoria = d.scope === 'CATEGORY'
+  const ids = porCategoria ? d.targetCategoryIds : d.targetItemIds
+  if (ids.length === 0) return 'Entra en todos tus productos.'
+  const where = { venueId, id: { in: ids } }
+  const nombre = { where, select: { name: true }, orderBy: { name: 'asc' as const } }
+  const [total, filas] = porCategoria
+    ? await Promise.all([prisma.menuCategory.count({ where }), prisma.menuCategory.findMany({ ...nombre, take: 5 })])
+    : await Promise.all([prisma.product.count({ where }), prisma.product.findMany({ ...nombre, take: 5 })])
+  const cuantos = `${total} ${porCategoria ? (total === 1 ? 'categoría' : 'categorías') : total === 1 ? 'producto' : 'productos'}`
+  const nombres = filas.map(f => f.name).join(', ') + (total > filas.length ? ` y ${total - filas.length} más` : '')
+  return `Entra en ${cuantos}${nombres ? `: ${nombres}` : ''}.`
 }
 
 /** Qué motivo decir: el que nadie escogió no es un descuento que alguien dio «sin motivo». */
@@ -176,7 +192,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_discount',
-    'Create a NEW discount / promotion in a venue you can access: name, type (percentage / fixed_amount / comp) and value — for percentage 0–100, for fixed_amount the money off, comp = full comp. Optionally a minimum purchase, a maximum discount cap, and whether it applies by itself in the online store. To have the REGISTER put it by itself, create it first and then use set_discount_auto_apply_in_pos. This WRITES — requires discounts:create. (Creating the promo is config; APPLYING it to a live order is a separate money-touching action.)',
+    'Create a NEW discount / promotion in a venue you can access: name, type (percentage / fixed_amount / comp) and value — for percentage 0–100, for fixed_amount the money off, comp = full comp. Optionally a minimum purchase, a maximum discount cap, and whether it applies by itself in the online store. It is always for the WHOLE order, and the REGISTER cannot put one like that by itself: if they want that ("que se ponga solo en la caja"), do not create it here; the owner creates it in the dashboard (Promociones › Descuentos) by product or category. This WRITES — requires discounts:create. (Creating the promo is config; APPLYING it to a live order is a separate money-touching action.)',
     {
       venueId: z.string().describe('Venue to create the discount in (must be in your scope)'),
       name: z.string().min(1).describe('Promotion name, e.g. "2x1 martes"'),
@@ -318,7 +334,11 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
         select: {
           id: true,
           name: true,
+          type: true,
           value: true,
+          scope: true,
+          targetItemIds: true,
+          targetCategoryIds: true,
           active: true,
           autoApplyInPos: true,
           daysOfWeek: true,
@@ -326,6 +346,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           timeUntil: true,
           validFrom: true,
           validUntil: true,
+          venue: { select: { timezone: true } },
         },
         take: 5,
       })
@@ -366,12 +387,14 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
           await revisarCambio(prisma, { venueId, discountId: d.id, cambio: { autoApplyInPos: enabled } }) // si no puede, su motivo
           const [from, to] = enabled ? ['no', 'sí'] : ['sí', 'no']
           const horas = d.timeFrom && d.timeUntil ? `de ${d.timeFrom} a ${d.timeUntil}` : ''
-          const horario = [...d.daysOfWeek.map(dia => DIAS[dia]), horas].filter(Boolean).join(', ')
+          const elDia = (f: Date) => `el ${formatInTimeZone(f, d.venue.timezone, "d 'de' MMMM 'de' yyyy", { locale: es })}`
+          const hasta = d.validUntil && d.validUntil >= ahora ? `hasta ${elDia(d.validUntil)}` : ''
+          const horario = [...d.daysOfWeek.map(dia => DIAS[dia]), horas, hasta].filter(Boolean).join(', ')
           const cajas = enabled ? lasCajas(await aparatosQuePonenSoloElDescuento(venueId)) : null
           const desdeCuando =
             noEntra ??
-            (noEmpieza
-              ? `Su vigencia todavía no empieza${cajas?.donde ? `: desde ese día ${cajas.donde}` : '.'}`
+            (d.validFrom && noEmpieza
+              ? `Su vigencia empieza ${elDia(d.validFrom)}${cajas?.donde ? `: desde ese día ${cajas.donde}` : '.'}`
               : cajas?.donde && `Desde ese momento ${cajas.donde}`)
           return text({
             ok: false,
@@ -379,6 +402,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             change: { discount: d.name, label: 'Se pone solo en la caja', from, to },
             message: [
               `«${d.name}» (${Number(d.value)} %): se pone solo en la caja: ${from} → ${to}.`,
+              enabled ? await enQueEntra(venueId, d) : null,
               enabled && horario ? `Sólo ${horario}.` : null,
               enabled ? desdeCuando : 'La caja deja de ponerlo sola: tu equipo lo escoge al cobrar.',
               cajas?.cuantas,
@@ -387,7 +411,21 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
               .join(' '),
           })
         }
-        const updated = await updateDiscount(venueId, d.id, { autoApplyInPos: enabled })
+        // Al prenderlo va completo lo que el dueño vio, como lo manda el panel: si alguien lo cambia después de compararlo, no se prende otra cosa.
+        const { type, scope: alcance, targetItemIds, targetCategoryIds, daysOfWeek, timeFrom, timeUntil, validFrom, validUntil } = d
+        const loQueVio = {
+          type,
+          value: Number(d.value),
+          scope: alcance,
+          targetItemIds,
+          targetCategoryIds,
+          daysOfWeek,
+          timeFrom,
+          timeUntil,
+          validFrom,
+          validUntil,
+        }
+        const updated = await updateDiscount(venueId, d.id, { autoApplyInPos: enabled, ...(enabled && loQueVio) })
         await auditMcpWrite(scope, {
           action: 'DISCOUNT_UPDATED',
           entity: 'Discount',
