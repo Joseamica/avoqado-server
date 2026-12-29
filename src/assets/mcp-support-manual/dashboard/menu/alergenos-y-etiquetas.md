@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:update
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5216baf4552b5d850ee1ed837ac81e7941f7973a
+sourceRef: bb8f5fd8e0e257c3819ecaf2e046a997031d1824
 browserTested: 2026-12-29
 keywords:
   - alergenos

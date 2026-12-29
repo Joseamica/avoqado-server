@@ -14620,7 +14620,7 @@
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -14636,7 +14636,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -15250,7 +15250,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/order.dashboard.service.ts": [
@@ -16608,7 +16608,7 @@
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -16632,7 +16632,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -16864,7 +16864,7 @@
     "avoqado-web-dashboard:src/components/menu/MenuImportDialog.tsx": [
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/components/notifications/NotificationsPage.tsx": [
@@ -16902,7 +16902,7 @@
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -16926,7 +16926,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/context/AuthContext.tsx": [
@@ -17380,7 +17380,7 @@
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -17404,7 +17404,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -17422,7 +17422,7 @@
     "avoqado-web-dashboard:src/locales/es/menuImport.json": [
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/notifications.json": [
@@ -18796,7 +18796,7 @@
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Menus/Menus.tsx": [
@@ -18854,7 +18854,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/components/ListaDeTextosField.tsx": [
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
@@ -18886,7 +18886,7 @@
       },
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -20286,11 +20286,11 @@
     "avoqado-web-dashboard:src/services/menuImport.service.ts": [
       {
         "pagina": "dashboard/menu/alergenos-y-etiquetas",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       },
       {
         "pagina": "dashboard/menu/importar-menu",
-        "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a"
+        "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824"
       }
     ],
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [

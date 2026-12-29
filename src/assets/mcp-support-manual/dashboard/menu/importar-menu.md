@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:import
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5216baf4552b5d850ee1ed837ac81e7941f7973a
+sourceRef: bb8f5fd8e0e257c3819ecaf2e046a997031d1824
 browserTested: 2026-12-29
 keywords:
   - importar menu
@@ -45,11 +45,11 @@ El nombre de esta sección cambia según tu giro, por ejemplo *Menú* o *Catálo
 - Costo, descripción, etiquetas, alérgenos, marca y duración: si tu archivo no trae la columna, o la celda va vacía, se quedan como estaban.
 - Para quitarle a un producto todas sus etiquetas o alérgenos, ábrelo en *Productos* y quítalos ahí.
 - Las existencias no se importan. Cámbialas en *Inventario*.
-- *Reemplazar Todo* apagado: los productos que no vengan en tu archivo se quedan. Encendido: se quitan esos productos y modificadores, y se borran tus menús con sus horarios. No se puede deshacer.
+- *Reemplazar Todo* apagado: los productos que no vengan en tu archivo se quedan. Encendido: se quitan esos productos y modificadores (los modificadores de un producto con variantes se quedan), y se borran tus menús con sus horarios. No se puede deshacer.
 
 ## Problemas frecuentes
 
 - «No podemos leer el precio «12,000»» (o el costo): puede ser doce mil o doce. Escríbelo sin comas y con dos decimales como máximo: 12000 o 12.00.
-- «Estas columnas de tu archivo no se van a importar: …»: no reconocimos su nombre. Si te sirve alguna, elígela en el campo que le toca.
+- «Estas columnas de tu archivo no se van a importar: …»: no reconocimos su nombre, y entonces la eliges en el campo que le toca. O le falta su pareja: las opciones de talla o color piden *Familia*, y *Modificadores* va junto con *Grupos de Modificadores*.
 - «El SKU «…» está repetido»: dos renglones traen el mismo; cada producto lleva el suyo.
 - «Le faltan o le sobran columnas»: casi siempre es una coma dentro de un texto. Guárdalo otra vez como CSV desde Excel, que le pone comillas.

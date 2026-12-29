@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/alergenos-y-etiquetas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5216baf4552b5d850ee1ed837ac81e7941f7973a",
+  "sourceRef": "bb8f5fd8e0e257c3819ecaf2e046a997031d1824",
   "version": "main",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Menu/Products/productId.tsx",
-      "linea": 777,
+      "linea": 784,
       "cita": "label={t(`products.${lista}.label`)}"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Products/productId.tsx",
-      "linea": 622,
+      "linea": 629,
       "cita": "t('modifiers.forms.save')"
     },
     {
