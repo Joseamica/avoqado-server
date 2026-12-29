@@ -18,6 +18,7 @@ import {
   crearMundoComisiones,
   type MundoComisiones,
 } from '../commission/_mundoComisiones'
+import { corraMigracion } from '../../__helpers__/corraMigracion'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
@@ -281,6 +282,77 @@ describe('la llegada cobra el precio con que se reservó (hz:0e9fdf20:D8)', () =
     await edita(id, { productId: tinte })
     await cambiaPrecio(tinte, 700)
     expect(await llega(id)).toMatchObject({ total: '600.00', falta: '500.00' })
+  })
+
+  describe('las citas de antes de publicar D8: el SERVIDOR viejo no anotaba cuándo le cambiaron el servicio', () => {
+    const HISTORIAL = new Date()
+    /** RECEPCIÓN la editó en el SERVIDOR viejo: cambió lo que cambió y sólo quedó «se editó», sin decir qué. */
+    const editadaAntes = async (id: string, cambio: Prisma.ReservationUncheckedUpdateInput = {}) => {
+      await respiro()
+      await prisma.reservation.update({ where: { id }, data: cambio })
+      await prisma.activityLog.create({
+        data: { venueId: m.venueId, staffId: m.owner, action: 'RESERVATION_UPDATED', entity: 'Reservation', entityId: id },
+      })
+      await respiro()
+    }
+    const publica = () => corraMigracion('20261228230000_citas_y_clases_de_antes')
+    const cambio = async (id: string) => (await prisma.reservation.findUniqueOrThrow({ where: { id } })).servicesChangedAt
+
+    it('🔴 le habían cambiado el servicio por otro que ya había subido a $350: paga $350, no los $200 de cuando reservó', async () => {
+      const [corte, tinte] = [await servicio(300), await servicio(200)]
+      const id = await reserva(corte)
+      await cambiaPrecio(tinte, 350)
+      await editadaAntes(id, { productId: tinte })
+      await publica()
+      expect(await llega(id)).toMatchObject({ total: '350.00', renglones: ['1 × 350.00'] })
+    })
+
+    it('🔴 el servicio nuevo no costaba nada cuando reservó y hoy cuesta $350: sí abre su cuenta', async () => {
+      const [corte, tinte] = [await servicio(300), await servicio(0)]
+      const id = await reserva(corte)
+      await cambiaPrecio(tinte, 350)
+      await editadaAntes(id, { productId: tinte })
+      await publica()
+      expect(await llega(id)).toMatchObject({ total: '350.00' })
+    })
+
+    it('si subió después de esa edición, conserva el precio del día en que la editaron', async () => {
+      const [corte, tinte] = [await servicio(300), await servicio(200)]
+      const id = await reserva(corte)
+      await cambiaPrecio(tinte, 350)
+      await editadaAntes(id, { productId: tinte })
+      await cambiaPrecio(tinte, 400)
+      await publica()
+      expect(await llega(id)).toMatchObject({ total: '350.00' })
+    })
+
+    it('la que nadie editó conserva el precio con que se reservó', async () => {
+      const corte = await servicio(300)
+      const id = await reserva(corte)
+      await cambiaPrecio(corte, 350)
+      await publica()
+      expect(await cambio(id)).toBeNull()
+      expect(await llega(id)).toMatchObject({ total: '300.00' })
+    })
+
+    it('la que reservó en línea y sólo le editaron la nota lo conserva: lo que aceptó sigue guardado', async () => {
+      const corte = await servicio(300)
+      const cobroAceptado = { v: 1, total: '300.00', hoy: '0.00', enLaCita: '300.00', precioVariable: false }
+      const id = await reserva(corte, { cobroAceptado })
+      await cambiaPrecio(corte, 350)
+      await editadaAntes(id, { internalNotes: 'Llega 10 min tarde' })
+      await publica()
+      expect(await cambio(id)).toBeNull()
+      expect(await llega(id)).toMatchObject({ total: '300.00' })
+    })
+
+    it('correrla otra vez no mueve la hora de un cambio que el SERVIDOR nuevo ya anotó', async () => {
+      const corte = await servicio(300)
+      const id = await reserva(corte, { servicesChangedAt: HISTORIAL })
+      await editadaAntes(id)
+      await publica()
+      expect(await cambio(id)).toEqual(HISTORIAL)
+    })
   })
 
   it('la que reservó una clase sin costo no paga aunque hoy cueste $150', async () => {

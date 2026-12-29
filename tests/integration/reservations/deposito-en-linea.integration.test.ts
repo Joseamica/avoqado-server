@@ -42,6 +42,7 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 
 import '../../__helpers__/integration-setup'
 import { formadasEnLaCita } from '../../__helpers__/candadosDePostgres'
+import { corraMigracion } from '../../__helpers__/corraMigracion'
 import { listaExacta } from '../../__helpers__/listaExacta'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import type { Server } from 'http'
@@ -671,6 +672,50 @@ describe('D4 · el depósito que se paga al reservar en línea (integration, rea
 
       it('marca, como siempre, a quien no trae depósito', async () => {
         expect(await cerrar(SIN_DEPOSITO)).toMatchObject({ status: 'NO_SHOW', depositStatus: null })
+      })
+
+      describe('una clase de antes de publicar D4: pagada completa, pero sin anotar qué aceptó', () => {
+        /** Como la guardaba el SERVIDOR viejo. */
+        const deAntes = async (extra: Extra = {}, editada = false) => {
+          const c = await clasePagada({ cobroAceptado: Prisma.DbNull, ...EMPEZADA(), ...extra })
+          if (editada)
+            await prisma.activityLog.create({ data: { venueId, action: 'RESERVATION_UPDATED', entity: 'Reservation', entityId: c.id } })
+          await corraMigracion('20261228230000_citas_y_clases_de_antes')
+          await reservationAutoNoShowJob.runNow()
+          return leer(c.id)
+        }
+
+        it('🔴 pagó los $250: se marca «No asistió» sola y su dinero sigue igual', async () => {
+          expect(await deAntes()).toMatchObject({
+            status: 'NO_SHOW',
+            ...INTACTO,
+            cobroAceptado: { v: 1, total: '250.00', hoy: '250.00', enLaCita: '0.00', precioVariable: false },
+          })
+        })
+
+        it('🔴 pagó su clase y ya estaba en «No asistió»: nadie pregunta qué pasó en la caja', async () => {
+          const c = await deAntes({ status: 'NO_SHOW', noShowAt: hace(HORA / 4) })
+          expect(await depositoSinDecidir(prisma, { venueId: venueId!, reservationId: c.id })).toBe(false)
+        })
+
+        it('todavía no la paga: si paga después, también cuenta como pagada completa', async () => {
+          const c = await deAntes({ ...POR_PAGAR(), depositAmount: pesos(250), cobroAceptado: Prisma.DbNull, status: 'PENDING' })
+          expect(c.cobroAceptado).toMatchObject({ total: '250.00', enLaCita: '0.00' })
+        })
+
+        it.each<[string, Extra, boolean]>([
+          ['«paga en el estudio»', { ...SIN_DEPOSITO, depositAmount: pesos(250) }, false],
+          ['anticipo que pidió RECEPCIÓN', { depositRequestedAt: hace(2 * DIA), depositAmount: pesos(100) }, false],
+          ['la editaron: pudo sumar personas que no han pagado', {}, true],
+        ])('no se da por pagada completa: %s', async (_caso, extra, editada) => {
+          expect((await deAntes(extra, editada)).cobroAceptado).toBeNull()
+        })
+
+        it('una CITA pagada en línea sin anotar qué aceptó se sigue preguntando: su servicio pudo ser de precio variable', async () => {
+          const c = await mk({ ...EN_LINEA(), ...EMPEZADA(), cobroAceptado: Prisma.DbNull })
+          await corraMigracion('20261228230000_citas_y_clases_de_antes')
+          expect((await leer(c.id)).cobroAceptado).toBeNull()
+        })
       })
     })
 
