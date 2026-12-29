@@ -23,7 +23,7 @@ it('guarda la razón que mandó el personal, sin espacios de sobra', async () =>
 
 // Las apps ya publicadas mandan `{}` o nada: nunca se les contesta un error por esto.
 it.each([undefined, {}, { reason: null }, { reason: '   ' }, { reason: 42 }])('sin razón usable (%p) queda la de siempre', async body => {
-  expect(await razonGuardada(body)).toBe('Cancelada por staff')
+  expect(await razonGuardada(body)).toBe('Cancelada por el personal')
 })
 
 it('una razón larguísima se recorta: no deja de cancelar por eso', async () => {
