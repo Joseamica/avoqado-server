@@ -251,9 +251,16 @@ describe('avisarClaseMovida', () => {
   })
 
   it('🔴 a quien reservó cuando sí se podía cancelar en línea le ofrece cancelar; a quien reservó después, no (hz:2790c379:D2)', async () => {
-    const suya = { ...DEJA_TODO.cancellation, creditRefundMode: 'NEVER', forfeitDeposit: false, creditNoShowRefund: false }
+    // Sólo podía cancelar (no cambiar): así la frase prueba el permiso de cancelar y no el otro (Codex r3 #2).
+    const suya = {
+      ...DEJA_TODO.cancellation,
+      allowCustomerReschedule: false,
+      creditRefundMode: 'NEVER',
+      forfeitDeposit: false,
+      creditNoShowRefund: false,
+    }
     mockAjustes.mockResolvedValue({
-      cancellation: { ...suya, allowCustomerCancel: false, allowCustomerReschedule: false },
+      cancellation: { ...suya, allowCustomerCancel: false },
       politicasAnteriores: [{ ...suya, hasta: '2036-12-01T00:00:00.000Z' }],
     })
     P.reservation.findMany.mockResolvedValue([
@@ -264,7 +271,7 @@ describe('avisarClaseMovida', () => {
     await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
 
     const texto = (correo: string) => mockReagendada.mock.calls.find(([a]) => a === correo)?.[1].customMessage
-    expect(texto('antes@correo.mx')).toContain('desde tu liga')
+    expect(texto('antes@correo.mx')).toContain('cancela tu reservación desde tu liga')
     expect(texto('despues@correo.mx')).toContain('comunícate con Estudio Uno')
   })
 

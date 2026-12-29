@@ -1561,7 +1561,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "a95774b05b9ff9e45d96635282b376deb3ff2565e51b0a10ede87e82f2957e45",
+      "sha256": "4507aa60cd3610b7e5119c2acfe3eacf6da757e38f23ba16b2c91b1d98829fce",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1578,7 +1578,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino": {
-      "sha256": "ab34a2e3242571c08105f12d3307cfead3d5b91f88c26b25de976acb0144d725",
+      "sha256": "123727abe44c5cf03a5cb14b0a700576cb484243eb79ccdbf57bf7e48976fd18",
       "requiredPermissions": [
         "reservations:read"
       ],
