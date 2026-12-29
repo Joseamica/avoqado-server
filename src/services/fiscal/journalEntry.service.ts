@@ -148,6 +148,8 @@ async function loadEntryDTO(entryId: string): Promise<JournalEntryDTO> {
   }
 }
 
+type Contribuyente = Pick<CatalogScope, 'organizationId' | 'rfc'>
+
 /** Lo que se puede revisar de una póliza sin ir a la base: fecha real, concepto y que cuadre. */
 function preparar(input: PostEntryInput) {
   const date = fechaFiscal(input.date)
@@ -156,7 +158,7 @@ function preparar(input: PostEntryInput) {
 }
 
 /** Toda cuenta referenciada debe ser del contribuyente Y afectable (hoja) Y activa. */
-async function exigirCuentasAfectables(db: Prisma.TransactionClient, scope: CatalogScope, lines: JournalLineInput[]): Promise<void> {
+async function exigirCuentasAfectables(db: Prisma.TransactionClient, scope: Contribuyente, lines: JournalLineInput[]): Promise<void> {
   const ids = [...new Set(lines.map(l => l.ledgerAccountId))]
   const accounts = await db.ledgerAccount.findMany({
     where: { id: { in: ids }, organizationId: scope.organizationId, rfc: scope.rfc },
@@ -176,7 +178,7 @@ async function exigirCuentasAfectables(db: Prisma.TransactionClient, scope: Cata
 /** Escribe la póliza dentro de la transacción Serializable de quien llama. */
 async function crear(
   tx: Prisma.TransactionClient,
-  scope: CatalogScope,
+  scope: Contribuyente,
   venueId: string,
   input: PostEntryInput,
   actor: { staffId?: string | null },
@@ -228,7 +230,7 @@ async function crear(
 }
 
 const registrar = (
-  scope: CatalogScope,
+  scope: Contribuyente,
   venueId: string,
   input: PostEntryInput,
   actor: { staffId?: string | null },
@@ -250,7 +252,7 @@ const registrar = (
  */
 export async function escribirPoliza(
   tx: Prisma.TransactionClient,
-  scope: CatalogScope,
+  scope: Contribuyente,
   venueId: string,
   input: PostEntryInput,
   actor: { staffId?: string | null },
@@ -269,7 +271,7 @@ export async function postJournalEntry(
   input: PostEntryInput,
   actor: { staffId?: string | null },
   /** El contribuyente con el que quien llama calculó la póliza: si el RFC de la sucursal ya es otro, no se escribe. */
-  contribuyenteEsperado?: { organizationId: string; rfc: string },
+  contribuyenteEsperado?: Contribuyente,
   /**
    * Lo que debe quedar guardado JUNTO con la póliza nueva, en su misma transacción (si lanza, no hay póliza). Con una que ya existía no
    * corre. Lo que devuelva se llama cuando ese intento ya quedó guardado: ahí va su bitácora.
@@ -311,7 +313,7 @@ export async function postJournalEntry(
   const MAX_RETRIES = 5
   let entryId: string | null = null
   let isNew = false
-  let alQuedar: void | (() => Promise<void>)
+  let alQuedar: void | (() => Promise<void>) = undefined
   for (let attempt = 0; ; attempt++) {
     try {
       const r = await prisma.$transaction(
