@@ -413,6 +413,9 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *               venueId:
  *                 type: string
  *                 description: Venue to bind the session to (optional)
+ *               sucursalDeLaCaja:
+ *                 type: string
+ *                 description: Venue the register is working in, sent on automatic refreshes (optional). It never switches venues.
  *     responses:
  *       200:
  *         description: Token refreshed successfully

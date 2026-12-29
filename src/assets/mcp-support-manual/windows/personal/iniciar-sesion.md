@@ -15,6 +15,8 @@ keywords:
   - me registré con Google en el panel y el POS me pide contraseña
   - no me deja entrar
   - ya no tienes acceso a esta sucursal
+  - se cerró la sesión sola y me sacó
+  - no tienes acceso a ninguna sucursal
   - no access to this venue
   - olvidé mi contraseña
   - no se pudo guardar tu sesión
@@ -54,7 +56,9 @@ En Windows no hay huella ni rostro. Si pasan 3 minutos sin respuesta sale «No r
 - No te preguntó a qué sucursal entrar: sólo pregunta la primera vez en ese aparato, y desde la versión 2.25.85 de la app. En una anterior, cámbiala en *Más* › *Sucursal*.
 - «Tu sesión venció. Vuelve a iniciar sesión.» al tocar la sucursal: pasó mucho tiempo en esa pantalla. Escribe otra vez tu contraseña.
 - «No se pudo guardar tu sesión. Vuelve a intentarlo. Si sigue igual, avisa a tu encargado: puede faltar espacio en este aparato.»: la computadora no pudo guardar tu entrada y por eso nadie quedó adentro. Da clic en *Entendido* en el aviso «No se pudo guardar», libera espacio en el disco y vuelve a dar clic en *Iniciar sesión*. Es lo mismo si al usar *Cambiar usuario* regresas a la portada con ese aviso. Si con espacio libre sigue igual, avisa a soporte.
-- «Sin acceso: Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.» (en una versión anterior sale en inglés, «No access to this venue»): te desactivaron en esa sucursal. El dueño o un gerente te activa otra vez en el panel, en *Equipo*, con el interruptor *Activo* de tu ficha.
+- «Se cerró la sesión» o «Sin acceso», con «Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.» (en una versión anterior sale en inglés, «No access to this venue»): te dieron de baja en esa sucursal. Si la caja estaba abierta con tu cuenta, se cierra sola y regresa a la pantalla de entrar. Lo que cobraste en efectivo sin internet no se pierde: se queda en ese aparato y sube cuando entre alguien de esa sucursal. Si fue un error, el dueño o un gerente te activa otra vez en el panel, en *Equipo*, con el interruptor *Activo* de tu ficha. Si trabajas en otra sucursal, vuelve a entrar con tu cuenta.
+- «Volvió el internet y esta caja no pudo abrir tu sesión. Vuelve a iniciar sesión.»: entraste con tu PIN sin internet y, al volver, la caja no pudo confirmar tu entrada. No quiere decir que te quitaron el acceso: entra otra vez con tu correo y contraseña. Lo cobrado sin internet sigue guardado en ese aparato y sube solo.
+- «No tienes acceso a ninguna sucursal.» al entrar: tu cuenta está dada de baja en todas. Pide al dueño o a un gerente que te active.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
 ## Sin internet

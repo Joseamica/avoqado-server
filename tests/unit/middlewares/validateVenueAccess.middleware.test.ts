@@ -103,6 +103,24 @@ describe('requireVenueMembership', () => {
     expect(r.status).toHaveBeenCalledWith(403)
   })
 
+  // hz:4c6cc82a:D19: le quitaron el acceso con la caja abierta. Con 401 la caja renueva, el SERVIDOR lo niega y la saca con el motivo.
+  it.each([
+    ['la caja, en la sucursal de su llave', { venueId: 'venue-a', origen: 'POS' }, 401],
+    ['la caja, en otra sucursal', { venueId: 'venue-b', origen: 'POS' }, 403],
+    ['la terminal o el panel', { venueId: 'venue-a' }, 403],
+  ])('🔴 sin acceso, desde %s', async (_caso, llave, estado) => {
+    mockResolve.mockResolvedValue({ role: null, source: 'none' } as any)
+    const req: any = { params: { venueId: 'venue-a' }, authContext: { userId: 'u1', ...llave } }
+    const next = jest.fn()
+    const r = res()
+
+    await requireVenueMembership(req, r, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(r.status).toHaveBeenCalledWith(estado)
+    if (estado === 401) expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'Unauthorized', code: 'SESSION_CLOSED' }))
+  })
+
   /**
    * A propósito MÁS laxo que `validateVenueAccess`. Un POS cuyo token quedó
    * apuntando a otro local PROPIO (pasaba antes de que el refresh conservara el
