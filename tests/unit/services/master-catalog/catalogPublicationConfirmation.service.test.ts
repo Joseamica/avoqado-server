@@ -580,18 +580,18 @@ describe('R12 · IVA por producto: la aplicación reintenta el choque y la barre
     })
   })
 
-  it('hz:3b3000c9:D4: un servicio con citas próximas también termina el intento en FAILED, sin esperar al watchdog', async () => {
+  it('hz:3b3000c9:D4: un servicio al que se le quiere cambiar el tipo también termina el intento en FAILED, sin esperar al watchdog', async () => {
     const h = harness()
     const cierre = cierreTx(1)
     h.prisma.$transaction.mockReset().mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(h.reserveTx))
-    h.prisma.$transaction.mockRejectedValueOnce(new ConflictError('«Facial» tiene 1 cita próxima', 'SERVICIO_CON_RESERVAS'))
+    h.prisma.$transaction.mockRejectedValueOnce(new ConflictError('A «Facial» no se le puede cambiar el tipo', 'TIPO_FIJO'))
     h.prisma.$transaction.mockImplementationOnce(async (callback: (tx: unknown) => unknown) => callback(cierre))
 
-    await expect(h.service.confirm(context, confirmInput)).rejects.toMatchObject({ statusCode: 409, code: 'SERVICIO_CON_RESERVAS' })
+    await expect(h.service.confirm(context, confirmInput)).rejects.toMatchObject({ statusCode: 409, code: 'TIPO_FIJO' })
     expect(cierre.catalogPublicationBatch.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          ...{ state: 'FAILED', failureCode: 'SERVICIO_CON_RESERVAS', failureMessage: '«Facial» tiene 1 cita próxima' },
+          ...{ state: 'FAILED', failureCode: 'TIPO_FIJO', failureMessage: 'A «Facial» no se le puede cambiar el tipo' },
         }),
       }),
     )

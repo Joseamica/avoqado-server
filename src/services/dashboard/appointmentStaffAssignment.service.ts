@@ -7,7 +7,7 @@ import { diaDeLaSemana, otroDia, ratoAbierto, type Rato } from '@/services/reser
 import type { OperatingHours, ReservationConfig } from './reservationSettings.service'
 
 const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN']
-export const LIVE_RESCHEDULE_PARENT_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED']
+const LIVE_RESCHEDULE_PARENT_STATUSES: ReservationStatus[] = ['PENDING', 'CONFIRMED']
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
 const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 

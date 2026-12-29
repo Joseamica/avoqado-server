@@ -37,7 +37,7 @@ import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../pr
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
-import { exigirTipoSinReservas } from '../reservation/tipoConReservas'
+import { exigirTipoFijo } from '../reservation/tipoFijo'
 
 export interface CreateProductDto {
   name: string
@@ -1073,7 +1073,7 @@ export async function updateProduct(
       },
     })
     if (fila) await assertNoGroupOwnedChanges(tx, fila, productData as unknown as Record<string, unknown>)
-    if (fila) await exigirTipoSinReservas(tx, venueId, fila, productData.type)
+    if (fila) exigirTipoFijo(fila, productData.type)
     // Variante con el mismo conjunto de extras (ronda 1, N3): no se reescriben sus uniones ni su orden (son del padre).
     if (fila?.productGroupId) delete updateData.modifierGroups
 

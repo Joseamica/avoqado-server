@@ -5,7 +5,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { isModelLockTimeoutError, isRetryableDbError } from '../../utils/serializableRetry'
 import { codigoDeBarreraIva } from '../fiscal/normalizarIvaDeProducto'
-import { SERVICIO_CON_RESERVAS } from '../reservation/tipoConReservas'
+import { TIPO_FIJO } from '../reservation/tipoFijo'
 import type {
   CatalogCommandContext,
   CatalogPublicationConfirmInput,
@@ -506,10 +506,10 @@ export function createCatalogPublicationConfirmationService(overrides: Partial<C
       try {
         return await conReintentoDeChoque(apply, vigente)
       } catch (error) {
-        // hz:3b3000c9:D4: el servicio con citas próximas termina el intento igual que la barrera de IVA.
+        // hz:3b3000c9:D4: el tipo que no se puede cambiar termina el intento igual que la barrera de IVA.
         const barrera =
           codigoDeBarreraIva(error) ??
-          (error instanceof ConflictError && error.code === SERVICIO_CON_RESERVAS ? { code: error.code, message: error.message } : null)
+          (error instanceof ConflictError && error.code === TIPO_FIJO ? { code: error.code, message: error.message } : null)
         if (!barrera) throw error
         // El trigger de Product la rechazó por IVA: el intento termina AQUÍ, con su motivo, y se CONFIRMA antes de responder,
         // para que la reserva no quede APPLYING hasta el watchdog. Si el watchdog ya lo terminó, cambian 0/0 filas: benigno.
