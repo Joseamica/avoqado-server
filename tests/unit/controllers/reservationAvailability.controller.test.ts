@@ -902,6 +902,7 @@ describe('reservation availability controller boundaries', () => {
       venueId: 'venue-1',
       status: 'CONFIRMED',
       startsAt: new Date(Date.now() + 30 * 60_000),
+      productIds: [],
       classSessionId: null,
     } as any)
     jest
