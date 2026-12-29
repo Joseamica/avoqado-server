@@ -8,7 +8,7 @@
 
   Middleware order (dashboard sub-router mounted with authenticateTokenMiddleware):
     authenticateTokenMiddleware -> checkPermission('printers:read'|'printers:manage') -> validateRequest -> controller
-  Mobile routes: authenticateTokenMiddleware -> checkPermission('orders:read'|'orders:update') -> validateRequest -> controller
+  Mobile routes: authenticateTokenMiddleware -> checkPermission('orders:read') -> validateRequest -> controller
 
   Permission facts (src/lib/permissions.ts):
   - printers:read / printers:manage → MANAGER (explicit) + ADMIN/OWNER (via 'printers:*') + SUPERADMIN.
@@ -121,5 +121,14 @@ describe('PRINT_STATIONS routes — authentication & authorization (HTTP layer)'
       expect(res.body).toHaveProperty('error', 'Forbidden')
       expect(res.body).toHaveProperty('required', requiredPerm)
     })
+  })
+
+  // hz:2eb4740a:D9: la caja reporta sola cada comanda que imprime; quien no puede cambiar cuentas no recibe un «No tienes permiso».
+  it('print-jobs/sync entra con sólo ver cuentas (HOST)', async () => {
+    const res = await api()
+      .post(`${MOBILE}/venues/${venueId}/print-jobs/sync`)
+      .set('Authorization', `Bearer ${makeToken('HOST')}`)
+      .send({ terminalId: 'otra', jobs: [] })
+    expect(res.status).toBe(400) // pasó el permiso; el 400 es del lote vacío
   })
 })

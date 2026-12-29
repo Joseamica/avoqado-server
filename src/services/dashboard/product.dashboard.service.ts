@@ -37,6 +37,7 @@ import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../pr
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
+import { exigirTipoFijo } from '../reservation/tipoFijo'
 
 export interface CreateProductDto {
   name: string
@@ -1026,6 +1027,7 @@ export async function updateProduct(
   let precioBajoCandado: Prisma.Decimal | undefined
   let costoVaciadoDe: number | null = null // hz:fadcb147:D29: para la bitácora
   let marcaAntes: string | null = null // hz:5fad4f26:D18: para la bitácora
+  let pediaPaquete = false // hz:2790c379:D3: ídem, lo lee `laApartaronGratis`
   const product = await prisma.$transaction(async tx => {
     // Plan 6b (D10): encender toma la admisión exclusiva ANTES de la organización; sin encendido, el orden de siempre (plan 4).
     if (plan) await encenderBajoCandados(tx, { venueId, productId, plan, staffId, origen })
@@ -1072,6 +1074,7 @@ export async function updateProduct(
       },
     })
     if (fila) await assertNoGroupOwnedChanges(tx, fila, productData as unknown as Record<string, unknown>)
+    if (fila) exigirTipoFijo(fila, productData.type)
     // Variante con el mismo conjunto de extras (ronda 1, N3): no se reescriben sus uniones ni su orden (son del padre).
     if (fila?.productGroupId) delete updateData.modifierGroups
 
@@ -1079,9 +1082,19 @@ export async function updateProduct(
     // directo) — el trigger de Product deriva la tupla desde ese único valor.
     const actual = await tx.product.findFirstOrThrow({
       where: { id: productId, venueId },
-      select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true, brand: true },
+      select: {
+        ivaTratamiento: true,
+        taxRate: true,
+        objetoImp: true,
+        price: true,
+        soldByWeight: true,
+        cost: true,
+        brand: true,
+        requireCreditForBooking: true,
+      },
     })
     precioBajoCandado = actual.price
+    pediaPaquete = actual.requireCreditForBooking
     // Marca (hz:5fad4f26:D18): limpia, y si el negocio ya tiene una equivalente en OTRO producto, ésa (bajo la guardia del catálogo).
     if (productFields.brand !== undefined) {
       marcaAntes = actual.brand ?? null
@@ -1248,6 +1261,10 @@ export async function updateProduct(
       // Marca (hz:5fad4f26:D18): de cuál a cuál, sólo si ESTA petición la cambió.
       ...(productData.brand !== undefined && marcaAntes !== ((product as { brand?: string | null }).brand ?? null)
         ? { brand: { from: marcaAntes, to: (product as { brand?: string | null }).brand ?? null } }
+        : {}),
+      // «Sólo con paquete» (hz:2790c379:D3): qué pedía la clase y desde cuándo ya no, aunque no haya cambiado; lo lee `laApartaronGratis`.
+      ...(productData.requireCreditForBooking !== undefined && product.type === 'CLASS'
+        ? { requireCreditForBooking: { from: pediaPaquete, to: product.requireCreditForBooking, at: product.updatedAt.toISOString() } }
         : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },

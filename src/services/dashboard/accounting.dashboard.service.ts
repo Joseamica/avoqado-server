@@ -270,7 +270,8 @@ export async function estadoDeResultadosEnFoto(
   const ger = acumulador()
   const fis = acumulador()
   let tipsCents = 0
-  let salesCount = 0
+  /** Las órdenes con algún cobro del periodo: una venta pagada en varios cobros es UNA venta (hz:b4f78163:D2, como «Venta media» de Inicio). */
+  const ventas = new Set<string>()
   let refundCount = 0
   const mergeTax = (dst: Record<string, number>, byRate: Record<string, number>, sign: 1 | -1) => {
     for (const [rate, cents] of Object.entries(byRate)) dst[rate] = (dst[rate] ?? 0) + sign * cents
@@ -325,7 +326,7 @@ export async function estadoDeResultadosEnFoto(
       if (cuentaComoAproximado) fis.aproximados += 1
     }
     tipsCents += m.tipCents
-    salesCount += 1
+    ventas.add(m.orderId)
   }
 
   const inicio = Date.now()
@@ -380,6 +381,7 @@ export async function estadoDeResultadosEnFoto(
   const ivaCents = ger.iva
   const taxByRate = ger.byRate
   const netRevenueCents = grossSalesCents - refundsCents // === ingresosSinIvaCents + ivaCents (cada split es exacto)
+  const salesCount = ventas.size
   const averageTicketCents = salesCount > 0 ? Math.round(grossSalesCents / salesCount) : 0
 
   return {

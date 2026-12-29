@@ -468,6 +468,14 @@
     "categoria": "CREA_CUENTA",
     "motivo": "Sólo escribe la cuenta nueva de esta operación en su misma transacción; no edita una cancelada existente."
   },
+  "services/reservation/cuantosSon.ts#decirCuantosSonEnTx": {
+    "clase": "PUENTE",
+    "motivo": "hz:dfe25992:D22: sólo escribe cuántos hay sentados (personasEnSuMesa) en la original de la comida, que puede estar ya juntada en ésta. Lo llaman updateOrderDetails y updateGuestInfo, que ya rechazaron una cuenta anulada bajo su candado."
+  },
+  "services/reservation/cuantosSon.ts#juntarCuantosSonEnTx": {
+    "clase": "PUENTE",
+    "motivo": "hz:dfe25992:D22: sólo escribe cuántos hay sentados (personasEnSuMesa) en la original de la comida, en un UPDATE que compara al escribir. Lo llama mergeOrdersInTransaction con las dos cuentas ya tomadas y revisadas."
+  },
   "services/shared/cuentaCancelada.ts#reabrirSiRecibeDinero": {
     "clase": "EXCEPCION",
     "categoria": "DINERO_TARDIO",

@@ -294,6 +294,16 @@ const PAYMENT_LANE = (mentions: string) =>
 
 /** Fiscal writers (detected by the scan). Keys are `file#owner`. */
 const WRITERS: Record<string, Writer> = {
+  'src/services/reservation/cuantosSon.ts#decirCuantosSonEnTx': {
+    class: 'METADATA',
+    reason:
+      'hz:dfe25992:D22: only personasEnSuMesa (how many people sit with this meal) on its original check; no money column, no version bump',
+  },
+  'src/services/reservation/cuantosSon.ts#juntarCuantosSonEnTx': {
+    class: 'METADATA',
+    reason:
+      'hz:dfe25992:D22: only personasEnSuMesa on the original check of the meal, compared and written in one UPDATE; no money column, no version bump',
+  },
   'src/services/shared/pagadaPeroAbierta.ts#cerrarPedidoDePlataformaSoloDeEstado': {
     class: 'METADATA',
     reason: 'platform order closed by status and dates only; the raw UPDATE rechecks decision B without writing money columns',

@@ -366,7 +366,22 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     await prisma.slotHold.update({ where: { id: fila.holdId! }, data: { expiresAt: new Date(Date.now() - 60_000) } })
 
     await expect(crearCitaPagada(fila.id, lecturaDe(fila))).resolves.toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
-    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({ status: 'CONFIRMED' })
+    // hz:2790c379:D2: aceptó la política de cancelación antes de pagar, no cuando se creó su cita.
+    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({
+      status: 'CONFIRMED',
+      politicaDesde: fila.createdAt,
+    })
+  })
+
+  it('hz:dfe25992:D22: el DUEÑO apaga el servicio mientras ella paga, en un giro que recibe mesas → nace viva: lo pagado no pide mesa', async () => {
+    const fila = await citaPorPagar({ startsAt: a(4, 16) })
+    await prisma.product.update({ where: { id: servicioId }, data: { active: false } })
+    try {
+      const desenlace = await crearCitaPagada(fila.id, lecturaDe(fila))
+      expect(desenlace).toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
+    } finally {
+      await prisma.product.update({ where: { id: servicioId }, data: { active: true } })
+    }
   })
 
   it.each([false, true])(
@@ -445,6 +460,7 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
       cancelSecret: fila.cancelSecret,
       confirmationCode: fila.confirmationCode,
       status: 'CANCELLED',
+      politicaDesde: fila.createdAt, // hz:2790c379:D2: su liga enseña la política que aceptó al pagar
       cancelledBy: 'SYSTEM',
       cancellationReason: MOTIVO_PAGO_SIN_HORARIO,
       depositStatus: 'REFUNDED',

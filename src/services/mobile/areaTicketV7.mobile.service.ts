@@ -119,6 +119,10 @@ export interface AreaTicketLineInput {
   /** D4 (18-nov): motivo y comentario del descuento, como en Mostrador. Nunca rechaza: se recortan y se copian como texto. */
   discountReason?: string | null
   discountReasonComment?: string | null
+  /** hz:2790c379:D8: el precio de catálogo que enseñaba la tablet (centavos), el de sus extras y la hora de esa lista. */
+  displayedUnitPrice?: number | null
+  displayedModifierPrices?: Record<string, number> | null
+  catalogAt?: string | null
 }
 
 export interface IssueAreaTicketInput extends Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento'> {
@@ -712,6 +716,9 @@ function normalizeIssueLines(lines: AreaTicketLineInput[]): CreateOrderItemInput
       notes: line.notes,
       modifierIds: line.modifierIds,
       discountId: line.discountId,
+      displayedUnitPrice: line.displayedUnitPrice,
+      displayedModifierPrices: line.displayedModifierPrices,
+      catalogAt: line.catalogAt,
     }
   })
 }
@@ -1148,13 +1155,16 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
   // 🔴 D11: un descuento con tope de usos no entra a un vale (`descuentoConTopeEnVales.ts`): lo revisa `buildOrderItemsData` con la
   // misma lectura que calcula la rebaja, antes de validar el descuento y de escribir nada. La ruta EXTERNAL sigue con su propio rechazo.
   // Si con esta llave ya hay un vale (el primer POST terminó mientras éste revisaba), se devuelve ése: la misma llave no da éxito y 400.
+  // hz:2790c379:D8: el papel sale con el precio que vio el cliente en la tablet del área, como Mostrador y Mesas; nunca rechaza (lo que se
+  // cobrará queda escrito en el papel). La caja externa no: la cobra otro sistema a su precio y el papel sólo es una referencia.
+  const horaDeLaVenta = new Date()
   let construido: Awaited<ReturnType<typeof buildOrderItemsData>>
   try {
     construido = await buildOrderItemsData(
       venueId,
       normalizedItems,
       fulfillmentAreaId,
-      undefined,
+      isExternal ? undefined : { horaDeLaVenta, rechazarSiNoSeReconoce: false },
       undefined,
       input,
       isExternal ? undefined : { sinDescuentosConTope: 'VALE' },
@@ -1169,7 +1179,7 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
     assertIssueIdempotencyMatch(ganador, input.lines)
     return mapTicket(ganador)
   }
-  const { itemsData, subtotal, itemDiscountTotal, modifierSkus, modifierInventory, discounts } = construido
+  const { itemsData, subtotal, itemDiscountTotal, modifierSkus, modifierInventory, discounts, preciosRespetados } = construido
   const snapshots = buildSnapshotLines(input.lines, itemsData, modifierSkus, modifierInventory)
   // D4 (18-nov): el motivo del descuento se congela en el renglón (sólo si lleva descuento, como `buildOrderItemsData`).
   const motivos = snapshots.map((snapshot, index) =>
@@ -1289,6 +1299,17 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
                 })),
               })
             }
+          }
+          // Un precio respetado nunca queda sin rastro: va con el vale o no hay vale.
+          if (preciosRespetados.length > 0) {
+            await writeLegacyActivityAuditTx(tx, {
+              staffId: staffId ?? null,
+              venueId,
+              action: 'ORDER_PREVIOUS_PRICE_HONORED',
+              entity: 'AreaTicket',
+              entityId: ticket.id,
+              data: { code, horaDeLaVenta: horaDeLaVenta.toISOString(), lineas: preciosRespetados },
+            })
           }
           return tx.areaTicket.findUniqueOrThrow({ where: { id: ticket.id }, include: ticketInclude })
         },

@@ -25,6 +25,11 @@ describe('precio que vio el cliente — regla pura', () => {
       expect(clasificarLinea({ ...base, mostradoCents: 5000, catalogAt: hace(3_600_000) })).toBe('COMO_HOY'))
     it('el dueño bajó el precio: el actual, sin historial', () =>
       expect(clasificarLinea({ ...base, mostradoCents: 5500, catalogAt: null })).toBe('BAJO'))
+    it('se vendió por kilo y hoy va por pieza (o al revés): más caro no es «bajó», se busca el que vio (hz:2790c379:D3)', () => {
+      const porKilo = { ...base, actualCents: 2000, mostradoCents: 18000, otraUnidad: true }
+      expect(clasificarLinea({ ...porKilo, catalogAt: hace(3_600_000) })).toBe('BUSCAR')
+      expect(clasificarLinea({ ...porKilo, catalogAt: null })).toBe('NO_RECONOCIDO')
+    })
     it('subió y el catálogo es de hace 71 h: se busca', () =>
       expect(clasificarLinea({ ...base, mostradoCents: 4500, catalogAt: hace(71 * 3_600_000) })).toBe('BUSCAR'))
     it('subió y el catálogo es de hace 72 h justas: se busca', () =>

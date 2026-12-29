@@ -245,6 +245,7 @@ async function intentarViva(
           checkoutSessionId: lectura.checkoutSessionId,
           ecommerceMerchantId: fila.ecommerceMerchantId,
           pagadaEn: lectura.pagadoEn,
+          aceptadaEn: fila.createdAt,
         },
         bloqueAceptado: bloque,
         apartadoDePago: { checkoutId: fila.id },
@@ -307,6 +308,7 @@ async function citaCanceladaConSuPago(
             cancelSecret: fila.cancelSecret,
             venueId,
             confirmationCode,
+            politicaDesde: fila.createdAt, // hz:2790c379:D2: su liga enseña la política que aceptó
             status: 'CANCELLED',
             cancelledAt: new Date(),
             cancelledBy: 'SYSTEM',

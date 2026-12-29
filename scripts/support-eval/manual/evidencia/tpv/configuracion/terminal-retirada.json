@@ -1,31 +1,43 @@
 {
   "pagina": "tpv/configuracion/terminal-retirada",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "e456ef57b7eb30803f21a662e02a3c5b85b3a496",
-  "version": "2.25.2",
+  "sourceRef": "ddf50a4708be5b43037235108de8ac0bca6e6365",
+  "version": "2.25.4",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationScreen.kt",
-      "linea": 130,
+      "linea": 153,
       "cita": "text = avisoDeRetirada ?:"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 149,
+      "cita": "\"aperturas o cierres de caja\".takeIf"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
-      "linea": 68,
-      "cita": "subiendo && cobros > 0 ->"
+      "linea": 131,
+      "cita": "if (todoSube) \" si en una hora dice lo mismo.\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
-      "linea": 71,
-      "cita": "else -> \"Para volver a usarla, pide a Avoqado que la active.\""
+      "linea": 130,
+      "cita": "sin registrar o sin revisar: déjala prendida y con internet, no la borres y avisa a Avoqado\""
     },
     {
       "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 118,
+      "cita": "\"Para volver a usarla, pide a Avoqado que la active.\""
+    },
+    {
+      "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/activation/presentation/ActivationViewModel.kt",
-      "linea": 302,
+      "linea": 194,
       "cita": "hayQueReabrir = true"
     }
   ],
@@ -33,16 +45,6 @@
   "plan": [],
   "sinInternet": [],
   "rutas": [
-    {
-      "ruta": "Problema: sigue diciendo que está subiendo",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
-      "linea": 103
-    },
-    {
-      "ruta": "Problema: tiene cobros por subir",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
-      "linea": 70
-    },
     {
       "ruta": "La tablet dice que cobre en otra",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt",
@@ -52,21 +54,31 @@
       "ruta": "Termina el cobro en curso y se va a Activar Terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/SalidaPorRetiro.kt",
       "linea": 31
+    },
+    {
+      "ruta": "Problema: no se borra mientras guarde algo de su sucursal",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 60
+    },
+    {
+      "ruta": "Dice lo mismo aunque no esté retirada: «Esta terminal tiene…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/util/RetiroDeTerminal.kt",
+      "linea": 121
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "NEXGO N86 y PAX A910S",
-    "version": "2.25.1 sandbox .ret12 (copia de prueba del código de sourceRef)",
-    "apkSha256": "c1aa933924dc1b98ee79fdb10cccf839b0727ac9beaaa587292160d15e336e38",
-    "fecha": "2026-12-28",
+    "aparato": "PAX A910S",
+    "version": "2.25.1 sandbox .mueve (copia de prueba del código de sourceRef)",
+    "apkSha256": "6e2a04f21df014c32add094f848e2bbdf8eecf6a5bb648b72ef21f0274c03379",
+    "fecha": "2026-12-29",
     "fotos": [
-      "docs/audit/2026-12-28-retirada-app-abierta/full-testing/fotos/r9-cerrada.png",
-      "docs/audit/2026-12-28-retirada-app-abierta/full-testing/fotos/r6-subiendo.png",
-      "docs/audit/2026-12-28-retirada-app-abierta/full-testing/fotos/r9-recibo-al-vencer.png"
+      "docs/audit/2026-12-29-cobro-olvidado-al-mover-terminal/full-testing/fotos/PAX-FT01-retirada-vacia.png",
+      "docs/audit/2026-12-29-cobro-olvidado-al-mover-terminal/full-testing/fotos/PAX-FT04-retirada-con-cobro.png",
+      "docs/audit/2026-12-29-cobro-olvidado-al-mover-terminal/full-testing/fotos/PAX-FT07-inactiva-en-norte.png"
     ],
     "filasCreadas": [],
-    "nota": "Base local desechable. El APK de la N86 es el de sourceRef; la PAX se probó con 0d064e17a, que sólo no trae la espera del efectivo de Mesas."
+    "nota": "Base local desechable."
   },
   "codex": {
     "lote": 1,

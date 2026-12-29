@@ -457,6 +457,10 @@ export function leerVentaDeMostrador(
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,
+      // hz:20d9a92c:D1: quién cobró, según la caja. Sólo de la cola y sólo para «Lo aplicó»; uno mal formado se ignora.
+      ...(isOfflineReplay === true && typeof body.operadorId === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.operadorId)
+        ? { operadorId: body.operadorId }
+        : {}),
       // hz:e0b12f00:D2: «esta app pide el PIN de gerente antes de mandar un descuento de cuenta que regala». Sólo el `true` literal.
       cortesiaDeCuentaConPin: cortesiaDeCuentaConPin === true,
       createdAtLocal: typeof createdAtLocal === 'number' || typeof createdAtLocal === 'string' ? createdAtLocal : null,

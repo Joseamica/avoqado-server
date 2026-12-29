@@ -14,17 +14,25 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
-    expense: { create: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+    expense: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
+    $transaction: jest.fn((lecturas: unknown[]) => Promise.all(lecturas)),
   },
 }))
 
 import prisma from '../../../src/utils/prismaClient'
-import { createExpense, listExpenses, deriveTipoTercero, getAcreditablePagado } from '../../../src/services/fiscal/expense.service'
+import {
+  createExpense,
+  importExpenseFromXml,
+  listExpenses,
+  deriveTipoTercero,
+  getAcreditablePagado,
+} from '../../../src/services/fiscal/expense.service'
 
 const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
-  expense: { create: jest.Mock; findMany: jest.Mock; aggregate: jest.Mock }
+  expense: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock; groupBy: jest.Mock }
+  $transaction: jest.Mock
 }
 
 // Echo del create que rellena los defaults que pone la DB (status/posted) y un id/createdAt.
@@ -51,6 +59,7 @@ beforeEach(() => {
   p.fiscalEmisor.findFirst.mockResolvedValue(null)
   p.expense.create.mockImplementation(echoCreate)
   p.expense.findMany.mockResolvedValue([])
+  p.expense.groupBy.mockResolvedValue([])
 })
 
 describe('deriveTipoTercero', () => {
@@ -119,10 +128,39 @@ describe('createExpense', () => {
       expect(deduc().deducible).toBe(true)
     })
 
+    it('devuelve con qué se pagó, para que la tabla lo enseñe', async () => {
+      expect((await createExpense('v1', { ...BASE, formaPago: '01' }, { staffId: 's' })).formaPago).toBe('01')
+      expect((await createExpense('v1', BASE, { staffId: 's' })).formaPago).toBeNull()
+    })
+
+    it('sin pagar todavía: la regla del efectivo se decide al PAGAR, no con la forma que se piensa usar', async () => {
+      await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', paid: false }, { staffId: 's' })
+      expect(deduc().deducible).toBe(true)
+      expect(deduc().ivaAcreditable).toBe(true)
+    })
+
+    it('deducible a mano → su IVA lo sigue si no se dice otra cosa', async () => {
+      await createExpense('v1', { ...BASE, formaPago: '03', deducible: false }, { staffId: 's' })
+      expect(deduc()).toMatchObject({ deducible: false, ivaAcreditable: false })
+    })
+
+    it('sin deducción no hay IVA acreditable aunque lo pidan suelto (LIVA 5-I)', async () => {
+      const e = await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', ivaAcreditable: true }, { staffId: 's' })
+      expect(e).toMatchObject({ deducible: false, ivaAcreditable: false })
+    })
+
     it('override explícito gana sobre el default (efectivo > $2,000 marcado deducible)', async () => {
       await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', deducible: true }, { staffId: 's' })
       expect(deduc().deducible).toBe(true)
     })
+  })
+
+  it('la sucursal cambia de RFC mientras se importa un XML: se guarda en el RFC contra el que se validó', async () => {
+    p.venue.findUnique.mockResolvedValueOnce({ organizationId: 'org1', rfc: 'EKU9003173C9', type: 'AUTO_SERVICE' })
+    p.venue.findUnique.mockResolvedValue({ organizationId: 'org1', rfc: 'OTRO010101AB1', type: 'AUTO_SERVICE' })
+    const xml = `<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-06-10T10:00:00" TipoDeComprobante="I" MetodoPago="PUE" FormaPago="03" Moneda="MXN" SubTotal="100.00" Total="100.00"><cfdi:Emisor Rfc="AAA010101AAA" Nombre="Proveedor" RegimenFiscal="601"/><cfdi:Receptor Rfc="EKU9003173C9" UsoCFDI="G03"/><cfdi:Complemento><tfd:TimbreFiscalDigital UUID="6F9619FF-8B86-4D01-B42D-00CF4FC964F7"/></cfdi:Complemento></cfdi:Comprobante>`
+    await importExpenseFromXml('v1', xml, { staffId: 's' })
+    expect(p.expense.create.mock.calls[0][0].data.rfc).toBe('EKU9003173C9')
   })
 
   it('invariante: el comprobante que no cuadra → BadRequestError', async () => {
@@ -149,6 +187,14 @@ describe('createExpense', () => {
   it('subtotal <= 0 y montos negativos → BadRequestError', async () => {
     await expect(createExpense('v1', { ...BASE, subtotalCents: 0 }, { staffId: 's' })).rejects.toThrow(BadRequestError)
     await expect(createExpense('v1', { ...BASE, descuentoCents: -1 }, { staffId: 's' })).rejects.toThrow(/negativ/i)
+  })
+
+  // hz:5c5a6715:D3, Codex r2 #4: con el IVA el total seguía saliendo positivo y cuadraba, pero la póliza no se podía armar.
+  it('un descuento mayor que el subtotal se rechaza, aunque el total cuadre', async () => {
+    const mal = { ...BASE, subtotalCents: 100_00, descuentoCents: 110_00, ivaCents: 16_00, totalCents: 6_00 }
+    await expect(createExpense('v1', mal, { staffId: 's' })).rejects.toThrow('El descuento no puede ser mayor que el subtotal.')
+    const todo = { ...BASE, subtotalCents: 100_00, descuentoCents: 100_00, ivaCents: 16_00, totalCents: 16_00 }
+    await expect(createExpense('v1', todo, { staffId: 's' })).resolves.toBeDefined()
   })
 
   it('dedupeKey = UUID si existe; si no, composición estable', async () => {
@@ -211,16 +257,33 @@ describe('listExpenses', () => {
     ...over,
   })
 
-  it('resume count/total/iva/deducible (excluye no-deducible del base)', async () => {
-    p.expense.findMany.mockResolvedValue([
-      row({ totalCents: 116_00, ivaCents: 16_00, subtotalCents: 100_00, deducible: true }),
-      row({ totalCents: 58_00, ivaCents: 8_00, subtotalCents: 50_00, deducible: false }),
-    ])
-    const r = await listExpenses('v1')
-    expect(r.summary.count).toBe(2)
-    expect(r.summary.totalCents).toBe(174_00)
-    expect(r.summary.ivaCents).toBe(24_00)
-    expect(r.summary.deducibleCents).toBe(100_00) // el no-deducible no suma a la base
+  const grupo = (deducible: boolean, n: number, total: number, iva: number, subtotal: number) => ({
+    deducible,
+    _sum: { totalCents: total, ivaCents: iva, subtotalCents: subtotal, descuentoCents: 0, iepsCents: 0 },
+    _count: { _all: n },
+  })
+
+  it('el resumen suma todo lo que cumple el filtro, no la página (excluye no-deducible del base)', async () => {
+    p.expense.findMany.mockResolvedValue([row({})])
+    p.expense.groupBy.mockResolvedValue([grupo(true, 300, 348_00, 48_00, 300_00), grupo(false, 1, 58_00, 8_00, 50_00)])
+    const r = await listExpenses('v1', { period: '2026-06' })
+    expect(r.summary).toEqual({ count: 301, totalCents: 406_00, ivaCents: 56_00, deducibleCents: 300_00 })
+    expect(p.expense.groupBy.mock.calls[0][0].where).toEqual(p.expense.findMany.mock.calls[0][0].where)
+    // Lista y resumen, de la misma foto: si no, una factura que entra en medio sale en uno y no en la otra.
+    expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: 'RepeatableRead' })
+  })
+
+  it('si caben más, da cómo seguir y no enseña la fila de sobra; pedir de más no pasa de 500', async () => {
+    p.expense.findMany.mockResolvedValue([row({ id: 'a' }), row({ id: 'b' }), row({ id: 'c' })])
+    const r = await listExpenses('v1', { limit: 2 })
+    expect(r.expenses.map(e => e.id)).toEqual(['a', 'b'])
+    expect(r.nextCursor).toEqual(expect.any(String))
+    await listExpenses('v1', { limit: 1_000_000 })
+    expect(p.expense.findMany.mock.calls[1][0].take).toBe(501)
+  })
+
+  it('un cursor que no es nuestro → BadRequestError', async () => {
+    await expect(listExpenses('v1', { cursor: 'basura' })).rejects.toThrow(BadRequestError)
   })
 
   it('filtro por periodo arma rango UTC [mes, mes+1) sobre fechaEmision', async () => {
@@ -242,23 +305,30 @@ describe('getAcreditablePagado', () => {
     expect(await getAcreditablePagado('v1', '2026-06')).toBeNull()
   })
 
-  it('suma ivaCents + retenciones de gastos PAGADOS/acreditables del periodo (filtro por RFC)', async () => {
-    p.expense.aggregate.mockResolvedValue({
-      _sum: { ivaCents: 32_00, ivaRetenidoCents: 5_00, isrRetenidoCents: 10_00 },
-      _count: { _all: 3 },
+  it('IVA sólo de los deducibles y acreditables; retenciones de todos los pagados; en UNA lectura', async () => {
+    const grupo = (deducible: boolean, ivaAcreditable: boolean, iva: number, ivaRet: number, isrRet: number, n: number) => ({
+      deducible,
+      ivaAcreditable,
+      _sum: { ivaCents: iva, ivaRetenidoCents: ivaRet, isrRetenidoCents: isrRet },
+      _count: { _all: n },
     })
+    p.expense.groupBy.mockResolvedValue([
+      grupo(true, true, 32_00, 5_00, 10_00, 3),
+      grupo(true, false, 8_00, 0, 0, 1),
+      grupo(false, false, 480_00, 320_00, 300_00, 1),
+    ])
     const r = await getAcreditablePagado('v1', '2026-06')
-    expect(r!.acreditablePagadoCents).toBe(32_00)
-    expect(r!.ivaRetenidoTercerosCents).toBe(5_00)
-    expect(r!.isrRetenidoTercerosCents).toBe(10_00)
-    expect(r!.expenseCount).toBe(3)
-    // el filtro: PAID + acreditable + deducible + INGRESO + paidPeriod + no cancelado
-    const where = p.expense.aggregate.mock.calls[0][0].where
-    expect(where).toMatchObject({
+    expect(r).toMatchObject({
+      acreditablePagadoCents: 32_00,
+      expenseCount: 3,
+      ivaRetenidoTercerosCents: 325_00,
+      isrRetenidoTercerosCents: 310_00,
+    })
+    // Dos lecturas podían mezclar el antes y el después de un pago (Codex código r1 #6).
+    expect(p.expense.groupBy).toHaveBeenCalledTimes(1)
+    expect(p.expense.groupBy.mock.calls[0][0].where).toEqual({
       rfc: 'EKU9003173C9',
       paymentStatus: 'PAID',
-      deducible: true,
-      ivaAcreditable: true,
       comprobanteTipo: 'INGRESO',
       paidPeriod: '2026-06',
       status: 'REGISTERED',
@@ -266,10 +336,12 @@ describe('getAcreditablePagado', () => {
   })
 
   it('sin gastos → 0 (no null) cuando hay RFC', async () => {
-    p.expense.aggregate.mockResolvedValue({ _sum: { ivaCents: null, ivaRetenidoCents: null, isrRetenidoCents: null }, _count: { _all: 0 } })
-    const r = await getAcreditablePagado('v1', '2026-06')
-    expect(r!.acreditablePagadoCents).toBe(0)
-    expect(r!.expenseCount).toBe(0)
+    p.expense.groupBy.mockResolvedValue([])
+    expect(await getAcreditablePagado('v1', '2026-06')).toMatchObject({
+      acreditablePagadoCents: 0,
+      ivaRetenidoTercerosCents: 0,
+      expenseCount: 0,
+    })
   })
 
   it('periodo inválido → BadRequestError', async () => {
@@ -302,5 +374,49 @@ describe('sugerencia de activo fijo por monto (sugerir + confirmar a mano)', () 
   it('gasto chico → NO sugiere', async () => {
     const e = await createExpense('v1', BASE, { staffId: 's' })
     expect(e.fixedAssetSuggestion).toBe(false)
+  })
+})
+
+describe('importExpenseFromXml: sólo guarda lo que está en pesos (hz:57ef22f9:D2)', () => {
+  const xml = (moneda: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0"
+  Fecha="2026-06-10T14:30:00" SubTotal="100.00" Total="116.00" TipoDeComprobante="I" MetodoPago="PUE" ${moneda}>
+  <cfdi:Emisor Rfc="AAA010101AAA" Nombre="Proveedor SA"/><cfdi:Receptor Rfc="EKU9003173C9"/>
+  <cfdi:Impuestos><cfdi:Traslados>
+    <cfdi:Traslado Base="100.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="16.00"/>
+  </cfdi:Traslados></cfdi:Impuestos>
+  <cfdi:Complemento><tfd:TimbreFiscalDigital UUID="6128396f-c09b-4ec6-8699-43c5f7e3b230"/></cfdi:Complemento>
+</cfdi:Comprobante>`
+  const enDolares = xml('Moneda="USD" TipoCambio="17.50"')
+
+  it('en pesos se guarda', async () => {
+    await importExpenseFromXml('v1', xml('Moneda="MXN"'), {})
+    expect(p.expense.create.mock.calls[0][0].data.totalCents).toBe(116_00)
+  })
+
+  it('en dólares no se guarda, y el aviso trae su total en pesos', async () => {
+    p.expense.findFirst.mockResolvedValue(null)
+    await expect(importExpenseFromXml('v1', enDolares, {})).rejects.toThrow(/^Esta factura está en USD.*\$2,030\.00 pesos\.$/)
+    await expect(importExpenseFromXml('v1', enDolares, {})).rejects.toBeInstanceOf(BadRequestError)
+    expect(p.expense.create).not.toHaveBeenCalled()
+  })
+
+  it('en dólares y ya registrada a mano con su UUID: dice que ya está, no que la registre otra vez', async () => {
+    p.expense.findFirst.mockResolvedValue({ id: 'exp1' })
+    await expect(importExpenseFromXml('v1', enDolares, {})).rejects.toThrow(
+      'Este gasto ya fue registrado (folio fiscal o comprobante duplicado).',
+    )
+    expect(p.expense.findFirst.mock.calls[0][0].where).toEqual({
+      organizationId: 'org1',
+      rfc: 'EKU9003173C9',
+      dedupeKey: '6128396F-C09B-4EC6-8699-43C5F7E3B230',
+    })
+    expect(p.expense.create).not.toHaveBeenCalled()
+  })
+
+  it('en dólares y sin UUID no se compara con lo registrado: su importe en dólares coincidiría con uno en pesos', async () => {
+    p.expense.findFirst.mockResolvedValue({ id: 'exp1' })
+    const sinUuid = enDolares.replace(/ UUID="[^"]*"/, '')
+    await expect(importExpenseFromXml('v1', sinUuid, {})).rejects.toThrow(/^Esta factura está en USD/)
   })
 })

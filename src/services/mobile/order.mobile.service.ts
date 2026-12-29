@@ -1,4 +1,5 @@
 import { ANTICIPO_DE_LA_CITA, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
+import { decirCuantosSonEnTx, juntarCuantosSonEnTx } from '@/services/reservation/cuantosSon'
 import {
   esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
@@ -374,6 +375,7 @@ import {
   horaDeLaVenta,
   precioMostradoValido,
   rastroDePreciosRespetados,
+  seVendioPorPeso,
   type CambioDePrecio,
   type PrecioRespetado,
 } from './precioQueVioElCliente'
@@ -506,6 +508,8 @@ export interface CreateOrderInput {
   performedBy?: string
   /** D13 (server-owned): la sesión del token. Una venta de la cola con un vendedor dado de baja queda a su nombre. */
   sesionStaffId?: string
+  /** hz:20d9a92c:D1: quién tenía la sesión en la caja al cobrar una venta de la cola. Lo dice el aparato: sólo para «Lo aplicó», nunca para permisos. */
+  operadorId?: string
   /** hz:e0b12f00:D2 (server-owned): la membresía de quien autorizó el descuento de cuenta que regala (el gerente del PIN o quien llama). */
   regaloAutorizadoPor?: string
   /**
@@ -1704,9 +1708,9 @@ function sinLlavesDeLineaRepetidas(items: CreateOrderItemInput[]): CreateOrderIt
  *   resuelve el SERVER desde `Terminal.fulfillmentAreaId`; `null`/undefined deja las
  *   líneas sin área ("se entrega en la caja, al momento"), que es el caso de todos
  *   los flujos que no son vales.
- * @param precioMostrado activa «se cobra el precio que vio el cliente» (la venta de mostrador y los sueltos de una venta de vales). SIN él,
- *   todo queda como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (emitir un vale, presupuestos), no se
- *   consulta el historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
+ * @param precioMostrado activa «se cobra el precio que vio el cliente» (la venta de mostrador, emitir un vale y los sueltos de una venta de
+ *   vales). SIN él, todo queda como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (vale de caja externa,
+ *   presupuestos), no se consulta el historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
  * @param db cliente de la transacción de quien llama; sin él, `prisma`. Quien lo pasa ya hizo el chequeo de preparación
  *   antes de abrir su transacción (ese chequeo consulta con su propio cliente).
  */
@@ -1963,7 +1967,8 @@ export async function buildOrderItemsData(
     // non-weighted product (or missing weight on a weighted one) is a 400 —
     // explicit over silent (spec D4, pregunta 2).
     const rawWeightKg = item.weightQuantity != null ? Number(item.weightQuantity) : null
-    if (product.soldByWeight) {
+    const porPeso = seVendioPorPeso(product.soldByWeight, item.weightQuantity, enLaCola)
+    if (porPeso) {
       if (rawWeightKg == null || !Number.isFinite(rawWeightKg) || rawWeightKg <= 0) {
         throw new BadRequestError(`El producto "${product.name}" se vende por peso: captura los kilos.`)
       }
@@ -1987,9 +1992,7 @@ export async function buildOrderItemsData(
     // la vieja (`importePorPesoDeLaPeticionCents`).
     // El precio es el de la LÍNEA (el respetado o el de la base); peso, extras y descuento de línea no cambian.
     const precio = decidido?.producto ?? product.price
-    const lineBase = product.soldByWeight
-      ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100
-      : Number(precio) * item.quantity
+    const lineBase = porPeso ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100 : Number(precio) * item.quantity
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
 
@@ -2007,7 +2010,7 @@ export async function buildOrderItemsData(
     const ajusteCents = precioMostrado && !item.isCortesia ? precioMostradoValido(item.adjustedUnitPrice) : null
     const lineaAjustadaCents =
       ajusteCents !== null && ajusteCents >= 1 && ajusteCents < Math.round(Number(precio) * 100)
-        ? product.soldByWeight
+        ? porPeso
           ? Math.round(weightKg! * ajusteCents)
           : ajusteCents * item.quantity
         : null
@@ -2031,7 +2034,14 @@ export async function buildOrderItemsData(
     } else if (appliedDiscount) {
       // «El centavo» (30-oct): también sin ajuste, el monto en centavos enteros como las apps ($21.35 al 10 %: 2.14, no 2.13);
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
-      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
+      // hz:2790c379:D8: en un VALE se juzga con los precios de HOY, como antes de respetar el que vio el cliente: el más bajo de cada parte
+      // puede quedar abajo del mínimo aunque ni lo visto ni lo de hoy lo estén, y un vale no se rechaza por precio.
+      const deHoy = () =>
+        (product.soldByWeight
+          ? importePorPesoDeLaPeticionCents(Number(product.price), weightKg!) / 100
+          : Number(product.price) * item.quantity) +
+        itemModifierIds.reduce((sum, modifierId) => sum + Number(modifiers.find(m => m.id === modifierId)?.price ?? 0), 0) * item.quantity
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, esVale ? deHoy() : itemTotal)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
     } else if (automatico?.entra) {
       const { name, value } = automatico
@@ -2062,8 +2072,8 @@ export async function buildOrderItemsData(
       categoryName: product.category?.name || null,
       quantity: item.quantity,
       unitPrice: new Prisma.Decimal(Number(precio)),
-      weightQuantity: product.soldByWeight ? new Prisma.Decimal(weightKg!) : null,
-      weightUnit: product.soldByWeight ? ('KILOGRAM' as const) : null,
+      weightQuantity: porPeso ? new Prisma.Decimal(weightKg!) : null,
+      weightUnit: porPeso ? ('KILOGRAM' as const) : null,
       discountAmount: new Prisma.Decimal(discountAmount),
       appliedDiscountId: borrado ? null : appliedDiscount?.id || (quedaElAutomatico && automatico.entra ? automatico.discountId : null),
       taxAmount: new Prisma.Decimal(0),
@@ -2319,7 +2329,15 @@ type RenglonRegalado = {
 /** El rastro de las cortesías de una venta nueva, en su transacción: UNA fila «Cortesía», su `OrderAction` y su bitácora por renglón. */
 export async function registrarCortesiasEnTx(
   tx: Prisma.TransactionClient,
-  p: { venueId: string; orderId: string; actor: string; renglones: RenglonRegalado[]; deValeV7?: boolean },
+  p: {
+    venueId: string
+    orderId: string
+    actor: string
+    /** De la cola sin red: el puesto (`StaffVenue`) de quien cobró, que firma «Lo aplicó» en vez de quien subió la venta. */
+    quienCobro?: string | null
+    renglones: RenglonRegalado[]
+    deValeV7?: boolean
+  },
 ): Promise<void> {
   if (p.renglones.length === 0) return
   const enCortesia = (r: RenglonRegalado) => ({ id: r.id, brutoPesos: Number(r.total), motivo: r.cortesiaReason })
@@ -2331,7 +2349,7 @@ export async function registrarCortesiasEnTx(
     data: filaDeCortesias({
       orderId: p.orderId,
       renglones: p.renglones.map(enCortesia),
-      appliedById: actorStaffVenue?.id ?? null,
+      appliedById: p.quienCobro ?? actorStaffVenue?.id ?? null,
       deValeV7: p.deValeV7,
     }),
   })
@@ -3042,14 +3060,23 @@ export async function crearVentaDeMostradorEnTx(
       ? await membresiaDeLaSesion(tx, venueId, input.performedBy)
       : null
   const aprobador = input.aprobacionDelDescuento ? (input.aprobacionDelDescuento.porPin ?? sesionQueAplica) : null
+  // hz:20d9a92c:D1: en la cola, quien cobró según la caja (`operadorId`); si es del negocio firma TODA fila que alguien puso, pida o no
+  // aprobación (Codex r1 y r2): la sesión que llega es de quien SUBE la venta, que puede ser otra persona.
+  const quienCobro =
+    enLaCola && input.operadorId
+      ? ((await tx.staffVenue.findFirst({ where: { staffId: input.operadorId, venueId }, select: { id: true } }))?.id ?? null)
+      : null
   /**
    * D4: la fila de un descuento que pidió aprobación lleva a la sesión y a su aprobador (si no trae ya otro: el del regalo de D2).
    * D4 r5: de la cola sin acreditación, a la sesión y sin aprobador.
    */
-  const conAprobador = <T extends { appliedById?: string | null; authorizedById?: string | null }>(fila: T, pide: boolean): T =>
-    pide && (aprobador || sinAprobacionEnLaCola)
-      ? { ...fila, appliedById: sesionQueAplica ?? fila.appliedById, authorizedById: fila.authorizedById || aprobador }
-      : fila
+  const conAprobador = <T extends { appliedById?: string | null; authorizedById?: string | null }>(fila: T, pide: boolean): T => ({
+    ...fila,
+    ...(pide && (aprobador || sinAprobacionEnLaCola)
+      ? { appliedById: sesionQueAplica ?? fila.appliedById, authorizedById: fila.authorizedById || aprobador }
+      : {}),
+    ...(quienCobro ? { appliedById: quienCobro } : {}),
+  })
   /** D22: lo que entró sin aprobación, para el aviso al dueño después del commit. */
   const sinAprobacion: NonNullable<VentaDeMostradorCreada['sinAprobacion']> = []
   /** D4 r5: el rastro de un descuento que pedía aprobación y entró de la cola sin ella, en ESTA transacción (como el regalo de D2). */
@@ -3273,13 +3300,12 @@ export async function crearVentaDeMostradorEnTx(
   const discountedItems = createdOrder.items.filter(
     (item: any) => (item.appliedDiscountId || borradosPorRenglon.has(item.id)) && !rebajadosSolos.has(item.id),
   )
+  // hz:20d9a92c:D1: «Lo aplicó» es la SESIÓN que cobra, no el vendedor elegido, que sigue siendo el de la venta. Sin membresía aquí
+  // (dueño de la organización), sin autor; como en la TPV (D5). De la cola manda `quienCobro`; sin él, el vendedor, como siempre.
+  const quienAplica = enLaCola ? validatedStaffId : (input.sesionStaffId ?? input.performedBy ?? validatedStaffId)
+  const llevaDescuento = discountedItems.length > 0 || ajustesDePrecio.length > 0 || !!orderDiscount || (input.discount ?? 0) > 0
   const appliedByStaffVenue =
-    validatedStaffId && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
-      ? await tx.staffVenue.findFirst({
-          where: { staffId: validatedStaffId, venueId },
-          select: { id: true },
-        })
-      : null
+    quienAplica && llevaDescuento ? await tx.staffVenue.findFirst({ where: { staffId: quienAplica, venueId }, select: { id: true } }) : null
   // D6 · B: el juicio del descuento de cuenta, con lo que la venta aplica. Con el PIN de un gerente o de la cola sin permiso, lo puso
   // quien pidió el PIN (o la sesión), no el vendedor elegido (como D4); su autorizador queda en la fila.
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(
@@ -3311,6 +3337,7 @@ export async function crearVentaDeMostradorEnTx(
     },
     !!simulacro,
   )
+  if (quienCobro) autoridadDeLaCuenta.aplico = quienCobro // también en la bitácora
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
   const ajusteDelRenglon = new Map(ajustesDePrecio.map(a => [a.itemId, a.pesos]))
@@ -3384,6 +3411,7 @@ export async function crearVentaDeMostradorEnTx(
     venueId,
     orderId: createdOrder.id,
     actor: input.performedBy!,
+    quienCobro,
     renglones: createdOrder.items.filter(item => item.isCortesia),
   })
 
@@ -4722,6 +4750,7 @@ export async function updateOrderDetailsInTransaction(
   // Cambiar el conteo de comensales puede disparar (o retirar) el cargo
   // automático por grupo — el cargo debe seguir al conteo, no quedarse pegado.
   if (input.covers != null) {
+    await decirCuantosSonEnTx(tx, venueId, orderId, input.covers)
     const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
     await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, charges)
   }
@@ -6303,6 +6332,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
         // Un cheque POR ASIENTO es de UNA persona: heredar los covers de la
         // mesa inflaría el conteo y dispararía cargos automáticos por grupo.
         covers: 1,
+        divididaDeId: source.id,
         cobrosPorServicioQuitados,
         customerName: nombreDeLaCuenta ? `${nombreDeLaCuenta} · Asiento ${seat}` : `Asiento ${seat}`,
         servedById: source.servedById,
@@ -6757,6 +6787,8 @@ export async function mergeOrdersInTransaction(
     await tx.orderServiceCharge.updateMany({ where: { id: { in: cargosQuePasan.map(c => c.id) } }, data: { orderId: target.id } })
   }
   await tx.orderServiceCharge.deleteMany({ where: { orderId: source.id } })
+  // hz:dfe25992:D22: cuántos hay en la mesa. «Deshacer» no junta a nadie: es la misma cuenta.
+  if (!separacion) await juntarCuantosSonEnTx(tx, venueId, target.id, source.id)
 
   // Codex r5 #3: el IVA aparte del origen viaja con sus renglones; el origen cancelado queda fiscalmente no cobrable. Sólo el
   // positivo: un negativo viejo (el motor de antes de D16) no le baja la deuda al destino.

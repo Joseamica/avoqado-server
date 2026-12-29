@@ -1,7 +1,8 @@
-import { Prisma } from '@prisma/client'
+import { Prisma, type ProductType } from '@prisma/client'
 import cuid from 'cuid'
 import { ConflictError } from '../../errors/AppError'
 import type { CatalogPublicationResultLine } from '../../types/master-catalog'
+import { exigirTipoFijo } from '../reservation/tipoFijo'
 import { hashCatalogManagedFieldsV1 } from './catalogHash.service'
 import type { CatalogPublicationApplyLine, CatalogPublicationJson } from './catalogPublication.types'
 
@@ -39,6 +40,18 @@ function requireExactCount(actual: number, expected: number): void {
 
 async function writeProducts(tx: Prisma.TransactionClient, lines: CatalogPublicationApplyLine[]): Promise<void> {
   const changed = lines.map(line => ({ line, patch: changedPatch(line) })).filter(entry => Object.keys(entry.patch).length > 0)
+  // hz:3b3000c9:D4: publicar tampoco le cambia el tipo a lo que se agenda. Pocas líneas cambian de tipo; lo demás no lee nada.
+  const conTipo = new Map(
+    changed.filter(({ patch }) => patch.type !== undefined).map(({ line, patch }) => [line.productId, patch.type as ProductType]),
+  )
+  for (const ids of chunks([...conTipo.keys()])) {
+    const productos = await tx.product.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, type: true },
+      take: ids.length,
+    })
+    for (const producto of productos) exigirTipoFijo(producto, conTipo.get(producto.id))
+  }
   for (const chunk of chunks(changed)) {
     const values = chunk.map(({ line, patch }) => Prisma.sql`(${line.productId}, ${line.venueId}, ${json(patch)}::jsonb)`)
     // WHY: One VALUES-driven statement applies up to 500 heterogeneous Product

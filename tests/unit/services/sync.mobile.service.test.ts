@@ -2976,8 +2976,41 @@ describe('KDS_TICKET_MARK — marcas de cocina hechas sin red (etapa 3 del KDS)'
     expect(ack.status).toBe('ACKED')
   })
 
-  it('pide orders:update', () => {
-    expect(requiredPermissionForIntent('KDS_TICKET_MARK')).toBe('orders:update')
+  // hz:2eb4740a:D9: «salió en papel» la manda la caja sola tras imprimir; LISTO lo toca la cocina.
+  it.each([
+    ['FALLBACK_PRINTED', 'orders:read'],
+    ['BUMP', 'orders:update'],
+    ['BORRAR', 'orders:update'],
+    [undefined, 'orders:update'],
+  ])('la marca %p pide %s', (action, permission) => {
+    expect(requiredPermissionsForIntent({ id: 'k1', type: 'KDS_TICKET_MARK', payload: { action } })).toEqual([permission])
+  })
+
+  it.each([
+    ['FALLBACK_PRINTED', 'ACKED', 1],
+    ['BUMP', 'REJECTED', 0],
+  ])('quien no puede cambiar cuentas: %s ⇒ %s', async (action, status, veces) => {
+    const params = baseParams([{ id: 'k1', type: 'KDS_TICKET_MARK', payload: { sourceKey: 'round:rk-1:st-1', action } }])
+    params.authorizeIntent.mockImplementation((_intent: any, permission: string) => permission !== 'orders:update')
+    const [ack] = await processIntents(params)
+    expect(ack.status).toBe(status)
+    expect(markKitchenTicketMock).toHaveBeenCalledTimes(veces)
+  })
+
+  // Codex código r1 #1: con sólo «Ver cuentas» el aviso entra (nada que revisar), pero no le quita la comanda a la pantalla de cocina.
+  it.each([
+    ['quien manda rondas', ['orders:read', 'orders:create'], false],
+    ['quien cobra', ['orders:read', 'payments:create'], false],
+    ['quien cambia cuentas', ['orders:read', 'orders:update'], false],
+    ['quien sólo ve cuentas', ['orders:read'], true],
+  ])('«salió en papel» de %s ⇒ ACKED', async (_quien, tiene, soloNota) => {
+    const params = baseParams([
+      { id: 'k1', type: 'KDS_TICKET_MARK', payload: { sourceKey: 'round:rk-1:st-1', action: 'FALLBACK_PRINTED' } },
+    ])
+    params.authorizeIntent.mockImplementation((_intent: any, permission: string) => tiene.includes(permission))
+    const [ack] = await processIntents(params)
+    expect(ack.status).toBe('ACKED')
+    expect(markKitchenTicketMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'FALLBACK_PRINTED', soloNota }))
   })
 })
 

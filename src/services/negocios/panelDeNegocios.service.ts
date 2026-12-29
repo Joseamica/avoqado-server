@@ -41,7 +41,9 @@ export interface Cifras {
   /** «Sin cobrar»: lo que deben las cuentas abiertas. */
   unpaid: number
   transactions: number
-  /** `collected` entre las transacciones, ya redondeada: la de varias sucursales sale de sumar `collected`, no de estas medias. */
+  /** Ventas: una pagada en varios cobros cuenta una vez. */
+  salesCount: number
+  /** `collected` entre las ventas (`salesCount`), ya redondeada: la de varias sucursales sale de sumar `collected`, no de estas medias. */
   averageSale: number
   /** Lo cobrado en pesos, sin propina y sin restar reembolsos. */
   collected: number
@@ -98,7 +100,7 @@ const centavos = (pesos: number) => Math.round(pesos * 100)
 
 function cifrasDe(filas: FilaDeVentas[]): Cifras {
   const { charged: collected, ...total } = sumarFilas(filas)
-  return { ...total, collected, averageSale: total.transactions > 0 ? Math.round(centavos(collected) / total.transactions) / 100 : 0 }
+  return { ...total, collected, averageSale: total.salesCount > 0 ? Math.round(centavos(collected) / total.salesCount) / 100 : 0 }
 }
 
 /** Falso si no se pudo leer: no se sabe. */
@@ -144,6 +146,7 @@ async function cobrosDelQrAnterior(venueId: string, { zona, ...rango }: RangoDeZ
           netSales: importe,
           unpaid: 0,
           transactions: 1,
+          salesCount: 1,
           charged: importe,
         })
       }
