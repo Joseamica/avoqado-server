@@ -5,6 +5,7 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
+import { noRebajarDosVecesEnTx } from '../mobile/separarCuenta/espejoDeUnRenglon'
 import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
 import { separadaDe } from '../mobile/separarCuenta/unirPartes'
@@ -21,7 +22,7 @@ import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { AreaTicketInventoryReservationStatus, Order, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
+import { AreaTicketInventoryReservationStatus, Order, OrderDiscount, OrderStatus, PaymentStatus, Prisma } from '@prisma/client'
 import {
   NotFoundError,
   BadRequestError,
@@ -90,13 +91,10 @@ import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import {
   aCentavos,
   comoJson,
-  enSuAmbito,
   importesDeLasFilas,
-  leerReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
-  seRecalculaDentroDeSuAmbito,
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
 import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
@@ -2558,26 +2556,7 @@ export async function addItemsToOrder(
         if (!enLaCola && [...decisiones.values()].some(d => !d.entra)) {
           throw new BadRequestError('Un descuento de esta ronda no se pudo comprobar. Quítalo y vuelve a enviarla.', AUTO_DISCOUNT_INVALIDO)
         }
-        // El mismo descuento puesto a mano en la cuenta (el % de una categoría desde la terminal) se recalcula con lo que llega: si cubre este
-        // producto ya lo rebaja él, y el automático sería la misma rebaja dos veces.
-        const deLaRonda = idsDeAutomaticos([...decisiones.values()].map(decision => ({ decision })))
-        const puestos = await tx.orderDiscount.findMany({
-          where: { orderId: order.id, discountId: { in: deLaRonda }, reparto: { path: ['espejo'], equals: false } },
-          select: { id: true, discountId: true, type: true, value: true, amount: true, appliedToItemIds: true, reparto: true },
-          orderBy: { id: 'asc' },
-          take: 100, // de toda la cuenta hay a lo más una por descuento
-        })
-        const yaLoCubre = (d: DecisionAutomatica, { id: productId, categoryId }: { id: string; categoryId: string | null }) =>
-          d.entra &&
-          puestos.some(
-            f =>
-              f.discountId === d.discountId &&
-              seRecalculaDentroDeSuAmbito(f) &&
-              enSuAmbito({ id: '', total: 0, discountAmount: 0, productId, product: { categoryId } }, leerReparto(f.reparto)!),
-          )
-        const decididos = conAutomatico
-          .map(({ llave, item, producto }) => ({ item, producto, decision: decisiones.get(llave)! }))
-          .filter(({ decision, producto }) => !yaLoCubre(decision, producto))
+        const decididos = conAutomatico.map(({ llave, item }) => ({ item, decision: decisiones.get(llave)! }))
         // Order → Discount, por id y antes de escribir cualquier renglón de producto: sólo frena que los borren, no a otra mesa con el mismo
         // descuento (el candado del contador va al final, al sumar). El que el dueño ya borró no regresa: el renglón entra igual, sin liga.
         for (const { item, decision } of await desligarBorradosEnTx(tx, venueId, decididos)) automaticoDe.set(item, decision)
@@ -3056,11 +3035,14 @@ export async function addItemsToOrder(
       }
       // Cada renglón rebajado, su fila (espejo) y su uso, antes de volver a sumar la cuenta: uno por fila y con su marca, para que anular
       // ese renglón o quitarle el descuento devuelva el suyo y sólo el suyo.
+      const suyas: OrderDiscount[] = []
       for (const { itemId, decision, pesos } of automaticos) {
         if (!decision.entra) continue
         const fila = filaDelAutomatico({ orderId, itemId, decision, pesos })
-        await tx.orderDiscount.create({ data: { ...fila, usoContado: decision.discountId !== null } })
+        suyas.push(await tx.orderDiscount.create({ data: { ...fila, usoContado: decision.discountId !== null } }))
       }
+      // Si ese mismo descuento ya estaba puesto a mano en la cuenta (el % de una categoría desde la terminal), no cubre estos renglones.
+      await noRebajarDosVecesEnTx(tx, orderId, suyas)
       const quien = precioMostrado?.staffId ?? null
       await sumarUsosDeVentaEnTx(tx, { venueId, orderId, discountIds: idsDeAutomaticos(automaticos), enLaCola, quien, unoPorFila: true })
       await anotarAutomaticosSinComprobarEnTx(tx, {

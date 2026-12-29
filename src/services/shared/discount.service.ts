@@ -244,7 +244,7 @@ export function buildItemDiscountRow(input: ItemDiscountRowInput): Prisma.OrderD
     appliedById,
     appliedToItemIds: [itemId],
     // B2: el descuento ya vive en el renglón; la fila lo DUPLICA para cabecera y reportes ⇒ espejo (la factura no lo cuenta).
-    reparto: comoJson(nuevoRepartoDirigido(amountPesos, { [itemId]: amountPesos }, { espejo: true })),
+    reparto: comoJson(nuevoRepartoDirigido(amountPesos, { [itemId]: amountPesos }, { espejo: true, descuentoId: discount.id })),
   }
 }
 

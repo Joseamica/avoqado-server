@@ -4,6 +4,7 @@
  */
 import type { OrderDiscount, Prisma } from '@prisma/client'
 import { aCentavos, comoJson, leerReparto } from '@/services/shared/repartoDescuento'
+import { TOPE_DE_FILAS_AL_SEPARAR } from './separacionCuadra'
 
 /** Lo que hay que leer de la fila para saberlo. */
 export const COLUMNAS_DEL_ESPEJO = {
@@ -35,18 +36,32 @@ export async function mudarDeCuentaEnTx(tx: Prisma.TransactionClient, filas: Arr
   await tx.orderDiscount.updateMany({ where: { id: { in: filas.map(f => f.id) }, orderId: de }, data: { orderId: a } })
 }
 
+type DelCatalogo = Pick<OrderDiscount, 'discountId' | 'name' | 'type' | 'reparto'>
+const deQueDescuento = (f: DelCatalogo) => f.discountId ?? leerReparto(f.reparto)?.descuentoId
+/** Aunque el dueño ya lo haya borrado. Una fila de antes de guardar su id sólo deja nombre y tipo; el % no: pudo cambiarlo entre las dos. */
+function sonDelMismoDescuento(a: DelCatalogo, b: DelCatalogo): boolean {
+  const [deA, deB] = [deQueDescuento(a), deQueDescuento(b)]
+  return deA && deB ? deA === deB : a.name === b.name && a.type === b.type
+}
+
 /**
- * Al juntar: el producto que llega ya rebajado por un descuento queda fuera de ese MISMO descuento puesto a mano en el destino (el % de una
- * categoría, que se recalcula con lo que llega). Si no, se rebajaría dos veces.
+ * Un producto que llega ya rebajado por un descuento, en una ronda o al juntar, conserva el que vio el cliente: queda fuera de ese MISMO
+ * descuento puesto a mano en la cuenta (el % de una categoría, que se recalcula con lo que llega). Si no, se rebajaría dos veces.
  */
 export async function noRebajarDosVecesEnTx(
   tx: Prisma.TransactionClient,
-  delDestino: Array<Fila & { id: string; discountId: string | null }>,
-  queLlegan: Array<Fila & { discountId: string | null }>,
+  orderId: string,
+  queLlegan: Array<Fila & DelCatalogo>,
 ): Promise<void> {
-  for (const fila of delDestino) {
+  if (queLlegan.length === 0) return
+  const deLaCuenta = await tx.orderDiscount.findMany({
+    where: { orderId, reparto: { path: ['espejo'], equals: false } },
+    select: { id: true, discountId: true, name: true, type: true, reparto: true },
+    take: TOPE_DE_FILAS_AL_SEPARAR,
+  })
+  for (const fila of deLaCuenta) {
     const reparto = leerReparto(fila.reparto)
-    const yaRebajados = queLlegan.filter(f => f.discountId !== null && f.discountId === fila.discountId).map(f => renglonDelEspejo(f)!)
+    const yaRebajados = queLlegan.filter(f => sonDelMismoDescuento(f, fila)).map(f => renglonDelEspejo(f)!)
     if (!reparto?.ambito || yaRebajados.length === 0) continue
     const ambitoPorRenglon = { ...reparto.ambitoPorRenglon, ...Object.fromEntries(yaRebajados.map(id => [id, false])) }
     await tx.orderDiscount.update({ where: { id: fila.id }, data: { reparto: comoJson({ ...reparto, ambitoPorRenglon }) } })

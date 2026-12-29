@@ -1077,6 +1077,7 @@ function cuentaConLaFilaNueva(
     ...(discount.alcance === 'DIRIGIDO'
       ? nuevoRepartoDirigido(pedido, discount.pesosPorRenglon ?? {}, {
           espejo: false,
+          descuentoId: discount.discountId,
           ambito: discount.ambito ?? null,
           ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,

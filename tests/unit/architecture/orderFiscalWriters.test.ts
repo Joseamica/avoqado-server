@@ -249,6 +249,7 @@ const DISCOUNTS = 'tests/integration/payments/discountMoney.atomic.integration.t
 const MOBILE_T1 = 'tests/integration/mobile/mobileMoney.atomic.integration.test.ts'
 const MOBILE_T4 = 'tests/integration/mobile/mobileWriters.atomic.integration.test.ts'
 const PRODUCTO = 'tests/integration/mobile/separarConDescuentoDeProducto.int.test.ts'
+const EN_MESAS = 'tests/integration/mobile/automaticoEnMesas.integration.test.ts'
 const KDS = 'tests/integration/mobile/outOfStock.test.ts'
 const POS = 'tests/integration/pos-sync/posSyncWriters.atomic.integration.test.ts'
 const CAPTURE = 'tests/integration/fiscal/writerCapture.test.ts'
@@ -574,12 +575,14 @@ const WRITERS: Record<string, Writer> = {
   },
   'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx': {
     class: 'CALLER_LOCKED',
-    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
-    proof: proof(
-      'tests/integration/mobile/automaticoEnMesas.integration.test.ts',
-      'mergeOrders',
-      'al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces',
-    ),
+    callers: [
+      'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
+      'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
+    ],
+    proof: [
+      ...proof(EN_MESAS, 'mergeOrders', 'al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces'),
+      ...proof(EN_MESAS, 'addItemsToOrder', 'la TERMINAL vuelve a mandar su carrito con otra cantidad: la de mano sigue sin cubrirlo'),
+    ],
   },
   'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
     class: 'CALLER_LOCKED',

@@ -32,6 +32,11 @@ export type RepartoDescuento = {
    * B2c lo usa para retirarla si ese renglón se borra o se regala).
    */
   renglones: Record<string, number>
+  /**
+   * hz:3d4be3d8:D3: el id del descuento del catálogo del que salió la fila. Al borrarlo, la base vacía `OrderDiscount.discountId`; esto
+   * queda, para reconocer que dos filas son del mismo (`noRebajarDosVecesEnTx`). Ausente = de antes, o no salió del catálogo.
+   */
+  descuentoId?: string
   /** Sólo DIRIGIDO: el ámbito de un % del motor por artículo o categoría; con él, un recálculo lo re-deriva dentro (P1). */
   ambito?: Ambito | null
   /**
@@ -263,6 +268,7 @@ export function nuevoRepartoDirigido(
   pesosPorRenglon: Record<string, unknown>,
   o: {
     espejo: boolean
+    descuentoId?: string | null
     ambito?: Ambito | null
     ambitoPorRenglon?: Record<string, boolean> | null
     tope?: number | null
@@ -289,6 +295,7 @@ export function nuevoRepartoDirigido(
     conPromociones: null,
     espejo: o.espejo,
     renglones: Object.fromEntries(ids.map((id, i) => [id, partes[i] ?? 0] as const)),
+    ...(o.descuentoId ? { descuentoId: o.descuentoId } : {}),
     ...(o.ambito ? { ambito: o.ambito } : {}),
     ...(o.ambito && o.ambitoPorRenglon ? { ambitoPorRenglon: { ...o.ambitoPorRenglon } } : {}),
     ...(o.tope != null ? { tope: o.tope } : {}),
@@ -391,6 +398,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(conBase ? { base: base as string[] } : {}),
     espejo: r.espejo,
     renglones,
+    ...(typeof r.descuentoId === 'string' ? { descuentoId: r.descuentoId } : {}),
     ...(ambito ? { ambito: { productos: ambito.productos as string[], categorias: ambito.categorias as string[] } } : {}),
     ...(typeof r.tope === 'number' ? { tope: r.tope } : {}),
     ...(typeof r.reduceImpuesto === 'boolean' ? { reduceImpuesto: r.reduceImpuesto } : {}),
@@ -421,6 +429,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     a.alcance === b.alcance &&
     a.conPromociones === b.conPromociones &&
     a.espejo === b.espejo &&
+    a.descuentoId === b.descuentoId &&
     a.tope === b.tope &&
     a.reduceImpuesto === b.reduceImpuesto &&
     !!a.deValeV7 === !!b.deValeV7 &&

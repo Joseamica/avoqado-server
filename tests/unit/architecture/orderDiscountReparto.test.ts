@@ -274,7 +274,7 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['orderId: de }', 'data: { orderId: a }'],
   },
-  // hz:3d4be3d8:D3: al juntar, sólo anota qué renglones quedan fuera del % a mano; su importe lo recalcula después quien junta.
+  // hz:3d4be3d8:D3: sólo anota qué renglones quedan fuera del % a mano; su importe lo recalcula después quien llama (la ronda, juntar).
   'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx': {
     clase: 'SOLO_MARCA',
     marcas: ['data: { reparto: comoJson({ ...reparto, ambitoPorRenglon }) }'],

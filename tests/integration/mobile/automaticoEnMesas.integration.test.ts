@@ -385,40 +385,87 @@ describe('🔴 lo que ya había en la cuenta', () => {
     ])
   })
 
-  // El mesero ya puso en la TERMINAL, a mano, el mismo «10 % en Bebidas» que la caja pone sola: esa fila se recalcula con cada ronda.
+  // El mesero ya puso en la TERMINAL, a mano, el mismo «10 % en Bebidas» que la caja pone sola: esa fila se recalcula con cada ronda. El
+  // renglón conserva el que vio el cliente y la fila puesta a mano no lo cubre.
   describe('el mismo descuento ya estaba puesto a mano en la cuenta', () => {
-    const conElDiez = async (cambio: object = {}) => {
-      descuento = await crearDescuento({ name: 'Diez', value: D(10), scope: 'CATEGORY', targetCategoryIds: [categoryId], ...cambio })
-      const p = await producto()
+    const conElDiez = async (precio = 100) => {
+      descuento = await crearDescuento({ name: 'Diez', value: D(10), scope: 'CATEGORY', targetCategoryIds: [categoryId] })
+      const p = await producto(precio)
       const orderId = (await enviar(await mesa(), [sin(p.id)])).id
-      expect(await applyPredefinedDiscount(venueId, orderId, descuento.id, undefined)).toMatchObject({ success: true, amount: 10 })
-      return { p, orderId, diez: () => firmada({ value: 10 }) }
+      await ponerAMano(orderId)
+      return { p, orderId, diez: () => firmada({ name: 'Diez', value: 10 }) }
+    }
+    const ponerAMano = async (orderId: string) =>
+      expect(await applyPredefinedDiscount(venueId, orderId, descuento.id, undefined)).toMatchObject({ success: true })
+    const laDeMano = async (orderId: string) => (await guardada(orderId)).orderDiscounts.find(f => !f.isAutomatic)!
+    const borrarlo = () => deleteDiscount(venueId, descuento.id)
+    /** Una fila escrita antes de guardar de qué descuento salió: al borrarlo sólo quedan su nombre y su tipo. */
+    const comoLasDeAntes = async (orderId: string) => {
+      for (const { id, reparto } of (await guardada(orderId)).orderDiscounts) {
+        const deAntes = { ...(reparto as Prisma.JsonObject) }
+        delete deAntes.descuentoId
+        await prisma.orderDiscount.update({ where: { id }, data: { reparto: deAntes as Prisma.InputJsonValue } })
+      }
+    }
+    /** Lo que paga cada renglón, en su orden: su importe menos lo suyo y menos lo que le reparte la fila de la cuenta. Suman el total. */
+    const pagan = (o: Cuenta) => {
+      const deLaCuenta = o.orderDiscounts.map(f => f.reparto as any).filter(r => !r.espejo)
+      const cents = o.items.map(
+        i => Math.round((Number(i.total) - Number(i.discountAmount)) * 100) - deLaCuenta.reduce((s, r) => s + (r.renglones[i.id] ?? 0), 0),
+      )
+      expect(cents.reduce((s, c) => s + c, 0)).toBe(Math.round(Number(o.total) * 100))
+      return cents.map(c => c / 100)
     }
 
-    it.each(PUERTAS)('%s: otra bebida de $100 paga $90, no $80, y no gasta otro uso', async (_n, mandar) => {
+    it.each(PUERTAS)('%s: otra bebida de $100 conserva el suyo y paga $90, no $80', async (_n, mandar) => {
       const { p, orderId, diez } = await conElDiez()
-      const antes = await usos()
+      const antes = (await usos())!
       const cuenta = await mandar(orderId, [renglon(p.id, diez())])
-      expect(dinero(cuenta)).toEqual([200, 20, 180])
+      expect([dinero(cuenta), pagan(cuenta)]).toEqual([
+        [200, 20, 180],
+        [90, 90],
+      ])
       expect(cuenta.items.map(i => [Number(i.discountAmount), i.appliedDiscountId])).toEqual([
         [0, null],
-        [0, null],
+        [10, descuento.id],
       ])
-      expect(cuenta.orderDiscounts.map(f => [f.discountId, Number(f.amount), f.isAutomatic])).toEqual([[descuento.id, 20, false]])
-      expect([await usos(), await motivos(orderId)]).toEqual([antes, []])
+      expect(cuenta.orderDiscounts.map(f => [f.discountId, Number(f.amount), f.isAutomatic])).toEqual([
+        [descuento.id, 10, false],
+        [descuento.id, 10, true],
+      ])
+      expect([await usos(), await motivos(orderId)]).toEqual([antes + 1, []])
+      // La siguiente bebida sin automático sí la cubre la de mano; la que ya traía el suyo sigue fuera.
+      const despues = await mandar(orderId, [sin(p.id)])
+      expect([dinero(despues), pagan(despues)]).toEqual([
+        [300, 30, 270],
+        [90, 90, 90],
+      ])
     })
 
-    it.each(PUERTAS)('%s: si esa fila no cubre el producto nuevo, entra con el suyo', async (_n, mandar) => {
+    it('al centavo: el producto entra a lo que enseñó la caja, no a su parte del % de las dos', async () => {
+      const { p, orderId, diez } = await conElDiez(99.95)
+      const [primero] = pagan(await guardada(orderId))
+      const cuenta = await enviar(orderId, [renglon(p.id, diez())])
+      expect(pagan(cuenta)).toEqual([primero, 89.95]) // 99.95 − 10.00
+    })
+
+    it.each(PUERTAS)('%s: el dueño ya lo subió a 20 %%: el producto nuevo se vio a $80 y se guarda a $80', async (_n, mandar) => {
+      const { p, orderId } = await conElDiez()
+      await updateDiscount(venueId, descuento.id, { value: 20 })
+      const cuenta = await mandar(orderId, [renglon(p.id, firmada({ name: 'Diez', value: 20 }))])
+      expect([dinero(cuenta), pagan(cuenta), await motivos(orderId)]).toEqual([[200, 30, 170], [90, 80], []])
+    })
+
+    it.each(PUERTAS)('%s: si la fila de mano no cubre el producto nuevo, entra con el suyo', async (_n, mandar) => {
       const { orderId, diez } = await conElDiez()
       // El dueño le agregó Postres después de que el mesero lo puso: la fila de la cuenta conserva lo que decía ese día.
       const postres = await prisma.menuCategory.create({ data: { venueId, name: 'Postres', slug: randomUUID() }, select: { id: true } })
       await prisma.discount.update({ where: { id: descuento.id }, data: { targetCategoryIds: [categoryId, postres.id] } })
       const flan = await producto(100, { categoryId: postres.id })
       const cuenta = await mandar(orderId, [renglon(flan.id, diez())])
-      expect(dinero(cuenta)).toEqual([200, 20, 180])
-      expect(cuenta.orderDiscounts.map(f => [Number(f.amount), f.isAutomatic])).toEqual([
-        [10, false],
-        [10, true],
+      expect([dinero(cuenta), pagan(cuenta)]).toEqual([
+        [200, 20, 180],
+        [90, 90],
       ])
     })
 
@@ -429,12 +476,135 @@ describe('🔴 lo que ya había en la cuenta', () => {
       expect(dinero(cuenta)).toEqual([200, 40, 160]) // 10 % de 200 + 20 % del nuevo
     })
 
+    it.each(PUERTAS)('%s: otro que se llama igual, con el primero ya borrado, también rebaja lo suyo', async (_n, mandar) => {
+      const { p, orderId, diez } = await conElDiez()
+      await borrarlo()
+      descuento = await crearDescuento({ name: 'Diez', value: D(10), scope: 'CATEGORY', targetCategoryIds: [categoryId] })
+      expect(dinero(await mandar(orderId, [renglon(p.id, diez())]))).toEqual([200, 30, 170]) // 10 % de 200 + 10 % del nuevo
+    })
+
+    describe.each([
+      ['', async () => {}],
+      [', con filas escritas antes de guardar de qué descuento salieron', comoLasDeAntes],
+    ] as const)('el dueño ya lo borró%s', (_n, envejecer) => {
+      it('una ronda de la cola: el producto se vio a $90 y se guarda a $90', async () => {
+        const { p, orderId, diez } = await conElDiez()
+        await envejecer(orderId)
+        const traia = [renglon(p.id, diez())]
+        await borrarlo()
+        const cuenta = await encolar(orderId, traia)
+        expect([dinero(cuenta), pagan(cuenta), await motivos(orderId)]).toEqual([[200, 20, 180], [90, 90], [['DESCUENTO_BORRADO']]])
+      })
+
+      it('juntar dos mesas: una lo traía a mano y la otra sola', async () => {
+        const { p, orderId, diez } = await conElDiez()
+        const otra = await enviar(await mesa(), [renglon(p.id, diez())])
+        await envejecer(orderId)
+        await envejecer(otra.id)
+        await borrarlo()
+        await mergeOrders(venueId, orderId, otra.id, staffId)
+        const junta = await guardada(orderId)
+        expect([dinero(junta), pagan(junta)]).toEqual([
+          [200, 20, 180],
+          [90, 90],
+        ])
+      })
+
+      it('borrado antes de que la otra mesa mandara la suya', async () => {
+        const { p, orderId, diez } = await conElDiez()
+        const traia = [renglon(p.id, diez())]
+        await envejecer(orderId)
+        await borrarlo()
+        const otra = await encolar(await mesa(), traia)
+        await mergeOrders(venueId, orderId, otra.id, staffId)
+        expect(dinero(await guardada(orderId))).toEqual([200, 20, 180])
+      })
+    })
+
     it('al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces', async () => {
       const { p, orderId, diez } = await conElDiez()
       const otra = await enviar(await mesa(), [renglon(p.id, diez())])
       expect(dinero(otra)).toEqual([100, 10, 90])
       await mergeOrders(venueId, orderId, otra.id, staffId)
       expect(dinero(await guardada(orderId))).toEqual([200, 20, 180])
+    })
+
+    it('al revés: si la caja ya lo puso sola, no se vuelve a poner a mano; y la cuenta que lo trae a mano no se junta en otra', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      const otra = await enviar(await mesa(), [renglon(p.id, diez()), sin(p.id)])
+      await expect(applyPredefinedDiscount(venueId, otra.id, descuento.id, undefined)).rejects.toMatchObject({ statusCode: 400 })
+      await expect(mergeOrders(venueId, otra.id, orderId, staffId)).rejects.toMatchObject({ statusCode: 400 })
+      expect([dinero(await guardada(otra.id)), dinero(await guardada(orderId))]).toEqual([
+        [200, 10, 190],
+        [100, 10, 90],
+      ])
+    })
+
+    it('quitar después el de mano: el producto conserva el que vio el cliente', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      await enviar(orderId, [renglon(p.id, diez())])
+      await removeOrderDiscount(venueId, orderId, (await laDeMano(orderId)).id, staffId)
+      const cuenta = await guardada(orderId)
+      expect([dinero(cuenta), pagan(cuenta)]).toEqual([
+        [200, 10, 190],
+        [100, 90],
+      ])
+    })
+
+    it('con un abono: entra a lo que vio el cliente y lo que falta cuadra', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      await payCashOrder(venueId, orderId, { amount: 5000, tip: 0, staffId, idempotencyKey: randomUUID() })
+      const cuenta = await enviar(orderId, [renglon(p.id, diez())])
+      expect([dinero(cuenta), pagan(cuenta), cuenta.paymentStatus, Number(cuenta.remainingBalance)]).toEqual([
+        [200, 20, 180],
+        [90, 90],
+        'PARTIAL',
+        130,
+      ])
+    })
+
+    it('separar, deshacer y juntar: cada producto sigue en lo suyo', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      const { items } = await enviar(orderId, [renglon(p.id, diez())])
+      const suyo = items.find(i => Number(i.discountAmount) > 0)!.id
+      // Con el de mano puesto, la cuenta no se separa (la regla de siempre).
+      await expect(splitOrderItems(venueId, orderId, [suyo], staffId)).rejects.toMatchObject({ statusCode: 400 })
+      await removeOrderDiscount(venueId, orderId, (await laDeMano(orderId)).id, staffId)
+      const antes = await guardada(orderId)
+      const separar = async () => (await splitOrderItems(venueId, orderId, [suyo], staffId)).created.id
+      const una = await separar()
+      expect([pagan(await guardada(orderId)), pagan(await guardada(una))]).toEqual([[100], [90]])
+      await mergeOrders(venueId, orderId, una, staffId, { porCuenta: true, deshacerSeparacion: true })
+      expect((await guardada(orderId)).orderDiscounts).toEqual(antes.orderDiscounts)
+      // Ya separadas, el mesero lo pone a mano en la primera y luego las junta.
+      const dos = await separar()
+      await ponerAMano(orderId)
+      await mergeOrders(venueId, orderId, dos, staffId, { porCuenta: true })
+      const junta = await guardada(orderId)
+      expect([dinero(junta), pagan(junta)]).toEqual([
+        [200, 20, 180],
+        [90, 90],
+      ])
+    })
+
+    it('la misma ronda dos veces: nada cambia, ni el uso', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      const id = randomUUID()
+      const items = [renglon(p.id, diez(), { externalId: `sync:${id}:0` })]
+      const cuenta = await enviar(orderId, items)
+      const gastados = await usos()
+      await deLaCola(orderId, items, { id })
+      expect([await guardada(orderId), await usos()]).toEqual([cuenta, gastados])
+      // Reenviada junto con otra bebida: sólo entra la nueva.
+      expect(pagan(await enviar(orderId, [...items, sin(p.id, { externalId: `sync:${id}:1` })]))).toEqual([90, 90, 90])
+    })
+
+    it('la TERMINAL vuelve a mandar su carrito con otra cantidad: la de mano sigue sin cubrirlo', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      const { items, version } = await enviar(orderId, [renglon(p.id, diez())])
+      const suyo = items.find(i => Number(i.discountAmount) > 0)!
+      await addItemsToOrder(venueId, orderId, [sin(p.id, { externalId: suyo.id, quantity: 2 })] as any, version, false)
+      expect(dinero(await guardada(orderId))).toEqual([300, 20, 280]) // la terminal conserva los $10 del renglón (fase 2)
     })
   })
 

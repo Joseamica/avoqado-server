@@ -133,11 +133,11 @@ export function filaDelAutomatico(p: {
   decision: Extract<DecisionAutomatica, { entra: true }>
   pesos: number
 }): Prisma.OrderDiscountUncheckedCreateInput {
-  const { discountId, name, value } = p.decision
+  const { discountId, name, value, rastro } = p.decision
   return buildItemDiscountRow({
     orderId: p.orderId,
     itemId: p.itemId,
-    discount: { id: discountId, type: 'PERCENTAGE', name, value },
+    discount: { id: rastro.discountId, borrado: discountId === null, type: 'PERCENTAGE', name, value },
     discountAmountPesos: p.pesos,
     appliedById: null,
     automatico: true,
