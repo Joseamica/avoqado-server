@@ -1,4 +1,4 @@
-import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
+import { corregirElTipoDeCobrar, dejarComoPagarDespues } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
@@ -151,7 +151,7 @@ import {
   assertNotCardOnlineOrderInTx,
   esCuentaDeFolioEnTx,
 } from '../online-ordering/card/guards'
-import { candadoDeLaLlave, rechazarLlaveDePagarDespues } from '../mobile/pagarDespuesLlave'
+import { candadoDeLaLlave, rechazarLlaveDePagarDespues, rechazarSiLaLlaveSeCerroEnTx } from '../mobile/pagarDespuesLlave'
 import { comensalesParaLaApp, FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
@@ -1325,19 +1325,7 @@ const pideAprobacionSinAprobador = (discount: { requiresApproval?: boolean | nul
  * la terminal diría «guardada como Pagar después» de una venta que no lo es (Codex D36 r2 #2).
  */
 async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: string): Promise<void> {
-  const marcada = await prisma.order.updateMany({
-    where: {
-      id: orderId,
-      venueId,
-      payLater: false,
-      status: 'PENDING',
-      paymentStatus: 'PENDING',
-      payments: { none: {} },
-      paymentAllocations: { none: {} },
-    },
-    data: { payLater: true },
-  })
-  if (marcada.count > 0)
+  if (await dejarComoPagarDespues(prisma, venueId, orderId))
     logger.info('🧾 [WITH ITEMS] la venta recuperada por su llave queda como «Pagar después» (D36)', { venueId, orderId })
   const ahora = await prisma.order.findFirst({
     where: { id: orderId, venueId },
@@ -1827,7 +1815,11 @@ export async function createOrderWithItems(
       async tx => {
         let anotacion: AutorizadoConPin | null = null
         // D13 (Codex r2 #4): el candado de la llave, primero (como el mostrador de /mobile): un reintento que revisa sus extras lo espera.
-        if (externalId) await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+        if (externalId) {
+          await tx.$queryRaw(candadoDeLaLlave(venueId, externalId))
+          // hz:ec8ddb18:D3: la terminal ya regresó esta venta a «Cobrar» (cerró su llave): el envío que llega tarde no crea la cuenta.
+          await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
+        }
         if (input.tableId) await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [input.tableId] })
         // D5 (Codex r1 #1): bajo el candado del cupón, contra los canjes y las ventas sin cobrar que ya lo traen.
         if (cupon) await apartarCupon(tx, venueId, cupon, input.customerId)

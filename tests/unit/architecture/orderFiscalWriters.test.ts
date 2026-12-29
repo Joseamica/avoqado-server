@@ -1281,9 +1281,9 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     why: 'contract confirmation: one CAS UPDATE of contratoDePrecio (orderContratoDePrecioWriters), no money or lines',
   },
   'src/services/tpv/order.tpv.service.ts#createOrder': { class: 'PRIVATE_CREATION', why: 'new empty order', markers: NEW_ORDER },
-  'src/services/tpv/order.tpv.service.ts#marcarComoPagarDespuesSiSigueAbierta': {
+  'src/services/shared/ventaDeCobrar.ts#dejarComoPagarDespues': {
     class: 'METADATA',
-    why: 'D36: an open, unpaid TPV order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
+    why: 'D36, hz:ec8ddb18:D3: an open, unpaid order recovered by its key is marked «Pagar después» (payLater only, conditional updateMany)',
     markers: ['data: { payLater: true }'],
   },
   'src/services/shared/ventaDeCobrar.ts#corregirElTipoDeCobrar': {

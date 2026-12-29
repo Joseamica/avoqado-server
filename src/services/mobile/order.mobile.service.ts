@@ -28,7 +28,7 @@ import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchan
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
 import { esLlaveDeRonda } from './llaveDeRonda'
-import { candadoDeLaLlave, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
+import { candadoDeLaLlave, dejarloComoFiado, deOtroCliente, rechazarSiLaLlaveSeCerroEnTx, type DeOtroCliente } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/shared/tableOrderLock'
 import {
@@ -696,6 +696,10 @@ export interface CreatedOrderResponse {
   orderNumber: string
   /** Sólo al reintentar una venta que ya existía y que debe OTRO cliente que el mandado ahora (hz:f240839f:D14). */
   otherCustomer?: DeOtroCliente
+  /** Sólo al volver como «Pagar después» una venta que ya existía (hz:ec8ddb18:D3): ver `ComoQuedoElFiado`. */
+  saleTotal?: number
+  payLater?: boolean
+  juntadaCon?: { orderId: string; orderNumber: string }
   status: string
   paymentStatus: string
   subtotal: number
@@ -1328,6 +1332,7 @@ function avisarPrecioNoReconocido(venueId: string, input: CreateOrderInput, orde
     externalId: normalizeExternalId(input.externalId) ?? orden.id,
     orderId: orden.id,
     motivo: `${cambios.length === 1 ? 'un precio' : `${cambios.length} precios`} que vio el cliente no se reconoció y la orden quedó con el precio de hoy`,
+    pagarDespues: input.payLater === true,
   })
 }
 
@@ -4232,7 +4237,9 @@ async function responderConOrdenExistente(
   // El primer intento ya avisó (si llegó a hacerlo): el aviso se deduplica por llave.
   avisarPrecioNoReconocido(venueId, input, orden, cambios)
   const otherCustomer = await deOtroCliente(prisma, orden.id, input.customerId)
-  return { ...respuesta, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
+  // hz:ec8ddb18:D3: la que vuelve como «Pagar después» queda como fiado y contesta cómo está AHORA; `orden` se leyó antes.
+  const fiado = input.payLater === true ? await dejarloComoFiado(prisma, venueId, orden.id) : null
+  return { ...respuesta, ...fiado, ...(cambios.length ? { priceChanges: cambios } : {}), ...(otherCustomer ? { otherCustomer } : {}) }
 }
 
 /**
