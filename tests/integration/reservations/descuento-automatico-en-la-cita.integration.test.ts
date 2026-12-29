@@ -15,6 +15,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
 import { payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
 import { depositPayable, pedirEnTx } from '@/services/reservation/anticipoDelPersonal.service'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
@@ -51,6 +52,7 @@ afterEach(async () => {
   await prisma.fiscalEmisor.deleteMany({ where: { venueId: m.venueId } })
   await borrarMundoComisiones(m)
   await prisma.discount.deleteMany({ where: { venueId: m.venueId } })
+  await prisma.serviceCharge.deleteMany({ where: { venueId: m.venueId } })
 })
 
 /** La hora del negocio dentro de tantos minutos, como la guarda un descuento. Una ventana que cruza la medianoche también vale. */
@@ -405,6 +407,16 @@ describe('después de nacer, nadie lo recalcula', () => {
     expect(dinero(despues)).toEqual(['300.00', '0.00', '300.00', '300.00'])
     expect(despues.items[0].appliedDiscountId).toBeNull()
     expect(await usos(id)).toBe(0)
+  })
+
+  it('con un cobro por servicio del 10 %, quitarlo también sube el cobro: de $264 a $330', async () => {
+    await marca()
+    const cuenta = await llega(await cita(await servicio(300)))
+    const cargo = await prisma.serviceCharge.create({ data: { venueId: m.venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10 } })
+    await applyServiceCharge(m.venueId, cuenta.id, cargo.id, m.owner)
+    expect((await guardada(cuenta.id)).total.toFixed(2)).toBe('264.00')
+    await removeOrderDiscount(m.venueId, cuenta.id, cuenta.orderDiscounts[0].id, m.owner)
+    expect((await guardada(cuenta.id)).total.toFixed(2)).toBe('330.00')
   })
 
   it('se cobra en efectivo lo que dice: $240, y queda pagada', async () => {

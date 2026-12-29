@@ -592,12 +592,12 @@
     {
       "ruta": "hz:2eb4740a:D15: *Quitar descuento* en la cuenta de la cita",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
-      "linea": 161
+      "linea": 165
     },
     {
       "ruta": "hz:2eb4740a:D15: «¿Quitar «…»?»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/QuitarDescuentoDeLaCuenta.kt",
-      "linea": 189
+      "linea": 193
     },
     {
       "ruta": "hz:2eb4740a:D15: ya pagada, *Quitar descuento* no sale",
