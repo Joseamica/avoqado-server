@@ -91,7 +91,8 @@ export async function listPromotionsForPos(
         },
         orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
       }),
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    // Con la base saturada espera conexión lo mismo que una consulta suelta (10 s); los 2 s de fábrica dejarían a la caja sin lista.
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 10_000 },
   )
 
   // El orden se garantiza también en memoria: el panel del cajero depende de

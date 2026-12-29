@@ -491,6 +491,28 @@ describe('ronda de combos sin red: entera o nada', () => {
     }
   })
 
+  // Una consulta suelta esperaba conexión 10 s; una transacción de Prisma, 2 s si no se le dice (Codex r4 #1).
+  it('(14) hz:2790c379:D1 · con todas las conexiones ocupadas 3 s, la caja recibe su lista igual', async () => {
+    const cupo = Number(
+      new URL(process.env.DATABASE_URL!).searchParams.get('connection_limit') ?? process.env.DATABASE_CONNECTION_LIMIT ?? 18,
+    )
+    // `.then()`: Prisma no manda la consulta hasta que alguien la espera.
+    const ocupar = (segundos: number) =>
+      Array.from({ length: cupo }, () => prisma.$queryRaw`SELECT 1 AS uno FROM pg_sleep(${segundos})`.then(() => null))
+    const pausa = () => new Promise(r => setTimeout(r, 200))
+    // La fila es por turno: 1) todo ocupado 1 s; 2) la lista pide la zona del negocio; 3) todo ocupado 3 s más, justo antes de su transacción.
+    const antes = ocupar(1)
+    await pausa()
+    const inicio = Date.now()
+    let tardo = 0
+    const pedida = listPromotionsForPos(venueId).finally(() => (tardo = Date.now() - inicio))
+    await pausa()
+    const despues = ocupar(3)
+    const lista = await pedida.finally(() => Promise.all([...antes, ...despues]))
+    expect(lista.active.map(p => p.id)).toContain(promotionId)
+    expect(tardo).toBeGreaterThan(3_000) // de verdad esperó: sin esto la prueba no probaría nada
+  })
+
   // La última: le cambia los grupos al combo de la suite.
   it('(10) hz:2790c379:D1 · el dueño editó el combo antes de que la ronda subiera: entra con lo que vio el cliente', async () => {
     const { orderId, localOrderId } = await cuentaDeMesa()
