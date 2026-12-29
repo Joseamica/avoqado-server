@@ -31,6 +31,20 @@ function grantResource(original?: string, requested?: URL) {
   return { resource, profile: resource === MCP_DIRECTORY_RESOURCE_URL.href ? ('directory' as const) : ('manual' as const) }
 }
 
+/**
+ * hz:8095744c:D8: un pase vencido o que no es nuestro contesta 401 y el asistente lo renueva solo; con otro error el SDK contesta 500 y
+ * la persona ve «error interno». Lo único que falla aquí sin ser culpa del pase es que falte la llave del SERVIDOR: eso sigue en 500.
+ * El mensaje es fijo porque viaja en `WWW-Authenticate`: el de `jsonwebtoken` puede traer texto del pase.
+ */
+function leerPase(token: string) {
+  try {
+    return verifyMcpToken(token, 'either') // endpoint verifier enforces its resource
+  } catch (error) {
+    if (!process.env.ACCESS_TOKEN_SECRET) throw error
+    throw new InvalidTokenError('Invalid or expired access token')
+  }
+}
+
 /** A token for one catalog must never be replayed at the other endpoint. */
 export function verifierForMcpResource(resource: URL) {
   return {
@@ -163,7 +177,7 @@ export const provider: OAuthServerProvider = {
   },
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    const { sub, org, cid, scp, exp, iat, gat, gid, profile } = verifyMcpToken(token, 'either') // endpoint verifier enforces its resource
+    const { sub, org, cid, scp, exp, iat, gat, gid, profile } = leerPase(token)
     // Mismo corte y mismo margen que cualquier token de acceso (segundos). Se juzga con la fecha MÁS
     // VIEJA que trae: la de la autorización original de su cadena, si la tiene (Codex ronda 8).
     const emision = emisionDeCadena({ iat, gat })
