@@ -1706,7 +1706,7 @@ function sinLlavesDeLineaRepetidas(items: CreateOrderItemInput[]): CreateOrderIt
  *   líneas sin área ("se entrega en la caja, al momento"), que es el caso de todos
  *   los flujos que no son vales.
  * @param precioMostrado activa «se cobra el precio que vio el cliente» (sólo la creación de mostrador). SIN él, todo queda
- *   como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (vales, presupuestos), no se consulta el
+ *   como siempre: `displayedUnitPrice`/`catalogAt` se ignoran aunque vengan (vale de caja externa, presupuestos), no se consulta el
  *   historial y no hay 409. Lo mismo `adjustedUnitPrice` (D12): sin él, se ignora.
  * @param db cliente de la transacción de quien llama; sin él, `prisma`. Quien lo pasa ya hizo el chequeo de preparación
  *   antes de abrir su transacción (ese chequeo consulta con su propio cliente).
@@ -1993,13 +1993,6 @@ export async function buildOrderItemsData(
       : Number(precio) * item.quantity
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
-    // La compra mínima del descuento se juzga con los precios de HOY, no con los respetados: cobrar el más bajo que vio el cliente no
-    // puede quitarle un descuento que sí le tocaba, ni negar un vale que antes salía (hz:2790c379:D8).
-    const extrasDeHoy = itemModifierIds.reduce((sum, id) => sum + Number(modifiers.find(m => m.id === id)?.price ?? 0), 0)
-    const baseDeHoy = product.soldByWeight
-      ? importePorPesoDeLaPeticionCents(Number(product.price), weightKg!) / 100
-      : Number(product.price) * item.quantity
-    const totalDeHoy = baseDeHoy + extrasDeHoy * item.quantity
 
     const appliedDiscount = item.discountId ? discounts.find(discount => discount.id === item.discountId)! : null
     if (appliedDiscount) {
@@ -2032,14 +2025,21 @@ export async function buildOrderItemsData(
     if (appliedDiscount && lineaAjustadaCents !== null) {
       // El mínimo de compra se juzga contra la línea SIN ajuste (como hoy: una venta sin red no puede quedar sin crearse por un
       // 400); el monto pega sobre la línea ajustada, armada desde centavos enteros (100 − 19.71 daría 80.2899…, un centavo menos).
-      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, totalDeHoy)) // sólo para que lance si no llega al mínimo
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, itemTotal)) // sólo para que lance si no llega al mínimo
       // El monto, en centavos enteros y redondeando como las apps (`calculateDiscountCents`): en pesos flotantes difiere un centavo.
       const baseAjustadaCents = lineaAjustadaCents + Math.round(modifierTotal * 100) * item.quantity
       lineDiscount = calculateDiscountCents(appliedDiscount, baseAjustadaCents) / 100
     } else if (appliedDiscount) {
       // «El centavo» (30-oct): también sin ajuste, el monto en centavos enteros como las apps ($21.35 al 10 %: 2.14, no 2.13);
       // en pesos flotantes una venta sin red de tres renglones así quedaba PARCIAL. El mínimo de compra se sigue exigiendo.
-      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, totalDeHoy)) // sólo para que lance si no llega al mínimo
+      // hz:2790c379:D8: en un VALE se juzga con los precios de HOY, como antes de respetar el que vio el cliente: el más bajo de cada parte
+      // puede quedar abajo del mínimo aunque ni lo visto ni lo de hoy lo estén, y un vale no se rechaza por precio.
+      const deHoy = () =>
+        (product.soldByWeight
+          ? importePorPesoDeLaPeticionCents(Number(product.price), weightKg!) / 100
+          : Number(product.price) * item.quantity) +
+        itemModifierIds.reduce((sum, modifierId) => sum + Number(modifiers.find(m => m.id === modifierId)?.price ?? 0), 0) * item.quantity
+      exigir(appliedDiscount, () => calculateDiscountPesos(appliedDiscount, esVale ? deHoy() : itemTotal)) // sólo para que lance si no llega al mínimo
       lineDiscount = calculateDiscountCents(appliedDiscount, Math.round(itemTotal * 100)) / 100
     } else if (automatico?.entra) {
       const { name, value } = automatico
