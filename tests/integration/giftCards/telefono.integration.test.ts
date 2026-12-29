@@ -336,7 +336,7 @@ describe('teléfono + código (1b S5) · Postgres real', () => {
     await pedirCodigoDeTelefono(venueId, { phone: dos, deviceId: APARATO })
     const deLaCaja = codigoEnviadoA(e164(dos))
     await expect(verifyOtp({ venueId, channel: 'whatsapp', destination: dos, code: deLaCaja })).rejects.toMatchObject({
-      message: 'El código expiró. Pide uno nuevo.',
+      message: 'Ese código ya no sirve. Pide uno nuevo.',
     })
     // Ninguno de los dos gastó el reto del otro.
     expect((await retosDe(e164(dos)))[0]).toMatchObject({ consumedAt: null, attempts: 0 })
