@@ -203,7 +203,7 @@ export function avisoSiNoEstaEnPesos({ expense, currency, total, tipoCambio, cfd
   if (currency === 'MXN' || expense.totalCents === 0) return null
 
   // «Registrar gasto» sólo da de alta gastos: a una nota de crédito no se le sugiere, entraría sumando.
-  const noSeGuardo = `y no se guardó.${cfdiType === 'I' ? ' Usa «Registrar gasto» con sus importes en pesos y su UUID.' : ''}`
+  const noSeGuardo = `y no se guardó.${cfdiType === 'I' ? ' Si todavía no la registras, usa «Registrar gasto» con sus importes en pesos y su UUID.' : ''}`
   if (!/^[A-Z]{3}$/.test(currency) || currency === 'XXX') return `Este XML no dice que sus importes estén en pesos, ${noSeGuardo}`
 
   const aviso = `Esta factura está en ${currency}, no en pesos, ${noSeGuardo}`

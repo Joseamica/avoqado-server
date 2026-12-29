@@ -473,10 +473,13 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   const aviso = avisoSiNoEstaEnPesos(cfdi)
   if (aviso) {
     // Si ya la registraron a mano con su UUID, se dice eso: el aviso les pediría registrarla otra vez.
-    const yaEsta = await prisma.expense.findFirst({
-      where: { organizationId: scope.organizationId, rfc: scope.rfc, dedupeKey: buildDedupeKey(cfdi.expense) },
-      select: { id: true },
-    })
+    // Sin UUID no se busca: la clave llevaría el importe en la otra moneda.
+    const yaEsta =
+      cfdi.expense.uuid &&
+      (await prisma.expense.findFirst({
+        where: { organizationId: scope.organizationId, rfc: scope.rfc, dedupeKey: buildDedupeKey(cfdi.expense) },
+        select: { id: true },
+      }))
     throw new BadRequestError(yaEsta ? YA_REGISTRADO : aviso)
   }
   return createExpense(venueId, { ...cfdi.expense, venueId }, actor)

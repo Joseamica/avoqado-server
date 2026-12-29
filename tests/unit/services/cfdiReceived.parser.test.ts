@@ -233,7 +233,7 @@ describe('buzón de gastos: sólo pesos (hz:57ef22f9:D2)', () => {
 
   it('en dólares: dice la moneda, su tipo de cambio y el total en pesos', () => {
     expect(aviso(en('Moneda="USD" TipoCambio="17.5025"'))).toBe(
-      'Esta factura está en USD, no en pesos, y no se guardó. Usa «Registrar gasto» con sus importes en pesos y su UUID. ' +
+      'Esta factura está en USD, no en pesos, y no se guardó. Si todavía no la registras, usa «Registrar gasto» con sus importes en pesos y su UUID. ' +
         'La factura trae un tipo de cambio de 17.5025: su total son $20,302.90 pesos.',
     )
   })
@@ -259,7 +259,9 @@ describe('buzón de gastos: sólo pesos (hz:57ef22f9:D2)', () => {
   })
 
   it.each(['', 'Moneda=""', 'Moneda="XXX"', 'Moneda="dólares de EE. UU."'])('si no dice una moneda (%s), también avisa', m => {
-    expect(aviso(en(m))).toMatch(/^Este XML no dice que sus importes estén en pesos, y no se guardó\. Usa «Registrar gasto»/)
+    expect(aviso(en(m))).toMatch(
+      /^Este XML no dice que sus importes estén en pesos, y no se guardó\. Si todavía no la registras, usa «Registrar gasto»/,
+    )
   })
 
   it.each(['MXN', 'mxn', ' MXN '])('en pesos («%s») no hay aviso', m => {

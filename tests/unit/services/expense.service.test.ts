@@ -347,4 +347,10 @@ describe('importExpenseFromXml: sólo guarda lo que está en pesos (hz:57ef22f9:
     })
     expect(p.expense.create).not.toHaveBeenCalled()
   })
+
+  it('en dólares y sin UUID no se compara con lo registrado: su importe en dólares coincidiría con uno en pesos', async () => {
+    p.expense.findFirst.mockResolvedValue({ id: 'exp1' })
+    const sinUuid = enDolares.replace(/ UUID="[^"]*"/, '')
+    await expect(importExpenseFromXml('v1', sinUuid, {})).rejects.toThrow(/^Esta factura está en USD/)
+  })
 })
