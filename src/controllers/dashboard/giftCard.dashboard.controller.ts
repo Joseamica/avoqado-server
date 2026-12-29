@@ -230,7 +230,7 @@ export async function pendingAccounting(req: Request, res: Response) {
  */
 export async function exportCsv(req: Request, res: Response, next: NextFunction) {
   try {
-    await streamGiftCardBalancesCsv(req.params.venueId, res)
+    await streamGiftCardBalancesCsv(req.params.venueId, res, !(await veElContacto(req)))
   } catch (error) {
     if (!res.headersSent && !res.destroyed) return next(error)
     logger.error('Falló la exportación del CSV de saldos de tarjetas de regalo a media respuesta', {

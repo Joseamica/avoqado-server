@@ -21,6 +21,7 @@ import {
 import type { Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
+import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { formatInVenueTimezone, parseDbDateRange } from '@/utils/datetime'
 import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { utcTs } from '@/utils/sqlDates'
@@ -836,6 +837,9 @@ const ESTADO_ES: Record<GiftCardStatus, string> = {
 }
 const ENCABEZADO = ['Últimos 4', 'Estado', 'Monto inicial', 'Saldo', 'Activada', 'Vence', 'Cliente', 'Destinatario', 'Comprador', 'Cuenta']
 
+/** Quien no ve el contacto (hz:e255fb63:D1): un nombre que es un teléfono o un correo sale «Cliente», como en la lista. */
+const sinContactoEnElNombre = (nombre: string | null): string | null => (nombre && esContacto(nombre) ? NOMBRE_DE_QUIEN_NO_TIENE : nombre)
+
 /** Celda CSV a prueba de fórmulas: Excel ejecuta lo que empieza con = + - @ (o tab/CR); un nombre de cliente no debe poder. */
 export function celdaCsv(valor: string | number | null | undefined): string {
   if (valor === null || valor === undefined) return ''
@@ -865,7 +869,8 @@ const CSV_SELECT = Prisma.validator<Prisma.GiftCardSelect>()({
  * C4 r1 #1: una respuesta ya destruida (el cliente se fue antes de colgar el `'close'`, p. ej. durante la lectura de la zona)
  * cuenta como cerrada: su `write` devuelve `false` y nunca emite `'drain'` ni `'close'`, así que esperarlos la colgaba para siempre.
  */
-export async function streamGiftCardBalancesCsv(venueId: string, res: Response): Promise<void> {
+export async function streamGiftCardBalancesCsv(venueId: string, res: Response, sinContacto = false): Promise<void> {
+  const nombre = sinContacto ? sinContactoEnElNombre : (n: string | null) => n
   const timezone = await getVenueTimezone(venueId)
   const dia = (d: Date | null): string | null => (d ? formatInVenueTimezone(d, timezone, 'yyyy-MM-dd') : null)
   let cerrada = false
@@ -915,9 +920,9 @@ export async function streamGiftCardBalancesCsv(venueId: string, res: Response):
           pesos(t.balance),
           dia(t.activatedAt),
           dia(t.expiresAt),
-          t.customerId ? (clientes.get(t.customerId) ?? '(sin nombre)') : null,
-          t.recipientName,
-          t.purchaserName,
+          nombre(t.customerId ? (clientes.get(t.customerId) ?? '(sin nombre)') : null),
+          nombre(t.recipientName),
+          nombre(t.purchaserName),
           t.orderItem?.order.orderNumber ?? null,
         ]
         await escribir(`${celdas.map(c => celdaCsv(c)).join(',')}\r\n`)

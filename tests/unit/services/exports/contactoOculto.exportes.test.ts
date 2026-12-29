@@ -1,4 +1,5 @@
 /** hz:e255fb63:D1: los archivos no pasan por `res.json`, así que cada uno decide aquí qué hace sin «Ver teléfono y correo del cliente». */
+jest.unmock('@/services/dashboard/activity-log.service')
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: jest.fn(async () => false) }))
 jest.mock('@/services/exports/exportRun.service', () => ({ exportRunService: { pedir: jest.fn() } }))
 jest.mock('@/jobs/export-runner.job', () => ({ exportRunnerJob: { despertar: jest.fn() } }))
@@ -9,13 +10,17 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   resolveUserRoleForVenue: jest.fn(async () => ({ role: 'ADMIN' })),
 }))
 
+import { exportActivityLog } from '@/controllers/dashboard/activityLog.dashboard.controller'
 import { descargarExporte, pedirExporte } from '@/controllers/dashboard/exports.dashboard.controller'
+import { exportOrdersData } from '@/controllers/dashboard/order.dashboard.controller'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { ordenes } from '@/services/exports/exportadores/ordenes.exportador'
 import { exportRunService } from '@/services/exports/exportRun.service'
+import { streamGiftCardBalancesCsv } from '@/services/giftCards/giftCardReports.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const TELEFONO = '5512345678'
+const CORREO = 'ana@correo.mx'
 const puede = (si: boolean) => (tienePermisoEnVenue as jest.Mock).mockResolvedValue(si)
 const respuesta = () => {
   const r: any = { statusCode: 200, setHeader: jest.fn(), send: jest.fn((b: Buffer) => (r.archivo = b.toString())) }
@@ -96,5 +101,59 @@ describe('exporte de ventas en segundo plano', () => {
     const [fila] = await pagina({ search: '1234' })
     expect(nombre(fila)).toBe(TELEFONO)
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+  })
+})
+
+describe('archivos que se arman en la misma petición', () => {
+  const ventas = async () => {
+    const r = respuesta()
+    await exportOrdersData(peticion({ query: { format: 'csv', columns: 'customerName' } }), r, jest.fn())
+    return r.archivo as string
+  }
+  const bitacora = async () => {
+    const data = { phone: { old: TELEFONO, new: '5599998888' }, email: CORREO, motivo: 'corrección' }
+    prismaMock.venue.findUnique.mockResolvedValue({ name: 'Sucursal Centro', timezone: 'America/Mexico_City' })
+    prismaMock.staffVenue.findMany.mockResolvedValue([])
+    prismaMock.activityLog.count.mockResolvedValue(1)
+    prismaMock.activityLog.findMany.mockResolvedValue([
+      { id: 'a1', createdAt: new Date(), action: 'CUSTOMER_UPDATED', entity: 'Customer', entityId: 'c1', data, staff: null },
+    ])
+    const r = respuesta()
+    await exportActivityLog(peticion({ query: { format: 'csv', columns: 'summary,dataJson' } }), r, jest.fn())
+    return r.archivo as string
+  }
+  const tarjetas = async (sinContacto?: boolean) => {
+    const t = { id: 'g1', codeLast4: 'AAAA', status: 'ACTIVE', initialAmount: 5, balance: 5, activatedAt: null, expiresAt: null }
+    prismaMock.giftCard.findMany.mockResolvedValueOnce([
+      { ...t, customerId: 'c1', recipientName: CORREO, purchaserName: 'Luis', orderItem: null },
+    ])
+    prismaMock.customer.findMany.mockResolvedValueOnce([{ id: 'c1', firstName: TELEFONO, lastName: null }])
+    let escrito = ''
+    const r: any = { once: jest.fn(), off: jest.fn(), setHeader: jest.fn(), end: jest.fn(), write: (s: string) => ((escrito += s), true) }
+    await streamGiftCardBalancesCsv('v1', r, sinContacto)
+    return escrito
+  }
+
+  it.each([
+    ['ventas', ventas],
+    ['bitácora', bitacora],
+    ['saldos de tarjetas de regalo', () => tarjetas(true)],
+  ])('%s: sin teléfono ni correo', async (_, archivo) => {
+    const texto = await archivo()
+    expect(texto).toBeTruthy()
+    for (const dato of [TELEFONO, CORREO, '5599998888']) expect(texto).not.toContain(dato)
+  })
+
+  it('lo demás de la bitácora y de la tarjeta sí sale', async () => {
+    expect(await bitacora()).toContain('corrección')
+    expect(await tarjetas(true)).toContain('Cliente,Cliente,Luis')
+  })
+
+  it('apagado: los mismos archivos de siempre', async () => {
+    delete process.env.CONTACTO_SE_PUEDE_OCULTAR
+    expect(await ventas()).toContain(TELEFONO)
+    expect(await bitacora()).toContain(CORREO)
+    expect(await tarjetas()).toContain(TELEFONO)
+    expect(tienePermisoEnVenue).not.toHaveBeenCalled()
   })
 })

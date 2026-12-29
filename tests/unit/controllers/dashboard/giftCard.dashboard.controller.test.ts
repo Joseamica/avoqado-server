@@ -471,7 +471,7 @@ describe('reportes para el contador', () => {
     const r = await request(app).get(`${B}/export.csv`)
     expect(r.status).toBe(200)
     expect(r.headers['content-type']).toMatch(/text\/csv/)
-    expect(reportes.streamGiftCardBalancesCsv).toHaveBeenCalledWith('v1', expect.anything())
+    expect(reportes.streamGiftCardBalancesCsv).toHaveBeenCalledWith('v1', expect.anything(), false)
   })
 })
 

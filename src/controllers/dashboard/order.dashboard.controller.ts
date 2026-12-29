@@ -7,6 +7,7 @@ import { ORDENES_COLUMNAS } from '../../services/exports/exportadores/ordenes.ex
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import logger from '../../config/logger'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
+import { taparContacto } from '@/lib/contactoDelCliente'
 import { veElContacto } from '@/middlewares/veElContacto'
 import { venueHasFeatureAccess, venueIsExemptFromPlanGating } from '../../services/access/basePlan.service'
 import { esSuperadminReal } from '../../services/access/rolVigente'
@@ -293,7 +294,9 @@ export async function exportOrdersData(
       return
     }
 
-    const rows = await orderDashboardService.fetchOrdersForExport(venueId, filters, cap)
+    const ventas = await orderDashboardService.fetchOrdersForExport(venueId, filters, cap)
+    // Un archivo no pasa por la salida única que tapa el contacto (hz:e255fb63:D1).
+    const rows = (await veElContacto(req as unknown as Request)) ? ventas : taparContacto(ventas)
 
     const encoded = await encodeExport(format, {
       allColumns: ORDENES_COLUMNAS,
