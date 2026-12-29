@@ -78,6 +78,7 @@
   "customers:read",
   "customers:settle-balance",
   "customers:update",
+  "customers:view-contact",
   "customers:write",
   "delivery-channels:connect",
   "delivery-channels:manage",

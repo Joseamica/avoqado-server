@@ -1,4 +1,5 @@
 import { StaffRole } from '@prisma/client'
+import { PERMISO_VER_CONTACTO } from './contactoDelCliente'
 
 /**
  * Default permissions matrix by role
@@ -1156,7 +1157,12 @@ export function getRoleHierarchyLevel(role: StaffRole): number {
  * geovallas y no hay pantalla. Sus rutas los siguen pidiendo; sólo llegan por comodín (`tpv:*` del ADMIN, `*:*`). No son
  * «sensibles» al guardar o restablecer un puesto: como casillas nunca lo fueron, y lo que no se ve no puede frenar al dueño.
  */
-export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = ['tpv:command:schedule', 'tpv:command:geofence'] as const
+export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = [
+  'tpv:command:schedule',
+  'tpv:command:geofence',
+  // Etapa A de hz:e255fb63:D1: conocido y válido en un Conjunto; su casilla y a quién le llega de fábrica van en la etapa C.
+  PERMISO_VER_CONTACTO,
+] as const
 
 /**
  * Get all valid permissions in the system
