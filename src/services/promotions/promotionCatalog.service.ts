@@ -61,6 +61,8 @@ export async function listPromotionsForPos(
   const horizonEnd = new Date(now.getTime() + UPCOMING_HORIZON_MS)
 
   const promotions = await prisma.promotion.findMany({
+    // Las versiones guardadas son sólo para la venta de la cola; esta lista la pide cada caja todo el tiempo.
+    omit: { versionesAnteriores: true },
     where: {
       venueId,
       status: 'PUBLISHED',

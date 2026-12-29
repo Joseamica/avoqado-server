@@ -326,7 +326,10 @@ async function applyPromotionInTransaction(
       : vigente
         ? null
         : 'La promoción no estaba en vigencia al momento de la venta'
-  const razones = [...(porQueRevisar ? [`${porQueRevisar}${deLaCola ? ': se respetó lo que se cobró' : ''}.`] : []), ...problemasDeExtras]
+  const razones = [
+    ...(porQueRevisar ? [`${porQueRevisar}${deLaCola ? ': se respetó el precio que tenía en la caja' : ''}.`] : []),
+    ...problemasDeExtras,
+  ]
 
   const created = await tx.orderPromotion.create({
     data: {

@@ -7,8 +7,8 @@
  */
 import { Prisma } from '@prisma/client'
 
-// ponytail: las últimas 20. Una venta más vieja que 20 ediciones entra como antes de esto; si pasa, súbelo.
-const MAXIMO = 20
+// ponytail: las últimas 100. Una venta más vieja que 100 ediciones se queda «por revisar» en la caja; si pasa, van en su propia tabla.
+const MAXIMO = 100
 
 const estructura = {
   id: true,

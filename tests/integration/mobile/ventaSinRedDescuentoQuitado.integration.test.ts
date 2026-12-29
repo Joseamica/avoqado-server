@@ -437,8 +437,27 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
     await archivePromotion(n.venueId, p.id)
     await unarchivePromotion(n.venueId, p.id)
     await expect(deletePromotion(n.venueId, p.id)).rejects.toThrow('archívala en vez de borrarla')
+    const nuncaPublicada = await dosPorUno(n, { status: 'DRAFT' })
+    await deletePromotion(n.venueId, nuncaPublicada.id)
+    expect(await prisma.promotion.count({ where: { id: nuncaPublicada.id } })).toBe(0)
     const r = await subir(n, conPromo(p))
     expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
+  })
+
+  it('🔴 otra persona la publica mientras se borra: no se borra (Codex r2 #7)', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, { ...aPrecioFijo, status: 'DRAFT' })
+    let borrado: Promise<unknown> | undefined
+    await prisma.$transaction(async tx => {
+      await tx.promotion.update({ where: { id: p.id }, data: { status: 'PUBLISHED' } })
+      borrado = deletePromotion(n.venueId, p.id).then(
+        () => 'borrada',
+        (e: Error) => e.message,
+      )
+      await new Promise(listo => setTimeout(listo, 800))
+    })
+    expect(await borrado).toMatch(/archívala/)
+    expect(await prisma.promotion.count({ where: { id: p.id } })).toBe(1)
   })
 
   it('🔴 el dueño está guardando justo cuando la venta sube: la venta lo espera y no mezcla dos versiones (Codex r1 #8)', async () => {

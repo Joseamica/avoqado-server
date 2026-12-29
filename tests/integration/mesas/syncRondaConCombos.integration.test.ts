@@ -409,15 +409,22 @@ describe('ronda de combos sin red: entera o nada', () => {
     expect(await prisma.orderItem.count({ where: { orderId, orderPromotion: { instanceId: a } } })).toBe(2)
   })
 
-  it('(11) hz:2790c379:D1 · más de un día sin internet y el combo terminó en medio: la mesa no queda debiendo (Codex r1 #3)', async () => {
+  // La hora para la cocina lleva un piso de 24 h (`clampSoldAt`); la de la promoción no, o la marca saldría de una hora inventada (Codex r2 #6).
+  it.each([
+    ['terminó DESPUÉS de venderlo: sin marca', 50, false],
+    ['ya había terminado al venderlo: por revisar', 60, true],
+  ])('(11) hz:2790c379:D1 · dos días sin internet y el combo %s; la mesa no queda debiendo', async (_caso, terminoHace, porRevisar) => {
     const { orderId, localOrderId } = await cuentaDeMesa()
     const instancia = randomUUID()
     const HORA = 3_600_000
-    await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: new Date(Date.now() - 25 * HORA) } })
+    await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: new Date(Date.now() - terminoHace * HORA) } })
     try {
-      const [ack] = await processIntents(params([{ ...ronda(localOrderId, [combo(instancia)]), createdAtLocal: Date.now() - 26 * HORA }]))
+      const [ack] = await processIntents(params([{ ...ronda(localOrderId, [combo(instancia)]), createdAtLocal: Date.now() - 55 * HORA }]))
       expect(ack).toMatchObject({ status: 'ACKED' })
       expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).total)).toBe(90)
+      expect(await prisma.orderPromotion.findFirstOrThrow({ where: { orderId, instanceId: instancia } })).toMatchObject({
+        needsReview: porRevisar,
+      })
     } finally {
       await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: null } })
     }
