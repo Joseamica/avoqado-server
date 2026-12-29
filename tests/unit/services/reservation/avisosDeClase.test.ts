@@ -264,8 +264,8 @@ describe('avisarClaseMovida', () => {
       politicasAnteriores: [{ ...suya, hasta: '2036-12-01T00:00:00.000Z' }],
     })
     P.reservation.findMany.mockResolvedValue([
-      reserva({ id: 'r1', guestEmail: 'antes@correo.mx', createdAt: new Date('2036-11-20T00:00:00Z') }),
-      reserva({ id: 'r2', guestEmail: 'despues@correo.mx', createdAt: new Date('2036-12-02T00:00:00Z') }),
+      reserva({ id: 'r1', guestEmail: 'antes@correo.mx', guestPhone: '+525500000001', createdAt: new Date('2036-11-20T00:00:00Z') }),
+      reserva({ id: 'r2', guestEmail: 'despues@correo.mx', guestPhone: '+525500000002', createdAt: new Date('2036-12-02T00:00:00Z') }),
     ] as any)
 
     await avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA })
@@ -273,6 +273,11 @@ describe('avisarClaseMovida', () => {
     const texto = (correo: string) => mockReagendada.mock.calls.find(([a]) => a === correo)?.[1].customMessage
     expect(texto('antes@correo.mx')).toContain('cancela tu reservación desde tu liga')
     expect(texto('despues@correo.mx')).toContain('comunícate con Estudio Uno')
+    expect(texto('despues@correo.mx')).not.toContain('cancela')
+    const whats = (tel: string) => mockWhats.mock.calls.find(([a]) => String(a).includes(tel))?.[1].message
+    expect(whats('5500000001')).toContain('cancela aquí')
+    expect(whats('5500000002')).toContain('comunícate con Estudio Uno')
+    expect(whats('5500000002')).not.toContain('cancela')
   })
 
   // Codex r2 #4: un fallo de la base al releer a UNA clienta no deja sin aviso a las demás.

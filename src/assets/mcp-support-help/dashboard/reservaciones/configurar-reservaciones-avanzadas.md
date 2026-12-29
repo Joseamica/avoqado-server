@@ -117,7 +117,7 @@ Lo que cambies en **Ajustes > General**, en **Cancelación** y en **Reembolso de
 
 - **Quien ya había reservado conserva la política que tenías ese día:** hasta cuándo puede cancelar o cambiar su reserva, si su clase regresa al paquete, si puede perder su depósito y qué pasa si no llega. Por ejemplo, si reservó cuando su clase regresaba cancelando 12 horas antes y luego pusiste **Nunca devolver**, si cancela a tiempo sí le regresa. Es igual si cancela ella o la cancelas tú, y también si la cambian de clase. Si la inscribiste tú en los últimos 15 minutos y la cancelas, su clase regresa siempre: se toma como corregir un error.
 - **Si la política nueva le conviene igual o más en todo,** le aplica la nueva. Si mejora una cosa y empeora otra, conserva la suya completa.
-- Su liga siempre le enseña la que le toca a ella, con sus horas.
+- Su liga le dice si todavía puede cancelar o cambiar, y cuántas clases recupera si cancela en ese momento, con la política que le toca a ella.
 - Cuenta para los cambios que hagas desde enero de 2027. Los de antes no quedaron guardados: a esas reservas les aplica la que tenías puesta en ese momento.
 
 ## Si mueves o cancelas una clase que ya tiene reservas
