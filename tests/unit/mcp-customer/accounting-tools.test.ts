@@ -22,6 +22,8 @@ const mockReports = jest.fn()
 const mockIva = jest.fn()
 const mockGenerate = jest.fn()
 const mockCreateExpense = jest.fn()
+const mockImportXml = jest.fn()
+const mockMarkExpensePaid = jest.fn()
 const mockListExpenses = jest.fn()
 const mockGenExpensePolicies = jest.fn()
 const mockGetDiot = jest.fn()
@@ -59,11 +61,13 @@ jest.mock('@/services/fiscal/autoPosting.service', () => ({
   generatePoliciesForVenue: (...a: unknown[]) => mockGenerate(...(a as [])),
 }))
 jest.mock('@/services/fiscal/expense.service', () => ({
+  importExpenseFromXml: (...a: unknown[]) => mockImportXml(...(a as [])),
   createExpense: (...a: unknown[]) => mockCreateExpense(...(a as [])),
   listExpenses: (...a: unknown[]) => mockListExpenses(...(a as [])),
 }))
 jest.mock('@/services/fiscal/expensePosting.service', () => ({
   generateExpensePoliciesForVenue: (...a: unknown[]) => mockGenExpensePolicies(...(a as [])),
+  markExpensePaid: (...a: unknown[]) => mockMarkExpensePaid(...(a as [])),
 }))
 jest.mock('@/services/fiscal/diot.service', () => ({
   getDiot: (...a: unknown[]) => mockGetDiot(...(a as [])),
@@ -99,6 +103,7 @@ jest.mock('@/services/fiscal/nominaCfdi.service', () => ({ stampPayrollReceipts:
 const mockRunPayroll = jest.fn()
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descripciones = new Map<string, string>()
+const esquemas = new Map<string, Record<string, { safeParse: (x: unknown) => { success: boolean } }>>()
 const scope = { staffId: 'staff-1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
@@ -109,6 +114,7 @@ beforeAll(() => {
       tool: (...a: unknown[]) => {
         handlers.set(a[0] as string, a[a.length - 1] as never)
         descripciones.set(a[0] as string, typeof a[1] === 'string' ? a[1] : '')
+        esquemas.set(a[0] as string, a[2] as never)
       },
     } as never,
     scope,
@@ -885,12 +891,126 @@ describe('register_expense (write) — gated CFDI + accounting:manage', () => {
         subtotalCents: 100000,
         ivaCents: 16000,
         totalCents: 116000,
+        formaPago: '03',
       }),
     )
     expect(out.ok).toBe(true)
     expect(out.gasto.total).toBeCloseTo(1160)
     expect(out.gasto.estatusPago).toBe('PAID')
     expect(mockCreateExpense).toHaveBeenCalled()
+  })
+})
+
+describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
+  const GASTO = {
+    venueId: 'v1',
+    proveedorRfc: 'AAA010101AAA',
+    proveedorNombre: 'Taller',
+    fechaEmision: '2026-06-10',
+    subtotalCents: 250000,
+    ivaCents: 40000,
+    totalCents: 290000,
+  }
+  beforeEach(() => mockPlanGate.mockResolvedValue(null))
+
+  it('register_expense manda la forma de pago y contesta con qué quedó', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: '01', deducible: false, ivaAcreditable: false })
+    const out = parse(await call('register_expense', { ...GASTO, formaPago: '01' }))
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ formaPago: '01' })
+    expect(out.gasto).toMatchObject({ formaPago: '01', deducible: false })
+    expect(out.faltaFormaDePago).toBeUndefined()
+  })
+
+  it('register_expense pagado y sin decir con qué → NO lo guarda: pide el dato', async () => {
+    const out = parse(await call('register_expense', GASTO))
+    expect(out).toMatchObject({ ok: false, faltaFormaDePago: true })
+    expect(mockCreateExpense).not.toHaveBeenCalled()
+  })
+
+  it('register_expense que queda no deducible → su nota no promete un IVA acreditable', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: '01', deducible: false, ivaAcreditable: false })
+    const { nota } = parse(await call('register_expense', { ...GASTO, formaPago: '01' }))
+    expect(nota).toMatch(/no se acredita/)
+    expect(nota).not.toMatch(/se vuelve acreditable/)
+  })
+
+  it('register_expense no deducible a petición → tampoco promete IVA, aunque el dato venga suelto', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: '03', deducible: false, ivaAcreditable: true })
+    expect(parse(await call('register_expense', { ...GASTO, formaPago: '03', deducible: false })).nota).toMatch(/no se acredita/)
+  })
+
+  it('import_expense_xml dice con qué se pagó y si no es deducible', async () => {
+    mockImportXml.mockResolvedValue({
+      ...GASTO,
+      metodoPago: 'PUE',
+      paymentStatus: 'PAID',
+      formaPago: '01',
+      deducible: false,
+      ivaAcreditable: false,
+    })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.gasto).toMatchObject({ formaPago: '01', deducible: false, ivaAcreditable: false })
+    expect(out.nota).toMatch(/no es deducible/)
+  })
+
+  it('import_expense_xml de contado que no dice con qué se pagó → avisa que quedó pendiente', async () => {
+    mockImportXml.mockResolvedValue({
+      ...GASTO,
+      metodoPago: 'PUE',
+      paymentStatus: 'UNPAID',
+      formaPago: null,
+      deducible: true,
+      ivaAcreditable: true,
+    })
+    const out = parse(await call('import_expense_xml', { venueId: 'v1', xml: '<x/>' }))
+    expect(out.nota).toMatch(/no dice con qué se pagó/)
+    expect(out.nota).toMatch(/mark_expense_paid/)
+  })
+
+  it.each(['register_expense', 'mark_expense_paid'])('%s sólo acepta claves que existen en el catálogo del SAT', tool => {
+    const pasa = (f: unknown) => esquemas.get(tool)!.formaPago.safeParse(f).success
+    expect(['01', '03', '28', '31'].map(pasa)).toEqual([true, true, true, true])
+    expect(['99', '00', '98', '1', 'efectivo', ''].map(pasa)).toEqual([false, false, false, false, false, false])
+  })
+
+  it('register_expense que todavía no se paga → no pide con qué', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'UNPAID', formaPago: null, deducible: true, ivaAcreditable: true })
+    expect(parse(await call('register_expense', { ...GASTO, metodoPago: 'PPD' })).ok).toBe(true)
+    expect(parse(await call('register_expense', { ...GASTO, paid: false })).ok).toBe(true)
+  })
+
+  it('mark_expense_paid sin decir con qué → NO lo marca: pide el dato', async () => {
+    const out = parse(await call('mark_expense_paid', { venueId: 'v1', expenseId: 'e1', fechaPago: '2026-07-05' }))
+    expect(out).toMatchObject({ ok: false, faltaFormaDePago: true })
+    expect(mockMarkExpensePaid).not.toHaveBeenCalled()
+  })
+
+  const PAGO = { needsFiscalSetup: false, notFound: false, alreadyPaid: false, marked: true, paymentPosted: false, missingMappings: [] }
+  const pagar = () => call('mark_expense_paid', { venueId: 'v1', expenseId: 'e1', fechaPago: '2026-07-05', formaPago: '01' })
+
+  it('mark_expense_paid que queda no deducible → NO dice que el IVA ya es acreditable', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: false })
+    const out = parse(await pagar())
+    expect(out).toMatchObject({ ok: true, deducible: false })
+    expect(out.nota).toMatch(/no es deducible/)
+    expect(out.nota).not.toMatch(/ya es acreditable/)
+  })
+
+  it('mark_expense_paid deducible → el IVA ya es acreditable', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: true, ivaAcreditable: true })
+    expect(parse(await pagar()).nota).toMatch(/ya es acreditable/)
+  })
+
+  it('mark_expense_paid deducible pero con IVA que no se acredita → no afirma que sí', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: true, ivaAcreditable: false })
+    expect(parse(await pagar()).nota).not.toMatch(/ya es acreditable/)
+  })
+
+  it('mark_expense_paid al que le falta una cuenta → dice que NO se marcó', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, marked: false, missingMappings: ['CASH_RECEIPT'], deducible: true })
+    const out = parse(await pagar())
+    expect(out).toMatchObject({ ok: false, marcadoPagado: false, faltanMapeos: ['CASH_RECEIPT'] })
+    expect(out.nota).toMatch(/no se marcó/i)
   })
 })
 
