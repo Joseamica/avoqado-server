@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65",
+  "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944",
   "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
   "pasos": [
     {
@@ -19,19 +19,19 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 208,
+      "linea": 216,
       "cita": "\"request\": \"Pedir anticipo\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 212,
+      "linea": 220,
       "cita": "\"amount\": \"Importe\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 82,
+      "linea": 84,
       "cita": "\"save\": \"Guardar\","
     },
     {
@@ -49,103 +49,103 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 206,
+      "linea": 214,
       "cita": "\"title\": \"Anticipo\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 188,
+      "linea": 217,
       "cita": "{t('detail.prepayment.request')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 208,
+      "linea": 216,
       "cita": "\"request\": \"Pedir anticipo\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 212,
+      "linea": 220,
       "cita": "\"amount\": \"Importe\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 215,
+      "linea": 223,
       "cita": "\"sendWhatsApp\": \"Mandar la liga por WhatsApp\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 217,
+      "linea": 225,
       "cita": "\"requestedSent\": \"Anticipo pedido y enviado por WhatsApp\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 235,
+      "linea": 243,
       "cita": "\"copy\": \"Copiar liga\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 134,
+      "linea": 163,
       "cita": "{t('detail.prepayment.copy')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 207,
+      "linea": 215,
       "cita": "\"titleAmount\": \"Anticipo de {{amount}}\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 220,
+      "linea": 228,
       "cita": "\"unpaid\": \"Falta que lo pague\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 243,
+      "linea": 251,
       "cita": "\"paidUpcoming\": \"Pagado el {{date}} · Se descuenta de su cuenta al marcar la llegada\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 101,
+      "linea": 103,
       "cita": "if (esperandoPago) return t('detail.prepayment.unpaid')"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 75,
+      "linea": 77,
       "cita": "\"checkIn\": \"Marcar llegada\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 210,
+      "linea": 218,
       "cita": "\"requestDescription\": \"El cliente lo paga en línea y se descuenta de su cuenta al marcar la llegada.\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 238,
+      "linea": 246,
       "cita": "\"remove\": \"Quitar anticipo\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 145,
+      "linea": 174,
       "cita": "{t('detail.prepayment.remove')}"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 245,
+      "linea": 263,
       "cita": "\"refund\": \"Devolver anticipo\","
     },
     {
@@ -164,12 +164,12 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 214
+      "linea": 217
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 220
+      "linea": 223
     }
   ],
   "plan": [
@@ -181,7 +181,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4895
+      "linea": 4933
     }
   ],
   "sinInternet": [
@@ -193,14 +193,14 @@
     {
       "afirmacion": "Texto: «…no supimos si se pidió el anticipo. Revísalo en su ficha»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 165
+      "linea": 169
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: editar reservaciones deja pedirlo; en la ficha, sin ese permiso no sale",
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 172
+      "linea": 201
     },
     {
       "ruta": "Antes: devolver pide el permiso de cancelar",
@@ -210,7 +210,7 @@
     {
       "ruta": "Antes: los cobros en línea se conectan en Configuración › Integraciones",
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 193
+      "linea": 222
     },
     {
       "ruta": "Antes: Integraciones es del administrador para arriba",
@@ -230,12 +230,12 @@
     {
       "ruta": "Antes: el texto del rango",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 214
+      "linea": 222
     },
     {
       "ruta": "Antes: también una clase o una reserva en línea sin depósito: el SERVIDOR no pide que la haya agendado el personal",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 212
+      "linea": 215
     },
     {
       "ruta": "Paso 1: crearla con anticipo llama a POST reservations/:id/deposit-request",
@@ -245,42 +245,42 @@
     {
       "ruta": "Paso 3: mandar otra vez la liga",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 218
+      "linea": 221
     },
     {
       "ruta": "Paso 6: quitarlo",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 219
+      "linea": 222
     },
     {
       "ruta": "Paso 6: devolverlo",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 220
+      "linea": 223
     },
     {
       "ruta": "Paso 6: la ventana de quitar",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 239
+      "linea": 247
     },
     {
       "ruta": "Paso 6: la ventana de devolver",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 246
+      "linea": 264
     },
     {
       "ruta": "Problema: «No se cancela sola si no paga»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 221
+      "linea": 229
     },
     {
       "ruta": "Problema: «Volver a mandar»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 231
+      "linea": 239
     },
     {
       "ruta": "Problema: por qué no deja pedir, debajo del botón",
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 190
+      "linea": 219
     },
     {
       "ruta": "Problema: al crear, sale con un servicio desde $10",
@@ -295,82 +295,92 @@
     {
       "ruta": "Problema: «Para pedir anticipos conecta tus cobros en línea»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 163
+      "linea": 166
     },
     {
       "ruta": "Problema: una mesa sin servicio no lo lleva",
       "archivo": "src/pages/Reservations/components/AnticipoCard.tsx",
-      "linea": 175
+      "linea": 204
     },
     {
       "ruta": "Problema: ni una reserva que viene de un pase",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 119
+      "linea": 148
     },
     {
       "ruta": "Problema: ni la que ya está pagada con su paquete",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 121
+      "linea": 150
     },
     {
       "ruta": "Problema: sólo con terminal, «Le cobramos sólo lo que faltaba»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 290
+      "linea": 310
     },
     {
       "ruta": "Problema: sin teléfono",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 216
+      "linea": 224
     },
     {
       "ruta": "Problema: no salió por WhatsApp",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 234
+      "linea": 242
     },
     {
       "ruta": "Problema: es más de lo que cobra la reserva",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 224
+      "linea": 232
     },
     {
       "ruta": "Problema: cambiar el servicio o las personas deja la cita en menos: no se guarda",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 2422
+      "linea": 2608
     },
     {
       "ruta": "Problema: devolver no se puede deshacer",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 246
+      "linea": 264
     },
     {
       "ruta": "Problema: su cuenta se cancela",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 248
+      "linea": 266
     },
     {
       "ruta": "Problema: después no se le puede pedir otro en esa cita",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 98
+      "linea": 115
     },
     {
       "ruta": "Problema: «Devolución en proceso»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 250
+      "linea": 268
     },
     {
       "ruta": "Problema: «El banco rechazó la devolución…»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 252
+      "linea": 270
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): al cancelar tarde o ya empezada, la ventana pregunta qué se hace con el anticipo",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 255
+      "linea": 273
     },
     {
       "ruta": "Problema: «Anticipo sin usar» en la misma cita",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 280
+      "linea": 299
+    },
+    {
+      "ruta": "hz:0e9fdf20:D24: quién lo recibió en la caja y cómo se devuelve",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 262
+    },
+    {
+      "ruta": "«Lo recibió …»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 260
     }
   ],
   "aparato": {
@@ -387,7 +397,7 @@
     "estado": "PROBADO",
     "herramienta": "playwright",
     "servidor": "SERVIDOR (8c8e7de490) y panel (9b018c52b) de hz:0e9fdf20:D1, sobre la base desechable avoqado_d1_qa_20261225",
-    "fecha": "2026-12-25",
+    "fecha": "2026-12-28",
     "fotos": [
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel/hoja1.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel/hoja2.jpg",
@@ -395,9 +405,13 @@
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel/recepcion-celular.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/13-devolver-hoy.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/13-devuelto-hoy.jpg",
-      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/14-sin-cancelar.jpg"
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/panel-r4/14-sin-cancelar.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/p-caro.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/p-bea.jpg"
     ],
-    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
-    "nota": "Pasos 1 a 6 en el panel, con Stripe y WhatsApp simulados: pedirlo al crear la cita y desde su ficha, la liga, sus estados, quitarlo y devolverlo. El pago con el Stripe de prueba se recorrió aparte."
+    "filasCreadas": [
+      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
+    ],
+    "nota": "Pasos 1 a 6 en el panel, con Stripe y WhatsApp simulados: pedirlo al crear la cita y desde su ficha, la liga, sus estados, quitarlo y devolverlo. El pago con el Stripe de prueba se recorrió aparte. 28-dic (hz:0e9fdf20:D24), panel 4a6d07e13 sobre una base desechable: lo que se dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace)."
   }
 }

@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872",
+  "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -19,55 +19,55 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 105,
+      "linea": 157,
       "cita": "InfoSection(if (r.depositAmount == null) \"Anticipo\" else r.palabraConMayuscula) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 111,
-      "cita": ") { Text(if (state.pendingAction == ReservationAction.DEPOSIT_REQUEST) \"Pidiendo…\" else PEDIR_ANTICIPO) }"
+      "linea": 168,
+      "cita": "else -> PEDIR_ANTICIPO"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 227,
+      "linea": 352,
       "cita": "label = { Text(\"Importe\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 233,
-      "cita": "supportingText = { Text(\"De ${montoDelAnticipo(pide.min)} a ${montoDelAnticipo(pide.max)}\") },"
+      "linea": 359,
+      "cita": "Text(if (como == ComoLoDeja.LIGA) \"De ${montoDelAnticipo(pide?.min)} a ${montoDelAnticipo(pide?.max)}\" else \"Hasta ${montoDelAnticipo(pide?.max)}\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 243,
+      "linea": 397,
       "cita": "Text(\"Mandar la liga por WhatsApp\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 244,
+      "linea": 398,
       "cita": "Renglon(if (conTelefono) \"Al ${r.displayPhone}\" else SIN_TELEFONO)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 217,
-      "cita": "amount?.let { \"$PEDIR_ANTICIPO de ${montoDelAnticipo(it)}\" } ?: PEDIR_ANTICIPO,"
+      "linea": 339,
+      "cita": "ComoLoDeja.LIGA -> amount?.let { \"$PEDIR_ANTICIPO de ${montoDelAnticipo(it)}\" } ?: PEDIR_ANTICIPO"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 219,
-      "cita": "enabled = calma.quieta && isOnline && amount != null, fullWidth = true,"
+      "linea": 343,
+      "cita": "enabled = calma.quieta && isOnline && amount != null && como != null, fullWidth = true,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 378,
+      "linea": 399,
       "cita": "ReservationAction.DEPOSIT_REQUEST -> \"Anticipo pedido y enviado por WhatsApp\""
     },
     {
@@ -79,25 +79,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 283,
+      "linea": 292,
       "cita": "Text(PEDIR_ANTICIPO, style = MaterialTheme.typography.bodyLarge)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 395,
+      "linea": 409,
       "cita": "viewModel.fichaParaPedirAnticipo()?.let(onOpenReservation) ?: onClose()"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 119,
+      "linea": 179,
       "cita": "InfoRow(\"Estado\", estadoDelAnticipo(r))"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 396,
+      "linea": 421,
       "cita": "null -> \"Falta que lo pague\""
     },
     {
@@ -111,22 +111,22 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 47
+      "linea": 50
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 212
+      "linea": 215
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 218
+      "linea": 221
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 219
+      "linea": 222
     },
     {
       "permiso": "reservations:update",
@@ -150,27 +150,27 @@
     {
       "afirmacion": "Pedir, mandar y quitar salen apagados sin internet",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 96
+      "linea": 148
     },
     {
       "afirmacion": "… con «Sin conexión: para pedir el anticipo necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 583
+      "linea": 628
     },
     {
       "afirmacion": "*Copiar liga* sí funciona",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 142
+      "linea": 216
     },
     {
       "afirmacion": "La conexión falla justo al tocar: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 549
+      "linea": 590
     },
     {
       "afirmacion": "No le llegan dos: la misma liga, al mismo teléfono, sale una vez por minuto",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 532
+      "linea": 585
     }
   ],
   "rutas": [
@@ -182,52 +182,52 @@
     {
       "ruta": "Antes: los cobros en línea se conectan en el panel, en Integraciones",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 113
+      "linea": 409
     },
     {
       "ruta": "Problema: «No se cancela sola si no paga»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 122
+      "linea": 186
     },
     {
       "ruta": "Problema: «Volver a mandar»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 135
+      "linea": 209
     },
     {
       "ruta": "Problema: «Copiar liga»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 143
+      "linea": 217
     },
     {
       "ruta": "Problema: «Anticipo pedido. No se pudo mandar por WhatsApp: copia la liga y mándasela tú.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 537
+      "linea": 576
     },
     {
       "ruta": "Problema: «Sin teléfono: copia la liga y mándasela tú»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 258
+      "linea": 421
     },
     {
       "ruta": "Problema: «Quitar anticipo» y su confirmación",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 177
+      "linea": 279
     },
     {
       "ruta": "Problema: la liga deja de servir y la cita no cambia",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 178
+      "linea": 280
     },
     {
       "ruta": "Problema: en gris, con la razón que da el SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 113
+      "linea": 409
     },
     {
       "ruta": "Problema: sin servicio con precio",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 121
+      "linea": 147
     },
     {
       "ruta": "Problema: no sale al editar una cita",
@@ -237,22 +237,32 @@
     {
       "ruta": "Problema: «No se puede pagar: es más de lo que cobra la reserva. Quítalo y pide otro»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 398
+      "linea": 423
     },
     {
       "ruta": "Problema: «El cliente ya lo pagó»",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 656
+      "linea": 709
     },
     {
       "ruta": "Problema: «Devolver anticipo» en el panel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
-      "linea": 120
+      "linea": 184
     },
     {
       "ruta": "Problema: si otra persona lo cambió, no se toca y se avisa",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 528
+      "linea": 581
+    },
+    {
+      "ruta": "hz:0e9fdf20:D24: «¿Cómo lo deja?» y *Mandar la liga*",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 366
+    },
+    {
+      "ruta": "Problema (hz:0e9fdf20:D24): *Ya me lo pagó aquí*",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 420
     }
   ],
   "aparato": {
@@ -281,10 +291,13 @@
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w41-creada.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w42-alta-pedida.jpg",
       "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w43-rita-llego.jpg",
-      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w44-vuelve-a-mandar.jpg"
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase2/w44-vuelve-a-mandar.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-12.jpg"
     ],
-    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
-    "nota": "apkSha256 es el de pos.jar (ZIP: 521308fe67e23f104803aa197ff1dcd64e19ec3a5ad7362a2261ca48239ece0e). Se vio: pedir desde la ficha y desde *Crear cita* (con doble clic, UN mensaje), *Volver a mandar* antes y después de un minuto, *Copiar liga* (pegada, es la buena), *Quitar anticipo* con su confirmación, sin teléfono, sin servicio con precio, el pago que aparece solo con la cita abierta, la llegada con el anticipo descontado ($800 - $150 = $650), sin conexión, con el SERVIDOR colgado, red lenta y respuesta perdida. NO PROBADO en WINDOWS: «Anticipo pedido. No se pudo mandar por WhatsApp…», «No se puede pagar: es más de lo que cobra la reserva…», «El cliente ya lo pagó», los cobros en línea sin conectar y la mesa de restaurante (el código es el de la tableta). Con WhatsApp simulado: ningún mensaje real. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja-pedir.md (workspace)."
+    "filasCreadas": [
+      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
+    ],
+    "nota": "apkSha256 es el de pos.jar (ZIP: 521308fe67e23f104803aa197ff1dcd64e19ec3a5ad7362a2261ca48239ece0e). Se vio: pedir desde la ficha y desde *Crear cita* (con doble clic, UN mensaje), *Volver a mandar* antes y después de un minuto, *Copiar liga* (pegada, es la buena), *Quitar anticipo* con su confirmación, sin teléfono, sin servicio con precio, el pago que aparece solo con la cita abierta, la llegada con el anticipo descontado ($800 - $150 = $650), sin conexión, con el SERVIDOR colgado, red lenta y respuesta perdida. NO PROBADO en WINDOWS: «Anticipo pedido. No se pudo mandar por WhatsApp…», «No se puede pagar: es más de lo que cobra la reserva…», «El cliente ya lo pagó», los cobros en línea sin conectar y la mesa de restaurante (el código es el de la tableta). Con WhatsApp simulado: ningún mensaje real. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/caja-pedir.md (workspace). 28-dic (hz:0e9fdf20:D24), POS de WINDOWS, copia de PRUEBA de 7ed6875b2 (pos.jar 904ac64bff73f90dd184d263017b2b6c976f0102d9f9f8c308f41c8805b82fbb), base desechable: lo que dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace)."
   },
   "codex": {
     "lote": 4,

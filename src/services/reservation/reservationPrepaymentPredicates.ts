@@ -22,11 +22,23 @@ export const sinReversoDelAnticipo = <P extends { type: string | null; tenderTyp
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
   'Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.'
 
+/** Con qué dejó el CLIENTE su anticipo en la caja (hz:0e9fdf20:D24), como lo dice cada pantalla, el ticket y los avisos. */
+export const COMO_LO_DEJO = { CASH: 'en efectivo', TRANSFER: 'por transferencia' } as const
+export type DejadoEnLaCaja = keyof typeof COMO_LO_DEJO
+
+/** El nombre de ese pago en la cuenta, el ticket y el historial. */
+export const rotuloDelAnticipo = (con: DejadoEnLaCaja) => `Anticipo ${COMO_LO_DEJO[con]}`
+
 /** El mensaje de ESE cobro, con la palabra de quien lo pidió: si fue el personal, su pago lo dice en `processorData` (hz:0e9fdf20:D1 y D4). */
-export const mensajeDelPagoEnLinea = (processorData: unknown): string =>
-  (processorData as { depositRequestedAt?: unknown } | null | undefined)?.depositRequestedAt
+export const mensajeDelPagoEnLinea = (processorData: unknown): string => {
+  // `depositPaidWith`: se dejó en la caja (hz:0e9fdf20:D24).
+  const { depositRequestedAt, depositPaidWith: con } = (processorData ?? {}) as { depositRequestedAt?: unknown; depositPaidWith?: unknown }
+  if (con === 'CASH' || con === 'TRANSFER')
+    return `Este anticipo se dejó ${COMO_LO_DEJO[con]}. Devuélvelo en el punto de venta, desde su cita, con «Devolver». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.`
+  return depositRequestedAt
     ? 'Este anticipo se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver anticipo». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.'
     : MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
+}
 
 /**
  * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe, sin devolución pedida, hecha o

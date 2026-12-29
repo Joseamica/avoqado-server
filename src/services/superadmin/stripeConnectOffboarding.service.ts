@@ -36,7 +36,7 @@ export async function offboardVenueStripeConnect(venueId: string, staffId?: stri
   const [openDisputes, refundsInFlight, paidDeposits] = await Promise.all([
     prisma.reservation.count({ where: { venueId, depositStatus: 'DISPUTED' } }),
     prisma.reservation.count({ where: { venueId, refundStatus: 'PENDING' } }),
-    prisma.reservation.count({ where: { venueId, depositStatus: 'PAID' } }),
+    prisma.reservation.count({ where: { venueId, depositStatus: 'PAID', depositPaidWith: null } }),
   ])
 
   logger.warn('⚠️ [STRIPE CONNECT OFFBOARDING] Venue payments disabled', {

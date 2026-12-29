@@ -16,6 +16,7 @@ import prisma from '../../utils/prismaClient'
 import { devolucionUsable } from './devolucionUsable'
 import { productIdsDeLaReserva } from './loYaPagadoDeLaReserva'
 import { enPesos, palabraDelDeposito } from './preguntaDelAnticipo'
+import { COMO_LO_DEJO } from './reservationPrepaymentPredicates'
 import logger from '../../config/logger'
 import emailService from '../email.service'
 import { sendReservationCancelledWhatsApp, sendReservationRescheduleWhatsApp } from '../whatsapp.service'
@@ -43,6 +44,7 @@ const SELECT_DEL_AVISO = {
   depositPaidAt: true,
   depositSettledAt: true,
   depositRequestedAt: true,
+  depositPaidWith: true,
   refundStatus: true,
 } as const
 
@@ -233,6 +235,9 @@ function porQueSeLoQueda(
 const teRegresan = (r: Pick<Reservation, 'refundStatus'>) =>
   r.refundStatus === 'SUCCEEDED' ? 'Te regresamos' : 'Ya pedimos que te regresen'
 
+/** Por donde lo pagó (hz:0e9fdf20:D24). */
+const porDondeRegresa = (r: Pick<Reservation, 'depositPaidWith'>) => (r.depositPaidWith ? COMO_LO_DEJO[r.depositPaidWith] : 'a tu tarjeta')
+
 /**
  * hz:0e9fdf20:D4 · Al cancelar, qué se le dice al CLIENTE de lo que pagó en línea (`intro`; `null`: el aviso de siempre) y por dónde. La
  * plantilla de WhatsApp no puede decir que el negocio se queda con su dinero: ése va sólo por correo. Que se lo queda o que no decide va
@@ -252,6 +257,7 @@ export function loQuePasoConSuDeposito(
     | 'depositPaidAt'
     | 'depositRequestedAt'
     | 'depositSettledAt'
+    | 'depositPaidWith'
     | 'refundStatus'
   >,
   { venueName, tipo, minHoras }: { venueName: string; tipo: 'CLASE' | 'RESERVACION'; minHoras: number | null },
@@ -263,7 +269,7 @@ export function loQuePasoConSuDeposito(
   if (!r.depositPaidAt || !r.depositAmount || r.refundStatus === 'FAILED') return avisa(null)
   const loQuePago = `el ${palabraDelDeposito(r)} que pagaste`
   const cancelo = `${venueName} canceló ${tipo === 'CLASE' ? 'la clase' : 'tu reservación'}.`
-  if (r.refundStatus) return avisa(`${cancelo} ${teRegresan(r)} los ${enPesos(r.depositAmount)} a tu tarjeta.`)
+  if (r.refundStatus) return avisa(`${cancelo} ${teRegresan(r)} los ${enPesos(r.depositAmount)} ${porDondeRegresa(r)}.`)
   if (r.depositStatus === 'FORFEITED')
     return avisa(`Tu reservación quedó cancelada. El negocio se queda con ${loQuePago}${porQueSeLoQueda(r, minHoras)}.`, false)
   return avisa(r.depositStatus === 'PAID' ? `${cancelo} El negocio todavía no decide qué pasa con ${loQuePago}.` : null)
@@ -293,7 +299,7 @@ export async function avisarDecisionDelDeposito({ venueId, reservationIds }: { v
             confirmationCode: r.confirmationCode,
             asunto: `Tu ${palabraDelDeposito(r)}`,
             mensaje: seRegresa
-              ? `${teRegresan(r)} los ${enPesos(r.depositAmount)} de ${deQue}.`
+              ? `${teRegresan(r)} los ${enPesos(r.depositAmount)} de ${deQue}${r.depositPaidWith ? ` ${porDondeRegresa(r)}` : ''}.`
               : `El negocio se queda con el ${palabraDelDeposito(r)} que pagaste por ${deQue}${porQueSeLoQueda(r, minHoras)}.`,
           }),
           `[DEPÓSITO] El correo de ${r.confirmationCode}`,

@@ -59,7 +59,7 @@ const VIVA = `${DONDE_SE_COBRA('status')} NOT IN (${ALIVE_ORDER_EXCLUDED_STATUSE
 const DESHECHA = `EXISTS (SELECT 1 FROM "Payment" u WHERE u."venueId" = "Order"."venueId" AND u."idempotencyKey" = $2 || "Order".id)`
 
 const MOTIVO =
-  'El cliente pagó en línea un anticipo que esta cuenta no trae aplicado: si en caja pagó la cuenta completa, devuélvele el anticipo (se cobró dos veces); si todavía debe, cóbrale sólo lo que falta. Ciérralo «Devuelto» con la referencia o «Explicado»'
+  'El cliente pagó un anticipo que esta cuenta no trae aplicado: si en caja pagó la cuenta completa, devuélvele el anticipo (se cobró dos veces); si todavía debe, cóbrale sólo lo que falta. Ciérralo «Devuelto» con la referencia o «Explicado»'
 const CAUSA_PAGADO_DESPUES =
   'El anticipo se pagó después de abrir la cuenta (se ligó antes del pago, o el aviso del pago llegó tras la llegada): la cuenta nunca lo trajo'
 /** La franja de la holgura: la fecha del pago es ANTERIOR a la cuenta, así que no se afirma el orden (c3 #2). */
