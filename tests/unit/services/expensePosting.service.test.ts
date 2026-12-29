@@ -15,6 +15,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
 jest.mock('../../../src/services/fiscal/journalEntry.service', () => ({ postJournalEntry: jest.fn() }))
 jest.mock('../../../src/services/fiscal/accountMapping.service', () => ({ getMappings: jest.fn() }))
 jest.mock('../../../src/services/fiscal/chartOfAccounts.service', () => ({ resolveScopeOrNull: jest.fn() }))
+jest.mock('../../../src/services/fiscal/accountingPeriodLock.service', () => ({ isPeriodLocked: jest.fn().mockResolvedValue(false) }))
 jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import prisma from '../../../src/utils/prismaClient'
@@ -268,6 +269,29 @@ describe('generateExpensePoliciesForVenue', () => {
     expect(r.missingMappings).toContain('IVA_INPUT')
     expect(mPost).not.toHaveBeenCalled()
   })
+
+  // hz:5c5a6715:D3
+  const pagadoDespues = { metodoPago: 'PPD', formaPago: '03', fechaPago: new Date('2026-07-05T12:00:00.000Z') }
+
+  it('pagado otro día: la compra con la fecha de la factura y el pago con la suya; el pago es quien marca «con póliza»', async () => {
+    p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
+    expect(await generateExpensePoliciesForVenue('v1')).toMatchObject({ candidates: 1, posted: 2 })
+    expect(mPost.mock.calls.map(c => [c[1].idempotencyKey, c[1].date])).toEqual([
+      ['expense:e1:v1', '2026-06-10'],
+      ['expense-pay:e1:v1', '2026-07-05'],
+    ])
+    expect(p.expense.updateMany.mock.calls.map(c => c[0].data)).toEqual([{ journalEntryId: 'je1' }, { posted: true }])
+  })
+
+  it.each(['IVA_INPUT', 'IVA_INPUT_PENDING', 'ACCOUNTS_PAYABLE', 'BANK_RECEIPT'])(
+    'pagado otro día y falta la cuenta %s: ninguna de las dos pólizas',
+    async falta => {
+      mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== falta) })
+      p.expense.findMany.mockResolvedValue([dbExpense(pagadoDespues)])
+      expect(await generateExpensePoliciesForVenue('v1')).toMatchObject({ posted: 0, skipped: 1, missingMappings: [falta] })
+      expect(mPost).not.toHaveBeenCalled()
+    },
+  )
 
   it('gasto con cuenta explícita (ledgerAccountId) no requiere mapeo de EXPENSE_GENERAL', async () => {
     mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== 'EXPENSE_GENERAL') })

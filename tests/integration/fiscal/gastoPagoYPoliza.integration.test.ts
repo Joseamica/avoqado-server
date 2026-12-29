@@ -5,7 +5,8 @@
  * pagado, quedaba «Pagado» con su deuda viva en Proveedores; y dos pagos a la vez dejaban la póliza en caja y el gasto por
  * transferencia. Contra PostgreSQL real: un mock no tiene dos conexiones.
  */
-import { createExpense, getAcreditablePagado, importExpenseFromXml } from '@/services/fiscal/expense.service'
+import { closePeriod, reopenPeriod } from '@/services/fiscal/accountingPeriodLock.service'
+import { createExpense, getAcreditablePagado, importExpenseFromXml, type CreateExpenseInput } from '@/services/fiscal/expense.service'
 import { generateExpensePoliciesForVenue, markExpensePaid } from '@/services/fiscal/expensePosting.service'
 import prisma from '@/utils/prismaClient'
 import { limpiarNegocios, nuevoNegocio, type Negocio } from './exclusionContable.fixtures'
@@ -76,7 +77,9 @@ describe('gasto, póliza y pago a la vez', () => {
         new Promise(r => setTimeout(r, i * 4)).then(() => markExpensePaid(x.venueId, id, pagoCon('01'), nadie)),
       ])
       // Quien generaba no tiene que volver a hacerlo: si el pago ganó, se vuelve a leer y sale ya pagado.
-      expect(generar).toMatchObject({ status: 'fulfilled', value: { posted: 1, skipped: 0 } })
+      // Entonces son dos pólizas, la compra y el pago, porque se pagó otro día (hz:5c5a6715:D3).
+      expect(generar).toMatchObject({ status: 'fulfilled', value: { skipped: 0 } })
+      expect([1, 2]).toContain((generar as PromiseFulfilledResult<{ posted: number }>).value.posted)
       await comprobar(id)
     }
   })
@@ -141,6 +144,169 @@ describe('gasto, póliza y pago a la vez', () => {
   it('nota de crédito del proveedor sin forma de pago: no es una compra, no se pide pagarla', async () => {
     const e = await importExpenseFromXml(x.venueId, xmlDe('84111506', '6F9619FF-8B86-4D01-B42D-00CF4FC964F6', 'FormaPago="99"', 'E'), nadie)
     expect(e).toMatchObject({ comprobanteTipo: 'EGRESO', paymentStatus: 'PAID' })
+  })
+
+  /**
+   * hz:5c5a6715:D3 — pagado otro día que el de la factura y sin pólizas todavía. Salía UNA, con la fecha de la factura: el dinero salía
+   * del banco y el IVA se acreditaba en enero, aunque se pagó en febrero (y la declaración sí lo cuenta en febrero).
+   */
+  describe('pagado otro día, antes de generar pólizas', () => {
+    const compra = async (folio: string, mas: Partial<CreateExpenseInput> = {}) =>
+      (
+        await createExpense(
+          x.venueId,
+          {
+            proveedorRfc: 'BBB010101BB1',
+            proveedorNombre: 'Proveedor',
+            fechaEmision: '2027-01-28',
+            metodoPago: 'PPD',
+            subtotalCents: 1000_00,
+            ivaCents: 160_00,
+            totalCents: 1160_00,
+            folio,
+            ...mas,
+          },
+          nadie,
+        )
+      ).id
+    const pagar = (id: string, formaPago = '03', fechaPago = '2027-02-05') =>
+      markExpensePaid(x.venueId, id, { fechaPago, formaPago }, nadie)
+    const generar = () => generateExpensePoliciesForVenue(x.venueId, { period: '2027-01' })
+
+    /** Las pólizas de un gasto: fecha, mes, concepto y sus renglones, en orden. */
+    async function polizasDe(expenseId: string) {
+      const filas = await prisma.journalEntry.findMany({
+        where: { organizationId: x.organizationId, sourceId: expenseId },
+        orderBy: [{ date: 'asc' }, { folio: 'asc' }],
+        include: { lines: { include: { ledgerAccount: { select: { code: true } } } } },
+      })
+      return filas.map(f => ({
+        fecha: f.date.toISOString().slice(0, 10),
+        mes: f.period,
+        concepto: f.concept.split(' · ')[0],
+        renglones: Object.fromEntries(f.lines.map(l => [l.ledgerAccount.code, l.debitCents - l.creditCents])),
+      }))
+    }
+
+    it('enero queda con la deuda; febrero, con la salida del banco y el IVA acreditable', async () => {
+      const id = await compra('D-1')
+      await pagar(id)
+      expect(await generar()).toMatchObject({ candidates: 1, posted: 2, skipped: 0 })
+      expect(await polizasDe(id)).toEqual([
+        { fecha: '2027-01-28', mes: '2027-01', concepto: 'Gasto', renglones: { '601.84': 1000_00, '119.01': 160_00, '201.01': -1160_00 } },
+        {
+          fecha: '2027-02-05',
+          mes: '2027-02',
+          concepto: 'Pago gasto',
+          renglones: { '201.01': 1160_00, '102.01': -1160_00, '118.01': 160_00, '119.01': -160_00 },
+        },
+      ])
+      // El libro y la declaración cuentan el IVA en el mismo mes.
+      expect(await getAcreditablePagado(x.venueId, '2027-01')).toMatchObject({ acreditablePagadoCents: 0 })
+      expect(await getAcreditablePagado(x.venueId, '2027-02')).toMatchObject({ acreditablePagadoCents: 160_00 })
+      expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: true, paymentStatus: 'PAID' })
+      expect(await generar()).toMatchObject({ candidates: 0, posted: 0 }) // repetir no duplica
+      expect(await polizasDe(id)).toHaveLength(2)
+    })
+
+    it('da lo mismo generar antes o después de pagar: transferencia, efectivo, contado que se pagó después, honorarios con retenciones, redondeo y pago adelantado', async () => {
+      const casos: Array<[string, Partial<CreateExpenseInput>, string, string]> = [
+        ['transferencia', {}, '03', '2027-02-05'],
+        ['efectivo', {}, '01', '2027-02-05'],
+        ['contado', { metodoPago: 'PUE', paid: false }, '04', '2027-01-30'],
+        [
+          'honorarios',
+          { categoria: 'HONORARIOS', ivaRetenidoCents: 106_67, isrRetenidoCents: 100_00, totalCents: 953_33 },
+          '03',
+          '2027-02-05',
+        ],
+        ['redondeo', { totalCents: 1160_01 }, '03', '2027-02-05'],
+        ['pagado antes de que llegara la factura', {}, '03', '2027-01-20'],
+      ]
+      for (const [caso, mas, forma, fecha] of casos) {
+        const antes = await compra(`A-${caso}`, mas)
+        await generar()
+        await pagar(antes, forma, fecha)
+        const despues = await compra(`B-${caso}`, mas)
+        await pagar(despues, forma, fecha)
+        await generar()
+        expect({ caso, polizas: await polizasDe(despues) }).toEqual({ caso, polizas: await polizasDe(antes) })
+      }
+    })
+
+    it('efectivo de más de $2,000: el IVA va al costo desde la compra y no aparece como acreditable en ningún mes', async () => {
+      const id = await compra('D-2', { subtotalCents: 2500_00, ivaCents: 400_00, totalCents: 2900_00 })
+      await pagar(id, '01')
+      await generar()
+      expect((await polizasDe(id)).map(p => p.renglones)).toEqual([
+        { '601.84': 2900_00, '201.01': -2900_00 },
+        { '201.01': 2900_00, '101.01': -2900_00 },
+      ])
+    })
+
+    it('quien registró el gasto en efectivo dijo que sí se deduce: la póliza del pago le hace caso, igual que la declaración', async () => {
+      const id = await compra('D-3', {
+        subtotalCents: 2500_00,
+        ivaCents: 400_00,
+        totalCents: 2900_00,
+        metodoPago: 'PUE',
+        paid: true,
+        formaPago: '01',
+        fechaPago: '2027-02-05',
+        deducible: true,
+      })
+      await generar()
+      expect((await polizasDe(id))[1].renglones).toMatchObject({ '118.01': 400_00, '119.01': -400_00 })
+    })
+
+    it('pagado el mismo día de la factura: una sola póliza, como siempre', async () => {
+      const id = await compra('D-4')
+      await pagar(id, '03', '2027-01-28')
+      expect(await generar()).toMatchObject({ posted: 1 })
+      expect(await polizasDe(id)).toEqual([
+        { fecha: '2027-01-28', mes: '2027-01', concepto: 'Gasto', renglones: { '601.84': 1000_00, '118.01': 160_00, '102.01': -1160_00 } },
+      ])
+    })
+
+    it('el mes en que se pagó está cerrado: ese gasto se queda sin pólizas y lo dice; los demás sí salen, y al reabrir se completa', async () => {
+      const cerrado = await compra('D-5')
+      await pagar(cerrado, '03', '2026-12-30') // se pagó antes de que llegara la factura, y diciembre ya se cerró
+      const otro = await compra('D-6')
+      await closePeriod(x.venueId, '2026-12', nadie)
+      await expect(generar()).rejects.toThrow('El periodo 2026-12 está cerrado')
+      expect(await polizasDe(cerrado)).toEqual([])
+      expect(await prisma.expense.findUniqueOrThrow({ where: { id: cerrado } })).toMatchObject({ posted: false })
+      expect(await polizasDe(otro)).toHaveLength(1)
+      await reopenPeriod(x.venueId, '2026-12', nadie)
+      expect(await generar()).toMatchObject({ posted: 2 })
+      expect((await polizasDe(cerrado)).map(p => p.mes)).toEqual(['2026-12', '2027-01'])
+    })
+
+    it('se cae entre la compra y el pago: el gasto sigue «sin póliza» y la siguiente vez se completa sin repetir la compra', async () => {
+      const id = await compra('D-7')
+      await pagar(id)
+      const banco = { organizationId: x.organizationId, rfc: x.rfc, code: '102.01' }
+      await prisma.ledgerAccount.updateMany({ where: banco, data: { isActive: false } })
+      await expect(generar()).rejects.toThrow('cuenta inactiva')
+      expect((await polizasDe(id)).map(p => p.concepto)).toEqual(['Gasto'])
+      expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: false })
+      await prisma.ledgerAccount.updateMany({ where: banco, data: { isActive: true } })
+      await generar()
+      expect((await polizasDe(id)).map(p => p.concepto)).toEqual(['Gasto', 'Pago gasto'])
+      expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: true })
+    })
+
+    it('dos personas generan a la vez: una compra y un pago, no cuatro', async () => {
+      for (let i = 0; i < 8; i++) {
+        const id = await compra(`E-${i}`)
+        await pagar(id)
+        const r = await Promise.allSettled([generar(), generar()])
+        expect(r.filter(y => y.status === 'fulfilled').length).toBeGreaterThan(0)
+        await generar()
+        expect((await polizasDe(id)).map(p => p.concepto)).toEqual(['Gasto', 'Pago gasto'])
+        expect(await prisma.expense.findUniqueOrThrow({ where: { id } })).toMatchObject({ posted: true })
+      }
+    })
   })
 
   it('dos lo pagan a la vez, uno en efectivo y otro por transferencia: el gasto y la póliza dicen lo mismo', async () => {
