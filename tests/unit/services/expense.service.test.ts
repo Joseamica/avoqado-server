@@ -189,6 +189,14 @@ describe('createExpense', () => {
     await expect(createExpense('v1', { ...BASE, descuentoCents: -1 }, { staffId: 's' })).rejects.toThrow(/negativ/i)
   })
 
+  // hz:5c5a6715:D3, Codex r2 #4: con el IVA el total seguía saliendo positivo y cuadraba, pero la póliza no se podía armar.
+  it('un descuento mayor que el subtotal se rechaza, aunque el total cuadre', async () => {
+    const mal = { ...BASE, subtotalCents: 100_00, descuentoCents: 110_00, ivaCents: 16_00, totalCents: 6_00 }
+    await expect(createExpense('v1', mal, { staffId: 's' })).rejects.toThrow('El descuento no puede ser mayor que el subtotal.')
+    const todo = { ...BASE, subtotalCents: 100_00, descuentoCents: 100_00, ivaCents: 16_00, totalCents: 16_00 }
+    await expect(createExpense('v1', todo, { staffId: 's' })).resolves.toBeDefined()
+  })
+
   it('dedupeKey = UUID si existe; si no, composición estable', async () => {
     await createExpense('v1', { ...BASE, uuid: 'abcd-1234' }, { staffId: 's' })
     expect(p.expense.create.mock.calls[0][0].data.dedupeKey).toBe('ABCD-1234')

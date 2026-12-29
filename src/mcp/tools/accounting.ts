@@ -943,7 +943,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'generate_expense_policies',
-    'Posteo AUTOMÁTICO de las pólizas de GASTOS del periodo (Capa B, PREMIUM, escritura): genera el asiento de doble partida de cada CFDI recibido sin postear (gasto/costo + IVA acreditable o pendiente + retenciones + banco/caja o Proveedores). Idempotente: re-correr no duplica. Sólo procesa comprobantes tipo INGRESO. Responde "postea mis gastos del mes". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual). Requiere catálogo + configuración contable sembrados.',
+    'Posteo AUTOMÁTICO de las pólizas de GASTOS del periodo (Capa B, PREMIUM, escritura): genera el asiento de doble partida de cada CFDI recibido sin postear (gasto/costo + IVA acreditable o pendiente + retenciones + banco/caja o Proveedores). Si se pagó otro día que el de la factura son dos: la compra con la fecha de la factura y el pago con la suya. Idempotente: re-correr no duplica. Sólo procesa comprobantes tipo INGRESO. Responde "postea mis gastos del mes". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual). Requiere catálogo + configuración contable sembrados.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       period: z
