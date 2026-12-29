@@ -62,11 +62,11 @@ describe('getMappings', () => {
     expect(r.mappings).toEqual([])
   })
 
-  it('devuelve los 30 movimientos; sin mapeos → todos sin cuenta', async () => {
+  it('devuelve los 33 movimientos; sin mapeos → todos sin cuenta', async () => {
     const r = await getMappings('v1')
     expect(r.needsFiscalSetup).toBe(false)
     expect(r.catalogSeeded).toBe(true)
-    expect(r.mappings).toHaveLength(32)
+    expect(r.mappings).toHaveLength(33)
     expect(r.mappings.every(m => m.account === null)).toBe(true)
   })
 
@@ -92,9 +92,9 @@ describe('seedDefaultMappings', () => {
     await expect(seedDefaultMappings('v1', { staffId: 's' })).rejects.toThrow(BadRequestError)
   })
 
-  it('crea los 32 mapeos resolviendo cada default a su cuenta', async () => {
+  it('crea los 33 mapeos resolviendo cada default a su cuenta', async () => {
     await seedDefaultMappings('v1', { staffId: 's' })
-    expect(p.accountMapping.create).toHaveBeenCalledTimes(32)
+    expect(p.accountMapping.create).toHaveBeenCalledTimes(33)
     const byType = (mt: string) => p.accountMapping.create.mock.calls.find(c => c[0].data.movementType === mt)?.[0].data
     expect(byType('SALES_REVENUE').ledgerAccountId).toBe('acc-401.01')
     expect(byType('COST_OF_GOODS_SOLD').ledgerAccountId).toBe('acc-501.01')
@@ -106,7 +106,7 @@ describe('seedDefaultMappings', () => {
     await seedDefaultMappings('v1', { staffId: 's' })
     const createdTypes = p.accountMapping.create.mock.calls.map(c => c[0].data.movementType)
     expect(createdTypes).not.toContain('SALES_REVENUE')
-    expect(p.accountMapping.create).toHaveBeenCalledTimes(31)
+    expect(p.accountMapping.create).toHaveBeenCalledTimes(32)
   })
 })
 

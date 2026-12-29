@@ -58,6 +58,20 @@ describe('parseCfdiXml', () => {
       '<implocal:ImpuestosLocales xmlns:implocal="http://www.sat.gob.mx/implocal" version="1.0" TotaldeRetenciones="0.00" TotaldeTraslados="30.00">' +
       '<implocal:TrasladosLocales ImpLocTrasladado="ISH" TasadeTraslado="3.00" Importe="30.00"/></implocal:ImpuestosLocales>'
 
+    it('🔴 si sus totales no son la suma de sus renglones, no entra aunque el total cuadre (Codex plan r1 #1)', () => {
+      const infla = HOTEL.replace('TotaldeTraslados="30.00"', 'TotaldeTraslados="50.00"').replace(
+        'TotaldeRetenciones="0.00"',
+        'TotaldeRetenciones="20.00"',
+      )
+      expect(() => parseCfdiXml(conLocales(infla, '1190.00'), OUR_RFC)).toThrow(/impuestos locales/)
+      expect(() => parseCfdiXml(conLocales(HOTEL.replace('Importe="30.00"', 'Importe="x"'), '1190.00'), OUR_RFC)).toThrow(/inválido/)
+    })
+
+    it('🔴 con el timbre en otro nodo Complemento, el folio fiscal se lee igual: no se registra dos veces (Codex plan r1 #2)', () => {
+      const separado = conLocales(`${HOTEL}</cfdi:Complemento><cfdi:Complemento>`, '1190.00')
+      expect(parseCfdiXml(separado, OUR_RFC)).toMatchObject({ impuestosLocalesCents: 30_00, uuid: 'A1B2C3D4-0001-0002-0003-ABCDEF123456' })
+    })
+
     it('🔴 un hotel: $1,000 + IVA $160 + hospedaje $30 = $1,190', () => {
       const r = parseCfdiXml(conLocales(HOTEL, '1190.00'), OUR_RFC)
       expect(r).toMatchObject({
@@ -73,7 +87,10 @@ describe('parseCfdiXml', () => {
     })
 
     it('la retención local va aparte del impuesto que se paga', () => {
-      const nodo = HOTEL.replace('TotaldeRetenciones="0.00"', 'TotaldeRetenciones="20.00"')
+      const nodo = HOTEL.replace('TotaldeRetenciones="0.00"', 'TotaldeRetenciones="20.00"').replace(
+        '<implocal:TrasladosLocales',
+        '<implocal:RetencionesLocales ImpLocRetenido="Cedular" TasadeRetencion="2.00" Importe="20.00"/><implocal:TrasladosLocales',
+      )
       expect(parseCfdiXml(conLocales(nodo, '1170.00'), OUR_RFC)).toMatchObject({
         impuestosLocalesCents: 30_00,
         retencionesLocalesCents: 20_00,

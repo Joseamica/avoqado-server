@@ -87,6 +87,16 @@ const pesos = (s: string | number | undefined): number => {
 }
 const toArray = <T>(x: T | T[] | undefined): T[] => (x == null ? [] : Array.isArray(x) ? x : [x])
 
+/** Total de impuestos locales, trasladados o retenidos. Sus renglones son opcionales, pero si vienen tienen que sumar ese total (±1¢). */
+function totalLocal(total: string | undefined, renglones: unknown): number {
+  const cents = pesos(total)
+  const detalle = toArray<any>(renglones).map(r => pesos(r?.['@_Importe']))
+  if (detalle.length > 0 && Math.abs(detalle.reduce((a, b) => a + b, 0) - cents) > 1) {
+    throw new BadRequestError('Los impuestos locales de la factura no suman lo que dice su total. Pídele al proveedor que la corrija.')
+  }
+  return cents
+}
+
 /**
  * Comparte el lector del comprobante; nunca suma impuestos de cada concepto. `topeBytes`: el del buzón por omisión (XML de terceros); el XML
  * propio que se baja del PAC pasa `TOPE_XML_TIMBRADO_PROPIO_BYTES` (C2 · Tarea 8). El tope se revisa ANTES de validar o parsear.
@@ -296,16 +306,17 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   }
 
   // Impuestos del estado (el de hospedaje de un hotel): no vienen en `Impuestos`, sino en su complemento, y el Total ya los cuenta.
+  const complementos = toArray<any>(c.Complemento)
   let impuestosLocalesCents = 0
   let retencionesLocalesCents = 0
-  for (const locales of toArray<any>(c.Complemento).flatMap(x => toArray<any>(x?.ImpuestosLocales))) {
-    impuestosLocalesCents += pesos(locales['@_TotaldeTraslados'])
-    retencionesLocalesCents += pesos(locales['@_TotaldeRetenciones'])
+  for (const locales of complementos.flatMap(x => toArray<any>(x?.ImpuestosLocales))) {
+    impuestosLocalesCents += totalLocal(locales['@_TotaldeTraslados'], locales.TrasladosLocales)
+    retencionesLocalesCents += totalLocal(locales['@_TotaldeRetenciones'], locales.RetencionesLocales)
   }
 
-  // Complemento → TimbreFiscalDigital → UUID (folio fiscal).
-  const tfd = c.Complemento?.TimbreFiscalDigital
-  const uuid = tfd ? String((Array.isArray(tfd) ? tfd[0] : tfd)['@_UUID'] ?? '').trim() || null : null
+  // Complemento → TimbreFiscalDigital → UUID (folio fiscal). Con varios nodos Complemento también: sin él, la misma factura entra dos veces.
+  const tfd = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital))[0]
+  const uuid = String(tfd?.['@_UUID'] ?? '').trim() || null
 
   const ivaCents = iva16 + iva8
   const subtotalCents = pesos(c['@_SubTotal'])

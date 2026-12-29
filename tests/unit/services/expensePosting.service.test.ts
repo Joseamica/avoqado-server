@@ -108,6 +108,21 @@ describe('planExpenseEntry — cuadre + cuentas por escenario', () => {
     expect(movements).not.toContain('ROUNDING_DIFFERENCE')
   })
 
+  it('🔴 retención local (hz:f2a864fc:D1): se le debe al estado en su propia cuenta, y la póliza cuadra', () => {
+    const { lines, unbalanceable } = planExpenseEntry(
+      exp({
+        subtotalCents: 1000_00,
+        ivaCents: 160_00,
+        impuestosLocalesCents: 30_00,
+        retencionesLocalesCents: 20_00,
+        totalCents: 1170_00,
+      }) as any,
+    )
+    expect(unbalanceable).toBe(false)
+    expect(sum(lines)).toEqual({ debe: 1190_00, haber: 1190_00 })
+    expect(byMov(lines, 'LOCAL_TAX_WITHHELD')!.creditCents).toBe(20_00)
+  })
+
   it('S3 IVA NO acreditable: el IVA se va al COSTO (sin 118.01)', () => {
     const { lines } = planExpenseEntry(exp({ ivaAcreditable: false }) as any)
     const s = sum(lines)

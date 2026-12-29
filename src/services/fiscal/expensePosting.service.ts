@@ -118,10 +118,11 @@ export function planExpenseEntry(e: ExpenseForPlan): ExpensePlan {
   }
   if (e.ivaRetenidoCents > 0) lines.push({ movement: 'IVA_WITHHELD', debitCents: 0, creditCents: e.ivaRetenidoCents })
   if (e.isrRetenidoCents > 0) lines.push({ movement: 'ISR_WITHHELD', debitCents: 0, creditCents: e.isrRetenidoCents })
+  if (e.retencionesLocalesCents > 0) lines.push({ movement: 'LOCAL_TAX_WITHHELD', debitCents: 0, creditCents: e.retencionesLocalesCents })
   if (e.totalCents > 0) lines.push({ movement: payMovement, debitCents: 0, creditCents: e.totalCents })
 
   // Cuadre por construcción: residuo = Σdebe − (retenciones + total). Debe ser 0 (exacto) o ≤1¢.
-  const residual = debitTotal - e.ivaRetenidoCents - e.isrRetenidoCents - e.totalCents
+  const residual = debitTotal - e.ivaRetenidoCents - e.isrRetenidoCents - e.retencionesLocalesCents - e.totalCents
   if (residual !== 0) {
     if (Math.abs(residual) > 1) return { lines: [], movements: [], unbalanceable: true, skipReason: null }
     if (residual > 0) lines.push({ movement: 'ROUNDING_DIFFERENCE', debitCents: 0, creditCents: residual })
