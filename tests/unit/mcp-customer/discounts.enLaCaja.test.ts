@@ -176,6 +176,24 @@ describe('antes del «sí»', () => {
     expect((await prender()).message).toBe(`«Martes» (20 %): se pone solo en la caja: no → sí. ${ENTRA} ${antes}${NINGUNA}`)
   })
 
+  it.each([
+    ['todos sus productos', {}, {}],
+    ['una lista', { targetItemIds: ['corte'] }, { id: { in: ['corte'] } }],
+    ['una categoría', { scope: 'CATEGORY', targetCategoryIds: ['cabello'] }, { categoryId: { in: ['cabello'] } }],
+  ])('a quien da servicios le dice cómo entra en las citas (%s) (hz:2eb4740a:D15)', async (_caso, cambio, busca) => {
+    prismaMock.discount.findMany.mockResolvedValue([fila(cambio)])
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'corte' } as any)
+    prismaMock.product.findMany.mockResolvedValue([{ name: 'Corte' }] as any)
+    prismaMock.menuCategory.findMany.mockResolvedValue([{ name: 'Cabello' }] as any)
+    expect((await prender()).message).toContain('. En las citas entra al marcar la llegada, según la hora de la cita. ')
+    expect(prismaMock.product.findFirst.mock.calls[0][0]?.where).toEqual({
+      venueId: 'v1',
+      active: true,
+      type: { in: ['APPOINTMENTS_SERVICE', 'CLASS'] },
+      ...busca,
+    })
+  })
+
   it('al apagarlo no habla de cajas', async () => {
     hay(fila({ autoApplyInPos: true }))
     expect((await prender({ enabled: false })).message).toBe(

@@ -10997,6 +10997,24 @@
         "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/reservation/cuentaDeLaLlegada.ts": [
+      {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/reservation/decisionDelDeposito.ts": [
       {
         "pagina": "android/reservas/cancelar-o-reagendar-cita",

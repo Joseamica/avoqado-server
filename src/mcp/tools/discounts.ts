@@ -76,7 +76,18 @@ function lasCajas({ supporting, notSupporting }: ReceiptDevices): { cuantas: str
 async function enQueEntra(venueId: string, d: Pick<Discount, 'scope' | 'targetItemIds' | 'targetCategoryIds'>): Promise<string> {
   const porCategoria = d.scope === 'CATEGORY'
   const ids = porCategoria ? d.targetCategoryIds : d.targetItemIds
-  if (ids.length === 0) return 'Entra en todos tus productos.'
+  // hz:2eb4740a:D15: la cuenta de una cita la abre el SERVIDOR, con el descuento de la hora de la cita. Sólo se le dice a quien da servicios.
+  const servicio = await prisma.product.findFirst({
+    where: {
+      venueId,
+      active: true,
+      type: { in: ['APPOINTMENTS_SERVICE', 'CLASS'] },
+      ...(ids.length > 0 && (porCategoria ? { categoryId: { in: ids } } : { id: { in: ids } })),
+    },
+    select: { id: true },
+  })
+  const enCitas = servicio ? ' En las citas entra al marcar la llegada, según la hora de la cita.' : ''
+  if (ids.length === 0) return `Entra en todos tus productos.${enCitas}`
   const where = { venueId, id: { in: ids } }
   const nombre = { where, select: { name: true }, orderBy: { name: 'asc' as const } }
   const [total, filas] = porCategoria
@@ -84,7 +95,7 @@ async function enQueEntra(venueId: string, d: Pick<Discount, 'scope' | 'targetIt
     : await Promise.all([prisma.product.count({ where }), prisma.product.findMany({ ...nombre, take: 5 })])
   const cuantos = `${total} ${porCategoria ? (total === 1 ? 'categoría' : 'categorías') : total === 1 ? 'producto' : 'productos'}`
   const nombres = filas.map(f => f.name).join(', ') + (total > filas.length ? ` y ${total - filas.length} más` : '')
-  return `Entra en ${cuantos}${nombres ? `: ${nombres}` : ''}.`
+  return `Entra en ${cuantos}${nombres ? `: ${nombres}` : ''}.${enCitas}`
 }
 
 /** Qué motivo decir: el que nadie escogió no es un descuento que alguien dio «sin motivo». */
@@ -313,7 +324,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_discount_auto_apply_in_pos',
-    'Turn ON or OFF that the REGISTER (POS) puts an existing discount by itself on every sale of its products, without staff picking it ("se pone solo en la caja"), in a venue you can access. Only a percentage discount on products or categories, without conditions, coupon codes or assigned customers, can go by itself: if it cannot, it answers why. This is NOT the online store (that is the automatic option of create_discount). It changes what customers pay, so by DEFAULT it only PREVIEWS; call again with confirm:true to apply. If the name matches several discounts it returns the candidates with their id. This WRITES — requires discounts:update.',
+    'Turn ON or OFF that the REGISTER (POS) puts an existing discount by itself on every sale of its products, without staff picking it ("se pone solo en la caja"), in a venue you can access. It also goes by itself on the bill of an appointment or class, by the time of the appointment, not of the arrival. Only a percentage discount on products or categories, without conditions, coupon codes or assigned customers, can go by itself: if it cannot, it answers why. This is NOT the online store (that is the automatic option of create_discount). It changes what customers pay, so by DEFAULT it only PREVIEWS; call again with confirm:true to apply. If the name matches several discounts it returns the candidates with their id. This WRITES — requires discounts:update.',
     {
       venueId: z.string().describe('Venue that owns the discount (must be in your scope)'),
       discount: z.string().min(1).describe('Discount name or part of it (see list_discounts), or the exact id of a returned candidate'),
