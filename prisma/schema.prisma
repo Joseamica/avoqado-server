@@ -5115,6 +5115,11 @@ model Order {
   /// `splitOrderBySeatInTransaction`; la de «Separar cuenta» vive en `SeparacionDeCuenta`. Sin llave foránea a propósito.
   divididaDeId String?
 
+  /// hz:dfe25992:D22 (28-dic-2026): cuántos hay en la mesa de una cuenta a la que le juntaron otra (0 = nadie lo ha dicho): `covers` puede
+  /// quedar con el número de la otra, el del servicio por grupo. Sólo lo escribe `mergeOrdersInTransaction`, y se borra cuando el personal
+  /// vuelve a decir cuántos son. Lo lee `salonDeMesas.ts`; nunca mueve dinero.
+  personasEnSuMesa Int?
+
   /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
   /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
   /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea

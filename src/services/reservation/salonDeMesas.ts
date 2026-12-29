@@ -68,17 +68,16 @@ async function leerMesas(client: Cliente, venueId: string) {
   }
 }
 
-/** De qué cuenta salió `cuenta` (su alias): la que separó el MESERO, la de un puesto o la aparte de una ronda que llegó tarde. */
-const deDondeSalio = (cuenta: Prisma.Sql) => Prisma.sql`
+/** De qué cuenta salió la cuenta `o`: la que separó el MESERO, la de un puesto o la aparte de una ronda que llegó tarde. */
+const DE_DONDE_SALIO = Prisma.sql`
   SELECT antes.id
   FROM "Order" antes
-  WHERE antes."venueId" = ${cuenta}."venueId" AND antes.id = COALESCE(
-    (SELECT s."sourceOrderId" FROM "SeparacionDeCuenta" s WHERE s."newOrderId" = ${cuenta}.id),
-    ${cuenta}."divididaDeId",
+  WHERE antes."venueId" = o."venueId" AND antes.id = COALESCE(
+    (SELECT s."sourceOrderId" FROM "SeparacionDeCuenta" s WHERE s."newOrderId" = o.id),
+    o."divididaDeId",
     -- Con reserva propia es otra comida: el vínculo de la ronda tardía le llegó al juntarle esa cuenta
-    CASE WHEN ${cuenta}."reservationId" IS NULL THEN ${cuenta}."rondaTardiaDeId" END
+    CASE WHEN o."reservationId" IS NULL THEN o."rondaTardiaDeId" END
   )`
-const DE_DONDE_SALIO = deDondeSalio(Prisma.sql`o`)
 
 /**
  * Las cuentas que hay ahora en cada mesa, ya cambiadas por la comida de la que son. Cuentan, igual que en el plano del POS, la que está viva sin
@@ -87,9 +86,8 @@ const DE_DONDE_SALIO = deDondeSalio(Prisma.sql`o`)
  * UNA comida aunque la hayan partido en varias cuentas: cada cuenta se cambia por aquélla de la que salió, y de ésa salen desde cuándo están,
  * cuántos son y de qué reserva, aunque ya esté pagada o la hayan juntado con otra. Así da lo mismo en qué orden paguen.
  *
- * Juntar cuentas es de dinero, no de sillas: nunca baja cuántos son. La de una reserva que se juntó con otra de su misma mesa sigue contando mientras
- * ésa siga. Y si la que queda trae el número de la otra (se lo pone el servicio por grupo), los suyos son los que reservaron, o más si la otra no
- * tenía reserva: es del mismo grupo y no se cuenta aparte. El de una que salió de ella no vino de otra: es el suyo.
+ * Juntar cuentas es de dinero, no de sillas: la de una reserva que se juntó con otra de su misma mesa sigue contando mientras ésa siga, y cuántos
+ * son lo dice `personasEnSuMesa` si al juntarla le pusieron el número de la otra (`cuantosQuedanEnTx`).
  */
 async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited<ReturnType<typeof leerMesas>>['conLugares']) {
   if (conLugares.length === 0) return []
@@ -133,14 +131,7 @@ async function leerCuentas(client: Cliente, venueId: string, conLugares: Awaited
     )
     SELECT DISTINCT
       c.mesa, o.id AS comida, COALESCE(o."clientCreatedAt", o."createdAt") AS desde,
-      COALESCE(
-        (SELECT CASE WHEN bool_or(u."reservationId" IS NOT NULL) THEN r."partySize" ELSE GREATEST(o.covers, r."partySize") END
-          FROM "Order" u
-          WHERE u."mergedIntoOrderId" = o.id AND u.covers = NULLIF(o.covers, 0) AND o.id NOT IN (${deDondeSalio(Prisma.sql`u`)})
-          HAVING count(*) > 0),
-        NULLIF(o.covers, 0),
-        r."partySize"
-      ) AS personas,
+      COALESCE(NULLIF(COALESCE(o."personasEnSuMesa", o.covers), 0), r."partySize") AS personas,
       o."reservationId" AS reserva, t.id AS suya, t.capacity AS lugares
     FROM suyas c
     JOIN "Order" o ON o.id = c.id AND o."venueId" = ${venueId}
@@ -390,7 +381,7 @@ export async function leerSalon(
       // Su cuenta, también si ya la juntaron con otra: una sola por reserva (`Order_reservationId_alive_or_merged_key`)
       orders: {
         where: { OR: [{ status: { notIn: ['CANCELLED', 'DELETED'] } }, { mergedIntoOrderId: { not: null } }] },
-        select: { covers: true, tableId: true },
+        select: { covers: true, personasEnSuMesa: true, tableId: true },
         take: 1,
       },
     },
@@ -404,7 +395,7 @@ export async function leerSalon(
     // Una sesión de clase, o una cita, clase o evento que hoy se ofrece, sólo ocupa mesa si alguien se la puso; lo demás, siempre.
     const deMesa = !r.classSessionId && !productosDe(r).some(p => ofrecidos.has(p))
     // Los que dijo el MESERO en su cuenta, como si hubieran reservado ese número: de ahí sale cuánto se quedan
-    const personas = r.orders[0]?.covers || r.partySize
+    const personas = (r.orders[0]?.personasEnSuMesa ?? r.orders[0]?.covers) || r.partySize
     const suRato = { inicio: r.startsAt.getTime(), fin: (r.blockedEndsAt ?? r.endsAt).getTime(), personas }
     const hastaSuFin = (cambia: Partial<Nueva>) => (deMesa ? hasta({ ...suRato, ...cambia }) : suRato.fin)
     const llego = r.status === 'CHECKED_IN' ? (r.checkedInAt ?? r.startsAt).getTime() : null

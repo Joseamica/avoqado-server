@@ -3235,7 +3235,7 @@ export async function updateGuestInfo(
       const updatedOrder = await tx.order.update({
         where: { id: orderId },
         data: {
-          ...(guestInfo.covers !== undefined && { covers: guestInfo.covers }),
+          ...(guestInfo.covers !== undefined && { covers: guestInfo.covers, personasEnSuMesa: null }),
           ...(guestInfo.customerName !== undefined && { customerName: guestInfo.customerName }),
           ...(guestInfo.customerPhone !== undefined && { customerPhone: guestInfo.customerPhone }),
           ...(guestInfo.specialRequests !== undefined && { specialRequests: guestInfo.specialRequests }),
