@@ -67,6 +67,8 @@ async function preciosAlReservar(
  * hz:2790c379:D3 · De estas reservas de una clase, las que la apartaron cuando no costaba. Aunque hoy cueste, no deben nada: su llegada les cobra
  * el precio más bajo. Una clase que hoy no cuesta no pregunta: ya es gratis para todas. Una «sólo con paquete» en $0 nunca fue gratis: se paga
  * con el paquete (Codex D3 r1 #5).
+ * ponytail: «sólo con paquete» no guarda historial, así que vale el de hoy. Si cambian eso y el precio a la vez, el letrero puede errar (nadie
+ * cobra por él). Si importa: guardar ese dato con fecha, como el precio.
  */
 export async function laApartaronGratis(
   tx: Prisma.TransactionClient,

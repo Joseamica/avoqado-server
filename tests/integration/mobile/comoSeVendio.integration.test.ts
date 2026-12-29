@@ -147,6 +147,21 @@ describe('Cobrar: la venta de la cola entra como se vendió', () => {
     expect(await guardada(orden.id)).toMatchObject({ total: 90, paymentStatus: 'PAID', renglones: [{ precio: 180, kilos: 0.5 }] })
   })
 
+  it('🔴 el kilo de hoy cuesta en número lo mismo que la pieza que se vio: vale la pieza que se vio, no una subida que la caja no conocía', async () => {
+    const queso = await producto(20, false)
+    await cambia(queso.id, 25, false)
+    const hora = Date.now()
+    await cambia(queso.id, 20, true)
+    const orden: any = await venta([{ productId: queso.id, quantity: 1, displayedUnitPrice: 2000, catalogAt: queso.catalogAt }], true, hora)
+    await pagar(orden.id, 2000)
+    expect(await guardada(orden.id)).toMatchObject({
+      total: 20,
+      paymentStatus: 'PAID',
+      renglones: [{ piezas: 1, precio: 20, kilos: null }],
+    })
+    expect(orden.priceChanges ?? []).toEqual([])
+  })
+
   it('un precio por kilo que nunca fue real no se cobra: el que tenía a esa hora, y se avisa ése', async () => {
     const queso = await producto(180, true)
     const hora = Date.now()

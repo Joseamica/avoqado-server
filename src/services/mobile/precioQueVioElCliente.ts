@@ -93,7 +93,7 @@ export function clasificarLinea(a: {
   llegada?: Date
   otraUnidad?: boolean
 }): VeredictoDeLinea {
-  if (a.mostradoCents === null || a.mostradoCents === a.actualCents) return 'COMO_HOY'
+  if (a.mostradoCents === null || (a.mostradoCents === a.actualCents && !a.otraUnidad)) return 'COMO_HOY'
   if (a.mostradoCents > a.actualCents && !a.otraUnidad) return 'BAJO'
   // Una fecha inválida compararía `false` contra todo y caería en BUSCAR: se descarta antes (`NaN < piso` es `false`).
   if (a.catalogAt === null || Number.isNaN(a.catalogAt.getTime()) || a.catalogAt.getTime() < CATALOGO_MAS_VIEJO_POSIBLE)
