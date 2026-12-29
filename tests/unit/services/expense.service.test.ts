@@ -15,6 +15,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
     expense: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
+    $transaction: jest.fn((lecturas: unknown[]) => Promise.all(lecturas)),
   },
 }))
 
@@ -31,6 +32,7 @@ const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
   expense: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock; groupBy: jest.Mock }
+  $transaction: jest.Mock
 }
 
 // Echo del create que rellena los defaults que pone la DB (status/posted) y un id/createdAt.
@@ -259,6 +261,8 @@ describe('listExpenses', () => {
     const r = await listExpenses('v1', { period: '2026-06' })
     expect(r.summary).toEqual({ count: 301, totalCents: 406_00, ivaCents: 56_00, deducibleCents: 300_00 })
     expect(p.expense.groupBy.mock.calls[0][0].where).toEqual(p.expense.findMany.mock.calls[0][0].where)
+    // Lista y resumen, de la misma foto: si no, una factura que entra en medio sale en uno y no en la otra.
+    expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: 'RepeatableRead' })
   })
 
   it('si caben más, da cómo seguir y no enseña la fila de sobra; pedir de más no pasa de 500', async () => {

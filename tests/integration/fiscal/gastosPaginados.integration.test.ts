@@ -78,6 +78,37 @@ describe('gastos: más de una página', () => {
     expect(fechas).toEqual([...fechas].sort().reverse())
   })
 
+  it('mientras entran facturas, cada respuesta trae tantas como dice su resumen', async () => {
+    const mes = {
+      organizationId: x.organizationId,
+      rfc: x.rfc,
+      venueId: x.venueId,
+      proveedorRfc: 'AAA010101AAA',
+      proveedorNombre: 'Entrando',
+      paymentStatus: 'PAID' as const,
+    }
+    let sigue = true
+    const altas = (async () => {
+      for (let i = 0; sigue && i < 400; i++)
+        await prisma.expense.create({
+          data: {
+            ...mes,
+            fechaEmision: new Date('2026-07-10T12:00:00.000Z'),
+            subtotalCents: 1,
+            ivaCents: 0,
+            totalCents: 1,
+            dedupeKey: `J-${i}`,
+          },
+        })
+    })()
+    for (let i = 0; i < 60; i++) {
+      const r = await listExpenses(x.venueId, { period: '2026-07', limit: 500 })
+      expect(r.summary.count).toBe(r.expenses.length)
+    }
+    sigue = false
+    await altas
+  })
+
   it('si la última de la página se paga mientras tanto, la siguiente no se salta', async () => {
     const primera = await listExpenses(x.venueId, { paymentStatus: 'UNPAID', limit: 10 })
     expect(primera.summary.count).toBe(PENDIENTES)

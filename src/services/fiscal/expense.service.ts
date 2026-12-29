@@ -476,19 +476,24 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
   }
 
   const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 200
-  const [filas, grupos] = await Promise.all([
-    prisma.expense.findMany({
-      where: filters.cursor ? { ...where, AND: despuesDe(filters.cursor) } : where,
-      orderBy: [{ fechaEmision: 'desc' }, { id: 'desc' }],
-      take: limit + 1, // la de sobra sólo dice si hay más
-    }),
-    prisma.expense.groupBy({
-      by: ['deducible'],
-      where,
-      _sum: { totalCents: true, ivaCents: true, subtotalCents: true, descuentoCents: true, iepsCents: true },
-      _count: { _all: true },
-    }),
-  ])
+  // En la misma foto: una factura que entra entre las dos lecturas saldría en el resumen y no en la lista.
+  const [filas, grupos] = await prisma.$transaction(
+    [
+      prisma.expense.findMany({
+        where: filters.cursor ? { ...where, AND: despuesDe(filters.cursor) } : where,
+        orderBy: [{ fechaEmision: 'desc' }, { id: 'desc' }],
+        take: limit + 1, // la de sobra sólo dice si hay más
+      }),
+      prisma.expense.groupBy({
+        by: ['deducible'],
+        where,
+        orderBy: { deducible: 'asc' },
+        _sum: { totalCents: true, ivaCents: true, subtotalCents: true, descuentoCents: true, iepsCents: true },
+        _count: { _all: true },
+      }),
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
   const summary = grupos.reduce(
     (acc, { deducible, _count, _sum }) => {
