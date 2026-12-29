@@ -13,7 +13,7 @@ import {
   computeInventoryAvailability,
   negarSiVieneEnCompraAbierta,
 } from '../../services/dashboard/product.dashboard.service'
-import { Prisma, Unit } from '@prisma/client'
+import { Prisma, Unit, type ProductType } from '@prisma/client'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
@@ -38,6 +38,7 @@ import {
 import type { CatalogActor } from '../../types/master-catalog'
 import { normalizarIvaDeProducto, traducirErrorDeIva } from '../../services/fiscal/normalizarIvaDeProducto'
 import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
+import { exigirTipoSinReservas } from '../../services/reservation/tipoConReservas'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
@@ -496,8 +497,12 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
+        select: {
+          ...{ id: true, name: true, type: true },
+          ...{ ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
+        },
       })
+      await exigirTipoSinReservas(tx, venueId, actual, data.type as ProductType | undefined)
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
         data,

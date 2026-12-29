@@ -79,6 +79,7 @@ import {
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
 import { formasGuardadas, limpiarMarca, marcasDeLaImportacion } from '../menus/marcaDelProducto'
+import { SE_RESERVA } from '../credits/palabrasDelPaquete'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -3111,6 +3112,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             where: { venueId, sku: productData.sku },
             include: { recipe: { select: { id: true } }, inventory: { select: { id: true } } },
           })
+          // Una cita, una clase o un evento conserva su tipo: el archivo del panel no los conoce y los mandaba como comida, así que
+          // exportar y volver a importar sacaba de la agenda todos los servicios (hz:3b3000c9:D4).
+          const tipoQueConserva = existingProduct && SE_RESERVA.includes(existingProduct.type) ? existingProduct.type : null
+          if (tipoQueConserva && isNonInventoriable(tipoQueConserva, asksForQuantity(productData)))
+            throw new AppError(`${NON_INVENTORIABLE_MESSAGE} (SKU ${boundedGovernanceDiagnosticSku(productData.sku).sku})`, 400)
           // `trackInventory` (or the Shopify loader's `inventoryByQuantity`) ⇒ el producto se cuenta «por cantidad». Antes sólo
           // se escribía la fila de Inventory y el producto no se configuraba: tenía existencias y sus ventas NO descontaban. Dos
           // excepciones, que se quedan como están y se cuentan: un producto con receta (se descontaría el producto en vez de sus
@@ -3184,7 +3190,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                   : {
                       name: productData.name,
                       description: productData.description || null,
-                      type: productData.type || 'FOOD',
+                      type: tipoQueConserva ?? (productData.type || 'FOOD'),
                       categoryId: category.id,
                       ...(productData.imageUrl ? { imageUrl: productData.imageUrl } : {}),
                     }),
