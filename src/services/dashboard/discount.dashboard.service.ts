@@ -850,17 +850,32 @@ export async function assignDiscountToCustomer(
     },
   })
 
-  if (!existing?.active) exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CLIENTE)
-
   const cambio = { maxUses: options?.maxUses }
   const invalido = validarCambioDeDescuento(existing, cambio)
   if (invalido) throw new BadRequestError(invalido)
 
-  if (existing) {
-    // Update existing assignment. El límite sólo se escribe si se manda: reescribir el leído pisaba el de otra edición
-    // hecha en medio (Codex, diseño D14 v2 #2); si se manda, se escribe sólo si sigue como se leyó.
-    const updated = await prisma.customerDiscount
-      .update({
+  const include = {
+    discount: { select: { id: true, name: true, type: true, value: true } },
+    customer: { select: { id: true, firstName: true, lastName: true, email: true } },
+  }
+  const assignment = await withDeadlockRetry(
+    async tx => {
+      await exigirQueNoSePongaSolo(tx, venueId, discountId, EN_LA_CAJA_SIN_CLIENTE)
+      if (!existing)
+        return tx.customerDiscount.create({
+          data: {
+            customerId,
+            discountId,
+            assignedById,
+            validFrom: options?.validFrom,
+            validUntil: options?.validUntil,
+            maxUses: options?.maxUses,
+          },
+          include,
+        })
+      // Update existing assignment. El límite sólo se escribe si se manda: reescribir el leído pisaba el de otra edición
+      // hecha en medio (Codex, diseño D14 v2 #2); si se manda, se escribe sólo si sigue como se leyó.
+      return tx.customerDiscount.update({
         where: dondeEscribir(existing.id, { maxUses: existing.maxUses }, cambio),
         data: {
           active: true,
@@ -870,37 +885,16 @@ export async function assignDiscountToCustomer(
           // Quien reasigna se queda como autor; sin ficha, null (no la ficha de quien la asignó antes).
           assignedById: assignedById ?? null,
         },
-        include: {
-          discount: { select: { id: true, name: true, type: true, value: true } },
-          customer: { select: { id: true, firstName: true, lastName: true, email: true } },
-        },
+        include,
       })
-      .catch(error => {
-        throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
-      })
-    logger.info(`🎟️ Customer discount updated: ${discount.name} for customer ${customerId}`)
-    registrarAsignacion(updated.id, true)
-    return updated
-  }
-
-  // Create new assignment
-  const assignment = await prisma.customerDiscount.create({
-    data: {
-      customerId,
-      discountId,
-      assignedById,
-      validFrom: options?.validFrom,
-      validUntil: options?.validUntil,
-      maxUses: options?.maxUses,
     },
-    include: {
-      discount: { select: { id: true, name: true, type: true, value: true } },
-      customer: { select: { id: true, firstName: true, lastName: true, email: true } },
-    },
+    { etiqueta: 'assignDiscountToCustomer' },
+  ).catch(error => {
+    throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
   })
 
   logger.info(`🎟️ Discount assigned to customer: ${discount.name} -> ${customerId}`)
-  registrarAsignacion(assignment.id, false)
+  registrarAsignacion(assignment.id, !!existing)
 
   return assignment
 }

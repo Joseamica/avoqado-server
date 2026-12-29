@@ -651,7 +651,7 @@
     "src/controllers/mobile/coupon.mobile.controller.ts#createCoupon": {
       "etiqueta": "createCoupon",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/controllers/mobile/coupon.mobile.controller.ts#deleteCoupon": {
       "etiqueta": "deleteCoupon",
@@ -661,7 +661,7 @@
     "src/controllers/mobile/coupon.mobile.controller.ts#updateCoupon": {
       "etiqueta": "updateCoupon",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/controllers/mobile/discount.mobile.controller.ts#createDiscount": {
       "etiqueta": "createDiscount",
@@ -798,12 +798,12 @@
     "src/services/dashboard/coupon.dashboard.service.ts#bulkGenerateCouponCodes": {
       "etiqueta": "bulkGenerateCouponCodes",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/coupon.dashboard.service.ts#createCouponCode": {
       "etiqueta": "createCouponCode",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/coupon.dashboard.service.ts#deleteCouponCode": {
       "etiqueta": "deleteCouponCode",
@@ -818,7 +818,7 @@
     "src/services/dashboard/coupon.dashboard.service.ts#updateCouponCode": {
       "etiqueta": "updateCouponCode",
       "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/creditPack.public.service.ts#createCheckoutSession": {
       "etiqueta": "createCheckoutSession",
@@ -865,6 +865,11 @@
       "etiqueta": "removeCustomersFromGroup",
       "cantidad": 1,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+    },
+    "src/services/dashboard/discount.dashboard.service.ts#assignDiscountToCustomer": {
+      "etiqueta": "assignDiscountToCustomer",
+      "cantidad": 1,
+      "nota": "Discount FOR NO KEY UPDATE (rango 6) antes de escribir: exigirQueNoSePongaSolo, el mismo candado que quien marca «Caja»."
     },
     "src/services/dashboard/discount.dashboard.service.ts#cloneDiscount": {
       "etiqueta": "cloneDiscount",

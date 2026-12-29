@@ -363,7 +363,6 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
     throw new NotFoundError('El descuento no existe')
   }
   if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
-  if (data.active ?? true) exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CUPON)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUses,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -375,8 +374,9 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   const normalizedCode = await exigirCodigoLibre(data.code)
 
   const coupon = await withDeadlockRetry(
-    tx =>
-      tx.couponCode.create({
+    async tx => {
+      if (data.active ?? true) await exigirQueNoSePongaSolo(tx, venueId, data.discountId, EN_LA_CAJA_SIN_CUPON)
+      return tx.couponCode.create({
         data: {
           discountId: data.discountId,
           code: normalizedCode,
@@ -397,7 +397,8 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
             },
           },
         },
-      }),
+      })
+    },
     { etiqueta: 'createCouponCode' },
   ).catch(error => {
     throw chocoElCodigo(error) ? codigoRepetido(normalizedCode) : error
@@ -436,12 +437,10 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   // Check coupon exists and belongs to venue
   const existing = await prisma.couponCode.findFirst({
     where: { id: couponId, discount: { venueId } },
-    include: { discount: { select: { autoApplyInPos: true } } },
   })
   if (!existing) {
     throw new NotFoundError('El cupón no existe')
   }
-  if (data.active && !existing.active) exigirQueNoSePongaSolo(existing.discount, EN_LA_CAJA_SIN_CUPON)
   const cambio = {
     maxUses: data.maxUses,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -477,8 +476,9 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
   }
 
   const coupon = await withDeadlockRetry(
-    tx =>
-      tx.couponCode.update({
+    async tx => {
+      if (data.active) await exigirQueNoSePongaSolo(tx, venueId, existing.discountId, EN_LA_CAJA_SIN_CUPON)
+      return tx.couponCode.update({
         where: dondeEscribir(couponId, existing, cambio),
         data: {
           ...(normalizedCode !== undefined && { code: normalizedCode }),
@@ -499,7 +499,8 @@ export async function updateCouponCode(venueId: string, couponId: string, data: 
             },
           },
         },
-      }),
+      })
+    },
     { etiqueta: 'updateCouponCode' },
   ).catch(error => {
     if (normalizedCode !== undefined && chocoElCodigo(error)) throw codigoRepetido(normalizedCode)
@@ -593,7 +594,6 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
     throw new NotFoundError('El descuento no existe')
   }
   if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
-  exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CUPON)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUsesPerCode,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -636,8 +636,9 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
 
   // Bulk create
   const coupons = await withDeadlockRetry(
-    tx =>
-      tx.couponCode.createMany({
+    async tx => {
+      await exigirQueNoSePongaSolo(tx, venueId, data.discountId, EN_LA_CAJA_SIN_CUPON)
+      return tx.couponCode.createMany({
         data: codes.map(code => ({
           discountId: data.discountId,
           code,
@@ -647,7 +648,8 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
           validUntil: data.validUntil,
           active: true,
         })),
-      }),
+      })
+    },
     { etiqueta: 'bulkGenerateCouponCodes' },
   ).catch(error => {
     throw chocoElCodigo(error)

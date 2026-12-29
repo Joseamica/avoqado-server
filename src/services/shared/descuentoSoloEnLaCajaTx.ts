@@ -113,9 +113,11 @@ export const EN_LA_CAJA_SIN_CLIENTE =
   'Este descuento se pone solo en la caja para todos. Quita «Caja» en el descuento para poder asignarlo a un cliente.'
 
 /**
- * Un cupón o un cliente asignado, al crearlo o reactivarlo, no van con uno que se pone solo a todos. Sin candado a propósito: la lista que
- * baja a la caja vuelve a preguntar `motivoNoEntraSolo`, así que dos guardados cruzados sólo lo dejan fuera de ella.
+ * Un cupón o un cliente asignado que queda ACTIVO no va con uno que se pone solo a todos. Se llama en la transacción que lo escribe, antes de
+ * escribirlo: toma la misma fila que quien marca «Caja» y la lee ya tomada, así que de dos guardados a la vez el segundo ve lo del primero.
  */
-export function exigirQueNoSePongaSolo(descuento: { autoApplyInPos: boolean }, texto: string): void {
-  if (descuento.autoApplyInPos) throw new BadRequestError(texto, NO_APLICA)
+export async function exigirQueNoSePongaSolo(tx: TxConReintento, venueId: string, discountId: string, texto: string): Promise<void> {
+  await tomarFilas(tx, venueId, [discountId])
+  const descuento = await tx.discount.findUnique({ where: { id: discountId, venueId }, select: { autoApplyInPos: true } })
+  if (descuento?.autoApplyInPos) throw new BadRequestError(texto, NO_APLICA)
 }

@@ -106,7 +106,6 @@ export async function createCoupon(req: Request, res: Response) {
     if (esPremioDeReferidos(discount)) {
       return res.status(400).json({ success: false, message: PREMIO_SIN_CUPON_NUEVO })
     }
-    if (active ?? true) exigirQueNoSePongaSolo(discount, EN_LA_CAJA_SIN_CUPON)
 
     // Normalize code to uppercase
     const normalizedCode = code.toUpperCase().trim()
@@ -137,8 +136,9 @@ export async function createCoupon(req: Request, res: Response) {
     }
 
     const coupon = await withDeadlockRetry(
-      tx =>
-        tx.couponCode.create({
+      async tx => {
+        if (active ?? true) await exigirQueNoSePongaSolo(tx, venueId, discountId, EN_LA_CAJA_SIN_CUPON)
+        return tx.couponCode.create({
           data: {
             discountId,
             code: normalizedCode,
@@ -159,7 +159,8 @@ export async function createCoupon(req: Request, res: Response) {
               },
             },
           },
-        }),
+        })
+      },
       { etiqueta: 'createCoupon' },
     )
 
@@ -209,14 +210,12 @@ export async function updateCoupon(req: Request, res: Response) {
     // Verify coupon exists and belongs to venue (through discount)
     const existing = await prisma.couponCode.findFirst({
       where: { id: couponId, discount: { venueId } },
-      include: { discount: { select: { autoApplyInPos: true } } },
     })
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Cupón no encontrado' })
     }
 
     const { code, maxUses, maxUsesPerCustomer, minPurchaseAmount, validFrom, validUntil, active } = req.body
-    if (active && !existing.active) exigirQueNoSePongaSolo(existing.discount, EN_LA_CAJA_SIN_CUPON)
     const cambio = { maxUses, maxUsesPerCustomer, validFrom, validUntil }
     const invalido = validarCambioDeDescuento(existing, cambio)
     if (invalido) return res.status(400).json({ success: false, message: invalido })
@@ -254,8 +253,9 @@ export async function updateCoupon(req: Request, res: Response) {
     }
 
     const coupon = await withDeadlockRetry(
-      tx =>
-        tx.couponCode.update({
+      async tx => {
+        if (active) await exigirQueNoSePongaSolo(tx, venueId, existing.discountId, EN_LA_CAJA_SIN_CUPON)
+        return tx.couponCode.update({
           where: dondeEscribir(couponId, existing, cambio),
           data: {
             ...(normalizedCode !== undefined && { code: normalizedCode }),
@@ -276,7 +276,8 @@ export async function updateCoupon(req: Request, res: Response) {
               },
             },
           },
-        }),
+        })
+      },
       { etiqueta: 'updateCoupon' },
     )
 

@@ -282,7 +282,7 @@ describe('Un cupón para un descuento marcado', () => {
     code: 'PAN10',
     maxUses: null,
     maxUsesPerCustomer: null,
-    discount: { autoApplyInPos: true },
+    discountId: 'd1',
     ...o,
   })
   beforeEach(() => {
@@ -290,32 +290,38 @@ describe('Un cupón para un descuento marcado', () => {
     prismaMock.couponCode.update.mockResolvedValue(cupon({ discount: { value: D(20) } }))
   })
 
+  // `alAbrir`: lo que leyó la puerta antes de que otra persona lo marcara. Manda lo que se lee con la fila ya tomada.
   it.each(CREAR)('🔴 crearlo activo desde %s → 400; apagado, o para uno sin marcar, sí', async (_n, crear) => {
-    prismaMock.discount.findFirst.mockResolvedValue(fila({ autoApplyInPos: true }))
+    guardado(fila({ autoApplyInPos: true }), { alAbrir: fila() })
     expect(await crear({})).toEqual(rechazo)
+    expect(candados()).toEqual(['fila d1'])
     expect(prismaMock.couponCode.create).not.toHaveBeenCalled()
     expect((await crear({ active: false })).message).toBeUndefined()
-    prismaMock.discount.findFirst.mockResolvedValue(fila())
+    guardado(fila())
     expect((await crear({})).message).toBeUndefined()
     expect(prismaMock.couponCode.create).toHaveBeenCalledTimes(2)
   })
 
   it('🔴 generarlos en lote → 400', async () => {
-    prismaMock.discount.findFirst.mockResolvedValue(fila({ autoApplyInPos: true }))
+    guardado(fila({ autoApplyInPos: true }), { alAbrir: fila() })
     expect(await porElPanel(() => bulkGenerateCouponCodes('v1', { discountId: 'd1', quantity: 2 }))).toEqual(rechazo)
+    expect(candados()).toEqual(['fila d1'])
     expect(prismaMock.couponCode.createMany).not.toHaveBeenCalled()
   })
 
-  it.each(EDITAR)('🔴 reactivarlo desde %s → 400; editar otra cosa, o uno que ya estaba activo, sí', async (_n, editar) => {
-    prismaMock.couponCode.findFirst.mockResolvedValue(cupon({ active: false }))
-    expect(await editar({ active: true })).toEqual(rechazo)
+  it.each(EDITAR)('🔴 dejarlo activo desde %s → 400; editar otra cosa, o reactivar el de uno sin marcar, sí', async (_n, editar) => {
+    guardado(fila({ autoApplyInPos: true }))
+    // También si se leyó activo: otra persona pudo apagarlo, y marcar «Caja», después de leerlo.
+    for (const active of [false, true]) {
+      prismaMock.couponCode.findFirst.mockResolvedValue(cupon({ active }) as any)
+      expect(await editar({ active: true })).toEqual(rechazo)
+    }
+    expect(candados()).toEqual(['fila d1', 'fila d1'])
     expect(prismaMock.couponCode.update).not.toHaveBeenCalled()
     expect((await editar({ maxUses: 5 })).message).toBeUndefined()
-    prismaMock.couponCode.findFirst.mockResolvedValue(cupon({ active: true }))
-    expect((await editar({ active: true, maxUses: 5 })).message).toBeUndefined()
-    prismaMock.couponCode.findFirst.mockResolvedValue(cupon({ active: false, discount: { autoApplyInPos: false } }))
+    guardado(fila())
     expect((await editar({ active: true })).message).toBeUndefined()
-    expect(prismaMock.couponCode.update).toHaveBeenCalledTimes(3)
+    expect(prismaMock.couponCode.update).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -323,7 +329,7 @@ describe('Asignarle a un cliente un descuento marcado', () => {
   const asignar = () => porElPanel(() => assignDiscountToCustomer('v1', 'd1', 'cu1'))
   const rechazo = { status: 400, message: SIN_CLIENTE, code: 'AUTO_POS_NO_APLICA' }
   beforeEach(() => {
-    prismaMock.discount.findFirst.mockResolvedValue(fila({ autoApplyInPos: true }))
+    guardado(fila({ autoApplyInPos: true }), { alAbrir: fila() })
     prismaMock.customer.findFirst.mockResolvedValue({ id: 'cu1' } as any)
     prismaMock.customerDiscount.create.mockResolvedValue({ id: 'a1' } as any)
     prismaMock.customerDiscount.update.mockResolvedValue({ id: 'a1' } as any)
@@ -334,16 +340,18 @@ describe('Asignarle a un cliente un descuento marcado', () => {
       prismaMock.customerDiscount.findUnique.mockResolvedValue(existente as any)
       expect(await asignar()).toEqual(rechazo)
     }
+    expect(candados()).toEqual(['fila d1', 'fila d1'])
     expect(prismaMock.customerDiscount.create).not.toHaveBeenCalled()
     expect(prismaMock.customerDiscount.update).not.toHaveBeenCalled()
   })
 
-  it('editar una que ya estaba activa, o asignar uno sin marcar, sigue pasando', async () => {
+  it('uno sin marcar se asigna y se reasigna como siempre', async () => {
+    guardado(fila())
     prismaMock.customerDiscount.findUnique.mockResolvedValue({ id: 'a1', active: true, maxUses: null } as any)
     expect(await asignar()).toEqual({ status: 200 })
-    prismaMock.discount.findFirst.mockResolvedValue(fila())
     prismaMock.customerDiscount.findUnique.mockResolvedValue(null)
     expect(await asignar()).toEqual({ status: 200 })
+    expect(prismaMock.customerDiscount.update).toHaveBeenCalledTimes(1)
     expect(prismaMock.customerDiscount.create).toHaveBeenCalledTimes(1)
   })
 })
