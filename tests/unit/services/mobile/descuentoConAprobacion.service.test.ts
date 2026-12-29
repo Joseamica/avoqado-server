@@ -506,6 +506,15 @@ describe('D1 · Mostrador: «Lo aplicó» es la sesión, no el vendedor elegido'
     expect(await deLaCola({ operadorId: 'sesion-1' })).toMatchObject({ amount: 10, appliedById: 'sv-sesion-1' })
   })
 
+  // Codex r2: el dueño prende «Requiere aprobación» mientras la venta espera. Quien la sube puede quedar como quien aprobó, no como autor.
+  it.each([
+    ['con permiso de quien la sube', { aprobacionDelDescuento: {} }, 'sv-sube-1'],
+    ['sin permiso', { descuentoConPermisoPropio: false }, null],
+  ])('de la cola, un descuento que ahora pide aprobación (%s): lo aplicó quien cobró', async (_c, extra, aprobo) => {
+    const cuenta = { discount: undefined, orderDiscountId: APROBACION, operadorId: 'sesion-1' }
+    expect(await deLaCola({ ...cuenta, ...extra })).toMatchObject({ appliedById: 'sv-sesion-1', authorizedById: aprobo })
+  })
+
   it('de la cola de una caja vieja (sin ese dato): el vendedor, como siempre; nunca quien la sube', async () => {
     expect(await deLaCola({})).toMatchObject({ appliedById: 'sv-staff-1' })
   })
