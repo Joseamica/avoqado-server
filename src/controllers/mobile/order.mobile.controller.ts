@@ -59,6 +59,7 @@ import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvV
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
 import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
+import { registrarReferidoDeLaVenta } from '../../services/referrals/referidoDeLaVenta'
 
 /** La ruta ya validó shape/permiso; identidad y contexto siempre vienen de la sesión autenticada. */
 export async function reviewPendingCourtesy(req: Request, res: Response, next: NextFunction) {
@@ -619,6 +620,7 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
       ),
     )
     if (!order) return
+    await registrarReferidoDeLaVenta(req, order.id)
 
     res.status(201).json({
       success: true,

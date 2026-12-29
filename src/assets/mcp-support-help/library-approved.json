@@ -153,7 +153,7 @@
       ]
     },
     "android/cobro/cobrar-con-terminal": {
-      "sha256": "df2793804b4d374a082280f20c7059f9c32cfc9fc34ab5d4d7498d1b889d4e30",
+      "sha256": "a66916ef955b5357c2ad7c0a52f7c3d551b994abec915c697ebea872a77d5246",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -171,7 +171,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "0a2fca718e877ecf12564e09d6c457f1209d454aadffcc6a32ac126393435f55",
+      "sha256": "69a0feaaea29f56899db9933c3790d6bc4ee3877342f27953e2fee11efef770b",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -493,7 +493,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "e3a145cae03b1d07b7b1e031b091975a8c3427ebd9ed9659fc6d12a26977093e",
+      "sha256": "2a89b9ace3e18f99fd3a9d7fd6f26fc1731e719e127e4d3925cd335d9ccf8dd3",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -2194,7 +2194,7 @@
       ]
     },
     "windows/cobro/cobrar-con-terminal": {
-      "sha256": "d65b82a17ed66150b3a0bd44959bfff5edcbbe1c3b46e119797d97901cd3f581",
+      "sha256": "135f86abc6f934807978533946248316ffab37f16208a6677b9cef7901fdd0d1",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2206,7 +2206,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9a10db30a1cb8edc6c6078d090693eaba0673313f3024441338b413fdb4d15e4",
+      "sha256": "7a5519c5fe1cefd5b1ab2f555284624273ef3a012fbb248b4e43b9f6038ee16f",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2522,7 +2522,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "f4f597e47026b27d0df55bf339933f4568f875d53cc067376e5a003f04359cf3",
+      "sha256": "81a143d3abeb1623f91e0535243357b086ea142dc017ef16622740ef3cac9851",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
