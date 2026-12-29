@@ -48,6 +48,8 @@ export interface CfdiReceived {
   expense: CreateExpenseInput
   conceptos: CfdiConcepto[]
   currency: string
+  /** `TipoCambio` tal cual (pesos por una unidad de `currency`); `null` si falta o no es un número mayor a cero. */
+  tipoCambio: string | null
   cfdiType: string
 }
 
@@ -190,13 +192,28 @@ export function lecturaFiscalDelXml(xml: string): {
 }
 
 /**
- * Parsea un CFDI 4.0 recibido. `ourRfc` = RFC del contribuyente receptor (debe coincidir).
+ * Parsea un CFDI 4.0 recibido para el Buzón de gastos, que sólo necesita totales. `ourRfc` = RFC del contribuyente receptor (debe coincidir).
  *
- * Se mantiene con la MISMA firma y el MISMO valor de retorno que antes de que existieran los
- * conceptos: el Buzón de gastos, que sólo necesita totales, no cambia una línea.
+ * `Expense` guarda centavos MXN, sin moneda: un XML que no está en pesos se rechaza, nunca entra 1 a 1 (hz:57ef22f9:D2). Un total de 0
+ * (complemento de pago, moneda XXX) sigue de largo: `createExpense` lo detiene con su propio aviso.
  */
 export function parseCfdiXml(xml: string, ourRfc: string): CreateExpenseInput {
-  return parseCfdiReceived(xml, ourRfc).expense
+  const { expense, currency, tipoCambio } = parseCfdiReceived(xml, ourRfc)
+  if (currency === 'MXN' || expense.totalCents === 0) return expense
+
+  // «Registrar gasto» sólo da de alta gastos: a una nota de crédito no se le sugiere, entraría sumando.
+  const noSeGuardo = `y no se guardó.${expense.comprobanteTipo === 'INGRESO' ? ' Usa «Registrar gasto» y pon sus importes en pesos.' : ''}`
+  if (!/^[A-Z]{3}$/.test(currency) || currency === 'XXX') {
+    throw new BadRequestError(`Este XML no dice que sus importes estén en pesos, ${noSeGuardo}`)
+  }
+  const enPesos = (Math.round(expense.totalCents * Number(tipoCambio)) / 100).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  throw new BadRequestError(
+    `Esta factura está en ${currency}, no en pesos, ${noSeGuardo}` +
+      (tipoCambio ? ` La factura trae un tipo de cambio de ${tipoCambio}: su total son $${enPesos} pesos.` : ''),
+  )
 }
 
 /** Igual que `parseCfdiXml`, más el detalle de renglones que la conciliación necesita. */
@@ -306,9 +323,11 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
     source: 'XML_UPLOAD',
   }
 
+  const tipoCambio = c['@_TipoCambio']
   return {
     expense,
     conceptos,
+    tipoCambio: esDecimal(tipoCambio) && Number(tipoCambio) > 0 ? tipoCambio : null,
     cfdiType: String(c['@_TipoDeComprobante'] ?? '')
       .trim()
       .toUpperCase(),

@@ -226,6 +226,51 @@ function cfdiConDescuentoWrap(concepto: string) {
   return cfdiConConceptos(concepto)
 }
 
+describe('buzón de gastos: sólo pesos (hz:57ef22f9:D2)', () => {
+  const en = (moneda: string) => cfdi().replace('Moneda="MXN"', moneda)
+
+  it('una factura en dólares no entra como pesos: el aviso dice la moneda, su tipo de cambio y el total en pesos', () => {
+    const xml = en('Moneda="USD" TipoCambio="17.5025"')
+    expect(() => parseCfdiXml(xml, OUR_RFC)).toThrow(BadRequestError)
+    expect(() => parseCfdiXml(xml, OUR_RFC)).toThrow(
+      'Esta factura está en USD, no en pesos, y no se guardó. Usa «Registrar gasto» y pon sus importes en pesos. ' +
+        'La factura trae un tipo de cambio de 17.5025: su total son $20,302.90 pesos.',
+    )
+  })
+
+  it.each(['', ' TipoCambio=""', ' TipoCambio="0"', ' TipoCambio="abc"'])(
+    'sin un tipo de cambio que sirva (%s) no inventa el total',
+    tc => {
+      expect(() => parseCfdiXml(en(`Moneda="EUR"${tc}`), OUR_RFC)).toThrow(/^Esta factura está en EUR, .* sus importes en pesos\.$/)
+    },
+  )
+
+  it('a una nota de crédito en dólares no le sugiere «Registrar gasto»: entraría como un gasto más', () => {
+    const xml = en('Moneda="USD"').replace('TipoDeComprobante="I"', 'TipoDeComprobante="E"')
+    expect(() => parseCfdiXml(xml, OUR_RFC)).toThrow(/^Esta factura está en USD, no en pesos, y no se guardó\.$/)
+  })
+
+  it.each(['', 'Moneda=""', 'Moneda="XXX"', 'Moneda="dólares de EE. UU."'])('si no dice una moneda (%s), tampoco se guarda', m => {
+    expect(() => parseCfdiXml(en(m), OUR_RFC)).toThrow(
+      /^Este XML no dice que sus importes estén en pesos, y no se guardó\. Usa «Registrar gasto»/,
+    )
+  })
+
+  it.each(['mxn', ' MXN '])('los pesos entran igual que antes («%s»)', m => {
+    expect(parseCfdiXml(en(`Moneda="${m}"`), OUR_RFC)).toEqual(parseCfdiXml(cfdi(), OUR_RFC))
+  })
+
+  it('un complemento de pago (XXX, total 0) sigue hasta la validación del gasto, que ya lo detiene por su importe', () => {
+    const xml = en('Moneda="XXX"').replace('SubTotal="1000.00"', 'SubTotal="0"').replace(' Total="1160.00"', ' Total="0"')
+    expect(parseCfdiXml(xml, OUR_RFC).totalCents).toBe(0)
+  })
+
+  it('la factura de una orden de compra se sigue leyendo en su moneda', () => {
+    const r = parseCfdiReceived(en('Moneda="USD" TipoCambio="17.5025"'), OUR_RFC)
+    expect([r.currency, r.expense.totalCents]).toEqual(['USD', 116000])
+  })
+})
+
 describe('frontera de XML no confiable', () => {
   it('expone moneda e IEPS por renglón sin alterar los totales del buzón fiscal', () => {
     const xml = cfdi().replace(
