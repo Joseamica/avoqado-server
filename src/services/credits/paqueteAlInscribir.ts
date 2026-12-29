@@ -58,7 +58,7 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
       depositRequestedAt: true,
       depositSettledAt: true,
       refundStatus: true,
-      product: { select: { id: true, price: true } },
+      product: { select: { id: true, price: true, requireCreditForBooking: true } },
       aggregatorBooking: { select: { id: true } },
       creditTransactions: {
         where: { type: 'REDEEM' },

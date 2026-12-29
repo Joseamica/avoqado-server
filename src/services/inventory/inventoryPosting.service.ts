@@ -688,7 +688,11 @@ export async function applySalePosting(
         staffId ?? undefined,
         orderModifiers,
         // La cerca cooperativa de arriba se revisa ANTES del efecto; ésta va DENTRO de cada transacción que descuenta.
-        { postingLineId: line.id, fence: { postingId, claimStamp } },
+        {
+          postingLineId: line.id,
+          fence: { postingId, claimStamp },
+          porPeso: (snapshotItem?.weightQuantity ?? item?.weightQuantity) != null,
+        },
       )
       if (typeof result?.remainingStock === 'number' && result.remainingStock < 0) {
         issues.push({

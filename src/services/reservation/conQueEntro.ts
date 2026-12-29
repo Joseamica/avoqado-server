@@ -181,7 +181,7 @@ export async function conQueEntraron(
   }
   const pago = new Map(await Promise.all(ids.map(async id => [id, await loQueDice(id)] as const)))
 
-  const sinMonto = clase.requireCreditForBooking ? [] : personas.filter(p => p.depositAmount == null).map(p => p.id)
+  const sinMonto = personas.filter(p => p.depositAmount == null).map(p => p.id)
   const eraGratis = await laApartaronGratis(client, venueId, clase, sinMonto)
 
   const deEsta = (p: Persona): ConQueEntro => {

@@ -562,6 +562,26 @@ describe('la lista de una clase', () => {
     expect(alGuardar.plan.pending).toEqual([])
   })
 
+  it('🔴 una clase de $0 «sólo con paquete» no era gratis: si después cuesta, a quien entró sin paquete «Sí llegó» se lo sigue diciendo', async () => {
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Sólo con paquete', type: 'CLASS', price: 0, requireCreditForBooking: true, categoryId },
+    })
+    await respiro()
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const sinPaquete = await persona('Entró sin paquete', { classSessionId: c.id, productId: p.id })
+    await prisma.reservation.update({ where: { id: sinPaquete }, data: { status: 'NO_SHOW' } })
+    await respiro()
+    await prisma.product.update({ where: { id: p.id }, data: { price: 300 } })
+
+    const { noShows } = await getClassSession(venueId, c.id)
+    expect(noShows.map(r => r.access.kind)).toEqual(['NONE'])
+    expect((await previewUndoNoShow(prisma, venueId, sinPaquete, new Date())).pending).toEqual(['CLASS_UNPAID'])
+  })
+
   it('quien ya pagó y se cambia de clase sigue pagada en la nueva', async () => {
     const otraClase = async (dias: number) => {
       const startsAt = new Date(Date.now() + dias * 86_400_000)

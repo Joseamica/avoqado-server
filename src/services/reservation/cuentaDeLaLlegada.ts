@@ -65,15 +65,16 @@ async function preciosAlReservar(
 
 /**
  * hz:2790c379:D3 · De estas reservas de una clase, las que la apartaron cuando no costaba. Aunque hoy cueste, no deben nada: su llegada les cobra
- * el precio más bajo. Una clase que hoy no cuesta no pregunta: ya es gratis para todas.
+ * el precio más bajo. Una clase que hoy no cuesta no pregunta: ya es gratis para todas. Una «sólo con paquete» en $0 nunca fue gratis: se paga
+ * con el paquete (Codex D3 r1 #5).
  */
 export async function laApartaronGratis(
   tx: Prisma.TransactionClient,
   venueId: string,
-  clase: { id: string; price: unknown },
+  clase: { id: string; price: unknown; requireCreditForBooking: boolean },
   reservationIds: string[],
 ): Promise<Set<string>> {
-  if (reservationIds.length === 0 || Number(clase.price) <= 0) return new Set()
+  if (reservationIds.length === 0 || clase.requireCreditForBooking || Number(clase.price) <= 0) return new Set()
   const precios = await preciosAlReservar(tx, { venueId, reservationIds, productIds: [clase.id] })
   return new Set(precios.filter(p => p.price.lte(0)).map(p => p.reservationId))
 }

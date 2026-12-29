@@ -42,13 +42,13 @@ async function producto(price: number, soldByWeight: boolean): Promise<Producto>
 const cambia = (id: string, price: number, soldByWeight: boolean) =>
   prisma.product.update({ where: { id }, data: { price, soldByWeight, unit: soldByWeight ? 'KILOGRAM' : 'UNIT' } })
 
-const venta = (items: any[], sinRed: boolean) =>
+const venta = (items: any[], sinRed: boolean, hora = Date.now()) =>
   createOrderWithItems(venueId, {
     items,
     staffId,
     source: 'AVOQADO_ANDROID',
     externalId: `venta-${randomUUID()}`,
-    ...(sinRed ? { isOfflineReplay: true, createdAtLocal: Date.now() } : {}),
+    ...(sinRed ? { isOfflineReplay: true, createdAtLocal: hora } : {}),
   } as any)
 const guardada = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
@@ -125,21 +125,46 @@ describe('Cobrar: la venta de la cola entra como se vendió', () => {
     })
   })
 
-  it('sin precio visto (app vieja): entra al precio de hoy, nunca se rechaza', async () => {
+  it('🔴 sin precio visto (app vieja): al precio que tenía a la hora de la venta, y queda pagada; el de un kilo no es el de una pieza', async () => {
     const queso = await producto(20, false)
+    const hora = Date.now()
     await cambia(queso.id, 180, true)
-    const orden = await venta([{ productId: queso.id, quantity: 1 }], true)
-    expect((await guardada(orden.id)).renglones).toEqual([{ piezas: 1, precio: 180, kilos: null, unidad: null, total: 180 }])
+    const orden = await venta([{ productId: queso.id, quantity: 1 }], true, hora)
+    await pagar(orden.id, 2000)
+    expect(await guardada(orden.id)).toMatchObject({
+      total: 20,
+      paymentStatus: 'PAID',
+      renglones: [{ piezas: 1, precio: 20, kilos: null }],
+    })
   })
 
-  it('un precio por kilo que nunca fue real no se cobra: el de hoy', async () => {
+  it('🔴 y al revés: medio kilo sin precio visto no se cobra como media pieza', async () => {
     const queso = await producto(180, true)
+    const hora = Date.now()
     await cambia(queso.id, 20, false)
-    const orden = await venta(
+    const orden = await venta([{ productId: queso.id, quantity: 1, weightQuantity: 0.5 }], true, hora)
+    await pagar(orden.id, 9000)
+    expect(await guardada(orden.id)).toMatchObject({ total: 90, paymentStatus: 'PAID', renglones: [{ precio: 180, kilos: 0.5 }] })
+  })
+
+  it('un precio por kilo que nunca fue real no se cobra: el que tenía a esa hora, y se avisa ése', async () => {
+    const queso = await producto(180, true)
+    const hora = Date.now()
+    await cambia(queso.id, 20, false)
+    const orden: any = await venta(
       [{ productId: queso.id, quantity: 1, weightQuantity: 0.5, displayedUnitPrice: 99900, catalogAt: queso.catalogAt }],
       true,
+      hora,
     )
-    expect((await guardada(orden.id)).total).toBe(10)
+    expect((await guardada(orden.id)).total).toBe(90)
+    expect(orden.priceChanges).toMatchObject([{ displayedUnitPriceCents: 99900, unitPriceCents: 18000 }])
+  })
+
+  it('sin historial de esa hora (el producto se dio de alta después, con el reloj de la caja atrasado): el de hoy, nunca se rechaza', async () => {
+    const queso = await producto(20, false)
+    await cambia(queso.id, 180, true)
+    const orden = await venta([{ productId: queso.id, quantity: 1 }], true, Date.parse('2026-01-01T00:00:00Z'))
+    expect((await guardada(orden.id)).renglones).toMatchObject([{ piezas: 1, precio: 180, kilos: null }])
   })
 
   it('en línea sigue pidiendo los kilos (o quitarlos): todavía no se ha cobrado', async () => {
@@ -154,6 +179,42 @@ describe('Cobrar: la venta de la cola entra como se vendió', () => {
     await cambia(queso.id, 15, false)
     const orden = await venta([{ productId: queso.id, quantity: 2, displayedUnitPrice: 2000, catalogAt: queso.catalogAt }], true)
     expect((await guardada(orden.id)).total).toBe(30)
+  })
+})
+
+describe('Inventario: los extras salen de lo que se vendió, no de cómo se vende hoy (Codex D3 r1 #6)', () => {
+  it.each([
+    ['2 piezas con un extra cada una, y hoy va por kilo: salen 2 extras', false, { quantity: 2 }, 20, 4000, 2],
+    ['medio kilo con un extra, y hoy va por pieza: sale 1 extra, no medio', true, { quantity: 1, weightQuantity: 0.5 }, 180, 9000, 1],
+  ])('🔴 %s', async (_, porKilo, cuanto, precio, centavos, extras) => {
+    const queso = await producto(precio, porKilo)
+    const salsa = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId,
+        name: `Salsa ${randomUUID().slice(0, 6)}`,
+        sku: randomUUID(),
+        price: 0,
+        trackInventory: true,
+        inventoryMethod: 'QUANTITY',
+        inventory: { create: { venueId, currentStock: 10, minimumStock: 0 } },
+      },
+    })
+    const grupo = await prisma.modifierGroup.create({
+      data: { venueId, name: 'Salsas', modifiers: { create: { name: 'Salsa', price: 0, linkedProductId: salsa.id } } },
+      include: { modifiers: true },
+    })
+    await prisma.productModifierGroup.create({ data: { productId: queso.id, groupId: grupo.id } })
+    const hora = Date.now()
+    await cambia(queso.id, porKilo ? 20 : 180, !porKilo)
+
+    const orden = await venta([{ productId: queso.id, ...cuanto, modifierIds: [grupo.modifiers[0].id] }], true, hora)
+    await pagar(orden.id, centavos)
+
+    const existencias = async () =>
+      Number((await prisma.inventory.findFirstOrThrow({ where: { productId: salsa.id }, select: { currentStock: true } })).currentStock)
+    for (let i = 0; i < 50 && (await existencias()) === 10; i++) await new Promise(r => setTimeout(r, 100)) // sale después del cobro
+    expect(10 - (await existencias())).toBe(extras)
   })
 })
 

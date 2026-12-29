@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { conPlazo } from '../../utils/conPlazo'
 import prisma from '../../utils/prismaClient'
+import { utcTs } from '../../utils/sqlDates'
 
 /**
  * «Se cobra el precio que vio el cliente» (spec docs/superpowers/specs/2026-10-17-precio-que-vio-el-cliente-design.md).
@@ -184,6 +185,20 @@ async function fueronVigentes(
   return vigentes
 }
 
+/** El precio que regía a esa hora, por producto. Un producto sin historial de esa hora no sale. */
+async function preciosQueRegian(
+  venueId: string,
+  productIds: string[],
+  hora: Date,
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+): Promise<Map<string, Prisma.Decimal>> {
+  const filas = await db.$queryRaw<Array<{ productId: string; price: Prisma.Decimal }>>`
+    SELECT h."productId", h."price" FROM "ProductPriceHistory" h
+    WHERE h."venueId" = ${venueId} AND h."productId" IN (${Prisma.join(productIds)})
+      AND h."validFrom" <= ${utcTs(hora)} AND (h."validTo" IS NULL OR h."validTo" > ${utcTs(hora)})`
+  return new Map(filas.map(f => [f.productId, f.price]))
+}
+
 /** Lo que una línea de catálogo dice que vio el cliente: los tres campos OPCIONALES del contrato (nombres EXACTOS en las apps). */
 export interface LineaConPrecioVisto {
   productId: string
@@ -231,6 +246,9 @@ export type PrecioRespetado = {
  * ventana. Cada línea se decide sola (el mismo producto puede venir dos veces con precios distintos). Una consulta por historial, con la
  * conexión de la venta. Es la ÚNICA decisión: la usan la venta de Cobrar y la ronda de Mesas.
  *
+ * De la cola y vendida en otra unidad que la de hoy, sin un precio visto que reconocer (app vieja, menú de más de 72 h): rige el que tenía a
+ * la hora de la venta. El de hoy le pondría el precio de un kilo a una pieza (Codex D3 r1 #1).
+ *
  * `cambios`: lo que se cobra distinto de lo mostrado (bajó, o subió y no se reconoció). `sinReconocer`: hay alguno de estos últimos;
  * sólo Cobrar en línea lo rechaza (el cajero todavía no cobra). Una ronda de Mesas nunca: lo pedido ya se está preparando.
  */
@@ -252,10 +270,10 @@ export async function decidirPrecios(
     const catalogAt = typeof item.catalogAt === 'string' ? new Date(item.catalogAt) : null
     const precio = (modifierId: string | null, actual: Prisma.Decimal, mostradoCents: number | null) => {
       const actualCents = Math.round(Number(actual) * 100)
-      const { soldByWeight } = productoDe(item)
+      const soldByWeight = !!productoDe(item).soldByWeight
       const otraUnidad = modifierId === null && seVendioPorPeso(soldByWeight, item.weightQuantity, llegada !== undefined) !== soldByWeight
       const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada, otraUnidad })
-      return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto }
+      return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto, otraUnidad }
     }
     const extras = catalogAt
       ? [...new Set(Array.isArray(item.modifierIds) ? item.modifierIds : [])].flatMap(id => {
@@ -293,6 +311,15 @@ export async function decidirPrecios(
     else {
       decididas[l.k].producto = mostrado
       decididas[l.k].productoRespetado = true
+    }
+  }
+  const deOtraUnidad = precios.filter(l => l.otraUnidad && !respetados.has(l))
+  if (deOtraUnidad.length > 0) {
+    const regian = await preciosQueRegian(venueId, [...new Set(deOtraUnidad.map(l => l.item.productId))], horaDeLaVenta, db)
+    for (const l of deOtraUnidad) {
+      const precio = regian.get(l.item.productId) ?? decididas[l.k].producto
+      decididas[l.k].producto = precio
+      l.actualCents = Math.round(Number(precio) * 100)
     }
   }
   const cambios: CambioDePrecio[] = []
