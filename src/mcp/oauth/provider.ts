@@ -10,7 +10,9 @@ import {
   createRefreshToken,
   consumeRefreshToken,
   permisoGuardado,
+  renovacionRepetida,
   revokeRefreshToken,
+  siguientePermiso,
 } from './tokenStore'
 import { validateAuthorizationRequest } from './authorizationRequest'
 import { renderLoginPage } from './loginPage'
@@ -18,6 +20,8 @@ import { ACCESS_TTL_SECONDS, MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from
 import { InvalidGrantError, InvalidTokenError, InvalidScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import { motivoDeConcesionInvalidada, motivoDeSesionInvalidada } from '../../utils/passwordChangeGuard'
 import { avisarEntradaRechazada, esPersonaSuperadmin } from '../../services/access/sesionDeSuperadmin'
+import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 
 // Codex S4: cambiar la contraseña o «cerrar sesión en todos mis dispositivos» mata también lo que el
 // asistente tiene guardado — el código sin canjear y el refresh de 30 días —, no sólo el dashboard.
@@ -121,28 +125,42 @@ export const provider: OAuthServerProvider = {
     scopes?: string[],
     requestedResource?: URL,
   ): Promise<OAuthTokens> {
-    const data = await consumeRefreshToken(refreshToken)
-    if (!data) throw new InvalidGrantError('invalid or expired refresh token')
-    if (data.clientId !== client.client_id) throw new InvalidGrantError('refresh token was issued to a different client')
-    const grant = grantResource(data.resource, requestedResource)
-    if (await motivoDeConcesionInvalidada(data.staffId, data.issuedAt)) throw new InvalidGrantError(SESION_CORTADA)
+    // Gastar el permiso y guardar el siguiente van juntos: quien renueva a la vez espera aquí y encuentra el siguiente ya guardado, y una
+    // renovación rechazada no gasta nada.
+    const { data, grant, grantedScopes, refresh_token, tokenHash, repetida } = await prisma.$transaction(async tx => {
+      const nueva = await consumeRefreshToken(refreshToken, tx)
+      const repetida = nueva ? null : await renovacionRepetida(refreshToken, tx)
+      const data = nueva ?? repetida?.datos
+      if (!data) throw new InvalidGrantError('invalid or expired refresh token')
+      if (data.clientId !== client.client_id) throw new InvalidGrantError('refresh token was issued to a different client')
+      const grant = grantResource(data.resource, requestedResource)
+      if (await motivoDeConcesionInvalidada(data.staffId, data.issuedAt, tx)) throw new InvalidGrantError(SESION_CORTADA)
 
-    if (scopes?.some(s => !data.scopes.includes(s))) {
-      throw new InvalidScopeError('Requested scope exceeds the original consent; reconnect to authorize additional access')
-    }
-    const grantedScopes = scopes ?? data.scopes
-    // Rotate: consumeRefreshToken already atomically revoked the presented token (single-use);
-    // just issue the replacement. (No separate revoke call — that would be a redundant no-op now.)
-    // 🔴 El reemplazo HEREDA la fecha original (Codex ronda 8): validar y emitir no son atómicos, y un
-    // cambio de contraseña en medio no puede dejar viva una cadena que ya se autorizó antes del corte.
-    const { token: refresh_token, tokenHash } = await createRefreshToken({
-      clientId: client.client_id,
-      staffId: data.staffId,
-      activeOrg: data.activeOrg,
-      scopes: grantedScopes,
-      resource: grant.resource,
-      grantedAt: data.issuedAt,
+      if (scopes?.some(s => !data.scopes.includes(s))) {
+        throw new InvalidScopeError('Requested scope exceeds the original consent; reconnect to authorize additional access')
+      }
+      const grantedScopes = scopes ?? data.scopes
+      // 🔴 El reemplazo HEREDA la fecha original (Codex ronda 8): validar y emitir no son atómicos, y un
+      // cambio de contraseña en medio no puede dejar viva una cadena que ya se autorizó antes del corte.
+      const { token: refresh_token, tokenHash } =
+        repetida ??
+        (await createRefreshToken(
+          {
+            clientId: client.client_id,
+            staffId: data.staffId,
+            activeOrg: data.activeOrg,
+            scopes: grantedScopes,
+            resource: grant.resource,
+            grantedAt: data.issuedAt,
+          },
+          siguientePermiso(refreshToken),
+          tx,
+        ))
+      return { data, grant, grantedScopes, refresh_token, tokenHash, repetida: !!repetida }
     })
+    // Para medir cuántas veces pasa. Nunca el permiso ni su huella.
+    if (repetida)
+      logger.info('[MCP OAuth] renovación repetida: mismo permiso', { mcpOAuth: true, staffId: data.staffId, clientId: data.clientId })
     const access_token = issueMcpToken(
       data.staffId,
       data.activeOrg,

@@ -6,6 +6,8 @@ jest.mock('../../../src/mcp/oauth/tokenStore', () => ({
   consumeRefreshToken: jest.fn(),
   revokeRefreshToken: jest.fn(),
   permisoGuardado: jest.fn(),
+  renovacionRepetida: jest.fn(async () => null),
+  siguientePermiso: jest.fn((token: string) => `sigue-a-${token}`),
 }))
 jest.mock('../../../src/services/access/sesionDeSuperadmin', () => ({
   esPersonaSuperadmin: jest.fn(async () => false),
@@ -15,7 +17,7 @@ jest.mock('../../../src/mcp/oauth/clientsStore', () => ({ prismaClientsStore: {}
 
 import { MCP_DIRECTORY_RESOURCE_URL, MCP_RESOURCE_URL } from '../../../src/mcp/oauth/config'
 import { verifierForMcpResource, provider } from '../../../src/mcp/oauth/provider'
-import { issueMcpToken } from '../../../src/mcp/mcpToken'
+import { issueMcpToken, verifyMcpToken } from '../../../src/mcp/mcpToken'
 import * as store from '../../../src/mcp/oauth/tokenStore'
 import { avisarEntradaRechazada, esPersonaSuperadmin } from '../../../src/services/access/sesionDeSuperadmin'
 
@@ -121,7 +123,7 @@ describe('Codex S4 — corte de sesión', () => {
     })
     corteSpy.mockResolvedValue('SESSIONS_REVOKED')
     await expect(provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')).rejects.toThrow(/sesión|session/i)
-    expect(corteSpy).toHaveBeenCalledWith('s1', emitida)
+    expect(corteSpy).toHaveBeenCalledWith('s1', emitida, expect.anything())
     expect(store.createRefreshToken).not.toHaveBeenCalled()
   })
 
@@ -255,7 +257,11 @@ describe.each([
   it('renueva sólo para el recurso original incluso cuando el cliente lo omite', async () => {
     const result = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'refresh', ['mcp:read'])
     expect((await provider.verifyAccessToken(result.access_token)).resource?.href).toBe(resource.href)
-    expect(store.createRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resource: resource.href }))
+    expect(store.createRefreshToken).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: resource.href }),
+      'sigue-a-refresh',
+      expect.anything(),
+    )
   })
   it('rechaza cambiar el recurso en código o refresh', async () => {
     await expect(provider.exchangeAuthorizationCode({ client_id: 'c1' } as never, 'code', undefined, undefined, other)).rejects.toThrow()
@@ -306,5 +312,26 @@ describe('hz:4c6cc82a:D1 — el pase de un SUPERADMIN vale sólo si el SERVIDOR 
     jest.mocked(esPersonaSuperadmin).mockResolvedValue(false)
     await expect(provider.verifyAccessToken(issueMcpToken('s1', 'o1', 3600, 'c1'))).resolves.toBeTruthy()
     expect(store.permisoGuardado).not.toHaveBeenCalled()
+  })
+})
+
+describe('hz:81730e9b:D1 — la renovación repetida recibe el permiso que ya se guardó', () => {
+  const datos = { clientId: 'c1', staffId: 's1', activeOrg: 'o1', scopes: ['mcp:read'], issuedAt: new Date('2026-12-01T10:00:00Z') }
+  beforeEach(() => {
+    ;(store.consumeRefreshToken as jest.Mock).mockResolvedValue(null)
+    ;(store.renovacionRepetida as jest.Mock).mockResolvedValue({ datos, token: 'el-mismo', tokenHash: 'huella-del-mismo' })
+  })
+  afterEach(() => (store.renovacionRepetida as jest.Mock).mockResolvedValue(null))
+
+  it('entrega el mismo permiso, sin guardar otro, y su pase lleva la huella de ese permiso', async () => {
+    const salida = await provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')
+    expect(salida.refresh_token).toBe('el-mismo')
+    expect(verifyMcpToken(salida.access_token, 'either').gid).toBe('huella-del-mismo')
+    expect(store.createRefreshToken).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si la contraseña cambió entre las dos, la repetida tampoco pasa', async () => {
+    corteSpy.mockResolvedValue('PASSWORD_CHANGED')
+    await expect(provider.exchangeRefreshToken({ client_id: 'c1' } as never, 'r')).rejects.toThrow(/sesión|session/i)
   })
 })

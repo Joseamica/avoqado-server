@@ -1,4 +1,5 @@
-import { randomBytes, createHash } from 'crypto'
+import { randomBytes, createHash, createHmac } from 'crypto'
+import type { McpRefreshToken, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { AUTH_CODE_TTL_SECONDS, REFRESH_TTL_SECONDS } from './config'
 
@@ -95,10 +96,15 @@ export interface RefreshData {
   grantedAt?: Date
 }
 
-export async function createRefreshToken(d: RefreshData): Promise<{ token: string; tokenHash: string }> {
-  const token = randomToken()
+type Db = Pick<Prisma.TransactionClient, 'mcpRefreshToken'>
+
+export async function createRefreshToken(
+  d: RefreshData,
+  token = randomToken(),
+  db: Db = prisma,
+): Promise<{ token: string; tokenHash: string }> {
   const tokenHash = sha256(token)
-  await prisma.mcpRefreshToken.create({
+  await db.mcpRefreshToken.create({
     data: {
       tokenHash,
       clientId: d.clientId,
@@ -128,23 +134,50 @@ export async function permisoGuardado(d: { tokenHash: string; staffId: string; c
  * both rotated, replaying one token into two live sessions. Flipping revokedAt in ONE updateMany and
  * checking count makes exactly one caller win.
  */
-export async function consumeRefreshToken(token: string): Promise<RefreshData | null> {
+export async function consumeRefreshToken(token: string, db: Db = prisma): Promise<RefreshData | null> {
   const tokenHash = sha256(token)
-  const claimed = await prisma.mcpRefreshToken.updateMany({
+  const claimed = await db.mcpRefreshToken.updateMany({
     where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
     data: { revokedAt: new Date() },
   })
   if (claimed.count !== 1) return null // missing, expired, or already consumed by a concurrent refresh
-  const row = await prisma.mcpRefreshToken.findUnique({ where: { tokenHash } })
-  if (!row) return null // defensive
-  return {
-    clientId: row.clientId,
-    staffId: row.staffId,
-    activeOrg: row.activeOrg,
-    scopes: row.scopes,
-    resource: row.resource ?? undefined,
-    issuedAt: row.createdAt,
-  }
+  const row = await db.mcpRefreshToken.findUnique({ where: { tokenHash } })
+  return row && datosDelPermiso(row) // null is defensive: we just updated it
+}
+
+const datosDelPermiso = (row: McpRefreshToken): RefreshData => ({
+  clientId: row.clientId,
+  staffId: row.staffId,
+  activeOrg: row.activeOrg,
+  scopes: row.scopes,
+  resource: row.resource ?? undefined,
+  issuedAt: row.createdAt,
+})
+
+/** hz:81730e9b:D1 · lo mismo que tolera la caja (`refreshGrant.service.ts`): dos renovaciones a la vez, o la respuesta que se perdió. */
+const REPETICION_MS = 60_000
+
+/**
+ * hz:81730e9b:D1 · el permiso que sigue a `token`. Sale del anterior con la llave del SERVIDOR, así una renovación repetida recibe el MISMO
+ * sin guardarlo en claro ni cifrado: con la base sola, o con el permiso viejo solo, no se puede calcular.
+ */
+export function siguientePermiso(token: string): string {
+  return createHmac('sha256', process.env.ACCESS_TOKEN_SECRET!).update(`mcp-siguiente-permiso:${token}`).digest('hex')
+}
+
+/**
+ * hz:81730e9b:D1 · `token` ya se gastó: ¿es la misma renovación repetida? Sólo si se gastó hace menos de {@link REPETICION_MS} y el permiso
+ * que le siguió existe, sigue vigente y nadie lo ha usado ni apagado. Uno que se apagó sin renovar no tiene siguiente. Va en la misma
+ * transacción que `consumeRefreshToken`: su UPDATE ya esperó a que la otra renovación terminara de guardar el siguiente.
+ */
+export async function renovacionRepetida(token: string, db: Db): Promise<{ datos: RefreshData; token: string; tokenHash: string } | null> {
+  const ahora = Date.now()
+  const gastado = await db.mcpRefreshToken.findUnique({ where: { tokenHash: sha256(token) }, select: { revokedAt: true } })
+  if (!gastado?.revokedAt || gastado.revokedAt.getTime() <= ahora - REPETICION_MS) return null
+  const siguiente = siguientePermiso(token)
+  const row = await db.mcpRefreshToken.findUnique({ where: { tokenHash: sha256(siguiente) } })
+  if (!row || row.revokedAt || row.expiresAt.getTime() <= ahora) return null
+  return { datos: datosDelPermiso(row), token: siguiente, tokenHash: row.tokenHash }
 }
 
 export async function revokeRefreshToken(token: string): Promise<void> {
