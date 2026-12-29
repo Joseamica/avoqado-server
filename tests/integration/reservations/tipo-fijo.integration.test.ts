@@ -188,10 +188,29 @@ describe('importar el menú', () => {
       expect([quedo.type, Number(quedo.price)]).toEqual([type, 180])
     },
   )
-  it('🔴 un servicio que el archivo quiere contar por piezas se rechaza entero, como al darlo de alta', async () => {
+  it.each([
+    ['APPOINTMENTS_SERVICE', { trackInventory: true, currentStock: 5 }],
+    ['SERVICE', { trackInventory: true, currentStock: 5 }],
+    ['CLASS', { inventoryByQuantity: { unit: 'PIECE' } }],
+    ['SERVICE', { inventoryByQuantity: { unit: 'PIECE' } }],
+  ] as const)(
+    '🔴 un %s que el archivo quiere contar (%j) guarda lo demás, se queda sin existencias y no tumba el lote',
+    async (type, pide) => {
+      const { id, sku } = await producto(type)
+      const r = await importar(sku, { type: 'REGULAR', ...pide })
+      const quedo = await prisma.product.findUniqueOrThrow({ where: { id } })
+      expect([quedo.type, Number(quedo.price), Boolean(quedo.trackInventory)]).toEqual([type, 180, false])
+      expect(await prisma.inventory.count({ where: { productId: id } })).toBe(0)
+      expect(r.stats.productsKeptUntracked).toBe(1)
+      await panel(id, type) // y se sigue pudiendo editar
+    },
+  )
+  it('una cita que ya tenía existencias apagadas tampoco tumba el lote, y no las pierde', async () => {
     const { id, sku } = await producto('APPOINTMENTS_SERVICE')
-    await expect(importar(sku, { type: 'FOOD', trackInventory: true, currentStock: 5 })).rejects.toMatchObject({ statusCode: 400 })
-    expect(await prisma.inventory.count({ where: { productId: id } })).toBe(0)
+    await prisma.inventory.create({ data: { productId: id, venueId: n.venueId, currentStock: 7, minimumStock: 0 } })
+    await importar(sku, { type: 'REGULAR', inventoryByQuantity: { unit: 'PIECE' } })
+    expect(Number((await prisma.inventory.findUniqueOrThrow({ where: { productId: id } })).currentStock)).toBe(7)
+    expect(await tipo(id)).toBe('APPOINTMENTS_SERVICE')
   })
   it.each([undefined, 'FOOD', 'RETAIL'])('🔴 el servicio de tipo viejo conserva el suyo si el archivo dice %s', async type => {
     const { id, sku } = await producto('SERVICE')

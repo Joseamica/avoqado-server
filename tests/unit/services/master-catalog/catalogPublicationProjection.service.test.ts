@@ -314,4 +314,25 @@ describe('catalogPublicationProjection.service', () => {
 
     expect(al0.canonicalTargetHash).toBe(al16.canonicalTargetHash)
   })
+
+  it.each([ProductType.CLASS, ProductType.APPOINTMENTS_SERVICE, ProductType.EVENT, ProductType.SERVICE])(
+    'hz:3b3000c9:D4: un %s vinculado conserva su tipo y sí recibe lo demás en su primera publicación',
+    type => {
+      const result = projectCatalogPublicationTarget(
+        input({
+          product: product({ type }),
+          binding: { ...input().binding, lastPublishedManagedSnapshot: null, lastPublishedCatalogRevision: null },
+        }) as never,
+      )
+      expect(result.status).toBe('READY')
+      expect(result.fields.find(field => field.field === 'type')).toEqual({
+        field: 'type',
+        before: type,
+        proposed: type,
+        changed: false,
+        diverged: false,
+      })
+      expect(result.fields.find(field => field.field === 'name')).toMatchObject({ proposed: 'Nombre corporativo', changed: true })
+    },
+  )
 })

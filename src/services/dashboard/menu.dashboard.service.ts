@@ -3116,8 +3116,6 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           // exportar y volver a importar sacaba de la agenda todos los servicios (hz:3b3000c9:D4).
           const tipoDelArchivo = (productData.type || 'FOOD') as ProductType
           const tipo = existingProduct && !puedeCambiarDeTipo(existingProduct.type, tipoDelArchivo) ? existingProduct.type : tipoDelArchivo
-          if (existingProduct && isNonInventoriable(tipo, asksForQuantity(productData)))
-            throw new AppError(`${NON_INVENTORIABLE_MESSAGE} (SKU ${boundedGovernanceDiagnosticSku(productData.sku).sku})`, 400)
           // `trackInventory` (or the Shopify loader's `inventoryByQuantity`) ⇒ el producto se cuenta «por cantidad». Antes sólo
           // se escribía la fila de Inventory y el producto no se configuraba: tenía existencias y sus ventas NO descontaban. Dos
           // excepciones, que se quedan como están y se cuentan: un producto con receta (se descontaría el producto en vez de sus
@@ -3127,9 +3125,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           const pideCantidad = asksForQuantity(productData)
           const conReceta = existingProduct?.inventoryMethod === 'RECIPE' || Boolean(existingProduct?.recipe)
           const apagadoConFila = existingProduct?.trackInventory === false && Boolean(existingProduct?.inventory)
-          const porCantidad = pideCantidad && !conReceta && !apagadoConFila
+          // El que conserva su tipo y no lleva existencias se queda sin ellas; el archivo lo creía otra cosa y lo demás sí se guarda.
+          const sinExistencias = Boolean(existingProduct) && pideCantidad && (tipo === 'SERVICE' || isNonInventoriable(tipo, true))
+          const porCantidad = pideCantidad && !conReceta && !apagadoConFila && !sinExistencias
           if (pideCantidad && conReceta) productsKeptOnRecipe++
-          else if (pideCantidad && apagadoConFila) productsKeptUntracked++
+          else if ((pideCantidad && apagadoConFila) || sinExistencias) productsKeptUntracked++
           // Additive fields (Shopify importer): written only when present, on create AND update — an import without them
           // (every import before them) writes exactly what it wrote before. A blank gtin is absent: '' would collide on
           // @@unique([venueId, gtin]) with the next blank one. The unit only goes with «por cantidad» (same guards as above).
@@ -3199,7 +3199,7 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 ...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),
               },
             })
-            await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
+            if (!sinExistencias) await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
             if (productData.brand && productData.brand !== (existingProduct.brand ?? null)) {
               marcasCambiadas.push({ productId: existingProduct.id, from: existingProduct.brand ?? null, to: productData.brand })
             }
