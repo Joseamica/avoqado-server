@@ -45,6 +45,7 @@ import emailService from '../email.service'
 import { devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
+import { cuandoAcepto, politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import {
   buildSyncKey,
@@ -492,6 +493,8 @@ export interface ReservationWriteContext {
     checkoutSessionId: string
     ecommerceMerchantId: string
     pagadaEn: Date
+    /** Cuándo aceptó, antes de pagar: con ésa conserva su política de cancelación (hz:2790c379:D2). */
+    aceptadaEn: Date
   }
   /**
    * hz:ea4f509b:D7: lo que el ensayo dejó (horario final, bloque con preparación, duración, profesionista y extras con su precio) se
@@ -987,6 +990,7 @@ export async function createReservation(
               ? depositIdempotencyKey
               : undefined,
           ...(nacePagada && {
+            politicaDesde: nacePagada.aceptadaEn,
             depositPaidAt: nacePagada.pagadaEn,
             depositProcessorRef: nacePagada.paymentIntentId,
             checkoutSessionId: nacePagada.checkoutSessionId,
@@ -1420,6 +1424,9 @@ async function transitionReservation(
     updated: Pick<
       Prisma.ReservationGetPayload<object>,
       | 'id'
+      | 'venueId'
+      | 'createdAt'
+      | 'politicaDesde'
       | 'startsAt'
       | 'depositStatus'
       | 'depositProcessorRef'
@@ -1738,8 +1745,8 @@ export async function markNoShow(
 
   // Optional: refund credits on no-show if the venue policy says so.
   try {
-    const settings = await getReservationSettings(venueId)
-    if (settings.cancellation.creditNoShowRefund) {
+    const { cancellation } = await getReservationSettings(venueId)
+    if ((await politicaConQueReservo(cancellation, updated)).creditNoShowRefund) {
       const creditPackService = await import('./creditPack.public.service')
       await creditPackService.refundCreditsForReservation({
         venueId,
@@ -1800,9 +1807,10 @@ export async function cancelReservation(
         cancellationReason: reason,
       },
       async (tx, cancelada) => {
-        const settings = await getReservationSettings(venueId, tx)
+        const { cancellation } = await getReservationSettings(venueId, tx)
+        const suya = await politicaConQueReservo(cancellation, cancelada, tx) // hz:2790c379:D2
         // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
-        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada, decididaEn)
+        const politica = politicaDeCancelacionDeLaReserva(suya, cancelada, decididaEn)
         refundResult = await creditPackService.refundCreditsForReservation(
           {
             venueId,
@@ -1943,11 +1951,19 @@ const politicaDeSusClases = (
 
 /** hz:39ee10e9:D9 · Las clases de su paquete que le regresarían si `quien` cancela esta reserva en `ahora`: la cuenta de `cancelReservation`. */
 export async function clasesAlCancelar(
-  reserva: Inscrita & { id: string; venueId: string; startsAt: Date; classTimeChangedAt: Date | null },
+  reserva: Inscrita & {
+    id: string
+    venueId: string
+    startsAt: Date
+    createdAt: Date
+    politicaDesde: Date | null
+    classTimeChangedAt: Date | null
+  },
   quien: string,
   ahora: Date,
 ) {
-  const politica = politicaDeCancelacionDeLaReserva((await getReservationSettings(reserva.venueId)).cancellation, reserva, ahora)
+  const suya = await politicaConQueReservo((await getReservationSettings(reserva.venueId)).cancellation, reserva)
+  const politica = politicaDeCancelacionDeLaReserva(suya, reserva, ahora)
   const { clasesQueRegresan } = await import('./creditPack.public.service')
   return clasesQueRegresan({
     venueId: reserva.venueId,
@@ -3631,6 +3647,7 @@ export async function rescheduleClassReservation(args: {
           status: reservation.status,
           channel: reservation.channel,
           confirmedAt: reservation.confirmedAt,
+          politicaDesde: cuandoAcepto(reservation), // hz:2790c379:D2: en la otra clase conserva su política
           customerId: reservation.customerId,
           guestName: reservation.guestName,
           guestPhone: reservation.guestPhone,

@@ -16494,6 +16494,9 @@ model Reservation {
   /// hz:6ecaa6e1:D2: cuándo el ESTUDIO movió la hora de inicio de la clase de esta reserva (ya reservada). Mientras exista, cancelarla
   /// o cambiarla no le cuesta a la clienta hasta que empiece la clase: devuelve sus créditos y su depósito.
   classTimeChangedAt DateTime?
+  /// hz:2790c379:D2: cuándo aceptó la política de cancelación, si fue antes de que existiera esta fila (cambió de clase, o pagó y la cita
+  /// se creó después). Nulo = `createdAt`.
+  politicaDesde      DateTime?
 
   // Notes
   specialRequests String?  @db.Text
@@ -16987,6 +16990,9 @@ model ReservationSettings {
   creditFreeRefundHoursBefore Int     @default(12)
   creditLateRefundPercent     Int     @default(0) // 0-100, applied when cancelled inside the late window
   creditNoShowRefund          Boolean @default(false) // refund credits if marked NO_SHOW
+  /// hz:2790c379:D2: cómo estaban estos ajustes de cancelar antes de cada cambio, con `hasta` cuándo valieron. Quien ya había reservado
+  /// conserva los suyos (`politicaConQueReservo`). Nulo = no han cambiado desde el 29-dic-2026.
+  politicasAnteriores         Json?
 
   // Reminders
   remindersEnabled  Boolean  @default(true)

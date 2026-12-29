@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-12-25
+lastVerified: 2026-12-29
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-reservaciones
@@ -32,6 +32,9 @@ keywords:
   - cambié la hora de una clase con reservas
   - la coach no llegó y moví la clase
   - la clienta canceló tarde y le regresó su clase
+  - cambié la política de cancelación y ya tenía reservas
+  - puse que nunca se devuelve y a una clienta sí le regresó su clase
+  - pedí más horas para cancelar y una clienta canceló con menos
   - les llega aviso cuando muevo una clase
   - cancelé una clase y no sé si avisa
   - la clienta sin correo no se enteró de que cancelé su clase
@@ -107,6 +110,14 @@ Los tres están en **Reservaciones > Ajustes > General**.
 - Antes de pagar lee, con tus horas y su importe, «Si cancelas con menos de 2 h o no asistes, el negocio puede quedarse con los $300.». Con **Perder depósito al cancelar** apagado, sólo dice «Si no asistes, el negocio puede quedarse con los $300.». Ya pagado, la misma línea sale en «Tu Reservación» sin la cifra: «…el negocio puede quedarse con tu pago.».
 - Pasado tu plazo, ya no puede cancelar desde ahí: te lo pide y la cancelas tú.
 - Al final lee qué pasó: «El negocio se quedó con tu depósito.», «Devolución del depósito en proceso» o «El negocio todavía no decide qué pasa con tu depósito.». Si se lo devuelves o te lo quedas, también le llega un correo; si no dejó correo, avísale tú.
+
+## Si cambias tu política de cancelación y ya tienes reservas
+
+Lo que cambies en **Ajustes > General**, en **Cancelación** y en **Reembolso de créditos al cancelar**, vale para las reservas que se hagan desde ese momento.
+
+- **Quien ya había reservado conserva la política que tenías ese día:** hasta cuándo puede cancelar o cambiar su reserva, si su clase regresa al paquete, si puede perder su depósito y qué pasa si no llega. Por ejemplo, si reservó cuando su clase regresaba cancelando 12 horas antes y luego pusiste **Nunca devolver**, si cancela a tiempo sí le regresa. Es igual si cancela ella o la cancelas tú, y también si la cambias de clase.
+- **Si la política nueva le conviene igual o más en todo,** le aplica la nueva. Si mejora una cosa y empeora otra, conserva la suya completa.
+- Su liga siempre le enseña la que le toca a ella, con sus horas.
 
 ## Si mueves o cancelas una clase que ya tiene reservas
 

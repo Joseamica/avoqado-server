@@ -92,6 +92,7 @@ import {
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
+import { politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import { devolucionUsable } from '@/services/reservation/devolucionUsable'
 import { diaDeLaSemana, nocheDelDia } from '@/services/reservation/ratoAbierto'
@@ -1886,11 +1887,11 @@ async function clasesDevueltas(reservation: { id: string; venueId: string }, mom
 async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Compute the cancellation/refund preview so the widget can show
   // "if you cancel now, you'll get N credits back" before confirming.
-  const settings = await getReservationSettings(reservation.venueId)
+  const suya = await politicaConQueReservo((await getReservationSettings(reservation.venueId)).cancellation, reservation) // hz:2790c379:D2
   // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar o cambiarla no le cuesta hasta que empiece.
   // Una reserva ya cancelada enseña lo que se le devolvió: se calcula al momento en que se canceló, no hoy (Codex r2 #5).
   const momento = reservation.status === 'CANCELLED' && reservation.cancelledAt ? reservation.cancelledAt : new Date()
-  const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation, momento)
+  const politica = politicaDeCancelacionDeLaReserva(suya, reservation, momento)
   const cancellationPreview = computeCancellationPreview({
     startsAt: reservation.startsAt,
     cancellationPolicy: politica,
@@ -2000,7 +2001,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     // hz:0e9fdf20:D1 y D4 (opcional): si cancela con menos horas que éstas, el negocio decide si se queda con su depósito; 0 = sólo si no
     // asiste; `null` = cancelar se lo devuelve.
     ...(reservation.depositAmount && {
-      depositForfeitHours: settings.cancellation.forfeitDeposit ? (politica.minHoursBeforeStart ?? 0) : null,
+      depositForfeitHours: suya.forfeitDeposit ? (politica.minHoursBeforeStart ?? 0) : null,
     }),
     // hz:0e9fdf20:D4 (campo nuevo): pagó, ya no va a ir y el negocio todavía no dice si se lo devuelve.
     depositPendingDecision:
@@ -2027,8 +2028,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         reason: decision.reason,
         // Raw venue toggle kept separate so the UI can distinguish "venue never
         // allows online cancel" from "too late this time" → show contact info.
-        allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-        minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+        allowCustomerCancel: suya.allowCustomerCancel,
+        minHoursBeforeStart: suya.minHoursBeforeStart,
         creditsUsed,
         creditsRefundable,
         refundPercent: cancellationPreview.refundPercent,
@@ -2044,7 +2045,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     // `kind` tells the widget which mini-flow to run.
     reschedule: {
       allowed:
-        settings.cancellation.allowCustomerReschedule &&
+        suya.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
         !noCambiaPorAnticipo &&
         !serviceRows.some(p => p.type === 'EVENT') &&
@@ -2052,7 +2053,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       // hz:0e9fdf20:D1 (campo nuevo, opcional): ese cambio ya se rechazaba; la página ya no lo ofrece.
       ...(noCambiaPorAnticipo ? { reason: noCambiaPorAnticipo } : {}),
       kind: (reservation as any).classSessionId ? 'class' : 'appointment',
-      minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+      minHoursBeforeStart: suya.minHoursBeforeStart,
       productId: (reservation as any).productId ?? null,
     },
     modifiers: modifierRows.map(m => ({
@@ -2198,10 +2199,14 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
 }
 
 async function assertCanReschedule(
-  reservation: Pick<ReservaDeLaLiga, 'id' | 'venueId' | 'status' | 'startsAt' | 'classTimeChangedAt' | 'productId' | 'productIds'>,
+  reservation: Pick<
+    ReservaDeLaLiga,
+    'id' | 'venueId' | 'status' | 'startsAt' | 'classTimeChangedAt' | 'productId' | 'productIds' | 'createdAt' | 'politicaDesde'
+  >,
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
 ) {
-  if (!settings.cancellation.allowCustomerReschedule) {
+  const suya = await politicaConQueReservo(settings.cancellation, reservation) // hz:2790c379:D2
+  if (!suya.allowCustomerReschedule) {
     throw new BadRequestError('Este negocio no permite cambiar horarios en línea. Contacta al negocio directamente.')
   }
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
@@ -2210,13 +2215,11 @@ async function assertCanReschedule(
   await rechazarMoverUnEvento(prisma, reservation)
   await rechazarCambioSiEmpezo(prisma, { venueId: reservation.venueId, reservationId: reservation.id }, reservation.startsAt)
   // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
-  const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
+  const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(suya, reservation)
   if (minHoursBeforeStart != null) {
     const hoursUntilStart = (reservation.startsAt.getTime() - Date.now()) / 3_600_000
     if (hoursUntilStart < minHoursBeforeStart) {
-      throw new BadRequestError(
-        `No puedes cambiar el horario con menos de ${settings.cancellation.minHoursBeforeStart} horas de anticipación.`,
-      )
+      throw new BadRequestError(`No puedes cambiar el horario con menos de ${suya.minHoursBeforeStart} horas de anticipación.`)
     }
   }
 }
@@ -2501,8 +2504,8 @@ async function cancelarDesdeLaLiga(
   if (reservation.status !== 'CANCELLED') {
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).
-    const settings = await getReservationSettings(reservation.venueId)
-    const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation, decididaEn) // hz:6ecaa6e1:D2
+    const suya = await politicaConQueReservo((await getReservationSettings(reservation.venueId)).cancellation, reservation) // hz:2790c379:D2
+    const politica = politicaDeCancelacionDeLaReserva(suya, reservation, decididaEn) // hz:6ecaa6e1:D2
     const decision = computeCancelDecision({
       status: reservation.status,
       startsAt: reservation.startsAt,
@@ -2518,7 +2521,7 @@ async function cancelarDesdeLaLiga(
     })
     await siLaReglaRechaza(reservation, () => {
       if (decision.allowed) return
-      const minHours = settings.cancellation.minHoursBeforeStart
+      const minHours = suya.minHoursBeforeStart
       throw new BadRequestError(
         decision.reason === 'TOO_LATE' && minHours != null
           ? `No se puede cancelar con menos de ${minHours} horas de anticipación. Contacta al negocio directamente.`

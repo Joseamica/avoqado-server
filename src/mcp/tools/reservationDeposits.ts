@@ -8,6 +8,7 @@ import AppError, { BadRequestError } from '@/errors/AppError'
 import { requestDepositBodySchema } from '@/schemas/dashboard/reservation.schema'
 import { markNoShow, reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
+import { politicaConQueReservo } from '@/services/reservation/politicaConQueReservo'
 import {
   anticipoEnLaFicha,
   cobradoSoloLoQueFaltaba,
@@ -515,8 +516,8 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
         // hz:0e9fdf20:D1: la ruta también se niega, pero con el nombre interno del estado.
         if (yaLlego(cita) || cita.status === 'CANCELLED')
           throw new BadRequestError(`No se puede poner que no vino: ${laCitaEsta(cita.status)}.`, 'RESERVATION_INVALID_TRANSITION')
-        const { cancellation } = await getReservationSettings(cita.venueId)
-        const regresaPaquete = cancellation.creditNoShowRefund && (await creditosDeLaReserva(prisma, a)).size > 0
+        const suya = await politicaConQueReservo((await getReservationSettings(cita.venueId)).cancellation, cita) // hz:2790c379:D2
+        const regresaPaquete = suya.creditNoShowRefund && (await creditosDeLaReserva(prisma, a)).size > 0
         return {
           queSeHace: [
             'No vino: la cita se marca como «No se presentó».',

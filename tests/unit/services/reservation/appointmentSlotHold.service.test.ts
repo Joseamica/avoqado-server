@@ -660,6 +660,8 @@ describe('reschedule policy and locked hold identity', () => {
     classSessionId: null,
     customerId: null,
     status: 'CONFIRMED',
+    createdAt: startsAt,
+    politicaDesde: null,
     updatedAt: startsAt,
   }
   const taggedHold = {
@@ -682,21 +684,14 @@ describe('reschedule policy and locked hold identity', () => {
   })
 
   it('uses the supplied post-lock clock for status, toggle, and minimum-hours policy', () => {
-    expect(() => assertReschedulePolicy(reservation, settings(), checkedAt)).not.toThrow()
-    expect(() =>
-      assertReschedulePolicy(
-        reservation,
-        {
-          ...settings(),
-          cancellation: { ...settings().cancellation, allowCustomerReschedule: false },
-        },
-        checkedAt,
-      ),
-    ).toThrow(/no permite/i)
+    expect(() => assertReschedulePolicy(reservation, settings().cancellation, checkedAt)).not.toThrow()
+    expect(() => assertReschedulePolicy(reservation, { ...settings().cancellation, allowCustomerReschedule: false }, checkedAt)).toThrow(
+      /no permite/i,
+    )
     expect(() =>
       assertReschedulePolicy(
         { ...reservation, startsAt: new Date(checkedAt.getTime() + 30 * 60_000) },
-        { ...settings(), cancellation: { ...settings().cancellation, minHoursBeforeStart: 1 } },
+        { ...settings().cancellation, minHoursBeforeStart: 1 },
         checkedAt,
       ),
     ).toThrow(/menos de 1 horas/i)

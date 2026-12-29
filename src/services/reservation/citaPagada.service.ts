@@ -245,6 +245,7 @@ async function intentarViva(
           checkoutSessionId: lectura.checkoutSessionId,
           ecommerceMerchantId: fila.ecommerceMerchantId,
           pagadaEn: lectura.pagadoEn,
+          aceptadaEn: fila.createdAt,
         },
         bloqueAceptado: bloque,
         apartadoDePago: { checkoutId: fila.id },

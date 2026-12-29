@@ -5167,6 +5167,8 @@ describe('rescheduleAppointmentReservation', () => {
       classSessionId: reservation.classSessionId,
       customerId: reservation.customerId ?? null,
       status: reservation.status,
+      createdAt: reservation.startsAt,
+      politicaDesde: null,
       updatedAt: reservation.startsAt,
     }
   }
