@@ -4,14 +4,10 @@ import logger from '@/config/logger'
 import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { conPlazo } from '@/utils/conPlazo'
-import prisma from '@/utils/prismaClient'
 import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
 
 /** Lo más que la venta, que ya existe, espera a su referido. */
 const TOPE_DE_ESPERA_MS = 2_000
-
-/** Si la base falla justo al registrarlo: la venta ya contestó y nadie más lo repetiría (hz:f0195707:D2, Codex r3 #4). */
-const REINTENTOS_MS = [2_000, 15_000, 60_000]
 
 /**
  * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items`, `mobile/orders` y el cobro con saldo,
@@ -31,7 +27,7 @@ export async function registrarReferidoDeLaVenta(req: Request<any>, orderId: str
   )
 }
 
-async function registrar(req: Request<any>, orderId: string, intento = 0): Promise<void> {
+async function registrar(req: Request<any>, orderId: string): Promise<void> {
   const { referralCode, customerId, staffId } = req.body
   if (typeof referralCode !== 'string') return
   const venueId: string = req.params.venueId
@@ -39,15 +35,19 @@ async function registrar(req: Request<any>, orderId: string, intento = 0): Promi
     if (referralCode.trim() === '') return await quitarReferidoPendiente(venueId, orderId, customerId)
     const codigo = codigoDeReferido(referralCode)
     if (!codigo || typeof customerId !== 'string' || !customerId) return
-    // Un reintento no pisa lo que la caja haya mandado después: sólo entra si la venta sigue sin ninguno.
-    if (intento > 0 && (await prisma.referral.count({ where: { venueId, qualifyingOrderId: orderId } })) > 0) return
     await guardarReferido({ venueId, orderId, codigo, customerId, staffId }, async () => {
       return (await tienePermisoEnVenue(req, 'referral:read')) || (await puedeReferir(venueId, staffId))
     })
   } catch (error: any) {
-    const espera = REINTENTOS_MS[intento]
-    logger.error('[referral] no se pudo registrar el referido de la venta', { venueId, orderId, intento, espera, error: error?.message })
-    if (espera) setTimeout(() => void registrar(req, orderId, intento + 1), espera).unref()
+    // No se reintenta solo, a propósito: sin saber si la cajera ya lo quitó o lo cambió, revivía el equivocado (hz:f0195707:D2, Codex r4 #4
+    // y #5). La alerta trae lo que hace falta para registrarlo a mano con `POST /referrals/capture`, que también vale después de cobrar.
+    logger.error('🚨 [referral] no se pudo registrar el referido de la venta', {
+      venueId,
+      orderId,
+      customerId,
+      referralCode,
+      error: error?.message,
+    })
   }
 }
 

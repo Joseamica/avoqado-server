@@ -143,20 +143,16 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
 
   // ⭐ (B6 menor 1): la marca se lee sobre el id YA resuelto en este venue. Con el id crudo, un cuid de otro negocio respondía si
   // aquélla era una venta de tarjetas (oráculo de 1 bit) y /validate y /capture divergían. Otro negocio = como si no viniera.
-  const estaVenta = await resolveIntendedOrder(input.venueId, input.intendedOrderId, db)
-  const intendedOrderId = estaVenta?.id
+  const intendedOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId, db)
   if (intendedOrderId && (await leerSiEsCuentaDeTarjetas(db, intendedOrderId))) {
     return rechazoDeValidacion('GIFT_CARD_SALE')
   }
 
-  // hz:f0195707:D2 (Codex r3 #5): sólo cuentan las ventas de ANTES de ésta. Un referido que se registra tarde (la base falló, o la venta
-  // subió después) no deja de ser de su primera compra porque la clienta haya vuelto a comprar mientras tanto.
   const priorPaidOrderCount = await db.order.count({
     where: {
       customerId: input.newCustomerId,
       venueId: input.venueId,
       ...(intendedOrderId ? { id: { not: intendedOrderId } } : {}),
-      ...(estaVenta ? { createdAt: { lt: estaVenta.createdAt } } : {}),
       OR: [{ paymentStatus: 'PAID' }, { payments: { some: { status: 'COMPLETED', type: 'REGULAR' } } }],
       // `AND`, never a top-level key: it must not collide with the `OR` above.
       AND: [WHERE_ORDEN_SIN_TARJETAS],
@@ -240,14 +236,15 @@ export async function resolveStaffVenueId(venueId: string, candidate: string | n
  * keep the row. Tenant-scoped on purpose: another venue's order is as
  * unusable here as a made-up one.
  */
-async function resolveIntendedOrder(
+async function resolveIntendedOrderId(
   venueId: string,
   candidate: string | null | undefined,
   // hz:95925cb6:D13 (Codex r8 #2): dentro de la captura va por su transacción; con el cliente global pediría otra conexión.
   db: Prisma.TransactionClient = prisma,
-): Promise<{ id: string; createdAt: Date } | null> {
+): Promise<string | null> {
   if (!candidate) return null
-  return db.order.findFirst({ where: { id: candidate, venueId }, select: { id: true, createdAt: true } })
+  const order = await db.order.findFirst({ where: { id: candidate, venueId }, select: { id: true } })
+  return order?.id ?? null
 }
 
 /**
@@ -264,7 +261,7 @@ export async function calificarSiYaSePago(venueId: string, orderId: string | nul
     const order = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
     if (order?.paymentStatus === 'PAID') await onOrderPaid({ orderId, venueId })
   } catch (error) {
-    logger.error('[referral] el referido de una venta ya cobrada se guardó pero no se pudo calificar', {
+    logger.error('🚨 [referral] el referido de una venta ya cobrada se guardó pero no se pudo calificar', {
       orderId,
       venueId,
       error: error instanceof Error ? error.message : String(error),
@@ -300,7 +297,7 @@ export async function quitarReferidoPendiente(venueId: string, orderId: string, 
  * error message so HTTP handlers can map it to the appropriate 4xx code.
  */
 export async function captureReferral(input: CaptureInput): Promise<Referral> {
-  const qualifyingOrderId = (await resolveIntendedOrder(input.venueId, input.intendedOrderId))?.id ?? null
+  const qualifyingOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId)
   const capturedByStaffVenueId = await resolveStaffVenueId(input.venueId, input.capturedByStaffVenueId)
 
   // hz:95925cb6:D13 (Codex r7 #2): la ficha, la decisión y el alta van en UNA transacción con el candado de la clienta (el mismo

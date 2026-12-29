@@ -13,7 +13,6 @@ import * as orderMobileService from '@/services/mobile/order.mobile.service'
 import { recordMobileFastPaymentBodySchema } from '@/schemas/tpv.schema'
 import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente } from '@/services/referrals/referralCapture.service'
 import * as orderTpvService from '@/services/tpv/order.tpv.service'
-import prisma from '@/utils/prismaClient'
 
 jest.mock('@/services/referrals/referralCapture.service', () => ({
   ...jest.requireActual('@/services/referrals/referralCapture.service'),
@@ -137,26 +136,6 @@ describe.each([
     capturar.mockRejectedValue(error)
     await vender(CON_REFERIDO)
     expect(capturar).toHaveBeenCalledTimes(1)
-  })
-
-  // hz:f0195707:D2 (Codex r3 #4): nadie más lo repetiría; y si la caja mandó otro mientras tanto, el reintento no lo pisa.
-  it.each([
-    ['la venta sigue sin referido', 0, 2],
-    ['la caja ya mandó otro', 1, 1],
-  ])('la base falla una vez y %s: se intenta otra vez sólo si hace falta', async (_caso, yaTiene, llamadas) => {
-    jest.useFakeTimers()
-    const cuantos = jest.spyOn(prisma.referral, 'count').mockResolvedValue(yaTiene)
-    try {
-      capturar.mockRejectedValueOnce(new Error('connection reset'))
-      await vender(CON_REFERIDO)
-      await jest.advanceTimersByTimeAsync(2_000)
-      expect(capturar).toHaveBeenCalledTimes(llamadas)
-      await jest.advanceTimersByTimeAsync(120_000)
-      expect(capturar).toHaveBeenCalledTimes(llamadas)
-    } finally {
-      cuantos.mockRestore()
-      jest.useRealTimers()
-    }
   })
 
   // Codex r1 #6: otra operación tiene ocupada la ficha de la clienta. La venta ya existe: la terminal no se queda esperando.

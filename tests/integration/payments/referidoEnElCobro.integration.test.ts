@@ -164,15 +164,6 @@ describe('el código de quien recomendó viaja en el cobro de un puro importe', 
     expect((await referidos()).map(r => r.referredCustomerId)).toEqual(conOtra ? [] : [clienta])
   })
 
-  // Codex r3 #5: era su primera compra; que vuelva a comprar antes de que se recupere no se lo quita a quien la recomendó.
-  it('la base falla y la clienta vuelve a comprar antes de que corra el efecto: la primera sí cuenta', async () => {
-    const primera = await efectivoSinRegistrar()
-    await efectivo({ referralCode: undefined })
-
-    expect(await correrElEfecto(primera.id)).toBe(true)
-    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', qualifyingOrderId: primera.orderId }])
-  })
-
   it('una clienta que ya había comprado sigue sin contar como nueva', async () => {
     await efectivo({ referralCode: undefined })
     const segunda = await efectivo()

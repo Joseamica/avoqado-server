@@ -427,7 +427,7 @@ describe('referralCapture.service', () => {
       await expect(validateReferralCode({ ...ctx, intendedOrderId: cuentaAjena })).resolves.toMatchObject({ valid: true })
       expect(mockedPrisma.order.findFirst).toHaveBeenCalledWith({
         where: { id: cuentaAjena, venueId: 'venue_1' },
-        select: { id: true, createdAt: true },
+        select: { id: true },
       })
       expect(mockedPrisma.orderItem.findFirst).not.toHaveBeenCalled()
       mockedPrisma.orderItem.findFirst.mockReset()
