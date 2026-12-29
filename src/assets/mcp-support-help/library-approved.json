@@ -1553,7 +1553,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "87383774bc0c52a393a5239440dd24b94ae1b6a64a954815c350b76ea748efed",
+      "sha256": "9f3ed389b1b46c07202fb6edad4c17a69eca2cf5ce9eac6ff3685145683fd810",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1578,7 +1578,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino": {
-      "sha256": "466a0638c03624b7e1c385e2f993670d1d0b080918b2d019ae0448999c793048",
+      "sha256": "e6772de3cb1ae489bd56f4cd9f8bbc294c97f946f1f84b78d337c5d1b18b12b0",
       "requiredPermissions": [
         "reservations:read"
       ],

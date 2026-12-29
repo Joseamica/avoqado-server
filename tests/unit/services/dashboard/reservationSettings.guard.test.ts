@@ -460,6 +460,7 @@ describe('updateReservationSettings — transactional staff-aware activation gat
       where: { venueId: VENUE },
       create: expect.objectContaining({ venueId: VENUE, capacityMode: 'pacing', showStaffPicker: false }),
       update: expect.objectContaining({ capacityMode: 'pacing', showStaffPicker: false }),
+      omit: { politicasAnteriores: true }, // hz:2790c379:D2: el historial no sale en la respuesta
     })
     expect(logAction).toHaveBeenCalledTimes(1)
   })
