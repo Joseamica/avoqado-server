@@ -9,7 +9,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 versionMin: 2.17.1
 sourceRepo: avoqado-android
-sourceRef: b0e632cdf75090d5c714d279113cbe0f6400ae4e
+sourceRef: ce46af89031a7110f370ab77d40221d180e017e4
 keywords:
   - crear cupón en la tablet
   - crear descuento en la tablet

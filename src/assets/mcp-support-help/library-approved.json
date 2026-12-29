@@ -171,7 +171,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a3dc465f99795021881ed87b91a32530eff4f678705454455b706e6a6754a59a",
+      "sha256": "d28165a499fe221a6c1d052901ad85613ab40d60568bd2152b57b6b31d7bda67",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -497,7 +497,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "a17bf3bb63548bfeea0e1f97efe50afdcc40c3bfbf3a977b93d460923ee18b0a",
+      "sha256": "8e85a57c8ac14add6e03a79b4bb162877f4b6025cd17acc14bb45ecb1fbfde55",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -741,7 +741,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "50dd8e534411185b9b1b72ca43d602e78907194562e3f70f0f9491c6e967f263",
+      "sha256": "f3a3bfd890e98a55a15ba8fbc4e84f1dad336899b449463d2c8ce8e561f798cc",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -2206,7 +2206,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "47c495fae5c8e19705f699b0dcfd83167c46688cf796fb121d2b97852f78b115",
+      "sha256": "57493a81fdf26b8574b728590924b42e892b8c61645f93a37ea29e94f35a43a9",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2532,7 +2532,7 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "5edc1ed5088b7c9b96f14439d61eff5e1a8bf522c04c5a85415ff57bf95fdb9f",
+      "sha256": "1d27050498cac13850f286b0e3830e0a8771f675e93e3c408fc86929a7489ff8",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"

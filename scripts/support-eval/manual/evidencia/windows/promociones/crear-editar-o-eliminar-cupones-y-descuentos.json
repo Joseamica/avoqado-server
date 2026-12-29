@@ -1,13 +1,13 @@
 {
   "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0e632cdf75090d5c714d279113cbe0f6400ae4e",
+  "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 714,
+      "linea": 720,
       "cita": "label = \"Catálogo\","
     },
     {
@@ -150,7 +150,7 @@
     {
       "permiso": "menu:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 549
+      "linea": 563
     },
     {
       "permiso": "discounts:read",
@@ -240,7 +240,7 @@
     {
       "ruta": "D7: un «no» de fondo no abre el aviso de permiso (ni el PIN)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
-      "linea": 128
+      "linea": 136
     },
     {
       "ruta": "Se prende en el panel: ¿Dónde se pone solo? › Caja",

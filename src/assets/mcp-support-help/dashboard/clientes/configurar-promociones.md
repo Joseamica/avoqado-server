@@ -11,7 +11,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-28
+lastVerified: 2026-12-29
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-clientes
@@ -51,10 +51,10 @@ Un descuento se pone solo únicamente donde lo marques: en la **Caja** (el POS d
 
 ## Problemas frecuentes
 
-- **No me deja prender Caja:** la razón sale ahí mismo. Por ahora sólo se puede con un porcentaje mayor que 0 y menor que 100, de productos o de categorías, sin compra mínima, máximo en pesos, tope de usos, cantidad mínima, grupo de clientes, aprobación, cupón ni clientes asignados. Los demás los escoge tu equipo.
-- **No se pone solo en una caja:** mira debajo de **Caja**. «Listo en tus … cajas» son las que ya lo hacen; «Falta actualizar: …», las que tienen una versión anterior: ahí actualiza la app en **Más > Ajustes > Actualizar la app**. Mientras, lo escoge tu equipo.
+- **No me deja prender Caja:** la razón sale ahí mismo. Por ahora sólo se puede con un porcentaje mayor que 0 y menor que 100, de productos o de categorías, sin compra mínima, máximo en pesos, tope de usos, cantidad mínima, grupo de clientes, aprobación, cupón, clientes asignados ni premio de referidos. Los demás los escoge tu equipo. Si al editar **Caja** se apagó sola, corrige lo que dice y vuelve a prenderla.
+- **No se pone solo en una caja:** mira debajo de **Caja**. «Listo en …» son las que ya lo hacen; «Falta actualizar: …», las que tienen una versión anterior: ahí actualiza la app en **Más > Ajustes > Actualizar la app**. Mientras, lo escoge tu equipo.
 - **Lo acabo de cambiar y la caja sigue igual:** con internet lo toma sola en unos 5 minutos, o al momento con ⟳ en **Cobrar**. Sin internet usa lo último que bajó.
-- **Se cobró sin descuento, o con él ya pasada la hora:** cuenta la hora en que se agregó el producto, no la del cobro. Lo agregado en la hora feliz conserva su descuento; lo de antes o después va a precio completo. No entra en combos ni en los servicios con los que se abre la cuenta de una cita, y tu equipo lo puede quitar.
+- **Se cobró sin descuento, o con él ya pasada la hora:** cuenta la hora en que se agregó el producto, no la del cobro. Lo agregado en la hora feliz conserva su descuento, también las piezas que se sumen con + a ese renglón; lo que se agregue antes o después tocando el producto va a precio completo. No entra en combos ni en los servicios con los que se abre la cuenta de una cita, y tu equipo lo puede quitar.
 - **Dos descuentos en un producto:** en la caja entra uno solo, el de mayor **Prioridad**; si empatan, el de mayor porcentaje.
 - **«Descuento automático sin comprobar» en Configuración > Bitácora:** al guardar la venta, el descuento ya no coincidía con el panel, casi siempre porque se cambió o se borró mientras la caja vendía. Se cobró lo que vio el cliente.
 - **El equipo no la ve o le sale en gris:** fuera de sus días u horas sale en gris, al final de la lista. Si tiene cupón, sólo se da con su código. Si es nueva, toca ⟳ en **Cobrar**.
