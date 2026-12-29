@@ -1545,7 +1545,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "d4ce93e1485374d2616fe03c8d2a6201a3ad4a1c915d4e005f6d23c4ca03ebee",
+      "sha256": "962ae49acf815999b2a38f8230f1b74c3628b338a3a169d37c39d06fb774dd7c",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
