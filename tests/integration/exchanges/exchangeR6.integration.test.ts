@@ -5,7 +5,7 @@ import { ensureExchangeCreditTender } from '@/services/exchanges/exchangeCreditT
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { leerCobradoDeLaOrden } from '@/services/fiscal/cobradoDeLaOrden'
-import { recorrerLibros } from '@/services/fiscal/librosDeOrdenes'
+import { recorrerLibros, TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { keptMarkdownDiscountRow } from '@/services/shared/discount.service'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -538,6 +538,8 @@ it('rejects an unrepresentable grouped sale without changing the source money, s
     exchanges: await prisma.exchange.count({ where: { venueId: s.venueId } }),
   })
   const before = await snapshot()
+  // El tope real (2,000 rebajas) no cabe en un cambio de 100 productos; con 200, la misma venta de 300 lo pasa.
+  jest.replaceProperty(TOPES_POR_ORDEN as { descuentos: number }, 'descuentos', 200)
   await expect(
     createExchange(
       s.input(
