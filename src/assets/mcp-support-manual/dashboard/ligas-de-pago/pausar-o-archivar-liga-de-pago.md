@@ -19,11 +19,14 @@ keywords:
   - reanudar liga
   - borrar liga de pago
   - canal desactivado
+  - este intento de pago se canceló
+  - esta liga de pago ya fue utilizada
+  - liga de un solo uso
 ---
 
 ## Antes de empezar
 
-Necesitas permiso para ver, crear y editar ligas de pago. Una liga pausada o archivada ya no deja empezar un pago nuevo, pero un pago que el cliente ya había empezado todavía puede terminar.
+Necesitas permiso para ver, crear y editar ligas de pago. Una liga pausada o archivada ya no deja pagar, tampoco a quien ya tenía abierta la página de pago. Sólo puede entrar un pago que ya se estaba procesando, o una ficha de OXXO o SPEI que el cliente ya tenía.
 
 ## Pasos
 
@@ -36,3 +39,5 @@ Necesitas permiso para ver, crear y editar ligas de pago. Una liga pausada o arc
 - *Pausar* sólo sale en una liga activa y *Reanudar* sólo en una pausada.
 - Al terminar sale «Liga de pago pausada», «Liga de pago reanudada» o «Liga de pago archivada». Si sale «Error», debajo dice por qué.
 - Si la liga dice *Canal desactivado*, el canal con el que cobra está apagado y tus clientes no pueden pagarla. Para volver a cobrar, un administrador abre *Configuración* › *Integraciones* › *Pagos online* y toca el botón de encendido de ese canal: sale «Canal reactivado».
+- Si a tu cliente le sale «Este intento de pago se canceló y no se cobró nada», no se le cobró: la liga se pausó o se archivó, o es de un solo uso y otra persona la abrió después. Si la liga sigue activa, toca *Regresar* y lo intenta otra vez.
+- «Esta liga de pago ya fue utilizada» sale en una liga de un solo uso que alguien ya pagó. Para cobrar otra vez, crea otra liga.
