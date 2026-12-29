@@ -2996,6 +2996,22 @@ describe('KDS_TICKET_MARK — marcas de cocina hechas sin red (etapa 3 del KDS)'
     expect(ack.status).toBe(status)
     expect(markKitchenTicketMock).toHaveBeenCalledTimes(veces)
   })
+
+  // Codex código r1 #1: con sólo «Ver cuentas» el aviso entra (nada que revisar), pero no le quita la comanda a la pantalla de cocina.
+  it.each([
+    ['quien manda rondas', ['orders:read', 'orders:create'], false],
+    ['quien cobra', ['orders:read', 'payments:create'], false],
+    ['quien cambia cuentas', ['orders:read', 'orders:update'], false],
+    ['quien sólo ve cuentas', ['orders:read'], true],
+  ])('«salió en papel» de %s ⇒ ACKED', async (_quien, tiene, soloNota) => {
+    const params = baseParams([
+      { id: 'k1', type: 'KDS_TICKET_MARK', payload: { sourceKey: 'round:rk-1:st-1', action: 'FALLBACK_PRINTED' } },
+    ])
+    params.authorizeIntent.mockImplementation((_intent: any, permission: string) => tiene.includes(permission))
+    const [ack] = await processIntents(params)
+    expect(ack.status).toBe('ACKED')
+    expect(markKitchenTicketMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'FALLBACK_PRINTED', soloNota }))
+  })
 })
 
 describe('preparation replay and financial FIFO', () => {

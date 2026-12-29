@@ -601,6 +601,7 @@ export function requiredPermissionsForIntent(intent: SyncIntentInput): string[] 
   if (intent.type === 'MERGE_ORDERS') return [permisoDeUnir(intent.payload?.deshacerSeparacion)]
   // hz:2eb4740a:D9: «salió en papel» lo reporta la CAJA sola al imprimir, no lo decide una persona: lo mismo que `kitchen-pending` y
   // `printers/:id/observed`. Con `orders:update`, cada ronda de quien no cambia cuentas quedaba en revisión y la cocina la veía dos veces.
+  // Con sólo `orders:read` queda como nota (`RETIRAN_DE_COCINA`): leer no le quita trabajo a la cocina.
   if (intent.type === 'KDS_TICKET_MARK' && intent.payload?.action === 'FALLBACK_PRINTED') return ['orders:read']
 
   if (intent.type === 'ADD_ITEMS') {
@@ -1477,7 +1478,7 @@ async function applyIntent(ctx: {
       case 'MERGE_ORDERS':
         return await applyMergeOrders(venueId, staffId, intent, localRefMap, ctx.deviceId)
       case 'KDS_TICKET_MARK':
-        return await applyKdsTicketMark(venueId, intent)
+        return await applyKdsTicketMark(venueId, intent, authorizeIntent)
       case 'KDS_ITEM_PROGRESS': {
         let orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
         if (orderId) orderId = (await cuentaAparteDeLaComanda(venueId, orderId, intent.payload)) ?? orderId
@@ -3796,6 +3797,9 @@ async function sinCuenta(venueId: string, intent: SyncIntentInput, message: stri
   return invalid(intent, cerrada ? 'La cuenta separada no se pudo crear. Revisa la cuenta original.' : message)
 }
 
+/** hz:2eb4740a:D9: «salió en papel» le quita la comanda a la pantalla de cocina sólo si la manda quien envía rondas, cobra o cambia cuentas. */
+const RETIRAN_DE_COCINA = ['orders:create', 'payments:create', 'orders:update']
+
 /**
  * KDS_TICKET_MARK — payload: { sourceKey, stationId?, action: 'BUMP' | 'FALLBACK_PRINTED', label? }
  * La pantalla marcó LISTO sin red, o la caja imprimió la comanda en papel de respaldo (spec 2026-09-27 §3). Se junta
@@ -3806,7 +3810,11 @@ async function sinCuenta(venueId: string, intent: SyncIntentInput, message: stri
  * Android e iOS la agregan en sus fases 3.4 y 3.5.
  */
 
-async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Promise<SyncIntentAck> {
+async function applyKdsTicketMark(
+  venueId: string,
+  intent: SyncIntentInput,
+  authorize?: (intent: SyncIntentInput, requiredPermission: string) => boolean,
+): Promise<SyncIntentAck> {
   const p = intent.payload ?? {}
   const sourceKey = typeof p.sourceKey === 'string' ? p.sourceKey.trim() : ''
   const action = p.action === 'BUMP' || p.action === 'FALLBACK_PRINTED' ? p.action : null
@@ -3822,6 +3830,7 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
       action,
       label: typeof p.label === 'string' ? p.label : null,
       at: horaDelToque(intent.createdAtLocal) ?? llegadaDeLaPeticion(),
+      soloNota: action === 'FALLBACK_PRINTED' && !!authorize && !RETIRAN_DE_COCINA.some(permiso => authorize(intent, permiso)),
     })
     return { id: intent.id, status: 'ACKED', result: { sourceKey, action } }
   } catch (error: any) {

@@ -435,7 +435,10 @@ export async function markKitchenTicket(a: {
   action: KitchenMarkAction
   label: string | null
   at: Date
+  /** hz:2eb4740a:D9: «salió en papel» de quien sólo ve cuentas: queda en el historial y la cocina la sigue viendo. */
+  soloNota?: boolean
 }): Promise<void> {
+  if (a.soloNota) return anotarPapel(a)
   const stationId = a.stationId
     ? ((await prisma.printStation.findFirst({ where: { id: a.stationId, venueId: a.venueId }, select: { id: true } }))?.id ?? null)
     : null
@@ -468,8 +471,13 @@ export async function markKitchenTicket(a: {
     where: { venueId: a.venueId, sourceKey: a.sourceKey, preparationVersion: 0, status: 'NEW', fallbackPrintedAt: null },
     data: { fallbackPrintedAt: a.at },
   })
-  // Y siempre, también con tiempos, para el historial (hz:nube0000:na45839e). SQL crudo: no mueve `updatedAt`, el último cambio para el
-  // archivo de la madrugada; una marca que sube tarde dejaría la comanda otro día en la pantalla.
+  // Y siempre, también con tiempos, para el historial (hz:nube0000:na45839e).
+  await anotarPapel(a)
+}
+
+/** SQL crudo: no mueve `updatedAt`, el último cambio para el archivo de la madrugada; una marca que sube tarde dejaría la comanda otro día
+ * en la pantalla. */
+async function anotarPapel(a: { venueId: string; sourceKey: string; at: Date }): Promise<void> {
   await prisma.$executeRaw`UPDATE "KdsOrder" SET "paperAt" = ${utcTs(a.at)}
     WHERE "venueId" = ${a.venueId} AND "sourceKey" = ${a.sourceKey} AND "paperAt" IS NULL`
 }
