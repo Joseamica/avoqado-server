@@ -5,9 +5,10 @@
  *  - retenciones (ISR/IVA), tipo de comprobante, namespaces con prefijo cfdi:.
  */
 import { BadRequestError } from '../../../src/errors/AppError'
-import { parseCfdiXml } from '../../../src/services/fiscal/cfdiReceived.parser'
+import { avisoSiNoEstaEnPesos } from '../../../src/services/fiscal/cfdiReceived.parser'
 
 const OUR_RFC = 'EKU9003173C9'
+const parseCfdiXml = (xml: string, ourRfc: string) => parseCfdiReceived(xml, ourRfc).expense
 
 const cfdi = (over: { receptor?: string; ret?: string; tipo?: string; metodo?: string } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital"
@@ -225,6 +226,57 @@ describe('parseCfdiReceived — conceptos', () => {
 function cfdiConDescuentoWrap(concepto: string) {
   return cfdiConConceptos(concepto)
 }
+
+describe('buzón de gastos: sólo pesos (hz:57ef22f9:D2)', () => {
+  const en = (moneda: string) => cfdi().replace('Moneda="MXN"', moneda)
+  const aviso = (xml: string) => avisoSiNoEstaEnPesos(parseCfdiReceived(xml, OUR_RFC))
+
+  it('en dólares: dice la moneda, su tipo de cambio y el total en pesos', () => {
+    expect(aviso(en('Moneda="USD" TipoCambio="17.5025"'))).toBe(
+      'Esta factura está en USD, no en pesos, y no se guardó. Si todavía no la registras, usa «Registrar gasto» con sus importes en pesos y su UUID. ' +
+        'La factura trae un tipo de cambio de 17.5025: su total son $20,302.90 pesos.',
+    )
+  })
+
+  it.each([
+    ['125.00', '17.0006', '$2,125.08'], // 2,125.075 exacto: con Number salía $2,125.07
+    ['12.344', '59.00', '$728.30'], // una moneda de 3 decimales no se redondea antes de convertir
+  ])('el total en pesos se redondea una sola vez: %s × %s = %s', (total, tc, pesos) => {
+    const xml = en(`Moneda="KWD" TipoCambio="${tc}"`).replace(' Total="1160.00"', ` Total="${total}"`)
+    expect(aviso(xml)).toContain(`su total son ${pesos} pesos.`)
+  })
+
+  it.each(['', ' TipoCambio=""', ' TipoCambio="0"', ' TipoCambio="abc"', ` TipoCambio="${'9'.repeat(310)}"`])(
+    'sin un tipo de cambio que sirva (%s) no inventa el total',
+    tc => {
+      expect(aviso(en(`Moneda="EUR"${tc}`))).toMatch(/^Esta factura está en EUR, .* en pesos y su UUID\.$/)
+    },
+  )
+
+  it.each(['E', 'e', '&#69;'])('a una nota de crédito (%s) no le sugiere «Registrar gasto»: entraría como un gasto más', tipo => {
+    const xml = en('Moneda="USD"').replace('TipoDeComprobante="I"', `TipoDeComprobante="${tipo}"`)
+    expect(aviso(xml)).toBe('Esta factura está en USD, no en pesos, y no se guardó.')
+  })
+
+  it.each(['', 'Moneda=""', 'Moneda="XXX"', 'Moneda="dólares de EE. UU."'])('si no dice una moneda (%s), también avisa', m => {
+    expect(aviso(en(m))).toMatch(
+      /^Este XML no dice que sus importes estén en pesos, y no se guardó\. Si todavía no la registras, usa «Registrar gasto»/,
+    )
+  })
+
+  it.each(['MXN', 'mxn', ' MXN '])('en pesos («%s») no hay aviso', m => {
+    expect(aviso(en(`Moneda="${m}"`))).toBeNull()
+  })
+
+  it('un complemento de pago (XXX, total 0) sigue hasta la validación del gasto, que ya lo detiene por su importe', () => {
+    expect(aviso(en('Moneda="XXX"').replace('SubTotal="1000.00"', 'SubTotal="0"').replace(' Total="1160.00"', ' Total="0"'))).toBeNull()
+  })
+
+  it('la factura de una orden de compra se sigue leyendo en su moneda', () => {
+    const r = parseCfdiReceived(en('Moneda="USD" TipoCambio="17.5025"'), OUR_RFC)
+    expect([r.currency, r.expense.totalCents]).toEqual(['USD', 116000])
+  })
+})
 
 describe('frontera de XML no confiable', () => {
   it('expone moneda e IEPS por renglón sin alterar los totales del buzón fiscal', () => {
