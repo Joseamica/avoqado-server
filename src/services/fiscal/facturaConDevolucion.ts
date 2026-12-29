@@ -26,6 +26,7 @@ import { facturaDeRemanentes } from './cfdiExtraccion.service'
 import { repartoCongeladoDeAjuste } from './deliveryFiscalDelta'
 import { filasDeDescuentoCompletas } from './filasDeDescuentoTx'
 import { TOPES_POR_ORDEN } from './librosDeOrdenes'
+import { sinAbonosDevueltos } from './abonosDevueltos'
 import { conceptosRemanentes } from './nominativaPorExtraccion'
 import { MOTIVO_OCHO_SIN_REGLA } from './reglaDelPac'
 import { REDONDEO_PERMITIDO_CENTS, TRATAMIENTOS_DE_NOTA, type TratamientoDeNota } from './saldoFiscal'
@@ -72,8 +73,9 @@ const centavos = (d: unknown) => Math.round(Number(d ?? 0) * 100)
  * `IMPORTE`; con artículos, `ARTICULOS` sólo si TODOS se leen (artículo y centavos enteros ≥ 0) y suman exactamente lo devuelto — si no,
  * `ILEGIBLE` (R2: C2 respondería `ARTICULOS_NO_CUADRAN`, y «por importe» no se permite para ese motivo).
  */
-export function leerDevolucion(p: { id: string; amount: unknown; processorData: unknown }): DevolucionFiscal {
-  const salesRefundCents = Math.abs(centavos(p.amount))
+export function leerDevolucion(p: { id: string; amount: unknown; reopenedAmount?: unknown; processorData: unknown }): DevolucionFiscal {
+  // Lo que volvió a deberse no es una devolución de la venta (`abonosDevueltos.ts`).
+  const salesRefundCents = Math.abs(centavos(p.amount)) - Math.abs(centavos(p.reopenedAmount))
   const base = { id: p.id, salesRefundCents, articulos: null }
   if (!Number.isFinite(salesRefundCents)) return { ...base, tipo: 'ILEGIBLE' } // T1-2: un importe que no se lee falla cerrado (R2)
   const congelado = repartoCongeladoDeAjuste(p.processorData, salesRefundCents)
@@ -185,8 +187,8 @@ export async function devolucionesFiscales(
   venueId: string,
   orderId: string,
 ): Promise<DevolucionFiscal[] | null> {
-  const filas = await db.$queryRaw<Array<{ id: string; amount: unknown; processorData: unknown }>>`
-    SELECT id, amount, ${EVIDENCIA_DE_DEVOLUCION} AS "processorData"
+  const filas = await db.$queryRaw<Array<{ id: string; amount: unknown; reopenedAmount: unknown; processorData: unknown }>>`
+    SELECT id, amount, "reopenedAmount", ${EVIDENCIA_DE_DEVOLUCION} AS "processorData"
     FROM "Payment"
     WHERE "venueId" = ${venueId} AND "orderId" = ${orderId} AND type = 'REFUND' AND status = 'COMPLETED'
     ORDER BY "createdAt" ASC, id ASC
@@ -213,7 +215,7 @@ export async function devueltasCompletas(
   const devueltas = new Set<string>()
   if (!pagado.size) return devueltas
   const filas = await db.$queryRaw<Array<{ orderId: string; devueltoCents: bigint | number }>>`
-    SELECT "orderId", (SUM(ABS(amount)) * 100)::bigint AS "devueltoCents"
+    SELECT "orderId", (SUM(ABS(amount) - COALESCE("reopenedAmount", 0)) * 100)::bigint AS "devueltoCents"
     FROM "Payment"
     WHERE "venueId" = ${venueId} AND "orderId" = ANY(${[...pagado.keys()]}::text[]) AND type = 'REFUND' AND status = 'COMPLETED'
     GROUP BY "orderId"`
@@ -247,7 +249,8 @@ export async function facturaConDevolucion(
     devoluciones,
   )
   if (ruta.caso !== 'PROBAR_REMANENTES') return ruta
-  const o = await tx.order.findUnique({ where: { id: params.orderId }, select: ORDER_SELECT })
+  const leida = await tx.order.findUnique({ where: { id: params.orderId }, select: ORDER_SELECT })
+  const [o] = leida ? await sinAbonosDevueltos(tx, bundle.venueId, [leida]) : [null]
   const ticket = o ? ticketParaGlobal({ ...o, orderDiscounts: await filasDeDescuentoCompletas(tx, o.id, o.orderDiscounts) }) : null
   const base = ticket?.ok ? remanentesDeLaVenta(ticket.orden, devoluciones!) : null
   if (base === 'TOTAL') return { caso: 'TOTAL' }

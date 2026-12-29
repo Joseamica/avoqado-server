@@ -49,6 +49,7 @@ import { TOPES_POR_ORDEN } from './librosDeOrdenes'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { bloquearOrdenParaFacturar } from './admisionIva'
 import { huellaDeEntrada, leerEntrada, leerMontosPorRenglon } from './entradaDocumental'
+import { abonoFueraDeLaFactura, sinAbonosDevueltos } from './abonosDevueltos'
 import { conceptoDesdeElPayload, documentoSegunElPac, MOTIVO_OCHO_SIN_REGLA } from './reglaDelPac'
 import { netoRenglonCents } from './descuentoPorRenglon'
 import {
@@ -261,6 +262,8 @@ export interface LoadedRefundForCreditNote {
    * `devueltaCompleta`). Entonces «primero se factura la venta» sería falso. Lo llena el cargador sólo cuando no hay original.
    */
   ventaDevueltaCompleta?: boolean
+  /** Devolvió un abono que volvió a deberse, y la factura salió ya sin él (`abonosDevueltos.ts`). */
+  abonoFueraDeLaFactura?: boolean
 }
 
 export interface EmitRefundCreditNoteParams {
@@ -1448,6 +1451,7 @@ export function checkCreditNoteEligibility(loaded: LoadedRefundForCreditNote): C
   }
   // F6 (decisión 2): la factura individual de esta venta salió SIN lo de este reembolso. Va antes del reparto: si no, «sin evidencia del
   // artículo» ofrecería acreditarlo «por importe» (P10) y se acreditaría dos veces. Lo hereda su sustituta (conserva la entrada, Tarea 8).
+  if (loaded.abonoFueraDeLaFactura) return { eligible: false, reason: 'DESCONTADA_EN_LA_FACTURA', message: MOTIVO_DESCONTADA_EN_LA_FACTURA }
   if (!original.esGlobal) {
     const d = leerEntrada(original.entrada)?.devoluciones
     if (d?.modo === 'DESCONTADAS' && d.pagos.includes(refund.id))
@@ -2508,10 +2512,11 @@ async function ventaDevueltaCompletaDe(tx: Prisma.TransactionClient, venueId: st
   const cobros = await tx.payment.findMany({
     take: TOPES_POR_ORDEN.movimientos + 1,
     where: { orderId, venueId, status: 'COMPLETED' },
-    select: { type: true, amount: true },
+    select: { id: true, type: true, amount: true },
   })
   if (cobros.length > TOPES_POR_ORDEN.movimientos) return false
-  const pagadoCents = cobros.filter(esCobroElegible).reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0)
+  const [{ payments }] = await sinAbonosDevueltos(tx, venueId, [{ id: orderId, payments: cobros.filter(esCobroElegible) }])
+  const pagadoCents = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0)
   const devoluciones = await f6.devolucionesFiscales(tx, venueId, orderId)
   return pagadoCents > 0 && !!devoluciones && f6.devueltaCompleta(pagadoCents, devoluciones)
 }
@@ -2536,6 +2541,7 @@ export async function loadRefundForCreditNoteFromDb(
       status: true,
       amount: true,
       tipAmount: true,
+      reopenedAmount: true,
       method: true,
       tenderSatFormaPago: true,
       processorData: true, // C2 (C2-4, C2-12): artículos devueltos o reparto congelado de delivery
@@ -2713,6 +2719,7 @@ export async function loadRefundForCreditNoteFromDb(
     ...(acreditadoDelDocumento ? { acreditadoDelDocumento } : {}),
     ...(notasFijasPendientes?.length ? { notasFijasPendientes } : {}),
     ...(!original && (await ventaDevueltaCompletaDe(tx, venueId, payment.orderId)) ? { ventaDevueltaCompleta: true } : {}),
+    ...(original && (await abonoFueraDeLaFactura(tx, venueId, payment, original)) ? { abonoFueraDeLaFactura: true } : {}),
   }
 }
 

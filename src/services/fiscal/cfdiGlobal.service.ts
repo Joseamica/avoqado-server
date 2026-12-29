@@ -1,5 +1,6 @@
 // La reserva global congela el periodo completo; sólo su entrada llega al PAC.
 import { textoDeTimbreEnDuda, timbreEnDuda } from './timbreEnDuda'
+import { sinAbonosDevueltos } from './abonosDevueltos'
 import { WHERE_PAYMENT_IS_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
 import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { CsdStatus, Prisma } from '@prisma/client'
@@ -2051,18 +2052,20 @@ export async function listarExcluidasDeLaGlobal(
       pagina.map(o => o.id),
     )
     const conMotivo = pagina.filter(o => motivos.has(o.id)).map(o => o.id)
-    // El importe: TODOS los cobros elegibles de la venta (el mismo `COBRO` de la pertenencia y de la captura), sumados en la base.
-    const cobrado = new Map<string, number>(
-      conMotivo.length
-        ? (
-            await prisma.payment.groupBy({
-              by: ['orderId'],
-              where: { orderId: { in: conMotivo }, AND: [COBRO] },
-              _sum: { amount: true },
-            })
-          ).map(g => [g.orderId, aCentavos(g._sum.amount)])
-        : [],
-    )
+    // El importe: TODOS los cobros elegibles de la venta (el mismo `COBRO` de la pertenencia y de la captura), sumados en la base, menos los
+    // abonos que se devolvieron y volvieron a deberse (`abonosDevueltos.ts`).
+    const cobrado = new Map<string, number>()
+    for (const g of conMotivo.length
+      ? await prisma.payment.groupBy({
+          by: ['orderId', 'type'],
+          where: { orderId: { in: conMotivo }, OR: [COBRO, { type: 'REFUND', status: 'COMPLETED', reopenedAmount: { gt: 0 } }] },
+          _sum: { amount: true, reopenedAmount: true },
+        })
+      : [])
+      cobrado.set(
+        g.orderId,
+        (cobrado.get(g.orderId) ?? 0) + (g.type === 'REFUND' ? -aCentavos(g._sum.reopenedAmount) : aCentavos(g._sum.amount)),
+      )
     for (const [i, o] of pagina.entries()) {
       revisadas++
       cursor = o.id
@@ -2673,6 +2676,7 @@ async function ticketsDeLaGlobal(
   ordenes: OrdenDelListado[],
 ): Promise<TicketGlobal[]> {
   if (!ordenes.length) return []
+  ordenes = await sinAbonosDevueltos(db, venueId, ordenes)
   const tickets: TicketGlobal[] = []
   for (const o of ordenes)
     tickets.push(ticketParaGlobal({ ...o, orderDiscounts: await filasDeDescuentoCompletas(db, o.id, o.orderDiscounts) }))

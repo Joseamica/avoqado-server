@@ -57,6 +57,7 @@ import {
   sqlDelConteoDeNotasPendientes,
 } from '@/services/fiscal/facturaConDevolucion'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { MOTIVO_REMANENTE_NO_TRAZABLE } from '@/services/fiscal/nominativaPorExtraccion'
 import * as finalizadorCfdi from '@/services/fiscal/finalizadorCfdi'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
@@ -1830,4 +1831,133 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
     },
     15 * 60_000,
   )
+
+  // ─── hz:57ef22f9:D6: el abono que se devolvió y volvió a deberse ni pagó la venta ni es una devolución suya ─────────────────────────
+
+  describe('hz:57ef22f9:D6 · un abono devuelto antes de pagar la cuenta', () => {
+    const cobrar = (orderId: string, pesos: number, method: 'CASH' | 'CREDIT_CARD' | 'BANK_TRANSFER' = 'CREDIT_CARD') =>
+      prisma.payment.create({
+        data: {
+          venueId,
+          orderId,
+          merchantAccountId: fixture,
+          amount: pesos,
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: pesos,
+          method,
+          status: 'COMPLETED',
+          createdAt: MAYO,
+        },
+      })
+    /** La cuenta sin pagar, con un abono en efectivo de `abono` pesos. */
+    async function conAbono(renglones: Parameters<typeof venta>[0], abono: number, total?: number) {
+      const t = await venta(renglones)
+      await prisma.payment.deleteMany({ where: { orderId: t.id } })
+      await prisma.order.update({
+        where: { id: t.id },
+        data: { status: 'CONFIRMED', paymentStatus: 'PARTIAL', ...(total ? { subtotal: total, total } : {}) },
+      })
+      return { ...t, abonoId: (await cobrar(t.id, abono, 'CASH')).id }
+    }
+    /** Lo devuelve el camino REAL (`issueRefund`): como la cuenta todavía debe, todo vuelve a deberse. */
+    async function devolverAbono(t: { abonoId: string }, abono: number) {
+      const { refundId } = await issueRefund({ venueId, paymentId: t.abonoId, amount: abono * 100, reason: 'RETURNED_GOODS' })
+      expect(Number((await prisma.payment.findUniqueOrThrow({ where: { id: refundId } })).reopenedAmount)).toBe(abono)
+      return refundId
+    }
+    const pagada = (orderId: string) =>
+      prisma.order.update({ where: { id: orderId }, data: { status: 'COMPLETED', paymentStatus: 'PAID' } })
+    /** Café $200 (0 %) + pan $58 (16 %): abono de $100, se devuelve, y luego se paga completa. */
+    async function abonadaDevueltaYPagada() {
+      const t = await conAbono(CAFE_Y_PAN, 100)
+      const refundId = await devolverAbono(t, 100)
+      await cobrar(t.id, 258)
+      await pagada(t.id)
+      return { ...t, refundId }
+    }
+    const CAFE_Y_PAN = [
+      { productId: '', precio: 200 },
+      { productId: '', precio: 58 },
+    ]
+    beforeAll(() => {
+      CAFE_Y_PAN[0].productId = p0
+      CAFE_Y_PAN[1].productId = p16
+    })
+    const nota = async (refundId: string) => (await getRefundCreditNoteStatus(venueId, refundId))!.eligibility
+
+    it('🔴 la factura sale por lo que costó la cuenta, sin nota del abono, y el panel del reembolso dice que no lleva', async () => {
+      const t = await abonadaDevueltaYPagada()
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      const f = await facturaDe(t.id)
+      expect(f.totalCents).toBe(25800)
+      expect((f.entrada as any).devoluciones).toBeUndefined()
+      expect(await notaDe(t.refundId)).toBeNull()
+      expect(await nota(t.refundId)).toMatchObject({ eligible: false, reason: 'DESCONTADA_EN_LA_FACTURA' })
+      await expect(emitRefundCreditNote({ venueId, refundPaymentId: t.refundId, sandbox: true })).rejects.toThrow(
+        MOTIVO_DESCONTADA_EN_LA_FACTURA,
+      )
+      expect(provider.createCreditNote).not.toHaveBeenCalled()
+    })
+
+    it('🔴 el cliente se factura solo con el QR', async () => {
+      const t = await abonadaDevueltaYPagada()
+      expect(
+        (
+          await issueCfdiForOrder(
+            { orderId: t.id, receptor, sandbox: true, expectedVenueId: venueId, flow: 'AUTOFACTURA_A' },
+            { resolveProvider: () => provider as any },
+          )
+        ).status,
+      ).toBe('STAMPED')
+    })
+
+    it('🔴 una venta sin productos se factura por lo pagado, no por lo pagado más el abono', async () => {
+      const t = await conAbono([], 100, 258)
+      await devolverAbono(t, 100)
+      await cobrar(t.id, 258)
+      await pagada(t.id)
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(25800)
+    })
+
+    it('🔴 la forma de pago es la de lo que sí la pagó, no la del abono en efectivo que se regresó', async () => {
+      const t = await conAbono(CAFE_Y_PAN, 200)
+      await devolverAbono(t, 200)
+      await cobrar(t.id, 130)
+      await cobrar(t.id, 128, 'BANK_TRANSFER')
+      await pagada(t.id)
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).formaPago).toBe('04')
+    })
+
+    it('🔴 entra a la global por lo que costó, el abono no lleva nota contra ella, y el cliente todavía puede pedir su factura', async () => {
+      const t = await abonadaDevueltaYPagada()
+      const g = await laGlobal()
+      expect((await prisma.cfdi.findUniqueOrThrow({ where: { id: g.id } })).totalCents).toBe(25800)
+      expect(await nota(t.refundId)).toMatchObject({ eligible: false, reason: 'DESCONTADA_EN_LA_FACTURA' })
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(25800)
+    })
+
+    it('🔴 si después devuelve un producto, como siempre: la factura sale con lo que se quedó; y devuelta completa no se factura', async () => {
+      const t = await abonadaDevueltaYPagada()
+      const pan = await refundItems(t, [{ productId: p16, precio: 58 }])
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      const f = await facturaDe(t.id)
+      expect(f.totalCents).toBe(20000)
+      expect((f.entrada as any).devoluciones).toMatchObject({ modo: 'DESCONTADAS', pagos: [pan.id] })
+
+      const otra = await abonadaDevueltaYPagada()
+      await refundAmount(otra, 258)
+      await expect(facturar(otra.id)).rejects.toMatchObject({ code: CODIGO_VENTA_DEVUELTA })
+    })
+
+    it('si el abono ya estaba facturado cuando se devolvió, su nota de crédito se ofrece como siempre', async () => {
+      const t = await conAbono([], 100, 258) // sin productos se factura lo pagado hasta ahora
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(10000)
+      expect(await nota(await devolverAbono(t, 100))).toMatchObject({ eligible: true })
+    })
+  })
 })

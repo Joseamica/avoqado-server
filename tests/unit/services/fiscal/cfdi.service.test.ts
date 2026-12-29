@@ -769,8 +769,8 @@ describe('T-I2 · A7-R10 — la autofactura no se ofrece en una venta con devolu
     return { deps, vistas }
   }
   const venta = { orderId: 'o1', type: 'REGULAR', status: 'COMPLETED', amount: 116 }
-  const devolucionTotal = { orderId: 'o1', type: 'REFUND', status: 'COMPLETED', amount: -116 }
-  const devolucionParcial = { orderId: 'o1', type: 'REFUND', status: 'COMPLETED', amount: -40 }
+  const devolucionTotal = { orderId: 'o1', type: 'REFUND', status: 'COMPLETED', amount: -116, reopenedAmount: null }
+  const devolucionParcial = { orderId: 'o1', type: 'REFUND', status: 'COMPLETED', amount: -40, reopenedAmount: null }
   const autofactura = { orderId: 'o1', receptor, sandbox: true, flow: 'AUTOFACTURA_A' as const, expectedVenueId: 'v1' }
 
   it.each([
@@ -792,7 +792,9 @@ describe('T-I2 · A7-R10 — la autofactura no se ofrece en una venta con devolu
     const findFirst = tablaPagos([venta, devolucionTotal])
     const { deps, vistas } = conPagos(makeDeps(), findFirst)
     await issueCfdiForOrder(autofactura, deps).catch(() => undefined)
-    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { orderId: 'o1', type: 'REFUND', status: 'COMPLETED' } }))
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orderId: 'o1', type: 'REFUND', status: 'COMPLETED', reopenedAmount: null } }),
+    )
     const candado = vistas[0].$queryRaw.mock
     const iCandado = candado.calls.findIndex((c: any[]) => /FOR UPDATE/.test(Array.from(c[0] as string[]).join('?')))
     expect(iCandado).toBeGreaterThanOrEqual(0)

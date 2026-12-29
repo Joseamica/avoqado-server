@@ -1,5 +1,6 @@
 // src/services/fiscal/cfdi.service.ts
 import { csdExpiresAtSinComercio } from './autofacturaDelTicket'
+import { sinAbonosDevueltos } from './abonosDevueltos'
 import { BadRequestError, ConflictError, ProviderUnavailableError } from '../../errors/AppError'
 import { bloquearOrdenParaFacturar, bloquearOrdenesParaFacturar } from './admisionIva'
 import { negocioCambioDeOrganizacionError } from './exclusionContable'
@@ -893,7 +894,9 @@ export const CODIGO_VENTA_DEVUELTA = 'CFDI_VENTA_DEVUELTA'
 export const PRESUPUESTO_NOTAS_AL_FACTURAR_MS = 15_000
 /** ¿La venta tiene al menos un `Payment` REFUND `COMPLETED`? (una PENDING o FAILED no cuenta). */
 export async function ventaConDevolucion(orderId: string, db: Pick<Prisma.TransactionClient, 'payment'> = prisma): Promise<boolean> {
-  return !!(await db.payment.findFirst({ where: { orderId, type: 'REFUND', status: 'COMPLETED' }, select: { id: true } }))
+  // `reopenedAmount` puesto = devolvió un abono de una cuenta que todavía debía: volvió a deberse, no es devolución de la venta (hz:57ef22f9:D6).
+  const where = { orderId, type: 'REFUND', status: 'COMPLETED', reopenedAmount: null } as const
+  return !!(await db.payment.findFirst({ where, select: { id: true } }))
 }
 /** D9 (B3a): no queda ningún concepto con importe que facturar. */
 export const MOTIVO_TODO_CORTESIA =
@@ -2396,10 +2399,12 @@ export async function loadOrderForCfdiFromDb(
         // TODOS los pagos liquidados de la orden (no solo el último): en una orden MIXTA (efectivo +
         // tarjeta) hay que ver si ALGÚN pago fue en efectivo, no solo el más reciente.
         // Sólo COBROS elegibles: REGULAR/FAST (`null` = legado). TEST y ADJUSTMENT no son ventas; REFUND
-        // no resta — la devolución lleva su propia nota de crédito (`cfdiCreditNote.service`).
-        where: { status: 'COMPLETED', OR: [{ type: { in: ['REGULAR', 'FAST'] } }, { type: null }] },
+        // no resta — la devolución lleva su propia nota de crédito (`cfdiCreditNote.service`) —, salvo el abono devuelto que volvió a
+        // deberse (`abonosDevueltos.ts`): se lee sólo para saber que lo hubo.
+        where: { status: 'COMPLETED', OR: [{ type: { in: ['REGULAR', 'FAST'] } }, { type: null }, { reopenedAmount: { gt: 0 } }] },
         orderBy: { createdAt: 'desc' },
         select: {
+          id: true,
           method: true,
           merchantAccountId: true,
           ecommerceMerchantId: true,
@@ -2411,6 +2416,7 @@ export async function loadOrderForCfdiFromDb(
           tenderSatFormaPago: true,
           amount: true,
           type: true,
+          reopenedAmount: true,
           // Tarjetas de regalo: el cobro con saldo se factura sin comercio. hz:e1c9f36f:D4: la forma de hoy de un tipo de pago propio
           // (`formaDeclarada`) y su nombre, para decirle al dueño cuál le falta.
           tenderCountsAsCash: true,
@@ -2467,7 +2473,9 @@ export async function loadOrderForCfdiFromDb(
   // el efectivo no trae merchant, así que se prefiere el pago con tarjeta para resolver el emisor.
   // Defensa en profundidad: el `where` ya filtra, pero la regla de elegibilidad vive también aquí para
   // que ningún llamador con filas sin filtrar (o una prueba) sume un pago TEST/ADJUSTMENT/REFUND.
-  const cobros = order.payments.filter(pp => esCobroElegible(pp))
+  let cobros = order.payments.filter(pp => esCobroElegible(pp))
+  if (order.payments.some(pp => Number(pp.reopenedAmount ?? 0) > 0))
+    cobros = (await sinAbonosDevueltos(db, order.venueId, [{ id: orderId, payments: cobros }]))[0].payments
   // hz:fa9494ad:D14 (#11): el anticipo en línea todavía no tiene tratamiento fiscal; se veta antes de elegir el comercio, o una
   // cuenta mixta saldría facturada entera con el RFC de la tarjeta.
   if (cobros.some(pp => isReservationPrepaymentTenderKind(pp.tenderType?.systemKind))) return sin('PAGADO_EN_LINEA')
