@@ -39,7 +39,8 @@ interface ReservaParaSuCuenta {
  * hz:0e9fdf20:D8 · El precio que tenía cada servicio cuando la clienta reservó, del historial que escriben los disparadores de `Product`.
  * «Cuando reservó» es la hora en que aceptó (la cita que se paga en línea nace después, al entrar el pago) y, si se cambió de clase, la de la
  * primera reserva. Si el negocio le cambió el servicio, es la hora de ese cambio. Un servicio sin historial de esa fecha no sale: rige el de hoy.
- * `soloConPaquete`: si entonces pedía paquete. Lo dice el primer cambio posterior que apuntó la bitácora; sin cambios, lo de hoy.
+ * `soloConPaquete`: si entonces pedía paquete. Lo dice la primera edición posterior que mandó ese campo (`updateProduct` lo apunta en la
+ * bitácora); sin ediciones, o si es de antes de hz:2790c379:D3 y no dice qué pedía, lo de hoy.
  */
 async function preciosAlReservar(
   tx: Prisma.TransactionClient,
@@ -61,9 +62,10 @@ async function preciosAlReservar(
     )
     SELECT a."de" AS "reservationId", h."productId", h."price", COALESCE(
       (SELECT (l."data"->'requireCreditForBooking'->>'from')::boolean FROM "ActivityLog" l
-        WHERE l."entity" = 'Product' AND l."entityId" = p."id" AND l."action" = 'PRODUCT_UPDATED' AND l."createdAt" > a."el"
-          AND l."data"->'requireCreditForBooking'->>'from' IS NOT NULL
-        ORDER BY l."createdAt" LIMIT 1),
+        CROSS JOIN LATERAL (SELECT COALESCE((l."data"->'requireCreditForBooking'->>'at')::timestamp, l."createdAt") AS "el") cambio
+        WHERE l."entity" = 'Product' AND l."entityId" = p."id" AND l."action" = 'PRODUCT_UPDATED'
+          AND l."data"->'changes' @> '["requireCreditForBooking"]' AND cambio."el" > a."el"
+        ORDER BY cambio."el" LIMIT 1),
       p."requireCreditForBooking"
     ) AS "soloConPaquete"
     FROM "ProductPriceHistory" h JOIN "Product" p ON p."id" = h."productId" CROSS JOIN acepto a

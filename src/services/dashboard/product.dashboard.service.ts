@@ -1260,9 +1260,9 @@ export async function updateProduct(
       ...(productData.brand !== undefined && marcaAntes !== ((product as { brand?: string | null }).brand ?? null)
         ? { brand: { from: marcaAntes, to: (product as { brand?: string | null }).brand ?? null } }
         : {}),
-      // «Sólo con paquete» (hz:2790c379:D3): con esto se sabe qué pedía la clase cuando alguien la apartó.
-      ...(pediaPaquete !== product.requireCreditForBooking
-        ? { requireCreditForBooking: { from: pediaPaquete, to: product.requireCreditForBooking } }
+      // «Sólo con paquete» (hz:2790c379:D3): qué pedía la clase y desde cuándo ya no, aunque no haya cambiado; lo lee `laApartaronGratis`.
+      ...(productData.requireCreditForBooking !== undefined && product.type === 'CLASS'
+        ? { requireCreditForBooking: { from: pediaPaquete, to: product.requireCreditForBooking, at: product.updatedAt.toISOString() } }
         : {}),
       ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
     },

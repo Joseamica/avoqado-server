@@ -582,7 +582,7 @@ describe('la lista de una clase', () => {
     await respiro()
     // La bitácora de verdad (aquí viene simulada): de ella sale qué pedía la clase.
     jest.mocked(logAction).mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
-    await updateProduct(venueId, p.id, cambio, { type: 'HUMAN', staffId })
+    await updateProduct(venueId, p.id, cambio, { type: 'HUMAN', staffId, impersonating: false })
     const enLaBitacora = { entity: 'Product', entityId: p.id, action: 'PRODUCT_UPDATED' }
     for (let i = 0; i < 40 && !(await prisma.activityLog.count({ where: enLaBitacora })); i++) await respiro() // no espera a la bitácora
     await respiro()
@@ -595,6 +595,57 @@ describe('la lista de una clase', () => {
     })
     await prisma.reservation.update({ where: { id: deAntes }, data: { status: 'NO_SHOW' } })
     expect((await previewUndoNoShow(prisma, venueId, deAntes, new Date())).pending).toEqual(esperado === 'FREE' ? [] : ['CLASS_UNPAID'])
+  })
+
+  it('🔴 quien se inscribe justo entre el cambio y su renglón en la bitácora entra con lo que ya vale (Codex D3 r4 #1)', async () => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Ya no lo pide', type: 'CLASS', price: 0, requireCreditForBooking: true, categoryId },
+    })
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    const deVerdad = jest.requireActual('@/services/dashboard/activity-log.service').logAction
+    let escrita: Promise<void> = Promise.resolve()
+    jest.mocked(logAction).mockImplementationOnce(datos => {
+      escrita = respiro()
+        .then(() => persona('Entró en medio', { classSessionId: c.id, productId: p.id }))
+        .then(respiro)
+        .then(() => deVerdad(datos))
+      return escrita
+    })
+    await updateProduct(venueId, p.id, { requireCreditForBooking: false }, { type: 'HUMAN', staffId, impersonating: false })
+    await escrita
+    await respiro()
+    await prisma.product.update({ where: { id: p.id }, data: { price: 300 } })
+
+    const { reservations } = await getClassSession(venueId, c.id)
+    expect(reservations.map(r => r.access.kind)).toEqual(['FREE'])
+  })
+
+  it('🔴 un cambio de antes de esta versión no dice de qué a qué: no se salta para creerle al siguiente (Codex D3 r4 #2)', async () => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Cambio viejo', type: 'CLASS', price: 0, categoryId },
+    })
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    await respiro()
+    await persona('La apartó gratis', { classSessionId: c.id, productId: p.id })
+    await respiro()
+    const renglon = { venueId, entity: 'Product', entityId: p.id, action: 'PRODUCT_UPDATED' }
+    await prisma.product.update({ where: { id: p.id }, data: { requireCreditForBooking: true } })
+    await prisma.activityLog.create({ data: { ...renglon, data: { changes: ['price', 'requireCreditForBooking'] } } })
+    await respiro()
+    jest.mocked(logAction).mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+    await updateProduct(venueId, p.id, { price: 300, requireCreditForBooking: false }, { type: 'HUMAN', staffId, impersonating: false })
+    for (let i = 0; i < 40 && (await prisma.activityLog.count({ where: renglon })) < 2; i++) await respiro()
+
+    const { reservations } = await getClassSession(venueId, c.id)
+    expect(reservations.map(r => r.access.kind)).toEqual(['FREE'])
   })
 
   it('🔴 una clase de $0 «sólo con paquete» no era gratis: si después cuesta, a quien entró sin paquete «Sí llegó» se lo sigue diciendo', async () => {
