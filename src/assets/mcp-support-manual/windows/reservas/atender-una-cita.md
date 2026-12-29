@@ -48,6 +48,7 @@ keywords:
   - la clase gratis no abrió cuenta
   - la cita salió con descuento
   - la cita no trae el descuento del día
+  - quitar el descuento de la cita
   - deshacer llegada
   - marqué la llegada por error
   - le di check-in a otra clienta
@@ -87,6 +88,7 @@ keywords:
 - Desde la versión 2.25.85 sólo salen los botones que puedes usar en ese momento: *Confirmar* en una cita pendiente, *Marcar llegada* y *No se presentó* antes de la llegada, y *Completar* después de la llegada. Antes de la 2.25.86, *Marcar llegada* se llama *Check-in* y la cita que ya llegó dice *En curso*. Antes de la 2.25.85 salen todos, en gris los que no puedes usar.
 - Si no sale ningún botón, la cita ya se completó, se canceló o se marcó *No se presentó*, o no tienes permiso de editar reservaciones (con el de cancelar, sólo sale *Cancelar*).
 - Si la cuenta de la cita sale con un descuento que nadie puso, o sin uno que esperabas: es el que el dueño marcó para la caja (en el panel, *Caja*). Entra solo al marcar la llegada, si el servicio participa y la hora de la cita cae en su día y su horario; llegar antes o tarde no lo cambia. Si el cliente ya pagó un anticipo, el descuento sólo baja la cuenta hasta lo que pagó: si pagó todo, no baja. Un servicio pagado con paquete no lleva descuento.
+- Para quitar ese descuento (desde la versión 2.25.88): en *Más*, *Cuentas*, abre la cuenta «RES-…», toca *Quitar descuento* debajo del servicio y otra vez *Quitar descuento*. La cuenta sube lo que dice el aviso y ahí no se puede volver a poner. Si tu puesto no puede, sale el teclado para que un gerente ponga su código. Sale apagado, y dice por qué, sin internet o si el plan no lo incluye. Si dice «No sabemos si se quitó. Tócalo otra vez: no se quita dos veces.», hazlo así. En una versión anterior la cuenta sólo dice «Descuento −$…», sin botón.
 - *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*; si agrega «en un aparato que esté en ese modo», esta computadora no tiene *Mesas*: cóbrala en uno que sí. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, esa cuenta ya no debe o la cita no tiene cuenta. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
 - *Deshacer llegada* (desde la versión 2.25.85) regresa la cita a como estaba antes de marcarla. Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela y el aviso dice cuál («Llegada deshecha», «Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la cita, salvo que ya se haya pedido devolverlo. La comanda que ya salió no se regresa: avísale a quien la iba a atender.
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
