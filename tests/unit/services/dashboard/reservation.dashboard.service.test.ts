@@ -2644,6 +2644,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: reservation.classSessionId,
         customerId: reservation.customerId ?? null,
         status: reservation.status,
+        createdAt: reservation.createdAt,
+        politicaDesde: null,
         updatedAt: reservation.updatedAt,
       }
     }
@@ -3687,6 +3689,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: null,
         customerId: existing.customerId ?? null,
         status: existing.status,
+        createdAt: existing.createdAt,
+        politicaDesde: null,
         updatedAt: existing.updatedAt,
       })
 
@@ -3753,6 +3757,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: existing.classSessionId,
         customerId: existing.customerId ?? null,
         status: existing.status,
+        createdAt: existing.createdAt,
+        politicaDesde: null,
         updatedAt: existing.updatedAt,
       })
       jest.spyOn(appointmentStaffAssignmentService, 'assertStaffEligibleForPersistedProducts').mockResolvedValue()
@@ -3809,6 +3815,8 @@ describe('Reservation Dashboard Service', () => {
         classSessionId: null,
         customerId: existing.customerId ?? null,
         status: existing.status,
+        createdAt: existing.createdAt,
+        politicaDesde: null,
         updatedAt: existing.updatedAt,
       })
       prismaMock.reservation.findFirst.mockResolvedValue(existing)

@@ -14,7 +14,7 @@ import * as assignmentService from '@/services/dashboard/appointmentStaffAssignm
 import * as availabilityService from '@/services/dashboard/reservationAvailability.service'
 import * as windowService from '@/services/reservation/resolveAppointmentWindow'
 import * as modifierService from '@/services/reservation/resolveModifierSelections'
-import type { ReservationConfig } from '@/services/dashboard/reservationSettings.service'
+import type { AjustesConHistorial } from '@/services/dashboard/reservationSettings.service'
 
 const venueId = 'venue-1'
 const productId = 'product-1'
@@ -22,9 +22,10 @@ const startsAt = new Date('2026-09-01T15:00:00.000Z')
 const rawEndsAt = new Date('2026-09-01T16:00:00.000Z')
 const finalEndsAt = new Date('2026-09-01T16:15:00.000Z')
 
-function settings(overrides: { staffAware?: boolean; picker?: boolean; pacing?: number | null } = {}): ReservationConfig {
+function settings(overrides: { staffAware?: boolean; picker?: boolean; pacing?: number | null } = {}): AjustesConHistorial {
   const staffAware = overrides.staffAware ?? true
   return {
+    politicasAnteriores: null,
     scheduling: {
       slotIntervalMin: 15,
       defaultDurationMin: 60,
