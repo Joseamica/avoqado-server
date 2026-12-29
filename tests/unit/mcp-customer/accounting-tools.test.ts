@@ -923,6 +923,13 @@ describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
     expect(mockCreateExpense).not.toHaveBeenCalled()
   })
 
+  it('register_expense que queda no deducible → su nota no promete un IVA acreditable', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: '01', deducible: false, ivaAcreditable: false })
+    const { nota } = parse(await call('register_expense', { ...GASTO, formaPago: '01' }))
+    expect(nota).toMatch(/no se acredita/)
+    expect(nota).not.toMatch(/se vuelve acreditable/)
+  })
+
   it('register_expense que todavía no se paga → no pide con qué', async () => {
     mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'UNPAID', formaPago: null, deducible: true, ivaAcreditable: true })
     expect(parse(await call('register_expense', { ...GASTO, metodoPago: 'PPD' })).ok).toBe(true)
