@@ -52,7 +52,7 @@ jest.mock('@/middlewares/registerDevice.middleware', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { deleteDiscount } from '@/services/dashboard/discount.dashboard.service'
-import { archivePromotion, updatePromotion } from '@/services/dashboard/promotion.dashboard.service'
+import { archivePromotion, deletePromotion, unarchivePromotion, updatePromotion } from '@/services/dashboard/promotion.dashboard.service'
 
 const express = require('express') as typeof import('express')
 const request = require('supertest') as typeof import('supertest')
@@ -352,12 +352,17 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
     expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
   })
 
-  it('no cambia · ya había terminado cuando se vendió: precio de lista y por revisar', async () => {
+  // La caja sin internet no sabe que ya terminó (la lista que baja no trae el horario), así que siempre cobra el precio de la promoción.
+  it.each<[string, Partial<Prisma.PromotionUncheckedCreateInput>]>([
+    ['ya había terminado cuando se vendió', { validUntil: new Date(Date.now() - 3 * HORA) }],
+    ['el reloj del aparato va atrasado y parece que todavía no empezaba (Codex r1 #1)', { validFrom: new Date(Date.now() - HORA) }],
+    ['se archivó antes de que existieran las versiones', { status: 'ARCHIVED' }],
+  ])('🔴 %s: se respeta lo cobrado y queda por revisar', async (_caso, extra) => {
     const n = await negocio()
-    const p = await dosPorUno(n, { validUntil: new Date(Date.now() - 3 * HORA) })
+    const p = await dosPorUno(n, extra)
     const r = await subir(n, { ...conPromo(p), createdAtLocal: Date.now() - 2 * HORA })
     expect([r.status, r.body.message]).toEqual([201, undefined])
-    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [true] })
   })
 
   it('no cambia · CON internet manda la llegada, aunque el aparato diga otra hora', async () => {
@@ -424,6 +429,32 @@ describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de
     await archivePromotion(n.venueId, archivado.id)
     const r = await subir(n, { ...conPromo(archivado), isOfflineReplay: false })
     expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+  })
+
+  it('🔴 lo que ya se publicó no se borra, aunque no tenga ventas registradas: puede haber una sin subir (Codex r1 #6)', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, aPrecioFijo)
+    await archivePromotion(n.venueId, p.id)
+    await unarchivePromotion(n.venueId, p.id)
+    await expect(deletePromotion(n.venueId, p.id)).rejects.toThrow('archívala en vez de borrarla')
+    const r = await subir(n, conPromo(p))
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
+  })
+
+  it('🔴 el dueño está guardando justo cuando la venta sube: la venta lo espera y no mezcla dos versiones (Codex r1 #8)', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, aPrecioFijo)
+    let subida: ReturnType<typeof subir> | undefined
+    let termino = false
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${p.id} FOR NO KEY UPDATE`
+      subida = subir(n, conPromo(p))
+      void Promise.resolve(subida).then(() => (termino = true))
+      await new Promise(listo => setTimeout(listo, 1500))
+      expect(termino).toBe(false)
+    })
+    const r = await subida!
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
   })
 
   it('no cambia · una opción inventada se rechaza también desde la cola', async () => {

@@ -3320,9 +3320,9 @@ export async function crearVentaDeMostradorEnTx(
         promotionId: ref.promotionId,
         instanceId: ref.promotionInstanceId,
         selections: ref.selections,
-        // 🔴 hz:2790c379:D1: en línea, la llegada; de la cola, la hora en que se cobró. Con la de la subida, un 2×1 que terminó durante
-        // la caída entraba a precio de lista y la venta quedaba debiendo lo que nadie debe.
-        soldAt: precioMostrado.horaDeLaVenta,
+        // 🔴 hz:2790c379:D1: de la cola, la hora en que se cobró. Con la de la subida, un 2×1 que terminó durante la caída entraba a
+        // precio de lista y la venta quedaba debiendo lo que nadie debe.
+        soldAt: enLaCola ? precioMostrado.horaDeLaVenta : new Date(),
         deLaCola: enLaCola,
       },
       tx,

@@ -409,6 +409,20 @@ describe('ronda de combos sin red: entera o nada', () => {
     expect(await prisma.orderItem.count({ where: { orderId, orderPromotion: { instanceId: a } } })).toBe(2)
   })
 
+  it('(11) hz:2790c379:D1 · más de un día sin internet y el combo terminó en medio: la mesa no queda debiendo (Codex r1 #3)', async () => {
+    const { orderId, localOrderId } = await cuentaDeMesa()
+    const instancia = randomUUID()
+    const HORA = 3_600_000
+    await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: new Date(Date.now() - 25 * HORA) } })
+    try {
+      const [ack] = await processIntents(params([{ ...ronda(localOrderId, [combo(instancia)]), createdAtLocal: Date.now() - 26 * HORA }]))
+      expect(ack).toMatchObject({ status: 'ACKED' })
+      expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).total)).toBe(90)
+    } finally {
+      await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: null } })
+    }
+  })
+
   // La última: le cambia los grupos al combo de la suite.
   it('(10) hz:2790c379:D1 · el dueño editó el combo antes de que la ronda subiera: entra con lo que vio el cliente', async () => {
     const { orderId, localOrderId } = await cuentaDeMesa()

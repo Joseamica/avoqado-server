@@ -383,6 +383,10 @@ export async function deletePromotion(venueId: string, promotionId: string, staf
   if (ventas > 0) {
     throw new BadRequestError('Esta promoción ya tiene ventas registradas: archívala en vez de borrarla.')
   }
+  // hz:2790c379:D1: con versiones guardadas ya estuvo publicada, y una caja sin internet puede traer una venta suya sin subir.
+  if (row.versionesAnteriores) {
+    throw new BadRequestError('Esta promoción ya se publicó: archívala en vez de borrarla.')
+  }
   await prisma.promotion.delete({ where: { id: promotionId } })
   void logAction({ staffId, venueId, action: 'PROMOTION_DELETED', entity: 'Promotion', entityId: promotionId, data: { name: row.name } })
 }

@@ -180,6 +180,8 @@ async function applyPromotionInTransaction(
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'promociones')
   rechazarSiLaCuentaNoAceptaCombos(order)
 
+  // Prisma lee la promoción y sus grupos en consultas aparte: si el dueño está guardando, se le espera para no mezclar dos versiones.
+  if (deLaCola) await tx.$queryRaw`SELECT 1 FROM "Promotion" WHERE "id" = ${promotionId} AND "venueId" = ${venueId} FOR SHARE`
   const deHoy = await tx.promotion.findFirst({
     where: { id: promotionId, venueId },
     include: { groups: { include: { options: { include: { product: { select: PRODUCTO_DE_LA_PIEZA } } } } } },
@@ -244,14 +246,16 @@ async function applyPromotionInTransaction(
   const withinDates = (!promotion.validFrom || soldAt >= promotion.validFrom) && (!promotion.validUntil || soldAt <= promotion.validUntil)
   const vigente = !archivada && withinDates && isWithinVenueSchedule(promotion, soldAt, venue?.timezone || DEFAULT_TIMEZONE)
 
-  // Fuera de vigencia: los productos entran igual, a precio de lista.
-  const resolved = vigente
-    ? resolvePromotionLines({ pricingMode: promotion.pricingMode, priceCents: promotion.priceCents, selections: chosen })
-    : resolvePromotionLines({
-        pricingMode: 'PER_UNIT',
-        priceCents: 0,
-        selections: chosen.map(c => ({ ...c, chargedQuantity: c.quantity })),
-      })
+  // Fuera de vigencia: los productos entran igual, a precio de lista. 🔴 Menos lo que viene de la cola (hz:2790c379:D1): la caja sin
+  // internet no sabe que terminó y YA cobró el precio de la promoción, así que ése se respeta y la hora sólo decide si queda por revisar.
+  const resolved =
+    vigente || deLaCola
+      ? resolvePromotionLines({ pricingMode: promotion.pricingMode, priceCents: promotion.priceCents, selections: chosen })
+      : resolvePromotionLines({
+          pricingMode: 'PER_UNIT',
+          priceCents: 0,
+          selections: chosen.map(c => ({ ...c, chargedQuantity: c.quantity })),
+        })
 
   // Extras de cada pieza (modificadores del combo). SIEMPRE después de resolver los precios: si entraran al bruto, FIXED_TOTAL los
   // volvería descuento. Sólo se consulta si alguna selección trae la llave `modifierIds`; nunca lanza (marca revisión).
@@ -315,17 +319,14 @@ async function applyPromotionInTransaction(
       problemasDeExtras.push(...revision.problemas)
     })
   }
-  const razones = [
-    ...(comoSeVendio?.tarde ? ['La promoción ya había cambiado cuando se vendió sin internet: se respetó lo que se cobró.'] : []),
-    ...(vigente
-      ? []
-      : [
-          archivada
-            ? 'La promoción ya estaba archivada al sincronizar la venta.'
-            : 'La promoción no estaba en vigencia al momento de la venta.',
-        ]),
-    ...problemasDeExtras,
-  ]
+  const porQueRevisar = comoSeVendio?.tarde
+    ? 'La promoción ya había cambiado cuando se vendió sin internet'
+    : archivada
+      ? 'La promoción ya estaba archivada al sincronizar la venta'
+      : vigente
+        ? null
+        : 'La promoción no estaba en vigencia al momento de la venta'
+  const razones = [...(porQueRevisar ? [`${porQueRevisar}${deLaCola ? ': se respetó lo que se cobró' : ''}.`] : []), ...problemasDeExtras]
 
   const created = await tx.orderPromotion.create({
     data: {
