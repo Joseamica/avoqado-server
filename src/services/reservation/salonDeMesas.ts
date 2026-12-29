@@ -21,26 +21,23 @@ export function recibeMesas(tipo: VenueType | null | undefined): boolean {
 }
 
 /**
- * Citas y clases: lo que se reserva por servicio y no por mesa. Un evento no se reserva en línea (hz:bea1acdf:D4): no le quita a la página las
- * mesas, y el grupo que apunta RECEPCIÓN ocupa la que le pongan o, sin mesa, una del salón, como cualquier otro.
+ * Con una cita o una clase activa (lo que enseña `getVenueInfo`), su página de reservas ofrece eso y no mesas. Un evento no se reserva en línea
+ * (hz:bea1acdf:D4): no le quita a la página las mesas.
  */
-const POR_SERVICIO = { type: { in: SE_RESERVA_EN_LINEA } } satisfies Prisma.ProductWhereInput
-
-/** Con uno activo (los que enseña `getVenueInfo`), su página de reservas ofrece eso y no mesas. */
 async function ofreceServicios(client: Cliente, venueId: string): Promise<boolean> {
-  return (await client.product.count({ where: { venueId, active: true, ...POR_SERVICIO } })) > 0
+  return (await client.product.count({ where: { venueId, active: true, type: { in: SE_RESERVA_EN_LINEA } } })) > 0
 }
 
 const productosDe = (r: { productId: string | null; productIds: string[] }): string[] =>
   r.productId ? [r.productId, ...r.productIds] : r.productIds
 
 /** De estos productos, los que se reservan por servicio, y si hoy se ofrecen. */
-async function porServicio(client: Cliente, venueId: string, productos: string[]): Promise<{ id: string; active: boolean }[]> {
+async function porServicio(client: Cliente, venueId: string, productos: string[], tipos = SE_RESERVA_EN_LINEA) {
   const ids = [...new Set(productos)]
   if (ids.length === 0) return []
   return client.product.findMany({
-    where: { venueId, id: { in: ids }, ...POR_SERVICIO },
-    select: { id: true, active: true },
+    where: { venueId, id: { in: ids }, type: { in: tipos } },
+    select: { id: true, active: true, type: true },
     take: ids.length,
   })
 }
@@ -52,9 +49,11 @@ async function porServicio(client: Cliente, venueId: string, productos: string[]
  *   y ahí sólo puede ser uno de los de antes (`SERVICE`) o una cita que el DUEÑO apagó para ofrecer mesas.
  * - Si ofrece alguno (un hotel con restaurante), las de esos tipos son citas, también la del que está en pausa. Ésa además ocupa una mesa en
  *   `leerSalon`: pudo ser la «Reservación» con que se apuntaban mesas.
+ * - Un evento que hoy se ofrece no es de mesa: sus horas las da su cupo. Su grupo sí ocupa una (`leerSalon`).
  */
 export async function esDeMesa(client: Cliente, venueId: string, productos: string[]): Promise<boolean> {
-  const suyos = await porServicio(client, venueId, productos)
+  const suyos = await porServicio(client, venueId, productos, [...SE_RESERVA_EN_LINEA, 'EVENT'])
+  if (suyos.some(p => p.active && p.type === 'EVENT')) return false
   return suyos.length === 0 || !(await ofreceServicios(client, venueId))
 }
 

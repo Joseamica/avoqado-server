@@ -2334,6 +2334,19 @@ describe('un evento activo («Cena maridaje»), que ya no se reserva en línea (
     await prisma.reservation.update({ where: { id: suyo.body.id }, data: { tableId: privado.id } })
     expect(motivo(await reservar(4))).toEqual(NO_CABE)
   })
+
+  it('RECEPCIÓN ve las horas del evento por el cupo del evento, aunque el salón esté lleno; y la mesa que ya es de un grupo no le sale libre', async () => {
+    await mesas([4])
+    const evento = await producto('EVENT')
+    const paraElEvento = { productId: evento.id, partySize: '4' }
+    expect(await mesasLibres(iso(20), paraElEvento)).toHaveLength(1)
+    expect((await reservar(4)).status).toBe(201)
+    expect(await mesasLibres(iso(20), paraElEvento)).toEqual([])
+    expect(await mesasLibres(iso(20), { partySize: '4' })).toBeNull() // para una mesa, en cambio, ya no
+    // Apagado el evento, con él se apunta una mesa: lo mismo que con cualquier servicio que el DUEÑO apagó
+    await prisma.product.update({ where: { id: evento.id }, data: { active: false } })
+    expect(await mesasLibres(iso(20), paraElEvento)).toBeNull()
+  })
 })
 
 describe('el demo en vivo de avoqado.io', () => {

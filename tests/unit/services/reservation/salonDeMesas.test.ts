@@ -569,7 +569,7 @@ it('80 noches al azar: ninguna mesa que se le enseña a RECEPCIÓN es de una hor
 describe('esDeMesa', () => {
   const es = (...productos: string[]) => esDeMesa(prismaMock as any, VENUE, productos)
 
-  it('si el negocio no ofrece citas, clases ni eventos, de mesa: también la que se apuntó con una cita ya apagada', async () => {
+  it('si el negocio no ofrece citas ni clases, de mesa: también la que se apuntó con una cita ya apagada', async () => {
     conServicios(false, 'apagada')
     expect([await es(), await es('apagada')]).toEqual([true, true])
   })
@@ -584,6 +584,15 @@ describe('esDeMesa', () => {
   it('… y con el suyo en pausa sigue siendo cita', async () => {
     conServicios(true, 'apagada')
     expect(await es('apagada')).toBe(false)
+  })
+
+  it('un evento que hoy se ofrece, no: sus horas las da su cupo; apagado, como cualquier otro', async () => {
+    const conEvento = (active: boolean) => prismaMock.product.findMany.mockResolvedValue([{ id: 'cena', active, type: 'EVENT' }] as any)
+    prismaMock.product.count.mockResolvedValue(0)
+    conEvento(true)
+    expect(await es('cena')).toBe(false)
+    conEvento(false)
+    expect(await es('cena')).toBe(true)
   })
 })
 

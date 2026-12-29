@@ -211,7 +211,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 451,
+      "linea": 450,
       "cita": "return salon.mesas.some(m => m.capacity >= pedida.personas) && salon.seLePuedeDar({ ...pedida, fin: salon.hasta(pedida) })"
     },
     {
@@ -361,12 +361,12 @@
     {
       "ruta": "Problema: al llegar al máximo la hora deja de salir",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 444
+      "linea": 443
     },
     {
       "ruta": "Problema: «Este negocio no recibe reservas en línea por ahora.»: sin mesas y sin máximo",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 507
+      "linea": 506
     },
     {
       "ruta": "Paso 4: pestaña Citas",
@@ -391,12 +391,12 @@
     {
       "ruta": "Problema: servicios, clases o por personal",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 504
+      "linea": 503
     },
     {
       "ruta": "Problema: otro grupo ganó la última mesa",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 493
+      "linea": 492
     },
     {
       "ruta": "Problema: al cambiar de hora sin su mesa libre, queda sin mesa",
@@ -406,7 +406,7 @@
     {
       "ruta": "Problema: 2 h hasta 4, 2 h 30 hasta 6 y 3 h de 7 en adelante, o los minutos de «Duración de la mesa»",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 207
+      "linea": 206
     },
     {
       "ruta": "Problema: se llega hasta una hora antes de cerrar",
@@ -416,7 +416,7 @@
     {
       "ruta": "Problema: cuenta la gente sentada con su cuenta abierta",
       "archivo": "avoqado-server/src/services/reservation/salonDeMesas.ts",
-      "linea": 418
+      "linea": 417
     },
     {
       "ruta": "Problema: Cambio único está apagado y dice «Muy pronto»",
