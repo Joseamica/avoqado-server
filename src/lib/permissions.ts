@@ -222,6 +222,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'payments:refund',
     'payments:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Ventas» (pestaña de transacciones) en el POS (hoy entra por puesto)
     'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (hoy entra por puesto)
+    'cash-drawer:open-no-sale', // hz:e255fb63:D1: abrir el cajón sin una venta en el POS (founder, 28-dic: el mesero, con el PIN de un gerente)
     // 🔴 El cajero SÍ declara «revisé la terminal y no se cobró» — decisión del founder (18-sep) tras 26 minutos
     // parados en Testarudo: en un mostrador a las 10 de la mañana puede no haber gerente, y esperar a uno es
     // volver a estar parado. NO es `payments:resolve-no-instrument` (gerencia, y afirma otra cosa) ni concede
@@ -315,6 +316,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
     'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS
+    'cash-drawer:open-no-sale', // hz:e255fb63:D1: abrir el cajón sin una venta en el POS (founder, 28-dic: el mesero, con el PIN de un gerente)
     'inventory:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Inventario» en el POS
     'payments:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Ventas» (pestaña de transacciones) en el POS
     'cash-registers:manage', // «Administrar cajas»: crear, renombrar, fondo sugerido, archivar y elegir la caja de un aparato (D-M12)
@@ -526,6 +528,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
     'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (ADMIN/OWNER cubren inventario y pagos con su comodín)
+    'cash-drawer:open-no-sale', // hz:e255fb63:D1: abrir el cajón sin una venta en el POS (founder, 28-dic: el mesero, con el PIN de un gerente)
     'cash-registers:manage', // «Administrar cajas»: crear, renombrar, fondo sugerido, archivar y elegir la caja de un aparato (D-M12)
     'cash-machine:configure', // habilita la PC de la máquina de efectivo (R5#10)
     'cash-machine:resolve', // resuelve un cobro de la máquina «Esperando» (R4-4)
@@ -711,6 +714,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
     'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (ADMIN/OWNER cubren inventario y pagos con su comodín)
+    'cash-drawer:open-no-sale', // hz:e255fb63:D1: abrir el cajón sin una venta en el POS (founder, 28-dic: el mesero, con el PIN de un gerente)
     'cash-registers:manage', // «Administrar cajas»: crear, renombrar, fondo sugerido, archivar y elegir la caja de un aparato (D-M12)
     'cash-machine:configure', // habilita la PC de la máquina de efectivo (R5#10)
     'cash-machine:resolve', // resuelve un cobro de la máquina «Esperando» (R4-4)
@@ -1308,7 +1312,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   shifts: ['shifts:read', 'shifts:create', 'shifts:update', 'shifts:delete', 'shifts:close'],
   // Cajón físico (Android/iOS): ver el esperado durante el día = conteo NO ciego (Toast: Full vs Blind).
   // hz:a3cf9914:D28 (4c): `pos-section` = entrar a «Caja» y «Cierre del día» en el POS (sólo navegación).
-  'cash-drawer': ['cash-drawer:view-expected', 'cash-drawer:pay-out', 'cash-drawer:pos-section'],
+  // hz:e255fb63:D1: `open-no-sale` = «Abrir cajón» sin una venta. El cajón que se abre solo al cobrar en efectivo no lo pide.
+  'cash-drawer': ['cash-drawer:view-expected', 'cash-drawer:pay-out', 'cash-drawer:pos-section', 'cash-drawer:open-no-sale'],
   'cash-registers': ['cash-registers:manage'],
   // Máquina de efectivo (QuickPay Mini): habilitar la PC que le habla y resolver un cobro en duda. MANAGER+ de fábrica.
   'cash-machine': ['cash-machine:configure', 'cash-machine:resolve'],

@@ -14,6 +14,7 @@ import logger from '../../config/logger'
 import { fotoDeHoy } from '../../services/shared/cajasAbiertasEnMemoria'
 import type { Caja } from '../../services/shared/cajaDelAparato'
 import { aparatoDelPosDe } from '../../utils/aparatoDelPos'
+import { registrarCajonSinVenta } from '../../services/shared/cajonSinVenta.service'
 
 /**
  * hz:de3ca3e4:D1 (salida A, S3): la foto de HOY de la caja que tocó la operación (abrir, cerrar, el 409), leída después del commit.
@@ -473,6 +474,25 @@ export const getEfectivoSinCorte = async (req: Request, res: Response, next: Nex
       limite: texto(q.limite) ? Number(q.limite) : undefined,
     })
     return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:e255fb63:D1: sube una apertura del cajón sin venta que YA pasó. 201 la primera vez, 200 si ya estaba.
+ * @route POST /api/v1/mobile/venues/:venueId/cash-drawer/no-sale-opens
+ */
+export const registrarAperturaSinVenta = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const auth = req.authContext!
+    const { apertura, creada } = await registrarCajonSinVenta({
+      venueId: req.params.venueId,
+      sesionStaffId: auth.userId,
+      aparato: aparatoDelPosDe(auth, req),
+      apertura: req.body,
+    })
+    return res.status(creada ? 201 : 200).json({ success: true, id: apertura.id, localId: apertura.localId })
   } catch (error) {
     next(error)
   }

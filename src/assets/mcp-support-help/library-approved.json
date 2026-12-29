@@ -24,6 +24,10 @@
       "sha256": "cda28976e1b71e351a93785398cc0b0a52e8533a86838ccd0bcba55f7dbb4924",
       "requiredPermissions": []
     },
+    "android/caja/abrir-el-cajon-sin-una-venta": {
+      "sha256": "c8bbe592ba47f0f94a1227a1d37a6a45e612d9de64fdade519877fe852d686c0",
+      "requiredPermissions": []
+    },
     "android/caja/abrir-y-cerrar-caja": {
       "sha256": "2fe86329feaa48bd173eadc35ba72eb14e0ec5a9db363d5c5b3ae08bbb037d2a",
       "requiredPermissions": [
@@ -193,7 +197,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "27f1f289ef9ad1d327f211f82d16a3fb0a8da2a6b0c64039d9d356b8304eebd4",
+      "sha256": "0f994fa99f2f756a19f6f8ffeb12e0976af9d9251fb5c71fb66866582abd67b6",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -680,6 +684,13 @@
       "sha256": "48d9b3c35dc3ceebb83f3dac2e78958f6bb5fb316323573527c557f7d95fd6f9",
       "requiredPermissions": [
         "shifts:read"
+      ]
+    },
+    "dashboard/caja/quien-abrio-el-cajon-sin-una-venta": {
+      "sha256": "783c019d5d224aeea49270b53ba83cd29488a1cce5d45ac17e9732648dbb2234",
+      "requiredPermissions": [
+        "shifts:read",
+        "cash-drawer:view-expected"
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
@@ -1883,7 +1894,7 @@
       ]
     },
     "tpv/configuracion/activar-la-terminal": {
-      "sha256": "4aaa4e494226b4fe63da3f3d76f7c32a1b40d3011a43e649d96b348f771cc061",
+      "sha256": "826a004bc5a62d76427ce3171608aedb4c352569a4979fd718926357c404e641",
       "requiredPermissions": []
     },
     "tpv/configuracion/actualizar-configuracion": {
@@ -2067,6 +2078,10 @@
       "sha256": "29a64e65a1740cc3f3059d7f6ab85987e3b830959b3766dd414179b91755f14c",
       "requiredPermissions": []
     },
+    "windows/caja/abrir-el-cajon-sin-una-venta": {
+      "sha256": "7c3173bb50e3dc0e330f59f4534a7487b8e0009f53eedc21773bd79680292292",
+      "requiredPermissions": []
+    },
     "windows/caja/abrir-y-cerrar-caja": {
       "sha256": "3b775cb930928548b24df9d59679e30b2014256f146d09fb15b83b51414e4961",
       "requiredPermissions": [
@@ -2228,7 +2243,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "eddb4bc05c1426a20da18b931415837d8673eb8ecb88e298623120da1416eb77",
+      "sha256": "2c339f468a2f887f1af7afda5b7e36fc029485de34d50dd47452a75c40fda85b",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {

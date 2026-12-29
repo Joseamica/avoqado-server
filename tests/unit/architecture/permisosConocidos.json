@@ -27,6 +27,7 @@
   "calendar:disconnect_staff",
   "calendar:manage_venue",
   "calendar:view_status",
+  "cash-drawer:open-no-sale",
   "cash-drawer:pay-out",
   "cash-drawer:pos-section",
   "cash-drawer:view-expected",
