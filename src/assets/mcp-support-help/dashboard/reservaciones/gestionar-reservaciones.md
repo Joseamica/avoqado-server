@@ -63,7 +63,7 @@ Tu equipo puede pedirle un anticipo a un cliente que agendó por teléfono o en 
 
 - Al crear la cita, elige el servicio y prende **Pedir anticipo**. Si la cita ya existe, ábrela y toca **Pedir anticipo**. Escribe el importe y manda la liga por WhatsApp, o cópiala.
 - Cuando el cliente lo paga, se descuenta de su cuenta al tocar **Marcar llegada**. Esa cuenta se cobra en la tablet o en Windows; si sólo tienes terminal, cobra ahí lo que falta y, en la cita, contesta «Le cobramos sólo lo que faltaba». Si no lo paga, la cita sigue en pie: nadie la cancela sola.
-- En la misma cita están **Quitar anticipo** (si no lo ha pagado) y **Devolver anticipo** (si ya lo pagó).
+- En la misma cita están **Quitar anticipo** (si no lo ha pagado) y **Devolver anticipo** (si ya lo pagó en línea). Si lo deja en efectivo o por transferencia, se recibe y se devuelve en el punto de venta, desde su cita.
 
 ## Si el cliente ya pagó en línea
 

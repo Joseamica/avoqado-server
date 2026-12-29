@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 50b767468c24cd1bda1ab0923d0a580a10c21a41
+sourceRef: a125e679331d702bbb093079c2b13438a46e6944
 browserTested: 2026-11-12
 keywords:
   - reembolso
@@ -59,4 +59,4 @@ Necesitas permiso para reembolsar. Una liga de pago cobrada con tu Stripe sí re
 - Si sale «La app ya ajustó este pedido…» o «…ya lo retiró la app…», espera un día: entra solo. Si no, repítelo.
 - Si sale «Devuelve este pago desde Pedidos en línea…», hazlo ahí.
 - Si sale «Este depósito se pagó en línea. Devuélvelo en el panel, desde su cita, con «Devolver depósito». Si su cuenta ya tiene otro cobro, primero reembolsa ese cobro.», en la reservación, toca *Devolver depósito* (con permiso de cancelarlas): se le regresa y su cuenta se cancela. Si el depósito era más que la cuenta, no devuelvas la diferencia por tu cuenta.
-- Si sale el mismo aviso con «Este anticipo se pagó en línea» y «Devolver anticipo», hazlo en la cita.
+- Con «Este anticipo…», igual: *Devolver anticipo* en su cita. Si lo dejó en efectivo o por transferencia, en la caja, desde ahí.

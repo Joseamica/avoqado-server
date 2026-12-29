@@ -7,7 +7,7 @@ task: ver-ventas-por-canal
 requiredPermissions:
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 19a6f8c6686d3e674d7c2d664d18280525afd520
+sourceRef: a125e679331d702bbb093079c2b13438a46e6944
 keywords:
   - cuánto vendí por rappi
   - cuánto vendí en línea
@@ -35,12 +35,12 @@ Necesitas permiso para ver reportes. *Ventas por canal* viene en todos los plane
 2. En *Por canal* ves cuánto entró por *Mostrador*, *Mesas*, *Tienda en línea*, *Ligas de pago*, *Rappi*, *Uber Eats* y los demás, con ventas netas, propinas, comisiones y *Neto cobrado*.
 3. Toca *Por tipo de pedido* para verlo como *En el local*, *Para llevar*, *Entrega*, *Recoger*, *Registro directo* o *Cobro de un monto*.
 4. La fila *Total* da lo mismo que el resumen de arriba.
-5. Debajo de *Ganancia neta*, *Paquetes vendidos en línea* y *Depósitos de reservas* dicen lo que cobraste por adelantado en línea. No son venta ni entran a *Neto cobrado*.
+5. Debajo de *Ganancia neta*, *Paquetes vendidos en línea* y *Depósitos de reservas* dicen lo que cobraste por adelantado. No son venta ni entran a *Neto cobrado*.
 
 ## Problemas frecuentes
 
 - *Mesas* son las cuentas que tenían mesa; las demás de la caja, la terminal o la tablet salen en *Mostrador*.
 - Un cobro rápido (un monto tecleado en la terminal) sale en *Cobro de un monto*, no en *Para llevar*.
 - Un paquete que vendiste en la caja ya está en tus ventas; *Paquetes vendidos en línea* sólo cuenta los que se compraron en línea.
-- *Depósitos de reservas* resta los depósitos que devolviste en el periodo y dice cuántos se cobraron.
+- *Depósitos de reservas* junta los que pagaron en línea y los anticipos que dejaron en la caja; resta los que devolviste en el periodo y dice cuántos se cobraron.
 - Cuando la clienta llega y su cuenta se abre con el depósito ya puesto («Pagado en línea»), esa cuenta es venta de su canal ese día, pero lo pagado en línea no entra a su *Neto cobrado*: ya salió en *Depósitos de reservas* el día que se pagó.
