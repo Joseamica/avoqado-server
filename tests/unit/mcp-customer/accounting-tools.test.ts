@@ -1040,6 +1040,17 @@ describe('expenses (read) — gated CFDI + accounting:read', () => {
     expect(out.resumen.total).toBeCloseTo(174)
     expect(out.gastos).toHaveLength(1)
   })
+
+  it('si la lista no cabe entera, lo dice y da cómo pedir lo demás', async () => {
+    mockPlanGate.mockResolvedValue(null)
+    const pagina = { needsFiscalSetup: false, rfc: 'EKU9003173C9', summary: { count: 201 }, expenses: [] }
+    mockListExpenses.mockResolvedValueOnce({ ...pagina, nextCursor: 'c1' }).mockResolvedValueOnce({ ...pagina, nextCursor: null })
+    const primera = parse(await call('expenses', { venueId: 'v1' }))
+    expect(primera).toMatchObject({ nextCursor: 'c1', nota: expect.stringMatching(/faltan más/i) })
+    const ultima = parse(await call('expenses', { venueId: 'v1', cursor: primera.nextCursor }))
+    expect(mockListExpenses).toHaveBeenLastCalledWith('v1', expect.objectContaining({ cursor: 'c1' }))
+    expect(ultima).not.toHaveProperty('nota')
+  })
 })
 
 describe('generate_expense_policies (write) — gated CFDI + accounting:manage', () => {

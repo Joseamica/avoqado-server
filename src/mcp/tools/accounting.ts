@@ -891,7 +891,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'expenses',
-    'Lista los GASTOS / CFDIs recibidos del contribuyente (Buzón, Capa B fiscal, PREMIUM) de TODOS los locales del mismo RFC. Devuelve cada gasto (proveedor, fechas, montos, estatus de pago) y un resumen (conteo, total, IVA, base deducible). Responde "¿qué gastos registré este mes?". Pasa venueId y opcionalmente period (YYYY-MM, por fecha de emisión), paymentStatus o proveedorRfc.',
+    'Lista los GASTOS / CFDIs recibidos del contribuyente (Buzón, Capa B fiscal, PREMIUM) de TODOS los locales del mismo RFC. Devuelve cada gasto (proveedor, fechas, montos, estatus de pago) y un resumen (conteo, total, IVA, base deducible) de TODOS los que cumplen el filtro. La lista va por páginas de 200: si viene nextCursor hay más; pásalo como cursor. Responde "¿qué gastos registré este mes?". Pasa venueId y opcionalmente period (YYYY-MM, por fecha de emisión), paymentStatus o proveedorRfc.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -901,14 +901,15 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .describe('Periodo YYYY-MM por fecha de emisión (opcional)'),
       paymentStatus: z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID']).optional().describe('Filtra por estatus de pago'),
       proveedorRfc: z.string().optional().describe('Filtra por RFC de proveedor'),
+      cursor: z.string().max(200).optional().describe('El nextCursor de la página anterior, con los mismos filtros'),
     },
-    async ({ venueId, period, paymentStatus, proveedorRfc }) => {
+    async ({ venueId, period, paymentStatus, proveedorRfc, cursor }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('accounting:read', venueId)
       const gate = await planGateMessage(venueId, 'CFDI', 'El Buzón de gastos')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
 
-      const r = await listExpenses(venueId, { period, paymentStatus, proveedorRfc })
+      const r = await listExpenses(venueId, { period, paymentStatus, proveedorRfc, cursor })
       if (r.needsFiscalSetup) return text({ ok: true, needsFiscalSetup: true })
       return text({
         ok: true,
@@ -932,6 +933,10 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           estatusPago: e.paymentStatus,
           posteado: e.posted,
         })),
+        nextCursor: r.nextCursor,
+        ...(r.nextCursor && {
+          nota: 'El resumen ya incluye todos los gastos, pero esta lista no: faltan más. Pide la siguiente página con cursor = nextCursor.',
+        }),
       })
     },
   )
