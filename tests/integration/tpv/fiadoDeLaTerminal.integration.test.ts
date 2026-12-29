@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tpv.service'
 import { createOrderWithItems as crearEnMovil, payCashOrder } from '@/services/mobile/order.mobile.service'
+import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { liberarLlaveDePagarDespues } from '@/services/mobile/pagarDespuesLlave'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -97,6 +98,14 @@ describe('la terminal sube otra vez un «Pagar después» que se quedó sin resp
     const llave = randomUUID()
     expect(await subida(llave)).toMatchObject({ total: 90, paymentStatus: 'PENDING' })
     expect(await cuentas(llave)).toMatchObject([{ payLater: true }])
+  })
+
+  it('subió horas después: en «Cuentas por cobrar» sale la hora en que se dejó', async () => {
+    const llave = randomUUID()
+    const cuandoSeDejo = new Date(Date.now() - 3 * 60 * 60 * 1000)
+    const { id } = await subida(llave, { createdAtLocal: cuandoSeDejo.getTime() })
+
+    await expect(cuentasPorCobrar(venueId, { orderId: id })).resolves.toMatchObject({ cuentas: [{ id, createdAt: cuandoSeDejo }] })
   })
 
   it('P1 los dos envíos llegan a la vez: una sola cuenta', async () => {
