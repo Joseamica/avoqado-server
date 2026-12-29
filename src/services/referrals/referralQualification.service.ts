@@ -4,6 +4,8 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
 import { leerSiEsCuentaDeTarjetas } from '@/services/giftCards/giftCardMarks'
+import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
+import { conPlazo } from '@/utils/conPlazo'
 import { esVentaNuevaDeCambio } from '@/services/exchanges/exchangeMarks'
 import {
   Prisma,
@@ -402,6 +404,14 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
   try {
     const txResult = await withDeadlockRetry(
       async tx => {
+        // hz:0dc01bdd:D17 (Codex r1 #5): el candado de la clienta, el mismo de la captura y ANTES que el de la cuenta (el orden es cliente
+        // → venta). Así una captura a medias para otra de sus cuentas termina antes y el paso 2b ya la ve, y dos cuentas suyas que se
+        // pagan a la vez se califican una tras otra.
+        const pendiente = await tx.referral.findFirst({
+          where: { qualifyingOrderId: input.orderId, venueId: input.venueId, status: 'PENDING' },
+          select: { referredCustomerId: true },
+        })
+        if (pendiente) await candadoDeFichaEnTx(tx, input.venueId, pendiente.referredCustomerId)
         await tx.$queryRaw(Prisma.sql`SELECT id FROM "Order" WHERE id = ${input.orderId} AND "venueId" = ${input.venueId} FOR UPDATE`)
         // R1 (tarjetas de regalo): vender una tarjeta no califica un referido; uno atado a una cuenta de tarjetas nunca califica. Por eso
         // la captura sobre esa cuenta se rechaza (`GIFT_CARD_SALE`) y comprar la tarjeta no cuenta como compra previa: el referido se
@@ -487,6 +497,18 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
         })
         /* istanbul ignore if -- defensive only: claim.count === 1 guarantees this row exists */
         if (!referral) return null
+
+        // Step 2b (hz:0dc01bdd:D17): una clienta nueva cuenta UNA vez. El código viaja dentro de la venta, así que puede estar en varias
+        // cuentas suyas sin pagar («Pagar después»): la primera que se califica cuenta y las demás se anulan.
+        await tx.referral.updateMany({
+          where: {
+            venueId: input.venueId,
+            referredCustomerId: referral.referredCustomerId,
+            status: 'PENDING',
+            qualifyingOrderId: { not: null },
+          },
+          data: { status: 'VOID', voidedAt: new Date(), voidReason: 'CUSTOMER_ALREADY_REFERRED' },
+        })
 
         // Step 3: increment the referrer's referralCount — safe from
         // double-counting because step 1 already ensured this is the only
@@ -620,7 +642,8 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
               couponCode: percentCouponReward.couponCode!.code,
               validDays: config.rewardCouponExpiryDays,
             })
-            await sendReferralTierUpEmail({
+            // hz:0dc01bdd:D17 (Codex r2 #6): el cobro espera a esta función. A los 2 s se deja de esperar y el correo sigue saliendo solo.
+            const correo = sendReferralTierUpEmail({
               to: fullReferrer.email,
               customerName: fullReferrer.firstName ?? 'Cliente',
               venueName: venue.name,
@@ -633,6 +656,7 @@ export async function onOrderPaid(input: OnOrderPaidInput): Promise<void> {
               mensaje: config.tierUpMessageTemplate,
               cardPng,
             })
+            await conPlazo(correo, 2_000)
           }
         }
       }

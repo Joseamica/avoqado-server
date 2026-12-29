@@ -513,6 +513,11 @@ export async function puedeInvitarComoDuenaDeLaOrg(venueId: string, staffId: str
   return !!venue && puedeDarAccesoDeDuenaDeLaOrg(staffId, role, undefined, venue.organizationId)
 }
 
+/** Sin PIN, la invitación necesita un correo. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export function exigirCorreoParaInvitar(email: string | null | undefined): asserts email is string {
+  if (!email) throw new BadRequestError('El correo es obligatorio para esta invitación')
+}
+
 export async function inviteTeamMember(
   venueId: string,
   inviterStaffId: string,
@@ -614,9 +619,7 @@ export async function inviteTeamMember(
     }
   } else {
     // Traditional email invitation
-    if (!request.email) {
-      throw new BadRequestError('El correo es obligatorio para esta invitación')
-    }
+    exigirCorreoParaInvitar(request.email)
     email = request.email.toLowerCase()
     // hz:f26b3afc:D4: un usuario demo tiene contraseña pública; invitarlo abriría este negocio a cualquiera con ella.
     if (esCorreoDemo(email)) {
@@ -975,6 +978,60 @@ export async function inviteTeamMember(
 
 const PIN_OCUPADO = 'PIN no disponible. Por favor, elige otro diferente.'
 
+/** Al dueño de la organización y al último administrador no se les quita el puesto desde la sucursal. */
+export async function exigirCambioDePuestoOEstado(
+  venueId: string,
+  existingStaffVenue: { id: string; staffId: string; role: StaffRole },
+  updates: { role?: StaffRole; active?: boolean },
+): Promise<void> {
+  // Prevent modifying an org-level OWNER's role or active status per-venue
+  if (updates.role || updates.active !== undefined) {
+    const venue = await prisma.venue.findUnique({
+      where: { id: venueId },
+      select: { organizationId: true },
+    })
+    if (venue) {
+      const orgMembership = await prisma.staffOrganization.findUnique({
+        where: {
+          staffId_organizationId: {
+            staffId: existingStaffVenue.staffId,
+            organizationId: venue.organizationId,
+          },
+        },
+        select: { role: true, isActive: true },
+      })
+      if (esDuenoProtegido(orgMembership)) {
+        if (updates.role && updates.role !== StaffRole.OWNER) {
+          throw new BadRequestError('No se puede cambiar el rol de un propietario del negocio. Debe modificarse a nivel negocio.')
+        }
+        if (updates.active === false) {
+          throw new BadRequestError('No se puede desactivar a un propietario del negocio. Debe modificarse a nivel negocio.')
+        }
+      }
+    }
+  }
+
+  // Prevent deactivating yourself if you're the only OWNER/ADMIN
+  if (updates.active === false && PUESTOS_DE_ADMINISTRADOR.includes(existingStaffVenue.role)) {
+    const adminCount = await prisma.staffVenue.count({
+      where: {
+        venueId,
+        role: {
+          in: PUESTOS_DE_ADMINISTRADOR,
+        },
+        active: true,
+        id: {
+          not: existingStaffVenue.id,
+        },
+      },
+    })
+
+    if (dejariaSinAdministrador(existingStaffVenue.role, adminCount)) {
+      throw new BadRequestError('No se puede desactivar al último administrador del negocio')
+    }
+  }
+}
+
 /**
  * Update team member role or status
  */
@@ -1014,52 +1071,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
     }
   }
 
-  // Prevent modifying an org-level OWNER's role or active status per-venue
-  if (updates.role || updates.active !== undefined) {
-    const venue = await prisma.venue.findUnique({
-      where: { id: venueId },
-      select: { organizationId: true },
-    })
-    if (venue) {
-      const orgMembership = await prisma.staffOrganization.findUnique({
-        where: {
-          staffId_organizationId: {
-            staffId: existingStaffVenue.staffId,
-            organizationId: venue.organizationId,
-          },
-        },
-        select: { role: true, isActive: true },
-      })
-      if (esDuenoProtegido(orgMembership)) {
-        if (updates.role && updates.role !== StaffRole.OWNER) {
-          throw new BadRequestError('No se puede cambiar el rol de un propietario del negocio. Debe modificarse a nivel negocio.')
-        }
-        if (updates.active === false) {
-          throw new BadRequestError('No se puede desactivar a un propietario del negocio. Debe modificarse a nivel negocio.')
-        }
-      }
-    }
-  }
-
-  // Prevent deactivating yourself if you're the only OWNER/ADMIN
-  if (updates.active === false && PUESTOS_DE_ADMINISTRADOR.includes(existingStaffVenue.role)) {
-    const adminCount = await prisma.staffVenue.count({
-      where: {
-        venueId,
-        role: {
-          in: PUESTOS_DE_ADMINISTRADOR,
-        },
-        active: true,
-        id: {
-          not: teamMemberId,
-        },
-      },
-    })
-
-    if (dejariaSinAdministrador(existingStaffVenue.role, adminCount)) {
-      throw new BadRequestError('No se puede desactivar al último administrador del negocio')
-    }
-  }
+  await exigirCambioDePuestoOEstado(venueId, existingStaffVenue, updates)
 
   // Validate and set PIN if provided (stored as plain text for quick TPV access)
   let pinToStore: string | null | undefined = undefined

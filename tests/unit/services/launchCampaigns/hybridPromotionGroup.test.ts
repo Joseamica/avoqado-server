@@ -1,6 +1,7 @@
+import { prismaMock } from '@tests/__helpers__/setup'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { LISTABLE_FEATURE_CODES } from '@/services/launchCampaigns/hybridListPrice.service'
-import { discounted, targetFeatureCodes } from '@/services/launchCampaigns/hybridPromotionGroup.service'
+import { createPercentPromotion, discounted, targetFeatureCodes } from '@/services/launchCampaigns/hybridPromotionGroup.service'
 
 describe('discounted (Review Focus 3: shown, quoted and charged to the cent)', () => {
   it('rounds half-up to cents', () => {
@@ -32,4 +33,13 @@ describe('targetFeatureCodes', () => {
       targetFeatureCodes({ kind: 'FEATURES', featureCodes: ['RESERVATIONS', 'CHATBOT', 'CFDI', 'WHITE_LABEL_DASHBOARD', 'CFDI'] }),
     ).toEqual(['CFDI', 'RESERVATIONS'])
   })
+})
+
+it('una promoción con las fechas al revés se rechaza sin consultar precios (hz:3d4be3d8:D1)', async () => {
+  const promocion = {
+    ...{ name: 'Enero', percentOff: 20, target: { kind: 'FEATURES', featureCodes: ['CFDI'] }, promotionCycles: 3, capacityPerFeature: 10 },
+    ...{ startsAt: '2027-01-20T00:00:00Z', endsAt: '2027-01-10T00:00:00Z' },
+  }
+  await expect(createPercentPromotion(promocion, 's1')).rejects.toThrow('La vigencia debe terminar después de empezar.')
+  expect(prismaMock.hybridCampaign.findMany).not.toHaveBeenCalled()
 })

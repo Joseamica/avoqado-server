@@ -849,6 +849,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'parts',
             // Cancelar una cita (`cancel_reservation`, hz:9bf53679:D3): la que se VIO a esa hora; si la reagendaron, no se cancela.
             'expectedStartsAt',
+            // Cancelar una función sin cobrar (`cancel_hybrid_contract`, hz:3d4be3d8:D1): con las que se cobran junto, que la vista previa nombró.
+            'alsoCancelContractIds',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

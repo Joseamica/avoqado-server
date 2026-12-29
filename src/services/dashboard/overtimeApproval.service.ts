@@ -64,6 +64,15 @@ export interface OvertimeApprovalResult {
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
+export function exigirMinutosTrabajados(minutesMeasured: number, minutesApproved: number): void {
+  if (minutesMeasured <= 0) {
+    throw new BadRequestError('Ese día no hay horas extra que autorizar')
+  }
+  if (minutesApproved > minutesMeasured) {
+    throw new BadRequestError(`No puedes autorizar más de lo trabajado: se midieron ${minutesMeasured} minutos`)
+  }
+}
+
 export async function approveOvertime(input: ApproveOvertimeInput): Promise<OvertimeApprovalResult> {
   const { venueId, staffVenueId, date, minutesApproved, approvedById, note, expectedUpdatedAt, source } = input
   const { expectedSourceFingerprint } = input
@@ -127,12 +136,7 @@ export async function approveOvertime(input: ApproveOvertimeInput): Promise<Over
     )
   }
 
-  if (minutesMeasured <= 0) {
-    throw new BadRequestError('Ese día no hay horas extra que autorizar')
-  }
-  if (minutesApproved > minutesMeasured) {
-    throw new BadRequestError(`No puedes autorizar más de lo trabajado: se midieron ${minutesMeasured} minutos`)
-  }
+  exigirMinutosTrabajados(minutesMeasured, minutesApproved)
 
   const ahora = new Date()
   const fila = {

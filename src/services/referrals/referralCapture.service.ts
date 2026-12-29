@@ -1,10 +1,12 @@
 import prisma from '@/utils/prismaClient'
 import { Prisma, Referral } from '@prisma/client'
+import logger from '@/config/logger'
 import { leerSiEsCuentaDeTarjetas, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { candadoDeFichaEnTx } from '@/services/customer/fichaVigente'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import { getContext } from '@/observability/executionContext'
+import { onOrderPaid } from './referralQualification.service'
 
 /**
  * Why these six reasons and not Zod-style messages: callers (controllers
@@ -152,7 +154,16 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
       AND: [WHERE_ORDEN_SIN_TARJETAS],
     },
   })
-  if (priorPaidOrderCount > 0) {
+  // hz:0dc01bdd:D17 (Codex r2 #2): una clienta nueva cuenta UNA vez, aunque después la hayan quitado de aquella venta en el panel.
+  const yaConto = await db.referral.count({
+    where: {
+      venueId: input.venueId,
+      referredCustomerId: input.newCustomerId,
+      status: 'QUALIFIED',
+      ...(intendedOrderId ? { NOT: { qualifyingOrderId: intendedOrderId } } : {}),
+    },
+  })
+  if (priorPaidOrderCount > 0 || yaConto > 0) {
     return rechazoDeValidacion('EXISTING_CUSTOMER')
   }
 
@@ -233,6 +244,28 @@ async function resolveIntendedOrderId(
 }
 
 /**
+ * hz:f0195707:D1: el POS captura DESPUÉS de cobrar, cuando el `onOrderPaid` de ese cobro ya corrió sin encontrar el referido; sin esto
+ * se quedaba PENDING para siempre y quien recomendó no recibía su premio.
+ *
+ * El estado de la venta se lee aquí, DESPUÉS de guardar el referido, y no antes: si el cobro termina mientras se captura, o su
+ * `onOrderPaid` ya ve el referido o esta lectura ya ve el `PAID`; si pasan las dos cosas, `onOrderPaid` lo reclama una sola vez.
+ * Nunca lanza: el referido ya quedó guardado y la captura contesta lo de siempre.
+ */
+export async function calificarSiYaSePago(venueId: string, orderId: string | null): Promise<void> {
+  if (!orderId) return
+  try {
+    const order = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
+    if (order?.paymentStatus === 'PAID') await onOrderPaid({ orderId, venueId })
+  } catch (error) {
+    logger.error('[referral] el referido de una venta ya cobrada se guardó pero no se pudo calificar', {
+      orderId,
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+/**
  * Create a PENDING Referral row after re-running validation. We don't
  * trust the caller to have called `validateReferralCode` first — this
  * function is the only consumer-safe entrypoint that persists state.
@@ -246,7 +279,7 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
 
   // hz:95925cb6:D13 (Codex r7 #2): la ficha, la decisión y el alta van en UNA transacción con el candado de la clienta (el mismo
   // de la junta): una junta en curso termina antes y el referido se decide con la ficha que quedó (su historial y su código).
-  return withDeadlockRetry(
+  const referral = await withDeadlockRetry(
     async tx => {
       const ficha = await candadoDeFichaEnTx(tx, input.venueId, input.newCustomerId)
       const validation = await validarCodigoEnTx(
@@ -276,6 +309,14 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
       if (!referred) {
         throw new Error('CUSTOMER_NOT_FOUND')
       }
+      // hz:0dc01bdd:D17 (Codex r2 #1): UN referido por venta, y mientras no cuente manda el último código: si se perdió la respuesta y la
+      // cajera corrigió quién recomendó, la misma venta llega otra vez con el nuevo. Uno que ya contó no se toca.
+      if (qualifyingOrderId) {
+        await tx.referral.updateMany({
+          where: { venueId: input.venueId, qualifyingOrderId, status: 'PENDING', referrerCustomerId: { not: validation.referrer!.id } },
+          data: { status: 'VOID', voidedAt: new Date(), voidReason: 'REFERRER_CHANGED' },
+        })
+      }
       return tx.referral.create({
         data: {
           venueId: input.venueId,
@@ -289,6 +330,8 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
     },
     { etiqueta: 'captureReferral' },
   )
+  await calificarSiYaSePago(input.venueId, qualifyingOrderId)
+  return referral
 }
 
 export interface ForceOverrideInput {

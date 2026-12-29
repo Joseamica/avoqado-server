@@ -294,7 +294,7 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
             // D661: «Nadie» nace sin aceptación (lo abre una caja); «Mi equipo», por aceptar, como siempre.
             requiresAcceptance: !nadie,
             channel: null,
-            beneficios: customerId ? { customerId, eleccion: request.beneficios ?? null } : null,
+            beneficios: customerId ? { customerId, eleccion: request.beneficios ?? null, cuponYaPuesto: true } : null,
             // Créditos en el carrito (hz:a5bfc2b4:D1): lo que la foto traiga cubierto se gasta al confirmarse la tarjeta.
             paquete: 'GASTAR',
             ahora: reloj(),

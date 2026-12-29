@@ -99,6 +99,12 @@ describe('hybrid campaign publication', () => {
     db.hybridCampaign.updateMany.mockResolvedValue({ count: 0 })
     await expect(updateHybridCampaign('campaign1', { ...input, expectedRevision: 1 }, 'staff1')).rejects.toThrow(/cambió|actualiza/i)
   })
+  it('una edición con las fechas al revés se rechaza sin abrir la transacción (hz:3d4be3d8:D1)', async () => {
+    db.$transaction.mockClear()
+    const alReves = { ...input, startsAt: input.endsAt, endsAt: input.startsAt, expectedRevision: 1 }
+    await expect(updateHybridCampaign('campaign1', alReves, 'staff1')).rejects.toThrow('La vigencia debe terminar después de empezar.')
+    expect(db.$transaction).not.toHaveBeenCalled()
+  })
   it('cannot reduce capacity below already promised places', async () => {
     row.reservedCount = 30
     row.redeemedCount = 6

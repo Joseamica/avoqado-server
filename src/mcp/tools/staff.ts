@@ -7,13 +7,15 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { personSearchWhere } from '../personSearch'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import {
   inviteTeamMember,
   puedeInvitarComoDuenaDeLaOrg,
   SOLO_EL_DUENO_DE_LA_ORG,
   updateTeamMember,
+  exigirCorreoParaInvitar,
+  exigirCambioDePuestoOEstado,
 } from '@/services/dashboard/team.dashboard.service'
 import { ROLE_HIERARCHY } from '@/lib/permissions'
 import { motivoPinNuevoInvalido } from '@/schemas/common/pin.schema'
@@ -216,7 +218,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       // Hallazgo #6 de la auditoría de Codex (29-ago-2026).
       requireWriteScopeAlways(scope, 'attendance:manage', 'mueve dinero de nómina')
 
-      const { approveOvertime } = await import('../../services/dashboard/overtimeApproval.service')
+      const { approveOvertime, exigirMinutosTrabajados } = await import('../../services/dashboard/overtimeApproval.service')
 
       // Confirmación de dos pasos: esto decide cuánto se le paga a una persona, y lo dispara un
       // modelo interpretando una petición vaga. La vista previa enseña el ANTES y el DESPUÉS.
@@ -230,6 +232,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         const { rows } = await getAttendanceReport(venueId, date, date)
         const celda = rows.find(c => c.staffVenueId === staffVenueId && c.date === date)
         if (!celda) return text({ ok: false, error: 'No encontré a esa persona ese día en este negocio.' })
+        const no = await noSePuede(() => exigirMinutosTrabajados(celda.overtimeMinutes, minutesApproved))
+        if (no) return no
         // 🔴 La vista previa DEVUELVE la huella de la jornada que acaba de enseñar, y la
         // confirmación tiene que devolvérnosla. Sin este ida y vuelta, entre la previa y el
         // confirm alguien puede cambiar las checadas y el segundo paso firmaría una jornada
@@ -398,8 +402,20 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       const horas = horasDelNegocio([clockIn, clockOut], zone)
       if ('error' in horas) return text({ ok: false, error: horas.error })
       const [entrada, salida] = horas.fechas
+      const { agregarChecada, revisarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')
 
       if (!confirm) {
+        const no = await noSePuede(() =>
+          revisarChecadaAgregada(prisma, {
+            venueId,
+            staffId,
+            entrada: entrada.toJSDate(),
+            salida: salida.toJSDate(),
+            actorStaffId: scope.staffId,
+            ahora: new Date(),
+          }),
+        )
+        if (no) return no
         const nombre = `${persona.staff.firstName} ${persona.staff.lastName}`.trim()
         const f = 'dd/MM/yyyy HH:mm'
         return text({
@@ -409,7 +425,6 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           message: `Vas a agregar a mano una checada de ${nombre}: entrada ${entrada.toFormat(f)}, salida ${salida.toFormat(f)}. Cuenta en su puntualidad y en la nómina. Confirma con confirm:true.`,
         })
       }
-      const { agregarChecada } = await import('../../services/dashboard/checadaAgregada.service')
       const { repetida, ...checada } = await agregarChecada({
         venueId,
         staffId,
@@ -485,26 +500,39 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       // Se escribe contra lo que se confirmó, no contra lo de ahora: el servicio dice si ya estaba hecho o si cambió.
       const [version, aprobado] = (expectedRevision ?? '').split('|')
       const visto = new Date(version)
+      const { corregirDescanso, revisarDescanso } = await import('../../services/dashboard/descansoCorregido.service')
+      const despues = remove ? null : { startTime: inicio, endTime: fin! }
       if (!confirm || aprobado !== pedido || Number.isNaN(+visto)) {
+        const no = await noSePuede(() =>
+          revisarDescanso(prisma, {
+            venueId,
+            timeEntryId,
+            breakId,
+            visto: b.updatedAt,
+            despues,
+            actorStaffId: scope.staffId,
+            ahora: new Date(),
+          }),
+        )
+        if (no) return no
         const nombre = `${b.timeEntry.staff.firstName} ${b.timeEntry.staff.lastName}`.trim()
         const f = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone }).toFormat('dd/MM/yyyy HH:mm') : 'sin terminar')
         const antes = b.endTime ? `${f(b.startTime)} a ${f(b.endTime)}` : `${f(b.startTime)}, sin terminar`
-        const despues = remove ? 'sin ese descanso' : `${f(inicio)} a ${f(fin)}`
+        const queda = remove ? 'sin ese descanso' : `${f(inicio)} a ${f(fin)}`
         return text({
           ok: false,
           requiresConfirmation: true,
           expectedRevision: vista, // arriba: es lo que el catálogo firma para el paso 2
-          preview: { persona: nombre, antes, despues, motivo: reason },
-          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${despues}`}. Cambia sus horas en la nómina. Confirma con confirm:true y expectedRevision:'${vista}'.`,
+          preview: { persona: nombre, antes, despues: queda, motivo: reason },
+          message: `Vas a ${remove ? 'quitar' : 'corregir'} el descanso de ${nombre}: antes ${antes}; ${remove ? 'ese tiempo contará como trabajado' : `ahora ${queda}`}. Cambia sus horas en la nómina. Confirma con confirm:true y expectedRevision:'${vista}'.`,
         })
       }
-      const { corregirDescanso } = await import('../../services/dashboard/descansoCorregido.service')
       const { repetida, ...checada } = await corregirDescanso({
         venueId,
         timeEntryId,
         breakId,
         visto,
-        despues: remove ? null : { startTime: inicio, endTime: fin! },
+        despues,
         motivo: reason,
         actorStaffId: scope.staffId,
         source: 'customer-mcp',
@@ -530,10 +558,12 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('attendance:manage', venueId)
       requireWriteScopeAlways(scope, 'attendance:manage', 'cambia las horas que se pagan en nómina')
 
+      const { exigirQueSePuedaQuitar, quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')
       if (!confirm || !expectedRevision) {
         const e = await prisma.timeEntry.findFirst({
           where: { ...where, id: timeEntryId },
           select: {
+            staffId: true,
             clockInTime: true,
             clockOutTime: true,
             agregadaAMano: true,
@@ -544,7 +574,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           },
         })
         if (!e) return text({ ok: false, error: 'Esa checada ya no está.' })
-        if (!e.agregadaAMano) return text({ ok: false, error: 'Sólo se pueden quitar las checadas que se agregaron a mano.' })
+        const no = await noSePuede(() => exigirQueSePuedaQuitar(e, scope.staffId))
+        if (no) return no
         const f = (d: Date | null) =>
           d && DateTime.fromJSDate(d, { zone: e.venue.timezone || 'America/Mexico_City' }).toFormat('dd/MM/yyyy HH:mm')
         const nombre = `${e.staff.firstName} ${e.staff.lastName}`.trim()
@@ -556,7 +587,6 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           message: `Vas a quitar la checada que se agregó a mano a ${nombre} (${f(e.clockInTime)} a ${f(e.clockOutTime)}). ${e.validationStatus === 'REJECTED' ? 'Está rechazada: sus horas ya no cuentan.' : 'Sus horas dejan de contar en la nómina.'} Confirma con confirm:true y expectedRevision:'${e.validationStatus}'.`,
         })
       }
-      const { quitarChecadaAgregada } = await import('../../services/dashboard/checadaAgregada.service')
       await quitarChecadaAgregada({ venueId, timeEntryId, actorStaffId: scope.staffId, vista: expectedRevision, source: 'customer-mcp' })
       return text({ ok: true })
     },
@@ -715,6 +745,9 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       if (motivoPin) return text({ ok: false, error: motivoPin })
 
       if (!confirm) {
+        // Si ese PIN ya es de alguien NO se dice aquí: una vista previa no deja rastro y serviría para adivinar de quién es cada PIN.
+        const no = pin ? null : await noSePuede(() => exigirCorreoParaInvitar(email))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -842,6 +875,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       if (Object.keys(changes).length === 0) return text({ ok: false, error: `${fullName} ya está exactamente así — nada que cambiar.` })
 
       if (!confirm) {
+        const no = await noSePuede(() => exigirCambioDePuestoOEstado(venueId, m, { role: newRole, active }))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,

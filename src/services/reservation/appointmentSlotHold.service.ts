@@ -11,13 +11,13 @@ import { countAppointmentOccupancy, effectiveAppointmentPacing } from '@/service
 import { getReservationSettings, isStaffAware, type ReservationConfig } from '@/services/dashboard/reservationSettings.service'
 import { checkExternalBusyBlock } from '@/services/reservation/external-busy-block.service'
 import {
-  assertLegacyAppointmentDurationFloor,
+  applyBufferToEndsAt,
   normalizeBookedProductIds,
   reservationBookedProductIds,
   resolveAppointmentWindow,
-  resolveCanonicalAppointmentDuration,
+  resolveBufferAfterMin,
 } from '@/services/reservation/resolveAppointmentWindow'
-import { resolveModifierSelections, type ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
+import type { ModifierSelectionInput } from '@/services/reservation/resolveModifierSelections'
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { nocheDelDia } from '@/services/reservation/ratoAbierto'
 import { rechazarCambioSiEmpezo } from '@/services/reservation/preguntaDelAnticipo'
@@ -45,6 +45,8 @@ export interface MintNormalAppointmentHoldInput {
   customerId?: string | null
   /** hz:a71fa74a:D7: el número que escogió la página; sin él lo pone la base. */
   id?: string
+  /** hz:bea1acdf:D1: el apartado que la misma clienta pidió antes, sin saber si quedó. Si llegó, éste toma su lugar. */
+  reemplaza?: string
 }
 
 export interface MintedNormalAppointmentHold {
@@ -79,6 +81,7 @@ export interface LockedRescheduleReservation {
   assignedStaffId: string | null
   partySize: number
   classSessionId: string | null
+  customerId: string | null
   status: string
   updatedAt: Date
 }
@@ -195,7 +198,7 @@ export async function lockReservationForReschedule(
 ): Promise<LockedRescheduleReservation> {
   const rows = await tx.$queryRaw<LockedRescheduleReservation[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "blockedEndsAt", duration, "productId", "productIds", "tableId",
-           "assignedStaffId", "partySize", "classSessionId", status, "updatedAt"
+           "assignedStaffId", "partySize", "classSessionId", "customerId", status, "updatedAt"
     FROM "Reservation"
     WHERE id = ${args.reservationId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -248,36 +251,16 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
       }
 
       const settings = await getReservationSettings(input.venueId, tx)
-      let heldEndsAt: Date
-      let offeredEndsAt = input.endsAt
-
-      if (input.windowSemantics === 'base') {
-        const resolved = await resolveAppointmentWindow(tx, {
-          venueId: input.venueId,
-          productIds,
-          startsAt: input.startsAt,
-          baseEndsAt: input.endsAt,
-          modifierSelections: input.modifierSelections ?? [],
-          settings,
-        })
-        heldEndsAt = resolved.finalEndsAt
-        offeredEndsAt = resolved.finalEndsAt
-      } else {
-        const { canonicalBaseDurationMin } = await resolveCanonicalAppointmentDuration(tx, {
-          venueId: input.venueId,
-          productIds,
-          settings,
-        })
-        offeredEndsAt = new Date(Math.max(input.endsAt.getTime(), input.startsAt.getTime() + canonicalBaseDurationMin * 60_000))
-        await assertLegacyAppointmentDurationFloor(tx, {
-          venueId: input.venueId,
-          productIds,
-          rawDurationMin: (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000,
-          settings,
-        })
-        await resolveModifierSelections(tx, productIds, input.modifierSelections ?? [])
-        heldEndsAt = input.endsAt
-      }
+      // hz:390a177e:D1: se aparta el rato que se revisa y que después se guarda: lo que dura hoy, con sus extras una vez.
+      const { finalEndsAt: heldEndsAt, blockedEndsAt } = await resolveAppointmentWindow(tx, {
+        venueId: input.venueId,
+        productIds,
+        startsAt: input.startsAt,
+        baseEndsAt: input.endsAt,
+        traeExtras: input.windowSemantics !== 'base',
+        modifierSelections: input.modifierSelections ?? [],
+        settings,
+      })
 
       await lockAppointmentVenue(tx, input.venueId)
       const checkedAt = new Date()
@@ -311,8 +294,13 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           return { id: previo.id, expiresAt: previo.expiresAt, staffId: previo.staffId }
         }
       }
+      if (input.reemplaza) {
+        await tx.slotHold.deleteMany({
+          where: { id: input.reemplaza, venueId: input.venueId, heldForReservationId: null, reservationCheckout: null },
+        })
+      }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
-      await exigirHorarioDelNegocio(tx, { ...input, endsAt: offeredEndsAt, settings })
+      await exigirHorarioDelNegocio(tx, { ...input, endsAt: heldEndsAt, settings })
 
       if (input.staffId && settings.publicBooking.showStaffPicker !== true) {
         throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')
@@ -349,6 +337,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
           venueId: input.venueId,
           startsAt: input.startsAt,
           endsAt: heldEndsAt,
+          blockedEndsAt,
           checkedAt,
         })
         if (reservations + holds >= globalLimit) {
@@ -464,11 +453,14 @@ export async function mintRescheduleAppointmentHold(input: MintRescheduleAppoint
     const globalLimit = isStaffAware(settings)
       ? (settings.scheduling.pacingMaxPerSlot ?? null)
       : effectiveAppointmentPacing(settings.scheduling.pacingMaxPerSlot)
-    if (globalLimit !== null) {
+    // hz:bea1acdf:D2: un evento solo no ocupa el lugar de una cita; su cupo se revisa al confirmar, igual que al reservarlo.
+    const principal = await tx.product.findFirst({ where: { id: productIds[0], venueId: input.venueId }, select: { type: true } })
+    if (globalLimit !== null && principal?.type !== 'EVENT') {
       const { reservations, holds } = await countAppointmentOccupancy(tx, {
         venueId: input.venueId,
         startsAt: input.requestedStartsAt,
         endsAt: derivedEndsAt,
+        blockedEndsAt: applyBufferToEndsAt(derivedEndsAt, await resolveBufferAfterMin(tx, { venueId: input.venueId, productIds })),
         checkedAt,
         excludeReservationId: reservation.id,
       })

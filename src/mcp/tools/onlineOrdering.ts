@@ -9,7 +9,7 @@ import AppError from '@/errors/AppError'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { cayoEnOtro } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
@@ -34,10 +34,18 @@ import {
   resolveReversedCardRefund,
   revisarStripeAntesDeOtroMedio,
   type CardRefundResult,
+  exigirCajaParaDevolver,
 } from '@/services/online-ordering/card/refund.service'
 import { getOnlineMenuSummary, listOnlineMenuProducts } from '@/services/online-ordering/menuAdmin.service'
 import { setOnlineAvailability } from '@/services/online-ordering/menuAvailability.service'
-import { faltaParaCardAlLlegar, getSettings, pauseOnlineOrdering, updateSettings } from '@/services/online-ordering/settings.service'
+import {
+  exigirTiendaConfigurada,
+  faltaParaCardAlLlegar,
+  getSettings,
+  juzgarAjustes,
+  pauseOnlineOrdering,
+  updateSettings,
+} from '@/services/online-ordering/settings.service'
 import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { cancelarGuardado, type CancelarGuardadoResultado } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -921,6 +929,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         const prendeTarjeta = diff.some(d => d.campo === 'cardAlLlegar' && d.a === true)
         const falta = prendeTarjeta ? await faltaParaCardAlLlegar(venueId, { ...settings, ...changes }) : null
         if (falta) return text(sinCardAlLlegar(falta.message))
+        const no = diff.length > 0 ? await noSePuede(() => juzgarAjustes(prisma, venueId, changes!)) : null
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -995,6 +1005,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       requireWriteScopeAlways(scope, 'online-orders:pause', minutes === null ? 'reanuda la tienda en línea' : 'pausa la tienda en línea')
 
       if (!confirm) {
+        const no = await noSePuede(() => exigirTiendaConfigurada(venueId))
+        if (no) return no
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -1265,6 +1277,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         }
         // D668: Stripe se revisa en la vista previa, ANTES de que alguien le dé el dinero al cliente (y otra vez al confirmar).
         try {
+          if (method === 'CASH') await exigirCajaParaDevolver(venueId)
           await revisarStripeAntesDeOtroMedio({ venueId, orderId, cardRefundId: refundId })
         } catch (err) {
           if (!(err instanceof AppError)) throw err

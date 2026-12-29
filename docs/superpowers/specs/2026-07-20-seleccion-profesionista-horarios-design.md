@@ -629,6 +629,9 @@ estaba MAL: con A ocupado, B libre y pacing=2 rechazaba la segunda cita):
   cuenta (el `countAppointmentOccupancy` actual, `:39-68`), NO la concurrencia máxima por instante. Dos reservas consecutivas de 30 min
   cuentan 2 contra una candidata de 60 aunque nunca coexistan — es el comportamiento de hoy y cambiarlo alteraría los baselines legacy. Test
   del caso staggered asserting esta semántica.
+  - **Cambió el 28-dic-2026 (hz:bea1acdf:D2):** ahora se cuenta el **máximo a la vez** (`maximoALaVez`), con citas y apartados juntos. Dos
+    consecutivas cuentan 1. La razón de arriba era no mover los baselines durante este epic; la suma escondía horas con lugar libre y el
+    panel promete «Reservaciones simultáneas permitidas por horario». Lo demás de esta sección no cambia.
 - **Envelope de los 409 recuperables (end-to-end):** `ConflictError` gana `code?` y `details?` (hoy solo acepta message —
   `AppError.ts:38-42`) y el handler global serializa `details` cuando exista (`app.ts:382-386` hoy serializa `code` pero NO `details`; de
   paso se corrige el doc-comment engañoso de `TerminalBrandChangeBlocked` que afirma lo contrario). Capacidad responde

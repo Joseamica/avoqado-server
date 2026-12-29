@@ -47,11 +47,12 @@ jest.mock('@/services/dashboard/productInventoryIntegration.service', () => ({
   },
 }))
 jest.mock('@/services/dashboard/rawMaterial.service', () => ({
+  exigirCostoSiSeCompra: jest.fn(),
   updateRawMaterial: (...a: unknown[]) => mockUpdate(...a),
   adjustStock: jest.fn(),
   createRawMaterial: jest.fn(),
 }))
-jest.mock('@/services/dashboard/productInventory.service', () => ({ adjustInventoryStock: jest.fn() }))
+jest.mock('@/services/dashboard/productInventory.service', () => ({ exigirQueAlcance: jest.fn(), adjustInventoryStock: jest.fn() }))
 jest.mock('@/services/serialized-inventory/serializedInventory.service', () => ({ serializedInventoryService: {} }))
 jest.mock('@/services/dashboard/supplier.service', () => ({
   getSuppliersPage: (...a: unknown[]) => mockSuppliers(...a),

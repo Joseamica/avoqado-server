@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/entrar-con-la-huella",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
-  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
+  "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea",
+  "version": "2.25.88 (en develop, sale en esa versión)",
   "pasos": [
     {
       "paso": 1,
@@ -31,19 +31,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 452,
+      "linea": 457,
       "cita": "title = \"Autorizar retiro\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 183,
+      "linea": 189,
       "cita": "TecladoConHuella("
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt",
-      "linea": 263,
+      "linea": 316,
       "cita": "TecladoConHuella("
     },
     {
@@ -88,7 +88,7 @@
     {
       "afirmacion": "En la pantalla bloqueada, sin internet, quien tiene la sesión entra con el PIN que su dedo guardó",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 302
+      "linea": 312
     },
     {
       "afirmacion": "«Cambiar usuario» sigue necesitando internet",
@@ -96,9 +96,9 @@
       "linea": 351
     },
     {
-      "afirmacion": "El «Reloj checador» sigue necesitando internet",
+      "afirmacion": "El «Reloj checador» funciona sin internet si esa persona ya se identificó en esta caja",
       "archivo": "app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt",
-      "linea": 177
+      "linea": 102
     }
   ],
   "rutas": [

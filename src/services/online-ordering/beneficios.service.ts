@@ -205,6 +205,7 @@ async function aplicarCuponEnTx(
     codigo: string
     simulacion: boolean
     usosPropios: ReadonlyMap<string, number>
+    yaPuesto?: boolean
   },
 ): Promise<{ discountId: string; couponCodeId: string; monto: number }> {
   const order = await tx.order.findFirst({
@@ -226,7 +227,7 @@ async function aplicarCuponEnTx(
   const sinPaquete = order._count?.items ? await baseSinPaqueteDeLaCuentaEnTx(tx, c.orderId) : null
   const hoy = Math.round(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)) * 100) / 100
   const queda = sinPaquete === null ? hoy : Math.min(hoy, sinPaquete / 100)
-  const cupon = await cuponDeLaVenta(tx, c.venueId, c.codigo, queda, c.customerId)
+  const cupon = await cuponDeLaVenta(tx, c.venueId, c.codigo, queda, c.customerId, { yaPuesto: c.yaPuesto })
   // R2: lo que en caja pide autorización (aprobación de gerente o el permiso de cortesía) no se aplica desde la tienda: nadie lo autoriza.
   if (cupon.discount.requiresApproval || cupon.discount.type === 'COMP') {
     throw new BadRequestError('Este cupón se aplica en caja con autorización del negocio.')
@@ -295,7 +296,14 @@ async function aplicarCuponEnTx(
  */
 export async function aplicarBeneficiosEnTx(
   tx: TxConReintento,
-  i: { venueId: string; orderId: string; customerId: string; eleccion: EleccionDeBeneficios },
+  i: {
+    venueId: string
+    orderId: string
+    customerId: string
+    eleccion: EleccionDeBeneficios
+    /** hz:2eb4740a:D4: el pedido ya se hizo con este cupón (tarjeta autorizada o «Ya llegó») y ahí se miró su horario: aquí ya no lo rechaza. */
+    cuponYaPuesto?: true
+  },
   opciones: { tolerante?: true; premiosOfrecidos?: PremioOfrecible[]; puntosOfrecidos?: number } = {},
 ): Promise<{
   total: Prisma.Decimal
@@ -369,7 +377,7 @@ export async function aplicarBeneficiosEnTx(
 
   if (codigo) {
     const r = await canjear(tx, 'CUPON', simulacion, () =>
-      aplicarCuponEnTx(tx, { venueId, orderId, customerId, codigo, simulacion, usosPropios }),
+      aplicarCuponEnTx(tx, { venueId, orderId, customerId, codigo, simulacion, usosPropios, yaPuesto: i.cuponYaPuesto }),
     )
     if (r === DESCARTADO) descartados.push('CUPON')
     else {

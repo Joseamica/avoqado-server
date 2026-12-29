@@ -4,6 +4,7 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { AFILIACION_EN_VARIOS_SLOTS, mensajeDeSlotsRepetidos } from '../shared/slotsDeAfiliacion'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { AccountType } from '@prisma/client'
+import { unaPorPosicion } from './versionesPorFecha'
 import { formatInVenueTimezone, inicioDeVigencia, venueStartOfDay } from '@/utils/datetime'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import {
@@ -584,18 +585,7 @@ export async function getVenuePricingStructures(
 
   if (includeInactive || includeScheduled) return pricingStructures
 
-  const ahora = new Date()
-  const posicion = (t: { venueId: string; accountType: AccountType }) => `${t.venueId}|${t.accountType}`
-  const elegida = new Map<string, (typeof pricingStructures)[number]>()
-  const programada = (t: { effectiveFrom: Date }) => t.effectiveFrom > ahora
-  const sirve = (t: { effectiveFrom: Date; effectiveTo: Date | null }) =>
-    !t.effectiveTo || t.effectiveTo >= (programada(t) ? t.effectiveFrom : ahora)
-  // De la más nueva a la más vieja: primero pasan las programadas (se queda la próxima) y luego la primera que rige.
-  for (const t of pricingStructures) {
-    const previa = elegida.get(posicion(t))
-    if (!previa || (sirve(t) && (!sirve(previa) || programada(previa)))) elegida.set(posicion(t), t)
-  }
-  return pricingStructures.filter(t => elegida.get(posicion(t)) === t)
+  return unaPorPosicion(pricingStructures, t => `${t.venueId}|${t.accountType}`)
 }
 
 /**

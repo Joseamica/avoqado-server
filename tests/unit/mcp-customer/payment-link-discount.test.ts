@@ -19,6 +19,8 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 jest.mock('@/services/dashboard/paymentLink.service', () => ({
+  exigirLigaEditable: jest.fn(),
+  exigirImporteDentroDelTope: jest.fn(),
   createPaymentLink: (...a: unknown[]) => mockCreate(...(a as [])),
   updatePaymentLink: jest.fn(),
 }))

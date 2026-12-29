@@ -99,6 +99,7 @@ export async function abrirCitaPorPagar(a: AbrirCitaPorPagar): Promise<{
         modifierSelections: a.data.modifierSelections,
         windowSemantics: a.contexto.windowSemantics,
         customerId: a.customerId ?? null,
+        reemplaza: a.numero,
       })
     ).id
 

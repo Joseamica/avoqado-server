@@ -9300,6 +9300,10 @@ router.post(
  *       - in: query
  *         name: endTime
  *         schema: { type: string, format: date-time }
+ *       - in: query
+ *         name: search
+ *         description: Person's name (accent-insensitive), subtotal or shift ID, across every page
+ *         schema: { type: string, maxLength: 100 }
  *     responses:
  *       200:
  *         description: A paginated list of shifts

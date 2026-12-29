@@ -144,7 +144,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/iniciar-sesion",
@@ -230,7 +230,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt": [
@@ -252,7 +252,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt": [
@@ -284,7 +284,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/llego-despues-del-corte",
@@ -300,7 +300,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/llego-despues-del-corte",
@@ -328,11 +328,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt": [
@@ -354,7 +354,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -362,7 +362,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -372,7 +372,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -388,7 +388,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -428,7 +428,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -436,7 +436,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -446,7 +446,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -470,7 +470,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -494,13 +494,13 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -528,7 +528,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -568,7 +568,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -580,7 +580,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -604,7 +604,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/faltante-o-sobrante-del-corte",
@@ -624,7 +624,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/faltante-o-sobrante-del-corte",
@@ -682,7 +682,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -694,7 +694,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -1134,7 +1134,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -1158,7 +1158,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -1306,7 +1306,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -1838,7 +1838,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/DedoAPin.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt": [
@@ -1852,11 +1852,11 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/HuellaAnimada.kt": [
@@ -1869,14 +1869,18 @@
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
+        "pagina": "windows/personal/checar-entrada-y-salida",
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+      },
+      {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ParametrosDactilares.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -1886,7 +1890,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/SincronizadorDeHuellas.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -1904,11 +1908,11 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt": [
@@ -1920,7 +1924,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt": [
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -2084,7 +2088,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -2140,7 +2144,7 @@
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/theme/Color.kt": [
@@ -3508,7 +3512,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -3600,7 +3604,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3643,6 +3647,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "android/reservas/ver-quien-llego-a-una-clase",
         "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
       },
@@ -3676,7 +3684,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -3772,7 +3780,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -3817,6 +3825,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       },
       {
         "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
@@ -3880,7 +3892,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "android/reservas/anticipo-sin-usar",
@@ -3901,6 +3913,10 @@
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
+      },
+      {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       },
       {
         "pagina": "android/reservas/ver-quien-llego-a-una-clase",
@@ -3936,7 +3952,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
@@ -3957,6 +3973,10 @@
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       },
       {
         "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
@@ -4544,7 +4564,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
@@ -4564,7 +4584,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -6637,6 +6657,10 @@
         "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
@@ -6651,6 +6675,10 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt": [
@@ -6697,8 +6725,16 @@
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/CreateReservationDraft.kt": [
@@ -6753,12 +6789,20 @@
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/UndoNoShowTexts.kt": [
@@ -6799,6 +6843,10 @@
         "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
@@ -6813,6 +6861,10 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt": [
@@ -6893,6 +6945,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
@@ -6903,6 +6959,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt": [
@@ -6919,6 +6979,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
@@ -6929,6 +6993,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/CustomerSection.kt": [
@@ -6969,6 +7037,16 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "364b021c0b0003fe5a0c4e02f0670c7e01fe56e9"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt": [
+      {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt": [
@@ -7075,6 +7153,10 @@
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
@@ -7085,6 +7167,10 @@
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt": [
@@ -7270,7 +7356,7 @@
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -7354,7 +7440,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -7418,7 +7504,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -7506,7 +7592,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -7665,6 +7751,10 @@
         "sourceRef": "735419ea6f8b9590365a52b43a735735619afced"
       },
       {
+        "pagina": "android/personal/checar-entrada-y-salida",
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+      },
+      {
         "pagina": "windows/ayuda/actualizar-la-app",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
@@ -7698,7 +7788,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -7844,7 +7934,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt": [
@@ -7925,12 +8015,20 @@
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
       {
+        "pagina": "android/personal/checar-entrada-y-salida",
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
+      },
+      {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
         "sourceRef": "6c203c85a84d83b5d749b8500bd9cd5806e45df5"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
+      },
+      {
+        "pagina": "windows/personal/checar-entrada-y-salida",
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt": [
@@ -8618,35 +8716,35 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/data/TimeEntryRepository.kt": [
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/presentation/EstadoDelChecador.kt": [
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/timeclock/presentation/TimeClockSheet.kt": [
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt": [
@@ -9102,11 +9200,11 @@
     "avoqado-android:avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts": [
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       }
     ],
     "avoqado-android:avoqado-server/src/middlewares/requirePublicVenueFeatureStrict.middleware.ts": [
@@ -9145,6 +9243,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "7f5d6a9b581047a77f778ac8c12c475688526810"
       },
@@ -9175,6 +9277,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/classSession.routes.ts": [
@@ -9263,6 +9369,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
@@ -9281,6 +9391,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/serviceCourse.routes.ts": [
@@ -9296,7 +9410,7 @@
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "android/caja/contar-billetes-y-monedas",
@@ -9472,7 +9586,7 @@
       },
       {
         "pagina": "android/personal/checar-entrada-y-salida",
-        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -9516,7 +9630,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/contar-billetes-y-monedas",
@@ -9704,7 +9818,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -10108,11 +10222,11 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
-        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -10553,12 +10667,20 @@
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
       },
       {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "939deafcda200f5acbd715cd12acbba1b8249cf3"
       },
       {
         "pagina": "windows/reservas/anticipo-sin-usar",
         "sourceRef": "64a799cecbf817c56e723e9096bdeffb7ab31776"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/avisoDeMesaEnLinea.ts": [
@@ -10663,6 +10785,16 @@
       {
         "pagina": "windows/reservas/atender-una-cita",
         "sourceRef": "2b22a7d39cb75aa8797126ae2ec552acffde83ae"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/reservation/seOfrecePedirAnticipo.ts": [
+      {
+        "pagina": "android/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
+      },
+      {
+        "pagina": "windows/reservas/pedir-anticipo-de-una-cita",
+        "sourceRef": "64131d7cb37edaccfe0d1d3a34ce182ade740872"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
@@ -11046,7 +11178,7 @@
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "a06a2ea423006c9d3c1f010c750807adac5be9ea"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -11096,7 +11228,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/core/di/DatabaseModule.kt": [
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -11156,7 +11288,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -11222,7 +11354,7 @@
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
-        "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
+        "sourceRef": "192301b969be517772e2cafb2c9a43024051f5b6"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
@@ -15585,6 +15717,12 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "50b767468c24cd1bda1ab0923d0a580a10c21a41"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [

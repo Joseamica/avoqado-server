@@ -122,7 +122,7 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
       const url = redactUrlSecrets(fullUrl)
 
       // Skip logging health checks and heartbeats to reduce log noise (in all environments)
-      const isHealthCheck = url === '/health'
+      const isHealthCheck = url === '/health' || url === '/health/instancia'
       const isHeartbeat = url.includes('/heartbeat') || url.includes('/tpv/heartbeat')
       const shouldSkipLogging = isHealthCheck || isHeartbeat
 

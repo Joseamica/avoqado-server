@@ -33,13 +33,8 @@ export async function getProductStaff(venueId: string, productId: string): Promi
   }
 }
 
-export async function replaceProductStaff(
-  venueId: string,
-  productId: string,
-  staffVenueIds: string[],
-  actorId: string,
-): Promise<ProductStaffResult> {
-  await requireAppointmentProduct(venueId, productId)
+/** Los profesionistas pedidos, sin repetir y en su orden; uno que no sea miembro activo se rechaza. */
+export async function profesionistasActivos(venueId: string, staffVenueIds: string[]) {
   const uniqueIds = [...new Set(staffVenueIds)]
   const members =
     uniqueIds.length === 0
@@ -54,7 +49,17 @@ export async function replaceProductStaff(
   }
 
   const memberById = new Map(members.map(member => [member.id, member]))
-  const orderedMembers = uniqueIds.map(id => memberById.get(id)!)
+  return uniqueIds.map(id => memberById.get(id)!)
+}
+
+export async function replaceProductStaff(
+  venueId: string,
+  productId: string,
+  staffVenueIds: string[],
+  actorId: string,
+): Promise<ProductStaffResult> {
+  await requireAppointmentProduct(venueId, productId)
+  const orderedMembers = await profesionistasActivos(venueId, staffVenueIds)
 
   await prisma.$transaction(async tx => {
     await tx.productStaff.deleteMany({ where: { productId, venueId } })
@@ -75,8 +80,8 @@ export async function replaceProductStaff(
 
   return {
     productId,
-    staffVenueIds: uniqueIds,
+    staffVenueIds: orderedMembers.map(member => member.id),
     staff: orderedMembers.map(member => ({ staffVenueId: member.id, staffId: member.staffId })),
-    explicit: uniqueIds.length > 0,
+    explicit: orderedMembers.length > 0,
   }
 }

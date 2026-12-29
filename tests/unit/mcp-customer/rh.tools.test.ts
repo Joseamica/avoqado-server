@@ -30,11 +30,15 @@ const mockPosicionFind = jest.fn()
 const mockAsignacionFind = jest.fn()
 
 jest.mock('@/services/dashboard/rh/puestos.service', () => ({
+  exigirPuestoNuevo: jest.fn(),
   listarPuestos: (...a: unknown[]) => mockListar(...(a as [])),
   crearPuesto: (...a: unknown[]) => mockCrear(...(a as [])),
   archivarPuesto: (...a: unknown[]) => mockArchivar(...(a as [])),
 }))
 jest.mock('@/services/dashboard/rh/asignaciones.service', () => ({
+  // El día se decide con la regla REAL.
+  desdeCuandoCambia: jest.requireActual('@/services/dashboard/rh/asignaciones.service').desdeCuandoCambia,
+  hastaCuandoTermina: jest.requireActual('@/services/dashboard/rh/asignaciones.service').hastaCuandoTermina,
   asignarPuesto: (...a: unknown[]) => mockAsignar(...(a as [])),
   terminarAsignacion: (...a: unknown[]) => mockTerminar(...(a as [])),
   cambiarAsignacion: (...a: unknown[]) => mockCambiar(...(a as [])),
@@ -55,6 +59,7 @@ jest.mock('@/utils/prismaClient', () => ({
       count: jest.fn().mockResolvedValue(2),
     },
     staffPosition: { findFirst: (...a: unknown[]) => mockPosicionFind(...(a as [])) },
+    servicePayPeriod: { findFirst: jest.fn().mockResolvedValue(null) }, // ningún periodo cerrado
     staffAssignment: { findFirst: (...a: unknown[]) => mockAsignacionFind(...(a as [])) },
   },
 }))
@@ -156,6 +161,7 @@ beforeEach(() => {
   mockStaffVenueFind.mockResolvedValue({ active: true, staff: { firstName: 'Ana', lastName: 'López' } })
   mockPosicionFind.mockResolvedValue({ name: 'Coach', archivedAt: null })
   mockAsignacionFind.mockResolvedValue({
+    effectiveFrom: new Date('2020-01-01'),
     effectiveTo: null,
     position: { name: 'Coach' },
     staff: { firstName: 'Ana', lastName: 'López' },
@@ -466,9 +472,7 @@ describe('MCP RH', () => {
         expect(out.fecha).toBe('2026-10-11')
         expect(out.preview.ultimoDia).toBe('2026-10-11')
         expect(out.message).toContain('último día: 2026-10-11')
-        mockVenueFind.mockClear()
         expect((await t.call('end_staff_assignment', { ...base, fecha: '2026-10-05' })).fecha).toBe('2026-10-05')
-        expect(mockVenueFind).not.toHaveBeenCalled()
       } finally {
         jest.useRealTimers()
       }
@@ -489,6 +493,7 @@ describe('MCP RH', () => {
       mockAsignacionFind.mockResolvedValueOnce(null)
       expect(await t.call('end_staff_assignment', base)).toMatchObject({ ok: false, error: 'Esa asignación no existe en esta sucursal.' })
       mockAsignacionFind.mockResolvedValueOnce({
+        effectiveFrom: new Date('2020-01-01'),
         effectiveTo: new Date(),
         position: { name: 'Coach' },
         staff: { firstName: 'Ana', lastName: 'López' },
@@ -508,6 +513,7 @@ describe('MCP RH', () => {
   describe('change_staff_assignment («Checa entrada y salida», puesto o relación de una asignación vigente)', () => {
     const base = { venueId: V, assignmentId: 'asg-1' }
     const vigente = (o: Record<string, unknown> = {}) => ({
+      effectiveFrom: new Date('2020-01-01'),
       effectiveTo: null,
       positionId: P,
       relation: null,

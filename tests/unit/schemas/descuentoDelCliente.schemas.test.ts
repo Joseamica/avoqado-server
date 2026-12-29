@@ -82,4 +82,11 @@ describe('createOrderWithItemsSchema — autorizacionDelDescuento', () => {
     const r = createOrderWithItemsSchema.parse({ params: { venueId: VENUE }, body: cuerpo({ autorizacionDelDescuento: null }) })
     expect(r.body.autorizacionDelDescuento).toBeNull()
   })
+
+  it('hz:0dc01bdd:D17: el código del referido llega al controlador, y uno raro no rechaza la venta', () => {
+    for (const referralCode of ['ANA-1234', null, 42, 'A'.repeat(500)]) {
+      const r = createOrderWithItemsSchema.parse({ params: { venueId: VENUE }, body: cuerpo({ referralCode }) })
+      expect(r.body.referralCode).toBe(referralCode)
+    }
+  })
 })
