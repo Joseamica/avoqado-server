@@ -98,6 +98,7 @@ export function interpretarBusquedaDeClientes(raw: unknown, opciones: { sinConta
 
 /** Números y lo que los separa: así se escribe un teléfono. */
 const SOLO_NUMERO = /^[\d\s+().-]+$/
+const esNumero = (texto: string) => SOLO_NUMERO.test(texto) && /\d/.test(texto)
 /** Lo que va antes de los 10 dígitos de un número mexicano y `phonesMatch` no cuenta: 52, 521, 044, 045 y el 00 de larga distancia. */
 const PREFIJO_MEXICANO = '^(00)?(521?|04[45])(?=[0-9]{10}$)'
 
@@ -120,13 +121,22 @@ function interpretarSinContacto(entero: string): CustomerSearch | null {
 }
 
 /**
- * Un nombre de cliente donde el filtro lo arma Prisma, para quien no ve el contacto (hz:e255fb63:D1): como siempre, sin que se descubra por
- * pedazos el que ES un correo. Los números no llegan aquí (`clientesSegunElNumero`).
+ * Un nombre de cliente buscado por quien no ve el contacto (hz:e255fb63:D1), dentro de la consulta de cada pantalla: como siempre, pero hay
+ * nombres que SON un correo o un teléfono, y no se deben descubrir por pedazos. Los de correo no cuentan, y un número sólo encuentra la
+ * palabra completa: «54» a «Estudio 54», nunca a «5512345678».
+ * ponytail: de un nombre que es un teléfono CON espacios («55 1234 5678») sí se adivina un grupo; quien lo encuentra lee «Cliente».
  */
-export const nombreSinContacto = (texto: string) => ({ contains: texto, mode: 'insensitive' as const, not: { contains: '@' } })
+export function nombreSinContacto<C extends string>(campo: C, texto: string): { OR: Record<C, Prisma.StringFilter>[] } {
+  const formas: Prisma.StringFilter[] = esNumero(texto)
+    ? [{ equals: texto }, { startsWith: `${texto} ` }, { endsWith: ` ${texto}` }, { contains: ` ${texto} ` }]
+    : [{ contains: texto, mode: 'insensitive', not: { contains: '@' } }]
+  return { OR: formas.map(f => ({ [campo]: f }) as Record<C, Prisma.StringFilter>) }
+}
 /** Lo mismo que `nombreSinContacto`, en SQL. */
 export const sqlNombreQueContiene = (columna: Prisma.Sql, texto: string) =>
-  Prisma.sql`(${ilikeContains(columna, texto)} AND ${columna} NOT LIKE '%@%')`
+  esNumero(texto)
+    ? ilikeContains(Prisma.sql`(' ' || ${columna} || ' ')`, ` ${texto} `)
+    : Prisma.sql`(${ilikeContains(columna, texto)} AND ${columna} NOT LIKE '%@%')`
 
 /** Cabe en un `IN` de Postgres (32,767 valores). Pasarse se dice; nunca se calla lo que falta. */
 const TOPE_DE_COINCIDENCIAS = 30_000
@@ -137,12 +147,12 @@ export function sinCallarLoQueFalta<T>(filas: T[]): T[] {
 export const LIMITE_DE_COINCIDENCIAS = TOPE_DE_COINCIDENCIAS + 1
 
 /**
- * Los clientes de una búsqueda que Prisma no sabe decir: un contacto COMPLETO, o un nombre con números («Estudio 54»), donde hay que apartar los
- * nombres que SON un teléfono. `null`: sólo letras; ahí se busca por nombre dentro de la consulta de cada pantalla (Codex código r2 y r3).
+ * De quién es un contacto escrito COMPLETO (o su terminación): es lo único que Prisma no sabe comparar. `null`: lo escrito es un nombre, y se
+ * busca dentro de la consulta de cada pantalla con `nombreSinContacto`, sin lista ni tope (Codex código r2 a r4).
  */
-export async function clientesSegunElNumero(venueId: string, texto: string): Promise<string[] | null> {
+export async function clientesDelContacto(venueId: string, texto: string): Promise<string[] | null> {
   const busqueda = interpretarBusquedaDeClientes(texto, { sinContacto: true })
-  if (!busqueda || (busqueda.kind === 'WORDS' && !busqueda.words.some(p => SOLO_NUMERO.test(p)))) return null
+  if (!busqueda || busqueda.kind === 'WORDS') return null
   const sql = sqlDeIdsDeClientes(venueId, busqueda, { tambienDeBaja: true, tope: TOPE_DE_COINCIDENCIAS })
   return sinCallarLoQueFalta(await prisma.$queryRaw<{ id: string }[]>(sql)).map(c => c.id)
 }

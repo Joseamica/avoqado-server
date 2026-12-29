@@ -14,8 +14,13 @@ export function personSearchWhere(term: string, opts: { contact?: boolean; sinCo
   const trimmed = term.trim()
   const words = trimmed.split(/\s+/).filter(Boolean)
   if (words.length === 0) return { id: { in: [] as string[] } }
-  const nombre = (word: string) =>
-    opts.sinContacto ? nombreSinContacto(sinComodines(word)) : { contains: sinComodines(word), mode: 'insensitive' as const }
+  if (opts.sinContacto)
+    return {
+      AND: words.map(word => ({
+        OR: [nombreSinContacto('firstName', sinComodines(word)), nombreSinContacto('lastName', sinComodines(word))],
+      })),
+    }
+  const nombre = (word: string) => ({ contains: sinComodines(word), mode: 'insensitive' as const })
   const byName = {
     AND: words.map(word => ({
       OR: [{ firstName: nombre(word) }, { lastName: nombre(word) }],

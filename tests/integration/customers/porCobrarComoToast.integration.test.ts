@@ -90,6 +90,35 @@ describe('«Por cobrar» sólo lo que el cajero mandó a «Pagar después» (int
     expect(reporte.orders.aging_0_30.map(o => o.customerId)).toEqual([clienteId, clienteId])
   })
 
+  it('🔴 «Cuentas por cobrar» nombra al titular aunque el vínculo del acompañante llegue primero (Codex código r4 #3)', async () => {
+    const beto = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Beto' } })
+    const vinculos = [
+      { customerId: beto.id, isPrimary: false },
+      { customerId: clienteId, isPrimary: true },
+    ]
+    const cuentasDeDos = await Promise.all(
+      [vinculos, [...vinculos].reverse()].map((create, i) =>
+        prisma.order.create({
+          data: {
+            ...{ venueId: venueId!, orderNumber: `DOS-${sello}-${i}`, subtotal: 9, taxAmount: 0, total: 9, remainingBalance: 9 },
+            ...{ status: 'CONFIRMED', paymentStatus: 'PENDING', payLater: true, orderCustomers: { create } },
+          } as any,
+        }),
+      ),
+    )
+    try {
+      const { orders } = await getPayLaterAgingReport(venueId!)
+      const suyas = orders.aging_0_30.filter(o => cuentasDeDos.some(c => c.id === o.id))
+      expect(suyas.map(o => [o.customerId, o.customer?.name])).toEqual([
+        [clienteId, 'Eva Fiado'],
+        [clienteId, 'Eva Fiado'],
+      ])
+    } finally {
+      await prisma.order.deleteMany({ where: { id: { in: cuentasDeDos.map(c => c.id) } } })
+      await prisma.customer.delete({ where: { id: beto.id } })
+    }
+  })
+
   it('el saldo pendiente del cliente no suma la tarjeta que falló (Prisma y SQL)', async () => {
     const conFiltro = await getCustomers(venueId!, 1, 20, undefined, undefined, undefined, undefined, 'createdAt', 'desc', true)
     const eva = conFiltro.data.find(c => c.id === clienteId)

@@ -15,7 +15,7 @@ import { getReviewsPage } from '@/services/dashboard/review.dashboard.service'
 import { buscandoSinContacto, getOrders } from '@/services/dashboard/order.dashboard.service'
 import { getOrdersSummary } from '@/services/dashboard/orderSummary.dashboard.service'
 import { listGiftCards } from '@/services/giftCards/giftCardReports.service'
-import { clientesSegunElNumero, LIMITE_DE_COINCIDENCIAS, sinCallarLoQueFalta } from '@/services/shared/customerSearch'
+import { LIMITE_DE_COINCIDENCIAS, sinCallarLoQueFalta } from '@/services/shared/customerSearch'
 import { conNombreRepetido } from '@/services/customers/nombreRepetido'
 import { conContactoDeLaFicha, contactoParaElRecibo } from '@/services/customers/contactoDeLaFicha'
 
@@ -284,16 +284,17 @@ it('ventas: un cliente que se llama como su teléfono o su correo no se descubre
 it('🔴 un nombre con números («Estudio 54») se encuentra igual esté en el nombre o en el apellido, en ventas y en tarjetas (Codex código r3 #1)', async () => {
   const fichas = [{ firstName: 'Estudio 54' }, { firstName: 'Estudio', lastName: '54' }, { firstName: '55 5400 1122' }]
   const ids = await Promise.all(fichas.map(async f => (await prisma.customer.create({ data: { venueId, ...f } })).id))
-  for (const customerId of ids)
+  // El folio también se busca: sin «54» en él ni en el resto de la siembra (Codex código r4 #5).
+  for (const [i, customerId] of ids.entries())
     await prisma.order.create({
-      data: { venueId, orderNumber: `V-${RUN}-${customerId}`, subtotal: 33, taxAmount: 0, total: 33, status: 'COMPLETED', customerId },
+      data: { venueId, orderNumber: `ESTUDIO-${'ABC'[i]}`, subtotal: 33, taxAmount: 0, total: 33, status: 'COMPLETED', customerId },
     })
-  expect((await clientesSegunElNumero(venueId, 'estudio 54'))?.sort()).toEqual(ids.slice(0, 2).sort())
   for (const search of ['Estudio 54', '54']) {
     const f = await buscandoSinContacto(venueId, { search })
     const { data } = await getOrders(venueId, 1, 50, f)
-    expect(data.map((o: any) => o.total.toString())).toEqual(['33', '33']) // la que se llama como su teléfono, no
-    expect((await getOrdersSummary(venueId, f)).total).toBe(2)
+    const folios = data.map((o: any) => o.orderNumber)
+    expect(folios.filter((n: string) => n.startsWith('ESTUDIO')).sort()).toEqual(['ESTUDIO-A', 'ESTUDIO-B']) // la que se llama como su teléfono, no
+    expect((await getOrdersSummary(venueId, f)).total).toBe(data.length)
   }
   const tarjeta = { venueId, organizationId: orgId!, codeEnc: 'x', codeLast4: 'ZZ99', initialAmount: 1, balance: 1, termsVersion: '1' }
   await prisma.giftCard.create({

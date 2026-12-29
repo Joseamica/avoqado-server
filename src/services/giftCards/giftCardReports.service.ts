@@ -26,15 +26,14 @@ import { formatInVenueTimezone, parseDbDateRange } from '@/utils/datetime'
 import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import { utcTs } from '@/utils/sqlDates'
 import { getVenueTimezone } from '@/services/dashboard/commission/commission-utils'
-import { clampPage, ilikeContains } from '@/services/dashboard/listSummary.shared'
+import { clampPage } from '@/services/dashboard/listSummary.shared'
 import {
   interpretarBusquedaDeClientes,
   sqlDeContactoCompleto,
-  clientesSegunElNumero,
+  clientesDelContacto,
   LIMITE_DE_COINCIDENCIAS,
   nombreSinContacto,
   sinCallarLoQueFalta,
-  sqlNombreSinContacto,
 } from '@/services/shared/customerSearch'
 import { csvField } from '@/services/dashboard/export.helpers'
 import { WHERE_PAGO_CONTABILIZABLE_SIN_ESTADO_DE_ORDEN } from '@/services/fiscal/autoPosting.service'
@@ -325,12 +324,12 @@ async function nombresDeClientes(venueId: string, ids: Array<string | null>): Pr
  */
 async function busquedaSinContactoWhere(venueId: string, termino: string): Promise<Prisma.GiftCardWhereInput> {
   const porCodigo = /^[0-9A-Za-z]{4}$/.test(termino) ? [{ codeLast4: termino.toUpperCase() }] : []
-  const clientes = await clientesSegunElNumero(venueId, termino)
+  const clientes = await clientesDelContacto(venueId, termino)
   if (!clientes) {
     const palabras = termino.split(/\s+/).filter(Boolean)
-    const customer = { is: { AND: palabras.map(p => ({ OR: [{ firstName: nombreSinContacto(p) }, { lastName: nombreSinContacto(p) }] })) } }
+    const customer = { is: { AND: palabras.map(p => ({ OR: [nombreSinContacto('firstName', p), nombreSinContacto('lastName', p)] })) } }
     return {
-      OR: [{ recipientName: nombreSinContacto(termino) }, { purchaserName: nombreSinContacto(termino) }, { customer }, ...porCodigo],
+      OR: [nombreSinContacto('recipientName', termino), nombreSinContacto('purchaserName', termino), { customer }, ...porCodigo],
     }
   }
   const busqueda = interpretarBusquedaDeClientes(termino, { sinContacto: true })!
@@ -340,9 +339,6 @@ async function busquedaSinContactoWhere(venueId: string, termino: string): Promi
     sqlDeContactoCompleto(busqueda, { correo: texto('recipientEmail') }),
     sqlDeContactoCompleto(busqueda, { telefono: texto('purchaserContact') }),
     sqlDeContactoCompleto(busqueda, { correo: texto('purchaserContact') }),
-    ...(busqueda.kind === 'WORDS'
-      ? ['recipientName', 'purchaserName'].map(c => Prisma.sql`${ilikeContains(sqlNombreSinContacto(texto(c)), termino)}`)
-      : []),
   ].filter(c => c !== null)
   const filas = escrito.length
     ? await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "GiftCard"

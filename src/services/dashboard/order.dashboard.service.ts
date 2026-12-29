@@ -1,5 +1,5 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
-import { clientesSegunElNumero, nombreSinContacto } from '@/services/shared/customerSearch'
+import { clientesDelContacto, nombreSinContacto } from '@/services/shared/customerSearch'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
@@ -322,8 +322,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const searchNumber = parseFloat(searchTerm)
     const palabras = palabrasDeBusqueda(searchTerm)
     const delContacto = filters.sinVerContacto?.clientes
-    const nombre = (texto: string): Prisma.StringNullableFilter =>
-      filters.sinVerContacto ? nombreSinContacto(texto) : { contains: texto, mode: 'insensitive' }
+    const nombre = (campo: 'firstName' | 'lastName', texto: string): Prisma.CustomerWhereInput =>
+      filters.sinVerContacto ? nombreSinContacto(campo, texto) : { [campo]: { contains: texto, mode: 'insensitive' } }
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
@@ -333,8 +333,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
           ? { id: { in: delContacto } }
           : {
               OR: [
-                { firstName: nombre(searchTerm) },
-                { lastName: nombre(searchTerm) },
+                nombre('firstName', searchTerm),
+                nombre('lastName', searchTerm),
                 ...(filters.sinVerContacto ? [] : [{ phone: { contains: searchTerm, mode: 'insensitive' } }]),
               ],
             },
@@ -343,7 +343,7 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     // «Ana López» no cabe entero ni en el nombre ni en el apellido: con dos o más palabras, cada una debe estar en el nombre o en
     // el apellido del MISMO cliente (D2). Espejado en `ordersSqlScope` (orderSummary.dashboard.service.ts).
     if (palabras.length > 1 && !delContacto) {
-      whereClause.OR.push(...porCliente({ AND: palabras.map(p => ({ OR: [{ firstName: nombre(p) }, { lastName: nombre(p) }] })) }))
+      whereClause.OR.push(...porCliente({ AND: palabras.map(p => ({ OR: [nombre('firstName', p), nombre('lastName', p)] })) }))
     }
   }
   return whereClause
@@ -352,7 +352,7 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
 /** Los filtros de quien no ve teléfonos ni correos (hz:e255fb63:D1): su búsqueda sólo reconoce un contacto completo. */
 export async function buscandoSinContacto(venueId: string, filters: OrderFilters): Promise<OrderFilters> {
   if (!filters.search?.trim()) return filters
-  return { ...filters, sinVerContacto: { clientes: await clientesSegunElNumero(venueId, filters.search) } }
+  return { ...filters, sinVerContacto: { clientes: await clientesDelContacto(venueId, filters.search) } }
 }
 
 /**

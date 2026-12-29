@@ -8,10 +8,13 @@ function matches(where: Where, row: Record<string, string | null>): boolean {
     if (key === 'OR') return (value as Where[]).some(w => matches(w, row))
     if (key === 'id') return ((value as { in: string[] }).in ?? []).includes(row.id ?? '')
     // Como Postgres con LIKE/ILIKE: «\\» vuelve literal al siguiente carácter (el filtro escapa «_», «%» y «\\»).
-    const { contains, equals, mode } = value as { contains?: string; equals?: string; mode?: string }
+    const { contains, equals, mode, startsWith, endsWith, not } = value as Record<string, any>
     const sinEscape = (s: string) => s.replace(/\\([\\%_])/g, '$1')
     const pliega = (s: string) => (mode === 'insensitive' ? s.toLowerCase() : s)
     const field = pliega(row[key] ?? '')
+    if (not && field.includes(not.contains)) return false
+    if (startsWith !== undefined) return field.startsWith(pliega(startsWith))
+    if (endsWith !== undefined) return field.endsWith(pliega(endsWith))
     return equals !== undefined ? field === pliega(sinEscape(equals)) : field.includes(pliega(sinEscape(contains ?? '')))
   })
 }
@@ -28,6 +31,23 @@ describe('búsqueda de personas por nombre', () => {
 
   it('cada palabra debe aparecer: «Juan Pérez» no trae a Ana Pérez', () => {
     expect(matches(personSearchWhere('Juan Pérez'), ana)).toBe(false)
+  })
+
+  // Quien no ve el contacto (hz:e255fb63:D1).
+  it('🔴 sin contacto: cuentan TODAS las palabras, también en un nombre largo con número: la nota no cae en otra ficha (Codex código r4 #1)', () => {
+    const vespertino = { firstName: 'Escuela Primaria 5 de Mayo', lastName: 'Turno Vespertino' }
+    const busca = (t: string) => matches(personSearchWhere(t, { sinContacto: true }), vespertino)
+    expect(busca('Escuela Primaria 5 de Mayo Turno Matutino')).toBe(false)
+    expect(busca('escuela primaria 5 de mayo turno vespertino')).toBe(true)
+  })
+
+  it('sin contacto: un número encuentra la palabra completa, no el pedazo de un nombre que ES un teléfono o un correo', () => {
+    const encuentra = (t: string, firstName: string, lastName: string | null = null) =>
+      matches(personSearchWhere(t, { sinContacto: true }), { firstName, lastName })
+    for (const [f, l] of [['Estudio 54'], ['Estudio', '54'], ['54 Estudio'], ['El 54 Estudio']] as [string, string?][])
+      expect([f, encuentra('estudio 54', f, l)]).toEqual([f, true])
+    expect(encuentra('Rosa 551', 'Rosa', '5512345678')).toBe(false)
+    expect(encuentra('Rosa maria', 'Rosa', 'maria@correo.mx')).toBe(false)
   })
 
   it('sigue encontrando por una sola palabra, en nombre o apellido', () => {

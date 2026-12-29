@@ -336,7 +336,7 @@ async function ponerPermisos(conContacto: boolean) {
   })
 }
 
-/** Qué rutas enseñan el contacto. Lo que no es texto (una imagen, un PDF) no cuenta aquí. */
+/** Qué peticiones (ruta y filtro) enseñan el teléfono y cuáles el correo. Lo que no es texto (una imagen, un PDF) no cuenta aquí. */
 async function lasQueLoEnsenan(rutas: string[]) {
   const ensenan = new Set<string>()
   /** Qué contestó cada petición: taparla no puede cambiar su resultado, y una que no contestó no prueba nada. */
@@ -352,7 +352,8 @@ async function lasQueLoEnsenan(rutas: string[]) {
         .timeout(15_000)
         .catch(error => ({ status: 0, text: String(error) }) as request.Response)
       estados[ruta + filtro] = r.status
-      if (r.text?.includes(TEL) || r.text?.includes(CORREO)) ensenan.add(ruta)
+      if (r.text?.includes(TEL)) ensenan.add(`${ruta}${filtro} teléfono`)
+      if (r.text?.includes(CORREO)) ensenan.add(`${ruta}${filtro} correo`)
     }
   return { ensenan: [...ensenan].sort(), estados }
 }
@@ -377,8 +378,12 @@ it('🔴 sin la casilla, ninguna respuesta del personal trae el teléfono ni el 
   expect(distintas(con)).toEqual([])
   expect(distintas(sin)).toEqual([])
   expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 0)).toEqual([])
+  // Un 500 en las tres también esconde lo que la pantalla enseña (Codex código r3 #4 y r4 #4). Éstas ya lo daban: no esperan una fecha con hora o un
+  // `limit` en texto, que ninguna app les manda.
+  const YA_TRONABAN = /\/(activity-log\/(export)?|credit-packs\/purchases\/:customerId)\?page=1/
+  expect(Object.keys(sin.estados).filter(p => sin.estados[p] === 500 && !YA_TRONABAN.test(p))).toEqual([])
   expect(sin.ensenan.filter(r => !EXENTAS.test(r))).toEqual([])
-  // Con la casilla se ve exactamente donde se ve hoy, una por una; y son bastantes: la siembra llegó.
+  // Con la casilla se ve exactamente donde se ve hoy, petición por petición y dato por dato; y son bastantes: la siembra llegó.
   expect(con.ensenan).toEqual(apagado.ensenan)
   expect(con.ensenan.length).toBeGreaterThan(30)
 }, 300_000)

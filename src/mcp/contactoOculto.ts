@@ -7,7 +7,7 @@ import {
   PERMISO_VER_CONTACTO,
   taparContacto,
 } from '@/lib/contactoDelCliente'
-import { clientesSegunElNumero } from '@/services/shared/customerSearch'
+import { clientesDelContacto } from '@/services/shared/customerSearch'
 import { createGuard } from './guard'
 import { personSearchWhere } from './personSearch'
 import type { McpScope } from './scope'
@@ -29,7 +29,7 @@ export const nombreVisible = <T extends string | null | undefined>(guard: Guard,
 /** A quién nombra la persona. Sin el permiso, el contacto sólo encuentra completo: la misma regla que el panel y la caja. */
 export async function clientesQueCoinciden(guard: Guard, venueId: string, texto: string): Promise<Prisma.CustomerWhereInput> {
   if (veContacto(guard, venueId)) return personSearchWhere(texto, { contact: true })
-  const ids = await clientesSegunElNumero(venueId, texto)
+  const ids = await clientesDelContacto(venueId, texto)
   return ids ? { id: { in: ids } } : personSearchWhere(texto, { sinContacto: true })
 }
 

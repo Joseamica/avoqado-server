@@ -6,7 +6,7 @@
 
 import prisma from '@/utils/prismaClient'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
-import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
+import { duenoDeLaCuenta, NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 
 /**
  * Pay-Later Aging Report
@@ -66,23 +66,23 @@ export async function getPayLaterAgingReport(venueId: string) {
 
   // Format orders for response
   const formatOrders = (orders: typeof payLaterOrders) =>
-    orders.map(o => ({
-      id: o.id,
-      orderNumber: o.orderNumber,
-      total: Number(o.total),
-      paidAmount: Number(o.paidAmount),
-      remainingBalance: Number(o.remainingBalance),
-      daysOld: daysOld(o.createdAt),
-      createdAt: o.createdAt,
-      tableName: o.table?.number || null,
-      customerId: o.orderCustomers[0]?.customerId ?? null,
-      customer: o.orderCustomers[0]
-        ? {
-            name: nombreDeLaClienta(o.orderCustomers[0].customer) ?? '',
-            phone: o.orderCustomers[0].customer.phone,
-          }
-        : null,
-    }))
+    orders.map(o => {
+      // El titular, no el primer vínculo que llegue: una cuenta puede llevar acompañantes (Codex código r4 #3, hz:e255fb63:D1).
+      const dueno = duenoDeLaCuenta(o)
+      const deQuien = o.orderCustomers.find(c => c.customerId === dueno) ?? o.orderCustomers[0]
+      return {
+        id: o.id,
+        orderNumber: o.orderNumber,
+        total: Number(o.total),
+        paidAmount: Number(o.paidAmount),
+        remainingBalance: Number(o.remainingBalance),
+        daysOld: daysOld(o.createdAt),
+        createdAt: o.createdAt,
+        tableName: o.table?.number || null,
+        customerId: deQuien?.customerId ?? null,
+        customer: deQuien ? { name: nombreDeLaClienta(deQuien.customer) ?? '', phone: deQuien.customer.phone } : null,
+      }
+    })
 
   return {
     summary: {
