@@ -112,6 +112,20 @@ describe('sendTerminalPayment — el cliente que el POS adjunta al cobro con tar
     expect(argumentosDelServicio().customerId).toBeNull()
   })
 
+  // hz:f0195707:D2: quien recomendó, igual que el cliente: se guarda en la solicitud y nunca impide cobrar.
+  it.each([
+    ['con código', ' ANA-1234 ', 'ANA-1234'],
+    ['sin código', undefined, undefined],
+    ['vacío', '', undefined],
+    ['que no es texto', { nope: true }, undefined],
+    ['larguísimo', 'A'.repeat(65), undefined],
+  ])('el referido %s', async (_caso, referralCode, guardado) => {
+    const res = buildRes()
+    await sendTerminalPayment(buildReq({ customerId: 'cust-1', referralCode }), res)
+    expect(argumentosDelServicio().referralCode).toBe(guardado)
+    expect(res.statusCode).toBe(200)
+  })
+
   it('REGRESIÓN: las validaciones que SÍ rechazan siguen rechazando', async () => {
     // El cliente es aditivo: no relaja la frontera que ya existía.
     const res = buildRes()

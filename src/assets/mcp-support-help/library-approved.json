@@ -107,7 +107,7 @@
       ]
     },
     "android/clientes/capturar-codigo-de-referido": {
-      "sha256": "6339044220118a61d66a0019be01abd9892ade39339a2ac92ab3670a539d43b6",
+      "sha256": "dcb9664a279a105dc6192277bec3b3c21bc68f69a9f597c8c487ee35d50577b2",
       "requiredPermissions": [
         "referral:read"
       ],
@@ -1450,7 +1450,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/reporte-de-promociones": {
-      "sha256": "a31c210dd2a7fee03010a4e4869132846274c59492027338948cf439952c6cb5",
+      "sha256": "90dc602cc102fad31f6ce825704e9a13233c5935be530733e233605bbb1f0e0c",
       "requiredPermissions": [
         "reports:read"
       ],
@@ -1783,7 +1783,7 @@
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
-      "sha256": "45af3b06420b3f4e396e439af6b00430c2ca7462ca8f4eae950ad606a3f06959",
+      "sha256": "eaa1c3df0e857111b506590cdd83da4741e3c0c296c7b4ce2b6043a9fa471aac",
       "requiredPermissions": []
     },
     "tpv/ayuda/actualizar-la-app-pax": {
@@ -2157,7 +2157,7 @@
       ]
     },
     "windows/clientes/capturar-codigo-de-referido": {
-      "sha256": "b1d758726b95753aba96a990e07bde2746b872913adde3e2953a5d3f4f6a4751",
+      "sha256": "e8bdc06f73448d7e2778eafd91b89652618428b8a3697bd604ff10cd258fa68d",
       "requiredPermissions": [
         "referral:read"
       ],

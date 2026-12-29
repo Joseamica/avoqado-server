@@ -9,8 +9,9 @@ import { onOrderPaid } from '@/services/referrals/referralQualification.service'
 describe('onOrderPaid · the new sale of an exchange', () => {
   beforeEach(() => {
     prismaMock.order.findUnique.mockResolvedValue({ status: 'COMPLETED', paymentStatus: 'PAID', total: 100, tipAmount: 0 })
-    // Sin devoluciones y sin referido que reclamar: así la prueba llega al reclamo (`referral.updateMany`).
+    // Sin devoluciones y con un referido pendiente que otro reclama primero: así la prueba llega al reclamo (`referral.updateMany`).
     prismaMock.payment.findMany.mockResolvedValue([])
+    prismaMock.referral.findFirst.mockResolvedValue({ referredCustomerId: 'c-1' })
     prismaMock.referral.updateMany.mockResolvedValue({ count: 0 })
   })
 
