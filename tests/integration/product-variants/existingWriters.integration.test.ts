@@ -410,13 +410,13 @@ describe('🔴 las apps publicadas guardan el precio de una variante (formulario
     expect(Number(guardado.price)).toBe(250)
   })
 
-  // Revisión de apps viejas (27-nov): iOS sí conoce CLASS; su «Producto» (REGULAR) es un cambio a propósito.
-  it('iOS (x-device-platform: IOS) sí cambia una clase a REGULAR', async () => {
+  // iOS sí conoce CLASS: su «Producto» (REGULAR) no es un eco, es un cambio a propósito, y desde el 29-dic se rechaza (hz:3b3000c9:D4).
+  it('iOS (x-device-platform: IOS) ya no convierte una clase en REGULAR, y lo dice', async () => {
     const p0 = await prisma.product.create({
       data: {
         venueId: n.venueId,
         sku: `ECO-IOS-${t()}`,
-        name: 'Clase que deja de serlo',
+        name: 'Clase que sigue siéndolo',
         type: 'CLASS',
         categoryId: n.categoryId,
         price: 200,
@@ -425,8 +425,8 @@ describe('🔴 las apps publicadas guardan el precio de una variante (formulario
     })
     const p = await comoLoLeeLaApp(p0.id)
     const { next } = await guardar(p0.id, cuerpoIos(p, { type: 'REGULAR' }), { 'x-device-platform': 'IOS' })
-    expect(next).not.toHaveBeenCalled()
-    expect((await prisma.product.findUniqueOrThrow({ where: { id: p0.id } })).type).toBe('REGULAR')
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'TIPO_FIJO' }))
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p0.id } })).type).toBe('CLASS')
   })
 
   it('un producto que ANDROID sí conoce sigue pudiendo cambiar de tipo (REGULAR → FOOD_AND_BEV)', async () => {
