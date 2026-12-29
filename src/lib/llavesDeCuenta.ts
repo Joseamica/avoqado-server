@@ -1,3 +1,4 @@
+import { esLlaveDelCajon } from './llaveDelCajon'
 import { esLlaveDeAbrirCuenta } from './llavesDeMesa'
 
 /**
@@ -25,10 +26,10 @@ export const cuentaDeCobrarAjena = (llave: string | null | undefined): string | 
 
 /**
  * Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta y cobrar la de otro mesero valen al DARLAS, y sólo para quien las pidió: sin saber quién,
- * no se dan. («Cerrar caja» también, con su propia revisión y su texto.)
+ * no se dan. Abrir el cajón sin venta tampoco: el registro dice quién autorizó a quién (hz:e255fb63:D1). («Cerrar caja» también, con su propia revisión y su texto.)
  */
 export const pideSaberQuien = (llave: string | null | undefined): boolean =>
-  esLlaveDeAbrirCuenta(llave) || cuentaDeCobrarAjena(llave) !== null
+  esLlaveDeAbrirCuenta(llave) || esLlaveDelCajon(llave) || cuentaDeCobrarAjena(llave) !== null
 
 /** Un entero ≥ 0 de a lo más 10 cifras: lo que cabe en una llave. */
 export const esEntero = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 9_999_999_999

@@ -104,6 +104,7 @@ import { cashPaymentByKeyParamsSchema } from '../schemas/mobile/paymentByKey.mob
 import { transactionCustomerSchema } from '../schemas/mobile/transactionCustomer.mobile.schema'
 import { manualOrderDiscountSchema } from '../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { voidOrderItemSchema } from '../schemas/mobile/voidOrderItem.mobile.schema'
+import { cajonSinVentaSchema } from '../schemas/mobile/cajonSinVenta.mobile.schema'
 import { comandaCanceladaSchema } from '../schemas/mobile/comandaCancelada.mobile.schema'
 import { handoffSchema, confirmExternalSettlementSchema, notChargedSchema } from '../schemas/mobile/areaTicketExternal.schema'
 import { areaRoleSchema } from '../schemas/mobile/areaTicketRole.schema'
@@ -4322,6 +4323,21 @@ router.post(
   checkPermission('payments:create'),
   marcarPermiso('cash-drawer:pay-out', 'puedeRetirar'), // /sync es la otra puerta del PAY_OUT: misma regla con y sin red
   cashDrawerMobileController.syncEvents,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/cash-drawer/no-sale-opens
+ * hz:e255fb63:D1: «Abrir cajón» sin una venta. Body: { localId: UUID, openedAt: ISO, staffId? }
+ *
+ * No pide `cash-drawer:open-no-sale` a propósito: ya se tocó «Abrir cajón» (la app decidió, o un gerente puso su PIN) y rechazarlo borraría
+ * el registro. Sólo pide ser de la sucursal. La misma `localId` dos veces es la misma apertura (200).
+ */
+router.post(
+  '/venues/:venueId/cash-drawer/no-sale-opens',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  validateRequest(cajonSinVentaSchema),
+  cashDrawerMobileController.registrarAperturaSinVenta,
 )
 
 /**
