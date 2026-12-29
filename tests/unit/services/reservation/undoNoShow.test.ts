@@ -12,6 +12,9 @@ import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase
 // hz:2d212ea6:D5: qué se devolvió lo dice la regla de la lista de la clase, probada contra la base real (lista-de-la-clase.integration).
 const mockConQueEntraron = jest.fn(async (..._: unknown[]) => new Map([['res-1', { kind: 'PAID_ORDER' }]]))
 jest.mock('@/services/reservation/conQueEntro', () => ({ conQueEntraron: (...a: unknown[]) => mockConQueEntraron(...a) }))
+// hz:2790c379:D3: cuánto costaba cuando la apartó sale del historial de precios, probado contra la base real (lista-de-la-clase.integration).
+const mockGratis = jest.fn(async (..._: unknown[]) => new Set<string>())
+jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({ laApartaronGratis: (...a: unknown[]) => mockGratis(...a) }))
 
 /**
  * D4 · deshacer un «No asistió» (Task 1).
@@ -827,6 +830,24 @@ describe('D4 · previewUndoNoShow', () => {
       expect((await previewUndoNoShow(client, 'venue-1', 'res-1', NOW)).pending).toEqual(pending)
     },
   )
+
+  it('🔴 la apartó cuando era gratis y hoy cuesta $200 ⇒ no debe nada (hz:2790c379:D3)', async () => {
+    const client = previewClient('NO_SHOW', null, 'cs-1')
+    client.reservation.findFirst.mockResolvedValue({
+      status: 'NO_SHOW',
+      classSessionId: 'cs-1',
+      depositStatus: null,
+      depositAmount: null,
+      noShowFeeAmount: null,
+      noShowFeeCapturedAt: null,
+      product: { id: 'yoga', price: new Prisma.Decimal(200) },
+    })
+    mockGratis.mockResolvedValueOnce(new Set(['res-1']))
+    const { previewUndoNoShow } = await import('@/services/reservation/undoNoShow.service')
+
+    expect((await previewUndoNoShow(client, 'venue-1', 'res-1', NOW)).pending).toEqual([])
+    expect(mockGratis).toHaveBeenLastCalledWith(client, 'venue-1', expect.objectContaining({ id: 'yoga' }), ['res-1'])
+  })
 
   it.each(MONTO_GUARDADO)('🔴 %s ⇒ la vista previa dice lo que corresponde (Codex r4 #1)', async (_caso, depositAmount, price, pending) => {
     const client = previewClient('NO_SHOW', null, 'cs-1')

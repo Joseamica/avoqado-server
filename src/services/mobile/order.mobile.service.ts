@@ -375,6 +375,7 @@ import {
   horaDeLaVenta,
   precioMostradoValido,
   rastroDePreciosRespetados,
+  seVendioPorPeso,
   type CambioDePrecio,
   type PrecioRespetado,
 } from './precioQueVioElCliente'
@@ -1966,7 +1967,8 @@ export async function buildOrderItemsData(
     // non-weighted product (or missing weight on a weighted one) is a 400 —
     // explicit over silent (spec D4, pregunta 2).
     const rawWeightKg = item.weightQuantity != null ? Number(item.weightQuantity) : null
-    if (product.soldByWeight) {
+    const porPeso = seVendioPorPeso(product.soldByWeight, item.weightQuantity, enLaCola)
+    if (porPeso) {
       if (rawWeightKg == null || !Number.isFinite(rawWeightKg) || rawWeightKg <= 0) {
         throw new BadRequestError(`El producto "${product.name}" se vende por peso: captura los kilos.`)
       }
@@ -1990,9 +1992,7 @@ export async function buildOrderItemsData(
     // la vieja (`importePorPesoDeLaPeticionCents`).
     // El precio es el de la LÍNEA (el respetado o el de la base); peso, extras y descuento de línea no cambian.
     const precio = decidido?.producto ?? product.price
-    const lineBase = product.soldByWeight
-      ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100
-      : Number(precio) * item.quantity
+    const lineBase = porPeso ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100 : Number(precio) * item.quantity
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
 
@@ -2010,7 +2010,7 @@ export async function buildOrderItemsData(
     const ajusteCents = precioMostrado && !item.isCortesia ? precioMostradoValido(item.adjustedUnitPrice) : null
     const lineaAjustadaCents =
       ajusteCents !== null && ajusteCents >= 1 && ajusteCents < Math.round(Number(precio) * 100)
-        ? product.soldByWeight
+        ? porPeso
           ? Math.round(weightKg! * ajusteCents)
           : ajusteCents * item.quantity
         : null
@@ -2065,8 +2065,8 @@ export async function buildOrderItemsData(
       categoryName: product.category?.name || null,
       quantity: item.quantity,
       unitPrice: new Prisma.Decimal(Number(precio)),
-      weightQuantity: product.soldByWeight ? new Prisma.Decimal(weightKg!) : null,
-      weightUnit: product.soldByWeight ? ('KILOGRAM' as const) : null,
+      weightQuantity: porPeso ? new Prisma.Decimal(weightKg!) : null,
+      weightUnit: porPeso ? ('KILOGRAM' as const) : null,
       discountAmount: new Prisma.Decimal(discountAmount),
       appliedDiscountId: borrado ? null : appliedDiscount?.id || (quedaElAutomatico && automatico.entra ? automatico.discountId : null),
       taxAmount: new Prisma.Decimal(0),

@@ -7,9 +7,9 @@
  * por kilo: escalarlo por los kilos deducía 0.435× (o 2.5×) lo configurado.
  *
  * La RECETA sí escala por kilos (sus líneas están definidas por kg) — solo el
- * escalado del modificador cambia. El fix vive DENTRO de
- * deductInventoryForProduct para cubrir a todos los callers (TPV, pagos,
- * payment links, dashboard) sin tocarlos.
+ * escalado del modificador cambia. Lo dice la línea vendida (`porPeso`), no
+ * cómo se vende hoy el producto: el dueño pudo cambiarlo después
+ * (hz:2790c379:D3).
  */
 
 import { Decimal } from '@prisma/client/runtime/library'
@@ -63,7 +63,7 @@ describe('deductInventoryForProduct — escala del modificador ADDITION en venta
   it('producto pesado (RECIPE): la receta escala por kilos, el modificador por LÍNEA (×1)', async () => {
     prismaMock.product.findUnique.mockResolvedValue(mockProduct({ soldByWeight: true }))
 
-    await deductInventoryForProduct(VENUE_ID, PRODUCT_ID, 0.435, ORDER_ID, 'staff-1', [additionModifier] as any)
+    await deductInventoryForProduct(VENUE_ID, PRODUCT_ID, 0.435, ORDER_ID, 'staff-1', [additionModifier] as any, { porPeso: true })
 
     // La receta consume por kilo → recibe los kilos pesados.
     expect(deductStockForRecipe).toHaveBeenCalledWith(
@@ -94,9 +94,21 @@ describe('deductInventoryForProduct — escala del modificador ADDITION en venta
       mockProduct({ trackInventory: false, inventoryMethod: null, recipe: null, soldByWeight: true }),
     )
 
-    await deductInventoryForProduct(VENUE_ID, PRODUCT_ID, 2.5, ORDER_ID, 'staff-1', [additionModifier] as any)
+    await deductInventoryForProduct(VENUE_ID, PRODUCT_ID, 2.5, ORDER_ID, 'staff-1', [additionModifier] as any, { porPeso: true })
 
     expect(deductStockForRecipe).not.toHaveBeenCalled()
+    expect(deductStockForModifiers).toHaveBeenCalledWith(VENUE_ID, 1, expect.anything(), ORDER_ID, 'staff-1', undefined, undefined)
+  })
+
+  it('🔴 vendida en 2 piezas y hoy el producto va por kilo: los extras son de las 2 piezas', async () => {
+    prismaMock.product.findUnique.mockResolvedValue(mockProduct({ soldByWeight: true }))
+    await deductInventoryForProduct(VENUE_ID, PRODUCT_ID, 2, ORDER_ID, 'staff-1', [additionModifier] as any, { porPeso: false })
+    expect(deductStockForModifiers).toHaveBeenCalledWith(VENUE_ID, 2, expect.anything(), ORDER_ID, 'staff-1', undefined, undefined)
+  })
+
+  it('🔴 vendida por medio kilo y hoy el producto va por pieza: un extra entero, no medio', async () => {
+    prismaMock.product.findUnique.mockResolvedValue(mockProduct({ soldByWeight: false }))
+    await deductInventoryForProduct(VENUE_ID, PRODUCT_ID, 0.5, ORDER_ID, 'staff-1', [additionModifier] as any, { porPeso: true })
     expect(deductStockForModifiers).toHaveBeenCalledWith(VENUE_ID, 1, expect.anything(), ORDER_ID, 'staff-1', undefined, undefined)
   })
 
