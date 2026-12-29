@@ -4,7 +4,7 @@
  * el catálogo maestro. Importar el menú nunca le cambia el tipo a lo que se reserva.
  */
 import type { Request, Response } from 'express'
-import { ProductType } from '@prisma/client'
+import { type Prisma, ProductType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { updateProduct as updateProductMovil } from '@/controllers/mobile/product.mobile.controller'
@@ -12,6 +12,7 @@ import { importMenu } from '@/services/dashboard/menu.dashboard.service'
 import { persistCatalogPublicationTx } from '@/services/master-catalog/catalogPublicationPersistence.service'
 import { createClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { countAppointmentOccupancy } from '@/services/dashboard/reservationAvailability.service'
+import { lockAppointmentVenue } from '@/services/dashboard/appointmentStaffAssignment.service'
 import { createReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { exigirTipoSinReservas } from '@/services/reservation/tipoConReservas'
 import { crearNegocio, type NegocioDePrueba } from '../product-variants/fixtures'
@@ -265,28 +266,81 @@ describe('lo que sigue igual', () => {
 })
 
 describe('🔴 a la vez: nunca quedan los dos', () => {
-  it.each(['APPOINTMENTS_SERVICE', 'CLASS'] as const)(
-    'lo que se está guardando de un %s termina antes, y el cambio ya lo ve',
+  /** Corre el cambio mientras `guardar` sigue a medias, y contesta en qué acabó. */
+  const mientrasSeGuarda = async (id: string, guardar: (tx: Prisma.TransactionClient) => Promise<unknown>, esperaMs = 500) => {
+    let cambio: Promise<unknown> | undefined
+    await prisma.$transaction(async tx => {
+      await guardar(tx)
+      cambio = panel(id, 'REGULAR').catch(e => e)
+      await new Promise(r => setTimeout(r, esperaMs))
+    })
+    return cambio
+  }
+  const horas = () => ({ startsAt: enHoras(24), endsAt: enHoras(25) })
+
+  it.each(['CLASS', 'EVENT', 'SERVICE'] as const)(
+    'la primera sesión o reserva de un %s, que no pasa por el candado de la agenda',
     async type => {
       const { id } = await producto(type)
-      const horas = { startsAt: enHoras(24), endsAt: enHoras(25) }
-      let cambio: Promise<unknown> | undefined
-      await prisma.$transaction(async tx => {
-        if (type === 'CLASS') {
-          await tx.classSession.create({ data: { venueId: n.venueId, productId: id, ...horas, duration: 60, capacity: 5 } })
-        } else {
-          const codigos = { confirmationCode: `C-${Date.now()}`, cancelSecret: `c-${Date.now()}`, status: 'CONFIRMED' as const }
-          await tx.reservation.create({
-            data: { venueId: n.venueId, productId: id, ...horas, blockedEndsAt: horas.endsAt, ...codigos, duration: 60, guestName: 'Ana' },
-          })
-        }
-        cambio = panel(id, 'REGULAR').catch(e => e)
-        await new Promise(r => setTimeout(r, 500))
-      })
-      expect(await cambio).toMatchObject(NO_SE_PUEDE)
+      const deEse = { venueId: n.venueId, productId: id, ...horas(), duration: 60 }
+      const codigos = { confirmationCode: `C-${Date.now()}`, cancelSecret: `c-${Date.now()}`, status: 'CONFIRMED' as const }
+      const guardar = (tx: Prisma.TransactionClient) =>
+        type === 'CLASS'
+          ? tx.classSession.create({ data: { ...deEse, capacity: 5 } })
+          : tx.reservation.create({ data: { ...deEse, ...codigos, blockedEndsAt: deEse.endsAt, guestName: 'Ana' } })
+      expect(await mientrasSeGuarda(id, guardar)).toMatchObject(NO_SE_PUEDE)
       expect(await tipo(id)).toBe(type)
     },
   )
+
+  it('🔴 una cita de ayer que se mueve a mañana', async () => {
+    const { id } = await producto('APPOINTMENTS_SERVICE')
+    const { id: citaId } = await cita(id, { startsAt: enHoras(-25), endsAt: enHoras(-24), blockedEndsAt: enHoras(-24) })
+    const mover = async (tx: Prisma.TransactionClient) => {
+      await lockAppointmentVenue(tx, n.venueId)
+      await tx.reservation.update({ where: { id: citaId }, data: { ...horas(), blockedEndsAt: enHoras(25) } })
+    }
+    expect(await mientrasSeGuarda(id, mover)).toMatchObject(NO_SE_PUEDE)
+    expect([await tipo(id), await ocupadas()]).toEqual(['APPOINTMENTS_SERVICE', 1])
+  })
+
+  it('🔴 un apartado nuevo, y el que se alarga para pagar cuando ya se le acababa el tiempo', async () => {
+    const { id } = await producto('APPOINTMENTS_SERVICE')
+    const apartar = async (tx: Prisma.TransactionClient) => {
+      await lockAppointmentVenue(tx, n.venueId)
+      return tx.slotHold.create({ data: { venueId: n.venueId, productIds: [id], ...horas(), expiresAt: enHoras(1) } })
+    }
+    expect(await mientrasSeGuarda(id, apartar)).toMatchObject(NO_SE_PUEDE)
+    await prisma.slotHold.deleteMany({ where: { venueId: n.venueId } })
+    const { id: apartadoId } = await apartado(id, 0.2 / 60)
+    const alargar = async (tx: Prisma.TransactionClient) => {
+      await lockAppointmentVenue(tx, n.venueId)
+      await tx.slotHold.update({ where: { id: apartadoId }, data: { expiresAt: enHoras(1) } })
+      await new Promise(r => setTimeout(r, 400))
+    }
+    expect(await mientrasSeGuarda(id, alargar)).toMatchObject(NO_SE_PUEDE)
+    expect(await tipo(id)).toBe('APPOINTMENTS_SERVICE')
+  })
+
+  it.each(['APPOINTMENTS_SERVICE', 'CLASS'] as const)('si un %s sigue ocupado, no espera más de 1.5 s y lo dice', async type => {
+    const { id, name } = await producto(type)
+    const usarlo = (tx: Prisma.TransactionClient) =>
+      type === 'CLASS' ? tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${id} FOR KEY SHARE` : lockAppointmentVenue(tx, n.venueId)
+    const inicio = Date.now()
+    let tardo = 0
+    const cambio = await prisma.$transaction(async tx => {
+      await usarlo(tx)
+      const e = await panel(id, 'REGULAR').catch(e => e)
+      tardo = Date.now() - inicio
+      return e
+    })
+    expect(cambio).toMatchObject({
+      statusCode: 409,
+      message: `«${name}» se está usando en este momento. Intenta de nuevo en unos segundos.`,
+    })
+    expect(tardo).toBeLessThan(3_000)
+    expect(await tipo(id)).toBe(type)
+  })
 
   it.each([
     ['el panel', panel],
