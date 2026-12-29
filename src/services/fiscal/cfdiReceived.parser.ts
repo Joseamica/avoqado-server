@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 
 import { BadRequestError } from '../../errors/AppError'
@@ -50,6 +51,8 @@ export interface CfdiReceived {
   currency: string
   /** `TipoCambio` tal cual (pesos por una unidad de `currency`); `null` si falta o no es un número mayor a cero. */
   tipoCambio: string | null
+  /** El `Total` del XML tal cual: una moneda puede traer 3 decimales y `expense.totalCents` ya los redondeó. */
+  total: string
   cfdiType: string
 }
 
@@ -192,31 +195,27 @@ export function lecturaFiscalDelXml(xml: string): {
 }
 
 /**
- * Parsea un CFDI 4.0 recibido para el Buzón de gastos, que sólo necesita totales. `ourRfc` = RFC del contribuyente receptor (debe coincidir).
- *
- * `Expense` guarda centavos MXN, sin moneda: un XML que no está en pesos se rechaza, nunca entra 1 a 1 (hz:57ef22f9:D2). Un total de 0
- * (complemento de pago, moneda XXX) sigue de largo: `createExpense` lo detiene con su propio aviso.
+ * Por qué un CFDI recibido no se puede guardar en el Buzón de gastos: `Expense` guarda centavos MXN, sin moneda, así que un importe en otra
+ * nunca entra 1 a 1 (hz:57ef22f9:D2). `null` = está en pesos. Un total de 0 (complemento de pago, moneda XXX) sigue de largo: `createExpense`
+ * lo detiene con su propio aviso.
  */
-export function parseCfdiXml(xml: string, ourRfc: string): CreateExpenseInput {
-  const { expense, currency, tipoCambio } = parseCfdiReceived(xml, ourRfc)
-  if (currency === 'MXN' || expense.totalCents === 0) return expense
+export function avisoSiNoEstaEnPesos({ expense, currency, total, tipoCambio, cfdiType }: CfdiReceived): string | null {
+  if (currency === 'MXN' || expense.totalCents === 0) return null
 
   // «Registrar gasto» sólo da de alta gastos: a una nota de crédito no se le sugiere, entraría sumando.
-  const noSeGuardo = `y no se guardó.${expense.comprobanteTipo === 'INGRESO' ? ' Usa «Registrar gasto» y pon sus importes en pesos.' : ''}`
-  if (!/^[A-Z]{3}$/.test(currency) || currency === 'XXX') {
-    throw new BadRequestError(`Este XML no dice que sus importes estén en pesos, ${noSeGuardo}`)
-  }
-  const enPesos = (Math.round(expense.totalCents * Number(tipoCambio)) / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-  throw new BadRequestError(
-    `Esta factura está en ${currency}, no en pesos, ${noSeGuardo}` +
-      (tipoCambio ? ` La factura trae un tipo de cambio de ${tipoCambio}: su total son $${enPesos} pesos.` : ''),
-  )
+  const noSeGuardo = `y no se guardó.${cfdiType === 'I' ? ' Usa «Registrar gasto» con sus importes en pesos y su UUID.' : ''}`
+  if (!/^[A-Z]{3}$/.test(currency) || currency === 'XXX') return `Este XML no dice que sus importes estén en pesos, ${noSeGuardo}`
+
+  const aviso = `Esta factura está en ${currency}, no en pesos, ${noSeGuardo}`
+  if (!tipoCambio) return aviso
+  const enPesos = Number(new Prisma.Decimal(total).mul(tipoCambio).toFixed(2)).toLocaleString('en-US', { minimumFractionDigits: 2 })
+  return `${aviso} La factura trae un tipo de cambio de ${tipoCambio}: su total son $${enPesos} pesos.`
 }
 
-/** Igual que `parseCfdiXml`, más el detalle de renglones que la conciliación necesita. */
+/**
+ * Lee un CFDI 4.0 recibido: sus totales y el detalle de renglones que la conciliación necesita. `ourRfc` = RFC del contribuyente receptor
+ * (debe coincidir). Los importes van en la moneda del XML (`currency`).
+ */
 export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   const c = comprobanteDesdeXml(xml)
 
@@ -327,7 +326,9 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   return {
     expense,
     conceptos,
-    tipoCambio: esDecimal(tipoCambio) && Number(tipoCambio) > 0 ? tipoCambio : null,
+    total: String(c['@_Total'] ?? '0').trim(),
+    // Formato del Anexo 20: hasta 18 enteros y 6 decimales.
+    tipoCambio: /^\d{1,18}(\.\d{1,6})?$/.test(tipoCambio) && Number(tipoCambio) > 0 ? tipoCambio : null,
     cfdiType: String(c['@_TipoDeComprobante'] ?? '')
       .trim()
       .toUpperCase(),

@@ -11,7 +11,7 @@ import {
 import { BadRequestError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
-import { parseCfdiXml } from './cfdiReceived.parser'
+import { avisoSiNoEstaEnPesos, parseCfdiReceived } from './cfdiReceived.parser'
 import { suggestsFixedAsset } from './assetTypeCatalog'
 import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service'
 
@@ -28,6 +28,7 @@ import { resolveScopeOrNull, type CatalogScope } from './chartOfAccounts.service
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const YA_REGISTRADO = 'Este gasto ya fue registrado (folio fiscal o comprobante duplicado).'
 
 /** RFC genérico de extranjeros y de "público en general" del SAT. */
 const RFC_EXTRANJERO = 'XEXX010101000'
@@ -387,7 +388,7 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
     return { ...mapExpense(created), fixedAssetSuggestion }
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-      throw new BadRequestError('Este gasto ya fue registrado (folio fiscal o comprobante duplicado).')
+      throw new BadRequestError(YA_REGISTRADO)
     }
     throw e
   }
@@ -468,8 +469,17 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   if (!scope) {
     throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   }
-  const input = parseCfdiXml(xml, scope.rfc)
-  return createExpense(venueId, { ...input, venueId }, actor)
+  const cfdi = parseCfdiReceived(xml, scope.rfc)
+  const aviso = avisoSiNoEstaEnPesos(cfdi)
+  if (aviso) {
+    // Si ya la registraron a mano con su UUID, se dice eso: el aviso les pediría registrarla otra vez.
+    const yaEsta = await prisma.expense.findFirst({
+      where: { organizationId: scope.organizationId, rfc: scope.rfc, dedupeKey: buildDedupeKey(cfdi.expense) },
+      select: { id: true },
+    })
+    throw new BadRequestError(yaEsta ? YA_REGISTRADO : aviso)
+  }
+  return createExpense(venueId, { ...cfdi.expense, venueId }, actor)
 }
 
 export interface AcreditableResult {
