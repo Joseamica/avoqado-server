@@ -8,7 +8,10 @@ const mockCuenta = jest.fn()
 const mockCreditos = jest.fn()
 // Encendido: así se ve que la ficha dice lo que diga el interruptor, y no un valor fijo.
 jest.mock('@/services/reservation/seOfrecePedirAnticipo', () => ({ SE_OFRECE_PEDIR_ANTICIPO: true }))
-jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({ totalDeLaLlegada: (...a: unknown[]) => mockTotal(...a) }))
+jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({
+  totalDeLaLlegada: (...a: unknown[]) => mockTotal(...a),
+  topeDelAnticipo: (...a: unknown[]) => mockTotal(...a),
+}))
 jest.mock('@/services/reservation/loYaPagadoDeLaReserva', () => ({ creditosDeLaReserva: (...a: unknown[]) => mockCreditos(...a) }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({ canVenueChargeOnline: (...a: unknown[]) => mockCobraEnLinea(...a) }))
 jest.mock('@/services/reservation/createOrderFromReservation', () => ({

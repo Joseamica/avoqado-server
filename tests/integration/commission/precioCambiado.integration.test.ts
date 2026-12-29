@@ -29,6 +29,7 @@ import {
   procesarEfectos,
   type VentaDePrueba,
 } from './_mundoComisiones'
+import { withSerializableRetry } from '@/utils/serializableRetry'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 
@@ -109,7 +110,9 @@ async function llegaReserva(productId: string, lugares: number, extra?: { price:
       ...(extra ? { modifiers: { create: { productId, name: 'Esmalte', quantity: 1, ...extra } } } : {}),
     },
   })
-  const llegada = await prisma.$transaction(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }))
+  const llegada = await withSerializableRetry(tx => createOrderFromReservation(tx, { reservationId, venueId: m.venueId }), {
+    reintentarInterbloqueo: true,
+  })
   return llegada!.orderId
 }
 /** Un producto del negocio, sin venta. */

@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client'
 import { zonaDelNegocio } from '@/services/exports/horaDelNegocio'
 import { calculateDiscountCents } from '@/services/shared/discount.service'
 import { elegirRegla, reglasDeCaja, type ReglaConAlcance } from '@/services/shared/reglasDeCaja'
-import { aCentavos } from '@/services/shared/repartoDescuento'
+import { aCentavos, repartirConTopes } from '@/services/shared/repartoDescuento'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
 import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
 
@@ -247,7 +247,7 @@ export async function cuentaDeLaLlegada(
 /**
  * hz:2eb4740a:D15 · Los descuentos que el dueño marcó para que la caja los ponga sola, según la hora de la CITA: llegar antes o tarde no lo
  * cambia. La rebaja nunca deja la cuenta por debajo del anticipo que se le va a descontar: lo que la clienta ya pagó de más no quedaría en
- * ninguna cuenta (la misma razón de D8, arriba).
+ * ninguna cuenta (la misma razón de D8, arriba). Tampoco en $0 (un 99.99 % de $10 redondea a los $10): sin total no nace cuenta.
  */
 async function ponerAutomaticos(
   tx: Prisma.TransactionClient,
@@ -258,20 +258,22 @@ async function ponerAutomaticos(
 ) {
   const reglas = await reglasDeCaja(tx, venueId, horaDeLaCita)
   const zona = reglas.length > 0 ? await zonaDelNegocio(venueId, tx) : ''
-  const cabe = Math.max(0, aCentavos(subtotal) - aCentavos(anticipo))
-  let toca = 0
-  let puesto = 0
-  const rebajados = lines.map((l): ConSuAutomatico => {
+  const candidatos = lines.map(l => {
     const regla = elegirRegla(reglas, { id: l.productId, categoryId: l.categoryId }, horaDeLaCita, zona)
-    if (!regla) return { ...l, automatico: null }
-    const suya = calculateDiscountCents({ type: 'PERCENTAGE', value: regla.value }, aCentavos(l.total))
-    const centavos = Math.min(suya, cabe - puesto)
-    toca += suya
-    puesto += centavos
-    return { ...l, automatico: centavos > 0 ? { regla, pesos: centavos / 100 } : null }
+    return { regla, centavos: regla ? calculateDiscountCents({ type: 'PERCENTAGE', value: regla.value }, aCentavos(l.total)) : 0 }
   })
-  const pesos = (centavos: number) => new Prisma.Decimal(centavos).div(100)
-  return { rebajados, descuento: pesos(puesto), descuentoQueNoCupo: pesos(toca - puesto) }
+  const cabe = aCentavos(subtotal) - Math.max(1, aCentavos(anticipo))
+  const puestos = repartirConTopes(
+    cabe,
+    candidatos.map(c => ({ peso: c.centavos, tope: c.centavos })),
+  )
+  const rebajados = lines.map((l, i): ConSuAutomatico => {
+    const { regla } = candidatos[i]
+    return { ...l, automatico: regla && puestos[i] > 0 ? { regla, pesos: puestos[i] / 100 } : null }
+  })
+  const suma = (centavos: number[]) => new Prisma.Decimal(centavos.reduce((s, c) => s + c, 0)).div(100)
+  const descuento = suma(puestos)
+  return { rebajados, descuento, descuentoQueNoCupo: suma(candidatos.map(c => c.centavos)).sub(descuento) }
 }
 
 /** La cuenta que abriría la llegada de esta reserva. `null`: no abriría (sin servicio, o es de un pase: la visita la paga su app). */
@@ -294,6 +296,15 @@ export async function cuentaPrevista(tx: Prisma.TransactionClient, { venueId, re
   if (!reservation || reservation.aggregatorBooking) return null
   return cuentaDeLaLlegada(tx, { venueId, reservationId, reservation })
 }
+
+/**
+ * Hasta cuánto puede ser el anticipo de esta reserva: su precio, sin el descuento que se pone solo. Ése se decide al llegar y cede ante lo ya
+ * pagado; medirlo aquí dejaría muerta la liga que la clienta ya tiene si mueven su cita a un día con descuento (hz:2eb4740a:D15).
+ */
+export const topeDelAnticipo = async (
+  tx: Prisma.TransactionClient,
+  cita: { venueId: string; reservationId: string },
+): Promise<Prisma.Decimal | null> => (await cuentaPrevista(tx, cita))?.subtotal ?? null
 
 /** Lo que cobraría la llegada de esta reserva. `null`: no abriría cuenta. */
 export const totalDeLaLlegada = async (

@@ -11,8 +11,10 @@ import { Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import { addAttendee } from '@/services/dashboard/classSession.dashboard.service'
+import { updateReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
+import { depositPayable, pedirEnTx } from '@/services/reservation/anticipoDelPersonal.service'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import {
@@ -200,6 +202,19 @@ describe('🔴 la cuenta de la cita nace con el descuento que toca a la hora de 
     expect(dinero(await llega(id))).toEqual(['300.00', '60.00', '240.00', '240.00'])
   })
 
+  it('la promoción terminó entre la hora de su cita y su llegada: la clienta que llega tarde la conserva', async () => {
+    await marca({ validUntil: new Date(Date.now() - 5 * MINUTO) })
+    const tarde = { startsAt: new Date(Date.now() - 10 * MINUTO), endsAt: new Date(Date.now() + 50 * MINUTO) }
+    expect(dinero(await llega(await cita(await servicio(300), tarde)))).toEqual(['300.00', '60.00', '240.00', '240.00'])
+  })
+
+  it('99.99 % de $10 redondea a los $10: la cuenta nace en un centavo, nunca desaparece la venta', async () => {
+    const id = await marca({ value: 99.99 })
+    const cuenta = await llega(await cita(await servicio(10)))
+    expect(dinero(cuenta)).toEqual(['10.00', '9.99', '0.01', '0.01'])
+    expect(await usos(id)).toBe(1)
+  })
+
   it('una clase con «ya está aquí» también, con la hora de la clase', async () => {
     const yoga = await servicio(250, { type: 'CLASS' })
     const id = await marca({ targetItemIds: [yoga], ...LA_CITA() })
@@ -253,6 +268,49 @@ describe('🔴 con lo que ya pagó en línea', () => {
       expect(await usos(id)).toBe(rebaja === '0.00' ? 0 : 1)
     },
   )
+
+  it.each([
+    // [anticipo, rebaja de cada servicio]
+    [190, ['5.00', '5.00']],
+    [199.99, ['0.00', '0.01']],
+  ])('dos servicios de $100 con 20 %% y $%d ya pagados: lo que cabe se reparte entre los dos', async (anticipo, rebajas) => {
+    const servicios = [await servicio(100), await servicio(100)]
+    const id = await marca()
+    const cuenta = await llega(await cita(servicios[0], { productIds: servicios, ...pagado(anticipo) }))
+    expect(dinero(cuenta)).toEqual(['200.00', (200 - anticipo).toFixed(2), anticipo.toFixed(2), '0.00'])
+    expect(cuenta.items.map(i => enPesos(i.discountAmount)).sort()).toEqual(rebajas)
+    // Sin rebaja no hay fila ni uso.
+    const filas = rebajas.filter(x => x !== '0.00').length
+    expect(cuenta.orderDiscounts).toHaveLength(filas)
+    expect(await usos(id)).toBe(filas)
+  })
+
+  it('dejó $90 de $100 y el dueño bajó el precio a $80: el descuento no aumenta lo que quedó sin aplicar', async () => {
+    const corte = await servicio(100)
+    await new Promise(r => setTimeout(r, 15)) // el historial de precios se fecha en milisegundos
+    const id = await cita(corte, pagado(90))
+    await new Promise(r => setTimeout(r, 15))
+    await prisma.product.update({ where: { id: corte }, data: { price: 80 } })
+    await marca()
+    const cuenta = await llega(id)
+    expect(dinero(cuenta)).toEqual(['80.00', '0.00', '80.00', '0.00'])
+    expect(await aplicado(cuenta.id)).toEqual([expect.objectContaining({ notApplied: '10.00', discountNotApplied: '16.00' })])
+  })
+
+  // Antes de llegar, el anticipo se mide contra el precio de la cita, como hoy: si no, mover la cita a un día con descuento dejaría muerta
+  // la liga que la clienta ya tiene, y la ficha diría un precio que no se deja pedir. Lo que sobre se recorta al abrir la cuenta.
+  it('la liga de $280 que ya le mandaron sigue sirviendo si mueven la cita a un día con descuento', async () => {
+    await marca(LA_CITA())
+    const reservationId = await cita(await servicio(300), {
+      startsAt: new Date(Date.now() + 26 * 60 * MINUTO),
+      endsAt: new Date(Date.now() + 27 * 60 * MINUTO),
+    })
+    await prisma.$transaction(tx => pedirEnTx(tx, { venueId: m.venueId, reservationId, amount: new Prisma.Decimal(280) }, true))
+    const hora = { startsAt: new Date(Date.now() + 60 * MINUTO), endsAt: new Date(Date.now() + 120 * MINUTO) }
+    await updateReservation(m.venueId, reservationId, hora, { writeOrigin: 'DASHBOARD' }, m.owner)
+    const movida = await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId } })
+    expect(await depositPayable(movida, prisma, () => true)).toEqual({ ok: true, motivo: null })
+  })
 
   it('un anticipo que ya se devolvió no recorta la rebaja', async () => {
     await marca()

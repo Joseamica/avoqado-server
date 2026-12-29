@@ -187,6 +187,7 @@ describe('Reservation Dashboard Service', () => {
     prismaMock.aggregatorConnection.findMany.mockResolvedValue([])
     // Cancelar devuelve el paquete dentro de su transacción: sin canjes, no hay nada que devolver.
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
+    prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: sin descuentos que se pongan solos
     // D6: el detalle le pone nombre a los autores del historial; sin personal en la base, ninguno.
     prismaMock.staff.findMany.mockResolvedValue([])
     prismaMock.$transaction.mockImplementation(async (arg: any) => {
