@@ -230,6 +230,17 @@ describe('importMenu arma familias (V8)', () => {
     expect((await porSku(n, 'PL-S')).productGroupId).toBeNull()
   })
 
+  it('hz:3b3000c9:D4: una talla que el archivo trae como servicio conserva su tipo, y sí recibe sus existencias y su duración', async () => {
+    const n = await negocio()
+    await importMenu(n.venueId, archivo(n, [talla('SV-S', 'S')]), n.actor)
+    const { type } = await porSku(n, 'SV-S')
+    const fila = suelto('SV-S', { type: 'SERVICE' as any, trackInventory: true, currentStock: 5, duration: 20 } as any)
+    await importMenu(n.venueId, archivo(n, [fila]), n.actor)
+    const quedo = await porSku(n, 'SV-S')
+    expect(quedo).toMatchObject({ type, trackInventory: true, inventoryMethod: 'QUANTITY', duration: 20 })
+    expect(Number(quedo.inventory?.currentStock)).toBe(5)
+  })
+
   it('re-importar no crea nada', async () => {
     const n = await negocio()
     const filas = [talla('RE-S', 'S'), talla('RE-M', 'M')]
