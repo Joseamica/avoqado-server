@@ -189,6 +189,42 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
     expect(cancelDeliveryOrder).toHaveBeenCalledWith('uuid-uber-1', 'UBER_EATS', 'el negocio no pudo prepararlo: OUT_OF_ITEMS', 'staff1')
   })
 
+  it('🔴 dos tablets: la segunda leyó el pedido vivo antes de que la primera lo cancelara ⇒ a Uber le llega UN aviso', async () => {
+    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+    venta({ externalId: 'UBER_EATS:uuid-uber-1' })
+    canal('UBER_EATS', 'store-uber')
+    ;(prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({ status: 'CANCELLED' }) // releído con la reserva en mano
+
+    const r = await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS')
+
+    expect(r).toEqual({ outcome: 'ALREADY_DONE' })
+    expect(api).not.toHaveBeenCalled()
+    expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+  })
+
+  it.each(['al leerlo', 'con la reserva en mano'])('🔴 ya avisado «listo» (%s) ⇒ NO se cancela y se dice por qué', async cuando => {
+    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+    const listo = { readyReportedAt: new Date() }
+    venta({ externalId: 'UBER_EATS:uuid-uber-1', ...(cuando === 'al leerlo' ? listo : {}) })
+    canal('UBER_EATS', 'store-uber')
+    if (cuando !== 'al leerlo') (prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({ status: 'CONFIRMED', ...listo })
+
+    expect(await denyDeliveryOrder('venue1', 'order1')).toEqual({
+      outcome: 'PROVEEDOR_NO_CANCELA',
+      mensaje: expect.stringContaining('ya se marcó listo'),
+    })
+    expect(api).not.toHaveBeenCalled()
+    expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+  })
+
+  it('🔴 aceptado A MANO en Rappi (la venta sigue PENDING) ⇒ también dice qué hacer, sin rechazo que Rappi no admite', async () => {
+    venta({ status: 'PENDING' })
+
+    expect(await denyDeliveryOrder('venue1', 'order1')).toEqual({ outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_RAPPI_SOPORTE })
+    expect(mockRechazarPedidoRappi).not.toHaveBeenCalled()
+    expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+  })
+
   it('Uber que rechaza la cancelación ⇒ FAILED y NO se cancela en Avoqado (como hoy)', async () => {
     ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
     venta({ externalId: 'UBER_EATS:uuid-uber-1' })

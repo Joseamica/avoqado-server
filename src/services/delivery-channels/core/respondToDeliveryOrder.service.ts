@@ -79,8 +79,8 @@ async function conReserva(
   op: OperacionDeReparto,
   llamar: () => Promise<ActionResult>,
   aplicar?: (tx: Prisma.TransactionClient, r: ActionResult) => Promise<unknown>,
-  /** Se revisa YA con la reserva en mano: lo que otro terminó entre la lectura y la reserva no se repite. */
-  yaHecho?: () => Promise<boolean>,
+  /** Se revisa YA con la reserva en mano: lo que otro terminó entre la lectura y la reserva no se repite. `null` = sigue. */
+  yaNoToca?: () => Promise<RespuestaPedido | null>,
 ): Promise<Salida> {
   const reserva = await tomarReserva(orderId, op)
   if (!reserva.ok) {
@@ -96,7 +96,8 @@ async function conReserva(
     // Con la reserva en mano nadie abre un retiro nuevo: lo que haya aquí ya estaba en curso.
     const retiros = await prisma.deliveryLineAction.count({ where: { orderId, status: { in: ['PENDING', 'UNCERTAIN'] } } })
     if (retiros > 0) return { tipo: 'BLOQUEADA', respuesta: { outcome: 'LINE_ACTION_IN_PROGRESS' } }
-    if (yaHecho && (await yaHecho())) return { tipo: 'BLOQUEADA', respuesta: { outcome: 'ALREADY_DONE' } }
+    const respuesta = yaNoToca && (await yaNoToca())
+    if (respuesta) return { tipo: 'BLOQUEADA', respuesta }
 
     const r = await llamar()
     const aTiempo = await withDeliveryOrderLock(orderId, async tx => {
@@ -241,7 +242,10 @@ export async function markDeliveryOrderReady(venueId: string, orderId: string): 
         ? tx.order.updateMany({ where: { id: orderId, readyReportedAt: null }, data: { readyReportedAt: new Date() } })
         : Promise.resolve(),
     // El 2xx del bump pudo acreditarse entre la lectura de arriba y la reserva: no se manda otro /ready.
-    async () => Boolean((await prisma.order.findUnique({ where: { id: orderId }, select: { readyReportedAt: true } }))?.readyReportedAt),
+    async () =>
+      (await prisma.order.findUnique({ where: { id: orderId }, select: { readyReportedAt: true } }))?.readyReportedAt
+        ? { outcome: 'ALREADY_DONE' }
+        : null,
   )
   // Reserva tomada: el aviso se omite y `readyReportedAt` queda nulo para que el job lo reintente.
   if (s.tipo === 'BLOQUEADA') return s.respuesta
@@ -323,6 +327,16 @@ export async function acceptDeliveryOrder(venueId: string, orderId: string, staf
   return { outcome: 'ACCEPTED' }
 }
 
+const TEXTO_YA_ESTABA_LISTO =
+  'Este pedido ya se marcó listo: desde aquí ya no se cancela. Si hace falta, pídeselo al soporte de la app de delivery.'
+
+/** Lo que ya no se cancela, y qué contestar. Se revisa al leer el pedido y otra vez con la reserva en mano (dos tablets a la vez). */
+function yaNoSeCancela(o: { status: OrderStatus; readyReportedAt: Date | null } | null): RespuestaPedido | null {
+  if (o?.status === OrderStatus.CANCELLED) return { outcome: 'ALREADY_DONE' }
+  if (o?.readyReportedAt) return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_YA_ESTABA_LISTO }
+  return null
+}
+
 /**
  * "No puedo prepararlo."
  *
@@ -341,10 +355,13 @@ export async function denyDeliveryOrder(
 ): Promise<RespuestaPedido> {
   const ctx = await contexto(venueId, orderId)
   if (!ctx) return { outcome: 'NOT_A_DELIVERY_ORDER' }
-  if (ctx.order.status === OrderStatus.CANCELLED) return { outcome: 'ALREADY_DONE' }
+  const sinCancelar = yaNoSeCancela(ctx.order)
+  if (sinCancelar) return sinCancelar
+  const releer = async () =>
+    yaNoSeCancela(await prisma.order.findUnique({ where: { id: orderId }, select: { status: true, readyReportedAt: true } }))
 
-  // CONFIRMED significa que ya le dijimos que sí al proveedor: el camino es cancelar.
-  const yaAceptado = ctx.order.status === OrderStatus.CONFIRMED
+  // Ya le dijimos que sí al proveedor: el camino es cancelar. 🔴 Aceptado A MANO la venta sigue PENDING: lo dice `providerAcceptedAt`.
+  const yaAceptado = ctx.order.status === OrderStatus.CONFIRMED || ctx.order.providerAcceptedAt !== null
 
   if (yaAceptado) {
     // 🔴 F2: si el proveedor no cancela por API, NO se cancela en Avoqado. Antes se fingía un `{ ok: true, status: 0 }` y la
@@ -367,7 +384,8 @@ export async function denyDeliveryOrder(
       })
       return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje }
     }
-    const s = await conReserva(venueId, orderId, 'DENY', () => ctx.adapter.cancelOrder!(ctx.externalOrderId, ctx.storeId, motivo))
+    const cancelar = () => ctx.adapter.cancelOrder!(ctx.externalOrderId, ctx.storeId, motivo)
+    const s = await conReserva(venueId, orderId, 'DENY', cancelar, undefined, releer)
     if (s.tipo === 'BLOQUEADA') return s.respuesta
     if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
     if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
@@ -379,7 +397,8 @@ export async function denyDeliveryOrder(
   }
 
   if (typeof ctx.adapter.denyOrder !== 'function') return { outcome: 'FAILED', error: 'PROVEEDOR_SIN_RECHAZAR' }
-  const s = await conReserva(venueId, orderId, 'DENY', () => ctx.adapter.denyOrder!(ctx.externalOrderId, ctx.storeId, motivo))
+  const rechazar = () => ctx.adapter.denyOrder!(ctx.externalOrderId, ctx.storeId, motivo)
+  const s = await conReserva(venueId, orderId, 'DENY', rechazar, undefined, releer)
   if (s.tipo === 'BLOQUEADA') return s.respuesta
   if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
   if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }

@@ -113,6 +113,23 @@ describe('responder a un pedido de marketplace desde el POS', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CANCELLED')
   })
 
+  it('🔴 canal MANUAL: aceptado A MANO y luego cancelado ⇒ CANCELACIÓN (la venta sigue PENDING, pero Uber ya oyó que sí)', async () => {
+    // hz:8bb3aa34:D1. `accept` sólo estampa `providerAcceptedAt`; decidir por el estado mandaba `deny` sobre un pedido aceptado, Uber
+    // contestaba que no y «Cancelar pedido» fallaba siempre en la cocina.
+    jest.spyOn(uberAdapter, 'acceptOrder').mockResolvedValue(ok)
+    const spyDeny = jest.spyOn(uberAdapter, 'denyOrder').mockResolvedValue({ ok: false, status: 409, raw: '' })
+    const spyCancel = jest.spyOn(uberAdapter, 'cancelOrder').mockResolvedValue(ok)
+    const o = await nuevaOrden(OrderStatus.PENDING, `UBER_EATS:manual-${Date.now()}`)
+    expect((await acceptDeliveryOrder(venueId, o.id, 'staff-1')).outcome).toBe('ACCEPTED')
+
+    const r = await denyDeliveryOrder(venueId, o.id, 'TOO_BUSY', 'staff-1')
+
+    expect(r.outcome).toBe('CANCELLED')
+    expect(spyCancel).toHaveBeenCalledTimes(1)
+    expect(spyDeny).not.toHaveBeenCalled()
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CANCELLED')
+  })
+
   it('una orden que NO es de delivery no se toca', async () => {
     const o = await nuevaOrden(OrderStatus.PENDING, `mostrador-${Date.now()}`)
     expect((await acceptDeliveryOrder(venueId, o.id)).outcome).toBe('NOT_A_DELIVERY_ORDER')
