@@ -137,6 +137,9 @@ async function requireScope(venueId: string): Promise<CatalogScope> {
 
 const isInt = (n: number) => Number.isInteger(n)
 
+/** Clave de 2 dígitos del catálogo del SAT. 99 es «por definir»: no dice con qué se pagó. */
+const FORMA_DE_PAGO = /^(?!99)\d{2}$/
+
 /** Forma de pago '01' = efectivo (catálogo SAT). Cualquier otra ⇒ banco. */
 export function isCashForma(formaPago: string | null | undefined): boolean {
   return (formaPago ?? '').trim() === '01'
@@ -247,8 +250,14 @@ function mapExpense(e: {
  * RFC del proveedor, deriva el tipo de tercero y deduplica por folio fiscal. Idempotente por
  * (org, rfc, uuid) y (org, rfc, dedupeKey).
  */
-export async function createExpense(venueId: string, input: CreateExpenseInput, actor: { staffId?: string | null }): Promise<ExpenseDTO> {
-  const scope = await requireScope(venueId)
+export async function createExpense(
+  venueId: string,
+  input: CreateExpenseInput,
+  actor: { staffId?: string | null },
+  /** El contribuyente contra el que ya se validó el comprobante; sin él, el de la sucursal en este momento. */
+  contribuyente?: CatalogScope,
+): Promise<ExpenseDTO> {
+  const scope = contribuyente ?? (await requireScope(venueId))
 
   // --- Validación de forma ---
   const proveedorRfc = (input.proveedorRfc ?? '').toUpperCase().trim()
@@ -316,7 +325,7 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
   const paid = input.paid ?? metodoPago === 'PUE'
 
   // Deducibilidad por DEFAULT (LISR 27-III, ver `efectivoNoDeducible`). Siempre se puede forzar con `deducible`/`ivaAcreditable`
-  // explícitos. El IVA acreditable sigue a la deducibilidad.
+  // explícitos. Sin deducción no hay IVA acreditable (LIVA 5-I), aunque lo pidan suelto.
   const deducible = input.deducible ?? !(paid && efectivoNoDeducible({ formaPago: input.formaPago, categoria, totalCents }))
 
   let paymentStatus: ExpensePaymentStatus = 'UNPAID'
@@ -366,7 +375,7 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
         totalCents,
         taxBreakdown: input.taxBreakdown ?? Prisma.JsonNull,
         deducible,
-        ivaAcreditable: input.ivaAcreditable ?? deducible,
+        ivaAcreditable: deducible && (input.ivaAcreditable ?? true),
         paymentStatus,
         paidCents,
         paidPeriod,
@@ -478,15 +487,12 @@ const CLAVES_DE_COMBUSTIBLE = new Set(['15101505', '15101514', '15101515'])
  * de createExpense (cuadre, dedupe por UUID, estado de pago).
  */
 export async function importExpenseFromXml(venueId: string, xml: string, actor: { staffId?: string | null }): Promise<ExpenseDTO> {
-  const scope = await resolveScopeOrNull(venueId)
-  if (!scope) {
-    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
-  }
+  const scope = await requireScope(venueId)
   const { expense, conceptos } = parseCfdiReceived(xml, scope.rfc)
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
-  // De contado pero sin decir con qué (falta FormaPago, o 99): queda pendiente y al marcarlo pagado se pregunta; pagado saldría del banco.
-  const sinForma = !expense.formaPago || expense.formaPago === '99'
-  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor)
+  // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
+  const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMA_DE_PAGO.test(expense.formaPago ?? '')
+  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope)
 }
 
 export interface AcreditableResult {

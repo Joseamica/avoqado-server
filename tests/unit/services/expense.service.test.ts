@@ -19,7 +19,13 @@ jest.mock('../../../src/utils/prismaClient', () => ({
 }))
 
 import prisma from '../../../src/utils/prismaClient'
-import { createExpense, listExpenses, deriveTipoTercero, getAcreditablePagado } from '../../../src/services/fiscal/expense.service'
+import {
+  createExpense,
+  importExpenseFromXml,
+  listExpenses,
+  deriveTipoTercero,
+  getAcreditablePagado,
+} from '../../../src/services/fiscal/expense.service'
 
 const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
@@ -135,10 +141,23 @@ describe('createExpense', () => {
       expect(deduc()).toMatchObject({ deducible: false, ivaAcreditable: false })
     })
 
+    it('sin deducción no hay IVA acreditable aunque lo pidan suelto (LIVA 5-I)', async () => {
+      const e = await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', ivaAcreditable: true }, { staffId: 's' })
+      expect(e).toMatchObject({ deducible: false, ivaAcreditable: false })
+    })
+
     it('override explícito gana sobre el default (efectivo > $2,000 marcado deducible)', async () => {
       await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', deducible: true }, { staffId: 's' })
       expect(deduc().deducible).toBe(true)
     })
+  })
+
+  it('la sucursal cambia de RFC mientras se importa un XML: se guarda en el RFC contra el que se validó', async () => {
+    p.venue.findUnique.mockResolvedValueOnce({ organizationId: 'org1', rfc: 'EKU9003173C9', type: 'AUTO_SERVICE' })
+    p.venue.findUnique.mockResolvedValue({ organizationId: 'org1', rfc: 'OTRO010101AB1', type: 'AUTO_SERVICE' })
+    const xml = `<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-06-10T10:00:00" TipoDeComprobante="I" MetodoPago="PUE" FormaPago="03" Moneda="MXN" SubTotal="100.00" Total="100.00"><cfdi:Emisor Rfc="AAA010101AAA" Nombre="Proveedor" RegimenFiscal="601"/><cfdi:Receptor Rfc="EKU9003173C9" UsoCFDI="G03"/><cfdi:Complemento><tfd:TimbreFiscalDigital UUID="6F9619FF-8B86-4D01-B42D-00CF4FC964F7"/></cfdi:Complemento></cfdi:Comprobante>`
+    await importExpenseFromXml('v1', xml, { staffId: 's' })
+    expect(p.expense.create.mock.calls[0][0].data.rfc).toBe('EKU9003173C9')
   })
 
   it('invariante: el comprobante que no cuadra → BadRequestError', async () => {

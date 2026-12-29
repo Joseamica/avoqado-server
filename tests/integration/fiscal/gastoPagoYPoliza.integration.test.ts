@@ -107,8 +107,8 @@ describe('gasto, póliza y pago a la vez', () => {
     })
   })
 
-  const xmlDe = (clave: string, uuid: string, forma = 'FormaPago="01"') => `<?xml version="1.0" encoding="UTF-8"?>
-<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-04-10T10:00:00" TipoDeComprobante="I" MetodoPago="PUE" ${forma} Moneda="MXN" SubTotal="1000.00" Total="1160.00">
+  const xmlDe = (clave: string, uuid: string, forma = 'FormaPago="01"', tipo = 'I') => `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-04-10T10:00:00" TipoDeComprobante="${tipo}" MetodoPago="PUE" ${forma} Moneda="MXN" SubTotal="1000.00" Total="1160.00">
   <cfdi:Emisor Rfc="GAS010101AB1" Nombre="GASOLINERA" RegimenFiscal="601"/>
   <cfdi:Receptor Rfc="${x.rfc}" UsoCFDI="G03"/>
   <cfdi:Conceptos><cfdi:Concepto ClaveProdServ="${clave}" Cantidad="1" ValorUnitario="1000.00" Importe="1000.00" Descripcion="Concepto"/></cfdi:Conceptos>
@@ -124,15 +124,21 @@ describe('gasto, póliza y pago a la vez', () => {
     expect(gasLp).toMatchObject({ categoria: 'GASTO_GENERAL', deducible: true, ivaAcreditable: true })
   })
 
-  it('factura de contado que no dice con qué se pagó (sin FormaPago, o 99): entra pendiente, no como pagada desde el banco', async () => {
+  it('factura de contado que no dice con qué se pagó (sin FormaPago, 99 o una clave que no existe): entra pendiente, no como pagada desde el banco', async () => {
     const casos = [
       ['', '6F9619FF-8B86-4D01-B42D-00CF4FC964F3'],
       ['FormaPago="99"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F4'],
+      ['FormaPago="1"', '6F9619FF-8B86-4D01-B42D-00CF4FC964F5'],
     ]
     for (const [forma, uuid] of casos) {
       const e = await importExpenseFromXml(x.venueId, xmlDe('15101514', uuid, forma), nadie)
       expect(e).toMatchObject({ metodoPago: 'PUE', paymentStatus: 'UNPAID', categoria: 'COMBUSTIBLE' })
     }
+  })
+
+  it('nota de crédito del proveedor sin forma de pago: no es una compra, no se pide pagarla', async () => {
+    const e = await importExpenseFromXml(x.venueId, xmlDe('84111506', '6F9619FF-8B86-4D01-B42D-00CF4FC964F6', 'FormaPago="99"', 'E'), nadie)
+    expect(e).toMatchObject({ comprobanteTipo: 'EGRESO', paymentStatus: 'PAID' })
   })
 
   it('dos lo pagan a la vez, uno en efectivo y otro por transferencia: el gasto y la póliza dicen lo mismo', async () => {
