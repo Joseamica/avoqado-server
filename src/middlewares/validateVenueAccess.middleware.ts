@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import { resolveUserRoleForVenue } from './checkPermission.middleware'
+import { cierreDeSesionSinAcceso } from './sinAccesoALaSucursal'
 import logger from '../config/logger'
 
 /**
@@ -77,7 +78,8 @@ export async function requireVenueMembership(req: Request, res: Response, next: 
 
     if (!role) {
       logger.warn(`🔒 [VENUE ACCESS] staff ${authContext.userId} intentó entrar al venue ${targetVenueId} sin pertenecer`)
-      res.status(403).json({ success: false, message: 'No tienes acceso a este establecimiento' })
+      const cierre = await cierreDeSesionSinAcceso(req, targetVenueId)
+      res.status(cierre ? 401 : 403).json(cierre ?? { success: false, message: 'No tienes acceso a este establecimiento' })
       return
     }
 

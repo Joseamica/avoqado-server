@@ -104,18 +104,16 @@ describe('refreshAccessToken — el venue de la sesión', () => {
     expect(venueDelTokenEmitido()).toBe('venue_primero')
   })
 
-  it('ignora un venue que el staff ya NO tiene activo y no se queda sin sesión', async () => {
-    // Lo echaron de ese local: el token viejo lo sigue nombrando, pero ya no
-    // aparece en `venues`. Debe degradar al primero, no dejarlo sin entrar.
+  it('a quien echaron de ese local se le cierra la sesión: al volver a entrar cae en el suyo (hz:4c6cc82a:D19)', async () => {
+    // Antes degradaba al primero «para no dejarlo sin entrar»: la caja seguía pintando el local viejo con la llave de otro.
     jest.spyOn(jwtService, 'verifyRefreshToken').mockReturnValue({
       sub: STAFF.id,
       tokenId: 't1',
       venueId: 'venue_del_que_lo_sacaron',
     } as any)
 
-    await refreshAccessToken('cualquier-refresh')
-
-    expect(venueDelTokenEmitido()).toBe('venue_primero')
+    await expect(refreshAccessToken('cualquier-refresh')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 })
 

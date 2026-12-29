@@ -8,13 +8,16 @@
  * - Passkey (WebAuthn) authentication for passwordless login
  */
 
-import { AuthMethod, type Prisma, type VenueStatus, type Session } from '@prisma/client'
+import { AuthMethod, StaffRole, type Prisma, type VenueStatus, type Session } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import crypto from 'crypto'
 import { AuthenticationError, BadRequestError, ForbiddenError } from '../../errors/AppError'
 import * as jwtService from '../../jwt.service'
+import { resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
+import { SIN_ACCESO_A_LA_SUCURSAL } from '@/middlewares/sinAccesoALaSucursal'
 import { superadminSinSesion } from '@/services/access/sesionDeSuperadmin'
+import { esCorreoDemo } from '@/services/demo/candadoDemo'
 import { activarSiPendiente, codigoDeSesionCerrada, createSession, motivoDelCierre, revokeSession } from '@/services/auth/session.service'
 import { huellaDeContrasena } from '@/services/onboarding/boletoDeAlta'
 import { comprobarContrasena } from '@/services/auth/comprobarContrasena'
@@ -901,6 +904,12 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
 // TOKEN REFRESH
 // ============================================================================
 
+/** Quien entra a una sucursal sin fila propia ahí: un SUPERADMIN, la dueña de la organización o el usuario del demo (su negocio se recrea a diario). */
+async function conservaPuestoSinFila(staff: { id: string; email: string; venues: { role: StaffRole }[] }, venueId: string) {
+  if (esCorreoDemo(staff.email) || staff.venues.some(v => v.role === StaffRole.SUPERADMIN)) return true
+  return !!(await resolveUserRoleForVenue({ userId: staff.id, targetVenueId: venueId })).role
+}
+
 /**
  * Refresh access token using refresh token
  * Mobile apps send refresh token in request body (not cookies)
@@ -1008,12 +1017,13 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     throw new AuthenticationError('Usuario no encontrado')
   }
 
-  if (!staff.active) {
-    throw new AuthenticationError('Cuenta desactivada')
-  }
+  // hz:4c6cc82a:D19: mismo código que la sucursal suspendida (D8, abajo): con él las cajas publicadas enseñan el texto al cerrar la sesión.
+  const sinAcceso = () => new AuthenticationError(SIN_ACCESO_A_LA_SUCURSAL, 'VENUE_NOT_OPERATIONAL')
+  if (!staff.active) throw sinAcceso()
 
   // 3. Get first active venue
   if (staff.venues.length === 0) {
+    if (!requestedVenueId) throw sinAcceso()
     throw new ForbiddenError('No tienes acceso a ninguna sucursal')
   }
 
@@ -1048,6 +1058,9 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // anterior pudo dejarle una llave de otra sucursal (Codex D14 r1 #1 y #2). Con la suya operativa, regresa a ella.
   const venueDeLaSesion = session?.authMethod === AuthMethod.PIN ? session.venueId : payload.venueId
   const sesionEn = requested ?? (venueDeLaSesion ? staff.venues.find(v => v.venueId === venueDeLaSesion) : undefined)
+  // hz:4c6cc82a:D19 (28-dic): le quitaron el acceso a la sucursal de su sesión. Caer a otra suya le daba una llave de B a una caja que sigue
+  // pintando A: todo se le negaba y nunca salía. Se corta con el motivo y al volver a entrar cae en la suya. Va antes de la guarda de PIN.
+  if (!requested && venueDeLaSesion && !sesionEn && !(await conservaPuestoSinFila(staff, venueDeLaSesion))) throw sinAcceso()
   if (sesionEn && altaSinTerminar(sesionEn.venue)) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
   if (requested && !OPERATIONAL_VENUE_STATUSES.includes(requested.venue.status)) {
     throw new ForbiddenError('Esta sucursal no está operativa')

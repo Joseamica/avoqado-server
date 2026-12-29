@@ -24,6 +24,7 @@ import * as grants from '@/services/auth/refreshGrant.service'
 import * as sessionService from '@/services/auth/session.service'
 import { refreshAccessToken } from '@/services/mobile/auth.mobile.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { DOMINIO_DEMO } from '@/services/demo/candadoDemo'
 import { refresh } from '@/controllers/mobile/auth.mobile.controller'
 
 jest.mock('@/services/auth/refreshGrant.service')
@@ -91,6 +92,12 @@ function verificaComoTokenLegacy(venueId = 'venue_actual') {
   } as any)
 }
 
+/** Dueña de la organización: conserva su puesto en la sucursal aunque no tenga fila propia ahí. */
+function duenaDeLaOrg() {
+  prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org_1' })
+  prismaMock.staffOrganization.findUnique.mockResolvedValue({ role: 'OWNER', isActive: true })
+}
+
 /** El venueId que quedó sellado en el access token que se acaba de emitir. */
 function venueDelTokenEmitido(): string {
   const call = (jwtService.generateAccessToken as jest.Mock).mock.calls.at(-1)!
@@ -112,6 +119,9 @@ beforeEach(() => {
   prismaMock.session.findUnique.mockReset()
   prismaMock.session.updateMany.mockReset()
   prismaMock.session.updateMany.mockResolvedValue({ count: 1 })
+  prismaMock.staffVenue.findUnique.mockReset().mockResolvedValue(null)
+  prismaMock.venue.findUnique.mockReset().mockResolvedValue({ organizationId: 'org_1' })
+  prismaMock.staffOrganization.findUnique.mockReset().mockResolvedValue(null)
   primeStaff()
   primeSesion()
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access-nuevo')
@@ -173,22 +183,6 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
       () => null,
       e => e,
     )
-
-  // hz:77a30fe8:D8: antes leía «Para cambiar de sucursal…», que no era lo que pasó. El motivo va en el bloque de abajo.
-  it('🔴 sesión PIN a la que le quitaron el acceso a su sucursal: el mismo rechazo que pedir otra, sin rotar ni emitir nada', async () => {
-    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
-    const pedida = await rechazo('otro_venue')
-
-    primeStaff({ venues: [venue('otro_venue')] } as any)
-    const caida = await rechazo()
-
-    expect(caida).toMatchObject({ statusCode: 403, message: 'Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.' })
-    expect(caida.constructor).toBe(pedida.constructor)
-    expect({ message: caida.message, code: caida.code }).toEqual({ message: pedida.message, code: pedida.code })
-    expect(grants.rotateGrant).not.toHaveBeenCalled()
-    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
-    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
-  })
 
   it('una sesión PIN con su sucursal operativa renueva en ella, igual que hoy', async () => {
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
@@ -320,6 +314,70 @@ describe('refresco: con la sucursal de la sesión suspendida no se cae a otra en
   })
 })
 
+// hz:4c6cc82a:D19 (28-dic). El caso: la CAJERA cobra en A y el DUEÑO le quita el acceso a A. Si trabajaba también en B, el SERVIDOR le daba
+// en silencio la llave de B: la caja seguía pintando A y negándole todo, sin sacarla nunca.
+describe('refresco: a quien le quitaron el acceso a la sucursal de su sesión se le cierra, con el motivo', () => {
+  const espera401 = async () => {
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'VENUE_NOT_OPERATIONAL', // con este código las cajas publicadas enseñan el texto (D8)
+      message: 'Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.',
+    })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
+    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  }
+
+  describe.each(['PASSWORD', 'BIOMETRIC', 'GOOGLE', 'PIN'])('sesión %s', authMethod => {
+    it.each([
+      ['sigue activa en otra sucursal', { venues: [venue('otro_venue')] }],
+      ['no le queda ninguna', { venues: [] }],
+      ['le apagaron la cuenta entera', { active: false }],
+    ])('🔴 %s', async (_caso, staff) => {
+      primeSesion({ authMethod })
+      primeStaff(staff as any)
+
+      await espera401()
+    })
+  })
+
+  it('🔴 una llave sin sesión (anterior a las sesiones revocables) también', async () => {
+    verificaComoTokenLegacy('venue_actual')
+    primeStaff({ venues: [venue('otro_venue')] } as any)
+
+    await espera401()
+  })
+
+  it.each([
+    ['la dueña de la organización, sin fila propia ahí', () => duenaDeLaOrg(), [venue('otro_venue')]],
+    ['un SUPERADMIN de visita', () => undefined, [{ ...venue('otro_venue'), role: 'SUPERADMIN' }]],
+    [
+      'el usuario del demo, cuyo negocio se recrea cada noche',
+      () => primeStaff({ email: `cafe@${DOMINIO_DEMO}`, venues: [venue('otro_venue')] } as any),
+      null,
+    ],
+  ])('NO corta a %s: conserva su puesto', async (_caso, preparar, venues) => {
+    if (venues) primeStaff({ venues } as any)
+    preparar()
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
+  })
+
+  it('🔴 si la base no contesta al comprobarlo, no la saca: el error sube tal cual', async () => {
+    primeStaff({ venues: [venue('otro_venue')] } as any)
+    prismaMock.staffVenue.findUnique.mockRejectedValue(new Error('conexión caída'))
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('conexión caída')
+  })
+
+  it('pidiendo otra sucursal suya, cambia: es la salida de siempre', async () => {
+    primeStaff({ venues: [venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo', 'otro_venue')).resolves.toMatchObject({ venueId: 'otro_venue' })
+  })
+})
+
 // La fila de la Session NO se mueve de sucursal (Codex r1, 30-nov: moverla abría carreras con retransmisiones y relevos a
 // medias, y la sucursal de entrada dejaba de poder sacarla). hz:4e87da3e:D13: pero «Sacar aparato» en la sucursal a la
 // que se cambió tiene que encontrarla, así que se ANOTA en la fila (lista que sólo crece) la sucursal que la tablet PIDIÓ
@@ -357,7 +415,8 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
     expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 D13 Codex r2 y r3 · la sucursal que el SERVIDOR elige solo (ya no tiene acceso a la de su llave) NO se anota', async () => {
+  it('🔴 D13 Codex r2 y r3 · la sucursal que el SERVIDOR elige solo (el dueño de la org, sin fila en la de su llave) NO se anota', async () => {
+    duenaDeLaOrg()
     primeStaff({ venues: [venue('otro_venue')] } as any)
 
     await refreshAccessToken('refresh-viejo')
@@ -367,6 +426,7 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
   })
 
   it('🔴 D13 Codex r2 · elegida sola y la rotación falla (503): tampoco se anota', async () => {
+    duenaDeLaOrg()
     primeStaff({ venues: [venue('otro_venue')] } as any)
     ;(grants.rotateGrant as jest.Mock).mockRejectedValue(
       new ServiceUnavailableError('No pudimos renovar tu sesión.', 'SESSION_REFRESH_RETRY'),

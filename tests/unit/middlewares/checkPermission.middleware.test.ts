@@ -404,6 +404,58 @@ describe('checkPermission Middleware', () => {
       )
     })
 
+    // hz:4c6cc82a:D19: la CAJERA tiene la caja abierta y le quitan el acceso. El 403 sin código la caja lo leía como «te falta un
+    // permiso» y pedía el PIN del gerente. Con 401 la app renueva, el SERVIDOR lo niega y cierra su sesión con el motivo.
+    describe('la app de la caja pide en la sucursal de su propia llave y ya no tiene acceso', () => {
+      const puertas = [
+        ['checkPermission', () => checkPermission('menu:read')],
+        ['checkAnyPermission', () => checkAnyPermission(['menu:read', 'menu:update'])],
+        ['checkAllPermissions', () => checkAllPermissions(['menu:read', 'menu:update'])],
+      ] as const
+      // La llave de la caja (ANDROID, WINDOWS, iOS) va firmada con `origen: 'POS'`; la de la terminal y la del panel no la traen.
+      const DE_LA_CAJA = { userId: 'user_123', venueId: 'venue_123', orgId: 'org_123', role: 'CASHIER', origen: 'POS' }
+      const pedir = async (puerta: () => ReturnType<typeof checkPermission>, venueId = 'venue_123', llave: object = DE_LA_CAJA) => {
+        const req = { originalUrl: `/api/v1/mobile/venues/${venueId}/menu`, params: { venueId }, authContext: llave }
+        await puerta()(req as any, mockRes as Response, mockNext)
+        expect(mockNext).not.toHaveBeenCalled()
+      }
+
+      it.each(puertas)('🔴 %s: 401 «sesión cerrada» con el motivo', async (_n, puerta) => {
+        ;(prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue({ role: StaffRole.CASHIER, active: false })
+
+        await pedir(puerta)
+
+        expect(statusMock).toHaveBeenCalledWith(401)
+        expect(jsonMock).toHaveBeenCalledWith({
+          error: 'Unauthorized',
+          code: 'SESSION_CLOSED',
+          message: 'Ya no tienes acceso a esta sucursal. Pide a tu gerente que te active o entra con otra cuenta.',
+        })
+      })
+
+      // La TPV y el panel también llaman a rutas `/mobile/`: cerrarle la sesión a una terminal deja atorado su efectivo.
+      it.each([
+        ['pide OTRA sucursal: su sesión es buena, no se la saca', 'venue_b', DE_LA_CAJA],
+        ['es la terminal', 'venue_123', { ...DE_LA_CAJA, origen: undefined, terminalSerialNumber: 'AVQD-1' }],
+        ['es el panel', 'venue_123', { ...DE_LA_CAJA, origen: undefined }],
+      ])('🔴 403 de siempre si %s', async (_caso, venueId, llave) => {
+        ;(prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue(null)
+
+        await pedir(puertas[0][1], venueId, llave)
+
+        expect(statusMock).toHaveBeenCalledWith(403)
+        expect(jsonMock).toHaveBeenCalledWith({ error: 'Forbidden', message: 'No access to this venue' })
+      })
+
+      it('🔴 si la base no contesta NO cuenta como baja: nunca 401', async () => {
+        ;(prisma.staffVenue.findUnique as jest.Mock).mockRejectedValue(new Error('conexión caída'))
+
+        await pedir(puertas[0][1])
+
+        expect(statusMock).not.toHaveBeenCalledWith(401)
+      })
+    })
+
     describe('x-venue-id header (org-scoped endpoints)', () => {
       it('uses x-venue-id header when no URL param is present', async () => {
         // Org-scoped endpoint: URL has no :venueId. Client passes header so the
