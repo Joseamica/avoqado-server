@@ -228,6 +228,8 @@ describe('mobile money writers own the lock and transaction', () => {
     )
     tx.$queryRaw.mockImplementation(async (query: TemplateStringsArray) => {
       const sql = query.join(' ')
+      // Cuántos hay sentados al juntar (hz:dfe25992:D22): lo prueba en Postgres reservations/cupo-de-mesas.
+      if (sql.includes('WITH RECURSIVE sube')) return []
       if (sql.includes('FROM "Venue"')) return [{ id: 'venue' }]
       if (sql.includes('FROM "Order"')) return [{ id: 'order' }, { id: 'source' }]
       // D25: unir toma el candado de comandas del origen y pasa sus comandas al destino; aquí no hay comandas.

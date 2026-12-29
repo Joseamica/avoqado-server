@@ -43,32 +43,32 @@ async function originalDe(tx: Prisma.TransactionClient, venueId: string, cuenta:
 }
 
 /**
- * La original puede ser una tercera cuenta, que esta operación no tiene tomada. Si en ese instante alguien la está cobrando o juntando, no se
- * escribe: este número nunca hace esperar al dinero ni se cruza con otro candado. La propia, ya tomada, siempre se escribe.
- */
-const guardar = (tx: Prisma.TransactionClient, venueId: string, original: string, cuantos: number) =>
-  tx.$executeRaw`
-    UPDATE "Order" SET "personasEnSuMesa" = ${cuantos}
-    WHERE id IN (SELECT id FROM "Order" WHERE id = ${original} AND "venueId" = ${venueId} FOR NO KEY UPDATE SKIP LOCKED)`
-
-/**
  * El MESERO dice cuántos son. Vale para el grupo si lo dice en su cuenta original o en la que se quedó con ella. En una parte, con la original
  * aparte, no se sabe si habla de todos o de los de esa cuenta: sigue el de la original.
  */
 export async function decirCuantosSonEnTx(tx: Prisma.TransactionClient, venueId: string, cuenta: string, cuantos: number): Promise<void> {
   const original = await originalDe(tx, venueId, cuenta)
-  if (original?.esToda) await guardar(tx, venueId, original.id, cuantos)
+  if (original?.esToda)
+    await tx.$executeRaw`UPDATE "Order" SET "personasEnSuMesa" = ${cuantos} WHERE id = ${original.id} AND "venueId" = ${venueId}`
 }
 
 /**
  * Se van a juntar dos cuentas: es de dinero, no de sillas, así que los de la que queda son los que ya eran. Los de otra reserva se siguen
  * contando aparte, y los de una parte de otra comida ya cuentan en ella; los de una comida entera sin reserva son del mismo grupo, y si dice
  * más, son más. Va ANTES de tocar las cuentas: ahí `covers` todavía es el de cada una.
+ *
+ * La original puede ser una tercera cuenta, que esta operación no tiene tomada: sólo se toca si son más, y se compara con lo que diga en el
+ * momento de escribir (si alguien la está cobrando o corrigiendo, espera a que acabe).
  */
 export async function juntarCuantosSonEnTx(tx: Prisma.TransactionClient, venueId: string, queda: string, seJunta: string): Promise<void> {
   const suya = await originalDe(tx, venueId, queda)
   const otra = await originalDe(tx, venueId, seJunta)
   if (!suya || !otra) return
-  const delMismoGrupo = otra.esToda && !otra.reserva ? (otra.cuantos ?? 0) : 0
-  await guardar(tx, venueId, suya.id, Math.max(suya.cuantos ?? 0, delMismoGrupo))
+  const traen = otra.esToda && !otra.reserva ? (otra.cuantos ?? 0) : 0
+  const sonMas = Prisma.sql`${traen}::int > COALESCE(
+    (SELECT ${CUANTOS_SON} FROM (SELECT 1) uno LEFT JOIN "Reservation" r ON r.id = o."reservationId"), 0)`
+  await tx.$executeRaw`
+    UPDATE "Order" o
+    SET "personasEnSuMesa" = CASE WHEN ${sonMas} THEN ${traen}::int ELSE COALESCE(o."personasEnSuMesa", o.covers, 0) END
+    WHERE o.id = ${suya.id} AND o."venueId" = ${venueId} AND (o.id = ${queda} OR ${sonMas})`
 }

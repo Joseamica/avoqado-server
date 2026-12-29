@@ -9,6 +9,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import * as panel from '@/controllers/dashboard/reservation.dashboard.controller'
 import { mergeOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { juntarCuantosSonEnTx } from '@/services/reservation/cuantosSon'
 import { updateGuestInfo } from '@/services/tpv/order.tpv.service'
 import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 
@@ -1472,32 +1473,84 @@ describe('quién está sentado ahora', () => {
           expect((await reservar(6, h(19))).status).toBe(409)
         })
 
-        it('mientras alguien cobra la original en su mesa, juntarle otra a la separada, ya en otra mesa, no espera al cobro', async () => {
-          const [a, b] = await mesas([2, 6])
-          const cuenta = await otraCuenta(a.id, h(18), 2)
+        // Dos personas a la vez (r20): la original sigue abierta en la mesa A y su parte está en la B, con la cuenta de bebidas del mismo grupo.
+        const enDosMesas = async (enBebidas: number) => {
+          await ajustes({ tableDurationMin: 120 })
+          const [a, b] = await mesas([2, 2, 2])
+          const suya = (await recepcion(2, h(18), { tableId: a.id, duration: 120, endsAt: h(20) })).body
+          const cuenta = await llego(a.id, h(18), suya.id)
           const [separada] = await dividirPorPuesto(cuenta, h(18, 5))
           await moveOrderToTable(venueId, separada, b.id)
-          const bebidas = await otraCuenta(b.id, h(18, 10), 6)
+          const bebidas = await otraCuenta(b.id, h(18, 10), enBebidas)
           await conProducto(bebidas)
-          let yaCobro = () => {}
-          const cobrando = new Promise<void>(listo => (yaCobro = listo))
-          let tomada = () => {}
-          const conCandado = new Promise<void>(listo => (tomada = listo))
-          const cobro = prisma.$transaction(
-            async tx => {
-              await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${cuenta} FOR UPDATE`
-              tomada()
-              await cobrando
-            },
-            { timeout: 15_000 },
-          )
-          await conCandado
+          return { cuenta, separada, bebidas }
+        }
+        /** Quien cobra la original la tiene tomada hasta que se llama `acaba`. */
+        const cobrando = async (cuenta: string) => {
+          let acaba = () => {}
+          const fin = new Promise<void>(listo => (acaba = listo))
+          let cobro: Promise<unknown> = Promise.resolve()
+          await new Promise<void>((tomada, falla) => {
+            cobro = prisma.$transaction(
+              async tx => {
+                await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${cuenta} FOR UPDATE`
+                tomada()
+                await fin
+              },
+              { timeout: 15_000 },
+            )
+            cobro.catch(falla)
+          })
+          return { acaba, cobro }
+        }
+
+        it('CAJERA cobra en la original mientras el MESERO junta en la otra mesa las bebidas de 6: siguen siendo 6 (r20 #2)', async () => {
+          const { cuenta, separada, bebidas } = await enDosMesas(6)
+          const { acaba, cobro } = await cobrando(cuenta)
+          const junta = mergeOrders(venueId, separada, bebidas)
+          await new Promise(r => setTimeout(r, 400))
+          acaba()
+          await Promise.all([cobro, junta])
+          son(18, 30)
+          expect(await horas(2)).not.toContain(iso(19))
+          expect((await reservar(2, h(19))).status).toBe(409)
+        })
+
+        it('si las bebidas no traen a nadie más, juntarlas no toca la original ni espera a quien la cobra', async () => {
+          const { cuenta, separada, bebidas } = await enDosMesas(2)
+          const { acaba, cobro } = await cobrando(cuenta)
           const junta = mergeOrders(venueId, separada, bebidas).then(() => 'ya')
           const quien = await Promise.race([junta, new Promise(r => setTimeout(() => r('espera al cobro'), 2_500))])
-          yaCobro()
+          acaba()
           await Promise.all([cobro, junta])
           expect(quien).toBe('ya')
+          son(18, 30)
+          expect(await horas(2)).toContain(iso(19))
         })
+
+        it.each([2, 4])(
+          'otro MESERO corrige la original a 6 justo mientras se juntan las bebidas de %i: manda lo que dijo (r20 #1)',
+          async enBebidas => {
+            const { cuenta, separada, bebidas } = await enDosMesas(enBebidas)
+            await prisma.$transaction(async tx => {
+              let leidas = 0
+              const enMedio = {
+                $queryRaw: async (...pregunta: Parameters<typeof tx.$queryRaw>) => {
+                  const filas = await tx.$queryRaw(...pregunta)
+                  if (++leidas === 2) await updateGuestInfo(venueId, cuenta, { covers: 6 }) // ya leyó cuántos eran y todavía no escribe
+                  return filas
+                },
+                $executeRaw: (...orden: Parameters<typeof tx.$executeRaw>) => tx.$executeRaw(...orden),
+              }
+              await juntarCuantosSonEnTx(enMedio as unknown as typeof tx, venueId, separada, bebidas)
+              expect(leidas).toBe(2)
+            })
+            await mergeOrders(venueId, separada, bebidas)
+            son(18, 30)
+            expect(await horas(2)).not.toContain(iso(19))
+            expect((await reservar(2, h(19))).status).toBe(409)
+          },
+        )
       })
 
       it('la ronda tardía de una cuenta separada y ya pagada se junta con la original: el grupo sigue en su mesa', async () => {
