@@ -101,6 +101,24 @@ describe('la terminal sube otra vez un «Pagar después» que se quedó sin resp
     expect(await cuentas(llave)).toMatchObject([{ payLater: true }])
   })
 
+  it('P1 el dueño subió el precio mientras la cuenta esperaba en la terminal: se guarda por lo que vio la clienta', async () => {
+    const llave = randomUUID()
+    const te = await prisma.product.create({
+      data: {
+        venueId,
+        categoryId: (await prisma.menuCategory.findFirstOrThrow({ where: { venueId } })).id,
+        sku: llave,
+        name: 'Té',
+        price: 50,
+      },
+    })
+    const catalogAt = new Date().toISOString()
+    await prisma.product.update({ where: { id: te.id }, data: { price: 80 } })
+
+    const items = [{ externalId: `${llave}:0`, productId: te.id, quantity: 2, displayedUnitPrice: 5000, catalogAt }]
+    expect(await subida(llave, { items })).toMatchObject({ total: 90 })
+  })
+
   it('subió horas después: en «Cuentas por cobrar» sale la hora en que se dejó', async () => {
     const llave = randomUUID()
     const cuandoSeDejo = new Date(Date.now() - 3 * 60 * 60 * 1000)
