@@ -1751,6 +1751,7 @@ export async function markNoShow(
   } = {},
 ) {
   const { deposit, procedencia } = opts
+  const creditPackService = await import('./creditPack.public.service')
   let updated: Awaited<ReturnType<typeof transitionReservation>>
   let aplicada = false
   try {
@@ -1761,14 +1762,28 @@ export async function markNoShow(
       markedBy,
       undefined,
       undefined,
-      // Junto con el estado: si decidir falla, la cita sigue como estaba y se repite.
-      deposit &&
-        (async (tx, marcada) => {
-          // Sólo lo que la ficha pregunta (`noShowOptions`): lo de quien pagó todo sigue ahí, con «Devolver» aparte.
-          const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true })
-          Object.assign(marcada, decidido.cita)
-          aplicada = decidido.resultado === 'APLICADA'
-        }),
+      // Junto con el estado: si algo de esto falla, la cita sigue como estaba y se repite.
+      async (tx, marcada) => {
+        // hz:2790c379:D5: la clase del paquete, si el negocio la devuelve. Iba después: un fallo dejaba la falta puesta y la clase perdida.
+        if (politicaConQueReservo(await getReservationSettings(venueId, tx, true), marcada).creditNoShowRefund) {
+          await creditPackService.refundCreditsForReservation(
+            {
+              venueId,
+              reservationId: marcada.id,
+              startsAt: marcada.startsAt,
+              // ALWAYS so noShow refund is full when the toggle is on
+              policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
+              reasonPrefix: NO_SHOW_REFUND_REASON_PREFIX,
+            },
+            tx,
+          )
+        }
+        if (!deposit) return
+        // Sólo lo que la ficha pregunta (`noShowOptions`): lo de quien pagó todo sigue ahí, con «Devolver» aparte.
+        const decidido = await decidirDeposito(tx, { venueId, reservationId, decision: deposit, soloSinDecidir: true })
+        Object.assign(marcada, decidido.cita)
+        aplicada = decidido.resultado === 'APLICADA'
+      },
       opts.startsAtVisto,
       opts.answersDepositQuestion ? tx => revisarRespuesta(tx, { venueId, reservationId }, 'NO_SHOW') : undefined,
       !!deposit,
@@ -1785,25 +1800,6 @@ export async function markNoShow(
   if (updated.depositRequestedAt) vencerLigasAlCancelar([updated])
 
   // hz:0e9fdf20:D4: lo que ya pagó no se retiene solo, ni con «Perder depósito al cancelar» prendido: lo decide una persona (`deposit`).
-
-  // Optional: refund credits on no-show if the venue policy says so.
-  try {
-    if (politicaConQueReservo(await getReservationSettings(venueId, undefined, true), updated).creditNoShowRefund) {
-      const creditPackService = await import('./creditPack.public.service')
-      await creditPackService.refundCreditsForReservation({
-        venueId,
-        reservationId: updated.id,
-        startsAt: updated.startsAt,
-        // ALWAYS so noShow refund is full when the toggle is on
-        policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
-        reasonPrefix: NO_SHOW_REFUND_REASON_PREFIX,
-        // A correction («sí llegó») may land between the NO_SHOW commit and this refund: then it must not write.
-        onlyIfReservationStatus: 'NO_SHOW',
-      })
-    }
-  } catch (err) {
-    logger.error(`❌ [CREDIT REFUND] No-show refund failed for ${updated.confirmationCode}`, err)
-  }
 
   return deposit && aplicada ? hacerLoDecidido(updated, deposit, markedBy, true, procedencia) : updated
 }
