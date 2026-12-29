@@ -2254,6 +2254,7 @@ export async function getRescheduleAvailability(req: Request, res: Response, nex
         excludeReservationId: reservation.id,
         fixedDurationMin: reservation.duration,
         serviceDay,
+        personasDeLaClienta: reservation.partySize,
       },
       settings,
       tz,

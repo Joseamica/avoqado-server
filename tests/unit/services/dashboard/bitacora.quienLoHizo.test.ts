@@ -48,6 +48,7 @@ beforeEach(() => {
   prismaMock.payment.findFirst.mockResolvedValue(cobro as any)
   prismaMock.payment.update.mockResolvedValue(cobro as any)
   prismaMock.discount.findFirst.mockResolvedValue({ id: 'd1', name: '10 %' } as any)
+  prismaMock.discount.delete.mockResolvedValue({ id: 'd1', venueId: V, name: '10 %', type: 'PERCENTAGE', value: 10, scope: 'ITEM' } as any)
   prismaMock.modifierGroup.findFirst.mockResolvedValue({ id: 'g1', name: 'Leches' } as any)
   prismaMock.permissionSet.findFirst.mockResolvedValue({ id: 's1', name: 'Caja', permissions: [], _count: { staffVenues: 1 } } as any)
   prismaMock.order.findFirst.mockResolvedValue(null)
@@ -61,7 +62,6 @@ beforeEach(() => {
 const ACCIONES: [string, () => Promise<unknown>][] = [
   ['PAYMENT_UPDATED', () => updatePayment(V, 'p1', { referenceNumber: 'R2' } as any)],
   ['PAYMENT_DELETED', () => deletePayment(V, 'p1')],
-  ['DISCOUNT_DELETED', () => deleteDiscount(V, 'd1')],
   ['MODIFIER_GROUP_DELETED', () => deleteModifierGroup(V, 'g1')],
   ['PERMISSION_SET_DELETED', () => borrarConjuntoDePermisos(V, 's1')],
   ['ROLE_CONFIG_RESET', () => resetRoleConfig(V, 'WAITER')],
@@ -78,16 +78,19 @@ describe('la Bitácora dice quién lo hizo', () => {
     expect(firmas()).toEqual([[accion, undefined]])
   })
 
-  it.each([
-    [PERSONA, PERSONA],
-    [undefined, null],
-    // Escribe directo en la tabla: el acceso de emergencia no es una ficha y su id rompería la llave foránea.
-    [MASTER_ADMIN_PRINCIPAL_ID, null],
-  ])('pausar referidos (escritura directa) como %s firma %s', async (quien, firma) => {
-    await como(quien, () => deactivateReferralProgram({ venueId: V, reason: 'temporada' }))
-    expect(prismaMock.activityLog.create.mock.calls.map(([a]: any) => [a.data.action, a.data.staffId])).toEqual([
-      ['REFERRAL_PROGRAM_DEACTIVATED', firma],
-    ])
+  describe.each<[string, () => Promise<unknown>]>([
+    ['REFERRAL_PROGRAM_DEACTIVATED', () => deactivateReferralProgram({ venueId: V, reason: 'temporada' })],
+    ['DISCOUNT_DELETED', () => deleteDiscount(V, 'd1')],
+  ])('%s (escritura directa, en su transacción)', (accion, hacer) => {
+    it.each([
+      [PERSONA, PERSONA],
+      [undefined, null],
+      // Escribe directo en la tabla: el acceso de emergencia no es una ficha y su id rompería la llave foránea.
+      [MASTER_ADMIN_PRINCIPAL_ID, null],
+    ])('como %s firma %s', async (quien, firma) => {
+      await como(quien, hacer)
+      expect(prismaMock.activityLog.create.mock.calls.map(([a]: any) => [a.data.action, a.data.staffId])).toEqual([[accion, firma]])
+    })
   })
 
   it.each([

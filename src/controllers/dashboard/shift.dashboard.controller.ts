@@ -20,6 +20,7 @@ export async function getShifts(req: Request, res: Response, next: NextFunction)
       staffId: req.query.staffId as string,
       startTime: req.query.startTime as string,
       endTime: req.query.endTime as string,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
     }
 
     const result = await shiftDashboardService.getShifts(venueId, page, pageSize, filters)
