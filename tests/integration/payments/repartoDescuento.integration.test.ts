@@ -495,6 +495,42 @@ describe('motor', () => {
     expect(await cabecera(orderId)).toEqual({ subtotal: 150, descuento: 15, total: 135, saldo: 135 })
   })
 
+  it('🔴 hz:2eb4740a:D6: 10 % por producto sin productos elegidos entra solo, crece con la ronda y se quita entero', async () => {
+    const todos = await prisma.discount.create({
+      data: {
+        venueId,
+        name: `10 % todos ${randomUUID()}`,
+        type: 'PERCENTAGE',
+        value: 10,
+        scope: 'ITEM',
+        targetItemIds: [],
+        isAutomatic: true,
+      },
+    })
+    try {
+      const orderId = await cuentaDeCafe()
+      const { applyAutomaticDiscounts, removeDiscountFromOrder } = await import('@/services/dashboard/discountEngine.service')
+      await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
+      expect(await cabecera(orderId)).toEqual({ subtotal: 100, descuento: 10, total: 90, saldo: 90 })
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+      await addItemsToOrder(venueId, orderId, [{ productId: llaveroId, quantity: 1 }], version)
+      const [cafe, llavero] = [await renglonDe(orderId, cafeId), await renglonDe(orderId, llaveroId)]
+      const [fila] = await filas(orderId)
+      expect(fila.reparto).toMatchObject({
+        ambito: { productos: [], categorias: [], todos: true },
+        ambitoPorRenglon: { [cafe.id]: true, [llavero.id]: true },
+        renglones: { [cafe.id]: 1000, [llavero.id]: Math.round(Number(llavero.total) * 10) },
+      })
+      const { subtotal, descuento, total } = await cabecera(orderId)
+      expect(descuento).toBeCloseTo(subtotal / 10, 2)
+      expect(total).toBeCloseTo(subtotal - descuento, 2)
+      await removeDiscountFromOrder(orderId, fila.id, staffId, venueId)
+      expect(await cabecera(orderId)).toMatchObject({ descuento: 0, total: subtotal, saldo: subtotal })
+    } finally {
+      await prisma.discount.update({ where: { id: todos.id }, data: { active: false } })
+    }
+  })
+
   async function cuentaConTope(tope: number) {
     const pct = await prisma.discount.create({
       data: { venueId, name: `10 % tope ${randomUUID()}`, type: 'PERCENTAGE', value: 10, scope: 'ORDER', maxDiscountAmount: tope },
