@@ -2308,6 +2308,7 @@ export async function addItemsToOrder(
             instanceId: ref.promotionInstanceId,
             selections: ref.selections,
             soldAt: combosVendidosEn ?? roundSentAt!,
+            deLaCola: combosVendidosEn !== undefined, // sólo la cola la manda
           },
           tx,
           {

@@ -52,6 +52,7 @@ jest.mock('@/middlewares/registerDevice.middleware', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { deleteDiscount } from '@/services/dashboard/discount.dashboard.service'
+import { archivePromotion, updatePromotion } from '@/services/dashboard/promotion.dashboard.service'
 
 const express = require('express') as typeof import('express')
 const request = require('supertest') as typeof import('supertest')
@@ -301,5 +302,134 @@ describe('hz:2eb4740a:D1 · la venta sin internet entra aunque el dueño ya haya
       expect((await subir(n, { items: [{ productId: n.productId, quantity: 1 }], orderDiscountId: id }, n.terminal)).status).toBe(400)
     }
     expect(await prisma.order.count({ where: { venueId: n.venueId } })).toBe(0)
+  })
+})
+
+/**
+ * 🔴 DINERO (hz:2790c379:D1): el 2×1 (o el combo) se cobró SIN INTERNET cuando estaba vigente y la venta subió después de que terminó. El
+ * SERVIDOR lo juzgaba con la hora de la SUBIDA: lo guardaba a precio de lista y la venta quedaba debiendo lo que nadie debe.
+ */
+describe('hz:2790c379:D1 · el 2×1 cobrado sin internet se juzga con la hora de la VENTA', () => {
+  const HORA = 3_600_000
+
+  const dosPorUno = async (n: Negocio, extra: Partial<Prisma.PromotionUncheckedCreateInput> = {}) => {
+    const promo = await prisma.promotion.create({
+      data: {
+        venueId: n.venueId,
+        name: '2x1 en café',
+        type: 'BUNDLE',
+        pricingMode: 'PER_UNIT',
+        status: 'PUBLISHED',
+        ...extra,
+        groups: { create: [{ name: 'Café', options: { create: [{ productId: n.productId, quantity: 2, chargedQuantity: 1 }] } }] },
+      },
+      include: { groups: { include: { options: true } } },
+    })
+    return { id: promo.id, groupId: promo.groups[0].id, optionId: promo.groups[0].options[0].id }
+  }
+  const conPromo = (p: { id: string; groupId: string; optionId: string }) => ({
+    items: [
+      {
+        promotionRef: {
+          promotionId: p.id,
+          promotionInstanceId: randomUUID(),
+          selections: [{ groupId: p.groupId, optionId: p.optionId }],
+        },
+      },
+    ],
+    total: 2135,
+  })
+  const comoQuedo = async (orderId: string) => {
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { promotions: true } })
+    return { total: Number(o.total), porRevisar: o.promotions.map(p => p.needsReview) }
+  }
+
+  it('🔴 terminó entre la venta y la subida: entra en lo que se cobró y no queda por revisar', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, { validUntil: new Date(Date.now() - HORA) })
+    const r = await subir(n, { ...conPromo(p), createdAtLocal: Date.now() - 2 * HORA })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
+  })
+
+  it('no cambia · ya había terminado cuando se vendió: precio de lista y por revisar', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, { validUntil: new Date(Date.now() - 3 * HORA) })
+    const r = await subir(n, { ...conPromo(p), createdAtLocal: Date.now() - 2 * HORA })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+  })
+
+  it('no cambia · CON internet manda la llegada, aunque el aparato diga otra hora', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, { validUntil: new Date(Date.now() - HORA) })
+    const r = await subir(n, { ...conPromo(p), isOfflineReplay: false, createdAtLocal: Date.now() - 2 * HORA })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+  })
+
+  // El panel siempre manda la estructura completa: aunque sólo cambie el nombre, los grupos nacen con ids nuevos.
+  const editar = (n: Negocio, id: string, cambio: Record<string, unknown> = {}) =>
+    updatePromotion(n.venueId, id, {
+      name: '2x1 en café',
+      groups: [{ name: 'Café', options: [{ productId: n.productId, quantity: 2, chargedQuantity: 1 }] }],
+      ...cambio,
+    } as Parameters<typeof updatePromotion>[2])
+  const aPrecioFijo = { pricingMode: 'FIXED_TOTAL', priceCents: 2135 } as const
+
+  it.each<[string, (n: Negocio, id: string) => Promise<unknown>]>([
+    ['le subió el precio', (n, id) => editar(n, id, { price: 40 })],
+    ['sólo le cambió el nombre', (n, id) => editar(n, id, { name: 'Dos cafés' })],
+    ['lo editó dos veces', async (n, id) => (await editar(n, id, { price: 30 }), editar(n, id, { price: 40 }))],
+    ['lo archivó', (n, id) => archivePromotion(n.venueId, id)],
+    ['lo editó y luego lo archivó', async (n, id) => (await editar(n, id, { price: 40 }), archivePromotion(n.venueId, id))],
+  ])('🔴 después de cobrarlo, el dueño %s: entra en lo que se cobró y no queda por revisar', async (_caso, cambio) => {
+    const n = await negocio()
+    const p = await dosPorUno(n, aPrecioFijo)
+    await cambio(n, p.id)
+    const r = await subir(n, conPromo(p))
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [false] })
+    const [vendida] = await prisma.orderPromotion.findMany({ where: { orderId: r.body.order.id } })
+    expect(vendida.snapshotJson).toMatchObject({ name: '2x1 en café', priceCents: 2135 })
+  })
+
+  it('vendido DESPUÉS del cambio, con la lista vieja en la caja sin internet: se respeta lo cobrado y queda por revisar', async () => {
+    const n = await negocio()
+    for (const cambio of [(id: string) => editar(n, id, { price: 40 }), (id: string) => archivePromotion(n.venueId, id)]) {
+      const p = await dosPorUno(n, aPrecioFijo)
+      await cambio(p.id)
+      const r = await subir(n, { ...conPromo(p), createdAtLocal: Date.now() })
+      expect([r.status, r.body.message]).toEqual([201, undefined])
+      expect(await comoQuedo(r.body.order.id)).toEqual({ total: 21.35, porRevisar: [true] })
+    }
+  })
+
+  it('el que ya traía la lista nueva entra con lo nuevo', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, aPrecioFijo)
+    const nueva = await editar(n, p.id, { price: 40 })
+    const elegido = { id: p.id, groupId: nueva.groups[0].id, optionId: nueva.groups[0].options[0].id }
+    const r = await subir(n, { ...conPromo(elegido), total: 4000, createdAtLocal: Date.now() })
+    expect([r.status, r.body.message]).toEqual([201, undefined])
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 40, porRevisar: [false] })
+  })
+
+  it('no cambia · CON internet: la opción vieja se rechaza y el archivado entra a precio de lista, por revisar', async () => {
+    const n = await negocio()
+    const editado = await dosPorUno(n, aPrecioFijo)
+    await editar(n, editado.id, { price: 40 })
+    expect((await subir(n, { ...conPromo(editado), isOfflineReplay: false })).status).toBe(400)
+    const archivado = await dosPorUno(n, aPrecioFijo)
+    await archivePromotion(n.venueId, archivado.id)
+    const r = await subir(n, { ...conPromo(archivado), isOfflineReplay: false })
+    expect(await comoQuedo(r.body.order.id)).toEqual({ total: 42.7, porRevisar: [true] })
+  })
+
+  it('no cambia · una opción inventada se rechaza también desde la cola', async () => {
+    const n = await negocio()
+    const p = await dosPorUno(n, aPrecioFijo)
+    await editar(n, p.id, { price: 40 })
+    expect((await subir(n, conPromo({ ...p, optionId: 'cinventado0000000000000001' }))).status).toBe(400)
   })
 })

@@ -3,6 +3,7 @@ import { Prisma, PromotionStatus } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { guardarVersionEnTx } from '@/services/promotions/versionesDeLaPromocion'
 import { validatePromotionForPublish, type PromotionDraft } from '@/services/promotions/validatePromotion'
 import type { CreatePromotionRequest, UpdatePromotionRequest } from '@/schemas/dashboard/promotion.schema'
 import { logAction } from './activity-log.service'
@@ -249,8 +250,9 @@ export async function updatePromotion(venueId: string, promotionId: string, data
 
   // Con groups: estructura completa se REEMPLAZA en una transacción (el editor
   // siempre manda todo; parchar grupo por grupo invita a estados imposibles).
-  // Lo ya vendido no se toca: OrderPromotion guarda snapshot.
+  // Lo ya vendido no se toca: OrderPromotion guarda snapshot. Lo cobrado sin internet que todavía no sube, tampoco: `guardarVersionEnTx`.
   const updated = await prisma.$transaction(async tx => {
+    await guardarVersionEnTx(tx, venueId, promotionId)
     if (data.groups) {
       await tx.promotionGroup.deleteMany({ where: { promotionId } })
     }
@@ -335,9 +337,12 @@ export async function archivePromotion(venueId: string, promotionId: string, sta
   if (row.status === 'ARCHIVED') {
     return toDto(row) // idempotente: archivar lo archivado es no-op
   }
-  const updated = await prisma.promotion.updateMany({
-    where: { id: promotionId, venueId, status: { in: ['DRAFT', 'PUBLISHED'] } },
-    data: { status: 'ARCHIVED' },
+  const updated = await prisma.$transaction(async tx => {
+    await guardarVersionEnTx(tx, venueId, promotionId)
+    return tx.promotion.updateMany({
+      where: { id: promotionId, venueId, status: { in: ['DRAFT', 'PUBLISHED'] } },
+      data: { status: 'ARCHIVED' },
+    })
   })
   if (updated.count > 0) {
     void logAction({ staffId, venueId, action: 'PROMOTION_ARCHIVED', entity: 'Promotion', entityId: promotionId, data: { name: row.name } })

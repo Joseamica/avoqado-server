@@ -8,6 +8,7 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
+import { updatePromotion } from '@/services/dashboard/promotion.dashboard.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { BadRequestError } from '@/errors/AppError'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
@@ -406,5 +407,29 @@ describe('ronda de combos sin red: entera o nada', () => {
     expect(filas[0]).toMatchObject({ modifierId: queso.id, name: 'Queso extra', quantity: 1 })
     expect(Number(filas[0].price)).toBe(15)
     expect(await prisma.orderItem.count({ where: { orderId, orderPromotion: { instanceId: a } } })).toBe(2)
+  })
+
+  // La última: le cambia los grupos al combo de la suite.
+  it('(10) hz:2790c379:D1 · el dueño editó el combo antes de que la ronda subiera: entra con lo que vio el cliente', async () => {
+    const { orderId, localOrderId } = await cuentaDeMesa()
+    const instancia = randomUUID()
+    const pedidaAntes = { ...ronda(localOrderId, [combo(instancia)]), createdAtLocal: Date.now() - 60_000 }
+    const productos = await prisma.promotionOption.findMany({ where: { group: { promotionId } }, select: { productId: true } })
+    await updatePromotion(venueId, promotionId, {
+      price: 120,
+      groups: productos.map((o, i) => ({
+        name: `Grupo ${i}`,
+        options: [{ productId: o.productId, quantity: 1, chargedQuantity: 1, priceDelta: 0 }],
+      })),
+    })
+
+    const [ack] = await processIntents(params([pedidaAntes]))
+
+    expect(ack).toMatchObject({ status: 'ACKED' })
+    expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).total)).toBe(90)
+    expect(await prisma.orderPromotion.findFirstOrThrow({ where: { orderId, instanceId: instancia } })).toMatchObject({
+      netCents: 9000,
+      needsReview: false,
+    })
   })
 })
