@@ -12,6 +12,7 @@ import {
 import {
   applyBufferToEndsAt,
   conSuPreparacion,
+  MAX_BOOKED_PRODUCTS,
   MAX_BUFFER_AFTER_MIN,
   resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
@@ -54,6 +55,35 @@ export function effectiveAppointmentPacing(pacingMaxFromSettings: number | null 
 }
 
 /**
+ * hz:bea1acdf:D2: cuántos lugares se ocupan A LA VEZ, como máximo, entre lo que toca un rato. Dos que van una después de la otra ocupan uno
+ * solo, también si una acaba a las 11:00 y la otra empieza a las 11:00. Recibe sólo lo que toca el rato: lo que ya estaba al empezar sigue
+ * ahí, así que el máximo siempre cae adentro.
+ */
+export function maximoALaVez(ocupan: { desde: Date; hasta: Date; lugares: number }[]): number {
+  const cambios = ocupan
+    .flatMap(o => [
+      { hora: o.desde.getTime(), lugares: o.lugares },
+      { hora: o.hasta.getTime(), lugares: -o.lugares },
+    ])
+    // A la misma hora, primero sale quien acaba.
+    .sort((a, b) => a.hora - b.hora || a.lugares - b.lugares)
+  let ahora = 0
+  let maximo = 0
+  for (const cambio of cambios) {
+    ahora += cambio.lugares
+    maximo = Math.max(maximo, ahora)
+  }
+  return maximo
+}
+
+/** Lo que una cita, un evento o un apartado de la lista le quita a la agenda: hasta el fin de su preparación, si la trae. */
+const ocupa = (fila: { startsAt: Date; endsAt: Date; blockedEndsAt?: Date | null }, lugares = 1) => ({
+  desde: fila.startsAt,
+  hasta: fila.blockedEndsAt ?? fila.endsAt,
+  lugares,
+})
+
+/**
  * Los apartados vivos que tocan [desde, hasta), para la lista de horas y para el cupo. `conPreparacion` (hz:bea1acdf:D1): cada uno ocupa
  * también la preparación de sus servicios, como la cita que va a ser.
  */
@@ -84,11 +114,14 @@ async function apartadosVivos(
       expiresAt: true,
       productIds: true,
       heldForReservationId: true,
-      heldForReservation: { select: { status: true } },
+      heldForReservation: { select: { status: true, product: { select: { type: true } } } },
       reservationCheckout: { select: { id: true } },
     },
   })
-  const vivos = filas.filter(hold => isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId))
+  // hz:bea1acdf:D2: quien cambia de hora sólo su evento no ocupa el lugar de una cita.
+  const vivos = filas.filter(
+    hold => hold.heldForReservation?.product?.type !== 'EVENT' && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
+  )
   if (!args.conPreparacion) return vivos
   return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
 }
@@ -97,6 +130,9 @@ async function apartadosVivos(
  * Counts active reservations + active slot-holds overlapping the given
  * [startsAt, endsAt) window for the appointment product space (i.e. excludes
  * class sessions; those have their own per-session capacity check).
+ *
+ * hz:bea1acdf:D2: cuenta los que coinciden A LA VEZ, no todos los que tocan el rato. `reservations + holds` es el máximo de citas y apartados
+ * JUNTOS (`holds` es lo que los apartados le agregan al de las citas): sumar dos máximos hechos por separado contaría de más.
  *
  * Used by `createHold` and `createReservation` to enforce per-slot pacing
  * without duplicating the where-clause across files. Pass a transaction
@@ -121,8 +157,10 @@ export async function countAppointmentOccupancy(
 ): Promise<{ reservations: number; holds: number }> {
   const checkedAt = args.checkedAt ?? new Date()
   const hasta = args.blockedEndsAt ?? args.endsAt
-  const [reservations, holds] = await Promise.all([
-    client.reservation.count({
+  const [filas, holds] = await Promise.all([
+    client.reservation.groupBy({
+      by: ['startsAt', 'endsAt', 'blockedEndsAt'],
+      _count: true,
       where: {
         venueId: args.venueId,
         status: { in: ACTIVE_RESERVATION_STATUSES },
@@ -137,7 +175,9 @@ export async function countAppointmentOccupancy(
     }),
     apartadosVivos(client, { ...args, desde: args.startsAt, hasta, checkedAt, conPreparacion: args.blockedEndsAt !== undefined }),
   ])
-  return { reservations, holds: holds.length }
+  const citas = filas.map(fila => ocupa({ ...fila, blockedEndsAt: args.blockedEndsAt && fila.blockedEndsAt }, fila._count))
+  const reservations = maximoALaVez(citas)
+  return { reservations, holds: maximoALaVez([...citas, ...holds.map(hold => ocupa(hold))]) - reservations }
 }
 
 export interface SlotOptions {
@@ -178,7 +218,10 @@ export interface SlotOptions {
   /**
    * hz:dfe25992:D22: pregunta la CLIENTA (la página de reservas o su liga «Cambiar horario»), para un grupo de tantas personas. Sólo cambia
    * algo en una reserva de MESA: la hora sale si queda lugar para su grupo. Al personal se le dice qué mesas quedan, pero puede sentar de
-   * más. Lo pone el controlador; no es un parámetro de la consulta pública.
+   * más.
+   *
+   * hz:bea1acdf:D2: las personas de la reserva que se cambia de hora (desde la liga o en el panel), para el cupo de sus eventos. No es
+   * `partySize`, que además filtra las mesas de una cita normal. Lo pone el controlador, nunca una consulta pública.
    */
   personasDeLaClienta?: number
 }
@@ -269,7 +312,8 @@ export async function getAvailableSlots(
   const tipo = (await prisma.venue.findUnique({ where: { id: venueId }, select: { type: true } }))?.type
   const conMesas = recibeMesas(tipo)
   const deMesa = conMesas && (await esDeMesa(prisma, venueId, requestedProductIds))
-  const clienta = options.personasDeLaClienta
+  // El panel también manda `personasDeLaClienta` al cambiar de hora un evento (hz:bea1acdf:D2), y ahí pregunta el personal.
+  const clienta = options.ignoreMinNotice ? undefined : options.personasDeLaClienta
   const minutos = moduleConfig?.scheduling?.tableDurationMin
   const recibeEnLinea =
     conMesas &&
@@ -394,8 +438,8 @@ export async function getAvailableSlots(
     salon = await leerSalon(prisma, { venueId, timezone: venueTimezone, fecha: dateStr, sinContar: options.excludeReservationId, enLinea })
   }
 
-  // Get product capacity if productId specified
-  let productCapacity: number | null = null
+  // hz:bea1acdf:D2: el cupo de cada evento que se pide, los mismos que revisa el guardado: todos, y si RECEPCIÓN crea, sólo el primero.
+  const pedidos: { id: string; type: string; eventCapacity: number | null }[] = []
   let productType: string | null = null
   const leadProductId = options.productId ?? canonicalProductIds[0]
   if (leadProductId) {
@@ -404,10 +448,22 @@ export async function getAvailableSlots(
       select: { eventCapacity: true, type: true },
     })
     productType = product?.type ?? null
-    if (product?.eventCapacity && productType !== 'APPOINTMENTS_SERVICE') {
-      productCapacity = Math.floor((product.eventCapacity * onlineCapacityPercent) / 100)
+    if (product) pedidos.push({ ...product, id: leadProductId })
+    if (canonicalProductIds.length > 1 && !(options.ignoreMinNotice && options.fixedDurationMin === undefined)) {
+      const otros = await prisma.product.findMany({
+        where: { id: { in: canonicalProductIds.filter(id => id !== leadProductId) }, venueId },
+        select: { id: true, eventCapacity: true, type: true },
+        take: MAX_BOOKED_PRODUCTS,
+      })
+      pedidos.push(...otros)
     }
+    // En línea, la cita ocupa su lugar aunque la clienta haya elegido antes el evento.
+    if (!options.ignoreMinNotice && pedidos.some(p => p.type === 'APPOINTMENTS_SERVICE')) productType = 'APPOINTMENTS_SERVICE'
   }
+  const cupos = pedidos.flatMap(({ id, type, eventCapacity }) =>
+    eventCapacity && type !== 'APPOINTMENTS_SERVICE' ? [{ id, cupo: Math.floor((eventCapacity * onlineCapacityPercent) / 100) }] : [],
+  )
+  const personas = options.personasDeLaClienta ?? options.partySize ?? 1
 
   // Active slot holds for APPOINTMENTS_SERVICE — counted as soft-reservations
   // so a customer holding a slot via the Square countdown doesn't have it
@@ -520,24 +576,27 @@ export async function getAvailableSlots(
     const laDaLaPagina = () =>
       !!salon && deMesa && recibeEnLinea && clienta === undefined && quedaLugar(salon, pacingMax, { ...enEsteRato, fin: enEsteRato.inicio })
 
-    // Pacing check: total bookings + active holds in this slot
-    const pacingOccupancy = isAppointment || staffAware ? overlappingAppointments.length + overlappingHolds.length : overlapping.length
+    // Pacing check: bookings + active holds that coincide in this slot (hz:bea1acdf:D2), not every one that touches it. El máximo nunca pasa
+    // de la suma: sólo se calcula si la suma ya llenaría la hora.
+    const tocan = isAppointment || staffAware ? [...overlappingAppointments, ...overlappingHolds] : overlapping
+    const cuentaALaVez = isAppointment || staffAware || productType === 'EVENT'
     const pacingFull =
       salon && deMesa && !staffAware
         ? alMaximo(salon, pacingMax, enEsteRato)
-        : effectivePacing !== null && pacingOccupancy >= effectivePacing
+        : effectivePacing !== null &&
+          tocan.length >= effectivePacing &&
+          (!cuentaALaVez || maximoALaVez(tocan.map(r => ocupa(r))) >= effectivePacing)
     if (!staffAware && pacingFull && !laDaLaPagina()) {
       continue
     }
 
-    // Product capacity check (sum partySize, not count reservations)
-    if (leadProductId && productCapacity !== null) {
-      const productOverlap = overlapping.filter(r => r.productId === leadProductId || r.productIds.includes(leadProductId))
-      const occupiedSlots = productOverlap.reduce((sum, r) => sum + r.partySize, 0)
-      if (occupiedSlots + (options.partySize ?? 1) > productCapacity) {
-        continue
-      }
-    }
+    // Cupo de cada evento: personas, no reservas, y las que coinciden a la vez, como al guardar (`exigirCupoDeEventos`).
+    const eventoLleno = cupos.some(({ id, cupo }) => {
+      const delEvento = overlapping.filter(r => r.productId === id || r.productIds.includes(id))
+      const llena = (lugares: number) => lugares + personas > cupo
+      return llena(delEvento.reduce((n, r) => n + r.partySize, 0)) && llena(maximoALaVez(delEvento.map(r => ocupa(r, r.partySize))))
+    })
+    if (eventoLleno) continue
 
     // Table availability
     let slotAvailableTables = tables
