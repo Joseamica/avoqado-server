@@ -13,7 +13,14 @@ import { quedaHecho } from '@/utils/quedaHecho'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { cambiosDeDescuento, valorDeDescuento } from './cambiosDeDescuento'
-import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
+import {
+  CAMBIO_CRUZADO,
+  dondeEscribir,
+  esCambioCruzado,
+  huellaDeLaRegla,
+  validarCambioDeDescuento,
+  valorAlEditar,
+} from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
@@ -165,6 +172,8 @@ interface UpdateDiscountRequest {
   isStackable?: boolean
   stackPriority?: number
   active?: boolean
+  /** La `fingerprint` del detalle que abrió: si la regla ya es otra, 409 y no se escribe nada. Sin ella, no se compara. */
+  expectedFingerprint?: string
 }
 
 interface DiscountStatsResponse {
@@ -353,6 +362,7 @@ export async function getDiscountById(venueId: string, discountId: string) {
 
   return {
     ...discount,
+    fingerprint: huellaDeLaRegla(discount),
     hasActiveCoupon: !!activos?.couponCodes.length,
     hasAssignedCustomers: !!activos?.customerDiscounts.length,
     usage: { total, pos: total - ligasPagadas, ligasPagadas },

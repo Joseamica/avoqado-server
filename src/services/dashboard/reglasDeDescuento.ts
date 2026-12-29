@@ -14,6 +14,7 @@
  * - Familia E (hz:3d4be3d8:D3): el horario lleva las dos horas o ninguna; con una sola valía todo el día (`isWithinVenueSchedule`). Uno
  *   viejo que YA tiene una sola se conserva mientras no se le manden horas.
  */
+import { createHash } from 'node:crypto'
 import { DiscountScope, DiscountType } from '@prisma/client'
 
 export const SIN_CATEGORIAS = 'Elige al menos una categoría para un descuento por categorías'
@@ -135,6 +136,29 @@ export function dondeEscribir(id: string, guardado: Guardado, cambio: Record<str
 export function valorAlEditar<T>(tipoGuardado: unknown, cambio: { type?: unknown; value?: T }): T | 100 | undefined {
   const tocaElNumero = cambio.type !== undefined || cambio.value !== undefined
   return tocaElNumero && (cambio.type ?? tipoGuardado) === 'COMP' ? 100 : cambio.value
+}
+
+/** Lo que decide a quién, cuánto, cuándo y cuál descuento gana. */
+// prettier-ignore
+const LO_QUE_DECIDE = [
+  'type', 'value', 'scope', 'targetItemIds', 'targetCategoryIds', 'targetModifierIds', 'targetModifierGroupIds', 'customerGroupId',
+  'buyQuantity', 'getQuantity', 'getDiscountPercent', 'buyItemIds', 'getItemIds',
+  'minPurchaseAmount', 'maxDiscountAmount', 'minQuantity', 'maxTotalUses', 'maxUsesPerCustomer',
+  'validFrom', 'validUntil', 'daysOfWeek', 'timeFrom', 'timeUntil',
+  'priority', 'active', 'isAutomatic', 'autoApplyInPos', 'requiresApproval', 'isStackable', 'stackPriority',
+] as const
+
+/**
+ * La versión de la regla que vio quien edita (hz:3d4be3d8:D3; F2 en docs/agentes/catalogo-de-mecanismos.md). Sin los usos ni `updatedAt`:
+ * cada venta los mueve y daría un 409 falso. El orden de una lista no cuenta; null y [] son lo mismo, y Decimal y su número también.
+ */
+export function huellaDeLaRegla(descuento: Record<(typeof LO_QUE_DECIDE)[number], unknown>): string {
+  const regla = LO_QUE_DECIDE.map(campo => {
+    const valor = descuento[campo] ?? []
+    if (Array.isArray(valor)) return valor.map(String).sort()
+    return valor instanceof Date ? valor.toISOString() : String(valor)
+  })
+  return createHash('sha256').update(JSON.stringify(regla)).digest('hex').slice(0, 32)
 }
 
 export const esCambioCruzado = (error: unknown) => (error as { code?: string } | null)?.code === 'P2025'

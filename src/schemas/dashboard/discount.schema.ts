@@ -239,6 +239,9 @@ export const updateDiscountBodySchema = z.object({
 
   // Status
   active: z.boolean().optional(),
+
+  // La `fingerprint` que trajo el detalle: si la regla ya cambió, 409.
+  expectedFingerprint: z.string({ invalid_type_error: 'Huella inválida' }).max(128, 'Huella inválida').optional(),
 })
 
 // ==========================================

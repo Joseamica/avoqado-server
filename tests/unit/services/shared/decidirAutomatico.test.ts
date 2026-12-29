@@ -313,24 +313,20 @@ it('el rastro: UN renglón de bitácora por venta con los que no cuadran, y ning
   const ajena = await decidir({ venue: 'venue-2' })
   const venta = { venueId: 'venue-1', orderId: 'o1', staffId: 's1', data: { enLaCola: true } }
 
-  await anotarAutomaticosSinComprobarEnTx(tx, { ...venta, automaticos: [{ itemId: 'a', decision: bueno, pesos: 10 }] })
+  await anotarAutomaticosSinComprobarEnTx(tx, { ...venta, automaticos: [{ itemId: 'a', producto: 'Pan', decision: bueno, pesos: 10 }] })
   expect(create).not.toHaveBeenCalled()
-
-  // El dueño lee de qué producto fue; un importe libre no trae nombre de producto.
-  ;(prismaMock.orderItem.findMany as jest.Mock).mockResolvedValueOnce([
-    { id: 'b', productName: 'Cerveza' },
-    { id: 'c', productName: null },
-  ])
 
   await anotarAutomaticosSinComprobarEnTx(tx, {
     ...venta,
     automaticos: [
-      { itemId: 'a', decision: bueno, pesos: 10 },
-      { itemId: 'b', decision: borrado, pesos: 5 },
-      { itemId: 'c', decision: ajena, pesos: 0 },
+      { itemId: 'a', producto: 'Pan', decision: bueno, pesos: 10 },
+      { itemId: 'b', producto: 'Cerveza', decision: borrado, pesos: 5 },
+      { itemId: 'c', producto: 'Té', decision: ajena, pesos: 0 },
     ],
   })
   expect(create).toHaveBeenCalledTimes(1)
+  // El dueño lee de qué producto fue. El nombre ya lo trae quien guarda la venta: aquí no se consulta.
+  expect(prismaMock.orderItem.findMany).not.toHaveBeenCalled()
   expect(create.mock.calls[0][0].data).toMatchObject({
     action: 'ORDER_AUTO_DISCOUNT_UNVERIFIED',
     entity: 'Order',
@@ -341,7 +337,7 @@ it('el rastro: UN renglón de bitácora por venta con los que no cuadran, y ning
       enLaCola: true,
       renglones: [
         { itemId: 'b', producto: 'Cerveza', pesos: 5, motivo: 'DESCUENTO_BORRADO', discountId: 'd1' },
-        { itemId: 'c', producto: null, pesos: 0, motivo: 'FIRMA' },
+        { itemId: 'c', producto: 'Té', pesos: 0, motivo: 'FIRMA' },
       ],
     },
   })

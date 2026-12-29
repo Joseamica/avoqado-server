@@ -2,12 +2,14 @@
  * D14 v2 (5-nov-2026): una sola regla para descuentos y cupones, que valida el RESULTADO (lo guardado + el cambio).
  * Cada caso cita el hallazgo de Codex (docs/audit/2026-11-05-hallazgos-videos/codex-d14-d15-rN.md) que lo motivó.
  */
+import { Prisma } from '@prisma/client'
 import {
   CAMBIO_CRUZADO,
   dondeEscribir,
   FALTA_LA_HORA_DE_FIN,
   FALTA_LA_HORA_DE_INICIO,
   FORMA_INVALIDA,
+  huellaDeLaRegla,
   LIMITE_INVALIDO,
   RANGO_AL_REVES,
   SIN_CATEGORIAS,
@@ -237,5 +239,106 @@ describe('dondeEscribir · dos ediciones a la vez', () => {
 
   it('el mensaje del 409 va en español', () => {
     expect(CAMBIO_CRUZADO).toMatch(/^Alguien más lo cambió/)
+  })
+})
+
+describe('huellaDeLaRegla · la versión que vio quien edita (hz:3d4be3d8:D3)', () => {
+  const D = (n: number) => new Prisma.Decimal(n)
+  const regla = {
+    type: 'PERCENTAGE',
+    value: D(20),
+    scope: 'ITEM',
+    targetItemIds: ['p1', 'p2'],
+    targetCategoryIds: ['c1'],
+    targetModifierIds: ['m1'],
+    targetModifierGroupIds: ['g1'],
+    customerGroupId: null,
+    buyQuantity: 2,
+    getQuantity: 1,
+    getDiscountPercent: D(50),
+    buyItemIds: ['p1'],
+    getItemIds: ['p2'],
+    minPurchaseAmount: D(100.5),
+    maxDiscountAmount: null,
+    minQuantity: null,
+    maxTotalUses: 5,
+    maxUsesPerCustomer: null,
+    validFrom: new Date('2026-12-01T06:00:00.000Z'),
+    validUntil: null,
+    daysOfWeek: [2, 4],
+    timeFrom: '17:00',
+    timeUntil: '19:00',
+    priority: 0,
+    active: false,
+    isAutomatic: false,
+    autoApplyInPos: false,
+    requiresApproval: false,
+    isStackable: false,
+    stackPriority: 0,
+  }
+  const otra: Record<keyof typeof regla, unknown> = {
+    type: 'FIXED_AMOUNT',
+    value: D(20.01),
+    scope: 'ORDER',
+    targetItemIds: ['p1', 'p3'],
+    targetCategoryIds: [],
+    targetModifierIds: [],
+    targetModifierGroupIds: ['g1', 'g2'],
+    customerGroupId: 'vip',
+    buyQuantity: 3,
+    getQuantity: null,
+    getDiscountPercent: D(100),
+    buyItemIds: [],
+    getItemIds: ['p1'],
+    minPurchaseAmount: null,
+    maxDiscountAmount: D(0),
+    minQuantity: 1,
+    maxTotalUses: null,
+    maxUsesPerCustomer: 1,
+    validFrom: new Date('2026-12-01T06:00:00.001Z'),
+    validUntil: new Date('2027-01-01T05:59:59.999Z'),
+    daysOfWeek: [2],
+    timeFrom: '17:01',
+    timeUntil: null,
+    priority: 10,
+    active: true,
+    isAutomatic: true,
+    autoApplyInPos: true,
+    requiresApproval: true,
+    isStackable: true,
+    stackPriority: 1,
+  }
+  const huella = huellaDeLaRegla(regla)
+
+  it.each(Object.keys(regla) as (keyof typeof regla)[])('cambia si cambia %s', campo => {
+    expect(huellaDeLaRegla({ ...regla, [campo]: otra[campo] })).not.toBe(huella)
+  })
+
+  it('🔴 una columna nueva del descuento se decide aquí: o cambia la huella, o se dice por qué no', () => {
+    // Cada venta sube los usos, y con ellos `updatedAt`.
+    // prettier-ignore
+    const NO_CAMBIAN_LA_REGLA = [
+      'id', 'venueId', 'name', 'description', 'compReason', 'currentUses', 'updatedAt', 'createdAt', 'createdById',
+      'applyBeforeTax', 'modifyTaxBasis', 'source', 'deactivatedReason', 'deactivatedAt',
+    ]
+    expect([...Object.keys(regla), ...NO_CAMBIAN_LA_REGLA].sort()).toEqual(Object.keys(Prisma.DiscountScalarFieldEnum).sort())
+  })
+
+  it('una venta (los usos), el nombre y la descripción no la mueven', () => {
+    expect(huellaDeLaRegla({ ...regla, currentUses: 9, updatedAt: new Date(), name: 'Otro', description: 'x' } as typeof regla)).toBe(
+      huella,
+    )
+  })
+
+  it('el orden de una lista no cuenta; vacía es lo mismo que nada, y un importe lo mismo que su número', () => {
+    expect(huellaDeLaRegla({ ...regla, targetItemIds: ['p2', 'p1'], daysOfWeek: [4, 2] })).toBe(huella)
+    expect(huellaDeLaRegla({ ...regla, value: 20, getDiscountPercent: 50, minPurchaseAmount: 100.5 })).toBe(huella)
+    expect(huellaDeLaRegla({ ...regla, targetItemIds: [] })).toBe(huellaDeLaRegla({ ...regla, targetItemIds: null }))
+  })
+
+  it('no ordena la lista de quien la llama', () => {
+    const targetItemIds = ['p2', 'p1']
+    huellaDeLaRegla({ ...regla, targetItemIds })
+    expect(targetItemIds).toEqual(['p2', 'p1'])
   })
 })

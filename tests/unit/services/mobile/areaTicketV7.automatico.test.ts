@@ -291,7 +291,7 @@ describe('🔴 el producto suelto junto a un vale', () => {
       staffId: 'staff-caja',
       entity: 'Order',
       entityId: 'order-v7',
-      data: { orderNumber: '1024', renglones: [{ itemId: sueltos()[1].id, motivo: 'DESCUENTO_CAMBIO', pesos: 15 }] },
+      data: { orderNumber: '1024', renglones: [{ itemId: sueltos()[1].id, producto: 'Café', motivo: 'DESCUENTO_CAMBIO', pesos: 15 }] },
     })
   })
 

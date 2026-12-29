@@ -2875,7 +2875,8 @@ export async function addItemsToOrder(
           )
 
           creadosEnEstaRonda.push(createdItem.id)
-          if (automatico) automaticos.push({ itemId: createdItem.id, decision: automatico.decision, pesos: automatico.pesos })
+          if (automatico)
+            automaticos.push({ itemId: createdItem.id, producto: product.name, decision: automatico.decision, pesos: automatico.pesos })
           logger.info(`✅ [ADD ITEMS] CREATED OrderItem by externalId: ${product.name} | qty=${createdItem.quantity}`)
           return createdItem
         }
@@ -3017,7 +3018,8 @@ export async function addItemsToOrder(
         })
 
         creadosEnEstaRonda.push(createdItem.id)
-        if (automatico) automaticos.push({ itemId: createdItem.id, decision: automatico.decision, pesos: automatico.pesos })
+        if (automatico)
+          automaticos.push({ itemId: createdItem.id, producto: product.name, decision: automatico.decision, pesos: automatico.pesos })
         logger.info(`✅ [ADD ITEMS] Created NEW OrderItem: ${product.name} with ${createdItem.modifiers.length} modifiers`)
         return createdItem
       }

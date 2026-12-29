@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { CAMBIO_CRUZADO, huellaDeLaRegla } from '@/services/dashboard/reglasDeDescuento'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { CAMPOS_PARA_ENTRAR_SOLO, motivoNoEntraSolo, TEXTO_NO_ENTRA_SOLO, TOPE_DE_AUTOMATICOS } from './descuentoSoloEnLaCaja'
 import { tomarFilas } from './usoDelDescuento'
@@ -88,7 +89,11 @@ export async function exigirQuePuedaEntrarSolo(tx: TxConReintento, revision: Rev
   await revisar(tx, revision, null)
 }
 
-type Edicion = Puerta & { venueId: string; discountId: string; cambio: { autoApplyInPos?: boolean; active?: boolean; value?: unknown } }
+type Edicion = Puerta & {
+  venueId: string
+  discountId: string
+  cambio: { autoApplyInPos?: boolean; active?: boolean; value?: unknown; expectedFingerprint?: string }
+}
 
 /** Lee el descuento y revisa cómo queda con `cambio`. Sola no aparta nada: así la usa el asistente para decir el motivo antes del «sí». */
 export async function revisarCambio(db: Lector, { cambio, ...donde }: Edicion): Promise<void> {
@@ -99,11 +104,16 @@ export async function revisarCambio(db: Lector, { cambio, ...donde }: Edicion): 
 
 /**
  * Al editar, SIEMPRE (también uno sin marcar): lo revisa con su fila ya tomada. Sin tomarla, una persona marca «Caja», otra pone «Requiere
- * aprobación» en ese instante, cada una lee lo de antes y quedan las dos.
+ * aprobación» en ese instante, cada una lee lo de antes y quedan las dos. Si trae la huella que vio, primero que la regla siga siendo ésa.
  */
 export async function exigirQueSigaEntrandoSolo(tx: TxConReintento, edicion: Edicion): Promise<void> {
   if (edicion.cambio.autoApplyInPos || edicion.cambio.active) await candadoDeAutomaticos(tx, edicion.venueId)
   await tomarFilas(tx, edicion.venueId, [edicion.discountId])
+  const { expectedFingerprint } = edicion.cambio
+  if (expectedFingerprint !== undefined) {
+    const deHoy = await tx.discount.findUnique({ where: { id: edicion.discountId, venueId: edicion.venueId } })
+    if (deHoy && huellaDeLaRegla(deHoy) !== expectedFingerprint) throw new ConflictError(CAMBIO_CRUZADO)
+  }
   await revisarCambio(tx, edicion)
 }
 

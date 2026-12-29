@@ -786,7 +786,11 @@ describe('🔴 lo que la caja mandó y hoy no cuadra', () => {
     expect(dinero(cuenta)).toEqual([200, 20, 180])
     expect(cuenta.orderDiscounts).toHaveLength(1)
     expect(await motivos(cuenta.id)).toEqual([['FIRMA']])
-    expect((await rastros(cuenta.id))[0]).toMatchObject({ staffId, entity: 'Order', data: { enLaCola: true } })
+    expect((await rastros(cuenta.id))[0]).toMatchObject({
+      staffId,
+      entity: 'Order',
+      data: { enLaCola: true, renglones: [{ producto: 'Café' }] },
+    })
   })
 
   const movidas = [

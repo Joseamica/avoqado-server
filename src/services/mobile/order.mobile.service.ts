@@ -2047,7 +2047,7 @@ export async function buildOrderItemsData(
     const id = ajuste > 0 || tieneMotivo || borrado || quedaElAutomatico ? cuid() : null
     if (id && borrado) borradosPorRenglon.set(id, appliedDiscount)
     if (id && ajuste > 0) ajustesDePrecio.push({ itemId: id, pesos: ajuste })
-    if (id && quedaElAutomatico) automaticos.push({ itemId: id, decision: automatico, pesos: lineDiscount })
+    if (id && quedaElAutomatico) automaticos.push({ itemId: id, producto: product.name, decision: automatico, pesos: lineDiscount })
     if (id && tieneMotivo) motivosPorRenglon.set(id, motivo)
 
     return {

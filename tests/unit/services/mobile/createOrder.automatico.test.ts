@@ -163,7 +163,9 @@ describe('🔴 lo que se guarda', () => {
     expect(Number(orden().total)).toBe(110)
     expect(usos()).toHaveLength(1)
     expect(rastros()).toHaveLength(1)
-    expect(rastros()[0].data.renglones).toMatchObject([{ itemId: renglones()[1].id, motivo: 'DESCUENTO_CAMBIO', value: 30, pesos: 30 }])
+    expect(rastros()[0].data.renglones).toMatchObject([
+      { itemId: renglones()[1].id, producto: 'Café', motivo: 'DESCUENTO_CAMBIO', value: 30, pesos: 30 },
+    ])
   })
 
   it('una rebaja de 0 centavos (0.01 % sobre $10) no es descuento: ni fila, ni liga, ni uso', async () => {
