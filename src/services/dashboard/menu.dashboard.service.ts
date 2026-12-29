@@ -79,6 +79,7 @@ import {
 } from './quantityInventoryRow'
 import type { CatalogActor } from '../../types/master-catalog'
 import { formasGuardadas, limpiarMarca, marcasDeLaImportacion } from '../menus/marcaDelProducto'
+import { puedeCambiarDeTipo } from '../reservation/tipoFijo'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -3111,6 +3112,14 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             where: { venueId, sku: productData.sku },
             include: { recipe: { select: { id: true } }, inventory: { select: { id: true } } },
           })
+          // Lo que se agenda conserva su tipo: el archivo del panel no conoce citas, clases ni eventos y los mandaba como comida, así que
+          // exportar y volver a importar sacaba de la agenda todos los servicios (hz:3b3000c9:D4).
+          const tipoDelArchivo = (productData.type || 'FOOD') as ProductType
+          // Variantes: su tipo, nombre, categoría, foto y extras vienen del padre; el archivo no los pisa.
+          const grupoId = existingProduct?.productGroupId ?? null
+          const deGrupo = grupoId != null
+          const conservaTipo = Boolean(existingProduct) && !deGrupo && !puedeCambiarDeTipo(existingProduct!.type, tipoDelArchivo)
+          const tipo = existingProduct && (deGrupo || conservaTipo) ? existingProduct.type : tipoDelArchivo
           // `trackInventory` (or the Shopify loader's `inventoryByQuantity`) ⇒ el producto se cuenta «por cantidad». Antes sólo
           // se escribía la fila de Inventory y el producto no se configuraba: tenía existencias y sus ventas NO descontaban. Dos
           // excepciones, que se quedan como están y se cuentan: un producto con receta (se descontaría el producto en vez de sus
@@ -3120,9 +3129,11 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           const pideCantidad = asksForQuantity(productData)
           const conReceta = existingProduct?.inventoryMethod === 'RECIPE' || Boolean(existingProduct?.recipe)
           const apagadoConFila = existingProduct?.trackInventory === false && Boolean(existingProduct?.inventory)
-          const porCantidad = pideCantidad && !conReceta && !apagadoConFila
+          // Al que conserva su tipo y no lleva existencias no se le prenden ni se le apagan: el archivo lo creía otra cosa. Lo demás sí se guarda.
+          const sinExistencias = conservaTipo && (tipo === 'SERVICE' || isNonInventoriable(tipo, true))
+          const porCantidad = pideCantidad && !conReceta && !apagadoConFila && !sinExistencias
           if (pideCantidad && conReceta) productsKeptOnRecipe++
-          else if (pideCantidad && apagadoConFila) productsKeptUntracked++
+          else if (pideCantidad && (apagadoConFila || sinExistencias)) productsKeptUntracked++
           // Additive fields (Shopify importer): written only when present, on create AND update — an import without them
           // (every import before them) writes exactly what it wrote before. A blank gtin is absent: '' would collide on
           // @@unique([venueId, gtin]) with the next blank one. The unit only goes with «por cantidad» (same guards as above).
@@ -3132,10 +3143,6 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
             ...(productData.imageUrl ? { imageUrl: productData.imageUrl } : {}),
             ...(porCantidad && productData.inventoryByQuantity ? { unit: productData.inventoryByQuantity.unit } : {}),
           }
-
-          // Variantes: su nombre, categoría, foto y extras vienen del padre; el archivo no los pisa.
-          const grupoId = existingProduct?.productGroupId ?? null
-          const deGrupo = grupoId != null
 
           let product
           if (existingProduct) {
@@ -3184,15 +3191,17 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                   : {
                       name: productData.name,
                       description: productData.description || null,
-                      type: productData.type || 'FOOD',
+                      type: tipo,
                       categoryId: category.id,
                       ...(productData.imageUrl ? { imageUrl: productData.imageUrl } : {}),
                     }),
                 ...camposDeTalla(productData, { porCantidad, displayOrder: prodIndex }),
+                // La duración de una clase no es la de la cita que se conserva. FOOD no dice nada: es lo que queda cuando el archivo no trae tipo.
+                ...(conservaTipo && tipoDelArchivo !== 'FOOD' ? { duration: undefined } : {}),
                 ...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),
               },
             })
-            await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
+            if (!sinExistencias) await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
             if (productData.brand && productData.brand !== (existingProduct.brand ?? null)) {
               marcasCambiadas.push({ productId: existingProduct.id, from: existingProduct.brand ?? null, to: productData.brand })
             }
