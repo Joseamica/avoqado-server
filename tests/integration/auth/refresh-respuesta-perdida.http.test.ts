@@ -172,35 +172,48 @@ it('si la renovación espera el candado de su familia más de 5 s: 503 SESSION_R
   expect((await renovar(r0)).status).toBe(200)
 })
 
-// hz:4c6cc82a:D19 (Codex r2 #3): el eco de 60 s devuelve la llave que ya se había emitido, aunque la caja pida ahora OTRA sucursal.
-it('la respuesta se perdió y la caja se cambió de sucursal: si le quitan la anterior, sigue en la nueva; si le quitan las dos, sale con el motivo', async () => {
+// hz:4c6cc82a:D19 (Codex r2 #3 y r3 #1): el eco de 60 s devuelve la llave que ya se había emitido, aunque la caja pida ahora OTRA sucursal.
+it('la respuesta se perdió y la caja se cambió de sucursal: si le quitan la anterior, sigue en la nueva; si regresa y se la quitan, sale', async () => {
   const norte = await prisma.venue.create({ data: { organizationId: orgId, name: `N ${SUF}`, slug: `n-${SUF}`, status: 'ACTIVE' } })
   await prisma.staffVenue.create({ data: { staffId, venueId: norte.id, role: StaffRole.CASHIER, active: true } })
   const acceso = (enVenue: string, active: boolean) =>
     prisma.staffVenue.updateMany({ where: { staffId, venueId: enVenue }, data: { active } })
   const cuentas = (access: string, enVenue: string) =>
     request(server).get(`/api/v1/mobile/venues/${enVenue}/orders`).set('Authorization', `Bearer ${access}`)
+  const desdeLaCaja = (peticion: request.Test) => peticion.set('X-Device-Id', `caja-${SUF}`).set('X-Device-Platform', 'ANDROID')
+  const cambiarse = async (refresh: string, a: string) => {
+    const r = await desdeLaCaja(renovar(refresh, a))
+    expect({ status: r.status, cuentas: (await cuentas(r.body.accessToken, a)).status }).toEqual({ status: 200, cuentas: 200 })
+    return r.body.refreshToken as string
+  }
+  /** Se pierde la respuesta de la renovación automática y, antes de 60 s, se cambia: acceso de `a` con la llave de donde estaba. */
+  const cambiarseConLaLlaveAtrasada = async (refresh: string, a: string) => {
+    expect((await renovar(refresh)).status).toBe(200) // esta respuesta nunca llega
+    return cambiarse(refresh, a)
+  }
   try {
-    const { refresh } = await entrar()
-    const r0: string = (await renovar(refresh, venueId)).body.refreshToken
-
-    expect((await renovar(r0)).status).toBe(200) // esta respuesta nunca llega
-    const cambio = await renovar(r0, norte.id)
-    expect({ status: cambio.status, cuentas: (await cuentas(cambio.body.accessToken, norte.id)).status }).toEqual({
-      status: 200,
-      cuentas: 200,
-    })
+    const entrada = await desdeLaCaja(request(server).post('/api/v1/mobile/auth/login')).send({ email: CORREO, password: CONTRASENA })
+    const enNorte = await cambiarseConLaLlaveAtrasada(await cambiarse(entrada.body.refreshToken, venueId), norte.id)
 
     await acceso(venueId, false)
-    const sigue = await renovar(cambio.body.refreshToken)
+    const sigue = await renovar(enNorte)
     expect({ status: sigue.status, message: sigue.body.message }).toEqual({ status: 200, message: undefined })
     expect((await cuentas(sigue.body.accessToken, norte.id)).status).toBe(200)
 
+    // De regreso a la primera, también con la llave atrasada: ahora le quitan la otra y sigue; le quitan ésta y sale con el motivo.
+    await acceso(venueId, true)
+    const deRegreso = await cambiarseConLaLlaveAtrasada(sigue.body.refreshToken, venueId)
     await acceso(norte.id, false)
-    const sale = await renovar(sigue.body.refreshToken)
+    const conLaSuya = await renovar(deRegreso)
+    expect((await cuentas(conLaSuya.body.accessToken, venueId)).status).toBe(200)
+
+    await acceso(norte.id, true)
+    await acceso(venueId, false)
+    const sale = await renovar(conLaSuya.body.refreshToken)
     expect({ status: sale.status, code: sale.body.code }).toEqual({ status: 401, code: 'VENUE_NOT_OPERATIONAL' })
   } finally {
     await acceso(venueId, true)
+    await prisma.terminal.deleteMany({ where: { venueId: { in: [venueId, norte.id] } } })
     await prisma.staffVenue.deleteMany({ where: { staffId, venueId: norte.id } })
   }
 })
