@@ -302,8 +302,8 @@
       "id": "accion:nav:Checkout/pagar-despues",
       "tipo": "accion",
       "nombre": "Pagar después",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt:242",
-      "quienLaVe": "Todos en Cobrar; sin red dice «Necesita internet» (ShortcutsGridView.kt:282); también en el detalle del carrito (CartDetailsSheet.kt:171)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt:254",
+      "quienLaVe": "Todos en Cobrar; sin red y sin cliente elegido dice «Necesita internet» (ShortcutsGridView.kt:297); con cliente se guarda en la terminal y sube sola; también en el detalle del carrito (cart/CartDetailsSheet.kt:198)",
       "equipos": ["PAX", "NEXGO"],
       "paginas": []
     },
