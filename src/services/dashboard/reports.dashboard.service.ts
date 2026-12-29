@@ -5,6 +5,7 @@
  */
 
 import prisma from '@/utils/prismaClient'
+import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
 import { NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 
 /**
@@ -74,9 +75,10 @@ export async function getPayLaterAgingReport(venueId: string) {
       daysOld: daysOld(o.createdAt),
       createdAt: o.createdAt,
       tableName: o.table?.number || null,
+      customerId: o.orderCustomers[0]?.customerId ?? null,
       customer: o.orderCustomers[0]
         ? {
-            name: `${o.orderCustomers[0].customer.firstName} ${o.orderCustomers[0].customer.lastName}`.trim(),
+            name: nombreDeLaClienta(o.orderCustomers[0].customer) ?? '',
             phone: o.orderCustomers[0].customer.phone,
           }
         : null,

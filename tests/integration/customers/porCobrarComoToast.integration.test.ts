@@ -86,6 +86,8 @@ describe('«Por cobrar» sólo lo que el cajero mandó a «Pagar después» (int
     const ids = reporte.orders.aging_0_30.map(o => o.id).sort()
     expect(ids).toEqual([cuentas.fiado, cuentas.vieja].sort())
     expect(reporte.summary.total_balance).toBe(150)
+    // De quién es cada cuenta: con el teléfono oculto, el panel busca por él (hz:e255fb63:D1) y abre su ficha.
+    expect(reporte.orders.aging_0_30.map(o => o.customerId)).toEqual([clienteId, clienteId])
   })
 
   it('el saldo pendiente del cliente no suma la tarjeta que falló (Prisma y SQL)', async () => {

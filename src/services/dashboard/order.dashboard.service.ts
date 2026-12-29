@@ -322,7 +322,8 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     const searchNumber = parseFloat(searchTerm)
     const palabras = palabrasDeBusqueda(searchTerm)
     const delContacto = filters.sinVerContacto?.clientes
-    const nombre = (texto: string) => (filters.sinVerContacto ? nombreSinContacto(texto) : { contains: texto, mode: 'insensitive' })
+    const nombre = (texto: string): Prisma.StringNullableFilter =>
+      filters.sinVerContacto ? nombreSinContacto(texto) : { contains: texto, mode: 'insensitive' }
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       // `Decimal`, como en `amountWhere`: con el número suelto, buscar «9.71» no encontraba la venta de $9.71.
