@@ -544,8 +544,8 @@ export function requiredPermissionForIntent(type: string): string | null {
     // reconectar sin PIN de gerente y sin dejar fila en la bitácora.
     case 'MERGE_ORDERS':
       return 'orders:merge'
-    // Etapa 3 del KDS: marcar LISTO o «salió en papel» es un acto de cocina sobre una comanda — mismo permiso que el
-    // bump y el status en línea (`/kds/orders/:id/bump`, `orders:update`). El rol KITCHEN lo trae.
+    // Etapa 3 del KDS: marcar LISTO es un acto de cocina sobre una comanda — mismo permiso que el bump y el status en
+    // línea (`/kds/orders/:id/bump`, `orders:update`). El rol KITCHEN lo trae. «Salió en papel» no: `requiredPermissionsForIntent`.
     case 'KDS_TICKET_MARK':
     case 'KDS_ITEM_PROGRESS':
       return 'orders:update'
@@ -599,6 +599,9 @@ export function requiredPermissionsForIntent(intent: SyncIntentInput): string[] 
     return action.success ? preparationPermissions(action.data) : permissions
   }
   if (intent.type === 'MERGE_ORDERS') return [permisoDeUnir(intent.payload?.deshacerSeparacion)]
+  // hz:2eb4740a:D9: «salió en papel» lo reporta la CAJA sola al imprimir, no lo decide una persona: lo mismo que `kitchen-pending` y
+  // `printers/:id/observed`. Con `orders:update`, cada ronda de quien no cambia cuentas quedaba en revisión y la cocina la veía dos veces.
+  if (intent.type === 'KDS_TICKET_MARK' && intent.payload?.action === 'FALLBACK_PRINTED') return ['orders:read']
 
   if (intent.type === 'ADD_ITEMS') {
     const items = Array.isArray(intent.payload?.items) ? (intent.payload.items as any[]) : []
