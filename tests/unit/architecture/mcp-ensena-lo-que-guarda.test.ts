@@ -30,6 +30,8 @@ const LES_FALTA: Record<string, string[]> = {
   change_venue_administrative_status: ['status=LIVE_DEMO', 'status=ONBOARDING'],
   confirm_catalog_import: [],
   confirm_catalog_publication: [],
+  // hz:dfe25992:D22: su primer caso es el de un ajuste nuevo; lo que ya existía sigue sin prueba, completo.
+  configure_reservations: (deAntes as Datos).configure_reservations.filter(dato => dato !== 'venueId'),
   create_discount: ['automatic=false'],
   // Por qué se va: no cambia nada de lo que se guarda en la base; llega a Stripe y a la bitácora.
   downgrade_venue_to_free: ['UNUSED', 'MISSING_FEATURES', 'TOO_COMPLEX', 'SWITCHED_SERVICE', 'TEMPORARY', 'OTHER'].map(r => `reason=${r}`),
