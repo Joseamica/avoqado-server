@@ -497,7 +497,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "3ae4fe7dae29b107fb0dda426a828a2e2ad748208f512ecbdfe43e8d201678cb",
+      "sha256": "493523e65944a90ecd9be33fd49b51eecae0a54f8e21140da544a4b9c3cda8a2",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -2541,7 +2541,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "8c19eae6bfb638b27fd6a2e9bd2ac7a20f80c45cc559036c559e33e63832cbac",
+      "sha256": "67d48e5653eb358573eae57a311ed5d719389198e189da7e387085c85301e8f5",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
