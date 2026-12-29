@@ -237,7 +237,9 @@ describe('GET /api/v1/dashboard/venues/:venueId/google-calendar/busy-blocks', ()
 
   it('404 for the personal blocks of someone who does not work at this venue (19-oct)', async () => {
     ;(prismaMock.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(null)
-    const res = await authedGet(`/api/v1/dashboard/venues/${VENUE_ID}/google-calendar/busy-blocks?from=${FROM}&to=${TO}&staffId=de-otro-negocio`)
+    const res = await authedGet(
+      `/api/v1/dashboard/venues/${VENUE_ID}/google-calendar/busy-blocks?from=${FROM}&to=${TO}&staffId=de-otro-negocio`,
+    )
     expect(res.status).toBe(404)
     expect(prismaMock.externalBusyBlock.findMany).not.toHaveBeenCalled()
   })
