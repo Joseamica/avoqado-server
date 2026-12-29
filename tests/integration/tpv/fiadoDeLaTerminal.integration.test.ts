@@ -9,6 +9,7 @@ import { createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tp
 import { createOrderWithItems as crearEnMovil, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { liberarLlaveDePagarDespues } from '@/services/mobile/pagarDespuesLlave'
+import * as ventaDeCobrar from '@/services/shared/ventaDeCobrar'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets', () => ({
@@ -156,6 +157,61 @@ describe('la venta que ya había nacido «para cobrar» y vuelve como «Pagar de
     expect(await subida(cancelada)).toMatchObject({ id: anulada.id, status: 'CANCELLED' })
     expect(await cuentas(pagada)).toMatchObject([{ payLater: false }])
     expect(await cuentas(cancelada)).toMatchObject([{ payLater: false }])
+  })
+})
+
+// Mientras la terminal no sabía, otra caja siguió con la cuenta. Las dos puertas le contestan cómo está AHORA y qué fue de ella.
+describe('lo que la terminal necesita saber de la cuenta que ya existía (Codex código r1)', () => {
+  const lasDosPuertas = async (llave: string) => {
+    const porSuLlave = await liberarLlaveDePagarDespues(venueId, llave, staffId, ana, true)
+    if (porSuLlave.released) throw new Error('la cuenta existe: su llave no se cierra')
+    return [await subida(llave), porSuLlave.order]
+  }
+
+  it('P1 se juntó con otra: dice con cuál, para que nadie la vuelva a fiar', async () => {
+    const llave = randomUUID()
+    const { id } = await enLinea(llave)
+    const destino = await enLinea(randomUUID())
+    await prisma.order.update({ where: { id }, data: { status: 'CANCELLED', mergedIntoOrderId: destino.id } })
+
+    for (const r of await lasDosPuertas(llave))
+      expect(r).toMatchObject({ id, status: 'CANCELLED', juntadaCon: { orderId: destino.id, orderNumber: destino.orderNumber } })
+  })
+
+  it('P1 la cobraron con propina: el importe de la venta va sin ella', async () => {
+    const llave = randomUUID()
+    const { id } = await enLinea(llave)
+    await payCashOrder(venueId, id, { amount: 9000, tip: 1000, staffId, idempotencyKey: `cob-${llave}` } as never)
+
+    for (const r of await lasDosPuertas(llave)) expect(r).toMatchObject({ id, total: 100, saleTotal: 90, paymentStatus: 'PAID' })
+  })
+
+  it('P1 nació «para cobrar» y ya tiene un abono: contesta que NO quedó como fiado', async () => {
+    const llave = randomUUID()
+    const { id } = await enLinea(llave, { payLater: false })
+    await payCashOrder(venueId, id, { amount: 4000, tip: 0, staffId, idempotencyKey: `cob-${llave}` } as never)
+
+    for (const r of await lasDosPuertas(llave)) expect(r).toMatchObject({ id, paymentStatus: 'PARTIAL', payLater: false })
+  })
+
+  it('P1 la cancelan entre que se busca y se contesta: contesta cancelada, no lo que leyó antes', async () => {
+    const llave = randomUUID()
+    const { id } = await enLinea(llave, { payLater: false })
+    const deVerdad = ventaDeCobrar.dejarComoPagarDespues
+    const espia = jest.spyOn(ventaDeCobrar, 'dejarComoPagarDespues').mockImplementation(async (db, v, o) => {
+      await db.order.update({ where: { id: o }, data: { status: 'CANCELLED' } })
+      return deVerdad(db, v, o)
+    })
+    try {
+      expect(await subida(llave)).toMatchObject({ id, status: 'CANCELLED', payLater: false })
+      await prisma.order.update({ where: { id }, data: { status: 'PENDING' } })
+      await expect(liberarLlaveDePagarDespues(venueId, llave, staffId, ana, true)).resolves.toMatchObject({
+        released: false,
+        order: { id, status: 'CANCELLED', payLater: false },
+      })
+    } finally {
+      espia.mockRestore()
+    }
   })
 })
 

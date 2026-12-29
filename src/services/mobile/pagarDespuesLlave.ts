@@ -15,6 +15,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { juntadaCon } from '@/services/shared/cuentaUnida'
 import { duenoDeLaCuenta } from '@/services/shared/porCobrar'
 import { dejarComoPagarDespues } from '@/services/shared/ventaDeCobrar'
 
@@ -77,13 +78,47 @@ export async function deOtroCliente(
   return { name: [ficha?.firstName, ficha?.lastName].filter(Boolean).join(' ') || null, orderNumber: orden.orderNumber }
 }
 
-export type ResultadoDeCerrarLaLlave =
-  | { released: true }
-  | { released: false; order: { id: string; total: number; status: string; paymentStatus: string; otherCustomer?: DeOtroCliente } }
+/** Cómo está AHORA la cuenta que la terminal dejó en «Pagar después» y que ya existía. */
+export type ComoQuedoElFiado = {
+  status: string
+  paymentStatus: string
+  total: number
+  /** Lo que vale la venta, sin la propina que otra caja ya cobró (`total` sí la trae). */
+  saleTotal: number
+  /** false: nunca quedó como fiado (nació «para cobrar» y ya traía dinero, o la cancelaron antes): no sale en «Cuentas por cobrar». */
+  payLater: boolean
+  /** Se juntó con otra: su deuda vive allá, aunque ésta diga CANCELLED. */
+  juntadaCon?: { orderId: string; orderNumber: string }
+}
+
+/**
+ * hz:ec8ddb18:D3 (Codex código r1 #1, #5 y #7): la deja como fiado si todavía se puede y la LEE DESPUÉS. Lo que se leyó antes puede ya no ser
+ * cierto (la cancelaron, la cobraron) y la terminal borra su copia con esta respuesta. La comparten `/mobile/…/orders` y cerrar su llave.
+ */
+export async function dejarloComoFiado(db: Pick<Tx, 'order'>, venueId: string, orderId: string): Promise<ComoQuedoElFiado> {
+  await dejarComoPagarDespues(db, venueId, orderId)
+  const orden = await db.order.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { status: true, paymentStatus: true, total: true, tipAmount: true, payLater: true, mergedIntoOrderId: true },
+  })
+  const junta = await juntadaCon(db, venueId, orden.mergedIntoOrderId)
+  return {
+    status: orden.status,
+    paymentStatus: orden.paymentStatus,
+    total: Number(orden.total),
+    saleTotal: orden.total.minus(orden.tipAmount).toNumber(),
+    payLater: orden.payLater !== false,
+    ...(junta ? { juntadaCon: junta } : {}),
+  }
+}
+
+type CuentaDeLaLlave = { id: string; total: number; status: string; paymentStatus: string; otherCustomer?: DeOtroCliente }
+
+export type ResultadoDeCerrarLaLlave = { released: true } | { released: false; order: CuentaDeLaLlave & Partial<ComoQuedoElFiado> }
 
 /**
  * Cierra la llave si su cuenta no existe (idempotente); si existe, la devuelve sin cerrar nada. [pagarDespues] (hz:ec8ddb18:D3): quien
- * pregunta la dejó en «Pagar después»; si la venta había nacido «para cobrar», queda como fiado (`dejarComoPagarDespues`).
+ * pregunta la dejó en «Pagar después»; si la venta había nacido «para cobrar», queda como fiado (`dejarloComoFiado`).
  */
 export async function liberarLlaveDePagarDespues(
   venueId: string,
@@ -104,7 +139,7 @@ export async function liberarLlaveDePagarDespues(
       select: { id: true, total: true, status: true, paymentStatus: true },
     })
     if (cuenta) {
-      if (pagarDespues) await dejarComoPagarDespues(tx, venueId, cuenta.id)
+      const fiado = pagarDespues ? await dejarloComoFiado(tx, venueId, cuenta.id) : null
       const otherCustomer = await deOtroCliente(tx, cuenta.id, customerId)
       return {
         released: false as const,
@@ -113,6 +148,7 @@ export async function liberarLlaveDePagarDespues(
           total: Number(cuenta.total),
           status: cuenta.status,
           paymentStatus: cuenta.paymentStatus,
+          ...fiado,
           ...(otherCustomer ? { otherCustomer } : {}),
         },
       }
