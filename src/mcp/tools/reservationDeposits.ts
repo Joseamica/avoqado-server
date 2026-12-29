@@ -36,6 +36,7 @@ import {
   textoDeLaRespuesta,
   type Respuesta,
 } from '@/services/reservation/preguntaDelAnticipo'
+import { COMO_LO_DEJO } from '@/services/reservation/reservationPrepaymentPredicates'
 import type { UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import {
   vistaPreviaDeCobrado,
@@ -63,13 +64,23 @@ async function leer(where: Prisma.ReservationWhereInput) {
 type Leida = NonNullable<Awaited<ReturnType<typeof leer>>>
 type Cita = Leida['cita']
 
-const comoEsta = ({ cita, ficha: { depositPayable, depositPayUrl, depositQuestion: pregunta, depositDecision: decision } }: Leida) => ({
+const comoEsta = ({
+  cita,
+  ficha: { depositPayable, depositPayUrl, depositQuestion: pregunta, depositDecision: decision, depositAtRegister: enLaCaja },
+}: Leida) => ({
   confirmationCode: cita.confirmationCode,
   status: cita.status,
   depositRequestedByStaff: loPidioElPersonal(cita),
   depositAmount: cita.depositAmount && Number(cita.depositAmount),
   depositStatus: cita.depositStatus,
   refundStatus: cita.refundStatus,
+  // hz:0e9fdf20:D24: lo dejó en la caja (CASH o TRANSFER). Se recibe y se devuelve en el punto de venta, nunca desde aquí.
+  depositPaidAtRegister: enLaCaja && {
+    paidWith: enLaCaja.paidWith,
+    receivedBy: enLaCaja.receivedBy,
+    canPayBackAtRegister: enLaCaja.canPayBack,
+    returnedBy: enLaCaja.returnedBy,
+  },
   depositPayable,
   payUrl: depositPayUrl,
   depositLinkSentLocal: cita.depositLinkSentAt && formatInTimeZone(cita.depositLinkSentAt, cita.venue.timezone, 'yyyy-MM-dd HH:mm'),
@@ -107,10 +118,12 @@ const enSuHora = (cuando: Date, { venue }: Cita) => formatInTimeZone(cuando, ven
 const yaTermino = ({ status }: Cita) => status === 'NO_SHOW' || status === 'CANCELLED'
 const SE_LE_AVISA = 'Se le avisa por correo, si lo dejó.'
 /** hz:0e9fdf20:D4 · Qué pasó con el dinero de quien no vino: marcarlo no lo decide. */
-const suDineroSiNoVino = ({ depositAmount, depositStatus }: Cita) =>
-  depositStatus === 'FORFEITED'
-    ? `El negocio se quedó con sus ${enPesos(depositAmount!)}: si se los quieren regresar, contesta refund.`
-    : `Sus ${enPesos(depositAmount!)} quedan por decidir: después contesta refund o keep.`
+const suDineroSiNoVino = ({ depositAmount, depositStatus, depositPaidWith }: Cita) =>
+  depositPaidWith
+    ? `Sus ${enPesos(depositAmount!)} se dejaron ${COMO_LO_DEJO[depositPaidWith]}: si se le devuelven, es en el punto de venta, desde su cita.`
+    : depositStatus === 'FORFEITED'
+      ? `El negocio se quedó con sus ${enPesos(depositAmount!)}: si se los quieren regresar, contesta refund.`
+      : `Sus ${enPesos(depositAmount!)} quedan por decidir: después contesta refund o keep.`
 const YA_ESTABA = 'Eso ya estaba hecho; esta vez no se hizo nada nuevo'
 const alTelefono = (phone: string) => `por WhatsApp al teléfono que termina en ${phone.slice(-4)}`
 
@@ -132,7 +145,9 @@ const comoVaLaDevolucion = (cuanto: string, listo: string) => (cita?: Cita) => {
       error: `Quedó anotado, pero la devolución de ${cuanto} a su tarjeta no salió. No le digas que ya la tiene: revísala en la ficha de la cita.`,
     }
   let como = `la devolución de ${cuanto} quedó pedida; revisa su estado en la ficha de la cita.`
-  if (cita?.refundStatus === 'SUCCEEDED') como = `se le regresaron ${cuanto} a su tarjeta. Su banco puede tardar unos días en mostrarlos.`
+  if (cita?.depositPaidWith) como = `se le devolvieron ${cuanto} ${COMO_LO_DEJO[cita.depositPaidWith]}, en el punto de venta.`
+  else if (cita?.refundStatus === 'SUCCEEDED')
+    como = `se le regresaron ${cuanto} a su tarjeta. Su banco puede tardar unos días en mostrarlos.`
   else if (cita) como = `la devolución de ${cuanto} quedó pedida. Todavía no sale; el sistema la sigue intentando solo.`
   return { message: `${listo}: ${como}` }
 }
@@ -379,7 +394,7 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
             hacer: async () => {
               await quedarseConElDeposito({ ...a, procedencia: await mcpProvenance(scope) })
               return () => ({
-                message: `Listo: el negocio se queda con sus ${cuanto}. Si después se los quieren regresar, contesta refund.`,
+                message: `Listo: el negocio se queda con sus ${cuanto}. Si después se los quieren regresar, ${cita.depositPaidWith ? 'es en el punto de venta, desde su cita' : 'contesta refund'}.`,
               })
             },
           }
@@ -479,7 +494,9 @@ export function registerReservationDepositTools(server: McpServer, scope: McpSco
             elDinero = [
               cita.refundStatus === 'FAILED'
                 ? `Ya se había pedido devolverle sus ${cuanto}, pero no salió: contestar esto no lo intenta otra vez.`
-                : `Sus ${cuanto} ya van de regreso a su tarjeta: no se le regresa nada más.`,
+                : cita.depositPaidWith
+                  ? `Sus ${cuanto} ya se le devolvieron ${COMO_LO_DEJO[cita.depositPaidWith]}: no se le regresa nada más.`
+                  : `Sus ${cuanto} ya van de regreso a su tarjeta: no se le regresa nada más.`,
             ]
           return {
             queSeHace: [

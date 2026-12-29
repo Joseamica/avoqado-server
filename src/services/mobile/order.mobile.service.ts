@@ -983,6 +983,8 @@ export interface OrderDetailResponse {
    * (`preBillBalance`) ya lo descuenta. No se devuelve ni se cobra desde la caja.
    */
   pagadoEnLineaCents?: number
+  /** hz:0e9fdf20:D24, aditivo: cómo se llama ese pago: «Pagado en línea» o, si se dejó en la caja, «Anticipo en efectivo». */
+  pagadoEnLineaEtiqueta?: string | null
   cobrosConSaldo?: number
   /** Permisos 4e-2 (aditivo): importe + propina de los cobros con saldo vivos, en CENTAVOS; 0 si la cuenta está CANCELLED. */
   saldoConTarjetasCents?: number
@@ -4438,6 +4440,7 @@ export async function getOrder(
       0,
       completados.filter(esAnticipoEnLinea).reduce((suma: number, p: any) => suma + pesosToCents(Number(p.amount)), 0),
     ),
+    pagadoEnLineaEtiqueta: completados.find(esAnticipoEnLinea)?.tenderLabel ?? null,
     esDeMesa: flattenedOrder.tableId != null,
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.

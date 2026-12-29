@@ -1,0 +1,297 @@
+{
+  "pagina": "windows/reservas/recibir-anticipo-en-la-caja",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835",
+  "version": "sin publicar; sale en 2.25.88-escritorio o después",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 64,
+      "cita": "label = \"Calendario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 168,
+      "cita": "else -> PEDIR_ANTICIPO"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 420,
+      "cita": "internal const val YA_LO_PAGO_AQUI = \"Ya me lo pagó aquí\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 352,
+      "cita": "label = { Text(\"Importe\") },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 366,
+      "cita": "Text(\"¿Cómo lo deja?\", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 340,
+      "cita": "else -> \"Recibir ${amount?.let { \"${montoDelAnticipo(it)} \" }.orEmpty()}${comoLoDejo(como.name)}\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 414,
+      "cita": "r.depositPaidWith != null && r.dineroSinDecidir -> \"Lo dejó ${comoLoDejo(r.depositPaidWith)}\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 181,
+      "cita": "InfoRow(\"Lo recibió\", formatter.quienYCuando(it.receivedBy, it.receivedAt))"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 132,
+      "cita": "else \"Se marca su llegada y su cuenta sale con el ${r.palabra} descontado\" + if (sinRegreso.isEmpty()) \"\" else \".$sinRegreso\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 267,
+      "cita": "\"Devolver ${montoDelAnticipo(r.depositAmount)} $como\", onClick = { ventana.value = null; onDevolver(contesta) }, modifier = calma.delBoton,"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 58,
+      "cita": "internal val ToqueEnLaCaja.queSeLeEntrega: String get() = if (paidWith == EFECTIVO) \"Entrégale $cuanto en efectivo\" else \"Ahora transfiérele $cuanto\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 89,
+      "cita": "if (falta.porEntregar) \"Listo\" else \"Entendido\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 138,
+      "cita": "get() = montoQueSePregunta?.let { \"¿Qué hacemos con sus $it?\" } ?: \"¿Qué hacemos con su dinero?\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 175,
+      "cita": "DestinoDelDeposito.REFUND -> \"Se le devuelven\" to"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 177,
+      "cita": "DestinoDelDeposito.KEEP -> \"El negocio se los queda\" to"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/PreguntaDelAnticipoPanel.kt",
+      "linea": 163,
+      "cita": "text = if (state.pendingAction == null) \"Guardar respuesta\" else GUARDANDO,"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 50
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 229
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 236
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt",
+      "linea": 24
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 41
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4933
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Recibir y devolver salen apagados sin internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 148
+    },
+    {
+      "afirmacion": "… con «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 608
+    },
+    {
+      "afirmacion": "La conexión falla justo al recibir: «No sabemos si se registró. No le cobres otra vez: toca «Revisar».»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 597
+    },
+    {
+      "afirmacion": "… o al devolver: «No entregues nada todavía: toca «Revisar».»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
+      "linea": 598
+    },
+    {
+      "afirmacion": "Lo que falta saber o entregar se guarda en el aparato antes de mandarlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ToquesEnLaCaja.kt",
+      "linea": 51
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: no se ofrece mientras Avoqado no lo encienda",
+      "archivo": "avoqado-server/src/services/reservation/seOfrecePedirAnticipo.ts",
+      "linea": 7
+    },
+    {
+      "ruta": "Antes y problema: de fábrica lo recibe un gerente (la recepcionista no cobra; la cajera no ve citas)",
+      "archivo": "avoqado-server/src/lib/permissions.ts",
+      "linea": 62
+    },
+    {
+      "ruta": "Problema «Sólo me sale mandar la liga»: las otras dos salen a quien puede cobrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
+      "linea": 67
+    },
+    {
+      "ruta": "Problema «No tienes permiso…»: devolver pide reembolsar",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 236
+    },
+    {
+      "ruta": "El ajuste se llama *PIN de gerente*",
+      "archivo": "avoqado-web-dashboard/src/locales/es/venue.json",
+      "linea": 226
+    },
+    {
+      "ruta": "«No sabemos si se registró», en cualquier pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 77
+    },
+    {
+      "ruta": "*Revisar* sólo pregunta cómo quedó",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 242
+    },
+    {
+      "ruta": "«No quedó registrado. Si ya te dio el dinero, recíbelo otra vez.»",
+      "archivo": "avoqado-server/src/services/reservation/recibirAnticipo.service.ts",
+      "linea": 53
+    },
+    {
+      "ruta": "«No quedó registrada: no le entregues nada…»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoEnLaCaja.ts",
+      "linea": 188
+    },
+    {
+      "ruta": "«Falta entregarle $…» y *Entregar* en la cita",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 90
+    },
+    {
+      "ruta": "*Cerrar caja* también lo recuerda",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ToquesEnLaCaja.kt",
+      "linea": 84
+    },
+    {
+      "ruta": "«Ya dejó su anticipo: … No le cobres otro.»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoEnLaCaja.ts",
+      "linea": 97
+    },
+    {
+      "ruta": "«Ya se devolvió: … No entregues otra vez.»",
+      "archivo": "avoqado-server/src/services/reservation/anticipoEnLaCaja.ts",
+      "linea": 96
+    },
+    {
+      "ruta": "«Abre la caja para recibirlo en efectivo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 66
+    },
+    {
+      "ruta": "La caja se abrió sin internet y no termina de subir",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 67
+    },
+    {
+      "ruta": "Sale en los movimientos de la caja",
+      "archivo": "avoqado-server/src/services/shared/cashDrawerPosting.ts",
+      "linea": 572
+    },
+    {
+      "ruta": "Por transferencia, Avoqado no mueve ese dinero",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt",
+      "linea": 262
+    },
+    {
+      "ruta": "Con la llegada marcada también se devuelve, y si su cuenta tiene otro cobro, primero ése",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 37
+    },
+    {
+      "ruta": "Ya devuelto, no se pide otro en esa cita",
+      "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
+      "linea": 115
+    },
+    {
+      "ruta": "Al cancelar: «Dejó $… en efectivo. Después eliges si se le devuelven.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/DestinoDelDeposito.kt",
+      "linea": 106
+    },
+    {
+      "ruta": "En el panel sólo se ve",
+      "archivo": "avoqado-web-dashboard/src/locales/es/reservations.json",
+      "linea": 262
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS del laboratorio del Alien (escritorio)",
+    "version": "2.25.87-escritorio, copia de PRUEBA compilada en el Alien de 7ed6875b2, contra un SERVIDOR local de la rama de esta función con el botón encendido, base desechable, WhatsApp y Stripe simulados y Toxiproxy delante",
+    "apkSha256": "904ac64bff73f90dd184d263017b2b6c976f0102d9f9f8c308f41c8805b82fbb",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-12.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-13.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-16.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-19.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-25.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-27.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/w-36.jpg"
+    ],
+    "filasCreadas": [
+      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
+    ],
+    "nota": "El commit de esta guía, 2526d01ed, es ése con `develop` unido: el código de esta función es el mismo. La huella es la de su `pos.jar`. Se vio: la misma caja en los dos aparatos, dos cajas a la vez que reciben y devuelven lo mismo (una sola lo registra y la otra lee «No le cobres otro» o «No entregues otra vez»), la duda que sobrevive a cerrar y abrir el programa, *Entregar*, *Cerrar caja* con lo que falta entregar, red lenta con tres clics, sin conexión con el SERVIDOR y respuesta perdida. NO PROBADO en Windows: con el WiFi apagado de verdad (sí en la tableta) ni la recepcionista. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace)."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

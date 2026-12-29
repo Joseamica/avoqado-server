@@ -128,13 +128,15 @@ describe('hz:4088e050:D6 — reagendar con la hoja vieja (integration, real DB)'
     const { id } = await reserva()
     await reagendar(id, ['10:15', '11:15'], ['10:00', '11:00'])
     correo.mockClear()
+    // Se lee antes de lanzar lo de A: si se lee después y A contesta primero, su rechazo queda sin quien lo espere y Jest lo da por error.
+    const { updatedAt } = await actual(id)
 
     const deA = reagendar(id, ['10:00', '11:30'], ['10:00', '11:00'])
     await expect(deA).rejects.toMatchObject({
       statusCode: 409,
       code: 'APPOINTMENT_TIME_CHANGED',
       // Con cuándo cambió: la pantalla no pone este horario sobre uno más nuevo (Codex r2 #4).
-      details: { reservationId: id, startsAt: a('10:15'), endsAt: a('11:15'), updatedAt: (await actual(id)).updatedAt },
+      details: { reservationId: id, startsAt: a('10:15'), endsAt: a('11:15'), updatedAt },
     })
     await expect(deA).rejects.toThrow(/^Ya la habían movido: ahora es lun 6 de ene, 10:15 a 11:15\./)
     expect(await horario(id)).toEqual([a('10:15'), a('11:15'), 60])

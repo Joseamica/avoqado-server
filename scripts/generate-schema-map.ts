@@ -204,6 +204,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   McpToolCall: 'Staff, Auth, Permissions & Time',
   McpFeedback: 'Staff, Auth, Permissions & Time',
   McpConfirmationReceipt: 'Staff, Auth, Permissions & Time',
+  PanelEnvio: 'Staff, Auth, Permissions & Time',
   StaffPasskey: 'Staff, Auth, Permissions & Time',
   user_sessions: 'Staff, Auth, Permissions & Time',
   Session: 'Staff, Auth, Permissions & Time',

@@ -8618,6 +8618,14 @@
         "dashboard/reservaciones/pedir-anticipo-de-una-cita",
         "dashboard/reservaciones/crear-cita"
       ]
+    },
+    {
+      "id": "accion:todo-el-panel/sigue-guardando",
+      "tipo": "accion",
+      "nombre": "Aviso «Seguimos guardando tu cambio» — en cualquier pantalla, si un guardado tarda más de 8 segundos",
+      "origen": "src/lib/avisosDeGuardado.tsx:28",
+      "quienLaVe": "Cualquiera que guarde algo en el panel y espere la respuesta más de 8 segundos (src/lib/guardadoSeguro.ts). Las líneas son del commit c120d1fc3, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/ayuda/se-corto-el-internet-al-guardar"]
     }
   ]
 }

@@ -11,8 +11,8 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 8f05d36681478d5ab11a4d3c81976390c35f5c65
-browserTested: 2026-12-25
+sourceRef: a125e679331d702bbb093079c2b13438a46e6944
+browserTested: 2026-12-28
 keywords:
   - pedir anticipo de una cita
   - cobrar anticipo para apartar
@@ -32,7 +32,7 @@ Si no ves «Pedir anticipo», todavía no está disponible en tu panel: sale en 
 
 Reservaciones es para los negocios que tienen incluida esa función. Necesitas permiso para editar reservaciones y, para devolver un anticipo, permiso para cancelarlas. El negocio debe tener conectados sus cobros en línea: los conecta el dueño o un administrador en *Configuración* › *Integraciones*.
 
-El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuenta al marcar la llegada. El anticipo va de $10 a lo que cobrará la cita. También se le puede pedir a una reservación de clase o a una que el cliente hizo en línea sin depósito.
+El cliente paga con tarjeta desde una liga (o lo deja en la caja del punto de venta) y ese dinero se descuenta de su cuenta al marcar la llegada. El anticipo va de $10 a lo que cobrará la cita. También se le puede pedir a una reservación de clase o a una que el cliente hizo en línea sin depósito.
 
 ## Pasos
 
@@ -46,6 +46,7 @@ El cliente paga con tarjeta desde una liga y ese dinero se descuenta de su cuent
 ## Problemas frecuentes
 
 - *No lo ha pagado*: la cita sigue en pie, nadie la cancela sola. Puedes tocar *Volver a mandar*. Si llega sin pagarlo, se le cobra todo en su cuenta.
+- *Lo dejó en efectivo o por transferencia*: se recibe en la tablet o en Windows, desde su cita. Aquí ves quién lo recibió y cuándo. Para devolverlo, también ahí, con *Devolver $…*.
 - *No me deja pedir anticipo*: debajo del botón dice por qué. Al crear la cita, sale al elegir un servicio con precio de $10 o más; en gris, faltan los cobros en línea. Una reservación de mesa sin servicio no lleva anticipo.
 - *Sólo tengo terminal*. Esa cuenta no sale en la terminal: cóbrale ahí sólo lo que falta y, en su cita, contesta «Le cobramos sólo lo que faltaba».
 - Si dice «Sin teléfono: copia la liga y mándasela tú» o «No se pudo mandar por WhatsApp…», usa *Copiar liga*.
