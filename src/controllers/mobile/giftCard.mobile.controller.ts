@@ -9,6 +9,7 @@
  */
 import type { Request, Response } from 'express'
 import { calificacionDelCobro } from '../../services/shared/calificacionDelCobro'
+import { registrarReferidoDeLaVenta } from '../../services/referrals/referidoDeLaVenta'
 import { marcarCobroDelCuerpo } from '../../services/shared/cajaDelCobro'
 import { Prisma } from '@prisma/client'
 import { createGiftCardOrder } from '@/services/giftCards/giftCardOrder.service'
@@ -198,6 +199,8 @@ export async function payNewOrder(req: Request, res: Response) {
     }),
   )
   if (data === undefined) return
+  // hz:f0195707:D2: como `POST /orders`; ya está pagada, así que al registrarlo cuenta de una vez. Nunca frena el cobro.
+  await registrarReferidoDeLaVenta(req, data.orderId)
   if (data.replay !== true)
     auditarTarjetas({
       venueId,

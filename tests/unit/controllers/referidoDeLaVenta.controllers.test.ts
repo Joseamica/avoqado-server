@@ -4,6 +4,7 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 
+import { payNewOrder } from '@/controllers/mobile/giftCard.mobile.controller'
 import { createOrder } from '@/controllers/mobile/order.mobile.controller'
 import { createOrderWithItems } from '@/controllers/tpv/order.tpv.controller'
 import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
@@ -137,4 +138,52 @@ describe.each([
       jest.useRealTimers()
     }
   }, 5_000)
+})
+
+// hz:f0195707:D2: la tercera puerta de «Cobrar» de la tablet y la PC: la venta nace y se paga con saldo en la misma llamada.
+describe('El referido de la venta · cobro con saldo (gift-cards/pay-new-order)', () => {
+  let cobrar: jest.SpyInstance
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    capturar.mockResolvedValue({ id: 'referido-1' })
+    permiso.mockResolvedValue(true)
+    plan.mockResolvedValue(true)
+    // `replay`: la bitácora del cobro no se vuelve a escribir y la prueba no toca la base.
+    cobrar = jest
+      .spyOn(orderMobileService, 'payGiftCardOnNewOrder')
+      .mockResolvedValue({ orderId: 'orden-1', paymentId: 'pago-1', replay: true } as any)
+  })
+  afterEach(() => cobrar.mockRestore())
+
+  const cobrarConSaldo = async (extra: Record<string, unknown>) => {
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response
+    await payNewOrder(
+      {
+        params: { venueId: 'v1' },
+        headers: {},
+        body: { staffId: 'vendedora', items: [{ productId: 'p1', quantity: 1 }], idempotencyKey: 'llave-1', ...extra },
+        authContext: { userId: 'quien-cobra' },
+      } as unknown as Request,
+      res,
+    )
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: expect.objectContaining({ orderId: 'orden-1' }) })
+  }
+
+  it('lo registra atado a la venta que se acaba de cobrar', async () => {
+    await cobrarConSaldo(CON_REFERIDO)
+    expect(capturar).toHaveBeenCalledTimes(1)
+    expect(capturar).toHaveBeenCalledWith(
+      expect.objectContaining({ referralCode: 'ANA-1234', newCustomerId: 'clienta', intendedOrderId: 'orden-1' }),
+    )
+    expect(cobrar.mock.invocationCallOrder[0]).toBeLessThan(capturar.mock.invocationCallOrder[0])
+  })
+
+  it('sin código o si el registro falla, el cobro contesta igual', async () => {
+    await cobrarConSaldo({ customerId: 'clienta' })
+    expect(capturar).not.toHaveBeenCalled()
+    capturar.mockRejectedValue(new Error('connection reset'))
+    await cobrarConSaldo(CON_REFERIDO)
+    expect(capturar).toHaveBeenCalledTimes(1)
+  })
 })
