@@ -43,7 +43,7 @@ Cada promoción cuenta como un renglón. Los productos que la integran aparecen 
 ## Problemas frecuentes
 
 - **«Sin promociones vendidas en este período»:** no se vendió ninguna promoción en esas fechas; amplía el periodo.
-- **«… venta(s) quedaron marcadas para revisión…»:** la promoción ya no estaba vigente, estaba archivada o había cambiado cuando se vendió. Con internet, la venta entra a precio de lista; si se vendió sin internet, conserva el precio que tenía en la caja, así que no falta dinero por cobrar. El renglón dice cuántas y el detalle de cada venta dice por qué.
+- **«… venta(s) quedaron marcadas para revisión…»:** algo no cuadró al registrarlas; por ejemplo, la promoción ya no estaba vigente, había cambiado o faltó elegir un extra. El renglón dice cuántas. Abre cada venta: ahí dice por qué, con qué precio entró y si quedó algo por cobrar.
 - **«No se pudo cargar el reporte de promociones»:** recarga la página. Si se repite, pide que lo revise una persona del equipo de Avoqado.
 - **Los números no cuadran con Ventas por producto:** ahí cada producto del combo sale por separado. No sumes los dos reportes.
 - **Descuento otorgado** es la diferencia entre el **Precio de lista** y lo que se cobró por la promoción.

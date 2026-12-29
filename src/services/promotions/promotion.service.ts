@@ -320,7 +320,7 @@ async function applyPromotionInTransaction(
     })
   }
   const porQueRevisar = comoSeVendio?.tarde
-    ? 'La promoción ya había cambiado cuando se vendió sin internet'
+    ? 'La promoción ya había cambiado cuando se vendió'
     : archivada
       ? 'La promoción ya estaba archivada al sincronizar la venta'
       : vigente

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { DEFAULT_TIMEZONE, isWithinVenueSchedule } from '@/utils/datetime'
 
@@ -60,32 +61,38 @@ export async function listPromotionsForPos(
   const timezone = venue?.timezone || DEFAULT_TIMEZONE
   const horizonEnd = new Date(now.getTime() + UPCOMING_HORIZON_MS)
 
-  const promotions = await prisma.promotion.findMany({
-    // Las versiones guardadas son sólo para la venta de la cola; esta lista la pide cada caja todo el tiempo.
-    omit: { versionesAnteriores: true },
-    where: {
-      venueId,
-      status: 'PUBLISHED',
-      // validFrom hasta el FIN del horizonte: una promo que arranca por fecha
-      // dentro de las próximas 4 horas también es "próxima".
-      AND: [
-        { OR: [{ validFrom: null }, { validFrom: { lte: horizonEnd } }] },
-        { OR: [{ validUntil: null }, { validUntil: { gte: now } }] },
-      ],
-    },
-    include: {
-      groups: {
-        // `venueId` va en el select por la regla dura del repo: toda lectura se
-        // verifica contra el tenant. Los FKs Promotion→Venue y
-        // PromotionOption→Product son independientes, así que el schema NO
-        // garantiza que el producto de una opción sea de este venue (la
-        // escritura sí lo valida — esto es el cinturón del lado de lectura).
-        include: { options: { include: { product: { select: { name: true, price: true, venueId: true } } } } },
-        orderBy: { displayOrder: 'asc' },
-      },
-    },
-    orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
-  })
+  // Precio y opciones de UNA sola foto: Prisma los lee en consultas aparte, y si el dueño guarda en medio la caja recibiría el precio
+  // viejo con las opciones nuevas; esa mezcla se cobraría al precio nuevo sin avisar (hz:2790c379:D1, Codex r3 #1).
+  const promotions = await prisma.$transaction(
+    tx =>
+      tx.promotion.findMany({
+        // Las versiones guardadas son sólo para la venta de la cola; esta lista la baja cada caja.
+        omit: { versionesAnteriores: true },
+        where: {
+          venueId,
+          status: 'PUBLISHED',
+          // validFrom hasta el FIN del horizonte: una promo que arranca por fecha
+          // dentro de las próximas 4 horas también es "próxima".
+          AND: [
+            { OR: [{ validFrom: null }, { validFrom: { lte: horizonEnd } }] },
+            { OR: [{ validUntil: null }, { validUntil: { gte: now } }] },
+          ],
+        },
+        include: {
+          groups: {
+            // `venueId` va en el select por la regla dura del repo: toda lectura se
+            // verifica contra el tenant. Los FKs Promotion→Venue y
+            // PromotionOption→Product son independientes, así que el schema NO
+            // garantiza que el producto de una opción sea de este venue (la
+            // escritura sí lo valida — esto es el cinturón del lado de lectura).
+            include: { options: { include: { product: { select: { name: true, price: true, venueId: true } } } } },
+            orderBy: { displayOrder: 'asc' },
+          },
+        },
+        orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+      }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
   // El orden se garantiza también en memoria: el panel del cajero depende de
   // él y no debe quedar a merced de cómo llegue la lista.

@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { updatePromotion } from '@/services/dashboard/promotion.dashboard.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { listPromotionsForPos } from '@/services/promotions/promotionCatalog.service'
 import { BadRequestError } from '@/errors/AppError'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 
@@ -80,6 +81,18 @@ async function cuentaDeMesa(): Promise<{ orderId: string; localOrderId: string }
   )
   expect(ack.status).toBe('ACKED')
   return { orderId: String(ack.result!.orderId), localOrderId }
+}
+
+/** Espera a que alguien esté formado por el candado de esa tabla: así la carrera se prueba con el instante exacto, sin relojes. */
+async function esperandoCandado(tabla: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const [{ n }] = await prisma.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*) AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+      WHERE c.relname = ${tabla} AND NOT l.granted AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+    if (n > 0n) return
+    await new Promise(r => setTimeout(r, 50))
+  }
+  throw new Error(`nadie esperó el candado de ${tabla}`)
 }
 
 const combo = (instanceId = randomUUID()) => ({ promotionRef: { promotionId, promotionInstanceId: instanceId, selections } })
@@ -427,6 +440,54 @@ describe('ronda de combos sin red: entera o nada', () => {
       })
     } finally {
       await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: null } })
+    }
+  })
+
+  // La fecha también puede venir como texto ISO dentro del payload (contrato de `clampSoldAt`; Codex r3 #3).
+  it('(12) hz:2790c379:D1 · la hora de la ronda en texto ISO decide igual que en milisegundos: vendida antes de terminar, sin marca', async () => {
+    const { orderId, localOrderId } = await cuentaDeMesa()
+    const instancia = randomUUID()
+    const MIN = 60_000
+    await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: new Date(Date.now() - 20 * MIN) } })
+    try {
+      const r = ronda(localOrderId, [combo(instancia)])
+      const payload = { ...r.payload, createdAtLocal: new Date(Date.now() - 25 * MIN).toISOString() }
+      const [ack] = await processIntents(params([{ ...r, payload }]))
+      expect(ack).toMatchObject({ status: 'ACKED' })
+      expect(await prisma.orderPromotion.findFirstOrThrow({ where: { orderId, instanceId: instancia } })).toMatchObject({
+        netCents: 9000,
+        needsReview: false,
+      })
+    } finally {
+      await prisma.promotion.update({ where: { id: promotionId }, data: { validUntil: null } })
+    }
+  })
+
+  // Precio viejo con opciones nuevas: la caja vendería a $90 algo que el servidor reconoce como la promoción de $120 (Codex r2 #2, r3 #1).
+  it('(13) hz:2790c379:D1 · el dueño guarda mientras la caja baja la lista: precio y opciones salen de la misma versión', async () => {
+    const antes = await prisma.promotion.findUniqueOrThrow({
+      where: { id: promotionId },
+      include: { groups: { include: { options: true } } },
+    })
+    const opcion = antes.groups[0].options[0]
+    let lista!: ReturnType<typeof listPromotionsForPos>
+    try {
+      await prisma.$transaction(
+        async tx => {
+          await tx.$executeRaw`LOCK TABLE "PromotionOption" IN ACCESS EXCLUSIVE MODE`
+          lista = listPromotionsForPos(venueId) // ya leyó el precio; se queda esperando las opciones
+          await esperandoCandado('PromotionOption')
+          await tx.promotion.update({ where: { id: promotionId }, data: { priceCents: 12_000 } })
+          await tx.promotionOption.update({ where: { id: opcion.id }, data: { quantity: 3 } })
+        },
+        { timeout: 20_000 },
+      )
+      const tarjeta = (await lista).active.find(p => p.id === promotionId)!
+      const leida = tarjeta.groups.flatMap(g => g.options).find(o => o.id === opcion.id)!
+      expect([tarjeta.priceCents, leida.quantity]).toEqual([9000, 1])
+    } finally {
+      await prisma.promotion.update({ where: { id: promotionId }, data: { priceCents: 9000 } })
+      await prisma.promotionOption.update({ where: { id: opcion.id }, data: { quantity: 1 } })
     }
   })
 
