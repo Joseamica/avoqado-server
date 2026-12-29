@@ -236,6 +236,8 @@ describe('qué contesta la repetición', () => {
   const GRANDE = 'x'.repeat(5 * 1024 * 1024 + 1)
   let hechas = 0
   let soltar: () => void = () => undefined
+  let pasar: () => void = () => undefined
+  let enLaPuerta = 0
   let rutas: Server
 
   const casos: Record<string, (req: Request, res: Response) => unknown> = {
@@ -263,6 +265,14 @@ describe('qué contesta la repetición', () => {
   beforeAll(async () => {
     const chica = express()
     chica.use(recibirEnvio)
+    // Lo que tarda en revisar la sesión: el envío ya llegó y todavía no se aparta.
+    chica.use((req, res, next) => {
+      const como = req.get('x-revisando')
+      if (!como) return next()
+      enLaPuerta++
+      if (como === 'rechaza') return res.status(429).json({ message: 'Demasiadas peticiones' })
+      pasar = next
+    })
     chica.use((req, _res, next) => {
       const actor = req.get('x-actor')
       req.authContext = {
@@ -435,6 +445,30 @@ describe('qué contesta la repetición', () => {
       expect(estado(await cerrar(numero))).toBe(hechas ? 'hecho' : 'cerrado')
     }
     expect(new Set(desenlaces).size).toBe(2) // ganaron unos y otros
+  })
+
+  // Codex código r12 #3: se cortaba la conexión mientras se revisaba la sesión, la pregunta llegaba antes de apartarlo y lo cerraba.
+  it('🔴 ya llegó y se está revisando su sesión: preguntar no lo cierra', async () => {
+    enLaPuerta = 0
+    const numero = numeroNuevo()
+    const original = mandar('json', numero, { 'x-revisando': 'tarda' }).then(r => r)
+    while (enLaPuerta === 0) await new Promise(r => setTimeout(r, 5))
+    expect(estado(await cerrar(numero))).toBe('en-curso')
+    pasar()
+    expect([estado(await original), hechas]).toEqual(['nuevo', 1])
+    expect(estado(await cerrar(numero))).toBe('hecho')
+  })
+
+  it('llegó y lo rechazaron antes de empezar: preguntar sí lo cierra', async () => {
+    const numero = numeroNuevo()
+    expect((await mandar('json', numero, { 'x-revisando': 'rechaza' })).status).toBe(429)
+    expect([estado(await cerrar(numero)), hechas]).toEqual(['cerrado', 0])
+  })
+
+  it('el que se cerró con la sesión de otra persona, para quien lo pidió también está cerrado', async () => {
+    const numero = numeroNuevo()
+    expect(estado(await cerrar(numero, { 'x-quien': socia }))).toBe('cerrado')
+    expect([estado(await cerrar(numero)), estado(await mandar('json', numero)), hechas]).toEqual(['cerrado', 'cerrado', 0])
   })
 
   it('cerrar el de otra persona no lo cierra ni lo enseña', async () => {

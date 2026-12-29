@@ -37,6 +37,12 @@ const CERRADO = 'cerrado'
 const RUTA_DE_CERRAR = '/envios/cerrar'
 /** Lo que este proceso está haciendo ahora mismo (id de la fila). */
 const haciendose = new Set<string>()
+/**
+ * Los números que ya llegaron y todavía no se apartan: se está revisando su sesión. Si en eso se corta la conexión y el panel pregunta, cerrarlos
+ * perdería un guardado que sí venía. Si nunca llegan a apartarse ni a contestarse, se olvidan solos.
+ */
+const enLaPuerta = new Set<string>()
+const EN_LA_PUERTA_MS = 60_000
 
 const NEGATIVAS = {
   cerrado: [409, 'ENVIO_CERRADO', 'No se guardó: se perdió la conexión. Vuelve a intentarlo.'],
@@ -59,7 +65,14 @@ export function recibirEnvio(req: Request, res: Response, next: NextFunction): v
   const [, numero, huella] = NUMERO.exec(req.get('Idempotency-Key') ?? '') ?? []
   if (numero && ESCRITURAS.has(req.method)) {
     delete req.headers['idempotency-key']
-    req.envio = { numero, huella, cerrar: req.path === RUTA_DE_CERRAR }
+    const cerrar = req.path === RUTA_DE_CERRAR
+    req.envio = { numero, huella, cerrar }
+    if (!cerrar) {
+      enLaPuerta.add(numero)
+      const salio = () => enLaPuerta.delete(numero)
+      res.once('finish', salio) // lo rechazaron antes de empezar (la sesión, un tope)
+      setTimeout(salio, EN_LA_PUERTA_MS).unref()
+    }
   }
   next()
 }
@@ -80,10 +93,12 @@ export async function envioUnico(req: Request, res: Response, next: NextFunction
 
   const id = createHash('sha256').update(numero).digest('hex')
   const staffId = req.authContext!.realUserId ?? req.authContext!.userId
+  if (cerrar && enLaPuerta.has(numero)) return negar(res, 'en-curso')
   try {
     // Se marca antes de ir a la base: dos iguales a la vez aquí mismo, la segunda ya sabe que la primera está en camino.
     if (!haciendose.has(id)) {
       haciendose.add(id)
+      enLaPuerta.delete(numero)
       let nuevo = false
       try {
         nuevo =
@@ -110,8 +125,8 @@ async function contestarRepetido(res: Response, id: string, numero: string, staf
   // Se mira ANTES de leer la fila: la respuesta se anota antes de dejar de «estarse haciendo».
   const aqui = haciendose.has(id)
   const fila = await prisma.panelEnvio.findUnique({ where: { id } })
+  if (fila?.arranque === CERRADO) return negar(res, 'cerrado') // lo haya cerrado quien sea: no se hizo, y eso no enseña nada de nadie
   if (fila && fila.staffId !== staffId) return negar(res, 'ajeno')
-  if (fila?.arranque === CERRADO) return negar(res, 'cerrado')
   if (fila?.status != null) {
     logger.info('Guardado del panel: se perdió una respuesta', { envioUnico: 'hecho' })
     res.setHeader('X-Envio-Estado', 'hecho')
