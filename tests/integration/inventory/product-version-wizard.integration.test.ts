@@ -72,6 +72,33 @@ describe('paso 3 sin existencias', () => {
     expect(await movimientos()).toBe(antes)
     expect(r.initialStock).toBe(5)
   })
+
+  // hz:2cf27d4c:D3 (Codex r1 #2): el panel manda sólo el dato que la persona tocó; el otro es el que haya puesto quien lo cambió en medio.
+  it('🔴 sólo el costo deja el mínimo de otra persona, y sólo el mínimo deja su costo (también si lo quitó)', async () => {
+    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 8 })
+    await setupSimpleStockStep3(ids.venue, ids.product, { costPerUnit: 30 })
+    expect([(await inventario()).minimumStock.toString(), (await producto()).cost?.toString()]).toEqual(['8', '30'])
+
+    await updateProduct(ids.venue, ids.product, { cost: null }, actor)
+    const r = await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 4 })
+    expect([(await inventario()).minimumStock.toString(), (await producto()).cost]).toEqual(['4', null])
+    expect([r.initialStock, r.minimumStock]).toEqual([7, 4])
+  })
+
+  // Codex r3 #1: «Agregar Receta» guarda una receta sin cambiar cómo se lleva el producto. Quien ya lo llevaba por cantidad y cambia el
+  // mínimo no la borra; pasar de receta a cantidad (sin `keepRecipe`, como mandan los paneles de hoy) sí, como siempre.
+  it('🔴 con keepRecipe la receta guardada se queda; sin él se quita, como siempre', async () => {
+    await prisma.recipe.create({ data: { productId: ids.product, portionYield: 1, totalCost: 0 } })
+    const recetas = () => prisma.recipe.count({ where: { productId: ids.product } })
+    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 5, keepRecipe: true })
+    expect([await recetas(), (await inventario()).minimumStock.toString(), (await producto()).inventoryMethod]).toEqual([
+      1,
+      '5',
+      'QUANTITY',
+    ])
+    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 6 })
+    expect(await recetas()).toBe(0)
+  })
 })
 
 describe('versión esperada (Codex r4 #1)', () => {
@@ -158,5 +185,60 @@ describe('versión esperada (Codex r4 #1)', () => {
     await updateProduct(ids.venue, ids.product, { trackInventory: false }, actor)
     await updateProduct(ids.venue, ids.product, { trackInventory: true, inventoryMethod: 'QUANTITY' }, actor)
     expect((await producto()).trackInventory).toBe(true)
+  })
+})
+
+// hz:2cf27d4c:D3: el panel manda sólo lo que cambió la persona. Un precio escrito «por pieza» no puede caer en un producto que otro ya
+// pasó a «por kilo»: el panel dice con qué forma de venta lo vio y el SERVIDOR lo comprueba en la misma escritura.
+describe('forma de venta con la que la persona vio el precio (expectedSoldByWeight)', () => {
+  it('🔴 $25 por pieza no queda como $25 por kilo: 409 y no se escribe nada', async () => {
+    await updateProduct(ids.venue, ids.product, { soldByWeight: true, price: 400, cost: 90 }, actor) // el gerente lo pasó a kilo
+
+    await expect(updateProduct(ids.venue, ids.product, { price: 25, expectedSoldByWeight: false }, actor)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCT_CHANGED',
+    })
+    const p = await producto()
+    expect([p.price.toString(), p.cost?.toString(), p.soldByWeight]).toEqual(['400', '90', true])
+  })
+
+  it('🔴 si otro ya lo pasó a receta (o le prendió inventario), quien lo vio de otra forma no lo regresa (expectedInventoryMethod)', async () => {
+    await updateProduct(ids.venue, ids.product, { inventoryMethod: 'RECIPE' }, actor) // la gerente lo convirtió
+    const conMinimo = { name: 'Libreta B', expectedInventoryMethod: 'QUANTITY' as const }
+    await expect(updateProduct(ids.venue, ids.product, conMinimo, actor)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCT_CHANGED',
+    })
+    await expect(updateProduct(ids.venue, ids.product, { expectedInventoryMethod: null }, actor)).rejects.toMatchObject({ statusCode: 409 })
+    expect([(await producto()).inventoryMethod, (await producto()).name]).toEqual(['RECIPE', 'Libreta'])
+    await updateProduct(ids.venue, ids.product, { ...conMinimo, expectedInventoryMethod: 'RECIPE' }, actor)
+    expect((await producto()).name).toBe('Libreta B')
+  })
+
+  it('🔴 «con cantidades» es llevarlas: si ANDROID apagó el seguimiento (deja el método puesto), quien lo vio prendido no lo prende (Codex r2 #5)', async () => {
+    await prisma.product.update({ where: { id: ids.product }, data: { trackInventory: false, inventoryMethod: 'QUANTITY' } })
+    const prender = { trackInventory: true, inventoryMethod: 'QUANTITY' as const }
+    await expect(updateProduct(ids.venue, ids.product, { ...prender, expectedInventoryMethod: 'QUANTITY' }, actor)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCT_CHANGED',
+    })
+    expect((await producto()).trackInventory).toBe(false)
+    await updateProduct(ids.venue, ids.product, { ...prender, expectedInventoryMethod: null }, actor) // quien lo vio apagado sí puede
+    expect((await producto()).trackInventory).toBe(true)
+  })
+
+  it('si sigue igual, guarda el precio y no toca lo demás que otro cambió', async () => {
+    await updateProduct(ids.venue, ids.product, { name: 'Libreta A5', cost: 22 }, actor)
+    await updateProduct(ids.venue, ids.product, { price: 25, expectedSoldByWeight: false }, actor)
+    const p = await producto()
+    expect([p.price.toString(), p.cost?.toString(), p.name]).toEqual(['25', '22', 'Libreta A5'])
+  })
+
+  it('un servicio viejo (SERVICE) no se puede poner con existencias aunque no viaje el tipo', async () => {
+    await prisma.product.update({ where: { id: ids.product }, data: { type: 'SERVICE', trackInventory: false, inventoryMethod: null } })
+    await expect(updateProduct(ids.venue, ids.product, { trackInventory: true, inventoryMethod: 'QUANTITY' }, actor)).rejects.toMatchObject(
+      { statusCode: 400 },
+    )
+    expect((await producto()).trackInventory).toBe(false)
   })
 })

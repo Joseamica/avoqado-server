@@ -110,6 +110,12 @@ export interface UpdateProductDto {
   // Estricta a propósito: coincidir en los campos pedidos NO prueba que sea una repetición (Codex r2 de la ronda 5); por eso el panel
   // no reintenta solo las peticiones que llevan versión.
   expectedUpdatedAt?: string
+  // hz:2cf27d4c:D3 · ¿El precio y el costo que se escriben son por pieza (false) o por kilo (true)? Si el producto ya no se vende así, 409
+  // PRODUCT_CHANGED: $25 por pieza no puede quedar como $25 por kilo. Tampoco es un campo del producto.
+  expectedSoldByWeight?: boolean
+  // Lo mismo para el inventario (null = no llevaba, aunque conserve el método: ANDROID lo apaga así): cambiar el mínimo no regresa «por cantidad», borrando la receta, lo que otro ya
+  // convirtió. Tampoco es un campo del producto.
+  expectedInventoryMethod?: 'QUANTITY' | 'RECIPE' | null
   name?: string
   description?: string
   /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca; se guarda con `resolverMarca`. */
@@ -931,8 +937,8 @@ export async function updateProduct(
   opts: { origen?: OrigenIva } = {},
 ): Promise<Product> {
   // ✅ Validate product data based on type (Square-aligned)
-  // La versión esperada no es un campo del producto: se quita aquí, antes de que el spread la copie a la escritura.
-  const { expectedUpdatedAt, ...datosDelProducto } = productData
+  // Lo esperado no es un campo del producto: se quita aquí, antes de que el spread la copie a la escritura.
+  const { expectedUpdatedAt, expectedSoldByWeight, expectedInventoryMethod, ...datosDelProducto } = productData
   productData = datosDelProducto
   validateProductByType(productData, true)
 
@@ -946,6 +952,9 @@ export async function updateProduct(
   if (!existingProduct) {
     throw new AppError(`Product with ID ${productId} not found in venue ${venueId}`, 404)
   }
+  // El panel manda sólo lo que cambió (hz:2cf27d4c:D3): sin `type`, `validateProductByType` no alcanza a ver que es un servicio viejo.
+  if (productData.trackInventory === true && (productData.type ?? existingProduct.type) === 'SERVICE')
+    throw new AppError('Los servicios no llevan inventario', 400)
 
   // If modifierGroupIds is provided, update the relationships
   const updateData: any = { ...productFields }
@@ -1119,6 +1128,9 @@ export async function updateProduct(
           ...(expectedState ? { venueId, deletedAt: null, ...expectedState } : {}),
           // Bajo el candado de fila que ya tomó la guardia de gobierno: comparar aquí es atómico.
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
+          ...(expectedSoldByWeight !== undefined ? { soldByWeight: expectedSoldByWeight } : {}),
+          ...(expectedInventoryMethod === null ? { OR: [{ trackInventory: false }, { inventoryMethod: null }] } : {}),
+          ...(expectedInventoryMethod ? { trackInventory: true, inventoryMethod: expectedInventoryMethod } : {}),
         },
         data: updateData,
         include: incluir,
@@ -1126,7 +1138,8 @@ export async function updateProduct(
     } catch (e) {
       if (expectedState && (e as { code?: string }).code === 'P2025')
         throw new ConflictError('El producto cambió desde la vista previa. Revisa y confirma de nuevo.')
-      if (expectedUpdatedAt && (e as { code?: string }).code === 'P2025') throw productoCambioError()
+      const traiaLoVisto = expectedUpdatedAt || expectedSoldByWeight !== undefined || expectedInventoryMethod !== undefined
+      if (traiaLoVisto && (e as { code?: string }).code === 'P2025') throw productoCambioError()
       // El trigger del escritor único ganó una carrera (lo agruparon mientras se editaba): 409, nunca 500.
       if (isGroupWriterViolation(e)) throw groupOwnedFieldError('con variantes')
       traducirErrorDeIva(e)
