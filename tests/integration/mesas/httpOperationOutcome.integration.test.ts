@@ -5196,6 +5196,8 @@ describe('Task8 native guard controls and observed rollback TDD', () => {
                 total: new Prisma.Decimal(299 + expectedChargeAmount),
                 remainingBalance: new Prisma.Decimal(299 + expectedChargeAmount),
                 version: beforeTarget.version + 2,
+                // hz:dfe25992:D22: cuántos hay en la mesa de la cuenta que queda (las dos eran de 1).
+                personasEnSuMesa: 1,
                 updatedAt: afterTarget.updatedAt,
               })
               expect(after.items).toEqual(
@@ -6421,6 +6423,8 @@ test.each(task9UniqueCells)('Task9 I1 $action $ordering: real callback behind ob
           total: expectedTotal,
           remainingBalance: expectedTotal,
           version: oldTarget.version + 2,
+          // hz:dfe25992:D22: cuántos hay en la mesa de la cuenta que queda (las dos eran de 1).
+          personasEnSuMesa: 1,
           updatedAt: newTarget.updatedAt,
         })
         expect(after.items).toEqual(

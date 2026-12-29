@@ -284,13 +284,24 @@ describe('la respuesta de la reserva también se pierde', () => {
     expect(await citas()).toBe(1)
   })
 
-  it('una mesa (sin servicio, no se aparta): vuelve a tocar y recibe la misma reserva', async () => {
-    const pedido = { ...hora(20), productId: undefined, partySize: 4, holdIdSinConfirmar: miId() }
-    const primera = await reservar(pedido)
-    expect(primera.status).toBe(201)
-    const segunda = await reservar(pedido)
-    expect([segunda.status, segunda.body]).toEqual([201, primera.body])
-    expect(await citas()).toBe(1)
+  it('una mesa (sin servicio, no se aparta): vuelve a tocar y recibe la misma reserva, aunque ya llenó la última mesa', async () => {
+    // hz:dfe25992:D22: un restaurante con servicios activos ya no recibe reservas de mesa en línea; aquí, sin servicios y con una mesa de 4.
+    const servicios = (active: boolean) => prisma.product.updateMany({ where: { venueId }, data: { active } })
+    await conLugares(9)
+    await servicios(false)
+    const mesa = await prisma.table.create({ data: { venueId: venueId!, number: '1', capacity: 4, qrCode: `qr-${RUN}` } })
+    try {
+      const pedido = { ...hora(20), productId: undefined, partySize: 4, holdIdSinConfirmar: miId() }
+      const primera = await reservar(pedido)
+      expect(primera.status).toBe(201)
+      expect((await reservar({ ...pedido, holdIdSinConfirmar: miId() })).body.code).toBe('SIN_MESA')
+      const segunda = await reservar(pedido)
+      expect([segunda.status, segunda.body]).toEqual([201, primera.body])
+      expect(await citas()).toBe(1)
+    } finally {
+      await prisma.table.delete({ where: { id: mesa.id } })
+      await servicios(true)
+    }
   })
 
   it('sin número (página o integración de antes), dos envíos siguen siendo dos citas', async () => {

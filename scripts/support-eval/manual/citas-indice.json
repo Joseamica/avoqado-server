@@ -14346,7 +14346,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts": [
@@ -14728,7 +14728,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -14918,7 +14918,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -15329,6 +15329,10 @@
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
       },
       {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
+      },
+      {
         "pagina": "dashboard/reservaciones/reagendar-cita",
         "sourceRef": "8bb859a6fb2c7a5e5e1ba39ad0bae2cbe69dc1cc"
       },
@@ -15340,7 +15344,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationAvailability.service.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservationSettings.service.ts": [
@@ -16116,7 +16120,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/resolveAppointmentWindow.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/salonDeMesas.ts": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [
@@ -16730,7 +16740,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17241,6 +17251,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/floorPlan.json": [
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/giftCards.json": [
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -17596,7 +17612,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -17699,6 +17715,10 @@
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
+      },
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/sucursal/poner-logo-en-el-ticket",
@@ -17990,7 +18010,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -18914,7 +18934,7 @@
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/hours.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/lib/marcaDelPedido.ts": [
@@ -19201,6 +19221,10 @@
       {
         "pagina": "dashboard/reservaciones/pedir-anticipo-de-una-cita",
         "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944"
+      },
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -19210,7 +19234,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",
@@ -19246,7 +19270,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Reservations.tsx": [
@@ -19312,7 +19336,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditAvailabilityDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
@@ -19338,7 +19362,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
@@ -19350,7 +19374,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/destinoDelDeposito.ts": [
@@ -19617,6 +19641,10 @@
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
         "sourceRef": "760e4284efbf9b064bb0812462f35cb34c6a14c5"
+      },
+      {
+        "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/TenderTypes.tsx": [
@@ -20140,7 +20168,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
-        "sourceRef": "b44520502da35463ed44f0f044ef7cfe5cbf82c7"
+        "sourceRef": "f575f3cbecc0947f9796628b161e5b7a809cf8d3"
       },
       {
         "pagina": "dashboard/reservaciones/reagendar-cita",

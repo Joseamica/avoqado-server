@@ -369,6 +369,17 @@ describe('D7 · crearCitaPagada con Postgres real', () => {
     expect(await prisma.reservation.findUniqueOrThrow({ where: { id: fila.reservationId } })).toMatchObject({ status: 'CONFIRMED' })
   })
 
+  it('hz:dfe25992:D22: el DUEÑO apaga el servicio mientras ella paga, en un giro que recibe mesas → nace viva: lo pagado no pide mesa', async () => {
+    const fila = await citaPorPagar({ startsAt: a(4, 16) })
+    await prisma.product.update({ where: { id: servicioId }, data: { active: false } })
+    try {
+      const desenlace = await crearCitaPagada(fila.id, lecturaDe(fila))
+      expect(desenlace).toEqual({ desenlace: 'CREADA', reservationId: fila.reservationId })
+    } finally {
+      await prisma.product.update({ where: { id: servicioId }, data: { active: true } })
+    }
+  })
+
   it.each([false, true])(
     'hz:95925cb6:D13 · Codex r6 #1 y r7 #1: la clienta pagó con la ficha vieja y esa noche se juntó con otra → la cita nace viva en la que quedó (aprobación de clientes: %s)',
     async conAprobacion => {

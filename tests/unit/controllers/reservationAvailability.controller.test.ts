@@ -1456,6 +1456,8 @@ describe('reservation availability controller boundaries', () => {
     const stripeSpy = jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue(null)
     prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
     prismaMock.reservation.findUnique.mockResolvedValue(null)
+    // Otro giro: estas pruebas no son de la mesa en línea (hz:dfe25992:D22), que tiene las suyas.
+    prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ type: 'OTHER', timezone: 'UTC' } as any)
     prismaMock.reservationSettings.findUnique.mockResolvedValue(null)
     prismaMock.reservation.create.mockImplementation(async ({ data }: any) => ({
       ...data,
@@ -2987,6 +2989,7 @@ describe('reservation availability controller boundaries', () => {
         productIds: ['product-1', 'product-2'],
         includeFull: true,
         windowSemantics: 'base',
+        personasDeLaClienta: 1,
       },
       settings,
       'UTC',
@@ -3367,6 +3370,7 @@ describe('reservation availability controller boundaries', () => {
       productId: 'product-1',
       productIds: ['product-1', 'product-2'],
       assignedStaffId: 'staff-1',
+      partySize: 3,
       classSessionId: null,
       venue: { timezone: 'UTC' },
     } as any
@@ -3388,6 +3392,7 @@ describe('reservation availability controller boundaries', () => {
         staffId: 'staff-1',
         excludeReservationId: 'reservation-1',
         fixedDurationMin: 75,
+        personasDeLaClienta: 3, // sólo cuenta en una reserva de mesa (hz:dfe25992:D22)
       },
       settings,
       'UTC',

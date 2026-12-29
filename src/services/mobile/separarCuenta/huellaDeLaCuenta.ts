@@ -116,6 +116,8 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     'completedAt',
     'rondaTardiaDeId',
     'rondaTardiaAparato',
+    'divididaDeId',
+    'personasEnSuMesa',
     'mergedIntoOrderId',
   ],
   renglon: [

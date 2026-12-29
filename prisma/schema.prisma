@@ -5114,6 +5114,15 @@ model Order {
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
 
+  /// hz:dfe25992:D22 (26-dic-2026): «Dividir por puesto»: de qué cuenta salió la de este puesto, que es la misma comida. Sólo la escribe
+  /// `splitOrderBySeatInTransaction`; la de «Separar cuenta» vive en `SeparacionDeCuenta`. Sin llave foránea a propósito.
+  divididaDeId String?
+
+  /// hz:dfe25992:D22 (28-dic-2026): cuántos hay sentados con esta comida, en su cuenta original (0 = nadie lo ha dicho). Se guarda al juntar
+  /// cuentas y cuando el personal dice cuántos son, porque `covers` puede quedar con el número de la otra cuenta, el del servicio por grupo.
+  /// Sólo lo escribe `cuantosSon.ts` y lo lee `salonDeMesas.ts`; nunca mueve dinero.
+  personasEnSuMesa Int?
+
   /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
   /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
   /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea
@@ -16917,6 +16926,9 @@ model ReservationSettings {
   // Scheduling
   slotIntervalMin    Int     @default(15)
   defaultDurationMin Int     @default(60)
+  /// Cuánto se queda cada grupo en su mesa, para las reservas de mesa en línea (hz:dfe25992:D22). null = automático, según cuántas
+  /// personas son (`minutosDeMesa`). Las citas y lo que apunta el personal siguen con `defaultDurationMin`.
+  tableDurationMin   Int?
   autoConfirm        Boolean @default(true)
   maxAdvanceDays     Int     @default(60)
   minNoticeMin       Int     @default(60)
