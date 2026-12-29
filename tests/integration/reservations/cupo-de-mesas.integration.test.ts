@@ -2282,6 +2282,74 @@ describe('la CLIENTA cambia su horario desde la liga', () => {
   })
 })
 
+describe('un hotel con restaurante que también da masajes (hz:dfe25992:D41)', () => {
+  const salonLleno = async () => {
+    await prisma.venue.update({ where: { id: venueId }, data: { type: 'HOTEL_RESTAURANT' } })
+    const [a, b] = await mesas([4, 4])
+    for (const mesa of [a, b]) expect((await recepcion(4, h(20), { tableId: mesa.id })).status).toBe(201)
+    return { a, masaje: await producto('APPOINTMENTS_SERVICE') }
+  }
+  /** Las horas de un servicio en la página de reservas. */
+  const enLaPagina = async (productId: string, personas = 1): Promise<string[]> => {
+    const r = await publica('get', `/availability?date=${dia}&duration=60&type=appointment&productId=${productId}&partySize=${personas}`)
+    expect(r.status).toBe(200)
+    return r.body.slots.map((s: any) => s.startsAt)
+  }
+
+  it('🔴 con todas las mesas asignadas, el masaje sale a esa hora sin mesa que ponerle, y se guarda', async () => {
+    const { a, masaje } = await salonLleno()
+    expect(await mesasLibres(iso(20), { productId: masaje.id, partySize: '1' })).toEqual([])
+    expect(await enLaPagina(masaje.id)).toContain(iso(20))
+    // Pedir ESA mesa sí la mira, y una mesa para comer sigue sin caber.
+    expect(await mesasLibres(iso(20), { productId: masaje.id, partySize: '1', tableId: a.id })).toBeNull()
+    expect(await mesasLibres(iso(20), { partySize: '1' })).toBeNull()
+    expect((await recepcion(1, h(20), { productId: masaje.id })).status).toBe(201)
+    // Ya hay un masaje: con uno a la vez, la hora deja de salir por el masaje y no por las mesas.
+    expect(await mesasLibres(iso(20), { productId: masaje.id, partySize: '1' })).toBeNull()
+    expect(await enLaPagina(masaje.id)).not.toContain(iso(20))
+  })
+
+  it('🔴 un masaje para más personas de las que caben en una mesa también ve sus horas', async () => {
+    const { masaje } = await salonLleno()
+    expect(await mesasLibres(iso(18), { productId: masaje.id, partySize: '5' })).toEqual([])
+  })
+
+  it('🔴 quien aparta otra hora para su MESA no le quita la hora a un masaje: sale, se aparta y se guarda', async () => {
+    const { masaje } = await salonLleno()
+    const comida = await recepcion(2, h(12))
+    const { cancelSecret } = await prisma.reservation.findUniqueOrThrow({ where: { id: comida.body.id } })
+    expect((await cambiar({ body: { cancelSecret } }).apartar(iso(18))).status).toBe(201)
+    expect(await enLaPagina(masaje.id)).toContain(iso(18))
+    expect(await mesasLibres(iso(18), { productId: masaje.id, partySize: '1' })).toHaveLength(2)
+    const pide = { startsAt: iso(18), endsAt: iso(19), partySize: 1, productIds: [masaje.id] }
+    const apartado = await publica('post', '/reservations/hold').send(pide)
+    expect(apartado.status).toBe(201)
+    // El apartado de un masaje sí ocupa el lugar de otro.
+    expect(await enLaPagina(masaje.id)).not.toContain(iso(18))
+    expect((await publica('post', '/reservations/hold').send(pide)).status).toBe(409)
+    await prisma.slotHold.delete({ where: { id: apartado.body.holdId } })
+    expect((await reservar(1, h(18), { productId: masaje.id })).status).toBe(201)
+  })
+
+  it('quien aparta otra hora para su MASAJE sí la ocupa', async () => {
+    const { masaje } = await salonLleno()
+    const suyo = await recepcion(1, h(12), { productId: masaje.id })
+    const { cancelSecret } = await prisma.reservation.findUniqueOrThrow({ where: { id: suyo.body.id } })
+    expect((await cambiar({ body: { cancelSecret } }).apartar(iso(18))).status).toBe(201)
+    expect(await enLaPagina(masaje.id)).not.toContain(iso(18))
+  })
+
+  it('en una estética las estaciones sí son de sus citas: con todas asignadas la hora no sale, como siempre', async () => {
+    await prisma.venue.update({ where: { id: venueId }, data: { type: 'SALON' } })
+    await ajustes({ pacingMaxPerSlot: 5 })
+    const [estacion] = await mesas([1])
+    const corte = await producto('APPOINTMENTS_SERVICE')
+    await recepcion(1, h(20), { productId: corte.id, tableId: estacion.id })
+    expect(await mesasLibres(iso(20), { productId: corte.id, partySize: '1' })).toBeNull()
+    expect(await mesasLibres(iso(18), { productId: corte.id, partySize: '1' })).toEqual([estacion.id])
+  })
+})
+
 describe('lo que no es de mesa sigue igual', () => {
   it('r2 #4: una estética con «estaciones» conserva su tope de citas al cambiar de horario', async () => {
     await prisma.venue.update({ where: { id: venueId }, data: { type: 'SALON' } })

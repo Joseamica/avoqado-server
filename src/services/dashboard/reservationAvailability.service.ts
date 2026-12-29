@@ -114,14 +114,17 @@ async function apartadosVivos(
       expiresAt: true,
       productIds: true,
       heldForReservationId: true,
-      heldForReservation: { select: { status: true, product: { select: { type: true } } } },
+      heldForReservation: { select: { status: true, product: { select: { type: true } }, venue: { select: { type: true } } } },
       reservationCheckout: { select: { id: true } },
     },
   })
-  // hz:bea1acdf:D2: quien cambia de hora sólo su evento no ocupa el lugar de una cita.
-  const vivos = filas.filter(
-    hold => hold.heldForReservation?.product?.type !== 'EVENT' && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId),
-  )
+  // hz:bea1acdf:D2 y hz:dfe25992:D41: quien cambia de hora sólo su evento o su mesa no ocupa el lugar de una cita.
+  const vivos = filas.filter(hold => {
+    const suya = hold.heldForReservation
+    const tipo = suya?.product?.type
+    const deMesa = tipo !== 'APPOINTMENTS_SERVICE' && recibeMesas(suya?.venue?.type)
+    return tipo !== 'EVENT' && !deMesa && isLiveSlotHold(hold, args.checkedAt, args.excludeReservationId)
+  })
   if (!args.conPreparacion) return vivos
   return (await conSuPreparacion(client, args.venueId, vivos)).filter(hold => hold.endsAt > args.desde)
 }
@@ -617,8 +620,10 @@ export async function getAvailableSlots(
     } else if (options.partySize) {
       // Find tables with sufficient capacity that aren't booked
       slotAvailableTables = tables.filter(t => t.capacity >= (options.partySize ?? 1) && estaLibre(t.id))
-      // Tableless businesses (e.g. studios) should still be able to reserve by product capacity.
-      if (tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
+      // Tableless businesses (e.g. studios) should still be able to reserve by product capacity. Y hz:dfe25992:D41: el masaje de un
+      // hotel tampoco depende de las mesas de su restaurante.
+      const pideMesa = deMesa || !conMesas
+      if (pideMesa && tables.length > 0 && slotAvailableTables.length === 0 && !laDaLaPagina()) continue
     } else {
       // No specific table or party size — still filter out booked tables
       slotAvailableTables = tables.filter(t => estaLibre(t.id))
