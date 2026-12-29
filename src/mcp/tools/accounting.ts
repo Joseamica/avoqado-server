@@ -118,6 +118,10 @@ async function porQueNoEntraLaPoliza({ organizationId, rfc, fechaPago }: NominaP
     : null
 }
 
+const FORMA_PAGO_SAT =
+  'Con qué se pagó, clave SAT de 2 dígitos: 01 efectivo, 02 cheque, 03 transferencia, 04 tarjeta de crédito, 28 tarjeta de débito, 05 monedero electrónico'
+const formaPagoSat = z.string().regex(/^\d{2}$/, 'Usa la clave SAT de 2 dígitos: "01" es efectivo.')
+
 export function registerAccountingTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
 
@@ -769,6 +773,11 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       ivaRetenidoCents: z.number().int().min(0).optional().describe('IVA retenido al proveedor en centavos'),
       isrRetenidoCents: z.number().int().min(0).optional().describe('ISR retenido al proveedor en centavos'),
       metodoPago: z.enum(['PUE', 'PPD']).optional().describe('PUE (pago en una exhibición) o PPD (parcialidades/diferido)'),
+      formaPago: formaPagoSat
+        .optional()
+        .describe(
+          `${FORMA_PAGO_SAT}. Si ya se pagó y el usuario no dijo con qué, PREGÚNTASELO: sin este dato la póliza lo saca del banco.`,
+        ),
       categoria: z
         .enum(['COSTO_MERCANCIA', 'GASTO_GENERAL', 'ARRENDAMIENTO', 'COMBUSTIBLE', 'HONORARIOS', 'SERVICIOS', 'OTRO'])
         .optional()
@@ -779,8 +788,13 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe('Fecha de pago AAAA-MM-DD (opcional; default = emisión para PUE)'),
       paid: z.boolean().optional().describe('¿Ya lo pagaste? default: PUE=sí, PPD=no'),
-      deducible: z.boolean().optional().describe('¿Es deducible? (default sí)'),
-      ivaAcreditable: z.boolean().optional().describe('¿El IVA es acreditable? (default sí; si no, va al costo)'),
+      deducible: z
+        .boolean()
+        .optional()
+        .describe(
+          '¿Es deducible? Omítelo salvo que el usuario lo diga: default sí, menos en efectivo de más de $2,000 o combustible en efectivo',
+        ),
+      ivaAcreditable: z.boolean().optional().describe('¿El IVA es acreditable? (default: igual que deducible; si no, va al costo)'),
       uuid: z.string().optional().describe('Folio fiscal (UUID) del CFDI, para deduplicar'),
       folio: z.string().optional().describe('Folio interno del comprobante'),
     },
@@ -802,11 +816,15 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           iva: pesos(e.ivaCents),
           total: pesos(e.totalCents),
           metodoPago: e.metodoPago,
+          formaPago: e.formaPago,
           estatusPago: e.paymentStatus,
           periodoPago: e.paidPeriod,
           deducible: e.deducible,
           ivaAcreditable: e.ivaAcreditable,
         },
+        ...(e.paymentStatus === 'PAID' && !e.formaPago
+          ? { faltaFormaDePago: 'No se dijo con qué se pagó: su póliza lo va a sacar del banco. Si fue en efectivo, dilo al usuario.' }
+          : {}),
         ...(e.fixedAssetSuggestion
           ? {
               sugerenciaActivoFijo:
@@ -887,6 +905,8 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           total: pesos(e.totalCents),
           iva: pesos(e.ivaCents),
           metodoPago: e.metodoPago,
+          formaPago: e.formaPago,
+          deducible: e.deducible,
           estatusPago: e.paymentStatus,
           posteado: e.posted,
         })),
@@ -928,7 +948,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'mark_expense_paid',
-    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco, IVA pendiente→acreditable). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId y fechaPago (AAAA-MM-DD); opcional formaPago (catálogo SAT, "01"=efectivo).',
+    'Marca un GASTO / CFDI recibido como PAGADO (Capa B fiscal, PREMIUM, escritura). El IVA se vuelve acreditable en el mes del pago (cash-basis) y entra a la DIOT; si el gasto ya estaba posteado en devengo (PPD), genera la póliza de pago (Proveedores→banco o caja, IVA pendiente→acreditable). En efectivo de más de $2,000, o combustible, deja de ser deducible y su IVA no se acredita (LISR 27-III). Escritura: requiere accounting:manage + feature CFDI. Pasa venueId, expenseId, fechaPago (AAAA-MM-DD) y formaPago; si el usuario no dijo con qué pagó, pregúntaselo.',
     {
       venueId: z.string().describe('Local (debe estar en tu alcance)'),
       expenseId: z.string().describe('Id del gasto a marcar pagado'),
@@ -936,7 +956,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .describe('Fecha de pago AAAA-MM-DD'),
-      formaPago: z.string().optional().describe('Forma de pago SAT (opcional; "01"=efectivo → caja, si no → banco)'),
+      formaPago: formaPagoSat.optional().describe(`${FORMA_PAGO_SAT}. Efectivo sale de la caja; lo demás, del banco.`),
     },
     async ({ venueId, expenseId, fechaPago, formaPago }) => {
       guard.venueFilter(venueId)
@@ -949,11 +969,16 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       if (r.notFound) return text({ ok: false, notFound: true, error: 'No se encontró el gasto (o ya está cancelado).' })
       if (r.alreadyPaid) return text({ ok: true, alreadyPaid: true, nota: 'El gasto ya estaba marcado como pagado.' })
       return text({
-        ok: true,
+        ok: r.marked,
         marcadoPagado: r.marked,
         polizaDePagoGenerada: r.paymentPosted,
+        deducible: r.deducible,
         faltanMapeos: r.missingMappings.length > 0 ? r.missingMappings : undefined,
-        nota: 'El IVA de este gasto ya es acreditable en el mes del pago y entra a la DIOT.',
+        nota: !r.marked
+          ? 'NO se marcó como pagado: le falta una cuenta en Configuración contable.'
+          : r.deducible
+            ? 'El IVA de este gasto ya es acreditable en el mes del pago y entra a la DIOT.'
+            : 'Quedó pagado, pero no es deducible: su IVA no se acredita ni entra a la DIOT.',
       })
     },
   )

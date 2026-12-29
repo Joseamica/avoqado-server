@@ -119,6 +119,17 @@ describe('createExpense', () => {
       expect(deduc().deducible).toBe(true)
     })
 
+    it('devuelve con qué se pagó, para que la tabla lo enseñe', async () => {
+      expect((await createExpense('v1', { ...BASE, formaPago: '01' }, { staffId: 's' })).formaPago).toBe('01')
+      expect((await createExpense('v1', BASE, { staffId: 's' })).formaPago).toBeNull()
+    })
+
+    it('sin pagar todavía: la regla del efectivo se decide al PAGAR, no con la forma que se piensa usar', async () => {
+      await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', paid: false }, { staffId: 's' })
+      expect(deduc().deducible).toBe(true)
+      expect(deduc().ivaAcreditable).toBe(true)
+    })
+
     it('override explícito gana sobre el default (efectivo > $2,000 marcado deducible)', async () => {
       await createExpense('v1', { ...BASE, ...BIG, formaPago: '01', deducible: true }, { staffId: 's' })
       expect(deduc().deducible).toBe(true)

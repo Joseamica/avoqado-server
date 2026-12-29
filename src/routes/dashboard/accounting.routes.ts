@@ -428,6 +428,13 @@ const cents = (label: string) =>
     .min(0, { message: `El monto '${label}' no puede ser negativo.` })
 const dateStr = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: `La ${label} debe tener formato AAAA-MM-DD.` })
 
+/** Clave de c_FormaPago ('01' = efectivo). Un texto suelto («efectivo») se rechaza: contaría como pagado desde el banco. */
+const formaPagoSat = z
+  .string()
+  .regex(/^\d{2}$/, { message: 'La forma de pago debe ser la clave de 2 dígitos del SAT.' })
+  .nullable()
+  .optional()
+
 const createExpenseSchema = z.object({
   params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
@@ -438,7 +445,7 @@ const createExpenseSchema = z.object({
     comprobanteTipo: z.enum(['INGRESO', 'EGRESO', 'NOMINA', 'PAGO', 'TRASLADO']).optional(),
     usoCfdi: z.string().max(10).nullable().optional(),
     metodoPago: z.enum(['PUE', 'PPD']).optional(),
-    formaPago: z.string().max(10).nullable().optional(),
+    formaPago: formaPagoSat,
     categoria: z.enum(['COSTO_MERCANCIA', 'GASTO_GENERAL', 'ARRENDAMIENTO', 'COMBUSTIBLE', 'HONORARIOS', 'SERVICIOS', 'OTRO']).optional(),
     fechaEmision: dateStr('fecha de emisión'),
     fechaPago: dateStr('fecha de pago').nullable().optional(),
@@ -535,7 +542,7 @@ const markPaidSchema = z.object({
   }),
   body: z.object({
     fechaPago: dateStr('fecha de pago'),
-    formaPago: z.string().max(10).nullable().optional(),
+    formaPago: formaPagoSat,
   }),
 })
 

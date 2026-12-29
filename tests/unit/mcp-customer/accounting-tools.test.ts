@@ -22,6 +22,7 @@ const mockReports = jest.fn()
 const mockIva = jest.fn()
 const mockGenerate = jest.fn()
 const mockCreateExpense = jest.fn()
+const mockMarkExpensePaid = jest.fn()
 const mockListExpenses = jest.fn()
 const mockGenExpensePolicies = jest.fn()
 const mockGetDiot = jest.fn()
@@ -64,6 +65,7 @@ jest.mock('@/services/fiscal/expense.service', () => ({
 }))
 jest.mock('@/services/fiscal/expensePosting.service', () => ({
   generateExpensePoliciesForVenue: (...a: unknown[]) => mockGenExpensePolicies(...(a as [])),
+  markExpensePaid: (...a: unknown[]) => mockMarkExpensePaid(...(a as [])),
 }))
 jest.mock('@/services/fiscal/diot.service', () => ({
   getDiot: (...a: unknown[]) => mockGetDiot(...(a as [])),
@@ -891,6 +893,56 @@ describe('register_expense (write) — gated CFDI + accounting:manage', () => {
     expect(out.gasto.total).toBeCloseTo(1160)
     expect(out.gasto.estatusPago).toBe('PAID')
     expect(mockCreateExpense).toHaveBeenCalled()
+  })
+})
+
+describe('con qué se pagó un gasto (hz:57ef22f9:D3)', () => {
+  const GASTO = {
+    venueId: 'v1',
+    proveedorRfc: 'AAA010101AAA',
+    proveedorNombre: 'Taller',
+    fechaEmision: '2026-06-10',
+    subtotalCents: 250000,
+    ivaCents: 40000,
+    totalCents: 290000,
+  }
+  beforeEach(() => mockPlanGate.mockResolvedValue(null))
+
+  it('register_expense manda la forma de pago y contesta con qué quedó', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: '01', deducible: false, ivaAcreditable: false })
+    const out = parse(await call('register_expense', { ...GASTO, formaPago: '01' }))
+    expect(mockCreateExpense.mock.calls[0][1]).toMatchObject({ formaPago: '01' })
+    expect(out.gasto).toMatchObject({ formaPago: '01', deducible: false })
+    expect(out.faltaFormaDePago).toBeUndefined()
+  })
+
+  it('register_expense pagado y sin decir con qué → avisa que la póliza lo sacará del banco', async () => {
+    mockCreateExpense.mockResolvedValue({ ...GASTO, paymentStatus: 'PAID', formaPago: null, deducible: true, ivaAcreditable: true })
+    const out = parse(await call('register_expense', GASTO))
+    expect(out.faltaFormaDePago).toMatch(/banco/)
+  })
+
+  const PAGO = { needsFiscalSetup: false, notFound: false, alreadyPaid: false, marked: true, paymentPosted: false, missingMappings: [] }
+  const pagar = () => call('mark_expense_paid', { venueId: 'v1', expenseId: 'e1', fechaPago: '2026-07-05', formaPago: '01' })
+
+  it('mark_expense_paid que queda no deducible → NO dice que el IVA ya es acreditable', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: false })
+    const out = parse(await pagar())
+    expect(out).toMatchObject({ ok: true, deducible: false })
+    expect(out.nota).toMatch(/no es deducible/)
+    expect(out.nota).not.toMatch(/ya es acreditable/)
+  })
+
+  it('mark_expense_paid deducible → el IVA ya es acreditable', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, deducible: true })
+    expect(parse(await pagar()).nota).toMatch(/ya es acreditable/)
+  })
+
+  it('mark_expense_paid al que le falta una cuenta → dice que NO se marcó', async () => {
+    mockMarkExpensePaid.mockResolvedValue({ ...PAGO, marked: false, missingMappings: ['CASH_RECEIPT'], deducible: true })
+    const out = parse(await pagar())
+    expect(out).toMatchObject({ ok: false, marcadoPagado: false, faltanMapeos: ['CASH_RECEIPT'] })
+    expect(out.nota).toMatch(/no se marcó/i)
   })
 })
 

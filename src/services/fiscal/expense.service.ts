@@ -97,6 +97,8 @@ export interface ExpenseDTO {
   tipoTercero: DiotTipoTercero
   comprobanteTipo: ReceivedComprobanteTipo
   metodoPago: ExpenseMetodoPago
+  /** Con qué se pagó (c_FormaPago del SAT; '01' = efectivo). null = no se dijo. */
+  formaPago: string | null
   categoria: ExpenseCategoria
   fechaEmision: string
   fechaPago: string | null
@@ -135,6 +137,23 @@ async function requireScope(venueId: string): Promise<CatalogScope> {
 
 const isInt = (n: number) => Number.isInteger(n)
 
+/** Forma de pago '01' = efectivo (catálogo SAT). Cualquier otra ⇒ banco. */
+export function isCashForma(formaPago: string | null | undefined): boolean {
+  return (formaPago ?? '').trim() === '01'
+}
+
+const CASH_DEDUCTION_LIMIT_CENTS = 2000_00
+
+/**
+ * LISR art. 27-III (lo que pidió el contador; no es un «efectivo = no deducible» plano). Pagado en efectivo NO es deducible si:
+ *   · pasa de $2,000 (el total del comprobante, con IVA), o
+ *   · es combustible, de cualquier monto.
+ * Sin deducción tampoco hay IVA acreditable (LIVA art. 5-I). Se decide al PAGAR: en el alta de un gasto pagado y en `markExpensePaid`.
+ */
+export function efectivoNoDeducible(e: { formaPago?: string | null; categoria: ExpenseCategoria; totalCents: number }): boolean {
+  return isCashForma(e.formaPago) && (e.categoria === 'COMBUSTIBLE' || e.totalCents > CASH_DEDUCTION_LIMIT_CENTS)
+}
+
 /** Deriva el tipo de tercero (para DIOT) a partir del RFC del proveedor. */
 export function deriveTipoTercero(proveedorRfc: string): DiotTipoTercero {
   const rfc = proveedorRfc.toUpperCase().trim()
@@ -162,6 +181,7 @@ function mapExpense(e: {
   tipoTercero: DiotTipoTercero
   comprobanteTipo: ReceivedComprobanteTipo
   metodoPago: ExpenseMetodoPago
+  formaPago: string | null
   categoria: ExpenseCategoria
   fechaEmision: Date
   fechaPago: Date | null
@@ -194,6 +214,7 @@ function mapExpense(e: {
     tipoTercero: e.tipoTercero,
     comprobanteTipo: e.comprobanteTipo,
     metodoPago: e.metodoPago,
+    formaPago: e.formaPago,
     categoria: e.categoria,
     fechaEmision: e.fechaEmision.toISOString().slice(0, 10),
     fechaPago: e.fechaPago ? e.fechaPago.toISOString().slice(0, 10) : null,
@@ -289,25 +310,15 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
   const metodoPago: ExpenseMetodoPago = input.metodoPago ?? 'PUE'
   const uuid = input.uuid && input.uuid.trim() ? input.uuid.trim().toUpperCase() : null
 
-  // Deducibilidad por DEFAULT según forma de pago, tipo de gasto e importe (LISR art. 27-III). No es un
-  // "efectivo = no deducible" plano — depende del monto y del tipo de gasto (lo que pidió el contador):
-  //   · Efectivo ≤ $2,000 por operación → SÍ deducible.
-  //   · Efectivo > $2,000 → NO deducible (debe pagarse por medio electrónico).
-  //   · Combustible en efectivo → NO deducible a cualquier monto (siempre requiere pago electrónico).
-  //   · Pago electrónico → deducible.
-  // Siempre se puede forzar con `deducible`/`ivaAcreditable` explícitos. El IVA acreditable sigue a la
-  // deducibilidad (si el gasto no es deducible para ISR, su IVA tampoco es acreditable).
   const categoria = input.categoria ?? 'GASTO_GENERAL'
-  const paidCash = (input.formaPago ?? null) === '01'
-  const CASH_DEDUCTION_LIMIT_CENTS = 2000_00
-  let defaultDeducible = true
-  if (paidCash) {
-    if (categoria === 'COMBUSTIBLE') defaultDeducible = false
-    else if (totalCents > CASH_DEDUCTION_LIMIT_CENTS) defaultDeducible = false
-  }
 
   // --- Estado de pago (cash-basis) ---
   const paid = input.paid ?? metodoPago === 'PUE'
+
+  // Deducibilidad por DEFAULT (LISR 27-III, ver `efectivoNoDeducible`). Siempre se puede forzar con `deducible`/`ivaAcreditable`
+  // explícitos. El IVA acreditable sigue a la deducibilidad.
+  const defaultDeducible = !(paid && efectivoNoDeducible({ formaPago: input.formaPago, categoria, totalCents }))
+
   let paymentStatus: ExpensePaymentStatus = 'UNPAID'
   let fechaPagoStr: string | null = null
   let paidCents = 0
@@ -377,7 +388,7 @@ export async function createExpense(venueId: string, input: CreateExpenseInput, 
       entityId: created.id,
       staffId: actor.staffId ?? null,
       venueId,
-      data: { proveedorRfc, totalCents, metodoPago, paymentStatus, uuid },
+      data: { proveedorRfc, totalCents, metodoPago, formaPago: created.formaPago, paymentStatus, uuid },
     })
 
     // Sugerencia por monto (decisión del founder: "sugerir por monto, confirmar a mano"): si por su

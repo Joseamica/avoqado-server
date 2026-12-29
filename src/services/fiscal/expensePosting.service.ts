@@ -6,6 +6,7 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { getMappings } from './accountMapping.service'
 import { resolveScopeOrNull } from './chartOfAccounts.service'
+import { efectivoNoDeducible, isCashForma } from './expense.service'
 import { postJournalEntry } from './journalEntry.service'
 
 /**
@@ -54,11 +55,6 @@ interface ExpensePlan {
   unbalanceable: boolean
   /** No-null ⇒ NO postear este comprobante (caso aún no soportado en v1); el texto explica por qué. */
   skipReason: string | null
-}
-
-/** Forma de pago '01' = efectivo (catálogo SAT). Cualquier otra ⇒ banco. */
-function isCashForma(formaPago: string | null): boolean {
-  return (formaPago ?? '').trim() === '01'
 }
 
 /** Cuenta del gasto según la categoría (reasignable vía AccountMapping; las cuentas ya existen). */
@@ -144,6 +140,11 @@ export interface GenerateExpenseResult {
   skipped: number
 }
 
+/** Cuenta de cada movimiento de ESTE gasto: si trae una cuenta explícita, esa manda para la línea del gasto. */
+function cuentasDelGasto(expense: Expense, acct: (m: string) => string | undefined): (m: string) => string | undefined {
+  return m => ((m === 'EXPENSE_GENERAL' || m === 'COST_OF_GOODS_SOLD') && expense.ledgerAccountId ? expense.ledgerAccountId : acct(m))
+}
+
 interface PostedOutcome {
   status: 'posted' | 'alreadyPosted' | 'skipped'
   missing?: string[]
@@ -163,19 +164,12 @@ async function postOneExpense(
   const plan = planExpenseEntry(expense)
   if (plan.skipReason || plan.unbalanceable) return { status: 'skipped' }
 
-  // Si el gasto tiene una cuenta explícita, esa manda para la línea del gasto.
-  const missing = plan.movements.filter(m => {
-    if (m === 'EXPENSE_GENERAL' || m === 'COST_OF_GOODS_SOLD') return expense.ledgerAccountId ? false : !acct(m)
-    return !acct(m)
-  })
+  const cuenta = cuentasDelGasto(expense, acct)
+  const missing = plan.movements.filter(m => !cuenta(m))
   if (missing.length > 0) return { status: 'skipped', missing }
 
-  const resolveAccountId = (m: string): string => {
-    if ((m === 'EXPENSE_GENERAL' || m === 'COST_OF_GOODS_SOLD') && expense.ledgerAccountId) return expense.ledgerAccountId
-    return acct(m)!
-  }
   const lines = plan.lines.map(l => ({
-    ledgerAccountId: resolveAccountId(l.movement),
+    ledgerAccountId: cuenta(l.movement)!,
     debitCents: l.debitCents,
     creditCents: l.creditCents,
   }))
@@ -312,7 +306,10 @@ export async function postExpensePolicy(
   return base
 }
 
-/** Líneas de la póliza de PAGO de un gasto PPD ya devengado: 201.01→banco/caja, 119.01→118.01. */
+/**
+ * Líneas de la póliza de PAGO de un gasto PPD ya devengado: 201.01→banco/caja, 119.01→118.01. `e` trae ya la forma con que se paga: si
+ * con ella deja de ser deducible (`efectivoNoDeducible`), el IVA pendiente se va al COSTO, igual que en el alta de un no deducible.
+ */
 export function planExpensePayment(e: ExpenseForPlan): { lines: PlanLine[]; movements: string[] } {
   const acreditable = e.deducible && e.ivaAcreditable
   const payMovement = isCashForma(e.formaPago) ? 'CASH_RECEIPT' : 'BANK_RECEIPT'
@@ -321,8 +318,8 @@ export function planExpensePayment(e: ExpenseForPlan): { lines: PlanLine[]; move
   lines.push({ movement: 'ACCOUNTS_PAYABLE', debitCents: e.totalCents, creditCents: 0 })
   lines.push({ movement: payMovement, debitCents: 0, creditCents: e.totalCents })
   if (acreditable && e.ivaCents > 0) {
-    // El IVA pasa de pendiente (119.01) a acreditable (118.01).
-    lines.push({ movement: 'IVA_INPUT', debitCents: e.ivaCents, creditCents: 0 })
+    // El IVA pasa de pendiente (119.01) a acreditable (118.01), o al gasto si ya no se puede acreditar.
+    lines.push({ movement: efectivoNoDeducible(e) ? expenseMovementFor(e.categoria) : 'IVA_INPUT', debitCents: e.ivaCents, creditCents: 0 })
     lines.push({ movement: 'IVA_INPUT_PENDING', debitCents: 0, creditCents: e.ivaCents })
   }
   return { lines, movements: [...new Set(lines.map(l => l.movement))] }
@@ -336,6 +333,8 @@ export interface MarkPaidResult {
   /** Se posteó la póliza de pago (sólo si el gasto ya estaba devengado/posteado). */
   paymentPosted: boolean
   missingMappings: string[]
+  /** Cómo quedó tras el pago (sólo si se marcó): en efectivo de más de $2,000, o combustible, deja de ser deducible. */
+  deducible?: boolean
 }
 
 /**
@@ -371,6 +370,7 @@ export async function markExpensePaid(
 
   const paidPeriod = opts.fechaPago.slice(0, 7)
   const formaPago = opts.formaPago ?? expense.formaPago
+  const yaNoDeducible = efectivoNoDeducible({ ...expense, formaPago })
 
   // Si el gasto YA estaba devengado (PPD), la póliza de PAGO debe quedar posteada ANTES de marcar
   // PAID. No hay otro camino que postee `expense-pay:<id>` (generateExpensePolicies sólo postea el
@@ -384,8 +384,10 @@ export async function markExpensePaid(
     for (const m of mapResult.mappings) if (m.account) accountByMovement.set(m.movementType, m.account.id)
     const acct = (m: string): string | undefined => accountByMovement.get(m)
 
+    const cuenta = cuentasDelGasto(expense, acct)
+
     const { lines, movements } = planExpensePayment({ ...expense, formaPago })
-    const missing = movements.filter(m => !acct(m))
+    const missing = movements.filter(m => !cuenta(m))
     if (missing.length > 0) {
       // No marcar PAID: sin la póliza de pago el gasto quedaría pagado sin asiento que lo respalde e
       // irrecuperable. Devolvemos los mapeos faltantes para configurarlos y reintentar.
@@ -404,7 +406,7 @@ export async function markExpensePaid(
         idempotencyKey: `expense-pay:${expense.id}:v1`,
         concept: `Pago gasto · ${expense.proveedorNombre}${ref ? ` · ${ref}` : ''}`,
         venueId,
-        lines: lines.map(l => ({ ledgerAccountId: acct(l.movement)!, debitCents: l.debitCents, creditCents: l.creditCents })),
+        lines: lines.map(l => ({ ledgerAccountId: cuenta(l.movement)!, debitCents: l.debitCents, creditCents: l.creditCents })),
       },
       { staffId: actor.staffId ?? null },
     )
@@ -421,9 +423,12 @@ export async function markExpensePaid(
       paidPeriod,
       paidCents: expense.totalCents,
       formaPago,
+      deducible: expense.deducible && !yaNoDeducible,
+      ivaAcreditable: expense.ivaAcreditable && !yaNoDeducible,
     },
   })
   base.marked = true
+  base.deducible = expense.deducible && !yaNoDeducible
 
   await logAction({
     action: 'EXPENSE_MARKED_PAID',
@@ -431,7 +436,7 @@ export async function markExpensePaid(
     entityId: expense.id,
     staffId: actor.staffId ?? null,
     venueId,
-    data: { proveedorRfc: expense.proveedorRfc, totalCents: expense.totalCents, paidPeriod, paymentPosted: base.paymentPosted },
+    data: { proveedorRfc: expense.proveedorRfc, totalCents: expense.totalCents, paidPeriod, formaPago, paymentPosted: base.paymentPosted },
   })
 
   return base

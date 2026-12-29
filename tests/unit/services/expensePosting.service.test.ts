@@ -278,6 +278,24 @@ describe('planExpensePayment — póliza de pago PPD', () => {
     expect(byMov(planExpensePayment(exp({ formaPago: '01' }) as any).lines, 'CASH_RECEIPT')!.creditCents).toBe(116_00)
   })
 
+  // LISR 27-III + LIVA 5-I: pagado en efectivo y de más de $2,000 ya no es deducible, así que su IVA nunca se acredita.
+  const BIG = { subtotalCents: 2500_00, ivaCents: 400_00, totalCents: 2900_00 }
+
+  it('efectivo de más de $2,000: el IVA pendiente se va al gasto, no a IVA acreditable', () => {
+    const { lines } = planExpensePayment(exp({ ...BIG, paymentStatus: 'UNPAID', formaPago: '01', categoria: 'ARRENDAMIENTO' }) as any)
+    expect(byMov(lines, 'IVA_INPUT')).toBeUndefined()
+    expect(byMov(lines, 'EXPENSE_RENT')!.debitCents).toBe(400_00)
+    expect(byMov(lines, 'IVA_INPUT_PENDING')!.creditCents).toBe(400_00)
+    expect(byMov(lines, 'CASH_RECEIPT')!.creditCents).toBe(2900_00)
+    expect(sum(lines).debe).toBe(sum(lines).haber)
+  })
+
+  it('transferencia de más de $2,000: el IVA sí pasa a acreditable', () => {
+    const { lines } = planExpensePayment(exp({ ...BIG, paymentStatus: 'UNPAID', formaPago: '03' }) as any)
+    expect(byMov(lines, 'IVA_INPUT')!.debitCents).toBe(400_00)
+    expect(byMov(lines, 'BANK_RECEIPT')!.creditCents).toBe(2900_00)
+  })
+
   it('IVA no acreditable → sin líneas de IVA (sólo 201.01 ↔ banco)', () => {
     const { lines } = planExpensePayment(exp({ ivaAcreditable: false }) as any)
     expect(byMov(lines, 'IVA_INPUT')).toBeUndefined()
@@ -351,6 +369,51 @@ describe('markExpensePaid', () => {
     await expect(markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05' }, { staffId: 's' })).rejects.toThrow()
     // el flip a PAID NO debe haberse commiteado antes de que la póliza de pago exista
     expect(p.expense.update).not.toHaveBeenCalled()
+  })
+
+  describe('pagado en efectivo (LISR 27-III)', () => {
+    const BIG = { subtotalCents: 2500_00, ivaCents: 400_00, totalCents: 2900_00, paymentStatus: 'UNPAID' }
+    const guardado = () => p.expense.update.mock.calls[0][0].data
+
+    it('de más de $2,000 → queda NO deducible y su IVA no se acredita', async () => {
+      p.expense.findFirst.mockResolvedValue(dbExpense(BIG))
+      const r = await markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05', formaPago: '01' }, { staffId: 's' })
+      expect(guardado()).toMatchObject({ formaPago: '01', deducible: false, ivaAcreditable: false })
+      expect(r.deducible).toBe(false)
+    })
+
+    it('combustible, aunque sea poco → NO deducible', async () => {
+      p.expense.findFirst.mockResolvedValue(dbExpense({ paymentStatus: 'UNPAID', categoria: 'COMBUSTIBLE' }))
+      await markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05', formaPago: '01' }, { staffId: 's' })
+      expect(guardado()).toMatchObject({ deducible: false, ivaAcreditable: false })
+    })
+
+    it('de $2,000 cerrados → sigue deducible (la ley dice «exceda»)', async () => {
+      p.expense.findFirst.mockResolvedValue(
+        dbExpense({ paymentStatus: 'UNPAID', subtotalCents: 1724_14, ivaCents: 275_86, totalCents: 2000_00 }),
+      )
+      const r = await markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05', formaPago: '01' }, { staffId: 's' })
+      expect(guardado()).toMatchObject({ deducible: true, ivaAcreditable: true })
+      expect(r.deducible).toBe(true)
+    })
+
+    it('un gasto que ya era no deducible no se vuelve deducible por pagarse por transferencia', async () => {
+      p.expense.findFirst.mockResolvedValue(dbExpense({ ...BIG, deducible: false, ivaAcreditable: false }))
+      const r = await markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05', formaPago: '03' }, { staffId: 's' })
+      expect(guardado()).toMatchObject({ deducible: false, ivaAcreditable: false })
+      expect(r.deducible).toBe(false)
+    })
+
+    it('ya devengado y con cuenta propia: el IVA pendiente se carga a ESA cuenta, sin pedir el mapeo general', async () => {
+      mMappings.mockResolvedValue({ mappings: FULL_MAPPINGS.mappings.filter(m => m.movementType !== 'EXPENSE_GENERAL') })
+      p.expense.findFirst.mockResolvedValue(dbExpense({ ...BIG, posted: true, ledgerAccountId: 'acc-custom' }))
+      const r = await markExpensePaid('v1', 'e1', { fechaPago: '2026-07-05', formaPago: '01' }, { staffId: 's' })
+      expect(r.paymentPosted).toBe(true)
+      const lines = mPost.mock.calls[0][1].lines
+      expect(lines).toContainEqual({ ledgerAccountId: 'acc-custom', debitCents: 400_00, creditCents: 0 })
+      expect(lines).toContainEqual({ ledgerAccountId: 'acc-CASH_RECEIPT', debitCents: 0, creditCents: 2900_00 })
+      expect(sum(lines).debe).toBe(sum(lines).haber)
+    })
   })
 
   it('fecha inválida → BadRequestError', async () => {
