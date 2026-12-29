@@ -26,6 +26,7 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { markNoShow } from '@/services/dashboard/reservation.dashboard.service'
+import * as creditPackService from '@/services/dashboard/creditPack.public.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowCommand } from '@/services/reservation/undoNoShow.service'
 import {
@@ -381,7 +382,7 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(await reserva(reservationId)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PAID' })
   })
 
-  it('🔴 «No asistió» y «Sí llegó» a la vez, el «No asistió» primero: su devolución y su retención llegan tarde y NO escriben', async () => {
+  it('🔴 «No asistió» y «Sí llegó» a la vez, el «No asistió» primero: la clase que devolvió se vuelve a descontar', async () => {
     const { reservationId, balanceId } = await reservaPagada()
 
     const { resultados, esperando } = await enCarrera(reservationId, [
@@ -394,7 +395,8 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
     expect(resultados[1]).toMatchObject({ status: 'fulfilled', value: { outcome: 'UNDONE' } })
     // Nunca CHECKED_IN con una devolución sin su re-descuento, ni con el depósito retenido.
     expect(await reserva(reservationId)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PAID' })
-    expect(await devoluciones(reservationId)).toBe(await reDescuentos(reservationId))
+    expect(await devoluciones(reservationId)).toBe(1)
+    expect(await reDescuentos(reservationId)).toBe(1)
     expect(await saldo(balanceId)).toBe(4)
     expect(await prisma.reservationNoShowCorrection.count({ where: { reservationId } })).toBe(1)
   })
@@ -530,6 +532,38 @@ describe('D4 · «Sí llegó» deshace un «No asistió» (integración, base re
 
     expect(pagada).toMatchObject({ outcome: 'UNDONE', plan: { pending: [] }, correction: { pending: [] } })
     expect(cancelada).toMatchObject({ outcome: 'UNDONE', plan: { pending: ['CLASS_UNPAID'] }, correction: { pending: ['CLASS_UNPAID'] } })
+  })
+
+  // hz:2790c379:D5: la devolución iba después de marcarla. Si fallaba, quedaba «No asistió», sin su clase y sin forma de repetirlo.
+  it.each([
+    ['una persona', () => staffId!, true],
+    ['el cierre automático', () => 'SYSTEM', false],
+  ])('🔴 D5 · %s: si falla la devolución, la reserva no cambia; al repetir se marca y la clase regresa una vez', async (_, por, conDeposito) => {
+    const { reservationId, balanceId } = await reservaPagada()
+    // El cierre automático no marca a quien trae un depósito pagado sin decidir.
+    if (!conDeposito) await prisma.reservation.update({ where: { id: reservationId }, data: { depositStatus: null, depositAmount: null } })
+    const antes = await reserva(reservationId)
+    const real = creditPackService.refundCreditsForReservation
+    // Truena cuando la clase ya estaba escrita: si no fuera la misma transacción, se quedaría regresada.
+    const espia = jest.spyOn(creditPackService, 'refundCreditsForReservation').mockImplementationOnce(async (...args) => {
+      await real(...args)
+      throw new Error('la base se cayó')
+    })
+    try {
+      await expect(markNoShow(venueId!, reservationId, por())).rejects.toThrow('la base se cayó')
+
+      expect(await reserva(reservationId)).toEqual(antes)
+      expect(await saldo(balanceId)).toBe(4)
+      expect(await devoluciones(reservationId)).toBe(0)
+
+      await markNoShow(venueId!, reservationId, por())
+    } finally {
+      espia.mockRestore()
+    }
+
+    expect((await reserva(reservationId)).status).toBe('NO_SHOW')
+    expect(await saldo(balanceId)).toBe(5)
+    expect(await devoluciones(reservationId)).toBe(1)
   })
 
   it('«Sí llegó» antes que el «No asistió»: no hay nada que corregir (409) y el «No asistió» queda completo', async () => {

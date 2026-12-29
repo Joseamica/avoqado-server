@@ -1098,6 +1098,9 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
           exentoCents: 0,
           ivaRetenidoCents: 0,
           ivaAcreditableCents: 16000,
+          iva16NoAcreditableCents: 40000,
+          iva8NoAcreditableCents: 800,
+          ivaNoAcreditableCents: 40800,
           comprobantes: 1,
         },
       ],
@@ -1112,6 +1115,9 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
         exentoCents: 0,
         ivaRetenidoCents: 0,
         ivaAcreditableCents: 16000,
+        iva16NoAcreditableCents: 40000,
+        iva8NoAcreditableCents: 800,
+        ivaNoAcreditableCents: 40800,
       },
       cuadraConIvaFlujo: true,
     })
@@ -1121,6 +1127,8 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
     expect(out.totales.ivaAcreditable).toBeCloseTo(160)
     expect(out.cuadraConIvaFlujo).toBe(true)
     expect(out.proveedores[0].tipoTercero).toBe('04 NACIONAL')
+    expect(out.totales.ivaNoAcreditable).toBeCloseTo(408)
+    expect(out.proveedores[0]).toMatchObject({ ivaAcreditable: 160, iva16NoAcreditable: 400, iva8NoAcreditable: 8, ivaNoAcreditable: 408 })
   })
 
   it('venue sin CFDI → planRequired', async () => {

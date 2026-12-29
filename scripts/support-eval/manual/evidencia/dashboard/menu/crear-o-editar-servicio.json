@@ -463,6 +463,11 @@
       "ruta": "Problema (hz:bea1acdf:D4): la página de reservas enseña citas y clases, nunca un boleto de evento",
       "archivo": "avoqado-server/src/services/reservation/publicReservationCapabilities.ts",
       "linea": 9
+    },
+    {
+      "ruta": "Problema (hz:3b3000c9:D4): el tipo de un servicio, una clase o un evento ya creado no cambia",
+      "archivo": "avoqado-server/src/services/reservation/tipoFijo.ts",
+      "linea": 18
     }
   ],
   "aparato": {

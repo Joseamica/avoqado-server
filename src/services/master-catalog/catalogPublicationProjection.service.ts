@@ -1,5 +1,6 @@
 import { CatalogItemKind } from '@prisma/client'
 import type { CatalogValidationBaselineFieldV1, CatalogManagedFieldV2 } from '../../types/master-catalog'
+import { puedeCambiarDeTipo } from '../reservation/tipoFijo'
 import { CATALOG_PREPARED_DISH_MANAGED_FIELD_MASK_V2, CATALOG_RETAIL_MANAGED_FIELD_MASK_V2 } from '../../types/master-catalog'
 import { CATALOG_VALIDATION_BASELINE_V1 } from './catalogValidation.service'
 import { canonicalJsonV1, hashCanonicalJsonV1 } from './catalogHash.service'
@@ -40,7 +41,8 @@ function managedValueFromItem(input: CatalogPublicationProjectionInput, field: C
     )
     return price?.amount.toFixed(2) ?? null
   }
-  if (field === 'type') return item.productType
+  // hz:3b3000c9:D4: lo que se agenda conserva su tipo y recibe lo demás; proponer otro dejaba la publicación sin salida (409 siempre).
+  if (field === 'type') return puedeCambiarDeTipo(input.product.type, item.productType) ? item.productType : input.product.type
   return item[field]
 }
 

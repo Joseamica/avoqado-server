@@ -355,9 +355,9 @@ export interface UndoNoShowResult {
 export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCommand): Promise<UndoNoShowResult> {
   const { reservationId, venueId, actor, source, now } = cmd
 
-  // 🔴 El candado de la reserva va PRIMERO: la retención del depósito, la multa y la devolución de la clase de
-  // `markNoShow` sólo escriben si la fila sigue en NO_SHOW bajo este mismo candado; o ya escribieron y aquí se ven, o
-  // esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
+  // 🔴 El candado de la reserva va PRIMERO: `markNoShow` devuelve la clase en la misma transacción en que marca, así que aquí ya
+  // se ve; la retención del depósito y la multa sólo escriben si la fila sigue en NO_SHOW bajo este mismo candado: o ya
+  // escribieron, o esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
   // Antes la clase (como la cancelación) y nunca en una clase cancelada, venga de donde venga: hz:d46b99a0:D1 lo hizo en el
   // kiosco, y hz:a029cb6b:D17 en el panel, el POS y el MCP, que re-descontaban la clase del paquete de una clase cancelada.
   await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
