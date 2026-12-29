@@ -1,0 +1,86 @@
+{
+  "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc",
+  "version": "sin publicar (rama feat/cajon-sin-venta)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 162,
+      "cita": "\"shifts\": \"Cortes de caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 208,
+      "cita": "\"title\": \"«Abrir cajón» sin una venta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 215,
+      "cita": "\"by\": \"Quién tocó «Abrir cajón»\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Shift/components/CajonSinVenta.tsx",
+      "linea": 120,
+      "cita": "<td className=\"px-4 py-2\">{o.authorizedByName ?? '—'}</td>"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "shifts:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 245
+    },
+    {
+      "permiso": "cash-drawer:view-expected",
+      "archivo": "src/pages/Shift/components/CajonSinVenta.tsx",
+      "linea": 46
+    },
+    {
+      "permiso": "cash-drawer:view-expected",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 9428
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: llegó tarde",
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 207
+    },
+    {
+      "ruta": "Problema: hora de llegada",
+      "archivo": "src/locales/es/shifts.json",
+      "linea": 206
+    },
+    {
+      "ruta": "Casilla en Roles y permisos",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 771
+    }
+  ],
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR 2f018ed923 local con base propia",
+    "fecha": "2026-12-28",
+    "fotos": [
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/13-panel-celular.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/14-panel-pagina-2.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/15-panel-error.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/16-panel-casilla-cajero.png",
+      "docs/audit/2026-12-28-cajon-sin-venta/recorrido/16-panel-casilla-mesero.png"
+    ]
+  },
+  "codex": {
+    "lote": 21,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

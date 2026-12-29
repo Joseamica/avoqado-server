@@ -729,6 +729,16 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt": [
+      {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/lan/RachaSinAcuse.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -1143,6 +1153,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt": [
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/caja/abrir-y-cerrar-caja",
         "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
       },
@@ -1285,6 +1299,10 @@
       {
         "pagina": "android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
         "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -1973,6 +1991,10 @@
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
@@ -2019,6 +2041,10 @@
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -3477,6 +3503,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/caja/abrir-y-cerrar-caja",
         "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
       },
@@ -3639,6 +3669,10 @@
       {
         "pagina": "windows/ayuda/ver-version-de-la-app",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -6399,8 +6433,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -6409,8 +6451,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -7215,6 +7265,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/caja/abrir-y-cerrar-caja",
         "sourceRef": "85e8812ae62491bf026ea5b454c1c0bbf6dbae5c"
       },
@@ -7357,6 +7411,10 @@
       {
         "pagina": "windows/ayuda/ver-version-de-la-app",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -8241,6 +8299,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt": [
       {
+        "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+      },
+      {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
         "sourceRef": "aac48ba9e0e0243c7ad5a66b8f14bbcb2fa01dc4"
       },
@@ -8299,6 +8361,10 @@
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
+        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -13941,6 +14007,10 @@
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
       },
       {
+        "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+        "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc"
+      },
+      {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
@@ -17015,6 +17085,10 @@
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
       {
+        "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+        "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc"
+      },
+      {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
@@ -17101,6 +17175,10 @@
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
       },
       {
+        "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+        "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc"
+      },
+      {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
       },
@@ -17133,6 +17211,10 @@
       {
         "pagina": "dashboard/caja/llego-despues-de-cerrar",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      },
+      {
+        "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+        "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc"
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
@@ -19057,6 +19139,12 @@
         "sourceRef": "0527d65c4617a431ce99fbdb47da3ab7226070dd"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Shift/components/CajonSinVenta.tsx": [
+      {
+        "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+        "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Shift/components/CashDrawerSection.tsx": [
       {
         "pagina": "dashboard/caja/efectivo-sin-corte",
@@ -19265,6 +19353,10 @@
       {
         "pagina": "dashboard/caja/llego-despues-de-cerrar",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      },
+      {
+        "pagina": "dashboard/caja/quien-abrio-el-cajon-sin-una-venta",
+        "sourceRef": "c78f0403006218470488e73a0534bf90d3cd31bc"
       },
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",

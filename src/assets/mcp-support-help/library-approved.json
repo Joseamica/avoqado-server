@@ -24,6 +24,10 @@
       "sha256": "cda28976e1b71e351a93785398cc0b0a52e8533a86838ccd0bcba55f7dbb4924",
       "requiredPermissions": []
     },
+    "android/caja/abrir-el-cajon-sin-una-venta": {
+      "sha256": "c8bbe592ba47f0f94a1227a1d37a6a45e612d9de64fdade519877fe852d686c0",
+      "requiredPermissions": []
+    },
     "android/caja/abrir-y-cerrar-caja": {
       "sha256": "740cadc4b26700e204a1568fac15584258050a3fa7ac71dc4bdf2cc495c80345",
       "requiredPermissions": [
@@ -193,7 +197,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "27f1f289ef9ad1d327f211f82d16a3fb0a8da2a6b0c64039d9d356b8304eebd4",
+      "sha256": "0f994fa99f2f756a19f6f8ffeb12e0976af9d9251fb5c71fb66866582abd67b6",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -671,6 +675,13 @@
       "sha256": "48d9b3c35dc3ceebb83f3dac2e78958f6bb5fb316323573527c557f7d95fd6f9",
       "requiredPermissions": [
         "shifts:read"
+      ]
+    },
+    "dashboard/caja/quien-abrio-el-cajon-sin-una-venta": {
+      "sha256": "783c019d5d224aeea49270b53ba83cd29488a1cce5d45ac17e9732648dbb2234",
+      "requiredPermissions": [
+        "shifts:read",
+        "cash-drawer:view-expected"
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
@@ -2058,6 +2069,10 @@
       "sha256": "29a64e65a1740cc3f3059d7f6ab85987e3b830959b3766dd414179b91755f14c",
       "requiredPermissions": []
     },
+    "windows/caja/abrir-el-cajon-sin-una-venta": {
+      "sha256": "7c3173bb50e3dc0e330f59f4534a7487b8e0009f53eedc21773bd79680292292",
+      "requiredPermissions": []
+    },
     "windows/caja/abrir-y-cerrar-caja": {
       "sha256": "5343c6d04f8564bd249483d5f9383d2f3dba6b911697b6ef2fbf3bd80e6e6bbb",
       "requiredPermissions": [
@@ -2219,7 +2234,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "eddb4bc05c1426a20da18b931415837d8673eb8ecb88e298623120da1416eb77",
+      "sha256": "2c339f468a2f887f1af7afda5b7e36fc029485de34d50dd47452a75c40fda85b",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
