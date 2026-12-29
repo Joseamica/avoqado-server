@@ -205,19 +205,14 @@ describe('importar el menú', () => {
       await panel(id, type) // y se sigue pudiendo editar
     },
   )
-  it('🔴 un servicio de tipo viejo que ya se contaba por piezas deja de contarse, conserva su fila y se puede editar', async () => {
+  it.each(['QUANTITY', 'RECIPE'] as const)('un servicio que ya descontaba por %s sigue igual al importar', async inventoryMethod => {
     const { id, sku } = await producto('SERVICE')
-    await prisma.product.update({ where: { id }, data: { trackInventory: true, inventoryMethod: 'QUANTITY' } })
-    await prisma.inventory.create({ data: { productId: id, venueId: n.venueId, currentStock: 7, minimumStock: 0 } })
-    await importar(sku, { type: 'REGULAR', inventoryByQuantity: { unit: 'PIECE' } })
+    await prisma.product.update({ where: { id }, data: { trackInventory: true, inventoryMethod } })
+    await prisma.inventory.create({ data: { productId: id, venueId: n.venueId, currentStock: 7, minimumStock: 2 } })
+    await importar(sku, { type: 'FOOD', trackInventory: true, currentStock: 5, minStock: 0 })
     const quedo = await prisma.product.findUniqueOrThrow({ where: { id }, include: { inventory: true } })
-    expect([quedo.type, quedo.trackInventory, quedo.inventoryMethod, Number(quedo.inventory?.currentStock)]).toEqual([
-      'SERVICE',
-      false,
-      null,
-      7,
-    ])
-    await updateProduct(n.venueId, id, { type: 'SERVICE', name: 'Otro nombre', trackInventory: quedo.trackInventory }, n.actor)
+    expect(quedo).toMatchObject({ type: 'SERVICE', trackInventory: true, inventoryMethod })
+    expect([quedo.inventory?.currentStock, quedo.inventory?.minimumStock].map(Number)).toEqual([7, 2])
   })
   it('una cita que ya tenía existencias apagadas tampoco tumba el lote, y no las pierde', async () => {
     const { id, sku } = await producto('APPOINTMENTS_SERVICE')

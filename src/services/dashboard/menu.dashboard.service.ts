@@ -80,7 +80,6 @@ import {
 import type { CatalogActor } from '../../types/master-catalog'
 import { formasGuardadas, limpiarMarca, marcasDeLaImportacion } from '../menus/marcaDelProducto'
 import { puedeCambiarDeTipo } from '../reservation/tipoFijo'
-import { ajustarParejaAlProducto } from '../commerce-channels/shopify/shopify.store.service'
 import {
   assertLegacyCatalogGovernanceComputedForVenue,
   assertLegacyCatalogGovernanceForVenue,
@@ -3130,10 +3129,8 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
           const pideCantidad = asksForQuantity(productData)
           const conReceta = existingProduct?.inventoryMethod === 'RECIPE' || Boolean(existingProduct?.recipe)
           const apagadoConFila = existingProduct?.trackInventory === false && Boolean(existingProduct?.inventory)
-          // El que conserva su tipo y no lleva existencias se queda sin ellas; el archivo lo creía otra cosa y lo demás sí se guarda.
+          // Al que conserva su tipo y no lleva existencias no se le prenden ni se le apagan: el archivo lo creía otra cosa. Lo demás sí se guarda.
           const sinExistencias = conservaTipo && (tipo === 'SERVICE' || isNonInventoriable(tipo, true))
-          // Si ya se contaba, se apaga conservando su fila: contado, el panel y el POS ya no lo dejaban editar.
-          const dejaDeContarse = sinExistencias && !conReceta && existingProduct?.trackInventory === true
           const porCantidad = pideCantidad && !conReceta && !apagadoConFila && !sinExistencias
           if (pideCantidad && conReceta) productsKeptOnRecipe++
           else if (pideCantidad && (apagadoConFila || sinExistencias)) productsKeptUntracked++
@@ -3201,11 +3198,9 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 ...camposDeTalla(productData, { porCantidad, displayOrder: prodIndex }),
                 // La duración de una clase no es la de la cita que se conserva. FOOD no dice nada: es lo que queda cuando el archivo no trae tipo.
                 ...(conservaTipo && tipoDelArchivo !== 'FOOD' ? { duration: undefined } : {}),
-                ...(dejaDeContarse ? { trackInventory: false, inventoryMethod: null } : {}),
                 ...(restaurar ? { deletedAt: null, deletedBy: null, active: true } : {}),
               },
             })
-            if (dejaDeContarse) await ajustarParejaAlProducto(tx, product) // Shopify: suspende su pareja, como apagarlo en el panel
             if (!sinExistencias) await inventarioDeLaFila(tx, product, productData, porCantidad, venueId)
             if (productData.brand && productData.brand !== (existingProduct.brand ?? null)) {
               marcasCambiadas.push({ productId: existingProduct.id, from: existingProduct.brand ?? null, to: productData.brand })
