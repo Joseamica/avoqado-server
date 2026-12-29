@@ -507,6 +507,8 @@ export interface CreateOrderInput {
   performedBy?: string
   /** D13 (server-owned): la sesión del token. Una venta de la cola con un vendedor dado de baja queda a su nombre. */
   sesionStaffId?: string
+  /** hz:20d9a92c:D1: quién tenía la sesión en la caja al cobrar una venta de la cola. Lo dice el aparato: sólo para «Lo aplicó», nunca para permisos. */
+  operadorId?: string
   /** hz:e0b12f00:D2 (server-owned): la membresía de quien autorizó el descuento de cuenta que regala (el gerente del PIN o quien llama). */
   regaloAutorizadoPor?: string
   /**
@@ -2932,14 +2934,23 @@ export async function crearVentaDeMostradorEnTx(
       ? await membresiaDeLaSesion(tx, venueId, input.performedBy)
       : null
   const aprobador = input.aprobacionDelDescuento ? (input.aprobacionDelDescuento.porPin ?? sesionQueAplica) : null
+  // hz:20d9a92c:D1: en la cola, quien cobró según la caja (`operadorId`); si es del negocio firma TODA fila que alguien puso, pida o no
+  // aprobación (Codex r1 y r2): la sesión que llega es de quien SUBE la venta, que puede ser otra persona.
+  const quienCobro =
+    enLaCola && input.operadorId
+      ? ((await tx.staffVenue.findFirst({ where: { staffId: input.operadorId, venueId }, select: { id: true } }))?.id ?? null)
+      : null
   /**
    * D4: la fila de un descuento que pidió aprobación lleva a la sesión y a su aprobador (si no trae ya otro: el del regalo de D2).
    * D4 r5: de la cola sin acreditación, a la sesión y sin aprobador.
    */
-  const conAprobador = <T extends { appliedById?: string | null; authorizedById?: string | null }>(fila: T, pide: boolean): T =>
-    pide && (aprobador || sinAprobacionEnLaCola)
-      ? { ...fila, appliedById: sesionQueAplica ?? fila.appliedById, authorizedById: fila.authorizedById || aprobador }
-      : fila
+  const conAprobador = <T extends { appliedById?: string | null; authorizedById?: string | null }>(fila: T, pide: boolean): T => ({
+    ...fila,
+    ...(pide && (aprobador || sinAprobacionEnLaCola)
+      ? { appliedById: sesionQueAplica ?? fila.appliedById, authorizedById: fila.authorizedById || aprobador }
+      : {}),
+    ...(quienCobro ? { appliedById: quienCobro } : {}),
+  })
   /** D22: lo que entró sin aprobación, para el aviso al dueño después del commit. */
   const sinAprobacion: NonNullable<VentaDeMostradorCreada['sinAprobacion']> = []
   /** D4 r5: el rastro de un descuento que pedía aprobación y entró de la cola sin ella, en ESTA transacción (como el regalo de D2). */
@@ -3163,13 +3174,12 @@ export async function crearVentaDeMostradorEnTx(
   const discountedItems = createdOrder.items.filter(
     (item: any) => (item.appliedDiscountId || borradosPorRenglon.has(item.id)) && !rebajadosSolos.has(item.id),
   )
+  // hz:20d9a92c:D1: «Lo aplicó» es la SESIÓN que cobra, no el vendedor elegido, que sigue siendo el de la venta. Sin membresía aquí
+  // (dueño de la organización), sin autor; como en la TPV (D5). De la cola manda `quienCobro`; sin él, el vendedor, como siempre.
+  const quienAplica = enLaCola ? validatedStaffId : (input.sesionStaffId ?? input.performedBy ?? validatedStaffId)
+  const llevaDescuento = discountedItems.length > 0 || ajustesDePrecio.length > 0 || !!orderDiscount || (input.discount ?? 0) > 0
   const appliedByStaffVenue =
-    validatedStaffId && (discountedItems.length > 0 || ajustesDePrecio.length > 0 || orderDiscount || (input.discount ?? 0) > 0)
-      ? await tx.staffVenue.findFirst({
-          where: { staffId: validatedStaffId, venueId },
-          select: { id: true },
-        })
-      : null
+    quienAplica && llevaDescuento ? await tx.staffVenue.findFirst({ where: { staffId: quienAplica, venueId }, select: { id: true } }) : null
   // D6 · B: el juicio del descuento de cuenta, con lo que la venta aplica. Con el PIN de un gerente o de la cola sin permiso, lo puso
   // quien pidió el PIN (o la sesión), no el vendedor elegido (como D4); su autorizador queda en la fila.
   const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(
@@ -3201,6 +3211,7 @@ export async function crearVentaDeMostradorEnTx(
     },
     !!simulacro,
   )
+  if (quienCobro) autoridadDeLaCuenta.aplico = quienCobro // también en la bitácora
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
   const ajusteDelRenglon = new Map(ajustesDePrecio.map(a => [a.itemId, a.pesos]))
@@ -3278,7 +3289,7 @@ export async function crearVentaDeMostradorEnTx(
       data: filaDeCortesias({
         orderId: createdOrder.id,
         renglones: cortesiaItems.map(item => ({ id: item.id, brutoPesos: Number(item.total), motivo: item.cortesiaReason })),
-        appliedById: actorStaffVenue?.id ?? null,
+        appliedById: quienCobro ?? actorStaffVenue?.id ?? null,
       }),
     })
     await sincronizarRepartos(tx, createdOrder.id)
