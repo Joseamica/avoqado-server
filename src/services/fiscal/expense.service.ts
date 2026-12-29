@@ -186,12 +186,12 @@ export const compradoCents = (e: Pick<CreateExpenseInput, 'subtotalCents' | 'des
  * El IVA de un gasto por tasa, con cuánto se compró a cada una (hz:45f9fb9c:D1). Nada se deduce del IVA: $86.21 al 16 % más $50 al 0 %
  * da el mismo que $86.19 más $50.02. Lo que se captura a mano tiene que sumar la compra; con el XML manda la factura.
  */
-function ivaPorTasa(input: CreateExpenseInput) {
+function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
   const { ivaCents = 0, iva16BaseCents = 0, iva8BaseCents = 0, iva0BaseCents = 0, exentoBaseCents = 0, noObjetoBaseCents = 0 } = input
   const bases = { iva16BaseCents, iva8BaseCents, iva0BaseCents, exentoBaseCents }
 
-  const aMano = input.source !== 'XML_UPLOAD' && (input.iva16BaseCents !== undefined || input.iva8BaseCents !== undefined)
-  if (!aMano) {
+  const diceSuTasa = [input.iva16BaseCents, input.iva8BaseCents, input.noObjetoBaseCents].some(base => base !== undefined)
+  if (delXml || !diceSuTasa) {
     // El XML trae el IVA de cada tasa. Un panel de antes no la dice: se toma como 16 %, igual que siempre.
     const { iva16Cents = 0, iva8Cents = 0 } = input
     return { iva16Cents: iva16Cents + iva8Cents === 0 ? ivaCents : iva16Cents, iva8Cents, ...bases }
@@ -213,7 +213,7 @@ function ivaPorTasa(input: CreateExpenseInput) {
   const iva16Cents = ivaCents - iva8Cents
   if (!ivaVaConLaCompra(iva16Cents, toca16) || !ivaVaConLaCompra(iva8Cents, toca8)) {
     throw new BadRequestError(
-      `Con lo que compraste a cada tasa, el IVA sería ${formatMoney(Math.round(toca16 + toca8))} y pusiste ${formatMoney(ivaCents)}${
+      `Con lo que compraste a cada tasa, el IVA sería ${formatMoney(Math.round(toca16) + Math.round(toca8))} y pusiste ${formatMoney(ivaCents)}${
         iva16Cents && iva8Cents ? ` (${formatMoney(iva8Cents)} al 8 %)` : ''
       }. Revisa el IVA o cuánto compraste a cada tasa.`,
     )
@@ -320,6 +320,8 @@ export async function createExpense(
   actor: { staffId?: string | null },
   /** El contribuyente contra el que ya se validó el comprobante; sin él, el de la sucursal en este momento. */
   contribuyente?: CatalogScope,
+  /** Lo leyó `importExpenseFromXml`. No sale de `source`, que lo escribe quien llama. */
+  delXml = false,
 ): Promise<ExpenseDTO> {
   const scope = contribuyente ?? (await requireScope(venueId))
 
@@ -374,7 +376,7 @@ export async function createExpense(
     )
   }
 
-  const porTasa = ivaPorTasa(input)
+  const porTasa = ivaPorTasa(input, delXml)
 
   // --- Clasificación / derivaciones ---
   const tipoTercero = input.tipoTercero ?? deriveTipoTercero(proveedorRfc)
@@ -604,7 +606,7 @@ export async function importExpenseFromXml(venueId: string, xml: string, actor: 
   const categoria = conceptos.some(c => CLAVES_DE_COMBUSTIBLE.has(c.claveProdServ ?? '')) ? ('COMBUSTIBLE' as const) : expense.categoria
   // Una compra de contado que no dice con qué se pagó queda pendiente y al marcarla pagada se pregunta; pagada, saldría del banco.
   const sinForma = expense.comprobanteTipo === 'INGRESO' && !FORMAS_DE_PAGO_SAT.has(expense.formaPago ?? '')
-  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope)
+  return createExpense(venueId, { ...expense, categoria, venueId, ...(sinForma ? { paid: false } : {}) }, actor, scope, true)
 }
 
 export interface AcreditableResult {

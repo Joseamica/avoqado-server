@@ -111,6 +111,14 @@ it('sin base guardada (panel de antes, CFDI 3.3) la calcula del IVA', async () =
   expect(r.rows[0]).toMatchObject({ base16Cents: 100_00, base8Cents: 100_00 })
 })
 
+it('🔴 cuenta los comprobantes que no dicen cuánto se compró a cada tasa: ese importe es calculado', async () => {
+  const conBase = g({ iva16BaseCents: 100_00, iva8BaseCents: 0 })
+  const sinIva = g({ ivaCents: 0, iva16Cents: 0, iva16BaseCents: 0, iva8BaseCents: 0, exentoBaseCents: 50_00 })
+  const sinTasa = g({ iva16BaseCents: 0, iva8BaseCents: 0 })
+  p.expense.findMany.mockResolvedValue([conBase, sinIva, sinTasa])
+  expect((await getDiot('v1', '2026-06')).totals).toMatchObject({ comprobantes: 3, comprobantesSinTasa: 1 })
+})
+
 it('IVA sin desglose 16/8 → todo se asume 16%', async () => {
   p.expense.findMany.mockResolvedValue([g({ ivaCents: 16_00, iva16Cents: 0, iva8Cents: 0 })])
   const r = await getDiot('v1', '2026-06')

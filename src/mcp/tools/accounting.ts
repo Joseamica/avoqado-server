@@ -1053,7 +1053,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'diot',
-    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. cuadraConIvaFlujo compara sólo el IVA, no las bases. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
+    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. base16, base8, base0 y exento son cuánto se compró a cada tasa, sin IVA; lo que no causa IVA no se suma en ninguna. A un gasto capturado sin decir su tasa se le supone 16 %, y su compra se calcula del IVA: comprobantesSinTasa dice cuántos son; si hay alguno, dilo. cuadraConIvaFlujo compara sólo el IVA, no las bases. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1080,6 +1080,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           ivaAcreditable: pesos(r.totals.ivaAcreditableCents),
           ivaNoAcreditable: pesos(r.totals.ivaNoAcreditableCents),
           ivaRetenido: pesos(r.totals.ivaRetenidoCents),
+          comprobantesSinTasa: r.totals.comprobantesSinTasa,
         },
         cuadraConIvaFlujo: r.cuadraConIvaFlujo,
         proveedores: r.rows.map(row => ({

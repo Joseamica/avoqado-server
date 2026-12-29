@@ -1185,6 +1185,7 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
         iva16NoAcreditableCents: 40000,
         iva8NoAcreditableCents: 800,
         ivaNoAcreditableCents: 40800,
+        comprobantesSinTasa: 1,
       },
       cuadraConIvaFlujo: true,
     })
@@ -1195,6 +1196,7 @@ describe('diot (read) — gated CFDI + accounting:read', () => {
     expect(out.cuadraConIvaFlujo).toBe(true)
     expect(out.proveedores[0].tipoTercero).toBe('04 NACIONAL')
     expect(out.totales.ivaNoAcreditable).toBeCloseTo(408)
+    expect(out.totales.comprobantesSinTasa).toBe(1)
     expect(out.proveedores[0]).toMatchObject({ ivaAcreditable: 160, iva16NoAcreditable: 400, iva8NoAcreditable: 8, ivaNoAcreditable: 408 })
   })
 

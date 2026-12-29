@@ -21,11 +21,11 @@ const IMP_IEPS = '003'
 export const REDONDEO_CENTS = 5
 
 /**
- * ¿Ese IVA puede salir de esa compra? Redondear renglón por renglón lo mueve hasta 3 % en productos de $1; tomar una tasa por otra, 50 %.
- * `tocariaCents` es la compra por su tasa. Lo de en medio lo avisa la pantalla, que sí tiene a quién preguntarle.
+ * ¿Ese IVA puede salir de esa compra? Tomar una tasa por otra lo mueve 50 % o más; redondear renglón por renglón, hasta 25 % en renglones
+ * de 25¢ (14 % en los de 44¢). El corte va a la mitad. `tocariaCents` es la compra por su tasa. Lo de en medio lo avisa la pantalla.
  */
 export const ivaVaConLaCompra = (ivaCents: number, tocariaCents: number) =>
-  tocariaCents === 0 ? ivaCents === 0 : Math.abs(ivaCents - tocariaCents) <= Math.max(REDONDEO_CENTS, tocariaCents * 0.1)
+  tocariaCents === 0 ? ivaCents === 0 : Math.abs(ivaCents - tocariaCents) <= Math.max(REDONDEO_CENTS, tocariaCents * 0.25)
 
 const TIPO_COMPROBANTE: Record<string, CreateExpenseInput['comprobanteTipo']> = {
   I: 'INGRESO',
