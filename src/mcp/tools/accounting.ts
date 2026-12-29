@@ -1273,7 +1273,13 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       // La primera vez del mes van los dos: el que falte quedaría en $0, como si no hubiera, y dejaría de salir «Sin capturar».
       const falta = [isrRetenido === undefined && 'el ISR', ivaRetenido === undefined && 'el IVA'].filter(Boolean)
       const antes = falta.length === 1 && (await getSalesRetention(venueId, period))
-      if (falta.length === 2 || (antes && !antes.hasEntry && !antes.needsFiscalSetup))
+      // Se contesta aquí: si alguien lo configura en este instante, guardar crearía la captura con el otro en $0.
+      if (antes && antes.needsFiscalSetup)
+        return text({
+          ok: false,
+          error: 'No se guardó: esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.',
+        })
+      if (falta.length === 2 || (antes && !antes.hasEntry))
         return text({
           ok: false,
           error: `No se guardó: falta cuánto le retuvieron en ese mes; pregunta ${falta.join(' y ')} (0 si ninguno).`,

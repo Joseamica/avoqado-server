@@ -1435,12 +1435,13 @@ describe('set_sales_retention y set_fiscal_loss: lo que el usuario no dijo no se
     expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/pregunta/) })
     expect(mockSetRetention).not.toHaveBeenCalled()
   })
-  it('sin RFC configurado no pregunta el otro impuesto: dice lo que falta', async () => {
+  it('🔴 sin RFC configurado dice lo que falta y no intenta guardar: si lo configuran en ese instante, el IVA no queda en $0', async () => {
     mockYaCapturada = false
     mockSinRfc = true
-    mockSetRetention.mockRejectedValue(new BadRequestError('La sucursal no tiene RFC/emisor configurado.'))
-    await expect(call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 })).rejects.toThrow(/RFC/)
+    const out = parse(await call('set_sales_retention', { venueId: 'v1', period: '2026-12', isrRetenido: 30 }))
     mockSinRfc = false
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/RFC/) })
+    expect(mockSetRetention).not.toHaveBeenCalled()
   })
   it('la primera vez del mes con los dos importes sí guarda', async () => {
     mockYaCapturada = false
