@@ -918,9 +918,17 @@ async function conservaPuestoSinFila(staff: { id: string; email: string; venues:
  * @param requestedVenueId - Venue al que debe quedar atada la sesión renovada.
  *   Lo manda el POS al CAMBIAR de local; sin él se conserva el venue que ya
  *   traía el refresh token.
+ * @param sucursalDeLaCaja - La que pinta la caja al renovar sola (opcional; las apps anteriores no la mandan). No cambia de local: si la
+ *   persona ya no la tiene, su sesión se cierra con el motivo.
  * @returns New access token and optionally new refresh token
  */
-export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false, ipAddress?: string) {
+export async function refreshAccessToken(
+  refreshToken: string,
+  requestedVenueId?: string,
+  entrando = false,
+  ipAddress?: string,
+  sucursalDeLaCaja?: string,
+) {
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
@@ -1056,15 +1064,16 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // pintando y vendiendo el pendiente con un token de otro negocio (Codex r2). Mejor cortar y que vuelva a entrar.
   // hz:4e87da3e:D14: una sesión por PIN vive en SU sucursal (la de la fila `Session`), no en la que diga la llave: el servidor
   // anterior pudo dejarle una llave de otra sucursal (Codex D14 r1 #1 y #2). Con la suya operativa, regresa a ella.
-  const venueDeLaSesion = session?.authMethod === AuthMethod.PIN ? session.venueId : payload.venueId
+  const venueDeLaSesion = session?.authMethod === AuthMethod.PIN ? session.venueId : (sucursalDeLaCaja ?? payload.venueId)
   let sesionEn = requested ?? (venueDeLaSesion ? staff.venues.find(v => v.venueId === venueDeLaSesion) : undefined)
   // hz:4c6cc82a:D19 (28-dic): le quitaron el acceso a la sucursal de su sesión. Caer a otra suya le daba una llave de B a una caja que sigue
   // pintando A: todo se le negaba y nunca salía. Se corta con el motivo y al volver a entrar cae en la suya. Va antes de la guarda de PIN.
-  // La llave puede venir atrasada (se perdió la respuesta de una renovación y la caja se cambió antes de 60 s: el eco trae la llave anterior):
-  // dónde está la caja lo dice su aparato, que anota cada entrada y cada cambio. Si ya estaba en otra suya, sigue en ésa.
+  // La llave puede venir atrasada (se perdió la respuesta de una renovación y la caja se cambió antes de 60 s: el eco trae la llave anterior).
+  // Una caja que no dice dónde está (apps anteriores): su aparato anota cada entrada y cada cambio. Si ya estaba en otra suya, sigue en ésa.
+  // Ahí no se distingue a quien se cambió sin internet; con `sucursalDeLaCaja` sí.
   if (!requested && venueDeLaSesion && !sesionEn && !(await conservaPuestoSinFila(staff, venueDeLaSesion))) {
     const deLaCaja =
-      session && session.authMethod !== AuthMethod.PIN
+      session && session.authMethod !== AuthMethod.PIN && !sucursalDeLaCaja
         ? await ultimaSucursalDelAparato(session.deviceId ?? undefined, [venueDeLaSesion, ...staff.venues.map(v => v.venueId)])
         : undefined
     sesionEn = staff.venues.find(v => v.venueId === deLaCaja)

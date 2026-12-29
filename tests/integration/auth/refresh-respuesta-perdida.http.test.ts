@@ -69,8 +69,8 @@ async function entrar(): Promise<{ access: string; refresh: string }> {
   return { access: res.body.accessToken, refresh: res.body.refreshToken }
 }
 
-const renovar = (refreshToken: string, venueId?: string) =>
-  request(server).post('/api/v1/mobile/auth/refresh').send({ refreshToken, venueId })
+const renovar = (refreshToken: string, venueId?: string, sucursalDeLaCaja?: string) =>
+  request(server).post('/api/v1/mobile/auth/refresh').send({ refreshToken, venueId, sucursalDeLaCaja })
 
 /** Una ruta autenticada cualquiera del POS (exige `sid` vivo). */
 const rutaAutenticada = (access: string) => request(server).get('/api/v1/mobile/auth/passkeys').set('Authorization', `Bearer ${access}`)
@@ -213,6 +213,36 @@ it('la respuesta se perdió y la caja se cambió de sucursal: si le quitan la an
     expect({ status: sale.status, code: sale.body.code }).toEqual({ status: 401, code: 'VENUE_NOT_OPERATIONAL' })
   } finally {
     await acceso(venueId, true)
+    await prisma.terminal.deleteMany({ where: { venueId: { in: [venueId, norte.id] } } })
+    await prisma.staffVenue.deleteMany({ where: { staffId, venueId: norte.id } })
+  }
+})
+
+// hz:4c6cc82a:D19 (Codex, ronda de dirección): llave de A, última entrada en A y acceso sólo en B. Sin que la caja lo diga son el mismo caso.
+it('la caja dice dónde está: si se cambió sin internet sigue, y si se quedó en la que perdió sale con el motivo', async () => {
+  const norte = await prisma.venue.create({ data: { organizationId: orgId, name: `D ${SUF}`, slug: `d-${SUF}`, status: 'ACTIVE' } })
+  await prisma.staffVenue.create({ data: { staffId, venueId: norte.id, role: StaffRole.CASHIER, active: true } })
+  try {
+    const entrada = await request(server)
+      .post('/api/v1/mobile/auth/login')
+      .set('X-Device-Id', `caja-d-${SUF}`)
+      .set('X-Device-Platform', 'ANDROID')
+      .send({ email: CORREO, password: CONTRASENA })
+    const enCentro = await renovar(entrada.body.refreshToken, venueId)
+    await prisma.staffVenue.updateMany({ where: { staffId, venueId }, data: { active: false } })
+
+    const seQuedo = await renovar(enCentro.body.refreshToken, undefined, venueId)
+    expect({ status: seQuedo.status, code: seQuedo.body.code }).toEqual({ status: 401, code: 'VENUE_NOT_OPERATIONAL' })
+
+    // El rechazo no gastó la llave: la misma, dicha desde la otra, renueva y sirve ahí.
+    const seCambio = await renovar(enCentro.body.refreshToken, undefined, norte.id)
+    expect(seCambio.status).toBe(200)
+    const cuentas = await request(server)
+      .get(`/api/v1/mobile/venues/${norte.id}/orders`)
+      .set('Authorization', `Bearer ${seCambio.body.accessToken}`)
+    expect(cuentas.status).toBe(200)
+  } finally {
+    await prisma.staffVenue.updateMany({ where: { staffId, venueId }, data: { active: true } })
     await prisma.terminal.deleteMany({ where: { venueId: { in: [venueId, norte.id] } } })
     await prisma.staffVenue.deleteMany({ where: { staffId, venueId: norte.id } })
   }

@@ -422,6 +422,52 @@ describe('refresco: a quien le quitaron el acceso a la sucursal de su sesión se
     })
   })
 
+  // Dos cajas que al SERVIDOR le llegan iguales (llave de A, última entrada en A, acceso sólo en B): sólo ella sabe en cuál está.
+  describe('la caja dice en qué sucursal está', () => {
+    const renovarEn = (caja: string, pedida?: string) => refreshAccessToken('refresh-viejo', pedida, false, undefined, caja)
+    const registroEn = (venueId: string) => prismaMock.terminal.findFirst.mockResolvedValue({ venueId })
+
+    beforeEach(() => {
+      primeSesion({ deviceId: 'caja-1' })
+      primeStaff({ venues: [venue('un_tercero'), venue('otro_venue')] } as any)
+    })
+
+    it('🔴 se cambió sin internet a una suya: renueva ahí aunque la llave y el registro digan la que perdió', async () => {
+      registroEn('venue_actual')
+
+      await expect(renovarEn('otro_venue')).resolves.toMatchObject({ venueId: 'otro_venue' })
+      expect(venueDelTokenEmitido()).toBe('otro_venue')
+      // «Sacar aparato» desde esa sucursal tiene que encontrarla (D13).
+      expect(prismaMock.session.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { venuesConLlave: { push: 'otro_venue' } } }),
+      )
+    })
+
+    it('🔴 sigue en la que perdió: se le cierra aunque el registro diga otra', async () => {
+      registroEn('otro_venue')
+
+      await expect(renovarEn('venue_actual')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
+      expect(grants.rotateGrant).not.toHaveBeenCalled()
+    })
+
+    it('🔴 le quitaron ésa y conserva la de su llave: también se le cierra, no se le da la llave de otra', async () => {
+      primeStaff({ venues: [venue('venue_actual')] } as any)
+
+      await expect(renovarEn('otro_venue')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
+    })
+
+    it('una sesión por PIN sigue en la suya, diga lo que diga la caja', async () => {
+      primeSesion({ authMethod: 'PIN' })
+      primeStaff({ venues: [venue('venue_actual'), venue('otro_venue')] } as any)
+
+      await expect(renovarEn('otro_venue')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    })
+
+    it('la que se PIDE (cambiar de sucursal) manda sobre ésta', async () => {
+      await expect(renovarEn('un_tercero', 'otro_venue')).resolves.toMatchObject({ venueId: 'otro_venue' })
+    })
+  })
+
   it('pidiendo otra sucursal suya, cambia: es la salida de siempre', async () => {
     primeStaff({ venues: [venue('otro_venue')] } as any)
 
