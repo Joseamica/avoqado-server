@@ -36,9 +36,14 @@ export interface PeriodLockResult {
   needsFiscalSetup: boolean
   period: string
   status: AccountingPeriodStatus | null
+  /** Sólo al cerrar: el periodo ya estaba cerrado y no se escribió nada. */
+  sinCambios?: true
 }
 
-/** Cierra un periodo: ninguna póliza nueva podrá postearse dentro. Idempotente (re-cerrar no falla). */
+/**
+ * Cierra un periodo: ninguna póliza nueva podrá postearse dentro.
+ * Cerrar uno ya cerrado no escribe nada: conserva su motivo, su fecha y quién lo cerró (founder, 29-dic-2026, hz:5c5a6715:D10).
+ */
 export async function closePeriod(
   venueId: string,
   period: string,
@@ -55,9 +60,10 @@ export async function closePeriod(
   // posteo reintenta, re-lee CLOSED y se rechaza. Sin esto, una póliza podría colarse al cerrar.
   // Plan 4: con IVA mixto el cierre está pausado (organización y negocio bajo candado DENTRO de la foto), con los
   // tiempos y el reintento de la contabilidad (Ruling R11).
-  await conReintentoContable(async tx => {
+  const cerro = await conReintentoContable(async tx => {
     await exigirContabilidadDisponible(tx, { venueId, organizationId: scope.organizationId })
-    return tx.accountingPeriodLock.upsert({
+    if (await isPeriodLocked(scope.organizationId, scope.rfc, period, tx)) return false
+    await tx.accountingPeriodLock.upsert({
       where: { organizationId_rfc_period: { organizationId: scope.organizationId, rfc: scope.rfc, period } },
       create: {
         organizationId: scope.organizationId,
@@ -77,7 +83,9 @@ export async function closePeriod(
         reason: reason ?? null,
       },
     })
+    return true
   })
+  if (!cerro) return { needsFiscalSetup: false, period, status: AccountingPeriodStatus.CLOSED, sinCambios: true }
 
   await logAction({
     action: 'ACCOUNTING_PERIOD_CLOSED',
