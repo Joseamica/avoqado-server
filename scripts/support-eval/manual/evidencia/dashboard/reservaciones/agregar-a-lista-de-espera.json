@@ -181,9 +181,9 @@
       "linea": 711
     },
     {
-      "ruta": "Problema: Ajustes › General sólo administrador o dueño",
-      "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 635
+      "ruta": "Problema: prender la lista pide «Configurar reservaciones» (hz:0e9fdf20:D25)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 80
     },
     {
       "ruta": "Problema: lista llena",

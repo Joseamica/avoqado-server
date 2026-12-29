@@ -10,13 +10,14 @@
  *       Reset a DEAD_LETTER row to PENDING so the sweeper picks it back up.
  *
  * Permission gates are applied at the route layer via `checkPermission`.
- * - Read endpoints: `calendar:view_status`.
+ * - Read endpoints: `calendar:view_status` (busy-blocks also with `reservations:read`, without title or account).
  * - Retry endpoint: `calendar:manage_venue` (mutational).
  */
 import { NextFunction, Request, Response } from 'express'
 
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
+import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { AuthContext } from '@/security'
 import prisma from '@/utils/prismaClient'
 
@@ -95,18 +96,20 @@ export async function listBusyBlocks(req: Request, res: Response, next: NextFunc
       orderBy: { startsAt: 'asc' },
     })
 
+    // Quien atiende la agenda necesita saber que está ocupado, no con qué ni con qué cuenta (hz:0e9fdf20:D25).
+    const veLaConexion = await tienePermisoEnVenue(req, 'calendar:view_status')
     const blocks = rows.map(row => ({
       id: row.id,
       startsAt: row.startsAt,
       endsAt: row.endsAt,
       allDay: row.allDay,
-      title: row.isPrivate ? null : row.title,
+      title: row.isPrivate || !veLaConexion ? null : row.title,
       isPrivate: row.isPrivate,
       source: row.externalSource,
       connection: row.connection
         ? {
             id: row.connection.id,
-            googleAccountEmail: row.connection.googleAccountEmail,
+            googleAccountEmail: veLaConexion ? row.connection.googleAccountEmail : '',
             scope: row.connection.scope,
           }
         : null,

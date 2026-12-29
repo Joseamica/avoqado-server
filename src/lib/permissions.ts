@@ -234,6 +234,13 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'estimates:create',
     'shifts:read',
     'tables:read',
+    // Quien cobra atiende la cita completa: la agenda, moverla, cancelarla, la llegada y el anticipo (founder, 28-dic-2026,
+    // hz:0e9fdf20:D25). En un mostrador de citas es la misma persona. Los ajustes NO: ésos piden `reservations:configure`.
+    'reservations:read',
+    'reservations:create',
+    'reservations:update',
+    'reservations:cancel',
+    'self-service:check-in', // va con `reservations:update`: ya puede marcar la llegada desde la agenda
     // Deshacer la venta que el POS acaba de crear si el cliente se arrepiente o falla la
     // terminal (auditoría de piso, caso #9). NO es `orders:cancel`: la ruta rechaza
     // cualquier orden con pagos, así que no alcanza a anular un cheque ya cobrado.
@@ -361,6 +368,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'reservations:create',
     'reservations:update',
     'reservations:cancel',
+    'reservations:configure', // las reglas: depósito, cancelación, horario en línea y marca (hz:0e9fdf20:D25)
     'payments:read',
     'payments:create',
     'payments:refund',
@@ -1350,7 +1358,14 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   'staff-documents': ['staff-documents:read', 'staff-documents:write'],
   attendance: ['attendance:read', 'attendance:manage'],
   tables: ['tables:read', 'tables:update', 'tables:manage-all', 'tables:pay-any', 'tables:configure'],
-  reservations: ['reservations:read', 'reservations:create', 'reservations:update', 'reservations:cancel', 'reservations:manage-passes'],
+  reservations: [
+    'reservations:read',
+    'reservations:create',
+    'reservations:update',
+    'reservations:cancel',
+    'reservations:configure', // hz:0e9fdf20:D25: las reglas del negocio, aparte de atender la agenda
+    'reservations:manage-passes',
+  ],
   'class-sessions': ['class-sessions:read-assigned'],
   'self-service': ['self-service:check-in'],
   settings: ['settings:read', 'settings:manage'],

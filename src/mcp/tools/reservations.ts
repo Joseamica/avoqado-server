@@ -1627,7 +1627,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'configure_reservations',
-    'Change the reservation-engine configuration for a venue you can access — set any subset of the settings shown by reservation_settings. ALWAYS read reservation_settings first, ask the operator what they want for each thing, then call this with ONLY the fields to change (everything omitted stays as-is). By DEFAULT this only PREVIEWS the change; call again with confirm:true to save. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Change the reservation-engine configuration for a venue you can access — set any subset of the settings shown by reservation_settings. ALWAYS read reservation_settings first, ask the operator what they want for each thing, then call this with ONLY the fields to change (everything omitted stays as-is). By DEFAULT this only PREVIEWS the change; call again with confirm:true to save. This WRITES — requires reservations:configure. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       venueId: z.string().describe('Venue to configure (must be in your scope)'),
       // Scheduling
@@ -1782,7 +1782,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, confirm, ...fields }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
-      guard.requirePermission('reservations:update', venueId) // write gate (per-venue role)
+      guard.requirePermission('reservations:configure', venueId) // write gate (per-venue role)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
