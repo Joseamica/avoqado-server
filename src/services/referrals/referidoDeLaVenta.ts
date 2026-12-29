@@ -10,6 +10,9 @@ import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente, VALIDATI
 /** Lo más que la venta, que ya existe, espera a su referido. */
 const TOPE_DE_ESPERA_MS = 2_000
 
+/** Si la base falla justo al registrarlo: la venta ya contestó y nadie más lo repetiría (hz:f0195707:D2, Codex r3 #4). */
+const REINTENTOS_MS = [2_000, 15_000, 60_000]
+
 /**
  * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items`, `mobile/orders` y el cobro con saldo,
  * opcional). Vacío (`''`) = la cajera lo quitó y la misma venta llega otra vez: se anula el que siga pendiente.
@@ -28,7 +31,7 @@ export async function registrarReferidoDeLaVenta(req: Request<any>, orderId: str
   )
 }
 
-async function registrar(req: Request<any>, orderId: string): Promise<void> {
+async function registrar(req: Request<any>, orderId: string, intento = 0): Promise<void> {
   const { referralCode, customerId, staffId } = req.body
   if (typeof referralCode !== 'string') return
   const venueId: string = req.params.venueId
@@ -36,11 +39,15 @@ async function registrar(req: Request<any>, orderId: string): Promise<void> {
     if (referralCode.trim() === '') return await quitarReferidoPendiente(venueId, orderId, customerId)
     const codigo = codigoDeReferido(referralCode)
     if (!codigo || typeof customerId !== 'string' || !customerId) return
+    // Un reintento no pisa lo que la caja haya mandado después: sólo entra si la venta sigue sin ninguno.
+    if (intento > 0 && (await prisma.referral.count({ where: { venueId, qualifyingOrderId: orderId } })) > 0) return
     await guardarReferido({ venueId, orderId, codigo, customerId, staffId }, async () => {
       return (await tienePermisoEnVenue(req, 'referral:read')) || (await puedeReferir(venueId, staffId))
     })
   } catch (error: any) {
-    logger.error('[referral] no se pudo registrar el referido de la venta', { venueId, orderId, error: error?.message })
+    const espera = REINTENTOS_MS[intento]
+    logger.error('[referral] no se pudo registrar el referido de la venta', { venueId, orderId, intento, espera, error: error?.message })
+    if (espera) setTimeout(() => void registrar(req, orderId, intento + 1), espera).unref()
   }
 }
 
@@ -50,19 +57,19 @@ export function codigoDeReferido(raw: unknown): string | null {
   return codigo.length >= 3 && codigo.length <= 64 ? codigo : null
 }
 
-/** El referido de un cobro SIN orden previa: viaja en el efecto durable `REFERRAL` de ese pago. `quien`: quien lo subió y quien vendió. */
-export type ReferidoDelCobro = { codigo: string; quien: Array<string | null> }
+/**
+ * El referido de un cobro SIN orden previa: viaja en el efecto durable `REFERRAL` de ese pago. `clienta`: para quien se validó. `quien`:
+ * quien lo subió y quien vendió.
+ */
+export type ReferidoDelCobro = { codigo: string; clienta: string; quien: Array<string | null> }
 
 /**
  * hz:f0195707:D2 (Codex r2 #2, #4 y #7): un puro importe no crea orden antes de cobrarse, ni en efectivo ni con tarjeta en la terminal;
  * su código viaja en el cobro. Se registra al confirmar el pago y lo repite su efecto durable si algo falla: por eso aquí sí LANZA.
- * La clienta es la de la venta que quedó, nunca otra.
  */
 export async function registrarReferidoDelCobro(venueId: string, orderId: string, referido: ReferidoDelCobro): Promise<void> {
-  const venta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { customerId: true } })
-  if (!venta?.customerId) return
   const staffId = referido.quien.filter(Boolean).at(-1) ?? undefined
-  await guardarReferido({ venueId, orderId, codigo: referido.codigo, customerId: venta.customerId, staffId }, async () => {
+  await guardarReferido({ venueId, orderId, codigo: referido.codigo, customerId: referido.clienta, staffId }, async () => {
     for (const persona of referido.quien) if (await puedeReferir(venueId, persona)) return true
     return false
   })

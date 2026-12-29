@@ -425,7 +425,10 @@ describe('referralCapture.service', () => {
       mockedPrisma.order.findFirst.mockResolvedValue(null) // no es de este venue
       laCuentaEsDeTarjetas()
       await expect(validateReferralCode({ ...ctx, intendedOrderId: cuentaAjena })).resolves.toMatchObject({ valid: true })
-      expect(mockedPrisma.order.findFirst).toHaveBeenCalledWith({ where: { id: cuentaAjena, venueId: 'venue_1' }, select: { id: true } })
+      expect(mockedPrisma.order.findFirst).toHaveBeenCalledWith({
+        where: { id: cuentaAjena, venueId: 'venue_1' },
+        select: { id: true, createdAt: true },
+      })
       expect(mockedPrisma.orderItem.findFirst).not.toHaveBeenCalled()
       mockedPrisma.orderItem.findFirst.mockReset()
     })

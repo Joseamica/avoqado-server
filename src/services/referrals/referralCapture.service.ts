@@ -22,6 +22,7 @@ export type ValidationReason =
   | 'EXISTING_CUSTOMER'
   | 'CUSTOMER_NOT_FOUND'
   | 'ORDER_OF_ANOTHER_CUSTOMER'
+  | 'ORDER_CANCELLED'
   | 'GIFT_CARD_SALE'
 
 /**
@@ -37,6 +38,7 @@ export const VALIDATION_REASON_MESSAGE_ES: Record<ValidationReason, string> = {
   EXISTING_CUSTOMER: 'Este cliente ya tiene una compra pagada aquí, así que no cuenta como referido nuevo.',
   CUSTOMER_NOT_FOUND: 'No encontramos al cliente referido en esta sucursal.',
   ORDER_OF_ANOTHER_CUSTOMER: 'Esa venta está a nombre de otra persona, así que no se cambió su referido.',
+  ORDER_CANCELLED: 'Esa venta está cancelada, así que no cuenta para un referido.',
   GIFT_CARD_SALE: 'El referido se registra en la primera compra; la venta de una tarjeta de regalo no cuenta.',
 }
 
@@ -141,16 +143,20 @@ export async function validarCodigoEnTx(input: ValidateInput, db: Prisma.Transac
 
   // ⭐ (B6 menor 1): la marca se lee sobre el id YA resuelto en este venue. Con el id crudo, un cuid de otro negocio respondía si
   // aquélla era una venta de tarjetas (oráculo de 1 bit) y /validate y /capture divergían. Otro negocio = como si no viniera.
-  const intendedOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId, db)
+  const estaVenta = await resolveIntendedOrder(input.venueId, input.intendedOrderId, db)
+  const intendedOrderId = estaVenta?.id
   if (intendedOrderId && (await leerSiEsCuentaDeTarjetas(db, intendedOrderId))) {
     return rechazoDeValidacion('GIFT_CARD_SALE')
   }
 
+  // hz:f0195707:D2 (Codex r3 #5): sólo cuentan las ventas de ANTES de ésta. Un referido que se registra tarde (la base falló, o la venta
+  // subió después) no deja de ser de su primera compra porque la clienta haya vuelto a comprar mientras tanto.
   const priorPaidOrderCount = await db.order.count({
     where: {
       customerId: input.newCustomerId,
       venueId: input.venueId,
       ...(intendedOrderId ? { id: { not: intendedOrderId } } : {}),
+      ...(estaVenta ? { createdAt: { lt: estaVenta.createdAt } } : {}),
       OR: [{ paymentStatus: 'PAID' }, { payments: { some: { status: 'COMPLETED', type: 'REGULAR' } } }],
       // `AND`, never a top-level key: it must not collide with the `OR` above.
       AND: [WHERE_ORDEN_SIN_TARJETAS],
@@ -234,15 +240,14 @@ export async function resolveStaffVenueId(venueId: string, candidate: string | n
  * keep the row. Tenant-scoped on purpose: another venue's order is as
  * unusable here as a made-up one.
  */
-async function resolveIntendedOrderId(
+async function resolveIntendedOrder(
   venueId: string,
   candidate: string | null | undefined,
   // hz:95925cb6:D13 (Codex r8 #2): dentro de la captura va por su transacción; con el cliente global pediría otra conexión.
   db: Prisma.TransactionClient = prisma,
-): Promise<string | null> {
+): Promise<{ id: string; createdAt: Date } | null> {
   if (!candidate) return null
-  const order = await db.order.findFirst({ where: { id: candidate, venueId }, select: { id: true } })
-  return order?.id ?? null
+  return db.order.findFirst({ where: { id: candidate, venueId }, select: { id: true, createdAt: true } })
 }
 
 /**
@@ -295,7 +300,7 @@ export async function quitarReferidoPendiente(venueId: string, orderId: string, 
  * error message so HTTP handlers can map it to the appropriate 4xx code.
  */
 export async function captureReferral(input: CaptureInput): Promise<Referral> {
-  const qualifyingOrderId = await resolveIntendedOrderId(input.venueId, input.intendedOrderId)
+  const qualifyingOrderId = (await resolveIntendedOrder(input.venueId, input.intendedOrderId))?.id ?? null
   const capturedByStaffVenueId = await resolveStaffVenueId(input.venueId, input.capturedByStaffVenueId)
 
   // hz:95925cb6:D13 (Codex r7 #2): la ficha, la decisión y el alta van en UNA transacción con el candado de la clienta (el mismo
@@ -332,14 +337,26 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
       }
       // hz:f0195707:D2 (Codex r2 #3): la caja cambió de clienta y la misma venta llegó otra vez: sigue siendo de la primera, con el suyo.
       if (qualifyingOrderId) {
-        const venta = await tx.order.findUnique({ where: { id: qualifyingOrderId }, select: { customerId: true } })
+        const venta = await tx.order.findFirst({
+          where: { id: qualifyingOrderId, venueId: input.venueId },
+          select: { customerId: true, status: true },
+        })
         if (venta?.customerId && venta.customerId !== ficha.id) throw new Error('ORDER_OF_ANOTHER_CUSTOMER')
+        // Al cancelarla ya se anuló su referido; el reintento no lo revive (Codex r3 #6).
+        if (venta?.status === 'CANCELLED' || venta?.status === 'DELETED') throw new Error('ORDER_CANCELLED')
       }
       // hz:0dc01bdd:D17 (Codex r2 #1): UN referido por venta, y mientras no cuente manda el último código: si se perdió la respuesta y la
-      // cajera corrigió quién recomendó, la misma venta llega otra vez con el nuevo. Uno que ya contó no se toca.
+      // cajera corrigió quién recomendó, la misma venta llega otra vez con el nuevo. Uno que ya contó no se toca, ni el de una venta ya
+      // pagada: ése está por contar (hz:f0195707:D2, Codex r3 #3), y el alta de abajo choca con él.
       if (qualifyingOrderId) {
         await tx.referral.updateMany({
-          where: { venueId: input.venueId, qualifyingOrderId, status: 'PENDING', referrerCustomerId: { not: validation.referrer!.id } },
+          where: {
+            venueId: input.venueId,
+            qualifyingOrderId,
+            status: 'PENDING',
+            referrerCustomerId: { not: validation.referrer!.id },
+            qualifyingOrder: { paymentStatus: { not: 'PAID' } },
+          },
           data: { status: 'VOID', voidedAt: new Date(), voidReason: 'REFERRER_CHANGED' },
         })
       }

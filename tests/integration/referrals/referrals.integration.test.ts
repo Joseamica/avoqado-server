@@ -1010,6 +1010,18 @@ describe('Referral Program — end-to-end integration', () => {
     await prisma.order.update({ where: { id: pagada.id }, data: { status: 'COMPLETED', paymentStatus: 'PAID', remainingBalance: 0 } })
     await registrar(pagada.id, '')
     expect(await intacto(pagada.id)).toBe(1)
+    // Codex r3 #3: y con otro código tampoco cambia de dueña; ese mismo reintento termina de contarlo.
+    await registrar(pagada.id, 'TESTSMOKE-BEA2')
+    expect(await prisma.referral.findMany({ where: { venueId, qualifyingOrderId: pagada.id } })).toMatchObject([
+      { status: 'QUALIFIED', referrerCustomerId: ana.id },
+    ])
+  })
+
+  it('hz:f0195707:D2 · Codex r3 #6: el reintento de una venta ya cancelada no revive su referido', async () => {
+    const { cuentas, registrar } = await dosCuentasSinPagar('TESTSMOKE-CANCELADA')
+    await prisma.order.update({ where: { id: cuentas[0].id }, data: { status: 'CANCELLED' } })
+    await registrar(cuentas[0].id)
+    expect(await prisma.referral.count({ where: { venueId, qualifyingOrderId: cuentas[0].id } })).toBe(0)
   })
 
   it('hz:0dc01bdd:D17 · Codex r2 #2: quien ya contó como clienta nueva no vuelve a contar aunque la quiten de aquella venta', async () => {

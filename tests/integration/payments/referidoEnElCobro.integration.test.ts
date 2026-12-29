@@ -8,6 +8,7 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import * as captura from '@/services/referrals/referralCapture.service'
 import { activateReferralProgram } from '@/services/referrals/referralProgram.service'
+import { datosDelCobroDeLaSolicitud, SOLICITUD_PARA_REGISTRAR } from '@/services/tpv/cobroDeLaSolicitud'
 import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
 import { PaymentEffectClaim, runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { cleanupReferralFixtureData } from '../../__helpers__/referral-fixture-cleanup'
@@ -87,6 +88,15 @@ async function hastaQueCuente() {
   for (let i = 0; i < 100 && (await sumados()) === 0; i++) await new Promise(r => setTimeout(r, 50))
 }
 
+/** Cobra en efectivo y la base falla en el registro al momento: queda sólo el efecto durable. */
+async function efectivoSinRegistrar() {
+  const guardar = jest.spyOn(captura, 'captureReferral').mockRejectedValueOnce(new Error('connection reset'))
+  const pago = await efectivo()
+  for (let i = 0; i < 100 && guardar.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 50))
+  expect(await referidos()).toEqual([])
+  return pago
+}
+
 /** Lo que hace el barrido con el efecto `REFERRAL` de ese pago. */
 async function correrElEfecto(paymentId: string) {
   const claimToken = randomUUID()
@@ -123,12 +133,56 @@ describe('el código de quien recomendó viaja en el cobro de un puro importe', 
     expect(await sumados()).toBe(1)
   })
 
-  it('la base falla justo después de cobrar: el cobro queda y el efecto durable registra el referido', async () => {
-    const guardar = jest.spyOn(captura, 'captureReferral').mockRejectedValueOnce(new Error('connection reset'))
-    const pago = await efectivo()
-    expect(pago.status).toBe('COMPLETED')
-    for (let i = 0; i < 100 && guardar.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 50))
+  // Codex r3 #1: el aviso del banco ya leyó la solicitud; si falla la segunda lectura, el código sigue la suerte de la clienta y del monto.
+  it('tarjeta registrada por el aviso del banco, sin poder releer la solicitud: cuenta igual', async () => {
+    const { requestId } = await f.solicitud({ customerId: clienta, referralCode: CODIGO, requestedById: f.staffId })
+    const fila = await prisma.terminalPaymentRequest.findUniqueOrThrow({ where: { requestId }, select: SOLICITUD_PARA_REGISTRAR })
+    const cobro = { attemptId: randomUUID(), merchantAccountId: f.merchantId, referenceNumber: `REF-${randomUUID().slice(0, 8)}` }
+    const datos = await datosDelCobroDeLaSolicitud({ venueId: f.venueId, terminalId: f.llaveTerminal }, fila, cobro)
+    jest.spyOn(prisma.terminalPaymentRequest, 'findFirst').mockRejectedValueOnce(new Error('connection reset'))
+    const pago = await recordFastPayment(f.venueId, datos as any)
+    await hastaQueCuente()
+
+    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', referredCustomerId: clienta, qualifyingOrderId: pago.orderId }])
+  })
+
+  // Codex r3 #2: la ficha no se pudo leer al cobrar y la venta quedó sin cliente. El código se validó para Eva: es de ella o de nadie.
+  it.each([
+    ['sigue sin cliente', false, 1],
+    ['le pusieron a otra persona', true, 0],
+  ])('la venta quedó sin su clienta y %s: el código nunca pasa a otra persona', async (_caso, conOtra, cuenta) => {
+    jest.spyOn(prisma.customer, 'findUnique').mockRejectedValueOnce(new Error('connection reset'))
+    const pago = await efectivoSinRegistrar()
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: pago.orderId } })).customerId).toBeNull()
+    if (conOtra) {
+      const otra = await prisma.customer.create({ data: { venueId: f.venueId, firstName: 'Luz', phone: '5599999303' } })
+      await prisma.order.update({ where: { id: pago.orderId }, data: { customerId: otra.id } })
+    }
+
+    expect(await correrElEfecto(pago.id)).toBe(true)
+    expect(await sumados()).toBe(cuenta)
+    expect((await referidos()).map(r => r.referredCustomerId)).toEqual(conOtra ? [] : [clienta])
+  })
+
+  // Codex r3 #5: era su primera compra; que vuelva a comprar antes de que se recupere no se lo quita a quien la recomendó.
+  it('la base falla y la clienta vuelve a comprar antes de que corra el efecto: la primera sí cuenta', async () => {
+    const primera = await efectivoSinRegistrar()
+    await efectivo({ referralCode: undefined })
+
+    expect(await correrElEfecto(primera.id)).toBe(true)
+    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', qualifyingOrderId: primera.orderId }])
+  })
+
+  it('una clienta que ya había comprado sigue sin contar como nueva', async () => {
+    await efectivo({ referralCode: undefined })
+    const segunda = await efectivo()
+    expect(await correrElEfecto(segunda.id)).toBe(true)
     expect(await referidos()).toEqual([])
+  })
+
+  it('la base falla justo después de cobrar: el cobro queda y el efecto durable registra el referido', async () => {
+    const pago = await efectivoSinRegistrar()
+    expect(pago.status).toBe('COMPLETED')
 
     expect(await correrElEfecto(pago.id)).toBe(true)
     expect(await sumados()).toBe(1)

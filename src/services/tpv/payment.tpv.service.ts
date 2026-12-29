@@ -5641,8 +5641,8 @@ export async function recordFastPayment(
   let relayProcessedByStaffId: string | undefined
   let effectiveReviewRating = paymentData.reviewRating
   // hz:f0195707:D2: el código de quien recomendó, en un cobro sin orden previa. Se registra con el pago y lo repite su efecto durable.
-  const codigo = codigoDeReferido(paymentData.referralCode)
-  let referido: ReferidoDelCobro | undefined = codigo ? { codigo, quien: [userId ?? null, paymentData.staffId ?? null] } : undefined
+  let codigoQueRefirio = codigoDeReferido(paymentData.referralCode)
+  let quienRefirio = [userId ?? null, paymentData.staffId ?? null]
 
   // 🔴 ¿Este dinero pertenece a una venta que YA existe? El cajero pudo mandar el cobro
   // desde el POS, cancelar, y la terminal cobrar igual. Ese cobro es de la venta que lo
@@ -5707,8 +5707,10 @@ export async function recordFastPayment(
     effectiveCustomerId = normalizeRequestedCustomerId(paymentData.customerId) ?? target.seededCustomerId
     if (arbitrationRow?.rating != null) effectiveReviewRating = String(arbitrationRow.rating)
     // hz:f0195707:D2: igual que el cliente, la terminal no conoce el código de quien recomendó: lo trae la solicitud del POS.
-    if (arbitrationRow?.venueId === venueId && arbitrationRow.referralCode)
-      referido = { codigo: arbitrationRow.referralCode, quien: [arbitrationRow.requestedById, arbitrationRow.processedByStaffId] }
+    if (arbitrationRow?.venueId === venueId && arbitrationRow.referralCode) {
+      codigoQueRefirio = arbitrationRow.referralCode
+      quienRefirio = [arbitrationRow.requestedById, arbitrationRow.processedByStaffId]
+    }
 
     // La identidad elegida en el POS es la autoridad del relay. Se valida otra vez
     // al registrar porque pudo desactivarse mientras el cliente pasaba la tarjeta.
@@ -6071,6 +6073,10 @@ export async function recordFastPayment(
   const { link: customerLink, orderData: customerOrderData } = await t.time('resolveFastOrderCustomer', () =>
     resolveFastOrderCustomer(venueId, effectiveCustomerId),
   )
+  // hz:f0195707:D2: viaja con la clienta para la que se validó, aunque la venta quede sin cliente o le pongan otra después (Codex r3 #2).
+  const clientaReferida = normalizeRequestedCustomerId(effectiveCustomerId)
+  const referido: ReferidoDelCobro | undefined =
+    codigoQueRefirio && clientaReferida ? { codigo: codigoQueRefirio, clienta: clientaReferida, quien: quienRefirio } : undefined
   const reconciliationEnabled = await resolvePaymentShiftReconciliationEnabled(prisma, venueId)
 
   // ⭐ ATOMICITY: Wrap critical fast payment creation in transaction (all or nothing)

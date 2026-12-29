@@ -320,7 +320,9 @@ describe('TerminalPaymentService — durable per-terminal lock (Slice 1)', () =>
     terminalPaymentService.handlePaymentResult({ requestId: 'REQ-UNKNOWN-RESULT', status: 'timeout' })
     await pending
     await flush()
-    const entrada = prismaMock.$executeRaw.mock.calls.find((c: unknown[]) => (c[0] as string[]).join('?').includes('"noResponseAt" = COALESCE'))
+    const entrada = prismaMock.$executeRaw.mock.calls.find((c: unknown[]) =>
+      (c[0] as string[]).join('?').includes('"noResponseAt" = COALESCE'),
+    )
     expect(entrada).toBeDefined()
     // El sobre conserva lo que dijo la terminal (`terminalResult`) y la causa.
     expect(JSON.stringify(entrada)).toContain('terminalResult')
@@ -384,7 +386,9 @@ describe('TerminalPaymentService — durable per-terminal lock (Slice 1)', () =>
           { socketId: 'socket', terminalId: 't-accepted', venueId: 'venue-1' },
         ),
       ).toBe(true)
-      expect(escritor).toHaveBeenCalledWith('REQ-ACCEPTED', 'venue-1', expect.objectContaining({ status: 'cancelled' }), { acreditado: true })
+      expect(escritor).toHaveBeenCalledWith('REQ-ACCEPTED', 'venue-1', expect.objectContaining({ status: 'cancelled' }), {
+        acreditado: true,
+      })
       expect(tpr().updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'CANCELLED' }) }))
     } finally {
       escritor.mockRestore()
@@ -560,10 +564,15 @@ describe('TerminalPaymentService — durable per-terminal lock (Slice 1)', () =>
       .then(r => ((resuelto = true), r))
     await flush()
     await flush()
-    const entrada = prismaMock.$executeRaw.mock.calls.find((c: unknown[]) => (c[0] as string[]).join('?').includes('"noResponseAt" = COALESCE'))
+    const entrada = prismaMock.$executeRaw.mock.calls.find((c: unknown[]) =>
+      (c[0] as string[]).join('?').includes('"noResponseAt" = COALESCE'),
+    )
     expect(JSON.stringify(entrada)).toContain('ACK_TIMEOUT')
     expect(resuelto).toBe(false)
-    const esperas = (terminalPaymentService as any).pendingPayments as Map<string, { resolve: (r: unknown) => void; timeout: NodeJS.Timeout }>
+    const esperas = (terminalPaymentService as any).pendingPayments as Map<
+      string,
+      { resolve: (r: unknown) => void; timeout: NodeJS.Timeout }
+    >
     const espera = esperas.get('REQ-NO-ACK')!
     expect(espera).toBeDefined()
     const cierres = (terminalPaymentService as any).cierresSinRespuesta as Map<string, NodeJS.Timeout>
@@ -1661,9 +1670,7 @@ describe('TerminalPaymentService — hasChargeBlockingOrderCancel (guard for can
     // Cobro simple · S1: la cuenta queda cercada mientras su cobro está en vuelo o en sus 10 s de «sin respuesta» (UNKNOWN), ya no
     // por una TIMED_OUT soltada (eso obligaba a una persona a declarar).
     expect(where.OR).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ status: { in: ['PENDING', 'SENT', 'CANCEL_REQUESTED', 'UNKNOWN'] } }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ status: { in: ['PENDING', 'SENT', 'CANCEL_REQUESTED', 'UNKNOWN'] } })]),
     )
   })
 
@@ -2010,11 +2017,13 @@ describe('TerminalPaymentService — el CLIENTE de la venta va a la FILA, nunca 
 
   it('persiste el customerId que mandó el POS en la fila de arbitraje', async () => {
     const p1 = terminalPaymentService.sendPaymentToTerminal(
-      baseRequest({ terminalId: 'T-CUST', requestId: 'REQ-CUST', customerId: 'cust-1' }),
+      baseRequest({ terminalId: 'T-CUST', requestId: 'REQ-CUST', customerId: 'cust-1', referralCode: 'ANA-1234' }),
     )
     await flush()
 
-    expect(tpr().create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ customerId: 'cust-1' }) }))
+    expect(tpr().create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ customerId: 'cust-1', referralCode: 'ANA-1234' }) }),
+    )
 
     terminalPaymentService.handlePaymentResult({ requestId: 'REQ-CUST', status: 'success' })
     await p1
@@ -2186,11 +2195,16 @@ describe('Audit round1 lost captured socket', () => {
     // `failed`, «el cobro no llegó a la terminal»). Lo que se guarda sigue siendo «no afirmes que no se inició»: nunca FAILED aquí.
     prismaMock.$executeRaw.mockResolvedValue(1)
     let resuelto = false
-    const p = terminalPaymentService.sendPaymentToTerminal(baseRequest({ requestId: 'lost-captured-socket' })).then(r => ((resuelto = true), r))
+    const p = terminalPaymentService
+      .sendPaymentToTerminal(baseRequest({ requestId: 'lost-captured-socket' }))
+      .then(r => ((resuelto = true), r))
     await flush()
     await flush()
     expect(resuelto).toBe(false)
-    const esperas = (terminalPaymentService as any).pendingPayments as Map<string, { resolve: (r: unknown) => void; timeout: NodeJS.Timeout }>
+    const esperas = (terminalPaymentService as any).pendingPayments as Map<
+      string,
+      { resolve: (r: unknown) => void; timeout: NodeJS.Timeout }
+    >
     const cierres = (terminalPaymentService as any).cierresSinRespuesta as Map<string, NodeJS.Timeout>
     clearTimeout(cierres.get('lost-captured-socket')!)
     cierres.delete('lost-captured-socket')
@@ -2613,7 +2627,9 @@ describe('Codex S1 r2 (R2-4) · el POS que sigue esperando recibe el desenlace F
     const r = await terminalPaymentService.resolvePendingFromDurableState()
     expect(r).toEqual({ resolved: 1, checked: 1 })
     expect(findMany.mock.calls[0][0].where).not.toHaveProperty('status')
-    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'REQ-NC', status: 'failed', outcomeEvidence: 'NO_EVIDENCE_AFTER_WINDOW' }))
+    expect(resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'REQ-NC', status: 'failed', outcomeEvidence: 'NO_EVIDENCE_AFTER_WINDOW' }),
+    )
     expect(svc().pendingPayments.has('REQ-NC')).toBe(false)
   })
 
@@ -2634,9 +2650,11 @@ describe('Codex S1 r2 (R2-4) · el POS que sigue esperando recibe el desenlace F
 
   it('…y una fila todavía sin desenlace (UNKNOWN en sus 10 s) no se contesta', async () => {
     const { resolve } = esperaDelPos()
-    ;(tpr().findMany as jest.Mock).mockReset().mockResolvedValue([
-      { ...cerradaNoCobrada, status: TerminalPaymentRequestStatus.UNKNOWN, failureCode: null, resultJson: { status: 'timeout' } },
-    ])
+    ;(tpr().findMany as jest.Mock)
+      .mockReset()
+      .mockResolvedValue([
+        { ...cerradaNoCobrada, status: TerminalPaymentRequestStatus.UNKNOWN, failureCode: null, resultJson: { status: 'timeout' } },
+      ])
     expect(await terminalPaymentService.resolvePendingFromDurableState()).toEqual({ resolved: 0, checked: 1 })
     expect(resolve).not.toHaveBeenCalled()
   })
@@ -2667,16 +2685,34 @@ describe('Codex S1 r4 (R4-A) · UNA lectura decide qué se le contesta al POS qu
   }
 
   it('con desenlace final ⇒ FINAL con ese final', async () => {
-    const r = await leer({ status: TerminalPaymentRequestStatus.FAILED, failureCode: 'NO_EVIDENCE_AFTER_WINDOW', resultJson: { status: 'failed', outcomeEvidence: 'NO_EVIDENCE_AFTER_WINDOW' } })
+    const r = await leer({
+      status: TerminalPaymentRequestStatus.FAILED,
+      failureCode: 'NO_EVIDENCE_AFTER_WINDOW',
+      resultJson: { status: 'failed', outcomeEvidence: 'NO_EVIDENCE_AFTER_WINDOW' },
+    })
     expect(r).toMatchObject({ tipo: 'FINAL', resultado: expect.objectContaining({ status: 'failed' }) })
   })
 
   it('en «sin respuesta» sin decisión ⇒ EN_ESPERA (el POS sigue esperando)', async () => {
-    expect(await leer({ status: TerminalPaymentRequestStatus.UNKNOWN, failureCode: null, noResponseAt: new Date(), resultJson: { status: 'timeout' } })).toEqual({ tipo: 'EN_ESPERA' })
+    expect(
+      await leer({
+        status: TerminalPaymentRequestStatus.UNKNOWN,
+        failureCode: null,
+        noResponseAt: new Date(),
+        resultJson: { status: 'timeout' },
+      }),
+    ).toEqual({ tipo: 'EN_ESPERA' })
   })
 
   it('ni final ni en espera ⇒ SIN_FINAL (se contesta el `timeout` de siempre)', async () => {
-    expect(await leer({ status: TerminalPaymentRequestStatus.UNKNOWN, failureCode: null, noResponseAt: null, resultJson: { status: 'timeout' } })).toEqual({ tipo: 'SIN_FINAL' })
+    expect(
+      await leer({
+        status: TerminalPaymentRequestStatus.UNKNOWN,
+        failureCode: null,
+        noResponseAt: null,
+        resultJson: { status: 'timeout' },
+      }),
+    ).toEqual({ tipo: 'SIN_FINAL' })
   })
 
   it('un «no cobrado» con un «sí» de la terminal guardado NO es final para despertar al POS', async () => {
@@ -2941,7 +2977,14 @@ describe('Revisión final · A: el long-poll del POS no se rinde al entrar en la
   // esperando mientras la FILA esté en sus 10 s; lo contesta el cierre (`cerrarSinRespuesta` → 422 `failed`) o el dinero.
   const enSinRespuesta = (requestId: string) => {
     prismaMock.$executeRaw.mockResolvedValue(1)
-    tpr().findFirst.mockResolvedValue({ id: `row-${requestId}`, requestId, status: 'UNKNOWN', noResponseAt: new Date(), failureCode: null, updatedAt: new Date() })
+    tpr().findFirst.mockResolvedValue({
+      id: `row-${requestId}`,
+      requestId,
+      status: 'UNKNOWN',
+      noResponseAt: new Date(),
+      failureCode: null,
+      updatedAt: new Date(),
+    })
   }
   const cierres = () => (terminalPaymentService as any).cierresSinRespuesta as Map<string, NodeJS.Timeout>
   afterEach(() => {
