@@ -11157,12 +11157,20 @@
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
       {
+        "pagina": "android/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
+      },
+      {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
         "sourceRef": "c9b9967f45cb40796b6a55daf2e25a2322d682c1"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
         "sourceRef": "35d0d59a656dd49c286d04e914c10df9e450d3b6"
+      },
+      {
+        "pagina": "windows/cobro/dar-descuento-o-cortesia",
+        "sourceRef": "ce46af89031a7110f370ab77d40221d180e017e4"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
