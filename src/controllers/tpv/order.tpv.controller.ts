@@ -7,6 +7,7 @@ import { membresiaDeQuienLlama } from '../../services/tpv/discount.tpv.service'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { cuentasPorCobrar } from '../../services/tpv/cuentasPorCobrar.service'
+import { registrarReferidoDeLaVenta } from '../../services/referrals/referidoDeLaVenta'
 import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
 
 export async function getOrders(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
@@ -150,6 +151,7 @@ export async function createOrderWithItems(req: Request<{ venueId: string }, any
       }),
     )
     if (!order) return
+    await registrarReferidoDeLaVenta(req, order.id)
 
     res.status(201).json({
       success: true,
