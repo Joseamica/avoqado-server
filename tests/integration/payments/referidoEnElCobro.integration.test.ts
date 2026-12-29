@@ -1,0 +1,162 @@
+/**
+ * hz:f0195707:D2 (Codex r2 #2, #4 y #7): un puro importe no crea una orden antes de cobrarse; el código de quien recomendó viaja en el
+ * cobro. En efectivo viene en el cuerpo de `/fast`; con tarjeta en la terminal, en la solicitud del POS (la terminal no lo conoce). Se
+ * registra al confirmar el pago y, si algo falla en ese instante, lo termina el efecto durable que nació con el dinero.
+ */
+import { randomUUID } from 'crypto'
+
+import prisma from '@/utils/prismaClient'
+import * as captura from '@/services/referrals/referralCapture.service'
+import { activateReferralProgram } from '@/services/referrals/referralProgram.service'
+import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
+import { PaymentEffectClaim, runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
+import { cleanupReferralFixtureData } from '../../__helpers__/referral-fixture-cleanup'
+import { crearFixture, exigirBaseDesechable, type Fixture } from './webhookCheckpoint.fixture'
+
+jest.mock('@/communication/sockets/managers/socketManager', () => ({
+  __esModule: true,
+  default: {
+    getServer: jest.fn(() => null),
+    emitDurableTerminalPaymentResult: jest.fn(),
+    broadcastToVenue: jest.fn(),
+  },
+}))
+jest.setTimeout(60000)
+
+const CODIGO = 'TESTSMOKE-ENELCOBRO'
+let f: Fixture
+let recomienda: string
+let clienta: string
+
+beforeAll(async () => {
+  exigirBaseDesechable()
+  f = await crearFixture('refcobro')
+  // Un negocio demo está exento del plan; el mesero trae `referral:read` de fábrica.
+  await prisma.venue.update({ where: { id: f.venueId }, data: { status: 'LIVE_DEMO' } })
+  await prisma.staffVenue.updateMany({ where: { venueId: f.venueId, staffId: f.staffId }, data: { role: 'WAITER' } })
+})
+beforeEach(async () => {
+  await activateReferralProgram({
+    venueId: f.venueId,
+    newCustomerDiscountPercent: 10,
+    tier1ReferralsRequired: 5,
+    tier2ReferralsRequired: 6,
+    tier3ReferralsRequired: 7,
+    tiers: [1, 2, 3].map(n => ({ tierLevel: n as 1 | 2 | 3, rewardType: 'PERCENT_COUPON' as const, rewardPercent: 10 + n })),
+    rewardCouponExpiryDays: 90,
+    codePrefix: 'TESTSMOKE',
+  })
+  const alta = (firstName: string, phone: string, referralCode?: string) =>
+    prisma.customer.create({ data: { venueId: f.venueId, firstName, lastName: 'Prueba', phone, referralCode } })
+  recomienda = (await alta('Ana', '5599999301', CODIGO)).id
+  clienta = (await alta('Eva', '5599999302')).id
+})
+afterEach(async () => {
+  jest.restoreAllMocks()
+  await prisma.referral.deleteMany({ where: { venueId: f.venueId } })
+  await f.limpiar()
+  await cleanupReferralFixtureData(prisma, f.venueId)
+})
+afterAll(() => f.destruir())
+
+const efectivo = (extra: Record<string, unknown> = {}) =>
+  recordFastPayment(
+    f.venueId,
+    {
+      venueId: f.venueId,
+      amount: 9000,
+      tip: 0,
+      status: 'COMPLETED',
+      method: 'CASH',
+      source: 'AVOQADO_ANDROID',
+      splitType: 'FULLPAYMENT',
+      staffId: f.staffId,
+      idempotencyKey: randomUUID(),
+      customerId: clienta,
+      referralCode: CODIGO,
+      ...extra,
+    } as any,
+    f.staffId,
+  )
+
+const referidos = () => prisma.referral.findMany({ where: { venueId: f.venueId }, orderBy: { createdAt: 'asc' } })
+const sumados = async () => (await prisma.customer.findUniqueOrThrow({ where: { id: recomienda } })).referralCount
+
+/** El registro al momento no se espera: se le da un respiro. */
+async function hastaQueCuente() {
+  for (let i = 0; i < 100 && (await sumados()) === 0; i++) await new Promise(r => setTimeout(r, 50))
+}
+
+/** Lo que hace el barrido con el efecto `REFERRAL` de ese pago. */
+async function correrElEfecto(paymentId: string) {
+  const claimToken = randomUUID()
+  const leaseUntil = new Date(Date.now() + 60_000)
+  const { id } = await prisma.paymentEffect.findFirstOrThrow({ where: { paymentId, kind: 'REFERRAL' } })
+  const fila = await prisma.paymentEffect.update({ where: { id }, data: { status: 'PROCESSING', claimToken, leaseUntil } })
+  return runClaimedPaymentEffect(fila as unknown as PaymentEffectClaim)
+}
+
+describe('el código de quien recomendó viaja en el cobro de un puro importe', () => {
+  it('efectivo: cuenta una vez, y ni el efecto durable ni repetir el cobro lo cuentan otra vez', async () => {
+    const idempotencyKey = randomUUID()
+    const pago = await efectivo({ idempotencyKey })
+    await hastaQueCuente()
+    await correrElEfecto(pago.id)
+    await efectivo({ idempotencyKey })
+
+    expect(await referidos()).toMatchObject([
+      { status: 'QUALIFIED', referrerCustomerId: recomienda, referredCustomerId: clienta, qualifyingOrderId: pago.orderId },
+    ])
+    expect(await sumados()).toBe(1)
+  })
+
+  it('tarjeta en la terminal: el código sale de la solicitud del POS, sin orden previa', async () => {
+    const solicitud = await f.solicitud({ customerId: clienta, referralCode: CODIGO, requestedById: f.staffId })
+    const pago = await recordFastPayment(
+      f.venueId,
+      f.registroDeLaTerminal({ attemptId: randomUUID(), requestId: solicitud.requestId }),
+      f.staffId,
+    )
+    await hastaQueCuente()
+
+    expect(await referidos()).toMatchObject([{ status: 'QUALIFIED', referredCustomerId: clienta, qualifyingOrderId: pago.orderId }])
+    expect(await sumados()).toBe(1)
+  })
+
+  it('la base falla justo después de cobrar: el cobro queda y el efecto durable registra el referido', async () => {
+    const guardar = jest.spyOn(captura, 'captureReferral').mockRejectedValueOnce(new Error('connection reset'))
+    const pago = await efectivo()
+    expect(pago.status).toBe('COMPLETED')
+    for (let i = 0; i < 100 && guardar.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 50))
+    expect(await referidos()).toEqual([])
+
+    expect(await correrElEfecto(pago.id)).toBe(true)
+    expect(await sumados()).toBe(1)
+  })
+
+  it.each([
+    ['sin código', { referralCode: undefined }],
+    ['código vacío', { referralCode: '' }],
+    ['código que no existe', { referralCode: 'TESTSMOKE-NADIE' }],
+    ['sin clienta', { customerId: undefined }],
+  ])('%s: se cobra igual, nadie suma y el efecto termina', async (_caso, extra) => {
+    const pago = await efectivo(extra)
+    expect(pago.status).toBe('COMPLETED')
+    expect(await correrElEfecto(pago.id)).toBe(true)
+    expect(await referidos()).toEqual([])
+  })
+
+  it('ni quien cobró ni quien vendió puede ver referidos: se cobra igual y nadie suma', async () => {
+    const puesto = (role: 'KITCHEN' | 'WAITER') =>
+      prisma.staffVenue.updateMany({ where: { venueId: f.venueId, staffId: f.staffId }, data: { role } })
+    await puesto('KITCHEN')
+    try {
+      const pago = await efectivo()
+      expect(pago.status).toBe('COMPLETED')
+      expect(await correrElEfecto(pago.id)).toBe(true)
+      expect(await referidos()).toEqual([])
+    } finally {
+      await puesto('WAITER')
+    }
+  })
+})

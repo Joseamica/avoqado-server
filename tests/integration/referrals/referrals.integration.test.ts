@@ -859,12 +859,12 @@ describe('Referral Program — end-to-end integration', () => {
         }),
       ),
     )
-    const registrar = (orderId: string, referralCode = codigo) =>
+    const registrar = (orderId: string, referralCode = codigo, customerId: string | null = clienta.id) =>
       registrarReferidoDeLaVenta(
         {
           params: { venueId },
           headers: {},
-          body: { staffId: fixtureStaffIds[0], customerId: clienta.id, referralCode },
+          body: { staffId: fixtureStaffIds[0], customerId, referralCode },
           authContext: { userId: fixtureStaffIds[0], venueId, orgId: organizationId, role: 'WAITER' },
         } as any,
         orderId,
@@ -989,6 +989,27 @@ describe('Referral Program — end-to-end integration', () => {
     expect(await prisma.referral.count({ where: { venueId, qualifyingOrderId: pagada.id, status: 'QUALIFIED' } })).toBe(1)
     await pagar(quitada.id)
     expect((await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })).referralCount).toBe(1)
+  })
+
+  it('hz:f0195707:D2 · Codex r2 #3: la caja cambió de clienta, o la venta ya se pagó: el referido de esa venta no se toca', async () => {
+    const { referrer: ana, cuentas, registrar } = await dosCuentasSinPagar('TESTSMOKE-OTRACLIENTA')
+    const otra = await prisma.customer.create({ data: { venueId, firstName: 'Otra', lastName: 'Test' } })
+    await prisma.customer.create({ data: { venueId, firstName: 'Bea', lastName: 'Test', referralCode: 'TESTSMOKE-BEA2' } })
+    const [deEva, pagada] = cuentas
+    const intacto = (id: string) =>
+      prisma.referral.count({ where: { venueId, qualifyingOrderId: id, status: 'PENDING', referrerCustomerId: ana.id } })
+
+    await registrar(deEva.id)
+    await registrar(deEva.id, '', otra.id)
+    await registrar(deEva.id, '', null)
+    await registrar(deEva.id, 'TESTSMOKE-BEA2', otra.id)
+    expect(await intacto(deEva.id)).toBe(1)
+
+    // Otra caja la cobró y su referido está por contar: el reintento sin código llega en ese instante.
+    await registrar(pagada.id)
+    await prisma.order.update({ where: { id: pagada.id }, data: { status: 'COMPLETED', paymentStatus: 'PAID', remainingBalance: 0 } })
+    await registrar(pagada.id, '')
+    expect(await intacto(pagada.id)).toBe(1)
   })
 
   it('hz:0dc01bdd:D17 · Codex r2 #2: quien ya contó como clienta nueva no vuelve a contar aunque la quiten de aquella venta', async () => {

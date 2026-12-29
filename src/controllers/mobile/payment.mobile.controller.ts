@@ -3,7 +3,6 @@ import * as orderMobileService from '../../services/mobile/order.mobile.service'
 import * as paymentTpvService from '../../services/tpv/payment.tpv.service'
 import { describeSaleStampForPayment } from '../../services/shared/loyaltyOnLateCustomer'
 import { customerAttributionActor, customerAttributionActorForRecordedPayment } from '../../middlewares/customerAttribution.middleware'
-import { registrarReferidoDeLaVenta } from '../../services/referrals/referidoDeLaVenta'
 
 export async function getCashPaymentByKey(req: Request, res: Response, next: NextFunction): Promise<void> {
   res.set('Cache-Control', 'no-store')
@@ -38,9 +37,6 @@ export async function recordFastPayment(req: Request, res: Response, next: NextF
       paymentData.customerId ? await customerAttributionActorForRecordedPayment(req) : {},
       llegada,
     )
-    // hz:f0195707:D2: el referido de una venta de puro importe viaja en su cobro: aquí no hay una orden creada antes.
-    if (result.orderId) await registrarReferidoDeLaVenta(req, result.orderId)
-
     res.status(201).json({
       success: true,
       data: result,

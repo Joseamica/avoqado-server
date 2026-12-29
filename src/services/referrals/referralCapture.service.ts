@@ -21,6 +21,7 @@ export type ValidationReason =
   | 'SELF_REFERRAL'
   | 'EXISTING_CUSTOMER'
   | 'CUSTOMER_NOT_FOUND'
+  | 'ORDER_OF_ANOTHER_CUSTOMER'
   | 'GIFT_CARD_SALE'
 
 /**
@@ -35,6 +36,7 @@ export const VALIDATION_REASON_MESSAGE_ES: Record<ValidationReason, string> = {
   SELF_REFERRAL: 'Un cliente no puede referirse a sí mismo.',
   EXISTING_CUSTOMER: 'Este cliente ya tiene una compra pagada aquí, así que no cuenta como referido nuevo.',
   CUSTOMER_NOT_FOUND: 'No encontramos al cliente referido en esta sucursal.',
+  ORDER_OF_ANOTHER_CUSTOMER: 'Esa venta está a nombre de otra persona, así que no se cambió su referido.',
   GIFT_CARD_SALE: 'El referido se registra en la primera compra; la venta de una tarjeta de regalo no cuenta.',
 }
 
@@ -267,11 +269,19 @@ export async function calificarSiYaSePago(venueId: string, orderId: string | nul
 
 /**
  * hz:f0195707:D2 (Codex r1 #3): «Pagar después» perdió la respuesta, la cajera quitó el referido y la misma venta llega otra vez: el que se
- * guardó la primera vez ya no cuenta. Uno que ya contó no se toca.
+ * guardó la primera vez ya no cuenta. Uno que ya contó no se toca, ni el de una venta ya pagada (está por contar) ni el de otra clienta:
+ * si la caja cambió de clienta, esta venta sigue siendo de la primera (Codex r2 #3).
  */
-export async function quitarReferidoPendiente(venueId: string, orderId: string): Promise<void> {
+export async function quitarReferidoPendiente(venueId: string, orderId: string, customerId: unknown): Promise<void> {
+  if (typeof customerId !== 'string' || !customerId) return
   await prisma.referral.updateMany({
-    where: { venueId, qualifyingOrderId: orderId, status: 'PENDING' },
+    where: {
+      venueId,
+      qualifyingOrderId: orderId,
+      status: 'PENDING',
+      referredCustomerId: customerId,
+      qualifyingOrder: { paymentStatus: { not: 'PAID' } },
+    },
     data: { status: 'VOID', voidedAt: new Date(), voidReason: 'REFERRER_REMOVED' },
   })
 }
@@ -319,6 +329,11 @@ export async function captureReferral(input: CaptureInput): Promise<Referral> {
       })
       if (!referred) {
         throw new Error('CUSTOMER_NOT_FOUND')
+      }
+      // hz:f0195707:D2 (Codex r2 #3): la caja cambió de clienta y la misma venta llegó otra vez: sigue siendo de la primera, con el suyo.
+      if (qualifyingOrderId) {
+        const venta = await tx.order.findUnique({ where: { id: qualifyingOrderId }, select: { customerId: true } })
+        if (venta?.customerId && venta.customerId !== ficha.id) throw new Error('ORDER_OF_ANOTHER_CUSTOMER')
       }
       // hz:0dc01bdd:D17 (Codex r2 #1): UN referido por venta, y mientras no cuente manda el último código: si se perdió la respuesta y la
       // cajera corrigió quién recomendó, la misma venta llega otra vez con el nuevo. Uno que ya contó no se toca.

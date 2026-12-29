@@ -124,6 +124,8 @@ export interface TerminalPaymentRequest {
    * (3-5 días por la firma PAX) para un arreglo que es sólo del server.
    */
   customerId?: string | null
+  /** hz:f0195707:D2: el código de quien recomendó. Como `customerId`: se guarda en la fila y nunca se emite a la terminal. */
+  referralCode?: string
   /**
    * 🔴 hz:e9ce0be7:D53 · lo que debía la cuenta (centavos, sin propina) cuando la caja armó ESTE cobro: el `remainingBalance` que le
    * devolvió el servidor al armar la venta de vales. Opcional: sólo lo manda ANDROID nuevo en el cobro de vales; las apps
@@ -2260,6 +2262,7 @@ class TerminalPaymentService {
           // El cliente de la venta viaja AQUÍ (no por el socket): es de donde
           // `recordFastPayment` lo recoge cuando la TPV registra el cobro.
           customerId: request.customerId ?? null,
+          referralCode: request.referralCode ?? null,
           processedByStaffId: request.processedByStaffId ?? null,
           rating: request.rating ?? null,
           skipReview: request.skipReview ?? true,
