@@ -200,6 +200,18 @@ describe('forma de venta con la que la persona vio el precio (expectedSoldByWeig
     expect((await producto()).name).toBe('Libreta B')
   })
 
+  it('🔴 «con cantidades» es llevarlas: si ANDROID apagó el seguimiento (deja el método puesto), quien lo vio prendido no lo prende (Codex r2 #5)', async () => {
+    await prisma.product.update({ where: { id: ids.product }, data: { trackInventory: false, inventoryMethod: 'QUANTITY' } })
+    const prender = { trackInventory: true, inventoryMethod: 'QUANTITY' as const }
+    await expect(updateProduct(ids.venue, ids.product, { ...prender, expectedInventoryMethod: 'QUANTITY' }, actor)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PRODUCT_CHANGED',
+    })
+    expect((await producto()).trackInventory).toBe(false)
+    await updateProduct(ids.venue, ids.product, { ...prender, expectedInventoryMethod: null }, actor) // quien lo vio apagado sí puede
+    expect((await producto()).trackInventory).toBe(true)
+  })
+
   it('si sigue igual, guarda el precio y no toca lo demás que otro cambió', async () => {
     await updateProduct(ids.venue, ids.product, { name: 'Libreta A5', cost: 22 }, actor)
     await updateProduct(ids.venue, ids.product, { price: 25, expectedSoldByWeight: false }, actor)

@@ -113,7 +113,7 @@ export interface UpdateProductDto {
   // hz:2cf27d4c:D3 · ¿El precio y el costo que se escriben son por pieza (false) o por kilo (true)? Si el producto ya no se vende así, 409
   // PRODUCT_CHANGED: $25 por pieza no puede quedar como $25 por kilo. Tampoco es un campo del producto.
   expectedSoldByWeight?: boolean
-  // Lo mismo para el inventario (null = no llevaba): cambiar el mínimo no regresa «por cantidad», borrando la receta, lo que otro ya
+  // Lo mismo para el inventario (null = no llevaba, aunque conserve el método: ANDROID lo apaga así): cambiar el mínimo no regresa «por cantidad», borrando la receta, lo que otro ya
   // convirtió. Tampoco es un campo del producto.
   expectedInventoryMethod?: 'QUANTITY' | 'RECIPE' | null
   name?: string
@@ -1129,7 +1129,8 @@ export async function updateProduct(
           // Bajo el candado de fila que ya tomó la guardia de gobierno: comparar aquí es atómico.
           ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}),
           ...(expectedSoldByWeight !== undefined ? { soldByWeight: expectedSoldByWeight } : {}),
-          ...(expectedInventoryMethod !== undefined ? { inventoryMethod: expectedInventoryMethod } : {}),
+          ...(expectedInventoryMethod === null ? { OR: [{ trackInventory: false }, { inventoryMethod: null }] } : {}),
+          ...(expectedInventoryMethod ? { trackInventory: true, inventoryMethod: expectedInventoryMethod } : {}),
         },
         data: updateData,
         include: incluir,
