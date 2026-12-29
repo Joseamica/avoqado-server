@@ -9,22 +9,29 @@ import { cajasActivas } from '@/services/loyalty/cajasDeLaTarjetaDeSellos'
 import prisma from '@/utils/prismaClient'
 
 /**
- * Primera versión de ANDROID que lo pone sola (WINDOWS también: se registra como `POS_ANDROID`). 🔴 Al publicar la 2.25.88 se comprueba que lo
- * traiga (una urgente podría salir sola con ese número); si no, se corrige aquí o con la variable `AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION`,
- * que manda. Terminales, iPad y `POS_DESKTOP`: no en la fase 1.
+ * Primera versión que lo pone sola. ANDROID (WINDOWS también: se registra como `POS_ANDROID`) y, con hz:2eb4740a:D13, la terminal de cobro
+ * (PAX y Nexgo salen de la misma versión). iPad y `POS_DESKTOP`, todavía no.
+ * 🔴 Al publicar cada una se comprueba que traiga el trabajo (una urgente podría salir antes con ese número); si no, se corrige aquí o con su
+ * variable, que manda.
  */
-export const AUTOMATICO_MIN_POS_ANDROID_VERSION = '2.25.88'
+const DESDE: Record<string, { variable: string; version: string }> = {
+  POS_ANDROID: { variable: 'AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION', version: '2.25.88' },
+  TPV_ANDROID: { variable: 'AUTO_DISCOUNT_MIN_TPV_ANDROID_VERSION', version: '2.25.4' },
+}
 
 export async function aparatosQuePonenSoloElDescuento(
   venueId: string,
   env: NodeJS.ProcessEnv = process.env,
   ahora = new Date(),
 ): Promise<ReceiptDevices> {
-  // Sólo `x.y.z`: el comparador lee `2,26,0` como 2.0.0, así que un dedazo en la variable lo prendería en todas las cajas.
-  const escrita = env.AUTO_DISCOUNT_MIN_POS_ANDROID_VERSION ?? AUTOMATICO_MIN_POS_ANDROID_VERSION
-  const minima = escrita.trim().match(/^\d+\.\d+\.\d+$/)?.[0] ?? null
-  if (!minima) logger.warn(`[descuento en la caja] versión mínima mal escrita (${JSON.stringify(escrita)}): ninguna caja cuenta`)
-  // Las cajas «activas» de la tarjeta de sellos (sin retiradas y vistas en 30 días), más las terminales: el panel las nombra aparte.
+  const minimaDe = new Map<string, string | null>()
+  for (const [tipo, { variable, version }] of Object.entries(DESDE)) {
+    // Sólo `x.y.z`: el comparador lee `2,26,0` como 2.0.0, así que un dedazo en la variable lo prendería en todos los de ese tipo.
+    const escrita = env[variable] ?? version
+    minimaDe.set(tipo, escrita.trim().match(/^\d+\.\d+\.\d+$/)?.[0] ?? null)
+    if (!minimaDe.get(tipo)) logger.warn(`[descuento en la caja] ${variable} mal escrita (${JSON.stringify(escrita)}): ninguno cuenta`)
+  }
+  // Las cajas «activas» de la tarjeta de sellos (sin retiradas y vistas en 30 días), más las terminales.
   // ponytail: tope de 200 por negocio, el de la lista del ticket; si alguno se acerca, contar con `groupBy` como el combo de sellos.
   const aparatos = await prisma.terminal.findMany({
     where: { ...cajasActivas(venueId, ahora), type: { in: [...TIPOS_QUE_INTERPRETAN] } },
@@ -35,7 +42,7 @@ export async function aparatosQuePonenSoloElDescuento(
 
   const devices: ReceiptDevices = { supporting: 0, notSupporting: [] }
   for (const a of aparatos) {
-    if (a.type === 'POS_ANDROID' && versionAlMenos(a.version, minima)) devices.supporting += 1
+    if (versionAlMenos(a.version, minimaDe.get(a.type))) devices.supporting += 1
     // El tipo va tal cual (una PC sigue siendo `POS_ANDROID`): con él decide el panel a quién pedirle que actualice.
     else
       devices.notSupporting.push({

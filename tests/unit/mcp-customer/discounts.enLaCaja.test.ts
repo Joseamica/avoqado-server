@@ -82,7 +82,7 @@ const ENTRA = 'Entra en todos tus productos.' // sin lista
 const TODAS = 'Desde ese momento la caja lo pone sola en todas las ventas de los productos que participan.'
 const CAJAS = 'Tus 2 cajas ya tienen la versión que lo pone sola.'
 const NINGUNA = 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.'
-const EN_OTROS = 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
+const EN_EL_IPAD = 'En el iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
 const DONDE_YA_ESTA = 'Desde ese momento se pone solo en las ventas de los productos que participan, en cada caja que ya tenga la versión.'
 const vieja = (platform: string) => ({ name: platform, platform, brand: null, appVersion: '2.0.0' })
 
@@ -129,15 +129,11 @@ describe('antes del «sí»', () => {
   it.each([
     [1, [], `${TODAS} Tu caja ya tiene la versión que lo pone sola.`],
     // Terminales y iPad todavía no tienen una versión que lo haga: no cuentan como cajas que actualizar, pero ahí no se pone solo.
-    [
-      2,
-      [vieja('TPV_ANDROID'), vieja('POS_IOS')],
-      `Desde ese momento la caja lo pone sola en las ventas de los productos que participan. ${CAJAS} ${EN_OTROS}`,
-    ],
+    [2, [vieja('POS_IOS')], `Desde ese momento la caja lo pone sola en las ventas de los productos que participan. ${CAJAS} ${EN_EL_IPAD}`],
     [
       1,
-      [vieja('POS_ANDROID'), vieja('TPV_ANDROID')],
-      `${DONDE_YA_ESTA} 1 de tus 2 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar. ${EN_OTROS}`,
+      [vieja('POS_ANDROID'), vieja('TPV_ANDROID'), vieja('POS_IOS')], // hz:2eb4740a:D13: la terminal cuenta como caja
+      `${DONDE_YA_ESTA} 1 de tus 3 cajas ya tiene la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar. ${EN_EL_IPAD}`,
     ],
     // Con unas cajas sí y otras no, no es «en todas las ventas».
     [
@@ -150,7 +146,8 @@ describe('antes del «sí»', () => {
       [vieja('POS_ANDROID')],
       `${DONDE_YA_ESTA} 2 de tus 3 cajas ya tienen la versión que lo pone sola: en las demás tu equipo lo escoge al cobrar.`,
     ],
-    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], EN_OTROS],
+    [0, [vieja('TPV_ANDROID'), vieja('POS_IOS')], NINGUNA],
+    [0, [vieja('POS_IOS')], EN_EL_IPAD],
     [0, [], 'Todavía no vemos ninguna caja de este negocio.'],
   ])('dice dónde entra y cuántas cajas ya lo hacen (%i listas y %j)', async (supporting, notSupporting, dice) => {
     hay(fila())

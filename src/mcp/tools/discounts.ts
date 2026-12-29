@@ -50,13 +50,14 @@ function parseCouponDate(input: string, tz: string, endOfDay: boolean): Date | n
   return isNaN(d.getTime()) ? null : d
 }
 
-const EN_LOS_DEMAS = 'En tus terminales y iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
+const EN_LOS_DEMAS = 'En el iPad todavía no se pone solo: ahí tu equipo lo escoge al cobrar.'
+const SON_CAJAS = ['POS_ANDROID', 'TPV_ANDROID']
 /**
- * Qué decir de las cajas (tabletas y PC, `POS_ANDROID`); terminales y iPad van aparte: todavía no hay versión que lo haga.
+ * Qué decir de las cajas (tabletas, PC y terminales de cobro); el iPad va aparte: todavía no hay versión que lo haga.
  * `donde` es en qué ventas entra: sin ninguna caja con la versión no hay, para no prometer nada.
  */
 function lasCajas({ supporting, notSupporting }: ReceiptDevices): { cuantas: string; donde?: string } {
-  const total = supporting + notSupporting.filter(a => a.platform === 'POS_ANDROID').length
+  const total = supporting + notSupporting.filter(a => SON_CAJAS.includes(a.platform)).length
   if (total === 0) return { cuantas: notSupporting.length ? EN_LOS_DEMAS : 'Todavía no vemos ninguna caja de este negocio.' }
   if (supporting === 0) return { cuantas: 'Ninguna de tus cajas tiene todavía la versión que lo pone sola: actualízalas primero.' }
   const conOtros = supporting + notSupporting.length > total
