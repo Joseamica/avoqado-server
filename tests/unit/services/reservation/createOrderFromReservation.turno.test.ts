@@ -49,6 +49,7 @@ describe('createOrderFromReservation — la orden del check-in cae en el turno d
     prismaMock.creditTransaction.findMany.mockResolvedValue([])
     // hz:0e9fdf20:D8: sin historial de precios, rige el de hoy.
     prismaMock.$queryRaw.mockResolvedValue([])
+    prismaMock.discount.findMany.mockResolvedValue([]) // hz:2eb4740a:D15: ningún descuento que se ponga solo
     prismaMock.reservation.findFirst.mockResolvedValue(reserva() as any)
     prismaMock.product.findMany.mockResolvedValue([
       {
