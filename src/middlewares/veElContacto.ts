@@ -1,4 +1,4 @@
-import type { Request } from 'express'
+import type { NextFunction, Request, Response } from 'express'
 import logger from '@/config/logger'
 import { contactoSePuedeOcultar, PERMISO_VER_CONTACTO } from '@/lib/contactoDelCliente'
 import { tienePermisoEnVenue } from './permissionFlag.middleware'
@@ -13,4 +13,18 @@ export async function veElContacto(req: Request<any, any, any, any>): Promise<bo
     logger.error('No se pudo leer si ve el contacto del cliente: se trata como que no', { error })
     return false
   })
+}
+
+/**
+ * Antes de validar «Editar cliente» (hz:e255fb63:D1): las pantallas que no saben de contactos ocultos lo mandan vacío o `null` porque no
+ * lo recibieron. No es una orden de borrarlo, y el esquema rechazaría la edición entera.
+ */
+export async function descartarContactoVacio(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  if (!(await veElContacto(req)) && req.body && typeof req.body === 'object') {
+    for (const campo of ['phone', 'email']) {
+      const v = req.body[campo]
+      if (v === null || (typeof v === 'string' && v.trim() === '')) delete req.body[campo]
+    }
+  }
+  next()
 }

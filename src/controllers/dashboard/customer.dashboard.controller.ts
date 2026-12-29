@@ -123,7 +123,9 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
     const updateData = req.body
     const { userId } = (req as any).authContext
 
-    const customer = await customerService.updateCustomer(venueId, customerId, updateData, userId)
+    const customer = await customerService.updateCustomer(venueId, customerId, updateData, userId, {
+      sinContacto: !(await veElContacto(req)),
+    })
     const { consentWarning, ...rest } = customer as typeof customer & {
       consentWarning?: { code: string; reason: string }
     }

@@ -55,6 +55,7 @@ import {
   type FiltrosDeClientes,
 } from '@/services/shared/customerSearch'
 import { conNombreRepetido } from '@/services/customers/nombreRepetido'
+import { sinPisarLoOculto } from '@/services/customers/contactoOculto'
 import { getContext } from '@/observability/executionContext'
 
 /**
@@ -693,7 +694,14 @@ export async function exigirContactoLibre(
   }
 }
 
-export async function updateCustomer(venueId: string, customerId: string, data: UpdateCustomerRequest, performedBy?: string) {
+export async function updateCustomer(
+  venueId: string,
+  customerId: string,
+  recibido: UpdateCustomerRequest,
+  performedBy?: string,
+  /** `sinContacto` (hz:e255fb63:D1): quien edita no ve el teléfono ni el correo, así que no puede reemplazarlos. */
+  opciones: { sinContacto?: boolean } = {},
+) {
   // Check if customer exists and belongs to this venue
   const existingCustomer = await prisma.customer.findFirst({
     where: {
@@ -707,6 +715,7 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   }
   // hz:575c6f3a:D1: editar nunca revive ni le devuelve el teléfono a una ficha eliminada; eliminar es «Eliminar» (con sus frenos).
   if (!existingCustomer.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+  const data = opciones.sinContacto ? sinPisarLoOculto(existingCustomer, recibido) : recibido
   if (data.active === false) throw new BadRequestError('Para eliminar a un cliente usa «Eliminar cliente».')
 
   // D15: el panel manda "" en el campo que la persona dejó vacío. Si el cliente no tenía ese dato, no cambia nada; si lo
@@ -778,9 +787,11 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
   const updatedCustomer = await withDeadlockRetry(
     async tx => {
       // Se relee bajo la fila: una baja que entró después de la lectura de arriba gana y la edición no la pisa.
-      const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null }>>`
-        SELECT "active", "phone" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
+      const [vigente] = await tx.$queryRaw<Array<{ active: boolean; phone: string | null; email: string | null }>>`
+        SELECT "active", "phone", "email" FROM "Customer" WHERE "id" = ${customerId} AND "venueId" = ${venueId} FOR NO KEY UPDATE`
       if (!vigente?.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+      // Otra persona pudo llenar el contacto después de la lectura de arriba.
+      if (opciones.sinContacto) sinPisarLoOculto(vigente, { phone, email: normalizedEmail })
       // D23: contra el teléfono de hoy: si otra persona lo cambió después de aquella lectura, la liga pudo salir al suyo.
       if (phone && phone !== vigente.phone && !phonesMatch(phone, vigente.phone)) await olvidarLigasEnviadas(tx, { venueId, customerId })
       return tx.customer.update({

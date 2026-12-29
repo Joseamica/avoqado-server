@@ -6,7 +6,7 @@
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { getCustomers } from '@/services/dashboard/customer.dashboard.service'
+import { getCustomers, updateCustomer } from '@/services/dashboard/customer.dashboard.service'
 import { findCustomerByEmail, findCustomerByPhone, searchCustomers } from '@/services/tpv/customer.tpv.service'
 import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { getCustomerPurchases, getTransactionHistory } from '@/services/dashboard/creditPack.dashboard.service'
@@ -187,4 +187,35 @@ it('`nombreRepetido` cuenta en TODO el negocio, sin los de baja ni otros negocio
   expect((await clientes('cliente')).every(c => c.nombreRepetido)).toBe(true)
   expect(await uno('5543453965', false)).not.toHaveProperty('nombreRepetido')
   expect(await conNombreRepetido(venueId, [])).toEqual([])
+})
+
+describe('editar sin ver el contacto', () => {
+  const editar = (llave: string, data: object, sinContacto = true) =>
+    updateCustomer(venueId, id[llave], data as any, undefined, { sinContacto })
+  const guardado = (llave: string) =>
+    prisma.customer.findUniqueOrThrow({ where: { id: id[llave] }, select: { firstName: true, phone: true, email: true } })
+  const ficha = async (llave: string, data: object) =>
+    (id[llave] = (await prisma.customer.create({ data: { venueId, firstName: llave, ...data } })).id)
+
+  it('no reemplaza ni borra el que hay; cambiar otra cosa, o llenar el que falta, sí', async () => {
+    await ficha('eva', { phone: '+52 55 1000 2000' })
+    await expect(editar('eva', { phone: '5599990000' })).rejects.toMatchObject({ statusCode: 403, code: 'CONTACTO_OCULTO' })
+    await editar('eva', { firstName: 'Eva', phone: '', email: null })
+    await editar('eva', { phone: '5510002000', email: 'Eva@correo.mx' })
+    expect(await guardado('eva')).toEqual({ firstName: 'Eva', phone: '+52 55 1000 2000', email: 'eva@correo.mx' })
+  })
+
+  it('dos personas llenan a la vez el teléfono que faltaba: la segunda no pisa a la primera', async () => {
+    await ficha('luz', {})
+    const r = await Promise.allSettled([editar('luz', { phone: '5510003000' }), editar('luz', { phone: '5510004000' })])
+    const fallida = r.find(x => x.status === 'rejected') as PromiseRejectedResult
+    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    expect(fallida.reason).toMatchObject({ statusCode: 403, code: 'CONTACTO_OCULTO' })
+  })
+
+  it('quien sí lo ve lo cambia, como siempre', async () => {
+    await ficha('sol', { phone: '5510005000' })
+    await editar('sol', { phone: '5510006000' }, false)
+    expect((await guardado('sol')).phone).toBe('5510006000')
+  })
 })
