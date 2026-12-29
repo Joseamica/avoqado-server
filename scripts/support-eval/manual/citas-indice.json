@@ -11972,7 +11972,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TimeclockStatusCard.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TipInputBottomSheet.kt": [
@@ -11984,7 +11984,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       },
       {
         "pagina": "tpv/ayuda/actualizar-la-app-pax",
@@ -12065,6 +12065,10 @@
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt": [
       {
+        "pagina": "tpv/asistencia/registrar-entrada-y-salida",
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
+      },
+      {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
       },
@@ -12084,7 +12088,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       },
       {
         "pagina": "tpv/ayuda/reiniciar-la-app",
@@ -12227,6 +12231,12 @@
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
         "sourceRef": "b5a40f7c581f89b3edf254cab69e4f9a26093774"
+      }
+    ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/HomeViewModel.kt": [
+      {
+        "pagina": "tpv/asistencia/registrar-entrada-y-salida",
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/PrinterManager.kt": [
@@ -13558,19 +13568,19 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockScreen.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/presentation/TimeclockViewModel.kt": [
       {
         "pagina": "tpv/asistencia/registrar-entrada-y-salida",
-        "sourceRef": "ff701c8f2bcce788213a41e0fe02fbee765676d8"
+        "sourceRef": "bd1aedff12aa2446146c9a14cb78b08695e6aa42"
       }
     ],
     "avoqado-tpv:app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt": [
