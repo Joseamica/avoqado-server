@@ -11,7 +11,7 @@ jest.setTimeout(120_000)
 
 const SERVICIO = { type: 'SERVICE' as const, servicePrincipalId: 'EXTRAS_PRUEBA' }
 const usados: Negocio[] = []
-type Extra = { name: string; price: number; expectedPrice?: number }
+type Extra = { name: string; price: number; expected?: Array<{ id: string; price: number }> }
 
 async function negocio() {
   const x = await nuevoNegocio({ contabilidad: false })
@@ -37,6 +37,8 @@ const precios = async (x: Negocio) =>
     ]),
   )
 
+const extrasDe = (x: Negocio) => prisma.modifier.findMany({ where: { group: { venueId: x.venueId } }, orderBy: { id: 'asc' } })
+
 afterAll(async () => {
   await limpiarNegocios(usados)
   await prisma.$disconnect()
@@ -49,7 +51,7 @@ describe('importar el menú: el precio de los extras', () => {
     const antes = await prisma.modifier.findFirstOrThrow({ where: { group: { venueId: x.venueId } } })
 
     // Dos productos con el mismo grupo: el segundo ya lo encuentra con el precio nuevo y no cuenta dos veces.
-    const cambio = [{ name: 'Mediano', price: 20, expectedPrice: 15 }]
+    const cambio = [{ name: 'Mediano', price: 20, expected: [{ id: antes.id, price: 15 }] }]
     const r = await importMenu(x.venueId, archivo('merge', producto('A', cambio), producto('B', cambio)), SERVICIO)
 
     expect(await prisma.modifier.findUniqueOrThrow({ where: { id: antes.id } })).toMatchObject({ active: true })
@@ -62,7 +64,7 @@ describe('importar el menú: el precio de los extras', () => {
     await importMenu(x.venueId, archivo('merge', producto('A', [{ name: 'Mediano', price: 15 }])), SERVICIO)
     await prisma.modifier.updateMany({ where: { group: { venueId: x.venueId } }, data: { price: 18 } })
 
-    const cambio = [{ name: 'Mediano', price: 20, expectedPrice: 15 }]
+    const cambio = [{ name: 'Mediano', price: 20, expected: [{ id: (await extrasDe(x))[0].id, price: 15 }] }]
     const r = await importMenu(x.venueId, archivo('merge', producto('A', cambio), producto('B', cambio)), SERVICIO)
 
     expect(await precios(x)).toEqual({ Mediano: 18 })
@@ -70,6 +72,41 @@ describe('importar el menú: el precio de los extras', () => {
       preciosDeExtrasCambiados: 0,
       extrasConOtroPrecio: { total: 1, ejemplos: [{ grupo: 'Tamaño', extra: 'Mediano', precio: 18, precioDelArchivo: 20 }] },
     })
+  })
+
+  it('🔴 con dos grupos «Tamaño», sólo cambia el extra que se vio, aunque el otro cueste lo mismo (Codex r1 #3)', async () => {
+    const x = await negocio()
+    await importMenu(x.venueId, archivo('merge', producto('A', [{ name: 'Mediano', price: 15 }])), SERVICIO)
+    const [visto] = await extrasDe(x)
+    // Después de la vista previa, alguien toca el otro grupo «Tamaño»: ahora es el más reciente y el que escoge la importación.
+    const otro = await prisma.modifierGroup.create({
+      data: { venueId: x.venueId, name: 'Tamaño', modifiers: { create: { name: 'Mediano', price: 15 } } },
+      include: { modifiers: true },
+    })
+
+    const cambio = [{ name: 'Mediano', price: 20, expected: [{ id: visto.id, price: 15 }] }]
+    const r = await importMenu(x.venueId, archivo('merge', producto('A', cambio)), SERVICIO)
+
+    expect(Number((await prisma.modifier.findUniqueOrThrow({ where: { id: otro.modifiers[0].id } })).price)).toBe(15)
+    expect(r.stats).toMatchObject({ preciosDeExtrasCambiados: 0, extrasConOtroPrecio: { total: 1 } })
+  })
+
+  it('🔴 dos opciones vivas con el mismo nombre: las dos quedan con el precio del archivo, o se dice cuál no (Codex r1 #7)', async () => {
+    const x = await negocio()
+    await importMenu(x.venueId, archivo('merge', producto('A', [{ name: 'Mediano', price: 15 }])), SERVICIO)
+    const [uno] = await extrasDe(x)
+    const dos = await prisma.modifier.create({ data: { groupId: uno.groupId, name: 'Mediano', price: 20 } })
+
+    const sinVer = await importMenu(x.venueId, archivo('merge', producto('A', [{ name: 'Mediano', price: 20 }])), SERVICIO)
+    expect(sinVer.stats.extrasConOtroPrecio).toMatchObject({ total: 1, ejemplos: [{ precio: 15, precioDelArchivo: 20 }] })
+
+    const expected = [
+      { id: uno.id, price: 15 },
+      { id: dos.id, price: 20 },
+    ]
+    const r = await importMenu(x.venueId, archivo('merge', producto('A', [{ name: 'Mediano', price: 25, expected }])), SERVICIO)
+    expect((await extrasDe(x)).map(e => Number(e.price))).toEqual([25, 25])
+    expect(r.stats).toMatchObject({ preciosDeExtrasCambiados: 2, extrasConOtroPrecio: { total: 0 } })
   })
 
   it('🔴 un panel viejo no manda el precio que vio: no cambia nada, y ya no lo calla', async () => {

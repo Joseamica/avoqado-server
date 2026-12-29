@@ -2394,8 +2394,8 @@ export interface ImportMenuData {
         modifiers: {
           name: string
           price: number
-          /** El precio que la vista previa enseñó como el de hoy; sin él, «combinar» no cambia el de un extra que ya existe. */
-          expectedPrice?: number
+          /** Los extras que enseñó la vista previa, con su precio de hoy; sin ellos, «combinar» no cambia el de uno que ya existe. */
+          expected?: Array<{ id: string; price: number }>
         }[]
       }[]
       // Variantes (bloque 5, V8): con PRODUCT_VARIANTS, la fila es una talla de esta familia (MANUAL). `key` = identidad entre
@@ -3352,10 +3352,12 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 // el precio del archivo, como cuando se borraban; revivir el viejo lo devolvía con su precio anterior. «Reemplazar» sí
                 // los reusa: como todavía no los apaga (D17, ver `extrasDelArchivo`), gana el prendido (Codex r2) y luego el más nuevo.
                 // ponytail: «el más nuevo» es el id cuid más alto (Modifier no tiene fechas); sólo decide entre puros archivados.
-                const existingModifier = await tx.modifier.findFirst({
+                const conEseNombre = await tx.modifier.findMany({
                   where: { groupId: modifierGroup.id, name: modifierData.name, ...(data.mode === 'replace' ? {} : { active: true }) },
                   orderBy: [{ active: 'desc' }, { id: 'desc' }],
+                  take: 50,
                 })
+                const existingModifier = conEseNombre[0]
 
                 if (!existingModifier) {
                   // Create new modifier
@@ -3388,24 +3390,17 @@ export async function importMenu(venueId: string, data: ImportMenuData, actor: C
                 } else {
                   // (Codex C5-2) A demo one the file adopts stops being demo.
                   if (existingModifier.isDemo) await tx.modifier.update({ where: { id: existingModifier.id }, data: { isDemo: false } })
-                  // hz:2cf27d4c:D2: el precio del archivo entra sólo si el de hoy sigue siendo el que la persona vio en la vista previa. Si
-                  // no lo vio (panel viejo) o alguien lo cambió en medio, no se pisa y el resultado lo dice.
-                  const precio = Number(existingModifier.price)
-                  const { price, expectedPrice } = modifierData
-                  if (precio !== price) {
-                    const cambio =
-                      expectedPrice === undefined
-                        ? 0
-                        : (await tx.modifier.updateMany({ where: { id: existingModifier.id, price: expectedPrice }, data: { price } }))
-                            .count
-                    if (cambio) extrasCambiados.set(existingModifier.id, { extra: existingModifier.name, from: precio, to: price })
-                    else
-                      extrasConservados.set(existingModifier.id, {
-                        grupo: modifierGroup.name,
-                        extra: existingModifier.name,
-                        precio,
-                        precioDelArchivo: price,
-                      })
+                  // hz:2cf27d4c:D2: el precio del archivo entra sólo en el extra que la persona vio en la vista previa y si sigue costando
+                  // lo que vio. Si no lo vio (panel viejo, otro grupo del mismo nombre) o alguien lo cambió en medio, no se pisa y el
+                  // resultado lo dice. Dos opciones vivas con el mismo nombre se revisan las dos.
+                  const { price, expected = [] } = modifierData
+                  for (const { id, name: extra, price: hoy } of conEseNombre) {
+                    const precio = Number(hoy)
+                    if (precio === price) continue
+                    const visto = expected.find(e => e.id === id)
+                    const cambio = visto && (await tx.modifier.updateMany({ where: { id, price: visto.price }, data: { price } })).count
+                    if (cambio) extrasCambiados.set(id, { extra, from: precio, to: price })
+                    else extrasConservados.set(id, { grupo: modifierGroup.name, extra, precio, precioDelArchivo: price })
                   }
                 }
               }

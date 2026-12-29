@@ -825,8 +825,12 @@ export const ImportMenuSchema = z.object({
                     z.object({
                       name: z.string().min(1),
                       price: z.number().nonnegative(),
-                      // El precio que la vista previa enseñó como el de hoy (hz:2cf27d4c:D2): «combinar» sólo lo cambia si sigue igual.
-                      expectedPrice: z.number().nonnegative().optional(),
+                      // Los extras que la vista previa enseñó con su precio de hoy (hz:2cf27d4c:D2): «combinar» cambia sólo ésos, y sólo si
+                      // siguen igual. Por id: otro grupo del mismo nombre puede costar lo mismo.
+                      expected: z
+                        .array(z.object({ id: z.string().min(1).max(64), price: z.number().nonnegative() }))
+                        .max(50)
+                        .optional(),
                     }),
                   ),
                 }),
