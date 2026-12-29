@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "4f1317aae5ad58bfea924ec2aa5987642a0840e5934dad34ad0512af0fde8830",
+      "sha256": "6f82e17a5eea50562c7c7bb06854cc6ec0cfbe12e3c95f3f61bf12f3347b1175",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -765,7 +765,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "f3a3bfd890e98a55a15ba8fbc4e84f1dad336899b449463d2c8ce8e561f798cc",
+      "sha256": "9a6911c6349fa86fa67f071a7a546da4729e95a7cbb73f68dc311720abb63275",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -1850,7 +1850,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "7523d6a743c5275230f60fdcce88ea9c0a97a17bea49e7f29cfba8cd28590ca7",
+      "sha256": "ee85345b35c0e5a03daa1b79d3b5baa7a20042d7ab26a67518fa61ca7f628adc",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1925,7 +1925,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "ddab3046ce2b8605724dfd0cdc1f4c4ff2ec8d7c4128245a2362c48f083fc55f",
+      "sha256": "3f8ac6c3a55116b8125519bbf37ba4ee88233162edcaee782665abef7a0ee9c4",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1956,7 +1956,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "482bf7a90e8d16036cd1f0d62c299ec26ccc141be56aa67f525fef80936e6c55",
+      "sha256": "f681473c588c4a7ad7ded2da8aa00049178b1f77c6eac763957e44cc69ca4088",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2064,7 +2064,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "26acac6190ce97a699dd158c9172d161d5152510a2b0ceef8316bc54db31a8ad",
+      "sha256": "29b08d7f9c6eb25363bde959ff2e2211f86fa10c7a02626ba27c72126b82acf5",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2238,7 +2238,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "7cbba40a0453ddbcaa6ee7ed88d96b96fc113772ecc5fa5add821fa1523581dd",
+      "sha256": "c688e8c6448cc4aee90f006a2656eaa04cdb1775d53c47a9096719bfde5d7225",
       "requiredPermissions": [
         "discounts:apply"
       ]
