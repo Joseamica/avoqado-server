@@ -4531,6 +4531,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt": [
       {
+        "pagina": "android/clientes/capturar-codigo-de-referido",
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
+      },
+      {
         "pagina": "android/cobro/cobrar-en-efectivo",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -4545,6 +4549,10 @@
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
         "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
+        "pagina": "windows/clientes/capturar-codigo-de-referido",
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       },
       {
         "pagina": "windows/cobro/cobrar-en-efectivo",
@@ -5620,7 +5628,7 @@
       },
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       },
       {
         "pagina": "android/cobro/agregar-propina",
@@ -5684,7 +5692,7 @@
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
@@ -6574,21 +6582,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/referrals/data/api/ReferralsApiService.kt": [
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt": [
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reports/data/ReportsRepository.kt": [
@@ -9480,11 +9488,11 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/referrals.routes.ts": [
       {
         "pagina": "android/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       },
       {
         "pagina": "windows/clientes/capturar-codigo-de-referido",
-        "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+        "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/reservation.routes.ts": [

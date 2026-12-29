@@ -128,13 +128,7 @@ export async function captureCode(req: Request, res: Response, next: NextFunctio
         message: 'Esta venta ya tiene un referido capturado.',
       })
     }
-    if (
-      e &&
-      typeof e.message === 'string' &&
-      ['PROGRAM_INACTIVE', 'CODE_NOT_FOUND', 'SELF_REFERRAL', 'EXISTING_CUSTOMER', 'CUSTOMER_NOT_FOUND', 'GIFT_CARD_SALE'].includes(
-        e.message,
-      )
-    ) {
+    if (e && typeof e.message === 'string' && e.message in capture.VALIDATION_REASON_MESSAGE_ES) {
       // `reason` stays the machine discriminator every client switches on;
       // `message` is added (never replacing it) so the six clients stop
       // inventing their own Spanish copy and drifting apart.

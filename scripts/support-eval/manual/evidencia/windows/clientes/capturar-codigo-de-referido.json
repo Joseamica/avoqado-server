@@ -1,55 +1,55 @@
 {
   "pagina": "windows/clientes/capturar-codigo-de-referido",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
+  "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572",
   "version": "2.25.58-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 139,
+      "linea": 142,
       "cita": "text = \"Selecciona un cliente primero para usar un código de referido.\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 430,
+      "linea": 461,
       "cita": "customerSelected = customerSelectedForReferral,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 114,
+      "linea": 118,
       "cita": "text = \"¿Te recomendó alguien?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 187,
+      "linea": 190,
       "cita": "placeholder = { Text(\"CÓDIGO\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 216,
+      "linea": 220,
       "cita": "Text(\"Validar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 245,
+      "linea": 249,
       "cita": "text = \"Referido por $referrerName\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 251,
-      "cita": "text = \"Se aplicó $discountPercent% descuento\","
+      "linea": 256,
+      "cita": "text = \"Se aplicó $discountPercent% de descuento\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 263,
+      "linea": 269,
       "cita": "Text(\"Quitar\")"
     }
   ],
@@ -57,37 +57,38 @@
     {
       "permiso": "referral:read",
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/data/api/ReferralsApiService.kt",
-      "linea": 43
-    },
-    {
-      "permiso": "referral:read",
-      "archivo": "app/src/main/java/com/avoqado/pos/referrals/data/api/ReferralsApiService.kt",
-      "linea": 60
+      "linea": 36
     },
     {
       "permiso": "referral:read",
       "archivo": "avoqado-server/src/routes/dashboard/referrals.routes.ts",
-      "linea": 110
+      "linea": 113
     },
     {
       "permiso": "referral:read",
       "archivo": "avoqado-server/src/routes/dashboard/referrals.routes.ts",
-      "linea": 120
+      "linea": 123
     }
   ],
   "plan": [
     {
       "featureCode": "REFERRAL_PROGRAM",
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 121
+      "linea": 123
     }
   ],
-  "sinInternet": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Si el internet se va después de validar, la venta en efectivo se guarda con el código y sube sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt",
+      "linea": 771
+    }
+  ],
   "rutas": [
     {
       "ruta": "El carrito de Cobrar trae la sección de referidos",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 427
+      "linea": 458
     }
   ],
   "aparato": {
@@ -106,7 +107,7 @@
     "filasCreadas": [
       "Referral PENDING: un cliente nuevo de la semilla (D) referida por un cliente de la semilla (C) (AVOQADOF-SOPHUHK), orden de $18.00 en efectivo"
     ],
-    "nota": "25-nov (D36): Cobrar con Agua Mineral → Agregar cliente → buscar su nombre → «¿Te recomendó alguien?» con CÓDIGO y Validar → «Referido por un cliente de la semilla (C)» y «Se aplicó 10% descuento» → Quitar → otra vez → Cobrar $18.00 en efectivo (sumó su sello). No se probó sin red."
+    "nota": "25-nov (D36): Cobrar con Agua Mineral → Agregar cliente → buscar su nombre → «¿Te recomendó alguien?» con CÓDIGO y Validar → «Referido por un cliente de la semilla (C)» y «Se aplicó 10% descuento» → Quitar → otra vez → Cobrar $18.00 en efectivo (sumó su sello). Lo que cambia en 2.25.88 (sin internet) se probó en la SAMSUNG el 28-dic: es el mismo código; en WINDOWS no se repitió."
   },
   "codex": {
     "lote": 4,

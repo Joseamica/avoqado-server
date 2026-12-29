@@ -1,55 +1,55 @@
 {
   "pagina": "android/clientes/capturar-codigo-de-referido",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
-  "version": "2.25.58",
+  "sourceRef": "c33c4c0dabb83030a177b9dccbdaae324c28e572",
+  "version": "2.25.87",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 139,
+      "linea": 142,
       "cita": "text = \"Selecciona un cliente primero para usar un código de referido.\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 430,
+      "linea": 461,
       "cita": "customerSelected = customerSelectedForReferral,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 114,
+      "linea": 118,
       "cita": "text = \"¿Te recomendó alguien?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 187,
+      "linea": 190,
       "cita": "placeholder = { Text(\"CÓDIGO\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 216,
+      "linea": 220,
       "cita": "Text(\"Validar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 245,
+      "linea": 249,
       "cita": "text = \"Referido por $referrerName\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 251,
-      "cita": "text = \"Se aplicó $discountPercent% descuento\","
+      "linea": 256,
+      "cita": "text = \"Se aplicó $discountPercent% de descuento\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 263,
+      "linea": 269,
       "cita": "Text(\"Quitar\")"
     }
   ],
@@ -57,60 +57,55 @@
     {
       "permiso": "referral:read",
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/data/api/ReferralsApiService.kt",
-      "linea": 43
-    },
-    {
-      "permiso": "referral:read",
-      "archivo": "app/src/main/java/com/avoqado/pos/referrals/data/api/ReferralsApiService.kt",
-      "linea": 60
+      "linea": 36
     },
     {
       "permiso": "referral:read",
       "archivo": "avoqado-server/src/routes/dashboard/referrals.routes.ts",
-      "linea": 110
+      "linea": 113
     },
     {
       "permiso": "referral:read",
       "archivo": "avoqado-server/src/routes/dashboard/referrals.routes.ts",
-      "linea": 120
+      "linea": 123
     }
   ],
   "plan": [
     {
       "featureCode": "REFERRAL_PROGRAM",
       "archivo": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt",
-      "linea": 121
+      "linea": 123
     }
   ],
-  "sinInternet": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Si el internet se va después de validar, la venta en efectivo se guarda con el código y sube sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt",
+      "linea": 771
+    }
+  ],
   "rutas": [
     {
       "ruta": "El carrito de Cobrar trae la sección de referidos",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 427
+      "linea": 458
     }
   ],
   "aparato": {
     "estado": "PROBADO",
     "aparato": "SAMSUNG del laboratorio del Alien (serial R8YL200592L)",
-    "version": "2.25.58-dev (develop 6afdcc28), copia de QA com.avoqado.pos.d36 compilada en la nube (avq-verify), contra el SERVIDOR aislado (develop 6409b3562 con #633, base av-db-25-d36) en :3004",
-    "apkSha256": "f4d8048d40f9014f141dc037c60f83afbcc5690bbdc02ec7ee949f12302adca5",
-    "fecha": "2026-11-25",
+    "version": "2.25.87-dev (rama fix/hzf0195707-d2-referido-en-la-venta, sale en 2.25.88), copia de QA com.avoqado.pos.ref1 compilada en la nube (avq-verify), contra un SERVIDOR propio con su base (av-db-25-ref17)",
+    "apkSha256": "d76eb1ca2501c90d750e7b201b44fd51aa4742789244553ac051f7c78e6a3e90",
+    "fecha": "2026-12-28",
     "fotos": [
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-50-referido-sin-cliente.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-51-agregar-cliente.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-52-crear-cliente.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-53-cliente-elegido.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-54-codigo-no-encontrado.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-55-referido-aplicado.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-56-referido-quitado.png",
-      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-58-referido-cobrado.png"
+      "docs/audit/2026-12-28-referido-registrado/full-testing/fotos-d2/35-producto-espera.png",
+      "docs/audit/2026-12-28-referido-registrado/full-testing/fotos-d2/35-producto.png",
+      "docs/audit/2026-12-28-referido-registrado/full-testing/fotos-d2/39-producto-sin-red.png",
+      "docs/audit/2026-12-28-referido-registrado/full-testing/fotos-d2/31-importe-sin-red.png",
+      "docs/audit/2026-12-28-referido-registrado/full-testing/fotos-d2/38-importe-dividido.png"
     ],
-    "filasCreadas": [
-      "Customer QA-D36 Referida (5500036036) creado desde el POS",
-      "Referral PENDING: referidor un cliente de la semilla (A) (AVOQADOF-ERNED9P), orden de $27.00 en efectivo (10 %)"
-    ],
-    "nota": "25-nov (D36): Sin cliente: «Selecciona un cliente primero para usar un código de referido.». Agregar cliente › Crear → cliente nuevo. NOEXISTE123 → «Código no encontrado» e «Intentar otro código». Código real → «Referido por un cliente de la semilla (A)» y «Se aplicó 10% descuento» (Cobrar $27.00); Quitar lo quita ($30.00); de nuevo y cobro en efectivo. No se probó: «Cliente recurrente» y «No puedes referirte a ti mismo» (sí en la TPV), sin red."
+    "filasCreadas": ["Clientas de prueba D50 a D85 y sus ventas, en la base de la prueba"],
+    "nota": "28-dic (hz:f0195707:D2): con la clienta elegida, CÓDIGO y Validar → «Referido por QA Recomienda» y «Se aplicó 15% de descuento» → Cobrar $41.65 en efectivo. Sin WiFi después de validar y con la app cerrada a la fuerza: «Se sincronizará cuando haya conexión»; al volver subió una venta, un pago y el referido contado. Los avisos de rechazo se vieron el 25-nov (D36)."
   },
   "codex": {
     "lote": 4,

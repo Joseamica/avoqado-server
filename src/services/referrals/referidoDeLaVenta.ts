@@ -4,13 +4,14 @@ import logger from '@/config/logger'
 import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { conPlazo } from '@/utils/conPlazo'
-import { calificarSiYaSePago, captureReferral, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
+import { captureReferral, quitarReferidoPendiente, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
 
 /** Lo más que la venta, que ya existe, espera a su referido. */
 const TOPE_DE_ESPERA_MS = 2_000
 
 /**
- * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items` y en `mobile/orders`, opcional).
+ * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items`, `mobile/orders` y el cobro con saldo,
+ * opcional). Vacío (`''`) = la cajera lo quitó y la misma venta llega otra vez: se anula el que siga pendiente.
  *
  * Se registra al crear la venta, o al recuperarla por su llave, y por eso ANTES de su pago. Con una segunda llamada de la terminal se
  * perdía sin red, en «Pagar después» y si la app se cerraba. Pide lo mismo que `POST /referrals/capture` (permiso y plan; el permiso
@@ -28,32 +29,75 @@ export async function registrarReferidoDeLaVenta(req: Request<any>, orderId: str
 
 async function registrar(req: Request<any>, orderId: string): Promise<void> {
   const { referralCode, customerId, staffId } = req.body
-  const codigo = typeof referralCode === 'string' ? referralCode.trim() : ''
-  if (codigo.length < 3 || codigo.length > 64 || typeof customerId !== 'string' || !customerId) return
-
+  if (typeof referralCode !== 'string') return
   const venueId: string = req.params.venueId
   try {
-    const permitido =
-      (await tienePermisoEnVenue(req, 'referral:read')) ||
-      (await tienePermisoEnElVenue({ authContext: { userId: staffId } } as Request, venueId, 'referral:read'))
-    if (!permitido || !(await venueHasFeatureAccess(venueId, 'REFERRAL_PROGRAM'))) {
-      logger.warn('[referral] la venta traía un referido y no se registró: falta el permiso o el plan', { venueId, orderId })
-      return
-    }
+    if (referralCode.trim() === '') return await quitarReferidoPendiente(venueId, orderId, customerId)
+    const codigo = codigoDeReferido(referralCode)
+    if (!codigo || typeof customerId !== 'string' || !customerId) return
+    await guardarReferido({ venueId, orderId, codigo, customerId, staffId }, async () => {
+      return (await tienePermisoEnVenue(req, 'referral:read')) || (await puedeReferir(venueId, staffId))
+    })
+  } catch (error: any) {
+    // No se reintenta solo, a propósito: sin saber si la cajera ya lo quitó o lo cambió, revivía el equivocado (hz:f0195707:D2, Codex r4 #4
+    // y #5). La alerta trae lo que hace falta para registrarlo a mano con `POST /referrals/capture`, que también vale después de cobrar.
+    logger.error('🚨 [referral] no se pudo registrar el referido de la venta', {
+      venueId,
+      orderId,
+      customerId,
+      referralCode,
+      error: error?.message,
+    })
+  }
+}
+
+/** El código que viaja con una venta o con su cobro, limpio. `null` = no trae uno que se pueda buscar. */
+export function codigoDeReferido(raw: unknown): string | null {
+  const codigo = typeof raw === 'string' ? raw.trim() : ''
+  return codigo.length >= 3 && codigo.length <= 64 ? codigo : null
+}
+
+/**
+ * El referido de un cobro SIN orden previa: viaja en el efecto durable `REFERRAL` de ese pago. `clienta`: para quien se validó. `quien`:
+ * quien lo subió y quien vendió.
+ */
+export type ReferidoDelCobro = { codigo: string; clienta: string; quien: Array<string | null> }
+
+/**
+ * hz:f0195707:D2 (Codex r2 #2, #4 y #7): un puro importe no crea orden antes de cobrarse, ni en efectivo ni con tarjeta en la terminal;
+ * su código viaja en el cobro. Se registra al confirmar el pago y lo repite su efecto durable si algo falla: por eso aquí sí LANZA.
+ */
+export async function registrarReferidoDelCobro(venueId: string, orderId: string, referido: ReferidoDelCobro): Promise<void> {
+  const staffId = referido.quien.filter(Boolean).at(-1) ?? undefined
+  await guardarReferido({ venueId, orderId, codigo: referido.codigo, customerId: referido.clienta, staffId }, async () => {
+    for (const persona of referido.quien) if (await puedeReferir(venueId, persona)) return true
+    return false
+  })
+}
+
+const puedeReferir = async (venueId: string, staffId: string | null | undefined): Promise<boolean> =>
+  !!staffId && tienePermisoEnElVenue({ authContext: { userId: staffId } } as Request, venueId, 'referral:read')
+
+async function guardarReferido(
+  venta: { venueId: string; orderId: string; codigo: string; customerId: string; staffId?: string },
+  permitido: () => Promise<boolean>,
+): Promise<void> {
+  const { venueId, orderId } = venta
+  if (!(await permitido()) || !(await venueHasFeatureAccess(venueId, 'REFERRAL_PROGRAM'))) {
+    logger.warn('[referral] la venta traía un referido y no se registró: falta el permiso o el plan', { venueId, orderId })
+    return
+  }
+  try {
     await captureReferral({
       venueId,
-      referralCode: codigo,
-      newCustomerId: customerId,
-      capturedByStaffVenueId: staffId,
+      referralCode: venta.codigo,
+      newCustomerId: venta.customerId,
+      capturedByStaffVenueId: venta.staffId as string,
       intendedOrderId: orderId,
     })
   } catch (error: any) {
-    // Reintento con la misma llave: esta venta ya tiene su referido. Si se guardó y no se alcanzó a calificar, aquí termina.
-    if (error?.code === 'P2002') return calificarSiYaSePago(venueId, orderId)
-    if (error?.message in VALIDATION_REASON_MESSAGE_ES) {
-      logger.warn('[referral] la venta traía un referido que no procede', { venueId, orderId, reason: error.message })
-      return
-    }
-    logger.error('[referral] no se pudo registrar el referido de la venta', { venueId, orderId, error: error?.message })
+    if (error?.code === 'P2002') return // reintento con la misma llave: esta venta ya tiene su referido (y `captureReferral` lo contó)
+    if (!(error?.message in VALIDATION_REASON_MESSAGE_ES)) throw error
+    logger.warn('[referral] la venta traía un referido que no procede', { venueId, orderId, reason: error.message })
   }
 }
