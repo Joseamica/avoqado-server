@@ -17,7 +17,7 @@ import { getDiot } from '@/services/fiscal/diot.service'
 import { getAccountsPayableAging } from '@/services/fiscal/accountsPayable.service'
 import { getCatalogoXml, getBalanzaXml, getPolizasXml } from '@/services/fiscal/contabilidadElectronica.service'
 import { getIsrProvisional } from '@/services/fiscal/isr.service'
-import { setSalesRetention } from '@/services/fiscal/salesRetention.service'
+import { getSalesRetention, setSalesRetention } from '@/services/fiscal/salesRetention.service'
 import { setFiscalLoss } from '@/services/fiscal/fiscalLoss.service'
 import {
   getProfitCoefficient,
@@ -1246,7 +1246,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_sales_retention',
-    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Una SOCIEDAD (RFC de 12) en régimen general captura aquí el ISR que le retuvieron en el mes (p. ej. el banco por intereses, LISR art. 54); su pago provisional lo acredita acumulado desde enero. Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Manda SÓLO lo que el usuario dijo: lo que omitas (el otro impuesto, la nota) se conserva como estaba; 0 lo borra. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
+    'Captura la RETENCIÓN EN VENTAS del periodo (Capa B, PREMIUM, escritura): cuánto ISR e IVA te retuvieron tus clientes personas MORALES en el mes (p.ej. RESICO: 1.25% de ISR). Una SOCIEDAD (RFC de 12) en régimen general captura aquí el ISR que le retuvieron en el mes (p. ej. el banco por intereses, LISR art. 54); su pago provisional lo acredita acumulado desde enero. Sin capturarlo, tu IVA en flujo y tu pago provisional de ISR quedan INFLADOS. Un solo renglón por (contribuyente, periodo); re-enviar lo actualiza. Manda SÓLO lo que el usuario dijo: si el mes ya estaba capturado, lo que omitas (el otro impuesto, la nota) se conserva y 0 lo borra; si es la primera vez del mes, pregunta los dos. Montos en PESOS. Responde "captura que me retuvieron $X de ISR este mes". Pasa venueId, period (YYYY-MM) y los montos.',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -1270,8 +1270,13 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('accounting:manage', venueId) // write gate
       const gate = await planGateMessage(venueId, 'CFDI', 'La retención en ventas')
       if (gate) return text({ ok: false, planRequired: true, feature: 'CFDI', error: gate })
-      if (isrRetenido === undefined && ivaRetenido === undefined && nota === undefined)
-        return text({ ok: false, error: 'Falta cuánto te retuvieron: pregunta el ISR, el IVA o los dos.' })
+      // La primera vez del mes van los dos: el que falte quedaría en $0, como si no hubiera, y dejaría de salir «Sin capturar».
+      const falta = [isrRetenido === undefined && 'el ISR', ivaRetenido === undefined && 'el IVA'].filter(Boolean)
+      if (falta.length === 2 || (falta.length === 1 && !(await getSalesRetention(venueId, period)).hasEntry))
+        return text({
+          ok: false,
+          error: `No se guardó: falta cuánto le retuvieron en ese mes; pregunta ${falta.join(' y ')} (0 si ninguno).`,
+        })
       const cents = (pesos?: number) => pesos && Math.round(pesos * 100) // lo que no dijo se queda sin mandar
       const r = await setSalesRetention(
         venueId,
