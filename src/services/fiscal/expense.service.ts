@@ -477,6 +477,14 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
 
   const limit = filters.limit && filters.limit > 0 ? Math.min(filters.limit, 500) : 200
   // En la misma foto: una factura que entra entre las dos lecturas saldría en el resumen y no en la lista.
+  // La suma va aparte porque dentro del arreglo TypeScript pierde su tipo; no se manda a la base hasta la transacción.
+  const sumaPorDeducible = prisma.expense.groupBy({
+    by: ['deducible'],
+    where,
+    orderBy: { deducible: 'asc' },
+    _sum: { totalCents: true, ivaCents: true, subtotalCents: true, descuentoCents: true, iepsCents: true },
+    _count: { _all: true },
+  })
   const [filas, grupos] = await prisma.$transaction(
     [
       prisma.expense.findMany({
@@ -484,13 +492,7 @@ export async function listExpenses(venueId: string, filters: ListExpensesFilters
         orderBy: [{ fechaEmision: 'desc' }, { id: 'desc' }],
         take: limit + 1, // la de sobra sólo dice si hay más
       }),
-      prisma.expense.groupBy({
-        by: ['deducible'],
-        where,
-        orderBy: { deducible: 'asc' },
-        _sum: { totalCents: true, ivaCents: true, subtotalCents: true, descuentoCents: true, iepsCents: true },
-        _count: { _all: true },
-      }),
+      sumaPorDeducible,
     ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
