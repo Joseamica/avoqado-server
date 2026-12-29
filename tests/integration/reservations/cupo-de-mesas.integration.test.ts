@@ -552,6 +552,17 @@ it('el último día que se puede reservar sólo salen las horas que de verdad se
 })
 
 /** Con el reloj a media tarde: lo que la CLIENTA no puede ver desde su casa. */
+it('RECEPCIÓN cambia de hora a un grupo de 6 y el panel no manda cuántos son: se cuentan los suyos, no uno (r17, qué sobra)', async () => {
+  await ajustes({ tableDurationMin: null })
+  const [a] = await mesas([6])
+  const suya = (await recepcion(6, h(14), { tableId: a.id })).body
+  await recepcion(6, h(20, 15), { tableId: a.id, duration: 150, endsAt: h(22, 45) })
+  const deMesa = { reservationId: suya.id }
+  expect(await mesasLibres(iso(17, 30), deMesa)).toEqual([a.id])
+  expect((await mesasLibres(iso(18), { ...deMesa, partySize: '6' })) ?? []).toEqual([])
+  expect((await mesasLibres(iso(18), deMesa)) ?? []).toEqual([]) // seis se quedan 2 h 30: chocan con las 20:15
+})
+
 describe('quién está sentado ahora', () => {
   beforeEach(() => ajustes({ tableDurationMin: null }))
 
@@ -1207,6 +1218,34 @@ describe('quién está sentado ahora', () => {
         expect((await prisma.order.findUniqueOrThrow({ where: { id: enA } })).covers).toBe(cuentaOtra)
         expect(await loQueSale()).toEqual(antes)
         expect((await reservar(cuantos, h(19, 45))).status).toBe(seOfrece ? 201 : 409)
+      },
+    )
+
+    it.each([
+      ['reservaron 8 y la otra cuenta dice 4: siguen siendo 8 y ocupan las dos de 4', 8, 4, false],
+      ['reservaron 2 y la otra cuenta dice 6: son 6 y ocupan las dos de 4', 2, 6, false],
+      ['reservaron 4 y la otra cuenta dice 2: siguen siendo 4 y sólo ocupan la suya', 4, 2, true],
+    ])(
+      'a la cuenta de una reserva le juntan otra del mismo grupo y pasa el servicio por grupo con su número: juntar nunca baja cuántos son · %s (r17 #2)',
+      async (_, reservaron, dice, seOfrece) => {
+        await ajustes({ tableDurationMin: 120 })
+        const cargo = await prisma.serviceCharge.create({
+          data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10, autoApplyMinCovers: 2 },
+        })
+        const [a] = await mesas([4, 4])
+        const suya = (await recepcion(reservaron as number, h(18), { duration: 120, endsAt: h(20) })).body
+        const cuenta = await llego(a.id, h(18), suya.id)
+        const bebidas = await otraCuenta(a.id, h(18, 10), dice as number)
+        const precio = { quantity: 1, unitPrice: 100, taxAmount: 0, total: 100, productName: 'Café' }
+        await prisma.orderItem.createMany({ data: [cuenta, bebidas].map(orderId => ({ orderId, ...precio })) })
+        const delCargo = { serviceChargeId: cargo.id, name: 'Servicio', type: 'PERCENTAGE' as const, value: 10, amount: 10 }
+        await prisma.orderServiceCharge.create({ data: { orderId: bebidas, isAutomatic: true, ...delCargo } })
+        await mergeOrders(venueId, cuenta, bebidas)
+        expect((await prisma.order.findUniqueOrThrow({ where: { id: cuenta } })).covers).toBe(dice)
+        son(18, 30)
+        expect((await horas(4)).includes(iso(19))).toBe(seOfrece)
+        expect(!!(await mesasLibres(iso(19), { partySize: '4' }))?.length).toBe(seOfrece)
+        expect((await reservar(4, h(19))).status).toBe(seOfrece ? 201 : 409)
       },
     )
 

@@ -567,7 +567,7 @@ export async function getAvailableSlots(
     // only considered when the caller asked for a specific staff member;
     // venue-master blocks always apply.
     const overlappingExternal = externalBlocks.some(b => b.startsAt < slotBlockedEnd && b.endsAt > slotStart)
-    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas: clienta ?? options.partySize ?? 1 }
+    const enEsteRato = { inicio: slotStart.getTime(), fin: slotBlockedEnd.getTime(), personas }
     if (overlappingExternal) {
       continue
     }
