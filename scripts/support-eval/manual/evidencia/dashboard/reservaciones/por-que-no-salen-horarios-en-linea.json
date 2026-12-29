@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 316,
+      "linea": 360,
       "cita": "while (cursor.getTime() + antesDeCerrar * 60000 <= turno.endsAt.getTime()) {"
     },
     {
@@ -276,7 +276,7 @@
     {
       "ruta": "Paso 2: día cerrado = sin horarios",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 300
+      "linea": 344
     },
     {
       "ruta": "Paso 2: el día se marca con una casilla",
@@ -286,12 +286,12 @@
     {
       "ruta": "Paso 3: aviso mínimo",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 307
+      "linea": 351
     },
     {
       "ruta": "Paso 3: horarios antes del aviso no entran (citas)",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 317
+      "linea": 361
     },
     {
       "ruta": "Paso 3 (T11-7): la consulta de clases por día y servicio no usa el aviso mínimo, por eso la frase dice «de cita»",
@@ -306,12 +306,12 @@
     {
       "ruta": "Paso 4: sin personal libre el horario no sale",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 574
+      "linea": 633
     },
     {
       "ruta": "Paso 6: clases salen de las sesiones creadas",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 644
+      "linea": 703
     },
     {
       "ruta": "Problema: el personal y su horario están en la pestaña Citas de Ajustes › General",
@@ -401,7 +401,7 @@
     {
       "ruta": "Problema: al cambiar de hora sin su mesa libre, queda sin mesa",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 3158
+      "linea": 3156
     },
     {
       "ruta": "Problema: 2 h hasta 4, 2 h 30 hasta 6 y 3 h de 7 en adelante, o los minutos de «Duración de la mesa»",
@@ -411,7 +411,7 @@
     {
       "ruta": "Problema: se llega hasta una hora antes de cerrar",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 316
+      "linea": 360
     },
     {
       "ruta": "Problema: cuenta la gente sentada con su cuenta abierta",
@@ -451,7 +451,7 @@
     {
       "ruta": "Problema: la noche completa sale al elegir el día en que abre",
       "archivo": "avoqado-server/src/services/dashboard/reservationAvailability.service.ts",
-      "linea": 300
+      "linea": 344
     },
     {
       "ruta": "Problema: si el negocio cambió la duración con la página abierta, no se guarda y se le dice",
