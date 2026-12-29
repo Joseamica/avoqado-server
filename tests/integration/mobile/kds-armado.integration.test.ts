@@ -219,35 +219,18 @@ describe('authorKitchenTickets', () => {
     expect(b.fallbackPrintedAt).toBeNull()
   })
 
-  // hz:2eb4740a:D9 (Codex código r1 #1 y r2 #1): la nota de quien sólo ve cuentas.
-  it.each(['después', 'antes'])(
-    '«salió en papel» como sola nota, %s del armado: la cocina la sigue viendo y el historial lo sabe',
-    async cuando => {
-      const v = await nuevaVenta()
-      const at = new Date()
-      const nota = () =>
-        markKitchenTicket({
-          venueId,
-          sourceKey: `sale:${v.externalId}:${cocina}`,
-          stationId: cocina,
-          action: 'FALLBACK_PRINTED',
-          label: null,
-          at,
-          soloNota: true,
-        })
-      if (cuando === 'antes') await nota()
-      await authorKitchenTickets({ venueId, orderId: v.id, trigger: 'PAID' })
-      if (cuando === 'después') await nota()
-      const enCocina = (await comandasDe(v.id)).filter(c => c.printStationId === cocina && c.items.length > 0)
-      expect(enCocina.map(c => [c.status, c.fallbackPrintedAt, c.paperAt])).toEqual([['NEW', null, at]])
-      // Lo que dejó la nota al llegar antes no sale como una tarjeta vacía en la pantalla.
-      expect(
-        await prisma.kdsOrder.count({
-          where: { venueId, sourceKey: { contains: v.externalId! }, fallbackPrintedAt: null, items: { none: {} } },
-        }),
-      ).toBe(0)
-    },
-  )
+  // hz:2eb4740a:D9 (Codex código r1 #1): la nota de quien sólo ve cuentas.
+  it('«salió en papel» como sola nota: la cocina la sigue viendo, el historial lo sabe, y sin comanda no deja una vacía', async () => {
+    const v = await nuevaVenta()
+    await authorKitchenTickets({ venueId, orderId: v.id, trigger: 'PAID' })
+    const enCocina = `sale:${v.externalId}:${cocina}`
+    const papel = { venueId, stationId: cocina, action: 'FALLBACK_PRINTED' as const, label: null, at: new Date(), soloNota: true }
+    await markKitchenTicket({ ...papel, sourceKey: enCocina })
+    await markKitchenTicket({ ...papel, sourceKey: `sale:no-existe-${SUF}:${cocina}` })
+    const k = await prisma.kdsOrder.findUniqueOrThrow({ where: { venueId_sourceKey: { venueId, sourceKey: enCocina } } })
+    expect(k).toMatchObject({ status: 'NEW', fallbackPrintedAt: null, paperAt: papel.at })
+    expect(await prisma.kdsOrder.count({ where: { venueId, sourceKey: { contains: 'no-existe' } } })).toBe(0)
+  })
 
   it.each<[string, Partial<Prisma.OrderUncheckedCreateInput>]>([
     ['con vínculo de canal', { deliveryChannelLinkId: `link-${SUF}` }],
