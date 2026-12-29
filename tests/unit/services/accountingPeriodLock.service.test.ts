@@ -60,6 +60,28 @@ describe('isPeriodLocked', () => {
 })
 
 describe('closePeriod', () => {
+  beforeEach(() => p.accountingPeriodLock.findUnique.mockResolvedValue(null))
+
+  it.each([['cierre mensual'], [undefined]])(
+    '🔴 ya estaba cerrado → no escribe nada (conserva motivo, fecha y quién) y lo dice (motivo: %s)',
+    async motivo => {
+      p.accountingPeriodLock.findUnique.mockResolvedValue({ status: 'CLOSED' })
+      const r = await closePeriod('v1', '2026-05', { staffId: 's2' }, motivo)
+      expect(r).toEqual({ needsFiscalSetup: false, period: '2026-05', status: 'CLOSED', sinCambios: true })
+      expect(p.accountingPeriodLock.upsert).not.toHaveBeenCalled()
+      expect(p.accountingPeriodLock.update).not.toHaveBeenCalled()
+      expect(mLog).not.toHaveBeenCalled()
+    },
+  )
+  it('estaba reabierto → se vuelve a cerrar con su motivo nuevo + bitácora', async () => {
+    p.accountingPeriodLock.findUnique.mockResolvedValue({ status: 'OPEN' })
+    const r = await closePeriod('v1', '2026-05', { staffId: 's' }, 'corregido')
+    expect(r).toEqual({ needsFiscalSetup: false, period: '2026-05', status: 'CLOSED' })
+    expect(p.accountingPeriodLock.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.objectContaining({ status: 'CLOSED', closedById: 's', reason: 'corregido' }) }),
+    )
+    expect(mLog).toHaveBeenCalledTimes(1)
+  })
   it('cierra (upsert CLOSED) por (org,rfc,period) + bitácora', async () => {
     const r = await closePeriod('v1', '2026-05', { staffId: 's' }, 'cierre mensual')
     expect(r.status).toBe('CLOSED')
