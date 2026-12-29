@@ -5,10 +5,15 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { sinRuido } from '../decimales'
 import { createGuard } from '../guard'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { isWholeCents } from '@/services/product-variants/variantNaming'
 import { auditMcpWrite } from '../audit'
-import { createPaymentLink, updatePaymentLink } from '@/services/dashboard/paymentLink.service'
+import {
+  createPaymentLink,
+  exigirImporteDentroDelTope,
+  exigirLigaEditable,
+  updatePaymentLink,
+} from '@/services/dashboard/paymentLink.service'
 import { paymentLinkDiscountInput } from '@/schemas/dashboard/paymentLink.schema'
 import {
   BASE_LIGA_ABIERTA,
@@ -275,6 +280,8 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         })
       }
       if (!confirm) {
+        const no = await noSePuede(() => exigirImporteDentroDelTope('FIXED', amount))
+        if (no) return no
         const amountLabel =
           amount !== undefined ? `monto fijo $${amount.toFixed(2)} ${currency ?? 'MXN'}` : 'monto ABIERTO (el pagador elige cuánto)'
         const purposeLabel = purpose === 'donation' ? 'donativo' : 'pago'
@@ -384,10 +391,10 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('customers:read', venueId)
       exigirPermisosDeDescuento(guard, venueId, discount) // antes del preview y del confirm
       // Con su llave, la liga que ya se creó se contesta tal cual aunque el descuento o la ficha hayan cambiado después.
-      const yaCreada =
-        confirm &&
+      const conEsaLlave =
         creationKey &&
         (await prisma.paymentLink.findFirst({ where: { venueId, createdById: scope.staffId, creationKey }, select: { id: true } }))
+      const yaCreada = confirm && conEsaLlave
       let descuento: Awaited<ReturnType<typeof previewDeDescuento>> = null
       let customer: { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null } | null =
         null
@@ -410,6 +417,8 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
         if (otro) return otro
       }
       if (!confirm) {
+        const no = conEsaLlave ? null : await noSePuede(() => exigirImporteDentroDelTope('FIXED', amount))
+        if (no) return no
         siSeRepite()
         return text({
           requiresConfirmation: true,
@@ -500,12 +509,15 @@ export function registerPaymentLinkTools(server: McpServer, scope: McpScope) {
       // No se puede quitar después: si la liga ya es otra cosa (p. ej. reutilizable), sus pagos caerían en esta ficha (Codex r10 #2).
       const otro = cayoEnOtro([link.title, link.status, link.isReusable, customer.id])
       if (otro) return otro
-      if (!confirm)
+      if (!confirm) {
+        const no = await noSePuede(() => exigirLigaEditable(link.status))
+        if (no) return no
         return text({
           requiresConfirmation: true,
           preview: { venueId, linkId, title: link.title, status: link.status, isReusable: link.isReusable, customer },
           message: 'Confirma agregar el cliente. Contará para los pagos que empiecen después; no se podrá cambiar.',
         })
+      }
       try {
         const link = await updatePaymentLink(venueId, linkId, { customerId }, scope.staffId, () =>
           auditMcpWrite(scope, {

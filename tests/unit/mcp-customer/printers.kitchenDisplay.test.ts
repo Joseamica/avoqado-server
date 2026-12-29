@@ -35,6 +35,7 @@ jest.mock('@/mcp/requireWriteScopeAlways', () => ({
   requireWriteScopeAlways: (...a: unknown[]) => mockWriteScope(...(a as [])),
 }))
 jest.mock('@/services/dashboard/printStation.dashboard.service', () => ({
+  exigirPantallaPosible: jest.fn(),
   KITCHEN_DISPLAY_NOT_READY_NOTICE:
     'La pantalla de cocina todavía no está lista para clientes. Antes de prenderla a un cliente, falta la etapa 3 (docs/superpowers/specs/2026-09-24-pantalla-de-cocina-como-estacion-design.md §6).',
   listStations: (...a: unknown[]) => mockList(...(a as [])),

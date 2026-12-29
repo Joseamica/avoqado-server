@@ -639,32 +639,14 @@ export const CUSTOMER_EMAIL_TAKEN = 'CUSTOMER_EMAIL_TAKEN'
 export const CUSTOMER_DELETED = 'CUSTOMER_DELETED'
 export const CLIENTE_ELIMINADO = 'Este cliente fue eliminado.'
 
-export async function updateCustomer(venueId: string, customerId: string, data: UpdateCustomerRequest, performedBy?: string) {
-  // Check if customer exists and belongs to this venue
-  const existingCustomer = await prisma.customer.findFirst({
-    where: {
-      id: customerId,
-      venueId, // ✅ CRITICAL: Multi-tenant filter
-    },
-  })
-
-  if (!existingCustomer) {
-    throw new NotFoundError('El cliente no existe')
-  }
-  // hz:575c6f3a:D1: editar nunca revive ni le devuelve el teléfono a una ficha eliminada; eliminar es «Eliminar» (con sus frenos).
-  if (!existingCustomer.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
-  if (data.active === false) throw new BadRequestError('Para eliminar a un cliente usa «Eliminar cliente».')
-
-  // D15: el panel manda "" en el campo que la persona dejó vacío. Si el cliente no tenía ese dato, no cambia nada; si lo
-  // tenía, no se borra (igual que el POS: los datos de contacto no se vacían) y se dice, en vez de fingir que se guardó.
-  if (data.email === '' && existingCustomer.email) {
-    throw new BadRequestError('El correo del cliente no se puede borrar; escribe uno nuevo o déjalo como estaba')
-  }
-  if (data.phone === '' && existingCustomer.phone) {
-    throw new BadRequestError('El teléfono del cliente no se puede borrar; escribe uno nuevo o déjalo como estaba')
-  }
+/** El correo y el teléfono nuevos no son de otra ficha del negocio. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function exigirContactoLibre(
+  venueId: string,
+  existingCustomer: { id: string; email: string | null; phone: string | null },
+  data: { email?: string | null; phone?: string | null },
+): Promise<void> {
+  const customerId = existingCustomer.id
   const phone = data.phone || undefined
-
   // Normalize email to lowercase for consistent lookups
   const normalizedEmail = data.email?.toLowerCase() || undefined
   const existingNormalizedEmail = existingCustomer.email?.toLowerCase()
@@ -701,6 +683,36 @@ export async function updateCustomer(venueId: string, customerId: string, data: 
       throw new BadRequestError(`Ya existe un cliente con el teléfono ${phone} en este negocio`, CUSTOMER_PHONE_TAKEN)
     }
   }
+}
+
+export async function updateCustomer(venueId: string, customerId: string, data: UpdateCustomerRequest, performedBy?: string) {
+  // Check if customer exists and belongs to this venue
+  const existingCustomer = await prisma.customer.findFirst({
+    where: {
+      id: customerId,
+      venueId, // ✅ CRITICAL: Multi-tenant filter
+    },
+  })
+
+  if (!existingCustomer) {
+    throw new NotFoundError('El cliente no existe')
+  }
+  // hz:575c6f3a:D1: editar nunca revive ni le devuelve el teléfono a una ficha eliminada; eliminar es «Eliminar» (con sus frenos).
+  if (!existingCustomer.active) throw new ConflictError(CLIENTE_ELIMINADO, CUSTOMER_DELETED)
+  if (data.active === false) throw new BadRequestError('Para eliminar a un cliente usa «Eliminar cliente».')
+
+  // D15: el panel manda "" en el campo que la persona dejó vacío. Si el cliente no tenía ese dato, no cambia nada; si lo
+  // tenía, no se borra (igual que el POS: los datos de contacto no se vacían) y se dice, en vez de fingir que se guardó.
+  if (data.email === '' && existingCustomer.email) {
+    throw new BadRequestError('El correo del cliente no se puede borrar; escribe uno nuevo o déjalo como estaba')
+  }
+  if (data.phone === '' && existingCustomer.phone) {
+    throw new BadRequestError('El teléfono del cliente no se puede borrar; escribe uno nuevo o déjalo como estaba')
+  }
+  const phone = data.phone || undefined
+  const normalizedEmail = data.email?.toLowerCase() || undefined
+  const existingNormalizedEmail = existingCustomer.email?.toLowerCase()
+  await exigirContactoLibre(venueId, existingCustomer, data)
 
   // Validate customerGroupId if provided
   if (data.customerGroupId) {

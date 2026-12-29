@@ -29,6 +29,7 @@ import { abrirCasosDeAnticiposSinRespuesta } from './anticiposSinRespuesta'
 import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
 import { abrirCasosDePagadosSinLlegada } from './pagadosSinLlegada'
 import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
+import { abrirCasosDeDoblesDevoluciones } from './dobleDevolucion'
 import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
 /**
@@ -727,6 +728,8 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['clientesEliminadosConDinero', 'clientes eliminados con dinero', () => abrirCasosDeClientesEliminadosConDinero()],
   // hz:be9ff982:D1: el pedido pagado «al llegar» que venció sin llegada y nadie resolvió (su transacción corta, en pagadosSinLlegada.ts).
   ['pagadosSinLlegada', 'pagados sin llegada', () => abrirCasosDePagadosSinLlegada()],
+  // hz:dbbb9a75:D5: la terminal registró un reembolso y esa compra ya tenía otro por otro medio (dobleDevolucion.ts).
+  ['doblesDevoluciones', 'dobles devoluciones con la terminal', () => abrirCasosDeDoblesDevoluciones()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))

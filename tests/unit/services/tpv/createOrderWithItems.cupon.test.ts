@@ -194,3 +194,16 @@ it('Codex r3 #7: el reintento con la misma llave que choca con el apartado de SU
   expect(r.id).toBe('order-ganadora')
   expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
+
+it('hz:2eb4740a:D4 · puesto a las 6:59 y cobrado a las 7:10 en la terminal: la venta entra con su cupón', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-29T01:10:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
+  try {
+    conDescuento(
+      descuento({ daysOfWeek: [1, 2, 3, 4, 5], timeFrom: '17:00', timeUntil: '19:00', venue: { timezone: 'America/Mexico_City' } }),
+    )
+    await venta()
+    expect(creadas[0]).toMatchObject({ couponCodeId: 'cup-1' })
+  } finally {
+    jest.useRealTimers()
+  }
+})

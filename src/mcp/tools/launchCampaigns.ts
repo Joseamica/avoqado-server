@@ -18,11 +18,12 @@ import { z } from 'zod'
 import type { LaunchCampaignVertical } from '@prisma/client'
 import type { McpScope } from '../scope'
 import { cayoEnOtro, porQueNo } from '../loQueSeVio'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import {
   createLaunchCampaign,
   endLaunchCampaign,
+  exigirEstado,
   getLaunchCampaignDetail,
   listLaunchCampaigns,
   listRedemptions,
@@ -36,6 +37,7 @@ import { LAUNCH_CAMPAIGN_SELECT } from '@/services/launchCampaigns/launchCampaig
 import { activateLaunchCampaign, previewLaunchOffer } from '@/services/launchCampaigns/launchCampaignStripe.service'
 import { launchOfferAvailability, type LaunchOfferUnavailableReason } from '@/services/launchCampaigns/launchOfferMath'
 import { CAMPAIGN_CHANNEL_VALUES, CAMPAIGN_STATUS_VALUES, CAMPAIGN_VERTICAL_VALUES } from '@/services/launchCampaigns/launchCampaignEnums'
+import { VIGENCIA_AL_REVES } from '@/services/launchCampaigns/launchCampaign.schema'
 import { hybridOfferPreviewBody } from '@/services/launchCampaigns/hybridOffer.schema'
 import { reviewHybridCampaignOffer } from '@/services/launchCampaigns/hybridCampaign.service'
 
@@ -201,6 +203,7 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
       })
 
       if (!args.confirm) {
+        if (!(new Date(args.validFrom) < new Date(args.validUntil))) return text({ ok: false, error: VIGENCIA_AL_REVES })
         return text({
           ok: true,
           requiresConfirmation: true,
@@ -277,6 +280,9 @@ export function registerLaunchCampaignTools(server: McpServer, scope: McpScope):
       if (otro) return otro
 
       if (!confirm) {
+        const no =
+          action === 'activate' ? null : await noSePuede(() => exigirEstado(ficha.status, action === 'pause' ? 'pausar' : 'terminar'))
+        if (no) return no
         const siguiente = action === 'activate' ? 'ACTIVE' : action === 'pause' ? 'PAUSED' : 'ENDED'
         let preview: Record<string, unknown> = {}
         if (action === 'activate') {

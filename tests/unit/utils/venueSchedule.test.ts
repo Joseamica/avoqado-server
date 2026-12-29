@@ -13,7 +13,7 @@
  *    a medianoche, justo cuando la gente lo está usando.
  */
 
-import { isWithinVenueSchedule } from '@/utils/datetime'
+import { horarioEnPalabras, isWithinVenueSchedule } from '@/utils/datetime'
 
 const MX = 'America/Mexico_City'
 
@@ -191,5 +191,24 @@ describe('un solo formateador por zona (el horario se evalúa miles de veces por
     const espia = jest.spyOn(Intl, 'DateTimeFormat')
     expect(evaluar(aLas('19:00'), instante, variante(0))).toBe(true)
     expect(espia).toHaveBeenCalledTimes(1) // la primera variante ya salió del caché
+  })
+})
+
+describe('horarioEnPalabras — el horario como lo lee la cajera (hz:2eb4740a:D4, las palabras de D2)', () => {
+  it.each([
+    [[1, 2, 3, 4, 5], '17:00', '19:00', 'lun a vie, de 5:00 pm a 7:00 pm'],
+    [[5, 4, 3, 2, 1], '09:30', '12:00', 'lun a vie, de 9:30 am a 12:00 pm'],
+    [[], '17:00', '19:00', 'todos los días, de 5:00 pm a 7:00 pm'],
+    [[0, 1, 2, 3, 4, 5, 6], '00:00', '02:15', 'todos los días, de 12:00 am a 2:15 am'],
+    [[0, 6], null, null, 'sáb y dom'],
+    [[1, 3, 5], null, null, 'lun, mié y vie'],
+    [[2], '22:00', '02:00', 'mar, de 10:00 pm a 2:00 am'],
+    [[5, 6, 0], null, null, 'vie a dom'],
+    [[6, 0, 1], null, null, 'sáb a lun'],
+    [[1, 2, 3, 6], null, null, 'lun, mar, mié y sáb'],
+    // Una sola orilla no limita la hora (así lo mide `isWithinVenueSchedule`): no se anuncia.
+    [[1], '17:00', null, 'lun'],
+  ])('%j %s–%s → %s', (daysOfWeek, timeFrom, timeUntil, texto) => {
+    expect(horarioEnPalabras({ daysOfWeek, timeFrom, timeUntil })).toBe(texto)
   })
 })

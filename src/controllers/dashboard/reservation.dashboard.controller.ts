@@ -283,6 +283,8 @@ export async function updateReservation(req: Request, res: Response, next: NextF
       data,
       { writeOrigin: 'DASHBOARD', allowOverCapacity },
       userId,
+      // Sólo las apps llegan aquí: el panel no edita reservas (medido el 28-dic-2026).
+      { desdeLaApp: true },
     )
     res.json(reservation)
   } catch (error) {

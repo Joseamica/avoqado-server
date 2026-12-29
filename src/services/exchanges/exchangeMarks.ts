@@ -150,7 +150,12 @@ export async function cuentasDeLaCompra(
   venueId: string,
   orderId: string,
 ): Promise<string[]> {
-  const cuentas = await db.$queryRaw<Array<{ id: string }>>`
+  const cuentas = await db.$queryRaw<Array<{ id: string }>>`${sqlCuentasDeLaCompra(Prisma.sql`${venueId}`, Prisma.sql`${orderId}`)}`
+  return cuentas.map(c => c.id)
+}
+
+/** La misma compra en SQL: la usa también el detector que la cruza con cada devolución de la terminal (`moneyCases/dobleDevolucion.ts`). */
+export const sqlCuentasDeLaCompra = (venueId: Prisma.Sql, orderId: Prisma.Sql): Prisma.Sql => Prisma.sql`
     WITH RECURSIVE compra(id) AS (
       SELECT ${orderId}::text
       UNION
@@ -161,8 +166,6 @@ export async function cuentasDeLaCompra(
       JOIN "Payment" otro ON otro.id IN (l."originPaymentId", l."creditPaymentId") AND otro."venueId" = ${venueId} AND otro."orderId" IS NOT NULL
     )
     SELECT id FROM compra`
-  return cuentas.map(c => c.id)
-}
 
 /**
  * hz:801a9cf9:D2: las cuentas de la compra, ya con la primera de todas bloqueada. Quien llama trae el candado de `orderId`, calculado antes de

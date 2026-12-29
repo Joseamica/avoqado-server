@@ -43,6 +43,19 @@ type StockAdjustmentInTx = Omit<AdjustInventoryStockDto, 'quantity' | 'unitCost'
 }
 
 /**
+ * La VENTA deja stock negativo a propósito (Square-parity 2026-08-12), así que un producto en −3 tiene que poderse CORREGIR con
+ * ajustes manuales en ambas direcciones. Lo único prohibido es que un ajuste manual lleve un stock ≥ 0 a negativo: eso es un typo,
+ * no una corrección; el camino legítimo hacia negativo es la venta.
+ */
+export function exigirQueAlcance(previousStock: Prisma.Decimal, newStock: Prisma.Decimal): void {
+  if (newStock.greaterThanOrEqualTo(0) || previousStock.lessThan(0)) return
+  throw new AppError(
+    `No alcanza el inventario: hay ${previousStock} y el ajuste quita ${previousStock.sub(newStock)}. Si alguien vendió o ajustó mientras tanto, actualiza la pantalla.`,
+    400,
+  )
+}
+
+/**
  * El cuerpo transaccional de `adjustInventoryStock`, extraído para que otro
  * servicio (la merma desde el POS) descuente el producto DENTRO de su propia
  * transacción. Sin `waste`, escribe exactamente el mismo movimiento que antes.
@@ -70,18 +83,8 @@ export async function adjustInventoryStockInTx(
   const newStock = updated.currentStock
   const previousStock = newStock.sub(data.quantity)
 
-  // La VENTA deja stock negativo a propósito (Square-parity 2026-08-12), así
-  // que un producto en −3 tiene que poderse CORREGIR con ajustes manuales en
-  // ambas direcciones. Lo único que sigue prohibido es que un ajuste manual
-  // lleve un stock ≥ 0 a negativo — eso es un typo, no una corrección; el
-  // camino legítimo hacia negativo es la venta. El throw dentro de la tx
-  // revierte el increment.
-  if (newStock.lessThan(0) && previousStock.greaterThanOrEqualTo(0)) {
-    throw new AppError(
-      `No alcanza el inventario: hay ${previousStock} y el ajuste quita ${previousStock.sub(newStock)}. Si alguien vendió o ajustó mientras tanto, actualiza la pantalla.`,
-      400,
-    )
-  }
+  // El throw dentro de la tx revierte el increment.
+  exigirQueAlcance(previousStock, newStock)
 
   // A centavos, como lo guarda la columna: $0.004 queda en $0.00 y se trata como regalo (hz:5b427945:D3).
   const unitCost = data.unitCost != null ? new Prisma.Decimal(data.unitCost).toDecimalPlaces(2) : undefined

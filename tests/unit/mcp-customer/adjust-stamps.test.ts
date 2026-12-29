@@ -24,6 +24,7 @@ jest.mock('@/mcp/guard', () => ({
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/wallet/stampLedger.service', () => ({
+  exigirTotalPosible: jest.fn(),
   adjustStamps: (...a: unknown[]) => mockAdjust(...(a as [])),
   getStampCardStatus: (...a: unknown[]) => mockStatus(...(a as [])),
   contarVersionDeCartilla: (...a: unknown[]) => mockVersion(...(a as [])),

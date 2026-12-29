@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import * as merchantAccountService from '../../services/superadmin/merchantAccount.service'
+import { crearCostoSiNoRigeNinguno } from '../../services/superadmin/providerCostStructure.service'
 import * as settlementConfigService from '../../services/superadmin/settlementConfiguration.service'
 import logger from '../../config/logger'
 import { logAction } from '../../services/dashboard/activity-log.service'
@@ -1683,6 +1685,19 @@ export async function batchAssignTerminals(req: Request, res: Response, next: Ne
   }
 }
 
+/** Lo que rige HOY de una cuenta, con la regla del cobro (`findActiveProviderCostStructure`): sin esto, un costo o un plazo
+ *  programado para después salía como el de hoy (na86e4ce). De la más nueva a la más vieja. */
+const loQueRigeHoy = () => {
+  const ahora = new Date()
+  const vigente = { effectiveFrom: { lte: ahora }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: ahora } }] }
+  return {
+    provider: true,
+    costStructures: { where: { active: true, ...vigente }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
+    // Uno por tarjeta: el anterior sigue abierto debajo del que rige (hz:a2645786:D1).
+    settlementConfigs: { where: vigente, distinct: ['cardType'], orderBy: [{ cardType: 'asc' }, { effectiveFrom: 'desc' }] },
+  } satisfies Prisma.MerchantAccountInclude
+}
+
 /**
  * GET /api/v1/superadmin/payment-setup/summary
  * Get full payment setup summary for a venue or organization
@@ -1710,25 +1725,13 @@ export async function getPaymentSetupSummary(req: Request, res: Response, next: 
         where: { venueId: id },
         include: {
           primaryAccount: {
-            include: {
-              provider: true,
-              costStructures: { where: { active: true }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-              settlementConfigs: { where: { effectiveTo: null }, orderBy: { cardType: 'asc' } },
-            },
+            include: loQueRigeHoy(),
           },
           secondaryAccount: {
-            include: {
-              provider: true,
-              costStructures: { where: { active: true }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-              settlementConfigs: { where: { effectiveTo: null }, orderBy: { cardType: 'asc' } },
-            },
+            include: loQueRigeHoy(),
           },
           tertiaryAccount: {
-            include: {
-              provider: true,
-              costStructures: { where: { active: true }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-              settlementConfigs: { where: { effectiveTo: null }, orderBy: { cardType: 'asc' } },
-            },
+            include: loQueRigeHoy(),
           },
         },
       })
@@ -1770,25 +1773,13 @@ export async function getPaymentSetupSummary(req: Request, res: Response, next: 
         where: { organizationId: id },
         include: {
           primaryAccount: {
-            include: {
-              provider: true,
-              costStructures: { where: { active: true }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-              settlementConfigs: { where: { effectiveTo: null }, orderBy: { cardType: 'asc' } },
-            },
+            include: loQueRigeHoy(),
           },
           secondaryAccount: {
-            include: {
-              provider: true,
-              costStructures: { where: { active: true }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-              settlementConfigs: { where: { effectiveTo: null }, orderBy: { cardType: 'asc' } },
-            },
+            include: loQueRigeHoy(),
           },
           tertiaryAccount: {
-            include: {
-              provider: true,
-              costStructures: { where: { active: true }, orderBy: { effectiveFrom: 'desc' }, take: 1 },
-              settlementConfigs: { where: { effectiveTo: null }, orderBy: { cardType: 'asc' } },
-            },
+            include: loQueRigeHoy(),
           },
         },
       })
@@ -2220,30 +2211,19 @@ export async function fullSetupBlumonMerchant(req: Request, res: Response, next:
         internationalRate: costStructureOverrides.internationalRate / 100,
       }
 
-      // Check if one already exists
-      const existing = await prisma.providerCostStructure.findFirst({
-        where: { merchantAccountId: merchantAccountId, active: true },
+      costStructureResult = await crearCostoSiNoRigeNinguno({
+        providerId: blumonProvider.id,
+        merchantAccountId: merchantAccountId,
+        ...rates,
+        // Flag de IVA: lo guarda tal cual venga del wizard (puede ser
+        // true / false / null = legacy/desconocido). Default null.
+        includesTax: (costStructureOverrides as any).includesTax ?? null,
+        ...((costStructureOverrides as any).taxRate !== undefined ? { taxRate: (costStructureOverrides as any).taxRate } : {}),
+        fixedCostPerTransaction: costStructureOverrides.fixedCostPerTransaction || 0,
+        monthlyFee: costStructureOverrides.monthlyFee || null,
+        proposalReference: `WIZARD-SETUP-${Date.now()}`,
+        notes: 'Creado via Payment Setup Wizard con tasas personalizadas',
       })
-
-      if (!existing) {
-        costStructureResult = await prisma.providerCostStructure.create({
-          data: {
-            providerId: blumonProvider.id,
-            merchantAccountId: merchantAccountId,
-            ...rates,
-            // Flag de IVA: lo guarda tal cual venga del wizard (puede ser
-            // true / false / null = legacy/desconocido). Default null.
-            includesTax: (costStructureOverrides as any).includesTax ?? null,
-            ...((costStructureOverrides as any).taxRate !== undefined ? { taxRate: (costStructureOverrides as any).taxRate } : {}),
-            fixedCostPerTransaction: costStructureOverrides.fixedCostPerTransaction || 0,
-            monthlyFee: costStructureOverrides.monthlyFee || null,
-            effectiveFrom: new Date(),
-            active: true,
-            proposalReference: `WIZARD-SETUP-${Date.now()}`,
-            notes: 'Creado via Payment Setup Wizard con tasas personalizadas',
-          },
-        })
-      }
     } else if (venueType || businessCategory) {
       // Auto-create via MCC lookup
       costStructureResult = await merchantAccountService.autoCreateProviderCostStructure(merchantAccountId, blumonProvider.id, {

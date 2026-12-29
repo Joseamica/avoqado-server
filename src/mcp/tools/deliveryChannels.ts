@@ -9,7 +9,7 @@ import { hasAdapter } from '@/services/delivery-channels/core/adapterRegistry'
 import { listDeliveryCashPending } from '@/services/delivery-channels/core/deliveryCashPending.service'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { text } from '../respond'
+import { noSePuede, text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { auditMcpWrite } from '../audit'
 import AppError from '@/errors/AppError'
@@ -219,7 +219,9 @@ export function registerDeliveryChannelTools(server: McpServer, scope: McpScope)
       linkId: z.string().describe('Id del canal (de delivery_channels)'),
       comanda: z.enum(['SALON', 'UNA_ESTACION']).describe('SALON = como en el salón; UNA_ESTACION = todo el pedido en una estación'),
       estacionId: z.string().optional().describe('Estación de la comanda (obligatoria con UNA_ESTACION; ver list_print_stations)'),
-      empaque: z.enum(['NEGOCIO', 'NO', 'ESTACION']).describe('NEGOCIO = como lo tenga el negocio; NO = sin empaque; ESTACION = en una estación'),
+      empaque: z
+        .enum(['NEGOCIO', 'NO', 'ESTACION'])
+        .describe('NEGOCIO = como lo tenga el negocio; NO = sin empaque; ESTACION = en una estación'),
       empaqueEstacionId: z.string().optional().describe('Estación del empaque (obligatoria con ESTACION)'),
       confirm: z.boolean().optional().describe('true sólo en la SEGUNDA llamada, para guardar'),
     },
@@ -253,7 +255,8 @@ export function registerDeliveryChannelTools(server: McpServer, scope: McpScope)
         return text({
           ok: false,
           requiresConfirmation: true,
-          mensaje: 'Vas a cambiar dónde se imprimen los pedidos de este canal (sólo papel). Vuelve a llamar con confirm:true para guardarlo.',
+          mensaje:
+            'Vas a cambiar dónde se imprimen los pedidos de este canal (sólo papel). Vuelve a llamar con confirm:true para guardarlo.',
           venueId,
           linkId,
           antes: vistaDeImpresion(link.provider, antes, estaciones),
@@ -362,7 +365,7 @@ export function registerDeliveryChannelTools(server: McpServer, scope: McpScope)
       guard.requirePermission('delivery-channels:manage', venueId) // mirror the REST route's delivery-channels:manage gate
       const gate = await planGateMessage(venueId, 'DELIVERY_CHANNELS', 'Desconectar canales de delivery') // PREMIUM tier
       if (gate) return text({ ok: false, planRequired: true, feature: 'DELIVERY_CHANNELS', error: gate })
-      const { conexionIdDe, contarPedidosEnCurso, desconectarTiendaRappi } = await import(
+      const { conexionIdDe, contarPedidosEnCurso, desconectarTiendaRappi, exigirDesconectable } = await import(
         '@/services/delivery-channels/providers/rappi/rappi.desconectar'
       )
       if (confirm !== true || !conexionId) {
@@ -372,6 +375,8 @@ export function registerDeliveryChannelTools(server: McpServer, scope: McpScope)
         })
         if (!link) throw new AppError('Canal de delivery no encontrado', 404, true, 'NOT_FOUND')
         if (link.provider !== 'RAPPI') throw new AppError('Sólo las tiendas de Rappi se desconectan desde aquí.', 400, true, 'SOLO_RAPPI')
+        const no = link.status === 'DISABLED' ? null : await noSePuede(() => exigirDesconectable(link, conexionIdDe(link)))
+        if (no) return no
         const pedidosEnCurso = (await contarPedidosEnCurso(prisma, [link.id])).get(link.id) ?? 0
         return text({
           ok: false,

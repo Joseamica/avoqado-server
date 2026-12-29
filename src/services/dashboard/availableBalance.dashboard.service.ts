@@ -3,7 +3,7 @@ import logger from '../../config/logger'
 import { Prisma, TransactionCardType, SettlementStatus, SimulationType, PaymentMethod } from '@prisma/client'
 import { NotFoundError } from '../../errors/AppError'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
-import { calculateSettlementDate, findActiveSettlementConfig } from '../payments/settlementCalculation.service'
+import { calculateSettlementDate, findActiveSettlementConfig, plazosDeHoy } from '../payments/settlementCalculation.service'
 import { addDays } from 'date-fns'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { projectPaymentSettlement, type ActiveConfig } from './settlementCalendar.dashboard.service'
@@ -490,15 +490,7 @@ export async function getBalanceByCardType(venueId: string, dateRange?: { from: 
   // on the group's OLDEST payment (deterministic; before, it was whichever row
   // the DB returned first).
   const merchantAccountIds = Array.from(new Set(cardRows.map(r => r.firstMerchantAccountId).filter(Boolean) as string[]))
-  const activeConfigs = merchantAccountIds.length
-    ? await prisma.settlementConfiguration.findMany({
-        where: {
-          merchantAccountId: { in: merchantAccountIds },
-          effectiveTo: null,
-        },
-        select: { merchantAccountId: true, cardType: true, settlementDays: true },
-      })
-    : []
+  const activeConfigs = merchantAccountIds.length ? await plazosDeHoy(merchantAccountIds) : []
   const configuredDays = new Map<string, number>() // key: `${merchantAccountId}::${cardType}`
   for (const cfg of activeConfigs) {
     configuredDays.set(`${cfg.merchantAccountId}::${cfg.cardType}`, cfg.settlementDays)

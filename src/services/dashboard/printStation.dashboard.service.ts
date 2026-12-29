@@ -298,6 +298,17 @@ export const KITCHEN_DISPLAY_NOT_READY_NOTICE =
   'La pantalla de cocina todavía no está lista para clientes. La etapa 3 se construye por fases ' +
   '(docs/superpowers/specs/2026-09-27-kds-etapa-3-design.md); hasta pasar su puerta de calidad sólo Avoqado la prende.'
 
+/** Lo que impide dejar así la pantalla de esa estación. La corre también la vista previa del asistente (hz:3d4be3d8:D1). */
+export async function exigirPantallaPosible(
+  venueId: string,
+  estacion: { sendsComanda: boolean; hasKitchenDisplay: boolean },
+  enabled: boolean,
+  performedBy?: string,
+): Promise<void> {
+  assertCabeEnSinComanda(estacion.sendsComanda, { hasKitchenDisplay: enabled })
+  if (enabled && !estacion.hasKitchenDisplay) await assertPuedePrenderPantalla(venueId, performedBy)
+}
+
 /**
  * Prende o apaga «Se atiende con pantalla de cocina» en UNA estación (etapa 3: permiso `printers:manage` en la ruta).
  * PRENDER pasa por la puerta de lanzamiento y por el plan Pro; apagar siempre se puede. Al pasar de apagada a
@@ -306,9 +317,8 @@ export const KITCHEN_DISPLAY_NOT_READY_NOTICE =
 export async function setKitchenDisplay(venueId: string, stationId: string, enabled: boolean, performedBy?: string) {
   const previous = await prisma.printStation.findFirst({ where: { id: stationId, venueId } })
   if (!previous) throw new NotFoundError('Estación no encontrada')
-  assertCabeEnSinComanda(previous.sendsComanda, { hasKitchenDisplay: enabled })
   const prende = enabled && !previous.hasKitchenDisplay
-  if (prende) await assertPuedePrenderPantalla(venueId, performedBy)
+  await exigirPantallaPosible(venueId, previous, enabled, performedBy)
   const station = await prisma.printStation.update({
     where: { id: stationId },
     data: { hasKitchenDisplay: enabled, ...(prende ? { kitchenDisplaySince: new Date() } : {}) },

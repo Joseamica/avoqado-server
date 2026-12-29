@@ -2742,6 +2742,7 @@ export async function crearVentaDeMostradorEnTx(
           input.couponCode,
           promocionesUnicas.length > 0 ? undefined : remainingAfterItemDiscounts,
           normalizedCustomerId,
+          { yaPuesto: true },
         )
       : null
   if (cupon) await apartarCupon(tx, venueId, cupon, normalizedCustomerId, simulacro ? { conCandado: false } : {})

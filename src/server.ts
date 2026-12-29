@@ -125,6 +125,7 @@ import { kdsArchiveClosedDayJob } from './jobs/kds-archive-closed-day.job'
 import { cashClosePairReconcilerJob } from './jobs/cash-close-pair-reconciler.job'
 // Import the new Socket.io system
 import { initializeSocketServer, shutdownSocketServer } from './communication/sockets'
+import { vigilarRelevo } from './communication/sockets/relevoDeServidor'
 // Import Firebase Admin initialization
 import { getStorageBucket, initializeFirebase } from './config/firebase'
 import { iniciarCajaNegra } from './observability/cajaNegra'
@@ -938,6 +939,7 @@ const startApplication = async (retries = 3) => {
       } else {
         initializeSocketServer(httpServer)
         logger.info('✅ Socket.IO server initialized')
+        vigilarRelevo()
       }
     }
   } catch (error) {

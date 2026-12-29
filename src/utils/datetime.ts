@@ -92,6 +92,15 @@ export function venueStartOfDay(timezone: string = DEFAULT_TIMEZONE, referenceDa
 }
 
 /**
+ * Desde qué instante rige una tarifa, un costo o un plazo. El panel manda el DÍA elegido como medianoche UTC, que en México son las
+ * 6 p. m. de la víspera: esa noche ya se cobraba con la nueva (hz:a2645786:D3). Un día empieza a las 0:00 de México; con hora es «desde
+ * ahora» y se respeta. Una fila que ya estaba guardada a medianoche UTC conserva su instante: ahí mismo terminó la anterior.
+ */
+export function inicioDeVigencia(fecha: Date): Date {
+  return fecha.getTime() % 86_400_000 === 0 ? fromZonedTime(`${fecha.toISOString().slice(0, 10)}T00:00:00`, DEFAULT_TIMEZONE) : fecha
+}
+
+/**
  * Get end of day in venue timezone, converted to real UTC for Prisma queries.
  *
  * Example: venueEndOfDay('America/Mexico_City') on Feb 6
@@ -823,4 +832,28 @@ export function isWithinVenueSchedule(schedule: VenueSchedule, now: Date, timezo
     return appliesOn((local.day + 6) % 7) // arrancó ayer
   }
   return false
+}
+
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
+
+/**
+ * La misma ventana, como la lee una persona: «lun a vie, de 5:00 pm a 7:00 pm» (hz:2eb4740a:D4). Tres o más días seguidos van como
+ * rango, también si cruzan el domingo («vie a dom»). Con una sola orilla no hay hora que decir: `isWithinVenueSchedule` tampoco la mide.
+ */
+export function horarioEnPalabras({ daysOfWeek, timeFrom, timeUntil }: VenueSchedule): string {
+  const dias = [1, 2, 3, 4, 5, 6, 0].filter(dia => daysOfWeek.includes(dia))
+  const inicios = dias.filter(dia => !dias.includes((dia + 6) % 7)) // el que no tiene a su víspera abre una racha
+  let texto = dias
+    .map(dia => DIAS_CORTOS[dia])
+    .join(', ')
+    .replace(/, ([^,]*)$/, ' y $1')
+  if (inicios.length === 0) texto = 'todos los días'
+  else if (inicios.length === 1 && dias.length > 2)
+    texto = `${DIAS_CORTOS[inicios[0]]} a ${DIAS_CORTOS[(inicios[0] + dias.length - 1) % 7]}`
+
+  const hora = (hhmm: string) => {
+    const [h, m] = hhmm.split(':')
+    return `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'am' : 'pm'}`
+  }
+  return timeFrom && timeUntil ? `${texto}, de ${hora(timeFrom)} a ${hora(timeUntil)}` : texto
 }
