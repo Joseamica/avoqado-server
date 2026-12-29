@@ -213,7 +213,7 @@ export function avisoSiNoEstaEnPesos({ expense, currency, total, tipoCambio, cfd
 }
 
 /** A qué tasa de IVA va un traslado. Una atípica cuenta como 16 % (el contador ajusta). */
-function tasaDeIva(tr: Record<string, unknown>): 'exento' | '0' | '8' | '16' {
+function tasaDeIva(tr: Record<string, string | undefined>): 'exento' | '0' | '8' | '16' {
   if (tr['@_TipoFactor'] === 'Exento') return 'exento'
   const tasa = decimal(tr['@_TasaOCuota'])
   return tasa === 0 ? '0' : tasa >= 0.075 && tasa <= 0.085 ? '8' : '16'
