@@ -72,6 +72,8 @@ export class ReservationAutoNoShowJob {
         () =>
           prisma.reservation.findMany({
             take: 500,
+            // hz:2790c379:D5: las más viejas primero. Sin orden, una que falló podía no volver a salir si hay más de 500.
+            orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
             where: {
               status: { in: ['PENDING', 'CONFIRMED'] },
               checkedInAt: null,

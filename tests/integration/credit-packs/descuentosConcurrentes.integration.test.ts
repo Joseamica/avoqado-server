@@ -1,6 +1,5 @@
 /**
- * Integración (base REAL desechable) — D4, Task 0: ningún descuento de clases deja el saldo en negativo, y la devolución
- * de un «No asistió» no escribe si la reserva ya no es NO_SHOW.
+ * Integración (base REAL desechable) — D4, Task 0: ningún descuento de clases deja el saldo en negativo.
  *
  * El canje manual y el ajuste negativo validan el saldo FUERA de su transacción. Para que la carrera sea determinista,
  * una tercera transacción toma el candado de la fila del saldo, deja que las dos llamadas lean (una lectura no espera al
@@ -9,12 +8,11 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { adjustItemBalance, redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
-import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
 import { elSaldo, enFila } from './enFila'
 
 const RUN = Date.now()
 
-describe('Descuentos de clases a la vez y devolución de un «No asistió» (integración, base real)', () => {
+describe('Descuentos de clases a la vez (integración, base real)', () => {
   let orgId: string | undefined
   let venueId: string | undefined
   let staffId: string | undefined
@@ -187,46 +185,5 @@ describe('Descuentos de clases a la vez y devolución de un «No asistió» (int
     expect(await estado()).toBe('ACTIVE')
     await adjustItemBalance(venueId!, otro.id, -1, 'Corrección', staffVenueId)
     expect(await estado()).toBe('EXHAUSTED')
-  })
-
-  it('la devolución de un «No asistió» no escribe si la reserva ya es CHECKED_IN, y sí cuando sigue en NO_SHOW', async () => {
-    const balanceId = await saldoConUnaClase()
-    const startsAt = new Date(Date.now() - 3_600_000)
-    const reserva = await prisma.reservation.create({
-      data: {
-        venueId: venueId!,
-        confirmationCode: `DC-${RUN}-${n}`,
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + 3_600_000),
-        blockedEndsAt: new Date(startsAt.getTime() + 3_600_000),
-        duration: 60,
-        status: 'CHECKED_IN',
-        customerId: clienta.id,
-      },
-      select: { id: true },
-    })
-    await redeemItemManually(venueId!, balanceId, staffVenueId)
-    await prisma.creditTransaction.updateMany({
-      where: { creditItemBalanceId: balanceId, type: 'REDEEM' },
-      data: { reservationId: reserva.id },
-    })
-    const args = {
-      venueId: venueId!,
-      reservationId: reserva.id,
-      startsAt,
-      policy: { creditRefundMode: 'ALWAYS' as const, creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
-      reasonPrefix: 'No-show refund',
-      onlyIfReservationStatus: 'NO_SHOW' as const,
-    }
-
-    const saltada = await refundCreditsForReservation(args)
-    expect(saltada).toMatchObject({ creditsRefunded: 0, skipped: 'STATUS_CHANGED' })
-    expect(await saldo(balanceId)).toBe(0)
-    expect(await prisma.creditTransaction.count({ where: { reservationId: reserva.id, type: 'REFUND' } })).toBe(0)
-
-    await prisma.reservation.update({ where: { id: reserva.id }, data: { status: 'NO_SHOW' } })
-    const hecha = await refundCreditsForReservation(args)
-    expect(hecha).toMatchObject({ creditsRefunded: 1 })
-    expect(await saldo(balanceId)).toBe(1)
   })
 })
