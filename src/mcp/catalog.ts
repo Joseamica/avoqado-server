@@ -691,7 +691,7 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
         return profile === 'directory' ? redactDirectoryResult(visible, name) : visible
       }
     const ejecutar = async (...a: any[]) => filtrarCon(a[0])(await callback(...a))
-    const run = creaSinConfirmar
+    const run: (...a: any[]) => Promise<any> = creaSinConfirmar
       ? ({ lastSeenCreationId, ...pedido }: Record<string, any>, ...resto: any[]) =>
           pedido.confirm === true
             ? ejecutar(pedido, ...resto)
