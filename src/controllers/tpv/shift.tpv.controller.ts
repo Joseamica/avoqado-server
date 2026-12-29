@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import { z } from 'zod'
 import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 
+import { exigirTerminalDeLaSucursal } from '../../services/tpv/firmaDeAutor.service'
 import * as shiftTpvService from '../../services/tpv/shift.tpv.service'
 import { ipDelCliente } from '@/utils/clientIp'
 
@@ -71,6 +72,7 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
       const actor = req.authContext?.userId
       const terminalSerial = req.authContext?.terminalSerialNumber
       if (!actor || !terminalSerial) throw new UnauthorizedError('Se requiere una persona y una terminal autenticadas para esta apertura')
+      await exigirTerminalDeLaSucursal(req, venueId)
       const shift = await shiftTpvService.openShiftForVenue(venueId, actor, data.startingCash, data.stationId, orgId, {
         operationId: data.operationId,
         localId: data.localId,
@@ -123,6 +125,7 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
       const actor = req.authContext?.userId
       const terminalSerial = req.authContext?.terminalSerialNumber
       if (!actor || !terminalSerial) throw new UnauthorizedError('Se requiere una persona y una terminal autenticadas para este cierre')
+      await exigirTerminalDeLaSucursal(req, venueId)
       operation = { ...parsed.data, terminalSerial, declaredStaffId: parsed.data.staffId }
     }
     // Permisos 4d-3: con la autorización de un gerente, el cierre tiene que traer su contrato completo y a la cajera (Codex plan r4 #1).

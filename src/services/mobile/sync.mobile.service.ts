@@ -107,7 +107,6 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_REPETIDO,
 } from '../shared/cuentaConAbono'
-import { serieBloqueada } from '../shared/terminalScopedWrites'
 import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 import { idVigente } from '@/services/customer/fichaVigente'
 import { MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK } from '../online-ordering/card/guards'
@@ -2788,17 +2787,15 @@ async function applyPayCash(
         message: 'PAY_CASH: el turno de la venta debe ser un cuid v1 del servidor',
       }
     }
-    // Sólo que la terminal sea de este negocio, no su estado ni si sigue en la lista: el efectivo ya se cobró (hz:4c6cc82a:D2 y D5).
-    const esDelNegocio =
-      (await prisma.terminal.findFirst({ where: { venueId, serialNumber: terminalSerialNumber }, select: { id: true } })) ||
-      (await serieBloqueada(terminalSerialNumber))?.venueId === venueId
-    const shift = esDelNegocio ? await prisma.shift.findFirst({ where: { id: declaredShift, venueId }, select: { id: true } }) : null
+    // hz:f41aa8e2:D1: la sesión firmada ya prueba que la terminal entró en este negocio (la ruta exige que sea el suyo). El efectivo se cobró ahí:
+    // no cuenta de quién es hoy la terminal, cómo está ni si sigue en la lista (hz:4c6cc82a:D2 y D5).
+    const shift = await prisma.shift.findFirst({ where: { id: declaredShift, venueId }, select: { id: true } })
     if (!shift)
       return {
         id: intent.id,
         status: 'REJECTED',
         errorCode: 'INVALID_PAYLOAD',
-        message: 'PAY_CASH: el turno o la terminal no pertenecen a este negocio',
+        message: 'PAY_CASH: el turno de la venta no pertenece a este negocio',
       }
     shiftIdDeLaVenta = shift.id
   }
