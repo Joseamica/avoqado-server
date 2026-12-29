@@ -11,7 +11,7 @@
  */
 import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
-import type { OrderSource, OrderType } from '@prisma/client'
+import { Prisma, type OrderSource, type OrderType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import {
   anularVentaDeCobrarAbandonada,
@@ -19,6 +19,8 @@ import {
   type Candidata,
   VentasCobrarAbandonadasJob,
 } from '@/jobs/ventas-cobrar-abandonadas.job'
+import { firmarReglaDeCaja } from '@/security'
+import { createOrderWithItems } from '@/services/mobile/order.mobile.service'
 import { esVentaDeCobrar, SQL_ES_VENTA_DE_COBRAR } from '@/services/shared/ventaDeCobrar'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { getOrders } from '@/services/tpv/order.tpv.service'
@@ -167,6 +169,8 @@ afterAll(async () => {
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
   await prisma.order.deleteMany({ where: { venueId } })
+  await prisma.product.deleteMany({ where: { venueId } })
+  await prisma.menuCategory.deleteMany({ where: { venueId } })
   await prisma.table.deleteMany({ where: { venueId } })
   await prisma.reservation.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
@@ -729,5 +733,82 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
     expect(await estado(pagarDespues)).toBe('CONFIRMED')
     expect(await estado(conDescuento)).toBe('CONFIRMED')
     expect(await estado(conPago)).toBe('CONFIRMED')
+  })
+
+  // hz:3d4be3d8:D3: el descuento que la caja puso sola no aparta ni canjea nada, y no puede tener tope: esa venta también se limpia.
+  describe('con el descuento que la caja puso sola', () => {
+    /** La venta real de la caja, dos renglones con el mismo automático de 10 %, con la tarjeta fallida y quieta hace 2 días. */
+    async function conAutomatico() {
+      const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Bebidas', slug: randomUUID() } })
+      const p = await prisma.product.create({ data: { venueId, categoryId: categoria.id, sku: randomUUID(), name: 'Café', price: 100 } })
+      const d = await prisma.discount.create({
+        data: { venueId, name: 'Diez', type: 'PERCENTAGE', value: 10, scope: 'ITEM', targetItemIds: [p.id], autoApplyInPos: true },
+      })
+      const regla = {
+        id: d.id,
+        name: 'Diez',
+        value: 10,
+        validFrom: null,
+        validUntil: null,
+        daysOfWeek: [],
+        timeFrom: null,
+        timeUntil: null,
+      }
+      const autoDiscount = { firma: firmarReglaDeCaja(venueId, regla, HACE_UNA_HORA()), addedAt: new Date().toISOString() }
+      const linea = () => ({ productId: p.id, quantity: 1, externalId: randomUUID(), autoDiscount })
+      const { id } = await createOrderWithItems(venueId, {
+        staffId,
+        source: 'AVOQADO_ANDROID',
+        payLater: false,
+        externalId: randomUUID(),
+        items: [linea(), linea()],
+      } as any)
+      await prisma.order.update({ where: { id }, data: { createdAt: HACE_DOS_DIAS() } })
+      await dosFallidos(id)
+      return { id, usos: async () => (await prisma.discount.findUniqueOrThrow({ where: { id: d.id } })).currentUses }
+    }
+    const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: { id: 'asc' } })
+
+    it('🔴 se anula; sus filas y el contador quedan como estaban, y si su efectivo llega tarde se cobra lo mismo', async () => {
+      const { id, usos } = await conAutomatico()
+      const antes = await filas(id)
+      expect(antes.map(f => [Number(f.amount), f.isAutomatic, f.usoContado])).toEqual([
+        [10, true, false],
+        [10, true, false],
+      ])
+      expect(await usos()).toBe(1) // en Cobrar, uno por venta
+
+      await activo().correrAhora()
+      await activo().correrAhora()
+      expect(await estado(id)).toBe('CANCELLED')
+      expect(await prisma.activityLog.count({ where: { entityId: id, action: 'ORDER_CANCELLED' } })).toBe(1)
+      expect([await filas(id), await usos()]).toEqual([antes, 1])
+
+      await recordOrderPayment(venueId, id, { ...efectivoDeLaCola(), amount: 18000 }, staffId)
+      const cobrada = await prisma.order.findUniqueOrThrow({ where: { id } })
+      expect([cobrada.paymentStatus, Number(cobrada.total), Number(cobrada.remainingBalance), await usos()]).toEqual(['PAID', 180, 0, 1])
+    })
+
+    it.each([
+      ['su uso contado', async (id: string) => void (await prisma.orderDiscount.update({ where: { id }, data: { usoContado: true } }))],
+      [
+        'un cupón',
+        async (id: string) => {
+          const { discountId } = await prisma.orderDiscount.findUniqueOrThrow({ where: { id } })
+          const cupon = await prisma.couponCode.create({ data: { discountId: discountId!, code: randomUUID().slice(0, 20) } })
+          await prisma.orderDiscount.update({ where: { id }, data: { couponCodeId: cupon.id } })
+        },
+      ],
+      [
+        'un reparto que no es de un producto (el automático de la cuenta)',
+        async (id: string) => void (await prisma.orderDiscount.update({ where: { id }, data: { reparto: Prisma.DbNull } })),
+      ],
+    ])('🔴 si una de sus filas trae %s, se queda', async (_caso, cambiar) => {
+      const { id } = await conAutomatico()
+      await cambiar((await filas(id))[0].id)
+      await otraVezVieja(id)
+      await activo().correrAhora()
+      expect(await estado(id)).toBe('CONFIRMED')
+    })
   })
 })
