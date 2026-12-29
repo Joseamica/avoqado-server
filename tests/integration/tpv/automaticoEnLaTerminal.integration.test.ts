@@ -14,7 +14,9 @@ import mobileRoutes from '@/routes/mobile.routes'
 import tpvRoutes from '@/routes/tpv.routes'
 import { firmarReglaDeCaja, generateAccessToken as tokenDeLaTerminal, type ReglaDeCaja, StaffRole } from '@/security'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
 import * as automatico from '@/services/shared/decidirAutomatico'
+import { assignTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
@@ -40,6 +42,7 @@ let staffId: string
 let terminalId: string
 let categoryId: string
 let descuento: { id: string }
+let seq = 0
 
 const app = express()
 app.use(express.json())
@@ -83,14 +86,13 @@ const renglon = (productId: string, autoDiscount: unknown = firmada(), extra: ob
   ...extra,
 })
 
+const sesionDeLaTerminal = () =>
+  `Bearer ${tokenDeLaTerminal({ userId: staffId, staffId, orgId: organizationId, venueId, role: StaffRole.CASHIER, terminalSerialNumber: SERIE })}`
 /** «Cobrar» en la terminal: lo que suma en su pantalla y su carrito. */
 const pedir = (items: object[], subtotal: number, total: number, cuerpo: object = {}) =>
   request(app)
     .post(`/t/venues/${venueId}/orders/with-items`)
-    .set(
-      'Authorization',
-      `Bearer ${tokenDeLaTerminal({ userId: staffId, staffId, orgId: organizationId, venueId, role: StaffRole.CASHIER, terminalSerialNumber: SERIE })}`,
-    )
+    .set('Authorization', sesionDeLaTerminal())
     .send({ staffId, items, taxAmount: 0, subtotal, total, externalId: randomUUID(), ...cuerpo })
 /** Vende y regresa lo que quedó GUARDADO. */
 async function vender(...venta: Parameters<typeof pedir>) {
@@ -134,6 +136,7 @@ beforeEach(async () => {
 afterAll(async () => {
   if (!venueId) return // sin negocio, un deleteMany sin filtro borraría tablas enteras
   await limpiarNegocioDePrueba(venueId)
+  await prisma.table.deleteMany({ where: { venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.discount.deleteMany({ where: { venueId } })
   await prisma.product.deleteMany({ where: { venueId } })
@@ -291,4 +294,77 @@ describe('🔴 el dueño y otra terminal, en el mismo segundo', () => {
       if (otro) expect(await usos(otro.id)).toBe(2)
     },
   )
+})
+
+describe('🔴 los cuatro caminos de una venta dan los mismos centavos', () => {
+  async function mesa() {
+    const { id } = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
+    return (await assignTable(venueId, id, staffId, 2)).order
+  }
+  const caminos: Record<string, (item: object, bruto: number, total: number) => Promise<Venta>> = {
+    'Cobrar en la terminal': (item, bruto, total) => vender([item], bruto, total),
+    'Cobrar en la caja': item => deLaCola([item], randomUUID()),
+    'ronda de la terminal': async item => {
+      const { id, version } = await mesa()
+      const r = await request(app)
+        .patch(`/t/venues/${venueId}/orders/${id}/items`)
+        .set('Authorization', sesionDeLaTerminal())
+        .send({ items: [item], version })
+      expect([r.status, r.body.message]).toEqual([200, 'Added 1 item(s) to order'])
+      return guardada(id)
+    },
+    'ronda de la cola sin red': async item => {
+      const { id: orderId } = await mesa()
+      const ronda = {
+        id: randomUUID(),
+        seq: ++seq,
+        type: 'ADD_ITEMS',
+        payload: { orderId, items: [item] },
+        createdAtLocal: Date.now() - 60_000,
+      }
+      const [ack] = await processIntents({ venueId, staffId, deviceId: SERIE, intents: [ronda] as any, authorizeIntent: () => true })
+      expect([ack.status, ack.message]).toEqual(['ACKED', undefined])
+      return guardada(orderId)
+    },
+  }
+
+  it.each([
+    // %, precio, extra, cantidad ⇒ bruto, rebaja, total
+    [12.5, 33.33, 0, 1, 33.33, 4.17, 29.16],
+    [15, 33.35, 0, 3, 100.05, 15.01, 85.04],
+    [99.5, 1, 0, 1, 1, 1, 0],
+    [0.01, 10, 0, 1, 10, 0, 10],
+    [15, 50, 7.77, 1, 57.77, 8.67, 49.1],
+    [12.5, 19.99, 0, 7, 139.93, 17.49, 122.44],
+    [5.1, 15, 0, 1, 15, 0.76, 14.24], // con el redondeo del descuento de cuenta serían $0.77: aquí todos usan el de la caja
+  ])('%d %% de $%d con un extra de $%d, × %d', async (value, precio, extra, quantity, bruto, rebaja, total) => {
+    const p = await producto(precio)
+    const grupo = await prisma.modifierGroup.create({ data: { venueId, name: randomUUID() } })
+    const { id: modifierId } = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Extra', price: D(extra) } })
+    const quedo: Record<string, unknown> = {}
+    for (const [camino, mandar] of Object.entries(caminos)) {
+      descuento = await crearDescuento({ value: D(value) })
+      const llave = { externalId: `sync:${randomUUID()}:0` }
+      const venta = await mandar(
+        renglon(p.id, firmada({ value }), { quantity, modifierIds: extra ? [modifierId] : [], ...llave }),
+        bruto,
+        total,
+      )
+      quedo[camino] = {
+        cuenta: dinero(venta),
+        renglones: venta.items.map(i => [Number(i.total), Number(i.discountAmount), i.appliedDiscountId === descuento.id]),
+        filas: venta.orderDiscounts.map(f => [Number(f.amount), f.isAutomatic]),
+        usos: await usos(),
+        rastros: await rastros(venta.id),
+      }
+    }
+    const igual = {
+      cuenta: [bruto, rebaja, total],
+      renglones: [[bruto, rebaja, rebaja > 0]],
+      filas: rebaja > 0 ? [[rebaja, true]] : [], // una rebaja de $0.00 no deja fila ni uso
+      usos: rebaja > 0 ? 1 : 0,
+      rastros: [],
+    }
+    expect(quedo).toEqual(Object.fromEntries(Object.keys(caminos).map(camino => [camino, igual])))
+  })
 })
