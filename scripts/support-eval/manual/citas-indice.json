@@ -732,11 +732,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/sinventa/CajonSinVenta.kt": [
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/lan/RachaSinAcuse.kt": [
@@ -1154,7 +1154,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt": [
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -1302,7 +1302,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -1996,7 +1996,7 @@
       },
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -2048,7 +2048,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -3508,7 +3508,7 @@
       },
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -3680,7 +3680,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -6454,7 +6454,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
@@ -6462,7 +6462,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -6472,7 +6472,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
@@ -6480,7 +6480,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -7352,7 +7352,7 @@
       },
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -7500,7 +7500,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
@@ -8398,7 +8398,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt": [
       {
         "pagina": "android/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -8462,7 +8462,7 @@
       },
       {
         "pagina": "windows/caja/abrir-el-cajon-sin-una-venta",
-        "sourceRef": "3e8397812efb92e2ea638265712d7ce3e702df25"
+        "sourceRef": "e222f96f6bca5708536560ae77b5e6efff392865"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",

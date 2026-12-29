@@ -43,7 +43,7 @@
     {
       "permiso": "cash-drawer:view-expected",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 9428
+      "linea": 9432
     }
   ],
   "plan": [],
@@ -76,7 +76,13 @@
       "docs/audit/2026-12-28-cajon-sin-venta/recorrido/15-panel-error.png",
       "docs/audit/2026-12-28-cajon-sin-venta/recorrido/16-panel-casilla-cajero.png",
       "docs/audit/2026-12-28-cajon-sin-venta/recorrido/16-panel-casilla-mesero.png"
-    ]
+    ],
+    "filasCreadas": []
+  },
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
   },
   "codex": {
     "lote": 21,
