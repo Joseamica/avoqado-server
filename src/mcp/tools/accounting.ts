@@ -960,7 +960,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'diot',
-    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
+    'DIOT (Declaración Informativa de Operaciones con Terceros) de un contribuyente (Capa B, PREMIUM): lista, por proveedor, el IVA que PAGASTE en el mes (cash-basis), separado por tipo de tercero (04 nacional / 05 extranjero / 15 global) y por tasa, más las retenciones. Trae también los gastos cuyo IVA no se acredita (por ejemplo, efectivo de más de $2,000): el SAT pide informarlos. iva16, iva8 e ivaAcreditable son sólo lo que se acredita; iva16NoAcreditable, iva8NoAcreditable e ivaNoAcreditable, lo que se pagó y NO se resta; las bases, el IVA retenido y los comprobantes cuentan todo. La causa por la que no se acredita la elige su contador en el formato del SAT. A un gasto capturado sin desglose por tasa se le supone 16%. Sale de los CFDIs recibidos pagados (Buzón). Responde "¿qué le declaro al SAT de mis proveedores este mes?". Pasa venueId y opcionalmente period (YYYY-MM; default mes actual).',
     {
       venueId: z.string().describe('Local del contribuyente (debe estar en tu alcance)'),
       period: z
@@ -985,6 +985,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           proveedores: r.totals.proveedores,
           comprobantes: r.totals.comprobantes,
           ivaAcreditable: pesos(r.totals.ivaAcreditableCents),
+          ivaNoAcreditable: pesos(r.totals.ivaNoAcreditableCents),
           ivaRetenido: pesos(r.totals.ivaRetenidoCents),
         },
         cuadraConIvaFlujo: r.cuadraConIvaFlujo,
@@ -999,6 +1000,9 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
           exento: pesos(row.exentoCents),
           ivaRetenido: pesos(row.ivaRetenidoCents),
           ivaAcreditable: pesos(row.ivaAcreditableCents),
+          iva16NoAcreditable: pesos(row.iva16NoAcreditableCents),
+          iva8NoAcreditable: pesos(row.iva8NoAcreditableCents),
+          ivaNoAcreditable: pesos(row.ivaNoAcreditableCents),
           comprobantes: row.comprobantes,
         })),
       })
