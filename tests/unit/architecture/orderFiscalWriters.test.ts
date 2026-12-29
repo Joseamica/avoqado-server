@@ -572,6 +572,15 @@ const WRITERS: Record<string, Writer> = {
       ...proof(PRODUCTO, 'mergeOrders', 'con IVA aparte, el total es la suma de los dos'),
     ],
   },
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/automaticoEnMesas.integration.test.ts',
+      'mergeOrders',
+      'al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces',
+    ),
+  },
   'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
     class: 'CALLER_LOCKED',
     callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],

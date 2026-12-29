@@ -15,10 +15,18 @@ import mobileRoutes from '@/routes/mobile.routes'
 import { firmarReglaDeCaja, type ReglaDeCaja, StaffRole } from '@/security'
 import { deleteDiscount, updateDiscount } from '@/services/dashboard/discount.dashboard.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { applyOrderDiscount, cancelOrder, payCashOrder, removeOrderDiscount, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import {
+  applyOrderDiscount,
+  cancelOrder,
+  mergeOrders,
+  payCashOrder,
+  removeOrderDiscount,
+  splitOrderItems,
+} from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 import * as automatico from '@/services/shared/decidirAutomatico'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { addItemsToOrder, createOrderWithItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { assignTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
@@ -375,6 +383,59 @@ describe('🔴 lo que ya había en la cuenta', () => {
       [diez.id, 18],
       [descuento.id, 20],
     ])
+  })
+
+  // El mesero ya puso en la TERMINAL, a mano, el mismo «10 % en Bebidas» que la caja pone sola: esa fila se recalcula con cada ronda.
+  describe('el mismo descuento ya estaba puesto a mano en la cuenta', () => {
+    const conElDiez = async (cambio: object = {}) => {
+      descuento = await crearDescuento({ name: 'Diez', value: D(10), scope: 'CATEGORY', targetCategoryIds: [categoryId], ...cambio })
+      const p = await producto()
+      const orderId = (await enviar(await mesa(), [sin(p.id)])).id
+      expect(await applyPredefinedDiscount(venueId, orderId, descuento.id, undefined)).toMatchObject({ success: true, amount: 10 })
+      return { p, orderId, diez: () => firmada({ value: 10 }) }
+    }
+
+    it.each(PUERTAS)('%s: otra bebida de $100 paga $90, no $80, y no gasta otro uso', async (_n, mandar) => {
+      const { p, orderId, diez } = await conElDiez()
+      const antes = await usos()
+      const cuenta = await mandar(orderId, [renglon(p.id, diez())])
+      expect(dinero(cuenta)).toEqual([200, 20, 180])
+      expect(cuenta.items.map(i => [Number(i.discountAmount), i.appliedDiscountId])).toEqual([
+        [0, null],
+        [0, null],
+      ])
+      expect(cuenta.orderDiscounts.map(f => [f.discountId, Number(f.amount), f.isAutomatic])).toEqual([[descuento.id, 20, false]])
+      expect([await usos(), await motivos(orderId)]).toEqual([antes, []])
+    })
+
+    it.each(PUERTAS)('%s: si esa fila no cubre el producto nuevo, entra con el suyo', async (_n, mandar) => {
+      const { orderId, diez } = await conElDiez()
+      // El dueño le agregó Postres después de que el mesero lo puso: la fila de la cuenta conserva lo que decía ese día.
+      const postres = await prisma.menuCategory.create({ data: { venueId, name: 'Postres', slug: randomUUID() }, select: { id: true } })
+      await prisma.discount.update({ where: { id: descuento.id }, data: { targetCategoryIds: [categoryId, postres.id] } })
+      const flan = await producto(100, { categoryId: postres.id })
+      const cuenta = await mandar(orderId, [renglon(flan.id, diez())])
+      expect(dinero(cuenta)).toEqual([200, 20, 180])
+      expect(cuenta.orderDiscounts.map(f => [Number(f.amount), f.isAutomatic])).toEqual([
+        [10, false],
+        [10, true],
+      ])
+    })
+
+    it('otro descuento del mismo alcance no lo estorba: cada uno rebaja lo suyo', async () => {
+      const { p, orderId } = await conElDiez()
+      descuento = await crearDescuento()
+      const cuenta = await enviar(orderId, [renglon(p.id)])
+      expect(dinero(cuenta)).toEqual([200, 40, 160]) // 10 % de 200 + 20 % del nuevo
+    })
+
+    it('al juntar una cuenta que ya traía el suyo, tampoco se rebaja dos veces', async () => {
+      const { p, orderId, diez } = await conElDiez()
+      const otra = await enviar(await mesa(), [renglon(p.id, diez())])
+      expect(dinero(otra)).toEqual([100, 10, 90])
+      await mergeOrders(venueId, orderId, otra.id, staffId)
+      expect(dinero(await guardada(orderId))).toEqual([200, 20, 180])
+    })
   })
 
   it('un descuento viejo que sólo vive en el resumen se conserva y se suma el nuevo, también en las rondas que siguen', async () => {

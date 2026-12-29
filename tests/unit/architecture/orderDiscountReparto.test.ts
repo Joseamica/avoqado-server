@@ -274,6 +274,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['orderId: de }', 'data: { orderId: a }'],
   },
+  // hz:3d4be3d8:D3: al juntar, sólo anota qué renglones quedan fuera del % a mano; su importe lo recalcula después quien junta.
+  'src/services/mobile/separarCuenta/espejoDeUnRenglon.ts#noRebajarDosVecesEnTx': {
+    clase: 'SOLO_MARCA',
+    marcas: ['data: { reparto: comoJson({ ...reparto, ambitoPorRenglon }) }'],
+  },
   // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale sólo mueve la marca del uso (ni importe, ni IVA, ni reparto).
   'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
     clase: 'SOLO_MARCA',

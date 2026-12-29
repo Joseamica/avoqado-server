@@ -3,7 +3,7 @@
  * así que al separarla, dividirla por puesto, juntarla o deshacer no se parte ni se recalcula: viaja entero con su producto.
  */
 import type { OrderDiscount, Prisma } from '@prisma/client'
-import { aCentavos, leerReparto } from '@/services/shared/repartoDescuento'
+import { aCentavos, comoJson, leerReparto } from '@/services/shared/repartoDescuento'
 
 /** Lo que hay que leer de la fila para saberlo. */
 export const COLUMNAS_DEL_ESPEJO = {
@@ -33,6 +33,24 @@ export function renglonDelEspejo(fila: Fila): string | null {
 export async function mudarDeCuentaEnTx(tx: Prisma.TransactionClient, filas: Array<{ id: string }>, de: string, a: string): Promise<void> {
   if (filas.length === 0) return
   await tx.orderDiscount.updateMany({ where: { id: { in: filas.map(f => f.id) }, orderId: de }, data: { orderId: a } })
+}
+
+/**
+ * Al juntar: el producto que llega ya rebajado por un descuento queda fuera de ese MISMO descuento puesto a mano en el destino (el % de una
+ * categoría, que se recalcula con lo que llega). Si no, se rebajaría dos veces.
+ */
+export async function noRebajarDosVecesEnTx(
+  tx: Prisma.TransactionClient,
+  delDestino: Array<Fila & { id: string; discountId: string | null }>,
+  queLlegan: Array<Fila & { discountId: string | null }>,
+): Promise<void> {
+  for (const fila of delDestino) {
+    const reparto = leerReparto(fila.reparto)
+    const yaRebajados = queLlegan.filter(f => f.discountId !== null && f.discountId === fila.discountId).map(f => renglonDelEspejo(f)!)
+    if (!reparto?.ambito || yaRebajados.length === 0) continue
+    const ambitoPorRenglon = { ...reparto.ambitoPorRenglon, ...Object.fromEntries(yaRebajados.map(id => [id, false])) }
+    await tx.orderDiscount.update({ where: { id: fila.id }, data: { reparto: comoJson({ ...reparto, ambitoPorRenglon }) } })
+  }
 }
 
 /**

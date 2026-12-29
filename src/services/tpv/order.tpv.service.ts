@@ -90,10 +90,13 @@ import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import {
   aCentavos,
   comoJson,
+  enSuAmbito,
   importesDeLasFilas,
+  leerReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
   porcentajeEnCentavos,
+  seRecalculaDentroDeSuAmbito,
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
 import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
@@ -2553,9 +2556,28 @@ export async function addItemsToOrder(
         if (!enLaCola && [...decisiones.values()].some(d => !d.entra)) {
           throw new BadRequestError('Un descuento de esta ronda no se pudo comprobar. Quítalo y vuelve a enviarla.', AUTO_DISCOUNT_INVALIDO)
         }
+        // El mismo descuento puesto a mano en la cuenta (el % de una categoría desde la terminal) se recalcula con lo que llega: si cubre este
+        // producto ya lo rebaja él, y el automático sería la misma rebaja dos veces.
+        const deLaRonda = idsDeAutomaticos([...decisiones.values()].map(decision => ({ decision })))
+        const puestos = await tx.orderDiscount.findMany({
+          where: { orderId: order.id, discountId: { in: deLaRonda }, reparto: { path: ['espejo'], equals: false } },
+          select: { id: true, discountId: true, type: true, value: true, amount: true, appliedToItemIds: true, reparto: true },
+          orderBy: { id: 'asc' },
+          take: 100, // de toda la cuenta hay a lo más una por descuento
+        })
+        const yaLoCubre = (d: DecisionAutomatica, { id: productId, categoryId }: { id: string; categoryId: string | null }) =>
+          d.entra &&
+          puestos.some(
+            f =>
+              f.discountId === d.discountId &&
+              seRecalculaDentroDeSuAmbito(f) &&
+              enSuAmbito({ id: '', total: 0, discountAmount: 0, productId, product: { categoryId } }, leerReparto(f.reparto)!),
+          )
+        const decididos = conAutomatico
+          .map(({ llave, item, producto }) => ({ item, producto, decision: decisiones.get(llave)! }))
+          .filter(({ decision, producto }) => !yaLoCubre(decision, producto))
         // Order → Discount, por id y antes de escribir cualquier renglón de producto: sólo frena que los borren, no a otra mesa con el mismo
         // descuento (el candado del contador va al final, al sumar). El que el dueño ya borró no regresa: el renglón entra igual, sin liga.
-        const decididos = conAutomatico.map(({ llave, item }) => ({ item, decision: decisiones.get(llave)! }))
         for (const { item, decision } of await desligarBorradosEnTx(tx, venueId, decididos)) automaticoDe.set(item, decision)
       }
       const automaticos: AutomaticoDelRenglon[] = []

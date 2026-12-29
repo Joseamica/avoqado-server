@@ -61,7 +61,13 @@ import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
-import { COLUMNAS_DEL_ESPEJO, mudarDeCuentaEnTx, renglonDelEspejo, sinDescuentosDeCuenta } from './separarCuenta/espejoDeUnRenglon'
+import {
+  COLUMNAS_DEL_ESPEJO,
+  mudarDeCuentaEnTx,
+  noRebajarDosVecesEnTx,
+  renglonDelEspejo,
+  sinDescuentosDeCuenta,
+} from './separarCuenta/espejoDeUnRenglon'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
@@ -6352,7 +6358,7 @@ export async function mergeOrdersInTransaction(
         taxAmount: true,
         covers: true,
         cobrosPorServicioQuitados: true,
-        orderDiscounts: { select: COLUMNAS_DEL_ESPEJO, take: TOPE_DE_FILAS_AL_SEPARAR },
+        orderDiscounts: { select: { id: true, discountId: true, ...COLUMNAS_DEL_ESPEJO }, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: { select: { serviceChargeId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
         ...valesDeLaCuenta,
       },
@@ -6371,7 +6377,7 @@ export async function mergeOrdersInTransaction(
         _count: { select: { items: true } },
         subtotal: true,
         discountAmount: true,
-        orderDiscounts: { select: { id: true, ...COLUMNAS_DEL_ESPEJO }, take: TOPE_DE_FILAS_AL_SEPARAR },
+        orderDiscounts: { select: { id: true, discountId: true, ...COLUMNAS_DEL_ESPEJO }, take: TOPE_DE_FILAS_AL_SEPARAR },
         serviceCharges: {
           select: { id: true, serviceChargeId: true, isAutomatic: true, aplicacionId: true },
           take: TOPE_DE_FILAS_AL_SEPARAR,
@@ -6593,6 +6599,7 @@ export async function mergeOrdersInTransaction(
   await ponerComandasConSuCuenta(tx, venueId, source.id)
   // Y el descuento de cada producto se va con él; al deshacer lo regresa `reponerLoDeAntesEnTx`.
   const conSuProducto = separacion ? [] : source.orderDiscounts.filter(f => renglonDelEspejo(f) !== null)
+  await noRebajarDosVecesEnTx(tx, target.orderDiscounts, conSuProducto)
   await mudarDeCuentaEnTx(tx, conSuProducto, source.id, target.id)
   // La INSTANCIA de cada combo sigue a sus productos, como al separar: si se quedaba en el origen cancelado, «Quitar combo» no la
   // encontraba en la cuenta que queda. La que el destino ya tiene (una ronda repetida) se queda: es única por cuenta.
