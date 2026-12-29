@@ -81,6 +81,14 @@ describe('dos renovaciones del mismo permiso del asistente — PostgreSQL real',
     expect(await vivos()).toBe(0)
   })
 
+  it('🔴 se perdió la respuesta y la persona desconecta con el permiso viejo: la conexión se apaga y no revive', async () => {
+    const { token } = await nuevo()
+    await renovar(token)
+    await provider.revokeToken!(cliente, { token })
+    await expect(renovar(token)).rejects.toBeInstanceOf(InvalidGrantError)
+    expect(await vivos()).toBe(0)
+  })
+
   it('la repetición pasa los mismos candados: otro programa, otro catálogo o más alcance se rechazan', async () => {
     const { token } = await nuevo()
     await renovar(token)

@@ -159,7 +159,8 @@ const REPETICION_MS = 60_000
 
 /**
  * hz:81730e9b:D1 · el permiso que sigue a `token`. Sale del anterior con la llave del SERVIDOR, así una renovación repetida recibe el MISMO
- * sin guardarlo en claro ni cifrado: con la base sola, o con el permiso viejo solo, no se puede calcular.
+ * sin guardarlo en claro ni cifrado: con la base sola, o con el permiso viejo solo, no se puede calcular. 🔴 Si la llave se cambia porque se
+ * filtró, apaga también los `mcp_refresh_tokens` vivos: con ella y un permiso viejo se calculan los que siguieron.
  */
 export function siguientePermiso(token: string): string {
   return createHmac('sha256', process.env.ACCESS_TOKEN_SECRET!).update(`mcp-siguiente-permiso:${token}`).digest('hex')
@@ -195,6 +196,8 @@ export async function renovarPermiso(
   })
 }
 
+/** Apaga `token` y, si ya se había renovado, el que le siguió: si no, repetir la renovación dentro del minuto reviviría lo que se desconectó. */
 export async function revokeRefreshToken(token: string): Promise<void> {
-  await prisma.mcpRefreshToken.updateMany({ where: { tokenHash: sha256(token), revokedAt: null }, data: { revokedAt: new Date() } })
+  const tokenHash = { in: [sha256(token), sha256(siguientePermiso(token))] }
+  await prisma.mcpRefreshToken.updateMany({ where: { tokenHash, revokedAt: null }, data: { revokedAt: new Date() } })
 }
