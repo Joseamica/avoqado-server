@@ -4,13 +4,14 @@ import logger from '@/config/logger'
 import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { conPlazo } from '@/utils/conPlazo'
-import { calificarSiYaSePago, captureReferral, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
+import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente, VALIDATION_REASON_MESSAGE_ES } from './referralCapture.service'
 
 /** Lo más que la venta, que ya existe, espera a su referido. */
 const TOPE_DE_ESPERA_MS = 2_000
 
 /**
- * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items` y en `mobile/orders`, opcional).
+ * hz:0dc01bdd:D17: el referido que viene DENTRO de la venta (`referralCode` en `with-items`, `mobile/orders`, `mobile/fast` y el cobro con
+ * saldo, opcional). Vacío (`''`) = la cajera lo quitó y la misma venta llega otra vez: se anula el que siga pendiente.
  *
  * Se registra al crear la venta, o al recuperarla por su llave, y por eso ANTES de su pago. Con una segunda llamada de la terminal se
  * perdía sin red, en «Pagar después» y si la app se cerraba. Pide lo mismo que `POST /referrals/capture` (permiso y plan; el permiso
@@ -28,11 +29,13 @@ export async function registrarReferidoDeLaVenta(req: Request<any>, orderId: str
 
 async function registrar(req: Request<any>, orderId: string): Promise<void> {
   const { referralCode, customerId, staffId } = req.body
-  const codigo = typeof referralCode === 'string' ? referralCode.trim() : ''
-  if (codigo.length < 3 || codigo.length > 64 || typeof customerId !== 'string' || !customerId) return
-
+  if (typeof referralCode !== 'string') return
+  const codigo = referralCode.trim()
   const venueId: string = req.params.venueId
   try {
+    if (codigo === '') return await quitarReferidoPendiente(venueId, orderId)
+    if (codigo.length < 3 || codigo.length > 64 || typeof customerId !== 'string' || !customerId) return
+
     const permitido =
       (await tienePermisoEnVenue(req, 'referral:read')) ||
       (await tienePermisoEnElVenue({ authContext: { userId: staffId } } as Request, venueId, 'referral:read'))

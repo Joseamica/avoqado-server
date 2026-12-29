@@ -266,6 +266,17 @@ export async function calificarSiYaSePago(venueId: string, orderId: string | nul
 }
 
 /**
+ * hz:f0195707:D2 (Codex r1 #3): «Pagar después» perdió la respuesta, la cajera quitó el referido y la misma venta llega otra vez: el que se
+ * guardó la primera vez ya no cuenta. Uno que ya contó no se toca.
+ */
+export async function quitarReferidoPendiente(venueId: string, orderId: string): Promise<void> {
+  await prisma.referral.updateMany({
+    where: { venueId, qualifyingOrderId: orderId, status: 'PENDING' },
+    data: { status: 'VOID', voidedAt: new Date(), voidReason: 'REFERRER_REMOVED' },
+  })
+}
+
+/**
  * Create a PENDING Referral row after re-running validation. We don't
  * trust the caller to have called `validateReferralCode` first — this
  * function is the only consumer-safe entrypoint that persists state.

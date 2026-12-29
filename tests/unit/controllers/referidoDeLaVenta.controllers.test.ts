@@ -6,17 +6,25 @@ import type { NextFunction, Request, Response } from 'express'
 
 import { payNewOrder } from '@/controllers/mobile/giftCard.mobile.controller'
 import { createOrder } from '@/controllers/mobile/order.mobile.controller'
+import { recordFastPayment } from '@/controllers/mobile/payment.mobile.controller'
 import { createOrderWithItems } from '@/controllers/tpv/order.tpv.controller'
 import { tienePermisoEnElVenue, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import * as orderMobileService from '@/services/mobile/order.mobile.service'
-import { calificarSiYaSePago, captureReferral } from '@/services/referrals/referralCapture.service'
+import { recordMobileFastPaymentBodySchema } from '@/schemas/tpv.schema'
+import { calificarSiYaSePago, captureReferral, quitarReferidoPendiente } from '@/services/referrals/referralCapture.service'
 import * as orderTpvService from '@/services/tpv/order.tpv.service'
+import * as paymentTpvService from '@/services/tpv/payment.tpv.service'
 
 jest.mock('@/services/referrals/referralCapture.service', () => ({
   ...jest.requireActual('@/services/referrals/referralCapture.service'),
   captureReferral: jest.fn(),
   calificarSiYaSePago: jest.fn(),
+  quitarReferidoPendiente: jest.fn(),
+}))
+jest.mock('@/middlewares/customerAttribution.middleware', () => ({
+  ...jest.requireActual('@/middlewares/customerAttribution.middleware'),
+  customerAttributionActorForRecordedPayment: jest.fn().mockResolvedValue({}),
 }))
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({
   ...jest.requireActual('@/middlewares/permissionFlag.middleware'),
@@ -29,6 +37,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 }))
 
 const capturar = captureReferral as jest.Mock
+const quitar = quitarReferidoPendiente as jest.Mock
 const permiso = tienePermisoEnVenue as jest.Mock
 const permisoDeQuienVendio = tienePermisoEnElVenue as jest.Mock
 const plan = venueHasFeatureAccess as jest.Mock
@@ -82,10 +91,20 @@ describe.each([
     ['sin código (TPV vieja)', { customerId: 'clienta' }],
     ['sin cliente', { referralCode: 'ANA-1234' }],
     ['código que no es texto', { customerId: 'clienta', referralCode: 42 }],
-    ['código vacío', { customerId: 'clienta', referralCode: '  ' }],
     ['código larguísimo', { customerId: 'clienta', referralCode: 'A'.repeat(65) }],
-  ])('%s: la venta sale igual y no se registra nada', async (_caso, extra) => {
+  ])('%s: la venta sale igual y no se registra ni se quita nada', async (_caso, extra) => {
     await vender(extra)
+    expect(capturar).not.toHaveBeenCalled()
+    expect(quitar).not.toHaveBeenCalled()
+  })
+
+  // hz:f0195707:D2 (Codex r1 #3): se perdió la respuesta, la cajera tocó «Quitar» y la misma venta llega otra vez.
+  it('código vacío = la cajera lo quitó: se anula el pendiente de ESTA venta, y si la base falla la venta sale igual', async () => {
+    await vender({ customerId: 'clienta', referralCode: '' })
+    expect(quitar).toHaveBeenCalledTimes(1)
+    expect(quitar).toHaveBeenCalledWith('v1', 'orden-1')
+    quitar.mockRejectedValueOnce(new Error('connection reset'))
+    await vender({ customerId: 'clienta', referralCode: '' })
     expect(capturar).not.toHaveBeenCalled()
   })
 
@@ -184,6 +203,73 @@ describe('El referido de la venta · cobro con saldo (gift-cards/pay-new-order)'
     expect(capturar).not.toHaveBeenCalled()
     capturar.mockRejectedValue(new Error('connection reset'))
     await cobrarConSaldo(CON_REFERIDO)
+    expect(capturar).toHaveBeenCalledTimes(1)
+  })
+})
+
+// hz:f0195707:D2 (Codex r1 #1, #2 y #4): «Otro importe» en efectivo sigue siendo un cobro rápido: ni crea la orden ni pide otro permiso por
+// llevar un referido. Su código viaja en el cobro.
+describe('El referido de la venta · cobro rápido (mobile/fast)', () => {
+  let cobrar: jest.SpyInstance
+  const EFECTIVO = {
+    venueId: 'cmn3acoxt000mn227k1vdgj95',
+    amount: 8500,
+    tip: 0,
+    status: 'COMPLETED',
+    method: 'CASH',
+    source: 'AVOQADO_ANDROID',
+    splitType: 'FULLPAYMENT',
+    staffId: 'vendedora',
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    capturar.mockResolvedValue({ id: 'referido-1' })
+    permiso.mockResolvedValue(true)
+    plan.mockResolvedValue(true)
+    cobrar = jest.spyOn(paymentTpvService, 'recordFastPayment').mockResolvedValue({ id: 'pago-1', orderId: 'orden-1' } as any)
+  })
+  afterEach(() => cobrar.mockRestore())
+
+  /** Con el cuerpo que deja pasar el esquema de la ruta: lo que no declara se pierde ahí. */
+  const cobrarRapido = async (extra: Record<string, unknown>) => {
+    const { body } = recordMobileFastPaymentBodySchema.parse({ body: { ...EFECTIVO, ...extra } })
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response
+    const next = jest.fn() as unknown as NextFunction
+    await recordFastPayment(
+      { params: { venueId: 'v1' }, headers: {}, body, authContext: { userId: 'quien-cobra' } } as unknown as Request,
+      res,
+      next,
+    )
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, data: { id: 'pago-1', orderId: 'orden-1' } }))
+  }
+
+  it('lo registra atado a la venta que se acaba de cobrar', async () => {
+    await cobrarRapido({ customerId: 'cmn3acoxt000mn227k1vdgj96', referralCode: 'ANA-1234' })
+    expect(capturar).toHaveBeenCalledTimes(1)
+    expect(capturar).toHaveBeenCalledWith({
+      venueId: 'v1',
+      referralCode: 'ANA-1234',
+      newCustomerId: 'cmn3acoxt000mn227k1vdgj96',
+      capturedByStaffVenueId: 'vendedora',
+      intendedOrderId: 'orden-1',
+    })
+    expect(cobrar.mock.invocationCallOrder[0]).toBeLessThan(capturar.mock.invocationCallOrder[0])
+  })
+
+  it.each([
+    ['sin código (app de antes)', {}],
+    ['código que no es texto', { referralCode: 42 }],
+  ])('%s: el cobro sale igual y no se registra nada', async (_caso, extra) => {
+    await cobrarRapido({ customerId: 'cmn3acoxt000mn227k1vdgj96', ...extra })
+    expect(capturar).not.toHaveBeenCalled()
+  })
+
+  it('si el registro falla, el cobro contesta igual', async () => {
+    capturar.mockRejectedValue(new Error('connection reset'))
+    await cobrarRapido({ customerId: 'cmn3acoxt000mn227k1vdgj96', referralCode: 'ANA-1234' })
     expect(capturar).toHaveBeenCalledTimes(1)
   })
 })

@@ -972,6 +972,25 @@ describe('Referral Program — end-to-end integration', () => {
     expect(await prisma.referral.count({ where: { venueId } })).toBe(2)
   })
 
+  it('hz:f0195707:D2 · Codex r1 #3: la misma venta llega otra vez con el código quitado: no cuenta; si ya contó, no se toca', async () => {
+    const { referrer: ana, cuentas, registrar, pagar } = await dosCuentasSinPagar('TESTSMOKE-QUITAR')
+    const [quitada, pagada] = cuentas
+
+    await registrar(quitada.id)
+    await registrar(pagada.id)
+    await registrar(quitada.id, '')
+    expect(await prisma.referral.findMany({ where: { venueId, qualifyingOrderId: quitada.id } })).toMatchObject([
+      { status: 'VOID', voidReason: 'REFERRER_REMOVED' },
+    ])
+    expect(await prisma.referral.count({ where: { venueId, qualifyingOrderId: pagada.id, status: 'PENDING' } })).toBe(1)
+
+    await pagar(pagada.id)
+    await registrar(pagada.id, '')
+    expect(await prisma.referral.count({ where: { venueId, qualifyingOrderId: pagada.id, status: 'QUALIFIED' } })).toBe(1)
+    await pagar(quitada.id)
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })).referralCount).toBe(1)
+  })
+
   it('hz:0dc01bdd:D17 · Codex r2 #2: quien ya contó como clienta nueva no vuelve a contar aunque la quiten de aquella venta', async () => {
     const { referrer, clienta, cuentas, registrar, pagar } = await dosCuentasSinPagar('TESTSMOKE-QUITADA')
     await registrar(cuentas[0].id)
