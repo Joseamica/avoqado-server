@@ -241,11 +241,11 @@ export async function markDeliveryOrderReady(venueId: string, orderId: string): 
       esEvidenciaHttp(r.status) && !r.terminal
         ? tx.order.updateMany({ where: { id: orderId, readyReportedAt: null }, data: { readyReportedAt: new Date() } })
         : Promise.resolve(),
-    // El 2xx del bump pudo acreditarse entre la lectura de arriba y la reserva: no se manda otro /ready.
-    async () =>
-      (await prisma.order.findUnique({ where: { id: orderId }, select: { readyReportedAt: true } }))?.readyReportedAt
-        ? { outcome: 'ALREADY_DONE' }
-        : null,
+    // Entre la lectura de arriba y la reserva el 2xx del bump pudo acreditarse, o el pedido cancelarse: no se manda otro /ready.
+    async () => {
+      const o = await prisma.order.findUnique({ where: { id: orderId }, select: { readyReportedAt: true, status: true } })
+      return o?.readyReportedAt || o?.status === OrderStatus.CANCELLED ? { outcome: 'ALREADY_DONE' } : null
+    },
   )
   // Reserva tomada: el aviso se omite y `readyReportedAt` queda nulo para que el job lo reintente.
   if (s.tipo === 'BLOQUEADA') return s.respuesta
@@ -330,6 +330,8 @@ export async function acceptDeliveryOrder(venueId: string, orderId: string, staf
 const TEXTO_YA_ESTABA_LISTO =
   'Este pedido ya se marcó listo: desde aquí ya no se cancela. Si hace falta, pídeselo al soporte de la app de delivery.'
 
+const TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN = 'Alguien acaba de aceptar este pedido. Si de verdad no se puede preparar, ahora hay que cancelarlo.'
+
 /** Lo que ya no se cancela, y qué contestar. Se revisa al leer el pedido y otra vez con la reserva en mano (dos tablets a la vez). */
 function yaNoSeCancela(o: { status: OrderStatus; readyReportedAt: Date | null } | null): RespuestaPedido | null {
   if (o?.status === OrderStatus.CANCELLED) return { outcome: 'ALREADY_DONE' }
@@ -357,11 +359,19 @@ export async function denyDeliveryOrder(
   if (!ctx) return { outcome: 'NOT_A_DELIVERY_ORDER' }
   const sinCancelar = yaNoSeCancela(ctx.order)
   if (sinCancelar) return sinCancelar
-  const releer = async () =>
-    yaNoSeCancela(await prisma.order.findUnique({ where: { id: orderId }, select: { status: true, readyReportedAt: true } }))
-
   // Ya le dijimos que sí al proveedor: el camino es cancelar. 🔴 Aceptado A MANO la venta sigue PENDING: lo dice `providerAcceptedAt`.
   const yaAceptado = ctx.order.status === OrderStatus.CONFIRMED || ctx.order.providerAcceptedAt !== null
+
+  const releer = async (): Promise<RespuestaPedido | null> => {
+    const o = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { status: true, readyReportedAt: true, providerAcceptedAt: true },
+    })
+    const respuesta = yaNoSeCancela(o)
+    if (respuesta || yaAceptado || !o?.providerAcceptedAt) return respuesta
+    // Otra persona lo aceptó mientras ésta decía «No puedo»: no se rechaza ni se cancela por ella, se le dice.
+    return { outcome: 'PROVEEDOR_NO_CANCELA', mensaje: TEXTO_LO_ACABA_DE_ACEPTAR_ALGUIEN }
+  }
 
   if (yaAceptado) {
     // 🔴 F2: si el proveedor no cancela por API, NO se cancela en Avoqado. Antes se fingía un `{ ok: true, status: 0 }` y la

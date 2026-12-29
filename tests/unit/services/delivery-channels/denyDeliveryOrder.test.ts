@@ -217,6 +217,24 @@ describe('denyDeliveryOrder — un pedido YA ACEPTADO (F2)', () => {
     expect(cancelDeliveryOrder).not.toHaveBeenCalled()
   })
 
+  it('🔴 lo aceptaron A MANO entre la lectura y la reserva ⇒ ni /deny ni /cancel: se dice y la persona decide', async () => {
+    ;(adapterFor as jest.Mock).mockReturnValue(uberAdapter)
+    venta({ externalId: 'UBER_EATS:uuid-uber-1', status: 'PENDING', providerAcceptedAt: null })
+    canal('UBER_EATS', 'store-uber')
+    ;(prisma.order.findUnique as jest.Mock).mockResolvedValueOnce({
+      status: 'PENDING',
+      readyReportedAt: null,
+      providerAcceptedAt: new Date(),
+    })
+
+    expect(await denyDeliveryOrder('venue1', 'order1', 'OUT_OF_ITEMS')).toEqual({
+      outcome: 'PROVEEDOR_NO_CANCELA',
+      mensaje: expect.stringContaining('acaba de aceptar'),
+    })
+    expect(api).not.toHaveBeenCalled()
+    expect(cancelDeliveryOrder).not.toHaveBeenCalled()
+  })
+
   it('🔴 aceptado A MANO en Rappi (la venta sigue PENDING) ⇒ también dice qué hacer, sin rechazo que Rappi no admite', async () => {
     venta({ status: 'PENDING' })
 
