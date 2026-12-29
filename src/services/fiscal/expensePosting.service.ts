@@ -201,10 +201,8 @@ interface PostedOutcome {
 
 const mesDelPagoCerrado = (meses: string[], generadas: number) =>
   new BadRequestError(
-    `${generadas > 0 ? `Se generaron ${generadas} póliza(s), pero faltan gastos` : 'Hay gastos'} que se pagaron en un mes ya cerrado. ` +
-      `${meses.length === 1 ? `El periodo ${meses[0]} está cerrado` : `Los periodos ${meses.join(', ')} están cerrados`}. ` +
-      (meses.length === 1 ? 'Reábrelo' : 'Reábrelos') +
-      ' y vuelve a generar las pólizas.',
+    `Faltan las de los gastos que se pagaron en un mes ya cerrado (${meses.join(', ')}): reábrelo y vuelve a generarlas.` +
+      (generadas > 0 ? ` Las demás sí se generaron (${generadas}).` : ''),
   )
 
 const dia = (fecha: Date, tz: string) => formatInTimeZone(fecha, tz, 'yyyy-MM-dd')

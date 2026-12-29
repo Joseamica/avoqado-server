@@ -273,7 +273,7 @@ describe('gasto, póliza y pago a la vez', () => {
       await pagar(cerrado, '03', '2026-12-30') // se pagó antes de que llegara la factura, y diciembre ya se cerró
       const otro = await compra('D-6')
       await closePeriod(x.venueId, '2026-12', nadie)
-      await expect(generar()).rejects.toThrow('El periodo 2026-12 está cerrado')
+      await expect(generar()).rejects.toThrow('un mes ya cerrado (2026-12): reábrelo y vuelve a generarlas. Las demás sí se generaron (1).')
       expect(await polizasDe(cerrado)).toEqual([])
       expect(await prisma.expense.findUniqueOrThrow({ where: { id: cerrado } })).toMatchObject({ posted: false })
       expect(await polizasDe(otro)).toHaveLength(1)
