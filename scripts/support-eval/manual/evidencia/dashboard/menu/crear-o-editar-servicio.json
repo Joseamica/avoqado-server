@@ -458,6 +458,11 @@
       "ruta": "Problema (hz:0adff0ce:D12): al cliente se le enseña la hora en que termina su servicio",
       "archivo": "src/locales/es/menu.json",
       "linea": 928
+    },
+    {
+      "ruta": "Problema (hz:bea1acdf:D4): la página de reservas enseña citas y clases, nunca un boleto de evento",
+      "archivo": "avoqado-server/src/services/reservation/publicReservationCapabilities.ts",
+      "linea": 8
     }
   ],
   "aparato": {
