@@ -15,6 +15,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
     expense: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), groupBy: jest.fn() },
+    $transaction: jest.fn((lecturas: unknown[]) => Promise.all(lecturas)),
   },
 }))
 
@@ -31,6 +32,7 @@ const p = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   fiscalEmisor: { findFirst: jest.Mock }
   expense: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock; groupBy: jest.Mock }
+  $transaction: jest.Mock
 }
 
 // Echo del create que rellena los defaults que pone la DB (status/posted) y un id/createdAt.
@@ -57,6 +59,7 @@ beforeEach(() => {
   p.fiscalEmisor.findFirst.mockResolvedValue(null)
   p.expense.create.mockImplementation(echoCreate)
   p.expense.findMany.mockResolvedValue([])
+  p.expense.groupBy.mockResolvedValue([])
 })
 
 describe('deriveTipoTercero', () => {
@@ -246,16 +249,33 @@ describe('listExpenses', () => {
     ...over,
   })
 
-  it('resume count/total/iva/deducible (excluye no-deducible del base)', async () => {
-    p.expense.findMany.mockResolvedValue([
-      row({ totalCents: 116_00, ivaCents: 16_00, subtotalCents: 100_00, deducible: true }),
-      row({ totalCents: 58_00, ivaCents: 8_00, subtotalCents: 50_00, deducible: false }),
-    ])
-    const r = await listExpenses('v1')
-    expect(r.summary.count).toBe(2)
-    expect(r.summary.totalCents).toBe(174_00)
-    expect(r.summary.ivaCents).toBe(24_00)
-    expect(r.summary.deducibleCents).toBe(100_00) // el no-deducible no suma a la base
+  const grupo = (deducible: boolean, n: number, total: number, iva: number, subtotal: number) => ({
+    deducible,
+    _sum: { totalCents: total, ivaCents: iva, subtotalCents: subtotal, descuentoCents: 0, iepsCents: 0 },
+    _count: { _all: n },
+  })
+
+  it('el resumen suma todo lo que cumple el filtro, no la página (excluye no-deducible del base)', async () => {
+    p.expense.findMany.mockResolvedValue([row({})])
+    p.expense.groupBy.mockResolvedValue([grupo(true, 300, 348_00, 48_00, 300_00), grupo(false, 1, 58_00, 8_00, 50_00)])
+    const r = await listExpenses('v1', { period: '2026-06' })
+    expect(r.summary).toEqual({ count: 301, totalCents: 406_00, ivaCents: 56_00, deducibleCents: 300_00 })
+    expect(p.expense.groupBy.mock.calls[0][0].where).toEqual(p.expense.findMany.mock.calls[0][0].where)
+    // Lista y resumen, de la misma foto: si no, una factura que entra en medio sale en uno y no en la otra.
+    expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: 'RepeatableRead' })
+  })
+
+  it('si caben más, da cómo seguir y no enseña la fila de sobra; pedir de más no pasa de 500', async () => {
+    p.expense.findMany.mockResolvedValue([row({ id: 'a' }), row({ id: 'b' }), row({ id: 'c' })])
+    const r = await listExpenses('v1', { limit: 2 })
+    expect(r.expenses.map(e => e.id)).toEqual(['a', 'b'])
+    expect(r.nextCursor).toEqual(expect.any(String))
+    await listExpenses('v1', { limit: 1_000_000 })
+    expect(p.expense.findMany.mock.calls[1][0].take).toBe(501)
+  })
+
+  it('un cursor que no es nuestro → BadRequestError', async () => {
+    await expect(listExpenses('v1', { cursor: 'basura' })).rejects.toThrow(BadRequestError)
   })
 
   it('filtro por periodo arma rango UTC [mes, mes+1) sobre fechaEmision', async () => {
