@@ -76,6 +76,8 @@ export interface WizardStep3SimpleStockData {
   initialStock?: number
   reorderPoint?: number
   costPerUnit?: number
+  // Ya iba por cantidad: la receta guardada aparte se queda. Sin esto se quita, porque el paso 3 también es «pasar de receta a cantidad».
+  keepRecipe?: boolean
   // Versión del producto que vio el panel en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
   expectedUpdatedAt?: string
 }
@@ -323,7 +325,7 @@ async function guardarPiezasEnTx(
   let versionAlEscribir = esperado
 
   // ✅ Auto-switch de RECETA a CANTIDAD en vez de un 409.
-  if (product.recipe) {
+  if (product.recipe && !data.keepRecipe) {
     // Este camino escribe el producto PRIMERO (switchInventoryMethod toma su candado): la versión se compara bajo ese mismo candado.
     if (esperado) {
       const [fila] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM "Product" WHERE id = ${productId} FOR UPDATE`

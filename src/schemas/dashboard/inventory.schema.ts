@@ -1154,6 +1154,8 @@ export const ProductWizardStep3SimpleStockSchema = z.object({
       .number({ invalid_type_error: 'Escribe el costo por unidad' })
       .positive('El costo por unidad debe ser mayor que 0')
       .optional(),
+    // El producto ya iba por cantidad: no es un cambio de método, así que una receta guardada aparte no se quita (hz:2cf27d4c:D3).
+    keepRecipe: z.boolean().optional(),
     // Versión del producto que el panel vio en su paso anterior: si cambió en medio, 409 PRODUCT_CHANGED.
     expectedUpdatedAt: z.string().datetime({ message: 'La versión del producto no es válida' }).optional(),
   }),

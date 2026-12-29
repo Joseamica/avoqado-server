@@ -84,6 +84,21 @@ describe('paso 3 sin existencias', () => {
     expect([(await inventario()).minimumStock.toString(), (await producto()).cost]).toEqual(['4', null])
     expect([r.initialStock, r.minimumStock]).toEqual([7, 4])
   })
+
+  // Codex r3 #1: «Agregar Receta» guarda una receta sin cambiar cómo se lleva el producto. Quien ya lo llevaba por cantidad y cambia el
+  // mínimo no la borra; pasar de receta a cantidad (sin `keepRecipe`, como mandan los paneles de hoy) sí, como siempre.
+  it('🔴 con keepRecipe la receta guardada se queda; sin él se quita, como siempre', async () => {
+    await prisma.recipe.create({ data: { productId: ids.product, portionYield: 1, totalCost: 0 } })
+    const recetas = () => prisma.recipe.count({ where: { productId: ids.product } })
+    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 5, keepRecipe: true })
+    expect([await recetas(), (await inventario()).minimumStock.toString(), (await producto()).inventoryMethod]).toEqual([
+      1,
+      '5',
+      'QUANTITY',
+    ])
+    await setupSimpleStockStep3(ids.venue, ids.product, { reorderPoint: 6 })
+    expect(await recetas()).toBe(0)
+  })
 })
 
 describe('versión esperada (Codex r4 #1)', () => {
