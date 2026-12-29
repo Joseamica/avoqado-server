@@ -6,7 +6,7 @@ import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsa
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { decirCuantosSonEnTx } from '@/services/reservation/cuantosSon'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
-import { noRebajarDosVecesEnTx } from '../mobile/separarCuenta/espejoDeUnRenglon'
+import { noRebajarDosVecesEnTx, renglonDelEspejo } from '../mobile/separarCuenta/espejoDeUnRenglon'
 import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
 import { separadaDe } from '../mobile/separarCuenta/unirPartes'
@@ -433,7 +433,8 @@ export async function getOrder(
           ...SELECT_DESCUENTO_DE_LA_CUENTA,
           reparto: true,
           createdAt: true,
-          // hz:14c40593:D4: éstos y las dos relaciones de abajo, sólo para saber si la cuenta se puede separar; no viajan.
+          // hz:14c40593:D4: éstos y las dos relaciones de abajo, sólo para saber si la cuenta se puede separar y de qué renglón es cada
+          // descuento; no viajan.
           taxReduction: true,
           isComp: true,
           loyaltyTransactionId: true,
@@ -529,9 +530,11 @@ export async function getOrder(
     separadaDe: salioDe,
     juntadaCon: quedoEn,
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
-    orderDiscounts: (order.orderDiscounts ?? []).map(({ taxReduction, isComp, loyaltyTransactionId, aplicacionId, ...descuento }) =>
-      conMarcaDeVales(descuento),
-    ),
+    // hz:2eb4740a:D13: y de qué renglón es, como en el POS: el que se puso solo sale junto a su producto.
+    orderDiscounts: (order.orderDiscounts ?? []).map(fila => {
+      const { taxReduction, isComp, loyaltyTransactionId, aplicacionId, ...descuento } = fila
+      return { ...conMarcaDeVales(descuento), itemId: renglonDelEspejo(fila) }
+    }),
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
     serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: SE_LEE_COMO_AUTOMATICO })),
     amount_left,
