@@ -16344,6 +16344,12 @@ enum DepositStatus {
   DISPUTED // Chargeback/dispute in flight
 }
 
+/// Con qué dejó el CLIENTE su anticipo en la caja del negocio (hz:0e9fdf20:D24).
+enum DepositPaidWith {
+  CASH // Entró a la caja abierta de ese aparato
+  TRANSFER // Se lo transfirió al negocio: lo dice quien lo registra
+}
+
 enum RefundStatus {
   PENDING // Refund requested, Stripe call in flight or queued
   SUCCEEDED // Stripe acknowledged refund
@@ -16439,6 +16445,8 @@ model Reservation {
   /// Cuándo dijo el personal que lo pagado en línea ya se descontó en la caja, lo haya pedido el personal o se haya pagado al reservar
   /// (hz:0e9fdf20:D4). Nulo = no se ha dicho.
   depositSettledAt    DateTime?
+  /// Con qué lo dejó en la caja (hz:0e9fdf20:D24): ese dinero entra y sale por la caja, nunca por Stripe. Nulo = se pagó en línea.
+  depositPaidWith     DepositPaidWith?
   idempotencyKey      String?        @unique
   /// Lo que el cliente aceptó al reservar en línea una cita o una clase pagada: { v, total, hoy, enLaCita, precioVariable } en
   /// pesos (texto exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después

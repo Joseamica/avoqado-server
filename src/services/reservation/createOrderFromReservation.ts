@@ -9,7 +9,12 @@ import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { cuentaDeLaLlegada, SIN_IMPUESTO_SEPARADO } from './cuentaDeLaLlegada'
-import { marcaDeLoReservado, reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
+import {
+  marcaDeLoReservado,
+  reservaTraeAnticipoPorAplicar,
+  rotuloDelAnticipo,
+  whereCuentaNoAnuladaPorElDeshacer,
+} from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
@@ -314,6 +319,7 @@ export async function createOrderFromReservation(
       depositPaidAt: true,
       depositRequestedAt: true,
       depositSettledAt: true,
+      depositPaidWith: true,
       refundStatus: true,
       modifiers: {
         select: { productId: true, modifierId: true, name: true, quantity: true, price: true },
@@ -478,7 +484,8 @@ export async function createOrderFromReservation(
         netAmount: anticipo,
         tenderTypeId: medioDelAnticipo.tenderTypeId,
         tenderRevision: medioDelAnticipo.tenderRevision,
-        tenderLabel: medioDelAnticipo.tenderLabel,
+        // hz:0e9fdf20:D24: lo que dejó en la caja no se llama «Pagado en línea».
+        tenderLabel: reservation.depositPaidWith ? rotuloDelAnticipo(reservation.depositPaidWith) : medioDelAnticipo.tenderLabel,
         tenderCountsAsCash: medioDelAnticipo.tenderCountsAsCash,
         tenderCaptureTip: medioDelAnticipo.tenderCaptureTip,
         tenderSatFormaPago: medioDelAnticipo.tenderSatFormaPago,
@@ -490,6 +497,7 @@ export async function createOrderFromReservation(
           depositProcessorRef: reservation.depositProcessorRef,
           depositPaidAt: reservation.depositPaidAt?.toISOString() ?? null,
           ...(reservation.depositRequestedAt ? { depositRequestedAt: reservation.depositRequestedAt.toISOString() } : {}),
+          ...(reservation.depositPaidWith ? { depositPaidWith: reservation.depositPaidWith } : {}),
         },
       },
       select: { id: true },

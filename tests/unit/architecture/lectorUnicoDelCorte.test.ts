@@ -82,6 +82,8 @@ const LISTA_BLANCA: Record<string, number> = {
   'src/services/mobile/cash-drawer.mobile.service.ts': 9,
   // búsqueda por llave: si la salida de una devolución recién hecha quedó anotada (hz:39ee10e9:D9)
   'src/mcp/tools/payments.ts': 1,
+  // búsquedas por llave: el movimiento del anticipo de una cita, para repetir la respuesta o decir en qué caja quedó (hz:0e9fdf20:D24)
+  'src/services/reservation/anticipoEnLaCaja.ts': 2,
 }
 
 const FUENTES = archivos('src')

@@ -569,21 +569,36 @@ export async function postPayOutInTx(
   if (previo) return previo.id
   const sessionId = await cajaAbiertaBloqueadaEnTx(tx, i.venueId, i.caja)
   if (!sessionId) throw sinCajaParaDevolver()
-  const event = await tx.cashDrawerEvent.create({
-    data: {
-      sessionId,
-      venueId: i.venueId,
-      type: 'PAY_OUT',
-      amount: new Decimal(i.amount.toString()).abs(),
-      staffId: i.staffId,
-      staffName: await resolveStaffName(i.staffId, tx),
-      orderId: i.orderId ?? null,
-      note: `${DRAWER_REFUND_NOTE_PREFIX} ${i.reason}`,
-      localId: i.idempotencyKey,
-    },
-    select: { id: true },
+  const event = await movimientoDeCajaEnTx(tx, {
+    venueId: i.venueId,
+    sessionId,
+    type: 'PAY_OUT',
+    amount: i.amount,
+    staffId: i.staffId,
+    orderId: i.orderId ?? null,
+    note: `${DRAWER_REFUND_NOTE_PREFIX} ${i.reason}`,
+    localId: i.idempotencyKey,
   })
   return event.id
+}
+
+/** Una entrada o una salida en una gaveta que `tx` ya bloqueó abierta (`cajaAbiertaBloqueadaEnTx`). La llave es única por negocio. */
+export async function movimientoDeCajaEnTx(
+  tx: Prisma.TransactionClient,
+  i: {
+    venueId: string
+    sessionId: string
+    type: 'PAY_IN' | 'PAY_OUT'
+    amount: Decimal
+    staffId: string
+    note: string
+    localId: string
+    orderId?: string | null
+  },
+) {
+  return tx.cashDrawerEvent.create({
+    data: { ...i, amount: new Decimal(i.amount.toString()).abs(), staffName: await resolveStaffName(i.staffId, tx) },
+  })
 }
 
 /**

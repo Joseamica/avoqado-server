@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/deposito-de-quien-cancelo-o-no-vino",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8f05d36681478d5ab11a4d3c81976390c35f5c65",
+  "sourceRef": "a125e679331d702bbb093079c2b13438a46e6944",
   "version": "develop + rama feat/hz0e9fdf20-d4-deposito (sin publicar)",
   "pasos": [
     {
@@ -19,73 +19,73 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 78,
+      "linea": 80,
       "cita": "\"cancel\": \"Cancelar\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 77,
+      "linea": 79,
       "cita": "\"markNoShow\": \"No se presentó\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 256,
+      "linea": 274,
       "cita": "\"willRefund\": \"Se le devuelven {{amount}} a su tarjeta.\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/components/DestinoDelDeposito.tsx",
-      "linea": 72,
+      "linea": 81,
       "cita": "return <p className=\"text-sm\">{t('detail.depositDecision.willRefund', { amount: Currency(Number(decision.amount)) })}</p>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 255,
+      "linea": 273,
       "cita": "\"title\": \"¿Qué hacemos con sus {{amount}}?\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 258,
+      "linea": 276,
       "cita": "\"label\": \"Se le devuelven\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 262,
+      "linea": 280,
       "cita": "\"label\": \"El negocio se los queda\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 267,
+      "linea": 285,
       "cita": "\"label\": \"Sí vino: ya se los descontamos\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 353,
+      "linea": 374,
       "cita": "\"confirm\": \"Confirmar Cancelación\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 971,
+      "linea": 1043,
       "cita": "disabled={cancelMutation.isPending || alCancelar.falta}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
-      "linea": 171,
+      "linea": 175,
       "cita": "<section aria-label={queHacemos} className={cn(AMBER_PANEL, 'mb-4 space-y-3')}>"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 275,
+      "linea": 293,
       "cita": "\"save\": \"Guardar respuesta\","
     }
   ],
@@ -98,12 +98,12 @@
     {
       "permiso": "reservations:cancel",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 455
+      "linea": 521
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "src/pages/Reservations/components/PreguntaDelAnticipo.tsx",
-      "linea": 143
+      "linea": 147
     },
     {
       "permiso": "reservations:cancel",
@@ -120,14 +120,14 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4895
+      "linea": 4933
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin respuesta clara, dice que no supimos si quedó y pide revisar antes de repetirlo",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 310
+      "linea": 330
     }
   ],
   "rutas": [
@@ -139,12 +139,12 @@
     {
       "ruta": "Paso 2: a tiempo, o con el ajuste apagado y antes de la hora, se devuelve sin preguntar",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 59
+      "linea": 67
     },
     {
       "ruta": "Paso 3: «Sí vino: ya se los descontamos» sólo si ya empezó",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 56
+      "linea": 64
     },
     {
       "ruta": "Paso 3: nada viene marcado",
@@ -159,47 +159,47 @@
     {
       "ruta": "Paso 5: la app que no pregunta cancela igual, y queda sin decidir",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1747
+      "linea": 1822
     },
     {
       "ruta": "Problema: sólo se pregunta tarde y con el ajuste prendido",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 58
+      "linea": 66
     },
     {
       "ruta": "Problema: «Horas mínimas antes»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 933
+      "linea": 954
     },
     {
       "ruta": "Problema: «Perder depósito al cancelar»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 935
+      "linea": 956
     },
     {
       "ruta": "Problema: lo que dice ese ajuste",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 936
+      "linea": 957
     },
     {
       "ruta": "Problema: en «No se presentó» se elige con cualquier ajuste",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 292
+      "linea": 335
     },
     {
       "ruta": "Problema: sin el permiso de cancelar, en la ventana",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 270
+      "linea": 288
     },
     {
       "ruta": "Problema: sin el permiso de cancelar (o de editar, ya marcada), en la reservación",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 282
+      "linea": 302
     },
     {
       "ruta": "Problema: a quien pagó todo al reservar no se le pregunta en «No se presentó»",
       "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 26
+      "linea": 30
     },
     {
       "ruta": "Problema: «Pagado»",
@@ -209,12 +209,12 @@
     {
       "ruta": "Problema: «Devolver depósito»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 203
+      "linea": 208
     },
     {
       "ruta": "Problema: «En proceso: se termina sola»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 201
+      "linea": 206
     },
     {
       "ruta": "Problema: «Reembolsado»",
@@ -229,17 +229,17 @@
     {
       "ruta": "Problema: «No se pudo reembolsar»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 202
+      "linea": 207
     },
     {
       "ruta": "Problema: lo que el negocio se quedó todavía se puede devolver",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 40
+      "linea": 48
     },
     {
       "ruta": "Problema: la devolución no se deshace",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 246
+      "linea": 264
     },
     {
       "ruta": "Problema: el sistema no la marca sola mientras nadie contesta",
@@ -249,57 +249,57 @@
     {
       "ruta": "Problema: «Ya habían contestado: el negocio se los queda.»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 272
+      "linea": 290
     },
     {
       "ruta": "Problema: «Ya habían contestado: se le devuelven.»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 273
+      "linea": 291
     },
     {
       "ruta": "Problema: vale la primera respuesta",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1796
+      "linea": 1879
     },
     {
       "ruta": "Problema: «La cita cambió de hora…» y el SERVIDOR no guarda nada",
       "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
-      "linea": 29
+      "linea": 34
     },
     {
       "ruta": "Problema: el panel cierra la ventana y vuelve a leer la reservación",
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 159
+      "linea": 216
     },
     {
       "ruta": "Problema: «Sí vino»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 276
+      "linea": 295
     },
     {
       "ruta": "Problema: «Sí llegó»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 1026
+      "linea": 1048
     },
     {
       "ruta": "Problema: cancelar la clase dice cuánto y de cuántas reservas",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 457
+      "linea": 478
     },
     {
       "ruta": "Problema: e incluye a quien no se presentó sin decidir",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 458
+      "linea": 479
     },
     {
       "ruta": "Problema: al terminar de cancelar la clase, «Se pidió devolver…»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 460
+      "linea": 481
     },
     {
       "ruta": "Problema: o «En esta cancelación no se pidió ninguna devolución…»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 461
+      "linea": 482
     },
     {
       "ruta": "Problema: ésa sale si la ventana anunció devoluciones y no se pidió ninguna (otra persona pudo cancelarla antes)",
@@ -309,7 +309,7 @@
     {
       "ruta": "Problema: quitar a una persona de la clase pregunta igual",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 502
+      "linea": 523
     },
     {
       "ruta": "Lo que ve el cliente: la frase antes de pagar, con la cifra",
@@ -339,7 +339,7 @@
     {
       "ruta": "Lo que ve el cliente: pasado el plazo no puede cancelar",
       "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
-      "linea": 2718
+      "linea": 2525
     },
     {
       "ruta": "Lo que ve el cliente: «El negocio se quedó con tu depósito.»",
@@ -359,22 +359,32 @@
     {
       "ruta": "Lo que ve el cliente: el correo si se decidió al marcarlo o después de cancelar",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 276
+      "linea": 282
     },
     {
       "ruta": "Lo que ve el cliente: y el aviso de la cancelación, sólo por correo si el negocio se lo queda",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 241
+      "linea": 246
     },
     {
       "ruta": "Lo que ve el cliente: sin correo, «avísale tú»",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 264
+      "linea": 282
     },
     {
       "ruta": "Lo que ve el cliente: que el negocio se lo queda va sin cifra, porque pudo devolver una parte desde su Stripe",
       "archivo": "avoqado-server/src/services/reservation/avisosDeClase.ts",
-      "linea": 268
+      "linea": 274
+    },
+    {
+      "ruta": "hz:0e9fdf20:D24: «Dejó … en la caja. Después eliges si se le devuelven.»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 294
+    },
+    {
+      "ruta": "Lo de la caja aquí sólo se puede quedar",
+      "archivo": "avoqado-server/src/services/reservation/decisionDelDeposito.ts",
+      "linea": 42
     }
   ],
   "aparato": {
@@ -391,7 +401,7 @@
     "estado": "PROBADO",
     "herramienta": "playwright",
     "servidor": "SERVIDOR (c74a9d4bc3) y panel (6d4b55f05; cancelar la clase y quitar a una persona, otra vez con 8f05d3668) de hz:0e9fdf20:D4, y su página de reservas (d0e5943), sobre una base desechable",
-    "fecha": "2026-12-26",
+    "fecha": "2026-12-28",
     "fotos": [
       "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/2-pregunta.png",
       "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/3-dos.png",
@@ -402,9 +412,13 @@
       "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/11-gerente-listo.png",
       "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/panel/13-cambioCancelar.png",
       "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/pagina-webkit/webkit-1-cita-320.png",
-      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/pagina-webkit/webkit-2-pagada.png"
+      "docs/audit/2026-12-24-deposito-en-linea/full-testing/evidencia/pagina-webkit/webkit-2-pagada.png",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/p-cancelar.jpg",
+      "docs/audit/2026-12-24-anticipo-al-agendar/full-testing/evidencia/fase3/p-caro-cancelada.jpg"
     ],
-    "filasCreadas": ["Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"],
-    "nota": "Cancelar con la pregunta, cuando otra persona contestó antes, cancelada y ya empezada, cancelar la clase, quitar a una persona, «No se presentó» sin permiso de cancelar, la cita que otra persona cambió de hora con la ventana abierta, y lo que lee el cliente antes y después de pagar. Stripe simulado. «En esta cancelación no se pidió ninguna devolución…» no se recorrió: sale de su código y su prueba."
+    "filasCreadas": [
+      "Un negocio de prueba con clientes ficticios en la base desechable; ninguna fila en la base compartida"
+    ],
+    "nota": "Cancelar con la pregunta, cuando otra persona contestó antes, cancelada y ya empezada, cancelar la clase, quitar a una persona, «No se presentó» sin permiso de cancelar, la cita que otra persona cambió de hora con la ventana abierta, y lo que lee el cliente antes y después de pagar. Stripe simulado. «En esta cancelación no se pidió ninguna devolución…» no se recorrió: sale de su código y su prueba. 28-dic (hz:0e9fdf20:D24), panel 4a6d07e13 sobre una base desechable: lo que se dejó en la caja. Detalle: docs/audit/2026-12-24-anticipo-al-agendar/full-testing/fase-3.md (workspace)."
   }
 }

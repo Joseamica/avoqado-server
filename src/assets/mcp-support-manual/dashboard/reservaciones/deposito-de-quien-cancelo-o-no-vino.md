@@ -10,8 +10,8 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 8f05d36681478d5ab11a4d3c81976390c35f5c65
-browserTested: 2026-12-26
+sourceRef: a125e679331d702bbb093079c2b13438a46e6944
+browserTested: 2026-12-28
 keywords:
   - qué hacemos con sus $300
   - devolver el depósito
@@ -36,7 +36,7 @@ keywords:
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. Decidir sobre lo que el cliente pagó en línea pide permiso para cancelar reservaciones. Es igual con el anticipo que pidió tu equipo.
+Reservaciones es para los negocios que tienen incluida esa función. Decidir sobre lo que el cliente pagó en línea pide permiso para cancelar reservaciones. Es igual con el anticipo pagado en línea.
 
 ## Pasos
 
@@ -49,6 +49,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir sob
 ## Problemas frecuentes
 
 - *No me sale quedármelo*. Al cancelar, sólo sale si la cita ya empezó, o si faltan menos horas que tus *Horas mínimas antes* y *Perder depósito al cancelar* está prendido (en *Ajustes* › *General*). Si no, se devuelve. En *No se presentó* siempre puedes elegir.
+- Si dice «Dejó $… en efectivo en la caja…» (o «por transferencia»), cancela normal: devolvérselo se hace en el punto de venta, desde su cita.
 - Si dice «Pide a un gerente que conteste», te falta el permiso para cancelar o el de editar reservaciones.
 - *No llegó y no me preguntó nada*: ya había pagado todo al reservar. Sigue «Pagado»; para regresárselo, toca *Devolver depósito*.
 - *¿Ya se le devolvió?* Mira *Depósito* en la reservación: «En proceso: se termina sola» es que ya se pidió; «Reembolsado», que ya quedó; «Retenido», que te lo quedaste. Si dice «No se pudo reembolsar», pide ayuda al equipo de Avoqado.
@@ -58,7 +59,6 @@ Reservaciones es para los negocios que tienen incluida esa función. Decidir sob
 - Si dice «La cita cambió de hora. Revísala antes de decir qué hacemos con su dinero.», no se guardó nada: vuelve a abrirla y contesta con la hora nueva.
 - *Sí vino, pero marqué «No se presentó»*: si la pregunta sigue arriba, toca *Sí vino* y di qué pasó en la caja. Si no, toca *Sí llegó*; si ya se le devolvió, cóbrale completo.
 - *Cancelé la clase*: se les devuelve solo a quienes pagaron en línea, también a quien no se presentó si no te lo quedaste. A quien ya llegó, no. Al cancelarla dice «Se pidió devolver $… en total de N reservas pagadas en línea.». Si dice «En esta cancelación no se pidió ninguna devolución: revisa cómo quedó cada reserva.», otra persona pudo cancelarla antes. Al quitar a una persona pregunta igual.
-- En la tablet y en Windows no pregunta al cancelar: si queda sin decidir, contesta aquí.
 
 ## Lo que ve el cliente
 

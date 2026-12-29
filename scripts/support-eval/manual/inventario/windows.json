@@ -187,9 +187,17 @@
       "id": "accion:nav:\"reservations/{reservationId}\"/pedir-anticipo",
       "tipo": "accion",
       "nombre": "Pedir anticipo, Volver a mandar, Copiar liga y Quitar anticipo",
-      "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt:111",
+      "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt:168",
       "quienLaVe": "permiso `reservations:update` (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20), cuando Avoqado lo encienda en el SERVIDOR (avoqado-server/src/services/reservation/seOfrecePedirAnticipo.ts:7) y la reserva no sea una mesa sin servicio (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt:308); un anticipo ya pedido se maneja aunque esté apagado. Con red, salvo «Copiar liga».",
       "paginas": ["windows/reservas/pedir-anticipo-de-una-cita"]
+    },
+    {
+      "id": "accion:nav:\"reservations/{reservationId}\"/recibir-anticipo-en-la-caja",
+      "tipo": "accion",
+      "nombre": "Recibir el anticipo en efectivo o por transferencia, Ya me lo pagó aquí, Devolver, Revisar y Entregar",
+      "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/AnticipoDeLaCita.kt:420",
+      "quienLaVe": "Recibir: permiso `payments:create` (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:24), cuando Avoqado encienda «Pedir anticipo» en el SERVIDOR (avoqado-server/src/services/reservation/seOfrecePedirAnticipo.ts:7). Devolver: el SERVIDOR pide `payments:refund` (avoqado-server/src/routes/dashboard/reservation.routes.ts:236). En efectivo, con la caja abierta en ese aparato. Con red.",
+      "paginas": ["windows/reservas/recibir-anticipo-en-la-caja"]
     },
     {
       "id": "accion:nav:\"reservations/{reservationId}\"/anticipo-sin-usar",
