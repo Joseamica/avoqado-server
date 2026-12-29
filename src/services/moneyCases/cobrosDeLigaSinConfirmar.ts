@@ -6,21 +6,17 @@ import { abrirCasos } from './abrirCasos'
  * Bandeja de casos de dinero (hz:57ef22f9:D4): una liga de pago mandó un cobro y a los 15 min no hay venta, porque nadie sabe si entró o
  * porque sí entró y la venta no se pudo guardar. Un caso por sesión; lo abre y lo cierra el barrido (`mercadopago-cierre-perdido.job.ts`).
  * 🔴 Sólo se cierra solo si ya hay venta, o si el procesador dijo que no entró o que se devolvió: «en revisión» o «aprobado sin venta» no
- * bastan. El que cerró una persona no se reabre, salvo que el barrido se rinda (`dejarAbiertoElDeUnCobroAbandonado`).
+ * bastan. El que cerró una persona no se reabre, salvo que el cobro haya entrado DESPUÉS: eso no lo pudo ver.
  */
 export const CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR = 'PAYMENT_LINK_CHARGE_UNCONFIRMED'
 const LLAVE = 'liga-sin-confirmar:'
-/** Lo mismo que `NOT EXISTS` de abajo. */
-export const SIN_VENTA_NI_DESENLACE = {
-  paymentId: null,
-  status: { notIn: ['CANCELLED', 'FAILED'] },
-} satisfies Prisma.CheckoutSessionWhereInput
 
 type Sesion = {
   sessionId: string
   amount: Prisma.Decimal
   metadata: unknown
   updatedAt: Date
+  completedAt: Date | null
   ecommerceMerchant: { provider: { code: string } }
   paymentLink: { id: string; title: string; venueId: string } | null
 }
@@ -28,8 +24,9 @@ type Sesion = {
 export async function abrirCasosDeCobrosSinConfirmar(
   db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>,
   sesiones: Sesion[],
-): Promise<number> {
-  return abrirCasos(
+  now: Date,
+): Promise<void> {
+  await abrirCasos(
     db,
     sesiones.map(s => {
       const proveedor = s.ecommerceMerchant.provider.code === 'MERCADO_PAGO' ? 'Mercado Pago' : 'Blumon'
@@ -52,25 +49,13 @@ export async function abrirCasosDeCobrosSinConfirmar(
       }
     }),
   )
-}
-
-/**
- * El barrido se rindió con ese cobro: es la última vez que el sistema lo mira solo, así que su caso queda abierto con plazo nuevo aunque
- * alguien lo hubiera cerrado (lo que revisó fue antes de esto). La nota anterior sigue en la bitácora (`MONEY_CASE_CLOSED`).
- */
-export async function dejarAbiertoElDeUnCobroAbandonado(
-  db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>,
-  sesiones: Sesion[],
-  now: Date,
-): Promise<void> {
-  if (sesiones.length === 0) return
-  await abrirCasosDeCobrosSinConfirmar(db, sesiones)
+  const entraron = sesiones.flatMap(s =>
+    s.completedAt ? { stripeEventId: `${LLAVE}${s.sessionId}`, resolvedAt: { lt: s.completedAt } } : [],
+  )
+  if (entraron.length === 0) return
+  // Con plazo nuevo. La nota de quien lo cerró sigue en la bitácora (`MONEY_CASE_CLOSED`).
   await db.moneyAnomaly.updateMany({
-    where: {
-      stripeEventId: { in: sesiones.map(s => `${LLAVE}${s.sessionId}`) },
-      category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR,
-      resolvedAt: { not: null },
-    },
+    where: { category: CATEGORIA_COBRO_DE_LIGA_SIN_CONFIRMAR, OR: entraron },
     data: {
       resolvedAt: null,
       resolvedBy: null,
@@ -82,7 +67,7 @@ export async function dejarAbiertoElDeUnCobroAbandonado(
   })
 }
 
-/** Una persona ya revisó ese cobro y lo cerró: como el caso no se reabre, su formulario no debe mandar otro. */
+/** Una persona ya revisó ese cobro y lo cerró: como el caso ya no avisaría, su formulario no debe mandar otro. */
 export async function loCerroUnaPersona(db: Pick<Prisma.TransactionClient, 'moneyAnomaly'>, sessionId: string): Promise<boolean> {
   const caso = await db.moneyAnomaly.findFirst({
     where: {

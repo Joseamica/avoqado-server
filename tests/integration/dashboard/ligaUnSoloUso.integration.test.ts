@@ -784,31 +784,31 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
       expect(await ventas()).toBe(1)
     })
 
-    describe('el SERVIDOR se rinde de recuperar un cobro: siempre queda un caso abierto', () => {
-      const cerrarloYa = (resolvedBy: string) =>
-        prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { resolvedAt: new Date(), resolvedBy, resolution: 'x' } })
-      /** Como si ya llevara 71 vueltas fallando: la siguiente es la última. */
-      const ultimaVuelta = async (minutos: number) => {
-        const { count } = await prisma.mercadoPagoWebhookEvent.updateMany({
-          where: { mpUserId: `mp-${m.key}` },
-          data: { processingStatus: 'error', errorMessage: '[barrido 71/72] x' },
-        })
-        expect(count).toBe(1)
-        expect((await barrer(minutos)).abandonados).toBe(1)
+    describe('el caso sale de cómo está el pago, no de lo que pase con los avisos de MP', () => {
+      const UN_DIA = 24 * 60
+      /** «En revisión»: MP le dio número pero todavía no dice si cobró. */
+      const enRevision = async () => {
+        const { liga, a, b } = await enDuda()
+        const s = await sesion(a)
+        await escribirDesenlaceDeMercadoPago({ sessionDbId: s.id, mpPaymentId: '88', status: 'PENDING' })
+        return { liga, a, b, s }
       }
+      const aviso = (data: object) => prisma.mercadoPagoWebhookEvent.updateMany({ where: { mpUserId: `mp-${m.key}` }, data })
+      const deMp = (sessionId: string, status: string) => ({ id: 88, status, external_reference: sessionId, order: null })
 
       it.each(['staff', 'SYSTEM'])(
-        '🔴 lo había cerrado %s y el cobro salió después: el mismo caso se vuelve a abrir, con plazo nuevo',
+        '🔴 lo había cerrado %s y el cobro entró después: el mismo caso se vuelve a abrir, con plazo nuevo',
         async quien => {
           const { a } = await enDuda()
           await barrer(16)
-          await cerrarloYa(quien)
-          await prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { dueAt: new Date(0), escalatedAt: new Date(0) } })
+          await prisma.moneyAnomaly.updateMany({
+            where: { venueId: m.venueId },
+            data: { resolvedAt: new Date(), resolvedBy: quien, resolution: 'x', dueAt: new Date(0), escalatedAt: new Date(0) },
+          })
           siCobro(a)
           await sinPoderGuardarVentas(async () => {
             await barrer(32)
-            expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: quien }])
-            await ultimaVuelta(37)
+            await barrer(48)
           })
           expect([await ventas(), await sinConfirmar()]).toEqual([0, [ABIERTO]])
           const caso = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId: m.venueId } })
@@ -817,25 +817,89 @@ describe('Mercado Pago: el SERVIDOR cobra una vez', () => {
         },
       )
 
-      it('🔴 «en revisión» llegó antes de los 15 min y después MP dejó de contestar: también nace', async () => {
+      it('regresión: lo cerró una persona DESPUÉS de que entró (ya lo devolvió o lo registró aparte): no se reabre', async () => {
+        const liga = await crearLiga('MERCADO_PAGO')
+        const a = await abrir(liga.shortCode)
+        await sinPoderGuardarVentas(async () => {
+          await pagar(liga.shortCode, a)
+          await barrer(16)
+          expect(await sinConfirmar()).toEqual([ABIERTO])
+          await prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { resolvedAt: new Date(), resolvedBy: 'staff' } })
+          await barrer(32)
+        })
+        expect(await sinConfirmar()).toEqual([{ ...ABIERTO, resolvedBy: 'staff' }])
+      })
+
+      it('🔴 cerrado por una persona, el cobro entró después y el negocio desconectó su cuenta: también se reabre', async () => {
         const { a } = await enDuda()
-        await escribirDesenlaceDeMercadoPago({ sessionDbId: (await sesion(a)).id, mpPaymentId: '88', status: 'PENDING' })
-        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
         await barrer(16)
-        expect(await sinConfirmar()).toEqual([]) // una ficha de OXXO o SPEI puede esperar días: no es una duda
-        await ultimaVuelta(21)
+        await prisma.moneyAnomaly.updateMany({ where: { venueId: m.venueId }, data: { resolvedAt: new Date(), resolvedBy: 'staff' } })
+        const { id, ecommerceMerchantId } = await sesion(a)
+        await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'COMPLETED' })
+        await prisma.ecommerceMerchant.update({ where: { id: ecommerceMerchantId }, data: { providerMerchantId: null } })
+        await barrer(32)
         expect(await sinConfirmar()).toEqual([ABIERTO])
       })
-    })
 
-    it('🔴 «en revisión» y el negocio desconectó su cuenta: ya nadie puede preguntar, así que nace el caso', async () => {
-      const { a } = await enDuda()
-      const { id, ecommerceMerchantId } = await sesion(a)
-      await escribirDesenlaceDeMercadoPago({ sessionDbId: id, mpPaymentId: '88', status: 'PENDING' })
-      await barrer(14)
-      await prisma.ecommerceMerchant.update({ where: { id: ecommerceMerchantId }, data: { providerMerchantId: null } })
-      await barrer(16)
-      expect(await sinConfirmar()).toEqual([ABIERTO])
+      it('🔴 en revisión y MP deja de contestar: al día sin noticias nace, aunque sus 72 intentos ya se hayan acabado', async () => {
+        await enRevision()
+        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+        await barrer(16)
+        await aviso({ errorMessage: '[barrido 71/72] x' })
+        expect((await barrer(21)).abandonados).toBe(1)
+        await barrer(UN_DIA)
+        expect(await sinConfirmar()).toEqual([])
+        await barrer(UN_DIA + 17)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+      })
+
+      it.each([
+        ['quedó ignorado (la cuenta estuvo en otra sucursal)', { processingStatus: 'ignored', errorMessage: 'session_not_found' }],
+        ['cumplió 30 días con sólo 5 intentos', { errorMessage: '[barrido 5/72] x', createdAt: new Date(Date.now() - 31 * 86_400_000) }],
+      ])('🔴 en revisión y su aviso %s: nadie más pregunta, así que al día nace', async (_que, data) => {
+        await enRevision()
+        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+        await barrer(16)
+        await aviso(data)
+        await barrer(UN_DIA + 17)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+      })
+
+      it('🔴 en revisión y el negocio desconectó su cuenta: al día nace', async () => {
+        const { s } = await enRevision()
+        await prisma.ecommerceMerchant.update({ where: { id: s.ecommerceMerchantId }, data: { providerMerchantId: null } })
+        await barrer(UN_DIA + 1)
+        expect(await sinConfirmar()).toEqual([ABIERTO])
+      })
+
+      it('regresión: una ficha de OXXO o SPEI que MP sigue diciendo «pendiente» no abre caso ni a los tres días', async () => {
+        const { a } = await enRevision()
+        mockMpConsultar.mockResolvedValue(deMp(a, 'pending'))
+        for (const dia of [1, 2, 3]) await barrer(dia * UN_DIA + 1)
+        expect(mockMpConsultar.mock.calls.length).toBeGreaterThanOrEqual(3)
+        expect(await sinConfirmar()).toEqual([])
+      })
+
+      it('🔴 no poder escribir en la bandeja no le quita a los demás negocios su vuelta', async () => {
+        const { s } = await enRevision()
+        mockMpConsultar.mockRejectedValue(new Error('MP getPayment failed: 500'))
+        await barrer(16)
+        await aviso({ errorMessage: '[barrido 71/72] x', createdAt: new Date(Date.now() - 86_400_000) })
+        const otra = await crearLiga('MERCADO_PAGO')
+        const b = await abrir(otra.shortCode)
+        await sinPoderGuardarVentas(() => pagar(otra.shortCode, b))
+        mockMpConsultar.mockImplementation(async (_t, id) => {
+          if (String(id) === '88') throw new Error('MP getPayment failed: 500')
+          return { ...deMp(b, 'approved'), id }
+        })
+        const sinBandeja = jest.spyOn(prisma.moneyAnomaly, 'createMany').mockRejectedValue(new Error('base ocupada'))
+        try {
+          expect(await barrer(32)).toMatchObject({ abandonados: 1, recuperados: 1 })
+        } finally {
+          sinBandeja.mockRestore()
+        }
+        expect([await ventas(), (await sesion(s.sessionId)).paymentId]).toEqual([1, null])
+      })
     })
 
     it('🔴 cada reintento vuelve a anotar la aprobación: el caso cuenta sus 15 min desde la primera', async () => {
