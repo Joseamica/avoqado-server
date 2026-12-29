@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import prisma from '@/utils/prismaClient'
+import { juntarFichas } from '@/services/dashboard/juntarFichas.service'
 import { loginCustomer } from '@/services/public/customerPortal.public.service'
 
 /** La contraseña cifrada del cliente no sale en ninguna lectura normal, y quien la tiene sigue entrando (hz:60d1595d:D1). */
@@ -68,4 +69,18 @@ it('leer al cliente, solo, dentro de su venta o al editarlo, no trae la contrase
 it('quien ya tenía contraseña sigue entrando con ella, y con otra no', async () => {
   await expect(loginCustomer(venueId!, CORREO, CLAVE)).resolves.toMatchObject({ customer: { id: customerId } })
   await expect(loginCustomer(venueId!, CORREO, 'otra')).rejects.toThrow('Correo o contraseña incorrectos')
+})
+
+it('al juntar dos fichas, la contraseña de la que se va pasa a la que queda', async () => {
+  const phone = '5512345678'
+  const queda = await prisma.customer.create({ data: { venueId: venueId!, firstName: 'Luz', phone }, select: { id: true } })
+  const seVa = await prisma.customer.create({
+    data: { venueId: venueId!, firstName: 'Luz', phone: `+52${phone}`, password: 'cifrada' },
+    select: { id: true },
+  })
+  const r = await juntarFichas({ venueId: venueId!, quedaId: queda.id, seVanIds: [seVa.id] }, { motivo: 'Prueba hz:60d1595d:D1' })
+  expect(r.juntadas).toBe(true)
+  const leer = (id: string) => prisma.customer.findUniqueOrThrow({ where: { id }, select: { password: true } })
+  expect(await leer(queda.id)).toEqual({ password: 'cifrada' })
+  expect(await leer(seVa.id)).toEqual({ password: null })
 })
