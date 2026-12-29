@@ -1,4 +1,4 @@
-import { corregirElTipoDeCobrar } from '../shared/ventaDeCobrar'
+import { corregirElTipoDeCobrar, dejarComoPagarDespues } from '../shared/ventaDeCobrar'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia, marcarLaCuenta } from '../shared/versionDeLaCuenta'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
@@ -1307,19 +1307,7 @@ const pideAprobacionSinAprobador = (discount: { requiresApproval?: boolean | nul
  * la terminal diría «guardada como Pagar después» de una venta que no lo es (Codex D36 r2 #2).
  */
 async function marcarComoPagarDespuesSiSigueAbierta(venueId: string, orderId: string): Promise<void> {
-  const marcada = await prisma.order.updateMany({
-    where: {
-      id: orderId,
-      venueId,
-      payLater: false,
-      status: 'PENDING',
-      paymentStatus: 'PENDING',
-      payments: { none: {} },
-      paymentAllocations: { none: {} },
-    },
-    data: { payLater: true },
-  })
-  if (marcada.count > 0)
+  if (await dejarComoPagarDespues(prisma, venueId, orderId))
     logger.info('🧾 [WITH ITEMS] la venta recuperada por su llave queda como «Pagar después» (D36)', { venueId, orderId })
   const ahora = await prisma.order.findFirst({
     where: { id: orderId, venueId },

@@ -6,7 +6,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tpv.service'
-import { createOrderWithItems as crearEnMovil } from '@/services/mobile/order.mobile.service'
+import { createOrderWithItems as crearEnMovil, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { liberarLlaveDePagarDespues } from '@/services/mobile/pagarDespuesLlave'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -108,6 +108,45 @@ describe('la terminal sube otra vez un «Pagar después» que se quedó sin resp
       expect(quedaron).toMatchObject([{ payLater: true }])
       expect(b).toMatchObject({ status: 'fulfilled', value: { id: quedaron[0].id, total: 90 } })
     }
+  })
+})
+
+// La cajera tocó «Cobrar» (la venta nació «para cobrar»), se perdió la respuesta y la dejó en «Pagar después» con la MISMA llave.
+describe('la venta que ya había nacido «para cobrar» y vuelve como «Pagar después»', () => {
+  const paraCobrar = (llave: string) => enLinea(llave, { payLater: false })
+
+  it('P1 al subirla queda como fiado: si no, no saldría en «Cuentas por cobrar»', async () => {
+    const llave = randomUUID()
+    const primera = await paraCobrar(llave)
+
+    expect(await subida(llave)).toMatchObject({ id: primera.id, paymentStatus: 'PENDING' })
+    expect(await cuentas(llave)).toMatchObject([{ id: primera.id, payLater: true }])
+  })
+
+  it('P1 al preguntar por su llave (cupón o PIN) también; sin decir que es un fiado, no se toca', async () => {
+    const llave = randomUUID()
+    const primera = await paraCobrar(llave)
+
+    await liberarLlaveDePagarDespues(venueId, llave, staffId, ana)
+    expect(await cuentas(llave)).toMatchObject([{ payLater: false }])
+    await expect(liberarLlaveDePagarDespues(venueId, llave, staffId, ana, true)).resolves.toMatchObject({
+      released: false,
+      order: { id: primera.id, total: 90, paymentStatus: 'PENDING' },
+    })
+    expect(await cuentas(llave)).toMatchObject([{ payLater: true }])
+  })
+
+  it('P1 si ya la cobraron o la cancelaron no la vuelve fiado, y contesta cómo está', async () => {
+    const [pagada, cancelada] = [randomUUID(), randomUUID()]
+    const cobrada = await paraCobrar(pagada)
+    await payCashOrder(venueId, cobrada.id, { amount: 9000, tip: 0, staffId, idempotencyKey: `cob-${pagada}` } as never)
+    const anulada = await paraCobrar(cancelada)
+    await prisma.order.update({ where: { id: anulada.id }, data: { status: 'CANCELLED' } })
+
+    expect(await subida(pagada)).toMatchObject({ id: cobrada.id, paymentStatus: 'PAID' })
+    expect(await subida(cancelada)).toMatchObject({ id: anulada.id, status: 'CANCELLED' })
+    expect(await cuentas(pagada)).toMatchObject([{ payLater: false }])
+    expect(await cuentas(cancelada)).toMatchObject([{ payLater: false }])
   })
 })
 

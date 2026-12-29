@@ -16,6 +16,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import { duenoDeLaCuenta } from '@/services/shared/porCobrar'
+import { dejarComoPagarDespues } from '@/services/shared/ventaDeCobrar'
 
 type Tx = Prisma.TransactionClient
 
@@ -47,10 +48,7 @@ export async function rechazarSiLaLlaveSeCerroEnTx(tx: Tx, venueId: string, exte
     select: { id: true },
   })
   if (cerrada) {
-    throw new ConflictError(
-      'Esta venta ya regresó a «Carritos guardados» en el aparato: cóbrala desde ahí.',
-      'ORDER_KEY_RELEASED',
-    )
+    throw new ConflictError('Esta venta ya regresó a «Carritos guardados» en el aparato: cóbrala desde ahí.', 'ORDER_KEY_RELEASED')
   }
 }
 
@@ -83,12 +81,16 @@ export type ResultadoDeCerrarLaLlave =
   | { released: true }
   | { released: false; order: { id: string; total: number; status: string; paymentStatus: string; otherCustomer?: DeOtroCliente } }
 
-/** Cierra la llave si su cuenta no existe (idempotente); si existe, la devuelve sin cerrar nada. */
+/**
+ * Cierra la llave si su cuenta no existe (idempotente); si existe, la devuelve sin cerrar nada. [pagarDespues] (hz:ec8ddb18:D3): quien
+ * pregunta la dejó en «Pagar después»; si la venta había nacido «para cobrar», queda como fiado (`dejarComoPagarDespues`).
+ */
 export async function liberarLlaveDePagarDespues(
   venueId: string,
   externalId: string,
   staffId: string | null,
   customerId?: string | null,
+  pagarDespues = false,
 ): Promise<ResultadoDeCerrarLaLlave> {
   const llave = externalId.trim()
   const dePagarDespues = llave.startsWith(PREFIJO_DE_PAGAR_DESPUES) && llave.length <= LARGO_MAXIMO
@@ -102,6 +104,7 @@ export async function liberarLlaveDePagarDespues(
       select: { id: true, total: true, status: true, paymentStatus: true },
     })
     if (cuenta) {
+      if (pagarDespues) await dejarComoPagarDespues(tx, venueId, cuenta.id)
       const otherCustomer = await deOtroCliente(tx, cuenta.id, customerId)
       return {
         released: false as const,
