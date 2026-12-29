@@ -181,8 +181,8 @@ export function deriveTipoTercero(proveedorRfc: string): DiotTipoTercero {
   return 'NACIONAL'
 }
 
-/** El subtotal y cada parte de una factura se redondean al centavo por separado. */
-const REDONDEO_CENTS = 5
+/** La DIOT va en pesos enteros: menos de un peso entre las partes y la compra es redondeo (de la factura o del tipo de cambio). */
+const UN_PESO = 100
 
 /** Lo que se compró, sin IVA. El IEPS también forma parte de la base del IVA (LIVA 12). */
 export const compradoCents = (e: Pick<CreateExpenseInput, 'subtotalCents' | 'descuentoCents' | 'iepsCents'>) =>
@@ -210,7 +210,7 @@ function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
 
   const comprado = compradoCents(input)
   const repartido = iva16BaseCents + iva8BaseCents + iva0BaseCents + exentoBaseCents + noObjetoBaseCents
-  if (Math.abs(repartido - comprado) > REDONDEO_CENTS) {
+  if (Math.abs(repartido - comprado) >= UN_PESO) {
     throw new BadRequestError(
       `Entre las tasas de IVA repartiste ${formatMoney(repartido)}, pero la compra fue de ${formatMoney(comprado)} (subtotal − descuento + IEPS). Tienen que sumar lo mismo.`,
     )

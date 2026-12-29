@@ -72,7 +72,7 @@ export interface DiotResult {
     iva16NoAcreditableCents: number
     iva8NoAcreditableCents: number
     ivaNoAcreditableCents: number
-    /** Comprobantes que no dicen cuánto se compró a cada tasa: su base sale del IVA (al 16 % si tampoco dicen la tasa); sin IVA, puede faltar. */
+    /** Comprobantes que no dicen cuánto se compró a cada tasa: su base sale del IVA (al 16 % si tampoco dicen la tasa) y lo comprado sin IVA puede faltar. */
     comprobantesSinTasa: number
   }
   /** El IVA por tasa cubre todo el IVA pagado: el acreditable cuadra con el IVA-flujo y al no acreditable no le falta nada. */
