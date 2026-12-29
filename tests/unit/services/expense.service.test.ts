@@ -136,11 +136,18 @@ describe('createExpense', () => {
       })
     })
 
-    it('🔴 una factura en dólares pasada a pesos: repartir con menos de un peso de diferencia se guarda (la DIOT va en pesos)', async () => {
+    it('🔴 una factura en dólares pasada a pesos: las partes se desvían centavos, y se guarda si lo confirma', async () => {
       // USD 50.007 al 16 % y 50.007 al 0 %, a $20: la factura redondea el subtotal a 100.01 y cada base a 50.01.
       const bases = { iva16BaseCents: 1000_20, iva0BaseCents: 1000_20 }
-      const d = await guardado({ subtotalCents: 2000_20, ivaCents: 160_00, totalCents: 2160_20, ...bases, ivaComoEnLaFactura: true })
+      const dolares = { subtotalCents: 2000_20, ivaCents: 160_03, totalCents: 2160_23, ...bases }
+      await expect(guardado(dolares)).rejects.toThrow('repartiste $2,000.40, pero la compra fue de $2,000.20')
+      const d = await guardado({ ...dolares, ivaComoEnLaFactura: true })
       expect(d).toMatchObject(bases)
+    })
+
+    it('🔴 si falta un peso o más, ni confirmado se guarda', async () => {
+      const gasto = { subtotalCents: 1000_00, ivaCents: 0, totalCents: 1000_00, iva16BaseCents: 0, iva0BaseCents: 999_00 }
+      await expect(guardado({ ...gasto, ivaComoEnLaFactura: true })).rejects.toThrow('sumar lo mismo')
     })
 
     it('exento con descuento e IEPS: lo comprado es subtotal − descuento + IEPS', async () => {
