@@ -1661,9 +1661,17 @@ export async function createOrderWithItems(
   const grossSubtotalPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineGrossPesos, 0))
   const itemDiscountPesos = roundPesos(preparedLines.reduce((sum, line) => sum + line.lineDiscountPesos, 0))
   const baseDeLaCuentaPesos = roundPesos(grossSubtotalPesos - itemDiscountPesos)
-  const cupon = input.couponCode
-    ? await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId, { yaPuesto: true })
-    : null
+  let cupon: Awaited<ReturnType<typeof cuponDeLaVenta>> | null = null
+  if (input.couponCode) {
+    try {
+      cupon = await cuponDeLaVenta(prisma, venueId, input.couponCode, baseDeLaCuentaPesos, input.customerId, { yaPuesto: true })
+    } catch (error) {
+      // Una venta que quedó en $0 canjea su cupón al nacer: el reintento de ESA venta chocaba con su propio último uso.
+      const yaCreada = await laQueYaSeCreo()
+      if (yaCreada) return yaCreada
+      throw error
+    }
+  }
   if (cupon?.discount.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
     throw new ForbiddenError('No tienes permiso para dar cortesías')
   }
