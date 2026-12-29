@@ -1,5 +1,5 @@
 import nock from 'nock'
-import { createPayment, getPayment, refundPayment } from '@/services/mercado-pago/payment.service'
+import { buscarPagoPorReferencia, createPayment, getPayment, mpDijoQueNo, refundPayment } from '@/services/mercado-pago/payment.service'
 
 // Prevent real network calls leaking from these tests
 beforeAll(() => {
@@ -351,5 +351,44 @@ describe('refundPayment', () => {
         idempotencyKey: 'idem-refund-err',
       }),
     ).rejects.toThrow(/refundPayment failed: 400/i)
+  })
+})
+
+// hz:57ef22f9:D4 — «no se cobró» sólo cuando MP lo dijo; «no hay pago» sólo cuando MP contestó la lista.
+describe('¿se cobró? cuando se perdió la respuesta', () => {
+  beforeEach(() => nock.cleanAll())
+  const buscar = () =>
+    nock('https://api.mercadopago.com')
+      .get('/v1/payments/search')
+      .query(q => q.external_reference === 'cs_mp_1')
+
+  it.each([
+    [400, true],
+    [401, true],
+    [429, true],
+    [408, false],
+    [409, false],
+    [500, false],
+    [undefined, false],
+  ])('mpDijoQueNo(%s) = %s', (mpStatus, esperado) => expect(mpDijoQueNo(Object.assign(new Error('x'), { mpStatus }))).toBe(esperado))
+
+  it('prefiere el pago aprobado, aunque haya un rechazo más nuevo, e ignora otra referencia', async () => {
+    buscar().reply(200, {
+      results: [
+        { id: 3, status: 'approved', external_reference: 'cs_mp_OTRA' },
+        { id: 2, status: 'rejected', external_reference: 'cs_mp_1' },
+        { id: 1, status: 'approved', external_reference: 'cs_mp_1' },
+      ],
+    })
+    expect(await buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).toMatchObject({ id: 1, status: 'approved' })
+  })
+
+  it('lista vacía = no hay pago; sin lista o con error, lanza (nunca «no hay»)', async () => {
+    buscar().reply(200, { results: [] })
+    expect(await buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).toBeNull()
+    buscar().reply(200, {})
+    await expect(buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).rejects.toThrow('sin lista')
+    buscar().reply(500)
+    await expect(buscarPagoPorReferencia(SELLER_TOKEN, 'cs_mp_1')).rejects.toThrow()
   })
 })
