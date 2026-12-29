@@ -191,7 +191,7 @@ export async function conQueEntraron(
       return { kind: 'CREDIT_PACK', packName: [...paquete.nombres].join(' + '), coveredSeats: Math.min(paquete.lugares, p.partySize) }
     }
     // Una clase en $0 «sólo con paquete» no es gratis: quien entra sin paquete no trae nada.
-    const gratis = !clase.requireCreditForBooking && (Number(p.depositAmount ?? clase.price) <= 0 || eraGratis.has(p.id))
+    const gratis = eraGratis.has(p.id) || (!clase.requireCreditForBooking && Number(p.depositAmount ?? clase.price) <= 0)
     const cuenta = pago.get(p.id)
     // hz:0e9fdf20:D1: ya dijeron que en la caja se cobró, aunque ese cobro no haya quedado ligado: nunca «sin pago» ni a medias.
     if (p.depositSettledAt && cuenta?.kind !== 'REFUNDED') return { kind: 'PAID_ORDER' }

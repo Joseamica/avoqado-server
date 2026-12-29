@@ -9,6 +9,8 @@ import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { updateProduct } from '@/services/dashboard/product.dashboard.service'
 import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
@@ -560,6 +562,39 @@ describe('la lista de una clase', () => {
       undoNoShow(tx, { reservationId: gratis, venueId, actor, source: 'DASHBOARD', now: new Date() }),
     )
     expect(alGuardar.plan.pending).toEqual([])
+  })
+
+  it.each([
+    ['era gratis y pasa a $300 «sólo con paquete»', false, { price: 300, requireCreditForBooking: true }, 'FREE'],
+    ['era gratis y sólo la hacen «sólo con paquete»', false, { requireCreditForBooking: true }, 'FREE'],
+    ['era «sólo con paquete» en $0 y ahora se compra suelta en $300', true, { price: 300, requireCreditForBooking: false }, 'NONE'],
+  ] as const)('🔴 vale lo que la clase pedía al apartarla: %s', async (_caso, soloConPaquete, cambio, esperado) => {
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+    const p = await prisma.product.create({
+      data: { venueId, sku: randomUUID(), name: 'Cambia', type: 'CLASS', price: 0, requireCreditForBooking: soloConPaquete, categoryId },
+    })
+    const c = await prisma.classSession.create({
+      data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const respiro = () => new Promise(r => setTimeout(r, 15))
+    await respiro()
+    const deAntes = await persona('Entró antes', { classSessionId: c.id, productId: p.id })
+    await respiro()
+    // La bitácora de verdad (aquí viene simulada): de ella sale qué pedía la clase.
+    jest.mocked(logAction).mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+    await updateProduct(venueId, p.id, cambio, { type: 'HUMAN', staffId })
+    const enLaBitacora = { entity: 'Product', entityId: p.id, action: 'PRODUCT_UPDATED' }
+    for (let i = 0; i < 40 && !(await prisma.activityLog.count({ where: enLaBitacora })); i++) await respiro() // no espera a la bitácora
+    await respiro()
+    await persona('Entró después', { classSessionId: c.id, productId: p.id })
+
+    const { reservations } = await getClassSession(venueId, c.id)
+    expect(Object.fromEntries(reservations.map(r => [r.guestName, r.access.kind]))).toEqual({
+      'Entró antes': esperado,
+      'Entró después': 'NONE',
+    })
+    await prisma.reservation.update({ where: { id: deAntes }, data: { status: 'NO_SHOW' } })
+    expect((await previewUndoNoShow(prisma, venueId, deAntes, new Date())).pending).toEqual(esperado === 'FREE' ? [] : ['CLASS_UNPAID'])
   })
 
   it('🔴 una clase de $0 «sólo con paquete» no era gratis: si después cuesta, a quien entró sin paquete «Sí llegó» se lo sigue diciendo', async () => {

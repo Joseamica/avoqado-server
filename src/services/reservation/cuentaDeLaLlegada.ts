@@ -39,11 +39,12 @@ interface ReservaParaSuCuenta {
  * hz:0e9fdf20:D8 · El precio que tenía cada servicio cuando la clienta reservó, del historial que escriben los disparadores de `Product`.
  * «Cuando reservó» es la hora en que aceptó (la cita que se paga en línea nace después, al entrar el pago) y, si se cambió de clase, la de la
  * primera reserva. Si el negocio le cambió el servicio, es la hora de ese cambio. Un servicio sin historial de esa fecha no sale: rige el de hoy.
+ * `soloConPaquete`: si entonces pedía paquete. Lo dice el primer cambio posterior que apuntó la bitácora; sin cambios, lo de hoy.
  */
 async function preciosAlReservar(
   tx: Prisma.TransactionClient,
   { venueId, reservationIds, productIds }: { venueId: string; reservationIds: string[]; productIds: string[] },
-): Promise<{ reservationId: string; productId: string; price: Prisma.Decimal }[]> {
+): Promise<{ reservationId: string; productId: string; price: Prisma.Decimal; soloConPaquete: boolean }[]> {
   return tx.$queryRaw`
     WITH RECURSIVE cadena AS (
       SELECT r."id" AS "de", r."id", r."createdAt", r."servicesChangedAt" FROM "Reservation" r
@@ -58,17 +59,22 @@ async function preciosAlReservar(
       ) AS "el"
       FROM cadena c GROUP BY c."de"
     )
-    SELECT a."de" AS "reservationId", h."productId", h."price" FROM "ProductPriceHistory" h CROSS JOIN acepto a
+    SELECT a."de" AS "reservationId", h."productId", h."price", COALESCE(
+      (SELECT (l."data"->'requireCreditForBooking'->>'from')::boolean FROM "ActivityLog" l
+        WHERE l."entity" = 'Product' AND l."entityId" = p."id" AND l."action" = 'PRODUCT_UPDATED' AND l."createdAt" > a."el"
+          AND l."data"->'requireCreditForBooking'->>'from' IS NOT NULL
+        ORDER BY l."createdAt" LIMIT 1),
+      p."requireCreditForBooking"
+    ) AS "soloConPaquete"
+    FROM "ProductPriceHistory" h JOIN "Product" p ON p."id" = h."productId" CROSS JOIN acepto a
     WHERE h."venueId" = ${venueId} AND h."productId" IN (${Prisma.join(productIds)})
       AND h."validFrom" <= a."el" AND (h."validTo" IS NULL OR h."validTo" > a."el")`
 }
 
 /**
- * hz:2790c379:D3 · De estas reservas de una clase, las que la apartaron cuando no costaba. Aunque hoy cueste, no deben nada: su llegada les cobra
- * el precio más bajo. Una clase que hoy no cuesta no pregunta: ya es gratis para todas. Una «sólo con paquete» en $0 nunca fue gratis: se paga
- * con el paquete (Codex D3 r1 #5).
- * ponytail: «sólo con paquete» no guarda historial, así que vale el de hoy. Si cambian eso y el precio a la vez, el letrero puede errar (nadie
- * cobra por él). Si importa: guardar ese dato con fecha, como el precio.
+ * hz:2790c379:D3 · De estas reservas de una clase, las que la apartaron cuando era gratis: costaba $0 y no pedía paquete (una «sólo con
+ * paquete» en $0 se paga con el paquete: Codex D3 r1 #5 y r3). No deben nada aunque hoy cueste o lo pida: su llegada les cobra el precio más
+ * bajo. Una clase que hoy es gratis no pregunta: lo es para todas.
  */
 export async function laApartaronGratis(
   tx: Prisma.TransactionClient,
@@ -76,9 +82,9 @@ export async function laApartaronGratis(
   clase: { id: string; price: unknown; requireCreditForBooking: boolean },
   reservationIds: string[],
 ): Promise<Set<string>> {
-  if (reservationIds.length === 0 || clase.requireCreditForBooking || Number(clase.price) <= 0) return new Set()
+  if (reservationIds.length === 0 || (Number(clase.price) <= 0 && !clase.requireCreditForBooking)) return new Set()
   const precios = await preciosAlReservar(tx, { venueId, reservationIds, productIds: [clase.id] })
-  return new Set(precios.filter(p => p.price.lte(0)).map(p => p.reservationId))
+  return new Set(precios.filter(p => p.price.lte(0) && !p.soloConPaquete).map(p => p.reservationId))
 }
 
 /** `null`: la llegada no abre cuenta (sin servicio, o sus servicios ya no existen). */
