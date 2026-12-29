@@ -45,6 +45,7 @@ import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import {
   buildReservationBookingCapabilities,
   EVENTO_NO_SE_RESERVA_EN_LINEA,
+  rechazarMoverUnEvento,
   SE_RESERVA_EN_LINEA,
 } from '@/services/reservation/publicReservationCapabilities'
 import {
@@ -2206,11 +2207,7 @@ async function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
-  // hz:bea1acdf:D4: el que apuntó RECEPCIÓN tiene su fecha; aquí se podía mover a cualquier otra.
-  const suyos = { id: { in: [reservation.productId ?? '', ...reservation.productIds] }, venueId: reservation.venueId }
-  if ((await prisma.product.count({ where: { ...suyos, type: 'EVENT' } })) > 0) {
-    throw new BadRequestError('Un evento no se cambia de horario en línea. Contacta al negocio directamente.')
-  }
+  await rechazarMoverUnEvento(prisma, reservation)
   await rechazarCambioSiEmpezo(prisma, { venueId: reservation.venueId, reservationId: reservation.id }, reservation.startsAt)
   // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
   const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)

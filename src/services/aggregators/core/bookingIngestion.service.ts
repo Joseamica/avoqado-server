@@ -140,9 +140,9 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, match: Ma
     throw new Error(`la clase ${session.id} cambió de hora mientras se decidía la reserva`)
   if (session.status !== 'SCHEDULED') return denyTx(tx, conn, ev, session.id, 'CLASS_CANCELLED')
   // El estudio desligó la clase (o se está desligando): no se aceptan socios nuevos aunque la ocurrencia siga viva unos
-  // segundos en el proveedor. Corre dentro de la misma transacción SERIALIZABLE que la aceptación (y que el desligue).
+  // segundos en el proveedor. Igual si ya no es una clase: un evento no se reserva en línea. Corre dentro de la misma transacción SERIALIZABLE que la aceptación (y que el desligue).
   const linked = await tx.aggregatorProductLink.findFirst({
-    where: { connectionId: conn.id, productId: session.productId, active: true },
+    where: { connectionId: conn.id, productId: session.productId, active: true, product: { type: 'CLASS' } },
     select: { id: true },
   })
   if (!linked) return denyTx(tx, conn, ev, session.id, 'CLASS_CANCELLED')

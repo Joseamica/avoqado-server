@@ -223,15 +223,17 @@ describe('B: dos servicios y un extra, sin que nadie cambie nada', () => {
   })
 
   it.each([
-    ['solo', false],
-    ['junto a una cita', true],
+    ['solo', undefined],
+    ['y luego una cita', 'evento'],
+    ['después de una cita', 'cita'],
   ])(
     '🔴 RECEPCIÓN no mueve un evento (%s) encima de otro lleno; con el cupo ya bajado sí escribe una nota o quita personas',
-    async (_caso, mixta) => {
+    async (_caso, primero) => {
       const evento = await producto(60, 'EVENT')
       await prisma.product.update({ where: { id: evento }, data: { eventCapacity: 1 } })
       await apuntar(evento, '10:00', 60)
-      const { id } = await apuntar(evento, '15:00', 60, mixta ? await producto(30) : undefined)
+      const cita = primero && (await producto(30))
+      const { id } = await (cita && primero === 'cita' ? apuntar(cita, '15:00', 60, evento) : apuntar(evento, '15:00', 60, cita))
       const editar = (data: object) => updateReservation(venueId!, id, data as never, { writeOrigin: 'DASHBOARD' } as never, 'staff-qa')
       const a = (hora: string) => ({ startsAt: new Date(rato(hora, 60).startsAt), endsAt: new Date(rato(hora, 60).endsAt) })
       await expect(editar(a('10:00'))).rejects.toMatchObject({ statusCode: 409 })

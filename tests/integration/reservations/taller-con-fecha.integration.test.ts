@@ -207,4 +207,23 @@ describe.each([
     const horas = await publico('get', `/reservations/${quedo.cancelSecret}/reschedule/availability?date=${otraFecha}`)
     expect([horas.status, horas.body.slots.length > 0]).toEqual([200, true])
   })
+
+  it('🔴 apartó otra hora y el negocio volvió evento su servicio: «Confirmar cambio» tampoco lo mueve (Codex r2 #1)', async () => {
+    const cita = { startsAt: a(otraFecha, '15:00'), endsAt: a(otraFecha, '16:00'), duration: 60, productId: corte }
+    const { body: quedo } = await publico('post', '/reservations').send({ ...datos, ...cita })
+    const liga = `/reservations/${quedo.cancelSecret}/reschedule`
+    const nueva = { startsAt: a(otraFecha, '17:00'), endsAt: a(otraFecha, '18:00') }
+    const { body: apartado } = await publico('post', `${liga}/hold`).send(nueva)
+    expect(apartado.holdId).toBeTruthy()
+    await prisma.product.update({ where: { id: corte }, data: { type: 'EVENT' } })
+    try {
+      const r = await publico('post', liga).send({ startsAt: nueva.startsAt, holdId: apartado.holdId })
+      expect(dijo(r)).toEqual([400, NO_SE_MUEVE])
+      const { startsAt } = await prisma.reservation.findFirstOrThrow({ where: { venueId, cancelSecret: quedo.cancelSecret } })
+      expect(startsAt).toEqual(cita.startsAt)
+    } finally {
+      await prisma.product.update({ where: { id: corte }, data: { type: 'APPOINTMENTS_SERVICE' } })
+    }
+    expect((await publico('post', liga).send({ startsAt: nueva.startsAt, holdId: apartado.holdId })).status).toBe(200)
+  })
 })

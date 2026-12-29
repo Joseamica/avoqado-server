@@ -68,7 +68,7 @@ import {
   reservationBookedProductIds,
   resolveAppointmentWindow,
 } from '@/services/reservation/resolveAppointmentWindow'
-import { EVENTO_NO_SE_RESERVA_EN_LINEA } from '@/services/reservation/publicReservationCapabilities'
+import { EVENTO_NO_SE_RESERVA_EN_LINEA, rechazarMoverUnEvento } from '@/services/reservation/publicReservationCapabilities'
 import {
   assertLegacyStaffEligible,
   assertOrganizationStaffAvailability,
@@ -2977,6 +2977,9 @@ async function rescheduleAppointmentWithHold(args: {
       await tx.reservation.update({ where: { id: reservation.id }, data: { changeRequestKey: holdId } })
       return { comoEsta: { confirmationCode, status, startsAt, endsAt } }
     }
+
+    // Con apartado, las reglas se revisan aquí: el negocio pudo volverlo evento después de que ella apartó la hora.
+    await rechazarMoverUnEvento(tx, reservation)
 
     // La reserva que se mueve también aporta su buffer a la comparación.
     // Calcúlalo antes del lock de conflicto para que reservar A→B o B→A dé
