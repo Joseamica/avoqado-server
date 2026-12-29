@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Un puro importe del POS también le cuenta a quien recomendó (hz:f0195707:D2): `referralCode` (opcional) en `POST /mobile/venues/:venueId/fast`
+  y en `POST /mobile/venues/:venueId/terminal-payment`, que lo guarda en `TerminalPaymentRequest.referralCode` (columna nueva, opcional). El cobro
+  con saldo de tarjeta de regalo ya lo registra. «Cliente recurrente» mira lo que se pagó ANTES de esa venta, no después, y repetir
+  `POST …/referrals/capture` sobre una venta pagada termina de contarla. Un referido nunca frena ni cambia un cobro.
 - La caja del POS dice a qué hora se cobró cada venta en efectivo (hz:ddb06eb6:D2): en `GET /cash-drawer/current` y `/history` (y al abrir y
   cerrar), cada venta que escribió el servidor trae `horaDelCobro`, opcional (`null` si no se sabe). `createdAt` sigue siendo la llegada.
 - Reagendar una cita (hz:4088e050:D3 y D6): `POST /reservations/:id/reschedule` acepta `duration` (minutos), que alarga o acorta esa cita también
