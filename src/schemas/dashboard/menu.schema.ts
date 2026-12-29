@@ -768,6 +768,10 @@ export type BulkUpdateProductsDto = z.infer<typeof BulkUpdateProductsSchema>['bo
 export const ImportMenuSchema = z.object({
   body: z.object({
     mode: z.enum(['merge', 'replace']).default('merge'),
+    // Los cambios de precio de modificadores que la persona ya vio y aceptó (hz:2cf27d4c:D2). Un panel que no lo manda sigue como siempre.
+    modifierPrices: z
+      .array(z.object({ id: z.string().min(1).max(64), from: z.number().nonnegative(), to: z.number().nonnegative() }))
+      .optional(),
     categories: z.array(
       z.object({
         name: z.string().min(1),
@@ -816,21 +820,15 @@ export const ImportMenuSchema = z.object({
             modifierGroups: z
               .array(
                 z.object({
-                  name: z.string().min(1),
+                  name: z.string().trim().min(1),
                   required: z.boolean(),
                   allowMultiple: z.boolean(),
                   minSelections: z.number().nonnegative(),
                   maxSelections: z.number().nonnegative().nullable(),
                   modifiers: z.array(
                     z.object({
-                      name: z.string().min(1),
+                      name: z.string().trim().min(1),
                       price: z.number().nonnegative(),
-                      // Los extras que la vista previa enseñó con su precio de hoy (hz:2cf27d4c:D2): «combinar» cambia sólo ésos, y sólo si
-                      // siguen igual. Por id: otro grupo del mismo nombre puede costar lo mismo.
-                      expected: z
-                        .array(z.object({ id: z.string().min(1).max(64), price: z.number().nonnegative() }))
-                        .max(50)
-                        .optional(),
                     }),
                   ),
                 }),
