@@ -807,7 +807,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         .boolean()
         .optional()
         .describe(
-          'true sólo si el IVA no salió de lo comprado a cada tasa y el usuario te confirmó que así viene en su factura; nunca lo supongas',
+          'true sólo si el IVA no salió de lo comprado a cada tasa, o las compras no suman por centavos, y el usuario te confirmó que así viene en su factura; nunca lo supongas',
         ),
       ivaRetenidoCents: z.number().int().min(0).optional().describe('IVA retenido al proveedor en centavos'),
       isrRetenidoCents: z.number().int().min(0).optional().describe('ISR retenido al proveedor en centavos'),

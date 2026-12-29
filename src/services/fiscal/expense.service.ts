@@ -72,7 +72,7 @@ export interface CreateExpenseInput {
   exentoBaseCents?: number
   /** Lo que no causa IVA (la cuota del IEPS en gasolina). Sólo para que la suma cuadre: no se guarda. */
   noObjetoBaseCents?: number
-  /** El IVA no es lo que sale de lo comprado, y quien captura confirmó que así viene en su factura (redondeo por renglón, dólares). */
+  /** El IVA no es lo que sale de lo comprado, o las compras no suman por centavos, y quien captura confirmó que así viene en su factura. */
   ivaComoEnLaFactura?: boolean
   iepsCents?: number
   isrRetenidoCents?: number
@@ -187,7 +187,7 @@ export function deriveTipoTercero(proveedorRfc: string): DiotTipoTercero {
   return 'NACIONAL'
 }
 
-/** La DIOT va en pesos enteros: menos de un peso entre las partes y la compra es redondeo (de la factura o del tipo de cambio). */
+/** Una factura en dólares pasada a pesos se desvía centavos entre sus partes y la compra. Un peso o más ya no es redondeo: falta una compra. */
 const UN_PESO = 100
 
 /** Lo que se compró, sin IVA. El IEPS también forma parte de la base del IVA (LIVA 12). */
@@ -220,9 +220,12 @@ function ivaPorTasa(input: CreateExpenseInput, delXml: boolean) {
 
   const comprado = compradoCents(input)
   const repartido = iva16BaseCents + iva8BaseCents + iva0BaseCents + exentoBaseCents + noObjetoBaseCents
-  if (Math.abs(repartido - comprado) >= UN_PESO) {
+  const desvio = Math.abs(repartido - comprado)
+  if (desvio >= UN_PESO || (desvio && !input.ivaComoEnLaFactura)) {
     throw new BadRequestError(
-      `Entre las tasas de IVA repartiste ${formatMoney(repartido)}, pero la compra fue de ${formatMoney(comprado)} (subtotal − descuento + IEPS). Tienen que sumar lo mismo.`,
+      `Entre las tasas de IVA repartiste ${formatMoney(repartido)}, pero la compra fue de ${formatMoney(comprado)} (subtotal − descuento + IEPS). Tienen que sumar lo mismo${
+        desvio < UN_PESO ? '; si así viene en tu factura, confírmalo' : ''
+      }.`,
     )
   }
   if (ivaCents && !iva16BaseCents && !iva8BaseCents) {
