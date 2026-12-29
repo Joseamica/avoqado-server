@@ -72,7 +72,8 @@ export const TOPE_XML_TIMBRADO_PROPIO_BYTES = 4 * 1024 * 1024
 const decimal = (s: string | number | undefined): number => {
   const text = String(s ?? '0').trim()
   const value = Number(text)
-  if (!/^-?\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(value)) {
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) || !Number.isFinite(value)) {
+    // «.50» también es un decimal del SAT
     throw new BadRequestError('El CFDI contiene un valor numérico inválido.')
   }
   return value
@@ -87,10 +88,17 @@ const pesos = (s: string | number | undefined): number => {
 }
 const toArray = <T>(x: T | T[] | undefined): T[] => (x == null ? [] : Array.isArray(x) ? x : [x])
 
-/** Total de impuestos locales, trasladados o retenidos. Sus renglones son opcionales, pero si vienen tienen que sumar ese total (±1¢). */
+/**
+ * Total de impuestos locales, trasladados o retenidos. Sus renglones son opcionales, pero si vienen tienen que sumar ese total. Se acepta
+ * 1¢ de redondeo del sistema del proveedor, como en el total de la factura: rechazar una factura timbrada por un centavo es peor.
+ */
 function totalLocal(total: string | undefined, renglones: unknown): number {
-  const cents = pesos(total)
-  const detalle = toArray<any>(renglones).map(r => pesos(r?.['@_Importe']))
+  const obligatorio = (importe: string | undefined): number => {
+    if (importe == null) throw new BadRequestError('A los impuestos locales de la factura les falta un importe.')
+    return pesos(importe)
+  }
+  const cents = obligatorio(total)
+  const detalle = toArray<any>(renglones).map(r => obligatorio(r?.['@_Importe']))
   if (detalle.length > 0 && Math.abs(detalle.reduce((a, b) => a + b, 0) - cents) > 1) {
     throw new BadRequestError('Los impuestos locales de la factura no suman lo que dice su total. Pídele al proveedor que la corrija.')
   }
@@ -315,8 +323,13 @@ export function parseCfdiReceived(xml: string, ourRfc: string): CfdiReceived {
   }
 
   // Complemento → TimbreFiscalDigital → UUID (folio fiscal). Con varios nodos Complemento también: sin él, la misma factura entra dos veces.
-  const tfd = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital))[0]
-  const uuid = String(tfd?.['@_UUID'] ?? '').trim() || null
+  const uuids = complementos.flatMap(x => toArray<any>(x?.TimbreFiscalDigital)).map(t => String(t?.['@_UUID'] ?? '').trim())
+  if (uuids.length > 1 || uuids[0] === '') {
+    throw new BadRequestError(
+      'El timbre de esta factura no trae un solo folio fiscal. Descarga su XML del portal del SAT y súbelo otra vez.',
+    )
+  }
+  const uuid = uuids[0] ?? null
 
   const ivaCents = iva16 + iva8
   const subtotalCents = pesos(c['@_SubTotal'])

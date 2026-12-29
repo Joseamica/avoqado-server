@@ -175,6 +175,7 @@ it.each([
   ['sólo IVA que retuvo a proveedores', acreditableResult(0, 10667), null],
   ['una compra que no se acredita (Codex plan r1 #4)', { ...acreditableResult(0), gastosPagados: 1 }, null],
   ['retenciones de clientes capturadas', acreditableResult(0), { isrRetenidoCents: 0, ivaRetenidoCents: 3000 }],
+  ['sólo ISR que le retuvieron (Codex código r1 #4)', acreditableResult(0), { isrRetenidoCents: 100_00, ivaRetenidoCents: 0 }],
 ])('🔴 sin ventas pero con %s: no es «declara en ceros» (hz:f2a864fc:D3)', async (_caso, gastos, retenciones) => {
   p.venue.findMany.mockResolvedValue([{ id: 'v1', organizationId: 'org1', timezone: 'America/Mexico_City' }])
   mockIncome.mockResolvedValue(income(0, 0))

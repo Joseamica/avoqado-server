@@ -69,6 +69,25 @@ describe('parseCfdiXml', () => {
       expect(() => parseCfdiXml(conLocales(HOTEL.replace('Importe="30.00"', 'Importe="x"'), '1190.00'), OUR_RFC)).toThrow(/inválido/)
     })
 
+    it('🔴 «.50» es un importe válido del SAT (sin el cero), y no detiene la factura (Codex código r1 #1)', () => {
+      const cincuenta = HOTEL.replace(/"30\.00"/g, '".50"')
+      expect(parseCfdiXml(conLocales(cincuenta, '1160.50'), OUR_RFC)).toMatchObject({ impuestosLocalesCents: 50, totalCents: 1160_50 })
+    })
+
+    it.each([
+      ['un total', HOTEL.replace(' TotaldeRetenciones="0.00"', '')],
+      ['el importe de un renglón', HOTEL.replace(' Importe="30.00"', '')],
+    ])('🔴 sin %s no se supone cero: no entra (Codex código r1 #2)', (_, nodo) => {
+      expect(() => parseCfdiXml(conLocales(nodo, '1190.00'), OUR_RFC)).toThrow(BadRequestError)
+    })
+
+    it('🔴 con dos timbres, o uno vacío, no entra: sin folio fiscal la misma factura cabría dos veces (Codex código r1 #3)', () => {
+      const vacio = '<tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1"/>'
+      const dos = conLocales(HOTEL + vacio, '1190.00')
+      expect(() => parseCfdiXml(dos, OUR_RFC)).toThrow(/folio fiscal/)
+      expect(() => parseCfdiXml(dos.replace(/ UUID="[^"]*"/, '').replace(vacio, ''), OUR_RFC)).toThrow(/folio fiscal/)
+    })
+
     it('🔴 con el timbre en otro nodo Complemento, el folio fiscal se lee igual: no se registra dos veces (Codex plan r1 #2)', () => {
       const separado = conLocales(`${HOTEL}</cfdi:Complemento><cfdi:Complemento>`, '1190.00')
       expect(parseCfdiXml(separado, OUR_RFC)).toMatchObject({ impuestosLocalesCents: 30_00, uuid: 'A1B2C3D4-0001-0002-0003-ABCDEF123456' })

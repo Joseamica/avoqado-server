@@ -270,7 +270,12 @@ export async function getIvaCashflow(venueId: string, period: string): Promise<I
     // hz:f2a864fc:D3: tampoco lo es un mes con gastos pagados (también los que no se acreditan: van en la DIOT) o con retenciones; en
     // ceros se pierde ese saldo a favor o falta enterar lo retenido.
     zeroActivity:
-      totalSalesCount === 0 && totalRefundCount === 0 && !acreditable?.gastosPagados && !acreditablePagadoCents && !retencionesCents,
+      totalSalesCount === 0 &&
+      totalRefundCount === 0 &&
+      !acreditable?.gastosPagados &&
+      !acreditablePagadoCents &&
+      !retencionesCents &&
+      !salesRet?.isrRetenidoCents, // si le retuvieron ISR, hubo un ingreso que no está aquí
     refundCount: totalRefundCount,
     diot: { disponible: true, motivo: DIOT_DISPONIBLE_MOTIVO },
   }

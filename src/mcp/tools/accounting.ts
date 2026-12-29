@@ -702,7 +702,7 @@ export function registerAccountingTools(server: McpServer, scope: McpScope) {
         sinVentasRecuerdaDeclararEnCeros: r.zeroActivity,
         diotDisponible: r.diotDisponible,
         nota:
-          'Ya descuenta tu IVA acreditable de gastos pagados (Buzón de CFDIs) y el IVA que te retuvieron tus clientes, si se capturó. El IVA retenido a proveedores se entera APARTE (no resta aquí). Sigue siendo flujo de efectivo (cobrado/pagado), no facturado; el IVA se calcula por la tasa real de cada producto (16 %, 8 % o 0 %; exento y no objeto aparte). No lo uses como pago final sin tu contador.' +
+          'Ya descuenta tu IVA acreditable de gastos pagados (Buzón de CFDIs) y el IVA que te retuvieron tus clientes, si se capturó. El IVA retenido a proveedores se entera APARTE y se acredita el mes siguiente al del pago (retenidoQueSeAcreditaElMesSiguiente); lo que ya se sumó de lo retenido el mes anterior está en incluyeRetenidoDelMesAnterior. El libro diario y la DIOT llevan todo el IVA en el mes del pago, por eso pueden no ser iguales a este acreditable. Sigue siendo flujo de efectivo (cobrado/pagado), no facturado; el IVA se calcula por la tasa real de cada producto (16 %, 8 % o 0 %; exento y no objeto aparte). No lo uses como pago final sin tu contador.' +
           (r.rfcSpansMultipleOrgs
             ? ' Este RFC opera más de un negocio de Avoqado: el IVA que te retuvieron es sólo el capturado en éste.'
             : ''),
