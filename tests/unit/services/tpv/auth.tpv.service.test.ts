@@ -34,6 +34,7 @@ jest.mock('../../../../src/security', () => ({
   generateAccessToken: jest.fn(),
   generateRefreshToken: jest.fn(),
   firmarAutorTpv: jest.fn(() => 'firma-de-autor'),
+  firmarChecador: jest.fn((de: unknown) => `checador ${JSON.stringify(de)}`),
   StaffRole: jest.requireActual('@prisma/client').StaffRole,
 }))
 
@@ -152,6 +153,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
         expiresIn: 2592000,
         tokenType: 'Bearer',
         firmaDeAutor: 'firma-de-autor',
+        firmaChecador: `checador ${JSON.stringify({ staffId: 'staff-1', venueId: 'venue-1', deviceUid: 'SERIAL-001', origen: 'PAX' })}`,
 
         // Metadata
         correlationId: expect.any(String),

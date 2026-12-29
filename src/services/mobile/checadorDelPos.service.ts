@@ -1,7 +1,7 @@
 /**
- * El reloj checador del POS sin internet (hz:45c542ef:D4). ANDROID y WINDOWS guardan cada checada en el aparato ANTES de mandarla, con su
- * llave (UUID), su hora y la firma de quien se identificó, y la suben aquí: al momento si hay red, o días después. Una sola puerta para las
- * tres (entrada, salida y regreso del descanso; iniciarlo pide internet y va por `break/start`). La persona sale de la firma, no de lo que diga la app, y no hace falta sesión.
+ * El reloj checador del POS y de la terminal de cobro sin internet (hz:45c542ef:D4, hz:47a60776:D2). ANDROID, WINDOWS y la TPV guardan cada
+ * checada en el aparato ANTES de mandarla, con su llave (UUID), su hora y la firma de quien se identificó, y la suben aquí: al momento si hay
+ * red, o días después. Una sola puerta para las tres (entrada, salida y regreso del descanso; iniciarlo pide internet y va por `break/start`). La persona sale de la firma, no de lo que diga la app, y no hace falta sesión.
  *
  * - La hora es la del toque. Si no se puede saber, se rechaza (HORA_FUERA_DE_RANGO): nunca se guarda con la hora en que llegó.
  * - Entrada y salida son las de la App de campo (`checadaDeCampo.service.ts`) con `delPos`; el regreso va aquí, con el mismo candado.
@@ -13,6 +13,7 @@ import { Prisma, TimeEntryStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import AppError, { ConflictError, NotFoundError, ValidationError } from '../../errors/AppError'
 import type { ChecadaDelPosBody } from '../../schemas/mobile/checadorDelPos.schema'
+import type { EntradaDeCampoBody } from '../../schemas/tpv/campo.schema'
 import { firmarChecador, leerFirmaDelChecador } from '../../security'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
@@ -28,6 +29,7 @@ import {
 } from '../shared/salidaOlvidada'
 import {
   candadoDeLaChecada,
+  type DelPos,
   llaveReusada,
   MAX_HORAS,
   registrarEntradaDeCampo,
@@ -74,6 +76,7 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     throw new ValidationError('No pudimos comprobar de quién es esta checada.', 'FIRMA_INVALIDA')
   }
   const q: Quien = { venueId, staffId: de.staffId }
+  const delPos: DelPos = { nota: v.nota ?? undefined, origen: de.origen }
 
   try {
     if (!hora) throw new ValidationError('No pudimos saber a qué hora se hizo esta checada.', 'HORA_FUERA_DE_RANGO')
@@ -81,11 +84,25 @@ export async function registrarChecadaDelPos(venueId: string, v: ChecadaDelPosBo
     // Con `ahora` = la llegada, la ventana de campo (7 días) mide lo mismo que la de arriba: la hora nunca se cambia por la de llegada.
     const cuando = { ocurrioAt: hora.toISOString(), origenHora: porEdad ? ('RELOJ_ANCLADO' as const) : ('RELOJ_DEL_CELULAR' as const) }
     const deCual = { timeEntryId: v.timeEntryId ?? undefined, llaveEntrada: v.llaveEntrada ?? undefined }
+    const donde = { latitude: v.latitude, longitude: v.longitude, accuracy: v.accuracy }
     switch (v.tipo) {
       case 'ENTRADA':
-        return await registrarEntrada(q, v, cuando, llegada)
+        return await registrarEntrada(q, v, { ...cuando, ...donde }, llegada, delPos)
       case 'SALIDA':
-        return await registrarSalidaDeCampo(q, { llave: v.llave, ...cuando, ...deCual }, llegada, { nota: v.nota ?? undefined })
+        return await registrarSalidaDeCampo(
+          q,
+          {
+            llave: v.llave,
+            ...cuando,
+            ...deCual,
+            ...donde,
+            checkOutPhotoUrl: v.checkOutPhotoUrl,
+            depositPhotoUrl: v.depositPhotoUrl,
+            skipReason: v.skipReason,
+          },
+          llegada,
+          delPos,
+        )
       default:
         return await registrarRegreso(q, v, { hora, delAparato: !porEdad }, llegada)
     }
@@ -124,8 +141,9 @@ async function exigirQueTrabajabaAqui(q: Quien, hora: Date) {
 async function registrarEntrada(
   q: Quien,
   v: ChecadaDelPosBody,
-  cuando: { ocurrioAt: string; origenHora: 'RELOJ_ANCLADO' | 'RELOJ_DEL_CELULAR' },
+  cuando: Pick<EntradaDeCampoBody, 'ocurrioAt' | 'origenHora' | 'latitude' | 'longitude' | 'accuracy'>,
   llegada: Date,
+  delPos: DelPos,
 ) {
   const foto = v.checkInPhoto ? decodificarSelfie(v.checkInPhoto) : null
   // La salida que olvidó ayer se cierra ya: si no, «sigue adentro» y la foto de hoy se tiraba.
@@ -144,9 +162,8 @@ async function registrarEntrada(
   let ligada = false
   let enDuda: unknown = null
   try {
-    const r = await registrarEntradaDeCampo(q, { llave: v.llave, ...cuando, checkInPhotoUrl: ruta ?? undefined }, llegada, {
-      nota: v.nota ?? undefined,
-    })
+    const fotos = { checkInPhotoUrl: ruta ?? v.checkInPhotoUrl, facadePhotoUrl: v.facadePhotoUrl }
+    const r = await registrarEntradaDeCampo(q, { llave: v.llave, ...cuando, ...fotos }, llegada, delPos)
     ligada = !r.repetida && ruta !== null
     if (!foto) return r
     const yaTiene = async () =>
