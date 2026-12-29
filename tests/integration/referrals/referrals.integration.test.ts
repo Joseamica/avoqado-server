@@ -21,6 +21,7 @@ import {
   validateReferralCode,
 } from '@/services/referrals/referralCapture.service'
 import { onOrderPaid } from '@/services/referrals/referralQualification.service'
+import { registrarReferidoDeLaVenta } from '@/services/referrals/referidoDeLaVenta'
 import { onOrderRefunded } from '@/services/referrals/referralRefund.service'
 // The referrer's tier reward is a plain CouponCode, so it must redeem through
 // Avoqado's EXISTING coupon engine — no referral-specific redemption code.
@@ -748,6 +749,276 @@ describe('Referral Program — end-to-end integration', () => {
     expect(auditLog).toBeTruthy()
     expect((auditLog?.data as any)?.managerStaffVenueId).toBe(managerStaffVenueId)
     expect((auditLog?.data as any)?.reason).toContain('Cliente histórica')
+  })
+
+  it('hz:0dc01bdd:D17: el referido que viene en la venta se registra antes del pago, cuenta al pagarse y un reintento no lo duplica', async () => {
+    // Un negocio demo está exento del plan; el mesero trae `referral:read` de fábrica.
+    await prisma.venue.update({ where: { id: venueId }, data: { status: 'LIVE_DEMO' } })
+    await activateReferralProgram({
+      venueId,
+      newCustomerDiscountPercent: 10,
+      tier1ReferralsRequired: 1,
+      tier2ReferralsRequired: 2,
+      tier3ReferralsRequired: 3,
+      tiers: [
+        { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 15 },
+        { tierLevel: 2, rewardType: 'PERCENT_COUPON', rewardPercent: 20 },
+        { tierLevel: 3, rewardType: 'PERCENT_COUPON', rewardPercent: 25 },
+      ],
+      rewardCouponExpiryDays: 90,
+      codePrefix: 'TESTSMOKE',
+    })
+    const referrer = await prisma.customer.create({
+      data: { venueId, firstName: 'Ana', lastName: 'Test', phone: '5599999171', referralCode: 'TESTSMOKE-ANA171' },
+    })
+    const clienta = await prisma.customer.create({ data: { venueId, firstName: 'Eva', lastName: 'Test', phone: '5599999172' } })
+    const vender = (n: number) =>
+      prisma.order.create({
+        data: {
+          venueId,
+          customerId: clienta.id,
+          orderNumber: `TEST-REF-D17-${n}-${Date.now()}`,
+          status: 'PENDING',
+          subtotal: 100,
+          taxAmount: 0,
+          total: 90,
+          paidAmount: 0,
+          remainingBalance: 90,
+          discountAmount: 10,
+          tipAmount: 0,
+        },
+      })
+    const peticion = {
+      params: { venueId },
+      headers: {},
+      body: { staffId: fixtureStaffIds[0], customerId: clienta.id, referralCode: 'TESTSMOKE-ANA171' },
+      authContext: { userId: fixtureStaffIds[0], venueId, orgId: organizationId, role: 'WAITER' },
+    } as any
+
+    const venta = await vender(1)
+    await registrarReferidoDeLaVenta(peticion, venta.id)
+    await registrarReferidoDeLaVenta(peticion, venta.id) // la respuesta se perdió y la terminal repite la misma venta
+    const [registrado, ...otros] = await prisma.referral.findMany({ where: { venueId } })
+    expect(otros).toHaveLength(0)
+    expect(registrado).toMatchObject({
+      status: 'PENDING',
+      qualifyingOrderId: venta.id,
+      referrerCustomerId: referrer.id,
+      referredCustomerId: clienta.id,
+      capturedByStaffVenueId: waiterStaffVenueId,
+    })
+
+    await prisma.order.update({
+      where: { id: venta.id },
+      data: { status: 'COMPLETED', paymentStatus: 'PAID', paidAmount: 90, remainingBalance: 0 },
+    })
+    await onOrderPaid({ orderId: venta.id, venueId })
+    expect((await prisma.referral.findUniqueOrThrow({ where: { id: registrado.id } })).status).toBe('QUALIFIED')
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: referrer.id } })).referralCount).toBe(1)
+
+    // Ya compró: en la siguiente venta el código no procede. No lanza (la venta no se frena) y no registra otro.
+    await registrarReferidoDeLaVenta(peticion, (await vender(2)).id)
+    expect(await prisma.referral.count({ where: { venueId } })).toBe(1)
+  })
+
+  /** Una clienta nueva con el código de Ana en dos cuentas sin pagar; con dos referidos contados saldría un premio. */
+  const dosCuentasSinPagar = async (codigo: string) => {
+    await prisma.venue.update({ where: { id: venueId }, data: { status: 'LIVE_DEMO' } })
+    await activateReferralProgram({
+      venueId,
+      newCustomerDiscountPercent: 10,
+      tier1ReferralsRequired: 2,
+      tier2ReferralsRequired: 3,
+      tier3ReferralsRequired: 4,
+      tiers: [
+        { tierLevel: 1, rewardType: 'PERCENT_COUPON', rewardPercent: 15 },
+        { tierLevel: 2, rewardType: 'PERCENT_COUPON', rewardPercent: 20 },
+        { tierLevel: 3, rewardType: 'PERCENT_COUPON', rewardPercent: 25 },
+      ],
+      rewardCouponExpiryDays: 90,
+      codePrefix: 'TESTSMOKE',
+    })
+    const referrer = await prisma.customer.create({ data: { venueId, firstName: 'Ana', lastName: 'Test', referralCode: codigo } })
+    const clienta = await prisma.customer.create({ data: { venueId, firstName: 'Eva', lastName: 'Test' } })
+    const cuentas = await Promise.all(
+      [1, 2].map(n =>
+        prisma.order.create({
+          data: {
+            venueId,
+            customerId: clienta.id,
+            orderNumber: `TEST-REF-D17-DOS-${n}-${Date.now()}`,
+            status: 'PENDING',
+            subtotal: 100,
+            taxAmount: 0,
+            total: 90,
+            paidAmount: 0,
+            remainingBalance: 90,
+            discountAmount: 10,
+            tipAmount: 0,
+          },
+        }),
+      ),
+    )
+    const registrar = (orderId: string, referralCode = codigo) =>
+      registrarReferidoDeLaVenta(
+        {
+          params: { venueId },
+          headers: {},
+          body: { staffId: fixtureStaffIds[0], customerId: clienta.id, referralCode },
+          authContext: { userId: fixtureStaffIds[0], venueId, orgId: organizationId, role: 'WAITER' },
+        } as any,
+        orderId,
+      )
+    const pagar = async (id: string) => {
+      await prisma.order.update({
+        where: { id },
+        data: { status: 'COMPLETED', paymentStatus: 'PAID', paidAmount: 90, remainingBalance: 0 },
+      })
+      await onOrderPaid({ orderId: id, venueId })
+    }
+    const cuentaUnaSolaVez = async () => {
+      const filas = await prisma.referral.findMany({ where: { venueId } })
+      expect(filas.map(f => f.status).sort()).toEqual(['QUALIFIED', 'VOID'])
+      expect((await prisma.customer.findUniqueOrThrow({ where: { id: referrer.id } })).referralCount).toBe(1)
+      expect(await prisma.referralTierUnlock.count({ where: { customerId: referrer.id } })).toBe(0)
+    }
+    return { referrer, clienta, cuentas, registrar, pagar, cuentaUnaSolaVez }
+  }
+
+  it.each([
+    ['una después de la otra', false],
+    ['al mismo tiempo', true],
+  ])('hz:0dc01bdd:D17: dos cuentas sin pagar de la misma clienta nueva, pagadas %s, cuentan una sola vez', async (_como, aLaVez) => {
+    const { cuentas, registrar, pagar, cuentaUnaSolaVez } = await dosCuentasSinPagar(`TESTSMOKE-DOS${aLaVez ? 1 : 0}`)
+    for (const cuenta of cuentas) await registrar(cuenta.id)
+    expect(await prisma.referral.count({ where: { venueId, status: 'PENDING' } })).toBe(2)
+
+    if (aLaVez) await Promise.all(cuentas.map(c => pagar(c.id)))
+    else for (const c of cuentas) await pagar(c.id)
+
+    await cuentaUnaSolaVez()
+  })
+
+  it('hz:0dc01bdd:D17 · Codex r1 #5: una caja cobra la primera cuenta MIENTRAS otra registra el código en la segunda, y cuenta una sola vez', async () => {
+    const { referrer, clienta, cuentas, registrar, pagar, cuentaUnaSolaVez } = await dosCuentasSinPagar('TESTSMOKE-CRUCE')
+    await registrar(cuentas[0].id)
+    let tomada!: () => void
+    let soltar!: () => void
+    const candadoTomado = new Promise<void>(r => (tomada = r))
+    const puedeTerminar = new Promise<void>(r => (soltar = r))
+    // La captura de la segunda, ya validada (nadie ha pagado) y todavía sin confirmar.
+    const captura = prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${venueId}), hashtext(${clienta.id}))`
+        await tx.referral.create({
+          data: {
+            venueId,
+            referrerCustomerId: referrer.id,
+            referredCustomerId: clienta.id,
+            status: 'PENDING',
+            qualifyingOrderId: cuentas[1].id,
+          },
+        })
+        tomada()
+        await puedeTerminar
+      },
+      { timeout: 20000 },
+    )
+    await candadoTomado
+    const primera = pagar(cuentas[0].id)
+    await new Promise(r => setTimeout(r, 400))
+    soltar()
+    await captura
+    await primera
+    await pagar(cuentas[1].id)
+
+    await cuentaUnaSolaVez()
+  })
+
+  it('hz:0dc01bdd:D17 · Codex r1 #3: una venta que nace pagada ($0 con un referido del 100 %) también cuenta', async () => {
+    const { referrer, cuentas, registrar } = await dosCuentasSinPagar('TESTSMOKE-CERO')
+    await prisma.order.update({
+      where: { id: cuentas[0].id },
+      data: { status: 'COMPLETED', paymentStatus: 'PAID', total: 0, discountAmount: 100, remainingBalance: 0 },
+    })
+
+    await registrar(cuentas[0].id)
+
+    expect((await prisma.referral.findFirstOrThrow({ where: { venueId } })).status).toBe('QUALIFIED')
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: referrer.id } })).referralCount).toBe(1)
+  })
+
+  it('hz:0dc01bdd:D17 · Codex r2 #1: la misma venta llega con otro código (se perdió la respuesta y la cajera lo cambió): cuenta el último', async () => {
+    const { referrer: ana, cuentas, registrar, pagar } = await dosCuentasSinPagar('TESTSMOKE-ANA')
+    const bea = await prisma.customer.create({ data: { venueId, firstName: 'Bea', lastName: 'Test', referralCode: 'TESTSMOKE-BEA' } })
+    const [venta] = cuentas
+
+    await registrar(venta.id)
+    await registrar(venta.id, 'TESTSMOKE-BEA')
+    await registrar(venta.id, 'TESTSMOKE-BEA') // y otra vez la misma
+    await pagar(venta.id)
+
+    const filas = await prisma.referral.findMany({ where: { venueId }, orderBy: { createdAt: 'asc' } })
+    expect(filas.map(f => [f.referrerCustomerId, f.status, f.voidReason])).toEqual([
+      [ana.id, 'VOID', 'REFERRER_CHANGED'],
+      [bea.id, 'QUALIFIED', null],
+    ])
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: ana.id } })).referralCount).toBe(0)
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: bea.id } })).referralCount).toBe(1)
+
+    // Ya pagada, otro código no le quita su premio a quien ya contó.
+    await registrar(venta.id, 'TESTSMOKE-ANA')
+    expect(await prisma.referral.count({ where: { venueId, status: 'QUALIFIED', referrerCustomerId: bea.id } })).toBe(1)
+    expect(await prisma.referral.count({ where: { venueId } })).toBe(2)
+  })
+
+  it('hz:0dc01bdd:D17 · Codex r2 #2: quien ya contó como clienta nueva no vuelve a contar aunque la quiten de aquella venta', async () => {
+    const { referrer, clienta, cuentas, registrar, pagar } = await dosCuentasSinPagar('TESTSMOKE-QUITADA')
+    await registrar(cuentas[0].id)
+    await prisma.order.update({ where: { id: cuentas[0].id }, data: { customerId: null } })
+    await pagar(cuentas[0].id)
+
+    expect(await validateReferralCode({ venueId, referralCode: 'TESTSMOKE-QUITADA', newCustomerId: clienta.id })).toMatchObject({
+      valid: false,
+      reason: 'EXISTING_CUSTOMER',
+    })
+    await registrar(cuentas[1].id)
+    await pagar(cuentas[1].id)
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: referrer.id } })).referralCount).toBe(1)
+  })
+
+  it('hz:0dc01bdd:D17 · Codex r2 #5: el referido se guardó pero no se alcanzó a calificar; al repetir la misma venta, cuenta', async () => {
+    const { referrer, clienta, cuentas, registrar } = await dosCuentasSinPagar('TESTSMOKE-REPITE')
+    await prisma.referral.create({
+      data: {
+        venueId,
+        referrerCustomerId: referrer.id,
+        referredCustomerId: clienta.id,
+        status: 'PENDING',
+        qualifyingOrderId: cuentas[0].id,
+      },
+    })
+    await prisma.order.update({ where: { id: cuentas[0].id }, data: { status: 'COMPLETED', paymentStatus: 'PAID', remainingBalance: 0 } })
+
+    await registrar(cuentas[0].id)
+
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: referrer.id } })).referralCount).toBe(1)
+  })
+
+  it('hz:0dc01bdd:D17 · Codex r2 #3: la venta sin red la sube otra persona sin el permiso: vale el de quien la vendió', async () => {
+    const { clienta, cuentas } = await dosCuentasSinPagar('TESTSMOKE-SUBE')
+    const peticion = (vendio: string) =>
+      ({
+        params: { venueId },
+        headers: {},
+        body: { staffId: vendio, customerId: clienta.id, referralCode: 'TESTSMOKE-SUBE' },
+        authContext: { userId: 'sin-puesto-aqui', venueId, orgId: organizationId, role: 'CASHIER' },
+      }) as any
+
+    await registrarReferidoDeLaVenta(peticion('nadie'), cuentas[0].id)
+    expect(await prisma.referral.count({ where: { venueId } })).toBe(0)
+    await registrarReferidoDeLaVenta(peticion(fixtureStaffIds[0]), cuentas[0].id)
+    expect(await prisma.referral.count({ where: { venueId, status: 'PENDING' } })).toBe(1)
   })
 
   it('manual void: rejects on QUALIFIED Referral (use refund instead)', async () => {

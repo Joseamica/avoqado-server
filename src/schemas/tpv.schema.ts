@@ -647,6 +647,9 @@ export const createOrderWithItemsSchema = z.object({
       // hz:e82938e1:D36. ADITIVO: «Cobrar» de la TPV nueva dice si la venta es para cobrarse en el momento (false) o un «Pagar
       // después» (true). Una TPV vieja no lo manda y la venta queda como hoy (`payLater` nulo, `porCobrar.ts`).
       payLater: z.boolean({ invalid_type_error: 'payLater debe ser verdadero o falso.' }).optional(),
+      // hz:0dc01bdd:D17. ADITIVO: el código del referido validado en esta venta. Lo que no cuadre se ignora (`referidoDeLaVenta.ts`): una
+      // venta nunca se rechaza por su referido.
+      referralCode: z.unknown().optional(),
     })
     .refine(data => !(data.couponCode && data.orderDiscountId), {
       message: 'Una venta no puede llevar cupón y descuento de catálogo a la vez.',
