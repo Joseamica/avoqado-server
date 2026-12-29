@@ -9,6 +9,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { TableAccessControlService } from '@/services/dashboard/table-access-control.service'
 
 const texto = (ruta: string) => readFileSync(join(__dirname, '../../..', ruta), 'utf8')
 
@@ -22,4 +23,8 @@ describe('la contraseña del cliente sólo sale de la base si se pide por su nom
     '%s la sigue pidiendo por su nombre',
     ruta => expect(texto(ruta)).toMatch(/omit:\s*\{\s*password:\s*false\s*\}/),
   )
+
+  it('el chat del panel no la puede consultar con SQL, donde el omit no llega', () => {
+    expect(TableAccessControlService.getForbiddenColumns('Customer')).toContain('password')
+  })
 })

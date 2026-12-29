@@ -148,7 +148,8 @@ async function revisarEnTx(tx: Prisma.TransactionClient, g: GrupoAJuntar): Promi
     if (queda.password && s.password) freno(s.id, 'las dos tienen contraseña de cuenta')
     if (queda.providerId && s.providerId && queda.providerId !== s.providerId) freno(s.id, 'las dos entran con un proveedor distinto')
     const tieneCuenta = Boolean(s.password || s.providerId || s.consumerId || s.accountActivatedAt)
-    if (tieneCuenta && s.email && queda.email && !mismo(s.email, queda.email))
+    // La entrada con contraseña compara el correo tal cual: con otras mayúsculas ya no entraría (Codex r1, hz:60d1595d:D1).
+    if (tieneCuenta && s.email && queda.email && s.email !== queda.email)
       freno(s.id, 'su cuenta entra con un correo que no pasa a la que queda')
   }
 

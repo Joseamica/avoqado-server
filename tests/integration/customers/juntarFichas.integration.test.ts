@@ -477,6 +477,15 @@ describe('D13 · juntar las fichas dobles del mismo cliente (integration, real D
         },
       },
       {
+        nombre: 'la cuenta de la que se va entra con el mismo correo escrito con otras mayúsculas',
+        motivo: /correo/i,
+        armar: async (q, s) => {
+          const correo = `ana-${RUN}-${++k}@x.mx`
+          await prisma.customer.update({ where: { id: q }, data: { email: correo } })
+          await prisma.customer.update({ where: { id: s }, data: { email: correo.replace('ana', 'Ana'), password: 'hash' } })
+        },
+      },
+      {
         nombre: 'un cobro a terminal en curso',
         motivo: /cobro/i,
         armar: (_q, s) =>
